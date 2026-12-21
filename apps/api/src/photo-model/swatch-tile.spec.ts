@@ -346,7 +346,7 @@ describe('OC-27 B1 (f2): linear light, the bimodal test, the normalisation', () 
     expect(normaliseColour(floatOf(tile), srgbLinear([20, 15, 12])).capped).toBe(false);
   });
 
-  it('one guard set per reference type, at its edges: gains 0.02-3 per channel with max/min ≤ 6; Y ratio 0.2-5 (pinned, revised) or 0.2-10 (measured)', () => {
+  it('one guard set per reference type, at its edges: gains 0.02-3 per channel with max/min ≤ 6; Y ratio 0.2-5 (pinned, revised) or from 0.2 up (measured)', () => {
     for (const source of ['pinned', 'revised', 'measured'] as const) {
       const guards = SWATCH_F2_GUARDS[source];
       expect(guards).toMatchObject({ minGain: 0.02, maxGain: 3, maxGainSpread: 6, minYRatio: 0.2, maxDeltaE4: 12 });
@@ -364,8 +364,15 @@ describe('OC-27 B1 (f2): linear light, the bimodal test, the normalisation', () 
     expect(f2ColourPasses(5, 3, SWATCH_F2_GUARDS.pinned)).toBe(true);
     expect(f2ColourPasses(5.01, 3, SWATCH_F2_GUARDS.pinned)).toBe(false);
     expect(f2ColourPasses(5.01, 3, SWATCH_F2_GUARDS.revised)).toBe(false);
-    expect(f2ColourPasses(10, 3, SWATCH_F2_GUARDS.measured)).toBe(true);
-    expect(f2ColourPasses(10.01, 3, SWATCH_F2_GUARDS.measured)).toBe(false);
+    // OC-27 §5.0f: a measured reference bounds only brightening (Y ratio under 1): darkening the tile is harmless. Paid run
+    // 5e548f91's fabric close-up was 13.2x the measured overview colour (refused at the old 10x, so shipped flat).
+    expect(SWATCH_F2_GUARDS.measured.maxYRatio).toBe(Number.POSITIVE_INFINITY);
+    for (const yRatio of [10, 10.01, 13.2, 40]) expect(f2ColourPasses(yRatio, 3, SWATCH_F2_GUARDS.measured)).toBe(true);
+    expect(f2ColourPasses(13.2, 12.01, SWATCH_F2_GUARDS.measured)).toBe(false);
+    expect(f2ColourPasses(0.19, 3, SWATCH_F2_GUARDS.measured)).toBe(false);
+    // Darkening stays bounded per channel: a gain under 0.02 (a patch 50x and more too bright) is not normalised.
+    expect(gainsInRange([0.124, 0.057, 0.054], SWATCH_F2_GUARDS.measured)).toBe(true);
+    expect(gainsInRange([0.03, 0.019, 0.02], SWATCH_F2_GUARDS.measured)).toBe(false);
   });
 
   it('calibration on the OC-21 measured means (§4.2 "Calibration"), as a pinned or revised colour: the verdict path per case, against the f1 verdicts', () => {
@@ -612,3 +619,20 @@ function measured(rgb: readonly number[]): SwatchReference {
 function floatOf(image: RgbImage): FloatImage {
   return { data: Float64Array.from(image.data), width: image.width, height: image.height };
 }
+
+describe('OC-27 §5.0f (f2): a measured reference bounds brightening only', () => {
+  it('paid run 5e548f91\'s fabric: a close-up about 13x the measured overview colour (sRGB 45, 23, 20) is now normalised and applied (it was refused at the 10x bound)', async () => {
+    // A weave-like patch whose mean is the close-up's (gains 0.124, 0.057, 0.054 in the run's report).
+    const photo = await png(woodImage(400, 400, { base: [128, 108, 101], amplitude: 0.5, angle: 40 }));
+    const reference = { source: 'measured' as const, linear: [45, 23, 20].map((v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }) as [number, number, number] };
+    const texture = await swatchTexture(photo, { x0: 0, y0: 0, x1: 400, y1: 400 }, 70, [69, 46, 33], 1024, 'f2', reference);
+    expect(texture.ok).toBe(true);
+    if (!texture.ok) return;
+    expect(texture.normalise).toMatchObject({ reference: 'measured', outcome: 'NORMALISE', bimodal: false });
+    expect(texture.normalise!.yRatio!).toBeGreaterThan(10);
+    expect(texture.normalise!.deltaE4!).toBeLessThanOrEqual(12);
+    // The same patch against a pin of that colour keeps the 5x bound: refused (a pin is not read from these photos).
+    const pinned = await swatchTexture(photo, { x0: 0, y0: 0, x1: 400, y1: 400 }, 70, [69, 46, 33], 1024, 'f2', { ...reference, source: 'pinned' });
+    expect(pinned).toMatchObject({ ok: false, code: 'SWATCH_COLOUR', normalise: { outcome: 'NORMALISE', reference: 'pinned' } });
+  });
+});

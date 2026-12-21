@@ -8,7 +8,7 @@ import { ALL_EXTENSIONS, type Clearcoat, type Specular } from '@gltf-transform/e
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { pngOf, woodImage } from './__fixtures__/swatch-fixtures';
-import { boxUv, dominantAxis, dominantFace, faceTarget, faceUv, finishAgentGlb, grainRuleOf, turnTo, type AgentFinishInput } from './agent-finish';
+import { boxUv, dominantAxis, dominantFace, faceTarget, faceUv, finishAgentGlb, grainRuleOf, raisedRepeat, SWATCH_MIN_REPEAT_MM, turnTo, type AgentFinishInput } from './agent-finish';
 import { FABRIC_SPECULAR_FACTOR, takesFabricSpecular } from './material-class';
 import { runAgentFinish } from './photo-model-builder';
 
@@ -651,5 +651,48 @@ describe('OC-27 §5.0b (f2): the matte fabric specular', () => {
     const textured = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2' });
     expect(textured.report).not.toHaveProperty('specular');
     expect(jsonOf(textured.glb).extensionsUsed ?? []).not.toContain('KHR_materials_specular');
+  });
+});
+
+describe('OC-27 §5.0f (f2): the least texture repeat per material class', () => {
+  it('the rule: wood 40 mm, fabric 20 mm on the shorter side, both sides by one factor; other materials and repeats at or over the least are left', () => {
+    expect(SWATCH_MIN_REPEAT_MM).toEqual({ WOOD_LONG_AXIS: 40, FABRIC_VERTICAL: 20 });
+    // Paid run 5e548f91's wood: 15.2 mm (its width_mm 38 on a 640 px region, halved by a window, less the band).
+    expect(raisedRepeat('wood', [15.2, 15.2])).toEqual({ repeatMm: [40, 40], minMm: 40 });
+    expect(raisedRepeat('Ceviz', [16, 10])).toEqual({ repeatMm: [64, 40], minMm: 40 });
+    expect(raisedRepeat('chenille', [12, 18])).toEqual({ repeatMm: [20, 30], minMm: 20 });
+    // Repeats the owner has seen: run 4a58fb15's wood 49.6 and fabric 80, the sehpa's walnut 160-200, run 5e548f91's fabric 56.
+    for (const [material, repeat] of [['wood', 49.6], ['fabric', 80], ['walnut', 160], ['walnut', 200], ['fabric', 56], ['wood', 40], ['fabric', 20]] as const) {
+      expect(raisedRepeat(material, [repeat, repeat]), `${material} ${repeat}`).toBeNull();
+    }
+    for (const material of ['steel', 'marble', 'paint', 'wood_fabric']) expect(raisedRepeat(material, [5, 5]), material).toBeNull();
+  });
+
+  it('f2 raises a wood swatch\'s small repeat and records what it asked; the UVs use the raised one; f1 keeps the repeat as it was, with no record', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT }, { name: 'legs', material: 'steel', colour: [0.6, 0.6, 0.6, 1], size: [0.05, 0.5, 0.05] }]);
+    const swatch = { ...walnutSwatch(), widthMm: 20 };
+    const f1 = await finishAgentGlb({ glb, swatches: [swatch], maxBytes: 6 << 20 });
+    expect(f1.report.swatches[0]).toMatchObject({ code: 'APPLIED', repeatMm: [16, 10] });
+    expect(f1.report.swatches[0]).not.toHaveProperty('repeatRaised');
+    const f2 = await finishAgentGlb({ glb, swatches: [swatch], maxBytes: 6 << 20, finish: 'f2' });
+    expect(f2.report.swatches[0]).toMatchObject({ code: 'APPLIED', repeatMm: [64, 40], repeatRaised: { askedMm: [16, 10], minMm: 40 } });
+    // The top face (y = 0.5 m): the 800 mm width is 800 / 64 repeats across (the face's longer side), not 800 / 16.
+    const { byMaterial } = await primitivesOf(f2.glb);
+    const [top] = byMaterial('walnut');
+    const uv = top!.getAttribute('TEXCOORD_0')!;
+    const pos = top!.getAttribute('POSITION')!;
+    const spans: number[] = [];
+    const indices = top!.getIndices()!.getArray()!;
+    const face: number[][] = [];
+    for (let t = 0; t < indices.length; t += 3) {
+      const corners = [0, 1, 2].map((k) => indices[t + k]!);
+      if (corners.every((v) => Math.abs(pos.getElement(v, [0, 0, 0])[1]! - 0.5) < 1e-6)) for (const v of corners) face.push(uv.getElement(v, [0, 0]));
+    }
+    for (const c of [0, 1]) spans.push(Math.max(...face.map((value) => value[c]!)) - Math.min(...face.map((value) => value[c]!)));
+    expect(Math.max(...spans)).toBeLessThanOrEqual(800 / 40 + 1e-6);
+    expect(Math.max(...spans)).toBeGreaterThan(800 / 64 - 1e-6);
+    // A wide enough width is left as it was.
+    const wide = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2' });
+    expect(wide.report.swatches[0]).not.toHaveProperty('repeatRaised');
   });
 });

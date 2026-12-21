@@ -17,7 +17,11 @@ import { PHOTO_MODEL_PREVIEW_VIEWS, PHOTO_MODEL_RUN_ID, type PhotoModelPreviewVi
 
 export const TRANSCRIPT_VERSION = 1;
 /** The word a transcript object takes in place of a tool-use id when it follows none (spec §3: "A2 chooses it"). */
-export const TRANSCRIPT_WORDS = { start: 'start', continue: 'continue', cutOff: 'cutoff', prune: 'prune' } as const;
+/**
+ * OC-29 E (lean): `handoff` names the build phase's first transcript, and the Opus conversation written again when it is undone.
+ * OC-29 decision 2 (lean): `rereview` names the first transcript of an Opus review after a Sonnet one.
+ */
+export const TRANSCRIPT_WORDS = { start: 'start', continue: 'continue', cutOff: 'cutoff', prune: 'prune', handoff: 'handoff', rereview: 'rereview' } as const;
 
 export type ImageRef =
   | { kind: 'photo'; i: number }

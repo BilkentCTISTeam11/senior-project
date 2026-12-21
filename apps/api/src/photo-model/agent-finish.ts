@@ -133,6 +133,11 @@ export interface AgentFinishSwatchReport {
    * the tile was turned to (null: the material's name says neither wood nor fabric), and whether it was turned.
    */
   grain?: GrainReading & { rule: GrainRule | null; turned: boolean };
+  /**
+   * OC-27 §5.0f, `f2` only, an applied swatch whose repeat was under its material's least (`SWATCH_MIN_REPEAT_MM`): the repeat
+   * its region and width gave (`askedMm`) and the least it was raised to; `repeatMm` is then the raised one. Absent otherwise.
+   */
+  repeatRaised?: { askedMm: [number, number]; minMm: number };
 }
 /**
  * OC-27 §4.2a "Record": a material's colour regions as measured. Per region its photo and box, `MEASURED` or why it gives no
@@ -250,8 +255,11 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
           if (texture.grain) report.grain = { ...texture.grain, rule, turned: rule !== null && angle !== null };
         }
       }
+      // OC-27 §5.0f (`f2`): a repeat under its material's least is raised to it, both sides by one factor (recorded).
+      const repeat = texture.ok && f2 ? raisedRepeat(name, texture.repeatMm) : null;
+      if (texture.ok && repeat) report.repeatRaised = { askedMm: [texture.repeatMm[0], texture.repeatMm[1]], minMm: repeat.minMm };
       reports.push(report);
-      if (texture.ok) accepted.push({ material: name, jpeg: texture.jpeg, width: texture.width, height: texture.height, repeatMm: texture.repeatMm, report, ...(mapping ? { mapping } : {}) });
+      if (texture.ok) accepted.push({ material: name, jpeg: texture.jpeg, width: texture.width, height: texture.height, repeatMm: repeat?.repeatMm ?? texture.repeatMm, report, ...(mapping ? { mapping } : {}) });
     }
     if (glossy.length === 0 && accepted.length === 0 && pinOutcome.applied.length === 0 && specular.length === 0) return unchanged({ swatches: reports });
 
@@ -448,6 +456,26 @@ export function boxUv(p: readonly number[], axis: 0 | 1 | 2, repeatMm: readonly 
  * streaks run vertical on vertical faces and front to back on horizontal ones. A name that says neither gets no rule: its
  * tile is not turned (the sign fix still applies).
  */
+/**
+ * OC-27 §5.0f (`f2` only): the least repeat a texture is shown at, per material class (`grainRuleOf`), in mm on its shorter
+ * side. The repeat comes from the agent's `width_mm`, which nothing checks: paid run 5e548f91's wood swatch said 38 mm for a
+ * 640 px region of a post close-up (about half the post's real width), and the window and the cross-fade band made it 15.2
+ * mm, a grain repeated many times along every post. The least lies under every repeat the owner has seen without complaint
+ * (wood 49.6 mm in run 4a58fb15, the sehpa's walnut 160-200 mm; fabric 56-80 mm), so those are unchanged. Other materials
+ * (stone, metal, a name that says neither) have no least.
+ */
+export const SWATCH_MIN_REPEAT_MM: Readonly<Record<GrainRule, number>> = { WOOD_LONG_AXIS: 40, FABRIC_VERTICAL: 20 };
+/** The repeat raised to the material's least (both sides by one factor, so the tile keeps its shape); null when it is not under it. */
+export function raisedRepeat(material: string, repeatMm: readonly [number, number]): { repeatMm: [number, number]; minMm: number } | null {
+  const rule = grainRuleOf(material);
+  if (rule === null) return null;
+  const least = SWATCH_MIN_REPEAT_MM[rule];
+  const shorter = Math.min(repeatMm[0], repeatMm[1]);
+  if (!(shorter > 0) || shorter >= least) return null;
+  const k = least / shorter;
+  return { repeatMm: [Math.round(repeatMm[0] * k * 100) / 100, Math.round(repeatMm[1] * k * 100) / 100], minMm: least };
+}
+
 export type GrainRule = 'WOOD_LONG_AXIS' | 'FABRIC_VERTICAL';
 export function grainRuleOf(material: string): GrainRule | null {
   const name = normaliseMaterialName(material);

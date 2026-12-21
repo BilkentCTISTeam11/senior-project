@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { AI_CONVERSE_LIMITS } from '../ai/ai.types';
-import { AGENT_PRELUDE, agentOpeningText, agentSystemPrompt, agentTools, checksNowText, GATE_TEXT, reviewerTaskText, reviewerTools, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_TEXT, TEXT, zoomText } from './agent-prompts';
+import { SWATCH_MIN_REPEAT_MM } from './agent-finish';
+import {
+  AGENT_PRELUDE, PRELUDE_SIGNATURE_MAX_BYTES, agentOpeningText, agentSystemPrompt, agentTools, checksNowText, GATE_TEXT, REVIEWER_MAX_TURNS_SC4C, reviewerTaskText, reviewerTools, reviewResultText, revisionOpeningTexts,
+  SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, TEXT, zoomText,
+} from './agent-prompts';
+import { MEASURE_SC4C_TEXT, reviewerZoomsNeeded } from './agent-gates';
 
 /**
  * OC-20 (architect review): the texts of prompt versions `sc-1` and `sc-2` stay byte for byte what they were at 7be932578
@@ -294,15 +299,23 @@ describe('OC-27 step 2: the sc-4b texts', () => {
  * sc-4c run was enrolled); a later change to them is a new prompt version. Every pin above holds with `sc4c` false.
  */
 const AT_SC4C: Record<string, string> = {
-  // Re-pinned with sc-4b's parts and sink rules (review of step 2; sc-4c was never enrolled).
-  system: '7ebd853b48b5e3525e9a965cb006850f406f74799e39ff9b546823629748496d',
+  // Re-pinned with sc-4b's parts and sink rules (review of step 2; sc-4c was never enrolled). Re-pinned again with its own
+  // construction rules (§5.0f: flat parts' simplest primitive, a roll that runs on from its wall; sc-4c is unreleased: only the
+  // paid test runs used it, all finished).
+  system: '93d1d68b43a090690669dcacba8f80d6862bf306c29d954b0f3a5815467ede24',
   // Re-pinned with the helper prelude's signatures in build (§5.0c B, 20 Dec; sc-4c was never enrolled before), and with the
-  // update form's scale key, photo and known side (review of step 2).
-  tools: '46b42831f1342617e8dae668d37ce9cc9fc709c4f1fbd100bf29726ca9b2ee03',
-  // The reviewer's shape questions (§5.0c C, architect item 7), added before any sc-4c run.
-  'reviewer task': 'c68106b3e870fc5230f708d5196c5156f4c3bddcb567a9345525f9db7fb52566',
-  // The form lines of a build (§5.0c C), added with them before any sc-4c run; re-pinned with formLimited (§5.0c B, item 3).
-  text: '175d21ad4e08a4b24dba396e96b36440b8d427a2434ada6ad81c37bbcb87b91f',
+  // update form's scale key, photo and known side (review of step 2). Re-pinned with the helpers' limits, the build rule for
+  // declared shapes and finish's repeat rule (§5.0f). Re-pinned with OC-29's cost rules (unreleased): the update form on a refused
+  // table, one check a round on a passing build, the colour region's face.
+  tools: '7a0480f47de5b61e713626fc1874d13229b690a79013a80e3b973e3303f426bb',
+  // The reviewer's shape questions (§5.0c C, architect item 7), added before any sc-4c run. Re-pinned with OC-29's zoom rule (its
+  // number and the reviewer's turns, up front).
+  'reviewer task': 'a4203e0a27f74faba80299f8de6fc458e0e314b5797963be79dde1f4f2fa7cee',
+  // The form lines of a build (§5.0c C), added with them before any sc-4c run; re-pinned with formLimited (§5.0c B, item 3),
+  // and with the held differences and the repeat note (§5.0f: form no longer says "never refused").
+  text: 'e4b97970dc04b3a5e6330810d62a77abaa64c54ae2c579ae729f742fb8f0ac16',
+  // OC-29: the cost rules' lines (`SC4C_COST_TEXT`) and measure's update texts, added before any run with them.
+  costText: '347c13588249f6d041cbba2a0ddfc258e611bc2d8965d5fd0e8a99c34801125d',
 };
 
 describe('OC-27 §5.0c: the sc-4c texts', () => {
@@ -329,9 +342,14 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
       form: SC4C_TEXT.form(['a', 'b']), formAxis: SC4C_TEXT.formAxis('leg_front_left', 41.26, 200.04, 5), formCrown: SC4C_TEXT.formCrown('seat', 'top', 0, 30),
       formEdge: SC4C_TEXT.formEdge('seat', 'front', 0, 40), formNotRead: SC4C_TEXT.formNotRead('back', 'top edge radius'), formOk: [SC4C_TEXT.formOk(1), SC4C_TEXT.formOk(3)], formUnreadable: SC4C_TEXT.formUnreadable,
       formLimited: SC4C_TEXT.formLimited('arm', 'crown (top)', 5, 12),
+      formHeld: SC4C_TEXT.formHeld([SC4C_TEXT.formHeldPart('seat', 'crown (top)', 0, 10), SC4C_TEXT.formHeldPart('seat', 'sides edge radius', 21.9, 10)]),
+      swatchRepeat: SC4C_TEXT.swatchRepeat('wood', 15.2, 40),
     })).toBe(AT_SC4C.text);
-    expect(Object.keys(SC4C_TEXT).sort()).toEqual(['form', 'formAxis', 'formCrown', 'formEdge', 'formLimited', 'formNotRead', 'formOk', 'formUnreadable']);
-    expect(SC4C_TEXT.form(['x'])).toContain('reported, never refused');
+    expect(Object.keys(SC4C_TEXT).sort()).toEqual(['form', 'formAxis', 'formCrown', 'formEdge', 'formHeld', 'formHeldPart', 'formLimited', 'formNotRead', 'formOk', 'formUnreadable', 'swatchRepeat']);
+    // OC-27 §5.0f: a clear difference in a declared crown or rounded edge is refused once at finish, so form no longer says it never is.
+    expect(SC4C_TEXT.form(['x'])).not.toContain('never refused');
+    expect(SC4C_TEXT.formHeld(['seat: crown (top) 0 mm, yours 10 mm'])).toContain('Build each with soft_block (crown, rounded edges) or bar (a rounded section), or a loft '
+      + 'whose sections carry them where no helper fits its outline');
     expect(sha(TEXT)).toBe(AT_98AD9878F_SC3.text);
     expect(Object.keys(SC4B_TEXT).sort()).toEqual(['contact', 'embedded', 'embeddedNone', 'embeddedPart', 'embeddedUnchecked', 'measureWithBuild', 'parts', 'rendered', 'sourceStub']);
   });
@@ -339,7 +357,20 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
   it('measure takes each part\'s shape, the profiles\' part and height and update; no list is required; build names the helpers; every other tool is sc-4b\'s', () => {
     const now = agentTools(3, false, true, true, true, true, true);
     const before = agentTools(3, false, true, true, true, true, false);
-    for (const name of ['zoom', 'check', 'finish']) expect(now.find((tool) => tool.name === name)).toEqual(before.find((tool) => tool.name === name));
+    expect(now.find((tool) => tool.name === 'zoom')).toEqual(before.find((tool) => tool.name === 'zoom'));
+    // OC-29 C: one check a round, on a passing build (the number is no longer the tier's); its schema is sc-4b's.
+    const checkNow = now.find((tool) => tool.name === 'check')!;
+    expect(checkNow.input_schema).toEqual(before.find((tool) => tool.name === 'check')!.input_schema);
+    expect(checkNow.description).toBe('Ask an independent reviewer to compare the photos with your LAST build and list differences. Once a round, on a build that passes the checks.');
+    // OC-27 §5.0f: finish is sc-4b's with the repeat rule after it (its numbers are FINISH's, `SWATCH_MIN_REPEAT_MM`); OC-29: and
+    // the colour region's face (product-neutral).
+    const finishNow = now.find((tool) => tool.name === 'finish')!;
+    const finishBefore = before.find((tool) => tool.name === 'finish')!;
+    expect(finishNow.input_schema).toEqual(finishBefore.input_schema);
+    expect(finishNow.description).toBe(`${finishBefore.description} width_mm is the real width the swatch region covers on the product: read it against the part it lies on. `
+      + `A texture is never repeated finer than every ${SWATCH_MIN_REPEAT_MM.WOOD_LONG_AXIS} mm for wood or ${SWATCH_MIN_REPEAT_MM.FABRIC_VERTICAL} mm for fabric: a smaller width is raised to that.`
+      + ' A colour region lies on a lit face of its material that faces up or toward the camera: never a recess, a shaded inner face or a highlight.');
+    for (const word of ['seat', 'back', 'arm', 'cushion', 'top']) expect(finishNow.description.slice(finishBefore.description.length)).not.toContain(word);
     // build: sc-4b's description and schema, then the helpers' signatures (the prelude's, at most 600 bytes) and when to use them.
     const build = now.find((tool) => tool.name === 'build')!;
     const buildBefore = before.find((tool) => tool.name === 'build')!;
@@ -347,14 +378,20 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
     expect(build.description.startsWith(buildBefore.description)).toBe(true);
     const helpers = build.description.slice(buildBefore.description.length);
     expect(helpers.startsWith(' A Python program has these helpers predefined:\nHelpers (Python; return forma text, mm):\nsoft_block(w,d,h,r=0,crown=0,')).toBe(true);
-    const signature = helpers.slice(helpers.indexOf('Helpers ('), helpers.indexOf('\nUse them'));
-    expect(Buffer.byteLength(signature, 'utf8')).toBe(566);
+    const signature = helpers.slice(helpers.indexOf('Helpers ('), helpers.indexOf('\nA part your table'));
+    // OC-27 §5.0f: the helpers' limits (566 bytes before them).
+    expect(Buffer.byteLength(signature, 'utf8')).toBe(720);
+    expect(Buffer.byteLength(signature, 'utf8')).toBeLessThanOrEqual(PRELUDE_SIGNATURE_MAX_BYTES);
     for (const name of ['soft_block(', 'bar(axis,section,taper=1)', 'roll(path,section)', 'named(name,shape,*ops)']) expect(signature).toContain(name);
-    expect(helpers).toContain('Use them for soft or upholstered blocks, curved, leaning or splayed legs and rails, and rolled edges; zero radius and crown give a plain block.');
+    for (const limit of ['along 2-16 points', 'a list of forma lines (lines += named(...))', 'bend radius >= ~0.7 x its larger side', 'never turning back along its main axis',
+      'bend radius >= 0.6 x its larger side']) expect(signature, limit).toContain(limit);
+    expect(helpers).toContain('A part your table gives a crown, rounded edges or a bent or leaning axis is built to them, never as a plain box: soft_block for soft or '
+      + 'upholstered blocks, bar for curved, leaning or splayed legs and rails, roll for rolled edges, or where no helper fits its outline a loft whose sections carry '
+      + 'the crown and radii; zero radius and crown give a plain block.');
     expect(helpers).toContain('never reuse their names');
     // A revision round's build names them too (its program may be the base's, built with them).
     expect(agentTools(3, true, true, true, true, true, true).find((tool) => tool.name === 'build')!.description).toContain(signature);
-    expect(AGENT_PRELUDE).toBe('p1');
+    expect(AGENT_PRELUDE).toBe('p2');
     const measure = now.find((tool) => tool.name === 'measure')!;
     const schema = measure.input_schema as { properties: Record<string, { items?: { properties: Record<string, unknown>; required: string[] } }>; required?: string[] };
     expect(schema.required).toBeUndefined();
@@ -371,7 +408,7 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
     expect(measure.description).toContain('3 to 8 centreline points [x_mm, y_mm, z_mm] of a part that bends or leans');
     expect(measure.description).toContain('Zoom every soft edge and every leg before you build.');
     expect(measure.description).toContain('A shape value that does not read is left out with a line.');
-    expect(measure.description).toContain('update: true changes the accepted table: give only the rows that change');
+    expect(measure.description).toContain('update: true changes your last table, accepted or refused: give only the rows that change');
     expect(measure.description).toContain('A profile may name its part and z_mm');
     expect(measure.description).toContain('never in the same turn as a build');
     expect(measure.description).not.toContain('every flat part');
@@ -392,6 +429,27 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
     expect(reviewerTaskText(product, undefined, true, null, true, true)).not.toContain('SHAPE');
   });
 
+  it('OC-29: the reviewer is told up front how many zooms its answer needs (one per part, at most 8: the loop\'s own number) and its turns; the cost lines are pinned', () => {
+    const text = reviewerTaskText(product, undefined, true, reviewerParts, true, true);
+    const need = reviewerZoomsNeeded(reviewerParts.parts.length);
+    expect(text).toContain(`\nZoom at least ${need} region${need === 1 ? '' : 's'} before your final answer (one per part above), and ask for them together: up to 12 zooms fit in one turn. `
+      + `An answer after fewer zooms, or without a verdict for every part, is asked again. You have at most ${REVIEWER_MAX_TURNS_SC4C} turns in all.\nFinal answer JSON only`);
+    const many = { ...reviewerParts, parts: Array.from({ length: 12 }, (_v, i) => ({ ...reviewerParts.parts[0]!, name: `p${i}` })) };
+    expect(reviewerTaskText(product, undefined, true, many, true, true)).toContain(`Zoom at least ${reviewerZoomsNeeded(12)} regions before`);
+    expect(reviewerZoomsNeeded(12)).toBe(8);
+    expect(reviewerTaskText(product, undefined, true, reviewerParts, true, false)).not.toContain('turns in all');
+    expect(sha({
+      contextNearlyFull: SC4C_COST_TEXT.contextNearlyFull, checkPassing: SC4C_COST_TEXT.checkPassing, reviewerLastTurn: SC4C_COST_TEXT.reviewerLastTurn,
+      zoomStatus: [SC4C_COST_TEXT.zoomStatus(9, [8, 0, 2, 3], 10, 3), SC4C_COST_TEXT.zoomStatus(10, [0, 2], 10, 3), SC4C_COST_TEXT.zoomStatus(4, [1], 8, 3), SC4C_COST_TEXT.zoomStatus(0, [], 6, 1)],
+      kept: MEASURE_SC4C_TEXT.kept, updateNone: MEASURE_SC4C_TEXT.updateNone,
+    })).toBe(AT_SC4C.costText);
+    expect(SC4C_COST_TEXT.zoomStatus(9, [8, 0, 2, 3], 10, 3)).toBe('Zooms so far: 9, in photos 0, 2, 3, 8. The first build needs at least 10 zooms in at least 3 different photos, '
+      + 'asked for in earlier turns: zoom 1 more (give each zoom its part) before you build.');
+    expect(Object.keys(SC4C_COST_TEXT).sort()).toEqual(['checkPassing', 'contextNearlyFull', 'reviewerLastTurn', 'zoomStatus']);
+    // The older line sets are untouched.
+    expect(sha(TEXT)).toBe(AT_98AD9878F_SC3.text);
+  });
+
   it('the first round\'s tools fit the JSON limit (12,288 bytes) and each description the client\'s 4,000 characters', () => {
     for (const checks of [1, 2, 3]) for (const revision of [false, true]) {
       const list = agentTools(checks, revision, true, true, true, true, true);
@@ -399,8 +457,10 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
       for (const tool of list) expect(tool.description.length, tool.name).toBeLessThanOrEqual(4000);
     }
     // Measured when sc-4c was introduced: sc-4b 8,422 bytes, sc-4c 10,133; with the helpers in build (§5.0c B) 10,953; with the
-    // update form's scale key (photo and known side, review of step 2) 10,968.
-    expect(Buffer.byteLength(JSON.stringify(agentTools(3, false, true, true, true, true, true)), 'utf8')).toBe(10_968);
+    // update form's scale key (photo and known side, review of step 2) 10,968; with the helpers' limits, the declared-shape rule
+    // and finish's repeat rule (§5.0f) 11,556; with OC-29's update wording, check text and colour region face 11,745 (any checks).
+    expect(Buffer.byteLength(JSON.stringify(agentTools(3, false, true, true, true, true, true)), 'utf8')).toBe(11_745);
+    expect(Buffer.byteLength(JSON.stringify(agentTools(1, false, true, true, true, true, true)), 'utf8')).toBe(11_745);
   });
 
   it('the system prompt: seats and cushions are not called flat; a first round asks every part\'s shape and the zooms of soft edges and legs; product-neutral', () => {
@@ -411,8 +471,10 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
       expect(now).toContain('- Thickness: measure the thickness of every board or panel (top board, apron or skirt, shelf, panel) and of every seat,\n  backrest or cushion (a soft one is not flat)');
       expect(before).toContain('every flat part (top board, apron or skirt, shelf, seat, backrest, panel, cushion)');
       for (const word of ['armchair', ' arm ', 'arm\'s', 'post on', 'the back']) expect(now.slice(now.indexOf('Modelling rules'))).not.toContain(word);
-      // Every sc-4b line that sc-4c does not replace is there, in order.
-      const replaced = ['   each flat part\'s thickness', '- Thickness: measure'];
+      // Every sc-4b line that sc-4c does not replace is there, in order (§5.0f: the soft-parts opening, the loft sentence and the
+      // sink rule are reworded; the flat-parts rule is new).
+      const replaced = ['   each flat part\'s thickness', '- Thickness: measure', '- Soft and curved parts', '  curves, never carved from a box.', '  (default 24, at most 128)',
+        '  evenly spaced points. sweep(', '- A swept edge goes about 15 mm', '  its end starts 0.5 mm behind'];
       const kept = before.split('\n').filter((line) => !replaced.some((start) => line.startsWith(start)));
       const lines = now.split('\n');
       let at = 0;
@@ -427,5 +489,25 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
     expect(first).toContain('Straight, flat (rect, crown 0) and\n  sharp (radius 0) are answers: give them too.');
     // A revision has no measure: no shape rule.
     expect(agentSystemPrompt('FORMA SPEC', sizes, 1024, true, true, true, [], true, true)).not.toContain('- Shape:');
+  });
+});
+
+describe('OC-27 §5.0f: sc-4c\'s construction rules after paid run 1', () => {
+  it('flat and straight-sided parts take the simplest primitive; loft, sweep and the helpers are for curved forms; a roll runs on from its wall; product-neutral; sc-4b unchanged', () => {
+    for (const revision of [false, true]) {
+      const now = agentSystemPrompt('FORMA SPEC', sizes, 1024, true, true, revision, [], true, true);
+      const sc4b = agentSystemPrompt('FORMA SPEC', sizes, 1024, true, true, revision, [], true, false);
+      const rules = now.slice(now.indexOf('Modelling rules'), now.indexOf('- Materials with'));
+      expect(rules).toContain('- Flat and straight-sided parts (boards, tops, shelves, panels, aprons, plinths, straight legs and rails) take the simplest\n  primitive: box, or extrude2d');
+      expect(rules).toContain('A ring of such panels is pieces <part>_1, <part>_2, ... overlapping at the corners.');
+      expect(rules).toContain('a loft of its two 4-corner outlines with segs=128. Never loft a thin\n  part (a board, top or panel) and never cut a loft');
+      expect(rules).toContain('are built with the helpers, or swept or\n  lofted along your traced curves');
+      expect(rules).toContain('for a curved outline pass segs=128');
+      expect(rules).toContain('is as wide as that part\'s wall where they meet, so its sides run on from the wall\'s faces');
+      expect(rules).not.toContain('A swept edge goes about 15 mm');
+      for (const word of ['armchair', 'sofa', 'sehpa', 'coffee', 'seat', 'cushion,', ' arm ', 'scallop pattern']) expect(rules.replace('cushions,', '')).not.toContain(word);
+      expect(sc4b).toContain('- A swept edge goes about 15 mm into the soft part beneath it');
+      expect(sc4b).not.toContain('Flat and straight-sided parts');
+    }
   });
 });

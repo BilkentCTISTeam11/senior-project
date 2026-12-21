@@ -42,11 +42,11 @@ export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
  * The texture fixes and OC-18 (spec §17 items 93–100) are prompt version `sc-2`. A run enrolled with `sc-1` keeps `sc-1`'s
  * texts byte for byte (`sc2 = false` everywhere below), so its cached prefix and its record stay what they were.
  */
-const zoomTool = (sc2: boolean, sc3 = false): AiToolDefinition => ({
+const zoomTool = (sc2: boolean, sc3 = false, lean = false): AiToolDefinition => ({
   name: 'zoom',
   description: 'See a region of one ORIGINAL full-resolution photo, enlarged, with a pixel grid, to measure positions and proportions. '
     + (sc2 ? 'Coordinates are ORIGINAL photo pixels, as the rulers on the overview photos show them (never the overview image\'s own pixels).' : 'Coordinates are original photo pixels.')
-    + (sc3 ? ' part: the name of the part you are measuring (as you will name it in the script). Ask for all the zooms one part needs in one turn (up to 12).' : ''),
+    + (sc3 ? ` part: the name of the part you are measuring (as you will name it in the script). ${lean ? LEAN_TEXT.zoomTool : 'Ask for all the zooms one part needs in one turn (up to 12).'}` : ''),
   input_schema: {
     type: 'object',
     properties: { photo: { type: 'integer' }, x0: { type: 'number' }, y0: { type: 'number' }, x1: { type: 'number' }, y1: { type: 'number' }, ...(sc3 ? { part: { type: 'string' } } : {}) },
@@ -144,7 +144,7 @@ const MEASURE_SHAPE_SC4C = 'Each part\'s shape (give it for every part; straight
   + 'middle above its edges (0: flat), crown_face top (the default), front, back or sides; edges: the radii in mm of its rounded edges, each read edge-on '
   + 'in a zoom against the part\'s own thickness: front and back (its top front and top back edge, seen from the side), sides (its top left and right edges, '
   + 'seen from the front), top (an upright part\'s top edge, seen from the side); 0 is sharp. Zoom every soft edge and every leg before you build. A shape '
-  + 'value that does not read is left out with a line. update: true changes the accepted table: give only the rows that change (parts merged by part, '
+  + 'value that does not read is left out with a line. update: true changes your last table, accepted or refused: give only the rows that change (parts merged by part, '
   + 'profiles by edge, thickness by part, scales by photo and known side); without it give all four lists. The merged table is checked again.';
 const NUMBER = { type: 'number' } as const;
 const MEASURE_SCHEMA = MEASURE_TOOL.input_schema as { properties: Record<string, { items: { properties: Record<string, unknown>; required: string[] } }> };
@@ -199,6 +199,21 @@ const COLOUR_REGION_RULE = ' In colour_regions, for each material you give a swa
   + 'pixels, as for zoom.';
 
 /**
+ * OC-27 §5.0f (`sc-4c`, with `f2`): a swatch's width and the least repeat FINISH shows a texture at (`SWATCH_MIN_REPEAT_MM`,
+ * `agent-finish.ts`; a test holds the numbers equal). §5.0f added no rule on which face a colour region takes (the shaded
+ * inside of the back rendered the seat at L* 17.8, the lit seat at 29.5, against the photo's 22.7); OC-29 adds one, for hue and
+ * chroma (`COLOUR_FACE_RULE_SC4C`, below).
+ */
+/**
+ * OC-29 (`sc-4c`, product-neutral): which face a colour region takes. This reverses §5.0f's "no face rule": on paid run 5e548f91
+ * the lit seat gave the photo's hue and chroma (47°, 16.8 against 49°, 16.9) where the agent's shaded inner back gave 31°,
+ * 11.3; the lit region's render is about 7 L* light, which is the render's relighting (open, step 3 C1), not the region's.
+ */
+const COLOUR_FACE_RULE_SC4C = ' A colour region lies on a lit face of its material that faces up or toward the camera: never a recess, a shaded inner face or a highlight.';
+const SWATCH_REPEAT_RULE_SC4C = ' width_mm is the real width the swatch region covers on the product: read it against the part it lies on. A texture is never '
+  + 'repeated finer than every 40 mm for wood or 20 mm for fabric: a smaller width is raised to that.';
+
+/**
  * The agent's four tools (five with `sc-3`'s measure in a first round: `AI_CONVERSE_LIMITS.maxTools`). `checks` is the tier's number of reviews (spec §5.5). Part A5: in a revision round (`revision`)
  * `finish` also takes `changed`, the parts changed for the vendor's request; the tools never change within a round.
  * OC-27 `sc-4a` (`sc4a`, with `sc3`): `finish` also takes `colour_regions` (`COLOUR_REGION_RULE`), in first rounds and revisions.
@@ -206,7 +221,7 @@ const COLOUR_REGION_RULE = ' In colour_regions, for each material you give a swa
  * OC-27 `sc-4c` (`sc4c`, with `sc4b`): `measure` takes each part's shape and the update form (`MEASURE_TOOL_SC4C`), and `build`
  * names the helpers of the prelude its Python programs run with (`BUILD_HELPERS_SC4C`), in first rounds and revisions.
  */
-export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false, sc4c = false): AiToolDefinition[] {
+export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false, sc4c = false, lean = false): AiToolDefinition[] {
   const swatch = sc2
     ? 'Finish with your last build. For each material with a visible pattern (wood grain, fabric), give a swatch: a flat, evenly lit '
       + 'patch of it in one ORIGINAL photo, and how wide that patch is on the real product. The patch must show only that material, with no window '
@@ -224,7 +239,9 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
         + SWATCH_SIZE_RULE : '')
       + (revision ? ' In changed, list every part you changed, added or removed for the vendor\'s request; every other part must be as in the current model.' : '')
       + (sc3 && revision ? ' In symmetric, name each part whose shaped edge you built from one measured half mirrored in Python; it is checked for mirror symmetry.' : '')
-      + (sc4a ? COLOUR_REGION_RULE : ''),
+      + (sc4a ? COLOUR_REGION_RULE : '')
+      + (sc4c ? SWATCH_REPEAT_RULE_SC4C : '')
+      + (sc4c && sc4a ? COLOUR_FACE_RULE_SC4C : ''),
     input_schema: {
       type: 'object',
       properties: {
@@ -262,7 +279,7 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
     },
   };
   return [
-    zoomTool(sc2, sc3),
+    zoomTool(sc2, sc3, lean),
     {
       name: 'build',
       description: 'Build the model. language "forma": code is a Forma-Pipe script. language "python": code is a Python 3 program (stdlib only, no files, '
@@ -282,7 +299,9 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
     },
     {
       name: 'check',
-      description: `Ask an independent reviewer to compare the photos with your LAST build and list differences. At most ${checks} times.`,
+      // OC-29 C (`sc-4c`): one review a round, on a passing build.
+      description: sc4c ? 'Ask an independent reviewer to compare the photos with your LAST build and list differences. Once a round, on a build that passes the checks.'
+        : `Ask an independent reviewer to compare the photos with your LAST build and list differences. At most ${checks} times.`,
       input_schema: { type: 'object', properties: {} },
     },
     finish,
@@ -292,18 +311,30 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
 
 /**
  * OC-27 `sc-4c` (§5.0c B, architect review item 6): the prelude every `sc-4c` Python build runs with (the job's `prelude`) and
- * its helpers' signatures as `build` gives them (the spike's `signature.txt`, 566 bytes, at most 600), with when to use them.
- * A new prelude id is a new prompt version.
+ * its helpers' signatures as `build` gives them (the spike's `signature.txt` was 566 bytes, at most 600; §5.0f: with the limits,
+ * `PRELUDE_SIGNATURE_MAX_BYTES`), with when to use them. A new prelude id is a new prompt version.
  */
-export const AGENT_PRELUDE: PhotoModelSculptPrelude = 'p1';
-const PRELUDE_SIGNATURE_P1 = 'Helpers (Python; return forma text, mm):\n'
+export const AGENT_PRELUDE: PhotoModelSculptPrelude = 'p2';
+/**
+ * OC-27 §5.0f: the signatures with the helpers' limits (paid run 5e548f91: a roll of 17 points, named()'s list joined as a
+ * string, a roll bent tighter than its section; bar's turn-back rule was not said either). At most `PRELUDE_SIGNATURE_MAX_BYTES`
+ * (the spike's 600, raised for the limits; the tools JSON is measured in the versions test). The minimum radii are p1/p2's own:
+ * bar 1.2 × half its larger section side (0.6 ×), roll 1.3 × the section's largest half extent (0.65 × a round section's larger
+ * side, about 0.73 × a superellipse of p 4).
+ */
+export const PRELUDE_SIGNATURE_MAX_BYTES = 720;
+const PRELUDE_SIGNATURE_P2 = 'Helpers (Python; return forma text, mm):\n'
   + 'soft_block(w,d,h,r=0,crown=0,face=\'top\',edges=None,at=(0,0,0)): upholstered block centred at at; r rounds the soft face\'s edges, '
   + 'edges={\'front\':55,\'sides\':0,\'corners\':..,\'base\':..} per edge; crown domes the face\n'
-  + 'bar(axis,section,taper=1): leg/post/rail through 2-8 (x,y,z) points, flat ends; section (w,d)|(\'round\',dia)|(\'super\',w,d,p) across the axis\n'
-  + 'roll(path,section): rolled edge along points, kept upright; section (\'round\',w,h)|(\'super\',w,h,p); returns pieces\n'
-  + 'named(name,shape,*ops): forma lines; pieces become name_1..';
-const BUILD_HELPERS_SC4C = ` A Python program has these helpers predefined:\n${PRELUDE_SIGNATURE_P1}\nUse them for soft or upholstered blocks, curved, leaning or `
-  + 'splayed legs and rails, and rolled edges; zero radius and crown give a plain block. Pass each through named(), and never reuse their names.';
+  + 'bar(axis,section,taper=1): leg/post/rail through 2-8 (x,y,z) points, never turning back along its main axis, flat ends; '
+  + 'section (w,d)|(\'round\',dia)|(\'super\',w,d,p) across the axis; bend radius >= 0.6 x its larger side\n'
+  + 'roll(path,section): rolled edge along 2-16 points, kept upright; section (\'round\',w,h)|(\'super\',w,h,p); bend radius >= ~0.7 x its '
+  + 'larger side; returns pieces\n'
+  + 'named(name,shape,*ops): a list of forma lines (lines += named(...)); pieces become name_1..';
+const BUILD_HELPERS_SC4C = ` A Python program has these helpers predefined:\n${PRELUDE_SIGNATURE_P2}\nA part your table gives a crown, rounded edges or a bent `
+  + 'or leaning axis is built to them, never as a plain box: soft_block for soft or upholstered blocks, bar for curved, leaning or splayed legs and rails, '
+  + 'roll for rolled edges, or where no helper fits its outline a loft whose sections carry the crown and radii; zero radius and crown give a plain block. '
+  + 'Pass each through named(), and never reuse their names.';
 
 /** OC-27 `sc-4b`: what `build` returns (the worker's `plan` previews) and its turn rule. */
 const BUILD_RETURNS_SC4B = 'front/left/iso clay renders (every part in a light clay tone, one tone per material, edges drawn: shape and joints, not colour). '
@@ -347,6 +378,30 @@ const PARTS_RULE_SC4B = `- Name every visible part; _name for helpers. Nothing f
   show that; a rigid part is never sunk inside a soft block. Every build is measured for rigid parts inside soft ones.`;
 
 /**
+ * OC-27 §5.0f (`sc-4c`): the construction rules with the simplest primitive for flat and straight-sided parts, and a rolled edge
+ * that runs on from its wall. The sehpa control (b608402b) lofted its apron ring and cut it (three non-manifold builds; the cut
+ * fails with plain 4-corner sections too) and then lofted its thin top (self-intersecting: forma 0.4.6's strict check fails a
+ * 12 mm square loft at a half-width of 306.740 and passes it at 306.741). Four extruded panels passed, and a 4-corner loft with
+ * segs=128 keeps a rectangle's corners (default segs cuts them, segs=4 makes a diamond). The armchair's roll (72 mm wide on a
+ * 65 mm wall, its centre 8 mm above the wall's top) showed as a line along the top. `sc-3` to `sc-4b` keep their lines.
+ */
+const PARTS_RULE_SC4C = PARTS_RULE_SC4B
+  .replace(`- Soft and curved parts (upholstered blocks, rolled edges, cushions, rounded rails) are swept or lofted along your traced
+  curves, never carved from a box.`, `- Flat and straight-sided parts (boards, tops, shelves, panels, aprons, plinths, straight legs and rails) take the simplest
+  primitive: box, or extrude2d of the outline you traced (a shaped edge such as a scallop is in that outline; a flared panel
+  is that outline tilted with rot). A ring of such panels is pieces <part>_1, <part>_2, ... overlapping at the corners. A
+  thick part that tapers or flares on every side is a loft of its two 4-corner outlines with segs=128. Never loft a thin
+  part (a board, top or panel) and never cut a loft: forma's strict check often fails both.
+- Soft and curved parts (upholstered blocks, rolled edges, cushions, rounded rails) are built with the helpers, or swept or
+  lofted along your traced curves, never carved from a box.`)
+  .replace('so a corner survives only where a point lands: pass segs=128 and write each section as 128\n  evenly spaced points.',
+    'so a corner survives only where a point lands: for a curved outline pass segs=128 and write each section as 128\n  evenly spaced points.')
+  .replace(`- A swept edge goes about 15 mm into the soft part beneath it, so no slit opens where the two curve differently, and
+  its end starts 0.5 mm behind that part's end face.`, `- A swept or rolled edge sinks into the soft part beneath it by half its own height (at least 15 mm), so no slit opens,
+  and is as wide as that part's wall where they meet, so its sides run on from the wall's faces (a wider or higher roll
+  leaves a step that renders as a line along the edge); its end starts 0.5 mm behind that part's end face.`);
+
+/**
  * OC-27 `sc-4c` (§5.0c, architect review item 1): what step 1 lists for measure, the thickness rule's opening (a seat or a
  * cushion is not called flat) and the shape rule of a first round. `sc-3` to `sc-4b` keep their lines.
  */
@@ -366,10 +421,11 @@ const SHAPE_RULE_SC4C = `- Shape: soft and curved parts are rarely boxes. Before
  * The agent's system prompt: F0 v3's, with the stored photos' sizes and the forma reference. `sizes` are the stored set
  * photos in set order (what `zoom` crops). OC-27 `sc-4b` (`sc4b`, with `sc3`): the construction rules (`PARTS_RULE_SC4B`),
  * clay renders, and no measure with a build in one turn; every other line is `sc-3`'s. OC-27 `sc-4c` (`sc4c`, with `sc4b`):
- * the measure list, the thickness rule's opening and the shape rule of a first round (`SHAPE_RULE_SC4C`).
+ * the measure list, the thickness rule's opening and the shape rule of a first round (`SHAPE_RULE_SC4C`). OC-29 H (`lean`, with
+ * `sc4c`, `PHOTO_MODEL_COST_MODE=lean`): the zoom line asks for every nameable zoom in one turn (`LEAN_TEXT.zoomBatch`).
  */
 export function agentSystemPrompt(formaSpec: string, sizes: readonly { width: number; height: number }[], overviewEdge = 1024, sc2 = true, sc3 = false, revision = false, slots: readonly (string | null)[] = [],
-  sc4b = false, sc4c = false): string {
+  sc4b = false, sc4c = false, lean = false): string {
   // OC-20: a revision round (no measure tool, no first-build or check gate) keeps only the zoom, verify, size and symmetry lines.
   const first = sc3 && !revision;
   // OC-21c (`sc-3` only): a photo of the CLOSEUP slot is marked close-up in the list (the swatch rule points to it).
@@ -396,7 +452,7 @@ Work like a careful draughtsman:
    For every part measure its top width and its bottom width separately (front and side views) so tapers and flares are
    not lost, and trace each shaped edge point by point along its whole length.
    Write down the measurements (part sizes, profile points as distance-from-corner and height pairs, tapers, flares).${sc3 ? `
-   Give each zoom its part, and ask for all the zooms one part needs in one turn (up to 12).` : ''}${first ? ` Then call measure with the
+   ${lean ? LEAN_TEXT.zoomBatch : 'Give each zoom its part, and ask for all the zooms one part needs in one turn (up to 12).'}` : ''}${first ? ` Then call measure with the
    table (a scale per photo, every part's top and bottom width, height and z0 in two photos, each shaped edge's profile,
    ${sc4c ? MEASURE_LIST_SC4C : MEASURE_LIST_SC3}
    The first build is refused until the table is accepted and you have zoomed enough regions in at least three photos
@@ -416,7 +472,7 @@ Modelling rules
 - units("mm"); Z up; X = width (left-right seen from the front), Y = depth, the front faces -Y; origin = footprint centre on the
   floor. The whole product's bounding box must be exactly W x D x H: x in [-W/2, W/2], y in [-D/2, D/2], z in [0, H].
   All lengths are millimetres, never metres.
-${sc4b ? PARTS_RULE_SC4B : PARTS_RULE_SC3}
+${sc4c ? PARTS_RULE_SC4C : sc4b ? PARTS_RULE_SC4B : PARTS_RULE_SC3}
 - Materials with mat("name", color=(r,g,b), metallic=, roughness=): colours read from the photos (sRGB 0..1). Gloss lacquer or
   varnish: roughness <= 0.1; satin about 0.4. Parts of one material share the material name.${forma}
 - Only model what at least two photos show. Reflections, shadows and grain are not geometry: no invented grooves or lines.${sc3 ? `
@@ -604,6 +660,15 @@ const REVIEWER_JOINTS_SC4B = '\nJudge the JOINTS the product has, each in a phot
  * OC-27 `sc-4c` (§5.0c C, architect review item 7): the generic shape questions of every part against its row (the builder's
  * table carries each part's axis, crown and edge radii), and the pieces' joint lines of the clay renders. Product-neutral.
  */
+/**
+ * OC-29 B3/C (`sc-4c`): the reviewer's zoom rule with its number (`reviewerZoomsNeeded`: one per part, at most 8, a test holds
+ * them equal) and its turns (`AGENT_REVIEW_MAX_CALLS_SC4C`), up front: paid run 5e548f91's reviewer zoomed 6 regions for 7
+ * parts and was asked again; b608402b's second review took 6 calls of one or two zooms.
+ */
+export const REVIEWER_MAX_TURNS_SC4C = 4;
+const reviewerZoomRuleSc4c = (parts: number): string => `\nZoom at least ${Math.min(parts, 8)} region${Math.min(parts, 8) === 1 ? '' : 's'} before your final answer (one per part above), `
+  + `and ask for them together: up to 12 zooms fit in one turn. An answer after fewer zooms, or without a verdict for every part, is asked again. You have at most `
+  + `${REVIEWER_MAX_TURNS_SC4C} turns in all.`;
 const REVIEWER_SHAPE_SC4C = '\nJudge each part\'s SHAPE in a photo that shows it, against its row of the builder\'s measurements: is its axis straight or curved '
   + '(bent, leaning or splayed), are its faces flat or crowned (domed), are its edges sharp or rounded, and by about how much? A part the photos show '
   + 'soft or curved but built flat, sharp or straight differs, and so does one built rounder or more curved than the photos show; give the photo\'s shape in '
@@ -655,7 +720,7 @@ function reviewerPartsText(input: ReviewerParts, sc4b = false, sc4c = false): st
     + (input.table ? `\nThe builder's own measurements (check them; a part measured in one photo only is marked):\n${unmark(input.table)}` : '')
     + (input.code && input.code.length > 0 ? `\nDifferences measured in code through the model (thickness against the builder's table and plausible ranges; tapers and flares against the table's top and bottom widths; they are reported to the builder as differences; zoom to confirm or correct the measured value):\n- ${input.code.map(unmark).join('\n- ')}` : '')
     + (sc4b ? REVIEWER_JOINTS_SC4B : '')
-    + (sc4c ? REVIEWER_SHAPE_SC4C : '')
+    + (sc4c ? REVIEWER_SHAPE_SC4C + reviewerZoomRuleSc4c(input.parts.length) : '')
     + '\nFinal answer JSON only: {"parts":[{"part":"","verdict":"ok|differs","photos":"","evidence":"photo N, region"}],"missing":[],"invented":[],'
     + '"differences":[{"part":"","photos":"","evidence":"photo N, region","model":"","fix":""}]}; every "differs" verdict also has its entry in differences; '
     + 'empty lists if it matches.';
@@ -752,7 +817,8 @@ export const SC4B_TEXT = {
  * build against the table (`agent-form.ts`), reported, never refused. `TEXT`, `GATE_TEXT` and `SC4B_TEXT` stay as they are.
  */
 export const SC4C_TEXT = {
-  form: (lines: readonly string[]): string => `Shape against your table (measured through the model; reported, never refused):\n  - ${lines.slice(0, 12).join('\n  - ')}`,
+  // OC-27 §5.0f: a clear difference in a declared crown or rounded edge is no longer only reported (`formHeld`, below).
+  form: (lines: readonly string[]): string => `Shape against your table (measured through the model):\n  - ${lines.slice(0, 12).join('\n  - ')}`,
   formAxis: (part: string, offMm: number, z: number, toleranceMm: number): string =>
     `${part}: the build's centreline is ${mm(offMm)} mm from your axis at z ${mm(z)} (more than ${mm(toleranceMm)} mm)`,
   formCrown: (part: string, face: string, measuredMm: number, declaredMm: number): string => `${part}: its ${face} face rises ${mm(measuredMm)} mm at its middle; your crown_mm is ${mm(declaredMm)}`,
@@ -763,6 +829,59 @@ export const SC4C_TEXT = {
   formLimited: (part: string, what: string, builtMm: number, declaredMm: number): string =>
     `${part}: ${what} built as ${mm(builtMm)} mm, not your ${mm(declaredMm)} mm: the helper limits it for this block's size and its other radii`,
   formUnreadable: 'The build could not be read for its shape: nothing was measured.',
+  /**
+   * OC-27 §5.0f: the declared crowns and rounded edges the build clearly lacks (`formHeld`), under "Must be fixed before
+   * finish" on each build and in finish's refusal (once, within the gates' bounds, never near the round's end).
+   */
+  formHeld: (lines: readonly string[]): string => `declared crowns and rounded edges not built (measured through the model):\n  - ${lines.slice(0, 8).join('\n  - ')}\n`
+    + '  Build each with soft_block (crown, rounded edges) or bar (a rounded section), or a loft whose sections carry them where no helper fits its '
+    + 'outline; or correct its row with measure (update: true) if a zoom shows it flat or sharp.',
+  formHeldPart: (part: string, what: string, measuredMm: number, declaredMm: number): string => `${part}: ${what} ${mm(measuredMm)} mm, yours ${mm(declaredMm)} mm`,
+  /** OC-27 §5.0f (with `f2`): a swatch whose texture would repeat finer than its material's least is shown at the least. */
+  swatchRepeat: (material: string, repeatMm: number, minMm: number): string =>
+    `Note: the swatch of ${material} would repeat every ${mm(repeatMm)} mm; it is shown at ${mm(minMm)} mm, the least for its kind. If that is wrong, give the real width the region covers.`,
+} as const;
+
+/**
+ * OC-29 (`sc-4c`, spec OC-29 §3): the loop's lines of the cost rules (pinned in `AT_SC4C`), product-neutral. `SC4C_TEXT` and
+ * every older line set stay as they are.
+ */
+export const SC4C_COST_TEXT = {
+  /** A1: the conversation is never pruned; once a round, near the request's limits. */
+  contextNearlyFull: 'Conversation nearly full: finish with your best build now.',
+  /** C: one review a round, on a build that passed the loop's checks. */
+  checkPassing: 'Not checked: check reviews a passing build, and your last build does not pass the checks listed in its result. Fix them, build again, then check.',
+  /** C: told to the reviewer with the results before its last call (`AGENT_REVIEW_MAX_CALLS_SC4C`). */
+  reviewerLastTurn: 'Your next answer is your last turn: give the final JSON now.',
+  /** B2: after an accepted measure, while the first build is to come and it lacks zooms (`coverageGap`'s numbers). */
+  zoomStatus: (zooms: number, photos: readonly number[], minZooms: number, needPhotos: number): string => {
+    const more = Math.max(0, minZooms - zooms);
+    const fewPhotos = photos.length < needPhotos;
+    return `Zooms so far: ${zooms}, in ${photos.length === 0 ? 'no photo' : `photo${photos.length === 1 ? '' : 's'} ${[...photos].sort((a, b) => a - b).join(', ')}`}. `
+      + `The first build needs at least ${minZooms} zooms in at least ${needPhotos} different photos, asked for in earlier turns: zoom `
+      + `${more > 0 ? `${more} more` : ''}${more > 0 && fewPhotos ? ', ' : ''}${fewPhotos ? `in ${needPhotos - photos.length} more photo${needPhotos - photos.length === 1 ? '' : 's'}` : ''} `
+      + '(give each zoom its part) before you build.';
+  },
+} as const;
+
+/**
+ * OC-29 E and H (`PHOTO_MODEL_COST_MODE=lean`, `sc-4c`): the lean rules' texts. `seed` and `seedZoom` are the build phase's
+ * first message (`buildPhaseSeed`).
+ */
+export const LEAN_TEXT = {
+  /**
+   * H (architect review): in the system prompt in place of `sc-3`'s per-part zoom line (paid run 5e548f91 spent three Opus turns,
+   * 0.40 USD, on 11 zooms).
+   */
+  zoomBatch: 'Give each zoom its part. Ask for every zoom you can already name in one turn, for several parts at once (up to 12 a turn), rather than a few '
+    + 'at a time: each turn re-reads the whole conversation, so fewer turns cost less.',
+  /** H: the zoom tool's own line in place of `sc-3`'s per-part one (the tools are fixed for the round, so it is chosen at its start). */
+  zoomTool: 'Ask for every zoom you can already name in one turn, for several parts at once (up to 12).',
+  seedZoom: (part: string | null): string => (part === null ? 'Zoom:' : `Zoom for ${part}:`),
+  seed: (zooms: number, facts: string, table: string): string => 'This conversation is the build stage of this round. An earlier stage studied the photos above, zoomed '
+    + `into them and measured the product; ${zooms === 0 ? 'none' : zooms} of its zooms ${zooms === 1 ? 'is' : 'are'} above with ${zooms === 1 ? 'its part' : 'their parts'}, and its measurement table, accepted by the checks, `
+    + 'is below. Build from them with the build tool (its description lists the helpers); zoom again wherever you need to see more, then check '
+    + `and finish as the system prompt says.\n${facts}\nAccepted measurements (build every part to them):\n${table}\nBegin with the first build.`,
 } as const;
 
 /** Part A3: after an escalation that adds a check (the tool's own text never changes mid-round). */

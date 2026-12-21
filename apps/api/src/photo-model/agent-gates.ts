@@ -33,15 +33,17 @@ const photoList = (value: unknown, count: number): number[] => (Array.isArray(va
 // ------------------------------------------------------------------------------------------------------------- state
 
 /** The gates that refuse, each bounded, and all of them together bounded by `AGENT_GATE_TOTAL_REFUSALS` (architect review). */
-export const AGENT_GATE_NAMES = ['coverage', 'measure', 'units', 'checkFirst', 'verify', 'evidence', 'noSwatch', 'stability', 'stretch', 'colour', 'symmetry', 'taper', 'embedding', 'measureBuild'] as const;
+export const AGENT_GATE_NAMES = ['coverage', 'measure', 'units', 'checkFirst', 'verify', 'evidence', 'noSwatch', 'stability', 'stretch', 'colour', 'symmetry', 'taper', 'embedding', 'measureBuild', 'form'] as const;
 export type AgentGateName = (typeof AGENT_GATE_NAMES)[number];
 /**
  * How often each gate may refuse in a round; after that the tool use is let through and the gate is recorded as bypassed.
  * OC-27 `sc-4b` (review of step 2): `measureBuild`, a build sent in measure's turn, refuses once (the turn rule is taught; a
- * second such build runs, as before `sc-4b`).
+ * second such build runs, as before `sc-4b`). OC-27 §5.0f (`sc-4c`): `form`, a declared crown or rounded edge the build
+ * clearly lacks (`formHeld`), refuses `finish` once, within the total.
  */
 export const AGENT_GATE_MAX_REFUSALS: Readonly<Record<AgentGateName, number>> = {
   coverage: 2, measure: 3, units: 2, checkFirst: 2, verify: 2, evidence: 1, noSwatch: 1, stability: 1, stretch: 2, colour: 2, symmetry: 2, taper: 2, embedding: 2, measureBuild: 1,
+  form: 1,
 };
 /**
  * All gates together refuse at most this many times in a round (each refusal is a paid agent call). OC-21: 6 → 8 for the
@@ -102,6 +104,11 @@ export interface GateState {
   splitHinted: boolean;
   /** OC-22: the parts a finish call named as mirrored (`symmetric`, a revision's finish); held to the mirror check. */
   symmetric?: string[];
+  /**
+   * OC-29 B1 (`sc-4c`): the last table refused for its content (not its shape), newer than `table`: an `update: true` merges into
+   * it. An accepted table clears it.
+   */
+  draft?: MeasureTable;
 }
 
 export const emptyGates = (): GateState => ({ zooms: { n: 0, photos: [], parts: [] , after: 0 }, table: null, checkedBuild: null, claims: null, refusals: {}, bypassed: {}, splitHinted: false });
@@ -134,6 +141,8 @@ export function gateStateOf(value: unknown): GateState {
   if (value.splitHinted === true) state.splitHinted = true;
   const symmetric = namesOf(value.symmetric);
   if (symmetric.length > 0) state.symmetric = symmetric;
+  const draft = isRecord(value.draft) ? tableOf(value.draft) : null;
+  if (draft) state.draft = draft;
   return state;
 }
 
@@ -246,6 +255,12 @@ export function coverageGap(zooms: { n: number; photos: readonly number[] }, min
     + 'Zoom every visible part, and each shaped edge in two or three photos; give each zoom its part. Zooms asked for in the same turn as a build do not count: you have not seen them yet.';
 }
 
+/** OC-29 B2: what the first build still lacks, as numbers (`coverageGap`'s rule), or null when it has its zooms. */
+export function coverageNeeds(zooms: { n: number; photos: readonly number[] }, minZooms: number, photoCount: number): { zooms: number; photos: number[]; minZooms: number; needPhotos: number } | null {
+  const needPhotos = Math.min(3, photoCount);
+  return zooms.n >= minZooms && zooms.photos.length >= needPhotos ? null : { zooms: zooms.n, photos: [...zooms.photos], minZooms, needPhotos };
+}
+
 /**
  * C2 at finish: the parts none of whose evidence photos was zoomed with a label for that part (a merged part's members
  * count for it). Empty when every part has one.
@@ -282,6 +297,8 @@ export interface MeasureContext {
    * by key, so reading the same update against the table it already made gives the same table and answer.
    */
   previous?: MeasureTable | null;
+  /** OC-29 B1 (`sc-4c`): the last refused table (`GateState.draft`); when given, an update merges into it instead of `previous`. */
+  draft?: MeasureTable | null;
 }
 const MEASURE_SCALE_TOLERANCE = 0.05;
 const MEASURE_MAX_PARTS = 64;
@@ -293,7 +310,9 @@ const tolerance = (value: number, ratio: number): number => Math.max(10, ratio *
 
 /** OC-27 `sc-4c`: the answers of the update form and of the shape values (texts of `measure`'s answer). */
 export const MEASURE_SC4C_TEXT = {
-  updateNone: 'update: true changes an accepted table, and there is none yet: send the whole table (scales, parts, profiles, thickness) without update.',
+  updateNone: 'update: true changes your last table, and there is none yet: send the whole table (scales, parts, profiles, thickness) without update.',
+  /** OC-29 B1: a table refused for its content is kept as the draft an update merges into. */
+  kept: 'Your table is kept: to fix these, send measure with update: true and only the rows or lists that change; the rest stays as you gave it.',
   updateLists: 'with update: true, each of scales, parts, profiles and thickness you give is a list (leave out the ones that do not change).',
   updated: (names: readonly string[]): string => `Update merged (${names.length > 0 ? names.slice(0, 24).join(', ') : 'nothing changed'}); the whole table was checked again. `,
   dropped: (lines: readonly string[]): string => `\nShape values not read (left out; the rest of the table stands):\n- ${lines.slice(0, 16).join('\n- ')}`,
@@ -305,7 +324,7 @@ export const MEASURE_SC4C_TEXT = {
  * alone (OC-27 `sc-4c`: and, for an update, the accepted table it merges into), so the loop can recompute the same text when
  * it commits the turn later (after a build or a check).
  */
-export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table: MeasureTable | null; text: string } {
+export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table: MeasureTable | null; text: string; draft?: MeasureTable } {
   const errors: string[] = [];
   // OC-27 `sc-4c`: shape values that do not read, each left out with a line (never a refusal).
   const shapeDropped: string[] = [];
@@ -313,7 +332,8 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
   const no = (text: string) => ({ table: null, text: `Measurements not accepted:\n- ${text}` });
   // OC-27 `sc-4c` (item 4): `update: true` merges into the accepted table; each list is optional then.
   const update = ctx.shape === true && isRecord(input) && input.update === true;
-  const previous = update ? ctx.previous ?? null : null;
+  // OC-29 B1 (`sc-4c`): the last refused table is newer than the accepted one (accepting clears it), so an update merges into it.
+  const previous = update ? ctx.draft ?? ctx.previous ?? null : null;
   if (update && !previous) return no(MEASURE_SC4C_TEXT.updateNone);
   if (update && [input.scales, input.parts, input.profiles, input.thickness].some((list) => list !== undefined && !Array.isArray(list))) return no(MEASURE_SC4C_TEXT.updateLists);
   if (!isRecord(input) || (!update && (!Array.isArray(input.scales) || !Array.isArray(input.parts)))) return no('measure needs scales and parts (and profiles, which may be empty).');
@@ -482,17 +502,30 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
         + 'your reading of the perspective is wrong; measure again in a straight-on photo. Never scale one axis to fit');
     }
   }
-  if (errors.length > 0) return { table: null, text: answer(`Measurements not accepted:\n- ${errors.slice(0, 24).join('\n- ')}`) };
+  if (errors.length > 0) {
+    const refused = answer(`Measurements not accepted:\n- ${errors.slice(0, 24).join('\n- ')}`);
+    // OC-29 B1 (`sc-4c`): the refused table (merged, for an update) is kept as the draft the next update merges into.
+    if (!ctx.shape || parts.length === 0) return { table: null, text: refused };
+    return { table: null, text: `${refused}\n${MEASURE_SC4C_TEXT.kept}`, draft: { scales, parts, profiles, thickness } };
+  }
   const single = parts.filter((part) => part.single).map((part) => part.part);
-  const tapered = parts.filter((part) => part.taper && part.taper !== 'none').map((part) => `${part.part} ${part.taper}`);
-  const mirrored = [...new Set(profiles.flatMap((profile) => (profile.symmetric && profile.part ? [profile.part] : [])))];
   return {
     table: { scales, parts, profiles, thickness },
     text: answer(`${previous ? MEASURE_SC4C_TEXT.updated(changed) : ''}Measurements accepted: ${parts.length} parts, ${scales.length} scales, ${profiles.length} profiles, ${thickness.length} thicknesses${single.length > 0 ? ` (single-photo: ${single.join(', ')})` : ''}. `
       + 'Build to them; every build is compared with this table.'
-      + (mirrored.length > 0 ? ` Mirror-symmetric (one half measured; mirror it in Python, every build is checked): ${mirrored.join(', ')}.` : '')
-      + (tapered.length > 0 ? ` Tapered (build its sides sloped from its top to its bottom width; every build is checked): ${tapered.slice(0, 16).join(', ')}.` : '')),
+      + acceptedObligations({ parts, profiles })),
   };
+}
+
+/**
+ * What an accepted table asks of every build, as its acceptance says it (OC-22 mirror symmetry, OC-23 tapers): each sentence
+ * starts with a space; nothing when the table asks neither. OC-29 E: the build phase's seed carries the same sentences.
+ */
+export function acceptedObligations(table: Pick<MeasureTable, 'parts' | 'profiles'>): string {
+  const tapered = table.parts.filter((part) => part.taper && part.taper !== 'none').map((part) => `${part.part} ${part.taper}`);
+  const mirrored = [...new Set(table.profiles.flatMap((profile) => (profile.symmetric && profile.part ? [profile.part] : [])))];
+  return (mirrored.length > 0 ? ` Mirror-symmetric (one half measured; mirror it in Python, every build is checked): ${mirrored.join(', ')}.` : '')
+    + (tapered.length > 0 ? ` Tapered (build its sides sloped from its top to its bottom width; every build is checked): ${tapered.slice(0, 16).join(', ')}.` : '');
 }
 
 /** C3 after a build: the table rows the build does not follow (z-range off by more than max(10 mm, 10 %)), or names that are not parts. */
@@ -514,6 +547,25 @@ export function measureDeltas(table: MeasureTable, report: Pick<PhotoModelSculpt
     if (off.length > 0) lines.push(`${row.part} ${off.join(' and ')} mm`);
   }
   return lines;
+}
+
+/**
+ * OC-29 E (lean, architect review B): the accepted table as the build phase's first message carries it, so the new
+ * conversation builds from all of it: the part rows and thicknesses (`tableText`), the scales, each profile with its part,
+ * height and traced points ([along_mm, depth_mm], as measure takes them), and what acceptance asked of every build
+ * (`acceptedObligations`). `tableText` itself stays the reviewer's.
+ */
+export function seedTableText(table: MeasureTable): string {
+  const profile = (row: MeasureProfile): string => `- ${row.edge}${row.part ? ` (part ${row.part})` : ''}${row.symmetric ? ', mirror-symmetric: the points trace one half, from the edge\'s end (along 0) to its centre' : ''}`
+    + `${row.zMm !== undefined ? `, traced at z ${mm(row.zMm)} mm` : ''}; photos ${row.photos.join(', ') || 'none'}; `
+    + (row.pointsMm && row.pointsMm.length > 0 ? `points [along_mm, depth_mm]: ${row.pointsMm.map(([along, depth]) => `[${mm(along)}, ${mm(depth)}]`).join(' ')}` : `${row.points} points (not kept)`);
+  const obligations = acceptedObligations(table).trim();
+  return [
+    tableText(table),
+    ...(table.scales.length > 0 ? ['Scales:', ...table.scales.map((row) => `- photo ${row.photo}: ${row.known} over ${mm(row.px)} px, ${row.mmPerPx} mm per px`)] : []),
+    ...(table.profiles.length > 0 ? ['Profiles:', ...table.profiles.map(profile)] : []),
+    ...(obligations === '' ? [] : [obligations]),
+  ].join('\n');
 }
 
 /** The table as the reviewer reads it (C7.2). */

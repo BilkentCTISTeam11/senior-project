@@ -5,7 +5,9 @@ import { detailedWorkOf } from './agent-loop';
 import { AI_CONVERSE_LIMITS, AI_LEASE_SCOPES } from '../ai/ai.types';
 import {
   AGENT_CLASSIFIER_MAX_PHOTOS, AGENT_CLASSIFIER_MAX_TOKENS, AGENT_CLASSIFIER_SCHEMA, AGENT_COMPLEX_LONG_CALL, AGENT_ESCALATED_TIER, AGENT_REVISE_CAPS, AGENT_TIERS, classificationOf, classifierAnswerOf, classifierPhotos,
-  classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, reviewDifferences, reviewerTierOf, shortCallOf, tierFromClassifier, type EscalationInput,
+  buildFailureKind, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, reviewDifferences, reviewerTierOf, shortCallOf, tierFromClassifier, type EscalationInput,
+  AGENT_BUILD_PHASE_MODEL, AGENT_ESCALATE_DIFFERENCES_LEAN, buildPhaseTier, leanReviewEscalates, reviewStructural,
+  AGENT_ESCALATE_BUILD_PHASE_DIFFERENCES, AGENT_LEAN_REREVIEW_DIFFERENCES, AGENT_LEAN_REVIEWER_MODEL, leanAgentTier, leanReviewerTier,
 } from './agent-tier';
 import { PHOTO_MODEL_ROUND_CALLS_MAX } from './run-state';
 import { PHOTO_MODEL_ROW_LEASE_SECONDS } from './run-store';
@@ -163,6 +165,108 @@ describe('OC-17 part A3: escalation', () => {
     expect(escalationTrigger({ ...base, spentMicroUsd: null, roundCalls: 24 })).toBe('CALLS');
   });
 
+  it('OC-29 A2 (sc-4c): two failures escalate only when their kinds differ; only three or more differences escalate (one review a round); BUDGET and CALLS as before', () => {
+    const sc4c = { ...base, sc4c: true, current: { ...AGENT_TIERS.MODERATE, checks: 1 } };
+    const kinds = (...entries: { status: string; errorClass?: string }[]) => ({ builds: entries.map((entry) => entry.status), kinds: entries.map(buildFailureKind) });
+    const strict = { status: 'STRICT_FAILED', errorClass: 'NON_MANIFOLD' };
+    // The recorded sehpa (b608402b): two non-manifold cuts in a row; and two Python errors (both class OTHER).
+    expect(escalationTrigger({ ...sc4c, ...kinds(strict, strict) })).toBeNull();
+    expect(escalationTrigger({ ...sc4c, ...kinds({ status: 'PYTHON_FAILED', errorClass: 'OTHER' }, { status: 'PYTHON_FAILED', errorClass: 'OTHER' }) })).toBeNull();
+    expect(escalationTrigger({ ...sc4c, ...kinds(strict, strict, strict, strict) })).toBeNull();
+    // Different kinds: the class, or the status with the same class.
+    expect(escalationTrigger({ ...sc4c, ...kinds({ status: 'PYTHON_FAILED', errorClass: 'OTHER' }, strict) })).toBe('BUILD_FAILURES');
+    expect(escalationTrigger({ ...sc4c, ...kinds({ status: 'EVAL_FAILED', errorClass: 'OTHER' }, { status: 'PYTHON_FAILED', errorClass: 'OTHER' }) })).toBe('BUILD_FAILURES');
+    expect(escalationTrigger({ ...sc4c, ...kinds(strict, { status: 'BUILT' }) })).toBeNull();
+    // Without the kinds nothing escalates on builds (never guessed).
+    expect(escalationTrigger({ ...sc4c, builds: ['EVAL_FAILED', 'PYTHON_FAILED'] })).toBeNull();
+    // One review: two differences at it do not escalate, three do (the sehpa's review listed three).
+    expect(escalationTrigger({ ...sc4c, check: { j: 1, differences: 2 } })).toBeNull();
+    expect(escalationTrigger({ ...sc4c, check: { j: 1, differences: 3 } })).toBe('REVIEW_DIFFERENCES');
+    expect(escalationTrigger({ ...sc4c, spentMicroUsd: 900_000n })).toBe('BUDGET');
+    expect(escalationTrigger({ ...sc4c, roundCalls: 24 })).toBe('CALLS');
+    expect(buildFailureKind({ status: 'BUILT' })).toBeNull();
+    expect(buildFailureKind({ status: 'TIMED_OUT' })).toBeNull();
+    expect(buildFailureKind({ status: 'PYTHON_FAILED' })).toBe('PYTHON_FAILED:OTHER');
+  });
+
+  it('OC-29 (lean): one review escalates at four differences when the answer does not say which are structural; at three with one structural when it does', () => {
+    const lean = { ...base, sc4c: true, lean: true, current: { ...AGENT_TIERS.MODERATE, checks: 1 } };
+    // The recorded sehpa's one review (b608402b): three differences, no kind per difference: no escalation now; four escalate.
+    expect(escalationTrigger({ ...lean, check: { j: 1, differences: 3 } })).toBeNull();
+    expect(escalationTrigger({ ...lean, check: { j: 1, differences: 3, structural: null } })).toBeNull();
+    expect(escalationTrigger({ ...lean, check: { j: 1, differences: AGENT_ESCALATE_DIFFERENCES_LEAN } })).toBe('REVIEW_DIFFERENCES');
+    // An answer that names each difference's aspect: three with one structural escalate; three of colour and texture do not.
+    expect(escalationTrigger({ ...lean, check: { j: 1, differences: 3, structural: 1 } })).toBe('REVIEW_DIFFERENCES');
+    expect(escalationTrigger({ ...lean, check: { j: 1, differences: 5, structural: 0 } })).toBeNull();
+    expect(escalationTrigger({ ...lean, check: { j: 1, differences: 2, structural: 2 } })).toBeNull();
+    expect(leanReviewEscalates(4, null)).toBe(true);
+    // The build rules are sc-4c's (A2), and without `lean` the standard three still escalate.
+    expect(escalationTrigger({ ...lean, builds: ['STRICT_FAILED', 'STRICT_FAILED'], kinds: ['STRICT_FAILED:NON_MANIFOLD', 'STRICT_FAILED:NON_MANIFOLD'] })).toBeNull();
+    expect(escalationTrigger({ ...lean, lean: undefined, check: { j: 1, differences: 3 } })).toBe('REVIEW_DIFFERENCES');
+    // The reviewer's answer today names no aspect (null); an answer that does is counted, missing and invented parts as structural.
+    expect(reviewStructural('{"differences":[{"part":"top","fix":"x"}],"missing":[],"invented":[]}')).toBeNull();
+    expect(reviewStructural('{"differences":[{"part":"top","aspect":"Colour"},{"part":"legs","aspect":"texture"}],"missing":["shelf"]}')).toBe(1);
+    expect(reviewStructural('{"differences":[{"part":"top","aspect":"shape"},{"part":"legs","aspect":"joint"}]}')).toBe(2);
+    expect(reviewStructural('no json')).toBeNull();
+  });
+
+  it('OC-29 E (lean): a COMPLEX build phase runs on Sonnet with COMPLEX\'s caps; it escalates as MODERATE does, back to Opus on COMPLEX\'s own row', () => {
+    expect(buildPhaseTier(AGENT_TIERS.COMPLEX)).toEqual({ ...AGENT_TIERS.COMPLEX, model: AGENT_BUILD_PHASE_MODEL });
+    expect(AGENT_BUILD_PHASE_MODEL).toBe('claude-sonnet-5-5');
+    expect(buildPhaseTier(AGENT_TIERS.COMPLEX).reviewerModel).toBe('claude-opus-5-5');
+    const phase = { ...base, tier: 'COMPLEX' as const, current: AGENT_TIERS.COMPLEX, sc4c: true, lean: true, buildPhase: true };
+    const kinds = (...entries: string[]) => ({ builds: entries.map((entry) => entry.split(':')[0]!), kinds: entries });
+    expect(escalationTrigger({ ...phase, ...kinds('STRICT_FAILED:NON_MANIFOLD', 'PYTHON_FAILED:OTHER') })).toBe('BUILD_FAILURES');
+    expect(escalationTrigger({ ...phase, ...kinds('STRICT_FAILED:NON_MANIFOLD', 'STRICT_FAILED:NON_MANIFOLD') })).toBeNull();
+    expect(escalationTrigger({ ...phase, check: { j: 1, differences: 4 } })).toBe('REVIEW_DIFFERENCES');
+    // Architect review C: the build phase goes back to Opus at two differences of its one review (a MODERATE round keeps four).
+    expect(AGENT_ESCALATE_BUILD_PHASE_DIFFERENCES).toBe(2);
+    expect(escalationTrigger({ ...phase, check: { j: 1, differences: 2 } })).toBe('REVIEW_DIFFERENCES');
+    expect(escalationTrigger({ ...phase, check: { j: 1, differences: 1 } })).toBeNull();
+    expect(escalationTrigger({ ...phase, tier: 'MODERATE', current: { ...AGENT_TIERS.MODERATE, checks: 1 }, buildPhase: undefined, check: { j: 1, differences: 2 } })).toBeNull();
+    expect(escalationTrigger({ ...phase, spentMicroUsd: 2_250_000n })).toBe('BUDGET');
+    // Outside the build phase a COMPLEX round never escalates.
+    expect(escalationTrigger({ ...phase, buildPhase: undefined, ...kinds('STRICT_FAILED:NON_MANIFOLD', 'PYTHON_FAILED:OTHER') })).toBeNull();
+    // Escalated from COMPLEX: COMPLEX's row (Opus high, 3.00 USD, 40 calls, its long calls), not the escalated MODERATE row.
+    const escalation = { from: 'COMPLEX' as const, to: 'OPUS_HIGH' as const, trigger: 'BUILD_FAILURES' as const, roundCalls: 6 };
+    expect(effectiveTier({ tier: 'COMPLEX', escalation }, { oneReview: true })).toEqual({ ...AGENT_TIERS.COMPLEX, checks: 1 });
+    expect(effectiveTier({ tier: 'COMPLEX', escalation, longCalls: true })).toMatchObject({ model: 'claude-opus-5-5', maxTokens: 20_000, budgetMicroUsd: 3_000_000n, callCap: 40 });
+    expect(effectiveTier({ tier: 'MODERATE', escalation: { ...escalation, from: 'MODERATE' } })).toBe(AGENT_ESCALATED_TIER);
+  });
+
+  it('OC-29 (lean, architect review A, owner decisions 1 and 2): one fixed effort per conversation; Sonnet reviews SIMPLE and MODERATE, Opus COMPLEX', () => {
+    const complex = effectiveTier({ tier: 'COMPLEX' }, { oneReview: true })!;
+    const moderate = effectiveTier({ tier: 'MODERATE' }, { oneReview: true })!;
+    // The agent: a COMPLEX round's Opus seeing and measuring at medium (decision 1), its Sonnet build phase at medium, a MODERATE
+    // round's Sonnet conversation at medium; the caps, budget and reviewer of the row unchanged.
+    expect(leanAgentTier(complex, {})).toEqual({ ...complex, effort: 'medium' });
+    expect(leanAgentTier(complex, { buildPhase: { from: {} } })).toEqual({ ...complex, model: 'claude-sonnet-5-5', effort: 'medium' });
+    expect(leanAgentTier(moderate, {})).toEqual({ ...moderate, effort: 'medium' });
+    // After an escalation (a model switch, which rebuilds the cache anyway): the escalated row as it is, Opus high.
+    const fromComplex = { from: 'COMPLEX' as const, to: 'OPUS_HIGH' as const, trigger: 'REFUSAL' as const, roundCalls: 9 };
+    const escalatedComplex = effectiveTier({ tier: 'COMPLEX', escalation: fromComplex }, { oneReview: true })!;
+    expect(leanAgentTier(escalatedComplex, { escalation: fromComplex, buildPhase: { from: {} } })).toEqual(escalatedComplex);
+    expect(escalatedComplex).toMatchObject({ model: 'claude-opus-5-5', effort: 'high' });
+    const fromModerate = { ...fromComplex, from: 'MODERATE' as const, trigger: 'BUILD_FAILURES' as const };
+    expect(leanAgentTier(AGENT_ESCALATED_TIER, { escalation: fromModerate })).toBe(AGENT_ESCALATED_TIER);
+    // A precision revision keeps the owner's Opus high (OC-22), its reviewer too.
+    const precision = { precision: ['simetrik'] };
+    const precise = effectiveTier({ tier: 'MODERATE', revision: precision })!;
+    expect(leanAgentTier(precise, { revision: precision })).toEqual(precise);
+    expect(leanReviewerTier(precise, { tier: 'MODERATE', revision: precision })).toEqual(reviewerTierOf(precise));
+    // The reviewer: Sonnet medium for SIMPLE and MODERATE (decision 2), Opus medium for COMPLEX (its build phase too), for an
+    // escalated round, and for the Opus review after a Sonnet one.
+    expect(AGENT_LEAN_REVIEWER_MODEL).toBe('claude-sonnet-5-5');
+    expect(leanReviewerTier(moderate, { tier: 'MODERATE' })).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'medium', callCap: moderate.callCap });
+    expect(leanReviewerTier(AGENT_TIERS.SIMPLE, { tier: 'SIMPLE' })).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'medium' });
+    expect(leanReviewerTier(moderate, { tier: 'MODERATE' }, true)).toMatchObject({ model: 'claude-opus-5-5', effort: 'medium' });
+    expect(leanReviewerTier(leanAgentTier(complex, { buildPhase: {} }), { tier: 'COMPLEX' })).toMatchObject({ model: 'claude-opus-5-5', effort: 'medium' });
+    expect(leanReviewerTier(AGENT_ESCALATED_TIER, { tier: 'MODERATE', escalation: fromModerate })).toMatchObject({ model: 'claude-opus-5-5', effort: 'medium' });
+    expect(AGENT_LEAN_REREVIEW_DIFFERENCES).toBe(3);
+    // REFUSAL is a trigger a stored round reads back (an escalation dropped on reload would send it back to Sonnet).
+    expect(escalationOf(fromComplex)).toEqual(fromComplex);
+  });
+
   it('with a passing build the budget and the call rules do not escalate (the agent is told to finish instead)', () => {
     expect(escalationTrigger({ ...base, hasPassingBuild: true, spentMicroUsd: 1_000_000n, roundCalls: 30 })).toBeNull();
     expect(escalationTrigger({ ...base, hasPassingBuild: true, check: { j: 1, differences: 4 } })).toBe('REVIEW_DIFFERENCES');
@@ -206,5 +310,23 @@ describe('OC-17 part A3: escalation', () => {
       expect(effectiveTier(read)).toBe(AGENT_TIERS.COMPLEX);
     }
     expect(effectiveTier(detailedWorkOf({ ...work, longCalls: true })!)).toMatchObject({ maxTokens: 20_000, timeoutMs: 300_000 });
+  });
+
+  it('OC-29 E: the lean flags and the build phase survive every step; a build phase whose Opus conversation does not read is not guessed at', () => {
+    const work = {
+      engine: 'DETAILED', photoPlan: { photos: [0], edge: 1024, shas: ['a'.repeat(64)] }, roundStartedAt: new Date(0).toISOString(), size: { width: 1, depth: 1, height: 1 },
+      tier: 'COMPLEX', seq: 9, transcriptSha: 'b'.repeat(64), after: { callId: '00000000-0000-4000-8000-000000000000' },
+    };
+    const from = { seq: 8, transcriptSha: 'c'.repeat(64), after: { toolUseId: 'toolu_01', writer: '00000000-0000-4000-8000-000000000001' } };
+    expect(detailedWorkOf({ ...work, lean: true, buildPhase: { from } })).toMatchObject({ lean: true, buildPhase: { from } });
+    // Architect review D: the Opus conversation's last prompt is kept with it (a value that does not read is left out).
+    expect(detailedWorkOf({ ...work, lean: true, buildPhase: { from: { ...from, promptTokens: 61_000 } } })!.buildPhase).toEqual({ from: { ...from, promptTokens: 61_000 } });
+    expect(detailedWorkOf({ ...work, lean: true, buildPhase: { from: { ...from, promptTokens: -1 } } })!.buildPhase).toEqual({ from });
+    expect(detailedWorkOf({ ...work, lean: true, buildPhaseOff: true })).toMatchObject({ buildPhaseOff: true });
+    // The per-message effort's flag of the first lean version is no longer read.
+    const plain = detailedWorkOf({ ...work, lean: 'yes', effortsOff: true, buildPhaseOff: 'no' })!;
+    for (const key of ['lean', 'effortsOff', 'buildPhase', 'buildPhaseOff']) expect(plain).not.toHaveProperty(key);
+    expect(detailedWorkOf({ ...work, buildPhase: { from: { ...from, transcriptSha: 'x' } } })).toBeNull();
+    expect(detailedWorkOf({ ...work, buildPhase: {} })).toBeNull();
   });
 });

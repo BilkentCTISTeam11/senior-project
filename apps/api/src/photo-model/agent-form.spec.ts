@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { axisCheck, cornerRadius, crownCheck, edgeCheck, flatAreaShare, formChecks, formLines, helperNotes, HELPER_NOTES_MAX, sliceAlong, type PartForm } from './agent-form';
+import { axisCheck, cornerRadius, crownCheck, edgeCheck, flatAreaShare, formChecks, formHeld, formLines, FORM_HELD_MIN_CROWN_MM, FORM_HELD_MIN_EDGE_MM, helperNotes, HELPER_NOTES_MAX, sliceAlong, type PartForm } from './agent-form';
 import { SC4C_TEXT } from './agent-prompts';
 import type { PartMesh } from './agent-thickness';
 import type { Point3 } from './agent-shape';
@@ -297,5 +297,46 @@ describe('OC-27 sc-4c C: the agent\'s lines', () => {
     const lines = formLines(many);
     expect(lines).toHaveLength(12);
     expect(lines[11]).toBe(SC4C_TEXT.formOk(14));
+  });
+});
+
+
+describe('OC-27 §5.0f: the declared curvature finish refuses once (formHeld)', () => {
+  const check = (over: Record<string, unknown>) => ({ check: 'edge', edge: 'front', declaredMm: 10, measuredMm: 0, toleranceMm: 3, ok: false, ...over }) as PartForm['checks'][number];
+  // Paid run 5e548f91's final build, as its build log recorded it.
+  const paid: PartForm[] = [
+    { part: 'shell_rim', mesh: 'shell_rim', flatShare: 0, checks: [check({ check: 'crown', edge: undefined, face: 'top', declaredMm: 0, measuredMm: null, ok: null }), check({ edge: 'top', declaredMm: 40, measuredMm: null, toleranceMm: 12, ok: null })] },
+    { part: 'seat', mesh: 'seat', flatShare: 0.75, checks: [
+      check({ check: 'crown', edge: undefined, face: 'top', declaredMm: 10, measuredMm: 0 }), check({ edge: 'front', declaredMm: 25, measuredMm: 25.1, toleranceMm: 7.5, ok: true }),
+      check({ edge: 'sides', declaredMm: 10, measuredMm: 21.9 }),
+    ] },
+    { part: 'front_post_left', mesh: 'front_post_left', flatShare: 0.42, checks: [check({ check: 'axis', edge: undefined, declaredMm: null, measuredMm: 4.9, toleranceMm: 5, ok: true, z: 53.6 }), check({ edge: 'sides', declaredMm: 3, measuredMm: 0, ok: true })] },
+  ];
+
+  it('a crown of 5 mm or more, or an edge radius of 8 mm or more, read outside its tolerance; never a value not read, a small one, an axis or a match', () => {
+    expect([FORM_HELD_MIN_CROWN_MM, FORM_HELD_MIN_EDGE_MM]).toEqual([5, 8]);
+    expect(formHeld(paid)).toEqual([
+      { part: 'seat', what: 'crown (top)', measuredMm: 0, declaredMm: 10 },
+      { part: 'seat', what: 'sides edge radius', measuredMm: 21.9, declaredMm: 10 },
+    ]);
+    const one = (over: Record<string, unknown>): number => formHeld([{ part: 'p', mesh: 'p', flatShare: null, checks: [check(over)] }]).length;
+    expect(one({ check: 'crown', edge: undefined, face: 'top', declaredMm: 5 })).toBe(1);
+    expect(one({ check: 'crown', edge: undefined, face: 'top', declaredMm: 4.9 })).toBe(0);
+    expect(one({ declaredMm: 8 })).toBe(1);
+    expect(one({ declaredMm: 7.9 })).toBe(0);
+    expect(one({ ok: null, measuredMm: null })).toBe(0);
+    expect(one({ ok: true })).toBe(0);
+    expect(one({ check: 'axis', edge: undefined, declaredMm: null, measuredMm: 40 })).toBe(0);
+    // A value a helper limited and the build matches is ok (withHelper): never held.
+    expect(one({ declaredMm: 30, helperMm: 10, measuredMm: 10, ok: true })).toBe(0);
+  });
+
+  it('reads a stored build entry defensively; formLines(held) leaves the held ones out (they are listed as must-fix)', () => {
+    for (const junk of [undefined, null, 'x', [null], [{ part: 3 }], [{ part: 'p', checks: 'x' }], [{ part: 'p', checks: [null, { check: 'edge', ok: false, declaredMm: '9', measuredMm: 0 }] }]]) expect(formHeld(junk)).toEqual([]);
+    expect(formLines(paid)).toContain(SC4C_TEXT.formCrown('seat', 'top', 0, 10));
+    const lines = formLines(paid, true);
+    expect(lines).not.toContain(SC4C_TEXT.formCrown('seat', 'top', 0, 10));
+    expect(lines).not.toContain(SC4C_TEXT.formEdge('seat', 'sides', 21.9, 10));
+    expect(lines).toEqual([SC4C_TEXT.formNotRead('shell_rim', 'crown (top)'), SC4C_TEXT.formNotRead('shell_rim', 'top edge radius'), SC4C_TEXT.formOk(3)]);
   });
 });

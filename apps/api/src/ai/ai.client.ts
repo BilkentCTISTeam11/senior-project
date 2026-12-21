@@ -860,7 +860,7 @@ export class AiClient {
    *    `max_tokens` is AI_MAX_TOKENS and `refusal` AI_REFUSAL, both booked; any other stop reason, an unknown block type or
    *    a tool the request did not offer is AI_INVALID_OUTPUT, booked too.
    * The wire body is F0's: `system` with one cache breakpoint, `tools`, `messages`, `max_tokens` and `output_config.effort`;
-   * no `thinking`, no `tool_choice`, no fallback model.
+   * no `thinking`, no fallback model, and `tool_choice` only as `none` when the call asks for it (OC-29 F).
    */
   async converse(request: AiConverseRequest): Promise<AiConverseResult> {
     const parsed = parseConverseRequest(request);
@@ -925,12 +925,15 @@ export class AiClient {
     const tools = input.tools.map((tool) => ({ name: tool.name, description: tool.description, input_schema: tool.input_schema as Anthropic.Tool.InputSchema }));
     const messages = converseWireMessages(input.messages, cache_control) as Anthropic.MessageParam[];
     const output_config = { effort: input.effort };
+    // OC-29 F: only a call that asks for it sends `tool_choice` (count and message alike); every other request is as before.
+    const tool_choice = input.toolChoice === 'none' ? { tool_choice: { type: 'none' as const } } : {};
     let countedInputTokens: number;
     try {
       const count = await this.bounded(signal, Math.min(endAt, Date.now() + CAPTURE_COUNT_MS), CAPTURE_COUNT_MS,
-        (options) => sdk.messages.countTokens({ model, system, tools, messages, output_config }, options));
+        (options) => sdk.messages.countTokens({ model, system, tools, messages, output_config, ...tool_choice }, options));
       if (!Number.isSafeInteger(count.input_tokens) || count.input_tokens < 0) throw new AiError('AI_PROVIDER_ERROR');
-      if (count.input_tokens > AI_CONVERSE_LIMITS.maxPromptTokens) throw new AiError('AI_INPUT_TOO_LARGE');
+      // OC-29 A1: the call's own limit when it gives one (at most the ceiling, checked with the request's shape).
+      if (count.input_tokens > (input.maxPromptTokens ?? AI_CONVERSE_LIMITS.maxPromptTokens)) throw new AiError('AI_INPUT_TOO_LARGE');
       countedInputTokens = count.input_tokens;
       await afterCount(countedInputTokens);
     } catch (error) {
@@ -947,7 +950,7 @@ export class AiClient {
     try {
       // `.finalMessage()` in the same expression as `.stream()`, and `bounded` owning the deadline: see `dispatch`.
       response = await this.bounded(signal, endAt, Number.POSITIVE_INFINITY, (options) => sdk.messages.stream({
-        model, system, tools, messages, max_tokens: input.maxTokens, output_config,
+        model, system, tools, messages, max_tokens: input.maxTokens, output_config, ...tool_choice,
       }, options).finalMessage());
     } catch (error) {
       const mapped = this.mapError(error, signal, true);
@@ -1083,6 +1086,8 @@ const converseEnvelopeSchema = z.object({
   leaseScope: z.literal('build'),
   model: z.enum(AI_CONVERSE_MODELS).optional(),
   cacheTtl: z.enum(AI_CONVERSE_CACHE_TTLS).optional(),
+  maxPromptTokens: z.number().int().positive().max(AI_CONVERSE_LIMITS.maxPromptTokensCeiling).optional(),
+  toolChoice: z.literal('none').optional(),
 });
 
 type ConverseInput = Omit<z.infer<typeof converseEnvelopeSchema>, 'cacheTtl'> & {

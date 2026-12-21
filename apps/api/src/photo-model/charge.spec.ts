@@ -5,7 +5,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { MemoryCharge } from './__fixtures__/memory-charge';
 import {
-  NoCharge, PHOTO_MODEL_CHARGE, PHOTO_MODEL_CREDIT_COST, photoModelChargeKey, photoModelRoundCost, PhotoModelCreditsExhausted, type PhotoModelCharge,
+  NoCharge, PHOTO_MODEL_CHARGE, PHOTO_MODEL_CREDIT_COST, PHOTO_MODEL_DETAILED_TIER_CREDITS, photoModelChargeKey, photoModelRoundCost, PhotoModelCreditsExhausted, photoModelTierDifference, type PhotoModelCharge,
 } from './charge';
 import { PhotoModelModule } from './photo-model.module';
 import { PhotoModelRoundStore, type RoundRequest } from './round-store';
@@ -64,6 +64,20 @@ describe('OC-17 B4: what a round costs', () => {
   it('the idempotency key is pm-<runId>-<roundId>, within main\'s 200 characters', () => {
     expect(photoModelChargeKey(RUN, VERSION)).toBe(`pm-${RUN}-${VERSION}`);
     expect(photoModelChargeKey(RUN, VERSION).length).toBeLessThanOrEqual(200);
+  });
+});
+
+describe('OC-29 decision 3: a DETAILED first round priced by its product class (the shape; the amounts are the owner\'s)', () => {
+  it('one price per class, each today\'s DETAILED 20 until the owner sets them, so no round is charged differently yet', () => {
+    expect(Object.keys(PHOTO_MODEL_DETAILED_TIER_CREDITS).sort()).toEqual(['COMPLEX', 'MODERATE', 'SIMPLE']);
+    expect(Object.values(PHOTO_MODEL_DETAILED_TIER_CREDITS).every((credits) => credits === PHOTO_MODEL_CREDIT_COST.DETAILED)).toBe(true);
+    for (const tier of ['SIMPLE', 'MODERATE', 'COMPLEX'] as const) expect(photoModelTierDifference(tier)).toBeNull();
+  });
+
+  it('the difference against what the start charged: more owed, some owed back, or none', () => {
+    expect(photoModelTierDifference('COMPLEX', 10)).toEqual({ more: 10 });
+    expect(photoModelTierDifference('SIMPLE', 30)).toEqual({ back: 10 });
+    expect(photoModelTierDifference('MODERATE', 20)).toBeNull();
   });
 });
 

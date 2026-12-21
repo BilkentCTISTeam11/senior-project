@@ -144,3 +144,54 @@ describe.skipIf(!python)(`the helper prelude p1 (${python ?? 'no Python 3.9+'})`
     expect(lines.at(-1)).toBe('board = box(400,400,20,at=(0,0,0))');
   });
 });
+
+/**
+ * OC-27 §5.0f: p2 is p1 with refusals that say how to fix the call and a note for a helper's list put where a string goes (paid
+ * run 5e548f91: three of seven builds failed in Python on helpers). Every answer p1 gives as text is the same in p2 (the golden
+ * calls here; all 16,984 calls of the spike's grids and fuzz were compared offline), including the note line's p1 form.
+ */
+describe.skipIf(!python)(`the helper prelude p2 (${python ?? 'no Python 3.9+'})`, () => {
+  const withP2 = (source: string) => run(photoModelPreludeProgram('p2', source));
+  const lastLine = (out: { stderr: string }): string => out.stderr.trim().split('\n').at(-1)!;
+
+  it('the 16 golden calls give the same bytes as p1; notes keep their p1 form', () => {
+    const out = withP2(GOLDEN_PROGRAM);
+    expect(out.status, out.stderr).toBe(0);
+    expect(Object.fromEntries(out.stdout.trim().split('\n').map((line) => { const [name, body] = line.split('\t') as [string, string]; return [name, sha16(body)]; }))).toEqual(GOLDEN);
+    const noted = "print('\\n'.join(named('arm', soft_block(100, 690, 240, r=30, crown=12, edges={'front': 50}, at=(-335, -5, 420)), 'mat(\"f\")')))";
+    expect(withP2(noted)).toEqual(withPrelude(noted));
+  });
+
+  it('each refusal of the paid run says how to fix the call (helper limits: 2-16 roll points, the least bend radius, bar\'s axis that turns back)', () => {
+    const points = Array.from({ length: 17 }, (_, k) => `(${k * 40 - 320}, 0, 600)`).join(', ');
+    expect(lastLine(withP2(`roll([${points}], ('round', 72, 80))\n`))).toBe('ValueError: roll: give 2 to 16 path points (got 17); thin the path to at most 16 points, or split it into two rolls '
+      + 'that share an end point');
+    const tight = withP2("roll([(0, 0, 600), (60, 0, 600), (60, 60, 600)], ('round', 72, 80))\n");
+    expect(lastLine(tight)).toMatch(/^ValueError: roll: the path bends tighter \(radius \d+ mm\) than the section allows \(53 mm\); spread the points of that bend further apart, or give a smaller section$/);
+    expect(lastLine(withP2('bar([(0, 0, 0), (60, 0, 300), (0, 0, 200)], (40, 40))\n'))).toBe('ValueError: bar: the axis turns back along its main direction (z); every point must go on one way along z: split it '
+      + 'into two bars that meet where it turns');
+    expect(lastLine(withP2('bar([(0, 0, 0)], (1, 1))\n'))).toBe('ValueError: bar: give 2 to 8 axis points (got 1); keep the points where the axis bends and drop the others');
+    expect(lastLine(withP2("named('2x', 'box(1,1,1)')\n"))).toBe('ValueError: named: name must be an identifier: a letter, then letters, digits or _');
+    // p1's messages are as they were.
+    expect(lastLine(withPrelude(`roll([${points}], ('round', 72, 80))\n`))).toBe('ValueError: roll: give 2 to 16 path points');
+  });
+
+  it('a helper\'s list put where a string goes gets the note (the paid run\'s TypeError); other failures and the rebind note are as in p1', () => {
+    const listed = withP2("lines = ['units(\"mm\")', named('top', 'box(1,1,1)')]\nprint('\\n'.join(lines))\n");
+    expect(listed.status).toBe(1);
+    expect(listed.stderr).toContain('TypeError: sequence item 1: expected str instance, list found');
+    expect(lastLine(listed)).toBe('note: named() and roll() return a list (forma lines, pieces), not a string: add it to your list of lines with lines += named(...), never '
+      + 'put it inside a string or as one item of a list');
+    expect(withPrelude("lines = ['units(\"mm\")', named('top', 'box(1,1,1)')]\nprint('\\n'.join(lines))\n").stderr).not.toContain('note:');
+    // Only those two shapes: another TypeError that names a list is the program's own and gets no note.
+    for (const own of ['x = [1, 2]["a"]\n', 'x = {[1]: 2}\n', 'x = [1]()\n']) expect(withP2(own).stderr, own).not.toContain('note:');
+    const joined = withP2("print('units(\"mm\")\\n' + named('top', 'box(1,1,1)'))\n");
+    expect(joined.stderr).toContain('can only concatenate str (not "list") to str');
+    expect(lastLine(joined)).toMatch(/^note: named\(\) and roll\(\) return a list/);
+    const rebound = withP2('bar = 40\nprint(bar([(0, 0, 0), (0, 0, 1)], (1, 1)))\n');
+    expect(lastLine(rebound)).toBe('note: your program rebinds bar, predefined helper name; if you meant a helper, give your own variable another name');
+    expect(lastLine(withP2('raise ValueError("mine")\n'))).toBe('ValueError: mine');
+    const fine = "lines = ['units(\"mm\")']\nlines += named('top', 'box(1,1,1)')\nprint('\\n'.join(lines))\n";
+    expect(withP2(fine)).toEqual({ status: 0, stdout: 'units("mm")\ntop = box(1,1,1)\n', stderr: '' });
+  });
+});
