@@ -3459,6 +3459,19 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(t.store.versions[0]!.input.buildReport).toMatchObject({ roundCalls: 8, checksUsed: 1 });
     });
 
+    it('a refused call whose row moved meanwhile writes nothing: the newer state stands', async () => {
+      const t = wholeRound('sc-4f');
+      t.ai.converseScript.splice(2, 0, duringConverse(() => {
+        t.store.work = { ...(t.store.work as Record<string, unknown>), seq: 99 };
+        throw new AiPrefixMismatchError();
+      }, []));
+      const outcomes: unknown[] = [];
+      for (let i = 0; i < 10 && t.ai.converseCalls.length < 3; i++) outcomes.push(...(await t.tick()));
+      expect(outcomes.at(-1)).toBe('lost');
+      expect(t.store.work).toMatchObject({ seq: 99 });
+      expect(t.store.work).not.toHaveProperty('dropThinking');
+    });
+
     it('a second refusal in the round is any refused request: no loop, the round ends', async () => {
       const t = wholeRound('sc-4f');
       t.ai.converseScript.splice(2, 5, new AiPrefixMismatchError(), new AiPrefixMismatchError());

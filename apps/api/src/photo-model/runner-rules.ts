@@ -61,7 +61,7 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3 = 'sc-3';
 /**
  * OC-27 §4.2a correction 5: `sc-4a`, the first part of `sc-4`: `sc-3`'s texts with `finish`'s colour regions (its tool text
  * and schema, and the revision opening's finish input), built and verified before the rest of `sc-4`. Selectable by
- * `PHOTO_MODEL_DETAILED_PROMPT_VERSION`; `sc-3` stays the default (`PHOTO_MODEL_PROMPT_VERSION_DETAILED`).
+ * `PHOTO_MODEL_DETAILED_PROMPT_VERSION` until OC-31; only runs already recorded with it still use it.
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A = 'sc-4a';
 /**
