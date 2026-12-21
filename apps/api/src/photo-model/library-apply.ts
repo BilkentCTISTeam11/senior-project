@@ -114,8 +114,15 @@ export async function prepareLibrary(material: string, input: AgentFinishLibrary
     report.target = base.map(round4) as [number, number, number];
     report.twoPoint = { base: base.map(round4) as [number, number, number], vein: p.twoPoint.vein, polarity: p.twoPoint.polarity, clamped };
   } else if (input.maps.colour && row.tintMode === 'FIXED') {
-    const { data, info } = await sharp(input.maps.colour).resize({ width: LIBRARY_COLOUR_EDGE, height: LIBRARY_COLOUR_EDGE, fit: 'inside', withoutEnlargement: true }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const { data, info } = await sharp(input.maps.colour).resize({ width: LIBRARY_COLOUR_EDGE, height: LIBRARY_COLOUR_EDGE, fit: 'inside', withoutEnlargement: true }).removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
     colour = { jpeg: await jpegOf(new Uint8Array(data), info.width, info.height, LIBRARY_COLOUR_QUALITY), width: info.width, height: info.height };
+    // Its flat fallback (the ladder's last step) is the asset's own mean, not the photo's colour (review item 11).
+    const image = await decodeLinear(input.maps.colour, 64);
+    const mean = [0, 0, 0];
+    for (let p = 0; p < image.width * image.height; p++) for (let c = 0; c < 3; c++) mean[c]! += image.data[p * 3 + c]! / (image.width * image.height);
+    report.target = mean.map(round4) as [number, number, number];
+  } else if (input.maps.colour && row.tintMode === 'TWO_POINT' && !p.twoPoint) {
+    throw new Error(`${row.slug}: TWO_POINT without its two-point parameters`);
   } else if (p.takesColour) {
     baseFactor = [...reference.linear] as [number, number, number];
   } else {
@@ -139,6 +146,7 @@ export async function rungMaps(prepared: PreparedLibrary, rung: { colour: number
   const fit = async (bytes: Uint8Array | undefined, edge: number, quality: number): Promise<{ bytes: Uint8Array; mime: string; edge: number } | null> => {
     if (!bytes) return null;
     const meta = await sharp(bytes).metadata();
+    if (meta.format !== 'png' && meta.format !== 'jpeg') throw new Error(`library map is ${meta.format ?? 'unknown'}, not JPEG or PNG`);
     const png = meta.format === 'png';
     const own = Math.max(meta.width ?? 0, meta.height ?? 0);
     if (own <= edge) return { bytes, mime: png ? 'image/png' : 'image/jpeg', edge: own };
@@ -159,9 +167,12 @@ interface F4Base { baseColor: number[]; roughness: number; metallic: number }
 export function clearSlot(material: Material): void {
   const textures: Texture[] = [];
   for (const tex of [material.getBaseColorTexture(), material.getMetallicRoughnessTexture(), material.getNormalTexture(), material.getOcclusionTexture(), material.getEmissiveTexture()]) if (tex) textures.push(tex);
-  // The extensions f1–f4 write carry no textures; each material has its own extension property.
+  // A pin's split copy is a clone that shares its source's extension properties (review item 2): detach from this material
+  // only, and dispose a property (and the textures only it held) when no other material holds it.
   for (const ext of material.listExtensions()) {
     material.setExtension(ext.extensionName, null);
+    if (ext.listParents().some((parent) => parent.propertyType === 'Material')) continue;
+    // The extensions f1–f4 write (clearcoat, specular, sheen, transmission, ior, volume) carry no textures.
     ext.dispose();
   }
   material.setBaseColorTexture(null).setMetallicRoughnessTexture(null).setNormalTexture(null).setOcclusionTexture(null).setEmissiveTexture(null);

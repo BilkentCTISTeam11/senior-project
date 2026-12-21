@@ -11,6 +11,8 @@ export function assertTestDatabase(url: string | undefined): void {
   if (!url) throw new Error('DATABASE_URL is not set');
   const u = new URL(url);
   const name = u.pathname.replace(/^\//, '');
+  // pg honours host and port given as query parameters: refuse them (review item 8).
+  for (const key of ['host', 'hostaddr', 'port']) if (u.searchParams.has(key)) throw new Error(`refused: DATABASE_URL carries a ${key} parameter`);
   if (u.hostname !== TEST_DB.host || u.port !== TEST_DB.port || name !== TEST_DB.name) {
     throw new Error(`refused: the material library tools write only to ${TEST_DB.name} at ${TEST_DB.host}:${TEST_DB.port} (got ${u.hostname}:${u.port}/${name})`);
   }

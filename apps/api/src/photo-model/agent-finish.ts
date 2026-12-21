@@ -185,7 +185,7 @@ export interface AgentFinishReport {
    * OC-30 step 1 (`f4` only, always present under f4): the library release, each library slot's report, the entries whose
    * material the GLB lacks or that a pinned metal holds, and the ladder rung used (0 the first; null: no library texture).
    */
-  library?: { version: string | null; materials: LibraryMaterialReport[]; refused: { material: string; code: 'LIBRARY_NO_MATERIAL' | 'LIBRARY_PINNED_METAL' | 'LIBRARY_DUPLICATE' }[]; rung: number | null };
+  library?: { version: string | null; materials: LibraryMaterialReport[]; refused: { material: string; code: 'LIBRARY_NO_MATERIAL' | 'LIBRARY_PINNED_METAL' | 'LIBRARY_DUPLICATE' | 'LIBRARY_UNREADABLE' }[]; rung: number | null };
   /** OC-27 §5.0b (`f2` only): the matte fabrics given `KHR_materials_specular` at `FABRIC_SPECULAR_FACTOR`. Absent: none. */
   specular?: string[];
 }
@@ -218,9 +218,12 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
   const f4 = input.finish === 'f4';
   const libraryBlock: NonNullable<AgentFinishReport['library']> = { version: input.libraryVersion ?? null, materials: [], refused: [], rung: null };
   const libraryReport = f4 ? { library: libraryBlock } : {};
-  const unchanged = (report: Partial<AgentFinishReport>): AgentFinishOutput => ({
-    glb: input.glb, report: { clearcoat: [], swatches: [], textureEdge: null, changed: false, error: null, ...report, ...version, ...libraryReport },
-  });
+  // A return of the build's own bytes applied no library slot: its block lists none (review item 5).
+  const unchanged = (report: Partial<AgentFinishReport>): AgentFinishOutput => {
+    libraryBlock.materials = [];
+    libraryBlock.rung = null;
+    return { glb: input.glb, report: { clearcoat: [], swatches: [], textureEdge: null, changed: false, error: null, ...report, ...version, ...libraryReport } };
+  };
   try {
     const probe = await io().readBinary(input.glb);
     // OC-21 B: the vendor's colours first (a shared material split off for the named parts), so the swatch guards and the
@@ -291,8 +294,18 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
       if (texture.ok) accepted.push({ material: name, jpeg: texture.jpeg, width: texture.width, height: texture.height, repeatMm: repeat?.repeatMm ?? texture.repeatMm, report, ...(mapping ? { mapping } : {}) });
     }
     // OC-30 step 1 (`f4`): each library slot tinted once at its full edge (A13); the rungs only resize.
+    // A slot whose maps cannot be read or tinted is refused alone (`LIBRARY_UNREADABLE`); the rest of the finish goes on.
     const prepared: PreparedLibrary[] = [];
-    for (const [name, entry] of slots) prepared.push(await prepareLibrary(name, entry, await libraryReferenceOf(name, entry, byName.get(name)!, pinOutcome, input)));
+    for (const [name, entry] of slots) {
+      try {
+        const item = await prepareLibrary(name, entry, await libraryReferenceOf(name, entry, byName.get(name)!, pinOutcome, input));
+        await rungMaps(item, F4_RUNGS[0]!);
+        prepared.push(item);
+      } catch {
+        libraryBlock.refused.push({ material: name, code: 'LIBRARY_UNREADABLE' });
+        // Its swatch was set aside for the library: the slot keeps its flat colour, as a refused swatch does.
+      }
+    }
     libraryBlock.materials = prepared.map((item) => item.report);
     if (glossy.length === 0 && accepted.length === 0 && pinOutcome.applied.length === 0 && specular.length === 0 && prepared.length === 0) return unchanged({ swatches: reports });
 

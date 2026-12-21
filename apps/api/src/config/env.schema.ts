@@ -722,7 +722,7 @@ export const envSchema = z.object({
   const regions = env.PHOTO_MODEL_DETAILED_PROMPT_VERSION !== 'sc-3';
   // OC-27 §5.0i: f3 is f2 with the content guard, so it holds the rule too; OC-30: so does f4 (f3 with the library).
   if (env.NODE_ENV === 'production' && regions && env.PHOTO_MODEL_FINISH_VERSION !== 'f2' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3' && env.PHOTO_MODEL_FINISH_VERSION !== 'f4') {
-    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: `${env.PHOTO_MODEL_DETAILED_PROMPT_VERSION} needs PHOTO_MODEL_FINISH_VERSION=f2 (or f3) when NODE_ENV=production (its colour regions are used only by the f2 finish)` });
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: `${env.PHOTO_MODEL_DETAILED_PROMPT_VERSION} needs PHOTO_MODEL_FINISH_VERSION=f2 (or f3, f4) when NODE_ENV=production (its colour regions are used only by the f2 finish)` });
   }
   if (env.PRODUCT_CAPTURE_AI_TEST_ENABLED && !env.OC12_LEDGER?.trim()) {
     ctx.addIssue({ code: 'custom', path: ['OC12_LEDGER'], message: 'is required while PRODUCT_CAPTURE_AI_TEST_ENABLED is on (the one OC-12 experiment ledger)' });

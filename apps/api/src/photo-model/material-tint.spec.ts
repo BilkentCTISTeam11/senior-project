@@ -27,7 +27,7 @@ describe('OC-30 f4: the gain tint', () => {
     const t = tintGain(image, target, 0.5);
     expect(t.clipSteps).toBe(0);
     const mean = meanOfSrgb(t.srgb);
-    for (let c = 0; c < 3; c++) expect(Math.abs(mean[c]! - target[c]!) / target[c]!).toBeLessThan(0.01);
+    for (let c = 0; c < 3; c++) expect(Math.abs(mean[c]! - target[c]!) / target[c]!).toBeLessThan(0.005);
     // The grain is still there: the first column of a period differs from the quarter-period one.
     expect(Math.abs(t.srgb[0]! - t.srgb[(5) * 3]!)).toBeGreaterThan(3);
   });
@@ -83,6 +83,9 @@ describe('OC-30 f4: the two-point tint (architect A3)', () => {
     const dark = tintTwoPoint(veined('DARK'), [0.8, 0.8, 0.8], [0.15, 0.15, 0.15], 'DARK');
     expect(dark.srgb[0]).toBeLessThan(130);
     expect(dark.srgb[3 * 3]).toBeGreaterThan(200);
+    // The base keeps its own variation under DARK too (review item 3): the base pixels are not all one value.
+    const base = new Set<number>(); for (let p = 0; p < 128; p++) if (p % 16 !== 0) base.add(dark.srgb[p * 3]!);
+    expect(base.size).toBeGreaterThan(2);
     // The same veins under LIGHT are only the base's own variation (base × Y / Y_median), not the vein colour.
     const light = tintTwoPoint(veined('DARK'), [0.8, 0.8, 0.8], [0.6, 0.2, 0.2], 'LIGHT');
     expect(light.srgb[0]).toBe(light.srgb[1]);

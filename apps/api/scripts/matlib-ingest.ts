@@ -4,7 +4,7 @@
  *
  *   DATABASE_URL=... S3_ENDPOINT=... S3_ACCESS_KEY_ID=... S3_SECRET_ACCESS_KEY=... \
  *   pnpm --filter @keyif/api exec tsx scripts/matlib-ingest.ts --pool starter [--library-version v1] \
- *     [--masters-dir <dir>] [--reuse-dir <spike raw dir>] [--log-dir <dir>] [--pace-ms 4000] [--dry-run] [--licence-read <sha>]
+ *     [--masters-dir <dir>] [--reuse-dir <spike raw dir>] [--log-dir <dir>] [--pace-ms 4000] [--dry-run] [--licence-read <SOURCE>:<sha>]
  *   pnpm --filter @keyif/api exec tsx scripts/matlib-ingest.ts --plan-all [--listing-dir <dir>]   (counts only, no network, no write)
  *
  * Writes only to the test stack (`test-stack-guard.ts`): rows into `library_material` of `oc_test_oc27`, the runtime pack and
@@ -55,12 +55,14 @@ async function main(): Promise<number> {
   // Licence pages (A16: the extracted text's sha256 against the saved, read page's).
   const licences: Record<string, { url: string; sha256: string; fetchedAt: string }> = {};
   for (const [source, page] of Object.entries(LICENCE_PAGES)) {
-    const saved = readFileSync(join(TMP, 'matlib/licences', source === 'POLYHAVEN' ? 'polyhaven-license.html' : 'ambientcg-license.html'), 'utf8');
-    const expected = sha256(Buffer.from(licenceText(saved)));
+    // The saved page a person read is pinned by its recorded sha256 (C §1); its text's sha256 is what a live page must match.
+    const savedBytes = readFileSync(join(TMP, 'matlib/licences', source === 'POLYHAVEN' ? 'polyhaven-license.html' : 'ambientcg-license.html'));
+    if (sha256(savedBytes) !== page.htmlSha256) { console.error(`STOP: the saved ${source} licence page is not the one read on 2026-12-21`); return 3; }
+    const expected = sha256(Buffer.from(licenceText(savedBytes.toString('utf8'))));
     const live = (await net.get(page.url)).toString('utf8');
     const got = sha256(Buffer.from(licenceText(live)));
-    if (got !== expected && got !== licenceRead) {
-      console.error(`STOP: the ${source} licence page changed (text sha256 ${got}, recorded ${expected}). A person reads it, then --licence-read ${got}.`);
+    if (got !== expected && licenceRead !== `${source}:${got}`) {
+      console.error(`STOP: the ${source} licence page changed (text sha256 ${got}, recorded ${expected}). A person reads it, then --licence-read ${source}:${got}.`);
       return 3;
     }
     licences[source] = { url: page.url, sha256: got, fetchedAt: new Date().toISOString() };
@@ -68,16 +70,25 @@ async function main(): Promise<number> {
 
   const s3 = new S3Client({ endpoint: process.env.S3_ENDPOINT, region: process.env.S3_REGION ?? 'auto', forcePathStyle: true, credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID!, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY! } });
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }) });
+  // Objects are planned first (sha256 and key only) and written only for a row that is new (review item 7).
+  const pending: { key: string; bytes: Buffer; mime: string }[] = [];
   const put = async (bytes: Buffer, ext: string, mime: string): Promise<MapRef & { written: boolean }> => {
     const digest = sha256(bytes);
     const key = `${TEST_BUCKET.prefix}${version}/${digest}.${ext}`;
     assertLibraryKey(key);
     const meta = await import('sharp').then((m) => m.default(bytes).metadata());
-    const ref = { key, sha256: digest, px: Math.max(meta.width ?? 0, meta.height ?? 0), bytes: bytes.byteLength, mime };
-    if (dryRun) return { ...ref, written: false };
-    try { await s3.send(new HeadObjectCommand({ Bucket: TEST_BUCKET.name, Key: key })); return { ...ref, written: false }; } catch { /* absent: write */ }
-    await s3.send(new PutObjectCommand({ Bucket: TEST_BUCKET.name, Key: key, Body: bytes, ContentType: mime }));
-    return { ...ref, written: true };
+    pending.push({ key, bytes, mime });
+    return { key, sha256: digest, px: Math.max(meta.width ?? 0, meta.height ?? 0), bytes: bytes.byteLength, mime, written: false };
+  };
+  const flush = async (): Promise<number> => {
+    let written = 0;
+    for (const object of pending.splice(0)) {
+      if (dryRun) continue;
+      try { await s3.send(new HeadObjectCommand({ Bucket: TEST_BUCKET.name, Key: object.key })); continue; } catch { /* absent: write */ }
+      await s3.send(new PutObjectCommand({ Bucket: TEST_BUCKET.name, Key: object.key, Body: object.bytes, ContentType: object.mime }));
+      written++;
+    }
+    return written;
   };
 
   try {
@@ -90,19 +101,20 @@ async function main(): Promise<number> {
         const roughMaster = read(masters.rough);
         const maps: Record<string, MapRef> = {};
         let measured: Measured | null = null;
+        pending.length = 0;
         let written = 0;
         if (colourMaster) {
           const c = await runtimeColour(colourMaster);
-          const ref = await put(c, 'jpg', 'image/jpeg'); written += +ref.written; maps.colour = strip(ref);
+          maps.colour = strip(await put(c, 'jpg', 'image/jpeg'));
           measured = await measureColour(c);
         }
         if (normalMaster) {
           const png = entry.generated === 'fluted-normal';
           const n = png ? normalMaster : await runtimeNormal(normalMaster);
-          const ref = await put(n, png ? 'png' : 'jpg', png ? 'image/png' : 'image/jpeg'); written += +ref.written; maps.normal = strip(ref);
+          maps.normal = strip(await put(n, png ? 'png' : 'jpg', png ? 'image/png' : 'image/jpeg'));
         }
         if (roughMaster) {
-          const ref = await put(await runtimeMr(roughMaster, entry.params.roughness), 'jpg', 'image/jpeg'); written += +ref.written; maps.mr = strip(ref);
+          maps.mr = strip(await put(await runtimeMr(roughMaster, entry.params.roughness), 'jpg', 'image/jpeg'));
         }
         const thumbColour = maps.colour ? await runtimeColour(colourMaster!) : null;
         const thumb = await put(await thumbOf(thumbColour, entry.params.baseLinear ?? entry.params.defaultLinear), 'jpg', 'image/jpeg');
@@ -129,16 +141,23 @@ async function main(): Promise<number> {
         };
         const existing = await prisma.libraryMaterial.findFirst({ where: { slug: entry.slug }, orderBy: { revision: 'desc' } });
         let outcome: string;
+        // Every field the row derives from is compared (not the fetch dates); a change stops the run before any write.
+        const derived = (r: Record<string, unknown>) => canonical(Object.fromEntries(DERIVED_FIELDS.map((f) => [f, r[f] ?? null])));
         if (!existing) {
+          written = await flush();
           if (!dryRun) await prisma.libraryMaterial.create({ data: { ...data, revision: 1 } });
           outcome = dryRun ? 'would-write' : 'written';
-        } else if (canonical(existing.fileShas) === canonical(data.fileShas) && canonical(existing.maps) === canonical(data.maps)
-          && canonical(existing.params) === canonical(data.params) && existing.repeatWidthMm === data.repeatWidthMm && existing.tintMode === data.tintMode) {
+        } else if (derived(existing as unknown as Record<string, unknown>) === derived(data as unknown as Record<string, unknown>)) {
+          pending.length = 0;
           outcome = 'unchanged';
         } else {
+          pending.length = 0;
           outcome = 'CHANGED (stopped: a new revision is a deliberate step)';
+          log.push({ slug: entry.slug, source: entry.source, assetId: entry.assetId ?? null, outcome });
+          console.error(`${entry.slug}: ${outcome}`);
+          return 1;
         }
-        log.push({ slug: entry.slug, source: entry.source, assetId: entry.assetId ?? null, outcome, objectsWritten: written + +thumb.written, maps: Object.fromEntries(Object.entries(maps).map(([k, v]) => [k, { key: v.key, bytes: v.bytes, px: v.px }])), mastersOrigin: masters.origin, contrast: measured?.contrast ?? null, grainAngleDeg: grainAngle });
+        log.push({ slug: entry.slug, source: entry.source, assetId: entry.assetId ?? null, outcome, objectsWritten: written, maps: Object.fromEntries(Object.entries(maps).map(([k, v]) => [k, { key: v.key, bytes: v.bytes, px: v.px }])), mastersOrigin: masters.origin, contrast: measured?.contrast ?? null, grainAngleDeg: grainAngle });
         console.log(`${entry.slug.padEnd(28)} ${outcome}  maps ${Object.keys(maps).join(',') || '-'}  ${masters.origin}`);
       } catch (error) {
         log.push({ slug: entry.slug, outcome: 'failed', error: (error as Error).message });
@@ -156,6 +175,8 @@ async function main(): Promise<number> {
 /** JSON with every object's keys sorted (jsonb reorders keys). */
 const canonical = (value: unknown): string => JSON.stringify(value, (_key, v: unknown) => (v && typeof v === 'object' && !Array.isArray(v)
   ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v));
+/** The row's fields a re-run compares (everything derived from the masters, the curated entry and the listing). */
+const DERIVED_FIELDS = ['libraryVersion', 'source', 'sourceAssetId', 'sourceUrl', 'licenceId', 'licenceUrl', 'licencePageSha256', 'author', 'changes', 'fileShas', 'derivedFrom', 'class', 'family', 'nameTr', 'nameEn', 'tags', 'colourLab', 'contrast', 'anisotropy', 'grainAngleDeg', 'repeatWidthMm', 'repeatHeightMm', 'scaleEstimated', 'tintMode', 'params', 'maps', 'masterKeys', 'thumbKey'];
 const strip = (ref: MapRef & { written?: boolean }): MapRef => ({ key: ref.key, sha256: ref.sha256, px: ref.px, bytes: ref.bytes, mime: ref.mime });
 const masterDirOf = (entry: CuratedEntry): string => (entry.source === 'POLYHAVEN' ? `polyhaven/${entry.assetId}` : entry.source === 'AMBIENTCG' ? `ambientcg/${entry.assetId}` : `generated/${entry.slug}`);
 const changesOf = (entry: CuratedEntry): string => (entry.source === 'PARAMETRIC' ? 'parametric: no source file'
@@ -203,7 +224,8 @@ async function mastersOf(entry: CuratedEntry, root: string, reuseDir: string | u
   // The zip is the master as downloaded (kept, its sha256 recorded); the maps are extracted from it into the masters folder.
   const zip = join(root, dir, `${id}_2K-JPG.zip`);
   if (!existsSync(zip)) writeFileSync(zip, await net.get(`https://ambientcg.com/get?file=${id}_2K-JPG.zip`));
-  const scratch = mkdtempSync(join(TMP, 'f4', 'zip-'));
+  mkdirSync(join(root, '.scratch'), { recursive: true });
+  const scratch = mkdtempSync(join(root, '.scratch', 'zip-'));
   try {
     const out = join(scratch, 'x');
     mkdirSync(out);

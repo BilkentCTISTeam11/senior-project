@@ -140,6 +140,29 @@ describe('OC-30 step 1: finish f4 (the library)', () => {
     expect(copy).toMatchObject({ origin: 'pinned' });
   });
 
+  it('an unreadable map refuses its slot alone (LIBRARY_UNREADABLE); the rest of the finish goes on and the block lists no applied slot on a failure', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'oak' }, { name: 'leg', material: 'pine', at: [1, 0, 0], roughness: 0.05 }]);
+    const out = await finishAgentGlb({ glb, finish: 'f4', maxBytes: 6 << 20, swatches: [], library: [{ ...entry('oak'), maps: { colour: new Uint8Array([1, 2, 3]) } }, entry('pine')] });
+    expect(out.report.error).toBeNull();
+    expect(out.report.library!.refused).toEqual([{ material: 'oak', code: 'LIBRARY_UNREADABLE' }]);
+    expect(out.report.library!.materials.map((m) => m.material)).toEqual(['pine']);
+    const tooSmall = await finishAgentGlb({ glb, finish: 'f4', maxBytes: 100, swatches: [], library: [entry('pine')] });
+    expect(tooSmall.report.error).toBe('GLB_TOO_LARGE');
+    expect(tooSmall.report.library!.materials).toEqual([]);
+  });
+
+  it('a split copy shares its source\'s extension properties: clearing the source keeps the copy\'s (review item 2)', async () => {
+    const doc = await io().readBinary(await boxGlb([{ name: 'top', material: 'oak' }, { name: 'leg', material: 'steel', at: [1, 0, 0] }]));
+    const { KHRMaterialsClearcoat } = await import('@gltf-transform/extensions');
+    const oak = doc.getRoot().listMaterials()[0]!;
+    oak.setExtension('KHR_materials_clearcoat', doc.createExtension(KHRMaterialsClearcoat).createClearcoat().setClearcoatFactor(1));
+    const copy = oak.clone().setName('oak_804020');
+    const prepared = await prepareLibrary('oak', entry('oak', { params: { ...row().params, extensions: {} } }), { origin: 'measured', linear: [0.3, 0.2, 0.1], photoContrast: null });
+    applyLibrarySlot(doc, oak, prepared, await rungMaps(prepared, { colour: 1024, maps: 512 }));
+    expect(oak.getExtension('KHR_materials_clearcoat')).toBeNull();
+    expect(copy.getExtension('KHR_materials_clearcoat')).not.toBeNull();
+  });
+
   it('the size ladder halves normal and MR before the colour, then drops the library textures (factors kept)', async () => {
     const glb = await boxGlb([{ name: 'top', material: 'oak' }]);
     const big = { ...maps, colour: await jpeg((x, y) => [(x * 7 + y * 13) % 256, (x * 3) % 256, (y * 5) % 256], 1024), normal: await jpeg((x, y) => [(x * 11) % 256, (y * 7) % 256, 255], 512), mr: await jpeg((x, y) => [255, (x * y) % 256, 255], 512) };

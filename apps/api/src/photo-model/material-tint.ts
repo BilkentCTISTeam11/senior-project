@@ -170,7 +170,8 @@ export function tintTwoPoint(image: LinearImage, base: readonly number[], vein: 
     const y = ys[p]!;
     const onVeinSide = polarity === 'LIGHT' ? y > median : y < median;
     const t = onVeinSide && Math.abs(span) > 1e-6 ? Math.min(1, Math.max(0, (y - median) / span)) ** TWO_POINT_EXPONENT : 0;
-    const k = !onVeinSide && median > 0 ? Math.min(1, y / median) : 1;
+    // The base side keeps its own variation (`encode` clamps at 1), both polarities (review item 3).
+    const k = !onVeinSide && median > 0 ? y / median : 1;
     for (let c = 0; c < 3; c++) out[p * 3 + c] = encode(base[c]! * k + (vein[c]! - base[c]! * k) * t);
   }
   return { srgb: out, width: image.width, height: image.height };

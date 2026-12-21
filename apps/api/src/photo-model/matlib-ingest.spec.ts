@@ -10,7 +10,7 @@ import { parseLibraryChoice } from './library-store';
 describe('OC-30 step 1: the ingest\'s guards (A16)', () => {
   it('writes only to the test database and bucket, host, port and name pinned', () => {
     expect(() => assertTestDatabase('postgresql://u:p@127.0.0.1:5443/oc_test_oc27?schema=public')).not.toThrow();
-    for (const url of ['postgresql://u:p@127.0.0.1:5432/oc_test_oc27', 'postgresql://u:p@127.0.0.1:5443/keyif', 'postgresql://u:p@db:5443/oc_test_oc27', undefined]) expect(() => assertTestDatabase(url)).toThrow();
+    for (const url of ['postgresql://u:p@127.0.0.1:5443/oc_test_oc27?host=10.0.0.5', 'postgresql://u:p@127.0.0.1:5443/oc_test_oc27?port=5432', 'postgresql://u:p@127.0.0.1:5432/oc_test_oc27', 'postgresql://u:p@127.0.0.1:5443/keyif', 'postgresql://u:p@db:5443/oc_test_oc27', undefined]) expect(() => assertTestDatabase(url)).toThrow();
     expect(() => assertTestBucket('http://127.0.0.1:9000', 'oc27-seed')).not.toThrow();
     expect(() => assertTestBucket('http://127.0.0.1:9000', 'oc-test-assets')).toThrow();
     expect(() => assertTestBucket('https://r2.example:443', 'oc27-seed')).toThrow();
