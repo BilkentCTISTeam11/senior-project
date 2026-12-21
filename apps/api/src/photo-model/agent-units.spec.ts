@@ -205,27 +205,6 @@ describe('OC-17 part A2: the transcript (agent-transcript)', () => {
     expect(JSON.stringify(gone.messages[2])).toContain('removed to save space');
   });
 
-  it('OC-29 D: a user message may keep an effort; it round-trips, is passed on only with efforts on, and is refused on an assistant message or at another level', async () => {
-    const marked: Transcript = { ...results, messages: [...results.messages.slice(0, 2), { ...(results.messages[2] as Extract<StoredMessage, { role: 'user' }>), effort: 'medium' }] };
-    const { bytes, sha256 } = encodeTranscript(marked);
-    expect(decodeTranscript(bytes, { seq: 2, sha256 })).toEqual(marked);
-    const image = async () => ({ mediaType: 'image/jpeg' as const, data: 'x' });
-    const on = await resolveMessages(marked.messages, image, { efforts: true });
-    expect(on.messages[2]).toMatchObject({ role: 'user', effort: 'medium' });
-    expect(on.messages.filter((message) => 'effort' in message)).toHaveLength(1);
-    // Off (the default, and a round that turned the changes off): the message is sent as an unmarked one, byte for byte.
-    const off = await resolveMessages(marked.messages, image);
-    expect(off).toEqual(await resolveMessages(results.messages, image));
-    expect(JSON.stringify(off.messages)).not.toContain('effort');
-    for (const broken of [
-      { ...marked, messages: [...marked.messages.slice(0, 2), { ...marked.messages[2]!, effort: 'max' }] },
-      { ...marked, messages: [marked.messages[0]!, { ...marked.messages[1]!, effort: 'low' }, marked.messages[2]!] },
-    ]) {
-      const stored = encodeTranscript(broken as unknown as Transcript);
-      expect(decodeTranscript(stored.bytes, { seq: 2, sha256: stored.sha256 })).toBeNull();
-    }
-  });
-
   it('pruning takes the images of the oldest tool results, never an overview, an assistant block or the newest message', () => {
     const later = nextTranscript(nextTranscript(results, { role: 'assistant', content: [use('toolu_3')] }), {
       role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_3', content: [{ type: 'image', ref: { kind: 'preview', build: 1, wait: 'abc', tries: 1, view: 'front' } }] }],

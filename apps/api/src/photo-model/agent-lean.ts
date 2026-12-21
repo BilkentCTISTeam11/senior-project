@@ -1,68 +1,21 @@
 /**
- * OC-29 D and E (spec §7): the pure parts of the lean cost rules (`PHOTO_MODEL_COST_MODE=lean`, prompt version `sc-4c`).
+ * OC-29 E (spec §7): the pure parts of the lean cost rules (`PHOTO_MODEL_COST_MODE=lean`, prompt version `sc-4c`).
  *
- *  - D, effort. The agent's conversation keeps one top-level effort (its tier's), so its cache is never invalidated; the
- *    level is lowered inside the conversation by a per-message effort change stored on a user message
- *    (`StoredMessage.effort`). It only ever lowers: the docs say lowering this way is reliable and raising works best for large
- *    jumps, and the level must be set before the model chooses its tool, so "high for measure, low for zooms" cannot be told
- *    apart in advance. High until the round's first build result (seeing, zooming, measuring and the first build), medium
- *    after it (retries, the check, verifying zooms, rebuilds), low once the agent is told to finish or a review lists no
- *    difference. The reviewer's own conversation runs at medium throughout.
  *  - E, the build phase of a COMPLEX round: the first message of a new conversation (on Sonnet) seeded from the Opus
  *    conversation that measured: the overview photos, a capped number of its zooms, the facts of its opening message and the
- *    accepted table. The tools (with the helpers' signatures in `build`'s description) and the system prompt are the same.
+ *    accepted table (`seedTableText`: rows, scales, profiles with their points, what acceptance asked). The tools (with the
+ *    helpers' signatures in `build`'s description) and the system prompt are the same.
+ *  - D (effort) has no state of its own since the architect review: each conversation runs at one fixed top-level effort
+ *    chosen when it starts (`leanAgentTier`, `leanReviewerTier` in `agent-tier.ts`).
  *
  * Pure: no storage, no clock, no model call.
  */
-import type { AiConverseEffort } from '../ai/ai.types';
-import { LEAN_TEXT } from './agent-prompts';
+import { LEAN_TEXT, TEXT } from './agent-prompts';
 import type { ImageRef, StoredMessage, StoredResultPart, StoredUserBlock } from './agent-transcript';
 import { zoomLabelOf } from './agent-gates';
 
-const RANK: Readonly<Record<AiConverseEffort, number>> = { low: 0, medium: 1, high: 2 };
-
-/** D: the level after the round's first build result, and once the agent is told to finish. */
-export const AGENT_LEAN_AFTER_BUILD: AiConverseEffort = 'medium';
-export const AGENT_LEAN_FINISHING: AiConverseEffort = 'low';
-/** D: the reviewer's effort: one fixed top-level level for its own conversation (COMPLEX's reviewer was high, the others medium). */
-export const AGENT_LEAN_REVIEWER_EFFORT = 'medium' as const;
 /** E: the most zooms of the Opus conversation the build phase's first message carries (the newest of each part first). */
 export const AGENT_LEAN_SEED_ZOOMS = 12;
-
-/** D: the level the conversation's next reply runs at: the newest stored effort, or the conversation's top-level one. */
-export function effortInEffect(messages: readonly StoredMessage[], topLevel: AiConverseEffort): AiConverseEffort {
-  for (let index = messages.length - 1; index >= 0; index--) {
-    const message = messages[index]!;
-    if (message.role === 'user' && message.effort !== undefined) return message.effort;
-  }
-  return topLevel;
-}
-
-/** D: what a committed turn says about the next reply. */
-export interface LeanTurn {
-  /** The conversation has a build result (the worker's report, a failure or a timeout), this turn's included. */
-  built: boolean;
-  /** This turn's message tells the agent to finish (the E4 line, the budget line, "conversation nearly full"). */
-  finishing: boolean;
-  /** This turn answers a check whose review lists no difference. */
-  reviewClean: boolean;
-}
-
-/** D: the level the next reply should run at (see the file's comment). */
-export const leanTurnEffort = (turn: LeanTurn): AiConverseEffort => (turn.finishing || turn.reviewClean ? AGENT_LEAN_FINISHING : turn.built ? AGENT_LEAN_AFTER_BUILD : 'high');
-
-/** D: the effort to store on the turn's message: the wanted level when it is lower than the one in effect, else none. */
-export const effortChange = (current: AiConverseEffort, wanted: AiConverseEffort): AiConverseEffort | null => (RANK[wanted] < RANK[current] ? wanted : null);
-
-/**
- * D: the turn's message with its effort change. A change placed after a user turn of only `tool_result` blocks waits for the
- * next user turn with new input (model-migration.md, "Per-message effort"), so a message without a text block of its own gets
- * one short line.
- */
-export function withEffort(content: readonly StoredUserBlock[], effort: AiConverseEffort): { role: 'user'; content: StoredUserBlock[]; effort: AiConverseEffort } {
-  const hasText = content.some((block) => block.type === 'text');
-  return { role: 'user', content: hasText ? [...content] : [...content, { type: 'text', text: LEAN_TEXT.turnInput }], effort };
-}
 
 // ------------------------------------------------------------------------------------------------------------- E: the seed
 
@@ -108,15 +61,22 @@ export function seedZooms(zooms: readonly SeedZoom[], cap = AGENT_LEAN_SEED_ZOOM
 }
 
 /**
- * E: the build phase's first message: the overview photos (the Opus conversation's first message without its text), the
+ * E: the build phase's first message: the overview photos (the Opus conversation's first message without its texts), the
  * picked zooms with their parts and lines, then one text: what this conversation is, the opening's facts (size, the vendor's
- * hint and exact colours, without its "Begin."), the accepted table and where to start. The conversation's fixed cache
- * breakpoint is on its last image, so the first call caches all of it but the text.
+ * hint and exact colours, without its "Begin."), the accepted table (`table`, `seedTableText`) and where to start. The
+ * conversation's fixed cache breakpoint is on its last image, so the first call caches all of it but the text.
+ *
+ * The opening's facts are its text that ends with "Begin." (`agentOpeningText`), found by that, not by position: a first call
+ * that was cut off appends a note to the same message (`withUserNote`, `TEXT.cutOff`), and the notes are left out. Null when
+ * the message is not a first round's opening: no facts, no photo, or a block that is neither a photo, its label nor a note.
  */
 export function buildPhaseSeed(opening: readonly StoredUserBlock[], zooms: readonly SeedZoom[], table: string): StoredUserBlock[] | null {
-  const facts = opening.at(-1);
-  const photos = opening.slice(0, -1);
-  if (!facts || facts.type !== 'text' || photos.length === 0 || !photos.every((block) => block.type === 'text' || (block.type === 'image' && block.ref.kind === 'photo'))) return null;
+  const kept = opening.filter((block) => !(block.type === 'text' && block.text === TEXT.cutOff));
+  const at = kept.findLastIndex((block) => block.type === 'text' && /\bBegin\.\s*$/.test(block.text));
+  const facts = kept[at];
+  const photos = kept.slice(0, Math.max(0, at));
+  if (!facts || facts.type !== 'text' || at !== kept.length - 1 || !photos.some((block) => block.type === 'image')
+    || !photos.every((block) => block.type === 'text' || (block.type === 'image' && block.ref.kind === 'photo'))) return null;
   const content: StoredUserBlock[] = photos.map((block) => (block.type === 'image' ? { type: 'image', ref: block.ref } : block));
   for (const zoom of zooms) content.push({ type: 'text', text: LEAN_TEXT.seedZoom(zoom.part) }, { type: 'image', ref: zoom.ref }, ...(zoom.text === '' ? [] : [{ type: 'text' as const, text: zoom.text }]));
   const last = content.map((block) => block.type).lastIndexOf('image');

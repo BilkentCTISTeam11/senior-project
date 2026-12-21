@@ -509,15 +509,23 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
     return { table: null, text: `${refused}\n${MEASURE_SC4C_TEXT.kept}`, draft: { scales, parts, profiles, thickness } };
   }
   const single = parts.filter((part) => part.single).map((part) => part.part);
-  const tapered = parts.filter((part) => part.taper && part.taper !== 'none').map((part) => `${part.part} ${part.taper}`);
-  const mirrored = [...new Set(profiles.flatMap((profile) => (profile.symmetric && profile.part ? [profile.part] : [])))];
   return {
     table: { scales, parts, profiles, thickness },
     text: answer(`${previous ? MEASURE_SC4C_TEXT.updated(changed) : ''}Measurements accepted: ${parts.length} parts, ${scales.length} scales, ${profiles.length} profiles, ${thickness.length} thicknesses${single.length > 0 ? ` (single-photo: ${single.join(', ')})` : ''}. `
       + 'Build to them; every build is compared with this table.'
-      + (mirrored.length > 0 ? ` Mirror-symmetric (one half measured; mirror it in Python, every build is checked): ${mirrored.join(', ')}.` : '')
-      + (tapered.length > 0 ? ` Tapered (build its sides sloped from its top to its bottom width; every build is checked): ${tapered.slice(0, 16).join(', ')}.` : '')),
+      + acceptedObligations({ parts, profiles })),
   };
+}
+
+/**
+ * What an accepted table asks of every build, as its acceptance says it (OC-22 mirror symmetry, OC-23 tapers): each sentence
+ * starts with a space; nothing when the table asks neither. OC-29 E: the build phase's seed carries the same sentences.
+ */
+export function acceptedObligations(table: Pick<MeasureTable, 'parts' | 'profiles'>): string {
+  const tapered = table.parts.filter((part) => part.taper && part.taper !== 'none').map((part) => `${part.part} ${part.taper}`);
+  const mirrored = [...new Set(table.profiles.flatMap((profile) => (profile.symmetric && profile.part ? [profile.part] : [])))];
+  return (mirrored.length > 0 ? ` Mirror-symmetric (one half measured; mirror it in Python, every build is checked): ${mirrored.join(', ')}.` : '')
+    + (tapered.length > 0 ? ` Tapered (build its sides sloped from its top to its bottom width; every build is checked): ${tapered.slice(0, 16).join(', ')}.` : '');
 }
 
 /** C3 after a build: the table rows the build does not follow (z-range off by more than max(10 mm, 10 %)), or names that are not parts. */
@@ -539,6 +547,25 @@ export function measureDeltas(table: MeasureTable, report: Pick<PhotoModelSculpt
     if (off.length > 0) lines.push(`${row.part} ${off.join(' and ')} mm`);
   }
   return lines;
+}
+
+/**
+ * OC-29 E (lean, architect review B): the accepted table as the build phase's first message carries it, so the new
+ * conversation builds from all of it: the part rows and thicknesses (`tableText`), the scales, each profile with its part,
+ * height and traced points ([along_mm, depth_mm], as measure takes them), and what acceptance asked of every build
+ * (`acceptedObligations`). `tableText` itself stays the reviewer's.
+ */
+export function seedTableText(table: MeasureTable): string {
+  const profile = (row: MeasureProfile): string => `- ${row.edge}${row.part ? ` (part ${row.part})` : ''}${row.symmetric ? ', mirror-symmetric: the points trace one half, from the edge\'s end (along 0) to its centre' : ''}`
+    + `${row.zMm !== undefined ? `, traced at z ${mm(row.zMm)} mm` : ''}; photos ${row.photos.join(', ') || 'none'}; `
+    + (row.pointsMm && row.pointsMm.length > 0 ? `points [along_mm, depth_mm]: ${row.pointsMm.map(([along, depth]) => `[${mm(along)}, ${mm(depth)}]`).join(' ')}` : `${row.points} points (not kept)`);
+  const obligations = acceptedObligations(table).trim();
+  return [
+    tableText(table),
+    ...(table.scales.length > 0 ? ['Scales:', ...table.scales.map((row) => `- photo ${row.photo}: ${row.known} over ${mm(row.px)} px, ${row.mmPerPx} mm per px`)] : []),
+    ...(table.profiles.length > 0 ? ['Profiles:', ...table.profiles.map(profile)] : []),
+    ...(obligations === '' ? [] : [obligations]),
+  ].join('\n');
 }
 
 /** The table as the reviewer reads it (C7.2). */

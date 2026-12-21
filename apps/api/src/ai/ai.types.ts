@@ -368,24 +368,8 @@ export type AiConverseUserBlock = AiConverseTextBlock | AiImageBlock | AiToolRes
  */
 export type AiProviderBlock = { type: 'text' | 'thinking' | 'redacted_thinking' | 'tool_use'; [key: string]: unknown };
 
-/**
- * OC-29 D: the effort levels a user message may set for the replies from it on (`AiConverseMessage.effort`). The client
- * sends it as a per-message effort change right after that message: a `role: "system"` message with no content and
- * `output_config.effort`, under `AI_CONVERSE_EFFORT_BETA`. Unlike a change of the top-level `effort`, which invalidates the
- * messages cache, it keeps the cached prefix (claude-api skill, prompt-caching.md "Invalidation hierarchy").
- */
-export const AI_CONVERSE_EFFORTS = ['low', 'medium', 'high'] as const;
-export type AiConverseEffort = (typeof AI_CONVERSE_EFFORTS)[number];
-/** OC-29 D: the beta a request with a per-message effort change is sent under (on the count and on the message). */
-export const AI_CONVERSE_EFFORT_BETA = 'mid-conversation-output-config-2026-07-01';
-
 export type AiConverseMessage =
-  /**
-   * `effort` (OC-29 D, optional): the effort of the replies from this message on, sent as a per-message effort change after
-   * it. A caller adds it to a message when it is first sent and never moves or removes it (that would invalidate the thinking
-   * blocks of the assistant turns after it). Left out: the message is sent as it always was.
-   */
-  | { role: 'user'; content: readonly AiConverseUserBlock[]; effort?: AiConverseEffort }
+  | { role: 'user'; content: readonly AiConverseUserBlock[] }
   | { role: 'assistant'; content: readonly AiProviderBlock[] };
 
 export interface AiConverseRequest {
@@ -418,6 +402,11 @@ export interface AiConverseRequest {
    * prices the same number (`captureCeilings`'s `promptTokens`).
    */
   maxPromptTokens?: number;
+  /**
+   * OC-29 F: `none` sends `tool_choice: {type: "none"}` (the model answers without a tool; the tools stay in the request, so the
+   * tools and system caches hold and the messages cache is written again). Left out, no `tool_choice` is sent.
+   */
+  toolChoice?: 'none';
 }
 
 export interface AiConverseResult {

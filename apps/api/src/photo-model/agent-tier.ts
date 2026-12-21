@@ -155,6 +155,49 @@ export const AGENT_ONE_REVIEW = 1;
 export const AGENT_BUILD_PHASE_MODEL: AiConverseModel = 'claude-sonnet-5-5';
 export const buildPhaseTier = (tier: AgentTier): AgentTier => ({ ...tier, model: AGENT_BUILD_PHASE_MODEL });
 
+/**
+ * OC-29 (lean, architect review A and owner decision 1 of 2026-12-21): each conversation runs at one fixed top-level effort,
+ * chosen when it starts, so its cache is never invalidated by an effort change (claude-api skill, prompt-caching.md
+ * "Invalidation hierarchy": "Thinking and `effort` changes always invalidate the messages cache ... pin thinking and effort
+ * settings per route"). The agent's conversation (a COMPLEX round's Opus seeing and measuring, a SIMPLE or MODERATE round's
+ * Sonnet conversation, a COMPLEX build phase on Sonnet, an ordinary revision) runs at medium.
+ */
+export const AGENT_LEAN_EFFORT = 'medium' as const;
+/** OC-29 (lean): every reviewer conversation runs at medium (the skill: Sonnet 5.5 "start at `medium` ... multistep tool use"; Opus 5.5's default). */
+export const AGENT_LEAN_REVIEWER_EFFORT = 'medium' as const;
+/** OC-29 (lean, owner decision 2 of 2026-12-21): a SIMPLE or MODERATE round's review runs on Sonnet; a COMPLEX round's stays on Opus. */
+export const AGENT_LEAN_REVIEWER_MODEL: AiConverseModel = 'claude-sonnet-5-5';
+/**
+ * OC-29 (lean, decision 2): a Sonnet review that lists this many differences or more is reviewed again on Opus, in its own
+ * conversation, and the Opus answer is the one the round reads. "Many" is the codebase's own escalation number
+ * (`AGENT_ESCALATE_DIFFERENCES`): an implementer's choice, for the owner to confirm.
+ */
+export const AGENT_LEAN_REREVIEW_DIFFERENCES = 3;
+
+/**
+ * OC-29 (lean): the row the agent's next call runs at, from the round's row (`effectiveTier`). Unchanged for a precision
+ * revision (the owner's Opus high, OC-22) and after an escalation: an escalation switches the model, which rebuilds the cache
+ * anyway ("Model switch ... Messages cache No"), so the rescue runs at the escalated row's own effort (Opus high). Otherwise
+ * the conversation's model (Sonnet in a COMPLEX build phase) at `AGENT_LEAN_EFFORT`.
+ */
+export function leanAgentTier(tier: AgentTier, work: { escalation?: AgentEscalation | null; revision?: unknown; buildPhase?: unknown }): AgentTier {
+  if (work.escalation || isPrecisionRevision(work.revision)) return tier;
+  return { ...(work.buildPhase ? buildPhaseTier(tier) : tier), effort: AGENT_LEAN_EFFORT };
+}
+
+/**
+ * OC-29 (lean): the row a reviewer call runs at, from the agent's row (`tier`, whose reviewer model and effort are the round's).
+ * A precision revision keeps its reviewer (Opus high). A SIMPLE or MODERATE round that has not escalated is reviewed on Sonnet,
+ * unless `opus` (the Opus review after a Sonnet review with many differences, or one Sonnet could not give); every other review
+ * is on the row's reviewer model (Opus). All at `AGENT_LEAN_REVIEWER_EFFORT`.
+ */
+export function leanReviewerTier(tier: AgentTier, work: { tier: AgentTierName | null; escalation?: AgentEscalation | null; revision?: unknown }, opus = false): AgentTier {
+  const row = reviewerTierOf(tier);
+  if (isPrecisionRevision(work.revision)) return row;
+  const sonnet = !opus && !work.escalation && (work.tier === 'SIMPLE' || work.tier === 'MODERATE');
+  return { ...row, model: sonnet ? AGENT_LEAN_REVIEWER_MODEL : row.model, effort: AGENT_LEAN_REVIEWER_EFFORT };
+}
+
 // ------------------------------------------------------------------------------------------------- geometric precision
 
 /**
@@ -299,9 +342,11 @@ export function classificationOf(value: unknown): AgentClassification | null {
  * Why a MODERATE round went to Opus (BUILD_FAILURES and REVIEW_DIFFERENCES fire with a passing build too, by intent):
  *  - REVIEW_DIFFERENCES: a check listed 3 or more differences, or the round's last check still listed 2 or more;
  *  - BUILD_FAILURES: two builds in a row that forma or the script refused (strict keeps failing);
- *  - BUDGET / CALLS: 75 % of the round's budget or of its call cap used, with no passing build.
+ *  - BUDGET / CALLS: 75 % of the round's budget or of its call cap used, with no passing build;
+ *  - REFUSAL (OC-29 C, lean): a COMPLEX build phase's call refused by the model (AI_REFUSAL) after its first; the call is made
+ *    again on Opus, in the same conversation (Opus 5.5 reads Sonnet 5.5's thinking blocks on the Claude API).
  */
-export const AGENT_ESCALATION_TRIGGERS = ['REVIEW_DIFFERENCES', 'BUILD_FAILURES', 'BUDGET', 'CALLS'] as const;
+export const AGENT_ESCALATION_TRIGGERS = ['REVIEW_DIFFERENCES', 'BUILD_FAILURES', 'BUDGET', 'CALLS', 'REFUSAL'] as const;
 export type AgentEscalationTrigger = (typeof AGENT_ESCALATION_TRIGGERS)[number];
 
 export interface AgentEscalation {
@@ -355,6 +400,11 @@ export function reviewStructural(answer: string): number | null {
 /** OC-29 (lean): whether one review's differences escalate (see `AGENT_ESCALATE_DIFFERENCES_LEAN`). */
 export const leanReviewEscalates = (differences: number, structural: number | null): boolean =>
   (structural === null ? differences >= AGENT_ESCALATE_DIFFERENCES_LEAN : differences >= AGENT_ESCALATE_DIFFERENCES && structural >= 1);
+/**
+ * OC-29 C (lean, architect review): a COMPLEX round's Sonnet build phase goes back to Opus when its one review lists this many
+ * differences or more (the safety net for the hardest products built on Sonnet; a MODERATE round keeps the 4).
+ */
+export const AGENT_ESCALATE_BUILD_PHASE_DIFFERENCES = 2;
 /** At the tier's last check, this many differences still escalate. */
 export const AGENT_ESCALATE_LAST_CHECK_DIFFERENCES = 2;
 export const AGENT_ESCALATE_BUILD_FAILURES = 2;
@@ -412,7 +462,8 @@ export interface EscalationInput {
   sc4c?: boolean;
   /**
    * OC-29 (`PHOTO_MODEL_COST_MODE=lean`, with `sc4c`): one review escalates by `leanReviewEscalates`. `buildPhase`: a COMPLEX
-   * round's Sonnet build phase, which escalates (back to Opus) as a MODERATE round does.
+   * round's Sonnet build phase, which escalates (back to Opus) as a MODERATE round does, except that its one review escalates
+   * at `AGENT_ESCALATE_BUILD_PHASE_DIFFERENCES` (architect review C).
    */
   lean?: boolean;
   buildPhase?: boolean;
@@ -429,7 +480,7 @@ export function escalationTrigger(input: EscalationInput): AgentEscalationTrigge
   if (input.escalated || input.toldToFinish || !(mayEscalate(input.tier) || input.buildPhase === true)) return null;
   const { check } = input;
   const lastCheck = !input.sc4c && check !== null && check.j >= input.current.checks;
-  if (check && check.differences !== null && (input.lean === true ? leanReviewEscalates(check.differences, check.structural ?? null)
+  if (check && check.differences !== null && (input.lean === true ? (input.buildPhase === true ? check.differences >= AGENT_ESCALATE_BUILD_PHASE_DIFFERENCES : leanReviewEscalates(check.differences, check.structural ?? null))
     : check.differences >= AGENT_ESCALATE_DIFFERENCES || (check.differences >= AGENT_ESCALATE_LAST_CHECK_DIFFERENCES && lastCheck))) return 'REVIEW_DIFFERENCES';
   const recent = input.builds.slice(-AGENT_ESCALATE_BUILD_FAILURES);
   // OC-29 A2 (`sc-4c`): failures of one kind in a row are a tool limit Opus does not fix (paid run b608402b: the same

@@ -421,10 +421,11 @@ const SHAPE_RULE_SC4C = `- Shape: soft and curved parts are rarely boxes. Before
  * The agent's system prompt: F0 v3's, with the stored photos' sizes and the forma reference. `sizes` are the stored set
  * photos in set order (what `zoom` crops). OC-27 `sc-4b` (`sc4b`, with `sc3`): the construction rules (`PARTS_RULE_SC4B`),
  * clay renders, and no measure with a build in one turn; every other line is `sc-3`'s. OC-27 `sc-4c` (`sc4c`, with `sc4b`):
- * the measure list, the thickness rule's opening and the shape rule of a first round (`SHAPE_RULE_SC4C`).
+ * the measure list, the thickness rule's opening and the shape rule of a first round (`SHAPE_RULE_SC4C`). OC-29 H (`lean`, with
+ * `sc4c`, `PHOTO_MODEL_COST_MODE=lean`): the zoom line asks for every nameable zoom in one turn (`LEAN_TEXT.zoomBatch`).
  */
 export function agentSystemPrompt(formaSpec: string, sizes: readonly { width: number; height: number }[], overviewEdge = 1024, sc2 = true, sc3 = false, revision = false, slots: readonly (string | null)[] = [],
-  sc4b = false, sc4c = false): string {
+  sc4b = false, sc4c = false, lean = false): string {
   // OC-20: a revision round (no measure tool, no first-build or check gate) keeps only the zoom, verify, size and symmetry lines.
   const first = sc3 && !revision;
   // OC-21c (`sc-3` only): a photo of the CLOSEUP slot is marked close-up in the list (the swatch rule points to it).
@@ -451,7 +452,7 @@ Work like a careful draughtsman:
    For every part measure its top width and its bottom width separately (front and side views) so tapers and flares are
    not lost, and trace each shaped edge point by point along its whole length.
    Write down the measurements (part sizes, profile points as distance-from-corner and height pairs, tapers, flares).${sc3 ? `
-   Give each zoom its part, and ask for all the zooms one part needs in one turn (up to 12).` : ''}${first ? ` Then call measure with the
+   ${lean ? LEAN_TEXT.zoomBatch : 'Give each zoom its part, and ask for all the zooms one part needs in one turn (up to 12).'}` : ''}${first ? ` Then call measure with the
    table (a scale per photo, every part's top and bottom width, height and z0 in two photos, each shaped edge's profile,
    ${sc4c ? MEASURE_LIST_SC4C : MEASURE_LIST_SC3}
    The first build is refused until the table is accepted and you have zoomed enough regions in at least three photos
@@ -864,12 +865,16 @@ export const SC4C_COST_TEXT = {
 } as const;
 
 /**
- * OC-29 D and E (`PHOTO_MODEL_COST_MODE=lean`, `sc-4c`): the lean rules' texts. `turnInput` ends a turn's message that
- * carries an effort change and holds only tool results (such a message is not new input, so the change would wait). `seed`
- * and `seedZoom` are the build phase's first message (`buildPhaseSeed`).
+ * OC-29 E and H (`PHOTO_MODEL_COST_MODE=lean`, `sc-4c`): the lean rules' texts. `seed` and `seedZoom` are the build phase's
+ * first message (`buildPhaseSeed`).
  */
 export const LEAN_TEXT = {
-  turnInput: 'Results above.',
+  /**
+   * H (architect review): in the system prompt in place of `sc-3`'s per-part zoom line (paid run 5e548f91 spent three Opus turns,
+   * 0.40 USD, on 11 zooms).
+   */
+  zoomBatch: 'Give each zoom its part. Ask for every zoom you can already name in one turn, for several parts at once (up to 12 a turn), rather than a few '
+    + 'at a time: each turn re-reads the whole conversation, so fewer turns cost less.',
   seedZoom: (part: string | null): string => (part === null ? 'Zoom:' : `Zoom for ${part}:`),
   seed: (zooms: number, facts: string, table: string): string => 'This conversation is the build stage of this round. An earlier stage studied the photos above, zoomed '
     + `into them and measured the product; ${zooms === 0 ? 'none' : zooms} of its zooms ${zooms === 1 ? 'is' : 'are'} above with ${zooms === 1 ? 'its part' : 'their parts'}, and its measurement table, accepted by the checks, `

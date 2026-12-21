@@ -5,7 +5,7 @@ import { AGENT_REVISION_SOURCE_MAX_BYTES } from '../photo-model/agent-loop';
 import { colourDemandsOf, colourDemandsText } from '../photo-model/agent-colour';
 import { agentOpeningText, agentSystemPrompt, agentTools, REVIEWER_SYSTEM, reviewerTools, revisionOpeningTexts } from '../photo-model/agent-prompts';
 import { AGENT_COMPLEX_LONG_CALL, AGENT_ESCALATED_TIER, AGENT_REVISE_CAPS, AGENT_TIERS, buildPhaseTier, effectiveTier, reviewerTierOf, type AgentTier, type AgentTierName } from '../photo-model/agent-tier';
-import { AGENT_LEAN_SEED_ZOOMS, buildPhaseSeed, seedZooms, withEffort } from '../photo-model/agent-lean';
+import { AGENT_LEAN_SEED_ZOOMS, buildPhaseSeed, seedZooms } from '../photo-model/agent-lean';
 import { EVIDENCE_MAX_FRAMES } from '../storage/evidence-storage.service';
 import { resolveMessages, type StoredMessage, type StoredUserBlock } from '../photo-model/agent-transcript';
 import { PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD } from '../photo-model/run-state';
@@ -13,7 +13,7 @@ import { AiClient, converseRequestSize } from './ai.client';
 import { AiError, AiNotSentError, AiRequestInvalidError } from './ai.errors';
 import { aiCostMicroUsd } from './ai-pricing';
 import {
-  AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_EFFORT_BETA, AI_CONVERSE_LIMITS, AI_CONVERSE_MODELS, AI_CONVERSE_PRICED_CACHE_TTLS, AI_TOKEN_CAPS,
+  AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, AI_CONVERSE_MODELS, AI_CONVERSE_PRICED_CACHE_TTLS, AI_TOKEN_CAPS,
   type AiConverseMessage, type AiConverseRequest, type AiConverseUserBlock, type AiImageBlock, type AiProviderBlock, type AiToolDefinition, type AiToolResultBlock,
 } from './ai.types';
 import type { AiLeaseService } from './ai-lease.service';
@@ -37,21 +37,16 @@ const mock = vi.hoisted(() => {
   class APIConnectionError extends APIError {}
   class APIConnectionTimeoutError extends APIConnectionError {}
   class APIUserAbortError extends APIError {}
-  return { create: vi.fn(), count: vi.fn(), stream: vi.fn(), final: vi.fn(), constructor: vi.fn(), endpoints: [] as string[], errors: { AnthropicError, APIError, RateLimitError,
+  return { create: vi.fn(), count: vi.fn(), stream: vi.fn(), final: vi.fn(), constructor: vi.fn(), errors: { AnthropicError, APIError, RateLimitError,
     AuthenticationError, PermissionDeniedError, BadRequestError, APIConnectionError, APIConnectionTimeoutError, APIUserAbortError } };
 });
 vi.mock('@anthropic-ai/sdk', () => {
   class SDK {
     constructor(options: unknown) { mock.constructor(options); }
     messages = {
-      create: mock.create, countTokens: (body: unknown, options: unknown) => { mock.endpoints.push('count'); return mock.count(body, options); },
-      stream: (body: unknown, options: unknown) => { mock.endpoints.push('stream'); mock.stream(body, options); return { finalMessage: () => mock.final(body, options) }; },
+      create: mock.create, countTokens: mock.count,
+      stream: (body: unknown, options: unknown) => { mock.stream(body, options); return { finalMessage: () => mock.final(body, options) }; },
     };
-    // OC-29 D: the beta endpoint, taken only by a request with a per-message effort change.
-    beta = { messages: {
-      countTokens: (body: unknown, options: unknown) => { mock.endpoints.push('beta.count'); return mock.count(body, options); },
-      stream: (body: unknown, options: unknown) => { mock.endpoints.push('beta.stream'); mock.stream(body, options); return { finalMessage: () => mock.final(body, options) }; },
-    } };
   }
   Object.assign(SDK, mock.errors);
   return { default: SDK };
@@ -121,7 +116,6 @@ describe('AiClient.converse (OC-17 part A1)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mock.endpoints.length = 0;
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     mock.count.mockResolvedValue({ input_tokens: 100 });
@@ -176,40 +170,21 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       expect(JSON.stringify(sent()).match(/cache_control/g)).toHaveLength(3);
     });
 
-    it('OC-29 D: a user message with effort is followed by its per-message effort change, on the beta endpoint with the beta, count and message alike', async () => {
-      const [first, assistant, results] = conversation();
-      await client.converse(converse({ messages: [first!, assistant!, { ...(results as Extract<AiConverseMessage, { role: 'user' }>), effort: 'medium' }] }));
-      expect(mock.endpoints).toEqual(['beta.count', 'beta.stream']);
-      const body = sent() as ReturnType<typeof sent> & { betas: string[] };
-      expect(body.betas).toEqual([AI_CONVERSE_EFFORT_BETA]);
-      expect(body.output_config).toEqual({ effort: 'high' });
-      expect(body.messages.map((message) => message.role)).toEqual(['user', 'assistant', 'user', 'system']);
-      expect(body.messages[3]).toEqual({ role: 'system', content: [], output_config: { effort: 'medium' } });
-      // The user message itself is sent as it always was (no `effort` key on the wire), its cache mark included.
-      expect(body.messages[2]).not.toHaveProperty('effort');
-      expect(JSON.stringify(body.messages[2])).toContain('cache_control');
-      expect(mock.count.mock.calls[0]![0]).toEqual({ model: body.model, system: body.system, tools: body.tools, messages: body.messages, output_config: body.output_config, betas: body.betas });
-      // Without effort the plain endpoint, with no beta and no system message (every request before OC-29 D).
+    it('OC-29 F: a call that asks for tool_choice none sends it on the count and on the message; every other call sends none', async () => {
+      await client.converse(converse({ toolChoice: 'none' }));
+      expect(sent()).toMatchObject({ tool_choice: { type: 'none' } });
+      expect(sent().tools).toHaveLength(converse().tools.length);
+      expect(mock.count.mock.calls[0]![0]).toMatchObject({ tool_choice: { type: 'none' } });
       vi.clearAllMocks();
-      mock.endpoints.length = 0;
       mock.count.mockResolvedValue({ input_tokens: 100 });
       mock.final.mockResolvedValue(toolAnswer());
       await client.converse(converse());
-      expect(mock.endpoints).toEqual(['count', 'stream']);
-      expect(sent()).not.toHaveProperty('betas');
-      expect(sent().messages.map((message) => message.role)).toEqual(['user', 'assistant', 'user']);
-    });
-
-    it('OC-29 D: effort is read strictly: a level outside low, medium and high, or effort on an assistant message, is refused before anything is sent', async () => {
-      const [first, assistant, results] = conversation();
-      for (const messages of [
-        [first!, assistant!, { ...results!, effort: 'max' }],
-        [first!, { ...assistant!, effort: 'low' }, results!],
-      ] as unknown as AiConverseMessage[][]) {
-        const error = await client.converse(converse({ messages })).catch((e: unknown) => e);
-        expect(error).toBeInstanceOf(AiRequestInvalidError);
-        expect((error as AiRequestInvalidError).reason).toMatch(/^messages\.[12](\.effort:invalid|:shape)$/);
-      }
+      expect(sent()).not.toHaveProperty('tool_choice');
+      expect(mock.count.mock.calls[0]![0]).not.toHaveProperty('tool_choice');
+      // Any other value is refused before anything is sent.
+      vi.clearAllMocks();
+      const error = await client.converse(converse({ toolChoice: 'any' as unknown as 'none' })).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(AiRequestInvalidError);
       nothingSent();
     });
 
@@ -697,7 +672,7 @@ describe('AiClient.converse (OC-17 part A1)', () => {
     });
     const firstOpening = (): StoredMessage => ({ role: 'user', content: [...overviews(), { type: 'text', text: agentOpeningText(product, { hint, colours: colourDemandsText(colours) }) }] });
 
-    it('OC-29 E and D (lean): the build phase\'s seed at the largest photo set (12 photos, 12 zooms) and a turn with an effort change are sent as the loop makes them', async () => {
+    it('OC-29 E (lean): the build phase\'s seed at the largest photo set (12 photos, 12 zooms) is sent as the loop makes it, and so is its next turn', async () => {
       const twelve = Array.from({ length: EVIDENCE_MAX_FRAMES }, () => ({ width: 1536, height: 2048 }));
       const opening: StoredUserBlock[] = [...twelve.flatMap((_size, i): StoredUserBlock[] => [{ type: 'text', text: `Photo ${i}:` }, { type: 'image', ref: { kind: 'photo', i }, ...(i === 11 ? { fixed: true as const } : {}) }]),
         { type: 'text', text: agentOpeningText(product, { hint, colours: colourDemandsText(colours) }) }];
@@ -708,17 +683,16 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       await expect(client.converse(request(tier, false, resolved.messages, tier.checks))).resolves.toMatchObject({ stopReason: 'tool_use' });
       expect(sent()).toMatchObject({ model: 'claude-sonnet-5-5', max_tokens: 20_000 });
       expect(resolved.images).toBe(24);
-      // The next turns: the build's result as a message with its effort change (a short line added), on the beta endpoint.
+      // The next turn: the build's result, at the conversation's one effort (no per-message change, no beta, no system message).
       const answer: StoredMessage = { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_01Build', name: 'build', input: { language: 'python', code: 'print(1)' } }] };
-      const turn = withEffort([{ type: 'tool_result', tool_use_id: 'toolu_01Build', content: [{ type: 'text', text: 'forma OK.' }, { type: 'image', ref: { kind: 'preview', build: 1, wait: 'abc', tries: 1, view: 'front' } }] }], 'medium');
-      const next = await resolveMessages([{ role: 'user', content: seed }, answer, turn], async (ref) => (ref.kind === 'preview' ? png() : jpeg()), { efforts: true });
+      const turn: StoredMessage = { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_01Build', content: [{ type: 'text', text: 'forma OK.' }, { type: 'image', ref: { kind: 'preview', build: 1, wait: 'abc', tries: 1, view: 'front' } }] }] };
+      const next = await resolveMessages([{ role: 'user', content: seed }, answer, turn], async (ref) => (ref.kind === 'preview' ? png() : jpeg()));
       vi.clearAllMocks();
-      mock.endpoints.length = 0;
       mock.count.mockResolvedValue({ input_tokens: 100 });
       mock.final.mockResolvedValue(toolAnswer());
       await expect(client.converse(request(tier, false, next.messages, tier.checks))).resolves.toMatchObject({ stopReason: 'tool_use' });
-      expect(mock.endpoints).toEqual(['beta.count', 'beta.stream']);
-      expect(sent().messages.at(-1)).toEqual({ role: 'system', content: [], output_config: { effort: 'medium' } });
+      expect(sent()).not.toHaveProperty('betas');
+      expect(sent().messages.map((message) => message.role)).toEqual(['user', 'assistant', 'user']);
     });
 
     it('OC-27 D1: a COMPLEX round with long calls is sent as it is (20 000 tokens, 300 s under the 400 s build lease): never AI_REQUEST_INVALID', async () => {

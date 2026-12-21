@@ -54,7 +54,7 @@ import {
 } from './agent-checks';
 import {
   agentReviewCopy, coverageGap, coverageNeeds, dropOverallSizeDifferences, sameFloorParts, emptyGates, evidenceZoomGaps, formaErrorClass, gateRefuses, gateStateOf, measureDeltas, parseMeasureInput, patternedWithoutSwatch, plainOf, responsesOf,
-  closeUpPhotos, reviewCount, reviewerAnswerGaps, smallSwatchRegions, stabilityCheck, swatchMinimums, symmetricOf, tableSymmetricParts, tableText, withCodeDifferences, withZooms, zoomLabelOf, type AgentGateName,
+  closeUpPhotos, reviewCount, reviewerAnswerGaps, seedTableText, smallSwatchRegions, stabilityCheck, swatchMinimums, symmetricOf, tableSymmetricParts, tableText, withCodeDifferences, withZooms, zoomLabelOf, type AgentGateName,
   type FormaErrorClass, type GateState, type MeasureTable, sameLoosely,
 } from './agent-gates';
 import { symmetryDeltas } from './agent-symmetry';
@@ -68,10 +68,10 @@ import { glbPartMeshes, partThicknesses, stretchAgainstTable, stretchInSource, t
 import {
   AGENT_CLASSIFIER_EDGE, AGENT_CLASSIFIER_MAX_TOKENS, mayEscalate, reviewerTierOf, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM, AGENT_DEFAULT_TIER, AGENT_TIERS, classificationOf, classifierAnswerOf,
   classifierMessage, classifierPhotos, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, geometryPrecisionWords, isAgentTierName, isPrecisionRevision, nearlyUsedBudget, precisionWordsOf,
-  reviewDifferences, shortCallOf, tierFromClassifier, AGENT_ESCALATED_TIER, buildFailureKind, buildPhaseTier, reviewStructural, type AgentClassification, type GeometryPrecisionWord, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
+  reviewDifferences, shortCallOf, tierFromClassifier, AGENT_ESCALATED_TIER, AGENT_LEAN_REREVIEW_DIFFERENCES, AGENT_LEAN_REVIEWER_MODEL, buildFailureKind, leanAgentTier, leanReviewerTier, reviewStructural, type AgentClassification, type GeometryPrecisionWord, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
 } from './agent-tier';
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
-import { AGENT_LEAN_REVIEWER_EFFORT, buildPhaseSeed, conversationZooms, effortChange, effortInEffect, leanTurnEffort, seedZooms, withEffort } from './agent-lean';
+import { buildPhaseSeed, conversationZooms, seedZooms } from './agent-lean';
 import { COLOUR_REGION_MAX_SHARE, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
 import {
   AGENT_PRELUDE, AGENT_TOOL_NAMES, REVIEWER_MAX_TURNS_SC4C, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, TEXT,
@@ -205,6 +205,11 @@ interface CheckState {
   asked?: boolean;
   /** OC-21 A3 (`sc-3`): the thickness differences the code found on the checked build; they join the reviewer's differences. OC-23: and its taper differences. */
   code?: ThicknessDifference[];
+  /**
+   * OC-29 decision 2 (lean): this conversation is the Opus review after a Sonnet review that listed many differences (or could
+   * not answer); `from` is the Sonnet review's last transcript, whose answer stands when the Opus review cannot give one.
+   */
+  rereview?: { from: { seq: number; transcriptSha: string; after: PhotoModelTranscriptAfter } };
 }
 interface FinishState {
   build: PhotoModelSculptAttempt;
@@ -325,13 +330,12 @@ export interface DetailedWork {
    * `leanRules`). Absent: the standard rules, byte for byte.
    */
   lean?: true;
-  /** OC-29 D (lean): the per-message effort changes are off for the rest of the round (the provider refused one, `effortsOff`). */
-  effortsOff?: true;
   /**
    * OC-29 E (lean, COMPLEX first rounds): the round's builds run in a new conversation (the agent transcript's newer seqs, on
-   * Sonnet until an escalation); `from` is where the Opus conversation that measured ended, which a failed handoff returns to.
+   * Sonnet until an escalation); `from` is where the Opus conversation that measured ended, which a failed handoff returns to,
+   * with its last prompt (`promptTokens`, for the look-ahead when it is taken up again).
    */
-  buildPhase?: { from: { seq: number; transcriptSha: string; after: PhotoModelTranscriptAfter } };
+  buildPhase?: { from: { seq: number; transcriptSha: string; after: PhotoModelTranscriptAfter; promptTokens?: number } };
   /** OC-29 E (lean): the handoff is not made in this round (it failed, or was undone). */
   buildPhaseOff?: true;
 }
@@ -399,6 +403,14 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
     if (Array.isArray(value.check.onPurpose)) work.check.onPurpose = value.check.onPurpose.filter((name): name is string => typeof name === 'string').slice(0, 128);
     if (Array.isArray(value.check.parts)) work.check.parts = value.check.parts.filter((name): name is string => typeof name === 'string' && name.length <= 64).slice(0, AGENT_MAX_PARTS);
     if (value.check.asked === true) work.check.asked = true;
+    if (isRecord(value.check.rereview) && isRecord(value.check.rereview.from)) {
+      const from = value.check.rereview.from;
+      const fromAfter = afterOf(from.after);
+      // An Opus review whose Sonnet review does not read keeps going without it (its own answer, or none, decides).
+      if (fromAfter && int(from.seq, 0, PHOTO_MODEL_TRANSCRIPT_MAX_SEQ) && typeof from.transcriptSha === 'string' && SHA.test(from.transcriptSha)) {
+        work.check.rereview = { from: { seq: from.seq, transcriptSha: from.transcriptSha, after: fromAfter } };
+      }
+    }
     if (Array.isArray(value.check.code)) {
       work.check.code = value.check.code.flatMap((raw) => (isRecord(raw) && typeof raw.part === 'string' && raw.part.length <= 64 && typeof raw.model === 'string' && raw.model.length <= 200
         && typeof raw.fix === 'string' && raw.fix.length <= 200 ? [{ part: raw.part, model: raw.model, fix: raw.fix }] : [])).slice(0, 8);
@@ -439,14 +451,13 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
   if (value.finishVersion === 'f2') work.finishVersion = 'f2';
   if (value.longCalls === true) work.longCalls = true;
   if (value.lean === true) work.lean = true;
-  if (value.effortsOff === true) work.effortsOff = true;
   if (value.buildPhaseOff === true) work.buildPhaseOff = true;
   if (isRecord(value.buildPhase)) {
     // A build phase whose Opus conversation does not read is not guessed at: dropped, a failed handoff could not go back.
     const from = isRecord(value.buildPhase.from) ? value.buildPhase.from : null;
     const fromAfter = from ? afterOf(from.after) : null;
     if (!from || !fromAfter || !int(from.seq, 0, PHOTO_MODEL_TRANSCRIPT_MAX_SEQ) || typeof from.transcriptSha !== 'string' || !SHA.test(from.transcriptSha)) return null;
-    work.buildPhase = { from: { seq: from.seq, transcriptSha: from.transcriptSha, after: fromAfter } };
+    work.buildPhase = { from: { seq: from.seq, transcriptSha: from.transcriptSha, after: fromAfter, ...(int(from.promptTokens, 0, 2_000_000) ? { promptTokens: from.promptTokens } : {}) } };
   }
   if (value.revision !== undefined && value.revision !== null) {
     // A revision round whose base does not read is not guessed at: run as a first round, it would drop the drift check.
@@ -607,20 +618,22 @@ const sc4c = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionA
  * `PHOTO_MODEL_COST_MODE=lean`). Every lean rule asks this; without it a round is as before, byte for byte.
  */
 const leanRules = (run: Pick<ClaimedRun, 'promptVersion'>, work: Pick<DetailedWork, 'lean'>): boolean => sc4c(run) && work.lean === true;
-/** OC-29 D: whether the round lowers effort (lean, except a precision revision, which the owner put on Opus high, OC-22). */
-const leanEffort = (run: Pick<ClaimedRun, 'promptVersion'>, work: Pick<DetailedWork, 'lean' | 'revision'>): boolean => leanRules(run, work) && !isPrecisionRevision(work.revision);
-/** OC-29 E: the tier the agent's calls run at: a COMPLEX round's build phase on Sonnet until an escalation sends it back to Opus. */
+/**
+ * OC-29 (lean): the row the agent's calls run at: one fixed effort per conversation (`leanAgentTier`): a COMPLEX round's Opus
+ * conversation and its Sonnet build phase at medium until an escalation (Opus high), as every lean agent conversation.
+ */
 function agentTierOf(run: Pick<ClaimedRun, 'promptVersion'>, work: DetailedWork): AgentTier | null {
   const tier = effectiveTier(work, tierRules(run));
-  return tier && leanRules(run, work) && work.buildPhase && !work.escalation ? buildPhaseTier(tier) : tier;
+  return tier && leanRules(run, work) ? leanAgentTier(tier, work) : tier;
 }
-/** OC-29 D: whether no reply has followed any of the conversation's stored effort changes yet (so they can all go unsaid). */
-function effortsUnanswered(messages: readonly StoredMessage[]): boolean {
-  const first = messages.findIndex((message) => message.role === 'user' && message.effort !== undefined);
-  return first >= 0 && !messages.slice(first + 1).some((message) => message.role === 'assistant');
-}
-/** OC-29 D: the lines that tell the agent to finish (the level goes to low with them). */
-const FINISHING_LINES: readonly string[] = [TEXT.finishNow, TEXT.budgetNearlyUsed, SC4C_COST_TEXT.contextNearlyFull];
+/**
+ * OC-29 D (lean, architect review): what the look-ahead before an agent call prices: the previous prompt plus 40 000 tokens of
+ * headroom, at least the default 100 000 and at most the client's 200 000 ceiling (`AGENT_SC4C_MAX_PROMPT_TOKENS`, which stays
+ * the call's hard limit). Without lean an `sc-4c` agent call prices the ceiling, as before.
+ */
+export const leanLookAheadTokens = (promptTokens: number): number => Math.min(AGENT_SC4C_MAX_PROMPT_TOKENS, Math.max(AI_CONVERSE_LIMITS.maxPromptTokens, promptTokens + AGENT_LEAN_LOOK_AHEAD_HEADROOM));
+export const AGENT_LEAN_LOOK_AHEAD_HEADROOM = 40_000;
+const agentLookAhead = (run: Pick<ClaimedRun, 'promptVersion'>, work: Pick<DetailedWork, 'lean' | 'promptTokens'>): number => (leanRules(run, work) ? leanLookAheadTokens(work.promptTokens) : agentPromptLimit(run));
 const embeddedLine = (found: EmbeddedPart): string => SC4B_TEXT.embeddedPart(found.part, found.soft, found.depthMm, found.axis, found.z);
 /** OC-27 §5.0f (`sc-4c`): the declared crowns and rounded edges a build clearly lacks, as the agent reads them. */
 const formHeldText = (held: readonly FormHeld[]): string => SC4C_TEXT.formHeld(held.map((found) => SC4C_TEXT.formHeldPart(found.part, found.what, found.measuredMm, found.declaredMm)));
@@ -1141,7 +1154,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const spec = this.host.formaSpec();
     if (!spec) return this.host.fail(run, 'SCULPT_UNAVAILABLE');
     // OC-27 D1: the look-ahead, which may make a long call at today's limits (`fitCall`); every use below is this row.
-    const fitted = await this.fitCall(run, 'capture-build', rowTier, agentPromptLimit(run));
+    // OC-29 D (lean): priced at the previous prompt plus headroom (`leanLookAheadTokens`), not the ceiling.
+    const fitted = await this.fitCall(run, 'capture-build', rowTier, agentLookAhead(run, work));
     if ('outcome' in fitted) return fitted.outcome;
     const tier = fitted.tier;
 
@@ -1166,10 +1180,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const ended = await this.host.setStillHolds(run, claim);
     if (ended) return ended;
     let resolved: Awaited<ReturnType<typeof resolveMessages>>;
-    // OC-29 D (lean): the stored effort changes are sent while the round has not turned them off.
-    const efforts = leanRules(run, work) && work.effortsOff !== true;
     for (;;) {
-      const attempt = await this.resolve(run, claim, work, messages, efforts);
+      const attempt = await this.resolve(run, claim, work, messages);
       if ('outcome' in attempt) return attempt.outcome;
       resolved = attempt;
       if (attempt.imageDataChars <= AGENT_PRUNE_ABOVE_IMAGE_CHARS) break;
@@ -1208,11 +1220,11 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     claim.agent!.paidCalls += 1;
     let result: AiConverseResult;
     try {
-      const system = agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : [], sc4b(run), sc4c(run));
+      const system = agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : [], sc4b(run), sc4c(run), leanRules(run, work));
       result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work, run), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run)), resolved.messages,
         appendOnly ? AGENT_SC4C_MAX_PROMPT_TOKENS : undefined);
     } catch (error) {
-      const fallback = await this.leanFallback(run, claim, work, transcript, resolved.messages, error);
+      const fallback = await this.leanFallback(run, claim, work, transcript, error);
       if (fallback) return fallback;
       return this.afterFailedAgentCall(run, work, tier, transcript, error);
     }
@@ -1522,6 +1534,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       change = { ...change, gates: { ...base, zooms: withZooms(base.zooms, made, work.checksUsed) } };
     }
     const merged: DetailedWork = { ...work, ...change };
+    const lean = leanRules(run, merged);
     let current = tier;
     const extra: StoredUserBlock[] = [];
     const turn: Partial<DetailedWork> = {};
@@ -1529,7 +1542,6 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       // OC-22: a precision revision runs on Opus high from its start and never escalates (its caps stay the REVISE ones).
       const precise = isPrecisionRevision(merged.revision);
       // OC-29 E (lean): a COMPLEX round's Sonnet build phase escalates (back to Opus) as a MODERATE round does.
-      const lean = leanRules(run, merged);
       const buildPhase = lean && merged.buildPhase !== undefined;
       const mayStillEscalate = !merged.escalation && !precise && (mayEscalate(merged.tier) || buildPhase) && !merged.lastPassing;
       const mayWarn = merged.lastPassing !== null && !merged.budgetWarned;
@@ -1552,6 +1564,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         // E3 with a passing build (spec §5.5): the agent is told, once, to finish with it.
         extra.push({ type: 'text', text: TEXT.budgetNearlyUsed });
         turn.budgetWarned = true;
+        if (lean) this.host.log.log(`Photo model: run ${run.id} round ${run.round.id}: the "budget nearly used" line at ${spent} micro-USD of ${current.budgetMicroUsd}.`);
       }
     }
     // OC-29 B2 (`sc-4c`, first rounds): after a turn with a measure, while the first build is to come and lacks zooms (this
@@ -1560,20 +1573,19 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       ? coverageNeeds(merged.gates.zooms, current.minZooms, merged.photoPlan.photos.length) : null;
     if (needs) extra.push({ type: 'text', text: SC4C_COST_TEXT.zoomStatus(needs.zooms, needs.photos, needs.minZooms, needs.needPhotos) });
     // OC-29 A1 (`sc-4c`): the conversation is never pruned, so once a round, near the request's limits, the agent is told to finish.
-    if (sc4c(run) && !merged.contextWarned && agentContextAction(true, merged.promptTokens, imageCount(transcript.messages) + imageCount([{ role: 'user', content: results }]), merged.imageChars ?? 0) === 'nearlyFull') {
+    // OC-29 E (lean, architect review): only once a passing build exists; without one the line would only stop the gates and an
+    // escalation (`toldToFinish`, `nearEnd`) and leave nothing to finish with.
+    if (sc4c(run) && !merged.contextWarned && (!lean || merged.lastPassing !== null)
+      && agentContextAction(true, merged.promptTokens, imageCount(transcript.messages) + imageCount([{ role: 'user', content: results }]), merged.imageChars ?? 0) === 'nearlyFull') {
       extra.push({ type: 'text', text: SC4C_COST_TEXT.contextNearlyFull });
       turn.contextWarned = true;
+      if (lean) this.host.log.log(`Photo model: run ${run.id} round ${run.round.id}: the "conversation nearly full" line at prompt ${merged.promptTokens} tokens.`);
     }
     // E4 (spec §5.5): with three calls left the agent is told to finish with what it has.
     const finishNow = current.callCap - run.roundCalls <= AGENT_FINISH_NOW_CALLS && !results.some((block) => block.type === 'text' && block.text === TEXT.finishNow)
       ? [{ type: 'text' as const, text: TEXT.finishNow }] : [];
     const content = [...results, ...extra, ...finishNow];
-    // OC-29 D (lean): the level of the agent's next reply, stored on this message when it is lower than the one in effect
-    // (`agent-lean.ts`); the conversation's top-level effort never changes, so its cache holds.
-    const lowered = leanEffort(run, merged) && merged.effortsOff !== true ? effortChange(effortInEffect(transcript.messages, tier.effort), leanTurnEffort({
-      built: merged.buildLog.length > 0, finishing: content.some((block) => block.type === 'text' && FINISHING_LINES.includes(block.text)), reviewClean: checked?.differences === 0,
-    })) : null;
-    const next = nextTranscript(transcript, lowered ? withEffort(content, lowered) : { role: 'user', content });
+    const next = nextTranscript(transcript, { role: 'user', content });
     if (next.seq > PHOTO_MODEL_TRANSCRIPT_MAX_SEQ) return this.host.fail(run, 'INTERNAL');
     const written = await this.writeTranscript(run, claim, next, word, null);
     if ('outcome' in written) return written.outcome;
@@ -1587,11 +1599,13 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   /**
    * OC-29 E (lean): whether this committed turn hands a COMPLEX first round over to its build phase: the Opus conversation has
    * an accepted table and enough zooms for the first build (`coverageGap`, this turn's zooms included: the agent sees them in
-   * its next call), no build yet, no escalation, and nothing tells it to finish. At most once a round.
+   * its next call), no build yet, no escalation, and nothing tells it to finish. At most once a round. Architect review B: not
+   * while a refused table is kept as the draft (`gates.draft`, newer than the accepted one): the build phase sees only the
+   * accepted table, so its `update: true` would merge into a draft it never saw; the handoff waits for the fix to be accepted.
    */
   private handoffDue(run: ClaimedRun, work: DetailedWork, tier: AgentTier, transcript: Transcript): boolean {
     if (!leanRules(run, work) || work.revision || work.tier !== 'COMPLEX' || work.escalation || work.buildPhase || work.buildPhaseOff || work.forceFinish) return false;
-    if (work.builds > 0 || !work.gates?.table || toldToFinish(transcript) || work.budgetWarned || work.contextWarned) return false;
+    if (work.builds > 0 || !work.gates?.table || work.gates.draft || toldToFinish(transcript) || work.budgetWarned || work.contextWarned) return false;
     return coverageGap(work.gates.zooms, tier.minZooms, work.photoPlan.photos.length) === null;
   }
 
@@ -1602,7 +1616,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
    */
   private async handOff(run: ClaimedRun, claim: C, work: DetailedWork, opus: Transcript): Promise<DetailedWork | null> {
     const first = opus.messages[0];
-    const seed = first?.role === 'user' && work.gates?.table ? buildPhaseSeed(first.content, seedZooms(conversationZooms(opus.messages)), tableText(work.gates.table)) : null;
+    // Architect review B: the whole accepted table (rows, scales, profiles with their points, what acceptance asked).
+    const seed = first?.role === 'user' && work.gates?.table ? buildPhaseSeed(first.content, seedZooms(conversationZooms(opus.messages)), seedTableText(work.gates.table)) : null;
     const transcript: Transcript | null = seed ? { v: TRANSCRIPT_VERSION, seq: opus.seq + 1, messages: [{ role: 'user', content: seed }] } : null;
     const written = transcript && transcript.seq <= PHOTO_MODEL_TRANSCRIPT_MAX_SEQ ? await this.writeQuietly(run, claim, transcript) : null;
     if (!transcript || !written) {
@@ -1613,7 +1628,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     this.host.log.log(`Photo model: run ${run.id} round ${run.round.id} hands its builds to the build phase (${transcript.messages[0]!.content.length} blocks).`);
     return {
       ...rest, seq: transcript.seq, transcriptSha: written.sha256, after: written.after, promptTokens: 0,
-      buildPhase: { from: { seq: work.seq, transcriptSha: work.transcriptSha, after: work.after } },
+      buildPhase: { from: { seq: work.seq, transcriptSha: work.transcriptSha, after: work.after, promptTokens: work.promptTokens } },
     };
   }
 
@@ -1626,22 +1641,25 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   }
 
   /**
-   * OC-29 D and E (lean): a refusal that a lean change may have caused goes back to the standard path rather than ending the
-   * round (the owner's condition: nothing new may stop a vendor getting a result).
-   *  - E: the build phase's first call (no answer in its conversation yet) refused by the provider or the model: the Opus
-   *    conversation is taken up again (`undoBuildPhase`).
-   *  - D: a request the provider refused while none of its effort changes has been answered: the changes go off for the round
-   *    and the call is made again without them (dropping them edits nothing a reply depends on).
+   * OC-29 E and C (lean): a refusal in the build phase goes back to Opus rather than ending the round (the owner's condition:
+   * nothing new may stop a vendor getting a result).
+   *  - The build phase's first call (no answer in its conversation yet) refused by the provider, the client or the model: the
+   *    Opus conversation is taken up again (`undoBuildPhase`).
+   *  - Architect review C: a later call of an unescalated build phase refused by the model (AI_REFUSAL): the round escalates
+   *    (REFUSAL, once) and the same request is made again on Opus in the build conversation. The claude-api skill (Sonnet 5.5,
+   *    model-migration.md): "thinking blocks are tied to the model and the conversation (only Claude Opus 5.5 on the Claude API
+   *    and Google Cloud Vertex AI ... read its blocks)", so Opus keeps Sonnet's reasoning. A refusal after the escalation takes
+   *    the usual path.
    * Null: the failure takes its usual path.
    */
-  private async leanFallback(run: ClaimedRun, claim: C, work: DetailedWork, transcript: Transcript, sent: readonly AiConverseMessage[], error: unknown): Promise<AgentStepResult | null> {
+  private async leanFallback(run: ClaimedRun, claim: C, work: DetailedWork, transcript: Transcript, error: unknown): Promise<AgentStepResult | null> {
     if (!leanRules(run, work) || !(error instanceof AiError) || error instanceof AiNotSentError) return null;
-    const refused = error.code === 'AI_PROVIDER_REQUEST';
     // The client's own refusal of the request (AI_REQUEST_INVALID) and too large an input count as the seed's fault too.
-    if (this.firstBuildPhaseCall(run, work, transcript) && (refused || ['AI_REFUSAL', 'AI_REQUEST_INVALID', 'AI_INPUT_TOO_LARGE'].includes(error.code))) return this.undoBuildPhase(run, claim, work, error.code);
-    if (refused && work.effortsOff !== true && sent.some((message) => message.role === 'user' && message.effort !== undefined) && effortsUnanswered(transcript.messages)) {
-      this.host.log.warn(`Photo model: run ${run.id}: the provider refused a request with an effort change; the round goes on without them.`);
-      const next: DetailedWork = { ...work, effortsOff: true };
+    if (this.firstBuildPhaseCall(run, work, transcript) && ['AI_PROVIDER_REQUEST', 'AI_REFUSAL', 'AI_REQUEST_INVALID', 'AI_INPUT_TOO_LARGE'].includes(error.code)) return this.undoBuildPhase(run, claim, work, error.code);
+    if (error.code === 'AI_REFUSAL' && work.buildPhase !== undefined && !work.escalation && work.tier) {
+      const escalation: AgentEscalation = { from: work.tier, to: 'OPUS_HIGH', trigger: 'REFUSAL', roundCalls: run.roundCalls };
+      this.host.log.log(`Photo model: run ${run.id} round ${run.round.id} escalates its build phase ${work.tier} -> Opus high (REFUSAL) at round call ${run.roundCalls}; the call is made again on Opus.`);
+      const next: DetailedWork = { ...work, escalation };
       if (!(await this.host.store.saveWork(run, { ...next }, { expect: guardOf(work) }))) return 'lost';
       return { next: { ...run, work: { ...next } } };
     }
@@ -1666,7 +1684,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if ('outcome' in written) return written.outcome;
     this.host.log.warn(`Photo model: run ${run.id} round ${run.round.id}: the build phase's first call failed (${code}); the round goes on in the Opus conversation.`);
     const { buildPhase: _phase, ...rest } = work;
-    const next: DetailedWork = { ...rest, buildPhaseOff: true, seq: back.seq, transcriptSha: written.sha256, after: written.after, promptTokens: 0 };
+    // Architect review D: the Opus conversation's own last prompt comes back with it (the look-ahead prices from it).
+    const next: DetailedWork = { ...rest, buildPhaseOff: true, seq: back.seq, transcriptSha: written.sha256, after: written.after, promptTokens: from.promptTokens ?? 0 };
     if (!(await this.host.store.saveWork(run, { ...next }, { expect: guardOf(work) }))) return 'lost';
     return { next: { ...run, work: { ...next } } };
   }
@@ -2021,8 +2040,16 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const { transcript } = loaded;
     const uses = pendingToolUses(transcript);
     const maxCalls = sc4c(run) ? AGENT_REVIEW_MAX_CALLS_SC4C : AGENT_REVIEW_MAX_CALLS;
+    const lean = leanRules(run, work);
+    // A reviewer failure never fails the round: the check's result says so, and the check still counts (spec §5.4).
+    // OC-20: a reviewer asked once more that cannot answer again keeps its first answer; OC-29 (lean): an Opus review that
+    // cannot answer keeps the Sonnet review's.
+    const unavailable = (): Promise<AgentStepResult> => this.reviewFallback(run, claim, work, tier, state, transcript);
 
     if (uses !== null) {
+      // OC-29 F (lean): the reviewer's last call is made without tools (`tool_choice: none`); should it still ask for a zoom,
+      // nothing is run: its earlier answer (or the Sonnet review's) stands.
+      if (lean && uses.length > 0 && state.calls >= maxCalls) return unavailable();
       // The reviewer's answer: its zooms, or (no tool use) its difference list.
       if (uses.length === 0) {
         const last = transcript.messages.at(-1)!;
@@ -2040,8 +2067,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             if (!(await this.host.store.saveWork(run, { ...saved }, { expect: guardOf(work) }))) return 'lost';
             return { next: { ...run, work: { ...saved } } };
           }
-          return this.endReview(run, claim, work, tier, state, answer);
+          return this.endReview(run, claim, work, tier, state, answer, transcript);
         }
+        // OC-29 (lean): an Opus review with no answer keeps the Sonnet review's.
+        if (lean && answer === '' && state.rereview) return unavailable();
         return this.endCheck(run, claim, work, tier, state, answer === '' ? TEXT.reviewUnavailable : reviewResultText(state.j, cut(answer, REVIEW_TEXT_MAX)), answer === '' ? null : reviewDifferences(answer, state.onPurpose));
       }
       const results: StoredUserBlock[] = [];
@@ -2066,18 +2095,15 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       return { next: { ...run, work: { ...saved } } };
     }
 
-    // A reviewer failure never fails the round: the check's result says so, and the check still counts (spec §5.4).
-    // OC-20: a reviewer asked once more that cannot answer again keeps its first answer.
-    const earlier = sc3(run) && state.asked ? lastAnswer(transcript) : null;
-    const unavailable = (): Promise<AgentStepResult> => (earlier ? this.endReview(run, claim, work, tier, state, earlier) : this.endCheck(run, claim, work, tier, state, TEXT.reviewUnavailable));
     if (state.calls >= maxCalls) return unavailable();
     // OC-20 C10 (`sc-3`): the reviewer never spends the round's finish reserve.
     if (sc3(run) && !(await this.reserveHolds(run, work, tier, state.calls === 0 ? tier.reviewStartMicroUsd : tier.reviewCallMicroUsd))) return unavailable();
     // OC-20 C7.3 (`sc-3`, the owner's tier change): the reviewer's own model and effort (Opus medium when Sonnet builds).
     // OC-27 D1: the look-ahead, which may make a long call at today's limits (`fitCall`).
-    // OC-29 D (lean): the reviewer's conversation runs at one fixed lower effort (`AGENT_LEAN_REVIEWER_EFFORT`).
-    const reviewRow = sc3(run) ? reviewerTierOf(tier) : tier;
-    const fittedReview = await this.fitCall(run, 'capture-review', leanEffort(run, work) ? { ...reviewRow, effort: AGENT_LEAN_REVIEWER_EFFORT } : reviewRow);
+    // OC-29 (lean): one fixed effort per reviewer conversation, medium; a SIMPLE or MODERATE round's review on Sonnet, its Opus
+    // review after a Sonnet one with many differences on Opus (`leanReviewerTier`, owner decision 2).
+    const reviewRow = lean ? leanReviewerTier(tier, work, state.rereview !== undefined) : sc3(run) ? reviewerTierOf(tier) : tier;
+    const fittedReview = await this.fitCall(run, 'capture-review', reviewRow);
     if ('outcome' in fittedReview) return fittedReview.outcome;
     const reviewTier = fittedReview.tier;
     const ended = await this.host.setStillHolds(run, claim);
@@ -2094,7 +2120,12 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     claim.agent!.paidCalls += 1;
     let result: AiConverseResult;
     try {
-      result = await this.converse(run, 'capture-review', reviewTier, REVIEWER_SYSTEM, reviewerTools(sc2(run)), resolved.messages);
+      // OC-29 F (lean, architect review): the reviewer's last call may not zoom. `tool_choice: none` (the claude-api skill: on
+      // Opus 5.5 and Sonnet 5.5 forced `any`/`tool` return a 400, "`{type: \"none\"}` is unaffected") keeps the tools and the
+      // system cache; it re-writes the messages cache once ("`tool_choice`, images: Tools cache Yes, System cache Yes, Messages
+      // cache No").
+      const lastCall = lean && state.calls + 1 >= maxCalls;
+      result = await this.converse(run, 'capture-review', reviewTier, REVIEWER_SYSTEM, reviewerTools(sc2(run)), resolved.messages, undefined, lastCall ? 'none' : undefined);
     } catch (error) {
       if (!(error instanceof AiError)) {
         this.host.log.error(`Photo model: a review call of run ${run.id} failed outside the client: ${(error as Error)?.name ?? 'error'}`);
@@ -2102,6 +2133,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       }
       this.logRefusal(run, 'reviewer', error);
       if (error instanceof AiNotSentError) return this.notSent(run, error);
+      // OC-29 decision 2 (lean): a Sonnet review the model refused is given to Opus (nothing new may stop a review being made).
+      if (lean && error.code === 'AI_REFUSAL' && this.rereviewMayStart(work, tier, state, transcript) && (await this.reserveHolds(run, work, tier, tier.reviewStartMicroUsd))) {
+        return this.startRereview(run, claim, work, state, transcript, 'refused');
+      }
       if (this.host.stopped() && error.code === 'AI_ABORTED') return (await this.host.store.release(run, { afterMs: 1000, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
       const effect = detailedAiFailureEffect(error.code, { cutOffs: work.cutOffs, transients: work.transients, ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }) });
       // OC-27 D1: the wait is priced at today's call (`shortCallOf`): a refused long call never waits where a 16k call fits.
@@ -2142,12 +2177,61 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
    * OC-20 (`sc-3`): the reviewer's answer as the agent reads it: its overall-size differences dropped (C4: the declared size is
    * correct), counted part by part for escalation (C7.2, `reviewCount`).
    */
-  private endReview(run: ClaimedRun, claim: C, work: DetailedWork, tier: AgentTier, state: CheckState, answer: string): Promise<AgentStepResult> {
+  private async endReview(run: ClaimedRun, claim: C, work: DetailedWork, tier: AgentTier, state: CheckState, answer: string, transcript: Transcript | null = null): Promise<AgentStepResult> {
     // OC-21 A3: the code's thickness differences join the reviewer's (counted for escalation and the verify gate as its own).
     const dropped = dropOverallSizeDifferences(answer).answer;
     const cleaned = state.code && state.code.length > 0 ? withCodeDifferences(dropped, state.code) : dropped;
+    const count = reviewCount(cleaned, state.onPurpose);
+    // OC-29 decision 2 (lean): a Sonnet review that lists many differences is reviewed again on Opus, in its own conversation;
+    // the round (and its escalation) reads the Opus answer. Not when the round's budget cannot hold the Opus review's first
+    // call over the finish reserve: the Sonnet answer stands.
+    if (transcript && leanRules(run, work) && count !== null && count >= AGENT_LEAN_REREVIEW_DIFFERENCES && this.rereviewMayStart(work, tier, state, transcript)
+      && (await this.reserveHolds(run, work, tier, tier.reviewStartMicroUsd))) {
+      return this.startRereview(run, claim, work, state, transcript, count);
+    }
     // OC-29 (lean): and how many are structural, when the answer says (`reviewStructural`; it does not today).
-    return this.endCheck(run, claim, work, tier, state, reviewResultText(state.j, cut(agentReviewCopy(cleaned), REVIEW_TEXT_MAX)), reviewCount(cleaned, state.onPurpose), reviewStructural(cleaned));
+    return this.endCheck(run, claim, work, tier, state, reviewResultText(state.j, cut(agentReviewCopy(cleaned), REVIEW_TEXT_MAX)), count, reviewStructural(cleaned));
+  }
+
+  /** OC-29 decision 2 (lean): whether this review is a Sonnet one that may still be given to Opus (once a check). */
+  private rereviewMayStart(work: DetailedWork, tier: AgentTier, state: CheckState, transcript: Transcript): boolean {
+    return !state.rereview && leanReviewerTier(tier, work).model === AGENT_LEAN_REVIEWER_MODEL && transcript.seq + 1 <= PHOTO_MODEL_TRANSCRIPT_MAX_SEQ && transcript.messages[0]?.role === 'user';
+  }
+
+  /**
+   * OC-29 decision 2 (lean): the Opus review: a newer seq of the check's transcript holding only its first message (the photos,
+   * the renders and the task, as the Sonnet review had them), its calls counted from 0; `rereview.from` keeps the Sonnet
+   * review's last transcript, whose answer stands when the Opus review cannot answer (`reviewFallback`).
+   */
+  private async startRereview(run: ClaimedRun, claim: C, work: DetailedWork, state: CheckState, transcript: Transcript, why: number | 'refused'): Promise<AgentStepResult> {
+    const next: Transcript = { v: TRANSCRIPT_VERSION, seq: transcript.seq + 1, messages: [transcript.messages[0]!] };
+    const written = await this.writeTranscript(run, claim, next, TRANSCRIPT_WORDS.rereview, null, state.j);
+    if ('outcome' in written) return written.outcome;
+    const { asked: _asked, ...rest } = state;
+    const saved: DetailedWork = {
+      ...work, check: { ...rest, seq: next.seq, transcriptSha: written.sha256, after: written.after, calls: 0, rereview: { from: { seq: state.seq, transcriptSha: state.transcriptSha, after: state.after } } },
+    };
+    if (!(await this.host.store.saveWork(run, { ...saved }, { expect: guardOf(work) }))) return 'lost';
+    this.host.log.log(`Photo model: run ${run.id} round ${run.round.id} check ${state.j}: the Sonnet review ${why === 'refused' ? 'was refused' : `listed ${why} differences`}; it is reviewed again on Opus.`);
+    return { next: { ...run, work: { ...saved } } };
+  }
+
+  /**
+   * A reviewer conversation that cannot answer (again): its own earlier answer when it was asked once more (OC-20), else, for
+   * an Opus review after a Sonnet one (OC-29 lean), the Sonnet review's answer; else the review is unavailable.
+   */
+  private async reviewFallback(run: ClaimedRun, claim: C, work: DetailedWork, tier: AgentTier, state: CheckState, transcript: Transcript): Promise<AgentStepResult> {
+    const earlier = sc3(run) && state.asked ? lastAnswer(transcript) : null;
+    if (earlier) return this.endReview(run, claim, work, tier, state, earlier, transcript);
+    if (state.rereview) {
+      const from = state.rereview.from;
+      const loaded = await this.loadTranscript(run, from.seq, from.transcriptSha, from.after, state.j);
+      if ('outcome' in loaded) return loaded.outcome;
+      const sonnet = lastAnswer(loaded.transcript);
+      this.host.log.warn(`Photo model: run ${run.id} round ${run.round.id} check ${state.j}: the Opus review gave no answer; ${sonnet ? 'the Sonnet review\'s answer stands' : 'the review is unavailable'}.`);
+      if (sonnet) return this.endReview(run, claim, work, tier, state, sonnet);
+    }
+    return this.endCheck(run, claim, work, tier, state, TEXT.reviewUnavailable);
   }
 
   /**
@@ -2450,12 +2534,16 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     return { run: current };
   }
 
-  private converse(run: ClaimedRun, feature: AiConverseFeature, tier: AgentTier, systemPrefix: string, tools: AiToolDefinition[], messages: AiConverseMessage[], maxPromptTokens?: number): Promise<AiConverseResult> {
+  private converse(
+    run: ClaimedRun, feature: AiConverseFeature, tier: AgentTier, systemPrefix: string, tools: AiToolDefinition[], messages: AiConverseMessage[], maxPromptTokens?: number, toolChoice?: 'none',
+  ): Promise<AiConverseResult> {
     return this.host.ai.converse({
       feature, vendorId: run.vendorId!, leaseScope: 'build', operationId: run.operationId, systemPrefix, tools, messages,
       effort: tier.effort, maxTokens: tier.maxTokens, timeoutMs: tier.timeoutMs, signal: this.host.signal, model: tier.model,
       // OC-29 A1: only an `sc-4c` agent call names its own limit; every other request is as before.
       ...(maxPromptTokens === undefined ? {} : { maxPromptTokens }),
+      // OC-29 F (lean): only a reviewer's last call says `none`.
+      ...(toolChoice === undefined ? {} : { toolChoice }),
     });
   }
 
@@ -2475,7 +2563,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         // OC-27 D1: priced at today's call (`shortCallOf`), so a refused 20k call never waits a month where a 16k call fits
         // (the next call's own look-ahead, `fitCall`, then makes it at 16k).
         const waitTier = shortCallOf(tier) ?? tier;
-        return this.waitForBudget(run, 'capture-build', waitTier.maxTokens, converseLookAhead(waitTier, agentPromptLimit(run)));
+        return this.waitForBudget(run, 'capture-build', waitTier.maxTokens, converseLookAhead(waitTier, agentLookAhead(run, work)));
       }
       case 'RELEASE': {
         let current = run;
@@ -2706,7 +2794,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   }
 
   /** Every reference of the conversation as bytes: overviews and zooms re-made from the stored photos, previews read from the build's own files. */
-  private async resolve(run: ClaimedRun, claim: C, work: DetailedWork, messages: readonly StoredMessage[], efforts = false): Promise<Awaited<ReturnType<typeof resolveMessages>> | { outcome: PhotoModelRowOutcome }> {
+  private async resolve(run: ClaimedRun, claim: C, work: DetailedWork, messages: readonly StoredMessage[]): Promise<Awaited<ReturnType<typeof resolveMessages>> | { outcome: PhotoModelRowOutcome }> {
     const frames = await this.framesOf(run, claim);
     if (!Array.isArray(frames)) return { outcome: frames };
     const sizes = this.photoSizes(claim, work);
@@ -2745,7 +2833,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         }
         cache.set(key, image);
         return image;
-      }, { efforts });
+      });
     } catch (error) {
       if (error instanceof Unavailable) return { outcome: await this.host.retryOrFail(run, 'STORAGE_UNAVAILABLE') };
       return { outcome: await this.host.retryOrFail(run, 'INPUTS_UNREADABLE') };
