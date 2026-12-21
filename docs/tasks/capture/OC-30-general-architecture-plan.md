@@ -581,6 +581,29 @@ override S1–S11 where they differ.
 - Nits taken: the report records `rotationDeg` and the target's origin; the size and extension check also runs on the mobile
   derivative; the roughness map is rescaled to the class mean at ingest, `roughnessFactor` 1 with a map.
 
+**Step 1 offline results (2026-12-21, branch `feature/oc30-f4`).** Evidence under `/home/ulas/work/oc27-tmp/f4/` (private:
+vendor photos; not in git).
+- Gate 1: f1, f2, f3 GLB and report sha256 identical on all 17 batch-1 packs (51 re-finishes, `base/pristine-sha.txt`
+  against `cmp/now-sha2.txt`, after the review fixes); the unit fixtures pass; f4 without library entries gives f3's bytes.
+- Ingest: 36 starter rows in `oc_test_oc27`, 105 objects (6.1 MB) in `oc27-seed/matlib/v1/`; 8 assets downloaded (2
+  Poly Haven, 6 ambientCG zips; 20 requests in the first run), the rest reused from the spike; masters on disk 272 MB; a
+  re-run changes nothing (2 requests: the licence pages). `--plan-all` on the saved listings: 1,224 visible, 1,677 hidden,
+  48 skipped of 2,949.
+- Gate 2 (hand regions and families from `picks.json`, 46 materials, 80 regions, all read `MEASURED`):
+  - size: every f4 GLB ≤ 6 MB (largest 1.90 MB, M24); after the worker's `normalizeGlb` 1.74 MB;
+  - extensions: all kept by `normalizeGlb`, none required. Two slots lose a map there: the black and white marble normal
+    maps are perfectly flat (one value) and `prune` drops a solid texture (no visual change; the ingest should not store
+    flat maps);
+  - contrast and chroma, read on the renders per face region (S10/A5, `scripts/gate-measure.ts`): 25 textured slots, 21
+    measurable (4 thin legs/piping under 400 px). Contrast ≥ 0.03: 16 of 21. The five below are fabrics whose weave does
+    not resolve at render scale or that render near white: both mattress covers (0.003), the lamp-shade linen (0.005),
+    M24 bouclé (0.025), M47 canvas (0.025). The f3 control on the same pixels reads < 0.03 for only 13 of 21 slots
+    (shading on curved or shadowed parts), so this reading is indicative, not clean. Chroma within 6 C* of the photo
+    reference: 19 of 21 (M24 walnut plinth −7.9, read on 2 shaded views; M54 oak −6.8).
+  - lightness (not gated, D2): render minus photo reference ΔL* median +7.8, range −8.5 to +22.1; near-white slots clip to
+    L* 100 on tops (M18 marble top, as the f3 control does).
+- Gate 3 (owner): 17 sheets `sheets/<key>-photo-vs-render.jpg` and 6 QA boards `sheets/board-<n>.jpg`.
+
 ### Step 2. Automatic selection and regions (`sc-4h` with `f4`)
 
 - **Work (4 days).** Family synonym table (Turkish and English); region features; variant pick; the plain-or-textured
