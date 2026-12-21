@@ -2732,7 +2732,7 @@
     "title": "Odanı tara",
     "entryBody": "Odanın duvarlarını, açıklıklarını ve mevcut mobilyalarını tara.",
     "premium": "Oda taramayı içeren bir plan gerekir",
-    "consentBody": "Oda taraması; odanın ölçülerini, eşyalarını ve renklerini telefonunda işler. Renoda’ya yalnızca şunlar gönderilir: normalleştirilmiş oda geometrisi (duvarlar, açıklıklar ve eşya kutuları), eşyaların türleri (kendi işaretlediğin eşyalar dahil) ve duvarların, zeminin, tavanın ve eşyaların ortalama renkleri (yalnızca renk kodu olarak). Renkler tarama sırasında kamera görüntüsünden telefonunda hesaplanır; görüntünün kendisi saklanmaz ve gönderilmez. Fotoğraflar, nokta bulutları, ağlar ve USDZ dosyaları telefonunda kalır. İncelemede bir taramanın renklerini kaydetmemeyi seçebilirsin. Ayarlar’dan bu izni geri çekebilirsin; mevcut odaların korunur. Son 10 ham taraman bu telefonda en fazla 14 gün saklanır; bu ham tarama dosyaları Renoda’ya gönderilmez. Ayarlar → Ham taramalar’dan paylaşabilir veya silebilirsin. Bir evi birden çok odayla taradığında, oda geometrisi Renoda'ya gönderilene kadar bu telefonda en fazla 14 gün bekleyebilir; bu izni geri çektiğinde veya taramayı sildiğinde bekleyen veriler silinir.",
+    "consentBody": "Oda taraması; odanın ölçülerini, eşyalarını ve renklerini telefonunda işler. Renoda’ya yalnızca şunlar gönderilir: normalleştirilmiş oda geometrisi (duvarlar, açıklıklar ve eşya kutuları), eşyaların türleri (kendi işaretlediğin eşyalar dahil) ve duvarların, zeminin, tavanın ve eşyaların ortalama renkleri (yalnızca renk kodu olarak). Renkler tarama sırasında kamera görüntüsünden telefonunda hesaplanır; görüntünün kendisi saklanmaz ve gönderilmez. Fotoğraflar, nokta bulutları, ağlar ve USDZ dosyaları telefonunda kalır. İncelemede bir taramanın renklerini kaydetmemeyi seçebilirsin. Ayarlar’dan bu izni geri çekebilirsin; mevcut odaların korunur. Son 10 ham taraman bu telefonda en fazla 14 gün saklanır; bu ham tarama dosyaları Renoda’ya gönderilmez. Ayarlar → Ham taramalar’dan görebilir ve silebilirsin. Bir evi birden çok odayla taradığında, oda geometrisi Renoda'ya gönderilene kadar bu telefonda en fazla 14 gün bekleyebilir; bu izni geri çektiğinde veya taramayı sildiğinde bekleyen veriler silinir.",
     "accept": "Oda taramamın (geometri, eşya türleri ve renkler) işlenmesine ve kaydedilmesine izin veriyorum.",
     "start": "Taramayı başlat",
     "sample": "Örnek tarama kullan",
@@ -2888,7 +2888,7 @@
       "surfaceCeiling": "tavan",
       "surfaceSurface": "eşya yüzeyi"
     },
-    "rawScanKept": "Ham taraman saklandı; Ayarlar → Ham taramalar’dan paylaşabilirsin.",
+    "rawScanKept": "Ham taraman bu telefonda saklandı; Ayarlar → Ham taramalar’dan görebilir ve silebilirsin.",
     "tips": {
       "title": "Taramadan önce",
       "curtains": "Perdeleri aç; pencere ve kapı kenarları görünsün.",
