@@ -78,6 +78,15 @@ production stack. Neither the weights nor any token are in the repository or the
 - Python dependencies of the image (installed at build time, not vendored): PyTorch (BSD-3-Clause), transformers, huggingface_hub, safetensors,
   tokenizers, timm, ftfy (Apache-2.0), trimesh, rembg, onnxruntime, open_clip_torch, einops, jaxtyping, gpytoolbox (MIT), pynanoinstantmeshes, omegaconf
   (BSD), numpy, Pillow (BSD-style/HPND).
+## Product-mask service (OC-30 step 6, staging only)
+
+The service `apps/gpu-perception` separates a product from its background in vendor photos. It is not part of the shipped web or mobile app.
+
+- **Segment Anything Model 2.1** (checkpoint `sam2.1_hiera_large.pt`, sha256 `2647878d5dfa5098f2f8649825738a9345572bae2d4350a2468587ece47dd318`; code
+  `facebookresearch/sam2` at `2b90b9f5ceec907a1c18123530e92e794ad901a4`): Meta Platforms, Inc. and affiliates, **Apache License 2.0** for code and weights,
+  checked on the project page and the model card on 2026-12-21. Used unmodified; the demo code, its fonts and the CUDA extension are not used
+  (`apps/gpu-perception/NOTICE`).
+
 ## Server-side programs (GPL, separate processes)
 
 Command-line programs run by the worker or a sidecar container as separate processes; never linked into our code and never
