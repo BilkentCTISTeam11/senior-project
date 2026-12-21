@@ -102,10 +102,22 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E = 'sc-4e';
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F = 'sc-4f';
 /**
+ * OC-30 step 2: `sc-4h` is `sc-4f` whose materials are library materials: code picks one per material from its name and its
+ * colour regions (`material-pick.ts`), and `finish` asks for regions instead of swatches. Only with the finish `f4`.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H = 'sc-4h';
+/**
+ * The versions with material selection, named one by one and never "sc-4h or later": a later version that was made without it
+ * (`sc-5a`) must not take it by its place in the order. A version that is to have it is added here on purpose.
+ */
+export const PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H];
+/** Whether a run of this version, finished with this finish, has code pick its library materials. The one test for it. */
+export const selectsMaterials = (promptVersion: string, finish: string | null | undefined): boolean => finish === 'f4' && PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS.includes(promptVersion);
+/**
  * OC-30 step 4: `sc-5a` is `sc-4f` with the code-only checks V1 on every build of a first round (a part hidden inside another,
  * mirror twins that differ, what changed since the reviewed build) and the joints' footprint and hidden-end rules. Lines only.
- * API only; its tools, system prompt and reviewer texts are sc-4f's. f3 in production, as sc-4f. Its order (4.01) is above
- * every `sc-4<letter>`: a later `sc-4g`/`sc-4h` gate applies to sc-5a rounds too.
+ * API only; its tools, system prompt and reviewer texts are sc-4f's. f3 or f4 in production, as sc-4f. Its order (4.01) is above
+ * every `sc-4<letter>`, so it has their ordered gates; `sc-4h`'s material selection is asked by name and is not its own.
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A = 'sc-5a';
 /**
@@ -121,8 +133,8 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B = 'sc-5b';
  */
 export const PHOTO_MODEL_DETAILED_PROMPT_VERSIONS = [
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C,
-  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A,
-  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B,
 ] as const;
 export type PhotoModelDetailedPromptVersion = (typeof PHOTO_MODEL_DETAILED_PROMPT_VERSIONS)[number];
 /**

@@ -1,0 +1,384 @@
+/**
+ * OC-30 step 2 (S2.3 to S2.7): the library material of each material of a build, chosen by code from its name and its colour
+ * regions on the photos. Runs in the finish thread (loops over pixels); reads no storage: it gets the library's rows and
+ * answers with slugs. Deterministic for the same inputs. No photo pixel leaves it, only numbers.
+ */
+import type { Document } from '@gltf-transform/core';
+import { NodeIO, Primitive } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import sharp from 'sharp';
+import { LIBRARY_CLASSES, type LibraryClass, type LibraryMaterialRow } from './library-material';
+import { GRAIN_WORDS, METAL_FAMILY, namedMaterial, NAMELESS_METALLIC, type FinishWord, type MaterialFamily } from './material-families';
+import { linearToLabExact, logContrast } from './material-tint';
+import {
+  colourRegionErosion, COLOUR_REGION_MAX, combineColourRegions, deltaE2000, measureColourRegion, mixedShare, SWATCH_F2_DELTA_E_KL, SWATCH_F2_GUARDS, SWATCH_MIXED_MAX_SHARE,
+  type ColourRegionRefusal, type SwatchRegion,
+} from './swatch-tile';
+
+export interface PickRegionInput { material: string; photo: Uint8Array | null; index: number; region: SwatchRegion; closeUp?: boolean }
+export interface MaterialPickInput {
+  glb: Uint8Array;
+  rows: LibraryMaterialRow[];
+  regions: PickRegionInput[];
+  /** What the agent said a material is (`answeredFamilies`), read before the material's own name. */
+  answers?: Record<string, string>;
+  /** A revision's base picks, by material: kept as they are (S2.8). The caller leaves out what the request asks to change. */
+  kept?: MaterialPick[];
+  /** The vendor's exact colours: a material all of whose parts are pinned is settled; one shared with other parts is not. */
+  pins?: { material: string; parts: string[] }[];
+  /** Materials whose colour this round's revision sets, and released metals: the build's colour is theirs, whatever the photos show. */
+  chosen?: string[];
+}
+
+/** A region's verdict: read and used, or why not. `REGION_COLOUR`: far in hue and chroma from the colour the build declares. */
+export type PickRegionCode = 'ACCEPTED' | ColourRegionRefusal | 'REGION_COLOUR' | 'REGION_EXTRA';
+export interface PickRegionReport { photo: number; x0: number; y0: number; x1: number; y1: number; code: PickRegionCode; lab: [number, number, number] | null; contrast: number | null }
+export type PickReason =
+  | 'TEXTURE' | 'QUIET' | 'PLAIN_CLASS' | 'PLAIN_MEASURED' | 'PLAIN_UNNAMED' | 'METAL' | 'GLASS' | 'FAMILY_FALLBACK' | 'NO_LIBRARY_LOOK';
+/** `revised`: the build's own colour, because the vendor chose it. */
+export type PickOrigin = 'measured' | 'revised' | 'NO_REGION' | 'NO_REGION_DECLARED';
+export interface PickReference { origin: PickOrigin; linear: [number, number, number]; photoContrast: number | null; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' }
+export interface MaterialPick {
+  material: string;
+  /** What it was read as, and from what. */
+  family: string | null;
+  class: LibraryClass | null;
+  named: 'answer' | 'name' | 'metallic' | 'none';
+  finishes: FinishWord[];
+  /** The library material, or null: the build's own material stays. */
+  slug: string | null;
+  /** The library row's revision (null without one). */
+  revision: number | null;
+  reason: PickReason;
+  reference: PickReference;
+  regions: PickRegionReport[];
+  /** The features the variant was picked by (`contrast` null: no region could tell). */
+  features: { lab: [number, number, number]; contrast: number | null };
+  /** The share of the model's surface this material covers. */
+  area: number;
+  /** What the build declared, so a revision sees whether its colour or gloss was changed since. */
+  declared: { linear: [number, number, number]; roughness: number };
+  /** What the agent said the material is, when it did (`answeredFamilies`): a revision reads it again. */
+  answer?: string;
+  /** Its colour is the vendor's: nothing to ask about it. */
+  settled?: true;
+  /** Taken from the base version of a revision, not picked again (S2.8). */
+  kept?: true;
+}
+export interface MaterialPickOutput { picks: MaterialPick[] }
+
+/** The content guard and the contrast are not read under this L*: noise and reflections are all there is. */
+export const PICK_DARK_L = 30;
+/** The least short side of an eroded region whose contrast is a pattern and not the shading across a thin part (px, 1080 px photo). */
+export const PICK_CONTRAST_MIN_SIDE = 24;
+/** The contrast from which `wood` alone, or a lacquered species, shows its grain. */
+export const PICK_PATTERN_MIN = 0.06;
+/** The build's roughness bounds of the plain sub-variants. */
+export const PICK_GLOSS_MAX = 0.2;
+export const PICK_SATIN_MAX = 0.42;
+/** Under this declared L* an iron, steel or unnamed metal is a coat of paint, not bare metal. */
+export const PICK_DARK_METAL_L = 35;
+const PICK_SMOKED_GLASS_L = 50;
+/** Up to this roughness, or see-through, the Turkish `cam` is read as glass and not as pine. */
+const GLASSY_ROUGHNESS = 0.2;
+const BRUSHED_METAL_MIN = 0.2;
+
+/** A build's colour or roughness this far from the base's was changed by the revision. */
+const REPAINT_DELTA_E = 2;
+const REPAINT_ROUGHNESS = 0.05;
+/** A perfectly flat region reads 0: a pattern that is not there, not one that could not be read. */
+const CONTRAST_LEAST = 0.001;
+
+/** Classes that are never textured. */
+const PLAIN_CLASSES: ReadonlySet<LibraryClass> = new Set<LibraryClass>(['lacquer', 'laminate', 'ceramic', 'concrete', 'plastic', 'other']);
+/** Classes whose colour is dyed or painted: the build's declared colour stands in for a missing region (S2.7). */
+const DYED_CLASSES: ReadonlySet<LibraryClass> = new Set<LibraryClass>(['fabric', 'lacquer', 'laminate', 'ceramic', 'concrete', 'plastic', 'rug', 'other']);
+
+/**
+ * How each textured variant looks in a photo (L*, C*, contrast), by slug: the variant nearest a material's features is picked.
+ * Set by hand from the assets and the batch-1 photos (S2.6: in-sample for those products).
+ */
+export const VARIANT_SIGNATURES: Readonly<Record<string, readonly [number, number, number | null]>> = {
+  'wood.oak.light': [72, 19, 0.08], 'wood.oak.natural': [56, 36, 0.14], 'wood.oak.rustic': [68, 19, 0.2],
+  'wood.walnut.natural': [45, 23, 0.12], 'wood.walnut.streaky': [50, 19, 0.4], 'wood.teak': [62, 40, 0.1], 'wood.maple': [80, 20, 0.04], 'wood.pine': [72, 30, 0.15], 'wood.dark': [20, 9, 0.2],
+  'stone.marble.black-veined': [8, 2, 0.5], 'stone.marble.white-grey': [90, 2, 0.08], 'stone.marble.beige': [78, 14, 0.1], 'stone.travertine.beige': [74, 17, 0.15],
+  'leather.smooth.brown': [35, 25, null], 'leather.smooth.black': [12, 2, null],
+};
+/** Variants known by a strong pattern (knots, streaks): never picked when no region could show one. */
+const STRONG_PATTERN: ReadonlySet<string> = new Set(['wood.oak.rustic', 'wood.walnut.streaky']);
+/** A wood whose own rows have no knots takes the knotty board, tinted to its colour; pine has its own. */
+const KNOTTY = 'wood.oak.rustic';
+/** Finish words in the order they decide: a pattern before a shade (`light knotty oak` is knotty). */
+const FINISH_ORDER: readonly FinishWord[] = ['rustic', 'fluted', 'smoked', 'cathedral', 'veined', 'coarse', 'brushed', 'polished', 'light', 'dark', 'natural'];
+/** The variant a finish word names outright. */
+const BY_FINISH: Readonly<Record<string, Partial<Record<FinishWord, string>>>> = {
+  oak: { rustic: 'wood.oak.rustic', light: 'wood.oak.light', natural: 'wood.oak.natural', cathedral: 'wood.oak.natural' }, walnut: { veined: 'wood.walnut.streaky', cathedral: 'wood.walnut.streaky', natural: 'wood.walnut.natural' },
+  marble: { dark: 'stone.marble.black-veined', light: 'stone.marble.white-grey' }, leather: { dark: 'leather.smooth.black' },
+  woven: { coarse: 'fabric.woven.coarse' }, fabric: { coarse: 'fabric.woven.coarse' }, glass: { fluted: 'glass.fluted', smoked: 'glass.smoked' }, steel: { polished: 'metal.chrome' },
+  wood: { dark: 'wood.dark' }, gold: { brushed: 'metal.brass.brushed', polished: 'metal.gold.polished' },
+};
+
+const round = (v: number, d = 4): number => Math.round(v * 10 ** d) / 10 ** d;
+const lab1 = (linear: readonly number[]): [number, number, number] => linearToLabExact(linear).map((v) => round(v, 1)) as [number, number, number];
+const chroma = (lab: readonly number[]): number => Math.hypot(lab[1]!, lab[2]!);
+
+interface Read { report: PickRegionReport; linear: [number, number, number] | null }
+
+/** One region read, content-guarded and (unless `free`) held to the declared colour (S2.3). Never throws. */
+async function readRegion(entry: PickRegionInput, declared: readonly number[], free: boolean, veined: boolean): Promise<Read> {
+  const x0 = Math.round(entry.region.x0), y0 = Math.round(entry.region.y0), x1 = Math.round(entry.region.x1), y1 = Math.round(entry.region.y1);
+  const box = { photo: entry.index, x0, y0, x1, y1 };
+  const no = (code: PickRegionCode, lab: [number, number, number] | null = null): Read => ({ report: { ...box, code, lab, contrast: null }, linear: null });
+  if (entry.closeUp) return no('REGION_CLOSE_UP');
+  if (!entry.photo) return no('REGION_UNREADABLE');
+  const reading = await measureColourRegion(entry.photo, { x0, y0, x1, y1 });
+  if (!reading.ok) return no(reading.code);
+  const lab = linearToLabExact(reading.linear);
+  try {
+    const e = colourRegionErosion({ x0, y0, x1, y1 });
+    const { data, info } = await sharp(entry.photo).extract({ left: x0 + e, top: y0 + e, width: x1 - x0 - 2 * e, height: y1 - y0 - 2 * e }).removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
+    const image = { data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength), width: info.width, height: info.height };
+    if (lab[0] >= PICK_DARK_L && !veined && (await mixedShare(image)) > SWATCH_MIXED_MAX_SHARE) return no('REGION_MIXED', lab1(reading.linear));
+    const meta = await sharp(entry.photo).metadata();
+    const scale = Math.min(meta.width ?? 1080, meta.height ?? 1080) / 1080;
+    const tells = lab[0] >= PICK_DARK_L && Math.min(info.width, info.height) >= PICK_CONTRAST_MIN_SIDE * scale;
+    const contrast = tells ? await logContrast(entry.photo, { x0, y0, x1, y1 }) : null;
+    const far = !free && deltaE2000(lab, linearToLabExact(declared), SWATCH_F2_DELTA_E_KL) > SWATCH_F2_GUARDS.measured.maxDeltaE4;
+    return { report: { ...box, code: far ? 'REGION_COLOUR' : 'ACCEPTED', lab: lab1(reading.linear), contrast }, linear: reading.linear };
+  } catch {
+    return no('REGION_UNREADABLE');
+  }
+}
+
+/** The distance of a material's features from a variant's signature (S2.6). */
+export function signatureDistance(slug: string, l: number, c: number, contrast: number | null): number {
+  const signature = VARIANT_SIGNATURES[slug];
+  if (!signature) return 0;
+  const [sl, sc, sk] = signature;
+  return Math.abs(l - sl) / 40 + Math.abs(c - sc) / 15 + (contrast !== null && contrast > 0 && sk !== null ? Math.abs(Math.log(contrast / sk)) : 0);
+}
+
+/** The plain row of a finish word or a roughness. */
+function plainSlug(cls: LibraryClass | null, finishes: readonly FinishWord[], roughness: number): string {
+  if (cls === 'laminate') return 'melamine.matt';
+  if (cls === 'plastic') return 'plastic.matt';
+  if (finishes.includes('gloss') || finishes.includes('polished')) return 'lacquer.gloss';
+  if (finishes.includes('satin')) return 'lacquer.satin';
+  if (finishes.includes('matt')) return 'lacquer.matt';
+  return roughness <= PICK_GLOSS_MAX ? 'lacquer.gloss' : roughness <= PICK_SATIN_MAX ? 'lacquer.satin' : 'lacquer.matt';
+}
+
+export interface PickFacts { declaredL: number; roughness: number; lab: readonly number[]; contrast: number | null; coated?: boolean; decor?: boolean }
+
+/** The variant of a family, from the photo's features and the build's own (S2.5, S2.6). `rows`: the pool. Pure. */
+export function variantOf(family: MaterialFamily | null, finishes: readonly FinishWord[], facts: PickFacts, rows: readonly LibraryMaterialRow[]): { slug: string | null; reason: PickReason } {
+  const has = (slug: string): boolean => rows.some((row) => row.slug === slug);
+  const plain = (reason: PickReason): { slug: string | null; reason: PickReason } => {
+    const slug = plainSlug(family?.class ?? null, finishes, facts.roughness);
+    return has(slug) ? { slug, reason } : { slug: null, reason: 'NO_LIBRARY_LOOK' };
+  };
+  if (!family) return plain('PLAIN_UNNAMED');
+  if (family.class === 'metal') {
+    const bare = family.family === 'steel' || family.family === 'iron' || family.family === 'metal';
+    if (family.family !== 'powder coat' && bare && facts.declaredL < PICK_DARK_METAL_L) return has('metal.powder-coat') ? { slug: 'metal.powder-coat', reason: 'METAL' } : { slug: null, reason: 'NO_LIBRARY_LOOK' };
+    const brushed = finishes.includes('brushed') || (!finishes.includes('polished') && !finishes.includes('gloss') && facts.roughness >= BRUSHED_METAL_MIN);
+    const slug = family.family === 'gold' ? (brushed ? 'metal.brass.brushed' : 'metal.gold.polished')
+      : family.family === 'brass' ? 'metal.brass.brushed' : family.family === 'chrome' ? 'metal.chrome'
+        : family.family === 'steel' || family.family === 'metal' ? (brushed ? 'metal.steel.brushed' : 'metal.chrome') : family.uses.length > 0 ? 'metal.powder-coat' : null;
+    return slug && has(slug) ? { slug, reason: 'METAL' } : { slug: null, reason: 'NO_LIBRARY_LOOK' };
+  }
+  const outright = FINISH_ORDER.filter((finish) => finishes.includes(finish))
+    .map((finish) => BY_FINISH[family.family]?.[finish] ?? (finish === 'rustic' && family.class === 'wood' && family.family !== 'pine' ? KNOTTY : undefined)).find((slug) => slug !== undefined && has(slug));
+  if (family.class === 'glass') {
+    // The pool has no frosted glass, and clear glass is the opposite of it: the build's own glass stays.
+    if (finishes.includes('frosted') && !outright) return { slug: null, reason: 'NO_LIBRARY_LOOK' };
+    const slug = outright ?? (facts.declaredL < PICK_SMOKED_GLASS_L ? 'glass.smoked' : 'glass.clear');
+    return has(slug) ? { slug, reason: 'GLASS' } : { slug: null, reason: 'NO_LIBRARY_LOOK' };
+  }
+  if (family.class === 'mirror') return has('mirror.silver') ? { slug: 'mirror.silver', reason: 'GLASS' } : { slug: null, reason: 'NO_LIBRARY_LOOK' };
+  if (PLAIN_CLASSES.has(family.class)) return plain('PLAIN_CLASS');
+  // D5: `wood` alone is often painted, so the photo decides; so does it for a species under a lacquer, whose grain must show. A name
+  // that says the grain or the decor has already decided: the one who gave it saw the photo.
+  const told = facts.decor === true || finishes.some((finish) => GRAIN_WORDS.has(finish));
+  // A stone or a fabric is never physically plain: it keeps its quietest look.
+  const quiet = facts.contrast !== null && facts.contrast < PICK_PATTERN_MIN;
+  if (family.class === 'wood' && !family.specific && quiet && !told) return plain('PLAIN_MEASURED');
+  if (facts.coated && !told && (quiet || facts.contrast === null)) return { slug: has(plainSlug('lacquer', finishes, facts.roughness)) ? plainSlug('lacquer', finishes, facts.roughness) : null, reason: 'PLAIN_MEASURED' };
+  if (outright) return { slug: outright, reason: 'TEXTURE' };
+  if (family.class === 'fabric' && (family.family === 'woven' || !family.specific)) return has('fabric.woven.fine') ? { slug: 'fabric.woven.fine', reason: 'TEXTURE' } : plain('NO_LIBRARY_LOOK');
+  const all = rows.filter((row) => row.class === family.class && family.uses.includes(row.family));
+  // A pattern no region showed is not invented: without a contrast the strongly patterned variants are left out.
+  // A straight grain rules them out too, and a veined marble is one of the two with veins.
+  const calm = facts.contrast === null || finishes.includes('straight') ? all.filter((row) => !STRONG_PATTERN.has(row.slug))
+    : all;
+  const veined = family.family === 'marble' && finishes.includes('veined') ? calm.filter((row) => row.tintMode === 'TWO_POINT') : calm;
+  const candidates = veined.length > 0 ? veined : calm.length > 0 ? calm : all;
+  if (candidates.length === 0) return plain('NO_LIBRARY_LOOK');
+  // Polish reflects the room: a stone is no lighter than the build says (S2.6).
+  const l = family.class === 'stone' ? Math.min(facts.lab[0]!, facts.declaredL) : facts.lab[0]!;
+  const best = candidates.map((row) => ({ slug: row.slug, d: signatureDistance(row.slug, l, chroma(facts.lab), facts.contrast) })).sort((a, b) => a.d - b.d || (a.slug < b.slug ? -1 : 1))[0]!;
+  return { slug: best.slug, reason: family.specific && !candidates.some((row) => row.family === family.family) ? 'FAMILY_FALLBACK' : quiet ? 'QUIET' : 'TEXTURE' };
+}
+
+/** Each material's share of the model's surface (world triangles). */
+function surfaceShares(doc: Document): Map<string, number> {
+  const areas = new Map<string, number>();
+  let total = 0;
+  for (const node of doc.getRoot().listNodes()) {
+    const m = node.getWorldMatrix();
+    for (const prim of node.getMesh()?.listPrimitives() ?? []) {
+      const array = prim.getAttribute('POSITION')?.getArray();
+      const name = prim.getMaterial()?.getName();
+      if (!array || !name || prim.getMode() !== Primitive.Mode.TRIANGLES) continue;
+      const order = prim.getIndices()?.getArray();
+      const count = order ? order.length : array.length / 3;
+      const at = (i: number): [number, number, number] => {
+        const v = order ? Number(order[i]) : i;
+        const x = array[v * 3]!, y = array[v * 3 + 1]!, z = array[v * 3 + 2]!;
+        return [m[0] * x + m[4] * y + m[8] * z, m[1] * x + m[5] * y + m[9] * z, m[2] * x + m[6] * y + m[10] * z];
+      };
+      let area = 0;
+      for (let i = 0; i + 2 < count; i += 3) {
+        const a = at(i), b = at(i + 1), c = at(i + 2);
+        const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        area += Math.hypot(u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!) / 2;
+      }
+      areas.set(name, (areas.get(name) ?? 0) + area);
+      total += area;
+    }
+  }
+  return new Map([...areas].map(([name, area]) => [name, total > 0 ? area / total : 0]));
+}
+
+/** The picks of every named material of a build (S2.3 to S2.7). */
+export async function pickMaterials(input: MaterialPickInput): Promise<MaterialPickOutput> {
+  const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).readBinary(input.glb);
+  const shares = surfaceShares(doc);
+  const picks: MaterialPick[] = [];
+  const seen = new Set<string>();
+  for (const material of doc.getRoot().listMaterials()) {
+    const name = material.getName();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    const factor = material.getBaseColorFactor();
+    const declared: [number, number, number] = [factor[0], factor[1], factor[2]];
+    const now = { linear: declared, roughness: material.getRoughnessFactor() };
+    const users = doc.getRoot().listNodes().filter((node) => node.getMesh()?.listPrimitives().some((prim) => prim.getMaterial() === material)).map((node) => node.getName());
+    const pinned = users.length > 0 && users.every((user) => input.pins?.some((pin) => pin.material === name && pin.parts.includes(user)));
+    const chosen = input.chosen?.includes(name) === true;
+    const settled = pinned || chosen ? { settled: true as const } : {};
+    const kept = input.kept?.find((pick) => pick.material === name);
+    if (kept) { picks.push({ ...repainted(kept, now, chosen, input.rows), kept: true, area: round(shares.get(name) ?? 0), ...settled }); continue; }
+    const answer = input.answers?.[name];
+    const glassy = (factor[3] ?? 1) < 1 || material.getRoughnessFactor() <= GLASSY_ROUGHNESS;
+    const said = namedMaterial(name, answer, glassy);
+    const metallic = material.getMetallicFactor() >= NAMELESS_METALLIC;
+    const family = said.family ?? (metallic ? METAL_FAMILY : null);
+    const named = said.by === 'none' && metallic ? 'metallic' as const : said.by;
+    const finishes = said.finishes;
+    const given = input.regions.filter((region) => region.material === name);
+    const free = pinned || chosen;
+    const reads: Read[] = [];
+    for (const [i, region] of given.entries()) {
+      if (i >= COLOUR_REGION_MAX) {
+        reads.push({ report: { photo: region.index, x0: region.region.x0, y0: region.region.y0, x1: region.region.x1, y1: region.region.y1, code: 'REGION_EXTRA', lab: null, contrast: null }, linear: null });
+        continue;
+      }
+      reads.push(await readRegion(region, declared, free, family?.class === 'stone'));
+    }
+    const used = reads.filter((read) => read.report.code === 'ACCEPTED');
+    const contrasts = used.flatMap((read) => (read.report.contrast !== null ? [Math.max(CONTRAST_LEAST, read.report.contrast)] : []));
+    const contrast = contrasts.length > 0 ? round(Math.exp(contrasts.reduce((sum, v) => sum + Math.log(v), 0) / contrasts.length)) : null;
+    const colours = used.map((read) => read.linear!);
+    const combined = combineColourRegions(colours);
+    const declaredLab = linearToLabExact(declared);
+    // A colour the vendor or this round's revision chose is the material's colour, whatever the old photos show.
+    const seenColour = free ? declared : combined.linear ?? colours[0] ?? declared;
+    const variant = variantOf(family, finishes, { declaredL: declaredLab[0], roughness: material.getRoughnessFactor(), lab: linearToLabExact(seenColour), contrast, coated: said.coated === true, decor: said.decor === true }, input.rows);
+    const row = input.rows.find((candidate) => candidate.slug === variant.slug);
+    picks.push({
+      material: name, family: family?.family ?? null, class: family?.class ?? null, named, finishes, slug: variant.slug, revision: row?.revision ?? null, reason: variant.reason,
+      reference: free ? { origin: 'revised', linear: declared, photoContrast: contrast } : referenceOfPick(colours, combined, declared, row, family?.class ?? 'other', contrast, family?.family ?? null, finishes.includes('dark')), declared: now, ...(answer ? { answer } : {}), ...settled, regions: reads.map((read) => read.report),
+      features: { lab: lab1(seenColour), contrast }, area: round(shares.get(name) ?? 0),
+    });
+  }
+  return { picks };
+}
+
+/**
+ * A base's pick on a revision's build. Unchanged colour and gloss: as it was. A colour the build now declares otherwise (however the
+ * vendor asked for it) or that this round chose is the tint's target from here on; a wood, fabric or weave keeps its texture
+ * under it, and a material whose look goes by its colour or gloss (stone, leather, lacquer, metal, glass) is picked again.
+ */
+function repainted(kept: MaterialPick, now: MaterialPick['declared'], chosen: boolean, rows: readonly LibraryMaterialRow[]): MaterialPick {
+  const recoloured = chosen || deltaE2000(linearToLabExact(kept.declared.linear), linearToLabExact(now.linear)) > REPAINT_DELTA_E;
+  const reglossed = Math.abs(kept.declared.roughness - now.roughness) > REPAINT_ROUGHNESS;
+  if (!recoloured && !reglossed) return kept;
+  const next: MaterialPick = { ...kept, declared: now, ...(recoloured ? { reference: { origin: 'revised', linear: now.linear, photoContrast: kept.reference.photoContrast } } : {}) };
+  if (kept.class === 'wood' || kept.class === 'fabric' || kept.class === 'weave') return next;
+  const named = namedMaterial(kept.material, kept.answer);
+  const family = named.family ?? (kept.named === 'metallic' ? METAL_FAMILY : null);
+  const lab = linearToLabExact(next.reference.linear);
+  const variant = variantOf(family, named.finishes, { declaredL: linearToLabExact(now.linear)[0], roughness: now.roughness, lab, contrast: kept.features.contrast }, rows);
+  const row = rows.find((candidate) => candidate.slug === variant.slug);
+  return row ? { ...next, slug: row.slug, revision: row.revision, reason: variant.reason } : next;
+}
+
+/** The tint's target (S2.7). */
+function referenceOfPick(
+  colours: readonly [number, number, number][], combined: ReturnType<typeof combineColourRegions>, declared: [number, number, number], row: LibraryMaterialRow | undefined, cls: LibraryClass, contrast: number | null, family: string | null, dark: boolean,
+): PickReference {
+  // A flat finish of any class is a coat of paint: its colour is the build's or the photo's, never the row's default.
+  const dyed = row?.params.takesColour === true || DYED_CLASSES.has(cls);
+  if (combined.linear) return { origin: 'measured', linear: combined.linear, photoContrast: contrast, ...(combined.code ? { spread: combined.code } : {}) };
+  if (colours.length === 2) {
+    const aim = linearToLabExact(dyed || !row ? declared : row.params.defaultLinear)[0];
+    const nearer = [...colours].sort((a, b) => Math.abs(linearToLabExact(a)[0] - aim) - Math.abs(linearToLabExact(b)[0] - aim))[0]!;
+    return { origin: 'measured', linear: nearer, photoContrast: contrast, spread: 'REGION_SPREAD_PAIR' };
+  }
+  // The knotty board standing in for another wood, or a dark one, has its knots and not its colour.
+  const borrowed = row?.slug === KNOTTY && (family !== row.family || dark);
+  return dyed || !row || borrowed ? { origin: 'NO_REGION_DECLARED', linear: declared, photoContrast: null } : { origin: 'NO_REGION', linear: [...row.params.defaultLinear], photoContrast: null };
+}
+
+/** Stored picks (a work's, a draft's) read back into closed shapes; an entry that does not read is left out. At most 64. */
+export function materialPicksOf(value: unknown): MaterialPick[] {
+  const record = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const triple = (v: unknown): v is [number, number, number] => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
+  const orNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 64).flatMap((raw): MaterialPick[] => {
+    if (!record(raw) || typeof raw.material !== 'string' || raw.material.length < 1 || raw.material.length > 64 || !record(raw.reference) || !triple(raw.reference.linear)
+      || !record(raw.declared) || !triple(raw.declared.linear) || typeof raw.declared.roughness !== 'number') return [];
+    const { origin, spread } = raw.reference;
+    if (origin !== 'measured' && origin !== 'revised' && origin !== 'NO_REGION' && origin !== 'NO_REGION_DECLARED') return [];
+    const slug = typeof raw.slug === 'string' && /^[a-z0-9][a-z0-9.-]{0,79}$/.test(raw.slug) && Number.isInteger(raw.revision) ? raw.slug : null;
+    const features = record(raw.features) && triple(raw.features.lab) ? { lab: raw.features.lab, contrast: orNull(raw.features.contrast) } : { lab: [0, 0, 0] as [number, number, number], contrast: null };
+    return [{
+      material: raw.material, family: typeof raw.family === 'string' ? raw.family.slice(0, 32) : null,
+      class: (LIBRARY_CLASSES as readonly unknown[]).includes(raw.class) ? raw.class as LibraryClass : null,
+      named: raw.named === 'answer' || raw.named === 'name' || raw.named === 'metallic' ? raw.named : 'none', finishes: [], slug, revision: slug ? raw.revision as number : null,
+      reason: typeof raw.reason === 'string' ? raw.reason as PickReason : 'NO_LIBRARY_LOOK',
+      reference: { origin, linear: raw.reference.linear, photoContrast: orNull(raw.reference.photoContrast), ...(spread === 'REGION_SPREAD_PAIR' || spread === 'REGION_SPREAD' ? { spread } : {}) },
+      declared: { linear: raw.declared.linear, roughness: raw.declared.roughness }, ...(typeof raw.answer === 'string' ? { answer: raw.answer.slice(0, 48) } : {}),
+      regions: Array.isArray(raw.regions) ? (raw.regions.filter(record).slice(0, 8) as unknown as PickRegionReport[]) : [], features, area: orNull(raw.area) ?? 0, ...(raw.kept === true ? { kept: true as const } : {}),
+    }];
+  });
+}
+
+/** Classes that need no colour region: their look is the library's own, not the photo's. */
+const NO_REGION_CLASSES: ReadonlySet<LibraryClass> = new Set<LibraryClass>(['metal', 'glass', 'mirror']);
+/** The least share of the surface for which a missing region is worth a line. */
+export const PICK_MIN_AREA = 0.03;
+
+/**
+ * What the agent could still say about a build's materials (S2.8): those that need a colour region and have none, and those whose
+ * name says nothing. `alone`: worth a refusal of its own: not one material that needs a region has one. Never about a material
+ * whose colour the vendor set or that a revision keeps.
+ */
+export function materialQuestions(picks: readonly MaterialPick[]): { regions: MaterialPick[]; families: MaterialPick[]; alone: boolean } {
+  const open = picks.filter((pick) => !pick.kept && !pick.settled && pick.area >= PICK_MIN_AREA);
+  const need = open.filter((pick) => pick.class === null || !NO_REGION_CLASSES.has(pick.class));
+  const regions = need.filter((pick) => pick.reference.origin !== 'measured');
+  return { regions, families: open.filter((pick) => pick.named === 'none'), alone: need.length > 0 && regions.length === need.length };
+}

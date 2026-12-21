@@ -58,7 +58,7 @@ const MODERATE_ANSWER = { tier: 'MODERATE', features: ['tapered_or_flared'], rea
 // The real module, with its calls observable (one test makes a build unmeasurable).
 vi.mock('./agent-readings', { spy: true });
 
-function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null; classifier?: unknown[]; promptVersion?: string; finishVersion?: () => 'f1' | 'f2' | 'f3'; complexLongCalls?: () => boolean; costMode?: 'standard' | 'lean' } = {}) {
+function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null; classifier?: unknown[]; promptVersion?: string; finishVersion?: () => 'f1' | 'f2' | 'f3' | 'f4'; library?: Parameters<typeof runnerWith>[0]['library']; complexLongCalls?: () => boolean; costMode?: 'standard' | 'lean' } = {}) {
   const store = new MemoryRunStore({ productId: randomUUID(), vendorId: VENDOR, evidenceId: randomUUID(), scanAssetId: null });
   store.engine = 'DETAILED';
   store.promptVersion = options.promptVersion ?? 'sc-2';
@@ -76,7 +76,7 @@ function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null
   const { runner, pause } = runnerWith({
     store: store.asStore, ai, jobs, storage, builder, world, sculptJobs: sculpt, formaSpec: options.formaSpec === undefined ? FORMA_SPEC : options.formaSpec,
     ...(options.finishVersion ? { finishVersion: options.finishVersion } : {}), ...(options.complexLongCalls ? { complexLongCalls: options.complexLongCalls } : {}),
-    ...(options.costMode ? { costMode: options.costMode } : {}),
+    ...(options.costMode ? { costMode: options.costMode } : {}), ...(options.library ? { library: options.library } : {}),
   });
   /** One tick; a released run (a yield, a busy lease) is due again at the next. */
   const tick = async () => {
@@ -2762,6 +2762,120 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
         expect((input.pins ?? []).map((pin) => pin.material)).not.toContain('walnut');
       }
       expect((t.store.versions[1]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ code: 'APPLIED', normalise: { reference: 'revised', outcome: 'NORMALISE' } });
+    });
+  });
+
+  describe('OC-30 step 2 (sc-4h with f4): library materials picked by code', () => {
+    const plainRow = (slug: string, cls: 'lacquer' | 'metal', family: string, params: Record<string, unknown>) => ({
+      slug, revision: 1, libraryVersion: 'v1', source: 'PARAMETRIC', sourceAssetId: null, class: cls, family, tintMode: 'FACTOR', repeatWidthMm: 100, repeatHeightMm: 100, grainAngleDeg: null, contrast: null,
+      params: { roughness: 0.3, metallic: 0, normalScale: 1, chromaKeep: 0, contrastMatch: false, grainRule: null, defaultLinear: [0.8, 0.8, 0.8], extensions: {}, ...params },
+    });
+    const pool = [
+      { ...plainRow('wood.walnut.natural', 'lacquer', 'walnut', { roughness: 0.45, contrastMatch: true, grainRule: 'LONG_AXIS', defaultLinear: [0.2, 0.11, 0.06] }), class: 'wood', tintMode: 'GAIN' },
+      plainRow('lacquer.matt', 'lacquer', 'lacquer', { takesColour: true }), plainRow('metal.chrome', 'metal', 'chrome', { metallic: 1, roughness: 0.05, baseLinear: [0.55, 0.556, 0.554] }),
+      plainRow('metal.powder-coat', 'metal', 'powder coat', { takesColour: true }), plainRow('metal.steel.brushed', 'metal', 'steel', { metallic: 1, baseLinear: [0.5, 0.5, 0.5] }),
+    ] as never[];
+    const libraryOf = (over: { rows?: never[]; broken?: boolean } = {}) => ({
+      pool: async () => over.rows ?? pool,
+      material: async (slug: string) => {
+        if (over.broken) throw new Error('storage');
+        const row = (pool as { slug: string; class: string }[]).find((entry) => entry.slug === slug);
+        if (!row) return null;
+        return { row: row as never, maps: row.class === 'wood' ? { colour: await sharp({ create: { width: 32, height: 32, channels: 3, background: '#7a5a3c' } }).jpeg().toBuffer() } : {} };
+      },
+    });
+    const SC4H = (over: Parameters<typeof libraryOf>[0] = {}) => ({ promptVersion: 'sc-4h', finishVersion: () => 'f4' as const, library: libraryOf(over) });
+    const region = { material: 'walnut', photo: 1, x0: 20, y0: 20, x1: 44, y1: 44 };
+    const start = (): ConverseStep[] => [[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)]];
+    const finish = (extra: Record<string, unknown> = {}) => toolUse('finish', { ...FINISH3, swatches: [], colour_regions: [region], ...extra });
+    const libraryReport = (t: ReturnType<typeof setup>, n = 0) => (t.store.versions[n]!.input.buildReport.finish as AgentFinishReport).library!;
+
+    it('one finish call: every material gets its library material, tinted to the photo; the version keeps the picks; no swatch is asked for', async () => {
+      const t = setup([...start(), [finish()]], SC4H());
+      await driveGlb(t, await realTableGlb());
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls).toHaveLength(7);
+      expect(t.ai.converseCalls[0]!.systemPrefix).toContain('Name each material by what it is');
+      expect(libraryReport(t)).toMatchObject({ version: 'v1', refused: [], materials: [{ material: 'walnut', slug: 'wood.walnut.natural', origin: 'measured' }, { material: 'steel', slug: 'metal.chrome' }] });
+      expect(t.store.versions[0]!.input.draft).toMatchObject({ library: { version: 'v1', unreadable: [], picks: [{ material: 'walnut', slug: 'wood.walnut.natural' }, { material: 'steel' }] } });
+    });
+
+    it('no region at all: asked once, in one answer; the next finish is taken as it is', async () => {
+      const bare = finish({ colour_regions: [] });
+      const t = setup([...start(), [bare], [finish({ colour_regions: [] })]], SC4H());
+      await driveGlb(t, await realTableGlb());
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls).toHaveLength(8);
+      expect(resultText(t.ai.converseCalls[7]!, bare.id)).toContain('region: no usable colour region for walnut');
+      expect(t.store.versions[0]!.input.buildReport).toMatchObject({ gates: { refusals: { materials: 1 } } });
+      expect(libraryReport(t).materials[0]).toMatchObject({ material: 'walnut', origin: 'NO_REGION' });
+    });
+
+    it('a map that cannot be read never costs the round: the material keeps the build\'s look and is recorded', async () => {
+      const t = setup([...start(), [finish()]], SC4H({ broken: true }));
+      await driveGlb(t, await realTableGlb());
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.store.versions[0]!.input.draft).toMatchObject({ library: { unreadable: ['walnut', 'steel'] } });
+      expect(libraryReport(t).materials).toEqual([]);
+    });
+
+    it('an empty pool: the round runs as sc-4f from its first call, and nothing asks for regions', async () => {
+      const t = setup([...start(), [toolUse('finish', FINISH3)]], SC4H({ rows: [] }));
+      await driveGlb(t, await realTableGlb());
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const plain = setup([...start(), [toolUse('finish', FINISH3)]], { promptVersion: 'sc-4f', finishVersion: () => 'f4' });
+      await driveGlb(plain, await realTableGlb());
+      expect(t.ai.converseCalls[0]!.systemPrefix).toBe(plain.ai.converseCalls[0]!.systemPrefix);
+      expect(t.ai.converseCalls[0]!.tools).toEqual(plain.ai.converseCalls[0]!.tools);
+      expect(t.store.versions[0]!.input.draft).not.toHaveProperty('library');
+    });
+
+    it('a colour asked for in plain words reaches the model, and the next revision keeps it', async () => {
+      const t = setup([...start(), [finish()], [BUILD()], [finish({ changed: ['top'] })], [BUILD()], [finish({ changed: ['top'] })]], SC4H());
+      const revise = (text: string) => t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: t.store.versions.at(-1)!.id, points: [{ text, photo: null, render: null, counts: null }], by: 'author-1' });
+      await driveGlb(t, await realTableGlb());
+      expect(libraryReport(t).materials[0]!.origin).toBe('measured');
+      revise('Tabla yeşil olsun.');
+      await driveGlb(t, await realTableGlb([0x3c, 0x78, 0x46]));
+      const green = libraryReport(t, 1).materials[0]!;
+      expect(green).toMatchObject({ material: 'walnut', origin: 'revised', reference: [60, 120, 70] });
+      revise('Ayaklar biraz daha uzun olsun.');
+      await driveGlb(t, await realTableGlb([0x3c, 0x78, 0x46]));
+      expect(libraryReport(t, 2).materials[0]).toMatchObject({ origin: 'revised', reference: green.reference });
+    });
+
+    it('a print\'s bad box and missing regions are one refusal; the same finish again is taken', async () => {
+      const printed = { swatches: [{ material: 'walnut', photo: 1, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 }], colour_regions: [], plain: ['walnut: printed fabric'] };
+      const first = finish(printed);
+      const t = setup([...start(), [first], [finish(printed)]], SC4H());
+      await driveGlb(t, await realTableGlb());
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls).toHaveLength(8);
+      expect(resultText(t.ai.converseCalls[7]!, first.id)).toContain('swatch of walnut: the box is too large for an overview photo');
+    });
+
+    it('a pick that fails never costs the round: the version keeps the build\'s look', async () => {
+      const t = setup([...start(), [finish()]], SC4H());
+      t.builder.pick = async () => { throw new Error('thread'); };
+      await driveGlb(t, await realTableGlb());
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.store.versions[0]!.input.draft).toMatchObject({ library: { picks: [] } });
+    });
+
+    it('a revision keeps its base\'s materials, though the pool would now pick another; a forced finish keeps them too', async () => {
+      const options = SC4H();
+      const t = setup([...start(), [finish()], [BUILD()]], options);
+      await driveGlb(t, await realTableGlb());
+      const picked = libraryReport(t).materials[0]!.slug;
+      options.library.pool = async () => pool.filter((row) => (row as { slug: string }).slug !== picked);
+      t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: t.store.versions[0]!.id, points: [{ text: 'Tabla daha kalın olmalı.', photo: null, render: null, counts: null }], by: 'author-1' });
+      await drive(t, [], () => t.store.step === 'AGENT_BUILD');
+      expect(t.work().library).toBe('v1');
+      expect(t.work().revision!.picks!.map((pick) => pick.material)).toEqual(['walnut', 'steel']);
+      t.store.roundSpentMicroUsd = 50_000_000n;
+      await driveGlb(t, await realTableGlb());
+      expect(t.store.versions[1]!.input.buildReport).toMatchObject({ forced: 'ROUND_BUDGET' });
+      expect(libraryReport(t, 1).materials[0]).toMatchObject({ material: 'walnut', slug: picked });
     });
   });
 

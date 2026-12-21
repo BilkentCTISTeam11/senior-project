@@ -16,6 +16,7 @@
  * prompt version with every change.
  */
 import type { PhotoModelSculptPrelude } from '@keyif/jobs/photo-model';
+import { FAMILY_WORDS_EN } from './material-families';
 import type { AiToolDefinition } from '../ai/ai.types';
 import { escapeData } from './prompts';
 
@@ -294,6 +295,17 @@ const SWATCH_REPEAT_RULE_SC4C = ' width_mm is the real width the swatch region c
   + 'repeated finer than every 40 mm for wood or 20 mm for fabric: a smaller width is raised to that.';
 
 /**
+ * OC-30 step 2 (`sc-4h`, material selection): `finish`'s own text. Colour regions for every material, a swatch only for a print,
+ * and `plain` as the place to say what a material is without a rebuild. In place of the swatch texts above, and shorter.
+ */
+const FINISH_MATERIALS_SC4H = 'Finish with your last build. Each material gets a ready-made library material (wood grain, weave, stone, gloss) picked in code from its '
+  + 'name and its colour on the photos. In colour_regions, give 1 to 3 patches of every material a photo shows clearly, on overview photos (never a close-up '
+  + 'photo), on differently lit faces when it has them: only that material, evenly lit, with no shadow, highlight, reflection, floor or other part in it; on a '
+  + 'thin part a narrow box inside it. Coordinates are ORIGINAL photo pixels, as for zoom. Give a swatch only for a one-off print or pattern (a printed fabric, a '
+  + 'patterned rug): a flat patch of it and its real width; for everything else leave swatches empty. ';
+const FINISH_PLAIN_SC4H = ' If a material\'s name in the script does not say what it is, or leaves out a pattern the photos show, say it in plain as "name: material", for example "top: knotty oak".';
+
+/**
  * The agent's four tools (five with `sc-3`'s measure in a first round: `AI_CONVERSE_LIMITS.maxTools`). `checks` is the tier's number of reviews (spec §5.5). Part A5: in a revision round (`revision`)
  * `finish` also takes `changed`, the parts changed for the vendor's request; the tools never change within a round.
  * OC-27 `sc-4a` (`sc4a`, with `sc3`): `finish` also takes `colour_regions` (`COLOUR_REGION_RULE`), in first rounds and revisions.
@@ -301,7 +313,7 @@ const SWATCH_REPEAT_RULE_SC4C = ' width_mm is the real width the swatch region c
  * OC-27 `sc-4c` (`sc4c`, with `sc4b`): `measure` takes each part's shape and the update form (`MEASURE_TOOL_SC4C`), and `build`
  * names the helpers of the prelude its Python programs run with (`BUILD_HELPERS_SC4C`), in first rounds and revisions.
  */
-export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false, sc4c = false, lean = false, sc4d = false, sc4e = false, sc4f = false): AiToolDefinition[] {
+export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false, sc4c = false, lean = false, sc4d = false, sc4e = false, sc4f = false, materials = false): AiToolDefinition[] {
   const swatch = sc2
     ? 'Finish with your last build. For each material with a visible pattern (wood grain, fabric), give a swatch: a flat, evenly lit '
       + 'patch of it in one ORIGINAL photo, and how wide that patch is on the real product. The patch must show only that material, with no window '
@@ -312,7 +324,11 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
       + 'reflection-free patch of it in one ORIGINAL photo, and how wide that patch is on the real product. ';
   const finish: AiToolDefinition = {
     name: 'finish',
-    description: swatch + 'For every named part, give evidence: '
+    description: materials ? FINISH_MATERIALS_SC4H + 'For every named part, give evidence: at least two different photos that show it.'
+      + (revision ? ' In changed, list every part you changed, added or removed for the vendor\'s request; every other part must be as in the current model.'
+        + ' In symmetric, name each part whose shaped edge you built from one measured half mirrored in Python; it is checked for mirror symmetry.'
+        : ' Finish is refused until check has reviewed your last (or second-last) passing build, while checks are left. Evidence photos are photos you zoomed for that part.'
+          + FINISH_PLAIN_SC4H) : swatch + 'For every named part, give evidence: '
       + 'at least two different photos that show it.'
       + (sc3 && !revision ? ' Finish is refused until check has reviewed your last (or second-last) passing build, while checks are left. A material that looks like wood, '
         + 'fabric, leather or stone needs a swatch, or its name in plain to keep the flat colour on purpose. Evidence photos are photos you zoomed for that part. '
@@ -505,7 +521,7 @@ const SHAPE_RULE_SC4C = `- Shape: soft and curved parts are rarely boxes. Before
  * `sc4c`, `PHOTO_MODEL_COST_MODE=lean`): the zoom line asks for every nameable zoom in one turn (`LEAN_TEXT.zoomBatch`).
  */
 export function agentSystemPrompt(formaSpec: string, sizes: readonly { width: number; height: number }[], overviewEdge = 1024, sc2 = true, sc3 = false, revision = false, slots: readonly (string | null)[] = [],
-  sc4b = false, sc4c = false, lean = false): string {
+  sc4b = false, sc4c = false, lean = false, materials = false): string {
   // OC-20: a revision round (no measure tool, no first-build or check gate) keeps only the zoom, verify, size and symmetry lines.
   const first = sc3 && !revision;
   // OC-21c (`sc-3` only): a photo of the CLOSEUP slot is marked close-up in the list (the swatch rule points to it).
@@ -545,8 +561,8 @@ Work like a careful draughtsman:
    check is required: finish is refused until the reviewer has seen your last (or second-last) passing build, while checks
    are left.` : ''}${sc3 ? `
    After a review that lists differences, the next build is refused until you have zoomed to verify them.` : ''}
-4. finish, with swatches for patterned materials and, for every part, the photos that show it.${sc3 ? `
-   ${SWATCH_SIZE_RULE}` : ''}
+4. ${materials ? `finish, with colour regions for every material and, for every part, the photos that show it.` : `finish, with swatches for patterned materials and, for every part, the photos that show it.${sc3 ? `
+   ${SWATCH_SIZE_RULE}` : ''}`}
 
 Modelling rules
 - units("mm"); Z up; X = width (left-right seen from the front), Y = depth, the front faces -Y; origin = footprint centre on the
@@ -554,7 +570,8 @@ Modelling rules
   All lengths are millimetres, never metres.
 ${sc4c ? PARTS_RULE_SC4C : sc4b ? PARTS_RULE_SC4B : PARTS_RULE_SC3}
 - Materials with mat("name", color=(r,g,b), metallic=, roughness=): colours read from the photos (sRGB 0..1). Gloss lacquer or
-  varnish: roughness <= 0.1; satin about 0.4. Parts of one material share the material name.${forma}
+  varnish: roughness <= 0.1; satin about 0.4. Parts of one material share the material name.${materials ? `
+${MATERIAL_NAMES_SC4H}` : ''}${forma}
 - Only model what at least two photos show. Reflections, shadows and grain are not geometry: no invented grooves or lines.${sc3 ? `
 - A hidden counterpart of a visible symmetric part (back legs) is modelled by symmetry; say so in the summary. The model
   must stand: its centre lies over what touches the floor.
@@ -587,6 +604,11 @@ ${frame}
 Forma-Pipe reference
 ${formaSpec}`;
 }
+
+/** OC-30 step 2 (`sc-4h`): the one sentence of the system prompt that makes material names readable by code. */
+const MATERIAL_NAMES_SC4H = `- Name each material by what it is, in English or Turkish, with its finish (gloss, satin, matt, brushed, polished, smoked, frosted)
+  and any pattern the photos show on it (knotty, straight or cathedral grain, veined, fluted, ribbed, tufted), as in "knotty oak"
+  or "walnut-look melamine": ${FAMILY_WORDS_EN}. A material with a one-off print has "printed" or "patterned" in its name.`;
 
 export const REVIEWER_SYSTEM = 'You are a strict reviewer of 3D furniture models against product photos.';
 
@@ -983,6 +1005,19 @@ export const SC4F_TEXT = {
   reviewNone: (left: number): string => `Not checked: ${left} call${left === 1 ? '' : 's'} left, too few for a review and a rebuild. Finish with your best build.`,
   /** OC-30 step 0 (S0.6): a joint naming a part no part of the build answers to: not read, never a joint not met. */
   jointUnmatched: (joint: string, names: readonly string[]): string => `${joint}: not read, no part of the build is named ${names.join(' or ')} (name the part as in your table to have it read)`,
+} as const;
+
+/**
+ * OC-30 step 2 (`sc-4h`): what `finish` still wants to know about the materials (`materialQuestions`): once a round, in one answer
+ * with any other reason `finish` was refused for, and by itself only when no material has a usable region. Pinned in `AT_SC4H`.
+ */
+export const SC4H_TEXT = {
+  region: (materials: readonly string[], why: readonly string[]): string => `region: no usable colour region for ${materials.slice(0, 8).join(', ')}${why.length > 0 ? ` (${why.slice(0, 6).join('; ')})` : ''}: `
+    + 'give 1 to 3 patches of each in colour_regions, lit and only that material, on overview photos in ORIGINAL pixels; leave out one no photo shows clearly',
+  family: (materials: readonly string[]): string => `family: ${materials.slice(0, 8).join(', ')} do${materials.length === 1 ? 'es' : ''} not say what ${materials.length === 1 ? 'it is' : 'they are'}: `
+    + 'add to plain "name: material", for example "body: matt lacquer" (no rebuild is needed)',
+  /** A print's swatch under the least size, or a box over an overview photo's cap (§5.0i 1(b)). */
+  swatchBox: (material: string, small: boolean): string => `swatch of ${material}: the box is too ${small ? 'small to show the print' : 'large for an overview photo and takes in other things: draw it only on the print'}`,
 } as const;
 
 /**

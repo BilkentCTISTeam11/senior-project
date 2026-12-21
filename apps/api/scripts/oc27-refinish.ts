@@ -12,6 +12,10 @@
  * (B1 measures them: the swatch's reference unless a pin or a revised colour comes first). `--close-up` (repeatable) names a
  * CLOSEUP-slot photo, on which a region is refused. Both are ignored under `f1`.
  *
+ * OC-30 step 1: `--finish f4 --library-dir <export> --library <material>=<slug>[@<scale>][:90] ...` re-finishes with library
+ * materials read from a library export folder (`scripts/matlib-export.ts`; rows and sha256-checked maps, no database and no
+ * bucket here). Under f4 the `--colour-region`s reach FINISH for every material, with or without a swatch.
+ *
  * Writes `<out-dir>/build.glb` (the version's build.glb as FINISH makes it) and `<out-dir>/finish-report.json`, and prints
  * its sha256 against the pack's `final/build.glb`. Exit 0 on a byte-for-byte match, 1 on a mismatch, 2 on bad input.
  * Keep `<out-dir>` outside git: the textures are crops of the vendor's photos.
@@ -20,6 +24,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseColourRegionArg, readRefinishPack, refinishPack, REFINISH_PACK_ENV, type PackColourRegion } from './lib/refinish-pack';
+import { fileLibraryResolver, parseLibraryChoice, type LibraryChoice } from '../src/photo-model/library-store';
 
 /** JSON with every object's keys sorted. */
 const canonical = (value: unknown): string => JSON.stringify(value, (_key, v: unknown) => (v && typeof v === 'object' && !Array.isArray(v)
@@ -32,10 +37,27 @@ async function main(): Promise<number> {
   const buildGlb = glbAt >= 0 ? args.splice(glbAt, 2)[1] : undefined;
   const finishAt = args.indexOf('--finish');
   const finishArg = finishAt >= 0 ? args.splice(finishAt, 2)[1] : 'f1';
-  if (finishArg !== 'f1' && finishArg !== 'f2' && finishArg !== 'f3') {
-    console.error('--finish is f1, f2 or f3');
+  if (finishArg !== 'f1' && finishArg !== 'f2' && finishArg !== 'f3' && finishArg !== 'f4') {
+    console.error('--finish is f1, f2, f3 or f4');
     return 2;
   }
+  const dirAt = args.indexOf('--library-dir');
+  const libraryDir = dirAt >= 0 ? args.splice(dirAt, 2)[1] : undefined;
+  const choices: LibraryChoice[] = [];
+  for (let at = args.indexOf('--library'); at >= 0; at = args.indexOf('--library')) {
+    const choice = parseLibraryChoice(args.splice(at, 2)[1] ?? '');
+    if (!choice) {
+      console.error('--library is <material>=<slug>[@<scale>][:90]');
+      return 2;
+    }
+    choices.push(choice);
+  }
+  if (choices.length > 0 && (finishArg !== 'f4' || !libraryDir)) {
+    console.error('--library needs --finish f4 and --library-dir <export>');
+    return 2;
+  }
+  const resolver = libraryDir ? fileLibraryResolver(resolve(libraryDir)) : null;
+  const library = resolver ? resolver.resolve(choices) : [];
   const colourRegions: PackColourRegion[] = [];
   const closeUps: number[] = [];
   for (let at = args.indexOf('--colour-region'); at >= 0; at = args.indexOf('--colour-region')) {
@@ -61,7 +83,10 @@ async function main(): Promise<number> {
     return 2;
   }
   const pack = readRefinishPack(resolve(packDir), buildGlb ? { buildGlb } : {});
-  const result = await refinishPack(pack, finishArg, { ...(colourRegions.length > 0 ? { colourRegions } : {}), closeUps });
+  const result = await refinishPack(pack, finishArg, {
+    ...(colourRegions.length > 0 ? { colourRegions } : {}), closeUps,
+    ...(library.length > 0 ? { library } : {}), ...(resolver ? { libraryVersion: resolver.libraryVersion } : {}),
+  });
   mkdirSync(resolve(outDir), { recursive: true });
   writeFileSync(join(resolve(outDir), 'build.glb'), result.glb);
   writeFileSync(join(resolve(outDir), 'finish-report.json'), `${JSON.stringify({ report: result.report, stored: pack.storedReport }, null, 2)}\n`);

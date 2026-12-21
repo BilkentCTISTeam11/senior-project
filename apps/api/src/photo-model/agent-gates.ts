@@ -38,7 +38,7 @@ const photoList = (value: unknown, count: number): number[] => (Array.isArray(va
 // ------------------------------------------------------------------------------------------------------------- state
 
 /** The gates that refuse, each bounded, and all of them together bounded by `AGENT_GATE_TOTAL_REFUSALS` (architect review). */
-export const AGENT_GATE_NAMES = ['coverage', 'measure', 'units', 'checkFirst', 'verify', 'evidence', 'noSwatch', 'stability', 'stretch', 'colour', 'symmetry', 'taper', 'embedding', 'measureBuild', 'form', 'marks'] as const;
+export const AGENT_GATE_NAMES = ['coverage', 'measure', 'units', 'checkFirst', 'verify', 'evidence', 'noSwatch', 'stability', 'stretch', 'colour', 'symmetry', 'taper', 'embedding', 'measureBuild', 'form', 'marks', 'materials'] as const;
 export type AgentGateName = (typeof AGENT_GATE_NAMES)[number];
 /**
  * How often each gate may refuse in a round; after that the tool use is let through and the gate is recorded as bypassed.
@@ -52,6 +52,8 @@ export const AGENT_GATE_MAX_REFUSALS: Readonly<Record<AgentGateName, number>> = 
   // OC-27 §5.0i (`sc-4f`, `PHOTO_MODEL_MARKS_GATE` only): the first build refused once while the front camera is not fitted
   // (answered by a measure update with marks).
   marks: 1,
+  // OC-30 step 2 (`sc-4h`): one answer that asks for missing colour regions (`region:`) and unread names (`family:`).
+  materials: 1,
 };
 /**
  * All gates together refuse at most this many times in a round (each refusal is a paid agent call). OC-21: 6 → 8 for the
@@ -891,6 +893,21 @@ export function smallSwatchRegions<T extends { photo: number; x0: number; y0: nu
     const h = Math.min(swatch.y1, size.height) - Math.max(swatch.y0, 0);
     return Math.min(w, h) < min.region;
   });
+}
+/**
+ * OC-30 step 2 (`sc-4h`, §5.0i 1(b)): a print's swatch box that cannot be used, or null: under `PRINT_SWATCH_MIN_PX` on its shorter
+ * side, or on an overview photo over `PRINT_SWATCH_OVERVIEW_SHARE` of the photo's short side (the batch's bad boxes were 0.42 to
+ * 0.59). Other materials take no swatch, so the rule costs no turn on a product without a print.
+ */
+export const PRINT_SWATCH_MIN_PX = 120;
+export const PRINT_SWATCH_OVERVIEW_SHARE = 0.4;
+export function printSwatchFault(swatch: { photo: number; x0: number; y0: number; x1: number; y1: number }, sizes: readonly { width: number; height: number }[], closeUps: readonly number[]): 'small' | 'large' | null {
+  const size = sizes[swatch.photo];
+  const f = swatchSizeFactor(size);
+  if (!size || f === null) return null;
+  const side = Math.min(Math.min(swatch.x1, size.width) - Math.max(swatch.x0, 0), Math.min(swatch.y1, size.height) - Math.max(swatch.y0, 0));
+  if (side < PRINT_SWATCH_MIN_PX * f) return 'small';
+  return !closeUps.includes(swatch.photo) && side > PRINT_SWATCH_OVERVIEW_SHARE * Math.min(size.width, size.height) ? 'large' : null;
 }
 /** The photos of the round (by index) whose slot is CLOSEUP. */
 export const closeUpPhotos = (slots: readonly (string | null | undefined)[]): number[] => slots.flatMap((slot, index) => (slot === 'CLOSEUP' ? [index] : []));

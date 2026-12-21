@@ -305,7 +305,9 @@ describe('OC-17 part A3: escalation', () => {
     expect(detailedWorkOf({ ...work, finishVersion: 'f2', longCalls: true })).toMatchObject({ finishVersion: 'f2', longCalls: true });
     // OC-27 §5.0i: f3 is a stored version too (an older API reads it as f1).
     expect(detailedWorkOf({ ...work, finishVersion: 'f3' })).toMatchObject({ finishVersion: 'f3' });
-    for (const odd of [{}, { finishVersion: 'f1', longCalls: false }, { finishVersion: 'f4', longCalls: 'yes' }, { finishVersion: 2, longCalls: 1 }]) {
+    // OC-30 step 1: so is f4 (f3 with the library).
+    expect(detailedWorkOf({ ...work, finishVersion: 'f4' })).toMatchObject({ finishVersion: 'f4' });
+    for (const odd of [{}, { finishVersion: 'f1', longCalls: false }, { finishVersion: 'f5', longCalls: 'yes' }, { finishVersion: 2, longCalls: 1 }]) {
       const read = detailedWorkOf({ ...work, ...odd })!;
       expect(read).not.toHaveProperty('finishVersion');
       expect(read).not.toHaveProperty('longCalls');
