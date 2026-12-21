@@ -32,9 +32,12 @@ import type { ColourPin } from './agent-colour';
 import type { GrainReading } from './swatch-grain';
 import { FABRIC_NAME, FABRIC_SPECULAR_FACTOR, normaliseMaterialName, takesFabricSpecular, WOOD_NAME } from './material-class';
 import {
-  combineColourRegions, COLOUR_REGION_MAX, DECLARED_FAR_DELTA_E, deltaE2000, finishFromF2, linearToLab, linearToSrgb255, measureColourRegion, swatchTextureOf, SWATCH_MAX_EDGE, type ColourRegionRefusal,
+  combineColourRegions, COLOUR_REGION_MAX, DECLARED_FAR_DELTA_E, deltaE2000, finishFromF2, laterFinishOf, linearToLab, linearToSrgb255, measureColourRegion, swatchTextureOf, SWATCH_MAX_EDGE, type ColourRegionRefusal,
   type FinishVersion, type SwatchNormalisation, type SwatchReference, type SwatchRegion,
 } from './swatch-tile';
+import type { AgentFinishLibraryInput } from './library-material';
+import { applyLibrarySlot, F4_RUNGS, lightnessOf, prepareLibrary, rungMaps, type LibraryMaterialReport, type LibraryReference, type PreparedLibrary } from './library-apply';
+import { logContrast } from './material-tint';
 
 /** The F0 rule. */
 export const CLEARCOAT_MAX_ROUGHNESS = 0.12;
@@ -76,6 +79,14 @@ export interface AgentFinishInput {
   /** OC-27 step 1: the finish's version; absent is `f1` (the finish as it was). */
   finish?: FinishVersion;
   /**
+   * OC-30 step 1 (`f4` only; earlier versions ignore it): library materials by GLB material, rows and runtime map bytes
+   * resolved by the caller (`library-store.ts`). A library slot takes no swatch (`SWATCH_LIBRARY`), no F0 clearcoat and no
+   * fabric specular: its row decides. Absent or empty: f4 finishes as f3 (the report says f4).
+   */
+  library?: AgentFinishLibraryInput[];
+  /** OC-30 step 1 (`f4`): the library release the caller resolved rows from, recorded in the report (absent: null). */
+  libraryVersion?: string;
+  /**
    * OC-27 §4.2a (`f2` only; `f1` ignores it): overview regions whose measured colour is a material's reference when no pin and
    * no revised colour sets it (`measureColourRegion`), at most `COLOUR_REGION_MAX` per material, in the agent's order.
    */
@@ -96,7 +107,7 @@ export interface AgentFinishColourRegionInput {
   /** The photo is a close-up (the CLOSEUP slot): never a colour region (`REGION_CLOSE_UP`). */
   closeUp?: boolean;
 }
-export type AgentFinishSwatchCode = 'APPLIED' | 'SWATCH_GLARE' | 'SWATCH_COLOUR' | 'SWATCH_UNREADABLE' | 'SWATCH_MIXED' | 'SWATCH_NO_MATERIAL' | 'SWATCH_DUPLICATE' | 'SWATCH_TOO_LARGE' | 'SWATCH_PINNED_METAL';
+export type AgentFinishSwatchCode = 'APPLIED' | 'SWATCH_GLARE' | 'SWATCH_COLOUR' | 'SWATCH_UNREADABLE' | 'SWATCH_MIXED' | 'SWATCH_NO_MATERIAL' | 'SWATCH_DUPLICATE' | 'SWATCH_TOO_LARGE' | 'SWATCH_PINNED_METAL' | 'SWATCH_LIBRARY';
 /**
  * Closed keys; numbers only, nothing of the photo itself. One per material (its candidates together), plus one
  * `SWATCH_NO_MATERIAL` per swatch of a material the GLB lacks and one `SWATCH_DUPLICATE` per candidate past the third.
@@ -169,7 +180,12 @@ export interface AgentFinishReport {
   /** OC-21 B: the copies made where a pinned material was shared with parts the vendor did not name (`<material>_<hex>`). */
   split?: string[];
   /** OC-27 step 1: the finish's version when it is not `f1` (absent: `f1`, as every report before it). */
-  version?: 'f2' | 'f3';
+  version?: 'f2' | 'f3' | 'f4';
+  /**
+   * OC-30 step 1 (`f4` only, always present under f4): the library release, each library slot's report, the entries whose
+   * material the GLB lacks or that a pinned metal holds, and the ladder rung used (0 the first; null: no library texture).
+   */
+  library?: { version: string | null; materials: LibraryMaterialReport[]; refused: { material: string; code: 'LIBRARY_NO_MATERIAL' | 'LIBRARY_PINNED_METAL' | 'LIBRARY_DUPLICATE' }[]; rung: number | null };
   /** OC-27 §5.0b (`f2` only): the matte fabrics given `KHR_materials_specular` at `FABRIC_SPECULAR_FACTOR`. Absent: none. */
   specular?: string[];
 }
@@ -196,9 +212,14 @@ interface Accepted { material: string; jpeg: Buffer; width: number; height: numb
 export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFinishOutput> {
   // OC-27 §5.0i: `f3` is `f2` with the content guard (in `swatchTextureOf`); the report names the version.
   const f2 = finishFromF2(input.finish);
-  const version = input.finish === 'f2' || input.finish === 'f3' ? { version: input.finish } : {};
+  const later = laterFinishOf(input.finish);
+  const version = later ? { version: later } : {};
+  // OC-30 step 1: under f4 the report always carries the library block (the release, even when no slot used it).
+  const f4 = input.finish === 'f4';
+  const libraryBlock: NonNullable<AgentFinishReport['library']> = { version: input.libraryVersion ?? null, materials: [], refused: [], rung: null };
+  const libraryReport = f4 ? { library: libraryBlock } : {};
   const unchanged = (report: Partial<AgentFinishReport>): AgentFinishOutput => ({
-    glb: input.glb, report: { clearcoat: [], swatches: [], textureEdge: null, changed: false, error: null, ...report, ...version },
+    glb: input.glb, report: { clearcoat: [], swatches: [], textureEdge: null, changed: false, error: null, ...report, ...version, ...libraryReport },
   });
   try {
     const probe = await io().readBinary(input.glb);
@@ -211,9 +232,12 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
     const byName = new Map<string, Material>();
     materials.forEach((material, index) => { if (!byName.has(nameOf(material, index))) byName.set(nameOf(material, index), material); });
     const metals = new Set([...pinOutcome.metals, ...(input.metals ?? [])]);
-    const glossy = [...byName].filter(([name, material]) => !metals.has(name) && material.getRoughnessFactor() <= CLEARCOAT_MAX_ROUGHNESS).map(([name]) => name);
+    // OC-30 step 1 (`f4`): the library slots (a pinned split copy inherits its material's entry), never a metal a pin or a
+    // revision holds. Empty under f1–f3.
+    const slots = f4 ? librarySlots(input, byName, metals, libraryBlock) : new Map<string, AgentFinishLibraryInput>();
+    const glossy = [...byName].filter(([name, material]) => !metals.has(name) && !slots.has(name) && material.getRoughnessFactor() <= CLEARCOAT_MAX_ROUGHNESS).map(([name]) => name);
     // OC-27 §5.0b (`f2` only): the matte fabrics' low specular, read after the pins (roughness and metallic as they end up).
-    const specular = f2 ? [...byName].filter(([name, material]) => !metals.has(name) && !glossy.includes(name)
+    const specular = f2 ? [...byName].filter(([name, material]) => !metals.has(name) && !slots.has(name) && !glossy.includes(name)
       && takesFabricSpecular(name, material.getMetallicFactor(), material.getRoughnessFactor())).map(([name]) => name) : [];
     const specularReport = specular.length > 0 ? { specular } : {};
     const pinned = pinOutcome.applied.length > 0 ? { pinned: pinOutcome.applied, ...(pinOutcome.split.length > 0 ? { split: pinOutcome.split } : {}) } : {};
@@ -228,6 +252,7 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
     for (const swatch of input.swatches) {
       if (!byName.has(swatch.material)) { reports.push(blank(swatch.material, 'SWATCH_NO_MATERIAL')); continue; }
       if (metals.has(swatch.material)) { reports.push(blank(swatch.material, 'SWATCH_PINNED_METAL')); continue; }
+      if (slots.has(swatch.material)) { reports.push(blank(swatch.material, 'SWATCH_LIBRARY')); continue; }
       const group = groups.get(swatch.material) ?? [];
       if (group.length >= AGENT_FINISH_MAX_CANDIDATES) { reports.push(blank(swatch.material, 'SWATCH_DUPLICATE')); continue; }
       group.push(swatch);
@@ -239,7 +264,7 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
       const factor = byName.get(name)!.getBaseColorFactor();
       const declared = linearToSrgb255(factor);
       const resolved = f2 ? await referenceOf(name, [factor[0], factor[1], factor[2]], pinOutcome.own, input) : null;
-      const texture = await swatchTextureOf(group, declared, SWATCH_MAX_EDGE, input.finish === 'f3' ? 'f3' : f2 ? 'f2' : 'f1', resolved?.reference ?? null);
+      const texture = await swatchTextureOf(group, declared, SWATCH_MAX_EDGE, later ?? 'f1', resolved?.reference ?? null);
       const report: AgentFinishSwatchReport = {
         ...blank(name, texture.ok ? 'APPLIED' : texture.code), deltaE: texture.deltaE, deltaL: texture.deltaL,
         glare: texture.glare?.glare ?? null, reflection: texture.glare?.reflection ?? null, candidates: group.length,
@@ -265,13 +290,21 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
       reports.push(report);
       if (texture.ok) accepted.push({ material: name, jpeg: texture.jpeg, width: texture.width, height: texture.height, repeatMm: repeat?.repeatMm ?? texture.repeatMm, report, ...(mapping ? { mapping } : {}) });
     }
-    if (glossy.length === 0 && accepted.length === 0 && pinOutcome.applied.length === 0 && specular.length === 0) return unchanged({ swatches: reports });
+    // OC-30 step 1 (`f4`): each library slot tinted once at its full edge (A13); the rungs only resize.
+    const prepared: PreparedLibrary[] = [];
+    for (const [name, entry] of slots) prepared.push(await prepareLibrary(name, entry, await libraryReferenceOf(name, entry, byName.get(name)!, pinOutcome, input)));
+    libraryBlock.materials = prepared.map((item) => item.report);
+    if (glossy.length === 0 && accepted.length === 0 && pinOutcome.applied.length === 0 && specular.length === 0 && prepared.length === 0) return unchanged({ swatches: reports });
 
-    for (const edge of [...TEXTURE_EDGES, null]) {
+    // f1–f3 (and f4 without a library slot): the swatch edges. f4 with library slots: F4_RUNGS (colour, then normal/MR edges).
+    const rungs: ({ colour: number; maps: number } | null)[] = prepared.length > 0 ? [...F4_RUNGS, null] : [...TEXTURE_EDGES.map((edge) => ({ colour: edge, maps: edge })), null];
+    for (const [rungIndex, rung] of rungs.entries()) {
+      const edge = rung === null ? null : rung.colour;
       const used = edge === null ? [] : accepted;
       const textures = await Promise.all(used.map(async (swatch) => (Math.max(swatch.width, swatch.height) <= edge!
         ? { ...swatch, edge: Math.max(swatch.width, swatch.height) }
         : { ...swatch, jpeg: await sharp(swatch.jpeg).resize({ width: edge!, height: edge!, fit: 'inside' }).jpeg({ quality: 85 }).toBuffer(), edge: edge! })));
+      const libraryMaps = await Promise.all(prepared.map((item) => (rung === null ? Promise.resolve(null) : rungMaps(item, rung))));
       const doc = await io().readBinary(input.glb);
       applyPins(doc, pins);
       applyClearcoat(doc, new Set(glossy));
@@ -282,6 +315,11 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
         swatch.report.repeatMm = swatch.repeatMm;
         swatch.report.textureBytes = swatch.jpeg.byteLength;
       }
+      if (prepared.length > 0) {
+        const named = firstByName(doc);
+        prepared.forEach((item, i) => applyLibrarySlot(doc, named.get(item.material)!, item, libraryMaps[i]!));
+        libraryBlock.rung = rung === null ? null : rungIndex;
+      }
       const glb = await io().writeBinary(doc);
       // Without textures and still over the cap (never with the real cap, which the build is held to): the build's own bytes.
       if (edge === null && glb.byteLength > input.maxBytes) {
@@ -290,9 +328,9 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
       }
       if (glb.byteLength <= input.maxBytes || edge === null) {
         if (edge === null) for (const swatch of accepted) Object.assign(swatch.report, { code: 'SWATCH_TOO_LARGE', edge: null, repeatMm: null, textureBytes: null, primitives: 0 });
-        if (edge === null && glossy.length === 0 && pinOutcome.applied.length === 0 && specular.length === 0) return unchanged({ swatches: reports });
+        if (edge === null && glossy.length === 0 && pinOutcome.applied.length === 0 && specular.length === 0 && prepared.length === 0) return unchanged({ swatches: reports });
         return {
-          glb, report: { clearcoat: glossy, swatches: reports, textureEdge: textures.length > 0 ? Math.max(...textures.map((t) => t.edge)) : null, changed: true, error: null, ...pinned, ...version, ...specularReport },
+          glb, report: { clearcoat: glossy, swatches: reports, textureEdge: textures.length > 0 ? Math.max(...textures.map((t) => t.edge)) : null, changed: true, error: null, ...pinned, ...version, ...specularReport, ...libraryReport },
         };
       }
     }
@@ -300,6 +338,70 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
   } catch {
     return unchanged({ error: 'GLB_UNREADABLE' });
   }
+}
+
+/** The first material of each name (as `applySwatch` and `applyClearcoat` take it). */
+function firstByName(doc: Document): Map<string, Material> {
+  const out = new Map<string, Material>();
+  doc.getRoot().listMaterials().forEach((material, index) => { if (!out.has(nameOf(material, index))) out.set(nameOf(material, index), material); });
+  return out;
+}
+
+/**
+ * OC-30 step 1 (`f4`, architect A8): the library slots by material name. An entry's material, and every split copy a pin made
+ * of it (`<material>_<hex>`), takes the entry; an entry whose material the GLB lacks, a second entry of one material, and a
+ * material a pin or a revision holds as a metal are refused (recorded).
+ */
+function librarySlots(input: AgentFinishInput, byName: ReadonlyMap<string, Material>, metals: ReadonlySet<string>, block: NonNullable<AgentFinishReport['library']>): Map<string, AgentFinishLibraryInput> {
+  const out = new Map<string, AgentFinishLibraryInput>();
+  const copies = (material: string): string[] => (input.pins ?? []).filter((pin) => pin.material === material).map((pin) => `${pin.material}_${pin.hex.slice(1)}`).filter((name) => byName.has(name));
+  for (const entry of input.library ?? []) {
+    if (out.has(entry.material) || block.refused.some((r) => r.material === entry.material && r.code === 'LIBRARY_DUPLICATE')) {
+      block.refused.push({ material: entry.material, code: 'LIBRARY_DUPLICATE' });
+      continue;
+    }
+    if (!byName.has(entry.material)) { block.refused.push({ material: entry.material, code: 'LIBRARY_NO_MATERIAL' }); continue; }
+    for (const name of [entry.material, ...copies(entry.material)]) {
+      if (metals.has(name)) { block.refused.push({ material: name, code: 'LIBRARY_PINNED_METAL' }); continue; }
+      out.set(name, entry);
+    }
+  }
+  return out;
+}
+
+/**
+ * OC-30 step 1 (`f4`, spec S6 with architect A2 and A7): a library slot's tint target, in order: its own pin's colour (a
+ * split copy: its pin's), a colour this round's revision chose, the colour its regions measure (as f2's `referenceOf`; two
+ * regions too far apart give the one whose L* is nearer the row's default colour, `REGION_SPREAD_PAIR`), else the row's
+ * default colour (`NO_REGION`). The photo's contrast is the median `logContrast` of the readable regions (null without one).
+ */
+async function libraryReferenceOf(name: string, entry: AgentFinishLibraryInput, material: Material, pins: { own: readonly string[]; split: readonly string[] }, input: AgentFinishInput): Promise<LibraryReference> {
+  const factor = material.getBaseColorFactor();
+  const own: [number, number, number] = [factor[0], factor[1], factor[2]];
+  const regions = (input.colourRegions ?? []).filter((region) => region.material === entry.material).slice(0, COLOUR_REGION_MAX);
+  const colours: [number, number, number][] = [];
+  const contrasts: number[] = [];
+  for (const region of regions) {
+    if (region.closeUp || !region.photo) continue;
+    const reading = await measureColourRegion(region.photo, region.region);
+    if (!reading.ok) continue;
+    colours.push(reading.linear);
+    try {
+      contrasts.push(await logContrast(region.photo, { x0: Math.round(region.region.x0), y0: Math.round(region.region.y0), x1: Math.round(region.region.x1), y1: Math.round(region.region.y1) }));
+    } catch { /* unreadable crop: no contrast from it */ }
+  }
+  contrasts.sort((a, b) => a - b);
+  const photoContrast = contrasts.length > 0 ? contrasts[Math.floor((contrasts.length - 1) / 2)]! : null;
+  if (pins.own.includes(name) || pins.split.includes(name)) return { origin: 'pinned', linear: own, photoContrast };
+  if ((input.revised ?? []).includes(entry.material)) return { origin: 'revised', linear: own, photoContrast };
+  const combined = combineColourRegions(colours);
+  if (combined.linear) return { origin: 'measured', linear: combined.linear, photoContrast, ...(combined.code ? { spread: combined.code } : {}) };
+  if (colours.length === 2) {
+    const aim = lightnessOf(entry.row.params.defaultLinear);
+    const nearer = [...colours].sort((a, b) => Math.abs(lightnessOf(a) - aim) - Math.abs(lightnessOf(b) - aim))[0]!;
+    return { origin: 'measured', linear: nearer, photoContrast, spread: 'REGION_SPREAD_PAIR' };
+  }
+  return { origin: 'NO_REGION', linear: entry.row.params.defaultLinear, photoContrast: null };
 }
 
 /**

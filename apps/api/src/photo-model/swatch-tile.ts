@@ -61,13 +61,17 @@ export const SWATCH_MAX_DELTA_L = 22;
  * range is held to the reference's guard set and its tile's mean colour is set to the reference per channel in linear light;
  * otherwise the f1 guards hold it and its colour is f1's. And B2 (`agent-finish.ts`, §4.3).
  */
-export type FinishVersion = 'f1' | 'f2' | 'f3';
-export const FINISH_VERSIONS: readonly FinishVersion[] = ['f1', 'f2', 'f3'];
+export type FinishVersion = 'f1' | 'f2' | 'f3' | 'f4';
+export const FINISH_VERSIONS: readonly FinishVersion[] = ['f1', 'f2', 'f3', 'f4'];
 /**
  * OC-27 §5.0i: `f3` is `f2` with the content guard (`SWATCH_MIXED`, `verdictOf`): everything `f2` does, `f3` does too, so
  * `f2`'s branches read "f2 or later" through this.
  */
-export const finishFromF2 = (finish: FinishVersion | null | undefined): boolean => finish === 'f2' || finish === 'f3';
+export const finishFromF2 = (finish: FinishVersion | null | undefined): boolean => finish === 'f2' || finish === 'f3' || finish === 'f4';
+/** OC-30 step 1: `f4` is `f3` with the material library (`library-apply.ts`), so `f3`'s content guard reads "f3 or later". */
+export const finishFromF3 = (finish: FinishVersion | null | undefined): boolean => finish === 'f3' || finish === 'f4';
+/** A finish version after `f1` named by a stored or configured value (`f2`, `f3`, `f4`); anything else is null (`f1`). */
+export const laterFinishOf = (value: unknown): Exclude<FinishVersion, 'f1'> | null => (value === 'f2' || value === 'f3' || value === 'f4' ? value : null);
 /**
  * OC-27 §4.2a correction 4: where a swatch's target colour comes from, in this order: a vendor pin (`pinned`), a colour a
  * revision released or changed in this round (`revised`: the declared colour, explicitly chosen), a colour measured on
@@ -853,7 +857,7 @@ async function verdictOf(image: RgbImage, declared: readonly number[] | null, fi
   const f1Code = (): SwatchRefusal | null => (isGlare(glare) ? 'SWATCH_GLARE' : colourPasses(deltaE, deltaL) ? null : 'SWATCH_COLOUR');
   if (!finishFromF2(finish)) return { glare, deltaE, deltaL, code: f1Code() };
   // OC-27 §5.0i (`f3`): the content guard first, with or without a reference: a patch of more than the material is never used.
-  const mixed = finish === 'f3' ? { share: round4(await mixedShare(image)), bimodal: await isBimodal(image) } : null;
+  const mixed = finishFromF3(finish) ? { share: round4(await mixedShare(image)), bimodal: await isBimodal(image) } : null;
   const mixedCode = mixed && (mixed.bimodal || mixed.share > SWATCH_MIXED_MAX_SHARE) ? 'SWATCH_MIXED' as const : null;
   // OC-27 B1 (§4.2a correction 1): the guards follow the outcome, decided here before a candidate is accepted. Without a
   // reference, for a bimodal region (§4.2) or with a gain out of the reference's range, nothing is normalised and the f1
