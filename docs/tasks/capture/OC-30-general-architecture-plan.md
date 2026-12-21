@@ -768,6 +768,99 @@ vendor photos; not in git).
 - **Stop/go:** go to the paid smoke (§10, P0 and P1) when 1–4 pass. If gate 2 fails, step 6's mask regions move ahead
   of the paid batch.
 
+#### Step 2 specification (2026-12-21, verified on `2c1844c87` = step 1 + step 0 at `b5c156f2e`)
+
+Rules as step 1: test stack only, no paid call, no push. Private evidence under `/home/ulas/work/oc27-tmp/step2/`.
+
+**Measured before writing this.**
+- Photo contrast (`logContrast`) on the 80 by-eye regions does not separate plain from textured by itself: lacquer reads
+  0.004–0.21 on ordinary boxes and up to 1.17 on near-black ones (noise, reflections), oak 0.07–0.54, woven fabric
+  0.02–0.97 (folds). Boxes under about 24 px on their short side read the shading across the part, not a pattern. So
+  contrast decides only where the name leaves the question open, and only from regions large and light enough.
+- The colour distance between a region and the build's declared colour, with lightness weight 4 (`deltaE2000(…, 4)`), is
+  ≤ 11.0 on all 80 by-eye regions. f2's existing limit is 12 (`SWATCH_F2_GUARDS.measured`); it is used unchanged.
+- A white floor under a cream chair is within 3 of that chair's own regions on the same scale. No colour rule can refuse it.
+- Batch-1 names: 8 of 46 materials name no family (`white`, `white2`, `black`, `dark`, `taupe`, `trim`, `vent`, `blacktop`).
+- A material's name lives in the build's script: asking for a new name would cost a rebuild (0.04–0.13 USD). `finish`
+  already has `plain`, a list of strings, in first rounds.
+
+**S2.1 One predicate.** `runner-rules.ts` gains `sc-4h` and `selectsMaterials(version, finish)`: true only when `version` is in
+`PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS` (`['sc-4h']`, an explicit list, never "sc-4h or later") and `finish` is `f4`. Every rule of
+this step asks it. `sc-5a` exists on `feature/oc27-step2c` and sorts above sc-4h; it must not take these rules by order. The
+version that joins both is a new one, added to the list on purpose. All places it touches are listed in S2.9.
+sc-4h keeps every sc-4f rule through the existing ordered comparisons.
+
+**S2.2 Families** (`material-families.ts`, pure). About 45 family words with Turkish and English synonyms, matched on
+`normaliseMaterialName` as whole tokens (`_`, `-`, digits and case split a name) plus `wood`/`metal` as a token ending
+(`legwood`). Result: `{ family, specific, finish }`; `specific` is false for class words (`wood`, `stone`, `fabric`, `metal`,
+`glass`); `finish` is a finish word (gloss, satin, matt, brushed, polished, fluted, smoked, frosted, rustic, veined, light,
+dark, natural). Two families of different classes, or none: unmapped. A material whose metallic factor is ≥ 0.4 and whose name says
+nothing is a metal.
+
+**S2.3 Region guard** (`material-pick.ts`). A region is accepted when, in order: it reads (`measureColourRegion`, unchanged); its
+eroded crop passes f3's content guard (`mixedShare` ≤ 0.03: `REGION_MIXED`; not applied under L* 30 and not to veined stone); its
+colour is within 12 of the declared colour, lightness weight 4 (`REGION_COLOUR`). **The photo beats the declaration**: when every
+readable region of a material fails only `REGION_COLOUR` and at least two of them, from different photos, agree within
+`COLOUR_REGION_MAX_SPREAD` at weight 4, they are accepted (`declaredFar` recorded). A pinned or revised material's regions only
+give features. Every region's verdict is in the report.
+
+**S2.4 Features** from accepted regions: L*, C*, hue; contrast = the lower median over regions whose eroded short side is
+≥ 24 px (at a 1080 px photo) and L* ≥ 30; `pattern` = the largest such contrast; both null when no region qualifies.
+
+**S2.5 Plain or textured** (D5):
+- a plain class (lacquer, melamine, paint, plastic, ceramic, metal, glass, mirror): never textured; a `pattern` ≥ 0.06 there is
+  recorded, not acted on (reflections read the same);
+- a specific textured family (oak, bouclé, marble…): always a texture; low contrast picks the quietest variant;
+- a class word: `fabric` takes the fine weave (a fabric is never physically flat); `wood` and `stone` take a texture when `pattern`
+  ≥ 0.06 or is unknown, else the flat measured colour with the class's roughness;
+- unmapped: the flat measured colour, sub-variant by the finish word or the build's roughness (≤ 0.2 gloss, ≤ 0.42 satin, else
+  matt). `plain` from the agent does not override a specific family (recorded).
+
+**S2.6 Variant.** Candidates: the family's rows in the pool. Each textured row has a signature (L*, C*, contrast) in code, keyed by
+slug; the distance is |ΔL|/40 + |ΔC|/15 + |ln(contrast ratio)|/1.0, terms without a reading left out; ties by slug. For stone L*
+is the lower of measured and declared: polish reflects the room. A finish word that names a variant wins. Metals: by family, dark
+(declared L* < 35) iron, steel or unnamed metal → powder coat; brass and gold by roughness (≥ 0.2 brushed). Glass by its finish
+word, else clear, or smoked when the declared L* is < 50. A family with no row in the pool falls back inside its class
+(recorded `FAMILY_FALLBACK`), then to the flat measured colour. The signatures were set knowing the 17 products, so gate 1 is
+in-sample for them; the paid smoke is the first outside test.
+
+**S2.7 Colour.** One region: its colour. Within the spread: the median. Two apart: the one nearer the row's default L* for wood,
+stone and weave, nearer the declared L* for dyed or painted classes (they have no natural lightness); three: the median. No accepted
+region: wood, stone, weave and leather take the row's default colour (`NO_REGION`); dyed or painted classes (fabric, lacquer,
+melamine, plastic, powder coat) take the declared colour (`NO_REGION_DECLARED`), because a black lacquer must not become the row's
+white. This narrows step 1's A7.
+
+**S2.8 The round.**
+- *System prompt* (sc-4h): one sentence naming the family words, and step 4's swatch text replaced by regions for every
+  material. *`finish`* (sc-4h's own object) loses the swatch-size and swatch-per-pattern text and says: colour regions for every
+  visible material; a swatch only for a one-off print; `plain` takes `"name: material"`. It must be shorter than sc-4f's.
+- *Pick at `finish`*, in the finish thread (`kind: 'pick'`), from the library's rows only. FINISH picks again from the same
+  inputs, reads the chosen maps (sha256 checked) and applies them.
+- *Gates*, first rounds only, through the bounded gate state: `family` asks about unmapped materials whose `pattern` ≥ 0.06 (a
+  plain one needs no question); `region` asks about non-metal, non-glass materials that cover ≥ 3 % of the surface and have no
+  accepted region. One refusal each, **both in one answer**, never near the round's end; a second call is never asked. Under
+  the predicate the older per-material region lines, the C9 `noSwatch` gate and the swatch refusals of library materials do not
+  run, so the new gates replace turns and do not add to them.
+- *Swatch items moved here.* 1(c) is answered by the measured contrast: no turn. 1(b) (120 px least side, overview cap 0.4)
+  applies only to a material whose name says a print; on batch 1 that is none.
+- *Library access*: rows with `libraryVersion` = the round's, `level` REVIEWED, `aiPickable`, `visible`. The version
+  (`MATERIAL_LIBRARY_VERSION`, default `v1`) is recorded at PREPARE; a revision keeps its base's. An empty pool finishes as f3.
+  A failed read at FINISH retries; at the tool it skips the gates.
+- *Revisions*: the families the agent named and the accepted regions are stored in the draft and carried.
+
+**S2.9 Every place `selectsMaterials` touches** (for the merge with sc-5a): filled in after the code.
+
+**S2.10 Offline gate, fixed before the code.** Inputs: `picks.json` (by eye, step 1) and `bad-boxes.json`
+(sha256 `9f2f1aef…`, drawn before the guard).
+1. *Pick*: batch-1 names, declared colours and roughness, by-eye regions, over all 46 materials. Reported: same slug; "same
+   look" (both flat parametric with roughness within 0.15, or listed as acceptable in step 1's own notes); disagreement. Every
+   disagreement goes on a sheet for the owner; none is counted as accepted by me.
+2. *Regions*: per material with regions, five seeded jitters of its first region (centre ±15 % of the side, size 0.8–1.2) and the
+   two frozen bad boxes. Good: every bad box refused, each tried alone and with the material's own regions; largest pairwise
+   ΔE00 of the accepted jitters ≤ 5 on ≥ 85 % of materials. For every bad box that passes, the colour error it causes is given.
+3. *Replay* of M05, M09g, M18, M26 with the agents' own regions through the same pick and finish; compared with the by-eye f4.
+4. *Bytes*: every description ≤ 4,000 characters, tools ≤ 13,312 bytes, sc-3 to sc-4f pins unchanged.
+
 ### Step 3. Look and material check (`look` token for f4 versions, worker first)
 
 - **Work (3–4 days).** Exposure for f4 versions as the owner decides (D2); room reflection seen by glossy rays only
