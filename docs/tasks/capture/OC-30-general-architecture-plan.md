@@ -741,6 +741,95 @@ Gate re-run after the fixes: same lines, exit 0.
 - **Stop/go:** paid measurement R (§10): the model's answers agree with the person's on ≥ 75 % of answered questions.
   Below that, the old review stays (with step 0's reservation) and this step is dropped.
 
+#### Step 5 specification (`sc-5b`, 21 Dec, no AI call through the app)
+
+Verified in the code at `f6a6395fb`. **Order of work, so that the offline gate means something:** the catalogue `q1` and the
+comparison bands of S5.3 were written before any answer existed and before the author read `eval-result.json` past its first
+entry (M09); the author had read B's text, which quotes some batch-1 defects, and the owner's complaint list, so the
+questions are informed by the failure *classes*, not blind to them. Changes after that point are listed in S5.8 with their reason.
+
+**S5.1 What the review becomes.** The agent's `check` starts it as today (one review a round, on a passing build, `sc-4c`'s rules).
+In an sc-5b first round the reviewer's one message holds the overview photos and the catalogue's text (`reviewQuestionsText`,
+`review-questions.ts`), nothing else: no render, table, part, size, product name or category. This departs from §3.5 ("and the clay
+views"): the reviewer that sees the build is the one that approved M20 and M54. One paid call with `tool_choice: none`: the
+client needs at least one tool, so the zoom tool is declared and cannot be used. The answer is read by `parseReviewAnswers`
+(leniently, unknown questions and values dropped), compared in code with the build, and becomes the check's result.
+
+**S5.2 One predicate.** `closedReview(run, work)` = version at least `sc-5b` and not a revision round (a revision changes parts away
+from the photos on purpose: its review stays the old one). Places it is asked, all in `agent-loop.ts`: `startCheck` (the
+message and the reserved calls), the `check` tool's waiver test (`reviewMinCalls`), `check` (one call, no tools; the reviewer row; an
+empty or unreadable answer is "review unavailable"), `endReview` (comparison instead of difference counting) and `afterBuild`
+(the stored answers compared with each later build). Step 2's `sc-4h` touches none of these.
+
+**S5.3 Attributes measured on the build (`agent-readings.ts`, pure).** Six orthographic depth-and-part maps (front, back, left, right, top,
+bottom; 512 px on a view's longer side) of the build's parts, bounded in pixel tests and wall clock (past it: no comparison, one
+line). Only the SEAT, leaves, handles, face features and a top board are found by the words of part names; the BACK (the
+surface seen from the front above the seat, behind its middle), the SIDES (what stands beyond the seat's edges at its mid
+depth), the BODY zone and the legs are found by geometry. A reading that cannot be made compares nothing. Percentages are of
+the overall height H or width W. An answer contradicts the build only where the reading is *clearly* outside it:
+
+| Question | Reading on the build | The answer contradicts the build when |
+|---|---|---|
+| `back_lean` | front face's slope over 15–80 % of the back's height, and the slope of its mid-plane | both are outside: upright ±5°; slight 1–11°; clear 6–20°; strong ≥ 12°; forward ≤ 0° |
+| `side_lean` | outer face's slope, 20–90 % of the side's height | upright: over 6°; outward: under +1.5°; inward: over −1.5° |
+| `leg_lean` | each floor part's centre at 10 % and 90 % of the under-gap, away from the footprint's centre | vertical: over 5°; outward: under 1.5°; inward: over −1.5° (median leg) |
+| `front_plan` | sagitta of the body's front edge over the middle 70 % | straight: over 4 % of W; bowed_out: under 1 %; curved_in: over −1 % |
+| `back_plan` | sagitta of the back's front face at mid height, grooves bridged | straight: over 5 % of its width; gentle: under 1 %; wraps: under 5 % |
+| `back_profile` | largest offset of the front face from its chord, 10–85 % | straight: over 4 % of its length; curved: under 1 % |
+| `body_profile` | front widths at 20, 50, 80 % of the body zone | constant: they differ over 6 % of W; the others: the named difference is under 1 % |
+| `front_pieces`, `side_pieces` | slit census: grooves ≥ 3 mm deep, ≤ 60 mm wide, or open slits, on 3 lines across the body zone | one: a groove on 2 of 3 lines; separate: none; seams: never. Not read behind doors or drawers |
+| `back_columns`, `back_tiers` | the same census on 3 lines across (up) the back, + 1 | the count is on none of the 3 lines |
+| `seat_columns` | grooves across the seat's top + 1, and the number of seat parts side by side | neither is the count |
+| `sides_same` | the left map against the mirrored right map | same: over 3 % of its pixels differ by over 10 mm; different: under 0.5 % |
+| `side_thickness` | the outermost solid beside the seat, at mid height above the seat and of the whole side | both differ by over 4 points and over 35 % |
+| `side_reach` | the outer face from the side's top down | unbroken: a step over 15 mm, or open under it; stepped: no step over 5 mm; open: material under it |
+| `seat_to_sides` | the open distance from the seat to the side at the seat's mid height, 3 depths | touching: over 3 mm at 2 of 3; gap: under 0.5 mm at all |
+| `seat_front` | the seat's front against the sides' front | flush: over 40 mm; forward: under 5 mm; set_back: over −5 mm |
+| `front_surface`, `side_surface` | rib count (≥ 1.5 mm), largest ledge, any relief ≥ 1 mm | plain: ≥ 8 ribs or a ledge ≥ 20 mm; ribbed: under 4 ribs; framed: no relief; stepped: no jump ≥ 5 mm |
+| `back_surface` | the largest lasting jump up the back's middle | continuous: ≥ 20 mm; stepped: under 8 mm |
+| `seat_crown` | rise of the seat's middle over its edge zone (12 % in), of its shorter side | flat: over 6 %; gentle: under 0.3 % or over 10 %; domed: under 1.5 % |
+| `leg_count` | separate floor contacts (none over 20 % of the footprint), and the parts named legs | neither is the count |
+| `front_leaves`, `handle_count` | parts named doors or drawers; handles and knobs, those within 30 mm as one | the count differs |
+| `face_features` | *visible* parts named so (a hidden part does not count); for a niche also a pocket in a depth map | a feature named has no visible part |
+| `seat_height`, `side_height`, `under_gap` | heights of the seat's top, the sides' top, the underside (the lower quartile of the footprint's columns) | over 6, 7, 5 points |
+| `top_overhang` | the top board's half width less the body's under it | flush: over 1.5 % of W and 10 mm; overhangs: under 3 mm; set_back: over −3 mm |
+| `plan_shape` | the top silhouette's share of its box, and its aspect | rectangle: under 0.90; rounded: over 0.995 or under 0.80; round: over 0.90 or aspect over 1.2; oval: over 0.95; other: never |
+
+`none` contradicts only a count (legs, leaves, handles). `cannot_tell` never contradicts.
+
+**S5.4 How a contradiction reaches the agent.** The check's result lists, at most 10: the question's subject, the photos' answer with
+its photo numbers, the build's reading with the parts read, and "zoom to confirm, then rebuild it as the photo shows"; then how
+many answers agree and which the photos do not show. With them, unchanged, the code's own thickness, taper and joint differences
+that today join the reviewer's answer. The count goes to `gates.claims`, so the existing verify gate holds (a zoom before the
+next build, `responses` to each point). The answers are kept (`gates.answers`, ≤ 30 closed entries), so **every later build of
+the round is compared again at no cost**: one line block, lines only, never must-fix and never part of `passed`. Contradictions name
+their parts to V1's drift (`reviewed.named`). **They never escalate a round** (the reviewer's structural count is 0): §4's rule 2, and an
+Opus escalation is 0.30–0.70 USD on an unmeasured false-alarm rate; the build-failure and budget triggers stay.
+
+**S5.5 Budget.** Step 0's reservation with a cap of 1: `min(1, callCap − roundCalls − AGENT_FINISH_NOW_CALLS − 1)`; under 1 the review
+is waived as in sc-4f. The one call is made whole or not at all, so the call cap cannot cut it; `AI_BUSY` and a 429 give the count
+back (S0.2.1). The money reserve is checked before it as today. No second ask and no Opus re-review: an answer that does not read,
+or a refusal, is "review unavailable; continue". Reviewer row: Sonnet medium for SIMPLE and MODERATE rounds, Opus medium for
+COMPLEX, escalated ones included, whatever `PHOTO_MODEL_COST_MODE` says.
+
+**S5.6 Versions, flags and deploy.** `PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B = 'sc-5b'` (order 4.02); sc-3…sc-5a byte-identical;
+`AT_SC5B` pins the question text, the reviewer's system line and the line texts; the agent's tools and system prompt are sc-5a's.
+The env enum accepts `sc-5b`, f3 in production as sc-5a. API only, no migration, no worker change. Default unchanged; **sc-5b is
+not set on any stack before paid measurement R passes.** Rollback: the version to sc-5a, drain in-flight rounds, then the API.
+
+**S5.7 Offline gate: how it is scored (fixed now).**
+1. *Answers.* 17 fresh sub-agents, one per product, each given only the text of S5.1 and that product's overviews as the loop makes
+   them (1024 px, rulers), under neutral file names. **They are not a person**: they are the reviewer's own model family, so
+   agreement with them is weaker evidence than the plan's; every result below is provisional until the owner checks
+   `step5/owner-check.md`. Each agent's tool calls are audited for reads outside its folder.
+2. *Labels before answers.* The denominator is every defect of `eval-result.json` with severity major and cause reading or
+   construction. Before the answers are opened, each gets the questions that would name it (possibly none: it stays in the
+   denominator as a miss). A defect is **caught** when one of its questions contradicts the finished build.
+3. *"Cannot tell"* over all questions not answered `none`; also given over all 510.
+4. *Clean three* (M35, M26, M49 bookcase): agreeing, contradicting and unread comparisons.
+5. *False findings*: contradictions, on all 17, whose question no evaluator defect of any severity or cause is labelled with.
+6. The gate holds at ≥ 60 % caught, under 30 % cannot tell, and the clean three agreeing.
+
 ### Step 6. Perception service v1 (`sc-5c`, new service `apps/gpu-perception`)
 
 - **Work (6–8 days).** Service on the `gpu-sf3d` pattern with a NOTICE file; SAM 2.1 only, prompted by a product box
