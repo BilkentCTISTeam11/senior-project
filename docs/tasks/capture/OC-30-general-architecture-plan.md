@@ -1236,3 +1236,9 @@ already measure the AI's use of the reviewed pool.
   D13 paid plan stage by stage starting with P0 and P1. Visual choices (D2 exposure, D3 reflections) are made by the owner on
   sample sheets. Live database and bucket writes (D16) still need a separate go with a backup first.
 - Source proposals (not in git): /home/ulas/work/oc27-tmp/arch/{A-representation,B-perception,C-materials}.md.
+
+## Step 1 owner review (2026-12-21)
+
+The owner looked at the 17 photo / batch 1 / f4 sheets and the six QA boards and said the material looks right on all
+of them ("malzeme doğru görünüyor"). Stop/go for Step 1: **go** (17 of 17, lightness excluded as agreed). The 36 starter
+materials may be marked REVIEWED in the test database; `aiPickable` follows when Step 2's automatic pick is in.
