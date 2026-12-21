@@ -329,6 +329,9 @@ export const MEASURE_SC4C_TEXT = {
 export const MEASURE_SC4D_TEXT = {
   jointsDropped: (lines: readonly string[]): string => `\nJoints not read (left out; the rest of the table stands):\n- ${lines.slice(0, JOINT_LINES_MAX).join('\n- ')}`,
   joints: (count: number): string => ` Joints (${count}): every build is checked against them.`,
+  /** The field is optional, so the answer asks for it once the table stands (the tools JSON has no byte left for an imperative). */
+  none: ' No joints yet: give them (measure update: true with joints) for every place two parts meet in the photos, such as a frame member '
+    + 'against or flush with the body, a leg under it or a rolled edge on its wall; each is checked on every build.',
 } as const;
 const JOINT_LINES_MAX = 16;
 
@@ -522,8 +525,13 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
   if (ctx.shape && ctx.joints) {
     if (input.joints !== undefined) {
       const read = jointsOfInput(input.joints, parts.map((row) => row.part), sameLoosely);
-      joints = read.joints;
       jointsDropped.push(...read.dropped);
+      // An update replaces the list; one whose entries all fail to read keeps the last list (a typo never wipes it).
+      if (previous && read.joints.length === 0) joints = previous.joints ?? [];
+      else {
+        joints = read.joints;
+        if (previous) changed.push('joints');
+      }
     } else if (previous) joints = previous.joints ?? [];
   }
   const withJoints = joints.length > 0 ? { joints } : {};
@@ -539,7 +547,7 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
     text: answer(`${previous ? MEASURE_SC4C_TEXT.updated(changed) : ''}Measurements accepted: ${parts.length} parts, ${scales.length} scales, ${profiles.length} profiles, ${thickness.length} thicknesses${single.length > 0 ? ` (single-photo: ${single.join(', ')})` : ''}. `
       + 'Build to them; every build is compared with this table.'
       + acceptedObligations({ parts, profiles })
-      + (ctx.shape && ctx.joints && joints.length > 0 ? MEASURE_SC4D_TEXT.joints(joints.length) : '')),
+      + (ctx.shape && ctx.joints ? (joints.length > 0 ? MEASURE_SC4D_TEXT.joints(joints.length) : MEASURE_SC4D_TEXT.none) : '')),
   };
 }
 

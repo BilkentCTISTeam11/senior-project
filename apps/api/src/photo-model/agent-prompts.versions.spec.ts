@@ -519,7 +519,8 @@ describe('OC-27 §5.0f: sc-4c\'s construction rules after paid run 1', () => {
  */
 const AT_SC4D: Record<string, string> = {
   tools: 'ed588b6d363e68718bfc5aabedb6ec796386bc0bdf6329afd552de10eb717e61',
-  text: '2a9d27b7a5b629e99ccb7a4e5fbf05b2436e2e293af3cccb0e9f2eaf43b33804',
+  // Re-pinned with measure's "no joints yet" line (code review of §5.0g; sc-4d never enrolled).
+  text: '763022f9aa75f818e60ca278c66a556df71a744ae9abb9799f890b87ab6af6de',
   'reviewer task': '2800ea8fd8f9d66ba7955f8f7c16e5ce06cfd190ac52260f11821c0a06086a2d',
 };
 
@@ -547,7 +548,7 @@ describe('OC-27 §5.0g: the sc-4d texts', () => {
       joints: SC4D_TEXT.joints(['a', 'b'], 3, 1), none: SC4D_TEXT.joints([], 5, 0), missing: SC4D_TEXT.missing('x mounted_on y (front)', ['x']),
       gap: SC4D_TEXT.gap('j', 'leg', 'body', 20, 'z300'), inside: SC4D_TEXT.inside('j', 'post', 'arm', 44.6, 'z500'), proud: SC4D_TEXT.proud('j', 'post', 'arm', 43.9, 'z400'),
       behind: SC4D_TEXT.behind('j', 'seat', 'post', 24, 'z260'), step: SC4D_TEXT.step('j', 'roll', 'wall', 17.7, '0°'), unreadable: SC4D_TEXT.unreadable,
-      reviewer: SC4D_TEXT.reviewer(['a', 'b']), dropped: MEASURE_SC4D_TEXT.jointsDropped(['x']), accepted: MEASURE_SC4D_TEXT.joints(7),
+      reviewer: SC4D_TEXT.reviewer(['a', 'b']), dropped: MEASURE_SC4D_TEXT.jointsDropped(['x']), accepted: MEASURE_SC4D_TEXT.joints(7), noJoints: MEASURE_SC4D_TEXT.none,
     };
     expect(sha(text)).toBe(AT_SC4D.text);
     for (const line of Object.values(text)) for (const word of ['armchair', 'sofa', 'sehpa', 'Must be fixed', 'refuse']) expect(line).not.toContain(word);

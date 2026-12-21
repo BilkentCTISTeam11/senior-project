@@ -255,16 +255,23 @@ describe('OC-27 §5.0g (sc-4d): joints in measure', () => {
     expect(read.table!.joints).toEqual([{ a: 'pedestal', b: 'top', relation: 'mounted_on', face: 'bottom' }, { a: 'plinth', b: 'pedestal', relation: 'flush_with', face: 'front' }]);
     expect(read.text).toContain('Joints (2): every build is checked against them.');
     expect(read.text).toContain(MEASURE_SC4D_TEXT.jointsDropped([JOINT_DROPPED.name(3, 'lamp')]));
-    // Without joints, an sc-4d table and answer are sc-4c's.
-    expect(parseMeasureInput(sehpa(), sc4d)).toEqual(parseMeasureInput(sehpa(), sc4c));
+    // Without joints, an sc-4d table is sc-4c's; its answer asks for them once.
+    const none = parseMeasureInput(sehpa(), sc4d);
+    expect(none.table).toEqual(parseMeasureInput(sehpa(), sc4c).table);
+    expect(none.text).toBe(`${parseMeasureInput(sehpa(), sc4c).text}${MEASURE_SC4D_TEXT.none}`);
   });
 
   it('an update keeps the last joints unless it gives new ones; joints survive a reload and reach the reviewer\'s table', () => {
     const first = parseMeasureInput(sehpa({ joints }), sc4d).table!;
     const kept = parseMeasureInput({ update: true, parts: [{ ...sehpa().parts[0], height_mm: 31 }] }, { ...sc4d, previous: first }).table!;
     expect(kept.joints).toEqual(first.joints);
-    const replaced = parseMeasureInput({ update: true, joints: [joints[1]] }, { ...sc4d, previous: first }).table!;
-    expect(replaced.joints).toEqual([{ a: 'plinth', b: 'pedestal', relation: 'flush_with', face: 'front' }]);
+    const replacing = parseMeasureInput({ update: true, joints: [joints[1]] }, { ...sc4d, previous: first });
+    expect(replacing.table!.joints).toEqual([{ a: 'plinth', b: 'pedestal', relation: 'flush_with', face: 'front' }]);
+    expect(replacing.text.startsWith('Update merged (joints); the whole table was checked again.')).toBe(true);
+    // An update whose joints all fail to read keeps the last list (and says why each was left out).
+    const typo = parseMeasureInput({ update: true, joints: [{ a: 'pedestl', b: 'top', rel: 'mounted_on', face: 'bottom' }] }, { ...sc4d, previous: first });
+    expect(typo.table!.joints).toEqual(first.joints);
+    expect(typo.text).toContain(JOINT_DROPPED.name(1, 'pedestl'));
     const back = gateStateOf(JSON.parse(JSON.stringify({ ...emptyGates(), table: first }))).table!;
     expect(back.joints).toEqual(first.joints);
     expect(tableText(first)).toContain('- joint: pedestal mounted_on top (bottom)');

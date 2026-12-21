@@ -748,8 +748,10 @@ only when at least 2 read probes miss and the worst by at least 10 mm.
    the cap is dropped with a line (`JOINT_DROPPED`, `MEASURE_SC4D_TEXT.jointsDropped`), never refused. The values are in the
    description, not as schema enums (the tools JSON is at its cap). Stored in `MeasureTable.joints` (read back by `tableOf`,
    so in `buildReport.measurements` too, and in the `draft` of a refused table); `update: true` with `joints` replaces the
-   list, without it keeps the last one. The accepted answer says "Joints (n): every build is checked against them";
-   `tableText` lists them for the reviewer.
+   list (the answer names `joints` among the changes), without it, or with entries none of which reads, keeps the last one.
+   The accepted answer says "Joints (n): every build is checked against them", or, with none, asks for them once ("No
+   joints yet: give them …", `MEASURE_SC4D_TEXT.none`: the field is optional and the tools JSON has no byte left for an
+   imperative). `tableText` (and so the lean build phase's seed, `seedTableText`) lists them.
 2. Every build of a first round with a table holding joints: `jointChecks(joints, jointParts(raw, groups, kept, sameLoosely))`
    (`agent-joints.ts`, pure) in the API beside the form read, in try/catch (a fault or an unreadable GLB is one "not read"
    line and a log warning). Parts are found as `formChecks` finds a row's part: the raw meshes (a piece named on its own is
@@ -790,7 +792,7 @@ architect review, so the numbers are **not blind** (above). Values in mm, worst 
 | Build | post mounted_on front | post flush front | post flush outer side | seat flush post front | seat against wall | back leg under | post top vs roll top | continues_into |
 |---|---|---|---|---|---|---|---|---|
 | spike (good) | 0 | 0 | 0.3 | 0 | 0.1 | 0 | −29.5 | 1.9 |
-| controls not aimed at the relation (circle roll, flat arm, ledge, noembed, embedded, inset, lean, proud) | 0 | 0 | 0.3 | 0 | 0.1 | 0 | — | — |
+| controls not aimed at the relation (circle roll, flat arm, ledge, noembed, embedded, inset, lean, proud) | 0 | 0 | 0.3 | 0 | 0.1–0.3 | 0 | — | — |
 | control post embedded | **−57.8** | | | | | | | |
 | control post inset 12 | | **−12** | | **12** | | | | |
 | control post proud 15 | **11.9** (one probe of four) | **15** | | **−15** | | | | |
@@ -839,7 +841,8 @@ largest sc-4d tool list is 12,287 of the 12,288-byte cap, so D (or any further t
 joints in `measure`: 8–16 entries ≈ 150–300 output tokens once (≈ 0.003–0.006 USD on Opus). Joint lines: ≈ 40–150 input tokens
 per build. The reviewer's questions: ≈ 50–200 input tokens and possibly one or two more zooms (≈ 0.01–0.03 USD); a confirmed
 joint difference counts towards the review's escalation at three or more (a Sonnet-to-Opus review escalation costs about
-0.1–0.3 USD when it happens). No refusal, so no rebuild is caused; no extra AI call.
+0.1–0.3 USD when it happens). The "no joints yet" line can cost one `measure` update turn (≈ 0.02–0.05 USD) when the agent
+answers it on its own. No refusal, so no rebuild is caused.
 
 **Tests.** `agent-joints.spec.ts` (synthetic boxes: each relation met and each failure, a U-shaped neighbour, a sink from below
 met, overlapping pieces, a part of four legs, a row naming several parts, the `continues_into` cap, the parser's drops and
