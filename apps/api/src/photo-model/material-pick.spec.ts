@@ -336,6 +336,12 @@ describe('OC-30 step 6 (sc-5f): regions held to the product\'s mask', () => {
 describe('OC-30 step 6b (B1): a glare veil is taken off a region\'s colour', () => {
   const brown: [number, number, number] = [0.24, 0.17, 0.09];
   const lit = (k: number, v: number): [number, number, number] => brown.map((x) => k * x + v) as [number, number, number];
+  /** Linear RGB of a CIELAB colour (D65). */
+  const lab = (l: number, a: number, b: number): [number, number, number] => {
+    const f = (l + 16) / 116, inv = (t: number): number => (t > 6 / 29 ? t ** 3 : 3 * (6 / 29) ** 2 * (t - 4 / 29));
+    const [x, y, z] = [0.95047 * inv(f + a / 500), inv(f), 1.08883 * inv(f - b / 200)];
+    return [3.2406 * x - 1.5372 * y - 0.4986 * z, -0.9689 * x + 1.8758 * y + 0.0415 * z, 0.0557 * x - 0.204 * y + 1.057 * z];
+  };
   const near = (a: readonly number[] | null, b: readonly number[]) => a!.forEach((x, i) => expect(x).toBeCloseTo(b[i]!, 3));
 
   it('shade alone is never a veil: the same colour under more and less light stays as it is', () => {
@@ -348,19 +354,30 @@ describe('OC-30 step 6b (B1): a glare veil is taken off a region\'s colour', () 
     near(out.colours[1]!, lit(1.5, 0));
   });
   it('a pale floor is not this material under a lamp: more white than half, or less light than the clear region', () => {
-    const lab = (l: number, a: number, b: number): [number, number, number] => {
-      const f = (l + 16) / 116, inv = (t: number): number => (t > 6 / 29 ? t ** 3 : 3 * (6 / 29) ** 2 * (t - 4 / 29));
-      const [x, y, z] = [0.95047 * inv(f + a / 500), inv(f), 1.08883 * inv(f - b / 200)];
-      return [3.2406 * x - 1.5372 * y - 0.4986 * z, -0.9689 * x + 1.8758 * y + 0.0415 * z, 0.0557 * x - 0.204 * y + 1.057 * z];
-    };
     for (const [clear, floor] of [[lab(72, 2, 13), lab(88, 0, 4)], [lab(70, 2, 12), lab(80, 0, 5)]] as const) expect(withoutVeil([clear, floor], clear)).toEqual({ colours: [[...clear], null], veils: [null, 1] });
   });
-  it('a grey has no ratio to compare; one that stands alone against two that agree needs the declared colour on its side', () => {
+  it('a grey has no ratio to compare; the clear region needs the declared colour on its side', () => {
     const grey: [number, number, number][] = [[0.2, 0.2, 0.2], [0.5, 0.5, 0.49]];
     expect(withoutVeil(grey, grey[0]!).veils).toEqual([null, null]);
     const colours = [brown, lit(1.5, 0.2), lit(1.55, 0.2)];
     expect(withoutVeil(colours, lit(1.5, 0.2)).veils).toEqual([null, null, null]);
     expect(withoutVeil(colours, brown).veils.filter((veil) => veil !== null)).toHaveLength(2);
+  });
+  it.each([
+    ['white', [90, 0, 3], [62, 2, 10]], ['linen', [82, 1, 7], [56, 3, 11]], ['white oak', [78, 2, 11], [55, 6, 20]], ['oak', [74, 3, 16], [58, 8, 30]],
+  ] as [string, [number, number, number], [number, number, number]][])('%s: a warm shaded patch does not turn the lit one, which is the declared colour, into a veil', (_name, right, shaded) => {
+    const colours = [lab(...right), lab(...shaded)];
+    expect(withoutVeil(colours, lab(...right))).toEqual({ colours, veils: [null, null] });
+  });
+  it('a mask leaves a region out only beside two that agree: a good one taken for a veil is no agreement', async () => {
+    const rgbOf = (l: number, a: number, b: number): [number, number, number] => lab(l, a, b).map((v) => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055))) as [number, number, number];
+    const white = rgbOf(90, 0, 3), good = await photoOf(white), shaded = await photoOf(rgbOf(62, 2, 10));
+    const mask: PhotoMask = { photo: 0, width: 1080, height: 1440, data: Uint8Array.from({ length: 1080 * 1440 }, (_v, i) => (i % 1080 < 540 ? 1 : 0)) };
+    const regions = [region('white_lacquer', shaded, 1), region('white_lacquer', good, 0), region('white_lacquer', good, 0, [700, 100, 900, 300])];
+    const pick = async (masks: PhotoMask[]) => (await pickMaterials({ glb: await glbOf([{ name: 'white_lacquer', rgb: white }]), rows, regions, masks })).picks[0]!;
+    const held = await pick([mask, { ...mask, photo: 1 }]);
+    expect(held.features.lab[0]).toBeGreaterThan(85);
+    expect(held.reference).toEqual((await pick([])).reference);
   });
   it('in a pick: the lightest of what is left, the veiled region without a say in the contrast; not for a stone', async () => {
     const shade = await photoOf([96, 74, 50], 0.1), sun = await photoOf([139, 108, 74], 0.1), glare = await photoOf([205, 187, 168]);
@@ -374,6 +391,12 @@ describe('OC-30 step 6b (B1): a glare veil is taken off a region\'s colour', () 
 });
 
 describe('OC-30 step 6b (B2): the grain of a pick', () => {
+  it('a direction word beside a grain word is not a streaky pattern; a long answer keeps its directions', () => {
+    expect(familyOfName('ceviz, dikey damarlı').finishes).toEqual([]);
+    expect(familyOfName('damarlı ceviz').finishes).toEqual(['veined']);
+    const long = 'natural light oak with visible cathedral figure, vertical grain, front to back grain';
+    expect(answeredFamilies([`oak: ${long}`], ['oak'])).toEqual({ oak: long });
+  });
   const boards = async (names: string[]): Promise<Uint8Array> => {
     const doc = new Document(), buffer = doc.createBuffer(), scene = doc.createScene(), material = doc.createMaterial('oak').setBaseColorFactor([lin(150), lin(120), lin(80), 1]).setRoughnessFactor(0.6).setMetallicFactor(0);
     for (const name of names) {
@@ -395,5 +418,10 @@ describe('OC-30 step 6b (B2): the grain of a pick', () => {
     expect((await pick(['drawer', 'top'], {}, { oak: 'oak, vertical grain' })).grain).toMatchObject({ front: 'vertical', from: { front: 'said' } });
     expect((await pick(['top'])).grain).toEqual({ flat: 'depth', from: { flat: 'measured' } });
     expect(materialPicksOf(JSON.parse(JSON.stringify([found])))[0]!.grain).toEqual(found.grain);
+    // A pale thing found not to be this wood does not contradict its grain.
+    const across = await sharp(await photoOf([178, 163, 138], 0.1)).rotate(90).png().toBuffer();
+    const both = (await pickMaterials({ glb: await boards(['drawer']), rows, regions: [{ ...region('oak', photo), front: true }, { ...region('oak', across, 1), front: true }] })).picks[0]!;
+    expect(both.regions[1]).toMatchObject({ code: 'ACCEPTED', veil: 1 });
+    expect(both.grain).toEqual({ front: 'vertical', from: { front: 'measured' } });
   });
 });

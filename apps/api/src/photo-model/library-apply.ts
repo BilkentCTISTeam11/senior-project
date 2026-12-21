@@ -245,6 +245,7 @@ export function applyLibrarySlot(doc: Document, material: Material, prepared: Pr
   // UVs: only when a map is on the slot. Per part (node), its own frame; a per-part offset from the node's name.
   report.frames = { world: 0, long: 0, flat: 0, slat: 0 };
   report.primitives = 0;
+  delete report.grain;
   if (!maps || (!maps.colour && !maps.normal && !maps.mr)) return 0;
   const repeat: [number, number] = report.repeatMm;
   const rotation = report.rotationDeg;

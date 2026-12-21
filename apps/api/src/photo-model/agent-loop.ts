@@ -76,7 +76,7 @@ import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinish
 import { buildPhaseSeed, conversationZooms, seedZooms } from './agent-lean';
 import type { AgentFinishLibraryInput, LibraryMaterialRow } from './library-material';
 import { directionOf } from './grain-direction';
-import { answeredFamilies, isPrintName, isSeeThroughName, looksGlassy } from './material-families';
+import { ANSWER_MAX, answeredFamilies, isPrintName, isSeeThroughName, looksGlassy } from './material-families';
 import { materialPicksOf, materialQuestions, PICK_ON_MASK_MIN, type MaterialPick, type MaterialPickInput, type MaterialPickOutput } from './material-pick';
 import { COLOUR_REGION_MAX_SHARE, finishFromF2, laterFinishOf, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
 import {
@@ -502,7 +502,7 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
   }
   if (typeof value.library === 'string' && /^[a-z0-9][a-z0-9.-]{0,31}$/.test(value.library)) work.library = value.library;
   if (isRecord(value.materialInput)) {
-    const answers = isRecord(value.materialInput.answers) ? Object.fromEntries(Object.entries(value.materialInput.answers).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].length <= 48).slice(0, 16)) : {};
+    const answers = isRecord(value.materialInput.answers) ? Object.fromEntries(Object.entries(value.materialInput.answers).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].length <= ANSWER_MAX).slice(0, 16)) : {};
     work.materialInput = { regions: finishColourRegionsOf(value.materialInput.regions), answers };
   }
   const perception = perceptionOf(value.perception);

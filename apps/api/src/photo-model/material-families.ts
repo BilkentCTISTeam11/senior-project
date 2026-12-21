@@ -75,6 +75,7 @@ const FINISH_WORDS: Readonly<Record<string, FinishWord>> = {
 /** `straight` is a grain only beside a grain word: `düz ahşap` is plain wood. */
 const STRAIGHT_WORDS: ReadonlySet<string> = new Set(['straight', 'duz']);
 const VEIN_WORDS: ReadonlySet<string> = new Set(['grain', 'grained', 'damar', 'damarli', 'veined', 'vein', 'veins', 'veining']);
+const DIRECTION_WORDS: ReadonlySet<string> = new Set(['vertical', 'dikey', 'horizontal', 'yatay', 'onden', 'arkaya', 'soldan', 'saga']);
 /** Words that say a wood or stone is a picture of itself, whatever carries it. */
 const PICTURE_WORDS: ReadonlySet<string> = new Set(['look', 'effect', 'decor', 'dekor', 'dekorlu', 'gorunumlu', 'gorunum', 'gorunuslu', 'imitation', 'taklit', 'woodgrain']);
 /** Picture words only straight after the wood or stone (`mermer desenli`, `marble patterned`); elsewhere they are a motif (`desenli ahşap`). */
@@ -106,11 +107,13 @@ const some = (words: readonly string[], set: ReadonlySet<string>): boolean => wo
  * is not the material's (`beyaz damarlı siyah mermer`), and two shades that are left say nothing.
  */
 function finishesOf(words: readonly string[], stone: boolean): FinishWord[] {
+  // `dikey damarlı` says which way the grain runs (`grain-direction.ts`), not that it is streaky.
+  const directed = !stone && some(words, DIRECTION_WORDS);
   const straight = !stone && some(words, STRAIGHT_WORDS) && some(words, VEIN_WORDS);
   const out = new Set<FinishWord>();
   words.forEach((word, i) => {
     const finish = FINISH_WORDS[word];
-    if (!finish || (straight && VEIN_WORDS.has(word))) return;
+    if (!finish || ((straight || directed) && VEIN_WORDS.has(word))) return;
     if ((finish === 'light' || finish === 'dark') && VEIN_WORDS.has(words[i + 1] ?? '')) return;
     out.add(finish);
   });
@@ -205,6 +208,8 @@ export const NAMELESS_METALLIC = 0.4;
 /** What a material whose name says nothing is when its metallic factor says metal. */
 export const METAL_FAMILY: MaterialFamily = BY_WORD.get('metal')!;
 
+/** The longest answer kept: a species, a pattern, a finish and two grain directions. */
+export const ANSWER_MAX = 96;
 /**
  * The agent's answers in `finish`'s `plain` (S2.8): `"<material>: <what it is>"`. An entry without a colon, or naming no material
  * of the build, says nothing here. At most one answer per material, the last.
@@ -218,7 +223,7 @@ export function answeredFamilies(plain: unknown, materials: readonly string[]): 
     if (at < 1) continue;
     const material = entry.slice(0, at).trim();
     // eslint-disable-next-line no-control-regex
-    const says = entry.slice(at + 1).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 48);
+    const says = entry.slice(at + 1).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, ANSWER_MAX);
     if (materials.includes(material) && says.length > 0) out[material] = says;
   }
   return out;

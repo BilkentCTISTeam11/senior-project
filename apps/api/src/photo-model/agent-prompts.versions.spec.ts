@@ -717,7 +717,7 @@ describe('OC-30 integration: the sc-5e envelope', () => {
 });
 
 /** OC-30 step 6: sc-5f's own texts (the classifier's boxes, the crop's label, the off-product line); and its own `finish` (step 6b); its system prompt is sc-5e's. */
-const AT_SC5F = { tools: '196eba539659cd6b5948b65ae90e600622cf61a66c75da397606144d0359dae1',
+const AT_SC5F = { tools: 'c1069079cab695f5043b93ef9d2cf1dc5c712683a1cc1d601aab81cf617a0b2d',
   text: '761a8e8dda58bee17ce11911f3be6410c4ed12a817b0f11d6000ee2fc27bf30a', classifier: '18b53ec55bd739b123fda8bc7ffcdf556756f79dfc527d38a43c439efb17da62' };
 
 describe('OC-30 step 6: the sc-5f texts', () => {

@@ -307,7 +307,7 @@ const FINISH_PLAIN_SC4H = ' If a material\'s name in the script does not say wha
 
 /** OC-30 step 6b (`sc-5f`): the two sentences `finish` adds to sc-4h's: about the patches, and (first rounds) about the grain. */
 const FINISH_PATCHES_SC5F = 'Where a lamp shines on a surface, take one patch of that material away from its sheen. In part, name the part the patch is on. ';
-const FINISH_GRAIN_SC5F = ' When wood grain does not run along a board\'s longer side, say that there too: "front: oak, vertical grain" (upright faces) or "top: walnut, front to back grain" (tops).';
+const FINISH_GRAIN_SC5F = ' When wood grain does not run along a board\'s longer side, say that too on the material\'s one line, as in "oak: knotty oak, vertical grain, front to back grain" (vertical: upright faces; front to back: tops).';
 
 /**
  * The agent's four tools (five with `sc-3`'s measure in a first round: `AI_CONVERSE_LIMITS.maxTools`). `checks` is the tier's number of reviews (spec §5.5). Part A5: in a revision round (`revision`)
