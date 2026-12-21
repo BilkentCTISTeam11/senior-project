@@ -1,0 +1,140 @@
+import { Document, NodeIO } from '@gltf-transform/core';
+import sharp from 'sharp';
+import { describe, expect, it } from 'vitest';
+import { STARTER_POOL } from '../../scripts/lib/matlib/starter-pool';
+import type { LibraryMaterialRow } from './library-material';
+import { answeredFamilies, familyOfName, isPrintName } from './material-families';
+import { materialPicksOf, materialQuestions, pickMaterials, variantOf, VARIANT_SIGNATURES, type MaterialPickInput, type PickFacts } from './material-pick';
+
+/** OC-30 step 2: names, the region guard, plain or textured, the variant and the colour (spec S2.2 to S2.8). */
+const rows: LibraryMaterialRow[] = STARTER_POOL.map((entry) => ({
+  slug: entry.slug, revision: 1, libraryVersion: 'v1', source: entry.source, sourceAssetId: entry.assetId ?? null, class: entry.class, family: entry.family, tintMode: entry.tintMode,
+  repeatWidthMm: 100, repeatHeightMm: 100, grainAngleDeg: null, contrast: null, params: entry.params,
+}));
+const lin = (v: number): number => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+interface Slab { name: string; rgb: [number, number, number]; roughness?: number; metallic?: number; alpha?: number; size?: number }
+async function glbOf(slabs: Slab[]): Promise<Uint8Array> {
+  const doc = new Document();
+  const buffer = doc.createBuffer();
+  const scene = doc.createScene();
+  for (const slab of slabs) {
+    const s = slab.size ?? 1;
+    const material = doc.createMaterial(slab.name).setBaseColorFactor([lin(slab.rgb[0]), lin(slab.rgb[1]), lin(slab.rgb[2]), slab.alpha ?? 1]).setRoughnessFactor(slab.roughness ?? 0.5).setMetallicFactor(slab.metallic ?? 0);
+    const prim = doc.createPrimitive().setMaterial(material).setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array([0, 0, 0, s, 0, 0, 0, s, 0])).setBuffer(buffer));
+    scene.addChild(doc.createNode(slab.name).setMesh(doc.createMesh(slab.name).addPrimitive(prim)));
+  }
+  return new NodeIO().writeBinary(doc);
+}
+/** A 1080 x 1440 photo of one colour, with fine vertical stripes of `depth` when given. */
+async function photoOf(rgb: [number, number, number], depth = 0): Promise<Buffer> {
+  const w = 1080, h = 1440;
+  const data = Buffer.alloc(w * h * 3);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = 1 + depth * (Math.floor(x / 4) % 2 === 0 ? 1 : -1); for (let c = 0; c < 3; c++) data[(y * w + x) * 3 + c] = Math.max(0, Math.min(245, Math.round(rgb[c]! * k))); }
+  return sharp(data, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer();
+}
+const region = (material: string, photo: Buffer, index = 0, box = [100, 100, 300, 300]): MaterialPickInput['regions'][number] => ({ material, photo, index, region: { x0: box[0]!, y0: box[1]!, x1: box[2]!, y1: box[3]! } });
+const facts = (over: Partial<PickFacts> = {}): PickFacts => ({ declaredL: 60, roughness: 0.5, lab: [60, 5, 20], contrast: 0.1, ...over });
+const variant = (name: string, over: Partial<PickFacts> = {}) => { const named = familyOfName(name); return variantOf(named.family, named.finishes, facts({ coated: named.coated === true, ...over }), rows); };
+
+describe('OC-30 step 2: what a material name says', () => {
+  it.each([
+    ['walnut', 'walnut'], ['ceviz', 'walnut'], ['meşe', 'oak'], ['oakWood', 'oak'], ['legwood', 'wood'], ['base_wood', 'wood'], ['grey_fabric', 'fabric'], ['kadife', 'velvet'], ['Buklet kumaş', 'boucle'],
+    ['black_metal', 'metal'], ['pirinç', 'brass'], ['powder_coat', 'powder coat'], ['white_lacquer', 'lacquer'], ['mermer', 'marble'], ['gül ağacı', 'red wood'], ['white', null], ['top2', null], ['walnut_brass', null],
+  ])('%s: %s', (name, family) => expect(familyOfName(name).family?.family ?? null).toBe(family));
+
+  it('a species or stone beats the board it is printed on; a species under a lacquer is coated', () => {
+    expect(familyOfName('oak_melamine').family?.family).toBe('oak');
+    expect(familyOfName('marble_laminate').family?.family).toBe('marble');
+    expect(familyOfName('lacquered_oak')).toMatchObject({ family: { family: 'oak' }, coated: true });
+  });
+  it('the ASCII word cam is glass when the build looks like glass, pine when it does not', () => {
+    expect(familyOfName('cam', true).family?.family).toBe('glass');
+    expect(familyOfName('cam', false).family?.family).toBe('pine');
+    expect(familyOfName('cam_agaci', true).family?.family).toBe('pine');
+    expect(familyOfName('glass', false).family?.family).toBe('glass');
+  });
+  it('answers are read from plain, for materials of the build only; prints keep a swatch', () => {
+    expect(answeredFamilies(['body: matt lacquer', 'other: oak', 'white', 'body: gloss lacquer'], ['body', 'white'])).toEqual({ body: 'gloss lacquer' });
+    expect([isPrintName('printed_fabric'), isPrintName('desenli kumaş'), isPrintName('grey_fabric')]).toEqual([true, true, false]);
+  });
+});
+
+describe('OC-30 step 2: the variant', () => {
+  it('every signature and every slug a rule names is a row of the starter pool', () => {
+    for (const slug of Object.keys(VARIANT_SIGNATURES)) expect(rows.map((row) => row.slug)).toContain(slug);
+    for (const word of ['oak rustic', 'oak light', 'walnut veined', 'marble black', 'leather black', 'woven coarse', 'fluted glass', 'smoked glass', 'steel polished', 'gold polished']) expect(variant(word).slug, word).not.toBeNull();
+  });
+  it('wood alone follows the photo: plain when it shows no grain, wood when it does or when no region can tell', () => {
+    expect(variant('wood', { contrast: 0.03 })).toMatchObject({ slug: 'lacquer.matt', reason: 'PLAIN_MEASURED' });
+    expect(variant('wood', { contrast: 0.2 }).slug).toMatch(/^wood\./);
+    expect(variant('wood', { contrast: null }).slug).toMatch(/^wood\./);
+  });
+  it('a named species keeps its texture in a plain photo; under a lacquer its grain must show', () => {
+    expect(variant('oak', { contrast: 0.02 })).toMatchObject({ slug: expect.stringMatching(/^wood\.oak\./), reason: 'QUIET' });
+    expect(variant('lacquered_oak', { contrast: 0.02 }).slug).toMatch(/^lacquer\./);
+    expect(variant('lacquered_oak', { contrast: 0.2 }).slug).toMatch(/^wood\.oak\./);
+  });
+  it('knots and streaks are not invented when no region could show a pattern', () => {
+    expect(variant('walnut', { contrast: null, lab: [50, 4, 18] }).slug).toBe('wood.walnut.natural');
+    expect(variant('walnut', { contrast: 0.45, lab: [50, 4, 18] }).slug).toBe('wood.walnut.streaky');
+  });
+  it('a plain material is never textured, whatever the contrast; its gloss comes from the word, else the roughness', () => {
+    expect(variant('lacquer', { contrast: 0.5, roughness: 0.1 }).slug).toBe('lacquer.gloss');
+    expect(variant('matt_lacquer', { roughness: 0.1 }).slug).toBe('lacquer.matt');
+    expect(variantOf(null, [], facts({ roughness: 0.3 }), rows)).toEqual({ slug: 'lacquer.satin', reason: 'PLAIN_UNNAMED' });
+  });
+  it('dark iron and steel are a coat of paint; polish does not make a black marble grey; a look the pool lacks is left plain', () => {
+    expect(variant('steel', { declaredL: 5 }).slug).toBe('metal.powder-coat');
+    expect(variant('steel', { declaredL: 70, roughness: 0.3 }).slug).toBe('metal.steel.brushed');
+    expect(variant('marble', { declaredL: 3, lab: [44, 1, 2], contrast: 0.2 }).slug).toBe('stone.marble.black-veined');
+    expect(variant('granite').slug).toMatch(/^lacquer\./);
+    expect(variant('copper').slug).toBeNull();
+  });
+});
+
+describe('OC-30 step 2: the pick', () => {
+  const oak: Slab = { name: 'oak', rgb: [190, 160, 115] };
+  it('reads the regions, refuses the wrong ones with why, and answers with the photo\'s colour', async () => {
+    const good = await photoOf([185, 158, 118], 0.12), blue = await photoOf([60, 80, 170]);
+    const { picks } = await pickMaterials({ glb: await glbOf([oak]), rows, regions: [region('oak', good), region('oak', blue, 1), { ...region('oak', good, 2), closeUp: true }, region('oak', good, 3)] });
+    expect(picks[0]!.regions.map((row) => row.code)).toEqual(['ACCEPTED', 'REGION_COLOUR', 'REGION_CLOSE_UP', 'REGION_EXTRA']);
+    expect(picks[0]).toMatchObject({ family: 'oak', named: 'name', revision: 1, reference: { origin: 'measured' }, reason: 'TEXTURE' });
+    expect(picks[0]!.features.contrast).toBeGreaterThan(0.06);
+  });
+  it('two regions far apart in light: a lacquer takes the one nearer the build\'s colour, a wood the one nearer the library\'s', async () => {
+    const light = await photoOf([125, 125, 125]), dark = await photoOf([60, 60, 60]);
+    const { picks } = await pickMaterials({ glb: await glbOf([{ name: 'lacquer', rgb: [70, 70, 70] }]), rows, regions: [region('lacquer', light), region('lacquer', dark, 1)] });
+    expect(picks[0]!.reference).toMatchObject({ origin: 'measured', spread: 'REGION_SPREAD_PAIR' });
+    expect(picks[0]!.reference.linear[0]).toBeCloseTo(lin(60), 2);
+  });
+  it('without a region a painted or dyed material keeps the build\'s colour; a wood takes the library\'s', async () => {
+    const { picks } = await pickMaterials({ glb: await glbOf([{ name: 'black_lacquer', rgb: [10, 10, 10] }, oak]), rows, regions: [] });
+    expect(picks[0]!.reference).toMatchObject({ origin: 'NO_REGION_DECLARED' });
+    expect(picks[0]!.reference.linear[0]).toBeCloseTo(lin(10), 4);
+    expect(picks[1]!.reference).toMatchObject({ origin: 'NO_REGION', linear: rows.find((row) => row.slug === picks[1]!.slug)!.params.defaultLinear });
+  });
+  it('an answer beats the name; a base\'s pick is kept as it was; a chosen colour is never refused for its distance', async () => {
+    const glb = await glbOf([{ name: 'body', rgb: [240, 240, 240] }, oak]);
+    const first = await pickMaterials({ glb, rows, regions: [], answers: { body: 'gloss lacquer' } });
+    expect(first.picks[0]).toMatchObject({ slug: 'lacquer.gloss', named: 'answer' });
+    const kept = { ...first.picks[1]!, slug: 'wood.oak.rustic' };
+    const next = await pickMaterials({ glb, rows, regions: [region('body', await photoOf([60, 80, 170]))], kept: [kept], chosen: ['body'] });
+    expect(next.picks[1]).toMatchObject({ slug: 'wood.oak.rustic', kept: true });
+    expect(next.picks[0]!.regions[0]!.code).toBe('ACCEPTED');
+  });
+  it('questions: by itself only when no material that needs a region has one; never about metal, glass, trims or settled ones', async () => {
+    const glb = await glbOf([oak, { name: 'white', rgb: [240, 240, 240] }, { name: 'chrome', rgb: [200, 200, 200], metallic: 1 }, { name: 'piping_cord', rgb: [90, 90, 90], size: 0.1 }]);
+    const none = materialQuestions((await pickMaterials({ glb, rows, regions: [] })).picks);
+    expect({ regions: none.regions.map((pick) => pick.material), families: none.families.map((pick) => pick.material), alone: none.alone }).toEqual({ regions: ['oak', 'white'], families: ['white'], alone: true });
+    const some = materialQuestions((await pickMaterials({ glb, rows, regions: [region('white', await photoOf([236, 236, 236]))] })).picks);
+    expect({ regions: some.regions.map((pick) => pick.material), alone: some.alone }).toEqual({ regions: ['oak'], alone: false });
+    expect(materialQuestions((await pickMaterials({ glb, rows, regions: [] })).picks, ['oak', 'white']).alone).toBe(false);
+  });
+  it('stored picks read back; one that does not read is left out', async () => {
+    const { picks } = await pickMaterials({ glb: await glbOf([oak]), rows, regions: [region('oak', await photoOf([185, 158, 118], 0.12))] });
+    const back = materialPicksOf(JSON.parse(JSON.stringify([...picks, { material: 'x' }, null, { ...picks[0], reference: { origin: 'other', linear: [0, 0, 0] } }])));
+    expect(back).toHaveLength(1);
+    expect(back[0]).toMatchObject({ material: 'oak', slug: picks[0]!.slug, revision: 1, reference: picks[0]!.reference });
+    expect(materialPicksOf([{ ...picks[0], slug: '../x' }])[0]).toMatchObject({ slug: null, revision: null });
+  });
+});
