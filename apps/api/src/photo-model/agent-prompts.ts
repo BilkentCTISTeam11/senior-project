@@ -607,7 +607,7 @@ ${formaSpec}`;
 
 /** OC-30 step 2 (`sc-4h`): the one sentence of the system prompt that makes material names readable by code. */
 const MATERIAL_NAMES_SC4H = `- Name each material by what it is, in English or Turkish, with its finish when you see one (gloss, satin, matt, brushed, polished,
-  fluted, smoked, rustic): ${FAMILY_WORDS_EN}.`;
+  fluted, smoked, rustic): ${FAMILY_WORDS_EN}. A material with a one-off print has "printed" or "patterned" in its name.`;
 
 export const REVIEWER_SYSTEM = 'You are a strict reviewer of 3D furniture models against product photos.';
 

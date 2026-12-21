@@ -668,7 +668,7 @@ describe('OC-30 step 0: the sc-4f tools and reviewer text', () => {
 });
 
 /** OC-30 step 2: `sc-4h` is `sc-4f` with material selection: its own `finish` and two places of the system prompt. Pinned before any sc-4h run. */
-const AT_SC4H = { tools: 'b850580f4af080e4a9709dc4bc83c3f750ff5c1b44cab2908dea7945f92a7a61', system: '91d4f6d0e042c681767508327e4e636459599c0c3ca014512cd5b04bcf6b0758', text: '213e6f4ce40b2768be6a623b97325c62d5ed34abe702a05cfed61aec06653756' };
+const AT_SC4H = { tools: 'b850580f4af080e4a9709dc4bc83c3f750ff5c1b44cab2908dea7945f92a7a61', system: 'da790703b75dbbe25a98039fba47138e9c6532ed19fffef3fd28d7629bf279f3', text: '213e6f4ce40b2768be6a623b97325c62d5ed34abe702a05cfed61aec06653756' };
 describe('OC-30 step 2: the sc-4h tools and texts', () => {
   const tools = (materials: boolean) => [1, 2, 3].flatMap((checks) => [false, true].flatMap((revision) => [false, true].map((lean) => agentTools(checks, revision, true, true, true, true, true, lean, true, true, true, materials))));
   const system = (materials: boolean) => [false, true].map((revision) => agentSystemPrompt('SPEC', sizes, 1024, true, true, revision, ['FRONT', 'CLOSEUP', null], true, true, false, materials));

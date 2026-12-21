@@ -1532,8 +1532,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             }
             failures.push(...lines);
           }
-          // OC-30 step 2: only a print keeps a photo swatch; every other material gets the library's.
-          if (selects) parsed.finish.swatches = parsed.finish.swatches.filter((swatch) => isPrintName(swatch.material));
+          // OC-30 step 2: only a print keeps a photo swatch; every other material gets the library's. A print's box that cannot be
+          // used is said within the one refusal of the materials gate (below), not by the guards.
+          const answers = selects && !('missing' in build) ? { ...(work.materialInput?.answers ?? {}), ...answeredFamilies(isRecord(major.input) ? major.input.plain : null, build.report.materials) } : {};
+          if (selects) parsed.finish.swatches = parsed.finish.swatches.filter((swatch) => isPrintName(swatch.material) || isPrintName(answers[swatch.material] ?? ''));
           if (failures.length === 0 && sc2(run) && !nearEnd && 'glb' in build && build.glb && parsed.finish.swatches.length > 0) {
             const tried = await this.swatchRefusals(run, claim, work, build.glb, parsed.finish.swatches, build.report, regionCheck.kept, regionTold.keys);
             if ('outcome' in tried) return tried.outcome;
@@ -1541,21 +1543,23 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           }
           let picks: MaterialPick[] | null = null;
           if (selects && !('missing' in build) && build.glb) {
-            const answers = { ...(work.materialInput?.answers ?? {}), ...answeredFamilies(plainOf(major.input), build.report.materials) };
             change = { ...change, materialInput: { regions: regionCheck.kept, answers } };
             const picked = await this.pickLibrary(run, claim, work, build.glb, build.report, { regions: regionCheck.kept, answers }, parsed.finish.swatches);
             if ('outcome' in picked) return picked.outcome;
             picks = picked.picks;
-            if (picks && firstRound) {
-              const asked = materialQuestions(picks, this.settledMaterials(run, work, build.report));
-              const others = failures.length > 0 || refused.text.length > 0;
-              if (((asked.regions.length > 0 || asked.families.length > 0) && others) || asked.alone) {
-                // Never a turn of its own for a name, and one for regions only when no material has a usable one.
+            if (firstRound) {
+              const asked = picks ? materialQuestions(picks) : { regions: [], families: [], alone: false };
+              const others = failures.length > 0 || refused.text.length > 0 || (refused.regionText ?? []).length > 0;
+              const closeUps = closeUpPhotos(this.photoSlots(claim, work));
+              const boxes = [...new Map(parsed.finish.swatches.map((swatch) => [swatch.material, printSwatchFault(swatch, sizes, closeUps)] as const)).entries()].filter((entry): entry is [string, 'small' | 'large'] => entry[1] !== null);
+              if (((asked.regions.length > 0 || asked.families.length > 0) && others) || asked.alone || boxes.length > 0) {
+                // Never a turn of its own for a name; one for regions only when no material has a usable one, or for a print's box.
                 if (refuse('materials')) {
                   const why = droppedRegions.map((entry) => colourRegionLine(entry.material, entry.region, colourRegionReason(entry.code, entry.region?.photo ?? null, entry.region ? sizes[entry.region.photo] : undefined), sizes, work.photoPlan.edge));
-                  const read = picks.flatMap((pick) => pick.regions.filter((row) => row.code !== 'ACCEPTED').map((row) => `${pick.material} on photo ${row.photo}: ${pickRegionReason(row.code, row.photo)}`));
+                  const read = (picks ?? []).flatMap((pick) => pick.regions.filter((row) => row.code !== 'ACCEPTED').map((row) => `${pick.material} on photo ${row.photo}: ${pickRegionReason(row.code, row.photo)}`));
                   if (asked.regions.length > 0) failures.push(SC4H_TEXT.region(asked.regions.map((pick) => pick.material), [...why, ...read]));
                   if (asked.families.length > 0) failures.push(SC4H_TEXT.family(asked.families.map((pick) => pick.material)));
+                  failures.push(...boxes.map(([material, fault]) => SC4H_TEXT.swatchBox(material, fault === 'small')));
                 }
               }
             }
@@ -1566,7 +1570,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             const { colourRegions: _given, ...given } = parsed.finish;
             const regions = regionCheck.kept.length > 0 ? { colourRegions: regionCheck.kept } : {};
             const dropped = droppedRegions.length > 0 ? { droppedRegions } : {};
-            return this.advance(run, 'FINISH', { ...work, ...(gated ? { gates } : {}), finish: { build: { build: number, wait, tries }, ...given, ...regions, ...dropped, ...(picks ? { picks } : {}), forced: null } }, guardOf(work));
+            return this.advance(run, 'FINISH', { ...work, ...(gated ? { gates } : {}), ...(change.materialInput ? { materialInput: change.materialInput } : {}), finish: { build: { build: number, wait, tries }, ...given, ...regions, ...dropped, ...(picks ? { picks } : {}), forced: null } }, guardOf(work));
           }
           // A material's swatch and colour region refused in one call count once against its two (`<material>`).
           const keys = [...new Set([...regionTold.keys, ...refused.keys])];
@@ -2960,7 +2964,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // with a candidate region under its photo's minimum is named (the first such region), with the round's close-up photos.
     // A revision's swatches are the base's unless the request changed them: only its `held` materials are held to it (the
     // sentence asks about their texture, or the base's swatch was too small). FINISH records lowResolution in every sc-3 round.
-    // OC-30 step 2: with material selection only prints come here, held to their own box rule (`printSwatchFault`).
+    // OC-30 step 2: with material selection only prints come here; their box is judged by the materials gate, their content here.
     const prints = materialSelection(run, work);
     const strict = sc3(run) && !prints;
     const holds = (material: string): boolean => strict && (!work.revision || (work.revision.held ?? []).includes(material));
@@ -2973,15 +2977,6 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         text.push(GATE_TEXT.swatchSmall(material, small, swatchMinimums(sizes[small.photo])!, closeUps));
         keys.push(material);
         sized = true;
-      }
-    }
-    if (prints) {
-      const overviewless = closeUpPhotos(this.photoSlots(claim, work));
-      for (const material of all.filter(underBound)) {
-        const fault = swatches.filter((swatch) => swatch.material === material).map((swatch) => printSwatchFault(swatch, sizes, overviewless)).find((code) => code !== null);
-        if (!fault) continue;
-        text.push(SC4H_TEXT.swatchBox(material, fault === 'small'));
-        keys.push(material);
       }
     }
     // The guards, in the same answer, for every other material still under its two refusals (`<material>`).
@@ -3106,15 +3101,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     return null;
   }
 
-  /** OC-30 step 2: the materials whose colour the vendor set: pinned, a released metal, or changed in this round. */
-  private settledMaterials(run: ClaimedRun, work: DetailedWork, report: PhotoModelSculptReport): string[] {
-    const { pins, metals, revised } = this.finishReferences(run, work, report);
-    return [...new Set([...pins.map((pin) => pin.material), ...metals, ...revised])];
-  }
-
   /**
-   * OC-30 step 2: the library pick of a build's materials, in the finish's thread. A revision keeps its base's picks, but for a
-   * material whose colour or texture the request is about. A material with a print's swatch is left to the swatch. `picks`
+   * OC-30 step 2: the library pick of a build's materials, in the finish's thread. A revision keeps its base's picks (repainted
+   * where the build's colour changed, `repainted`), but for a material whose texture the request is about, and what its agent said. A material with a print's swatch is left to the swatch. `picks`
    * null: the library or the thread failed (logged); the caller goes on without.
    */
   private async pickLibrary(
@@ -3132,11 +3121,13 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       frames = read;
     }
     const closeUps = closeUpPhotos(this.photoSlots(claim, work));
-    const settled = this.settledMaterials(run, work, report);
-    const asked = new Set([...this.finishReferences(run, work, report).revised, ...(work.revision?.held ?? [])]);
+    const { pins, metals, revised } = this.finishReferences(run, work, report);
+    const base = work.revision?.picks ?? [];
+    const answers = { ...Object.fromEntries(base.flatMap((pick) => (pick.answer ? [[pick.material, pick.answer]] : []))), ...said.answers };
     try {
       const { picks } = await library.pick({
-        glb, rows: await library.pool(work.library), answers: said.answers, chosen: settled, kept: (work.revision?.picks ?? []).filter((pick) => !asked.has(pick.material)),
+        glb, rows: await library.pool(work.library), answers, pins: pins.map((pin) => ({ material: pin.material, parts: [...pin.parts] })), chosen: [...new Set([...metals, ...revised])],
+        kept: base.filter((pick) => !(work.revision?.held ?? []).includes(pick.material)),
         regions: said.regions.map((region) => ({
           material: region.material, photo: frames[region.photo] ?? null, index: region.photo, region: { x0: region.x0, y0: region.y0, x1: region.x1, y1: region.y1 },
           ...(closeUps.includes(region.photo) ? { closeUp: true } : {}),

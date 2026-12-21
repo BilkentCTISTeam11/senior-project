@@ -67,11 +67,16 @@ const FINISH_WORDS: Readonly<Record<string, FinishWord>> = {
 /** The name's words: split at anything that is not a letter, and where a small letter meets a capital one. */
 export const wordsOfName = (name: string): string[] => normaliseMaterialName(name.replace(/([a-z])([A-Z])/g, '$1 $2')).split(/[^a-z]+/).filter((word) => word.length > 0);
 
+/** Words that are colours as often as materials: beside another material word they only say the colour (`ash_grey_fabric`, `gold_velvet`). */
+const COLOUR_WORDS: ReadonlySet<string> = new Set(['ash', 'slate', 'silver', 'gumus', 'gold', 'golden', 'altin', 'champagne', 'sampanya', 'cherry', 'kiraz', 'bronze', 'bronz', 'copper', 'bakir']);
+/** Specific families that stand over a class word of another class: a coating or a skin (`lacquered_wood`, `leather_fabric`). */
+const OVER_CLASS_WORD: ReadonlySet<string> = new Set(['lacquer', 'leather', 'plastic']);
 /** The boards that carry a decor: with a species or a stone in the name, the decor is what shows (`oak_melamine`, `marble laminate`). */
 const DECOR_BOARDS: ReadonlySet<string> = new Set(['melamine']);
 
 /**
- * The family a name says, and its finish words. Specific words beat class words (`oak wood` is oak); a species or stone beats
+ * The family a name says, and its finish words. Specific words beat a class word of their own class (`oak wood` is oak), and
+ * give way to one of another (`glass_shade` is glass) unless they are a coating; a species or stone beats
  * the board it is printed on; a species under a lacquer is `coated`. Any other two families say nothing certain: null.
  * `glassy` (from the build's alpha and roughness) reads the ASCII word `cam`, which is both glass and pine in Turkish.
  */
@@ -79,22 +84,28 @@ export function familyOfName(name: string, glassy = true): NamedMaterial {
   const words = wordsOfName(name);
   const found = new Set<MaterialFamily>();
   const taken = new Set<string>();
+  const colours = new Set<MaterialFamily>();
   for (const pair of BY_PAIR) if (pair.words.every((word) => words.includes(word))) { found.add(pair.entry); pair.words.forEach((word) => taken.add(word)); }
   for (const word of words) {
     if (taken.has(word)) continue;
     const entry = BY_WORD.get(word) ?? BY_WORD.get(ENDINGS.find((ending) => word.length > ending.length && word.endsWith(ending)) ?? '');
-    if (entry) found.add(entry);
+    if (!entry) continue;
+    if (COLOUR_WORDS.has(word) && !found.has(entry)) colours.add(entry);
+    else { found.add(entry); colours.delete(entry); }
   }
   if (!glassy && words.includes('cam') && !taken.has('cam') && ![...found].some((entry) => entry.specific)) {
     for (const entry of [...found]) if (entry.family === 'glass') found.delete(entry);
     found.add(BY_WORD.get('pine')!);
   }
-  let specific = [...found].filter((entry) => entry.specific);
+  // A colour word is a material only when the name says no other.
+  if (found.size === 0) for (const entry of colours) found.add(entry);
+  const said = new Set([...found].filter((entry) => !entry.specific).map((entry) => entry.class));
+  let specific = [...found].filter((entry) => entry.specific && (said.size === 0 || said.has(entry.class) || OVER_CLASS_WORD.has(entry.family)));
   const natural = specific.filter((entry) => entry.class === 'wood' || entry.class === 'stone');
   if (natural.length > 0) specific = specific.filter((entry) => !DECOR_BOARDS.has(entry.family));
   const coated = natural.length === 1 && natural[0]!.class === 'wood' && specific.length === 2 && specific.some((entry) => entry.family === 'lacquer');
   if (coated) specific = natural;
-  const pool = specific.length > 0 ? specific : [...found];
+  const pool = specific.length > 0 ? specific : [...found].filter((entry) => !entry.specific);
   const finishes = [...new Set(words.flatMap((word) => (FINISH_WORDS[word] ? [FINISH_WORDS[word]] : [])))];
   return { family: pool.length === 1 ? pool[0]! : null, finishes, ...(coated ? { coated: true as const } : {}) };
 }
@@ -108,13 +119,16 @@ export const METAL_FAMILY: MaterialFamily = BY_WORD.get('metal')!;
  * The agent's answers in `finish`'s `plain` (S2.8): `"<material>: <what it is>"`. An entry without a colon, or naming no material
  * of the build, says nothing here. At most one answer per material, the last.
  */
-export function answeredFamilies(plain: readonly string[], materials: readonly string[]): Record<string, string> {
+export function answeredFamilies(plain: unknown, materials: readonly string[]): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const entry of plain) {
+  // Read as the model wrote it: an answer may be Turkish (`body: meşe`), so it is not held to a part name's letters.
+  for (const entry of Array.isArray(plain) ? plain.slice(0, 32) : []) {
+    if (typeof entry !== 'string') continue;
     const at = entry.indexOf(':');
     if (at < 1) continue;
     const material = entry.slice(0, at).trim();
-    const says = entry.slice(at + 1).trim().slice(0, 48);
+    // eslint-disable-next-line no-control-regex
+    const says = entry.slice(at + 1).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 48);
     if (materials.includes(material) && says.length > 0) out[material] = says;
   }
   return out;

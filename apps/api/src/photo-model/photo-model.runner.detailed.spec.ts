@@ -2807,8 +2807,43 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       const t = setup([...start(), [toolUse('finish', FINISH3)]], SC4H({ rows: [] }));
       await driveGlb(t, await realTableGlb());
       expect(t.store).toMatchObject({ status: 'READY' });
-      expect(t.ai.converseCalls[0]!.systemPrefix).not.toContain('Name each material by what it is');
+      const plain = setup([...start(), [toolUse('finish', FINISH3)]], { promptVersion: 'sc-4f', finishVersion: () => 'f4' });
+      await driveGlb(plain, await realTableGlb());
+      expect(t.ai.converseCalls[0]!.systemPrefix).toBe(plain.ai.converseCalls[0]!.systemPrefix);
+      expect(t.ai.converseCalls[0]!.tools).toEqual(plain.ai.converseCalls[0]!.tools);
       expect(t.store.versions[0]!.input.draft).not.toHaveProperty('library');
+    });
+
+    it('a colour asked for in plain words reaches the model, and the next revision keeps it', async () => {
+      const t = setup([...start(), [finish()], [BUILD()], [finish({ changed: ['top'] })], [BUILD()], [finish({ changed: ['top'] })]], SC4H());
+      const revise = (text: string) => t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: t.store.versions.at(-1)!.id, points: [{ text, photo: null, render: null, counts: null }], by: 'author-1' });
+      await driveGlb(t, await realTableGlb());
+      expect(libraryReport(t).materials[0]!.origin).toBe('measured');
+      revise('Tabla yeşil olsun.');
+      await driveGlb(t, await realTableGlb([0x3c, 0x78, 0x46]));
+      const green = libraryReport(t, 1).materials[0]!;
+      expect(green).toMatchObject({ material: 'walnut', origin: 'revised', reference: [60, 120, 70] });
+      revise('Ayaklar biraz daha uzun olsun.');
+      await driveGlb(t, await realTableGlb([0x3c, 0x78, 0x46]));
+      expect(libraryReport(t, 2).materials[0]).toMatchObject({ origin: 'revised', reference: green.reference });
+    });
+
+    it('a print\'s bad box and missing regions are one refusal; the same finish again is taken', async () => {
+      const printed = { swatches: [{ material: 'walnut', photo: 1, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 }], colour_regions: [], plain: ['walnut: printed fabric'] };
+      const first = finish(printed);
+      const t = setup([...start(), [first], [finish(printed)]], SC4H());
+      await driveGlb(t, await realTableGlb());
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls).toHaveLength(8);
+      expect(resultText(t.ai.converseCalls[7]!, first.id)).toContain('swatch of walnut: the box is too large for an overview photo');
+    });
+
+    it('a pick that fails never costs the round: the version keeps the build\'s look', async () => {
+      const t = setup([...start(), [finish()]], SC4H());
+      t.builder.pick = async () => { throw new Error('thread'); };
+      await driveGlb(t, await realTableGlb());
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.store.versions[0]!.input.draft).toMatchObject({ library: { picks: [] } });
     });
 
     it('a revision keeps its base\'s materials, though the pool would now pick another; a forced finish keeps them too', async () => {

@@ -81,7 +81,7 @@ export interface AgentFinishLibraryInput {
    * OC-30 step 2: the tint's target as the pick decided it from the guarded regions (`material-pick.ts`). Used after a pin and a
    * revised colour, in place of measuring the regions again. Absent (the offline tools): measured from `colourRegions`.
    */
-  reference?: { origin: 'measured' | 'NO_REGION' | 'NO_REGION_DECLARED'; linear: [number, number, number]; photoContrast: number | null; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' };
+  reference?: { origin: 'measured' | 'revised' | 'NO_REGION' | 'NO_REGION_DECLARED'; linear: [number, number, number]; photoContrast: number | null; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' };
   /** The repeat's scale (0.5–2; absent 1). */
   scale?: number;
   /** A quarter turn of the pattern (absent 0). */
