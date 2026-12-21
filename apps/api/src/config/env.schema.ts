@@ -528,8 +528,14 @@ export const envSchema = z.object({
    * library materials in the loop; any other f4 round finishes as f3 and its report says `f4`.
    */
   PHOTO_MODEL_FINISH_VERSION: z.enum(FINISH_VERSION_SETTINGS).default('f1'),
-  /** OC-30 step 2: the material library release new `sc-4h` and `sc-5e` rounds pick from (its reviewed, AI-pickable rows). */
+  /** OC-30 step 2: the material library release new `sc-4h`, `sc-5e` and `sc-5f` rounds pick from (its reviewed, AI-pickable rows). */
   MATERIAL_LIBRARY_VERSION: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,31}$/).default('v1'),
+  /**
+   * OC-30 step 6: the self-hosted product-mask service (`apps/gpu-perception`) that `sc-5f` rounds ask, on a private address, and
+   * its key. Unset (the default): no request is made and an `sc-5f` round runs as `sc-5e`.
+   */
+  PERCEPTION_URL: optionalString.pipe(z.string().url().refine((url) => /^https?:\/\//.test(url), 'http(s) only').optional()),
+  PERCEPTION_KEY: optionalString.pipe(z.string().min(24).optional()),
   /**
    * OC-31: `sc-4f` is the default. The 5.6 models refuse a conversation that prunes earlier turns, so `sc-3`, `sc-4a` and `sc-4b`
    * still parse but refuse the start while PHOTO_MODEL_DETAILED_ENABLED is on; runs already recorded with them go on. The
@@ -547,6 +553,7 @@ export const envSchema = z.object({
    * OC-30 step 5: `sc-5b` is `sc-5a` with the closed-question review; not released (its offline gate did not pass), so production refuses it.
    * OC-30 step 2: `sc-4h` is `sc-4f` whose materials code picks from the library; it needs f4 on every stack.
    * OC-30 integration: `sc-5e` is `sc-5a` with `sc-4h`'s material selection, without `sc-5b`'s review; it needs f4 on every stack.
+   * OC-30 step 6: `sc-5f` is `sc-5e` with product masks (`PERCEPTION_URL`); f4 on every stack; not released, so production refuses it.
    */
   PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(DETAILED_PROMPT_VERSION_SETTINGS).default(DETAILED_PROMPT_VERSION_DEFAULT),
   /**
@@ -758,7 +765,7 @@ export const envSchema = z.object({
   if (pairs && DETAILED_PROMPT_VERSIONS_NEEDING_F3.includes(version) && env.PHOTO_MODEL_FINISH_VERSION !== 'f3' && env.PHOTO_MODEL_FINISH_VERSION !== 'f4') {
     ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: `${version} needs PHOTO_MODEL_FINISH_VERSION=f3 (or f4) when NODE_ENV=production (the two are released together)` });
   }
-  // OC-30 step 2: sc-4h and sc-5e ask for regions that only f4's library uses, on every stack (OC-31: while DETAILED is on, as every pairing).
+  // OC-30 step 2: sc-4h, sc-5e and sc-5f ask for regions that only f4's library uses, on every stack (OC-31: while DETAILED is on, as every pairing).
   if (detailed && DETAILED_PROMPT_VERSIONS_NEEDING_F4.includes(version) && env.PHOTO_MODEL_FINISH_VERSION !== 'f4') {
     ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: `${version} needs PHOTO_MODEL_FINISH_VERSION=f4 (its materials come from the library)` });
   }
@@ -766,6 +773,13 @@ export const envSchema = z.object({
   // not a pairing: asked whether DETAILED is on or not (nothing defaults to it).
   if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-5b') {
     ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-5b is not released for NODE_ENV=production (OC-30 step 5: its gates have not passed)' });
+  }
+  // OC-30 step 6: no box of the classifier's has been measured yet: test stacks only.
+  if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-5f') {
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-5f is not released for NODE_ENV=production (OC-30 step 6: the product boxes are not measured)' });
+  }
+  if (env.PERCEPTION_URL && !env.PERCEPTION_KEY) {
+    ctx.addIssue({ code: 'custom', path: ['PERCEPTION_KEY'], message: 'is required with PERCEPTION_URL' });
   }
   if (env.PRODUCT_CAPTURE_AI_TEST_ENABLED && !env.OC12_LEDGER?.trim()) {
     ctx.addIssue({ code: 'custom', path: ['OC12_LEDGER'], message: 'is required while PRODUCT_CAPTURE_AI_TEST_ENABLED is on (the one OC-12 experiment ledger)' });

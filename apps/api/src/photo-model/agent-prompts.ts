@@ -1020,6 +1020,13 @@ export const SC4H_TEXT = {
   swatchBox: (material: string, small: boolean): string => `swatch of ${material}: the box is too ${small ? 'small to show the print' : 'large for an overview photo and takes in other things: draw it only on the print'}`,
 } as const;
 
+/** OC-30 step 6 (`sc-5f`): the line about colour regions off the product's mask, and the label of a product crop in the first message. */
+export const SC5F_TEXT = {
+  offProduct: (material: string, photos: readonly number[]): string => `region: the colour region of ${material} on photo ${photos.join(' and ')} looks to be off the product (the floor, the wall or another thing): `
+    + 'give a patch that is on the product, or the same one again if it is',
+  crop: (zoom: string): string => `Enlarged: ${zoom}`,
+} as const;
+
 /**
  * OC-30 step 4 (`sc-5a`, §3.6): the code-only checks V1 in a build's result, pinned in `AT_SC5A`. Product-neutral, lines only:
  * nothing here holds finish. `SC4F_TEXT` and every older line set stay as they are.

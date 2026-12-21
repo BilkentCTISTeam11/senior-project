@@ -47,6 +47,7 @@ import {
 import { roundChangeRows, withCheckRows } from './round-checks';
 import { PHOTO_MODEL_BUILD_MAX_BYTES, PHOTO_MODEL_VIEWS, parseRenders, type PhotoModelView } from './storage-keys';
 import { MaterialLibraryService } from './material-library.service';
+import { httpPerceptionClient } from './perception';
 import { laterFinishOf } from './swatch-tile';
 
 export type PhotoModelRowOutcome = 'ready' | 'waiting-worker' | 'waiting-vendor' | 'waiting-budget' | 'delayed' | 'failed' | 'cancelled' | 'lost';
@@ -310,6 +311,8 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
         version: () => this.config.photoModel.libraryVersion ?? 'v1', pool: (version) => this.library.pool(version), material: (slug, revision) => this.library.material(slug, revision),
         pick: (input) => this.builder.pick(input, this.abort.signal),
       },
+      // OC-30 step 6: the product-mask service, when this deployment has one.
+      ...(this.config.perception ? { perception: httpPerceptionClient({ ...this.config.perception, signal: this.abort.signal }) } : {}),
     });
     return this.agentLoop;
   }

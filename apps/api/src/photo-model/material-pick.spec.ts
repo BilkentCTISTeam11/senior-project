@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { STARTER_POOL } from '../../scripts/lib/matlib/starter-pool';
 import type { LibraryMaterialRow } from './library-material';
 import { answeredFamilies, familyOfName, isPrintName, isSeeThroughName, namedMaterial } from './material-families';
+import type { PhotoMask } from './photo-mask';
 import { materialPicksOf, materialQuestions, pickMaterials, variantOf, VARIANT_SIGNATURES, type MaterialPickInput, type PickFacts } from './material-pick';
 
 /** OC-30 step 2: names, the region guard, plain or textured, the variant and the colour (spec S2.2 to S2.8). */
@@ -271,5 +272,54 @@ describe('OC-30 step 2: the pick', () => {
     expect(back).toHaveLength(1);
     expect(back[0]).toMatchObject({ material: 'oak', slug: picks[0]!.slug, revision: 1, reference: picks[0]!.reference });
     expect(materialPicksOf([{ ...picks[0], slug: '../x' }])[0]).toMatchObject({ slug: null, revision: null });
+  });
+});
+
+describe('OC-30 step 6 (sc-5f): regions held to the product\'s mask', () => {
+  /** The product is the left half of photo `photo`. */
+  const left = (photo = 0): PhotoMask => ({ photo, width: 1080, height: 1440, data: Uint8Array.from({ length: 1080 * 1440 }, (_v, i) => (i % 1080 < 540 ? 1 : 0)) });
+  const ON = [100, 100, 300, 300], OFF = [700, 100, 900, 300], EDGE = [440, 100, 640, 300];
+  const grey: [number, number, number] = [150, 150, 150];
+  const pick = async (regions: MaterialPickInput['regions'], over: Partial<MaterialPickInput> = {}) =>
+    (await pickMaterials({ glb: await glbOf([{ name: 'grey_lacquer', rgb: grey }, { name: 'legs_lacquer', rgb: grey }]), rows, regions, masks: [left()], ...over })).picks;
+
+  it('beside a region on the product one off it is left out; the share is recorded', async () => {
+    const photo = await photoOf(grey);
+    const [first] = await pick([region('grey_lacquer', photo, 0, ON), region('grey_lacquer', photo, 0, OFF), region('grey_lacquer', photo, 0, EDGE)]);
+    expect(first!.regions.map((row) => [row.code, row.onMask])).toEqual([['ACCEPTED', 1], ['REGION_OFF_PRODUCT', 0], ['REGION_OFF_PRODUCT', expect.closeTo(0.5, 1)]]);
+    expect(first).not.toHaveProperty('offProduct');
+  });
+
+  it('when every region of a material is off the product they are used as without a mask, and asked about; believed once told', async () => {
+    const photo = await photoOf(grey);
+    const regions = [region('legs_lacquer', photo, 0, ON), region('grey_lacquer', photo, 0, OFF)];
+    const picks = await pick(regions), plain = await pick(regions, { masks: [] });
+    expect(picks[0]).toMatchObject({ offProduct: true, regions: [{ code: 'ACCEPTED', onMask: 0 }], reference: plain[0]!.reference, slug: plain[0]!.slug });
+    expect(materialQuestions(picks)).toMatchObject({ offProduct: [{ material: 'grey_lacquer' }], alone: false, regions: [] });
+    expect(materialQuestions(await pick(regions, { believed: ['grey_lacquer'] })).offProduct).toEqual([]);
+    expect(materialQuestions(plain).offProduct).toEqual([]);
+  });
+
+  it('a mask nothing speaks for is not used: no region of the photo is on it', async () => {
+    const photo = await photoOf(grey);
+    const [first, second] = await pick([region('grey_lacquer', photo, 0, OFF), region('legs_lacquer', photo, 0, [700, 500, 900, 700])]);
+    expect([first, second].map((entry) => [entry!.regions[0]!.code, entry!.regions[0]!.onMask, entry!.offProduct])).toEqual([['ACCEPTED', undefined, undefined], ['ACCEPTED', undefined, undefined]]);
+  });
+
+  it('nothing is left out when the regions on the product disagree with each other', async () => {
+    const photo = await photoOf(grey), dark = await photoOf([112, 112, 112]);
+    const regions = [region('grey_lacquer', photo, 0, ON), region('grey_lacquer', dark, 1, ON), region('grey_lacquer', await photoOf([132, 132, 132]), 2, OFF), region('legs_lacquer', photo, 2, ON)];
+    const masks = [left(0), left(1), left(2)];
+    const [held] = await pick(regions, { masks }), [plain] = await pick(regions, { masks: [] });
+    expect(held!.regions.map((row) => row.code)).toEqual(['ACCEPTED', 'ACCEPTED', 'ACCEPTED']);
+    expect(held!.reference).toEqual(plain!.reference);
+  });
+
+  it('a photo of another size than its mask, a colour the vendor chose: read as without a mask', async () => {
+    const photo = await photoOf(grey);
+    const regions = [region('legs_lacquer', photo, 0, ON), region('grey_lacquer', photo, 0, OFF)];
+    const small: PhotoMask = { photo: 0, width: 64, height: 64, data: new Uint8Array(64 * 64) };
+    expect((await pick(regions, { masks: [small] }))[0]).not.toHaveProperty('offProduct');
+    expect((await pick(regions, { chosen: ['grey_lacquer'] }))[0]).not.toHaveProperty('offProduct');
   });
 });

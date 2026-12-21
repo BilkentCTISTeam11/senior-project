@@ -19,9 +19,10 @@ export const TRANSCRIPT_VERSION = 1;
 /** The word a transcript object takes in place of a tool-use id when it follows none (spec §3: "A2 chooses it"). */
 /**
  * OC-29 E (lean): `handoff` names the build phase's first transcript, and the Opus conversation written again when it is undone.
+ * OC-30 step 6 (`sc-5f`): `crops` names the first message written once more with the product crops, before anything was sent.
  * OC-29 decision 2 (lean): `rereview` names the first transcript of an Opus review after a Sonnet one.
  */
-export const TRANSCRIPT_WORDS = { start: 'start', continue: 'continue', cutOff: 'cutoff', prune: 'prune', handoff: 'handoff', rereview: 'rereview' } as const;
+export const TRANSCRIPT_WORDS = { start: 'start', continue: 'continue', cutOff: 'cutoff', prune: 'prune', handoff: 'handoff', rereview: 'rereview', crops: 'crops' } as const;
 
 export type ImageRef =
   | { kind: 'photo'; i: number }

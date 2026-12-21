@@ -6,7 +6,9 @@ import {
   AGENT_PRELUDE, PRELUDE_SIGNATURE_MAX_BYTES, agentOpeningText, agentSystemPrompt, agentTools, checksNowText, GATE_TEXT, REVIEWER_MAX_TURNS_SC4C, reviewerTaskText, reviewerTools, reviewResultText, revisionOpeningTexts,
   SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, SC4H_TEXT, TEXT, zoomText,
   SC5A_TEXT, SC5B_TEXT,
+  SC5F_TEXT,
 } from './agent-prompts';
+import { AGENT_CLASSIFIER_BOXES_SCHEMA, AGENT_CLASSIFIER_BOXES_SYSTEM, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM } from './agent-tier';
 import { MEASURE_SC4C_TEXT, MEASURE_SC4D_TEXT, MEASURE_SC4E_TEXT, reviewerZoomsNeeded } from './agent-gates';
 
 /**
@@ -711,6 +713,16 @@ describe('OC-30 integration: the sc-5e envelope', () => {
     expect(Math.max(...lists.flatMap((list) => list.map((tool) => tool.description.length)))).toBeLessThanOrEqual(4000);
     expect(AI_CONVERSE_LIMITS.maxToolDescriptionChars).toBeLessThanOrEqual(4000);
     expect(Math.max(...lists.map((list) => Buffer.byteLength(JSON.stringify(list), 'utf8')))).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
+  });
+});
+
+/** OC-30 step 6: sc-5f's own texts (the classifier's boxes, the crop's label, the off-product line); its tools and system prompt are sc-5e's. */
+const AT_SC5F = { text: '4e802c13dac6e6577c3341ea3ff75679a6ebc50c30ee3fe4a9ec94852c47240e', classifier: '18b53ec55bd739b123fda8bc7ffcdf556756f79dfc527d38a43c439efb17da62' };
+
+describe('OC-30 step 6: the sc-5f texts', () => {
+  it('are pinned; the classifier without boxes is every earlier version\'s', () => {
+    expect(sha([SC5F_TEXT.offProduct('oak', [1]), SC5F_TEXT.offProduct('oak', [0, 2]), SC5F_TEXT.crop('x')])).toBe(AT_SC5F.text);
+    expect(sha([AGENT_CLASSIFIER_SYSTEM, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_BOXES_SYSTEM, AGENT_CLASSIFIER_BOXES_SCHEMA])).toBe(AT_SC5F.classifier);
   });
 });
 

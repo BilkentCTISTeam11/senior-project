@@ -10,6 +10,7 @@ import sharp from 'sharp';
 import { LIBRARY_CLASSES, type LibraryClass, type LibraryMaterialRow } from './library-material';
 import { looksGlassy, GRAIN_WORDS, METAL_FAMILY, namedMaterial, NAMELESS_METALLIC, type FinishWord, type MaterialFamily } from './material-families';
 import { linearToLabExact, logContrast } from './material-tint';
+import { shareOnMask, type PhotoMask } from './photo-mask';
 import {
   colourRegionErosion, COLOUR_REGION_MAX, combineColourRegions, deltaE2000, measureColourRegion, mixedShare, SWATCH_F2_DELTA_E_KL, SWATCH_F2_GUARDS, SWATCH_MIXED_MAX_SHARE,
   type ColourRegionRefusal, type SwatchRegion,
@@ -28,11 +29,17 @@ export interface MaterialPickInput {
   pins?: { material: string; parts: string[] }[];
   /** Materials whose colour this round's revision sets, and released metals: the build's colour is theirs, whatever the photos show. */
   chosen?: string[];
+  /** OC-30 step 6 (`sc-5f`): the product masks that may doubt a region, by photo, and the materials whose regions are believed whatever a mask says. */
+  masks?: PhotoMask[];
+  believed?: string[];
 }
 
 /** A region's verdict: read and used, or why not. `REGION_COLOUR`: far in hue and chroma from the colour the build declares. */
-export type PickRegionCode = 'ACCEPTED' | ColourRegionRefusal | 'REGION_COLOUR' | 'REGION_EXTRA';
-export interface PickRegionReport { photo: number; x0: number; y0: number; x1: number; y1: number; code: PickRegionCode; lab: [number, number, number] | null; contrast: number | null }
+export type PickRegionCode = 'ACCEPTED' | ColourRegionRefusal | 'REGION_COLOUR' | 'REGION_EXTRA' | 'REGION_OFF_PRODUCT';
+export interface PickRegionReport { photo: number; x0: number; y0: number; x1: number; y1: number; code: PickRegionCode; lab: [number, number, number] | null; contrast: number | null;
+  /** `sc-5f`: the share of its pixels on the product's mask. Absent: no usable mask. */
+  onMask?: number;
+}
 export type PickReason =
   | 'TEXTURE' | 'QUIET' | 'PLAIN_CLASS' | 'PLAIN_MEASURED' | 'PLAIN_UNNAMED' | 'METAL' | 'GLASS' | 'FAMILY_FALLBACK' | 'NO_LIBRARY_LOOK';
 /** `revised`: the build's own colour, because the vendor chose it. */
@@ -64,9 +71,13 @@ export interface MaterialPick {
   settled?: true;
   /** Taken from the base version of a revision, not picked again (S2.8). */
   kept?: true;
+  /** `sc-5f`: every region it was read from lies off the product's mask. They are used all the same; the agent is asked once. */
+  offProduct?: true;
 }
 export interface MaterialPickOutput { picks: MaterialPick[] }
 
+/** `sc-5f`: a region is on the product from this share of its eroded pixels on the mask. */
+export const PICK_ON_MASK_MIN = 0.9;
 /** The content guard and the contrast are not read under this L*: noise and reflections are all there is. */
 export const PICK_DARK_L = 30;
 /** The least short side of an eroded region whose contrast is a pattern and not the shading across a thin part (px, 1080 px photo). */
@@ -147,6 +158,53 @@ async function readRegion(entry: PickRegionInput, declared: readonly number[], f
   } catch {
     return no('REGION_UNREADABLE');
   }
+}
+
+interface MaskDoubts { byPhoto: Map<number, PhotoMask>; trusted: ReadonlySet<number> }
+
+/** The share of a region's eroded pixels on its photo's mask, rounded; null without a mask of that photo. */
+function onMask(masks: ReadonlyMap<number, PhotoMask>, photo: number, region: { x0: number; y0: number; x1: number; y1: number }): number | null {
+  const mask = masks.get(photo);
+  if (!mask) return null;
+  const x0 = Math.round(region.x0), y0 = Math.round(region.y0), x1 = Math.round(region.x1), y1 = Math.round(region.y1);
+  const e = colourRegionErosion({ x0, y0, x1, y1 });
+  const share = shareOnMask(mask, { x0: x0 + e, y0: y0 + e, x1: x1 - e, y1: y1 - e });
+  return share === null ? null : round(share, 3);
+}
+
+/**
+ * Which photos' masks may doubt a region (`sc-5f`): those with at least one of the agent's regions on them. A mask of the wrong
+ * chair, or one nothing the agent pointed at lies on, has nothing that speaks for it and is not used.
+ */
+function maskDoubts(input: MaterialPickInput): MaskDoubts | null {
+  if (!input.masks || input.masks.length === 0) return null;
+  const byPhoto = new Map(input.masks.map((mask) => [mask.photo, mask]));
+  const trusted = new Set(input.regions.filter((region) => (onMask(byPhoto, region.index, region.region) ?? 0) >= PICK_ON_MASK_MIN).map((region) => region.index));
+  return { byPhoto, trusted };
+}
+
+/**
+ * Holds a material's accepted regions to the masks. Beside regions on the product that agree, one off it is left out (`REGION_OFF_PRODUCT`).
+ * When none is on it they are all used as before and the answer is true: a clean mask can miss a part of the product (a bed
+ * without its bedding), so the agent is asked and not overruled. Regions of a colour the vendor chose, or of a material asked about
+ * already (`believed`), are not held to anything.
+ */
+function judgeByMask(reads: Read[], doubt: MaskDoubts | null, believed: boolean): boolean {
+  if (!doubt) return false;
+  const accepted = reads.filter((read) => read.report.code === 'ACCEPTED');
+  for (const read of accepted) {
+    const share = doubt.trusted.has(read.report.photo) ? onMask(doubt.byPhoto, read.report.photo, read.report) : null;
+    if (share !== null) read.report.onMask = share;
+  }
+  if (believed) return false;
+  const off = accepted.filter((read) => read.report.onMask !== undefined && read.report.onMask < PICK_ON_MASK_MIN);
+  if (off.length === 0) return false;
+  if (off.length === accepted.length) return true;
+  // What is left must be one colour: the median of three may rest on the one left out (batch 1: a patch on the identical chair beside it).
+  const rest = accepted.filter((read) => !off.includes(read)).map((read) => read.linear!);
+  if (rest.length > 1 && !combineColourRegions(rest).linear) return false;
+  for (const read of off) read.report.code = 'REGION_OFF_PRODUCT';
+  return false;
 }
 
 /** The distance of a material's features from a variant's signature (S2.6). */
@@ -255,6 +313,7 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
   const shares = surfaceShares(doc);
   const picks: MaterialPick[] = [];
   const seen = new Set<string>();
+  const doubt = maskDoubts(input);
   for (const material of doc.getRoot().listMaterials()) {
     const name = material.getName();
     if (!name || seen.has(name)) continue;
@@ -285,6 +344,7 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
       }
       reads.push(await readRegion(region, declared, free, family?.class === 'stone'));
     }
+    const offProduct = judgeByMask(reads, doubt, free || input.believed?.includes(name) === true);
     const used = reads.filter((read) => read.report.code === 'ACCEPTED');
     const contrasts = used.flatMap((read) => (read.report.contrast !== null ? [Math.max(CONTRAST_LEAST, read.report.contrast)] : []));
     const contrast = contrasts.length > 0 ? round(Math.exp(contrasts.reduce((sum, v) => sum + Math.log(v), 0) / contrasts.length)) : null;
@@ -298,7 +358,7 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
     picks.push({
       material: name, family: family?.family ?? null, class: family?.class ?? null, named, finishes, slug: variant.slug, revision: row?.revision ?? null, reason: variant.reason,
       reference: free ? { origin: 'revised', linear: declared, photoContrast: contrast } : referenceOfPick(colours, combined, declared, row, family?.class ?? 'other', contrast, family?.family ?? null, finishes.includes('dark')), declared: now, ...(answer ? { answer } : {}), ...settled, regions: reads.map((read) => read.report),
-      features: { lab: lab1(seenColour), contrast }, area: round(shares.get(name) ?? 0),
+      features: { lab: lab1(seenColour), contrast }, area: round(shares.get(name) ?? 0), ...(offProduct ? { offProduct: true as const } : {}),
     });
   }
   return { picks };
@@ -373,11 +433,11 @@ export const PICK_MIN_AREA = 0.03;
 /**
  * What the agent could still say about a build's materials (S2.8): those that need a colour region and have none, and those whose
  * name says nothing. `alone`: worth a refusal of its own: not one material that needs a region has one. Never about a material
- * whose colour the vendor set or that a revision keeps.
+ * whose colour the vendor set or that a revision keeps. `offProduct` (`sc-5f`): those whose every region lies off the product's mask.
  */
-export function materialQuestions(picks: readonly MaterialPick[]): { regions: MaterialPick[]; families: MaterialPick[]; alone: boolean } {
+export function materialQuestions(picks: readonly MaterialPick[]): { regions: MaterialPick[]; families: MaterialPick[]; alone: boolean; offProduct: MaterialPick[] } {
   const open = picks.filter((pick) => !pick.kept && !pick.settled && pick.area >= PICK_MIN_AREA);
   const need = open.filter((pick) => pick.class === null || !NO_REGION_CLASSES.has(pick.class));
   const regions = need.filter((pick) => pick.reference.origin !== 'measured');
-  return { regions, families: open.filter((pick) => pick.named === 'none'), alone: need.length > 0 && regions.length === need.length };
+  return { regions, families: open.filter((pick) => pick.named === 'none'), alone: need.length > 0 && regions.length === need.length, offProduct: need.filter((pick) => pick.offProduct === true) };
 }

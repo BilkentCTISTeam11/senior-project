@@ -147,6 +147,12 @@ export class AppConfigService {
     return this.get('CAPTURE_JUDGE_ENABLED');
   }
 
+  /** OC-30 step 6: the product-mask service, or null when this deployment has none. */
+  get perception(): { url: string; key: string } | null {
+    const url = this.get('PERCEPTION_URL'), key = this.get('PERCEPTION_KEY');
+    return url && key ? { url, key } : null;
+  }
+
   /** OC-08c: whether the pre-check route may call the model (`CAPTURE_PRECHECK_ENABLED`, default false). */
   get capturePrecheckEnabled(): boolean {
     return this.get('CAPTURE_PRECHECK_ENABLED');

@@ -131,10 +131,19 @@ export const PHOTO_MODEL_CLOSED_REVIEW_VERSIONS: readonly string[] = [PHOTO_MODE
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E = 'sc-5e';
 /**
+ * OC-30 step 6: `sc-5f` is `sc-5e` with product masks (`perception.ts`): the classifier is also asked for the product's box, a
+ * colour region that lies off the product's mask is asked about, and the first message carries product crops. Without the
+ * service it is `sc-5e`, byte for byte. NOT RELEASED: no box of the classifier's has been measured, so production refuses it. The
+ * plan's reserved `sc-5c` is not used: it would sort below `sc-5e`. Its order is 4.06.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F = 'sc-5f';
+/** The versions that ask for product masks, by name. */
+export const PHOTO_MODEL_PERCEPTION_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F];
+/**
  * The versions with material selection, named one by one and never "sc-4h or later": a later version that was made without it
  * (`sc-5a`) must not take it by its place in the order. A version that is to have it is added here on purpose.
  */
-export const PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E];
+export const PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F];
 /** Whether a run of this version, finished with this finish, has code pick its library materials. The one test for it. */
 export const selectsMaterials = (promptVersion: string, finish: string | null | undefined): boolean => finish === 'f4' && PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS.includes(promptVersion);
 /**
@@ -144,7 +153,7 @@ export const selectsMaterials = (promptVersion: string, finish: string | null | 
 export const PHOTO_MODEL_DETAILED_PROMPT_VERSIONS = [
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C,
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H,
-  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F,
 ] as const;
 export type PhotoModelDetailedPromptVersion = (typeof PHOTO_MODEL_DETAILED_PROMPT_VERSIONS)[number];
 /**

@@ -357,6 +357,8 @@ export function runnerWith(parts: {
   sculptJobs?: PhotoModelSculptJobs;
   /** OC-30 step 2: the material library (absent: an empty one, so no round selects materials). */
   library?: Pick<MaterialLibraryService, 'pool' | 'material'>;
+  /** OC-30 step 6: the product-mask service (absent: none). */
+  perception?: { url: string; key: string };
   formaSpec?: string | null;
 }): { runner: PhotoModelRunner; pause: PhotoModelPause } {
   const world = parts.world;
@@ -394,7 +396,7 @@ export function runnerWith(parts: {
     get complexLongCalls() { return typeof longFlag === 'function' ? longFlag() : longFlag === true; },
     get costMode() { return (typeof costFlag === 'function' ? costFlag() : costFlag) ?? 'standard'; },
   };
-  const config = { isTest: true, photoModel } as unknown as AppConfigService;
+  const config = { isTest: true, photoModel, perception: parts.perception ?? null } as unknown as AppConfigService;
   const rounds = parts.rounds ?? (parts.store as unknown as PhotoModelRoundStore);
   return { runner: new PhotoModelRunner(parts.store, service, pause, parts.ai.client, sets, evidence, parts.storage.service, parts.builder, parts.jobs, config, rounds, parts.sculptJobs ?? fakeSculptJobs(), (parts.library ?? { pool: async () => [], material: async () => null }) as MaterialLibraryService), pause };
 }

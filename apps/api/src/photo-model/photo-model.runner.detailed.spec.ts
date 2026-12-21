@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createServer, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, type Clearcoat } from '@gltf-transform/extensions';
@@ -16,7 +18,7 @@ import {
   duringConverse, prefixOf, fakeAi, fakeBuilder, fakeJobs, fakeSculptJobs, fakeStorage, runnerWith, say, testPhoto, toolUse, type ConverseStep, type FakeWorld,
 } from './__fixtures__/runner-fakes';
 import { AGENT_ESCALATED_TIER, AGENT_REVIEW_MAX_CALLS_SC4C, AGENT_SC4C_FULL_IMAGE_CHARS, AGENT_SC4C_FULL_IMAGES, AGENT_SC4C_FULL_TOKENS, AGENT_SC4C_MAX_PROMPT_TOKENS, AGENT_TIERS, agentContextAction, closedReview, detailedWorkOf, leanLookAheadTokens, swatchLightnessRefusal } from './agent-loop';
-import { AGENT_COMPLEX_LONG_CALL, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS, effectiveTier } from './agent-tier';
+import { AGENT_CLASSIFIER_BOXES_SYSTEM, AGENT_CLASSIFIER_SYSTEM, AGENT_COMPLEX_LONG_CALL, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS, effectiveTier } from './agent-tier';
 import { emptyGates, gateStateOf, MEASURE_SC4C_TEXT, parseMeasureInput } from './agent-gates';
 import type { AgentFinishInput, AgentFinishReport } from './agent-finish';
 import type { NormaliseOutcome, ReferenceSource } from './swatch-tile';
@@ -26,6 +28,7 @@ import { REVIEWER_SYSTEM, checksNowText, GATE_TEXT, LEAN_TEXT, SC4B_TEXT, SC4C_C
 import { MARK_PHOTOS, tableMarks } from './__fixtures__/marks-fixtures';
 import { photoModelVersionScriptKey } from './storage-keys';
 import { hasScoreKey } from './run-state';
+import type { PerceptionWork } from './perception';
 import type { PhotoModelRunStore } from './run-store';
 import { PHOTO_MODEL_DETAILED_PROMPT_VERSIONS, PHOTO_MODEL_TICK_MS } from './runner-rules';
 
@@ -58,7 +61,7 @@ const MODERATE_ANSWER = { tier: 'MODERATE', features: ['tapered_or_flared'], rea
 // The real module, with its calls observable (one test makes a build unmeasurable).
 vi.mock('./agent-readings', { spy: true });
 
-function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null; classifier?: unknown[]; promptVersion?: string; finishVersion?: () => 'f1' | 'f2' | 'f3' | 'f4'; library?: Parameters<typeof runnerWith>[0]['library']; complexLongCalls?: () => boolean; costMode?: 'standard' | 'lean' } = {}) {
+function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null; classifier?: unknown[]; promptVersion?: string; finishVersion?: () => 'f1' | 'f2' | 'f3' | 'f4'; library?: Parameters<typeof runnerWith>[0]['library']; perception?: { url: string; key: string }; complexLongCalls?: () => boolean; costMode?: 'standard' | 'lean' } = {}) {
   const store = new MemoryRunStore({ productId: randomUUID(), vendorId: VENDOR, evidenceId: randomUUID(), scanAssetId: null });
   store.engine = 'DETAILED';
   store.promptVersion = options.promptVersion ?? 'sc-2';
@@ -76,7 +79,7 @@ function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null
   const { runner, pause } = runnerWith({
     store: store.asStore, ai, jobs, storage, builder, world, sculptJobs: sculpt, formaSpec: options.formaSpec === undefined ? FORMA_SPEC : options.formaSpec,
     ...(options.finishVersion ? { finishVersion: options.finishVersion } : {}), ...(options.complexLongCalls ? { complexLongCalls: options.complexLongCalls } : {}),
-    ...(options.costMode ? { costMode: options.costMode } : {}), ...(options.library ? { library: options.library } : {}),
+    ...(options.costMode ? { costMode: options.costMode } : {}), ...(options.library ? { library: options.library } : {}), ...(options.perception ? { perception: options.perception } : {}),
   });
   /** One tick; a released run (a yield, a busy lease) is due again at the next. */
   const tick = async () => {
@@ -2951,6 +2954,174 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
         expect(calls.map((call) => call.dropBoundThinking === true)).toEqual(calls.map((_call, i) => i >= 7));
         expect(prefixOf(calls[7]!, calls[7]!.messages.length)).toBe(prefixOf(calls[6]!, calls[6]!.messages.length));
         expect(libraryReport(t).materials.map((entry) => entry.slug)).toEqual(['wood.walnut.natural', 'metal.chrome']);
+      });
+
+      describe('OC-30 step 6 (sc-5f): product masks', () => {
+        const servers: Server[] = [];
+        afterEach(() => { for (const server of servers.splice(0)) { server.closeAllConnections(); server.close(); } });
+        const KEY = 'p'.repeat(24);
+        /** A mask service whose product is the right part of every 64 x 64 photo, from x 46. `mask`: what a mask request gets instead. */
+        async function maskService(over: { health?: number; mask?: (n: number, res: ServerResponse) => boolean; ambiguous?: boolean } = {}) {
+          const seen = { health: 0, masks: 0 };
+          const png = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#000' } }).composite([{ input: { create: { width: 18, height: 64, channels: 3, background: '#fff' } }, left: 46, top: 0 }]).toColourspace('b-w').png().toBuffer();
+          const server = createServer((req, res) => {
+            req.resume().on('end', () => {
+              if (req.url === '/health') { seen.health += 1; res.writeHead(over.health ?? 200).end(JSON.stringify({ ok: true })); return; }
+              seen.masks += 1;
+              if (over.mask?.(seen.masks, res)) return;
+              res.writeHead(200).end(JSON.stringify({
+                width: 64, height: 64, mask_png_b64: png.toString('base64'), crop_box: [44, 0, 64, 64], quality: { confidence: 0.98, pieces: 1, stability: 0.99, box_iou: 0.97 }, flags: { cut: true, ambiguous: over.ambiguous === true },
+              }));
+            });
+          });
+          servers.push(server);
+          await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+          return { seen, perception: { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, key: KEY } };
+        }
+        const BOXES = [0, 1, 2].map((photo) => ({ photo, box: [44, 0, 64, 64], single: true }));
+        const withBoxes = (boxes: unknown = BOXES) => ({ ...MODERATE_ANSWER, boxes });
+        const SC5F = (over: Partial<Parameters<typeof setup>[1] & object> = {}) => ({ ...SC4H(), promptVersion: 'sc-5f', ...over });
+        const steelRegion = { material: 'steel', photo: 1, x0: 50, y0: 20, x1: 62, y1: 44 };
+        const every = (t: ReturnType<typeof setup>) => t.ai.converseCalls.map((call) => JSON.stringify([call.systemPrefix, call.tools, call.messages]).replaceAll(/toolu_[0-9A-Za-z_]+/g, 'ID'));
+        const wholeRound = async (options: Parameters<typeof setup>[1], finishes = 1) => {
+          const t = setup([...start(), ...Array.from({ length: finishes }, () => [finish({ colour_regions: [region, steelRegion] })])], options);
+          await driveGlb(t, buried);
+          expect(t.store).toMatchObject({ status: 'READY' });
+          return t;
+        };
+        const reportOf = (t: ReturnType<typeof setup>, n = 0) => t.store.versions[n]!.input.buildReport as { perception?: PerceptionWork };
+
+        it('no service, or one that does not answer: the classifier\'s call and the first message are sc-5e\'s, and no mask is asked for', async () => {
+          const plain = await wholeRound(SC5E());
+          const down = await maskService({ health: 503 });
+          for (const options of [SC5F(), SC5F({ perception: down.perception }), SC5F({ perception: { url: 'http://127.0.0.1:9', key: KEY } })]) {
+            const t = await wholeRound(options);
+            expect(t.ai.calls.map((call) => JSON.stringify([call.systemPrefix, call.schema, call.messages, call.maxTokens, call.effort]))).toEqual(plain.ai.calls.map((call) => JSON.stringify([call.systemPrefix, call.schema, call.messages, call.maxTokens, call.effort])));
+            expect(every(t)[0]).toBe(every(plain)[0]);
+            expect(t.store.versions[0]!.input.draft).toEqual(plain.store.versions[0]!.input.draft);
+            expect(reportOf(t)).not.toHaveProperty('perception');
+          }
+          expect(down.seen).toEqual({ health: 1, masks: 0 });
+        });
+
+        it('the boxes are asked for after the tier, the crops stand between the overviews and the text with the one fixed breakpoint, and the prefix never changes', async () => {
+          const service = await maskService();
+          const t = await wholeRound(SC5F({ classifier: [withBoxes()], perception: service.perception }), 2);
+          const asked = t.ai.calls[0]!;
+          expect(asked.systemPrefix).toBe(AGENT_CLASSIFIER_BOXES_SYSTEM);
+          expect(asked.systemPrefix.startsWith(AGENT_CLASSIFIER_SYSTEM)).toBe(true);
+          expect(Object.keys((asked.schema as { properties: object }).properties)).toEqual(['tier', 'features', 'reason', 'boxes']);
+          expect(JSON.stringify(asked.messages)).toContain('Photo 0 (64 x 64 px):');
+          const plain = (await wholeRound(SC5E())).ai.converseCalls[0]!;
+          const mine = blocks(t.ai.converseCalls[0]!), theirs = blocks(plain);
+          expect(t.ai.converseCalls[0]!.systemPrefix).toBe(plain.systemPrefix);
+          expect(t.ai.converseCalls[0]!.tools).toEqual(plain.tools);
+          expect(mine).toHaveLength(theirs.length + 6);
+          expect(mine.slice(0, 5)).toEqual(theirs.slice(0, 5));
+          expect(mine.at(-1)).toEqual(theirs.at(-1));
+          expect(mine[6].text).toMatch(/^Enlarged: Photo 0, original px x 44\.\.64, y 0\.\.64/);
+          expect(mine.map((block, at) => (block.cache ? at : -1)).filter((at) => at >= 0)).toEqual([11]);
+          for (let i = 1; i < t.ai.converseCalls.length; i++) {
+            if (t.ai.converseCalls[i]!.feature === 'capture-build') expect(prefixOf(t.ai.converseCalls[i]!, 1)).toBe(prefixOf(t.ai.converseCalls[0]!, 1));
+          }
+        });
+
+        it('a material read only from off the product is asked about once; the same region again is believed; numbers alone are stored', async () => {
+          const service = await maskService();
+          const doubted = finish({ colour_regions: [region, steelRegion] });
+          const t = setup([...start(), [doubted], [finish({ colour_regions: [region, steelRegion] })]], SC5F({ classifier: [withBoxes()], perception: service.perception }));
+          await driveGlb(t, buried);
+          expect(t.store).toMatchObject({ status: 'READY' });
+          expect(resultText(t.ai.converseCalls[7]!, doubted.id)).toContain('region: the colour region of walnut on photo 1 looks to be off the product');
+          expect(t.ai.converseCalls).toHaveLength(8);
+          const plain = await wholeRound(SC5E());
+          expect(libraryReport(t).materials.map(({ slug, origin }) => ({ slug, origin }))).toEqual(libraryReport(plain).materials.map(({ slug, origin }) => ({ slug, origin })));
+          expect(t.store.versions[0]!.input.buildReport).toMatchObject({ gates: { refusals: { materials: 1 } } });
+          const { perception } = reportOf(t);
+          expect(perception).toMatchObject({ state: 'on', code: null, crops: [0, 1, 2], told: ['walnut'], photos: [{ photo: 0, box: [44, 0, 64, 64], single: true, mask: { crop: [44, 0, 64, 64], cut: true, ambiguous: false } }, {}, {}] });
+          expect(JSON.stringify(t.store.versions[0]!.input)).not.toContain('iVBOR');
+          expect([...t.storage.agentObjects.values()].some((bytes) => Buffer.from(bytes).includes('iVBOR'))).toBe(false);
+        });
+
+        it.each([
+          ['an ambiguous mask', { ambiguous: true }, BOXES], ['two products in the photo', {}, BOXES.map((box) => ({ ...box, single: false }))],
+        ] as const)('%s: no crop, no doubt; the round is sc-5e\'s', async (_name, over, boxes) => {
+          const service = await maskService(over);
+          const t = await wholeRound(SC5F({ classifier: [withBoxes(boxes)], perception: service.perception }));
+          expect(every(t)[0]).toBe(every(await wholeRound(SC5E()))[0]);
+          expect(t.ai.converseCalls).toHaveLength(7);
+        });
+
+        it.each([
+          ['the service fails after the answer', { mask: (_n: number, res: ServerResponse) => { res.writeHead(500).end('{}'); return true; } }, BOXES, 'UNAVAILABLE', 1],
+          ['the boxes do not read', {}, 'nonsense', 'NO_BOXES', 0],
+        ] as const)('%s: the tier stands, the round goes on without masks and does not ask again', async (_name, over, boxes, code, masks) => {
+          const service = await maskService(over);
+          const t = await wholeRound(SC5F({ classifier: [{ ...withBoxes(boxes), tier: 'COMPLEX' }], perception: service.perception }));
+          expect(t.store.versions[0]!.input.draft).toMatchObject({ tier: 'COMPLEX' });
+          expect(every(t)[0]).toContain('Photo 2:');
+          expect(every(t)[0]).not.toContain('Enlarged:');
+          expect(reportOf(t).perception).toMatchObject({ state: 'off', code });
+          expect(service.seen.masks).toBe(masks);
+        });
+
+        it('the service fails at finish: the regions are read as in sc-5e', async () => {
+          const service = await maskService({ mask: (n, res) => { if (n <= 3) return false; res.destroy(); return true; } });
+          const t = await wholeRound(SC5F({ classifier: [withBoxes()], perception: service.perception }));
+          expect(t.ai.converseCalls).toHaveLength(7);
+          expect(libraryReport(t).materials[0]).toMatchObject({ material: 'walnut', origin: 'measured' });
+          expect(reportOf(t).perception).toMatchObject({ state: 'off', code: 'UNAVAILABLE' });
+        });
+
+        it('an answer with boxes that is cut off is asked again as today\'s; both calls are counted', async () => {
+          const service = await maskService();
+          const t = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], SC5F({ classifier: [new AiError('AI_MAX_TOKENS'), { ...MODERATE_ANSWER, tier: 'COMPLEX' }], perception: service.perception }));
+          await driveGlb(t, buried, () => t.ai.converseCalls.length >= 1);
+          expect(t.ai.calls.map((call) => call.systemPrefix)).toEqual([AGENT_CLASSIFIER_BOXES_SYSTEM, AGENT_CLASSIFIER_SYSTEM]);
+          expect(t.work()).toMatchObject({ tier: 'COMPLEX', perception: { state: 'off', code: 'NO_BOXES' } });
+          expect(service.seen.masks).toBe(0);
+        });
+
+        it('a claim that died while the masks were made: the paid tier stands, nothing is asked twice', async () => {
+          const service = await maskService();
+          const t = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], SC5F({ classifier: [withBoxes()], perception: service.perception }));
+          let died = false;
+          // The process ends right after the answer was kept.
+          const saveWork = t.store.asStore.saveWork.bind(t.store.asStore);
+          vi.spyOn(t.store.asStore, 'saveWork').mockImplementation(async (...args) => {
+            const kept = await saveWork(...args);
+            if (!died && (args[1] as { perception?: { state?: string } }).perception?.state === 'asked') { died = true; throw new Error('the process ended'); }
+            return kept;
+          });
+          await driveGlb(t, buried, () => t.ai.converseCalls.length >= 1);
+          expect(died).toBe(true);
+          expect(t.ai.calls).toHaveLength(1);
+          expect(t.work()).toMatchObject({ tier: 'MODERATE', perception: { state: 'off', code: 'INTERRUPTED', crops: [] } });
+          expect(service.seen.masks).toBe(0);
+        });
+
+        it('consent withdrawn between the answer and the first mask: no photo goes to the service', async () => {
+          const service = await maskService();
+          const t = setup([[toolUse('zoom', ZOOM)]], SC5F({ classifier: [withBoxes()], perception: service.perception }));
+          const saveWork = t.store.asStore.saveWork.bind(t.store.asStore);
+          vi.spyOn(t.store.asStore, 'saveWork').mockImplementation(async (...args) => { const kept = await saveWork(...args); if ((args[1] as { perception?: unknown }).perception) t.world.consent = false; return kept; });
+          await driveGlb(t, buried);
+          expect(t.store.status).not.toBe('READY');
+          expect(t.ai.converseCalls).toHaveLength(0);
+          expect(service.seen.masks).toBe(0);
+        });
+
+        it('a revision asks for no box and no mask', async () => {
+          const service = await maskService();
+          const t = setup([...start(), [finish({ colour_regions: [region] })], [zoomOf(0)], [BUILD()], [finish({ changed: ['top'] })]], SC5F({ classifier: [withBoxes()], perception: service.perception }));
+          await driveGlb(t, buried);
+          const before = { ...service.seen };
+          t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: t.store.versions[0]!.id, points: [{ text: 'Tabla daha kalın olmalı.', photo: null, render: null, counts: null }], by: 'author-1' });
+          await driveGlb(t, buried);
+          expect(t.store.versions).toHaveLength(2);
+          expect(service.seen).toEqual(before);
+          expect(reportOf(t, 1)).not.toHaveProperty('perception');
+        });
       });
 
       it('its first call is sc-4h\'s, byte for byte; with an empty library it is sc-5a\'s', async () => {
