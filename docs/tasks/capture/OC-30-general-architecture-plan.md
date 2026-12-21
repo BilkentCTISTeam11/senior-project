@@ -1,0 +1,998 @@
+# Integrated plan: photo-to-3D furniture pipeline after batch 1
+
+Chief architect's critique and synthesis of proposals A (representation), B (perception) and C (materials).
+Date: 2026-12-21. No repo edit and no paid AI call was made for this document.
+
+Inputs read in full: `00-verified-findings.md`, `A-representation.md`, `B-perception.md`, `C-materials.md`,
+`batch1/eval-result.json` (17 evaluations and the synthesis), `batch1/*/ai_calls.csv`, OC-27 §5.0i, OC-29 §7.7 and §9,
+three of C's spike sheets (M49, M20, M19), and the code of worktree `oc27-step2b` at `477c811e2` where a claim could
+be checked.
+
+Owner requirements added on 2026-12-21 after the material spike ("the tested materials fit very well; is that all?"),
+binding for this plan: (1) a **Materials area** in the app for vendors, interior architects and Pro users, with admins
+managing the library; (2) **all** CC0 materials of both sources are ingested (about 2,950), not a curated subset;
+(3) a vendor can change a part's material on a model with no AI cost. These are planned in §11 and in steps L1–L6.
+
+How to read the numbers:
+- **measured**: counted from the batch files or read in the code for this document;
+- **proposal**: taken from A, B or C and not re-checked;
+- **estimate**: mine, not measured. Every estimate has an offline or paid measurement named for it.
+
+---
+
+## 0. The plan in one page
+
+1. **Materials ship first** (finish `f4`, C's library). Texture was missing on all 17 products, the fix costs almost no
+   AI money, and C's spike already shows grain, veins and weave on six batch-1 builds. Two things in C are not proven
+   and are the gates: the automatic variant pick (C chose variants by eye) and the colour region (C drew them by hand
+   and still hit floor and shadow).
+2. **The render exposure is part of the materials work, not a side question.** With the library applied, renders are
+   still 7 to 22 L* lighter than the colour they were tinted to (C, measured), and the M20 bed still reads near-white
+   on C's own sheet. The owner will keep seeing "washed out" until this is decided.
+3. **Run-control fixes that no proposal owns come before everything** (step 0): the review cut by the call cap, the
+   Opus review on cheap products, escalation on trivial remarks, the cold-cache gaps. They are already specified in
+   OC-27 §5.0i and OC-29 §7 and they are the largest cost lever.
+4. **B's code-only checks (V1) ship next.** They catch buried parts, non-identical mirrored parts and drift after the
+   review on today's builds, with no camera, no model and no compiler. They cover what A's static checks S4, S5 and S9
+   promise, about three weeks of engineering earlier.
+5. **One reviewer design**: B's shape (one call, no tools, closed questions, reserved in the call budget, Sonnet for
+   SIMPLE and MODERATE), without matched cameras for now.
+6. **Segmentation service** (B step 2) comes after materials: SAM 2.1 only, prompted by a box from the existing Haiku
+   precheck. It gives product crops and code-chosen colour regions. No detector model, no depth model, no camera model
+   in the first version.
+7. **A's `wall` and `pad` generators** are tried as prelude helpers after a spike. **A's form spec and compiler are not
+   started** until that spike and a hand-encoding of three upholstered products convince the owner's eye. This is the
+   only track that addresses rakes, C-curves and one-piece bodies at the root, and also the most expensive and least
+   proven one.
+8. **Cameras stay off the critical path.** No rung of B's ladder has evidence (0 of 17 fitted; hand marks 40–80 mm
+   off). The durable answer is two numbers from the phone (focal length and gravity), which needs a mobile release.
+9. **Cost, said plainly:** box-like products can reach the targets. Upholstered products that the classifier sends to
+   the Opus tier will not reach 0.60 with anything in A, B or C; expect 1.2–1.8 USD (estimate). See §6.
+10. **Paid plan:** about 50 USD planned in six stages, about 10 for re-runs after a fix, 20 held back (§10).
+11. **The library is ingested in full and becomes a product feature** (§11): about 2,950 CC0 materials with a licence
+    record each, tags, filters and hidden-by-default for terrain and the like; a Materials area on web and mobile; a
+    vendor changes a part's material and gets a new model version with no AI call. Order: finish f4 first (the AI uses
+    a reviewed pool), the full ingest in parallel, the vendor-facing area after. Storage is about 15–30 GB and well
+    under 1 USD a month; the real costs are 28–37 working days and the visual review of the materials.
+
+---
+
+## 1. Critique
+
+### 1.1 Proposal A (typed part graph, `form` tool, compiler)
+
+What is right: the trace of the owner's eight geometry gaps to missing fields (§1.4 of A) is the best diagnosis in the
+three documents. The measure table has no position, no orientation, no relation and no surface part (checked:
+`MeasureRow` in `agent-gates.ts` holds part, top, bottom, height, z0, taper, widths and the shape fields, nothing else). M32's accepted rows do say "two upright boxes".
+
+What does not hold, or is not shown:
+
+| # | Claim in A | Finding |
+|---|---|---|
+| A1 | The representation is the root of most defects | A's own table: 9 of 100 defects carry the cause "representation"; "reading" is 32. The re-attribution ("18 of 24 construction defects concern something §3 gives a field") is the author's reading of the evaluations, not a measurement. |
+| A2 | A `wall` on forma `sheet` | One success exists (M05), written by hand, scored shape 3 by the evaluator. The two-surface build, rolled tops, rounded ends, tucked bases and variable thickness are all "untested" in A's own table. `cut` on a loft fails strict; `add` on swept pieces fails strict. Every curved-host feature is unproven. |
+| A3 | Displacement features for quilting and seams | A's own arithmetic: about 77,000 triangles for one sofa back; the cap is 50,000 (checked: `AGENT_MAX_TRIANGLES`, `agent-checks.ts:26`). The feature that should fix "fine details" does not fit the budget on the products that need it. |
+| A4 | Agents will fill a richer grammar well | Evidence points the other way: the helpers of §5.0c were used 32 times against 59 plain primitives; 5 of 17 agents never filled the joint list; 8 of 17 ignored the marks request. A `wall` needs a plan path, and no photo is taken from above. The lean is still read by eye (A says ±4–6°). |
+| A5 | Cost | A states it honestly: the replaced payloads are 12–27 % of a COMPLEX run's output, the direct saving is 0.2–0.5 USD, and the COMPLEX target is not met. A longer grammar in the system prompt (3.0–3.5 KB) may lengthen thinking; nothing offline can measure that. |
+| A6 | "About equal" prompt size | Not counted (A says "by reading"). The tool list has 295 bytes left and `measure` 12 characters (§5.0i item 0). A loose `spec: object` schema moves all validation into our own error text. |
+| A7 | Static check S7 (evidence consistency) | A admits the M49 and M14 figures are the evaluator's readings, not the agent's. The check catches bookkeeping slips, not misread pixels. Dropped (§9). |
+| A8 | Reviewer by id, from a checklist generated from the spec | This is the anchoring that B's RC2 documents: the reviewer judges against the builder's own claims. M20 and M54 were passed "ok" by exactly that kind of review. |
+| A9 | Engineering effort | Not stated. A resolver, a compiler, four generators with fuzz suites, nine checks, a new tool contract and a version matrix: my estimate is 25–40 working days before the first paid run. |
+| A10 | Migration step 1 (helpers only) | A's own caveat: availability alone has under-delivered. It is still the right first step because it is the only cheap test of the generators in real builds. |
+
+Verdict: correct diagnosis, unproven cure, highest cost. Keep the spike (A's E1, E2), the helpers-first step and the
+decisive experiment E5, reduced from 17 products to 3. Do not start the compiler before that gate.
+
+### 1.2 Proposal B (masks, camera ladder, photo-anchored checks)
+
+What is right: the central point is correct and is the most important sentence in the three proposals: every check
+today compares the build with the agent's own reading, so a misreading passes every gate. "Reading" is the largest
+cause (32 of 100 defects, 9 major). The V1 code-only checks are solid and need nothing new.
+
+What does not hold, or is not shown:
+
+| # | Claim in B | Finding |
+|---|---|---|
+| B1 | A camera ladder with grades | No rung has any evidence on these photos. Known facts all point against: 0 of 17 fitted; hand marks at 8–11 mm RMS gave overlays 40–80 mm off (§5.0h); single-photo PnP on the most box-like product gave 28–33 mm. B says so itself ("I do not know which rung reaches grade A"). Everything in V2a–V2e, the size-proportion check, the matched pairs, the control pair and "no paid review when all agree" depends on it. |
+| B2 | Grade B (≤ 5°, ≤ 60 mm) from one photo | GeoCalib is trained on ordinary photos; batch 1 is 1080×1920 video frames from 25–40° above, with clutter. Unmeasured. Yaw and position still come from the mask and the declared box, which is the pm-5 outline fit that missed by 43/1000 on a chair. |
+| B3 | Multi-view pose (VGGT) on 3–6 wide-baseline photos of white-on-white products | Unmeasured. The commercial checkpoint is behind an application form with terms not read (checked today on the project page). Not something to plan a schedule around. |
+| B4 | Net cost per tier (0.22–0.33 / 0.40–0.63 / 1.00–1.26) | The builder figures inside it (SIMPLE 0.18–0.25, COMPLEX 0.75–1.00) are other tracks' assumptions. OC-29's own replay puts the armchair at 1.83 with lean mode, 1.34 if the build phase stays on Sonnet. B's own contribution is the review: from 0.13–0.35 to about 0.10. |
+| B5 | "30–50 % fewer zooms" from product crops | Estimate; plausible; to measure in the first paid run. |
+| B6 | Blind readings (R1) by a model | Whether a model answers "does the back lean?" correctly from a showroom crop is unknown, and it is the same model family as the builder. B's E7 needs a person to answer the catalogue for 17 products first. A new call on every run (0.02–0.06 USD). |
+| B7 | Hidden-part rule: "or that the table places on an outer face" | The table has no face or position field (A's §1.2, checked). Only the first half of the rule ("was visible in an earlier build of the round") can be built today. |
+| B8 | Four to six new models in one service | Detector, segmenter, depth, calibration, matcher, multi-view. Each is a licence record, a weight download, GPU memory on a 12 GB card shared with Blender, and an operations burden. The first version needs one of them. |
+| B9 | Effort | No days given. My estimate for B's steps 1–4: 30–45 days, most of it in cameras that may not work. |
+
+Verdict: right principle, wrong centre of gravity. Take V1 now, the reviewer's call shape now, masks next, and treat
+cameras as a research item with a kill criterion.
+
+### 1.3 Proposal C (CC0 material library, finish f4)
+
+What is right: it is the only proposal with a working spike on batch-1 builds, the cost is near zero, the licence
+evidence is saved, and it removes the swatch-size trap (verified finding 1) by not needing a 600 px swatch at all.
+I looked at three sheets: M49 (oak knots and veined marble against a flat yellow box) and M19 (walnut streaks against
+a copper slab) are clear wins. M20 (bouclé) shows the texture but the bed is still almost white.
+
+What does not hold, or is not shown:
+
+| # | Claim in C | Finding |
+|---|---|---|
+| C1 | "The spike did exactly this" | It did the tint and the apply. The **variant was picked by eye** and the **regions were drawn by hand** (C §0, §7.3). The two parts that replace the agent's judgement are untested. |
+| C2 | "`combineColourRegions` returns none today" on a spread | Wrong against the code. With three regions it already returns the median region by lightness with code `REGION_SPREAD` (`swatch-tile.ts:691-693`); only the two-region case returns null. The change needed is smaller than C says. |
+| C3 | Colour match | C's own validation: library ΔE00 is worse than batch 1 on M19 walnut (17.6 against 8.4) and M49 marble (12.0 against 4.4), both from lightness. The gain is pattern and chroma, not lightness. Lightness is off by +7 to +22 L* on every library material. |
+| C4 | "Never plain, whatever `plain` says" for wood, fabric, stone | Conflicts with the owner's rule that the model must output what it sees, and with §5.0i 1(c), which lets the agent confirm "plain". A painted wooden chair or a plain cotton would get grain it does not have. The photo's measured contrast must decide, not the family name (§3.3 below). |
+| C5 | About 170 variants, 5–7 days for 140 of them with visual QA | The owner has since asked for far more (all of both sources). My objection moves from breadth to **trust**: C's own spike found names that lie (`wool_boucle` is a plaid, `coated_pine` is the best rustic oak) and most ambientCG assets carry no real-world size (checked: `dim` is `[0, 0]` in the saved listing). So the catalogue needs two levels: everything is *ingested* for people to browse; only *reviewed* materials are picked by the AI (§11.2). 45 of C's rows are generators we would write, 6 are gaps. |
+| C6 | Prompt version "`sc-4g` or whichever is next" | `sc-4g` is reserved for the joint refusals (§5.0i "Versions"). The family sentence needs its own version (§4). |
+| C7 | Viewer | Not tested at all (C says so). `/embed` has `environment="none"` (checked: `ProductPreviewPage.tsx:91`), where metals and mirrors render near black. The DETAILED render world is a flat dim grey (checked: `DETAILED_WORLD_STRENGTH = 0.25`), so chrome is featureless. Without these two fixes f4 makes chrome and mirror look worse than a flat colour does. |
+| C8 | Cost | Sound: one cached sentence plus at most one or two extra `finish` turns. Agreed. |
+| C9 | Glossy dark materials | Solved by a rule of thumb (10th percentile, class default). One product (M49 marble) is the evidence. Keep, but record it as unvalidated. |
+
+Verdict: ship it first, with the automatic pick and the region as explicit gates, and with exposure, reflection and
+the viewer inside the scope.
+
+### 1.4 Licence claims
+
+Checked today (2026-12-21) on the projects' own pages or in the saved files:
+
+| Item | Claim | Result |
+|---|---|---|
+| Poly Haven, ambientCG | CC0 1.0, pages saved | Files present in `matlib/licences/`; sha256 match the values in C §1; the CC0 statements are in the saved pages. OK. |
+| SAM 2.1 | Apache-2.0, code and checkpoints | Confirmed: "The SAM 2 model checkpoints, SAM 2 demo code … and SAM 2 training code are licensed under Apache 2.0". OK. |
+| GeoCalib | code Apache-2.0, weights CC-BY-4.0 | Confirmed. Attribution needed. Not needed in the first service version. |
+| VGGT | commercial checkpoint by application | Confirmed: commercial use allowed excluding military; the original checkpoint is non-commercial; the commercial one needs an application form. The licence text itself was not read. Do not plan on it. |
+| Grounding DINO | weights licence not stated | Confirmed: the page states Apache-2.0 for the repository and nothing for the checkpoints. Excluded. |
+
+Terms for pulling the whole catalogue (needed by §11, read today):
+- **Poly Haven API terms**: free "for any purpose, including commercial use"; every request must carry an identifying
+  User-Agent; a visible "Powered by Poly Haven" credit is asked only of products built on the **live** API, not for
+  downloaded, self-hosted CC0 assets; activity that degrades the API is forbidden; a "bulk snapshot" is offered under
+  optional funding. No general right to bulk download is stated.
+- **ambientCG API page**: states no terms, limits or bulk rules, and warns that the API is a hobbyist service that may
+  not be stable enough for enterprise use.
+- Consequence: the ingest is paced, identifies itself, and runs once; we self-host and never call the sources at run
+  time. Asking both projects first, and sponsoring them, is decision D22.
+
+Not checked today (from memory or from the proposals only): OWLv2, Depth Anything V2 Small, BiRefNet, LightGlue,
+ALIKED, and every row of B's excluded list. None of them is in this plan's first service version.
+
+Other licence points:
+- Nothing GPL enters the shipped app in any proposal. forma and Blender stay server-side tools as today.
+- CC0 covers the texture files, not a third party's pattern design (C says so): no logo fabrics, no designer prints.
+- The project rule "licence of every third-party asset is recorded" is met by C's manifest fields. Keep them mandatory
+  in the ingest tool.
+
+### 1.5 Overlaps and conflicts, and the ruling
+
+| # | Topic | A | B | C | Ruling |
+|---|---|---|---|---|---|
+| 1 | What a build is checked against | the model's own spec, before the build (S1–S9) | the photos, after the build (V1, V2) | — | Not rivals: A checks that the model is consistent, B that it is right. Only B's kind reaches the largest cause (reading). B's V1 also delivers S4 (mirrors), S5 (buried features) and S9 (dropped parts) on today's builds. V1 ships first; S-checks exist only if the form spec is ever built. |
+| 2 | Reviewer | per-id verdicts against a checklist generated from the spec | closed questions, blind to the table, one call without tools | — | B's shape. A's checklist is the anchoring B documents. If a spec exists later, its ids label the answers; it never supplies the claims to confirm. |
+| 3 | Colour regions | — | chosen by code from masks | drawn by the agent, small | One interface, two sources (§3.3). Agent regions first, because they need no new service; mask regions replace them when the service exists and beats them offline. |
+| 4 | Finish name | "f4 or the library's own version" | — | f4, because f3 exists | f3 stays as it is (the swatch content guard, commit `8009cb6ed`). The library is **f4** = f3 + library. |
+| 5 | Prompt version names | `sc-5a…` | `sc-5a…` | `sc-4g` | Collision three ways. One table in §4. |
+| 6 | Fine surface pattern (quilting, channels, reeds) | displacement of the mesh, normal map as fallback | — | normal maps per material | Material stage first: a pattern under about 40 mm pitch is a normal map from the library (no triangles). Mesh displacement only for large seams and only if step 7 proves it. This removes A's triangle-budget problem for most cases. |
+| 7 | Material classes and grain | 12 classes, grain from part kind | — | 15 classes, grain from the part's principal axes | C's taxonomy and C's PCA axis. They work on today's free meshes. |
+| 8 | The `measure` tool | replaced by `form` | new `measure` without marks | unchanged | The agent's tool contract changes at most once. B's "measure without marks" is not built as its own version; marks simply stop being asked for. |
+| 9 | Marks and the front camera | optional, not relied on | removed from the path | not relied on | §5.0i's `sc-4f` marks gate (first build refused once while no camera fits) is **not shipped**: it spends a turn on every run for a camera that fitted on 0 of 17 and that §5.0h and the PnP test say will not fit. See decision D9. |
+| 10 | Cameras | "no dependence" | the centre of the design | only for pattern scale | Off the critical path. Research item with a kill criterion (step 9). |
+| 11 | System prompt bytes | +3.0–3.5 KB grammar | lines and a ledger | +300–450 tokens | Budgeted per step; each step's offline gate includes a byte count against the caps. |
+| 12 | Paid batches | 2–3 | 2 | 1 | 80 USD buys about three batches of 17. One shared plan in §10. |
+| 13 | Savings claimed twice | reviewer output, M19/M28 escalations | reviewer, the same escalations | swatch turns | Counted once in §6: the reviewer and escalation savings belong to step 0 and step 5. |
+
+---
+
+## 2. Target architecture
+
+One picture. The solid boxes are what ships in steps 0–6. The dashed boxes are gated (steps 7–9).
+
+```
+ photos (3–6) + category + declared size
+        │
+        ▼
+ ┌─────────────────────────── PERCEPTION PACK (code, once per photo set, no AI spend) ─────────┐
+ │ precheck (Haiku, exists) → product box per photo                                            │
+ │ SAM 2.1 mask per photo → product crop, cut-off / "unknown" border, quality numbers          │
+ │ colour clusters inside the mask → candidate colour regions per material                     │
+ │ ┄ camera per photo with a stated error (phone focal + gravity first; server fit if proven) ┄│
+ └──────────────┬──────────────────────────────────────────────────────────────────────────────┘
+                │ crops, instance line, region candidates          (numbers stored; masks cached, not stored)
+                ▼
+ ┌────────────── FORM (the agent's statement of the product) ───────────────┐
+ │ today: `measure` table + free Python program (sc-4f)                     │
+ │ + helpers `wall`, `pad`, `lean` in prelude p3 (step 7)                   │
+ │ ┄ later: typed form spec + patches, program written by a compiler ┄      │
+ └──────────────┬───────────────────────────────────────────────────────────┘
+                ▼
+ ┌────────────── BUILD (worker: prelude + program → forma → GLB, unchanged contract) ──┐
+ └──────────────┬──────────────────────────────────────────────────────────────────────┘
+                ▼
+ ┌────────────── CHECKS (API, CPU, lines first) ────────────────────────────────────────┐
+ │ existing: size, strict, form, joints (false alarms fixed), symmetry                  │
+ │ V1 new: part became hidden · left/right twins differ · drift since the reviewed build│
+ │         · joint read on the whole contact footprint                                  │
+ │ ┄ V2: outline and lean against the photo, only with a camera of known error ┄        │
+ └──────────────┬───────────────────────────────────────────────────────────────────────┘
+                ▼
+ ┌────────────── REVIEW (one call, no tools, reserved in the call budget) ──────────────┐
+ │ closed structural questions on product crops + clay views; answers compared in code  │
+ │ Sonnet for SIMPLE and MODERATE, Opus for COMPLEX                                     │
+ └──────────────┬───────────────────────────────────────────────────────────────────────┘
+                ▼
+ ┌────────────── MATERIALS (finish f4, API, CPU) ───────────────────────────────────────┐
+ │ agent: names the family (oak, bouclé, brass…) and gives small colour regions         │
+ │ code: region guard + median → colour · family → variant pick from photo features     │
+ │       tint in linear light · real-mm scale · grain along each part · maps +extensions│
+ │ photo swatch only for one-off prints, under the f3 guard                             │
+ └──────────────┬───────────────────────────────────────────────────────────────────────┘
+                ▼
+ ┌────────────── RENDER + MATERIAL CHECK (worker) ──────────────────────────────────────┐
+ │ f4 look token: decided exposure + room reflection for metal, gloss and glass         │
+ │ per material: chroma and hue against the reference, pattern present, grain direction │
+ └──────────────┬───────────────────────────────────────────────────────────────────────┘
+                ▼
+        version → vendor accept / revise (unchanged flow)
+                │
+                └─ vendor picks another library material for a part (Materials area, §11)
+                   → MATERIALS and RENDER run again on the same geometry → new version. No agent, no AI call.
+```
+
+Rules that hold across the picture:
+1. Every new behaviour is behind a version string; older versions stay byte-identical (the existing test pattern).
+2. A new check produces lines first. It may refuse only after its false-alarm rate is measured on a second batch.
+3. No tool description grows. New text goes into the system prompt, answers and refusal lines, and each step counts
+   its bytes against `maxToolDescriptionChars` and `maxToolsJsonBytes`.
+4. The perception service is never required: if it does not answer, the run goes on as today and says so once.
+5. Whatever the photo measures wins over a default: measured colour over typed colour, measured contrast over the
+   family's "always textured" rule.
+
+---
+
+## 3. Design decisions inside the steps
+
+### 3.1 Finish and prompt versions
+
+| Name | Content | State |
+|---|---|---|
+| `f1`, `f2`, `f3` | unchanged; f3 = f2 + swatch content guard | exist; f3 is flag-only |
+| **`f4`** | f3 + material library | step 1–3 |
+| `sc-4f` | §5.0i run-control and finish fixes, **without the marks gate** | step 0 |
+| `sc-4g` | reserved by §5.0i for joint refusals; not used by this plan | — |
+| **`sc-4h`** | sc-4f + family sentence + regions for every material (requires f4) | step 2 |
+| **`sc-5a`** | sc-4h + V1 lines in build results | step 4 |
+| **`sc-5b`** | sc-5a + closed-question review | step 5 |
+| **`sc-5c`** | sc-5b + product crops and the instance line (perception pack) | step 6 |
+| **`sc-5d`** + prelude **`p3`** | sc-5c + `wall`, `pad`, `lean` helpers | step 7 |
+| `sc-6*` | form spec and compiler | not started; gate in step 8 |
+
+Standing owner rulings and how f4 relates to them:
+- "f2 only after the fix": f2 is never made the default. f4 contains f3's guard and replaces the f2 path for almost
+  every material. f4 becomes the default only after the gates of steps 1–3 and the owner's look at the sheets.
+- "The model must output what it sees": handled by rule 5 above and §3.3.
+
+### 3.2 What the agent does for materials
+
+As C §3.1, with two changes:
+- the family sentence goes into the system prompt of `sc-4h`;
+- §5.0i 1(b) and 1(c) (swatch size rule, "plain on a patterned name" question) stay for the photo-swatch route only.
+  For library families the question of 1(c) is answered by the measured contrast, not by a second `finish` turn.
+
+### 3.3 Colour regions: one interface, two sources
+
+```
+RegionSource = 'agent' | 'mask'
+region → content guard (f3: "far" share, bimodal) → measured colour + features
+regions of one material → median by lightness when they spread (already in combineColourRegions for 3;
+                          add the 2-region case: keep the one nearer the family's band and record REGION_SPREAD)
+```
+
+- Step 2 uses `agent` regions (1–3 per visible material, small).
+- Step 6 adds `mask` regions: the largest clean rectangles inside one colour cluster of the product mask. They replace
+  the agent's only if they beat them on the offline comparison of step 6.
+- The report records the source and every refused region.
+
+**Plain or textured** (replaces C's "never plain"):
+- contrast of the accepted regions ≥ the pattern threshold → library texture, whatever the agent said;
+- contrast below the family's floor and the name carries a species or weave word → the family's quiet variant;
+- contrast below the floor and the name is generic ("wood", "white", "panel") → flat measured colour, class
+  parameters (roughness, clearcoat) still applied;
+- no accepted region → the family's default variant in its default colour band, recorded `NO_REGION`.
+
+### 3.4 Library size: everything ingested, a reviewed pool for the AI
+
+The whole of both sources is ingested (§11). The AI does not pick from all of it. It picks from the **reviewed pool**:
+materials an admin has seen on a QA board, with a verified real-world size and grain angle.
+
+The pool at f4's launch is about 36: C's 12 from the spike, plus natural oak, light oak, walnut natural, beech or
+maple, pine, black-wood, white and beige marble, travertine, linen, coarse weave, chenille, brown and black leather,
+rattan, brushed steel, gold, clear and smoked glass, mirror, and the parametric lacquer, melamine, plastic and
+powder-coat rows. Every run logs the family it asked for and the fallback it got; the pool grows from that log and
+from admin review sessions (step L6) towards a few hundred. A vendor may choose any visible material, reviewed or not.
+
+### 3.5 The review
+
+One call, no tools, fixed output schema, reserved when the round starts (B §2.7 "Calls"). Input: product crops (full
+overviews until step 6) and the clay views. No table. Questions from B's catalogue, the structural ones first: one
+piece or separate blocks; back leans or upright; arms flare; left equals right; seat meets the arms; panel continuous
+or stepped; counts of repeats; recess present on a face. Each answer has "cannot tell". Code compares the answers with
+the same attribute measured on the build and returns lines.
+
+Not taken from B for now: matched cameras, the control pair, skipping the review when gates agree.
+
+### 3.6 What V1 contains
+
+1. **Became hidden**: a named part with visible pixels in an earlier build of the round and none now (part-id buffer,
+   6 axis views + 8 diagonals; glass drawn in a second pass that does not write depth). Parts hidden from their first
+   build are only counted for the admin log.
+2. **Twin identity**: parts that are mirror images by name or position are reflected across x = 0 and compared.
+3. **Drift since review**: part list, visibility and boxes of the finished build against the reviewed build.
+4. **Joint footprint**: the joint is read over the whole contact area, through an intermediate part, and a joint that
+   names no part says so (verified finding 7). The 5 mm tolerance is not widened.
+
+Needs one new export from `agent-overlay.ts` (part id and depth per pixel) with sc-4e's overlay bytes pinned.
+
+---
+
+## 4. Ordered steps
+
+Days are working days for one implementer plus the usual spec, architect review and code review. AI cost is the
+change per run against batch 1. "Offline gate" means no paid call.
+
+### Step 0. Run-control and cost hygiene (`sc-4f`, lean mode on the test stack)
+
+- **Work (3–4 days).** §5.0i items 2, 4–6, J and the metrics fix as amended by its architect review; the stashed
+  `sc-4f` WIP is reviewed, not discarded. Kept from that review: the review cap computed from the calls left (item 6),
+  the f3 pairing (item 2), single-photo PnP deferred (item 9). Changed: the marks gate (item 8) sits behind its own
+  switch and stays off (D9); the deferred drift check (item 7) is step 4. All `measure` refusals in one answer.
+  Escalation only on a structural difference, never on a count of remarks. Worker concurrency or queueing such that a
+  round does not sit idle over 5 minutes between calls.
+- **Lean mode, lever by lever.** OC-29's own replay shows the built lean rules can cost more (the sehpa went from 0.90
+  to 1.07 because an Opus review follows a three-difference Sonnet review). So step 0 turns on only the levers its
+  replay shows cheaper on the 17 recorded runs; the Sonnet review is the candidate, the Opus re-review rule is not.
+- **AI cost per run:** −0.10 to −0.45 USD (estimate; §6).
+- **Offline gate:** `oc29-replay.ts` on the 17 recorded runs with the new rules: no run dearer than recorded; the M49
+  dresser and M60 reviews complete inside the cap; M19 and M28 do not escalate; joint lines on the recorded builds:
+  the 3 true alarms kept, at most 2 false ones left; version pins for sc-3…sc-4e unchanged.
+- **Stop/go:** go if the replay shows a median saving ≥ 0.10 USD and no lost true alarm.
+
+### Step 1. Material library core (`f4`, offline only)
+
+- **Work (6–7 days).** Ingest tool built for the full catalogue from the start (§11.3), run first on the reviewed
+  pool of about 36 with QA boards; the `LibraryMaterial` table (§11.4) instead of a manifest file in the repo, with the
+  library version recorded in every finish report; tint (gain, two-point, contrast, hue-move rule); apply (three maps,
+  extensions) written so that applying to an already finished GLB replaces the slot (needed by step L2); grain from
+  the part's principal axes; size ladder; report. Offline path through `oc27-refinish.ts --finish f4`.
+- **AI cost per run:** 0.
+- **Offline gate:**
+  1. f1, f2, f3 fixtures byte-identical.
+  2. All 17 batch-1 builds re-finished with hand regions and hand families: every textured material has contrast
+     ≥ 0.03 and chroma within 6 C* of its reference; GLB ≤ 6 MB on all 17; `normalizeGlb` keeps all extensions.
+  3. Owner looks at the 17 photo-against-render sheets and at the QA boards.
+- **Stop/go:** go if the owner calls at least 12 of 17 sheets "material reads right" apart from lightness. Fewer:
+  fix variants before step 2.
+
+### Step 2. Automatic selection and regions (`sc-4h` with `f4`)
+
+- **Work (4 days).** Family synonym table (Turkish and English); region features; variant pick; the plain-or-textured
+  rule of §3.3; the two-region spread case; gates `family:` and `region:` (once each, never near the round's end);
+  system prompt sentence.
+- **AI cost per run:** +0.003 to +0.06 USD (proposal C); likely net negative because swatch refusals stop.
+- **Offline gate:**
+  1. **Automatic pick against the by-eye pick** on the 17 builds with hand regions: same variant, or one the owner
+     accepts on the sheet, on ≥ 80 % of materials.
+  2. **Region robustness**: for each material, 5 jittered and 2 deliberately bad regions (floor, shadow, another part):
+     the guard refuses the bad ones; the tint colour stays within ΔE00 5 across the accepted ones on ≥ 85 % of
+     materials.
+  3. The four batch-1 runs that gave regions (M05, M09g, M18, M26) replayed with the agent's own regions.
+  4. Prompt bytes within the caps.
+- **Stop/go:** go to the paid smoke (§10, P0 and P1) when 1–4 pass. If gate 2 fails, step 6's mask regions move ahead
+  of the paid batch.
+
+### Step 3. Look and material check (`look` token for f4 versions, worker first)
+
+- **Work (3–4 days).** Exposure for f4 versions as the owner decides (D2); room reflection seen by glossy rays only
+  (FAST look's method) for metal, clearcoat and glass; a material-id pass; per-material chroma, hue, pattern and grain
+  checks, recorded as `INFO`. Viewer: room environment on `/embed` when the model carries metal, sheen, clearcoat or
+  transmission; transmission fallback on weak phones; USDZ fallbacks (glass to opacity, velvet to plain rough).
+- **AI cost per run:** 0. Render time: one extra cheap pass.
+- **Offline gate:** harness renders of six products including the approved sehpa and two near-white products (M20,
+  M24) at the candidate exposures; grey-card offsets measured per face direction; chrome and mirror on the board show
+  a reflection; earlier versions render byte-identical; three.js viewer checked in a real browser on desktop and on
+  one mid-range Android; a USDZ opened in Quick Look.
+- **Stop/go:** the owner signs the look on the harness sheet. Without a signature f4 may still ship, but the paid
+  batch then excludes near-white products from its colour criterion.
+
+### Step 4. Code-only checks V1 (`sc-5a`)
+
+- **Work (3–4 days).** §3.6.
+- **AI cost per run:** about 0; a line may cause one extra rebuild (0.04–0.13 USD) on the runs where it fires.
+- **Offline gate** on the 53 stored GLBs: flags M09's display and slot in b3 and not in b2; flags nothing on M35, M26
+  and the M49 bookcase; twin check silent on mirrored parts built by one call and firing on a seeded 15 mm asymmetry;
+  joint lines as in step 0's gate; M54's ring no longer a false alarm.
+- **Stop/go:** go as lines if there is at most 1 false line on the three clean products. Refusals are not part of
+  this plan.
+
+### Step 5. Closed-question review (`sc-5b`)
+
+- **Work (4 days).** §3.5; attribute measurement on the build (lean from slice centres, slit census, part counts,
+  ratios).
+- **AI cost per run:** review falls from 0.13–0.35 USD to about 0.03–0.06 (Sonnet) or 0.06–0.12 (Opus) (estimate from
+  B's token counts); one extra rebuild when a finding is accepted.
+- **Offline gate:** B's E7: one person answers the catalogue from the photos for the 17 products; the answers
+  contradict the final build on ≥ 60 % of the evaluator's major reading and construction defects, and "cannot tell"
+  stays under 30 %. The measured attributes agree with the person's answers on the three clean products.
+- **Stop/go:** paid measurement R (§10): the model's answers agree with the person's on ≥ 75 % of answered questions.
+  Below that, the old review stays (with step 0's reservation) and this step is dropped.
+
+### Step 6. Perception service v1 (`sc-5c`, new service `apps/gpu-perception`)
+
+- **Work (6–8 days).** Service on the `gpu-sf3d` pattern with a NOTICE file; SAM 2.1 only, prompted by a product box
+  that the Haiku precheck returns per photo; cut-off flag where the mask touches the border; quality numbers; product
+  crops as overviews, with the crop boxes stored as numbers so the prompt cache prefix never changes; the instance
+  line; mask-sourced colour regions.
+- **AI cost per run:** 0 new; fewer zooms (estimate −0.03 to −0.15 USD on long runs).
+- **Offline gate** (GPU on this server, no AI spend, hand boxes in place of the precheck box):
+  1. masks on all batch-1 photos against 20 hand outlines: median outline distance ≤ 1.5 % of product height; cut-off
+     photos (M20 front, M54 extra1) flagged; the M54 two-chair photo recorded as ambiguous;
+  2. mask regions against step 2's hand regions: tint colour within ΔE00 5 on ≥ 85 % of materials, and no region on
+     floor or background;
+  3. GPU memory beside a Blender render within the 12 GB card; CPU fallback time recorded.
+- **Stop/go:** go if 1 and 3 pass. Mask regions become the default source only if 2 beats the agent regions measured
+  in the paid batch P2.
+
+### Step 7. Curved-surface helpers (`p3`, `sc-5d`)
+
+- **Work.** Spike 3–4 days, then 6–8 days if it passes.
+  - Spike = A's E1 and E2 on the pinned forma binary: `wall` (open path with varying height, closed tub; lean −10° to
+    +25°; thickness 20–200; flat, round and rolled top; cut and rounded ends) and `pad` with a plan derived from a wall.
+  - Then M54, M32 and M20 written by hand with these helpers, built, and set beside batch 1 in clay.
+- **AI cost per run:** about equal to today (proposal A). No saving is claimed.
+- **Offline gate:** ≥ 95 % of the spike grid strict-clean and each refusal has a rule the helper can state; triangles
+  ≤ 50,000 on the three products; p1 and p2 hashes unchanged.
+- **Stop/go:** the owner prefers the hand-built clay of at least 2 of the 3 products over batch 1. If not, the
+  geometry track stops here and the reason is written down. If yes, the helpers ship and the paid arm P3 measures
+  whether agents use them.
+
+### Step 8. Form spec and compiler (`sc-6*`): decision point, not scheduled
+
+Started only if all three hold: step 7's owner gate passed; in P3 agents used `wall` or `pad` on at least half of the
+upholstered products; and the remaining geometry defects in P3 are of the kind a spec removes (lost on rewrite,
+unanswered lean, unmirrored arm), not misreadings. Scope then: A's steps 2 and 3 with features on flat hosts only,
+S1–S4, S8, S9. Estimate 20–30 days. Not inside the current budget.
+
+### Step 9. Cameras: research with a kill criterion
+
+- **Mobile (2–3 days, next release):** send focal length and the gravity vector with each in-app still (D7).
+- **Offline (3–4 days, only after step 6):** B's E2 on the three ARKit captures with true poses and on synthetic
+  renders of batch-1 GLBs: gravity + focal from metadata, yaw and position from the mask and the declared box.
+- **Kill criterion:** if the true error is over 60 mm or 5° on more than 30 % of photos, or the stated error
+  underestimates the true one, no outline or lean check against photos is built, and the review of step 5 stays the
+  only photo-anchored check.
+
+### Steps L1–L6. Full library and the Materials area
+
+Specified in §11.8 (work, days, dependencies, offline gates, stop/go). They start after step 1 (L1) and step 3 (L2
+onwards), cost no AI money, and run beside steps 4–7.
+
+### Calendar
+
+| Order | Step | Days | Running total |
+|---|---|---|---|
+| 1 | 0 hygiene | 3–4 | 4 |
+| 2 | 1 library core | 6–7 | 11 |
+| 3 | 2 selection | 4 | 15 |
+| 4 | 3 look, check, viewer | 3–4 | 19 |
+| 5 | 4 V1 checks | 3–4 | 23 |
+| 6 | 5 review | 4 | 27 |
+| 7 | 6 perception v1 | 6–8 | 35 |
+| 8 | 7 helpers (spike, then build) | 9–12 | 47 |
+
+Materials-area track (§11.8), second implementer, beside steps 4–7:
+
+| Order | Step | Days | Depends on |
+|---|---|---|---|
+| a | L1 full ingest (about 2,950 materials) | 5–6 + overnight runs | step 1's ingest tool and table |
+| b | L2 assignment per part, material-only version | 4–5 | steps 1–3 |
+| c | L3 web: picker on the model, Materials page, admin | 7–9 | L1, L2, step 3's viewer work |
+| d | L4 mobile: browse and change on the model | 4–5 | L3's API; a mobile release |
+| e | L5 Pro and professionals: library materials on room surfaces | 5–7 | L3; the catalogue editor's finish path |
+| f | L6 reviewed pool from 36 to a few hundred | 3–5, spread out | L1, L3's admin screen |
+| | **Track total** | **28–37** | |
+
+Steps 4 and 7's spike can run beside steps 1–3 if a second implementer is free; step 0 and step 1 can run in
+parallel. Nothing here reaches vendors by 25 December except, at best, step 0 and the step 1 sheets (D12).
+With one implementer the two tracks together are about 75–80 working days; with two, about 45.
+
+---
+
+## 5. What ships first, and why
+
+| Rank | Step | Owner-visible gain | AI cost | Days | Proof today |
+|---|---|---|---|---|---|
+| 1 | 1–3 materials | texture on every product; colour/material was ≤ 3 on 15 of 17 (mean 2.3 of 5) | ≈ 0 | 13–15 | spike on 6 builds |
+| 2 | 0 hygiene | review findings applied; cost down | negative | 3–4 | replays exist |
+| 3 | 4 V1 checks | buried recesses, unequal arms, regressions after review | ≈ 0 | 3–4 | none yet; cheap to get |
+| 4 | 5 review | structural misreadings named (one piece, lean, seat-to-arm) | negative | 4 | none; needs a paid measurement |
+| 5 | 6 masks | cleaner regions, fewer zooms, right instance | ≈ 0 | 6–8 | none; offline gate decides |
+| 6 | 7 helpers | rakes, C-curves, one-piece bodies | ≈ 0 | 9–12 | one hand-written shell |
+| — | L1–L4 Materials area | the vendor fixes a wrong material alone, in seconds, free; a wide catalogue to choose from | 0 | 20–25 | the spike's apply step; no UI yet |
+
+Which owner gap each step touches (expectation, to be measured in P2 and P3):
+
+| Owner's gap | Step 4 (V1) | Step 5 (review) | Step 7 (helpers) | Left open |
+|---|---|---|---|---|
+| texture missing | — | — | — | solved by steps 1–3 |
+| rakes and leans | — | asked and compared | `lean`, `wall` stations | angle read by eye |
+| C-curves built flat | — | asked | `wall` path, `pad` | plan curve without a top view |
+| one-piece bodies split | — | asked first | one `wall` | agent may still choose boxes |
+| mirrored arms not identical | caught | — | — | — |
+| seat corners not joined | slit census feeds the question | asked | `pad` inside a wall | — |
+| panels stepped | — | asked | wall stations; seams as normal map | deep seams |
+| appliance recesses missing or buried | buried: caught | missing: asked | — | host-relative features (step 8) |
+| fine details | — | counts asked | — | small low-contrast details |
+
+---
+
+## 6. Cost model per class
+
+Measured base, batch 1, from `ai_calls.csv`, grouped by the **owner's difficulty label** (not the classifier's tier):
+
+| Class | Products | Cost per run USD | Build model | Review (Opus) |
+|---|---|---|---|---|
+| SIMPLE | 6 | 0.37, 0.39, 0.40, 0.70, 0.77, 1.38 (median 0.55) | Sonnet; M19 escalated to Opus (+0.70) | 0.15–0.30 |
+| MODERATE, box-like | 4 (M14, M18, M28, M60) | 0.48, 0.52, 0.65, 0.74 | Sonnet; M28 escalated (+0.32) | 0.13–0.19 |
+| MODERATE, upholstered | 5 (M05, M09g, M24, M32, M47) | 1.69, 1.92, 2.04, 2.06, 2.32 | **Opus (classified COMPLEX)** | 0.18–0.35 |
+| COMPLEX | 2 (M20, M54) | 1.94, 1.95 | Opus | 0.26–0.27 |
+
+Where the money is (measured): output tokens 0.14–0.50 USD on Sonnet-built runs and 0.73–1.21 on Opus-built runs;
+all cache writes 0.16–0.42 and 0.59–0.90. 16 gaps longer than 5 minutes between calls of one conversation occurred in
+13 of the 17 runs; the rewrite premium is about 2.2 USD by my count (the evaluator says 2.9–3.0), 0.05–0.32 per run.
+
+Levers, each counted once:
+
+| Lever | Step | SIMPLE | MODERATE box | Upholstered (Opus build) | Basis |
+|---|---|---|---|---|---|
+| No idle gap over 5 minutes | 0 | −0.05 to −0.11 | −0.08 to −0.14 | −0.09 to −0.32 | measured premium |
+| Sonnet single-call review | 0, 5 | −0.08 to −0.20 | −0.07 to −0.12 | −0.10 to −0.20 (Opus kept, one call) | review cost measured; new cost estimate |
+| No escalation on remarks | 0 | −0.70 where it happened | −0.32 where it happened | — | measured |
+| Refusals in one answer, fewer failed builds | 0 | −0.02 to −0.08 | −0.03 to −0.10 | −0.05 to −0.20 | evaluator's estimate |
+| Library instead of swatches | 2 | −0.02 to +0.03 | same | −0.05 to +0.06 | proposal C |
+| V1 lines, extra rebuild when they fire | 4 | 0 to +0.08 | 0 to +0.08 | 0 to +0.13 | estimate |
+| Product crops, fewer zooms | 6 | −0.01 to −0.05 | −0.02 to −0.08 | −0.03 to −0.15 | proposal B, unmeasured |
+
+Expected cost after steps 0–6 (estimate, to be measured in P2):
+
+| Class | Target | Batch 1 | Expected | Verdict |
+|---|---|---|---|---|
+| SIMPLE | ≤ 0.30 | 0.37–1.38, median 0.55 | 0.25–0.50, median about 0.33 | about half inside the target; the median just above it |
+| MODERATE, box-like | ≤ 0.60 | 0.48–0.74 | 0.38–0.60 | inside |
+| MODERATE, upholstered | ≤ 0.60 | 1.69–2.32 | 1.2–1.8 | **missed by two to three times** |
+| COMPLEX | ≤ 1.20 | 1.94–1.95 | 1.3–1.6 | missed by 0.1–0.4 |
+
+What would close the gap on upholstered products, and why it is not promised:
+- a Sonnet build phase for the Opus tier (OC-29 E). OC-29's replay puts one armchair at 1.34 if the build stays on
+  Sonnet and 1.83 with the built rules. Still above 0.60, and quality on soft forms with Sonnet is unmeasured;
+- shorter thinking (medium effort): an assumption nothing measures offline;
+- A's form spec: 0.2–0.5 USD by A's own count.
+
+None of A, B or C changes this class's cost by more than about a quarter. This is decision D10.
+
+---
+
+## 7. Owner decisions needed
+
+Each with my recommendation.
+
+| # | Decision | Recommendation |
+|---|---|---|
+| D1 | **Finish name.** The brief called the library f3; f3 already exists (swatch guard). | Keep f3 as it is. The library is **f4**. No stored row changes meaning. The spec also records that f3 in production needs your go (f2 ran in batch 1 against your ruling); the same go covers f4 after its gates. |
+| D2 | **Render exposure.** Library renders are 7–22 L* lighter than the tinted colour; near-white products still look white. The spec's open item D2 (about −0.5 EV) darkens the approved sehpa look. | Approve a lower exposure **for f4 versions only**, chosen by you on one harness sheet (sehpa, two white products, three others, at three exposure values). Older versions keep today's look. |
+| D3 | **Reflections in the render and the viewer** for chrome, mirror, gloss and glass. | Approve the room reflection for f4 versions (render) and for `/embed` when the model needs it. Without it chrome and mirrors look flat or black. |
+| D4 | **Library size** (decided by you: all CC0 materials of both sources, about 2,950). Open part: what the AI may pick. | People browse everything that is visible. The AI picks only from materials an admin has reviewed (36 at first, growing). Otherwise a wrongly named or wrongly sized texture lands on vendors' models unseen. |
+| D5 | **Plain against textured.** C wants wood, fabric and stone always textured. | The photo decides: texture when the photo region shows one, a quiet variant when the name is specific, flat colour when both say plain. |
+| D6 | **GPU segmentation service** on the server (new container, SAM 2.1, Apache-2.0). | Yes, after materials (step 6), one model only. No depth, detector or multi-view model until an offline test shows a need. |
+| D7 | **Capture metadata in the app:** focal length and the gravity direction with each in-app photo (two numbers, not personal). AR poses later. | Yes, in the next mobile release. It is the only camera source that does not depend on the agent or on research. Library photos stay stripped. |
+| D8 | **Stored masks.** Masks are derived from vendor photos. | Do not store. Recompute and cache for the round; store only the crop boxes as numbers. |
+| D9 | **Marks gate of `sc-4f`** (first build refused once without a front camera). | Do not ship it. It costs a turn on every run for a camera that has never fitted. Marks stay optional. |
+| D10 | **Cost target for upholstered products.** They run on the Opus tier at 1.7–2.3 USD and are labelled MODERATE (target 0.60). | Price upholstered seating and beds as COMPLEX (≤ 1.20) and accept 1.2–1.8 for now; or allow a paid test of a Sonnet build phase on two of them (in §10's reserve). Not both targets and today's quality. |
+| D11 | **Model licences beyond SAM 2.1:** GeoCalib weights (CC-BY-4.0, attribution), VGGT commercial checkpoint (application form, terms unread). | Nothing to accept now. GeoCalib only if step 9 needs it. No VGGT application until then. |
+| D12 | **The 25 December date** for fidelity before launch. | It cannot be met for geometry. By 25 December: step 0 and the step 1 sheets for your eye. Materials in vendors' hands: about three working weeks. Please confirm the date moves or say what must be cut. |
+| D13 | **Paid plan** of §10: 60 USD in stages, 20 USD reserve. | Approve stage by stage; P0 and P1 (about 5 USD) first. |
+| D14 | **Form spec and compiler** (A): 20–30 days after the helpers. | Decide after step 7's clay comparison, with your own eye, not now. |
+| D15 | **Haiku precheck returns a product box** per photo (prompt change to an existing call). | Yes; it removes the need for a detector model. |
+| D16 | **Library upload to the bucket and the new database tables** (live writes). | Your go when step 1's QA boards are approved; test bucket and test database until then; a manual backup before the live migration, as the working agreement asks. |
+| D17 | **Who may open the Materials area** (§11.5). In the code today: roles `END_USER`, `VENDOR_USER`, `ADMIN`; user plans Free, Plus, Pro, Studio; vendor plans Free, Application, Satıcı Pro, Satıcı Business; a separate admin-approved professional profile. There is no "interior architect" role. | Vendors: every approved vendor on any plan except "application". Users: Pro and Studio (the existing `proTools` flag). Interior architects: users with an **approved professional profile**, even on a cheaper plan. This last point changes a rule the code states on purpose (the badge gives no paid tools), so it needs your yes. |
+| D18 | **Material-only changes are free.** A render still costs server time (about 30 s). | Free, no credits, with a daily limit per model (suggest 20 saved versions) to stop abuse. |
+| D19 | **Share with the catalogue's surface finishes** (paint, parquet, tile as vendor products) or keep separate. | Keep the tables separate (a system asset is not a priced vendor product) and share what is common: licence record fields, map format and size convention, one picker and one viewer material builder. A link from a surface product to a library material can come later. |
+| D20 | **Named colour systems** (RAL, NCS, Pantone) for the plain-colour families. | Do not use their names or tables (they are licensed). Offer a free colour picker and our own named palette. |
+| D21 | **Hidden materials** (terrain, asphalt, snow, signs…). | Ingest and keep them, hidden by default; an admin can show any of them. Skip only maps that are not materials at all (fingerprint and scratch overlays), with the reason logged. |
+| D22 | **Pulling about 2,950 assets from two free projects.** Poly Haven's terms allow commercial use and ask not to load the API; ambientCG states no terms and calls its API a hobbyist service. | Write to both before the run, pace the download over one or two nights, and sponsor each with a small monthly amount. It is courtesy and it protects the source we depend on. |
+
+---
+
+## 8. Risks
+
+| # | Risk | Why it is real | Mitigation |
+|---|---|---|---|
+| 1 | The agent's colour regions are as bad as its swatches were | C hit floor and shadow by hand; M47 teak moved 36 L* with one region | content guard, median, spread code; offline jitter gate; paid P0 before any full run; mask regions as the second source |
+| 2 | Automatic variant pick is wrong | never run; variants were chosen by eye | step 2 gate 1; small library keeps the choice coarse; the tint carries the colour |
+| 3 | Exposure stays undecided | it touches the approved sehpa look | f4-only look token; the decision is one sheet; P2 runs without the lightness criterion if needed |
+| 4 | f4 looks worse in the viewer than in the render | three.js path untested; `/embed` has no environment | step 3 includes a real browser and a phone check before any vendor sees f4 |
+| 5 | Library texture is "close but not it" | sparse marble veins, specific decors | photo-swatch route stays for clean close-ups; variants added from misses; report says which route was used |
+| 6 | Wrong family on painted or plain parts | names are loose | §3.3: measured contrast decides |
+| 7 | More lines, more turns, more cost | every line can cost a rebuild | at most 8 lines a build; lines only; cost per run tracked per step in P2 |
+| 8 | Closed-question review answers badly | same model family; showroom clutter | paid measurement R before it replaces the old review; "cannot tell" allowed; kill rule in step 5 |
+| 9 | Helpers exist and agents do not use them | happened with §5.0c | P3 measures use; step 8 only if used |
+| 10 | forma cannot carry `wall` | one hand-written success | spike with a grid and a pass bar before any product code |
+| 11 | No camera ever | all evidence so far | plan does not depend on one; D7 is the durable source |
+| 12 | GPU contention with Blender | one 12 GB card | one model, single-job lock, free-memory test, CPU fallback |
+| 13 | All tuning on the same 17 products | no held-out set used so far | P4 runs unseen products; thresholds stay lines until then |
+| 14 | Geometry gaps stay after 80 USD | the geometry track is gated, not promised | said here: the budget buys materials, checks, the review and a verdict on helpers; not the compiler |
+| 15 | Version sprawl (sc-4f…sc-5d, f1…f4, p1…p3) | each is a test matrix row | one flag per step; the version-matrix test; old versions byte-identical |
+| 16 | Licence drift | sites change terms | hash and date per asset; ingest refuses on a changed hash; NOTICE per model weight |
+| 17 | 2,950 materials nobody has looked at | names lie; ambientCG gives no size; some maps are not materials | two levels (ingested, reviewed); size marked "estimated" with a scale slider for the vendor; a 100-asset audit as L1's gate |
+| 18 | A vendor picks a material that misrepresents the product | free choice from a wide catalogue | the change is a new version that goes through the same accept step; the report records who chose what; admins can see it |
+| 19 | The Materials area and the catalogue's surface finishes grow into two libraries | two windows, two specs | D19; one shared picker and builder; the catalogue track's owner reviews L5's spec |
+| 20 | Library edits change existing models | a material is re-tagged, replaced or removed | models embed their textures at finish time and record the library version; a material in use can be hidden but never deleted |
+| 21 | Browse is slow or heavy on phones | thousands of thumbnails, three maps a preview | small thumbnails, paged lists, the 1K pack only on the detail view; measured on a mid-range Android in L4 |
+
+---
+
+## 9. Explicitly dropped
+
+From A:
+- the form spec, resolver and compiler **for now** (step 8 is a decision point, not a commitment);
+- evidence consistency check S7 and the `ev` readings;
+- reviewer by id from a spec-generated checklist;
+- mesh displacement for quilting and fine channels (a normal map from the library instead);
+- revisions by patch; a Blender geometry backend;
+- hand re-encoding of all 17 products (three instead).
+
+From B:
+- camera rungs C1 and C2 (multi-view and silhouette coherence), VGGT, LightGlue, COLMAP;
+- outline, interior-line, material-layout and depth checks against photos (V2a–V2e) until step 9 passes;
+- the detail ledger (V3) and the control pair;
+- "no paid review when gates agree";
+- refusals from any new check (B's step 5);
+- open-vocabulary detector, monocular depth model, BiRefNet, Grounding DINO;
+- a separate `measure` version without marks.
+
+From C:
+- the repo manifest file (a database table instead, §11.4);
+- generators for the hard rows (rustic oak bake, shaggy pile, calacatta) until a miss asks;
+- letting the AI pick from materials nobody has reviewed;
+- "never plain" by family name;
+- KTX2; the two-step variant pick with an image sheet;
+- pattern-frequency matching (needs a camera).
+
+From §5.0i and the evaluator's synthesis:
+- the `sc-4f` marks gate and single-photo PnP against the declared box (28–33 mm on the best case);
+- the blur gate (already shown not separable).
+
+---
+
+## 10. Paid validation inside 80 USD
+
+Rules for every stage:
+- pass criteria are fixed here, before the run;
+- runs on one model start at least 6 minutes apart, and no more than the worker can build without queueing
+  (OC-29 §9.1), so the cold-cache cost does not blur the comparison;
+- same evaluator rubric as batch 1 plus the owner's eye on photo-against-render sheets;
+- a stage that fails stops the plan until its cause is written down.
+
+| Stage | After step | What runs | Products | Runs | Budget USD |
+|---|---|---|---|---|---|
+| **P0** finish probe | 2 | one Sonnet call per product outside the pipeline: system sentence + overviews + the build's material list → family names and regions; then the offline f4 finish and render | all 17 | 17 | 1 |
+| **P1** smoke | 2 (3 if signed) | full runs, `sc-4h` + `f4` | M49 dresser (wood + gloss stone), M19 (walnut + brass), M60 (oak + fluted glass), M09g (fabric) | 4 | 5 |
+| **R** review measurement | 5 offline gate | the closed-question call on the final batch-1 builds, Sonnet | all 17 | 17 | 1.5 |
+| **P2** full batch | 0–5 | full runs, `sc-5b` + `f4` | the same 17 | 17 | 18 |
+| **P3** geometry arm | 7 | full runs, `sc-5d` + `p3` | the 7 upholstered (M05, M09g, M20, M24, M32, M47, M54) | 7 | 14 |
+| **P4** unseen | after P2 passes | full runs, the best configuration | 8 products not in batch 1, from the 40 + 20 set: 3 box-like, 3 upholstered, 1 glass or metal, 1 appliance | 8 | 10 |
+| | | | | **planned** | **49.5** |
+| Re-runs | | after a fix; optionally two upholstered runs with a Sonnet build phase (D10) | | | 10.5 |
+| Reserve | | not to be spent without a new decision | | | **20** |
+
+Budget estimates use batch 1's cost per product (20.32 USD for 17) less the measured savings of step 0; P3's per-run
+figure is batch 1's Opus-tier average (about 2 USD).
+
+Pass criteria:
+
+- **P0.** Family named and mapped for ≥ 90 % of visible materials. Regions accepted by the guard for ≥ 80 % of
+  materials on the first answer. On the rendered result: pattern present (contrast ≥ 0.03) on every material the photo
+  shows as textured; chroma within 6 C* of a hand reference on ≥ 80 %. If regions fail, mask regions (step 6) come
+  before P1.
+- **P1.** All four READY. No `MATERIAL_FLAT` on a textured material. Owner calls the material "right" on at least 3 of
+  4. Cost of each run not above its batch-1 cost + 0.06 USD. At most one extra `finish` turn per run from the new gates.
+- **R.** The model's answers match the person's on ≥ 75 % of answered questions; "cannot tell" under 30 %; at least 6
+  of the evaluator's 17 major reading-or-construction defects produce a line. Cost ≤ 0.06 USD per product.
+- **P2.**
+  - Colour/material: mean ≥ 3.5 (batch 1: 2.3) and no product at 1.
+  - Showable: ≥ 6 of 17 (batch 1: 1).
+  - Shape and proportions: mean not below batch 1 by more than 0.2 (no regression from new lines).
+  - Review: 0 reviews cut by the cap; 0 findings lost for lack of calls.
+  - V1: M09-type burial does not ship; at most 1 false line on the clean products.
+  - Cost: SIMPLE median ≤ 0.40; MODERATE box-like ≤ 0.60 each; no run dearer than its batch-1 run; batch total
+    ≤ 17 USD.
+- **P3.** `wall` or `pad` used on ≥ 4 of 7. `curves_soft_forms` mean up by ≥ 0.75 on the seven (batch 1: 2.3).
+  Owner prefers the new clay on ≥ 4 of 7. Cost per run not above batch 1's. Fewer than 4 preferred: step 8 is not
+  started.
+- **P4.** Colour/material mean ≥ 3.5 and showable share within 15 points of P2's on products the pipeline was never
+  tuned on. This is the only number that says the fixes are general.
+
+What 80 USD does not buy: a paid test of the form spec and compiler, a camera-based check, and the 40 + 20 set in
+full (OC-27 §10 puts that at 400–800 USD).
+
+---
+
+## 11. The material library at full scale and the Materials area
+
+### 11.1 What the owner decided
+
+- The AI picks library materials when it builds a model (finish f4).
+- A vendor changes a part's material on their own model from the library: a material-only revision, no AI cost.
+- Admins manage the library.
+- Users of the area: manufacturers and vendors, interior architects, and users on the Pro plan.
+- Everything CC0 in Poly Haven and ambientCG is ingested, with tags and filters; non-furniture assets are hidden by
+  default, not dropped.
+
+### 11.2 Scale (measured from the saved listings in `matlib/api/`)
+
+| Source | Assets | Real-world size given | Notes |
+|---|---|---|---|
+| Poly Haven textures | 877 | yes (mm, per asset) | 511 tagged outdoor, 131 terrain; 139 wood, 43 fabric, 25 metal, 6 leather |
+| ambientCG materials | 2,072 | mostly no (`dim` 0) | 95 categories. Wood 105, Metal 102, Fabric 91, Wood Floor 74, Planks 60, Leather 50, Marble 26, Plastic 25, Terrazzo 21, Wicker 19, Carpet 16, Onyx 15, Travertine 14, Granite 14; Tiles 164, Concrete 62; and Paving Stones 157, Bricks 132, Ground 128, Rock 67, Asphalt 46 |
+| **Total** | **2,949** | | plus our parametric families (colour × finish) |
+
+Estimate from the category counts: about 1,100–1,300 visible by default (furniture and interior surfaces), about
+1,500–1,700 hidden by default (terrain, ground, rock, paving, road, snow, bark, signs), about 60–120 skipped because
+they are not surface materials (ambientCG "Surface Imperfections", "Fingerprints", "Smear", "Scratches", "Footsteps"
+are overlay maps). L1 replaces this estimate with counts.
+
+Three levels per material:
+- **skipped**: not a material; listed in the ingest log with the reason, nothing stored;
+- **ingested**: stored with automatic metadata; visible or hidden; people may browse and choose it;
+- **reviewed**: an admin saw it on a QA board and confirmed class, size and grain angle; only these are `aiPickable`.
+
+Parametric families are not files: lacquer, melamine, paint, powder coat, plastic, glass, mirror and plain metals are
+a colour (free picker, or our own named palette) × a finish (matt, satin, gloss, brushed, frosted, smoked). They give
+an unlimited number of plain materials at no storage cost. No RAL, NCS or Pantone names (D20).
+
+### 11.3 Ingest pipeline (`apps/api/scripts/matlib-ingest.ts`, offline, resumable)
+
+1. **List** both APIs; refuse any host but the two; save the listing with its date.
+2. **Licence record per asset** (same field set as the existing `CatalogSourceTexture`: source, asset id, licence id,
+   licence URL, author, source URL, changes), plus the licence page's sha256 and fetch date and each downloaded file's
+   sha256. The run stops if a licence page's hash differs from the recorded one until a person has read it.
+3. **Download** the 2K set (colour, normal, roughness, metalness, opacity; displacement and AO kept as masters only),
+   two connections at most, paced.
+4. **Normalise**: OpenGL normal convention; roughness and metalness packed into one map; colour in sRGB; alpha kept
+   for masks; runtime pack at 1K for all three maps (JPEG; PNG for tiny generated normals); masters untouched.
+5. **Measure**: mean colour (Lab), contrast, anisotropy and grain angle (`swatch-grain.ts`), blob and vein density,
+   colour variety. From these: `tintMode` = gain (one dominant hue), two-point (veined stone), fixed (plaids, stripes,
+   multi-colour terrazzo, prints) or factor (plain).
+6. **Classify**: a mapping table from the sources' categories and tags to our class, family, tags (Turkish and
+   English names for class and family; source tags kept in English with a Turkish synonym table) and to
+   visible / hidden with a reason.
+7. **Size**: Poly Haven's dimensions as given; ambientCG's by a default per category (fabric 300 mm, wood 1,000 mm,
+   stone 1,500 mm …) and marked `scaleEstimated` until reviewed.
+8. **Dedup** (records are kept, duplicates are hidden and linked):
+   - exact: sha256 of the colour map;
+   - families inside ambientCG: its own variation links (for example Leather035A–D) become one group shown as swatches;
+   - near-duplicates across the two sources: a 64-bit perceptual hash of the 64 px colour map, same class, small
+     distance → `duplicateOf`; the one with a real size stays visible. Few are expected (different authors).
+9. **Thumbnails**: a flat tile at 256 px and a lit sphere at 512 px (one Blender batch, the spike's `board.ts`).
+10. **Write** rows and objects under a new library version; nothing is overwritten.
+
+Time (estimate): 15–30 GB to download (the 2K sets, which are the masters of §11.4) and about 2,950 × (3 s
+processing + 5 s sphere render): one or two overnight runs on the server, paced and identified by a User-Agent
+(§1.4). No AI call.
+
+### 11.4 Storage and cost at full scale (estimates; L1 measures them on the first 100 assets)
+
+| Item | Per material | Total for 2,949 |
+|---|---|---|
+| Masters (2K, as downloaded, 5–7 maps) | 5–10 MB | 15–30 GB |
+| Runtime pack (1K colour + normal + roughness/metal) | 0.3–1.2 MB (spike at 1K/512: 0.14–0.58 MB) | 1–3 GB |
+| Thumbnails (tile + sphere) | about 0.1 MB | 0.3 GB |
+| Database rows | about 2 KB | 6 MB |
+| **Object store total** | | **about 17–33 GB** |
+
+- Monthly cost: object storage of this size is well under 1 USD a month at the usual R2 price (about 0.015 USD per
+  GB-month, no egress fee; price from memory, to confirm on the account). One-time writes: about 35,000 objects, cents.
+- If masters are not kept in the live bucket (they are only needed to rebuild packs), the live bucket holds 1.5–3.5 GB
+  and the masters sit on the server disk with a backup. Recommended.
+- API server: a local cache directory with a size cap (2 GB), filled on first use, sha256-checked.
+- A model's GLB embeds its own tinted textures as today (+0.2 to +0.7 MB per product in the spike, cap 6 MB), so the
+  library's size does not change per-model size or load time, and later library edits never change a stored model.
+- Search: Postgres only (tag array index, trigram on names, ranges on Lab colour and contrast). No search service.
+
+### 11.5 Data model
+
+New tables (names are proposals for the spec):
+
+```
+LibraryMaterial
+  id, slug (unique), libraryVersion
+  source: POLYHAVEN | AMBIENTCG | GENERATED | PARAMETRIC      sourceAssetId, sourceUrl
+  licenceId ("CC0-1.0" | "OWN"), licenceUrl, licencePageSha256, licenceFetchedAt, authors, fileShas
+  class, family, nameTr, nameEn, tags[]
+  colourLab, contrast, anisotropy, features (json)             -- for search, "similar" and the AI pick
+  repeatWidthMm, repeatHeightMm, scaleEstimated, grainAngleDeg
+  tintMode: GAIN | TWO_POINT | FIXED | FACTOR                  params (roughness, metal, extensions, normal scale)
+  maps { colour, normal, mr, alpha } each { key, sha256, px }  masterKeys, thumbKey, sphereKey
+  level: INGESTED | REVIEWED      visible, hiddenReason       aiPickable
+  duplicateOfId, variationGroup    reviewedById, reviewedAt
+
+LibraryMaterialFavourite   userId, materialId                  -- like the existing Favorite for products
+
+PhotoModelVersionMaterial                                      -- the assignment per part on a model version
+  versionId, slot (the GLB material name), parts[] (node names; empty = every part of that slot)
+  source: LIBRARY | SWATCH | FLAT        libraryMaterialId?, libraryVersion
+  tint { mode, colour (linear), origin: MEASURED | PIN | REVISED | VENDOR }
+  scale (0.5–2), rotationDeg (0 | 90), params overrides
+  chosenBy: AI | VENDOR | ADMIN, chosenById?
+```
+
+The assignment is a table, not a JSON column, so "which models use this material" is one query; an admin needs it
+before hiding a material, and a material in use is never deleted.
+
+**A vendor's change makes a new version without AI.** `PhotoModelVersion` today has `origin` FIRST, CORRECTION,
+ANSWER or PHOTOS_ADDED, a `layer` (FRAME, PARTS, SURFACE), a unique `roundId` and a `parentVersionId` (checked in the
+schema). The change adds origin **`MATERIAL`** (layer SURFACE):
+
+1. The vendor opens a version, picks a part or a material slot, picks a library material, and optionally a colour,
+   a scale and a 90° turn. The viewer previews it at once from the 1K pack (client side, no server work).
+2. "Save" posts the changed assignments. The API copies the parent version's script, draft, frame and build report
+   unchanged, writes the new assignment rows, and runs the **finish only** (f4 apply on the parent's GLB: the slot's
+   textures are replaced, geometry bytes untouched). No conversation, no `ai_calls` row, no credits.
+3. The worker renders the six views as for any version (about 30 s); status RENDERING → READY.
+4. Accepting the new version is the existing accept flow, including the "replace" confirmation for a model that
+   already made an asset.
+
+To verify in the spec, not checked here: how a round id is minted without an agent round (`round-store.ts`), whether
+the parent's pre-finish geometry or its finished GLB is the better input, and the charge code path that must not fire.
+
+**Existing code this touches or sits beside:**
+
+| Existing | Where | Relation |
+|---|---|---|
+| Surface finishes as vendor products | `ProductSurfaceSpec` on `Product` kind `SURFACE` (targets floor/wall/ceiling, price unit, repeat size, colour/normal/roughness map URLs, paint hex); specs `docs/tasks/catalog/CV2-03*.md` | **Keep separate, share the lower layer** (D19). A library material has no vendor, price or moderation; a surface product has all three. Shared: the map triple and repeat convention, the licence record fields, the picker component, the viewer's material builder. A later optional `libraryMaterialId` on the surface spec lets a vendor list a real product with a library look. |
+| Licence record of imported textures | `CatalogSourceTexture` (source, assetId, licenceId, licenceUrl, author, sourceUrl, changes) | Same field names in `LibraryMaterial`, so one admin view and one audit cover both. |
+| Scene finishes | `MaterialRef` in `packages/scene-schema` already has `key` ("key into the platform material library"), `productId`, `variantId` and a free colour | L5 uses `key` with a library slug behind a new capability; old clients keep reading the fallback. Never priced, like the free colour. |
+| Hardcoded editor materials | `apps/web/src/editor/materials.ts` (per CV2-03 §1; not re-read here) | Replaced by library keys in L5, with the catalogue track's review. |
+| Photo-model versions and corrections | `PhotoModelVersion`, `PhotoModelCorrection`, `finish-thread.ts`, `agent-finish.ts` | New origin, new assignment table, a finish-only path. |
+| Entitlements | `entitlements.service.ts` (`proTools`), `professional.service.ts`, `admin-access.ts` | §11.6. |
+
+The catalogue track belongs to another window under the working agreement; L5's spec is reviewed there before any
+shared file is edited.
+
+### 11.6 Access: what exists and how the area maps onto it (checked in the schema and the API)
+
+What exists:
+- **Roles** (`Role`): `END_USER`, `VENDOR_USER`, `ADMIN`. Vendor members are `OWNER` or `MEMBER`.
+- **Admin roles** (`AdminRole`, areas in `admin/admin-access.ts`): `SUPER_ADMIN` (all), `MODERATOR` (moderation,
+  catalog, users, audit), `VENDOR_OPS` (vendors, catalog, audit), `CONTENT_EDITOR` (content, audit), `ANALYST` (all,
+  read only).
+- **User plans** (`billing/catalogue.ts`): Free, Plus, Pro, Studio. `proTools` is true for Pro and Studio only, and
+  `entitlements.service.ts` gives it only to customer accounts ("vendor and admin accounts never get END_USER Pro
+  tools").
+- **Vendor plans**: `vendor_free`, `vendor_application` (waiting for approval), Satıcı Pro, Satıcı Business.
+- **Professionals**: no role. An `END_USER` may hold a `ProfessionalProfile` (title: interior architect, interior
+  designer, architect, other) that an admin approves. The code says on purpose that the plan flag "never makes anyone
+  verified" and the badge gives no paid tools.
+
+Mapping (D17):
+
+| Who | Rule in code | Browse, search, favourites | Change material on a photo model | Use on room surfaces (L5) | Manage library |
+|---|---|---|---|---|---|
+| Manufacturer / vendor | `VENDOR_USER`, member of an approved vendor, plan not `vendor_application` | yes | yes, on the vendor's own models (existing tenancy guard) | — | no |
+| User on Pro or Studio | `END_USER` with `proTools` | yes | — | yes | no |
+| Interior architect | `END_USER` with an approved professional profile, any title | yes (needs D17) | — | yes (needs D17) | no |
+| Free and Plus users | `END_USER` without either | no (the area shows what the plan would add) | — | no; they keep today's finishes | no |
+| Admin | `SUPER_ADMIN`, `CONTENT_EDITOR` (a new `materials` area, or under `content`); `ANALYST` reads | yes | yes, through the admin photo-model view | — | yes |
+
+One new entitlement action (`materials.library`) in the existing `assert` switch, true for `proTools` or an approved
+profile; a separate role branch for vendors, because vendors never receive `proTools`.
+
+### 11.7 Browse and search UI
+
+One shared picker, used in three places: the Materials page, the "change material" panel on a photo-model version, and
+(L5) the editor's finish sheets.
+
+- **Filters**: class (wood, fabric, leather, stone, metal, glass, weave, laminate and lacquer, ceramic, concrete, rug,
+  other), family, colour (hue buckets and light/dark from the measured Lab), pattern strength (plain, quiet, strong),
+  finish (matt, satin, gloss, brushed), tintable or fixed, source, reviewed only, favourites, recently used.
+  Admins also: hidden, duplicates, size estimated, not reviewed.
+- **Search**: Turkish and English, over names, family synonyms (ceviz, meşe, kadife, mermer …) and tags.
+- **Grid**: flat-tile thumbnails, paged; a material's colour variations as small swatches on one card.
+- **Detail**: lit sphere, real-size preview on a 1 m panel, licence and source line, "similar materials" (nearest in
+  the measured feature space), colour tint (for tintable ones), scale slider, 0°/90° grain.
+- **On a model**: the part list of the version on the left (parts grouped by material slot), the picker on the right,
+  live preview in the 3D viewer, "Save as new version".
+- **Web**: Materials page for vendors and for Pro users; the panel inside the vendor's photo-model page
+  (`VendorPhotoModelPage.tsx`); admin list with bulk edit (visible, tags, size, reviewed, AI-pickable) and the ingest
+  log. **Mobile**: the same picker as a sheet in `apps/mobile/src/objectCapture` (model accept and revise) and, in L5,
+  in `apps/mobile/src/editor`; thumbnails only in lists, the 1K pack on the detail view.
+
+### 11.8 Steps
+
+**L1. Full ingest.** Flag: a new `MATERIAL_LIBRARY_VERSION`; rows are invisible to every client until it is
+switched. 5–6 days and overnight runs. Depends on step 1.
+- Offline gate: every source id is ingested or skipped with a reason (counts reconcile with the listings); 100 % of
+  rows carry the full licence record; an audit of 100 random materials by a person finds class and visible/hidden
+  right on ≥ 95; storage within §11.4; a second run changes nothing (resumable and idempotent).
+- Stop/go: go when the audit passes. Below 95, fix the mapping table and re-run; nothing is public until then.
+
+**L2. Assignment per part and the material-only version.** Flag: `PHOTO_MODEL_MATERIAL_EDIT` (off by default). 4–5
+days. Depends on steps 1–3.
+- Scope: versions of the DETAILED engine whose finish is f4. An older version is first re-finished to f4 as a
+  material-only version (the AI's or the vendor's choice per slot), which the vendor sees before saving. FAST-engine
+  models are out of scope until asked for.
+- To verify in the spec: whether a slot finished as a flat colour carries UVs; if not, the finish writes them (box
+  projection in mm) and the client preview needs the same projection, which is the main risk to L3's days.
+- Offline gate: applying the same assignment twice gives the same GLB bytes; geometry buffers of the new version are
+  byte-identical to the parent's; an integration test shows no AI call and no credit entry; a material-only version
+  can be the parent of a normal AI revision and the reverse; older API reads such a row without error.
+- Stop/go: go when all pass on the six spike products and on M35.
+
+**L3. Web: picker on the model, Materials page, admin.** Flag: the `materials.library` entitlement plus a web
+feature switch. 7–9 days. Depends on L1, L2 and step 3's viewer work.
+- Offline gate: end-to-end test (vendor changes fabric to velvet on a stored model → new READY version, same
+  geometry); access matrix of §11.6 tested for every row; the preview and the saved render agree by eye on the board
+  materials; list and search respond under 300 ms on the full catalogue.
+- Stop/go: owner tries it on three of the spike models.
+
+**L4. Mobile.** 4–5 days and a release. Depends on L3's API.
+- Flag: the same entitlement; the screen ships dark and is switched on per account first (`UserFeature`).
+- Offline gate: the picker and a material change on one mid-range Android and one iPhone; memory and frame rate
+  recorded.
+- Stop/go: go if the list scrolls smoothly and a change saves on both phones; otherwise mobile gets browse only and
+  the change stays on web.
+
+**L5. Pro and professionals: library materials on room surfaces.** 5–7 days. Depends on L3 and on the catalogue
+editor's finish path; spec reviewed with the catalogue track.
+- Flag: a new scene capability (in the style of `material-color-v1`), so old clients keep their fallback.
+- Offline gate: an old scene loads and saves unchanged; a scene with a library key renders on web and mobile and falls
+  back on an old client; never priced.
+- Stop/go: go only with the catalogue track's sign-off on the spec; without it L5 waits and L1–L4 are unaffected.
+
+**L6. Reviewed pool.** 3–5 days of admin review sessions, spread out. Depends on L1 and L3's admin screen.
+- Flag: `aiPickable` per material; nothing else changes.
+- Target: every family in the visible set has at least one reviewed variant; the 200 most used and most searched
+  materials are reviewed. The AI's pool grows only through this step.
+- Stop/go per session: the offline pack of step 2 (17 builds) is re-run with the larger pool; the pool is published
+  only if no material that read right before now reads wrong.
+
+AI cost of L1–L6: none. Paid validation: none needed; the material-only path is tested offline. P1 and P2 (§10)
+already measure the AI's use of the reviewed pool.
+
+---
+
+## 12. File index
+
+- Proposals and findings: `/home/ulas/work/oc27-tmp/arch/{A-representation,B-perception,C-materials}.md`,
+  `/home/ulas/work/oc27-tmp/arch/00-verified-findings.md`
+- Material spike: `/home/ulas/work/oc27-tmp/matlib/` (sheets in `sheets/`, licence pages in `licences/`,
+  numbers in `out/validate.json`)
+- Batch 1: `/home/ulas/work/oc27-tmp/batch1/` (`eval-result.json`, `<product>/ai_calls.csv`,
+  `<product>/evidence/builds/`). `summary.md`'s "joints unmet" and "marks given" columns are wrong; not used here.
+- Code read: `/home/ulas/work/object-capture/.claude/worktrees/oc27-step2b/apps/api/src/photo-model/`
+  (`swatch-tile.ts`, `agent-gates.ts`, `agent-checks.ts`, `agent-overlay.ts`, `agent-prompts.ts`),
+  `apps/worker/src/photo-model/render.py`, `apps/web/src/pages/ProductPreviewPage.tsx`
+- Specs: `docs/tasks/capture/OC-27-upholstered-fidelity-spec.md` §5.0–§5.0i, `OC-29-detailed-cost-spec.md` §7, §9
+- Source listings used for §11.2: `/home/ulas/work/oc27-tmp/matlib/api/ph-textures.json`, `acg-index.json`
+- Access and data model read: `apps/api/prisma/schema.prisma`, `apps/api/src/billing/catalogue.ts`,
+  `apps/api/src/entitlements/entitlements.service.ts`, `apps/api/src/admin/admin-access.ts`,
+  `packages/scene-schema/src/index.ts`, `docs/tasks/catalog/CV2-03-surface-products.md`
+- Owner summary in Turkish: `/home/ulas/work/oc27-tmp/arch/OZET-TR.md`
+
+## Owner decisions (2026-12-21)
+
+- No 25 December deadline: continue the normal work in the normal order.
+- D17 access: approved vendors on every plan except "application"; Pro and Studio users; users with an approved
+  professional profile (interior architects) even on a cheaper plan.
+- D10: upholstered seating and beds are priced as COMPLEX (≤ 1.20 USD); 1.2–1.8 USD is accepted for now.
+- All other recommendations in §7 are accepted as written: D1 f4, D4 AI pool admin-reviewed, D18 free material edits with
+  20 saved versions per model per day, D20 no RAL/NCS/Pantone, D22 write to and sponsor both sources, D8 masks not stored,
+  D13 paid plan stage by stage starting with P0 and P1. Visual choices (D2 exposure, D3 reflections) are made by the owner on
+  sample sheets. Live database and bucket writes (D16) still need a separate go with a backup first.
+- Source proposals (not in git): /home/ulas/work/oc27-tmp/arch/{A-representation,B-perception,C-materials}.md.
