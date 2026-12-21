@@ -23,6 +23,7 @@ import { AGENT_LEAN_REVIEWER_MODEL, AGENT_TIERS, isAgentTierName, reviewStructur
 import { jointChecks, jointParts, jointsUnmet, type JointResult } from '../../src/photo-model/agent-joints';
 import { pieceGroups } from '../../src/photo-model/agent-pieces';
 import { glbPartMeshes } from '../../src/photo-model/agent-thickness';
+import { sameModelFamily } from './oc29-replay';
 import type { StoredMessage } from '../../src/photo-model/agent-transcript';
 
 const json = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8'));
@@ -302,7 +303,7 @@ export function step0Replay(run: Step0Run, options: { lean: boolean } = { lean: 
   if (run.escalation?.trigger === 'REVIEW_DIFFERENCES' && !sc4fEscalates) {
     let first = true;
     for (const call of calls) {
-      if (call.role !== 'agent' || call.model === tier.model) continue;
+      if (call.role !== 'agent' || sameModelFamily(call.model, tier.model)) continue;
       if (first && call.read === 0) {
         const fresh = Math.min(call.write, 3000);
         call.read = call.write - fresh;
@@ -349,7 +350,7 @@ export function step0Replay(run: Step0Run, options: { lean: boolean } = { lean: 
   // S0.4 (rate): a SIMPLE or MODERATE round's review on Sonnet (no Opus re-review).
   if (options.lean && (run.tier === 'SIMPLE' || run.tier === 'MODERATE')) {
     // Only reviews before an escalation sc-4f keeps (an escalated round's review stays the tier's: code review).
-    const keptAt = run.escalation && sc4fEscalates ? calls.find((call) => call.role === 'agent' && call.model !== tier.model)?.index ?? Infinity : Infinity;
+    const keptAt = run.escalation && sc4fEscalates ? calls.find((call) => call.role === 'agent' && !sameModelFamily(call.model, tier.model))?.index ?? Infinity : Infinity;
     for (const call of calls) if (call.role === 'reviewer' && call.index < keptAt) call.model = AGENT_LEAN_REVIEWER_MODEL;
     notes.push('S0.4: the review on Sonnet at the recorded tokens (no Opus re-review).');
   }
