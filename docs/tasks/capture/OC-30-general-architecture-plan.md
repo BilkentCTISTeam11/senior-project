@@ -992,6 +992,26 @@ sc-4h rounds end, then the API; an older API reads f4 as f1 and does not know th
 - **Stop/go:** the owner signs the look on the harness sheet. Without a signature f4 may still ship, but the paid
   batch then excludes near-white products from its colour criterion.
 
+**Step 3 light candidates (2026-12-21, offline; D2 and D3 still open, nothing is a default).** Evidence (private) under
+`/home/ulas/work/oc27-tmp/step3/`: `sheets/`, `numbers.json`, `scripts/`.
+- *Cause: the sum of the lights.* Grey card (matte 20 % box in four product sizes; render over albedo, linear, 1.0 = the colour
+  survives), front / left / right / back / top: today 1.34 / 0.99 / 1.10 / 0.87 / 1.64. On the top: key 0.85, rim 0.33, fill 0.24,
+  world 0.20. The floor's bounce adds 0.25–0.34 to every side and nothing to the top. The view transform is `Standard` at exposure
+  0 and adds nothing; the size does not matter (the lights scale with the product).
+- *Candidates* (`render.py` `DETAILED_BALANCES`, token `light=<name>[+room]`, harness `--light`; the render job sends none):
+  B `mild` (all light × 0.76), C `strong` (× 0.62), D `balanced` (lower and weaker lights, world 0.4, floor albedo 0.7), which
+  measures 0.93 / 0.79 / 0.81 / 0.81 / 1.01.
+- *Render minus texture, L\*, the matte materials of six products* (M20, M24, M26, M49d, M54, M60; gloss is left out), as A / B / C / D: median +10.1 / +1.4 / −4.7 /
+  −2.5; median size of a region's gap 8.6 / 5.7 / 6.5 / 3.5; worst +29.2 / +22.2 / −21.6 / +15.9; darkest side −8.8 / −15.7 /
+  −21.6 / −13.5; pure white pixels 16.3 / 0.1 / 0.1 / 0.2 % (M20 alone 35 % under A).
+- *Recommendation: D, without the room.* Cost: flatter shading, near-white products read a little greyer, and dark gloss
+  tops are veiled more at a low angle (sehpa L* 50 → 59 at `front_left`; M49d's black marble +28 → +40 over its texture), though
+  darker from above (sehpa 62 → 52, marble +36 → +27).
+- *The room* helps chrome, mirror and glass but turns gloss tops white from behind (sehpa L* 100): limit it to metal and glass first.
+- *Identity:* image data byte-identical before and after on M60 for DETAILED, `light=top`, FAST, close-ups and masks (the PNG files
+  differ only in Blender's date and time fields), and with 8 or 16 threads.
+- *Left in step 3:* the owner's choice and the f4-only wiring, the viewer, the material check, the USDZ fallbacks.
+
 ### Step 4. Code-only checks V1 (`sc-5a`)
 
 - **Work (3–4 days).** §3.6.
