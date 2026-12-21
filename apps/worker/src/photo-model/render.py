@@ -48,7 +48,7 @@ if detailed_top:
 # OC-30 step 3: `light=<name>[+room]` with a name of `DETAILED_BALANCES` (read only together with `look=detailed`, and not
 # together with `light=top`: they share the last of the runner's eight arguments) lights the product so that a texture's
 # colour survives the render; `+room` adds a room that only reflected rays see (`light=today+room` changes nothing else).
-# Candidates for the owner's choice: the worker sends none of them.
+# Candidates for the owner's choice: the worker sends the one of `PHOTO_MODEL_F4_LIGHT`, none yet, for finish f4 only.
 balance_token = next((value for value in argv[6:] if detailed and not detailed_top and value.startswith('light=')), None)
 if balance_token is not None:
     argv = argv[:6] + [value for value in argv[6:] if value != balance_token]

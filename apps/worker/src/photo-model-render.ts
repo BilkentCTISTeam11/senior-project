@@ -49,10 +49,18 @@ export const PHOTO_MODEL_DETAILED_LOOK = 'look=detailed';
 export const PHOTO_MODEL_DETAILED_TOP_LIGHT = 'light=top';
 /**
  * OC-30 step 3: the candidate light balances of the DETAILED look (`render.py` `DETAILED_BALANCES`), for the owner's choice on
- * a sample sheet. The offline harness asks for one; the render job never does, so a version renders as before.
+ * a sample sheet. The offline harness asks for one; the render job only what `PHOTO_MODEL_F4_LIGHT` says, which is none yet.
  */
 export const PHOTO_MODEL_LIGHT_CANDIDATES = ['today', 'mild', 'strong', 'balanced'] as const;
 export type PhotoModelLightCandidate = `${(typeof PHOTO_MODEL_LIGHT_CANDIDATES)[number]}${'' | '+room'}`;
+/**
+ * The light of a DETAILED version finished with `f4`: THE OWNER'S CHOICE IS THIS ONE LINE (for example `'balanced'`). Null: today's look, with
+ * the arguments of every other version. No other finish reads it.
+ */
+export const PHOTO_MODEL_F4_LIGHT: PhotoModelLightCandidate | null = null;
+/** The light a version is rendered with: its engine and `build_report.finish.version`, both as stored. Anything but DETAILED with `f4`: none. */
+export const photoModelLightOf = (engine: unknown, finish: unknown, f4Light: PhotoModelLightCandidate | null = PHOTO_MODEL_F4_LIGHT): PhotoModelLightCandidate | undefined =>
+  (engine === 'DETAILED' && finish === 'f4' ? f4Light ?? undefined : undefined);
 
 /** The outputs of a render job, in the order of `VIEW_NAMES`; the first is the one Blender is given as its destination. */
 export const PHOTO_MODEL_RENDER_OUTPUTS: BlenderOutput[] = VIEW_NAMES.map((view) => `${view}.png` as const);
@@ -64,7 +72,7 @@ const finitePositive = (value: number) => Number.isFinite(value) && value > 0;
  * `blenderWorkspace` throws: `ConversionError` `BLENDER_UNAVAILABLE` when Blender is off, `BlenderInfrastructureError`
  * for plumbing, a plain error for Blender's own verdict (a failed script, the time limit, an output that is missing,
  * too large or not 768 x 768). `photoModelRenderFailure` turns those into the job's failure code.
- * `light` (OC-30 step 3, the harness only) asks for a candidate balance of a DETAILED version in place of the top light.
+ * `light` (OC-30 step 3: the harness, or `photoModelLightOf`) asks for a candidate balance of a DETAILED version in place of the top light.
  */
 export async function renderPhotoModelViews(glb: Buffer, size: BlueprintSize, signal?: AbortSignal, engine: PhotoModelRenderEngine = 'FAST', light?: PhotoModelLightCandidate): Promise<Record<ViewName, Buffer>> {
   if (![size.width, size.depth, size.height].every(finitePositive)) throw new Error('A photo-model render needs a positive declared size');
