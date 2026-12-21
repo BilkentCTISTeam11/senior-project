@@ -986,6 +986,26 @@ export const SC4F_TEXT = {
 } as const;
 
 /**
+ * OC-30 step 4 (`sc-5a`, §3.6): the code-only checks V1 in a build's result, pinned in `AT_SC5A`. Product-neutral, lines only:
+ * nothing here holds finish. `SC4F_TEXT` and every older line set stay as they are.
+ */
+export const SC5A_TEXT = {
+  under: (part: string, over: string, depthMm: number, view: string): string => `${part}: hidden, ${mm(depthMm)} mm under ${over}'s surface (seen from the ${view}): `
+    + `no side of the model shows it. If the photos show it, build its face at least 1 mm out of ${over}'s, or cut a recess for it; if they do not, remove it`,
+  inside: (part: string, over: string): string => `${part}: hidden inside ${over}: no side of the model shows it. If the photos show it, build it out of ${over}'s `
+    + 'surface (or in a recess cut into it); if they do not, remove it',
+  became: (part: string, lastSeen: number): string => `${part}: hidden: no side of the model shows it, though build ${lastSeen} did. If the photos show it, build it where it shows`,
+  twins: (a: string, b: string, worstMm: number, at: string, toleranceMm: number): string => `${a} and ${b}: mirror twins that differ by up to ${mm(worstMm)} mm `
+    + `(at ${at} on ${a}; ${mm(toleranceMm)} mm allowed). If the photos show them alike, build one and mirror it (x to -x) for the other`,
+  offCentre: (xMm: number): string => `The model's box is centred at x = ${mm(xMm)} mm, not 0: mirror twins were not compared. Centre the model on x = 0`,
+  drift: (build: number, parts: { removed: string; hidden: string }): string => `Since the review (build ${build}), not asked by it: `
+    + [parts.removed && `removed ${parts.removed}`, parts.hidden && `hidden now ${parts.hidden}`].filter((each) => each).join('; ')
+    + '. If the photos show them, bring them back',
+  header: (dropped: number): string => `Checks of the build itself (code, no photo; lines only, finish is not held by them)${dropped > 0 ? `, ${dropped} more not shown` : ''}:`,
+  unread: 'The build could not be read for these checks: nothing was checked.',
+} as const;
+
+/**
  * OC-29 (`sc-4c`, spec OC-29 §3): the loop's lines of the cost rules (pinned in `AT_SC4C`), product-neutral. `SC4C_TEXT` and
  * every older line set stay as they are.
  */

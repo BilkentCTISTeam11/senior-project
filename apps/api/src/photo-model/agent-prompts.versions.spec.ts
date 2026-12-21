@@ -5,6 +5,7 @@ import { SWATCH_MIN_REPEAT_MM } from './agent-finish';
 import {
   AGENT_PRELUDE, PRELUDE_SIGNATURE_MAX_BYTES, agentOpeningText, agentSystemPrompt, agentTools, checksNowText, GATE_TEXT, REVIEWER_MAX_TURNS_SC4C, reviewerTaskText, reviewerTools, reviewResultText, revisionOpeningTexts,
   SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, TEXT, zoomText,
+  SC5A_TEXT,
 } from './agent-prompts';
 import { MEASURE_SC4C_TEXT, MEASURE_SC4D_TEXT, MEASURE_SC4E_TEXT, reviewerZoomsNeeded } from './agent-gates';
 
@@ -664,5 +665,19 @@ describe('OC-30 step 0: the sc-4f tools and reviewer text', () => {
     expect(sha(text(true))).toBe(AT_SC4F.reviewer);
     expect(text(true)[0]).toContain('"kind":"structure|size|detail"');
     expect(text(false)[0]).not.toContain('kind');
+  });
+});
+
+/** OC-30 step 4: the sc-5a line texts (V1), product-neutral; sc-5a's tools and reviewer text are sc-4f's (the same flags). */
+const AT_SC5A = { text: 'aabc414de110091c505bee3299774422f64ea7233caa916b36f119ee019f6c94' };
+
+describe('OC-30 step 4: the sc-5a V1 texts', () => {
+  it('are pinned', () => {
+    const texts = [
+      SC5A_TEXT.header(0), SC5A_TEXT.header(2), SC5A_TEXT.unread, SC5A_TEXT.under('display', 'body', 0.5, 'front'), SC5A_TEXT.inside('core', 'body'), SC5A_TEXT.became('core', 2),
+      SC5A_TEXT.offCentre(30), SC5A_TEXT.twins('arm_left', 'arm_right', 15, '-400,0,300', 3.5), SC5A_TEXT.drift(2, { removed: 'rib', hidden: 'display' }),
+    ];
+    expect(sha(texts)).toBe(AT_SC5A.text);
+    expect(texts.join(' ')).not.toContain('Must be fixed');
   });
 });

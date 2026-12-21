@@ -100,10 +100,17 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E = 'sc-4e';
  * production (the plan's pairing). The joint refusals once planned as sc-4f are sc-4g.
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F = 'sc-4f';
+/**
+ * OC-30 step 4: `sc-5a` is `sc-4f` with the code-only checks V1 on every build of a first round (a part hidden inside another,
+ * mirror twins that differ, what changed since the reviewed build) and the joints' footprint and hidden-end rules. Lines only.
+ * API only; its tools, system prompt and reviewer texts are sc-4f's. f3 in production, as sc-4f. Its order (4.01) is above
+ * every `sc-4<letter>`: a later `sc-4g`/`sc-4h` gate applies to sc-5a rounds too.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A = 'sc-5a';
 /** The DETAILED prompt versions a deployment may enrol new runs with (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`). */
 export const PHOTO_MODEL_DETAILED_PROMPT_VERSIONS = [
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C,
-  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A,
 ] as const;
 export type PhotoModelDetailedPromptVersion = (typeof PHOTO_MODEL_DETAILED_PROMPT_VERSIONS)[number];
 /**

@@ -535,8 +535,9 @@ export const envSchema = z.object({
    * OC-27 §5.0c: `sc-4c` is `sc-4b` with each part's shape in `measure` and the per-part form lines; f2 in production too.
    * OC-27 §5.0g: `sc-4d` is `sc-4c` with the declared joints and their probes (API only); f2 in production too.
    * OC-27 §5.0h: `sc-4e` is `sc-4d` with the front photo's marks and the build's outline over it (API only); f2 in production too.
+   * OC-30 step 4: `sc-5a` is `sc-4f` with the code-only checks V1 (lines only, API only); f3 in production, as sc-4f.
    */
-  PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(['sc-3', 'sc-4a', 'sc-4b', 'sc-4c', 'sc-4d', 'sc-4e', 'sc-4f']).default('sc-3'),
+  PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(['sc-3', 'sc-4a', 'sc-4b', 'sc-4c', 'sc-4d', 'sc-4e', 'sc-4f', 'sc-5a']).default('sc-3'),
   /**
    * OC-27 D1 (owner 2026-12-20, spec §4.4): true lets a COMPLEX round's calls write up to 20 000 output tokens in 300 s
    * (16 000 and 240 s when false, the default). Recorded per round at PREPARE. A call whose larger worst case would cross a
@@ -736,6 +737,10 @@ export const envSchema = z.object({
   // OC-27 §5.0i, OC-30 step 0: production pairs sc-4f with f3's swatch content guard (the plan's pairing; the next batch runs both).
   if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-4f' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3') {
     ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-4f needs PHOTO_MODEL_FINISH_VERSION=f3 when NODE_ENV=production (the two are released together)' });
+  }
+  // OC-30 step 4: sc-5a is sc-4f with the V1 checks, so it keeps sc-4f's pairing with f3.
+  if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-5a' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3') {
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-5a needs PHOTO_MODEL_FINISH_VERSION=f3 when NODE_ENV=production (sc-4f\'s pairing)' });
   }
   if (env.PRODUCT_CAPTURE_AI_TEST_ENABLED && !env.OC12_LEDGER?.trim()) {
     ctx.addIssue({ code: 'custom', path: ['OC12_LEDGER'], message: 'is required while PRODUCT_CAPTURE_AI_TEST_ENABLED is on (the one OC-12 experiment ledger)' });

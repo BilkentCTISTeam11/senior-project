@@ -26,6 +26,7 @@ import { jointLabel, jointsOfInput, jointsOfStored, type Joint } from './agent-j
 import { frontCameraOf, frontCameraOfStored, marksOfInput, marksOfStored, type FrontCamera, type MarkPoint } from './agent-marks';
 import type { PhotoFrameView } from './frame-photos';
 import { isFlatRow, isThicknessKind, isThicknessMethod, kindsForName, THICKNESS_KINDS, THICKNESS_RANGES, type ThicknessRow } from './agent-thickness';
+import { V1_SEEN_MAX, V1_SIGHT_MAX, type SightPart } from './agent-v1';
 
 const NAME = /^[\x20-\x7e]{1,64}$/;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -122,6 +123,14 @@ export interface GateState {
   draft?: MeasureTable;
   /** OC-27 D (§5.0h, `sc-4e`): the build whose result carried the agent's one outline over the front photo. */
   overlaid?: number;
+  /** OC-30 step 4 (`sc-5a`): the parts a build of this round showed, with the last build that showed each (V1 "became hidden"). */
+  seen?: { part: string; build: number }[];
+  /** OC-30 step 4 (`sc-5a`): the last build's parts (box, seen), kept for the review that may start on it. */
+  lastSight?: { build: number; parts: SightPart[] };
+  /** OC-30 step 4 (`sc-5a`): the reviewed build's parts, and the parts its review named once it ended (V1 drift). */
+  reviewed?: { build: number; parts: SightPart[]; named?: string[]; lined?: true };
+  /** OC-30 step 4 (`sc-5a`): the V1 "not read" line was said this round (once a round). */
+  v1UnreadSaid?: true;
 }
 
 export const emptyGates = (): GateState => ({ zooms: { n: 0, photos: [], parts: [] , after: 0 }, table: null, checkedBuild: null, claims: null, refusals: {}, bypassed: {}, splitHinted: false });
@@ -157,7 +166,27 @@ export function gateStateOf(value: unknown): GateState {
   const draft = isRecord(value.draft) ? tableOf(value.draft) : null;
   if (draft) state.draft = draft;
   if (int(value.overlaid, 1, 10_000)) state.overlaid = value.overlaid;
+  const seen = Array.isArray(value.seen) ? value.seen.flatMap((raw) => (isRecord(raw) && typeof raw.part === 'string' && NAME.test(raw.part) && int(raw.build, 1, 10_000)
+    ? [{ part: raw.part, build: raw.build }] : [])).slice(0, V1_SEEN_MAX) : [];
+  if (seen.length > 0) state.seen = seen;
+  const lastSight = isRecord(value.lastSight) ? sightOf(value.lastSight) : null;
+  if (lastSight) state.lastSight = lastSight;
+  const reviewed = isRecord(value.reviewed) ? sightOf(value.reviewed) : null;
+  if (reviewed && isRecord(value.reviewed)) {
+    const named = Array.isArray(value.reviewed.named) ? [...new Set(value.reviewed.named.filter((name): name is string => typeof name === 'string' && NAME.test(name)))].slice(0, 64) : null;
+    state.reviewed = { ...reviewed, ...(named ? { named } : {}), ...(value.reviewed.lined === true ? { lined: true as const } : {}) };
+  }
+  if (value.v1UnreadSaid === true) state.v1UnreadSaid = true;
   return state;
+}
+
+/** OC-30 step 4 (`sc-5a`): a stored build sight read back (`V1_SIGHT_MAX` parts at most); null when it does not read. */
+function sightOf(value: Record<string, unknown>): { build: number; parts: SightPart[] } | null {
+  if (!int(value.build, 1, 10_000) || !Array.isArray(value.parts) || value.parts.length > V1_SIGHT_MAX) return null;
+  const vec = (raw: unknown): raw is [number, number, number] => Array.isArray(raw) && raw.length === 3 && raw.every(finite);
+  const parts = value.parts.flatMap((raw) => (isRecord(raw) && typeof raw.name === 'string' && NAME.test(raw.name) && vec(raw.min) && vec(raw.max) && typeof raw.seen === 'boolean'
+    ? [{ name: raw.name, min: raw.min, max: raw.max, seen: raw.seen, ...(raw.hidden === true ? { hidden: true } : raw.hidden === false ? { hidden: false } : {}) }] : []));
+  return parts.length === value.parts.length ? { build: value.build, parts } : null;
 }
 
 function rowOf(raw: Record<string, unknown>): MeasureRow {

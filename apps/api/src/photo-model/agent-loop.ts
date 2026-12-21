@@ -75,9 +75,12 @@ import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinish
 import { buildPhaseSeed, conversationZooms, seedZooms } from './agent-lean';
 import { COLOUR_REGION_MAX_SHARE, finishFromF2, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
 import {
-  AGENT_PRELUDE, AGENT_TOOL_NAMES, REVIEWER_MAX_TURNS_SC4C, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, SC4F_TEXT, TEXT,
+  AGENT_PRELUDE, AGENT_TOOL_NAMES, REVIEWER_MAX_TURNS_SC4C, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, SC4F_TEXT, SC5A_TEXT, TEXT,
 } from './agent-prompts';
 import { renderOverlay, type OverlayCamera } from './agent-overlay';
+import { twinRead } from './agent-twins';
+import { reviewNamedParts, v1Check, V1_SEEN_MAX, type V1Entry, type V1Result } from './agent-v1';
+import { glbTransparentParts, partVisibility } from './agent-visibility';
 import { frontCameraOf, type FrontCamera } from './agent-marks';
 import { photoFrameViewsOf } from './frame-photos';
 import { cleanSentence } from './correction';
@@ -93,7 +96,7 @@ import {
   detailedAiFailureEffect, mayAgentCall, notAnsweredByModel, PHOTO_MODEL_BUSY_RETRY_MS_SC4F, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_TRANSIENT_RETRY_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
 } from './run-state';
 import {
-  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_TICK_MS, promptVersionAtLeast,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_TICK_MS, promptVersionAtLeast,
 } from './runner-rules';
 import { waitMsOf, waitNonce, type ClaimedRun, type PhotoModelRunStore, type PhotoModelVersionFull, type WorkGuard } from './run-store';
 import {
@@ -200,6 +203,8 @@ interface BuildEntry {
    * met that finish does not refuse are JOINT_UNMET: the reviewer is asked about them and the API log names them.
    */
   joints?: JointResult[];
+  /** OC-30 step 4 (`sc-5a`): the code-only checks V1 on this build (names and counts; admin-only, lines only). */
+  v1?: V1Entry;
 }
 interface CheckState {
   j: number;
@@ -666,6 +671,26 @@ const reviewCapOf = (run: Pick<ClaimedRun, 'roundCalls'>, tier: Pick<AgentTier, 
   Math.min(AGENT_REVIEW_MAX_CALLS_SC4C, tier.callCap - run.roundCalls - AGENT_FINISH_NOW_CALLS - 1);
 /** OC-27 §5.0i and OC-30 step 0: the review's reserved calls, structural escalation, refused tries not counted, the joint fixes, the marks gate behind its switch. */
 const sc4f = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F);
+/** OC-30 step 4 (`sc-5a`): a new review replaces the reviewed build (its parts and the parts its review named). */
+const withoutReviewed = (gates: GateState): GateState => {
+  const { reviewed: _old, ...rest } = gates;
+  return rest;
+};
+/** OC-30 step 4 (`sc-5a`): a build log's stored V1 entry read back for the version report; null when it does not read. */
+function v1EntryOf(value: unknown): V1Entry | null {
+  if (!isRecord(value)) return null;
+  const names = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((name): name is string => typeof name === 'string' && name.length <= 140).slice(0, 64) : []);
+  const drift = isRecord(value.drift) && [value.drift.build, value.drift.removed, value.drift.hidden, value.drift.moved].every((n) => int(n, 0, 10_000)) ? {
+    build: value.drift.build as number, removed: value.drift.removed as number, hidden: value.drift.hidden as number, moved: value.drift.moved as number,
+  } : null;
+  const off = typeof value.offCentreMm === 'number' && Number.isFinite(value.offCentreMm) ? value.offCentreMm : null;
+  return {
+    hidden: names(value.hidden), others: int(value.others, 0, 10_000) ? value.others : 0, twins: names(value.twins), ...(drift ? { drift } : {}),
+    ...(off !== null ? { offCentreMm: off } : {}), ...(value.unread === true ? { unread: true as const } : {}),
+  };
+}
+/** OC-30 step 4: the code-only checks V1 and the joints' footprint and hidden-end rules (`sc-5a`). */
+const sc5a = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A);
 /** An overlay reference's camera ([yaw, pitch, roll, focal, x, y, z]) as the renderer takes it. */
 const overlayCameraOf = (cam: readonly number[], aspect: number): OverlayCamera => ({
   yawDeg: cam[0]!, pitchDeg: cam[1]!, rollDeg: cam[2]!, focal: cam[3]!, at: { x: cam[4]!, y: cam[5]!, z: cam[6]! }, aspect,
@@ -1925,6 +1950,23 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
                 if (unmet.length > 0) this.host.log.log(`Photo model: run ${run.id} build ${last.build}: JOINT_UNMET ${unmet.map((result) => `${jointLabel(result.joint)} ${result.missing ? 'missing' : `${result.worstMm} mm`}`).join('; ')}.`);
               } else extra.push(SC4D_TEXT.unreadable);
             }
+            // OC-30 step 4 (`sc-5a`, §3.6): the code-only checks V1 on every build of a first round (a part hidden inside another,
+            // mirror twins that differ, what changed since the review). Lines only: never must-fix, never part of `passed`.
+            if (sc5a(run) && !work.revision) {
+              const v1 = this.v1Of(run, last.build, glb, report, gates);
+              entry = { ...entry, v1: v1.entry };
+              if (v1.lines.length > 0) extra.push(`${SC5A_TEXT.header(v1.dropped)}\n- ${v1.lines.join('\n- ')}`);
+              // "Not read" once a round (architect review: not repeated on every build).
+              else if (v1.entry.unread && !gates.v1UnreadSaid) extra.push(SC5A_TEXT.unread);
+              const { lastSight: _stale, ...rest } = gates;
+              gates = {
+                ...rest, ...(v1.seen.size > 0 ? { seen: [...v1.seen.entries()].map(([part, build]) => ({ part, build })).slice(-V1_SEEN_MAX) } : {}), ...(v1.sight ? { lastSight: { build: last.build, parts: v1.sight } } : {}),
+                ...(v1.entry.unread ? { v1UnreadSaid: true as const } : {}), ...(v1.driftLined && rest.reviewed ? { reviewed: { ...rest.reviewed, lined: true } } : {}),
+              };
+              if (v1.lines.length > 0 || v1.entry.others > 0) {
+                this.host.log.log(`Photo model: run ${run.id} build ${last.build}: V1 ${v1.entry.hidden.length} hidden, ${v1.entry.twins.length} twin(s) differing, drift ${v1.entry.drift ? 'read' : 'none'}; ${v1.entry.others} other part(s) not visible from outside.`);
+              }
+            }
             // OC-27 D (§5.0h, `sc-4e`): the build's outline over the front photo, once a round (the first build after the front
             // camera), never with a wrong camera: no camera, no overlay (the measure answer said why).
             if (sc4e(run) && gates.table?.camera && gates.overlaid === undefined && !work.revision) {
@@ -2045,6 +2087,27 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   }
 
   /**
+   * OC-30 step 4 (`sc-5a`): V1 on a build (`agent-v1.ts`): its raw parts (pieces apart), the parts the round's earlier builds
+   * showed, the reviewed build's parts once its review ended. A GLB that cannot be read, or a fault, is "not read" (a log warning
+   * for the fault), never a failed run.
+   */
+  private v1Of(run: ClaimedRun, build: number, glb: Uint8Array | null, report: Pick<PhotoModelSculptReport, 'parts'>, gates: GateState): V1Result {
+    const seenBefore = new Map((gates.seen ?? []).map((entry) => [entry.part, entry.build] as const));
+    try {
+      const meshes = glb ? glbPartMeshes(glb) : null;
+      const groups = gates.table ? pieceGroups(report.parts, gates.table.parts.map((row) => row.part)) : [];
+      const reviewed = gates.reviewed?.named !== undefined ? { build: gates.reviewed.build, parts: gates.reviewed.parts, named: gates.reviewed.named, lined: gates.reviewed.lined === true } : null;
+      return v1Check(build, {
+        meshes, transparent: glbTransparentParts(glb), seenBefore, reviewed, partOf: new Map(groups.flatMap((group) => group.pieces.map((piece) => [piece, group.part] as const))),
+        same: sameLoosely, text: SC5A_TEXT,
+      }, partVisibility, twinRead);
+    } catch (error) {
+      this.host.log.warn(`Photo model: run ${run.id} build ${build}: the V1 checks could not be read (${error instanceof Error ? error.name : 'error'}).`);
+      return { lines: [], entry: { hidden: [], others: 0, twins: [], unread: true }, sight: null, seen: seenBefore, dropped: 0 };
+    }
+  }
+
+  /**
    * OC-27 §5.0g (`sc-4d`): the table's joints read on a build, its parts found as the shape read finds a row's (architect review:
    * the raw meshes, a part's pieces read piece by piece, a joined member's part, a loose name). A GLB that cannot be read, or a
    * fault, is null (one "not read" line, a log warning for the fault), never a failed run.
@@ -2058,7 +2121,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       const groups = pieceGroups(report.parts, table.parts.map((row) => row.part));
       const find = jointParts(raw, groups, kept, sameLoosely);
       // OC-30 step 0 (`sc-4f`, S0.6): batch 1's false alarms (a part between, a sloped body's far end, a name no part answers to).
-      return jointChecks(table.joints, find, sc4f(run) ? { sc4f: true, parts: find.all } : {});
+      // OC-30 step 4 (`sc-5a`): and the footprint and hidden-end rules.
+      return jointChecks(table.joints, find, sc4f(run) ? { sc4f: true, parts: find.all, ...(sc5a(run) ? { sc5a: true } : {}) } : {});
     } catch (error) {
       this.host.log.warn(`Photo model: run ${run.id} build ${build}: the joints could not be read (${error instanceof Error ? error.name : 'error'}).`);
       return null;
@@ -2201,7 +2265,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const written = await this.writeTranscript(run, claim, transcript, TRANSCRIPT_WORDS.start, null, j);
     if ('outcome' in written) return written.outcome;
     const next: DetailedWork = {
-      ...work, noToolTurns: 0, ...(gated ? { gates: { ...gates, checkedBuild: build.build } } : {}),
+      ...work, noToolTurns: 0, ...(gated ? { gates: { ...withoutReviewed(gates), checkedBuild: build.build, ...(sc5a(run) && !work.revision && gates.lastSight?.build === build.build ? { reviewed: { build: build.build, parts: gates.lastSight.parts } } : {}) } } : {}),
       check: {
         j, seq: 0, transcriptSha: written.sha256, after: written.after, toolUseId, calls: 0, ...(onPurpose ? { onPurpose } : {}),
         ...(sc4f(run) ? { maxCalls: Math.max(AGENT_REVIEW_MIN_CALLS_SC4F, reviewCapOf(run, agentTierOf(run, work) ?? AGENT_TIERS.COMPLEX)) } : {}), ...(parts ? { parts: parts.map((part) => part.name).slice(0, AGENT_MAX_PARTS) } : {}),
@@ -2384,7 +2448,12 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     }
     // OC-29 (lean): and how many are structural, when the answer says (`reviewStructural`; it does not today).
     // OC-30 step 0 (`sc-4f`, S0.3): the structural differences of the reviewed build (its parts), the only ones that escalate.
-    return this.endCheck(run, claim, work, tier, state, reviewResultText(state.j, cut(agentReviewCopy(cleaned), REVIEW_TEXT_MAX)), count,
+    // OC-30 step 4 (`sc-5a`): the parts the review named; V1's drift lists only changes it did not ask for.
+    // An answer that does not read names nothing known: no drift is said for it (architect review).
+    const reviewed = sc5a(run) ? work.gates?.reviewed : undefined;
+    const parts = reviewed ? reviewNamedParts(cleaned) : null;
+    const named = reviewed && parts ? { ...work, gates: { ...work.gates!, reviewed: { ...reviewed, named: parts } } } : work;
+    return this.endCheck(run, claim, named, tier, state, reviewResultText(state.j, cut(agentReviewCopy(cleaned), REVIEW_TEXT_MAX)), count,
       sc4f(run) ? reviewStructuralSc4f(cleaned, state.parts ?? []) : reviewStructural(cleaned));
   }
 
@@ -2555,6 +2624,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           } : null,
           // OC-30 step 0 (`sc-4f`, S0.7): the finished build's joint verdicts, from its own log entry (not the last line of the round).
           ...(sc4f(run) ? { jointsChosen: jointCounts(jointResultsOf(work.buildLog.find((entry) => entry.build === chosen.build.build && entry.tries === chosen.build.tries)?.joints)) } : {}),
+          // OC-30 step 4 (`sc-5a`): the finished build's V1 checks, from its own log entry (null: not read on it).
+          ...(sc5a(run) ? { v1Chosen: v1EntryOf(work.buildLog.find((entry) => entry.build === chosen.build.build && entry.tries === chosen.build.tries)?.v1) } : {}),
           // OC-21: the chosen build's plate-like parts as measured through the model, and the vendor's exact colours with what FINISH set.
           thickness: (partThicknesses(read.glb) ?? []).filter((part) => part.plate).map((part) => ({ part: part.part, mm: part.mm, axis: part.axis, method: part.method })),
           colours: (work.colours ?? []).map((demand) => ({ hex: demand.hex, part: demand.part, metal: demand.metal, source: demand.source })),

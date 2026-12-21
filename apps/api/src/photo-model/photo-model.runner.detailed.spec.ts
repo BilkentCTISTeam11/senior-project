@@ -20,7 +20,7 @@ import { AGENT_COMPLEX_LONG_CALL, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS
 import { emptyGates, gateStateOf, MEASURE_SC4C_TEXT, parseMeasureInput } from './agent-gates';
 import type { AgentFinishInput, AgentFinishReport } from './agent-finish';
 import type { NormaliseOutcome, ReferenceSource } from './swatch-tile';
-import { checksNowText, GATE_TEXT, LEAN_TEXT, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, TEXT } from './agent-prompts';
+import { checksNowText, GATE_TEXT, LEAN_TEXT, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, SC5A_TEXT, TEXT } from './agent-prompts';
 import { MARK_PHOTOS, tableMarks } from './__fixtures__/marks-fixtures';
 import { photoModelVersionScriptKey } from './storage-keys';
 import { hasScoreKey } from './run-state';
@@ -2966,6 +2966,66 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect((report.gates as { refusals: object }).refusals).not.toHaveProperty('measureBuild');
       expect(report.gates).toMatchObject({ bypassed: { measureBuild: 1 } });
       expect((report.builds as { passed: boolean }[]).map((entry) => entry.passed)).toEqual([false, true]);
+    });
+  });
+
+  describe('OC-30 step 4 (sc-5a): the code-only checks V1, lines only', () => {
+    // A panel 0.5 mm behind the front face of the box it belongs on (batch 1's M09 display): no side of the model shows it.
+    const glb = boxesGlb([
+      { name: 'top', material: 'walnut', boxes: [{ min: [-400, -150, 0], max: [400, 150, 500] }] },
+      { name: 'legs', material: 'steel', boxes: [{ min: [100, -149.5, 300], max: [300, -146.5, 400] }] },
+    ]);
+    const round = (built: ReturnType<typeof BUILD>) => [[...tenZooms()], [toolUse('measure', TABLE)], [built], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]];
+
+    it('a buried part is a line on the build, kept in the build log and the report; finish is never refused for it', async () => {
+      const built = BUILD();
+      const t = setup(round(built), { promptVersion: 'sc-5a' });
+      await driveGlb(t, glb, () => ['READY', 'FAILED'].includes(t.store.status));
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const text = resultText(t.ai.converseCalls[3]!, built.id);
+      expect(text).toContain(`${SC5A_TEXT.header(0)}\n- ${SC5A_TEXT.under('legs', 'top', 0.5, 'front')}`);
+      expect(text).not.toContain('Must be fixed before finish');
+      expect(t.ai.converseCalls).toHaveLength(7);
+      const report = t.store.versions[0]!.input.buildReport as { builds: { v1?: unknown }[]; v1Chosen?: unknown };
+      expect(report.builds[0]!.v1).toEqual({ hidden: ['legs'], others: 0, twins: [] });
+      expect(report.v1Chosen).toEqual({ hidden: ['legs'], others: 0, twins: [] });
+    });
+
+    it('what the next build removes since the review is one line, once; the review\'s named parts and the reviewed build persist', async () => {
+      const box = (name: string, min: [number, number, number], max: [number, number, number]): GlbPart => ({ name, material: 'walnut', boxes: [{ min, max }] });
+      const first = boxesGlb([box('top', [-400, -140, 0], [400, 150, 480]), box('legs', [-400, -150, 480], [400, 150, 500]), box('trim', [-400, -150, 200], [400, -140, 220])]);
+      const second = boxesGlb([box('top', [-400, -140, 0], [400, 150, 480]), box('legs', [-400, -150, 480], [400, 150, 500])]);
+      const one = BUILD(), two = BUILD(), three = BUILD();
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [one], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [two], [three], [toolUse('finish', FINISH3)]], { promptVersion: 'sc-5a' });
+      const glbs = [first, second, second];
+      let seen: ReturnType<typeof detailedWorkOf> = null;
+      for (let i = 0; i < 120 && !['READY', 'FAILED'].includes(t.store.status); i++) {
+        seen = detailedWorkOf(t.store.work) ?? seen;
+        if (t.store.status === 'WAITING_WORKER' && t.store.step === 'AGENT_BUILD' && !t.store.worker.done) { expect(await t.build({ glb: glbs.shift()! })).toBe(true); continue; }
+        if (t.store.status === 'WAITING_WORKER' && t.store.step === 'RENDER' && !t.store.worker.done) { expect(t.store.renderResult('READY')).toBe(true); continue; }
+        await t.tick();
+      }
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const texts = t.ai.converseCalls.map((call) => resultText(call));
+      const drift = SC5A_TEXT.drift(1, { removed: 'trim', hidden: '' });
+      expect(texts.filter((text) => text.includes(drift))).toHaveLength(1);
+      // The round's last state before FINISH (the work is cleared once READY).
+      const gates = seen!.gates!;
+      expect(gates.reviewed).toMatchObject({ build: 1, named: [], lined: true });
+      expect(gates.reviewed!.parts.map((part) => part.name)).toEqual(['top', 'legs', 'trim']);
+      const builds = (t.store.versions[0]!.input.buildReport as { builds: { v1?: { drift?: unknown } }[] }).builds;
+      expect(builds[1]!.v1!.drift).toEqual({ build: 1, removed: 1, hidden: 0, moved: 0 });
+    });
+
+    it('sc-4f with the same answers: no V1 line, no log entry, no report field', async () => {
+      const built = BUILD();
+      const t = setup(round(built), { promptVersion: 'sc-4f' });
+      await driveGlb(t, glb, () => ['READY', 'FAILED'].includes(t.store.status));
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(resultText(t.ai.converseCalls[3]!, built.id)).not.toContain(SC5A_TEXT.header(0));
+      const report = t.store.versions[0]!.input.buildReport as { builds: Record<string, unknown>[] } & Record<string, unknown>;
+      expect(report.builds[0]).not.toHaveProperty('v1');
+      expect(report).not.toHaveProperty('v1Chosen');
     });
   });
 
