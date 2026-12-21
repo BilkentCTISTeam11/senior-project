@@ -529,6 +529,58 @@ apply twice = same bytes as once; replace clears an f2 swatch's texture; extensi
 `dedup/flatten/prune` in a unit test; ladder order; ingest units (host allowlist incl. redirects, licence hash stop,
 zip name filter, tintMode rule, dedup hash, write guard refuses non-test DB/bucket/endpoint).
 
+**Architect review (2026-12-21) and what changed.** All seven MUST items and the SHOULD items are taken, as follows; they
+override S1–S11 where they differ.
+- A1 (versions): every literal site changes — `swatch-tile.ts` content guard (`finishFromF3`: f3 and f4), `agent-finish.ts`
+  (report version, the version passed to `swatchTextureOf`), `photo-model.runner.ts:301`, and `agent-loop.ts` at five
+  places (334, 460, 936, 1059, 2881) through one helper `laterFinishOf`. The "f4 without library = f3 bytes" test includes
+  a mixed swatch, so a lost content guard shows as a byte difference.
+- A2: the two-region rule is a new f4-only function (`libraryReference`); `combineColourRegions` is untouched.
+- A3: two-point has a per-row `veinPolarity` (`LIGHT`: median → 99.5th percentile; `DARK`: median → 0.5th percentile) and
+  the base keeps its own variation (base × Y / Y_median on the base side). Unit test for each polarity.
+- A4: idempotence is defined on the slot (`applyLibrarySlot` twice = once). Under f4 the pre-finish base colour, roughness
+  and metallic of each library slot are kept in the material's `extras.f4Base`, and a re-apply reads them. L2 applies to the
+  version's `build.glb`, never to the worker's `model.glb` (`normalizeGlb` re-centres it).
+- A5: the gate's contrast is read per face region (material mask ∩ one face direction from a normal pass, largest connected
+  component) and the f3 GLB of the same product goes through the same measurement as a negative control; the gate is valid
+  only if flat materials read < 0.03 there.
+- A6: the migration is additive but it is a live schema change the next deploy of this branch would apply (D16). It is
+  committed with that warning; the owner's go is needed before merge. It is applied by hand only through a guard script that
+  checks database name, host and port (`oc_test_oc27`, 127.0.0.1:5443) before `prisma migrate deploy`.
+- A7: no declared-colour fallback. Without a region the target is the row's default colour (`params.defaultLinear`),
+  recorded `NO_REGION` (§3.3).
+- A8 (pins): a pin's colour is the tint target; a split copy `<material>_<hex>` inherits its material's row and gets its own
+  tint; the row's roughness and metallic win except on a pinned or released metal, which keeps the pin and takes no library
+  material (`LIBRARY_PINNED_METAL`); library slots are excluded from the F0 clearcoat and the fabric specular lists.
+- A9 (frame): per part (node), from triangle second moments; when a part is both elongated and flat (a slat) the full frame
+  is used (long axis, normal, their cross product); eigenvector signs face the world axis they replace; the thresholds are
+  on variances (λ1 ≥ 2 λ2 is an extent ratio of about 1.41).
+- A10 (clip): γ is lowered first (to 0.35), then the target's luminance, recorded; clip-limited cases are exempt from the
+  mean = target test.
+- A11: γ is recorded as uncalibrated across scales (photo box against a 1K tile) and relies on its clamp.
+- A12 (replace): alphaMode `OPAQUE` (`MASK` only for a row with alpha), doubleSided kept, base alpha kept, emissive factor
+  black; only textures that no other property uses are disposed (no document-wide prune).
+- A13: each material is tinted once at 1024; the rungs only resize. Without library input the ladder is exactly
+  `TEXTURE_EDGES`. A test with eight library materials stays inside the finish thread's 30 s and 256 MB.
+- A14: the finish's caller gets a `LibraryResolver`; the offline path reads a file export (`library.json` rows + maps,
+  sha256-checked: `scripts/matlib-export.ts` writes it from the test database and bucket), so `oc27-refinish.ts` keeps "no
+  database, no storage". `MATERIAL_LIBRARY_VERSION` stays a CLI flag.
+- A15 (data model): stable `slug` (unique) plus `revision` (int) and `libraryVersion` (the release tag the revision belongs
+  to); `source`, `tintMode`, `level` are strings with TypeScript unions (as `PhotoModelVersion.origin`); `author` a string as
+  in `CatalogSourceTexture`; brushed brass and steel are two slugs with `derivedFrom` (the shared asset); a check constraint:
+  `ai_pickable` implies `level = 'REVIEWED'`; master paths relative to a masters root.
+- A16 (ingest safety): https only, at most 3 redirects each re-checked, a response size cap; zips listed (`unzip -Z1`) and
+  sized before extraction, only expected names, no `/` or `..`; licence pages hashed on their extracted text; the write
+  guard pins 127.0.0.1:5443 / `oc_test_oc27` and 127.0.0.1:9000 / `oc27-seed`.
+- A17 (load): step 1 reuses the spike's downloads in `matlib/raw/` (sha256 recorded; their resolution is recorded as the
+  master's) and fetches only the 8 missing assets from the CDN hosts (`dl.polyhaven.org` by its fixed path pattern,
+  `ambientcg.com/get`); no `api.polyhaven.com` call in step 1.
+- A18 (chroma target): the gate compares with the photo reference and reports the tint target beside it, with the reason when
+  they differ (clip limit, band clamp); two-point compares with the tinted texture's mean; render colours are read with
+  `measureColourRegion`'s band median; views combine by the median over views with ≥ 400 px.
+- Nits taken: the report records `rotationDeg` and the target's origin; the size and extension check also runs on the mobile
+  derivative; the roughness map is rescaled to the class mean at ingest, `roughnessFactor` 1 with a map.
+
 ### Step 2. Automatic selection and regions (`sc-4h` with `f4`)
 
 - **Work (4 days).** Family synonym table (Turkish and English); region features; variant pick; the plain-or-textured
