@@ -20,7 +20,8 @@ import { AGENT_COMPLEX_LONG_CALL, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS
 import { emptyGates, gateStateOf, MEASURE_SC4C_TEXT, parseMeasureInput } from './agent-gates';
 import type { AgentFinishInput, AgentFinishReport } from './agent-finish';
 import type { NormaliseOutcome, ReferenceSource } from './swatch-tile';
-import { checksNowText, GATE_TEXT, LEAN_TEXT, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, TEXT } from './agent-prompts';
+import { checksNowText, GATE_TEXT, LEAN_TEXT, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, TEXT } from './agent-prompts';
+import { MARK_PHOTOS, tableMarks } from './__fixtures__/marks-fixtures';
 import { photoModelVersionScriptKey } from './storage-keys';
 import { hasScoreKey } from './run-state';
 import type { PhotoModelRunStore } from './run-store';
@@ -2992,6 +2993,67 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect((t.store.versions[0]!.input.buildReport as { measurements: Record<string, unknown> }).measurements).not.toHaveProperty('joints');
       expect(resultText(t.ai.converseCalls[3]!, built.id)).not.toContain('Joints of your table');
       expect((t.store.versions[0]!.input.buildReport as { builds: Record<string, unknown>[] }).builds[0]).not.toHaveProperty('joints');
+    });
+  });
+
+  describe('OC-27 D (§5.0h, sc-4e): the build\'s outline over the front photo', () => {
+    const glb = boxesGlb([
+      { name: 'top', material: 'walnut', boxes: [{ min: [-400, -150, 400], max: [400, 150, 500] }] },
+      { name: 'legs', material: 'walnut', boxes: [{ min: [-400, -150, 0], max: [-360, -110, 400] }, { min: [360, -150, 0], max: [400, -110, 400] }, { min: [-400, 110, 0], max: [-360, 150, 400] }, { min: [360, 110, 0], max: [400, 150, 400] }] },
+    ]);
+    const MARKED = { ...TABLE, marks: tableMarks({ W: 800, D: 300, H: 500 }).marks };
+    const round = (first: ReturnType<typeof BUILD>, second: ReturnType<typeof BUILD>, table: Record<string, unknown> = MARKED): ConverseStep[] => [[...tenZooms()], [toolUse('measure', table)], [first], [second], [toolUse('check')],
+      [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]];
+    /** The images of one tool result, as sent (base64 data). */
+    const resultImages = (request: AiConverseRequest, id: unknown): string[] => ((request.messages.flatMap((message) => message.content as unknown as Block[]).find((block: Block) => block.type === 'tool_result' && block.tool_use_id === id)?.content ?? []) as Block[])
+      .filter((part: Block) => part.type === 'image').map((part: Block) => part.data as string);
+    async function bigPhotos(t: ReturnType<typeof setup>): Promise<void> {
+      t.world.frames = await Promise.all(MARK_PHOTOS.map((size, i) => sharp({ create: { width: size.width, height: size.height, channels: 3, background: ['#e9e4da', '#b0a090', '#404040'][i]! } }).jpeg().toBuffer()));
+      t.world.sizes = MARK_PHOTOS;
+    }
+
+    it('measure fits the front camera; the first build gets the outline once, the second none; the reviewer gets it with the camera\'s error; READY', async () => {
+      const [first, second] = [BUILD(), BUILD()];
+      const t = setup(round(first, second), { promptVersion: 'sc-4e' });
+      await bigPhotos(t);
+      await driveGlb(t, glb, () => ['READY', 'FAILED'].includes(t.store.status));
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const measure = t.ai.converseCalls[0]!.tools.find((tool) => tool.name === 'measure')!;
+      expect(measure.input_schema.properties).toHaveProperty('marks');
+      const accepted = t.ai.converseCalls.map((call) => resultText(call)).find((text) => text.includes('Front camera (photo 0): fitted from'));
+      const fitted = /Front camera \(photo 0\): fitted from (\d+) marks, ([\d.]+) mm off them/.exec(accepted ?? '');
+      expect(fitted).not.toBeNull();
+      const camera = { rmsMm: Number(fitted![2]) };
+      expect(camera.rmsMm).toBeLessThanOrEqual(15);
+      // The first build's result: three previews and the outline (an image and its line); the second build's: previews only.
+      const afterFirst = t.ai.converseCalls[3]!;
+      expect(resultImages(afterFirst, first.id)).toHaveLength(4);
+      expect(resultText(afterFirst, first.id)).toContain(SC4E_TEXT.agent(0, camera.rmsMm));
+      const afterSecond = t.ai.converseCalls[4]!;
+      expect(resultImages(afterSecond, second.id)).toHaveLength(3);
+      expect(resultText(afterSecond, second.id)).not.toContain('outline');
+      // A later call re-draws the first build's outline to the same bytes.
+      expect(resultImages(afterSecond, first.id)[3]).toBe(resultImages(afterFirst, first.id)[3]);
+      const review = t.ai.converseCalls.find((call) => call.feature === 'capture-review')!;
+      const opening = blocks(review, 0);
+      const at = opening.findIndex((block: Block) => block.type === 'text' && block.text === SC4E_TEXT.reviewer(0, camera.rmsMm));
+      expect(at).toBeGreaterThan(0);
+      expect(opening[at + 1]).toMatchObject({ type: 'image', mediaType: 'image/jpeg' });
+    });
+
+    it('without marks, or with sc-4d: no outline and no marks field (sc-4d byte for byte as before)', async () => {
+      for (const [version, table] of [['sc-4e', TABLE], ['sc-4d', MARKED]] as const) {
+        const [first, second] = [BUILD(), BUILD()];
+        const t = setup(round(first, second, table), { promptVersion: version });
+        await bigPhotos(t);
+        await driveGlb(t, glb, () => ['READY', 'FAILED'].includes(t.store.status));
+        expect(t.store).toMatchObject({ status: 'READY' });
+        expect(resultImages(t.ai.converseCalls[3]!, first.id)).toHaveLength(3);
+        const review = t.ai.converseCalls.find((call) => call.feature === 'capture-review')!;
+        expect(blocks(review, 0).some((block: Block) => block.type === 'text' && /outline over photo/.test(block.text as string))).toBe(false);
+        if (version === 'sc-4d') expect(t.ai.converseCalls[0]!.tools.find((tool) => tool.name === 'measure')!.input_schema.properties).not.toHaveProperty('marks');
+        else expect(t.ai.converseCalls.map((call) => resultText(call)).some((text) => text.includes('No marks yet'))).toBe(true);
+      }
     });
   });
 

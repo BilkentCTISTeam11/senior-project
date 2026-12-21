@@ -25,8 +25,8 @@ export type MailAudience = 'web' | 'partner' | 'admin';
 /** One worker per spare CPU, at most 2: the solver is the only heavy work, and the API process itself needs a core. */
 export const defaultSolverWorkers = (cpus: number = availableParallelism()): number => Math.max(1, Math.min(2, cpus - 1));
 
-/** OC-27: the DETAILED prompt version a deployment names (`sc-4a`, `sc-4b`, `sc-4c`, `sc-4d`); anything else is `sc-3` (the schema refuses other values). */
-const detailedPromptVersionOf = (value: unknown): 'sc-3' | 'sc-4a' | 'sc-4b' | 'sc-4c' | 'sc-4d' => (value === 'sc-4a' || value === 'sc-4b' || value === 'sc-4c' || value === 'sc-4d' ? value : 'sc-3');
+/** OC-27: the DETAILED prompt version a deployment names (`sc-4a`, `sc-4b`, `sc-4c`, `sc-4d`, `sc-4e`); anything else is `sc-3` (the schema refuses other values). */
+const detailedPromptVersionOf = (value: unknown): 'sc-3' | 'sc-4a' | 'sc-4b' | 'sc-4c' | 'sc-4d' | 'sc-4e' => (value === 'sc-4a' || value === 'sc-4b' || value === 'sc-4c' || value === 'sc-4d' || value === 'sc-4e' ? value : 'sc-3');
 
 /** Typed façade over ConfigService; the only place raw env names appear. */
 @Injectable()
@@ -113,7 +113,7 @@ export class AppConfigService {
     /** OC-29 D and E (`PHOTO_MODEL_COST_MODE`): the cost rules a DETAILED `sc-4c` round is recorded with. Absent: `standard`. */
     costMode?: 'standard' | 'lean';
     /** OC-27 §4.2a (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`): the prompt version a new DETAILED run is enrolled with. Absent: `sc-3`. */
-    detailedPromptVersion?: 'sc-3' | 'sc-4a' | 'sc-4b' | 'sc-4c' | 'sc-4d';
+    detailedPromptVersion?: 'sc-3' | 'sc-4a' | 'sc-4b' | 'sc-4c' | 'sc-4d' | 'sc-4e';
   } {
     return {
       finishVersion: this.get('PHOTO_MODEL_FINISH_VERSION') === 'f2' ? 'f2' : 'f1',

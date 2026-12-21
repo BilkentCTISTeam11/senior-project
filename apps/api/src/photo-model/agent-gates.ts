@@ -23,6 +23,8 @@ import { mm } from './agent-prompts';
 import { mergeByKey, replaceByKey, resamplePoints, shapeOfInput, shapeOfStored, shapeText, SHAPE_DROPPED, storedPointsOf, type PartShape } from './agent-shape';
 import { isTaper, isWidthView, MAX_WIDTH_READINGS, taperRowErrors, widthReadingsOf, type Taper, type WidthReading } from './agent-taper';
 import { jointLabel, jointsOfInput, jointsOfStored, type Joint } from './agent-joints';
+import { frontCameraOf, frontCameraOfStored, marksOfInput, marksOfStored, type FrontCamera, type MarkPoint } from './agent-marks';
+import type { PhotoFrameView } from './frame-photos';
 import { isFlatRow, isThicknessKind, isThicknessMethod, kindsForName, THICKNESS_KINDS, type ThicknessRow } from './agent-thickness';
 
 const NAME = /^[\x20-\x7e]{1,64}$/;
@@ -90,6 +92,9 @@ export interface MeasureTable {
   thickness: ThicknessRow[];
   /** OC-27 §5.0g (`sc-4d`): the joints the agent declared, read on every build (`agent-joints.ts`); older tables have none. */
   joints?: Joint[];
+  /** OC-27 D (§5.0h, `sc-4e`): the points the agent marked, and the front photo's camera solved from them (absent: none fits). */
+  marks?: MarkPoint[];
+  camera?: FrontCamera;
 }
 
 export interface GateState {
@@ -112,6 +117,8 @@ export interface GateState {
    * it. An accepted table clears it.
    */
   draft?: MeasureTable;
+  /** OC-27 D (§5.0h, `sc-4e`): the build whose result carried the agent's one outline over the front photo. */
+  overlaid?: number;
 }
 
 export const emptyGates = (): GateState => ({ zooms: { n: 0, photos: [], parts: [] , after: 0 }, table: null, checkedBuild: null, claims: null, refusals: {}, bypassed: {}, splitHinted: false });
@@ -146,6 +153,7 @@ export function gateStateOf(value: unknown): GateState {
   if (symmetric.length > 0) state.symmetric = symmetric;
   const draft = isRecord(value.draft) ? tableOf(value.draft) : null;
   if (draft) state.draft = draft;
+  if (int(value.overlaid, 1, 10_000)) state.overlaid = value.overlaid;
   return state;
 }
 
@@ -179,7 +187,9 @@ function tableOf(value: Record<string, unknown>): MeasureTable | null {
     && finite(raw.thicknessMm) && int(raw.photo, 0, 63) && isThicknessMethod(raw.method)
     ? [{ part: raw.part, kind: raw.kind, thicknessMm: raw.thicknessMm, photo: raw.photo, method: raw.method } as ThicknessRow] : [])).slice(0, MEASURE_MAX_PARTS) : [];
   const joints = jointsOfStored(value.joints);
-  return parts.length > 0 ? { scales, parts, profiles, thickness, ...(joints.length > 0 ? { joints } : {}) } : null;
+  const marks = marksOfStored(value.marks);
+  const camera = marks.length > 0 ? frontCameraOfStored(value.camera) : null;
+  return parts.length > 0 ? { scales, parts, profiles, thickness, ...(joints.length > 0 ? { joints } : {}), ...(marks.length > 0 ? { marks } : {}), ...(camera ? { camera } : {}) } : null;
 }
 
 /**
@@ -305,6 +315,8 @@ export interface MeasureContext {
   draft?: MeasureTable | null;
   /** OC-27 §5.0g (`sc-4d`, with `shape`): read the table's `joints` (an update without them keeps the last table's). */
   joints?: boolean;
+  /** OC-27 D (§5.0h, `sc-4e`, with `joints`): read `marks` and solve the front camera; the set's frame-view photos (`photoFrameViewsOf`). */
+  marks?: { views: readonly PhotoFrameView[] };
 }
 const MEASURE_SCALE_TOLERANCE = 0.05;
 const MEASURE_MAX_PARTS = 64;
@@ -335,6 +347,17 @@ export const MEASURE_SC4D_TEXT = {
 } as const;
 const JOINT_LINES_MAX = 16;
 
+/** OC-27 D (§5.0h, `sc-4e`): `measure`'s answers about the marks and the front camera (lines only, never a refusal). */
+export const MEASURE_SC4E_TEXT = {
+  marksDropped: (lines: readonly string[]): string => `\nMarks not read (left out; the rest of the table stands):\n- ${lines.slice(0, 16).join('\n- ')}`,
+  fitted: (photo: number, marks: number, rmsMm: number): string => ` Front camera (photo ${photo}): fitted from ${marks} marks, ${mm(rmsMm)} mm off them on average. `
+    + 'Your first build after this, and the reviewed build, show the build\'s outline over that photo.',
+  notFitted: (why: string): string => ` Front camera not fitted (${why}), so no outline over the front photo; correct the marks with measure (update: true) to get it.`,
+  /** Optional field, so asked for once the table stands (as the joints). */
+  none: ' No marks yet: to see your build\'s outline over the front photo, give marks (measure update: true with marks): 8 to 16 sharp points (each foot, '
+    + 'joints, corners, the top\'s middle) in the front photo and in every other photo that shows them clearly.',
+} as const;
+
 /**
  * C3: `measure`'s input read and checked. The answer is a function of the input, the photos' sizes and the declared size
  * alone (OC-27 `sc-4c`: and, for an update, the accepted table it merges into), so the loop can recompute the same text when
@@ -346,7 +369,10 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
   const shapeDropped: string[] = [];
   // OC-27 §5.0g (`sc-4d`): joints that do not read, each left out with a line (never a refusal).
   const jointsDropped: string[] = [];
-  const answer = (text: string): string => `${shapeDropped.length > 0 ? `${text}${MEASURE_SC4C_TEXT.dropped(shapeDropped)}` : text}${jointsDropped.length > 0 ? MEASURE_SC4D_TEXT.jointsDropped(jointsDropped) : ''}`;
+  // OC-27 D (§5.0h, `sc-4e`): marks that do not read, each left out with a line.
+  const marksDropped: string[] = [];
+  const answer = (text: string): string => `${shapeDropped.length > 0 ? `${text}${MEASURE_SC4C_TEXT.dropped(shapeDropped)}` : text}${jointsDropped.length > 0 ? MEASURE_SC4D_TEXT.jointsDropped(jointsDropped) : ''}`
+    + (marksDropped.length > 0 ? MEASURE_SC4E_TEXT.marksDropped(marksDropped) : '');
   const no = (text: string) => ({ table: null, text: `Measurements not accepted:\n- ${text}` });
   // OC-27 `sc-4c` (item 4): `update: true` merges into the accepted table; each list is optional then.
   const update = ctx.shape === true && isRecord(input) && input.update === true;
@@ -534,7 +560,24 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
       }
     } else if (previous) joints = previous.joints ?? [];
   }
-  const withJoints = joints.length > 0 ? { joints } : {};
+  // OC-27 D (§5.0h, `sc-4e`): the marks (an update with them replaces the list, one whose entries all fail keeps the last), and
+  // the front camera solved from them, never from the table.
+  let marks: MarkPoint[] = [];
+  if (ctx.shape && ctx.joints && ctx.marks) {
+    if (input.marks !== undefined) {
+      const read = marksOfInput(input.marks, ctx.photos);
+      marksDropped.push(...read.dropped);
+      if (previous && read.points.length === 0) marks = previous.marks ?? [];
+      else {
+        marks = read.points;
+        if (previous) changed.push('marks');
+      }
+    } else if (previous) marks = previous.marks ?? [];
+  }
+  const fitted = marks.length > 0 && ctx.marks ? frontCameraOf(marks, ctx.marks.views, ctx.photos, ctx.size) : null;
+  const withJoints = { ...(joints.length > 0 ? { joints } : {}), ...(marks.length > 0 ? { marks } : {}), ...(fitted && 'camera' in fitted ? { camera: fitted.camera } : {}) };
+  const marksText = !(ctx.shape && ctx.joints && ctx.marks) ? '' : !fitted ? MEASURE_SC4E_TEXT.none
+    : 'camera' in fitted ? MEASURE_SC4E_TEXT.fitted(fitted.camera.photo, fitted.camera.marks, fitted.camera.rmsMm) : MEASURE_SC4E_TEXT.notFitted(fitted.why);
   if (errors.length > 0) {
     const refused = answer(`Measurements not accepted:\n- ${errors.slice(0, 24).join('\n- ')}`);
     // OC-29 B1 (`sc-4c`): the refused table (merged, for an update) is kept as the draft the next update merges into.
@@ -547,7 +590,8 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
     text: answer(`${previous ? MEASURE_SC4C_TEXT.updated(changed) : ''}Measurements accepted: ${parts.length} parts, ${scales.length} scales, ${profiles.length} profiles, ${thickness.length} thicknesses${single.length > 0 ? ` (single-photo: ${single.join(', ')})` : ''}. `
       + 'Build to them; every build is compared with this table.'
       + acceptedObligations({ parts, profiles })
-      + (ctx.shape && ctx.joints ? (joints.length > 0 ? MEASURE_SC4D_TEXT.joints(joints.length) : MEASURE_SC4D_TEXT.none) : '')),
+      + (ctx.shape && ctx.joints ? (joints.length > 0 ? MEASURE_SC4D_TEXT.joints(joints.length) : MEASURE_SC4D_TEXT.none) : '')
+      + marksText),
   };
 }
 

@@ -337,8 +337,8 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       ['two tools of one name', { tools: [TOOLS[0]!, TOOLS[0]!] }],
       ['a tool schema that is not an object schema', { tools: [{ ...TOOLS[0]!, input_schema: { type: 'string' } }] }],
       ['a tool with an unknown key', { tools: [{ ...TOOLS[0]!, strict: true }] }],
-      // OC-27 sc-4a: the limit is 12 288 bytes (8 192 before).
-      ['tool definitions over 12 KB', { tools: [{ ...TOOLS[0]!, description: 'd'.repeat(3900) }, { ...TOOLS[1]!, description: 'd'.repeat(3900) }, { ...TOOLS[2]!, description: 'd'.repeat(3900) }, { ...TOOLS[3]!, description: 'd'.repeat(500) }] }],
+      // OC-27 sc-4a: the limit is 12 288 bytes (8 192 before); OC-27 D (sc-4e): 13 312.
+      ['tool definitions over 13 KB', { tools: [{ ...TOOLS[0]!, description: 'd'.repeat(4300) }, { ...TOOLS[1]!, description: 'd'.repeat(4300) }, { ...TOOLS[2]!, description: 'd'.repeat(4300) }, { ...TOOLS[3]!, description: 'd'.repeat(500) }] }],
       ['no messages', { messages: [] }],
       ['a conversation that starts with the assistant', { messages: [{ role: 'assistant', content: ASSISTANT }, { role: 'user', content: [text('x')] }] }],
       ['a conversation that ends with the assistant (prefill)', { messages: [{ role: 'user', content: [text('x')] }, { role: 'assistant', content: ASSISTANT }] }],
@@ -727,7 +727,7 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       expect(mock.stream).toHaveBeenCalledOnce();
     });
 
-    it('OC-27 sc-4a: the tools with finish\'s colour regions (over the old 8 192 bytes) are sent; one byte over 12 288 is refused before sending', async () => {
+    it('OC-27 sc-4a: the tools with finish\'s colour regions (over the old 8 192 bytes) are sent; one byte over the cap (13 312 since sc-4e) is refused before sending', async () => {
       const tier = effectiveTier({ tier: 'COMPLEX' })!;
       const opening = await resolve([firstOpening()]);
       for (const revision of [false, true]) {
@@ -739,7 +739,7 @@ describe('AiClient.converse (OC-17 part A1)', () => {
         expect(sent()).toMatchObject({ tools });
       }
       expect(Buffer.byteLength(JSON.stringify(agentTools(tier.checks, false, true, true, true)), 'utf8')).toBeGreaterThan(8192);
-      expect(AI_CONVERSE_LIMITS.maxToolsJsonBytes).toBe(12_288);
+      expect(AI_CONVERSE_LIMITS.maxToolsJsonBytes).toBe(13_312);
       // Padded to exactly the limit it is sent; one byte more is refused (the size rule: tools:custom) and nothing is sent.
       const base = agentTools(tier.checks, false, true, true, true);
       const pad = (extra: number) => {

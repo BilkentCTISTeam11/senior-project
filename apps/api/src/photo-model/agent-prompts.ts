@@ -60,7 +60,7 @@ const zoomTool = (sc2: boolean, sc3 = false, lean = false): AiToolDefinition => 
  */
 const MEASURE_TURN_SC3 = 'Checked in code; one measure per turn (it may come with a build, which then sees it).';
 const MEASURE_TURN_SC4B = 'Checked in code; one measure per turn, never in the same turn as a build (that build is not run): build after you have read the table\'s answer.';
-const measureTool = (sc4b: boolean, sc4c = false, sc4d = false): AiToolDefinition => (sc4d ? MEASURE_TOOL_SC4D : sc4c ? MEASURE_TOOL_SC4C : {
+const measureTool = (sc4b: boolean, sc4c = false, sc4d = false, sc4e = false): AiToolDefinition => (sc4e ? MEASURE_TOOL_SC4E : sc4d ? MEASURE_TOOL_SC4D : sc4c ? MEASURE_TOOL_SC4C : {
   ...MEASURE_TOOL,
   description: sc4b ? MEASURE_TOOL.description.replace(MEASURE_TURN_SC3, MEASURE_TURN_SC4B) : MEASURE_TOOL.description,
 });
@@ -210,6 +210,32 @@ const MEASURE_TOOL_SC4D: AiToolDefinition = {
 };
 
 /**
+ * OC-27 D (spec §5.0h, `sc-4e`): `measure` also takes marks, from which the code solves the front photo's camera
+ * (`agent-marks.ts`) and draws the build's outline over that photo. Its own object: sc-4d's measure is never changed.
+ */
+const MEASURE_MARKS_SC4E = ' marks (up to 24): sharp points you see (feet, joints, corners, the top\'s middle), each {point: a name, kind foot|joint|point, '
+  + 'twin: its mirror point (itself on the centre plane), touches: the faces of the W x D x H box it lies on, near: [x,y,z] mm roughly, at: [[photo, x, y], ...] '
+  + 'ORIGINAL px} in the front photo and every other photo showing it clearly. The front photo\'s camera is fitted from them to draw your build\'s outline on it.';
+const MEASURE_TOOL_SC4E: AiToolDefinition = {
+  name: 'measure',
+  description: MEASURE_TOOL_SC4D.description + MEASURE_MARKS_SC4E,
+  input_schema: {
+    ...MEASURE_TOOL_SC4D.input_schema,
+    properties: {
+      ...(MEASURE_TOOL_SC4D.input_schema as { properties: Record<string, unknown> }).properties,
+      marks: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { point: STRING, kind: STRING, twin: STRING, touches: { type: 'array', items: STRING }, near: { type: 'array', items: NUMBER }, at: { type: 'array', items: { type: 'array', items: NUMBER } } },
+          required: ['point', 'at'],
+        },
+      },
+    },
+  },
+};
+
+/**
  * OC-21c (`sc-3`): where a swatch comes from and how large it is (`agent-gates.ts`, `SWATCH_MIN_REGION_PX` and the rest;
  * written out here, as `agent-gates.ts` imports this file).
  */
@@ -249,7 +275,7 @@ const SWATCH_REPEAT_RULE_SC4C = ' width_mm is the real width the swatch region c
  * OC-27 `sc-4c` (`sc4c`, with `sc4b`): `measure` takes each part's shape and the update form (`MEASURE_TOOL_SC4C`), and `build`
  * names the helpers of the prelude its Python programs run with (`BUILD_HELPERS_SC4C`), in first rounds and revisions.
  */
-export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false, sc4c = false, lean = false, sc4d = false): AiToolDefinition[] {
+export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false, sc4c = false, lean = false, sc4d = false, sc4e = false): AiToolDefinition[] {
   const swatch = sc2
     ? 'Finish with your last build. For each material with a visible pattern (wood grain, fabric), give a swatch: a flat, evenly lit '
       + 'patch of it in one ORIGINAL photo, and how wide that patch is on the real product. The patch must show only that material, with no window '
@@ -333,7 +359,7 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
       input_schema: { type: 'object', properties: {} },
     },
     finish,
-    ...(sc3 && !revision ? [measureTool(sc4b, sc4c, sc4d && sc4c)] : []),
+    ...(sc3 && !revision ? [measureTool(sc4b, sc4c, sc4d && sc4c, sc4e && sc4d && sc4c)] : []),
   ];
 }
 
@@ -894,6 +920,22 @@ export const SC4D_TEXT = {
     + `the second part where the first is): zoom each in a photo that shows it and say whether the photos show the joint or the model's reading:\n- ${lines.slice(0, 12).join('\n- ')}`,
 } as const;
 const JOINT_TOLERANCE_TEXT = '5 mm allowed';
+
+/**
+ * OC-27 D (spec §5.0h, `sc-4e`): the line with the outline over the front photo (the agent's first build after the camera, and
+ * the reviewer's). The camera is solved from the builder's marks, so its error is said with it: an outline difference smaller
+ * than about twice that is not one.
+ */
+export const SC4E_TEXT = {
+  agent: (photo: number, rmsMm: number): string => `Your build's outline over photo ${photo} (the front photo), drawn from its camera, fitted from your marks (${mm(rmsMm)} mm off them `
+    + `on average): magenta is the build's outer outline, yellow the edges between its parts. Where the photo's product leaves the outline by clearly more than `
+    + `${mm(2 * rmsMm)} mm (a wider or narrower seat or body, a leg's splay, a missing bulge or curve), zoom that part and correct it; a smaller offset is the `
+    + 'camera. You get this view once; the reviewer gets it for the reviewed build.',
+  agentNone: (why: string): string => `No outline over the front photo for this build (${why}).`,
+  reviewer: (photo: number, rmsMm: number): string => `Model outline over photo ${photo} (the front photo), from a camera fitted to the builder's marks (${mm(rmsMm)} mm off them on average). `
+    + 'Magenta: the model\'s outer outline; yellow: edges between its parts. Use it to judge widths, heights, leg splay and the outline\'s curves against the '
+    + `photo; an offset under about ${mm(2 * rmsMm)} mm is the camera, not a difference.`,
+} as const;
 
 /**
  * OC-29 (`sc-4c`, spec OC-29 §3): the loop's lines of the cost rules (pinned in `AT_SC4C`), product-neutral. `SC4C_TEXT` and

@@ -27,7 +27,13 @@ export type ImageRef =
   | { kind: 'photo'; i: number }
   | { kind: 'zoom'; photo: number; x0: number; y0: number; x1: number; y1: number; sha: string }
   /** `round`: part A5, a preview of the base version's build, made in an earlier round of the run (absent: this round's). */
-  | { kind: 'preview'; build: number; wait: string; tries: number; view: PhotoModelPreviewView; round?: string };
+  | { kind: 'preview'; build: number; wait: string; tries: number; view: PhotoModelPreviewView; round?: string }
+  /**
+   * OC-27 D (§5.0h, `sc-4e`): a build's outline over photo `photo`, re-drawn on every resolve from the stored photo, the build's
+   * `out.glb` and the camera it carries ([yaw, pitch, roll in degrees, focal in image units, x, y, z mm]): never stored (it is
+   * photo-derived); a different sha is only a cache miss, as for a zoom.
+   */
+  | { kind: 'overlay'; build: number; wait: string; tries: number; photo: number; cam: number[]; sha: string };
 
 export type StoredResultPart = { type: 'text'; text: string } | { type: 'image'; ref: ImageRef };
 export type StoredUserBlock =
@@ -63,6 +69,10 @@ function isImageRef(value: unknown): value is ImageRef {
   if (value.kind === 'preview') {
     return int(value.build, 1, 64) && typeof value.wait === 'string' && /^[0-9a-z]{1,16}$/.test(value.wait) && int(value.tries, 1, 2)
       && (PHOTO_MODEL_PREVIEW_VIEWS as readonly unknown[]).includes(value.view) && (value.round === undefined || (typeof value.round === 'string' && PHOTO_MODEL_RUN_ID.test(value.round)));
+  }
+  if (value.kind === 'overlay') {
+    return int(value.build, 1, 64) && typeof value.wait === 'string' && /^[0-9a-z]{1,16}$/.test(value.wait) && int(value.tries, 1, 2) && int(value.photo, 0, 63)
+      && Array.isArray(value.cam) && value.cam.length === 7 && value.cam.every((n) => typeof n === 'number' && Number.isFinite(n)) && typeof value.sha === 'string' && /^[0-9a-f]{64}$/.test(value.sha);
   }
   return false;
 }
@@ -153,7 +163,8 @@ export function imageCount(messages: readonly StoredMessage[]): number {
 
 const removedText = (ref: ImageRef): string => (ref.kind === 'preview'
   ? `[preview ${ref.view} of build ${ref.build} removed to save space; build again to see it]`
-  : ref.kind === 'zoom' ? `[zoom of photo ${ref.photo}, x ${ref.x0}..${ref.x1}, y ${ref.y0}..${ref.y1} removed to save space; zoom again if needed]` : '[image removed]');
+  : ref.kind === 'zoom' ? `[zoom of photo ${ref.photo}, x ${ref.x0}..${ref.x1}, y ${ref.y0}..${ref.y1} removed to save space; zoom again if needed]`
+    : ref.kind === 'overlay' ? `[outline of build ${ref.build} over photo ${ref.photo} could not be drawn again]` : '[image removed]');
 
 /**
  * Spec §5.2 "Pruning": the conversation with the images of its OLDEST tool results replaced by a line of text, `remove` of

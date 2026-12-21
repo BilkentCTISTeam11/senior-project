@@ -82,14 +82,20 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B = 'sc-4b';
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C = 'sc-4c';
 /**
  * OC-27 Part 3 (spec §5.0g): `sc-4d` is `sc-4c` with the joints the agent declares in `measure` (`agent-joints.ts`), read on
- * every build of a first round as lines only (never a refusal: refusals wait for `sc-4e`, spec §5.0g), and the joints not met
+ * every build of a first round as lines only (never a refusal: refusals wait for `sc-4f`, spec §5.0g and §5.0h), and the joints not met
  * passed to the reviewer and the admin build log. The worker is unchanged. Selectable, not the default; f2 in production.
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D = 'sc-4d';
+/**
+ * OC-27 D (spec §5.0h, owner option 1): `sc-4e` is `sc-4d` with `measure`'s marks, the front photo's camera solved from them
+ * (`agent-marks.ts`) and the build's outline drawn over the front photo (`agent-overlay.ts`) on the first build of a first
+ * round and for the reviewer of the reviewed build. Side and diagonal cameras are never drawn. API only. Selectable, f2 in production.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E = 'sc-4e';
 /** The DETAILED prompt versions a deployment may enrol new runs with (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`). */
 export const PHOTO_MODEL_DETAILED_PROMPT_VERSIONS = [
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C,
-  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E,
 ] as const;
 export type PhotoModelDetailedPromptVersion = (typeof PHOTO_MODEL_DETAILED_PROMPT_VERSIONS)[number];
 /**

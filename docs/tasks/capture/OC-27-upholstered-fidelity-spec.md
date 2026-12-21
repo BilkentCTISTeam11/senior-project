@@ -911,15 +911,78 @@ the repo: `/home/ulas/work/oc27-tmp/d/agent-overlay.ts`, drivers and sheets in `
   trip the escalation threshold (a direct cost), and the agent may "fix" correct geometry to match a wrong camera. The
   owner's goals split: leg splay and outline errors in the FRONT photo are visible now; seat width, side bulge and sehpa
   scallops need the diagonal and side cameras, which are the bad ones.
-- **Not implemented** (no version, no flag, nothing to deploy). Options for the owner, cheapest first:
-  1. Front-only overlay (the FRONT slot's camera, fitted from feet and top/side points) on the first build and the
-     reviewed build only: about 2 images x 600 tokens a run, under 0.02 USD; shows splay, outline width and height.
-  2. Better cameras without the agent: fit each camera to the build's own silhouette against a product mask (segmentation),
-     refined from the marks; needs a segmentation model (licence and cost question) and its own spike.
-  3. More and sharper marks (zoomed, 16-24 points, twin checks, a side-label check from the twins' image order) and a
-     tighter tolerance; one paid measure call per product to measure agent mark noise before building anything on it.
-  The version name is settled either way: D ships as `sc-4e` (`detailedPromptOrder` accepts one letter only, so `sc-4d2`
-  is not a version); the joint refusals reserved for `sc-4e` in §5.0g move to `sc-4f`.
+- **Owner decision (21 Dec): option 1, front-only overlay, as `sc-4e`.** Options 2 and 3 stay open. **Side and diagonal
+  cameras are blocked**: on the evidence above (hand marks, 8-11 mm RMS under tolerance, overlays 40-80 mm off, a wrong
+  side label accepted with a pitch -12° camera) they are solved only to place the marked points in depth and are never
+  drawn, shown or used for any check. Lifting that needs option 2 or 3 and its own offline evidence.
+- The joint refusals reserved for `sc-4e` in §5.0g move to `sc-4f` (`detailedPromptOrder` takes one letter, so `sc-4d2`
+  is not a version).
+
+**`sc-4e` as implemented (front-only overlay).** `sc-4e` = `sc-4d` + the items below; sc-3 to sc-4d are byte-identical
+(their pins in `agent-prompts.versions.spec.ts` unchanged; tools pinned as `AT_SC4E`).
+
+1. **Marks** (`agent-marks.ts`). `measure` (its own tool object, `MEASURE_TOOL_SC4E`) takes optional `marks`: up to 24
+   points `{point, kind foot|joint|point, twin, touches, near [x,y,z] mm (build axes, only to start the solve), at
+   [[photo, x, y], ...] ORIGINAL px}`, at most 8 photos a point. Read leniently: a point without a name or a mark inside its
+   photo, a duplicate, or one past the cap is left out with a line; never a refusal. Stored in `MeasureTable.marks` (reload,
+   draft); `update: true` with marks replaces them, one whose marks all fail keeps the last. `tableText` (reviewer, lean
+   seed) does not list them.
+2. **Front camera, from the front photo only.** A single photo cannot place unknown points in depth, so every marked
+   frame-view photo (the set's FRONT, DIAGONAL_* and SIDE slots) takes part in `solveLandmarkFrame` with the declared box as
+   the metric anchor (never the table or a build, so the camera does not absorb reading errors). Only the FRONT slot's
+   camera is kept, and only when its own marks fit it: RMS ≤ 15 mm (`FRONT_RMS_MAX_MM`; the armchair's hand marks gave 8.2),
+   |yaw| ≤ 25°, |roll| ≤ 10°, at least 4 of its marks in the solve. Otherwise no camera, and `measure`'s answer says why in
+   one line ("Front camera not fitted (...), so no outline over the front photo"); no overlay is ever drawn with a camera
+   that failed these. Without marks the answer asks once ("No marks yet: ..."). Rounded and stored in
+   `MeasureTable.camera`. Solved twice a turn (the answer is a pure function of input and context): 135-200 ms each.
+   Limit: a uniform offset of every front mark is absorbed by a turned camera and cannot be detected (test recorded).
+3. **Overlay** (`agent-overlay.ts`, pure TS + sharp, no Blender). The build's GLB meshes in the box frame
+   ((x, y, z)_forma → (x + W/2, z, D/2 − y), a proper rotation, tested), a part-id z-buffer, outlines where the part changes
+   (magenta against the background, yellow between parts and at folds of one part; a grazing face is not a fold), drawn on
+   the front photo cut to the build's projected extent (8 % margin) with its longer side 640 px, one JPEG (quality 82, no
+   chroma subsampling, so the one-pixel lines keep their colour). About 70-75 KB and ≈ 520 image tokens; 70-100 ms.
+4. **When.** Once a round for the agent: the first BUILT build of a first round after a camera exists, appended to that
+   build's result (image + `SC4E_TEXT.agent`, which states the camera's error and that an offset under twice it is the
+   camera); `gates.overlaid` records the build. And for the reviewer of the reviewed build: after the three clay renders,
+   `SC4E_TEXT.reviewer` + the image. Revisions: none. A build file that cannot be read or an outline that cannot be drawn
+   is one line ("No outline over the front photo for this build (...)") and a log warning, never a failed run.
+5. **Not stored.** The image is photo-derived, so (as a zoom) it is never written to storage: the transcript holds an
+   `overlay` image reference (build, wait, try, photo, the camera's 7 numbers, sha) and every resolve re-draws it from the
+   stored photo and the build's `out.glb`; a different sha is only a cache miss. An older API cannot decode that reference.
+6. **Tools cap.** The largest `sc-4e` tool list is 13,068 bytes (lean, measure with joints and marks); `maxToolsJsonBytes`
+   is raised from 12,288 to 13,312 (client test updated). `sc-4d`'s 12,287 is unchanged.
+
+**Offline validation (production path, no AI call).** The hand marks of §5.0h through `marksOfInput` → `frontCameraOf` →
+`renderOverlay` on paid run 5e548f91's photo 00 (sheet `/home/ulas/work/oc27-tmp/d/prod-sheet.jpg`, outside git: it holds
+the vendor's photo): camera fitted, 7 front marks, 8.2 mm; the spike's legs lie on the photo's splayed legs, the shipped b7's
+legs stand straight and inside them, 4a58 b5's too: the leg-splay complaint (f) is visible. All three builds' outlines run
+about 25 px of 640 (≈ 40 mm) above and outside the photo's back rim, as research3's Blender sheet does: either the builds'
+backs are too tall and wide or the front camera is off by that much; not settled offline (open for the paid runs).
+
+**What the front view can show.** Leg splay and leg position, the overall outline's width and height, the seat front's
+height, arm/post tops seen from the front, a sehpa's apron scallops seen straight on (a FRONT photo of the sehpa). It cannot
+show depth: seat depth, a side-wall bulge seen from the side, or the 4 mm bow (f).
+
+**Cost per run (Opus 5.5 rates).** Tools +~780 bytes ≈ 200 cached input tokens a call (< 0.002 USD a run). Marks: 8-16
+points ≈ 400-800 output tokens once (0.01-0.02 USD); the "No marks yet" line may cost one `measure` update turn
+(≈ 0.02-0.05 USD). Two images of ≈ 520 tokens: the agent's is written once (0.003 USD) and read on each later call
+(≈ 25 × 520 × 0.20/M ≈ 0.003 USD), the reviewer's ≈ 0.003-0.005 USD. Thinking about the overlay: maybe 200-800 output
+tokens (0.004-0.016 USD). Total ≈ 0.03-0.09 USD a COMPLEX run; images per conversation +1 (agent) and +1 (reviewer), far
+from the 48-image line. A reviewer that reads camera error as differences could trip the escalation threshold: the
+reviewer text states the camera's error; the paid runs must check it.
+
+**Deploy and rollback.** API only (no worker change, no payload field). Deploy the API, then set
+`PHOTO_MODEL_DETAILED_PROMPT_VERSION=sc-4e` (production needs `PHOTO_MODEL_FINISH_VERSION=f2`). Rollback: unset or set back
+to `sc-4d` first, then roll back the API (an older API's env enum rejects `sc-4e`, and it cannot decode an `overlay` image
+reference: an in-flight sc-4e round on an older API ends INTERRUPTED).
+
+**Tests.** `agent-overlay.spec.ts` (the rotation, projection against `projectPoint`, inner outlines, hidden parts, null
+cases, deterministic bytes, magenta kept); `agent-marks.spec.ts` (lenient read, stored round trip, the front camera from a
+synthetic scene within 2° and 15 px, refused for scattered front marks, no front marks, no front photo, front-only points);
+`agent-shape.spec.ts` (sc-4d ignores marks, sc-4e keeps and fits, asks once, update keeps/replaces, reload, `tableText`
+unchanged); `agent-prompts.versions.spec.ts` (sc-4d pins with `sc4e` false, only measure differs, sc-4e pins, cap);
+`photo-model.runner.detailed.spec.ts` (an sc-4e round: the camera line, the overlay on build 1 only, the same bytes when
+re-drawn, the reviewer's image and line, READY; sc-4e without marks and sc-4d with marks: no overlay); env and rules tests.
 
 ### 5.1 Spike first (no AI calls, blocking for the A track)
 

@@ -4,9 +4,9 @@ import { AI_CONVERSE_LIMITS } from '../ai/ai.types';
 import { SWATCH_MIN_REPEAT_MM } from './agent-finish';
 import {
   AGENT_PRELUDE, PRELUDE_SIGNATURE_MAX_BYTES, agentOpeningText, agentSystemPrompt, agentTools, checksNowText, GATE_TEXT, REVIEWER_MAX_TURNS_SC4C, reviewerTaskText, reviewerTools, reviewResultText, revisionOpeningTexts,
-  SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, TEXT, zoomText,
+  SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, TEXT, zoomText,
 } from './agent-prompts';
-import { MEASURE_SC4C_TEXT, MEASURE_SC4D_TEXT, reviewerZoomsNeeded } from './agent-gates';
+import { MEASURE_SC4C_TEXT, MEASURE_SC4D_TEXT, MEASURE_SC4E_TEXT, reviewerZoomsNeeded } from './agent-gates';
 
 /**
  * OC-20 (architect review): the texts of prompt versions `sc-1` and `sc-2` stay byte for byte what they were at 7be932578
@@ -561,5 +561,48 @@ describe('OC-27 §5.0g: the sc-4d texts', () => {
     expect(asked).toContain('JOINT_UNMET');
     expect(asked).toContain(joints[0]);
     expect(sha(asked)).toBe(AT_SC4D['reviewer task']);
+  });
+});
+
+/**
+ * OC-27 D (spec §5.0h, owner option 1): `sc-4e` is `sc-4d` with marks in `measure` (its own tool object), the front photo's
+ * camera solved from them and the build's outline over the front photo once for the agent and for the reviewer. Pinned when
+ * introduced, before any sc-4e run; every sc-4d pin above holds with `sc4e` false.
+ */
+const AT_SC4E: Record<string, string> = {
+  tools: '6f23236662274f61f12f2c85874f4b6f228080ac7a302786c019fb569cc99fb3',
+  text: '524f461d40e925ea4c5154b2a2fc65db2339d6c1249010914e070a62eaef3bd2',
+};
+
+describe('OC-27 §5.0h: the sc-4e texts', () => {
+  const tools = (sc4e: boolean, lean: boolean) => [1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, true, true, true, lean, true, sc4e)));
+
+  it('sc-4d\'s tools are unchanged with sc4e false; sc-4e differs only in measure (the marks), within the raised byte cap', () => {
+    expect(sha([...tools(false, false), ...tools(false, true)])).toBe(AT_SC4D.tools);
+    expect(sha([...tools(true, false), ...tools(true, true)])).toBe(AT_SC4E.tools);
+    let largest = 0;
+    for (const lean of [false, true]) for (const checks of [0, 1, 2, 3, 4]) for (const revision of [false, true]) {
+      const e = agentTools(checks, revision, true, true, true, true, true, lean, true, true);
+      const d = agentTools(checks, revision, true, true, true, true, true, lean, true, false);
+      largest = Math.max(largest, Buffer.byteLength(JSON.stringify(e), 'utf8'));
+      for (const tool of d.filter((each) => each.name !== 'measure')) expect(e.find((each) => each.name === tool.name)).toEqual(tool);
+    }
+    expect(largest).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
+    expect(largest).toBeGreaterThan(12_288);
+    const measure = agentTools(3, false, true, true, true, true, true, false, true, true).find((tool) => tool.name === 'measure')!;
+    expect(Object.keys((measure.input_schema as { properties: object }).properties)).toEqual(expect.arrayContaining(['joints', 'marks']));
+    expect(measure.description).toContain('marks (up to 24)');
+    // sc4e without sc4d (an impossible combination) keeps sc-4c's measure; a revision has no measure.
+    expect(agentTools(3, false, true, true, true, true, true, false, false, true)).toEqual(agentTools(3, false, true, true, true, true, true, false, false, false));
+    expect(agentTools(3, true, true, true, true, true, true, false, true, true)).toEqual(agentTools(3, true, true, true, true, true, true, false, true, false));
+  });
+
+  it('the outline lines and measure\'s mark answers are pinned; product-neutral, never a refusal', () => {
+    const text = {
+      agent: SC4E_TEXT.agent(0, 8.2), agentNone: SC4E_TEXT.agentNone('it could not be drawn'), reviewer: SC4E_TEXT.reviewer(0, 8.2),
+      fitted: MEASURE_SC4E_TEXT.fitted(0, 9, 8.2), notFitted: MEASURE_SC4E_TEXT.notFitted('why'), none: MEASURE_SC4E_TEXT.none, dropped: MEASURE_SC4E_TEXT.marksDropped(['x']),
+    };
+    expect(sha(text)).toBe(AT_SC4E.text);
+    for (const line of Object.values(text)) for (const word of ['armchair', 'sofa', 'sehpa', 'Must be fixed', 'refuse']) expect(line).not.toContain(word);
   });
 });

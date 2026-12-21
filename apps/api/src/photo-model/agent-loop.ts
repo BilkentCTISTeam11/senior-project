@@ -75,8 +75,11 @@ import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinish
 import { buildPhaseSeed, conversationZooms, seedZooms } from './agent-lean';
 import { COLOUR_REGION_MAX_SHARE, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
 import {
-  AGENT_PRELUDE, AGENT_TOOL_NAMES, REVIEWER_MAX_TURNS_SC4C, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, TEXT,
+  AGENT_PRELUDE, AGENT_TOOL_NAMES, REVIEWER_MAX_TURNS_SC4C, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, TEXT,
 } from './agent-prompts';
+import { renderOverlay, type OverlayCamera } from './agent-overlay';
+import type { FrontCamera } from './agent-marks';
+import { photoFrameViewsOf } from './frame-photos';
 import { cleanSentence } from './correction';
 import type { CorrectionRow } from './round-store';
 import { AGENT_OVERVIEW_EDGE, overviewFrameSuspect, overviewPhoto, parseZoomInput, sha256Hex, zoomImage, type PhotoSize } from './agent-tools';
@@ -90,7 +93,7 @@ import {
   detailedAiFailureEffect, mayAgentCall, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_TRANSIENT_RETRY_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
 } from './run-state';
 import {
-  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_TICK_MS, promptVersionAtLeast,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_TICK_MS, promptVersionAtLeast,
 } from './runner-rules';
 import { waitMsOf, waitNonce, type ClaimedRun, type PhotoModelRunStore, type PhotoModelVersionFull, type WorkGuard } from './run-store';
 import {
@@ -620,6 +623,15 @@ const sc4b = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionA
 const sc4c = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C);
 /** OC-27 §5.0g: `sc-4d` and later declare joints in `measure`; each build of a first round is read for them (`agent-joints.ts`). */
 const sc4d = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D);
+/**
+ * OC-27 D (§5.0h): `sc-4e` and later take marks in `measure`, solve the front photo's camera from them (`agent-marks.ts`) and
+ * draw the build's outline over the front photo once for the agent (its first build after the camera) and for the reviewer.
+ */
+const sc4e = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E);
+/** An overlay reference's camera ([yaw, pitch, roll, focal, x, y, z]) as the renderer takes it. */
+const overlayCameraOf = (cam: readonly number[], aspect: number): OverlayCamera => ({
+  yawDeg: cam[0]!, pitchDeg: cam[1]!, rollDeg: cam[2]!, focal: cam[3]!, at: { x: cam[4]!, y: cam[5]!, z: cam[6]! }, aspect,
+});
 /** OC-27 `sc-4b`: one rigid part inside a soft one, as the agent reads it. */
 /**
  * OC-29 D and E: the round runs under the lean cost rules (`work.lean`, recorded at PREPARE only for `sc-4c` rounds with
@@ -1229,7 +1241,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     let result: AiConverseResult;
     try {
       const system = agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : [], sc4b(run), sc4c(run), leanRules(run, work));
-      result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work, run), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run), leanRules(run, work), sc4d(run)), resolved.messages,
+      result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work, run), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run), leanRules(run, work), sc4d(run), sc4e(run)), resolved.messages,
         appendOnly ? AGENT_SC4C_MAX_PROMPT_TOKENS : undefined);
     } catch (error) {
       const fallback = await this.leanFallback(run, claim, work, transcript, error);
@@ -1466,6 +1478,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       photos: this.photoSizes(claim, work), size: { W: work.size.width * 1000, D: work.size.depth * 1000, H: work.size.height * 1000 }, zoomed: work.gates?.zooms.parts ?? [],
       ...(sc4c(run) ? { shape: true, previous: work.gates?.table ?? null, draft: work.gates?.draft ?? null } : {}),
       ...(sc4d(run) ? { joints: true } : {}),
+      ...(sc4e(run) ? { marks: { views: photoFrameViewsOf(claim.set, work.photoPlan.photos) } } : {}),
     };
   }
 
@@ -1751,6 +1764,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     };
     let built = false;
     let passed = false;
+    // OC-27 D (§5.0h, `sc-4e`): the outline over the front photo, after the build's own result.
+    let overlayParts: StoredResultPart[] = [];
 
     if (worker.done && worker.failureCode !== null) {
       // Only an unavailable sandbox is a job failure (spec §5.7): DETAILED starts pause, never all enrolment.
@@ -1831,11 +1846,22 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
                 if (unmet.length > 0) this.host.log.log(`Photo model: run ${run.id} build ${last.build}: JOINT_UNMET ${unmet.map((result) => `${jointLabel(result.joint)} ${result.missing ? 'missing' : `${result.worstMm} mm`}`).join('; ')}.`);
               } else extra.push(SC4D_TEXT.unreadable);
             }
+            // OC-27 D (§5.0h, `sc-4e`): the build's outline over the front photo, once a round (the first build after the front
+            // camera), never with a wrong camera: no camera, no overlay (the measure answer said why).
+            if (sc4e(run) && gates.table?.camera && gates.overlaid === undefined && !work.revision) {
+              const drawn = await this.overlayOf(run, claim, work, attempt, glb, gates.table.camera);
+              if ('outcome' in drawn) return drawn.outcome;
+              if ('ref' in drawn) {
+                overlayParts = [{ type: 'image', ref: drawn.ref }, { type: 'text', text: SC4E_TEXT.agent(gates.table.camera.photo, gates.table.camera.rmsMm) }];
+                gates = { ...gates, overlaid: last.build };
+              } else extra.push(SC4E_TEXT.agentNone(drawn.why));
+            }
             const unstable = stabilityCheck(report);
             if (unstable) extra.push(unstable);
           }
           if (!built) entry = { ...entry, errorClass: formaErrorClass(report.message) };
           block = built ? this.builtResult(pending.toolUseId, attempt, report, geometry, size, drift, extra, sc4b(run)) : errorResult(pending.toolUseId, cut((report.message ?? '').trim() || 'the build failed', RESULT_TEXT_MAX));
+          if (overlayParts.length > 0 && block.type === 'tool_result') block = { ...block, content: [...block.content, ...overlayParts] };
         } else {
           block = built ? this.builtResult(pending.toolUseId, attempt, report, geometry, size, drift) : errorResult(pending.toolUseId, cut((report.message ?? '').trim() || 'the build failed', RESULT_TEXT_MAX));
         }
@@ -1909,6 +1935,33 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     } catch (error) {
       this.host.log.warn(`Photo model: run ${run.id} build ${build}: the embedding probe could not be made (${error instanceof Error ? error.name : 'error'}).`);
       return null;
+    }
+  }
+
+  /**
+   * OC-27 D (§5.0h, `sc-4e`): a build's outline over the front photo from the table's front camera, drawn now (its bytes go to
+   * the round's image cache) and referenced by the camera's numbers, so every later resolve re-draws the same image. Never a
+   * failed run: a build file that cannot be read or an outline that cannot be drawn is a reason (one line, a log warning).
+   */
+  private async overlayOf(run: ClaimedRun, claim: C, work: DetailedWork, attempt: { build: number; wait: string; tries: number }, glb: Uint8Array | null, camera: FrontCamera)
+    : Promise<{ ref: ImageRef } | { why: string } | { outcome: PhotoModelRowOutcome }> {
+    if (!glb) return { why: 'the build file could not be read' };
+    const frames = await this.framesOf(run, claim);
+    if (!Array.isArray(frames)) return { outcome: frames };
+    const stored = frames[camera.photo];
+    const size = this.photoSizes(claim, work)[camera.photo];
+    if (!stored || !size || !(size.width > 0) || !(size.height > 0)) return { why: `photo ${camera.photo} could not be read` };
+    const cam = [camera.yawDeg, camera.pitchDeg, camera.rollDeg, camera.focal, camera.at.x, camera.at.y, camera.at.z];
+    try {
+      const drawn = await renderOverlay(stored, glb, overlayCameraOf(cam, size.width / size.height), { W: work.size.width * 1000, D: work.size.depth * 1000, H: work.size.height * 1000 }, size);
+      if (!drawn) return { why: `the build does not fall inside photo ${camera.photo} from its camera` };
+      const ref: ImageRef = { kind: 'overlay', build: attempt.build, wait: attempt.wait, tries: attempt.tries, photo: camera.photo, cam, sha: drawn.sha256 };
+      claim.agent!.images.set(JSON.stringify(ref), { mediaType: 'image/jpeg', data: drawn.jpeg.toString('base64') });
+      this.host.log.log(`Photo model: run ${run.id} build ${attempt.build}: outline over photo ${camera.photo} drawn (${drawn.jpeg.length} bytes, camera ${camera.rmsMm} mm).`);
+      return { ref };
+    } catch (error) {
+      this.host.log.warn(`Photo model: run ${run.id} build ${attempt.build}: the outline could not be drawn (${error instanceof Error ? error.name : 'error'}).`);
+      return { why: 'it could not be drawn' };
     }
   }
 
@@ -2051,6 +2104,13 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     }
     for (const view of PHOTO_MODEL_PREVIEW_VIEWS) {
       content.push({ type: 'text', text: `Model render ${view}:` }, { type: 'image', ref: { kind: 'preview', build: build.build, wait: build.wait, tries: build.tries, view } });
+    }
+    // OC-27 D (§5.0h, `sc-4e`): the reviewed build's outline over the front photo, with what its camera is worth.
+    const camera = gates.table?.camera;
+    if (sc4e(run) && gated && !work.revision && camera) {
+      const drawn = await this.overlayOf(run, claim, work, build, glb, camera);
+      if ('outcome' in drawn) return drawn.outcome;
+      if ('ref' in drawn) content.push({ type: 'text', text: SC4E_TEXT.reviewer(camera.photo, camera.rmsMm) }, { type: 'image', ref: drawn.ref });
     }
     content.push({ type: 'text', text: reviewerTaskText(size, onPurpose, sc2(run), parts ? {
       parts, table: gates.table ? tableText(gates.table) : null, ...(thickness ? { thickness } : {}), ...(widths ? { widths } : {}), code: code.map((entry) => `${entry.part}: the model is ${entry.model}; expected ${entry.fix}`),
@@ -2867,6 +2927,18 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           } catch {
             return null;
           }
+        } else if (ref.kind === 'overlay') {
+          // OC-27 D (§5.0h): re-drawn from the stored photo, the build's file and the camera the reference carries.
+          const stored = frames[ref.photo];
+          const size = sizes[ref.photo];
+          if (!stored || !size || !(size.width > 0)) return null;
+          const glb = await this.get(run, photoModelSculptOutputKey(run.id, run.round.id, { build: ref.build, wait: ref.wait, tries: ref.tries }, 'out.glb'));
+          if (glb === 'UNAVAILABLE') throw new Unavailable();
+          if (glb === 'MISSING') return null;
+          const drawn = await renderOverlay(stored, glb, overlayCameraOf(ref.cam, size.width / size.height), { W: work.size.width * 1000, D: work.size.depth * 1000, H: work.size.height * 1000 }, size);
+          if (!drawn) return null;
+          if (drawn.sha256 !== ref.sha) this.host.log.warn(`Photo model: run ${run.id}: the outline of build ${ref.build} was re-drawn to other bytes (a cache miss).`);
+          image = { mediaType: 'image/jpeg', data: drawn.jpeg.toString('base64') };
         } else {
           // Part A5: a preview of the base version's build is an earlier round's file under this run.
           const file = await this.get(run, photoModelSculptOutputKey(run.id, ref.round ?? run.round.id, { build: ref.build, wait: ref.wait, tries: ref.tries }, photoModelPreviewFile(ref.view)));
