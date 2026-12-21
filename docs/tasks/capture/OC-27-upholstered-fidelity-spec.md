@@ -887,6 +887,40 @@ below when the x/y extents overlap); a row name with no exact build part expands
 `back_leg_left`…; best-row assignment first); no runner test yet for the "not read" fault path or for revision rounds
 skipping joints.
 
+### 5.0h D offline spike (21 Dec, no AI call): camera fit is the blocker, implementation held
+
+Before implementing D (§5.0g "D"), the two halves were tried offline on paid run 5e548f91's photos with the production
+solve (`solveLandmarkFrame`) and a prototype outline renderer (part-id z-buffer, outlines where the part changes; outside
+the repo: `/home/ulas/work/oc27-tmp/d/agent-overlay.ts`, drivers and sheets in `/home/ulas/work/oc27-tmp/d/`).
+
+- **Renderer: works.** 12-51 ms per panel on 2-18k triangles, no Blender, about 130 KB for five 400-px panels. With
+  research3's photo-00 camera it draws the same outline as `oc27-matched-clay.py` (both put the build's top about 30 px of
+  500 above the photo's rim). In the front photo the known defects are visible: b7's straight, inset legs against the
+  photo's splayed ones, 4a58 b5's legs inside the body, the spike's legs on the photo's.
+- **Camera from marks: not accurate enough.** Hand marks read like an agent would (overview with rulers, 11 named points,
+  5 photos: front, two diagonals, two sides; slots assigned by hand, the recorded set's slots were not found):
+  - The marks fit with 8-11 mm RMS per photo at the default tolerance (30 mm), but the side and diagonal overlays are off
+    by roughly 40-80 mm (whole legs and posts beside the photo's), and the solve puts the front feet 80 mm ahead of the post
+    tops (the spike, and the photos as far as they can be read, have them in one plane). That is the size of the defects D
+    should show (seat to wall 12 mm, posts 40 mm proud).
+  - At 15 mm tolerance the same marks solve nothing (points refused, too little redundancy left).
+  - Which side photo is which (left or right side of the product) was first misread by hand; the solve accepted the wrong
+    labels with a twisted camera (pitch -12 deg) under tolerance. An agent will make the same mistake; nothing catches it.
+  - `touches` faces matter by tens of mm (post tops as "front" versus the front feet moved the whole frame 80 mm).
+- **Consequence.** With agent marks, D would mostly show camera error; the reviewer would report it as differences and
+  trip the escalation threshold (a direct cost), and the agent may "fix" correct geometry to match a wrong camera. The
+  owner's goals split: leg splay and outline errors in the FRONT photo are visible now; seat width, side bulge and sehpa
+  scallops need the diagonal and side cameras, which are the bad ones.
+- **Not implemented** (no version, no flag, nothing to deploy). Options for the owner, cheapest first:
+  1. Front-only overlay (the FRONT slot's camera, fitted from feet and top/side points) on the first build and the
+     reviewed build only: about 2 images x 600 tokens a run, under 0.02 USD; shows splay, outline width and height.
+  2. Better cameras without the agent: fit each camera to the build's own silhouette against a product mask (segmentation),
+     refined from the marks; needs a segmentation model (licence and cost question) and its own spike.
+  3. More and sharper marks (zoomed, 16-24 points, twin checks, a side-label check from the twins' image order) and a
+     tighter tolerance; one paid measure call per product to measure agent mark noise before building anything on it.
+  The version name is settled either way: D ships as `sc-4e` (`detailedPromptOrder` accepts one letter only, so `sc-4d2`
+  is not a version); the joint refusals reserved for `sc-4e` in §5.0g move to `sc-4f`.
+
 ### 5.1 Spike first (no AI calls, blocking for the A track)
 
 - Hand-write the target construction in forma 0.4.6: a swept roll with a soft cross-section, a shell surface, and posts mounted on
