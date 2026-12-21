@@ -848,7 +848,7 @@ white. This narrows step 1's A7.
   A failed read at FINISH retries; at the tool it skips the gates.
 - *Revisions*: the families the agent named and the accepted regions are stored in the draft and carried.
 
-**S2.9 Every place `selectsMaterials` touches** (for the merge with sc-5a): filled in after the code.
+**S2.9 Every place `selectsMaterials` touches** (for the merge with sc-5a): listed below, after the reviews.
 
 **S2.10 Offline gate, fixed before the code.** Inputs: `picks.json` (by eye, step 1) and `bad-boxes.json`
 (sha256 `9f2f1aef…`, drawn before the guard).
@@ -860,6 +860,67 @@ white. This narrows step 1's A7.
    ΔE00 of the accepted jitters ≤ 5 on ≥ 85 % of materials. For every bad box that passes, the colour error it causes is given.
 3. *Replay* of M05, M09g, M18, M26 with the agents' own regions through the same pick and finish; compared with the by-eye f4.
 4. *Bytes*: every description ≤ 4,000 characters, tools ≤ 13,312 bytes, sc-3 to sc-4f pins unchanged.
+
+**Architect review (2026-12-21) and what changed; this overrides S2.1–S2.10 where they differ.**
+- *One gate.* `family` and `region` are two lines of one gate, `materials`, limit 1. It refuses by itself only when no material that
+  needs a region has a usable one (or a print's swatch box cannot be used); otherwise its lines ride on a refusal that is
+  happening anyway. A missing name never costs a turn.
+- *No override.* "The photo beats the declaration" is dropped: two boxes on one floor agree with each other too.
+- *Contrast* is the geometric mean of the regions, not the largest. `wood` alone and a species under a lacquer follow it; stone
+  and fabric always keep a texture. Without a readable contrast, knots and streaks are not picked.
+- *The pick is stored* (`work.finish.picks`, the draft's `library`) with slug, revision and colour. FINISH applies it; a forced finish
+  picks from the last regions and answers given. A revision keeps its base's picks.
+- *Never fails a paid round.* An unreadable map leaves that material as built (`unreadable` in the draft). An empty library is seen
+  at PREPARE and the round runs as sc-4f.
+- *Names.* `cam` is glass or pine by the build's look; a species beats the board it is printed on.
+- *sc-4h needs f4 on every stack.*
+- **Open for the owner (M9).** §3.3 says a contrast over the threshold gives a texture "whatever the agent said". Built: a
+  material named lacquer, melamine, plastic or metal is never textured, because reflections and shading read the same
+  contrast (plain `vent` 0.12, bouclé 0.07–0.09) and no texture could be chosen for it.
+
+**Code review (2026-12-21), applied** (`152bb20b9`). A colour change in a revision was lost, and one that worked was undone by the next
+revision: each pick now stores the build's colour and roughness, and a changed one becomes the tint's target from then on. A partly
+pinned material keeps its colour guard. A colour word beside another material word is only a colour (`ash_grey_fabric`). A print's box
+shares the one refusal. Answers may be Turkish and are kept over revisions.
+
+**S2.9 Every place material selection touches** (for the merge with sc-5a). The predicate is `selectsMaterials(version, finish)` in
+`runner-rules.ts`, over the explicit list `PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS`; the loop asks it through
+`materialSelection(run, work)`, which also needs a recorded library release. In `agent-loop.ts`:
+1. `open`: the release is looked up and recorded (`work.library`).
+2. The agent call: the system prompt (`MATERIAL_NAMES_SC4H`, step 4's text).
+3. The agent call: the tools (`finish`'s description).
+4. The `finish` tool: print swatches only, the pick, the `materials` gate; the older region lines and the C9 `noSwatch` gate are off.
+5. FINISH: the stored picks applied, the draft's `library`.
+6. `swatchRefusals`: the 600 px size rule is off for prints.
+
+Also changed, but reached only through those: `agent-gates.ts` (gate `materials`), `finish-thread.ts` and `photo-model-builder.ts` (the
+pick in the thread), `agent-finish.ts` (`library[].reference`), `storage.service.ts` (`getLibraryMap`), the runner's host. The version that
+joins sc-4h and sc-5a is a new one: add it to the list, give it its own pins, and leave both parents as they are.
+
+**Step 2 offline results (2026-12-21).** Evidence: `/home/ulas/work/oc27-tmp/step2/` (private). `out/gates-final.txt` is the last run.
+- **Gate 1, met in-sample:** same variant on 37 of 46 (80.4 %), the same look on 3 more (both flat, roughness within 0.15), and M54's
+  fine weave, which step 1's notes list as acceptable: 41 of 46 (89 %). The first run, before the review's rules, was 35 + 3. Rules and
+  signatures were set knowing these products. Not matched: M49b oak (a real miss: the photo has knots), M60 glass (the name does not
+  say fluted; sc-4h asks for that word), M18 base, M09c trim, M49b black top. Sheets: `sheets/*-auto-vs-eye.jpg`.
+- **Gate 2, NOT met.** Bad regions refused: 35 of 68. Of the 33 accepted, 25 would move the colour by more than ΔE00 5 (largest 27)
+  if they were the only region. Beside the material's own regions 1 of 33 does. Most are a white or grey floor or another pale part
+  against a pale material: colour cannot tell them apart. The other half is met: the tint stays within ΔE00 5 on 33 of 34
+  materials (M35's thin legs: 1 of 5 jitters readable). By-eye regions wrongly refused: 4 of 80.
+- **Gate 3, done:** M05, M09g, M18 and M26 replayed with the agents' own regions, all accepted. The four materials the agents gave
+  regions for: ΔE00 2.1, 1.8, 0.0 and 2.6 from the by-eye colour; three have the same variant, M26 takes light oak for rustic (its one
+  region is calm). Materials nobody gave a region for differ by 4 to 15. Sheets: `sheets/*-agent-regions.jpg`.
+- **Gate 4, met:** largest description 3,988 of 4,000 characters (`measure`, unchanged); largest tool list 11,969 of 13,312 bytes (sc-4f
+  13,024); system prompt +147 characters. sc-3 to sc-4f pins unchanged.
+- **Turns:** with by-eye regions the gate refuses on 0 of 17 products. How often real sc-4h rounds give no region is not known
+  offline: 13 of 17 batch-1 runs gave none, but were not asked to.
+- **Test database:** the 36 starter rows are REVIEWED and `ai_pickable` in `oc_test_oc27` only. The real service read all 36 rows and
+  71 maps (sha256 checked).
+- **Stop/go:** gate 2 failed, so by this plan step 6's mask regions move ahead of the paid batch. P0 and P1 are not started.
+
+**Deploy order** (not done). The API needs step 1's migration, the library rows and `matlib/` objects in its main bucket
+(`S3_BUCKET`; on the test stack `oc27-seed`), then the API, then the flags together: `PHOTO_MODEL_FINISH_VERSION=f4`,
+`PHOTO_MODEL_DETAILED_PROMPT_VERSION=sc-4h`, `MATERIAL_LIBRARY_VERSION=v1`. The worker does not change. Rollback: flags first, let
+sc-4h rounds end, then the API; an older API reads f4 as f1 and does not know the stored picks.
 
 ### Step 3. Look and material check (`look` token for f4 versions, worker first)
 
