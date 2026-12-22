@@ -61,6 +61,9 @@ export const ZOOMS_AFTER_MILESTONE = 8;
 /** Without a passing build no zoom brings a request over this many images: the rest is for two builds' previews and the outline. */
 export const ZOOM_IMAGES_NO_PASS = AI_CONVERSE_LIMITS.maxImages - 24;
 
+/** OC-36: the same with a passing build: the rest is for two builds' previews and outlines. */
+export const ZOOM_IMAGES_PASSING = AI_CONVERSE_LIMITS.maxImages - 8;
+
 export interface ZoomRoomInput {
   control: RunControl;
   /** The round's answered zooms so far (`gates.zooms.n`). */
@@ -73,6 +76,8 @@ export interface ZoomRoomInput {
   /** Images already in the conversation. */
   images: number;
   hasPassing: boolean;
+  /** OC-36: images the round may hold above the usual limits (`roundImageLimits`), for its opening photos. */
+  extraImages?: number;
 }
 export interface ZoomRoom {
   /** Regions that may still be shown now. */
@@ -82,9 +87,10 @@ export interface ZoomRoom {
   /** Why no more: the next step is `measure`, or a build. */
   next: 'measure' | 'build';
 }
-export function zoomRoom({ control, zooms, minZooms, photos, needPhotos, images, hasPassing }: ZoomRoomInput): ZoomRoom {
+export function zoomRoom({ control, zooms, minZooms, photos, needPhotos, images, hasPassing, extraImages = 0 }: ZoomRoomInput): ZoomRoom {
   const missing = Math.max(0, minZooms - zooms, needPhotos - photos);
-  const room = hasPassing ? Number.POSITIVE_INFINITY : Math.max(0, ZOOM_IMAGES_NO_PASS - images);
+  // OC-36: with a passing build too, zooms leave room for two builds, so a review's differences can still be built.
+  const room = Math.max(0, (hasPassing ? ZOOM_IMAGES_PASSING : ZOOM_IMAGES_NO_PASS) + extraImages - images);
   if (control.measured) return { left: Math.max(0, Math.min(room, Math.max(missing, ZOOMS_AFTER_MILESTONE - (zooms - control.mark)))), turns: null, next: 'build' };
   const turns = Math.max(0, ZOOM_TURNS_BEFORE_MEASURE - control.zoomTurns);
   // A turn does not count while the first build could not have its zooms.

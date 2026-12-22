@@ -318,6 +318,12 @@ export const AI_CONVERSE_LIMITS = {
   maxToolResultBlocks: 32,
   /** Images in the whole request, those inside tool results included. */
   maxImages: 64,
+  /**
+   * OC-36: the most `AiConverseRequest.maxImages` and `maxImageDataChars` may ask for instead (a round with many product photos;
+   * the provider takes 600 images and 128 MB a request, docs of 2026-12-22).
+   */
+  maxImagesCeiling: 96,
+  maxImageDataCharsCeiling: 20 * 1_048_576,
   /** Cache breakpoints on message blocks. With the automatic one on the system prompt: three in a request. */
   maxMessageBreakpoints: 2,
   /** OC-21b: five since `sc-3` (zoom, build, check, finish and, in a first round, measure). */
@@ -410,6 +416,10 @@ export interface AiConverseRequest {
    * prices the same number (`captureCeilings`'s `promptTokens`).
    */
   maxPromptTokens?: number;
+  /** OC-36: images this call may hold, at most `maxImagesCeiling`; left out, `AI_CONVERSE_LIMITS.maxImages`. */
+  maxImages?: number;
+  /** OC-36: base64 characters of image data this call may hold, at most `maxImageDataCharsCeiling`; left out, `AI_CAPTURE_IMAGE_DATA_CHARS`. */
+  maxImageDataChars?: number;
   /**
    * OC-29 F: `none` sends `tool_choice: {type: "none"}` (the model answers without a tool; the tools stay in the request, so the
    * tools and system caches hold and the messages cache is written again). Left out, no `tool_choice` is sent.

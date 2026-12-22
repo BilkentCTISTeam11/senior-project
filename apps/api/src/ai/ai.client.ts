@@ -878,7 +878,7 @@ export class AiClient {
     const leaseTtlMs = request.lease?.ttlMs ?? scopeTtlSeconds * 1000;
     if (!(input.timeoutMs <= leaseTtlMs - LEASE_MARGIN_MS)) throw new AiRequestInvalidError('timeoutMs:past_lease');
     const size = converseRequestSize(input);
-    if (size.jsonBytes > AI_CONVERSE_LIMITS.maxRequestJsonBytes || size.imageDataChars > MAX_IMAGE_DATA_CHARS) throw new AiError('AI_INPUT_TOO_LARGE');
+    if (size.jsonBytes > AI_CONVERSE_LIMITS.maxRequestJsonBytes || size.imageDataChars > (input.maxImageDataChars ?? MAX_IMAGE_DATA_CHARS)) throw new AiError('AI_INPUT_TOO_LARGE');
     // As `generate`: off while a capture ceiling or the build ceiling is 0, before the key, the lease or any SDK request.
     const limits = this.config.aiCapture;
     if (!(limits.monthlyBudgetMicroUsd > 0n && limits.vendorMonthlyBudgetMicroUsd > 0n)) throw new AiError('AI_BUDGET_EXCEEDED');
@@ -1109,6 +1109,8 @@ const converseEnvelopeSchema = z.object({
   model: z.enum(AI_CONVERSE_MODELS).optional(),
   cacheTtl: z.enum(AI_CONVERSE_CACHE_TTLS).optional(),
   maxPromptTokens: z.number().int().positive().max(AI_CONVERSE_LIMITS.maxPromptTokensCeiling).optional(),
+  maxImages: z.number().int().positive().max(AI_CONVERSE_LIMITS.maxImagesCeiling).optional(),
+  maxImageDataChars: z.number().int().positive().max(AI_CONVERSE_LIMITS.maxImageDataCharsCeiling).optional(),
   toolChoice: z.literal('none').optional(),
   dropBoundThinking: z.literal(true).optional(),
 });
@@ -1131,7 +1133,7 @@ function zodReason(prefix: string, error: z.ZodError): string {
  * log may carry, OC-21b). The envelope and every user block go through zod (strict: an unknown key refuses the request).
  * Assistant blocks are only LOOKED at (`isProviderBlock`), and the request's own objects are kept, so they reach the
  * provider exactly as the caller stored them. Also here: the conversation starts and ends with a user message, at most 64
- * images (those inside tool results included) and at most two cache marks. A user id is refused: a converse call is a vendor's.
+ * images (`maxImages` when the request names it; those inside tool results included) and at most two cache marks. A user id is refused: a converse call is a vendor's.
  */
 function parseConverseRequest(request: AiConverseRequest | null | undefined): { input: ConverseInput } | { reason: string } {
   if (!isPlainObject(request)) return { reason: 'request:not_object' };
@@ -1161,7 +1163,7 @@ function parseConverseRequest(request: AiConverseRequest | null | undefined): { 
   }
   const typed = messages as AiConverseMessage[];
   if (typed.at(0)?.role !== 'user' || typed.at(-1)?.role !== 'user') return { reason: 'messages:ends' };
-  if (images > AI_CONVERSE_LIMITS.maxImages) return { reason: 'messages.images:too_big' };
+  if (images > (envelope.data.maxImages ?? AI_CONVERSE_LIMITS.maxImages)) return { reason: 'messages.images:too_big' };
   if (breakpoints > AI_CONVERSE_LIMITS.maxMessageBreakpoints) return { reason: 'messages.breakpoints:too_big' };
   return { input: { ...envelope.data, cacheTtl: envelope.data.cacheTtl ?? '5m', messages: typed } };
 }

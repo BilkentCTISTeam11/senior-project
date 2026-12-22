@@ -168,6 +168,24 @@ export const AGENT_SC4C_FULL_IMAGES = AI_CONVERSE_LIMITS.maxImages - 16;
  * limit (`AGENT_PRUNE_ABOVE_IMAGE_CHARS`).
  */
 export const AGENT_SC4C_FULL_IMAGE_CHARS = AGENT_PRUNE_ABOVE_IMAGE_CHARS - 3_670_016;
+/** OC-36: the opening images the limits above were made for (5 photos and 3 crops). */
+const AGENT_OPENING_IMAGES = 8;
+export interface AgentImageLimits { extra: number; maxImages: number; fullImages: number; maxChars: number; fullChars: number }
+const USUAL_IMAGE_LIMITS: AgentImageLimits = { extra: 0, maxImages: AI_CONVERSE_LIMITS.maxImages, fullImages: AGENT_SC4C_FULL_IMAGES, maxChars: AGENT_PRUNE_ABOVE_IMAGE_CHARS, fullChars: AGENT_SC4C_FULL_IMAGE_CHARS };
+/**
+ * OC-36 (`sc-5g`): the photos a round opens with are in every request, so a product with 9 photos had 4 images less for its
+ * work than one with 5, and its round ended between the review and the rebuild. The image limits count on top of the
+ * opening images over `AGENT_OPENING_IMAGES`. Read from the stored first message, so every step of a round answers the same.
+ */
+export function roundImageLimits(version: string, messages: readonly StoredMessage[]): AgentImageLimits {
+  if (!PHOTO_MODEL_RUN_CONTROL_VERSIONS.includes(version)) return USUAL_IMAGE_LIMITS;
+  const extra = Math.min(AI_CONVERSE_LIMITS.maxImagesCeiling - AI_CONVERSE_LIMITS.maxImages, Math.max(0, imageCount(messages.slice(0, 1)) - AGENT_OPENING_IMAGES));
+  const maxChars = AI_CONVERSE_LIMITS.maxImageDataCharsCeiling - 1_048_576;
+  return {
+    extra, maxImages: AI_CONVERSE_LIMITS.maxImages + extra, fullImages: AGENT_SC4C_FULL_IMAGES + extra,
+    maxChars, fullChars: maxChars - (AGENT_PRUNE_ABOVE_IMAGE_CHARS - AGENT_SC4C_FULL_IMAGE_CHARS),
+  };
+}
 const BUILD_CODE_MAX_BYTES: Record<PhotoModelSculptLanguage, number> = { python: PHOTO_MODEL_SCULPT_FILE_MAX_BYTES['source.py'], forma: PHOTO_MODEL_SCULPT_FILE_MAX_BYTES['script.forma'] };
 const RESULT_TEXT_MAX = 20_000;
 const REVIEW_TEXT_MAX = 8_000;
@@ -1023,8 +1041,8 @@ const agentPromptLimit = (run: Pick<ClaimedRun, 'promptVersion'>): number => (sc
  * call is counted: a request over a limit is not sent at all (the round ends as for too large an input), rather than being
  * refused by the client as AI_REQUEST_INVALID after the call was counted.
  */
-export function withinConverseLimits(messages: readonly AiConverseMessage[], images: number): boolean {
-  if (messages.length > AI_CONVERSE_LIMITS.maxMessages || images > AI_CONVERSE_LIMITS.maxImages) return false;
+export function withinConverseLimits(messages: readonly AiConverseMessage[], images: number, maxImages: number = AI_CONVERSE_LIMITS.maxImages): boolean {
+  if (messages.length > AI_CONVERSE_LIMITS.maxMessages || images > maxImages) return false;
   return messages.every((message) => message.content.length >= 1 && message.content.length <= AI_CONVERSE_LIMITS.maxBlocks
     && (message.role !== 'user' || message.content.every((block) => block.type !== 'tool_result' || (block.content.length >= 1 && block.content.length <= AI_CONVERSE_LIMITS.maxToolResultBlocks))));
 }
@@ -1033,10 +1051,10 @@ export function withinConverseLimits(messages: readonly AiConverseMessage[], ima
  * conversation's images. Before `sc-4c` (`appendOnly` false) it prunes over the spec §5.2 limits; under `sc-4c` it never
  * prunes: it says "nearly full" once near the limits, and a request that would cross one is not sent (the round finishes).
  */
-export function agentContextAction(appendOnly: boolean, promptTokens: number, images: number, imageChars = 0): 'send' | 'prune' | 'nearlyFull' | 'finish' {
+export function agentContextAction(appendOnly: boolean, promptTokens: number, images: number, imageChars = 0, limits: AgentImageLimits = USUAL_IMAGE_LIMITS): 'send' | 'prune' | 'nearlyFull' | 'finish' {
   if (!appendOnly) return promptTokens > AGENT_PRUNE_ABOVE_TOKENS || images > AGENT_PRUNE_ABOVE_IMAGES ? 'prune' : 'send';
-  if (promptTokens > AGENT_SC4C_MAX_PROMPT_TOKENS || images > AI_CONVERSE_LIMITS.maxImages || imageChars > AGENT_PRUNE_ABOVE_IMAGE_CHARS) return 'finish';
-  return promptTokens >= AGENT_SC4C_FULL_TOKENS || images >= AGENT_SC4C_FULL_IMAGES || imageChars >= AGENT_SC4C_FULL_IMAGE_CHARS ? 'nearlyFull' : 'send';
+  if (promptTokens > AGENT_SC4C_MAX_PROMPT_TOKENS || images > limits.maxImages || imageChars > limits.maxChars) return 'finish';
+  return promptTokens >= AGENT_SC4C_FULL_TOKENS || images >= limits.fullImages || imageChars >= limits.fullChars ? 'nearlyFull' : 'send';
 }
 const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}\n[cut]` : text);
 const isMajor = (name: string): name is 'build' | 'check' | 'finish' => name === 'build' || name === 'check' || name === 'finish';
@@ -1571,11 +1589,12 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const ended = await this.host.setStillHolds(run, claim);
     if (ended) return ended;
     let resolved: Awaited<ReturnType<typeof resolveMessages>>;
+    const imageLimits = roundImageLimits(run.promptVersion, transcript.messages);
     for (;;) {
       const attempt = await this.resolve(run, claim, work, messages);
       if ('outcome' in attempt) return attempt.outcome;
       resolved = attempt;
-      if (attempt.imageDataChars <= AGENT_PRUNE_ABOVE_IMAGE_CHARS) break;
+      if (attempt.imageDataChars <= imageLimits.maxChars) break;
       // OC-29 E (lean): a build phase's seed the request limits refuse goes back to the Opus conversation instead.
       if (this.firstBuildPhaseCall(run, work, transcript)) return this.undoBuildPhase(run, claim, work, 'AI_INPUT_TOO_LARGE');
       // OC-29 A1 (`sc-4c`): too much image data is never pruned away; the round finishes with its last passing build.
@@ -1596,7 +1615,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       run = { ...run, work: { ...next } };
     }
     if (!toolResultsComplete(transcript.messages)) return this.host.fail(run, 'INTERNAL');
-    if (!withinConverseLimits(resolved.messages, resolved.images)) {
+    if (!withinConverseLimits(resolved.messages, resolved.images, imageLimits.maxImages)) {
       if (this.firstBuildPhaseCall(run, work, transcript)) return this.undoBuildPhase(run, claim, work, 'AI_INPUT_TOO_LARGE');
       return this.finishOrFail(run, work, 'AI_INPUT_TOO_LARGE', 'AI_INPUT_TOO_LARGE');
     }
@@ -1613,7 +1632,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     try {
       const system = agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : [], sc4b(run), sc4c(run), leanRules(run, work), materialSelection(run, work), controlled(run));
       result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work, run), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run), leanRules(run, work), sc4d(run), sc4e(run), sc4f(run), materialSelection(run, work), PHOTO_MODEL_GRAIN_WORD_VERSIONS.includes(run.promptVersion), controlled(run)), resolved.messages,
-        appendOnly ? AGENT_SC4C_MAX_PROMPT_TOKENS : undefined, undefined, work.dropThinking);
+        appendOnly ? AGENT_SC4C_MAX_PROMPT_TOKENS : undefined, undefined, work.dropThinking, imageLimits);
     } catch (error) {
       if (error instanceof AiPrefixMismatchError && !work.dropThinking) return this.dropThinking(run, work, 'agent');
       const fallback = await this.leanFallback(run, claim, work, transcript, error);
@@ -2018,6 +2037,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       control: work.control ?? newRunControl(), zooms: zooms.n, minZooms: agentTierOf(run, work)?.minZooms ?? AGENT_TIERS[AGENT_DEFAULT_TIER].minZooms,
       photos: zooms.photos.length, needPhotos: Math.min(3, work.photoPlan.photos.length), hasPassing: work.lastPassing !== null,
       images: imageCount(transcript.messages) + imageCount([{ role: 'user', content: [...answered.values()] }]),
+      extraImages: roundImageLimits(run.promptVersion, transcript.messages).extra,
     });
   }
 
@@ -2143,7 +2163,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         if (lean) this.host.log.log(`Photo model: run ${run.id} round ${run.round.id}: the "budget nearly used" line at ${spent} micro-USD of ${current.budgetMicroUsd}.`);
       } else if (applying && checked !== null && spent !== null && nearlyUsedBudget(spent, current.budgetMicroUsd)) {
         extra.push({ type: 'text', text: SC5G_TEXT.applyThenFinish });
-      } else if (mayAskPass && ((spent !== null && passDue(spent, current.budgetMicroUsd)) || imageCount(transcript.messages) + imageCount([{ role: 'user', content: results }]) >= PASS_ASKED_IMAGES)) {
+      } else if (mayAskPass && ((spent !== null && passDue(spent, current.budgetMicroUsd)) || imageCount(transcript.messages) + imageCount([{ role: 'user', content: results }]) >= PASS_ASKED_IMAGES + roundImageLimits(run.promptVersion, transcript.messages).extra)) {
         // OC-33 (`sc-5g`): half of the budget, or most of the images, and nothing to finish with yet: one line asks for it.
         extra.push({ type: 'text', text: SC5G_TEXT.passFirst });
         turn.control = { ...(merged.control ?? newRunControl()), passAsked: true };
@@ -2162,8 +2182,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // OC-29 A1 (`sc-4c`): the conversation is never pruned, so once a round, near the request's limits, the agent is told to finish.
     // OC-29 E (lean, architect review): only once a passing build exists; without one the line would only stop the gates and an
     // escalation (`toldToFinish`, `nearEnd`) and leave nothing to finish with.
-    if (sc4c(run) && !merged.contextWarned && ((!lean && !controlled(run)) || merged.lastPassing !== null)
-      && agentContextAction(true, merged.promptTokens, imageCount(transcript.messages) + imageCount([{ role: 'user', content: results }]), merged.imageChars ?? 0) === 'nearlyFull') {
+    // OC-36 (`sc-5g`): nor between a review's differences and the build that answers them, as the budget line: "finish now" there
+    // ended rounds with the build the review had just found wrong. `control.applying` is only ever set under `sc-5g`.
+    if (sc4c(run) && !merged.contextWarned && merged.control?.applying !== true && ((!lean && !controlled(run)) || merged.lastPassing !== null)
+      && agentContextAction(true, merged.promptTokens, imageCount(transcript.messages) + imageCount([{ role: 'user', content: results }]), merged.imageChars ?? 0, roundImageLimits(run.promptVersion, transcript.messages)) === 'nearlyFull') {
       extra.push({ type: 'text', text: SC4C_COST_TEXT.contextNearlyFull });
       turn.contextWarned = true;
       if (lean) this.host.log.log(`Photo model: run ${run.id} round ${run.round.id}: the "conversation nearly full" line at prompt ${merged.promptTokens} tokens.`);
@@ -2862,7 +2884,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if (ended) return ended;
     const resolved = await this.resolve(run, claim, work, transcript.messages);
     if ('outcome' in resolved) return resolved.outcome;
-    if (!toolResultsComplete(transcript.messages) || !withinConverseLimits(resolved.messages, resolved.images) || resolved.imageDataChars > AGENT_PRUNE_ABOVE_IMAGE_CHARS) return unavailable();
+    const reviewLimits = roundImageLimits(run.promptVersion, transcript.messages);
+    if (!toolResultsComplete(transcript.messages) || !withinConverseLimits(resolved.messages, resolved.images, reviewLimits.maxImages) || resolved.imageDataChars > reviewLimits.maxChars) return unavailable();
     // OC-33 (`sc-5g`): a planned call is not stopped by the round's budget (its start was); the product's cap and the call cap hold.
     const noted = await this.note(run, claim, work, planned ? { ...tier, budgetMicroUsd: tier.budgetMicroUsd + REVIEW_OVER_BUDGET_MICRO_USD } : tier);
     if ('outcome' in noted) return noted.outcome;
@@ -2880,7 +2903,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       // OC-27 §5.0i (`sc-4f`): the review's last call always answers, so a review cut by its reserved cap still gives a verdict.
       // OC-30 step 0 (S0.2.4): and the call after which the round's calls left would no longer hold a rebuild and the finish margin.
       const lastCall = (lean || sc4f(run)) && (state.calls + 1 >= maxCalls || (sc4f(run) && !planned && reviewCapOf(run, tier) < 1));
-      result = await this.converse(run, 'capture-review', reviewTier, closed ? REVIEW_SYSTEM_SC5B : REVIEWER_SYSTEM, reviewerTools(sc2(run)), resolved.messages, undefined, lastCall ? 'none' : undefined, work.dropThinking);
+      result = await this.converse(run, 'capture-review', reviewTier, closed ? REVIEW_SYSTEM_SC5B : REVIEWER_SYSTEM, reviewerTools(sc2(run)), resolved.messages, undefined, lastCall ? 'none' : undefined, work.dropThinking, reviewLimits);
     } catch (error) {
       if (error instanceof AiPrefixMismatchError && !work.dropThinking) return this.dropThinking(run, work, 'reviewer');
       if (!(error instanceof AiError)) {
@@ -3407,12 +3430,15 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
 
   private converse(
     run: ClaimedRun, feature: AiConverseFeature, tier: AgentTier, systemPrefix: string, tools: AiToolDefinition[], messages: AiConverseMessage[], maxPromptTokens?: number, toolChoice?: 'none', dropBoundThinking?: true,
+    imageLimits: AgentImageLimits = USUAL_IMAGE_LIMITS,
   ): Promise<AiConverseResult> {
     return this.host.ai.converse({
       feature, vendorId: run.vendorId!, leaseScope: 'build', operationId: run.operationId, systemPrefix, tools, messages,
       effort: tier.effort, maxTokens: tier.maxTokens, timeoutMs: tier.timeoutMs, signal: this.host.signal, model: tier.model,
       // OC-29 A1: only an `sc-4c` agent call names its own limit; every other request is as before.
       ...(maxPromptTokens === undefined ? {} : { maxPromptTokens }),
+      // OC-36: only an `sc-5g` round has limits of its own.
+      ...(imageLimits === USUAL_IMAGE_LIMITS ? {} : { maxImages: imageLimits.maxImages, maxImageDataChars: imageLimits.maxChars }),
       // OC-29 F (lean): only a reviewer's last call says `none`.
       ...(toolChoice === undefined ? {} : { toolChoice }),
       // OC-31: only in a round whose conversation is known to have changed under its thinking.

@@ -439,6 +439,16 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       vi.clearAllMocks();
       await expect(client.converse(converse({ messages: messages(4) }))).rejects.toMatchObject({ code: 'AI_INPUT_TOO_LARGE' });
       nothingSent();
+      // OC-36: a call may name more, up to the ceilings; images likewise.
+      await expect(client.converse(converse({ messages: messages(4), maxImageDataChars: AI_CONVERSE_LIMITS.maxImageDataCharsCeiling }))).resolves.toBeDefined();
+      vi.clearAllMocks();
+      const many = (n: number): AiConverseMessage[] => [{ role: 'user', content: Array.from({ length: n }, () => jpeg()) }];
+      await expect(client.converse(converse({ messages: many(AI_CONVERSE_LIMITS.maxImages + 1) }))).rejects.toMatchObject({ reason: 'messages.images:too_big' });
+      for (const over of [{ maxImages: AI_CONVERSE_LIMITS.maxImagesCeiling + 1 }, { maxImageDataChars: AI_CONVERSE_LIMITS.maxImageDataCharsCeiling + 1 }, { maxImages: 0 }]) {
+        await expect(client.converse(converse({ messages: many(1), ...over }))).rejects.toMatchObject({ reason: expect.stringMatching(/^maxImage/) });
+      }
+      nothingSent();
+      await expect(client.converse(converse({ messages: many(AI_CONVERSE_LIMITS.maxImages + 1), maxImages: AI_CONVERSE_LIMITS.maxImages + 4 }))).resolves.toBeDefined();
     });
 
     it('the one-hour cache TTL is part of the request but has no price yet: refused, never sent (spec §17 item 28)', async () => {

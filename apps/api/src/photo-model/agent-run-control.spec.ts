@@ -16,10 +16,12 @@ describe('OC-33: the zoom budget', () => {
     expect(zoomRoom({ ...base, zooms: 18, photos: 2, control: { zoomTurns: 3, mark: 0 } }).left).toBe(1);
     expect(zoomRoom({ ...base, zooms: 26, photos: 1, control: { zoomTurns: 3, mark: 18, measured: true } }).left).toBe(2);
   });
-  it('without a passing build no zoom fills the images the builds need; with one the request\'s own limits rule', () => {
+  it('without a passing build no zoom fills the images the builds need; with one they leave room for two builds (OC-36)', () => {
     expect(zoomRoom({ ...base, images: ZOOM_IMAGES_NO_PASS - 2 }).left).toBe(2);
     expect(zoomRoom({ ...base, images: ZOOM_IMAGES_NO_PASS + 5 }).left).toBe(0);
-    expect(zoomRoom({ ...base, images: 50, hasPassing: true, control: { zoomTurns: 1, mark: 0, measured: true }, zooms: 3 }).left).toBe(7);
+    expect(zoomRoom({ ...base, images: 50, hasPassing: true, control: { zoomTurns: 1, mark: 0, measured: true }, zooms: 3 }).left).toBe(6);
+    expect(zoomRoom({ ...base, images: 50, hasPassing: true, control: { zoomTurns: 1, mark: 0, measured: true }, zooms: 3, extraImages: 4 }).left).toBe(7);
+    expect(zoomRoom({ ...base, images: ZOOM_IMAGES_NO_PASS, extraImages: 4 }).left).toBe(4);
   });
 });
 

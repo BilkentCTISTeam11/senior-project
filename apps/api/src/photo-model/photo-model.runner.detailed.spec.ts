@@ -17,7 +17,7 @@ import { MemoryRunStore } from './__fixtures__/memory-run-store';
 import {
   duringConverse, prefixOf, fakeAi, fakeBuilder, fakeJobs, fakeSculptJobs, fakeStorage, runnerWith, say, testPhoto, toolUse, type ConverseStep, type FakeWorld,
 } from './__fixtures__/runner-fakes';
-import { AGENT_ESCALATED_TIER, AGENT_REVIEW_MAX_CALLS_SC4C, AGENT_SC4C_FULL_IMAGE_CHARS, AGENT_SC4C_FULL_IMAGES, AGENT_SC4C_FULL_TOKENS, AGENT_SC4C_MAX_PROMPT_TOKENS, AGENT_TIERS, agentContextAction, closedReview, detailedWorkOf, leanLookAheadTokens, swatchLightnessRefusal } from './agent-loop';
+import { AGENT_ESCALATED_TIER, AGENT_REVIEW_MAX_CALLS_SC4C, AGENT_SC4C_FULL_IMAGE_CHARS, AGENT_SC4C_FULL_IMAGES, AGENT_SC4C_FULL_TOKENS, AGENT_SC4C_MAX_PROMPT_TOKENS, AGENT_TIERS, agentContextAction, closedReview, detailedWorkOf, leanLookAheadTokens, swatchLightnessRefusal, roundImageLimits } from './agent-loop';
 import { AGENT_CLASSIFIER_BOXES_SYSTEM, AGENT_CLASSIFIER_SYSTEM, AGENT_COMPLEX_LONG_CALL, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS, effectiveTier } from './agent-tier';
 import { emptyGates, gateStateOf, MEASURE_SC4C_TEXT, parseMeasureInput } from './agent-gates';
 import type { AgentFinishInput, AgentFinishReport } from './agent-finish';
@@ -3365,6 +3365,34 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
           for (const call of calls.slice(5, 7)) expect(allText(call)).not.toContain(TEXT.budgetNearlyUsed);
           expect(allText(calls[7]!)).toContain(TEXT.budgetNearlyUsed);
           expect(t.store.versions[0]!.input.buildReport).toMatchObject({ build: 2, escalations: [] });
+        });
+
+        it('OC-36: many photos: a review with differences is answered by a build before "nearly full" is said, and the calls ask for the room the photos take', async () => {
+          const differs = JSON.stringify({ parts: [{ part: 'top', verdict: 'differs' }, { part: 'legs', verdict: 'ok' }], missing: [], invented: [], differences: [{ part: 'top', photos: '0', evidence: 'photo 0', model: 'thick', fix: 'thin', kind: 'size' }] });
+          // The conversation is near its token limit from the check on, so the line is due at once (tokens, images and image data share the rule).
+          const full = (blocksOf: ReturnType<typeof toolUse>[]): ConverseStep => duringConverse(() => { t.ai.converseInputTokens = AGENT_SC4C_FULL_TOKENS; }, blocksOf);
+          const t: ReturnType<typeof setup> = setup([...first(), full([toolUse('check')]), zoomer(differs), zoomer(differs), [regions([[0, 'top']])], [BUILD()], [finish()]], SC5G());
+          t.world.frames = Array.from({ length: 12 }, (_v, i) => photos[i % 3]!);
+          t.world.slots = ['FRONT', 'DIAGONAL_LEFT', 'SIDE', ...Array.from({ length: 9 }, () => null)];
+          await play(t);
+          expect(t.store).toMatchObject({ status: 'READY' });
+          const agent = t.ai.converseCalls.filter((call) => call.feature === 'capture-build');
+          expect(agent).toHaveLength(7);
+          for (const call of agent.slice(0, 6)) expect(allText(call)).not.toContain('nearly full');
+          expect(allText(agent[6]!)).toContain('nearly full');
+          expect(t.store.versions[0]!.input.buildReport).toMatchObject({ build: 2 });
+          for (const call of t.ai.converseCalls.filter((each) => each.feature === 'capture-build')) expect([call.maxImages, call.maxImageDataChars]).toEqual([AI_CONVERSE_LIMITS.maxImages + 4, 19 * 1_048_576]);
+          appendOnly(t);
+        });
+        it('OC-36: the image limits: only sc-5g, only above 8 opening images, never over the client\'s ceiling', () => {
+          const opening = (n: number) => [{ role: 'user', content: Array.from({ length: n }, () => ({ type: 'image' })) }] as never;
+          expect(roundImageLimits('sc-5f', opening(12))).toEqual({ extra: 0, maxImages: 64, fullImages: 48, maxChars: 11 * 1_048_576, fullChars: AGENT_SC4C_FULL_IMAGE_CHARS });
+          expect(roundImageLimits('sc-5g', opening(8))).toMatchObject({ extra: 0, maxImages: 64, fullImages: 48 });
+          expect(roundImageLimits('sc-5g', opening(12))).toMatchObject({ extra: 4, maxImages: 68, fullImages: 52, maxChars: 19 * 1_048_576 });
+          expect(roundImageLimits('sc-5g', opening(80)).maxImages).toBe(AI_CONVERSE_LIMITS.maxImagesCeiling);
+          expect(agentContextAction(true, 1000, 51, 0, roundImageLimits('sc-5g', opening(12)))).toBe('send');
+          expect(agentContextAction(true, 1000, 52, 0, roundImageLimits('sc-5g', opening(12)))).toBe('nearlyFull');
+          expect(agentContextAction(true, 1000, 69, 0, roundImageLimits('sc-5g', opening(12)))).toBe('finish');
         });
 
         it('calculators: the first runs and is said to be the only one, the next two are refused unrun, a false alarm cannot hold the round; none counts as a build or a failure', async () => {
