@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -13,6 +13,19 @@ function keys(value: unknown, prefix = ''): string[] {
   if (value && typeof value === 'object')
     return Object.entries(value).flatMap(([k, v]) => keys(v, prefix ? `${prefix}.${k}` : k));
   return [prefix];
+}
+
+/** A copy of the package whose public/shots holds no shot originals, so the tests don't depend on the delivered files. */
+async function pkgWithoutShots(): Promise<string> {
+  const pkg = await tempDir('pkg');
+  await symlink(join(PKG_DIR, 'src'), join(pkg, 'src'));
+  await symlink(join(PKG_DIR, 'node_modules'), join(pkg, 'node_modules'));
+  await cp(join(PKG_DIR, 'public'), join(pkg, 'public'), { recursive: true });
+  const shots = join(pkg, 'public', 'shots');
+  for (const name of await readdir(shots)) {
+    if (name !== 'README.md') await rm(join(shots, name), { recursive: true, force: true });
+  }
+  return pkg;
 }
 
 describe('i18n', () => {
@@ -31,11 +44,16 @@ describe('brand files', () => {
 });
 
 describe('pages without any shot', () => {
+  let pkg: string;
   let r: Rendered;
   beforeAll(async () => {
-    r = await renderWith({});
+    pkg = await pkgWithoutShots();
+    r = await renderWith({}, pkg);
   });
-  afterAll(async () => r.cleanup());
+  afterAll(async () => {
+    await r.cleanup();
+    await rm(pkg, { recursive: true, force: true });
+  });
 
   it('link each page to its language pair with canonical, hreflang and the language switch', () => {
     const pairs: [string, string, string, string][] = [
@@ -150,10 +168,7 @@ describe('pages with delivered files', () => {
   let r: Rendered;
   beforeAll(async () => {
     // A copy of the package with fixture shots, a voice-over, a screen clip and one real MP4.
-    pkg = await tempDir('pkg');
-    await symlink(join(PKG_DIR, 'src'), join(pkg, 'src'));
-    await symlink(join(PKG_DIR, 'node_modules'), join(pkg, 'node_modules'));
-    await cp(join(PKG_DIR, 'public'), join(pkg, 'public'), { recursive: true });
+    pkg = await pkgWithoutShots();
     const img = (w: number, h: number) =>
       sharp({ create: { width: w, height: h, channels: 3, background: '#a08060' } }).jpeg();
     await img(3000, 1600).toFile(join(pkg, 'public', 'shots', 'H1.jpg'));
