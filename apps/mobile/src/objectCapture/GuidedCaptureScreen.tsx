@@ -29,16 +29,18 @@ import { MIN_SHARPNESS } from './guidance';
 import { GuidedProductStep, scannableProducts } from './GuidedProductStep';
 import { isScanId, listedSizeCm, type ScanProduct } from './model';
 import {
-  failedReasonAction, failedRunAction, getPhotoModelRun, getPhotoSet, offersEngineChoice, pendingRowAction, PHOTO_MODEL_LIVE_STATUSES, pollPhotoModel, startEngine,
-  appendPhotoSet, startHintOf, startPhotoModel, uploadPhotoSet, type FailedAction, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type StartResult,
+  cannotStartAny, failedReasonAction, failedRunAction, getPhotoModelRun, getPhotoSet, offersEngineChoice, pendingRowAction, PHOTO_MODEL_LIVE_STATUSES, pollPhotoModel, startEngine, startPriceOf,
+  appendPhotoSet, startHintOf, startPhotoModel, uploadPhotoSet, type FailedAction, type PhotoModelCredits, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type StartPrice, type StartResult,
 } from './photoModel.api';
 import {
   DETAILED_ENGINE_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED, PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED,
+  VENDOR_CREDIT_SENTENCES_RELEASED,
 } from './unreadSentences';
 import {
   cameraStillsShown, LIBRARY_PHOTO_MAX, libraryEntryShown, libraryEntryWording, librarySetMode, libraryPhotosAvailable, newLibraryId, photoEntryShown,
   pickLibraryPhotos, takeCameraPhoto, type LibrarySetMode,
 } from './libraryPhotos';
+import { PhotoCredits } from './PhotoCredits';
 import { PhotoModelResult, photoModelPanelPath, photoModelReasonLine } from './PhotoModelResult';
 import { PhotoReviewSection } from './PhotoReviewSection';
 import {
@@ -523,7 +525,11 @@ function GuidedCaptureFlow() {
   const [engineChoice, setEngineChoice] = useState<Record<string, PhotoModelEngine>>({});
   /** The latest offers for `noteEngines` (stable, called from the poll and the reads): a poll that reads the same list sets nothing. */
   const engineOffersRef = useRef(engineOffers);
+  /** OC-36: the vendor's balance and the prices, from the same reads (the balance is the vendor's, not the product's). */
+  const [credits, setCredits] = useState<PhotoModelCredits | null>(null);
   const noteEngines = useCallback((productId: string, state: PhotoModelState) => {
+    const next = state.credits ?? null;
+    setCredits((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
     const known = engineOffersRef.current[productId];
     if (known && known.join() === state.engines.join()) return;
     engineOffersRef.current = { ...engineOffersRef.current, [productId]: state.engines };
@@ -537,6 +543,9 @@ function GuidedCaptureFlow() {
     const picked = engineChoice[productId];
     return { engines, chosen: picked && engines.includes(picked) ? picked : engines[0]! };
   };
+  /** OC-36: the price of a start of this product that asks for `preferred`; null while not known (nothing is shown or stopped). */
+  const priceFor = (productId: string, preferred?: PhotoModelEngine): StartPrice | null =>
+    (VENDOR_CREDIT_SENTENCES_RELEASED ? startPriceOf(credits, engineOffers[productId], preferred) : null);
   const [consentProblem, setConsentProblem] = useState(false);
   const [finished, setFinished] = useState<FinishedRow[]>([]);
   const [pendingBusy, setPendingBusy] = useState(false);
@@ -875,6 +884,8 @@ function GuidedCaptureFlow() {
     if (read.kind === 'failed') { line('objectCapture.photoModel.run.reason.SERVICE_UNAVAILABLE'); return 'stop'; }
     noteEngines(productId, read.value);
     if (read.value.run?.inReview) { line('objectCapture.photoModel.run.inReview'); return 'stop'; }
+    // OC-36: said before the shoot, not after it, when no model of this product could be started.
+    if (VENDOR_CREDIT_SENTENCES_RELEASED && cannotStartAny(read.value)) { line('objectCapture.photoModel.credits.low'); return 'stop'; }
     return read.value.run?.canCancel ? 'warn' : 'go';
   };
 
@@ -1034,8 +1045,17 @@ function GuidedCaptureFlow() {
         }
         case 'closed': line('objectCapture.photoModel.closed'); return;
         case 'consent': await askConsentAgain(); return;
+        case 'credits': {
+          if (VENDOR_CREDIT_SENTENCES_RELEASED) line('objectCapture.photoModel.credits.low');
+          else line('objectCapture.photoModel.startFailed', { code: 'VENDOR_SCAN_CREDITS_EXHAUSTED' });
+          // The balance on the screen was old.
+          const read = await getPhotoModelRun(productId);
+          if (read.kind === 'ok' && mounted.current) noteEngines(productId, read.value);
+          return;
+        }
         case 'generic': case 'failed': {
-          line('objectCapture.photoModel.startFailed', { code: answer.code });
+          const own = `objectCapture.photoModel.startError.${answer.code}`;
+          if (i18n.exists(own)) line(own); else line('objectCapture.photoModel.startFailed', { code: answer.code });
           // OC-17 B3: the engine is no longer offered (switched off meanwhile): the offers are read again, so the chips
           // show what the server offers now and "Yükle" does not ask for it again.
           if (answer.code === 'PHOTO_MODEL_ENGINE_UNAVAILABLE') {
@@ -1077,6 +1097,7 @@ function GuidedCaptureFlow() {
     if (stills.length > 0 && !source) return;
     // OC-17 B3: the engine as the chips showed it at the tap (none when they were not shown: the start has no body).
     const engine = engineChipsFor(bound.productId)?.chosen;
+    if (priceFor(bound.productId, engine)?.low) { line('objectCapture.photoModel.credits.low'); return; }
     uploadInFlight.current = true; setUploading(true); setConsentProblem(false); setRetryStart(null); setPrepareRetry(null);
     failedGen.current += 1;
     const append = appendActive(current) && current.library?.set.kind === 'existing' ? current.library.set.stored : null;
@@ -1327,8 +1348,18 @@ function GuidedCaptureFlow() {
       setModelFor((current) => ({ productId: binding.productId, captureId, poll: (current?.poll ?? 0) + 1 }));
     } else if (action === 'upload') {
       await openReview(captureId, { productId: binding.productId, productName: binding.productName });
-    } else await startModel(binding.productId, captureId,
-      DETAILED_ENGINE_SENTENCES_RELEASED ? startEngine(runRead.value.engines, preferred ?? binding.engine) : undefined);
+    } else {
+      const engine = DETAILED_ENGINE_SENTENCES_RELEASED ? startEngine(runRead.value.engines, preferred ?? binding.engine) : undefined;
+      if (VENDOR_CREDIT_SENTENCES_RELEASED && startPriceOf(runRead.value.credits, runRead.value.engines, engine)?.low) { line('objectCapture.photoModel.credits.low'); return; }
+      await startModel(binding.productId, captureId, engine);
+    }
+  };
+  /** OC-36: "Yenile" under a balance that is too low: our team gives credits outside the app. */
+  const refreshCredits = async (productId: string) => {
+    const read = await getPhotoModelRun(productId);
+    if (!mounted.current) return;
+    if (read.kind === 'ok') { setPhotoLine(null); noteEngines(productId, read.value); }
+    else line(read.kind === 'closed' ? 'objectCapture.photoModel.closed' : 'objectCapture.photoModel.run.reason.SERVICE_UNAVAILABLE');
   };
   /** A pending row ("Aç"): one photo action at a time. */
   const continuePending = async (captureId: string, binding: CaptureProductBinding) => {
@@ -1574,6 +1605,7 @@ function GuidedCaptureFlow() {
                 {reasonLine && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{reasonLine}</Text>}
               </> : <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{!row.binding ? t('objectCapture.guided.result.finished', { count: row.entry.frameCount })
                 : row.binding.productName ? t('objectCapture.pendingRow', { product: row.binding.productName }) : t('objectCapture.pendingRowNoName')}</Text>}
+              {failure && failure.action === 'again' && row.binding && <PhotoCredits testID={`guided-failed-credits-${row.entry.captureId}`} price={priceFor(row.binding.productId, failure.run.engine)} />}
               <View style={{ flexDirection: 'row', gap: spacing[2] }}>
                 {failure ? failure.action !== 'none' && <Button testID={`guided-failed-retry-${row.entry.captureId}`} size="sm" loading={pendingBusy} disabled={disabled}
                   onPress={() => { void retryFailed(row.entry.captureId, failure.run); }}>{t('objectCapture.guided.retry')}</Button>
@@ -1596,6 +1628,7 @@ function GuidedCaptureFlow() {
                 {reasonLine && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{reasonLine}</Text>}
               </> : libraryOnlyReleased && <Text testID={`guided-library-pending-${row.captureId}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>
                 {t('objectCapture.libraryOnly.pendingRow', { product: row.binding.productName })}</Text>}
+              {failure && failure.action === 'again' && <PhotoCredits testID={`guided-failed-credits-${row.captureId}`} price={priceFor(row.binding.productId, failure.run.engine)} />}
               <View style={{ flexDirection: 'row', gap: spacing[2] }}>
                 {failure ? failure.action !== 'none' && <Button testID={`guided-failed-retry-${row.captureId}`} size="sm" loading={pendingBusy} disabled={disabled}
                   onPress={() => { void retryFailed(row.captureId, failure.run); }}>{t('objectCapture.guided.retry')}</Button>
@@ -1623,6 +1656,7 @@ function GuidedCaptureFlow() {
       {/* OC-15 P2: the photo sections only while the photos' consent holds. */}
       {review && photoConsent && <PhotoReviewSection stills={review.stills} choices={review.choices} busy={uploading || busy || startingModel || picking} onChoose={chooseSlot}
         engine={reviewEngine ? { ...reviewEngine, onChoose: (engine) => chooseEngine(review.product.productId, engine) } : undefined}
+        price={priceFor(review.product.productId, reviewEngine?.chosen)} onRefreshCredits={() => { void refreshCredits(review.product.productId); }}
         onUpload={() => { void uploadReview(); }} onMore={appendSource && !review.library ? () => { void moreForReview(); } : undefined}
         onLibrary={libraryShown ? () => { void addFromLibrary(); } : undefined} rules={rulesFor(review)}
         // OC-28 §13: not on a capture's grid, which has its own camera ("Bir fotoğraf daha çek").
@@ -1646,6 +1680,8 @@ function GuidedCaptureFlow() {
         onPress={() => retryStartModel(retryStart.productId, retryStart.captureId, retryStart.engine)}>{t('objectCapture.guided.retry')}</Button>}
       {sizeFix && photoConsent && <Button testID="photo-size-retry" variant="secondary" disabled={!form?.declared || product?.id !== sizeFix.productId || starting || startingModel}
         onPress={() => { void fixSizeAndStart(); }}>{t('objectCapture.guided.retry')}</Button>}
+      {modelFor && photoConsent && resultRetry && failedReasonAction(resultRetry.run.reason) === 'again'
+        && <PhotoCredits testID="photo-result-credits" price={priceFor(modelFor.productId, resultRetry.run.engine)} />}
       {modelFor && photoConsent && <PhotoModelResult run={modelRun} timedOut={pollTimedOut}
         onRetry={resultRetry ? () => { void retryFailed(resultRetry.captureId, resultRetry.run); } : undefined}
         onRefresh={() => setModelFor((current) => (current ? { ...current, poll: current.poll + 1 } : current))}

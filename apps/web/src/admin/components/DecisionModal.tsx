@@ -26,6 +26,8 @@ export function DecisionModal({
   reasons,
   optional = false,
   noteLabel,
+  noteMaxLength = 500,
+  errorText,
   initial,
   extra,
   pending,
@@ -41,6 +43,9 @@ export function DecisionModal({
   reasons: readonly ReasonCode[];
   optional?: boolean;
   noteLabel?: string;
+  noteMaxLength?: number;
+  /** The refusal in the caller's own words; without it `error` is read by its code. */
+  errorText?: string | null;
   /** Prefill (A27: the inline decision panel hands its draft to the confirmation). */
   initial?: Partial<Decision>;
   /** Fields of the decision itself (e.g. a suspension's length), shown above the reason. */
@@ -83,7 +88,7 @@ export function DecisionModal({
 
   // A known refusal code has its own text (admin.errors.<CODE>, e.g. PROFESSIONAL_CHANGED); only an unnamed 409 reads as
   // "another admin decided first" (smoke B1).
-  const serverMessage = apiErrorMessage(t, error);
+  const serverMessage = errorText ?? apiErrorMessage(t, error);
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-ink-950/40 p-4">
@@ -142,7 +147,7 @@ export function DecisionModal({
             ref={noteField}
             id={`${id}-note`}
             value={note}
-            maxLength={500}
+            maxLength={noteMaxLength}
             rows={3}
             onChange={(e) => setNote(e.target.value)}
             placeholder={t('admin.decision.notePlaceholder')}

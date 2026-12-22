@@ -5,6 +5,7 @@ import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../lib/cn';
 import { ANSWERS_MAX, type AnswerInput, CORRECTION_COUNT_MAX, CORRECTION_TEXT_MAX, type PhotoModelQuestion } from '../../../vendor/photoModel.api';
+import { cannotPay, CreditNote, type CreditPrice, describedBy as describedByIds } from './PhotoModelCredits';
 import { photoModelErrorText, type PhotoModelText, usePhotoModelText } from './photoModelText';
 import { cleanSentence, sentenceLength } from './roundDraft';
 
@@ -61,6 +62,7 @@ export function PhotoModelAnswers({
   roundsLeft,
   disabledReason,
   onSend,
+  credit = null,
 }: {
   questions: readonly PhotoModelQuestion[];
   versionId: string;
@@ -68,6 +70,8 @@ export function PhotoModelAnswers({
   /** Why no round can be sent now; the fields stay readable and the send is disabled. Null when it can. */
   disabledReason: string | null;
   onSend: (input: { answers: AnswerInput[]; versionId: string }) => Promise<unknown>;
+  /** OC-36: what sending the answers costs (the correction's price, one shared count); null when the server did not say. */
+  credit?: CreditPrice | null;
 }) {
   const text = usePhotoModelText();
   const { i18n } = useTranslation();
@@ -103,7 +107,7 @@ export function PhotoModelAnswers({
   const title = text('answers.title');
 
   const send = async () => {
-    setChecked(true);    if (sending.current || invalid.size > 0 || answers.length === 0 || disabledReason) return;
+    setChecked(true);    if (sending.current || invalid.size > 0 || answers.length === 0 || disabledReason || cannotPay(credit)) return;
     sending.current = true;
     setPending(true);
     setError(null);
@@ -223,13 +227,14 @@ export function PhotoModelAnswers({
       {sent && <Alert tone="success">{text('answers.sent')}</Alert>}
       {disabledReason && <p className="text-sm text-ink-700">{disabledReason}</p>}
       <p className="text-xs text-ink-500">{roundsLeft !== null ? text('round.sendNote', { count: roundsLeft }) : text('round.sendNoteUnknown')}</p>
+      <CreditNote id={`${ids}-credits`} credit={credit} kind="answers" />
       {answers.length === 0 && invalid.size === 0 && !disabledReason && <p id={`${ids}-need`} className="text-sm text-ink-700">{text('answers.need')}</p>}
       {/* A field that holds something that is not an answer keeps the button: pressing it says what is wrong there. */}
       <Button
         className="min-h-11"
-        disabled={disabled || (answers.length === 0 && invalid.size === 0)}
+        disabled={disabled || cannotPay(credit) || (answers.length === 0 && invalid.size === 0)}
         loading={pending}
-        aria-describedby={answers.length === 0 && invalid.size === 0 ? `${ids}-need` : undefined}
+        aria-describedby={describedByIds(answers.length === 0 && invalid.size === 0 && `${ids}-need`, credit && `${ids}-credits`)}
         onClick={() => void send()}
       >
         {text('answers.send')}

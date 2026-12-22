@@ -8,6 +8,7 @@ import { PhotoModelAnswers } from './PhotoModelAnswers';
 import { type ComparePhoto, PhotoModelCompare } from './PhotoModelCompare';
 import { PhotoModelCorrectionForm } from './PhotoModelCorrectionForm';
 import { cannotCorrectText } from './PhotoModelLimits';
+import type { CreditPrice } from './PhotoModelCredits';
 import { PhotoModelReviseForm } from './PhotoModelReviseForm';
 import { PhotoModelVersionCard } from './PhotoModelVersionCard';
 import { usePhotoModelText } from './photoModelText';
@@ -36,6 +37,7 @@ export function PhotoModelWorkbench({
   formRef,
   revise,
   onRevise,
+  credit = null,
 }: {
   productId: string;
   run: PhotoModelRun;
@@ -52,6 +54,8 @@ export function PhotoModelWorkbench({
   /** OC-17 part A6: the revision box's sentence (a DETAILED run), held by the page. */
   revise: string;
   onRevise: (value: string) => void;
+  /** OC-36: what the next correction or answers round costs; null when the server did not say. */
+  credit?: CreditPrice | null;
 }) {
   const text = usePhotoModelText();
   const correction = useSendCorrection(productId);
@@ -196,7 +200,7 @@ export function PhotoModelWorkbench({
           />
           {detailed ? (
             revisable ? (
-              <PhotoModelReviseForm ref={formRef} base={version} value={revise} onChange={onRevise} onSend={(input) => correction.mutateAsync(input)} />
+              <PhotoModelReviseForm ref={formRef} base={version} value={revise} onChange={onRevise} credit={credit} onSend={(input) => correction.mutateAsync(input)} />
             ) : (
               cannot && <p data-testid="round-unavailable" className="rounded-[10px] bg-ink-100 px-3 py-2 text-sm text-ink-700">{cannot}</p>
             )
@@ -210,6 +214,7 @@ export function PhotoModelWorkbench({
               layers={layers}
               roundsLeft={limits?.roundsLeft ?? null}
               photos={photos}
+              credit={credit}
               onSend={(input) => correction.mutateAsync(input)}
             />
           ) : (
@@ -225,6 +230,7 @@ export function PhotoModelWorkbench({
             versionId={version.id}
             roundsLeft={limits?.roundsLeft ?? null}
             disabledReason={cannot}
+            credit={credit}
             onSend={(input) => answers.mutateAsync(input)}
           />
         ) : undefined

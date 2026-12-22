@@ -1512,6 +1512,8 @@
         "product_light_ies_delete": "Işık profili (IES) silindi",
         "user_plan": "Kullanıcı planı değiştirildi",
         "vendor_plan": "Satıcı planı değiştirildi",
+        "vendor_credits_grant": "Satıcıya kredi verildi",
+        "vendor_credits_takeback": "Satıcıdan kredi geri alındı",
         "commerce_commission_set": "Komisyon oranı belirlendi",
         "commerce_commission_reset": "Komisyon oranı varsayılana döndürüldü"
       },
@@ -3089,6 +3091,58 @@
       },
       "lift": "{{change}} görüntüleme",
       "groupLine": "{{products}} ürün · ort. {{views}}"
+    },
+    "vendorCredits": {
+      "title": "Krediler",
+      "subtitle": "Satıcının 3B model hazırlamada kullandığı krediler.",
+      "balance": "Bakiye",
+      "plan": "Plandan gelen",
+      "granted": "Ekibin verdiği",
+      "give": "Kredi ver",
+      "takeBack": "Kredi geri al",
+      "notApproved": "Kredi yalnızca onaylı satıcılara verilebilir.",
+      "form": {
+        "giveTitle": "{{name}} için kredi ver",
+        "giveBody": "Verilen kredinin süresi dolmaz.",
+        "takeBackTitle": "{{name}} satıcısından kredi geri al",
+        "takeBackBody": "Yalnızca ekibin verdiği ve henüz harcanmamış krediler geri alınır.",
+        "amount": "Kredi miktarı",
+        "amountInvalid": "1 ile {{max}} arasında bir tam sayı girin.",
+        "reason": "Açıklama"
+      },
+      "errors": {
+        "VENDOR_NOT_APPROVED": "Kredi yalnızca onaylı satıcılara verilebilir.",
+        "SCAN_TAKEBACK_TOO_MUCH": "En çok {{available}} kredi geri alınabilir.",
+        "SCAN_OPERATION_CONFLICT": "Bu işlem başka bir miktar veya açıklamayla zaten kaydedildi. Pencereyi kapatıp geçmişi kontrol edin.",
+        "PLATFORM_VENDOR_LOCKED": "Platform hesabının kredileri değiştirilemez.",
+        "VALIDATION_FAILED": "Miktarı ve açıklamayı kontrol edin."
+      },
+      "history": {
+        "title": "Kredi geçmişi",
+        "empty": "Henüz kredi hareketi yok.",
+        "date": "Tarih",
+        "who": "Kim",
+        "what": "İşlem",
+        "amount": "Kredi",
+        "refunded": "İade",
+        "reason": "Açıklama",
+        "product": "Ürün",
+        "givenBack": "İade edildi",
+        "automatic": "Otomatik",
+        "store": "Mağaza"
+      },
+      "kind": {
+        "plan": "Aylık plan kredisi",
+        "refund": "İade edilen kredi",
+        "admin": "Ekip kredi verdi",
+        "admin_takeback": "Ekip krediyi geri aldı",
+        "product_scan": "Ürün taraması",
+        "image_to_3d": "Görselden 3B model",
+        "photo_model_fast": "Hızlı model",
+        "photo_model_detailed": "Detaylı model",
+        "photo_model_revision": "Model düzeltmesi",
+        "other": "Diğer"
+      }
     },
     "planAssignment": {
       "title": "Plan ata",
@@ -9198,6 +9252,7 @@
       "monthly": "Ayda {{value}} tarama kredisi",
       "carry": "Kullanılmayan krediler 3 ay birikir; en eski kredi önce harcanır.",
       "carryShort": "Kullanılmayan krediler 3 ay birikir",
+      "granted": "{{value}} kredi ekibimizce tanımlandı; süresi dolmaz.",
       "cost": "1 ürün taraması 10 kredi. Hazır 3D model yüklemek ücretsiz.",
       "nextExpiry": "{{value}} kredi {{date}} tarihine kadar kullanılabilir."
     }
@@ -11165,6 +11220,14 @@
     "hint": {
       "label": "Malzeme ve renk (isteğe bağlı)",
       "placeholder": "Örnek: Tabla ceviz, ayaklar şampanya altını #CDB696"
+    },
+    "credits": {
+      "start": "Bu model {{price}} kredi. Bakiyeniz: {{balance}} kredi.",
+      "correction": "Bu düzeltme {{price}} kredi. Bakiyeniz: {{balance}} kredi.",
+      "correctionFree": "Bu düzeltme kredi harcamaz.",
+      "answers": "Bu cevap gönderimi {{price}} kredi. Bakiyeniz: {{balance}} kredi.",
+      "answersFree": "Bu cevap gönderimi kredi harcamaz.",
+      "low": "Krediniz yetmiyor. Yeni kredi için bizimle iletişime geçin."
     },
     "revise": {
       "label": "Neyi değiştirelim?",

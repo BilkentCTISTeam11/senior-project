@@ -5,6 +5,7 @@ import { Button } from '../../../components/ui/Button';
 import { BUILD_FAILURE_SENTENCE_RELEASED, CONFIGURATION_REASON_SENTENCE_RELEASED, DETAILED_ENGINE_SENTENCES_RELEASED } from '../../../lib/unreadSentences';
 import { PHOTO_MODEL_HINT_MAX, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, startHintOf } from '../../../vendor/photoModel.api';
 import { ConfirmBox } from './ConfirmBox';
+import { cannotPay, CreditNote, describedBy, startPriceOf } from './PhotoModelCredits';
 import { dateText, dateTimeText, type PhotoModelText, usePhotoModelText } from './photoModelText';
 
 /**
@@ -225,6 +226,9 @@ export function PhotoModelRunCard({
   // OC-17: the vendor's pick; a refetch that no longer offers it falls back to the server's default.
   const [picked, setPicked] = useState<PhotoModelEngine | null>(null);
   const engine = engineChoiceOf(state.engines, picked);
+  // OC-36: without a choice the server starts its default, `engines[0]`.
+  const price = startPriceOf(state.credits, engine ?? state.engines[0] ?? 'FAST');
+  const unpaid = cannotPay(price);
   // OC-24: the material hint of the next start (kept while the page stays open, e.g. after a refused start).
   const [hint, setHint] = useState('');
   // The question replaces the cancel button: when it closes, the focus goes back to that button (review minor).
@@ -262,11 +266,12 @@ export function PhotoModelRunCard({
           )}
           {engine && <EngineChoice engines={state.engines} value={engine} disabled={starting || startWaiting} onChange={setPicked} />}
           <HintField value={hint} disabled={starting || startWaiting} onChange={setHint} />
+          <CreditNote id="photo-model-start-credits" credit={price} kind="start" />
           {startError && <Alert tone="danger">{startError}</Alert>}
-          <Button className="min-h-11" disabled={needs.length > 0 || startWaiting} loading={starting} onClick={() => {
+          <Button className="min-h-11" disabled={needs.length > 0 || startWaiting || unpaid} loading={starting} onClick={() => {
             const line = DETAILED_ENGINE_SENTENCES_RELEASED ? startHintOf(hint) : null;
             if (line) onStart(engine, line); else onStart(engine);
-          }} aria-describedby={needs.length > 0 ? 'photo-model-needs' : undefined}>
+          }} aria-describedby={describedBy(needs.length > 0 && 'photo-model-needs', price && 'photo-model-start-credits')}>
             {text('start.button')}
           </Button>
         </div>

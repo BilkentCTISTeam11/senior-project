@@ -36,8 +36,11 @@ export interface PlanOverview {
   vendorStatus: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
   period: { start: string; end: string };
   usage: { key: QuotaKey; used: number; limit: number | null }[];
-  /** S6-5: scan credits (null for an applicant); unused credits accumulate for up to 3 months. */
-  scanCredits: { balance: number; monthly: number; nextExpiry: { at: string; amount: number } | null } | null;
+  /**
+   * S6-5: scan credits (null for a vendor that is not approved); unused plan credits accumulate for up to 3 months. OC-36:
+   * `granted` is the part our team gave (it does not expire); `nextExpiry` is null when only such credits are left.
+   */
+  scanCredits: { balance: number; monthly: number; granted?: number; nextExpiry: { at: string; amount: number } | null } | null;
   plans: PlanCard[];
 }
 

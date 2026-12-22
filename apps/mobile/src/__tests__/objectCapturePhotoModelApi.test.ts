@@ -1,7 +1,7 @@
 import { client } from '../api/client';
 import {
   appendPhotoSet, getPhotoModelRun, getPhotoSet, failedRunAction, newestRenderUrl, offersEngineChoice, pendingRowAction, runIsOurs, photoModelRenderUrl, photoModelPollLimitMs,
-  photoModelStateOf, pollPhotoModel, PHOTO_MODEL_DETAILED_POLL_LIMIT_MS, PHOTO_MODEL_POLL_LIMIT_MS, PHOTO_MODEL_POLL_MS, PHOTO_SET_UPLOAD_TIMEOUT_MS, startEngine,
+  cannotStartAny, photoModelStateOf, pollPhotoModel, startPriceOf, PHOTO_MODEL_DETAILED_POLL_LIMIT_MS, PHOTO_MODEL_POLL_LIMIT_MS, PHOTO_MODEL_POLL_MS, PHOTO_SET_UPLOAD_TIMEOUT_MS, startEngine,
   PHOTO_MODEL_HINT_MAX, startHintOf, startPhotoModel, uploadPhotoSet, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type PhotoSet, type ReadResult, type UploadDeps, type UploadPhoto,
 } from '../objectCapture/photoModel.api';
 
@@ -258,6 +258,7 @@ describe('startPhotoModel', () => {
     [409, 'PHOTO_MODEL_PRODUCT_LIMIT', undefined, { kind: 'productLimit' }],
     [409, 'PHOTO_SLOTS_MISSING', { missing: [['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['NOPE']] }, { kind: 'slotsMissing', missing: [['DIAGONAL_LEFT', 'DIAGONAL_RIGHT']] }],
     [409, 'PHOTO_MODEL_IN_REVIEW', undefined, { kind: 'inReview' }],
+    [403, 'VENDOR_SCAN_CREDITS_EXHAUSTED', { needed: 20 }, { kind: 'credits' }],
     [503, 'PHOTO_MODEL_PAUSED', undefined, { kind: 'generic', code: 'PHOTO_MODEL_PAUSED' }],
     [409, 'PHOTO_MODEL_RUN_EXISTS', undefined, { kind: 'generic', code: 'PHOTO_MODEL_RUN_EXISTS' }],
     [409, 'PHOTO_SET_BUSY', undefined, { kind: 'generic', code: 'PHOTO_SET_BUSY' }],
@@ -307,6 +308,27 @@ describe('reads', () => {
     expect(await getPhotoModelRun(productId)).toMatchObject({ kind: 'ok', value: { engines: ['FAST'], run: { engine: 'FAST' } } });
     expect(photoModelStateOf({ run: null, canStart: true, engines: 'DETAILED' })).toEqual({ run: null, canStart: true, engines: ['FAST'] });
     expect(photoModelStateOf({ run: { id: 'r', status: 'READY', engine: 'TURBO' }, engines: [] }).run?.engine).toBe('FAST');
+  });
+
+  it('OC-36: the credits are read when they are whole; an older API or an unreadable value leaves them out', () => {
+    const wire = (credits: unknown) => photoModelStateOf({ run: null, canStart: true, engines: ['DETAILED', 'FAST'], credits });
+    expect(wire({ balance: 25, start: { FAST: 10, DETAILED: 20 }, correction: 0 }).credits).toEqual({ balance: 25, start: { FAST: 10, DETAILED: 20 } });
+    for (const bad of [undefined, null, 'x', {}, { balance: -1, start: { FAST: 10, DETAILED: 20 } }, { balance: 5, start: { FAST: 10 } }, { balance: '5', start: { FAST: 10, DETAILED: 20 } }]) {
+      expect(wire(bad)).toEqual({ run: null, canStart: true, engines: ['DETAILED', 'FAST'] });
+    }
+  });
+
+  it('OC-36: startPriceOf prices the engine the start asks for (else the default); exact credits are enough', () => {
+    const credits = (balance: number) => ({ balance, start: { FAST: 10, DETAILED: 20 } });
+    expect(startPriceOf(credits(20), ['DETAILED', 'FAST'])).toEqual({ price: 20, balance: 20, low: false });
+    expect(startPriceOf(credits(19), ['DETAILED', 'FAST'], 'DETAILED')).toEqual({ price: 20, balance: 19, low: true });
+    expect(startPriceOf(credits(19), ['DETAILED', 'FAST'], 'FAST')).toEqual({ price: 10, balance: 19, low: false });
+    // An engine that is not offered is not sent: the default's price.
+    expect(startPriceOf(credits(19), ['FAST'], 'DETAILED')).toEqual({ price: 10, balance: 19, low: false });
+    expect(startPriceOf(undefined, ['FAST'])).toBeNull();
+    expect(cannotStartAny({ engines: ['DETAILED', 'FAST'], credits: credits(9) })).toBe(true);
+    expect(cannotStartAny({ engines: ['DETAILED', 'FAST'], credits: credits(10) })).toBe(false);
+    expect(cannotStartAny({ engines: ['FAST'] })).toBe(false);
   });
 
   it('OC-17 B3: offersEngineChoice and startEngine (a start asks for an engine only when there is a choice that lists it)', () => {

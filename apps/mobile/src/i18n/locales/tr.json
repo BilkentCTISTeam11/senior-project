@@ -3109,6 +3109,15 @@
         "detailed": "Detaylı model hazırlanıyor. Bitince burada görünecek."
       },
       "startFailed": "Model başlatılamadı ({{code}}). Tekrar dene.",
+      "startError": {
+        "PHOTO_MODEL_PAUSED": "Model hazırlama şu anda duraklatıldı. Daha sonra yeniden dene.",
+        "PHOTO_MODEL_RUN_EXISTS": "Bu ürün için süren bir model çalışması var.",
+        "PHOTO_SET_BUSY": "Fotoğraflar şu anda yükleniyor. Yükleme bitince yeniden dene."
+      },
+      "credits": {
+        "start": "Bu model {{price}} kredi. Bakiyen: {{balance}} kredi.",
+        "low": "Kredin yetmiyor. Yeni kredi için bizimle iletişime geç."
+      },
       "setGone": "Fotoğraflar artık sunucuda yok; yeniden yükle.",
       "run": {
         "step": {

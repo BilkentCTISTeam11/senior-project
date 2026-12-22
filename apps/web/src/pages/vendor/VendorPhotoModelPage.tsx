@@ -15,6 +15,7 @@ import {
 import { useVendorProduct } from '../../vendor/products.api';
 import { PhotoConsentStep } from './photoModel/PhotoConsentStep';
 import { type ComparePhoto } from './photoModel/PhotoModelCompare';
+import { correctionPriceOf } from './photoModel/PhotoModelCredits';
 import { PhotoModelHistory } from './photoModel/PhotoModelHistory';
 import { PhotoModelLimitsCard } from './photoModel/PhotoModelLimits';
 import { PhotoModelRunCard } from './photoModel/PhotoModelRunCard';
@@ -345,6 +346,7 @@ export function VendorPhotoModelPage() {
           formRef={formRef}
           revise={revise}
           onRevise={setRevise}
+          credit={correctionPriceOf(state.credits)}
         />
       )}
       {pendingResend && (

@@ -188,3 +188,56 @@ export const fetchDocumentLink = (vendorId: string, documentId: string) =>
 
 export const fetchNextApplication = (after?: string) =>
   api<{ id: string | null }>(`/admin/vendors/next${after ? `?after=${after}` : ''}`);
+
+/** OC-36 (`admin-vendor-credits.controller.ts`): one entry of the credit history. */
+export interface VendorCreditEntry {
+  id: string;
+  at: string;
+  /** plan, refund, admin (in); a kind of work or admin_takeback (out). */
+  kind: string;
+  /** Above 0: in. Below 0: out. */
+  amount: number;
+  refunded: boolean;
+  actorName: string | null;
+  reason: string | null;
+  productId: string | null;
+  productName: string | null;
+}
+
+export interface VendorCredits {
+  balance: number;
+  /** The part that comes from the plan (it expires). */
+  plan: number;
+  /** The part the team gave (it does not expire); the most that can be taken back. */
+  granted: number;
+  monthly: number;
+  maxPerAction: number;
+  /** Newest first. */
+  history: VendorCreditEntry[];
+}
+
+export interface VendorCreditsInput {
+  action: 'grants' | 'take-backs';
+  amount: number;
+  reason: string;
+  /** Made once per opened form: the same key again changes nothing on the server. */
+  key: string;
+}
+
+/** Under `vendorsKey`, so a plan assignment (which changes the plan part) reads it again. */
+const vendorCreditsKey = (id: string) => [...vendorsKey, 'credits', id] as const;
+
+export const useVendorCredits = (id: string, enabled: boolean) =>
+  useQuery({ queryKey: vendorCreditsKey(id), queryFn: () => api<VendorCredits>(`/admin/vendors/${id}/credits`), enabled });
+
+export function useChangeVendorCredits(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ action, ...body }: VendorCreditsInput) => api<VendorCredits>(`/admin/vendors/${id}/credits/${action}`, { method: 'POST', body }),
+    // The answer is the new state (balance and history); the entry shows at once.
+    onSuccess: (credits) => qc.setQueryData(vendorCreditsKey(id), credits),
+    onError: (error) => {
+      if (isApiError(error) && error.statusCode === 409) void qc.invalidateQueries({ queryKey: vendorCreditsKey(id) });
+    },
+  });
+}

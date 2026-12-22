@@ -83,6 +83,15 @@ export const BUILD_FAILURE_SENTENCE_RELEASED = true;
  */
 export const CONFIGURATION_REASON_SENTENCE_RELEASED = true;
 
+/**
+ * OC-36 (credits are charged for photo models), the vendor sentences of the price and the balance: every key under
+ * `vendorPhotoModel.credits` (the line beside the start, a correction and the answers, and "not enough credits") and
+ * `vendorPlan.scan.granted`. NOT yet read by the owner: they need his approval before this ships. Set to true with that
+ * approval, before the release: a vendor must see the price before being charged (OC-36 runbook). While this is false no
+ * price or balance is shown and no button is disabled for want of credits (the server still refuses the send).
+ */
+export const VENDOR_CREDIT_SENTENCES_RELEASED: boolean = false;
+
 /** The re-check's own refusal codes, whose sentences waited for the owner's reading (released 2026-11-16, plan rule 31). */
 export const RECHECK_REFUSAL_CODES: readonly string[] = ['ASSET_RECHECK_BUSY', 'ASSET_RECHECK_FILE_GONE', 'ASSET_RECHECK_NOT_ALLOWED', 'QUEUE_UNAVAILABLE'];
 

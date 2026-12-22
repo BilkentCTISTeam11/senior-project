@@ -3114,6 +3114,15 @@
         "detailed": "The detailed model is being made. It will appear here when ready."
       },
       "startFailed": "The model could not be started ({{code}}). Try again.",
+      "startError": {
+        "PHOTO_MODEL_PAUSED": "Model building is paused right now. Try again later.",
+        "PHOTO_MODEL_RUN_EXISTS": "A model run is already under way for this product.",
+        "PHOTO_SET_BUSY": "Photos are being uploaded right now. Try again when the upload has finished."
+      },
+      "credits": {
+        "start": "Price of this model in credits: {{price}}. Your balance: {{balance}}.",
+        "low": "You do not have enough credits. Contact us for new credits."
+      },
       "setGone": "The photos are no longer on the server; upload them again.",
       "run": {
         "step": {

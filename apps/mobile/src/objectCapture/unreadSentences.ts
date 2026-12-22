@@ -105,3 +105,13 @@ export const PRODUCT_PHOTO_CAMERA_SENTENCES_RELEASED = false;
  * shows that button, so no build shows these sentences today (spec §11.7, a decision for the owner).
  */
 export const PRODUCT_PHOTO_LIBRARY_ENTRY_SENTENCES_RELEASED = false;
+
+/**
+ * OC-36 (credits are charged for photo models), the phone's sentences of the price and the balance: every key under
+ * `objectCapture.photoModel.credits`. NOT yet read by the owner: they need his approval before this ships. Set to true with
+ * that approval, before the release, as on the web: a vendor must see the price before being charged (OC-36 runbook). While this is
+ * false no price or balance is shown, no start is stopped for want of credits and the server's refusal reads `startFailed`.
+ * The three sentences under `objectCapture.photoModel.startError` (paused, a run exists, photos being uploaded) are the web's
+ * own sentences in the phone's tone, not read in that form either; they replace a line that showed only a code.
+ */
+export const VENDOR_CREDIT_SENTENCES_RELEASED: boolean = false;

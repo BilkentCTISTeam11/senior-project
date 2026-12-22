@@ -8,6 +8,7 @@ import {
   CORRECTION_COUNT_KEYS, CORRECTION_POINTS_MAX, CORRECTION_TEXT_MAX, type CorrectionRoundInput, type PhotoModelVersion,
 } from '../../../vendor/photoModel.api';
 import { type ComparePhoto, photoName } from './PhotoModelCompare';
+import { cannotPay, CreditNote, type CreditPrice, describedBy } from './PhotoModelCredits';
 import { photoModelErrorText, type PhotoModelText, usePhotoModelText } from './photoModelText';
 import { type DraftPoint, emptyPoint, pointProblem, roundInput, type RoundDraft, sentenceLength } from './roundDraft';
 
@@ -84,6 +85,8 @@ export interface CorrectionFormProps {
   photos: readonly ComparePhoto[];
   /** Sends the round; resolves when the server took it, rejects with its refusal. */
   onSend: (input: CorrectionRoundInput) => Promise<unknown>;
+  /** OC-36: what this round costs; null when the server did not say. */
+  credit?: CreditPrice | null;
 }
 
 /**
@@ -94,7 +97,7 @@ export interface CorrectionFormProps {
  * click in the same moment is refused by a guard that does not wait for a render.
  */
 export const PhotoModelCorrectionForm = forwardRef<HTMLElement, CorrectionFormProps>(function PhotoModelCorrectionForm(
-  { round, onRound, base, olderBase, layers, roundsLeft, photos, onSend },
+  { round, onRound, base, olderBase, layers, roundsLeft, photos, onSend, credit = null },
   ref,
 ) {
   const text = usePhotoModelText();
@@ -154,7 +157,7 @@ export const PhotoModelCorrectionForm = forwardRef<HTMLElement, CorrectionFormPr
     // One send: a guard that holds from the first click, before any render can disable the button.
     if (sending.current) return;
     const input = roundInput(round, base.id);
-    if (!input || round.editing !== null) return;
+    if (!input || round.editing !== null || cannotPay(credit)) return;
     sending.current = true;
     setPending(true);
     setError(null);
@@ -341,9 +344,10 @@ export const PhotoModelCorrectionForm = forwardRef<HTMLElement, CorrectionFormPr
       )}
       <div className="space-y-2">
         <p className="text-xs text-ink-500">{roundsLeft !== null ? text('round.sendNote', { count: roundsLeft }) : text('round.sendNoteUnknown')}</p>
+        <CreditNote id={`${ids}-credits`} credit={credit} kind="correction" />
         {blocked && <p id={`${ids}-blocked`} className="text-sm text-ink-700">{text(`round.${blocked}`)}</p>}
         <div className="flex flex-wrap gap-2">
-          <Button className="min-h-11" disabled={blocked !== null || pending} loading={pending} aria-describedby={blocked ? `${ids}-blocked` : undefined} onClick={() => void send()}>
+          <Button className="min-h-11" disabled={blocked !== null || pending || cannotPay(credit)} loading={pending} aria-describedby={describedBy(blocked && `${ids}-blocked`, credit && `${ids}-credits`)} onClick={() => void send()}>
             {text('round.send')}
           </Button>
           <Button variant="secondary" className="min-h-11" disabled={pending} onClick={() => update({ open: false })}>

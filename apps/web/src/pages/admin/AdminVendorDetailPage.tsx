@@ -25,6 +25,7 @@ import { cn } from '../../lib/cn';
 import { LocationMap } from '../../vendor/components/LocationMap';
 import { AdminWrite } from '../../admin/components/AdminWrite';
 import { PlanAssignment } from '../../admin/components/PlanAssignment';
+import { VendorCredits } from '../../admin/components/VendorCredits';
 
 const HEALTH_TONE: Record<AccountHealth, ChipTone> = { GOOD: 'success', ATTENTION: 'warning', RISK: 'danger' };
 
@@ -220,6 +221,7 @@ function AccountView({
       </AdminCard>
 
       {vendor.planAssignmentAllowed && <PlanAssignment key={vendor.id} id={vendor.id} audience="VENDOR" current={vendor.plan} />}
+      <VendorCredits key={`credits-${vendor.id}`} vendor={vendor} />
 
       {overview.isPending ? (
         <p className="text-ink-500" role="status">
