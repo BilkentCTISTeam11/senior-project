@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import sharp from 'sharp';
-import { classifyAmbientCg, classifyPolyHaven } from '../../scripts/lib/matlib/classify';
+import { classifyAmbientCg, classifyPolyHaven, classifyStored } from '../../scripts/lib/matlib/classify';
 import { assertAllowedUrl, licenceText, PacedFetcher, type FetchLike } from '../../scripts/lib/matlib/net';
 import { autoTintMode, blackFineMarble, dctHash, hamming, zipPlan } from '../../scripts/lib/matlib/process';
 import { STARTER_POOL } from '../../scripts/lib/matlib/starter-pool';
@@ -70,6 +70,12 @@ describe('OC-30 step 1: classification, tint mode, dedup hash, starter pool', ()
     expect(classifyAmbientCg('Fingerprints').skip).not.toBeNull();
     expect(classifyPolyHaven(['wood', 'raw wood'], [1000, 1000])).toMatchObject({ class: 'wood', repeatMm: 1000, scaleEstimated: false });
     expect(classifyPolyHaven(['terrain', 'rock'], [2000, 2000]).visible).toBe(false);
+    // OC-36: stored rows by the source's own category path.
+    expect(classifyStored('POLYHAVEN', 'Concrete/Plaster & Stucco/Painted Plaster', 'Beige Wall 001')).toMatchObject({ class: 'concrete', family: 'painted plaster', visible: true });
+    expect(classifyStored('POLYHAVEN', 'Asphalt & Bitumen/Asphalt/Worn Road Surface', 'Asphalt 07')).toMatchObject({ class: 'other', visible: false });
+    expect(classifyStored('POLYHAVEN', 'Ceramic/Terracotta', 'Clay Roof Tiles 02')).toMatchObject({ class: 'ceramic', visible: false, hiddenReason: 'exterior by its name' });
+    expect(classifyStored('AMBIENTCG', 'Wallpaper', 'Wallpaper 001')).toMatchObject({ family: 'wallpaper', visible: true });
+    expect(classifyStored('AMBIENTCG', 'Paving Stones', 'x')).toBeNull();
   });
   it('tint mode: multi-colour fixed, veined stone two-point, else gain', () => {
     expect(autoTintMode({ hueSpreadDeg: 50 }, 'Fabric')).toBe('FIXED');
