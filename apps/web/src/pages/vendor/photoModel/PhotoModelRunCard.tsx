@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
-import { BUILD_FAILURE_SENTENCE_RELEASED, CONFIGURATION_REASON_SENTENCE_RELEASED, DETAILED_ENGINE_SENTENCES_RELEASED } from '../../../lib/unreadSentences';
+import { BUILD_FAILURE_SENTENCE_RELEASED, CONFIGURATION_REASON_SENTENCE_RELEASED, DETAILED_ENGINE_SENTENCES_RELEASED, VENDOR_CREDIT_SENTENCES_RELEASED } from '../../../lib/unreadSentences';
 import { PHOTO_MODEL_HINT_MAX, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, startHintOf } from '../../../vendor/photoModel.api';
 import { ConfirmBox } from './ConfirmBox';
 import { cannotPay, CreditNote, describedBy, startPriceOf } from './PhotoModelCredits';
@@ -287,7 +287,7 @@ export function PhotoModelRunCard({
               testId="cancel-confirm"
               danger
               label={text('run.cancel')}
-              message={text('run.cancelWarn')}
+              message={VENDOR_CREDIT_SENTENCES_RELEASED ? `${text('run.cancelWarn')} ${text('credits.cancel')}` : text('run.cancelWarn')}
               confirm={text('run.cancelConfirm')}
               keep={text('run.cancelKeep')}
               onConfirm={() => {

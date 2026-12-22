@@ -11227,6 +11227,7 @@
       "correctionFree": "Bu düzeltme kredi harcamaz.",
       "answers": "Bu cevap gönderimi {{price}} kredi. Bakiyeniz: {{balance}} kredi.",
       "answersFree": "Bu cevap gönderimi kredi harcamaz.",
+      "cancel": "Çalışma başladıysa kredisi geri verilmez.",
       "low": "Krediniz yetmiyor. Yeni kredi için bizimle iletişime geçin."
     },
     "revise": {

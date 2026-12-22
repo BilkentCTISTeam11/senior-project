@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '../generated/prisma/client';
-import { LIBRARY_REVIEW_FIELDS, libraryPackSchema, packObjectFile, packRowDiff, packRowOf, sha256Hex, type LibraryPack, type LibraryPackObject, type LibraryPackRow } from '../photo-model/library-pack';
+import { LIBRARY_REVIEW_FIELDS, libraryPackSchema, looksLike, packObjectFile, packRowDiff, packRowOf, sha256Hex, type LibraryPack, type LibraryPackObject, type LibraryPackRow } from '../photo-model/library-pack';
 
 /**
  * OC-36: loads a pack of the material library (`scripts/matlib-pack.ts`) into a database and its asset bucket.
@@ -68,12 +68,13 @@ async function objectBytes(dir: string, object: LibraryPackObject): Promise<Buff
   if (size !== object.bytes) throw new Refused(`${file}: ${size < 0 ? 'missing' : `${size} bytes, not ${object.bytes}`}`);
   const bytes = await readFile(file);
   if (sha256Hex(bytes) !== object.sha256) throw new Refused(`${file}: the bytes do not match their sha256`);
+  if (!looksLike(bytes, object.mime)) throw new Refused(`${file}: not ${object.mime}`);
   return bytes;
 }
 
 export interface ObjectStore {
   /** The stored object's size and ETag; null when there is none. */
-  head(key: string): Promise<{ bytes: number; etag: string } | null>;
+  head(key: string): Promise<{ bytes: number; etag: string; mime: string } | null>;
   get(key: string): Promise<Uint8Array>;
   /** Writes only when the key is free; false when something is there. */
   putNew(key: string, bytes: Uint8Array, mime: string): Promise<boolean>;
@@ -86,7 +87,7 @@ export function s3Store(client: S3Client, bucket: string): ObjectStore {
     async head(key) {
       try {
         const found = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
-        return { bytes: found.ContentLength ?? -1, etag: (found.ETag ?? '').replace(/"/g, '') };
+        return { bytes: found.ContentLength ?? -1, etag: (found.ETag ?? '').replace(/"/g, ''), mime: found.ContentType ?? '' };
       } catch (error) {
         if (statusOf(error) === 404) return null;
         throw error;
@@ -110,6 +111,7 @@ export function s3Store(client: S3Client, bucket: string): ObjectStore {
 async function storedAs(store: ObjectStore, object: LibraryPackObject, bytes: Uint8Array): Promise<boolean> {
   const head = await store.head(object.key);
   if (!head) return false;
+  if (head.mime !== object.mime) throw new Refused(`${object.key} is stored as ${head.mime || 'no type'}; nothing is overwritten`);
   if (head.bytes === object.bytes && head.etag === createHash('md5').update(bytes).digest('hex')) return true;
   if (head.bytes === object.bytes && sha256Hex(await store.get(object.key)) === object.sha256) return true;
   throw new Refused(`${object.key} is stored with other bytes; nothing is overwritten`);
@@ -149,9 +151,9 @@ export async function writeRows(prisma: PrismaClient, pack: LibraryPack, updateR
     await tx.libraryMaterial.createMany({ data: plan.create.map(dataOf) });
     for (const { id, row } of plan.update) {
       const data = dataOf(row);
-      await tx.libraryMaterial.update({ where: { id }, data: Object.fromEntries(LIBRARY_REVIEW_FIELDS.map((field) => [field, data[field]])) });
+      await tx.libraryMaterial.update({ where: { id }, data: Object.fromEntries(LIBRARY_REVIEW_FIELDS.map((field): [string, unknown] => (field === 'duplicateOf' ? ['duplicateOfId', null] : [field, data[field]]))) });
     }
-    for (const row of plan.create) {
+    for (const row of [...plan.create, ...plan.update.map((update) => update.row)]) {
       if (!row.duplicateOf) continue;
       const parent = await tx.libraryMaterial.findFirstOrThrow({ where: { slug: row.duplicateOf }, orderBy: { revision: 'desc' } });
       await tx.libraryMaterial.update({ where: { slug_revision: { slug: row.slug, revision: row.revision } }, data: { duplicateOfId: parent.id } });

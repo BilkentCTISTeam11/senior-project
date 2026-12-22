@@ -93,7 +93,7 @@ export class AdminVendorCreditsController {
     assertSuperAdmin(admin);
     const name = await this.vendorName(id, true);
     await this.credits.adminGrant(id, { amount: dto.amount, reason: dto.reason, actorId: admin.id, operationKey: dto.key }, async (tx) => {
-      await this.audit.record({ actorId: admin.id, action: 'vendor.credits_grant', targetType: 'vendor', targetId: id, targetLabel: name, note: dto.reason, metadata: { amount: dto.amount } }, tx);
+      await this.audit.record({ actorId: admin.id, action: 'vendor.credits_grant', targetType: 'vendor', targetId: id, targetLabel: name, note: dto.reason, metadata: { amount: dto.amount, key: dto.key } }, tx);
     });
     return this.view(id);
   }
@@ -108,7 +108,7 @@ export class AdminVendorCreditsController {
     assertSuperAdmin(admin);
     const name = await this.vendorName(id, true);
     await this.credits.adminTakeBack(id, { amount: dto.amount, reason: dto.reason, actorId: admin.id, operationKey: dto.key }, async (tx) => {
-      await this.audit.record({ actorId: admin.id, action: 'vendor.credits_takeback', targetType: 'vendor', targetId: id, targetLabel: name, note: dto.reason, metadata: { amount: dto.amount } }, tx);
+      await this.audit.record({ actorId: admin.id, action: 'vendor.credits_takeback', targetType: 'vendor', targetId: id, targetLabel: name, note: dto.reason, metadata: { amount: dto.amount, key: dto.key } }, tx);
     });
     return this.view(id);
   }

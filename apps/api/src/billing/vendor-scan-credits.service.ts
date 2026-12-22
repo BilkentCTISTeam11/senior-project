@@ -368,8 +368,8 @@ export class VendorScanCreditsService {
     }
   }
 
-  private sameAdminRequest<T>(row: { amount: number; note: string | null }, request: VendorScanAdminRequest, answer: T): T {
-    if (row.amount === request.amount && row.note === request.reason) return answer;
+  private sameAdminRequest<T>(row: { amount: number; note: string | null; actorId: string | null }, request: VendorScanAdminRequest, answer: T): T {
+    if (row.amount === request.amount && row.note === request.reason && row.actorId === request.actorId) return answer;
     throw new ConflictException({ code: 'SCAN_OPERATION_CONFLICT', message: 'This operation key belongs to another action.' });
   }
 

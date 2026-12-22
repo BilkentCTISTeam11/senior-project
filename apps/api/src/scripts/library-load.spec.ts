@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { libraryPackSchema, packRowDiff, sha256Hex, type LibraryPack } from '../photo-model/library-pack';
 import { loadObjects, parseLoadArgs, planRows, readPack, type ObjectStore } from './library-load';
 
-const bytesA = Buffer.from('colour map'), bytesT = Buffer.from('thumb');
+const jpeg = (text: string): Buffer => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from(text)]);
+const bytesA = jpeg('colour map'), bytesT = jpeg('thumb');
 const keyOf = (bytes: Buffer): string => `matlib/v1/${sha256Hex(bytes)}.jpg`;
 const packWith = (over: Record<string, unknown> = {}): LibraryPack => ({
   format: 1, exportedAt: '2026-12-22T00:00:00.000Z', libraryVersions: ['v1'],
@@ -22,7 +23,7 @@ const packWith = (over: Record<string, unknown> = {}): LibraryPack => ({
 const memory = (start: Record<string, Buffer> = {}, etag = true) => {
   const objects = new Map(Object.entries(start));
   const store: ObjectStore = {
-    head: async (key) => { const b = objects.get(key); return b ? { bytes: b.length, etag: etag ? createHash('md5').update(b).digest('hex') : 'multipart-2' } : null; },
+    head: async (key) => { const b = objects.get(key); return b ? { bytes: b.length, etag: etag ? createHash('md5').update(b).digest('hex') : 'multipart-2', mime: 'image/jpeg' } : null; },
     get: async (key) => objects.get(key)!,
     putNew: async (key, bytes) => { if (objects.has(key)) return false; objects.set(key, Buffer.from(bytes)); return true; },
   };
@@ -47,13 +48,13 @@ describe('OC-36: the library loader', () => {
     const sha = write(packWith());
     await expect(readPack(dir, sha)).resolves.toMatchObject({ format: 1 });
     await expect(readPack(dir, 'f'.repeat(64))).rejects.toThrow(/sha256/);
-    writeFileSync(join(dir, 'objects', keyOf(bytesA).split('/')[2]!), Buffer.from('colour mup'));
+    writeFileSync(join(dir, 'objects', keyOf(bytesA).split('/')[2]!), jpeg('colour mup'));
     await expect(readPack(dir, sha)).rejects.toThrow(/do not match/);
   });
 
   it('refuses a row without its licence record, a pickable row nobody reviewed, a key outside the library', () => {
     expect(libraryPackSchema.safeParse(packWith()).success).toBe(true);
-    for (const bad of [{ licencePageSha256: null }, { licenceId: 'OWN' }, { fileShas: {} }, { level: 'INGESTED' }, { reviewedAt: null }, { visible: false }, { thumbKey: `products/${'a'.repeat(64)}.jpg` }, { reviewedById: 'x' }]) expect(libraryPackSchema.safeParse(packWith(bad)).success, JSON.stringify(bad)).toBe(false);
+    for (const bad of [{ licencePageSha256: null }, { licenceId: 'OWN' }, { fileShas: {} }, { level: 'INGESTED' }, { reviewedAt: null }, { visible: false }, { thumbKey: `products/${'a'.repeat(64)}.jpg` }, { reviewedById: 'x' }, { licenceUrl: 'javascript:alert(1)' }, { sourceUrl: 'http://x' }]) expect(libraryPackSchema.safeParse(packWith(bad)).success, JSON.stringify(bad)).toBe(false);
   });
 
   it('stores what is missing, once; a second run writes nothing; other bytes under a key stop it', async () => {
@@ -64,9 +65,11 @@ describe('OC-36: the library loader', () => {
     expect(await loadObjects(store, dir, pack, { ...quiet, write: true })).toMatchObject({ stored: 2, written: 0 });
     // Without an MD5 ETag the bytes are read.
     expect(await loadObjects(memory(Object.fromEntries(objects), false).store, dir, pack, { ...quiet, write: true })).toMatchObject({ stored: 2 });
-    const other = memory({ [keyOf(bytesA)]: Buffer.from('colour mup') });
+    const typed: ObjectStore = { ...store, head: async (key) => ({ ...(await store.head(key))!, mime: 'text/html' }) };
+    await expect(loadObjects(typed, dir, pack, { ...quiet, write: true })).rejects.toThrow(/stored as text/);
+    const other = memory({ [keyOf(bytesA)]: jpeg('colour mup') });
     await expect(loadObjects(other.store, dir, pack, { ...quiet, write: true })).rejects.toThrow(/other bytes/);
-    expect(other.objects.get(keyOf(bytesA))!.toString()).toBe('colour mup');
+    expect(other.objects.get(keyOf(bytesA))).toEqual(jpeg('colour mup'));
   });
 
   it('tries again after a server error, not after a refusal of the storage', async () => {

@@ -1,5 +1,5 @@
 import {
-  BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, NotFoundException, ServiceUnavailableException,
+  BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException,
 } from '@nestjs/common';
 import { CHECK_CALIBRATED } from '@keyif/photo-model';
 import { missingPhotoSlots } from '@keyif/scene-schema';
@@ -11,11 +11,12 @@ import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.ser
 import { PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_NOT_OPEN, PHOTO_MODEL_UNAVAILABLE, ProductPhotoSetService } from '../capture-evidence/product-photo-set.service';
 import { AppConfigService } from '../config/app-config.service';
 import { photoModelListAllows } from '../config/env.schema';
+import { AiClient } from '../ai/ai.client';
 import { VendorScanCreditsService } from '../billing/vendor-scan-credits.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { type PhotoModelObject, ReviewObjectError, StorageService } from '../storage/storage.service';
 import { CONSENT_POLICY, CONSENT_TEXTS, type ConsentPolicy, type ConsentTexts, isObjectCapturePurposeReleased, objectCaptureRequiredVersion } from '../users/consent';
-import { PHOTO_MODEL_LEASE_TTL_MS } from './call-limits';
+import { PHOTO_MODEL_CALL_LIMITS, PHOTO_MODEL_FEATURE, PHOTO_MODEL_LEASE_TTL_MS } from './call-limits';
 import { PHOTO_MODEL_CREDIT_COST, PhotoModelCreditsExhausted, PhotoModelCreditsExhaustedException, photoModelRoundCost } from './charge';
 import { cleanSentence, onlyKeys, parseAnswer, parseCorrectionRound, QUESTIONS_PER_VERSION_MAX, SIZE_MISMATCH_OPTIONS, type CorrectionRefusal } from './correction';
 import { PhotoModelAcceptStore } from './accept-store';
@@ -156,6 +157,8 @@ class StartRefused extends Error {
  */
 @Injectable()
 export class PhotoModelService {
+  private readonly log = new Logger(PhotoModelService.name);
+
   constructor(
     private readonly config: AppConfigService,
     private readonly prisma: PrismaService,
@@ -173,7 +176,22 @@ export class PhotoModelService {
     private readonly accepts?: PhotoModelAcceptStore,
     // OC-36: the vendor's balance beside the prices, for the view. As `accepts`: required by Nest DI.
     private readonly credits?: VendorScanCreditsService,
+    // OC-36: the money ceilings, asked before a round is charged. As `accepts`: required by Nest DI.
+    private readonly ai?: AiClient,
   ) {}
+
+  /**
+   * OC-36: a round is not charged while a money ceiling (the vendor's, the builds', the capture's or the app's) has no room for
+   * its next call: it would only wait, up to the next month. 503 PHOTO_MODEL_PAUSED, as every other pause. A look-ahead that
+   * fails lets the round pass; the runner asks again before every call.
+   */
+  private async assertBudgetRoom(vendorId: string): Promise<void> {
+    const crossed = await this.ai?.captureCeilings(PHOTO_MODEL_FEATURE, vendorId, PHOTO_MODEL_CALL_LIMITS.draft.maxTokens).catch(() => null);
+    const full = Object.entries(crossed ?? {}).filter(([, over]) => over).map(([name]) => name);
+    if (full.length === 0) return;
+    this.log.warn(`Photo model: a round of vendor ${vendorId} was refused before it was charged: no room under ${full.join(', ')}.`);
+    throw new ServiceUnavailableException({ code: 'PHOTO_MODEL_PAUSED', message: 'Building a model from photos is paused for a while; try again later.' });
+  }
 
   /** ON only when switched on, every ceiling above 0, both private buckets set and the consent text for product photos grantable here. */
   gate(): PhotoModelGate {
@@ -341,6 +359,8 @@ export class PhotoModelService {
       throw conflict('PHOTO_SET_CONSENT_OUTDATED', 'The consent these photos were uploaded under no longer covers building a model; upload them again.');
     }
 
+    await this.assertBudgetRoom(input.vendorId);
+
     // Review of part 7 (minor 1): a live run of the product whose files are already due (its set ended) is ended HERE, in a
     // statement that commits. `enrol` would end it inside the transaction below, and a refusal after that (a call of that run
     // may still be in flight) would roll the end back: the run would be live and due again, every later start would end it
@@ -477,6 +497,7 @@ export class PhotoModelService {
     }
     const run = await this.runs.liveRunForVendor(input.vendorId, input.productId);
     if (!run) throw conflict('PHOTO_MODEL_NO_RUN', 'This product has no model run.');
+    await this.assertBudgetRoom(input.vendorId);
     // OC-17 (spec §4, §5.7): a round of a DETAILED run needs the sculpt sandbox; while DETAILED starts are paused (a worker's
     // SCULPT_UNAVAILABLE) it is not queued either, so a known-down sandbox cannot eat a capped round. FAST runs go on.
     if (run.engine === 'DETAILED' && Date.now() < this.pause.detailedStartsPausedUntil) {

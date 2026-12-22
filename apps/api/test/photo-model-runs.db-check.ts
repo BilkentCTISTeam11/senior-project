@@ -1914,8 +1914,41 @@ describe('OC-17 B4: charges and refunds in the queueing and ending transactions'
     allowance.set(h.vendorId, 100);
     const system = ((await enrolCharged(h, 'DETAILED')) as { id: string }).id;
     await setRun(system, { round_calls: 2 });
-    expect(await charged.cancelUnscoped({ runId: system }, 'CONSENT_WITHDRAWN')).toEqual([system]);
+    expect(await charged.cancelUnscoped({ runId: system }, 'CANCELLED_BY_ADMIN')).toEqual([system]);
     expect((await charges(h.vendorId)).map((row) => [row.kind, row.refunded])).toEqual([['photo_model_detailed', true]]);
+
+    // OC-36: a round our own money ceiling holds is given back whenever the vendor cancels it.
+    const w = await fixture();
+    allowance.set(w.vendorId, 100);
+    const held = ((await enrolCharged(w, 'DETAILED')) as { id: string }).id;
+    await setRun(held, { round_calls: 3, status: 'WAITING_BUDGET', resume_at: FAR });
+    expect(await charged.cancelForVendor(w.vendorId, held)).toBe(true);
+    expect((await charges(w.vendorId)).map((row) => row.refunded)).toEqual([true]);
+  });
+
+  it('OC-36: other photos, a deleted product, a withdrawn set or consent give back only a round that started no paid call; a set that ran out gives it back', async () => {
+    const refundOf = async (calls: number, end: (id: string, f: Awaited<ReturnType<typeof fixture>>) => Promise<unknown>) => {
+      const f = await fixture();
+      allowance.set(f.vendorId, 100);
+      const id = ((await enrolCharged(f, 'DETAILED')) as { id: string }).id;
+      await setRun(id, { round_calls: calls });
+      await end(id, f);
+      expect((await run(id)).round_id).toBeNull();
+      return (await charges(f.vendorId))[0]!.refunded;
+    };
+    for (const reason of ['SET_REPLACED', 'PRODUCT_GONE', 'CONSENT_WITHDRAWN', 'EVIDENCE_GONE']) {
+      const end = async (id: string, f: { evidenceId: string }) => {
+        if (reason === 'EVIDENCE_GONE') await q(`UPDATE capture_evidence SET expires_at = ${EXPIRED_NOW} WHERE id = $1`, [f.evidenceId]);
+        await charged.cancelUnscoped({ runId: id }, reason);
+      };
+      expect([reason, await refundOf(0, end), await refundOf(2, end)]).toEqual([reason, true, false]);
+    }
+    // The sweep's end follows the same rule.
+    const swept = (created: string) => async (_id: string, f: { evidenceId: string }) => {
+      await q(`UPDATE capture_evidence SET created_at = ${created}, expires_at = ${EXPIRED_NOW} WHERE id = $1`, [f.evidenceId]);
+      await charged.endDueRuns(50);
+    };
+    expect([await refundOf(0, swept("now() - interval '1 day'")), await refundOf(2, swept("now() - interval '1 day'")), await refundOf(2, swept("now() - interval '30 days'"))]).toEqual([true, false, true]);
   });
 
   it('a FAST ANSWER round that is the run\'s first revision is free, even with no credits left (owner 2026-12-14: later ones cost 5)', async () => {

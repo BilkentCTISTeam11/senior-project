@@ -11235,6 +11235,7 @@
       "correctionFree": "This correction uses no credits.",
       "answers": "Price of sending these answers in credits: {{price}}. Your balance: {{balance}}.",
       "answersFree": "Sending these answers uses no credits.",
+      "cancel": "If the run has begun its work, its credits are not given back.",
       "low": "You do not have enough credits. Contact us for new credits."
     },
     "revise": {

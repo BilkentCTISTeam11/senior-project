@@ -14,13 +14,15 @@ export const LIBRARY_OBJECT_MAX_BYTES = 2 * 1_048_576;
 const sha = z.string().regex(/^[0-9a-f]{64}$/);
 const iso = z.string().datetime();
 const mapRef = z.object({ key: z.string().regex(LIBRARY_OBJECT_KEY), sha256: sha, px: z.number(), bytes: z.number().int().positive(), mime: z.enum(['image/jpeg', 'image/png']) }).strict();
+const https = z.string().max(500).regex(/^https:\/\/[^\s"'<>]+$/);
+const text = z.string().min(1).max(300);
 const json = z.record(z.string(), z.unknown());
 
 export const libraryPackRowSchema = z.object({
   slug: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,119}$/), revision: z.number().int().positive(), libraryVersion: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,31}$/),
-  source: z.enum(['POLYHAVEN', 'AMBIENTCG', 'GENERATED', 'PARAMETRIC']), sourceAssetId: z.string().nullable(), sourceUrl: z.string().nullable(),
-  licenceId: z.enum(['CC0-1.0', 'OWN']), licenceUrl: z.string().url(), licencePageSha256: sha.nullable(), licenceFetchedAt: iso.nullable(), author: z.string().min(1), changes: z.string().min(1),
-  fileShas: z.record(z.string(), sha), derivedFrom: z.string().nullable(), class: z.enum(LIBRARY_CLASSES), family: z.string().min(1), nameTr: z.string().min(1), nameEn: z.string().min(1), tags: z.array(z.string()),
+  source: z.enum(['POLYHAVEN', 'AMBIENTCG', 'GENERATED', 'PARAMETRIC']), sourceAssetId: z.string().nullable(), sourceUrl: https.nullable(),
+  licenceId: z.enum(['CC0-1.0', 'OWN']), licenceUrl: https, licencePageSha256: sha.nullable(), licenceFetchedAt: iso.nullable(), author: text, changes: z.string().min(1).max(2000),
+  fileShas: z.record(z.string(), sha), derivedFrom: z.string().nullable(), class: z.enum(LIBRARY_CLASSES), family: text, nameTr: text, nameEn: text, tags: z.array(z.string().max(120)).max(100),
   colourLab: z.array(z.number()), contrast: z.number().nullable(), anisotropy: z.number().nullable(), grainAngleDeg: z.number().nullable(), features: json,
   repeatWidthMm: z.number().positive(), repeatHeightMm: z.number().positive(), scaleEstimated: z.boolean(), tintMode: z.enum(['GAIN', 'TWO_POINT', 'FIXED', 'FACTOR']), params: json,
   maps: z.object({ colour: mapRef.optional(), normal: mapRef.optional(), mr: mapRef.optional(), alpha: mapRef.optional() }).strict(),
@@ -70,11 +72,13 @@ export const libraryPackSchema = z.object({
 export type LibraryPack = z.infer<typeof libraryPackSchema>;
 export type LibraryPackObject = LibraryPack['objects'][number];
 
+/** The bytes begin as a file of their type does. */
+export const looksLike = (bytes: Uint8Array, mime: string): boolean => (mime === 'image/png' ? [0x89, 0x50, 0x4e, 0x47] : [0xff, 0xd8, 0xff]).every((byte, i) => bytes[i] === byte);
 export const packObjectFile = (object: Pick<LibraryPackObject, 'key'>): string => object.key.slice(object.key.lastIndexOf('/') + 1);
 export const sha256Hex = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
 /** What a review may change on a row that is already live (`--update-review`); everything else of a row is fixed. */
-export const LIBRARY_REVIEW_FIELDS = ['class', 'family', 'nameTr', 'nameEn', 'tags', 'level', 'visible', 'hiddenReason', 'aiPickable', 'reviewedAt', 'features'] as const satisfies readonly (keyof LibraryPackRow)[];
+export const LIBRARY_REVIEW_FIELDS = ['class', 'family', 'nameTr', 'nameEn', 'tags', 'level', 'visible', 'hiddenReason', 'aiPickable', 'reviewedAt', 'features', 'duplicateOf', 'variationGroup'] as const satisfies readonly (keyof LibraryPackRow)[];
 
 type StoredRow = { [K in keyof Omit<LibraryPackRow, 'licenceFetchedAt' | 'reviewedAt' | 'duplicateOf'>]: unknown } & { licenceFetchedAt: Date | null; reviewedAt: Date | null; duplicateOfId: string | null };
 const PLAIN = Object.keys(libraryPackRowSchema.shape).filter((key) => !['licenceFetchedAt', 'reviewedAt', 'duplicateOf'].includes(key)) as (keyof StoredRow)[];

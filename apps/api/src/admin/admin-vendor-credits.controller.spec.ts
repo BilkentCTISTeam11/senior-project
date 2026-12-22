@@ -66,7 +66,7 @@ describe('OC-36 admin vendor credits', () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ balance: 60, granted: 40, plan: 20, history: [] });
     expect(credits.adminGrant).toHaveBeenCalledWith(VENDOR, { amount: 40, reason: 'Deneme kredisi', actorId: 'owner', operationKey: KEY }, expect.any(Function));
-    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'vendor.credits_grant', actorId: 'owner', targetId: VENDOR, metadata: { amount: 40 } }), 'tx');
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'vendor.credits_grant', actorId: 'owner', targetId: VENDOR, metadata: { amount: 40, key: KEY } }), 'tx');
   });
 
   it('refuses amounts outside 1..1000, a missing reason or key, and an unknown vendor', async () => {
