@@ -5,6 +5,7 @@ import { Link, Navigate, useNavigate } from 'react-router';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { VENDOR_CREDIT_SENTENCES_RELEASED } from '../../lib/unreadSentences';
 import { useVendorAccess } from '../../vendor/access';
 import {
   type PlanCard,
@@ -125,6 +126,8 @@ export function VendorPlanPage() {
       )}
 
       {data?.application && <ApplicationState status={data.vendorStatus} />}
+      {/* OC-36: our team gives credits to an approved vendor on any plan, the application plan included. */}
+      {data?.application && data.scanCredits && <ScanCredits scan={data.scanCredits} locale={locale} />}
 
       {data && !data.application && (
         <>
@@ -281,7 +284,11 @@ function ScanCredits({ scan, locale }: { scan: NonNullable<PlanOverview['scanCre
       </p>
       <ul className="mt-3 space-y-1 text-sm text-ink-700">
         {scan.monthly > 0 && <li>{t('vendorPlan.scan.monthly', { value: fmt(scan.monthly, locale) })}</li>}
-        <li>{t('vendorPlan.scan.carry')}</li>
+        {VENDOR_CREDIT_SENTENCES_RELEASED && (scan.granted ?? 0) > 0 && (
+          <li data-testid="scan-granted">{t('vendorPlan.scan.granted', { value: fmt(scan.granted ?? 0, locale) })}</li>
+        )}
+        {/* Only plan credits accumulate and expire: said to a vendor that has or gets some. */}
+        {(scan.monthly > 0 || scan.nextExpiry) && <li>{t('vendorPlan.scan.carry')}</li>}
         <li>{t('vendorPlan.scan.cost')}</li>
         {scan.nextExpiry && (
           <li data-testid="scan-next-expiry">

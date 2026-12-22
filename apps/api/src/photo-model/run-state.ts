@@ -610,6 +610,8 @@ export const PHOTO_MODEL_UNBILLED_ROW_MICRO_USD = 0n;
 /** D11: new runs per UTC day (the judge's numbers). */
 export const PHOTO_MODEL_PRODUCT_DAILY_RUNS = 3;
 export const PHOTO_MODEL_VENDOR_DAILY_RUNS = 10;
+/** OC-36: rounds of a vendor that failed after a paid call in one UTC day; at this many no new round starts until the next day. */
+export const PHOTO_MODEL_VENDOR_DAILY_FAILURES = 3;
 
 /** A product's use of its caps over all of its runs (`PhotoModelRunStore.productUsage`): rounds queued and USD booked in the ledger. */
 export interface PhotoModelProductUsage {
@@ -619,6 +621,8 @@ export interface PhotoModelProductUsage {
 export interface PhotoModelCaps {
   maxRounds: number;
   productBudgetMicroUsd: bigint;
+  /** OC-36: what one vendor's rounds may cost in a UTC day (`vendorDayPause`); absent or 0, no such ceiling. */
+  vendorDailyBudgetMicroUsd?: bigint;
 }
 
 export type RoundStart = { ok: true } | { ok: false; reason: 'ROUNDS' | 'SPEND' };

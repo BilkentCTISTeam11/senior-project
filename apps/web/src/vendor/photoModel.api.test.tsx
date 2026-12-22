@@ -83,6 +83,15 @@ describe('photoModelOf (OC-00 rule 12: only what a vendor may see is kept)', () 
     expect(model).toMatchObject({ text: 'Ayaklar metal mi?', options: ['Meşe', '<b>Ceviz</b>'], photoIndex: 2 });
   });
 
+  it('OC-36: the credits are read when they are whole; an older API or an unreadable value leaves them out', () => {
+    const wire = (credits: unknown) => photoModelOf({ run: null, canStart: true, credits });
+    const whole = { balance: 25, start: { FAST: 10, DETAILED: 20 }, correction: 0 };
+    expect(wire({ ...whole, secret: 1 }).credits).toEqual(whole);
+    for (const bad of [undefined, null, 'x', {}, { ...whole, balance: -1 }, { ...whole, start: { FAST: 10 } }, { ...whole, correction: undefined }]) {
+      expect(wire(bad)).not.toHaveProperty('credits');
+    }
+  });
+
   it('leaves out what it cannot read: an unknown status is no run, an unknown level no row, an unknown view no render', () => {
     expect(photoModelOf({ run: wireRun({ status: 'PAUSED_BY_MOON' }) }).run).toBeNull();
     expect(photoModelOf(null)).toEqual({ run: null, engines: ['FAST'], roundsLeft: null, canStart: false, limits: null });

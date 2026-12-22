@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
 import { CORRECTION_TEXT_MAX, type CorrectionRoundInput, type PhotoModelVersion } from '../../../vendor/photoModel.api';
+import { cannotPay, CreditNote, type CreditPrice } from './PhotoModelCredits';
 import { photoModelErrorText, usePhotoModelText } from './photoModelText';
 import { cleanSentence, sentenceLength } from './roundDraft';
 
@@ -16,7 +17,8 @@ export function revisionInput(text: string, baseVersionId: string): CorrectionRo
 
 /**
  * OC-17 part A6: the revision box of a DETAILED version, in place of the FAST correction form. One sentence (the owner's
- * label, example and button), counted as the API counts it, at most `CORRECTION_TEXT_MAX` characters; nothing about price.
+ * label, example and button), counted as the API counts it, at most `CORRECTION_TEXT_MAX` characters. OC-36: the price of
+ * this correction stands above the button, which is disabled when it cannot be paid.
  * The text is held by the page, so a failed revision of the history can be put back into it.
  */
 export const PhotoModelReviseForm = forwardRef<HTMLElement, {
@@ -24,7 +26,8 @@ export const PhotoModelReviseForm = forwardRef<HTMLElement, {
   value: string;
   onChange: (value: string) => void;
   onSend: (input: CorrectionRoundInput) => Promise<unknown>;
-}>(function PhotoModelReviseForm({ base, value, onChange, onSend }, ref) {
+  credit?: CreditPrice | null;
+}>(function PhotoModelReviseForm({ base, value, onChange, onSend, credit = null }, ref) {
   const text = usePhotoModelText();
   const { i18n } = useTranslation();
   const ids = useId();
@@ -40,7 +43,7 @@ export const PhotoModelReviseForm = forwardRef<HTMLElement, {
   const send = async () => {
     if (sending.current) return;
     setTried(true);
-    if (empty || tooLong) return;
+    if (empty || tooLong || cannotPay(credit)) return;
     sending.current = true;
     setPending(true);
     setError(null);
@@ -85,7 +88,8 @@ export const PhotoModelReviseForm = forwardRef<HTMLElement, {
       </p>
       {showEmpty && <p id={problemId} data-testid="revise-empty" className="text-xs font-semibold text-red-700">{text('round.empty')}</p>}
       {error !== null && <Alert tone="danger">{photoModelErrorText(text, i18n.language, error, 'round')}</Alert>}
-      <Button className="min-h-11" disabled={tooLong || pending} loading={pending} onClick={() => void send()}>
+      <CreditNote id={`${ids}-credits`} credit={credit} kind="correction" />
+      <Button className="min-h-11" disabled={tooLong || pending || cannotPay(credit)} loading={pending} aria-describedby={credit ? `${ids}-credits` : undefined} onClick={() => void send()}>
         {text('revise.send')}
       </Button>
     </section>

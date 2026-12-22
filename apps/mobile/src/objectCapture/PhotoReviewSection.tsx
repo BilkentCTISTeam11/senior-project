@@ -5,7 +5,9 @@ import { Text, View } from 'react-native';
 import { colors, spacing, typography } from '../theme';
 import { Button, Card, Chip } from '../ui';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
-import type { PhotoModelEngine } from './photoModel.api';
+import { PHOTO_MODEL_LATER_SENTENCES_RELEASED } from './unreadSentences';
+import { PhotoCredits } from './PhotoCredits';
+import type { PhotoModelEngine, StartPrice } from './photoModel.api';
 import {
   isLibraryIndex, PHOTO_UPLOAD_MAX, PHOTO_UPLOAD_MIN, photoUploadState, SET_UPLOAD_RULES, type PhotoChoice, type PhotoStill, type PhotoUploadRules, type PhotoUploadState,
 } from './photoSlots';
@@ -49,13 +51,19 @@ export function uploadBlockedReason(choices: readonly PhotoChoice[], state: Phot
  * OC-28: with `onLibrary` "Galeriden ekle" stands under the append with its note; a library photo's tile (index
  * `LIBRARY_INDEX_BASE` and up) has its caption and starts without a view, like any other tile. OC-28 §13: with `onCamera`
  * "Fotoğraf çek" (a plain camera still) stands next to it with its note; such a tile (target `camera`) has its own caption.
+ * OC-36: "Yükle" also starts the model, so its price and the balance (`price`) stand above it. With a balance that is too low
+ * it still uploads (the photos are kept); only the start waits.
  */
-export function PhotoReviewSection({ stills, choices, busy, onChoose, onUpload, onMore, onLibrary, onCamera, engine, rules = SET_UPLOAD_RULES, setMode }: {
+export function PhotoReviewSection({ stills, choices, busy, onChoose, onUpload, onMore, onLibrary, onCamera, engine, price = null, onRefreshCredits, rules = SET_UPLOAD_RULES, setMode }: {
   stills: readonly PhotoStill[]; choices: readonly PhotoChoice[]; busy: boolean;
   onChoose: (index: number, slot: CapturePhotoSlot | null) => void; onUpload: () => void; onMore?: () => void; onLibrary?: () => void;
   /** OC-28 §13: "Fotoğraf çek", a plain camera still kept as a library photo (held sentences). */
   onCamera?: () => void;
   engine?: { engines: readonly PhotoModelEngine[]; chosen: PhotoModelEngine; onChoose: (engine: PhotoModelEngine) => void };
+  /** OC-36: what the start after "Yükle" costs; null when the API sent no credits. */
+  price?: StartPrice | null;
+  /** Reads the balance again (shown while it is too low). */
+  onRefreshCredits?: () => void;
   /** OC-28 §8.3: the upload's rules (default: a new or replacing set). */
   rules?: PhotoUploadRules;
   /** OC-28 §8.3: a library-only grid over a product's set: the set line and the append / replace switch (held sentences). */
@@ -108,10 +116,11 @@ export function PhotoReviewSection({ stills, choices, busy, onChoose, onUpload, 
             <Chip testID={`photo-engine-${option}`} active={engine.chosen === option} disabled={busy}
               onPress={() => engine.onChoose(option)}>{t(`objectCapture.photoModel.engine.${key}`)}</Chip>
           </View>
-          <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t(`objectCapture.photoModel.engine.${key}Hint`)}</Text>
+          <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t(key === 'detailed' && PHOTO_MODEL_LATER_SENTENCES_RELEASED ? 'objectCapture.photoModel.wait.detailedHint' : `objectCapture.photoModel.engine.${key}Hint`)}</Text>
         </View>;
       })}
     </View>}
+    <PhotoCredits testID="photo-credits" price={price} busy={busy} onRefresh={onRefreshCredits} />
     <Button testID="photo-review-upload" accessibilityLabel={t('objectCapture.review.upload')} loading={busy} disabled={!state.canUpload || busy}
       onPress={onUpload}>{t('objectCapture.review.upload')}</Button>
     <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.review.sendNote')}</Text>

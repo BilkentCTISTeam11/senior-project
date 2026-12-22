@@ -47,3 +47,48 @@ export function classifyPolyHaven(categories: readonly string[], dimensionsMm: r
   }
   return { class: 'other', family: cats[0] ?? 'other', visible: false, hiddenReason: 'category not mapped', skip: null, repeatMm: repeat, scaleEstimated: !(dimensionsMm && dimensionsMm[0]! > 0) };
 }
+
+/**
+ * OC-36 (L1 audit of all 2,872 rows): the category lists above hid by one word ("outdoor" is said of indoor plaster and oak
+ * planks too) and gave "floor" rows the class wood (asphalt among them). The source's own category path says what the surface
+ * IS, so stored rows are classified by it. Visible: what a piece of furniture, a wall, a floor or a ceiling of a home is made
+ * of. Hidden: ground, roads, cliffs, rubble, roofs, bark, whole facades, signs, food and objects that are not a surface.
+ */
+export interface StoredClass { class: LibraryClass; family: string; familyTr: string; visible: boolean; hiddenReason: string | null }
+type Rule = [prefix: string, cls: LibraryClass, family: string, familyTr: string];
+/** Poly Haven's path; the longest prefix wins. Not listed: hidden. */
+const PATHS: Rule[] = [
+  ['Brick & Block/Clay Brick', 'ceramic', 'brick', 'Tuğla'],
+  ['Ceramic', 'ceramic', 'tiles', 'Karo'], ['Ceramic/Terracotta', 'ceramic', 'terracotta', 'Terracotta'], ['Ceramic/Terrazzo & Mosaic', 'stone', 'terrazzo', 'Terrazzo'],
+  ['Concrete/Cast Walls & Floors', 'concrete', 'concrete', 'Beton'], ['Concrete/Plaster & Stucco', 'concrete', 'plaster', 'Sıva'], ['Concrete/Plaster & Stucco/Painted Plaster', 'concrete', 'painted plaster', 'Boyalı sıva'],
+  ['Metal', 'metal', 'metal', 'Metal'],
+  ['Paper & Card/Wallpaper', 'other', 'wallpaper', 'Duvar kâğıdı'],
+  ['Plastic & Rubber', 'plastic', 'plastic', 'Plastik'], ['Plastic & Rubber/Foam', 'other', 'foam', 'Sünger'], ['Plastic & Rubber/Rubber', 'plastic', 'rubber', 'Kauçuk'], ['Plastic & Rubber/Vinyl & Linoleum', 'plastic', 'vinyl', 'Vinil'],
+  ['Stone/Slabs & Tiles', 'stone', 'stone', 'Taş'], ['Stone/Slabs & Tiles/Marble', 'stone', 'marble', 'Mermer'],
+  ['Textiles & Leather', 'fabric', 'fabric', 'Kumaş'], ['Textiles & Leather/Leather', 'leather', 'leather', 'Deri'], ['Textiles & Leather/Carpet & Matting', 'rug', 'carpet', 'Halı'],
+  ['Wood/Boards & Planks', 'wood', 'planks', 'Ahşap'], ['Wood/Engineered Wood', 'wood', 'engineered wood', 'Ahşap levha'], ['Wood/Veneer', 'wood', 'wood', 'Ahşap'],
+];
+/** ambientCG categories the first table hid although they suit an interior. */
+const ACG_INTERIOR: Record<string, [LibraryClass, string, string]> = {
+  Bricks: ['ceramic', 'brick', 'Tuğla'], 'Painted Bricks': ['ceramic', 'painted brick', 'Boyalı tuğla'], 'Glazed Terracotta': ['ceramic', 'glazed terracotta', 'Sırlı terracotta'], Clay: ['ceramic', 'clay', 'Kil'],
+  'Painted Plaster': ['concrete', 'painted plaster', 'Boyalı sıva'], Paint: ['lacquer', 'paint', 'Boya'], Wallpaper: ['other', 'wallpaper', 'Duvar kâğıdı'], 'Office Ceiling': ['other', 'ceiling panel', 'Tavan paneli'],
+  'Painted Metal': ['metal', 'painted metal', 'Boyalı metal'], 'Sheet Metal': ['metal', 'sheet metal', 'Sac'], 'Diamond Plate': ['metal', 'diamond plate', 'Baklavalı sac'], 'Corrugated Steel': ['metal', 'corrugated steel', 'Oluklu sac'],
+  Foil: ['metal', 'foil', 'Folyo'], Grate: ['metal', 'grate', 'Izgara'], Net: ['weave', 'net', 'File'], 'Wood Siding': ['wood', 'wood siding', 'Ahşap kaplama'], Ivory: ['other', 'ivory', 'Fildişi görünümü'], Styrofoam: ['plastic', 'styrofoam', 'Köpük'],
+};
+/** Said by the asset's own name: outdoors whatever its material. */
+const OUTDOOR_NAME = /\b(roof|roofing|road|pavement|paving|crosswalk|street|cliff|castle|fort|aerial|mossy?|bark|barn door|patio|cobblestone|rubble)\b/i;
+
+/** Null: the row's own category says nothing new; the first table's answer stands. */
+export function classifyStored(source: string, category: string | null, nameEn: string): StoredClass | null {
+  if (!category) return null;
+  const hidden = (reason: string): StoredClass => ({ class: 'other', family: (category.split('/')[1] ?? category).toLowerCase(), familyTr: '', visible: false, hiddenReason: reason });
+  if (source === 'AMBIENTCG') {
+    const hit = ACG_INTERIOR[category];
+    return hit ? { class: hit[0], family: hit[1], familyTr: hit[2], visible: true, hiddenReason: null } : null;
+  }
+  if (source !== 'POLYHAVEN') return null;
+  const hit = PATHS.filter(([prefix]) => category === prefix || category.startsWith(`${prefix}/`)).sort((a, b) => b[0].length - a[0].length)[0];
+  if (!hit) return hidden('not a surface of furniture or a home');
+  if (OUTDOOR_NAME.test(nameEn)) return { class: hit[1], family: hit[2], familyTr: hit[3], visible: false, hiddenReason: 'exterior by its name' };
+  return { class: hit[1], family: hit[2], familyTr: hit[3], visible: true, hiddenReason: null };
+}

@@ -104,6 +104,19 @@ export interface MeasureTable {
   camera?: FrontCamera;
 }
 
+/** OC-34 (R13): millimetres a pixel at the product, by photo: the mean of the scales the table holds for it. */
+export function photoScales(table: Pick<MeasureTable, 'scales'>): Record<number, number> {
+  const by = new Map<number, number[]>();
+  for (const scale of table.scales) by.set(scale.photo, [...(by.get(scale.photo) ?? []), scale.mmPerPx]);
+  return Object.fromEntries([...by].map(([photo, all]) => [photo, all.reduce((sum, v) => sum + v, 0) / all.length]));
+}
+
+/** OC-35: the photos whose scales lie more than 15 % apart: one of them was read on a slanted side. */
+export function unevenScales(table: Pick<MeasureTable, 'scales'>): number[] {
+  const photos = [...new Set(table.scales.map((scale) => scale.photo))].sort((a, b) => a - b);
+  return photos.filter((photo) => { const all = table.scales.filter((scale) => scale.photo === photo).map((scale) => scale.mmPerPx); return Math.max(...all) > 1.15 * Math.min(...all); });
+}
+
 export interface GateState {
   zooms: GateZooms;
   /** The accepted measurement table (C3); a later accepted table replaces it. */
@@ -338,6 +351,15 @@ export function evidenceZoomGaps(evidence: readonly { part: string; photos: read
     if (![...shown].some((photo) => zoomed.has(photo))) gaps.push(part);
   }
   return gaps;
+}
+
+/**
+ * OC-34 (`sc-5g`): the parts none of whose evidence photos was enlarged at all, under any label. The zooms are made before the build, when its
+ * part names do not exist, so `evidenceZoomGaps` refused every first finish of the smoke for a word; and nothing changed after it.
+ */
+export function evidenceUnseen(evidence: readonly { part: string; photos: readonly number[] }[], report: Pick<PhotoModelSculptReport, 'parts' | 'merged'>, zoomed: readonly number[]): string[] {
+  const all = report.parts.map((entry) => entry.name);
+  return evidenceZoomGaps(evidence, report, all.flatMap((name) => [name, ...(report.merged.find((group) => group.keep === name)?.members ?? [])]).map((part) => ({ part, photos: zoomed })));
 }
 
 // -------------------------------------------------------------------------------------------------------- C3 measure

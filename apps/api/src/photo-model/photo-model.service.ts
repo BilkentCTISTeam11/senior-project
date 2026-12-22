@@ -1,5 +1,5 @@
 import {
-  BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, NotFoundException, ServiceUnavailableException,
+  BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException,
 } from '@nestjs/common';
 import { CHECK_CALIBRATED } from '@keyif/photo-model';
 import { missingPhotoSlots } from '@keyif/scene-schema';
@@ -10,11 +10,14 @@ import { surfaceUpdateData } from '../catalog/surface-spec';
 import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
 import { PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_NOT_OPEN, PHOTO_MODEL_UNAVAILABLE, ProductPhotoSetService } from '../capture-evidence/product-photo-set.service';
 import { AppConfigService } from '../config/app-config.service';
+import { photoModelListAllows } from '../config/env.schema';
+import { AiClient } from '../ai/ai.client';
+import { VendorScanCreditsService } from '../billing/vendor-scan-credits.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { type PhotoModelObject, ReviewObjectError, StorageService } from '../storage/storage.service';
 import { CONSENT_POLICY, CONSENT_TEXTS, type ConsentPolicy, type ConsentTexts, isObjectCapturePurposeReleased, objectCaptureRequiredVersion } from '../users/consent';
-import { PHOTO_MODEL_LEASE_TTL_MS } from './call-limits';
-import { PhotoModelCreditsExhausted, PhotoModelCreditsExhaustedException } from './charge';
+import { PHOTO_MODEL_CALL_LIMITS, PHOTO_MODEL_FEATURE, PHOTO_MODEL_LEASE_TTL_MS } from './call-limits';
+import { PHOTO_MODEL_CREDIT_COST, PhotoModelCreditsExhausted, PhotoModelCreditsExhaustedException, photoModelRoundCost } from './charge';
 import { cleanSentence, onlyKeys, parseAnswer, parseCorrectionRound, QUESTIONS_PER_VERSION_MAX, SIZE_MISMATCH_OPTIONS, type CorrectionRefusal } from './correction';
 import { PhotoModelAcceptStore } from './accept-store';
 import { PhotoModelPause } from './photo-model.pause';
@@ -154,6 +157,8 @@ class StartRefused extends Error {
  */
 @Injectable()
 export class PhotoModelService {
+  private readonly log = new Logger(PhotoModelService.name);
+
   constructor(
     private readonly config: AppConfigService,
     private readonly prisma: PrismaService,
@@ -169,7 +174,24 @@ export class PhotoModelService {
     // Review of part 10 (minor 2): the newest accept's asset, for the vendor's view. Required by Nest DI; optional only for
     // TypeScript, so the hand-built services of the earlier checks keep their arguments.
     private readonly accepts?: PhotoModelAcceptStore,
+    // OC-36: the vendor's balance beside the prices, for the view. As `accepts`: required by Nest DI.
+    private readonly credits?: VendorScanCreditsService,
+    // OC-36: the money ceilings, asked before a round is charged. As `accepts`: required by Nest DI.
+    private readonly ai?: AiClient,
   ) {}
+
+  /**
+   * OC-36: a round is not charged while a money ceiling (the vendor's, the builds', the capture's or the app's) has no room for
+   * its next call: it would only wait, up to the next month. 503 PHOTO_MODEL_PAUSED, as every other pause. A look-ahead that
+   * fails lets the round pass; the runner asks again before every call.
+   */
+  private async assertBudgetRoom(vendorId: string): Promise<void> {
+    const crossed = await this.ai?.captureCeilings(PHOTO_MODEL_FEATURE, vendorId, PHOTO_MODEL_CALL_LIMITS.draft.maxTokens).catch(() => null);
+    const full = Object.entries(crossed ?? {}).filter(([, over]) => over).map(([name]) => name);
+    if (full.length === 0) return;
+    this.log.warn(`Photo model: a round of vendor ${vendorId} was refused before it was charged: no room under ${full.join(', ')}.`);
+    throw new ServiceUnavailableException({ code: 'PHOTO_MODEL_PAUSED', message: 'Building a model from photos is paused for a while; try again later.' });
+  }
 
   /** ON only when switched on, every ceiling above 0, both private buckets set and the consent text for product photos grantable here. */
   gate(): PhotoModelGate {
@@ -227,7 +249,8 @@ export class PhotoModelService {
 
   /** D11: the product's caps over all of its runs. */
   get caps(): PhotoModelCaps {
-    return { maxRounds: this.config.photoModel.maxRounds, productBudgetMicroUsd: this.config.photoModel.productBudgetMicroUsd };
+    return { maxRounds: this.config.photoModel.maxRounds, productBudgetMicroUsd: this.config.photoModel.productBudgetMicroUsd,
+      vendorDailyBudgetMicroUsd: this.config.photoModel.vendorDailyBudgetMicroUsd };
   }
 
   /** The OBJECT_CAPTURE version a photo set's uploader must hold for the set to be built from (2). */
@@ -236,13 +259,13 @@ export class PhotoModelService {
   }
 
   isVendorAllowed(vendorId: string): boolean {
-    return this.config.photoModel.allowedVendorIds.includes(vendorId.toLowerCase());
+    return photoModelListAllows(this.config.photoModel.allowedVendorIds, vendorId);
   }
 
   /** OC-17 (spec §4): DETAILED is switched on and opened for this vendor (`PHOTO_MODEL_DETAILED_ENABLED`, `…_VENDOR_IDS`), whatever a pause says. */
   private isDetailedOpen(vendorId: string): boolean {
     const { detailedEnabled, detailedVendorIds } = this.config.photoModel;
-    return this.detailedRunnerReady() && detailedEnabled === true && (detailedVendorIds ?? []).includes(vendorId.toLowerCase());
+    return this.detailedRunnerReady() && detailedEnabled === true && photoModelListAllows(detailedVendorIds ?? [], vendorId);
   }
 
   /**
@@ -337,6 +360,8 @@ export class PhotoModelService {
       throw conflict('PHOTO_SET_CONSENT_OUTDATED', 'The consent these photos were uploaded under no longer covers building a model; upload them again.');
     }
 
+    await this.assertBudgetRoom(input.vendorId);
+
     // Review of part 7 (minor 1): a live run of the product whose files are already due (its set ended) is ended HERE, in a
     // statement that commits. `enrol` would end it inside the transaction below, and a refusal after that (a call of that run
     // may still be in flight) would roll the end back: the run would be live and due again, every later start would end it
@@ -367,6 +392,9 @@ export class PhotoModelService {
     switch (outcome.kind) {
       case 'INSERTED': return this.view(input.vendorId, product.id);
       case 'DAY_CAPPED': throw conflict('PHOTO_MODEL_DAY_LIMIT', 'Today\'s number of new model runs is used up; try again tomorrow.');
+      case 'DAY_PAUSED':
+        this.log.warn(`Photo model: a start of vendor ${input.vendorId} was refused until tomorrow (${outcome.reason}).`);
+        throw new ServiceUnavailableException({ code: 'PHOTO_MODEL_PAUSED', message: 'Building a model from photos is paused for a while; try again later.' });
       case 'PRODUCT_CAPPED': throw conflict('PHOTO_MODEL_PRODUCT_LIMIT', 'This product has used what it may; accept a version or ask the team.');
       case 'CONFLICT': throw conflict('PHOTO_MODEL_RUN_EXISTS', 'This product already has a model run.');
       case 'NO_SET': throw conflict('PHOTO_SET_REQUIRED', 'Upload the product\'s photos first.');
@@ -432,7 +460,10 @@ export class PhotoModelService {
     const left = roundsLeft(usage, this.caps, engine, revision);
     const spendUsedUp = usage.spentMicroUsd > this.caps.productBudgetMicroUsd - roundReserveMicroUsd(engine, revision);
     const start = mayStartRound('CORRECTION', usage, this.caps, engine, revision);
-    if (!run) return { run: null, engines, roundsLeft: left, canStart: true, limits: vendorLimitsOf({ roundsLeft: left, start, spendUsedUp, run: null, versions: [] }) };
+    // OC-36: what a round costs and what the vendor has, shown before anything is started.
+    const balance = (await this.credits?.balance(vendorId))?.balance ?? 0;
+    const startPrices = { FAST: PHOTO_MODEL_CREDIT_COST.FAST, DETAILED: PHOTO_MODEL_CREDIT_COST.DETAILED };
+    if (!run) return { run: null, engines, roundsLeft: left, canStart: true, credits: { balance, start: startPrices, correction: PHOTO_MODEL_CREDIT_COST.FIRST_REVISION }, limits: vendorLimitsOf({ roundsLeft: left, start, spendUsedUp, run: null, versions: [] }) };
     const [versions, questions, corrections, answered, inReview, accepted] = await Promise.all([
       this.runs.versionsForVendor(vendorId, run.id), this.rounds.questionsForVendor(vendorId, run.id, 'OPEN'),
       this.rounds.correctionsForVendor(vendorId, run.id), this.rounds.questionsForVendor(vendorId, run.id, 'ANSWERED'),
@@ -449,7 +480,10 @@ export class PhotoModelService {
     // Coordinator's item after f4e04259: "no live run", as the field says. It was `!canCancel`, which read true while a
     // model was on its way, in review or approved-and-ending (the run is live then, only its cancel is refused). The start
     // itself refuses a second live run under the product lock (`enrol`: the partial unique index, 409 PHOTO_MODEL_RUN_EXISTS).
-    return { run: view, engines, roundsLeft: left, canStart: !isLiveStatus(run.status), limits };
+    // The same count `queueRound` charges by. After an ended run the next correction is a new run's first.
+    const priorRevisions = revision ? versions.filter((version) => (version.origin === 'CORRECTION' || version.origin === 'ANSWER') && version.status === 'READY').length : 0;
+    const correction = photoModelRoundCost({ origin: 'CORRECTION', engine, priorRevisions })?.credits ?? 0;
+    return { run: view, engines, roundsLeft: left, canStart: !isLiveStatus(run.status), credits: { balance, start: startPrices, correction }, limits };
   }
 
   // ------------------------------------------------------------------------------------------- part 9: later rounds
@@ -467,6 +501,7 @@ export class PhotoModelService {
     }
     const run = await this.runs.liveRunForVendor(input.vendorId, input.productId);
     if (!run) throw conflict('PHOTO_MODEL_NO_RUN', 'This product has no model run.');
+    await this.assertBudgetRoom(input.vendorId);
     // OC-17 (spec §4, §5.7): a round of a DETAILED run needs the sculpt sandbox; while DETAILED starts are paused (a worker's
     // SCULPT_UNAVAILABLE) it is not queued either, so a known-down sandbox cannot eat a capped round. FAST runs go on.
     if (run.engine === 'DETAILED' && Date.now() < this.pause.detailedStartsPausedUntil) {
@@ -500,6 +535,7 @@ export class PhotoModelService {
         if (outcome.status !== null && isWorkingStatus(outcome.status)) throw conflict('PHOTO_MODEL_WORKING', 'A round is being worked on; wait until its model is shown.');
         throw conflict('PHOTO_MODEL_NO_RUN', 'This product has no model run that takes a round.');
       case 'RUN_ENDING': throw conflict('PHOTO_MODEL_RUN_ENDING', 'The photos of this run have ended; its model files are about to be deleted.');
+      case 'DAY_PAUSED': throw new ServiceUnavailableException({ code: 'PHOTO_MODEL_PAUSED', message: 'Building a model from photos is paused for a while; try again later.' });
       case 'IN_REVIEW': throw conflict('PHOTO_MODEL_IN_REVIEW', 'A model of this run is being reviewed; it cannot be changed now.');
       case 'CAPPED':
         throw conflict('PHOTO_MODEL_CAP_REACHED', 'This product has used its rounds. Accept a version that exists, or ask the team.', { reason: outcome.reason, options: [...VENDOR_CAP_OPTIONS] });

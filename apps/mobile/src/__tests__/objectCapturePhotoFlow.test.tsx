@@ -3,11 +3,11 @@ import type * as ReactModule from 'react';
 import type * as UnreadSentences from '../objectCapture/unreadSentences';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requireOptionalNativeModule } from 'expo';
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Redirect, router } from 'expo-router';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import i18n from '../i18n';
 import { client } from '../api/client';
@@ -46,6 +46,7 @@ jest.mock('expo-router', () => {
   };
 });
 let mockParams: Record<string, string> = {};
+let mockLaterReleased = true;
 jest.mock('expo-image', () => {
   const { View } = jest.requireActual<typeof ReactNativeModule>('react-native');
   return { Image: (props: Record<string, unknown>) => <View {...props} /> };
@@ -68,6 +69,7 @@ jest.mock('../objectCapture/unreadSentences', () => ({
   get PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED() { return mockLibraryReleased; },
   get PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED() { return mockLibraryOnlyReleased; },
   get PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED() { return mockReplaceAskReleased; },
+  VENDOR_CREDIT_SENTENCES_RELEASED: true, get PHOTO_MODEL_LATER_SENTENCES_RELEASED() { return mockLaterReleased; },
   BUILD_FAILURE_SENTENCE_RELEASED: false, CONFIGURATION_REASON_SENTENCE_RELEASED: false,
   get PRODUCT_PHOTO_CAMERA_SENTENCES_RELEASED() { return mockCameraReleased; },
   get PRODUCT_PHOTO_LIBRARY_ENTRY_SENTENCES_RELEASED() { return mockLibraryEntryReleased; },
@@ -149,6 +151,7 @@ beforeEach(async () => {
   mockParams = {};
   mockProducts = LOADED;
   mockDetailedReleased = true;
+  mockLaterReleased = true;
   mockLibraryReleased = false;
   mockLibraryOnlyReleased = false;
   mockReplaceAskReleased = false;
@@ -294,7 +297,220 @@ describe('C4 §2 the product step, the size and the preflight', () => {
     await waitFor(() => expect(screen.getByTestId('guided-replace-go')).toBeTruthy());
     await fireEvent.press(screen.getByTestId('guided-replace-go'));
     await waitFor(() => expect(mod.startProductDepthCapture).toHaveBeenCalledTimes(1));
-    expect(getPhotoModelRun).toHaveBeenCalledTimes(2);
+    // The product's own read (OC-36), then one preflight a tap; "Devam et" asks nothing again.
+    expect(getPhotoModelRun).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('OC-36 the credits before a start', () => {
+  const START = { FAST: 10, DETAILED: 20 };
+  const withCredits = (balance: number, engines: PhotoModelEngine[] = ['DETAILED', 'FAST'], value: PhotoModelRun | null = null) =>
+    ({ kind: 'ok' as const, value: { ...state(value, engines), credits: { balance, start: START } } });
+  const upload = (screen: Screen) => screen.getByTestId('photo-review-upload').props.accessibilityState;
+
+  it('no credits: the shoot and the upload go on, only the start waits; with credits the row starts the kept photos', async () => {
+    jest.mocked(getPhotoModelRun).mockResolvedValue(withCredits(0));
+    const { screen } = await toGrid(nativeModule({ listProductDepthCaptures: jest.fn(async () => [
+      { captureId: CAPTURE_ID, createdAt: '2026-12-13T10:00:00.000Z', frameCount: 4, status: 'finished', templateId: 'armchair', productId: PRODUCT.id }]) }));
+    expect(screen.getByTestId('photo-credits-low')).toBeTruthy();
+    expect(upload(screen)).toMatchObject({ disabled: false });
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(lineOf(screen)).toBe('Fotoğraflar yüklendi. Kredin yetmiyor. Yeni kredi için bizimle iletişime geç.'));
+    await waitFor(() => expect(screen.getByText('Koltuk: fotoğraflar yüklendi, model başlatılmadı')).toBeTruthy());
+    expect(screen.getByTestId(`guided-pending-credits-${CAPTURE_ID}-line`).props.children).toBe('Bu model 20 kredi. Bakiyen: 0 kredi.');
+    expect(uploadPhotoSet).toHaveBeenCalledTimes(1);
+    expect(startPhotoModel).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('photo-review')).toBeNull();
+    expect(await getCaptureProduct(OWNER, CAPTURE_ID)).toMatchObject({ setId: 'set-1', startedAt: null });
+    jest.mocked(getPhotoModelRun).mockResolvedValue(withCredits(20));
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: { id: 'set-1', createdAt: null, photoCount: 4, missing: [] } });
+    await waitFor(() => expect(screen.getByTestId(`guided-pending-${CAPTURE_ID}`).props.accessibilityState).toMatchObject({ disabled: false }));
+    await fireEvent.press(screen.getByTestId(`guided-pending-${CAPTURE_ID}`));
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id, 'DETAILED'));
+    expect(uploadPhotoSet).toHaveBeenCalledTimes(1);
+  });
+
+  it('exact credits: the price and the balance above "Yükle", which starts', async () => {
+    jest.mocked(getPhotoModelRun).mockResolvedValue(withCredits(20));
+    const { screen } = await toGrid();
+    expect(screen.getByTestId('photo-credits-line').props.children).toBe('Bu model 20 kredi. Bakiyen: 20 kredi.');
+    expect(screen.queryByTestId('photo-credits-low')).toBeNull();
+    expect(upload(screen)).toMatchObject({ disabled: false });
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id, 'DETAILED'));
+  });
+
+  it('no credits and a live run: the shoot stops, because its photos would end a run that no new one could replace', async () => {
+    jest.mocked(getPhotoModelRun).mockResolvedValue(withCredits(0, ['DETAILED', 'FAST'], run()));
+    const mod = nativeModule();
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(mod as never);
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId(`guided-product-${PRODUCT.id}`));
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(lineOf(screen)).toBe('Kredin yetmiyor. Yeni kredi için bizimle iletişime geç.'));
+    expect(mod.startProductDepthCapture).not.toHaveBeenCalled();
+  });
+
+  it('no credits and a run started elsewhere since the shoot: the upload sends nothing', async () => {
+    jest.mocked(getPhotoModelRun).mockResolvedValue(withCredits(0));
+    const { screen } = await toGrid();
+    jest.mocked(getPhotoModelRun).mockResolvedValue(withCredits(0, ['DETAILED', 'FAST'], run()));
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(lineOf(screen)).toBe('Kredin yetmiyor. Yeni kredi için bizimle iletişime geç.'));
+    expect(uploadPhotoSet).not.toHaveBeenCalled();
+  });
+
+  it('enough for the fast model only: the detailed one reads too few, the fast one does not; "Yükle" is on for both', async () => {
+    jest.mocked(getPhotoModelRun).mockResolvedValue(withCredits(15));
+    const { screen } = await toGrid();
+    expect(screen.getByTestId('photo-credits-low')).toBeTruthy();
+    expect(upload(screen)).toMatchObject({ disabled: false });
+    await fireEvent.press(screen.getByTestId('photo-engine-FAST'));
+    expect(screen.getByTestId('photo-credits-line').props.children).toBe('Bu model 10 kredi. Bakiyen: 15 kredi.');
+    expect(screen.queryByTestId('photo-credits-low')).toBeNull();
+    expect(upload(screen)).toMatchObject({ disabled: false });
+  });
+
+  it('"Yenile" reads the balance again after our team gave credits', async () => {
+    jest.mocked(getPhotoModelRun).mockResolvedValue(withCredits(15));
+    const { screen } = await toGrid();
+    jest.mocked(getPhotoModelRun).mockResolvedValue(withCredits(100));
+    await fireEvent.press(screen.getByTestId('photo-credits-refresh'));
+    await waitFor(() => expect(upload(screen)).toMatchObject({ disabled: false }));
+    expect(screen.getByTestId('photo-credits-line').props.children).toBe('Bu model 20 kredi. Bakiyen: 100 kredi.');
+  });
+
+  it('a start refused for credits (spent elsewhere meanwhile): the sentence, and the balance is read again', async () => {
+    jest.mocked(getPhotoModelRun).mockResolvedValue(withCredits(20));
+    jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'credits' });
+    const { screen } = await toGrid();
+    jest.mocked(getPhotoModelRun).mockResolvedValue(withCredits(0));
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(lineOf(screen)).toBe('Kredin yetmiyor. Yeni kredi için bizimle iletişime geç.'));
+    await waitFor(() => expect(screen.getByTestId('photo-credits-line').props.children).toBe('Bu model 20 kredi. Bakiyen: 0 kredi.'));
+    expect(upload(screen)).toMatchObject({ disabled: false });
+  });
+
+  it('a failed run\'s row shows the price; "Tekrar dene" without the credits starts nothing', async () => {
+    await AsyncStorage.setItem(captureProductKey(OWNER), JSON.stringify({ [CAPTURE_ID]: {
+      productId: PRODUCT.id, productName: 'Koltuk', boundAt: '2026-12-13T10:00:00.000Z', setUploadedAt: '2026-12-13T10:05:00.000Z', setId: 'set-1',
+      startedAt: '2026-12-13T10:06:00.000Z', runId: RUN_ID } }));
+    jest.mocked(getPhotoModelRun).mockResolvedValue(withCredits(5, ['DETAILED', 'FAST'], run({ status: 'FAILED', step: null, reason: 'SERVICE_UNAVAILABLE', canCancel: false, engine: 'DETAILED' })));
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: { id: 'set-1', createdAt: null, photoCount: 4, missing: [] } });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule({ listProductDepthCaptures: jest.fn(async () => [
+      { captureId: CAPTURE_ID, createdAt: '2026-12-13T10:00:00.000Z', frameCount: 4, status: 'finished', templateId: 'armchair', productId: PRODUCT.id }]) }) as never);
+    const screen = await wrap();
+    await waitFor(() => expect(screen.getByTestId(`guided-failed-credits-${CAPTURE_ID}-line`).props.children).toBe('Bu model 20 kredi. Bakiyen: 5 kredi.'));
+    await fireEvent.press(screen.getByTestId(`guided-failed-retry-${CAPTURE_ID}`));
+    await waitFor(() => expect(lineOf(screen)).toBe('Kredin yetmiyor. Yeni kredi için bizimle iletişime geç.'));
+    expect(startPhotoModel).not.toHaveBeenCalled();
+  });
+
+  it('an older API without `credits`: no line, nothing stopped', async () => {
+    const { screen } = await toGrid();
+    expect(screen.queryByTestId('photo-credits')).toBeNull();
+    expect(upload(screen)).toMatchObject({ disabled: false });
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalled());
+  });
+});
+
+it('OC-36: sentences the owner has not read stay out: a paused start reads the released line with its code', async () => {
+  mockLaterReleased = false;
+  jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'generic', code: 'PHOTO_MODEL_PAUSED' });
+  const { screen } = await toGrid();
+  await fireEvent.press(screen.getByTestId('photo-review-upload'));
+  await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.photoModel.startFailed', { code: 'PHOTO_MODEL_PAUSED' })));
+});
+
+describe('OC-36 a run goes on without the screen or the app', () => {
+  const started = { productId: PRODUCT.id, productName: 'Koltuk', boundAt: '2026-12-13T10:00:00.000Z', setUploadedAt: '2026-12-13T10:05:00.000Z', setId: 'set-1',
+    startedAt: '2026-12-13T10:06:00.000Z', runId: RUN_ID };
+  const reopened = async () => {
+    await AsyncStorage.setItem(captureProductKey(OWNER), JSON.stringify({ [CAPTURE_ID]: started }));
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule({ listProductDepthCaptures: jest.fn(async () => [
+      { captureId: CAPTURE_ID, createdAt: '2026-12-13T10:00:00.000Z', frameCount: 4, status: 'finished', templateId: 'armchair', productId: PRODUCT.id }]) }) as never);
+    return wrap();
+  };
+  const row = `guided-open-run-${PRODUCT.id}`;
+
+  it('the app was closed: the run\'s row says what it does and how long; "Aç" follows it to the model', async () => {
+    jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(run({ engine: 'DETAILED' })) });
+    const screen = await reopened();
+    await waitFor(() => expect(screen.getByTestId(row)).toBeTruthy());
+    expect(within(screen.getByTestId(row)).getByText('Koltuk')).toBeTruthy();
+    expect(screen.getByText('Detaylı model hazırlanıyor. Bitince burada görünecek.')).toBeTruthy();
+    expect(screen.getByText('Hazırlık genellikle 10–30 dakika sürer. Bu sırada ekrandan çıkabilirsin.')).toBeTruthy();
+    pollWith([state(READY)]);
+    await fireEvent.press(screen.getByTestId(`guided-open-run-show-${PRODUCT.id}`));
+    await waitFor(() => expect(screen.getByTestId('photo-model-open')).toBeTruthy());
+    expect(screen.queryByTestId(row)).toBeNull();
+  });
+
+  it('a model that became ready meanwhile has its row; an accepted one after its review has none', async () => {
+    jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(READY) });
+    const screen = await reopened();
+    await waitFor(() => expect(screen.getByText(tr('objectCapture.photoModel.run.READY'))).toBeTruthy());
+    await cleanup();
+    jest.mocked(getPhotoModelRun).mockClear().mockResolvedValue({ kind: 'ok', value: state(run({ status: 'ACCEPTED', step: null, canCancel: false })) });
+    const later = await reopened();
+    await waitFor(() => expect(getPhotoModelRun).toHaveBeenCalled());
+    expect(later.queryByTestId(row)).toBeNull();
+  });
+
+  it('a read that will not pass by itself (the product is gone, the gate closed) ends the row', async () => {
+    const listeners: ((next: string) => void)[] = [];
+    jest.spyOn(AppState, 'addEventListener').mockImplementation(((_type: string, listener: (next: string) => void) => { listeners.push(listener); return { remove: jest.fn() }; }) as never);
+    jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(run()) });
+    const screen = await reopened();
+    await waitFor(() => expect(screen.getByTestId(row)).toBeTruthy());
+    jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'failed', status: 404, code: 'NOT_FOUND' });
+    await act(async () => { for (const listener of listeners) listener('active'); });
+    await waitFor(() => expect(screen.queryByTestId(row)).toBeNull());
+  });
+
+  it('a run started on the web (nothing kept on this phone): its row when the product is picked', async () => {
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule() as never);
+    jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(run()) });
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId(`guided-product-${PRODUCT.id}`));
+    await waitFor(() => expect(screen.getByTestId(row)).toBeTruthy());
+    // The fast engine has no measured time: the released line alone.
+    expect(screen.getByText('Uygulamayı kapatabilirsin; hazırlık devam eder.')).toBeTruthy();
+  });
+
+  it('back from the background: the row is read again, a failed read keeps it, and the shown run is polled again', async () => {
+    const listeners: ((next: string) => void)[] = [];
+    jest.spyOn(AppState, 'addEventListener').mockImplementation(((_type: string, listener: (next: string) => void) => { listeners.push(listener); return { remove: jest.fn() }; }) as never);
+    const wake = () => act(async () => { for (const listener of listeners) listener('active'); });
+    jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(run()) });
+    const screen = await reopened();
+    await waitFor(() => expect(screen.getByTestId(row)).toBeTruthy());
+    jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'failed', status: 0, code: 'NETWORK_ERROR' });
+    await wake();
+    expect(screen.getByTestId(row)).toBeTruthy();
+    jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(READY) });
+    await wake();
+    await waitFor(() => expect(screen.getByText(tr('objectCapture.photoModel.run.READY'))).toBeTruthy());
+    pollWith([state(READY)]);
+    await fireEvent.press(screen.getByTestId(`guided-open-run-show-${PRODUCT.id}`));
+    await waitFor(() => expect(pollPhotoModel).toHaveBeenCalledTimes(1));
+    await wake();
+    await waitFor(() => expect(pollPhotoModel).toHaveBeenCalledTimes(2));
+  });
+
+  it('a listed run is read again while it is being made, and only on the focused screen', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(run()) });
+      const screen = await reopened();
+      await waitFor(() => expect(screen.getByTestId(row)).toBeTruthy());
+      const before = jest.mocked(getPhotoModelRun).mock.calls.length;
+      await act(async () => { await jest.advanceTimersByTimeAsync(15_000); });
+      expect(jest.mocked(getPhotoModelRun).mock.calls.length).toBe(before + 1);
+      await act(async () => { mockBlur(); await jest.advanceTimersByTimeAsync(60_000); });
+      expect(jest.mocked(getPhotoModelRun).mock.calls.length).toBe(before + 1);
+    } finally { jest.useRealTimers(); }
   });
 });
 
@@ -439,7 +655,10 @@ describe('C7 §6 upload, start, poll, result', () => {
     ['inReview', { kind: 'inReview' }, 'Kabul ettiğin model işleniyor ya da ekibimizin incelemesinde. Bu sürede düzeltme, cevap ve fotoğraf değişikliği gönderilemez. Model onaylanırsa fotoğrafların silinir.'],
     ['slotsMissing', { kind: 'slotsMissing', missing: [['DIAGONAL_LEFT', 'DIAGONAL_RIGHT']] }, 'Eksik görünüm: Sol çapraz / Sağ çapraz.'],
     ['closed', { kind: 'closed', code: 'PHOTO_MODEL_UNAVAILABLE' }, 'Bu özellik mağazan için henüz açık değil.'],
-    ['generic', { kind: 'generic', code: 'PHOTO_MODEL_PAUSED' }, 'Model başlatılamadı (PHOTO_MODEL_PAUSED). Tekrar dene.'],
+    ['paused', { kind: 'generic', code: 'PHOTO_MODEL_PAUSED' }, 'Model hazırlama şu anda duraklatıldı. Daha sonra yeniden dene.'],
+    ['photos being uploaded', { kind: 'generic', code: 'PHOTO_SET_BUSY' }, 'Fotoğraflar şu anda yükleniyor. Yükleme bitince yeniden dene.'],
+    ['credits (OC-36)', { kind: 'credits' }, 'Kredin yetmiyor. Yeni kredi için bizimle iletişime geç.'],
+    ['generic', { kind: 'generic', code: 'PHOTO_SET_CONSENT_OUTDATED' }, 'Model başlatılamadı (PHOTO_SET_CONSENT_OUTDATED). Tekrar dene.'],
     ['failed', { kind: 'failed', status: 500, code: 'INTERNAL' }, 'Model başlatılamadı (INTERNAL). Tekrar dene.'],
     ['retryAt without a date', { kind: 'retryAt', retryAt: null }, 'Model başlatılamadı (PHOTO_MODEL_PREVIOUS_RUN_ENDING). Tekrar dene.'],
   ])('a start answered %s: one line', async (_name, answer, text) => {
@@ -602,13 +821,13 @@ describe('code review fixes', () => {
     expect(screen.queryByTestId('photo-line')).toBeNull();
   });
 
-  it('S2: RUN_EXISTS for a run older than our upload: the start-failed line', async () => {
+  it('S2: RUN_EXISTS for a run older than our upload: a run is under way', async () => {
     jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'generic', code: 'PHOTO_MODEL_RUN_EXISTS' });
     jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(null) });
     const { screen } = await toGrid();
     jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(run({ createdAt: '2020-01-01T00:00:00.000Z' })) });
     await fireEvent.press(screen.getByTestId('photo-review-upload'));
-    await waitFor(() => expect(lineOf(screen)).toBe('Model başlatılamadı (PHOTO_MODEL_RUN_EXISTS). Tekrar dene.'));
+    await waitFor(() => expect(lineOf(screen)).toBe('Bu ürün için süren bir model çalışması var.'));
     expect(pollPhotoModel).not.toHaveBeenCalled();
   });
 
@@ -685,12 +904,14 @@ describe('code review fixes', () => {
   it('S7: a pending row and "Çekime başla" never run together (both ways)', async () => {
     await bindRow();
     let read!: (value: never) => void;
-    jest.mocked(getPhotoModelRun).mockImplementationOnce(() => new Promise((r) => { read = r as never; }));
     const mod = nativeModule({ listProductDepthCaptures: jest.fn(async () => [finishedRow]) });
     jest.mocked(requireOptionalNativeModule).mockReturnValue(mod as never);
     const screen = await wrap();
     await fireEvent.press(screen.getByTestId(`guided-product-${PRODUCT.id}`));
     await waitFor(() => expect(screen.getByTestId(`guided-pending-${CAPTURE_ID}`)).toBeTruthy());
+    // The product's own read (OC-36) is done; the row's read stays out.
+    await waitFor(() => expect(getPhotoModelRun).toHaveBeenCalled());
+    jest.mocked(getPhotoModelRun).mockReset().mockResolvedValue({ kind: 'ok', value: state(null) }).mockImplementationOnce(() => new Promise((r) => { read = r as never; }));
     await fireEvent.press(screen.getByTestId(`guided-pending-${CAPTURE_ID}`));
     await fireEvent.press(screen.getByTestId('guided-start'));
     expect(getPhotoModelRun).toHaveBeenCalledTimes(1);
@@ -771,7 +992,7 @@ describe('C4 §2.4 with §14 B2 the pending row', () => {
   });
 
   it.each<[string, PhotoModelState, unknown, 'poll' | 'start' | 'upload']>([
-    ['a live run → poll', state(run()), { id: 'set-1', createdAt: null, photoCount: 4, missing: [] }, 'poll'],
+    ['a live run that is not ours → poll', state(run({ createdAt: '2026-12-13T09:00:00.000Z' })), { id: 'set-1', createdAt: null, photoCount: 4, missing: [] }, 'poll'],
     ['no run, our set → start', state(null), { id: 'set-1', createdAt: null, photoCount: 4, missing: [] }, 'start'],
     ['our ended run, our set → start again', state(run({ status: 'FAILED', createdAt: '2026-12-13T10:06:00.000Z', canCancel: false })),
       { id: 'set-1', createdAt: null, photoCount: 4, missing: [] }, 'start'],
@@ -788,6 +1009,17 @@ describe('C4 §2.4 with §14 B2 the pending row', () => {
     expect(mod.listProductDepthCaptureStills).toHaveBeenCalledTimes(expected === 'upload' ? 1 : 0);
     if (expected !== 'start') expect(startPhotoModel).not.toHaveBeenCalled();
     expect(uploadPhotoSet).not.toHaveBeenCalled();
+  });
+
+  it('OC-36: our start went through but its mark was lost (the app closed): the capture is started, its run has the row', async () => {
+    await bind();
+    jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(run()) });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule({ listProductDepthCaptures: jest.fn(async () => [finishedRow]) }) as never);
+    const screen = await wrap();
+    await waitFor(() => expect(screen.getByTestId(`guided-open-run-${PRODUCT.id}`)).toBeTruthy());
+    await waitFor(() => expect(screen.queryByTestId(`guided-pending-${CAPTURE_ID}`)).toBeNull());
+    expect(await getCaptureProduct(OWNER, CAPTURE_ID)).toMatchObject({ runId: RUN_ID });
+    expect(startPhotoModel).not.toHaveBeenCalled();
   });
 
   it('a failed read: a line, nothing decided', async () => {
@@ -997,7 +1229,7 @@ describe('OC-16b §4 a failed run gets a row and "Tekrar dene"', () => {
     const { screen } = await show();
     await waitFor(() => expect(screen.getByTestId(retryId)).toBeTruthy());
     await fireEvent.press(screen.getByTestId(retryId));
-    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.photoModel.startFailed', { code: 'PHOTO_MODEL_PAUSED' })));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.photoModel.startError.PHOTO_MODEL_PAUSED')));
     await waitFor(() => expect(screen.getByTestId(retryId)).toBeTruthy());
     expect((await getCaptureProduct(OWNER, CAPTURE_ID))?.runId).toBe(RUN_ID);
   });
@@ -1067,7 +1299,7 @@ describe('OC-16b §4 a failed run gets a row and "Tekrar dene"', () => {
     expect(screen.getByTestId(`guided-failed-retry-${THIRD}`)).toBeTruthy();
   });
 
-  it('20: RUN_EXISTS for a live run with another id than our run id (started on the web): the start-failed line, not ours', async () => {
+  it('20: RUN_EXISTS for a live run with another id than our run id (started on the web): a run is under way, not ours', async () => {
     await bind();
     jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState()));
     jest.mocked(getPhotoSet).mockResolvedValue(ok(OUR_SET));
@@ -1078,7 +1310,7 @@ describe('OC-16b §4 a failed run gets a row and "Tekrar dene"', () => {
     jest.mocked(getPhotoModelRun).mockReset().mockResolvedValueOnce(ok(failedState()))
       .mockResolvedValue(ok(state(run({ id: NEW_RUN, createdAt: new Date(Date.now() + 60_000).toISOString() }))));
     await fireEvent.press(screen.getByTestId(retryId));
-    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.photoModel.startFailed', { code: 'PHOTO_MODEL_RUN_EXISTS' })));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.photoModel.startError.PHOTO_MODEL_RUN_EXISTS')));
     expect(pollPhotoModel).not.toHaveBeenCalled();
     expect((await getCaptureProduct(OWNER, CAPTURE_ID))?.runId).toBe(RUN_ID);
   });
@@ -1166,6 +1398,8 @@ describe('OC-17 B3 the engine choice', () => {
   });
 
   it('both engines: the chips with their title and hints, the first offered (DETAILED) selected; the start asks for it', async () => {
+    // The hint with a time waits for the owner's reading; the released one is shown.
+    mockLaterReleased = false;
     offerBoth();
     const { screen } = await toGrid();
     expect(screen.getByText('Model türü')).toBeTruthy();
@@ -1667,6 +1901,19 @@ describe('OC-28 §8 the library-only path', () => {
     await fireEvent.press(screen.getByTestId('photo-review-upload'));
     await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalled());
     expect(jest.mocked(uploadPhotoSet).mock.calls[0]![0].captureId).toBe(id);
+  });
+
+  it('OC-36: the material hint is kept with the set, so a start after the app was closed sends it', async () => {
+    mockLibraryOnlyReleased = true;
+    const id = '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0d';
+    await setCaptureProduct(OWNER, id, { productId: PRODUCT.id, productName: 'Koltuk', source: 'library' });
+    await markCaptureSetUploaded(OWNER, id, 'set-1', undefined, null, 'gri kumaş');
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: { id: 'set-1', createdAt: null, photoCount: 4, missing: [] } });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule() as never);
+    const screen = await wrap();
+    await waitFor(() => expect(screen.getByTestId(`guided-pending-${id}`)).toBeTruthy());
+    await fireEvent.press(screen.getByTestId(`guided-pending-${id}`));
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id, undefined, 'gri kumaş'));
   });
 
   it('the picked tiles stay for the session: a second library start for the product reopens them without the picker', async () => {

@@ -38,6 +38,7 @@ import { AdminVendorAppealsController } from './admin-vendor-appeals.controller'
 import { AdminVendorBindOwnerService } from './admin-vendor-bind-owner.service';
 import { AdminVendorInsightsService } from './admin-vendor-insights.service';
 import { AdminVendorReviewController } from './admin-vendor-review.controller';
+import { AdminVendorCreditsController } from './admin-vendor-credits.controller';
 import { AdminVendorsController } from './admin-vendors.controller';
 
 import { AdminAccountSessionsController } from './admin-account-sessions.controller';
@@ -46,7 +47,7 @@ import { AdminAccountSessionsController } from './admin-account-sessions.control
   // OC-10a part 10: PhotoModelModule (stores only) gives the asset review its photo-model hooks (`PhotoModelAdminReview`).
   imports: [BullModule.registerQueue({ name: ASSET_QUEUE }), CatalogModule, AiModule, CaptureModule, CaptureAiModule, PhotoModelModule, ConsentPolicyModule, ProfessionalModule],
   controllers: [
-    AdminVendorsController,
+    AdminVendorCreditsController, AdminVendorsController,
     AdminProfessionalsController,
     AdminAssetsController,
     // OC-09 A2 / A3: shoot photos for the reviewing admin; a product's pre-check history.

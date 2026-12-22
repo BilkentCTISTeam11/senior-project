@@ -1,3 +1,4 @@
+import { VendorMaterialsController } from './vendor-materials.controller';
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ASSET_QUEUE } from '@keyif/jobs';
@@ -28,7 +29,7 @@ import { PhotoModelPurgeSweep } from './photo-model.sweep';
  */
 @Module({
   imports: [AiModule, ConsentPolicyModule, PhotoModelModule, BullModule.registerQueue({ name: ASSET_QUEUE }, { name: PHOTO_MODEL_QUEUE }, { name: PHOTO_MODEL_SCULPT_QUEUE })],
-  controllers: [VendorPhotoModelController, AdminPhotoModelController, AdminAssetPhotoModelController],
+  controllers: [VendorPhotoModelController, VendorMaterialsController, AdminPhotoModelController, AdminAssetPhotoModelController],
   providers: [
     // PhotoModelPause comes from PhotoModelModule (one instance for the runner, the routes and the photo-set seam).
     PhotoModelService,

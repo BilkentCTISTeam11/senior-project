@@ -83,6 +83,22 @@ export const BUILD_FAILURE_SENTENCE_RELEASED = true;
  */
 export const CONFIGURATION_REASON_SENTENCE_RELEASED = true;
 
+/**
+ * OC-36 (credits are charged for photo models), the vendor sentences of the price and the balance: every key under
+ * `vendorPhotoModel.credits` (the line beside the start, a correction and the answers, and "not enough credits") and
+ * `vendorPlan.scan.granted`. Released on 2026-12-22 (the owner's approval, OC-36 §6): a vendor must see the price before
+ * being charged. Were this false, no
+ * price or balance is shown and no button is disabled for want of credits (the server still refuses the send). It also holds
+ * `vendorPhotoModel.wait.intro` and `.running` (how long a detailed model usually takes; "a few minutes" until then).
+ */
+export const VENDOR_CREDIT_SENTENCES_RELEASED: boolean = true;
+
+/**
+ * OC-36: the detailed engine's hint with its time (`vendorPhotoModel.wait.detailedHint`). shown to the owner and released on 2026-12-22; while this
+ * is false the released hint ("Biraz daha uzun sürer; ...") is shown.
+ */
+export const PHOTO_MODEL_LATER_SENTENCES_RELEASED: boolean = true;
+
 /** The re-check's own refusal codes, whose sentences waited for the owner's reading (released 2026-11-16, plan rule 31). */
 export const RECHECK_REFUSAL_CODES: readonly string[] = ['ASSET_RECHECK_BUSY', 'ASSET_RECHECK_FILE_GONE', 'ASSET_RECHECK_NOT_ALLOWED', 'QUEUE_UNAVAILABLE'];
 

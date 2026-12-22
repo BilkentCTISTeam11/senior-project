@@ -2,7 +2,7 @@
 
 exports[`§8.4 the keys reachable in the vendor build generates the list (key, tr, en) 1`] = `
 {
-  "count": 231,
+  "count": 238,
   "keys": [
     {
       "en": "Cancel",
@@ -825,6 +825,16 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "tr": "Bu özellik mağazan için henüz açık değil.",
     },
     {
+      "en": "You do not have enough credits. Contact us for new credits.",
+      "key": "objectCapture.photoModel.credits.low",
+      "tr": "Kredin yetmiyor. Yeni kredi için bizimle iletişime geç.",
+    },
+    {
+      "en": "Price of this model in credits: {{price}}. Your balance: {{balance}}.",
+      "key": "objectCapture.photoModel.credits.start",
+      "tr": "Bu model {{price}} kredi. Bakiyen: {{balance}} kredi.",
+    },
+    {
       "en": "Detailed",
       "key": "objectCapture.photoModel.engine.detailed",
       "tr": "Detaylı",
@@ -1045,9 +1055,34 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "tr": "Fotoğraflar yükleniyor.",
     },
     {
+      "en": "Model building is paused right now. Try again later.",
+      "key": "objectCapture.photoModel.startError.PHOTO_MODEL_PAUSED",
+      "tr": "Model hazırlama şu anda duraklatıldı. Daha sonra yeniden dene.",
+    },
+    {
+      "en": "A model run is already under way for this product.",
+      "key": "objectCapture.photoModel.startError.PHOTO_MODEL_RUN_EXISTS",
+      "tr": "Bu ürün için süren bir model çalışması var.",
+    },
+    {
+      "en": "Photos are being uploaded right now. Try again when the upload has finished.",
+      "key": "objectCapture.photoModel.startError.PHOTO_SET_BUSY",
+      "tr": "Fotoğraflar şu anda yükleniyor. Yükleme bitince yeniden dene.",
+    },
+    {
       "en": "The model could not be started ({{code}}). Try again.",
       "key": "objectCapture.photoModel.startFailed",
       "tr": "Model başlatılamadı ({{code}}). Tekrar dene.",
+    },
+    {
+      "en": "Takes 10–30 minutes; also draws carvings, curves and profiles.",
+      "key": "objectCapture.photoModel.wait.detailedHint",
+      "tr": "10–30 dakika sürer; oyma, kavis ve profilleri de çizer.",
+    },
+    {
+      "en": "It usually takes 10–30 minutes. You can leave the screen meanwhile.",
+      "key": "objectCapture.photoModel.wait.running",
+      "tr": "Hazırlık genellikle 10–30 dakika sürer. Bu sırada ekrandan çıkabilirsin.",
     },
     {
       "en": "The detailed model is being made. It will appear here when ready.",

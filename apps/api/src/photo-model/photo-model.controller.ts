@@ -24,7 +24,7 @@ import { PHOTO_MODEL_VIEWS, type PhotoModelView } from './storage-keys';
 import {
   VENDOR_CAP_OPTIONS, VENDOR_CHECK_ACTIONS, VENDOR_CHECK_SOURCES, VENDOR_CORRECTION_LAYERS, VENDOR_FRAME_REASONS, VENDOR_ROUND_STATES, VENDOR_RUN_REASONS, VENDOR_RUN_STATUSES, VENDOR_RUN_STEPS,
   type VendorCheckSource, type VendorCheckView, type VendorFrameReason,
-  type VendorLimitsView, type VendorPhotoModelView, type VendorQuestionView, type VendorRoundAnswerView, type VendorRoundPointView, type VendorRoundView, type VendorRunView,
+  type VendorCreditsView, type VendorLimitsView, type VendorPhotoModelView, type VendorQuestionView, type VendorRoundAnswerView, type VendorRoundPointView, type VendorRoundView, type VendorRunView,
   type VendorVersionView,
 } from './vendor-projection';
 
@@ -201,12 +201,24 @@ class PhotoModelLimitsResponse implements VendorLimitsView {
   layers!: VendorLimitsView['layers'];
 }
 
+class PhotoModelStartPricesResponse {
+  @ApiProperty({ type: 'integer' }) FAST!: number;
+  @ApiProperty({ type: 'integer' }) DETAILED!: number;
+}
+
+class PhotoModelCreditsResponse implements VendorCreditsView {
+  @ApiProperty({ type: 'integer', description: 'The credits the vendor can spend now' }) balance!: number;
+  @ApiProperty({ type: PhotoModelStartPricesResponse, description: 'What a new model costs, per engine' }) start!: PhotoModelStartPricesResponse;
+  @ApiProperty({ type: 'integer', description: 'What the next correction of this run costs; 0 = free' }) correction!: number;
+}
+
 export class PhotoModelResponse implements VendorPhotoModelView {
   @ApiProperty({ type: PhotoModelRunResponse, nullable: true, description: 'The product\'s live run, else its latest ended one, else null' }) run!: VendorRunView | null;
   @ApiProperty({ enum: [...PHOTO_MODEL_ENGINES], isArray: true, description: 'OC-17: the engines this vendor may start a run with now, the default first (what a start without an engine gets)' })
   engines!: PhotoModelEngine[];
   @ApiProperty({ type: 'integer', description: 'Correction rounds the product may still start, over all of its runs' }) roundsLeft!: number;
   @ApiProperty({ description: 'The product has no live run (false also while its accepted model is on its way, in review or approved and the run is ending)' }) canStart!: boolean;
+  @ApiProperty({ type: PhotoModelCreditsResponse, description: 'OC-36: the vendor\'s credits and the prices' }) credits!: VendorCreditsView;
   @ApiProperty({ type: PhotoModelLimitsResponse, description: 'Part 9: the product\'s caps in words, and what the vendor can do' }) limits!: VendorLimitsView;
 }
 

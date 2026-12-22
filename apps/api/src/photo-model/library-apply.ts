@@ -18,8 +18,9 @@ import { frameExtents, grainTargets, partKindOf, type GrainDirection } from './g
 import type { AgentFinishLibraryInput, LibraryMaterialRow } from './library-material';
 import { LIBRARY_SCALE_MAX, LIBRARY_SCALE_MIN } from './library-material';
 import {
-  contrastGamma, decodeLinear, jpegOf, LIBRARY_COLOUR_QUALITY, LIBRARY_MR_QUALITY, LIBRARY_NORMAL_QUALITY, linearToLabExact, tintGain, tintTwoPoint, twoPointBase,
+  CONTRAST_GAMMA_MIN, contrastGamma, decodeLinear, jpegOf, LIBRARY_COLOUR_QUALITY, LIBRARY_MR_QUALITY, LIBRARY_NORMAL_QUALITY, linearToLabExact, tintGain, tintTwoPoint, twoPointBase, viewContrast,
 } from './material-tint';
+import { patternMaps, type PickPattern } from './photo-pattern';
 import { frameMatrix, partFrameOf, partOffsetMm, surfaceCovariance, type FrameKind, type PartFrame } from './part-frame';
 
 /** The colour map's edge a slot is tinted at (the ladder's first rung). */
@@ -31,7 +32,13 @@ export const F4_RUNGS: readonly { colour: number; maps: number }[] = [
 
 /** Where a library slot's tint target came from. `NO_REGION`: the row's default colour (A7). */
 export type LibraryTargetOrigin = 'pinned' | 'revised' | 'measured' | 'NO_REGION' | 'NO_REGION_DECLARED';
-export interface LibraryReference { origin: LibraryTargetOrigin; linear: readonly [number, number, number]; photoContrast: number | null; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' }
+export interface LibraryReference { origin: LibraryTargetOrigin; linear: readonly [number, number, number]; photoContrast: number | null;
+  /** OC-34: the asset's own pattern is lowered to the photo's, whatever the row says; never raised. */
+  calm?: true;
+  /** OC-34: a pile's light tone, at least what the sheen shows. */
+  pile?: readonly [number, number, number];
+  /** OC-34 (R13): the photo's pattern as seen from a room's distance: a cloth's threads and contrast are fitted to it. */
+  view?: number; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' }
 
 export interface LibraryMaterialReport {
   material: string;
@@ -59,6 +66,9 @@ export interface LibraryMaterialReport {
   frames: Record<FrameKind, number>;
   /** OC-30 step 6b: the known grain direction, and how many parts it turned. */
   grain?: GrainDirection & { parts: number };
+  /** OC-35: the pattern taken from the product's photo; `patternOff`: it could not be made and the row's own maps are used. */
+  pattern?: PickPattern;
+  patternOff?: 'FAILED';
   extensions: string[];
   bytes: { colour: number | null; normal: number | null; mr: number | null };
   edges: { colour: number | null; maps: number | null };
@@ -74,6 +84,8 @@ export interface PreparedLibrary {
   baseFactor: [number, number, number];
   /** The sheen colour (from the target), when the row has sheen. */
   sheenColour: [number, number, number] | null;
+  /** OC-35: the relief of the photo's pattern (JPEG); the slot then has none of the row's maps. */
+  ownNormal?: Buffer;
   report: LibraryMaterialReport;
 }
 
@@ -84,24 +96,47 @@ const srgb1 = (linear: readonly number[]): [number, number, number] => linear.ma
 }) as [number, number, number];
 const clampScale = (s: number | undefined): number => (s === undefined || !Number.isFinite(s) ? 1 : Math.min(LIBRARY_SCALE_MAX, Math.max(LIBRARY_SCALE_MIN, s)));
 
+/** OC-34 (R13): how far a weave's contrast may be raised, and the steps its threads grow in. */
+export const WEAVE_GAMMA_MAX = 1.6;
+const WEAVE_STEPS = [1, 1.2, 1.4, 1.7, 2] as const;
+/**
+ * OC-34 (R13): a cloth is woven coarser or finer than the library's, and from across a room only threads wide enough are seen. The
+ * least growth of the tile (at most twice) whose pattern at that distance reaches the photo's, and the contrast that makes up the rest.
+ */
+async function fitWeave(map: Uint8Array, repeatMm: number, view: number): Promise<{ scale: number; gamma: number } | null> {
+  const { data, info } = await sharp(map).resize({ width: LIBRARY_COLOUR_EDGE, height: LIBRARY_COLOUR_EDGE, fit: 'inside', withoutEnlargement: true }).removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
+  let best: { scale: number; seen: number } | null = null;
+  for (const scale of WEAVE_STEPS) {
+    const seen = await viewContrast(data, info.width, info.height, (repeatMm * scale) / info.width);
+    if (seen !== null && seen > 0 && (best === null || seen > best.seen)) best = { scale, seen };
+    if (best !== null && best.seen >= view) break;
+  }
+  return best && { scale: best.scale, gamma: Math.min(WEAVE_GAMMA_MAX, Math.max(CONTRAST_GAMMA_MIN, view / best.seen)) };
+}
+
 /** The tint of one slot (see the file's comment). `reference`: the target and the photo's contrast (`libraryReference`). */
 export async function prepareLibrary(material: string, input: AgentFinishLibraryInput, reference: LibraryReference): Promise<PreparedLibrary> {
   const row = input.row;
   const p = row.params;
-  const scale = clampScale(input.scale);
+  // OC-35: any failure leaves the row's own maps.
+  const own = input.pattern && input.maps.colour && row.tintMode === 'GAIN' ? await patternMaps(input.pattern).catch(() => null) : null;
+  const fit = !own && reference.view && input.scale === undefined && input.maps.colour && row.tintMode === 'GAIN' ? await fitWeave(input.maps.colour, row.repeatWidthMm, reference.view) : null;
+  const scale = own ? 1 : clampScale(fit?.scale ?? input.scale);
   const report: LibraryMaterialReport = {
     material, slug: row.slug, revision: row.revision, source: row.source, sourceAssetId: row.sourceAssetId, tintMode: row.tintMode,
     origin: reference.origin, reference: srgb1(reference.linear), ...(reference.spread ? { spread: reference.spread } : {}),
     target: reference.linear.map(round4) as [number, number, number],
-    repeatMm: [round4(row.repeatWidthMm * scale), round4(row.repeatHeightMm * scale)], scale, rotationDeg: input.rotationDeg ?? 0,
+    repeatMm: own ? [round4(own.repeatMm), round4(own.repeatMm)] : [round4(row.repeatWidthMm * scale), round4(row.repeatHeightMm * scale)], scale, rotationDeg: input.rotationDeg ?? 0,
     frames: { world: 0, long: 0, flat: 0, slat: 0 }, extensions: [], bytes: { colour: null, normal: null, mr: null }, edges: { colour: null, maps: null }, primitives: 0,
+    ...(own ? { pattern: input.pattern!.pick } : input.pattern ? { patternOff: 'FAILED' as const } : {}),
   };
   let colour: PreparedLibrary['colour'] = null;
   let baseFactor: [number, number, number] = [1, 1, 1];
   let sheenTarget: readonly number[] = reference.linear;
   if (input.maps.colour && row.tintMode === 'GAIN') {
-    const image = await decodeLinear(input.maps.colour, LIBRARY_COLOUR_EDGE);
-    const gamma = p.contrastMatch ? contrastGamma(reference.photoContrast, row.contrast) : 1;
+    const image = own ? own.ratio : await decodeLinear(input.maps.colour, LIBRARY_COLOUR_EDGE);
+    const matched = contrastGamma(reference.photoContrast, row.contrast);
+    const gamma = own ? 1 : fit ? fit.gamma : p.contrastMatch ? matched : reference.calm ? Math.min(1, matched) : 1;
     const t = tintGain(image, reference.linear, p.chromaKeep, gamma);
     colour = { jpeg: await jpegOf(t.srgb, t.width, t.height, LIBRARY_COLOUR_QUALITY), width: t.width, height: t.height };
     sheenTarget = t.target;
@@ -132,8 +167,8 @@ export async function prepareLibrary(material: string, input: AgentFinishLibrary
     baseFactor = p.baseLinear ?? [...p.defaultLinear];
     report.target = baseFactor.map(round4) as [number, number, number];
   }
-  const sheenColour = p.extensions.sheen ? sheenTarget.map((v) => Math.min(1, round4(v * p.extensions.sheen!.k))) as [number, number, number] : null;
-  return { material, input, colour, baseFactor, sheenColour, report };
+  const sheenColour = p.extensions.sheen ? sheenTarget.map((v, c) => Math.min(1, round4(Math.max(v * p.extensions.sheen!.k, reference.pile?.[c] ?? 0)))) as [number, number, number] : null;
+  return { material, input, colour, baseFactor, sheenColour, ...(own ? { ownNormal: own.normal } : {}), report };
 }
 
 /** glTF sampler values. */
@@ -158,8 +193,9 @@ export async function rungMaps(prepared: PreparedLibrary, rung: { colour: number
   };
   return {
     colour: prepared.colour ? await fit(prepared.colour.jpeg, rung.colour, LIBRARY_COLOUR_QUALITY) : null,
-    normal: await fit(prepared.input.maps.normal, rung.maps, LIBRARY_NORMAL_QUALITY),
-    mr: await fit(prepared.input.maps.mr, rung.maps, LIBRARY_MR_QUALITY),
+    // OC-35: a photo's tile is two to four times as wide as a row's, so its relief keeps twice the edge.
+    normal: prepared.ownNormal ? await fit(prepared.ownNormal, rung.maps * 2, LIBRARY_NORMAL_QUALITY) : await fit(prepared.input.maps.normal, rung.maps, LIBRARY_NORMAL_QUALITY),
+    mr: prepared.ownNormal ? null : await fit(prepared.input.maps.mr, rung.maps, LIBRARY_MR_QUALITY),
   };
 }
 
@@ -224,7 +260,7 @@ export function applyLibrarySlot(doc: Document, material: Material, prepared: Pr
   }
   if (maps?.normal) {
     material.setNormalTexture(texture('normal', maps.normal)); wrap(material.getNormalTextureInfo());
-    material.setNormalScale(p.normalScale);
+    material.setNormalScale(prepared.ownNormal ? 1 : p.normalScale);
     report.bytes.normal = maps.normal.bytes.byteLength; report.edges.maps = maps.normal.edge;
   }
   const e = p.extensions;
@@ -250,7 +286,8 @@ export function applyLibrarySlot(doc: Document, material: Material, prepared: Pr
   const repeat: [number, number] = report.repeatMm;
   const rotation = report.rotationDeg;
   const angle = row.grainAngleDeg === null ? null : (row.grainAngleDeg + rotation) % 180;
-  const rule = ruleOf(row);
+  // A photo's pattern lies as the photo has it: up stays up.
+  const rule = prepared.ownNormal ? null : ruleOf(row);
   const mapping: BoxUvMapping = { angle: rule === null ? null : angle, rule };
   const grain = rule === 'WOOD_LONG_AXIS' ? prepared.input.grain : undefined;
   if (grain) report.grain = { ...grain, parts: 0 };

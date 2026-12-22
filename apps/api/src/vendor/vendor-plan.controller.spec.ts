@@ -48,11 +48,17 @@ describe('S6-5 VendorPlanController', () => {
     expect(res.plans).toHaveLength(2);
   });
 
-  it('an applicant gets no cards, no prices and no scan balance (behaviour unchanged)', async () => {
+  it('an applicant gets no cards, no prices and no scan balance (the service answers null for a vendor that is not APPROVED)', async () => {
     const { controller, findMany, scan } = setup(planRow('vendor_application', { listingQuota: 0 }));
+    scan.balance.mockResolvedValueOnce(null as never);
     const res = await controller.overview('v1');
     expect(res).toMatchObject({ application: true, plans: [], scanCredits: null });
     expect(findMany).not.toHaveBeenCalled();
-    expect(scan.balance).not.toHaveBeenCalled();
+  });
+
+  it('OC-36: an approved vendor on any plan sees the credits an admin gave', async () => {
+    const { controller, scan } = setup(planRow('vendor_application', { listingQuota: 0 }));
+    scan.balance.mockResolvedValueOnce({ balance: 40, monthly: 0, granted: 40, nextExpiry: null } as never);
+    expect((await controller.overview('v1')).scanCredits).toEqual({ balance: 40, monthly: 0, granted: 40, nextExpiry: null });
   });
 });

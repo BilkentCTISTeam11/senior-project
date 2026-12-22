@@ -10,6 +10,10 @@ import { testI18n } from '../../test-i18n';
 import { VendorHomePage } from './VendorHomePage';
 import { VendorPlanPage } from './VendorPlanPage';
 
+// OC-36: the credit lines as they show once the owner has read them.
+vi.mock('../../lib/unreadSentences', async (original) => ({ ...(await original<object>()), VENDOR_CREDIT_SENTENCES_RELEASED: true }));
+
+
 const mocks = vi.hoisted(() => ({
   plan: null as unknown,
   mutate: vi.fn(),
@@ -169,6 +173,32 @@ describe('S6-5: the vendor plan page with the paid vendor plans', () => {
     expect(scan.textContent).toContain('1 ürün taraması 10 kredi');
     // The grant expires at 1 March 00:00 UTC (exclusive): the last usable day is 28 February.
     expect(scan.querySelector('[data-testid="scan-next-expiry"]')?.textContent).toBe('190 kredi 28 Şubat 2027 tarihine kadar kullanılabilir.');
+  });
+
+  it('OC-36: the part our team gave is named, and does not expire', async () => {
+    mocks.plan = overview({
+      application: false, currentPlanId: 'vendor_pro_monthly', currentPlanCode: 'vendor_pro_monthly', vendorStatus: 'APPROVED',
+      scanCredits: { balance: 240, monthly: 200, granted: 50, nextExpiry: { at: '2027-03-01T00:00:00.000Z', amount: 190 } }, plans: vendorPlans,
+    });
+    await render('plan');
+    expect(host.querySelector('[data-testid="scan-granted"]')?.textContent).toBe('50 kredi ekibimizce tanımlandı; süresi dolmaz.');
+    expect(host.querySelector('[data-testid="scan-credits"]')?.textContent).toContain('3 ay birikir');
+  });
+
+  it('OC-36: an approved applicant with only given credits sees the balance, without the lines on expiry', async () => {
+    mocks.plan = overview({ vendorStatus: 'APPROVED', scanCredits: { balance: 50, monthly: 0, granted: 50, nextExpiry: null } });
+    await render('plan');
+    const scan = host.querySelector('[data-testid="scan-credits"]')!;
+    expect(scan.querySelector('[data-testid="scan-balance"]')?.textContent).toBe('50 kredi');
+    expect(scan.querySelector('[data-testid="scan-granted"]')).not.toBeNull();
+    expect(scan.querySelector('[data-testid="scan-next-expiry"]')).toBeNull();
+    expect(scan.textContent).not.toContain('3 ay birikir');
+  });
+
+  it('OC-36: an older API without `granted`: no line about it', async () => {
+    mocks.plan = overview({ vendorStatus: 'APPROVED', scanCredits: { balance: 50, monthly: 0, nextExpiry: null } });
+    await render('plan');
+    expect(host.querySelector('[data-testid="scan-granted"]')).toBeNull();
   });
 
   it('the contact note opens the support page (no self-switch)', async () => {

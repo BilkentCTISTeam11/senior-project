@@ -137,18 +137,26 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E = 'sc-5e';
  * plan's reserved `sc-5c` is not used: it would sort below `sc-5e`. Its order is 4.06.
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F = 'sc-5f';
+/**
+ * OC-33: `sc-5g` is `sc-5f` with the run control for Claude 5.6 (`agent-run-control.ts`): effort medium, a zoom budget that ends in a
+ * `measure`, a review planned from the money left that always ends in a verdict, one calculator build a round, and a finish with the
+ * last passing build where a round would have waited for a monthly ceiling. API only; the finish `f4`. Released for production
+ * in OC-36 (the paid runs and the owner's approval of 2026-12-22). Its order is 4.07; its rules are asked by name (`PHOTO_MODEL_RUN_CONTROL_VERSIONS`).
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5G = 'sc-5g';
+export const PHOTO_MODEL_RUN_CONTROL_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5G];
 /** The versions that ask for product masks, by name. */
-export const PHOTO_MODEL_PERCEPTION_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F];
+export const PHOTO_MODEL_PERCEPTION_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5G];
 /**
  * OC-30 step 6b: the versions whose `finish` asks for one patch out of a lamp's sheen, the part a patch lies on and the way the grain
  * runs, by name. The finish `f4` uses all three for every version with material selection, whenever it has them.
  */
-export const PHOTO_MODEL_GRAIN_WORD_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F];
+export const PHOTO_MODEL_GRAIN_WORD_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5G];
 /**
  * The versions with material selection, named one by one and never "sc-4h or later": a later version that was made without it
  * (`sc-5a`) must not take it by its place in the order. A version that is to have it is added here on purpose.
  */
-export const PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F];
+export const PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5G];
 /** Whether a run of this version, finished with this finish, has code pick its library materials. The one test for it. */
 export const selectsMaterials = (promptVersion: string, finish: string | null | undefined): boolean => finish === 'f4' && PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS.includes(promptVersion);
 /**
@@ -159,6 +167,7 @@ export const PHOTO_MODEL_DETAILED_PROMPT_VERSIONS = [
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C,
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H,
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5G,
 ] as const;
 export type PhotoModelDetailedPromptVersion = (typeof PHOTO_MODEL_DETAILED_PROMPT_VERSIONS)[number];
 /**
@@ -236,6 +245,8 @@ export function photoModelGate(input: PhotoModelGateInput): PhotoModelGate {
  */
 export function photoModelStartWarnings(input: {
   enabled: boolean; gate: PhotoModelGate; buildBudgetMicroUsd: bigint; vendorBudgetMicroUsd: bigint; productBudgetMicroUsd: bigint; allowedVendors: number;
+  /** OC-36: DETAILED is switched on but its forma reference cannot be read: every run would quietly be FAST. */
+  detailedWithoutForma?: boolean;
 }): string[] {
   if (!input.enabled) return [];
   const warnings: string[] = [];
@@ -245,6 +256,7 @@ export function photoModelStartWarnings(input: {
     warnings.push('AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD is below PHOTO_MODEL_PRODUCT_BUDGET_USD + 1.04: one product at its cap does not fit in a vendor\'s month, its run will wait for the next month.');
   }
   if (input.allowedVendors === 0) warnings.push('PHOTO_MODEL_VENDOR_IDS is empty: the photo-model routes are open for nobody.');
+  if (input.detailedWithoutForma) warnings.push('PHOTO_MODEL_DETAILED_ENABLED is on but PHOTO_MODEL_FORMA_SPEC_PATH cannot be read: DETAILED is offered to nobody.');
   return warnings;
 }
 

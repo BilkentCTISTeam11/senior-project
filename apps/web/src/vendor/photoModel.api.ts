@@ -329,6 +329,13 @@ export interface PhotoModelLimits {
   layers: string[];
 }
 
+/** OC-36: the vendor's scan credits, and what a start (per engine) and the run's next correction or answers cost; 0 is free. */
+export interface PhotoModelCredits {
+  balance: number;
+  start: Record<PhotoModelEngine, number>;
+  correction: number;
+}
+
 export interface PhotoModelState {
   run: PhotoModelRun | null;
   /**
@@ -340,6 +347,8 @@ export interface PhotoModelState {
   roundsLeft: number | null;
   /** No run of the product is live: a start would not be refused for that reason. */
   canStart: boolean;
+  /** Absent from a server that does not send it (or sends what this build cannot read): then nothing about credits is shown. */
+  credits?: PhotoModelCredits;
   /** Part 9; null from a server that does not send it (nothing is offered then). */
   limits: PhotoModelLimits | null;
 }
@@ -549,11 +558,25 @@ function runOf(value: unknown): PhotoModelRun | null {
   };
 }
 
+function creditsOf(value: unknown): PhotoModelCredits | null {
+  const credits = record(value);
+  const start = record(credits?.start);
+  const balance = count(credits?.balance);
+  const fast = count(start?.FAST);
+  const detailed = count(start?.DETAILED);
+  const correction = count(credits?.correction);
+  return balance === null || fast === null || detailed === null || correction === null ? null : { balance, start: { FAST: fast, DETAILED: detailed }, correction };
+}
+
 /** `GET vendor/products/:id/photo-model` as it came over the wire. A run this build cannot read is no run. */
 export function photoModelOf(value: unknown): PhotoModelState {
   const view = record(value);
   const engines = [...new Set((Array.isArray(view?.engines) ? view.engines : []).flatMap((engine) => member(PHOTO_MODEL_ENGINES, engine) ?? []))];
-  return { run: runOf(view?.run), engines: engines.length > 0 ? engines : ['FAST'], roundsLeft: count(view?.roundsLeft), canStart: view?.canStart === true, limits: limitsOf(view?.limits) };
+  const credits = creditsOf(view?.credits);
+  return {
+    run: runOf(view?.run), engines: engines.length > 0 ? engines : ['FAST'], roundsLeft: count(view?.roundsLeft), canStart: view?.canStart === true, limits: limitsOf(view?.limits),
+    ...(credits ? { credits } : {}),
+  };
 }
 
 // ── Whether the feature is there at all ─────────────────────────────────────────────────────────────────────────────
@@ -620,7 +643,9 @@ export function usePhotoModel(productId: string | undefined, { watch = true, ena
     enabled: Boolean(productId) && enabled,
     retry,
     refetchInterval: (query) => (watch ? photoModelPollInterval(query.state.data) : false),
-    refetchOnWindowFocus: (query) => (watch && photoModelPollInterval(query.state.data) !== false ? 'always' : false),
+    // OC-36: also with no run to poll, when credits are shown: the balance changes elsewhere (our team gives credits), and a
+    // start disabled for want of them must come back without a reload.
+    refetchOnWindowFocus: (query) => (watch && (photoModelPollInterval(query.state.data) !== false || query.state.data?.credits) ? 'always' : false),
   });
 }
 
@@ -717,7 +742,7 @@ function useRoundMutation<T>(productId: string | undefined, route: 'corrections'
     onError: (error) => {
       refreshConsentOn(queryClient, error);
       // The page's picture is old: the run moved on, or the version or question named is not the newest any more.
-      const stale = isApiError(error) && (error.statusCode === 409 || error.code === 'BASE_INVALID' || error.code === 'QUESTION_UNKNOWN');
+      const stale = isApiError(error) && (error.statusCode === 409 || error.code === 'BASE_INVALID' || error.code === 'QUESTION_UNKNOWN' || error.code === 'VENDOR_SCAN_CREDITS_EXHAUSTED');
       if (stale) void queryClient.invalidateQueries({ queryKey: key });
     },
   });

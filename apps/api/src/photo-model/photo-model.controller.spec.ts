@@ -27,6 +27,7 @@ import { ASSET_QUEUE } from '@keyif/jobs';
 import { ACCEPTS_PER_MINUTE, GLBS_PER_MINUTE, RENDERS_PER_MINUTE, ROUNDS_PER_MINUTE, STARTS_PER_MINUTE, VendorPhotoModelController } from './photo-model.controller';
 import { PhotoModelAcceptService } from './photo-model-accept.service';
 import { PhotoModelAcceptStore } from './accept-store';
+import { VendorScanCreditsService } from '../billing/vendor-scan-credits.service';
 import { FORMA_SPEC_RETRY_MS, PhotoModelPause, PhotoModelService } from './photo-model.service';
 import { PhotoModelRoundStore, type CorrectionRow, type QuestionRow, type QueueRoundOutcome } from './round-store';
 import { PhotoModelRunStore, type PhotoModelRunRow, type PhotoModelVersionRow } from './run-store';
@@ -176,6 +177,7 @@ describe('OC-10a photo-model routes', () => {
         { provide: getQueueToken(ASSET_QUEUE), useValue: { add: queueAdd } },
         PhotoModelAcceptService,
         { provide: PhotoModelAcceptStore, useValue: acceptStore },
+        { provide: VendorScanCreditsService, useValue: { balance: async () => ({ balance: 45, monthly: 0, granted: 45, nextExpiry: null }) } },
         { provide: TenantService, useValue: { assertOwned } },
         { provide: ProductPhotoSetService, useValue: { liveSetOfProduct: async () => state.set } },
         {
@@ -307,6 +309,7 @@ describe('OC-10a photo-model routes', () => {
       });
       expect(res.body).toEqual({
         run: expect.objectContaining({ id: RUN, status: 'WORKING', step: 'PREPARING', engine: 'FAST', versions: [], questions: [], canCancel: true, rounds: [] }), engines: ['FAST'], roundsLeft: 4, canStart: false,
+        credits: { balance: 45, start: { FAST: 10, DETAILED: 20 }, correction: 0 },
         limits: { roundsLeft: 4, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: false, layers: ['PARTS', 'SURFACE', 'FRAME'] },
       });
     });
@@ -589,6 +592,10 @@ describe('OC-10a photo-model routes', () => {
         const res = await http().post(base);
         expect([res.status, res.body.code]).toEqual([409, code]);
       }
+      // OC-36: the vendor's day (three failed rounds, or its daily ceiling) reads as the pause.
+      state.enrol = { kind: 'DAY_PAUSED', reason: 'FAILURES' };
+      const paused = await http().post(base);
+      expect([paused.status, paused.body.code]).toEqual([503, 'PHOTO_MODEL_PAUSED']);
       state.enrol = { kind: 'NO_PRODUCT' };
       expect((await http().post(base)).status).toBe(404);
       state.enrol = { kind: 'INSERTED', id: RUN };
@@ -691,7 +698,7 @@ describe('OC-10a photo-model routes', () => {
   describe('GET', () => {
     it('`run: null` for a product without a run; the stores are asked with the session\'s vendor', async () => {
       const res = await http().get(base);
-      expect(res.body).toEqual({ run: null, engines: ['FAST'], roundsLeft: 4, canStart: true, limits: { roundsLeft: 4, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: false, layers: ['PARTS', 'SURFACE', 'FRAME'] } });
+      expect(res.body).toEqual({ run: null, engines: ['FAST'], roundsLeft: 4, canStart: true, credits: { balance: 45, start: { FAST: 10, DETAILED: 20 }, correction: 0 }, limits: { roundsLeft: 4, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: false, layers: ['PARTS', 'SURFACE', 'FRAME'] } });
       expect(runs.liveRunForVendor).toHaveBeenCalledWith(VENDOR, productId);
       expect(runs.latestRunForVendor).toHaveBeenCalledWith(VENDOR, productId);
     });
@@ -971,6 +978,10 @@ describe('OC-10a photo-model routes', () => {
         expect([res.status, res.body.code], code).toEqual([409, code]);
         if (details) expect(res.body.details).toEqual(details);
       }
+      // OC-36: the vendor's day (failed rounds or its daily ceiling) reads as the pause.
+      state.queued = { kind: 'DAY_PAUSED' };
+      const paused = await correct({ layer: 'PARTS', points: [{ text: 'x' }] });
+      expect([paused.status, paused.body.code]).toEqual([503, 'PHOTO_MODEL_PAUSED']);
       state.run = null;
       expect((await correct({ layer: 'PARTS', points: [{ text: 'x' }] })).body.code).toBe('PHOTO_MODEL_NO_RUN');
     });
@@ -1135,7 +1146,8 @@ describe('OC-10a photo-model routes', () => {
         else if (value && typeof value === 'object') for (const [key, inner] of Object.entries(value)) { keys.push(key); walk(inner); }
       };
       walk(res.body);
-      for (const key of keys) for (const word of ['score', 'cost', 'usd', 'model', 'draft', 'prompt', 'report', 'key', 'detail', 'amount', 'price']) expect(key.toLowerCase(), key).not.toContain(word);
+      // `DETAILED` is the engine's own name (OC-36: its price in credits), not a check's detail.
+      for (const key of keys.filter((each) => each !== 'DETAILED')) for (const word of ['score', 'cost', 'usd', 'model', 'draft', 'prompt', 'report', 'key', 'detail', 'amount', 'price']) expect(key.toLowerCase(), key).not.toContain(word);
       expect(JSON.stringify(res.body)).not.toMatch(/leg_1|review\/photo-model|[0-9a-f]{64}|claude|opus/i);
     });
 

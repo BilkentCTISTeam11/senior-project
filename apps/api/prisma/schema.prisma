@@ -834,6 +834,7 @@ model VendorProfile {
   /// S6-5: scan-credit grants and charges (billing/vendor-scan-credits.service.ts).
   scanGrants          VendorScanGrant[]
   scanSpends          VendorScanSpend[]
+  photoModelRoundFailures PhotoModelRoundFailure[]
   commerceApprovals   CommerceApproval[]
   commerceOrders      CommerceOrder[]
 
@@ -852,8 +853,14 @@ model VendorScanGrant {
   remaining   Int
   expiresAt   DateTime @map("expires_at")
   planId      String?  @map("plan_id")
-  /// 'plan' (the month's plan grant) or 'refund' (a refunded charge whose grant had expired; not part of the plan amount).
+  /// 'plan' (the month's plan grant), 'refund' (a refunded charge whose grant had expired; not part of the plan amount) or
+  /// 'admin' (OC-36: given by an admin, whatever the plan; never expires, so it is spent last).
   kind        String   @default("plan")
+  /// OC-36, 'admin' grants only: who gave it (no foreign key: the record outlives the account), why, and the request's
+  /// idempotency key.
+  actorId      String? @map("actor_id")
+  note         String?
+  operationKey String? @map("operation_key")
   createdAt   DateTime @default(now()) @map("created_at")
 
   vendor      VendorProfile               @relation(fields: [vendorId], references: [id], onDelete: Cascade)
@@ -861,6 +868,7 @@ model VendorScanGrant {
   allocations VendorScanSpendAllocation[]
   refundsIn   VendorScanSpendAllocation[] @relation("ScanRefundTarget")
 
+  @@unique([vendorId, operationKey])
   @@index([vendorId, expiresAt])
   @@index([vendorId, periodStart])
   @@index([planId])
@@ -868,7 +876,8 @@ model VendorScanGrant {
 }
 
 /// S6-5: one header per scan-credit charge; unique (vendor, operation key) so a retry never charges twice. `kind` is a
-/// VENDOR_SCAN_KINDS value (CHECK in the migration), amount > 0.
+/// VENDOR_SCAN_KINDS value or 'admin_takeback' (OC-36: unspent admin credits taken back; allocations point at 'admin' grants
+/// only), held by a CHECK in the migration; amount > 0.
 model VendorScanSpend {
   id           String                @id @default(uuid(7))
   vendorId     String                @map("vendor_id")
@@ -876,6 +885,9 @@ model VendorScanSpend {
   kind         String
   amount       Int
   status       CreditOperationStatus @default(SPENT)
+  /// OC-36, 'admin_takeback' only: who took them back and why.
+  actorId      String?               @map("actor_id")
+  note         String?
   createdAt    DateTime              @default(now()) @map("created_at")
 
   vendor      VendorProfile               @relation(fields: [vendorId], references: [id], onDelete: Cascade)
@@ -4088,6 +4100,19 @@ model PhotoModelRun {
   @@index([startedById])
   @@index([roundBaseVersionId])
   @@map("photo_model_runs")
+}
+
+/// OC-36: a round that failed after a paid call (`PHOTO_MODEL_VENDOR_DAILY_FAILURES`); kept for a week.
+model PhotoModelRoundFailure {
+  roundId     String   @id @map("round_id")
+  vendorId    String   @map("vendor_id")
+  failureCode String   @map("failure_code")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, createdAt])
+  @@map("photo_model_round_failures")
 }
 
 /// One model of a run. Immutable: the API writes it once at creation, the worker writes its result once while it is

@@ -31,6 +31,8 @@ export type CaptureProductBinding = {
    * asks for the same one. Absent when the grid offered no choice; written only with the set's mark.
    */
   engine?: PhotoModelEngine;
+  /** OC-36: a library set's material hint (a capture's is in its manifest), so a start after the app was closed sends it. */
+  hint?: string;
   /**
    * OC-28 §8: `library` for a library-only photo set (no guided capture behind the id: no stills, manifest or capture to
    * delete). Absent for a capture; written with the binding at the photo-set 201.
@@ -61,10 +63,11 @@ function bindingOf(value: unknown): CaptureProductBinding | null {
   const runId = isText(entry.runId) ? entry.runId : null;
   // OC-17 B3: optional as well; anything but a known engine reads as absent.
   const engine = ENGINES.find((known) => known === entry.engine);
+  const hint = isText(entry.hint) ? entry.hint : undefined;
   // OC-28 §8: optional too; anything but `library` reads as absent (a capture).
   const source = entry.source === 'library' ? 'library' as const : undefined;
   return { productId: entry.productId, productName: entry.productName, boundAt: entry.boundAt, setUploadedAt, setId, startedAt, runId,
-    ...(engine ? { engine } : {}), ...(source ? { source } : {}) };
+    ...(engine ? { engine } : {}), ...(hint ? { hint } : {}), ...(source ? { source } : {}) };
 }
 
 /**
@@ -138,14 +141,15 @@ export function setCaptureProduct(ownerKey: string, captureId: string, product: 
 /**
  * The photo-set 201: its set id and the time. A new upload starts the binding over (OC-16b §4.6): `startedAt` and `runId`
  * are cleared, so the capture is pending until this set's start. OC-17 B3: the grid's engine choice for this set replaces
- * the old one (none given: none kept). An unbound capture is left unbound. Rejects when storage fails.
+ * the old one (none given: none kept), and so does `hint` (OC-36). An unbound capture is left unbound. Rejects when storage fails.
  */
-export function markCaptureSetUploaded(ownerKey: string, captureId: string, setId: string, at: Date = new Date(), engine?: PhotoModelEngine | null): Promise<void> {
+export function markCaptureSetUploaded(ownerKey: string, captureId: string, setId: string, at: Date = new Date(), engine?: PhotoModelEngine | null,
+  hint?: string | null): Promise<void> {
   return update(ownerKey, (all) => {
     const old = all[captureId];
     if (!old || !isText(setId)) return false;
-    const { engine: _previous, ...rest } = old;
-    all[captureId] = { ...rest, setUploadedAt: at.toISOString(), setId, startedAt: null, runId: null, ...(engine ? { engine } : {}) };
+    const { engine: _previous, hint: _previousHint, ...rest } = old;
+    all[captureId] = { ...rest, setUploadedAt: at.toISOString(), setId, startedAt: null, runId: null, ...(engine ? { engine } : {}), ...(hint ? { hint } : {}) };
     return true;
   });
 }
@@ -171,6 +175,10 @@ export function removeCaptureProduct(ownerKey: string, captureId: string): Promi
 /** A finished, bound capture whose model was not started yet: the "pending upload" row (§2.4). */
 export const isPendingCaptureProduct = (binding: CaptureProductBinding | null | undefined): binding is CaptureProductBinding =>
   !!binding && binding.startedAt === null;
+
+/** OC-36: a bound capture whose photos were uploaded (or whose model was started): the server may have its run. */
+export const isUploadedCaptureProduct = (binding: CaptureProductBinding | null | undefined): binding is CaptureProductBinding =>
+  !!binding && (binding.setUploadedAt !== null || binding.startedAt !== null);
 
 /** OC-16b §4: a bound capture whose model was started (its run may since have failed: the failed row asks the server). */
 export const isStartedCaptureProduct = (binding: CaptureProductBinding | null | undefined): binding is CaptureProductBinding =>

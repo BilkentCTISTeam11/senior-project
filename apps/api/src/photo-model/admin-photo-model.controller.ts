@@ -1,5 +1,6 @@
 import { Controller, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { StepUp } from '../auth/step-up/step-up.guard';
 import { AdminAreas } from '../admin/admin-access';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -33,6 +34,7 @@ export class AdminPhotoModelController {
 
   @Post('reset-caps')
   @HttpCode(200)
+  @StepUp('admin.photo-model.reset-caps')
   @ThrottlePerUser(CAP_RESETS_PER_MINUTE, 60_000)
   @ApiOperation({
     summary:

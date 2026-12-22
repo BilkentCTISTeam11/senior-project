@@ -131,6 +131,9 @@ describe('PhotoSetRunGuard', () => {
     await expect(setup({ id: 'run-1', status: 'RUNNING' }).guard.onAppended(tx, { ...append, frameCount: 4, addedById: 'u' })).rejects.toMatchObject({ response: { code: 'PHOTO_MODEL_WORKING' } });
     await expect(setup({ id: 'run-1', status: 'READY' }, { queued: { kind: 'IN_REVIEW' } }).guard.onAppended(tx, { ...append, frameCount: 4, addedById: 'u' }))
       .rejects.toMatchObject({ status: 409, response: { code: 'PHOTO_MODEL_IN_REVIEW' } });
+    // OC-36: the vendor's day (three failed rounds, or its daily ceiling).
+    await expect(setup({ id: 'run-1', status: 'READY' }, { queued: { kind: 'DAY_PAUSED' } }).guard.onAppended(tx, { ...append, frameCount: 4, addedById: 'u' }))
+      .rejects.toMatchObject({ status: 503, response: { code: 'PHOTO_MODEL_PAUSED' } });
   });
 
   it('review of part 9, M5: no photo is added to a run whose accepted model waits for an admin; nothing is queued', async () => {

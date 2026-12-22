@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { PhotoModelSculptReport } from '@keyif/jobs/photo-model';
 import {
-  AGENT_GATE_MAX_REFUSALS, AGENT_GATE_TOTAL_REFUSALS, agentReviewCopy, sameFloorParts, coverageGap, dropOverallSizeDifferences, emptyGates, evidenceZoomGaps, formaErrorClass, gateRefuses, gateStateOf, isOverallSizePart, measureDeltas,
-  closeUpPhotos, parseMeasureInput, patternedWithoutSwatch, smallSwatchRegions, swatchMinimums, swatchSizeFactor, SWATCH_MIN_REGION_PX, SWATCH_MIN_TEXTURE_EDGE, plainOf, responsesOf, reviewCount, reviewerAnswerGaps, sameLoosely, stabilityCheck, withZooms, zoomLabelOf, type GateState,
+  AGENT_GATE_MAX_REFUSALS, AGENT_GATE_TOTAL_REFUSALS, agentReviewCopy, sameFloorParts, coverageGap, dropOverallSizeDifferences, emptyGates, evidenceUnseen, evidenceZoomGaps, formaErrorClass, gateRefuses, gateStateOf, isOverallSizePart, measureDeltas,
+  closeUpPhotos, parseMeasureInput, photoScales, unevenScales, patternedWithoutSwatch, smallSwatchRegions, swatchMinimums, swatchSizeFactor, SWATCH_MIN_REGION_PX, SWATCH_MIN_TEXTURE_EDGE, plainOf, responsesOf, reviewCount, reviewerAnswerGaps, sameLoosely, stabilityCheck, withZooms, zoomLabelOf, type GateState,
 } from './agent-gates';
 import { AGENT_ESCALATED_TIER, AGENT_TIERS, reviewerTierOf } from './agent-tier';
 
@@ -84,6 +84,13 @@ describe('OC-20 C2: zoom coverage and labelled evidence', () => {
     expect(zoomLabelOf({ part: '  apron front ' })).toBe('apron front');
     expect(zoomLabelOf({ part: 'x\u0007' })).toBeNull();
     expect(zoomLabelOf({})).toBeNull();
+  });
+
+  it('OC-34 (sc-5g): evidence counts when its photo was enlarged under any name; a photo never enlarged is still asked for', () => {
+    const report = { parts: [part('handle_ring_1', [0, 0, 0], [1, 1, 1]), part('back_panel', [0, 0, 0], [1, 1, 1]), part('apron', [0, 0, 0], [1, 1, 1])], merged: [{ keep: 'apron', members: ['apron', 'apron_front'] }] };
+    const evidence = [{ part: 'handle_ring_1', photos: [0] }, { part: 'back_panel', photos: [2, 3] }, { part: 'apron_front', photos: [4] }];
+    expect(evidenceUnseen(evidence, report, [0, 2, 4])).toEqual([]);
+    expect(evidenceUnseen(evidence, report, [0, 1])).toEqual(['back_panel', 'apron']);
   });
 
   it('evidence photos must include one zoomed for that part (loose names, merged members count)', () => {
@@ -275,4 +282,12 @@ describe('OC-21c: revisionHeldMaterials', () => {
     expect(revisionHeldMaterials('Tabla daha kalın olmalı.', parts, [sw('walnut', 700)], { swatches: [{ material: 'walnut', code: 'APPLIED', lowResolution: { edge: 496, min: 512 } }] }, sizes)).toEqual(['walnut']);
     expect(revisionHeldMaterials('Tabla daha kalın olmalı.', parts, [sw('oak', 300)], null, sizes)).toEqual(['oak']);
   });
+});
+
+it('OC-34 (R13): photoScales: one scale a photo, the mean of the table\'s', () => {
+  const scale = (photo: number, mmPerPx: number) => ({ photo, known: 'width', px: 100, mmPerPx }) as unknown as Parameters<typeof photoScales>[0]['scales'][number];
+  expect(photoScales({ scales: [scale(0, 1), scale(0, 3), scale(2, 1.5)] })).toEqual({ 0: 2, 2: 1.5 });
+  expect(photoScales({ scales: [] })).toEqual({});
+  // OC-35: two readings of one photo over 15 % apart.
+  expect(unevenScales({ scales: [scale(0, 1), scale(0, 1.2), scale(1, 1), scale(1, 1.1), scale(2, 3)] })).toEqual([0]);
 });

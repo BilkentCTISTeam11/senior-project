@@ -377,8 +377,17 @@ export interface VendorPhotoModelView {
   roundsLeft: number;
   /** No run of the product is live: "build my model" would not be refused for that reason. */
   canStart: boolean;
+  /** OC-36: the vendor's scan credits, and what a start (per engine) and the next correction of this run cost. */
+  credits: VendorCreditsView;
   /** Part 9: the caps and what the vendor can do. */
   limits: VendorLimitsView;
+}
+
+export interface VendorCreditsView {
+  balance: number;
+  start: Record<PhotoModelEngine, number>;
+  /** 0: free. */
+  correction: number;
 }
 
 const LEVELS = ['FAIL', 'FLAG', 'OK', 'NOT_CHECKED'] as const;

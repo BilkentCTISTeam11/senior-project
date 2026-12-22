@@ -2,16 +2,22 @@ import { Document, NodeIO } from '@gltf-transform/core';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { STARTER_POOL } from '../../scripts/lib/matlib/starter-pool';
+import { saidColours } from './colour-words';
 import type { LibraryMaterialRow } from './library-material';
 import { answeredFamilies, familyOfName, isPrintName, isSeeThroughName, namedMaterial } from './material-families';
+import { labToLinear, linearToLabExact } from './material-tint';
 import type { PhotoMask } from './photo-mask';
-import { materialPicksOf, materialQuestions, pickMaterials, withoutVeil, variantOf, VARIANT_SIGNATURES, type MaterialPickInput, type PickFacts } from './material-pick';
+import { readBoard } from './region-reach';
+import { materialPicksOf, materialQuestions, PICK_ASK_AREA, pickMaterials, withoutVeil, variantOf, VARIANT_SIGNATURES, type MaterialPickInput, type PickFacts } from './material-pick';
 
 /** OC-30 step 2: names, the region guard, plain or textured, the variant and the colour (spec S2.2 to S2.8). */
-const rows: LibraryMaterialRow[] = STARTER_POOL.map((entry) => ({
+const pool: LibraryMaterialRow[] = STARTER_POOL.map((entry) => ({
   slug: entry.slug, revision: 1, libraryVersion: 'v1', source: entry.source, sourceAssetId: entry.assetId ?? null, class: entry.class, family: entry.family, tintMode: entry.tintMode,
   repeatWidthMm: 100, repeatHeightMm: 100, grainAngleDeg: null, contrast: null, params: entry.params,
 }));
+/** The rows the owner reviewed; OC-34's wait for him, and without them every pick stays as it was. */
+const WAITING = ['glass.frosted', 'glass.fluted.frosted', 'stone.marble.black-fine', 'leather.even', 'leather.pearl'];
+const rows = pool.filter((row) => !WAITING.includes(row.slug));
 const lin = (v: number): number => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
 interface Slab { name: string; rgb: [number, number, number]; roughness?: number; metallic?: number; alpha?: number; size?: number }
 async function glbOf(slabs: Slab[]): Promise<Uint8Array> {
@@ -75,7 +81,7 @@ describe('OC-30 integration (sc-5e): the names V1 sees through', () => {
 
 describe('OC-30 step 2: the variant', () => {
   it('every signature and every slug a rule names is a row of the starter pool', () => {
-    for (const slug of Object.keys(VARIANT_SIGNATURES)) expect(rows.map((row) => row.slug)).toContain(slug);
+    for (const slug of Object.keys(VARIANT_SIGNATURES)) expect(pool.map((row) => row.slug)).toContain(slug);
     for (const word of ['oak rustic', 'oak light', 'walnut veined', 'marble black', 'leather black', 'woven coarse', 'fluted glass', 'smoked glass', 'steel polished', 'gold polished']) expect(variant(word).slug, word).not.toBeNull();
   });
   it('wood alone follows the photo: plain when it shows no grain, wood when it does or when no region can tell', () => {
@@ -239,6 +245,9 @@ describe('OC-30 step 2: the pick', () => {
     const some = materialQuestions((await pickMaterials({ glb, rows, regions: [region('white', await photoOf([236, 236, 236]))] })).picks);
     expect({ regions: some.regions.map((pick) => pick.material), alone: some.alone }).toEqual({ regions: ['oak'], alone: false });
     expect(materialQuestions((await pickMaterials({ glb, rows, regions: [], pins: [{ material: 'oak', parts: ['oak'] }], chosen: ['white'] })).picks).alone).toBe(false);
+    // OC-33 (`sc-5g`): alone too when what has no region covers much of the surface; the default never does.
+    const picks = (await pickMaterials({ glb, rows, regions: [region('white', await photoOf([236, 236, 236]))] })).picks;
+    expect([materialQuestions(picks, PICK_ASK_AREA).alone, materialQuestions(picks, 0.9).alone, materialQuestions(picks).alone]).toEqual([true, false, false]);
   });
   it('a material only some of whose parts are pinned keeps its colour guard; one wholly pinned does not need it', async () => {
     const glb = await glbOf([oak]);
@@ -379,6 +388,11 @@ describe('OC-30 step 6b (B1): a glare veil is taken off a region\'s colour', () 
     expect(held.features.lab[0]).toBeGreaterThan(85);
     expect(held.reference).toEqual((await pick([])).reference);
   });
+  it('OC-34: most regions veiled against one: the one is odd, and nothing is taken off (own rows only)', () => {
+    const colours = [lab(50, 3, 13), lab(79, 0.3, 9.6), lab(74, 0.7, 10.6)], declared = lab(58, 9, 27);
+    expect(withoutVeil(colours, declared, true)).toEqual({ colours, veils: [null, null, null] });
+    expect(withoutVeil(colours, declared).veils.filter((veil) => veil !== null)).toHaveLength(2);
+  });
   it('in a pick: the lightest of what is left, the veiled region without a say in the contrast; not for a stone', async () => {
     const shade = await photoOf([96, 74, 50], 0.1), sun = await photoOf([139, 108, 74], 0.1), glare = await photoOf([205, 187, 168]);
     const pick = async (name: string) => (await pickMaterials({ glb: await glbOf([{ name, rgb: [139, 108, 74] }]), rows, regions: [region(name, shade), region(name, sun, 1), region(name, glare, 2)] })).picks[0]!;
@@ -423,5 +437,287 @@ describe('OC-30 step 6b (B2): the grain of a pick', () => {
     const both = (await pickMaterials({ glb: await boards(['drawer']), rows, regions: [{ ...region('oak', photo), front: true }, { ...region('oak', across, 1), front: true }] })).picks[0]!;
     expect(both.regions[1]).toMatchObject({ code: 'ACCEPTED', veil: 1 });
     expect(both.grain).toEqual({ front: 'vertical', from: { front: 'measured' } });
+  });
+});
+
+describe('OC-34: the rows that wait for a review, and the board around a box', () => {
+  const look = (name: string, over: Partial<PickFacts> = {}, from = pool) => { const named = familyOfName(name, true); return variantOf(named.family, named.finishes, facts({ own: true, ...over }), from).slug; };
+  it('frosted glass takes its own rows, clear and plain fluted glass do not', () => {
+    expect([look('fluted frosted glass'), look('frosted glass'), look('buzlu cam'), look('fluted glass'), look('clear glass', { declaredL: 90 })]).toEqual(['glass.fluted.frosted', 'glass.frosted', 'glass.frosted', 'glass.fluted', 'glass.clear']);
+    expect([look('fluted frosted glass', {}, rows), look('frosted glass', {}, rows)]).toEqual(['glass.fluted', null]);
+  });
+  it('black marble is the sparse one, named or measured; a white or beige one is not touched', () => {
+    expect([look('black marble with fine white veins', { declaredL: 5, lab: [14, 1, 1], contrast: null }), look('marble', { declaredL: 5, lab: [44, 1, 2], contrast: 0.4 })]).toEqual(['stone.marble.black-fine', 'stone.marble.black-fine']);
+    expect(look('white marble')).toBe('stone.marble.white-grey');
+    expect(look('marble', { declaredL: 78, lab: [78, 3, 14], contrast: 0.1 })).toBe('stone.marble.beige');
+  });
+
+  it('a coloured or grey marble, one whose colour somebody chose, and an older version keep the row that takes a colour', () => {
+    const black = { declaredL: 5, lab: [14, 1, 1], contrast: null };
+    expect([look('dark green marble', { ...black, lab: [22, -14, 6] }), look('dark marble', { ...black, declaredL: 40, lab: [40, 0, 1] }), look('black marble', { ...black, chosen: true }), look('black marble', { ...black, own: false })])
+      .toEqual(Array(4).fill('stone.marble.black-veined'));
+  });
+  it('whichever black row is in the pool, black marble is black', () => {
+    const black = { declaredL: 5, lab: [14, 1, 1], contrast: null }, only = (...gone: string[]) => pool.filter((row) => !gone.includes(row.slug));
+    for (const name of ['black marble', 'siyah mermer', 'marble', 'black veined marble', 'marble white veins']) {
+      expect(look(name, black, only('stone.marble.black-veined')), name).toBe('stone.marble.black-fine');
+      expect(look(name, black, only('stone.marble.black-fine')), name).toBe('stone.marble.black-veined');
+    }
+  });
+
+  /** A photo of a streaked board (light and dark streaks 60 px wide) from x 100 to 900, on a grey floor. */
+  const LIGHT: [number, number, number] = [196, 150, 100], DARK: [number, number, number] = [146, 106, 72];
+  async function board(beside: [number, number, number] = [150, 150, 152]): Promise<Buffer> {
+    const w = 1080, h = 1080, data = Buffer.alloc(w * h * 3);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const on = x >= 100 && x < 900 && y >= 200 && y < 800, c = on ? (Math.floor(x / 60) % 2 === 0 ? LIGHT : DARK) : beside;
+      for (let i = 0; i < 3; i++) data[(y * w + x) * 3 + i] = c[i]!;
+    }
+    return sharp(data, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer();
+  }
+  const l = (rgb: readonly number[]): number => linearToLabExact(rgb.map(lin))[0];
+  it('a box on one light streak: the tint takes the board, the box keeps its own report', async () => {
+    const photo = await board();
+    const { picks } = await pickMaterials({ glb: await glbOf([{ name: 'walnut', rgb: [150, 110, 72] }]), rows, boards: true, regions: [region('walnut', photo, 0, [482, 400, 538, 520])] });
+    const pick = picks[0]!, read = pick.regions[0]!;
+    expect(read.lab![0]).toBeCloseTo(l(LIGHT), 0);
+    const target = linearToLabExact(pick.reference.linear)[0];
+    expect(target).toBeLessThan(l(LIGHT) - 5);
+    expect(target).toBeGreaterThan(l(DARK) + 3);
+    expect(pick.reference.photoContrast!).toBeGreaterThan(0.1);
+    expect(pick.features.contrast!).toBeLessThan(0.05);
+  });
+  it('the board ends where another material starts, whatever its lightness, and never leaves the photo', async () => {
+    for (const beside of [[150, 150, 152], [240, 240, 238], [30, 30, 32]] as [number, number, number][]) {
+      const read = await readBoard(await board(beside), { x0: 130, y0: 230, x1: 430, y1: 430 });
+      expect(read!.reach.x0).toBeGreaterThanOrEqual(100 - 38);
+      expect(read!.reach.y0).toBeGreaterThanOrEqual(200 - 25);
+      expect(linearToLabExact(read!.linear)[2]).toBeGreaterThan(15);
+    }
+    const edge = await readBoard(await photoOf([150, 110, 72]), { x0: 0, y0: 0, x1: 200, y1: 200 });
+    expect(edge!.reach).toEqual({ x0: 0, y0: 0, x1: 400, y1: 400 });
+  });
+  /** A box of one wood; ten pixels to its right another thing starts. */
+  const beside = async (wood: [number, number, number], other: [number, number, number], on?: (strip: { x0: number; x1: number }) => boolean) => {
+    const rgb = (lab: [number, number, number]) => labToLinear(lab).map((v) => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)));
+    const [a, b] = [rgb(wood), rgb(other)], w = 1080, h = 700, data = Buffer.alloc(w * h * 3);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) data[(y * w + x) * 3 + c] = (x < 510 ? a : b)[c]!;
+    return (await readBoard(await sharp(data, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer(), { x0: 300, y0: 250, x1: 500, y1: 450 }, on))!;
+  };
+  it.each([
+    ['grey wood, beige wall', [59, 0, 5], [85, 2, 10]], ['grey wood, oak floor', [59, 0, 5], [62, 4, 16]], ['grey wood, blue-grey wall', [59, 0, 5], [70, 0, -6]], ['pale oak, warm white wall', [74, 0, 15], [90, 1, 10]],
+    ['dark wood, brown leather', [20, 3, 6], [35, 10, 12]], ['pale oak, its own face in deep shade', [74, 0, 15], [48, 0, 11]], ['oak, white lacquer', [67, 0, 25], [90, 0, 2]],
+  ] as [string, [number, number, number], [number, number, number]][])('%s: the board stays on its own', async (_name, wood, other) => {
+    const read = await beside(wood, other);
+    expect(read.reach.x1).toBeLessThanOrEqual(525);
+    expect(Math.abs(linearToLabExact(read.linear)[0] - wood[0])).toBeLessThan(1.5);
+  });
+  it('a wooden floor of the same colour is told apart by the mask alone', async () => {
+    expect((await beside([67, 0, 25], [64, 1, 24])).reach.x1).toBeGreaterThan(600);
+    expect((await beside([67, 0, 25], [64, 1, 24], (strip) => strip.x1 <= 510)).reach.x1).toBeLessThanOrEqual(510);
+  });
+  it('a large board on the largest stored photo is read in time', async () => {
+    const w = 1536, h = 2048, data = Buffer.alloc(w * h * 3);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = Math.floor(x / 90) % 2 === 0 ? LIGHT : DARK; for (let c = 0; c < 3; c++) data[(y * w + x) * 3 + c] = k[c]!; }
+    const photo = await sharp(data, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer();
+    const at = process.cpuUsage().user;
+    expect((await readBoard(photo, { x0: 400, y0: 600, x1: 1080, y1: 1290 }))!.contrast).toBeGreaterThan(0.1);
+    expect((process.cpuUsage().user - at) / 1e6).toBeLessThan(6);
+  }, 60_000);
+  it('two readings of a pale wood that agree both count; an older version reads the box', async () => {
+    const pale = [labToLinear([74, 0, 16]), labToLinear([77, 0, 12])];
+    expect(withoutVeil(pale, pale[0]!, true).veils).toEqual([null, null]);
+    const photo = await board();
+    const { picks } = await pickMaterials({ glb: await glbOf([{ name: 'walnut', rgb: [150, 110, 72] }]), rows, regions: [region('walnut', photo, 0, [482, 400, 538, 520])] });
+    expect(picks[0]!.regions[0]!.board).toBeUndefined();
+    expect(linearToLabExact(picks[0]!.reference.linear)[0]).toBeCloseTo(l(LIGHT), 0);
+  });
+  it('R7: a leather carries its measured contrast as a ceiling, in sc-5g only, and through storage', async () => {
+    const of = async (boards?: boolean) => (await pickMaterials({ glb: await glbOf([{ name: 'leather', rgb: [150, 120, 95] }]), rows, ...(boards ? { boards } : {}), regions: [region('leather', await photoOf([150, 120, 95], 0.05))] })).picks;
+    const picks = await of(true);
+    expect(picks[0]!.reference).toMatchObject({ calm: true, photoContrast: expect.any(Number) });
+    expect(materialPicksOf(JSON.parse(JSON.stringify(picks)))[0]!.reference.calm).toBe(true);
+    expect((await of())[0]!.reference.calm).toBeUndefined();
+  });
+  it('only wood is read on its board', async () => {
+    const { picks } = await pickMaterials({ glb: await glbOf([{ name: 'linen', rgb: [190, 150, 100] }]), rows, boards: true, regions: [region('linen', await board(), 0, [482, 400, 538, 520])] });
+    expect(picks[0]!.regions[0]!.board).toBeUndefined();
+    expect(linearToLabExact(picks[0]!.reference.linear)[0]).toBeCloseTo(l(LIGHT), 0);
+  });
+  it('24 large boxes on full-size photos are read well inside the pick\'s 30 s', async () => {
+    const w = 1536, h = 2048, data = Buffer.alloc(w * h * 3);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = Math.floor(x / 90) % 2 === 0 ? LIGHT : DARK; for (let c = 0; c < 3; c++) data[(y * w + x) * 3 + c] = k[c]!; }
+    const photo = await sharp(data, { raw: { width: w, height: h, channels: 3 } }).jpeg().toBuffer();
+    const at = process.cpuUsage().user;
+    for (let i = 0; i < 24; i++) expect((await readBoard(photo, { x0: 400, y0: 600, x1: 1080, y1: 1290 }))!.contrast).toBeGreaterThan(0.1);
+    expect((process.cpuUsage().user - at) / 1e6).toBeLessThan(20);
+  }, 60_000);
+
+  describe('R8: what is named keeps its own kind', () => {
+    const settled = (name: string) => familyOfName(name, true, true).family?.family ?? null;
+    it.each([
+      ['matt beige chenille woven fabric', 'chenille'], ['black powder coat steel', 'powder coat'], ['oak walnut', 'oak'], ['cotton velvet', 'velvet'], ['plastic rattan weave', 'rattan'], ['lacquered steel', 'lacquer'], ['walnut_brass', 'walnut'],
+      ['woven cotton', 'woven'], ['white', null],
+    ])('%s: %s', (name, family) => expect(settled(name)).toBe(family));
+    it.each([
+      ['walnut_top', 'brass trimmed walnut', 'walnut'], ['seat', 'brass-studded leather', 'leather'], ['seat', 'chrome framed velvet', 'velvet'], ['top', 'steel edged oak', 'oak'], ['top', 'brass rimmed marble', 'marble'],
+      ['brass_cap', 'brass cap on a walnut leg', 'brass'], ['handle', 'chrome plated plastic', 'chrome'],
+    ])('%s, answered %s: %s', (name, answer, family) => expect(namedMaterial(name, answer, true, true).family?.family).toBe(family));
+    it('black granite is dark, whatever its polish reflects', () => expect(['stone.marble.black-veined', 'stone.marble.black-fine']).toContain(look('black granite', { declaredL: 5, lab: [45, 0, 1], contrast: 0.1 }, rows)));
+    it('older versions still read two families as none', () => expect(familyOfName('matt beige chenille woven fabric').family).toBeNull());
+    it('no cloth, skin, wood, stone or metal ends as paint, whatever rows are missing', () => {
+      for (const name of ['matt beige chenille woven fabric', 'grey fabric', 'velvet', 'leather', 'granite', 'oak', 'rattan', 'black powder coat steel', 'copper']) for (const from of [pool, rows, rows.filter((row) => row.class !== 'fabric'), rows.filter((row) => row.class !== 'leather')]) {
+        const family = familyOfName(name, true, true).family!, slug = variantOf(family, [], facts({ own: true }), from).slug;
+        if (slug) expect(from.find((row) => row.slug === slug)!.class, name).toBe(family.class);
+      }
+      expect(look('granite')).toMatch(/^stone\./);
+    });
+    it('a large material that says nothing is asked about by itself', async () => {
+      const { picks } = await pickMaterials({ glb: await glbOf([{ name: 'body', rgb: [150, 120, 95] }]), rows, boards: true, regions: [region('body', await photoOf([150, 120, 95]))] });
+      expect(materialQuestions(picks, PICK_ASK_AREA)).toMatchObject({ alone: true, families: [{ material: 'body' }] });
+      expect(materialQuestions(picks).alone).toBe(false);
+    });
+  });
+
+  const cloth = async (name: string, colours: [number, number, number][], boards = true, depth = 0) => (await pickMaterials({
+    glb: await glbOf([{ name, rgb: colours[0]! }]), rows, ...(boards ? { boards } : {}), regions: await Promise.all(colours.map(async (rgb, i) => region(name, await photoOf(rgb, depth), i))),
+  })).picks[0]!;
+  it('R11: a loud weave takes the coarse row, a quiet one and an older version the fine one', () => {
+    expect([look('woven fabric', { contrast: 0.5 }), look('woven fabric', { contrast: 0.06 }), look('woven fabric', { contrast: null }), look('woven fabric', { contrast: 0.5, own: false })])
+      .toEqual(['fabric.woven.coarse', 'fabric.woven.fine', 'fabric.woven.fine', 'fabric.woven.fine']);
+  });
+  it('R12: regions of a cloth that disagree: between the middle one and the lightest that is not in the sun, in the hue most of them have', async () => {
+    const at = async (greys: number[], boards = true) => linearToLabExact((await cloth('grey fabric', greys.map((v) => [v, v, v]), boards)).reference.linear)[0];
+    const [middle, lightest] = [lin(88), lin(132)];
+    expect(await at([84, 88, 132])).toBeCloseTo(linearToLabExact([0, 1, 2].map(() => (middle + lightest) / 2))[0], 0);
+    expect(await at([90, 226])).toBeCloseTo(l([90, 90, 90]), 0);
+    expect(await at([84, 88, 230])).toBeCloseTo(l([88, 88, 88]), 0);
+    const washed = (await cloth('beige fabric', [[171, 153, 139], [173, 168, 166], [115, 103, 94]])).reference.linear;
+    // The hue of the two in warm light, not the window's white one.
+    expect(linearToLabExact(washed)[2]).toBeGreaterThan(8);
+    const bounced = linearToLabExact((await cloth('beige fabric', [[150, 140, 125], [200, 150, 135], [120, 112, 100]])).reference.linear);
+    expect(bounced[1]).toBeLessThan(4);
+    expect(await at([84, 88, 132], false)).toBeCloseTo(l([88, 88, 88]), 0);
+  });
+  it('R13: a cloth with a known scale keeps the pattern seen across a room, through storage; not without a scale or for an older version', async () => {
+    const at = async (over: Partial<MaterialPickInput>) => (await pickMaterials({ glb: await glbOf([{ name: 'woven fabric', rgb: [120, 110, 100] }]), rows, boards: true, regions: [region('woven fabric', await photoOf([120, 110, 100], 0.12), 2)], ...over })).picks;
+    const seen = await at({ mmPerPx: { 2: 2 } });
+    expect(seen[0]!.reference.view).toBeGreaterThan(0.02);
+    expect(materialPicksOf(JSON.parse(JSON.stringify(seen)))[0]!.reference.view).toBe(seen[0]!.reference.view);
+    const others: Partial<MaterialPickInput>[] = [{}, { mmPerPx: { 0: 2 } }, { mmPerPx: { 2: 2 }, boards: false }, { mmPerPx: { 2: 9 } }];
+    for (const over of others) expect((await at(over))[0]!.reference.view).toBeUndefined();
+  });
+  it('R14: the hint\'s colour word bounds the measured colour of the material it names, and the stored pick says so', async () => {
+    const at = async (hint?: string, boards = true) => (await pickMaterials({ glb: await glbOf([{ name: 'velvet', rgb: [140, 85, 88] }, { name: 'oak', rgb: [170, 130, 90] }]), rows, boards, ...(hint ? { said: saidColours(hint) } : {}), regions: [region('velvet', await photoOf([140, 85, 88])), region('oak', await photoOf([170, 130, 90]))] })).picks;
+    const [plain, said] = [await at(), await at('kadife koyu kahverengi')];
+    const lab = (picks: Awaited<ReturnType<typeof at>>, i: number) => linearToLabExact(picks[i]!.reference.linear);
+    expect(lab(plain, 0)[1]).toBeGreaterThan(18);
+    expect(lab(said, 0)[0]).toBeLessThan(35.1);
+    expect(lab(said, 0)[2]).toBeGreaterThan(8);
+    expect(said[1]!.reference).toEqual(plain[1]!.reference);
+    expect(materialPicksOf(JSON.parse(JSON.stringify(said)))[0]!.reference.said).toBe(true);
+    expect((await at('kadife koyu kahverengi', false))[0]!.reference).toEqual((await at(undefined, false))[0]!.reference);
+  });
+  it('R14: the word is about the largest material (of its class) or about none: not a kept, chosen, wooden or twice named one', async () => {
+    const glb = await glbOf([{ name: 'velvet_cushion', rgb: [220, 180, 40] }, { name: 'velvet', rgb: [170, 100, 100], size: 3 }, { name: 'oak', rgb: [170, 130, 90], size: 2 }]);
+    const at = async (hint: string, over: Partial<MaterialPickInput> = {}) => {
+      const run = async (said: MaterialPickInput['said']) => (await pickMaterials({ glb, rows, boards: true, regions: [], ...over, ...(said ? { said } : {}) })).picks;
+      const [plain, held] = [await run(undefined), await run(saidColours(hint))];
+      return held.filter((entry, i) => JSON.stringify(entry.reference) !== JSON.stringify(plain[i]!.reference)).map((entry) => entry.material);
+    };
+    expect(await at('koyu gri kadife')).toEqual(['velvet']);
+    expect(await at('koyu gri')).toEqual(['velvet']);
+    expect(await at('koyu gri deri')).toEqual([]);
+    const wooden = await glbOf([{ name: 'velvet', rgb: [170, 100, 100] }, { name: 'oak', rgb: [170, 130, 90], size: 2 }]);
+    expect(await at('koyu gri', { glb: wooden })).toEqual([]);
+    expect(await at('koyu gri kadife, kırmızı kadife')).toEqual([]);
+    const settled = await at('koyu gri kadife', { chosen: ['velvet', 'velvet_cushion'] });
+    expect(settled).toEqual([]);
+  });
+  it('R8: a name that says only the class does not beat an answer that says several things', () => {
+    const at = (name: string, answer: string) => namedMaterial(name, answer, true, true).family?.family;
+    expect([at('sofa_fabric', 'matt beige chenille woven fabric'), at('metal_legs', 'white powder coat steel'), at('walnut_top', 'brass trimmed walnut')]).toEqual(['chenille', namedMaterial('x', 'powder coat', true, true).family?.family, 'walnut']);
+  });
+  it('R9: brushed velvet takes its dark strokes, its sheen the light ones, and storage keeps both', async () => {
+    const w = 1080, h = 1440, data = Buffer.alloc(w * h * 3), tone = [[96, 60, 60], [150, 110, 110]] as const;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) { const k = Math.abs(((x / 40) % 2) - 1); data[(y * w + x) * 3 + c] = Math.round(tone[0][c]! + k * (tone[1][c]! - tone[0][c]!)); }
+    const brushed = await sharp(data, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer();
+    const { picks } = await pickMaterials({ glb: await glbOf([{ name: 'velvet', rgb: [120, 82, 82] }]), rows, boards: true, regions: [region('velvet', brushed)] });
+    expect(picks[0]!.reference.origin).toBe('measured');
+    expect(Math.abs(linearToLabExact(picks[0]!.reference.linear)[0] - l(tone[0]))).toBeLessThan(4);
+    expect(Math.abs(linearToLabExact(picks[0]!.reference.pile!)[0] - l(tone[1]))).toBeLessThan(4);
+    expect(materialPicksOf(JSON.parse(JSON.stringify(picks)))[0]!.reference.pile).toEqual(picks[0]!.reference.pile);
+  });
+  it('R10: pearl and even leather take their rows once they are in the pool', () => {
+    const leather = (over: Partial<PickFacts>, from = pool) => look('leather', { lab: [55, 4, 14], ...over }, from);
+    expect([leather({ pearl: true }), leather({ contrast: 0.05 }), leather({ contrast: 0.15 }), leather({ pearl: true, own: false }), leather({ pearl: true }, rows)])
+      .toEqual(['leather.pearl', 'leather.even', 'leather.smooth.brown', 'leather.smooth.brown', 'leather.smooth.brown']);
+  });
+  it('a gloss-only revision keeps the marble, and a colour chosen in an earlier round', async () => {
+    const at = async (roughness: number, over: Partial<MaterialPickInput>) => (await pickMaterials({ glb: await glbOf([{ name: 'black_marble', rgb: [14, 14, 16], roughness }]), rows: pool, boards: true, regions: [], ...over })).picks;
+    for (const [over, slug] of [[{ chosen: ['black_marble'] }, 'stone.marble.black-veined'], [{ rows }, 'stone.marble.black-veined'], [{}, 'stone.marble.black-fine']] as [Partial<MaterialPickInput>, string][]) {
+      const kept = materialPicksOf(JSON.parse(JSON.stringify(await at(0.12, over))));
+      expect(kept[0]!.slug).toBe(slug);
+      expect((await at(0.4, { kept }))[0]!.slug).toBe(slug);
+    }
+    const kept = materialPicksOf(JSON.parse(JSON.stringify(await at(0.12, {}))));
+    expect((await at(0.12, { kept, pins: [{ material: 'black_marble', parts: ['another'] }] }))[0]!.slug).toBe('stone.marble.black-veined');
+    const hide = async (roughness: number, over: Partial<MaterialPickInput>) => (await pickMaterials({ glb: await glbOf([{ name: 'leather', rgb: [150, 120, 95], roughness }]), rows: pool, boards: true, regions: [region('leather', await photoOf([150, 120, 95], 0.02))], ...over })).picks;
+    expect((await hide(0.8, { kept: await hide(0.5, { rows }) }))[0]!.slug).toBe('leather.smooth.brown');
+    expect((await at(0.12, { pins: [{ material: 'black_marble', parts: ['another'] }] }))[0]!.slug).toBe('stone.marble.black-veined');
+  });
+
+  describe('OC-35: the pattern of the product\'s own photo', () => {
+    /** Ribs of a cloth, 1080 x 1440. */
+    const ribbed = async (rgb: readonly number[], depth = 0.12): Promise<Buffer> => {
+      const w = 1080, h = 1440, data = Buffer.alloc(w * h * 3), rib = Array.from({ length: w }, (_v, x) => 1 + depth * Math.sin(x * 2.2));
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) data[(y * w + x) * 3 + c] = Math.min(255, Math.round(rgb[c]! * rib[x]!));
+      return sharp(data, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer();
+    };
+    const sofa = async (over: Partial<MaterialPickInput> = {}) => (await pickMaterials({ glb: await glbOf([{ name: 'woven fabric', rgb: [160, 140, 120] }]), rows, boards: true, mmPerPx: { 2: 0.9 }, regions: [region('woven fabric', await ribbed([160, 140, 120]), 2)], ...over })).picks[0]!;
+    it('says where it is, or why not, and an older version says nothing', async () => {
+      const seen = await sofa();
+      expect(seen.patternOff ?? seen.regions[0]!.code).toBe('ACCEPTED');
+      expect(seen.pattern).toMatchObject({ v: 1, kind: 'woven', photo: 2, mm: 0.9 });
+      expect((await sofa({ mmPerPx: {} })).patternOff).toBe('NO_SCALE');
+      const four = ['a', 'b', 'c', 'd'].map((id) => `woven fabric ${id}`);
+      const { picks } = await pickMaterials({ glb: await glbOf(four.map((name, i) => ({ name, rgb: [160, 140, 120], size: 0.2 + 0.1 * i }))), rows, boards: true, regions: [] });
+      expect(picks.map((pick) => pick.patternOff)).toEqual(['LIMIT', 'NO_BOX', 'NO_BOX', 'NO_BOX']);
+      expect(materialPicksOf(JSON.parse(JSON.stringify(picks)))[0]!.patternOff).toBe('LIMIT');
+      expect((await sofa({ uneven: [2] })).patternOff).toBe('NO_SCALE');
+      expect((await sofa({ regions: [] })).patternOff).toBe('NO_BOX');
+      const old = await sofa({ boards: false });
+      expect([old.pattern, old.patternOff]).toEqual([undefined, undefined]);
+    });
+    it('storage and a revision keep it, under a new colour too', async () => {
+      const first = await sofa(), stored = materialPicksOf(JSON.parse(JSON.stringify([first])));
+      expect(stored[0]!.pattern).toEqual(first.pattern);
+      expect((await sofa({ kept: stored, regions: [] })).pattern).toEqual(first.pattern);
+      const blue = await sofa({ kept: stored, regions: [], glb: await glbOf([{ name: 'woven fabric', rgb: [60, 80, 140] }]) });
+      expect([blue.reference.origin, blue.pattern]).toEqual(['revised', first.pattern]);
+      expect(materialPicksOf([{ ...stored[0]!, pattern: { ...first.pattern, x1: 9 } }])[0]).not.toHaveProperty('pattern');
+    });
+    it('an even leather that shows no grain gets the drawn one, a mottled one keeps its row', async () => {
+      const leather = async (depth: number, mm: number) => (await pickMaterials({ glb: await glbOf([{ name: 'leather', rgb: [150, 120, 95] }]), rows: pool, boards: true, mmPerPx: { 0: mm }, regions: [region('leather', await photoOf([150, 120, 95], depth))] })).picks[0]!;
+      expect((await leather(0.005, 0.9)).pattern).toEqual({ v: 1, kind: 'leather', even: true });
+      expect((await leather(0.005, 3)).patternOff).toBe('COARSE');
+    });
+    it('P8: a coloured leather whose boxes disagree lies towards the lightest, a grey one does not', async () => {
+      const at = async (tones: [number, number, number][]) => linearToLabExact((await pickMaterials({ glb: await glbOf([{ name: 'leather', rgb: tones[0]! }]), rows: pool, boards: true, regions: await Promise.all(tones.map(async (rgb, i) => region('leather', await photoOf(rgb, 0), i))) })).picks[0]!.reference.linear)[0];
+      expect(await at([[146, 126, 106], [178, 154, 124], [120, 103, 82]])).toBeGreaterThan(l([146, 126, 106]) + 3);
+      expect(await at([[84, 84, 84], [88, 88, 88], [132, 132, 132]])).toBeCloseTo(l([88, 88, 88]), 0);
+    });
+    it('P7: a velvet\'s tone is the middle of its boxes\' dark strokes, its sheen at most 25 L* over it', async () => {
+      const strokes = async (dark: number, light: number): Promise<Buffer> => {
+        const w = 1080, h = 1440, data = Buffer.alloc(w * h * 3);
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = dark + (light - dark) * Math.abs(((x / 40) % 2) - 1); data.set([v, v * 0.66, v * 0.62], (y * w + x) * 3); }
+        return sharp(data, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer();
+      };
+      const { reference } = (await pickMaterials({ glb: await glbOf([{ name: 'velvet', rgb: [120, 82, 82] }]), rows, boards: true, regions: [region('velvet', await strokes(70, 190), 0), region('velvet', await strokes(100, 190), 1)] })).picks[0]!;
+      const dark = linearToLabExact(reference.linear)[0], light = linearToLabExact(reference.pile!)[0];
+      expect(dark).toBeGreaterThan(l([72, 48, 45]));
+      expect(dark).toBeLessThan(l([120, 79, 74]));
+      expect(light - dark).toBeLessThanOrEqual(25.01);
+    });
   });
 });

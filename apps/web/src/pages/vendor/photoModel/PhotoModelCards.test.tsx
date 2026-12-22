@@ -779,7 +779,7 @@ describe('OC-00 rule 12: nothing but check results, a band and sentences reaches
     for (const [key, value] of leaves(tree as unknown as Tree)) {
       expect(value, key).not.toMatch(/puan|skor|score|claude|anthropic|sonnet|opus|haiku|gpt|gemini|yapay zek|\bAI\b|dolar|USD|\$|ücret|maliyet|\bcost|bütçe|budget|token|prompt/i);
       expect(value.trim(), key).not.toBe('');
-      expect(value, key).not.toMatch(/[!–—]/);
+      expect(value, key).not.toMatch(/!|—|(?<!\d)–|–(?!\d)/);
     }
   });
 

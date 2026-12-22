@@ -13,6 +13,7 @@
  *  - `logContrast`: the standard deviation of ln(luminance) after a wide low-pass (the spike's measure; flat renders read
  *    0.012–0.015, library materials 0.04–0.21).
  */
+import type { LibraryClass } from './library-material';
 import sharp from 'sharp';
 
 /** The JPEG qualities of the runtime maps (C §2.3, measured in the spike). */
@@ -35,7 +36,7 @@ export const TWO_POINT_LOW = 0.5;
 export const TWO_POINT_HIGH = 0.995;
 export const TWO_POINT_EXPONENT = 1.2;
 
-const SRGB_TO_LINEAR = Float64Array.from({ length: 256 }, (_, i) => {
+export const SRGB8_TO_LINEAR = Float64Array.from({ length: 256 }, (_, i) => {
   const c = i / 255;
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 });
@@ -55,7 +56,7 @@ export async function decodeLinear(bytes: Uint8Array, edge: number): Promise<Lin
   const { data, info } = await sharp(bytes).resize({ width: edge, height: edge, fit: 'inside', withoutEnlargement: true })
     .removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
   const out = new Float64Array(info.width * info.height * 3);
-  for (let i = 0; i < out.length; i++) out[i] = SRGB_TO_LINEAR[data[i]!]!;
+  for (let i = 0; i < out.length; i++) out[i] = SRGB8_TO_LINEAR[data[i]!]!;
   return { data: out, width: info.width, height: info.height };
 }
 
@@ -224,7 +225,7 @@ export async function logContrastOfRgb(data: Uint8Array, width: number, height: 
   const ly = new Float64Array(n);
   let lo = Infinity, hi = -Infinity;
   for (let p = 0; p < n; p++) {
-    const v = Math.log(Math.max(1e-3, yOf(SRGB_TO_LINEAR[data[p * 3]!]!, SRGB_TO_LINEAR[data[p * 3 + 1]!]!, SRGB_TO_LINEAR[data[p * 3 + 2]!]!)));
+    const v = Math.log(Math.max(1e-3, yOf(SRGB8_TO_LINEAR[data[p * 3]!]!, SRGB8_TO_LINEAR[data[p * 3 + 1]!]!, SRGB8_TO_LINEAR[data[p * 3 + 2]!]!)));
     ly[p] = v;
     if (!mask || mask[p]) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
   }
@@ -241,6 +242,53 @@ export async function logContrastOfRgb(data: Uint8Array, width: number, height: 
   return m > 0 ? round4(Math.sqrt(Math.max(0, s2 / m - (s / m) ** 2))) : 0;
 }
 
+/** OC-34 (R13): a product is looked at from two or three metres: a pixel is then this many millimetres of it. */
+export const VIEW_MM = 4;
+/** What is much wider than a thread is a fold or a shade: this low-pass (sigma) keeps 9/10 of a 30 mm pattern and 1/5 of a 100 mm fold. */
+const VIEW_SIGMA_MM = 10;
+/**
+ * The pattern that is left at `VIEW_MM`, of raw sRGB pixels that are `mm` millimetres each: the standard deviation of ln Y over its low-pass.
+ * Contrast hangs on the size it is read at: a thread that is clear in a tile of 0.3 mm a pixel is an even tone from across the room. Null: too
+ * small a piece, or coarser than that already. Not `logContrastOfRgb`, whose low-pass reads a blur of three channels as one: it lets shade
+ * through, and the pinned versions and the signatures stand on its numbers.
+ */
+export async function viewContrast(data: Uint8Array, width: number, height: number, mm: number): Promise<number | null> {
+  const w = Math.round((width * mm) / VIEW_MM), h = Math.round((height * mm) / VIEW_MM);
+  if (!(mm > 0) || mm > VIEW_MM || Math.min(w, h) < 8) return null;
+  const small = await sharp(data, { raw: { width, height, channels: 3 } }).resize({ width: w, height: h, fit: 'fill', kernel: 'linear' }).raw().toBuffer();
+  const ln = Float64Array.from({ length: w * h }, (_v, p) => Math.log(Math.max(1e-3, yOf(SRGB8_TO_LINEAR[small[p * 3]!]!, SRGB8_TO_LINEAR[small[p * 3 + 1]!]!, SRGB8_TO_LINEAR[small[p * 3 + 2]!]!))));
+  const low = blurred(blurred(ln, w, h, VIEW_SIGMA_MM / VIEW_MM), h, w, VIEW_SIGMA_MM / VIEW_MM);
+  let sum = 0, squares = 0;
+  for (let p = 0; p < ln.length; p++) { const d = ln[p]! - low[p]!; sum += d; squares += d * d; }
+  return round4(Math.sqrt(Math.max(0, squares / ln.length - (sum / ln.length) ** 2)));
+}
+/** A Gaussian along the rows, its weights renewed at the edges; returned turned, so that two of them blur both ways. */
+function blurred(from: Float64Array, w: number, h: number, sigma: number): Float64Array {
+  const reach = Math.ceil(sigma * 3), weight = Array.from({ length: reach + 1 }, (_v, i) => Math.exp(-(i * i) / (2 * sigma * sigma))), to = new Float64Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let sum = 0, all = 0;
+    for (let i = Math.max(0, x - reach); i <= Math.min(w - 1, x + reach); i++) { const k = weight[Math.abs(i - x)]!; sum += k * from[y * w + i]!; all += k; }
+    to[x * h + y] = sum / all;
+  }
+  return to;
+}
+
 /** sRGB bytes (three channels) to a JPEG. */
 export const jpegOf = (srgb: Uint8Array, width: number, height: number, quality: number): Promise<Buffer> =>
   sharp(srgb, { raw: { width, height, channels: 3 } }).jpeg({ quality }).toBuffer();
+
+/** OC-34 (R14): a colour the vendor's hint says (`colour-words.ts`): its ranges of L*, hue (degrees, null: any) and C*, and of which class; `class` null: the main material. */
+export interface SaidColour { class: LibraryClass | null; l: [number, number]; hue: [number, number] | null; c: [number, number] }
+/** The nearest colour to `linear` that the word still covers: what is in range already does not move. */
+export function within(linear: readonly number[], said: SaidColour): [number, number, number] {
+  const [l, a, b] = linearToLabExact(linear), clamp = (v: number, [lo, hi]: readonly [number, number]): number => Math.min(hi, Math.max(lo, v));
+  const chroma = clamp(Math.hypot(a, b), said.c), measured = (Math.atan2(b, a) * 180) / Math.PI;
+  let hue = measured;
+  if (said.hue) {
+    // As the angle nearest to the range's middle, so that a range over 0 degrees reads as one.
+    const middle = (said.hue[0] + said.hue[1]) / 2;
+    // A grey has no hue of its own to go by.
+    hue = Math.hypot(a, b) < 3 ? middle : clamp(middle + ((((measured - middle + 180) % 360) + 360) % 360) - 180, said.hue);
+  }
+  return labToLinear([clamp(l, said.l), chroma * Math.cos((hue * Math.PI) / 180), chroma * Math.sin((hue * Math.PI) / 180)]);
+}

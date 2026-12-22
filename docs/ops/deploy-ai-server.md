@@ -231,7 +231,8 @@ empty) and the gap from the reviewed commit. See [release-record.md](release-rec
     quadruples without anyone setting it. Write the value you want into the file.
   - a file that **sets 5** keeps 5. Judge and pre-check are as before, but a vendor's photo-model builds stop once the
     vendor has spent about 3.96 USD in the month: every build call must fit its worst case of 1.04 USD under the
-    ceiling, and a product's own cap is 6 USD (`PHOTO_MODEL_PRODUCT_BUDGET_USD`). Set 20 when builds are to run.
+    ceiling, and a product's own cap is 6 USD (`PHOTO_MODEL_PRODUCT_BUDGET_USD`) and one vendor's
+    rounds of a UTC day 10 USD (`PHOTO_MODEL_VENDOR_DAILY_BUDGET_USD`, 0 = none). Set 20 when builds are to run.
 - New, off by default: `AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD` (0 = no build call is sent; it must not exceed
   `AI_CAPTURE_MONTHLY_BUDGET_USD` or the API refuses to start), `PHOTO_MODEL_ENABLED`, `PHOTO_MODEL_MAX_ROUNDS`,
   `PHOTO_MODEL_PRODUCT_BUDGET_USD`. The job that reads them is described below ("The photo model job").
@@ -285,7 +286,8 @@ the asset queue `asset-pipeline` and its one slot with scan conversions). Nothin
 2. **Settings** (`infra/.env.production`; all read by the API only):
    - `PHOTO_MODEL_ENABLED=true`: the switch. While false nothing is enrolled or claimed, the photo-set routes and the
      photo-model routes answer 503, and rows wait. The purge keeps running whatever it says.
-   - `PHOTO_MODEL_VENDOR_IDS=<VendorProfile id>[,<id>…]`: the vendors the routes are open for. **Empty (the default)
+   - `PHOTO_MODEL_VENDOR_IDS=<VendorProfile id>[,<id>…]`, or `all` (OC-36; the live setting, with the runbook in
+     `docs/tasks/capture/OC-36-go-live.md`): the vendors the routes are open for. **Empty (the default)
      opens them for nobody**; every other vendor gets 403 `PHOTO_MODEL_NOT_OPEN`, on the photo-set routes
      (`vendor/products/:id/photo-set`: upload, add, read) as on the photo-model routes. The first opening is the owner's own
      vendor (owner decision, 2026-11-14). A value that is not a list of ids refuses the start of the API. A vendor taken
@@ -297,8 +299,7 @@ the asset queue `asset-pipeline` and its one slot with scan conversions). Nothin
      of the product's three runs of the day is used) and the runner claims nothing (`Photo model enabled but idle:
      AI_NOT_CONFIGURED`).
    - `AI_LEASE_TTL_SECONDS` is not raised.
-3. **The consent text.** The routes stay dark in production until version 2 of the `OBJECT_CAPTURE` text is released by
-   the lawyer (`packages/legal`): the start answers 503 `PHOTO_MODEL_CONSENT_TEXT_UNRELEASED` and the runner claims
+3. **The consent text.** Version 3 (tr and en) is released, so this lock is open. Were it withdrawn (`packages/legal`), the start answers 503 `PHOTO_MODEL_CONSENT_TEXT_UNRELEASED` and the runner claims
    nothing (`c logs api`: `Photo model enabled but idle: CONSENT_TEXT_UNRELEASED`). The switch is a second lock, not a
    substitute.
 

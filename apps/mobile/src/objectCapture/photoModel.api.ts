@@ -52,7 +52,15 @@ export type PhotoModelRun = {
   engine: PhotoModelEngine;
 };
 /** OC-17: `engines` are the engines this vendor may start a run with now, the default (a start without a body) first. */
-export type PhotoModelState = { run: PhotoModelRun | null; canStart: boolean; engines: PhotoModelEngine[] };
+export type PhotoModelState = {
+  run: PhotoModelRun | null; canStart: boolean; engines: PhotoModelEngine[];
+  /** OC-36: absent from an API that does not send it (or sends what this build cannot read): then nothing about credits is shown. */
+  credits?: PhotoModelCredits;
+};
+/** OC-36: the vendor's scan credits, and what a start costs per engine. */
+export type PhotoModelCredits = { balance: number; start: Record<PhotoModelEngine, number> };
+/** What one start costs, the balance, and whether the balance is too low for it. */
+export type StartPrice = { price: number; balance: number; low: boolean };
 export type PhotoSet = { id: string; createdAt: string | null; photoCount: number; missing: CapturePhotoSlot[][] };
 
 const record = (value: unknown): Record<string, unknown> | null => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null);
@@ -91,6 +99,30 @@ export function photoModelRunOf(value: unknown): PhotoModelRun | null {
   };
 }
 
+const wholeNumber = (value: unknown): number | null => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null);
+function creditsOf(value: unknown): PhotoModelCredits | null {
+  const credits = record(value);
+  const start = record(credits?.start);
+  const balance = wholeNumber(credits?.balance);
+  const fast = wholeNumber(start?.FAST);
+  const detailed = wholeNumber(start?.DETAILED);
+  return balance === null || fast === null || detailed === null ? null : { balance, start: { FAST: fast, DETAILED: detailed } };
+}
+
+/** OC-36: no engine offered can be paid. False when the credits are not known. */
+export const cannotStartAny = (state: Pick<PhotoModelState, 'credits' | 'engines'>): boolean =>
+  !!state.credits && state.engines.every((engine) => state.credits!.start[engine] > state.credits!.balance);
+
+/**
+ * OC-36: the price of a start that asks for `preferred`: that engine when it is offered, else the server's default
+ * (`engines[0]`), as `startEngine` sends it. Null when the credits are not known.
+ */
+export function startPriceOf(credits: PhotoModelCredits | null | undefined, engines: readonly PhotoModelEngine[] | null | undefined,
+  preferred?: PhotoModelEngine | null): StartPrice | null {
+  if (!credits) return null;
+  const price = credits.start[startEngine(engines, preferred) ?? engines?.[0] ?? 'FAST'];
+  return { price, balance: credits.balance, low: price > credits.balance };
+}
 /**
  * `GET …/photo-model` (and the start's 201) as it came over the wire. OC-17: `engines` keeps the known engines in the
  * server's order, once each; a server before OC-17 (no list, or none known) offers FAST only.
@@ -100,7 +132,8 @@ export function photoModelStateOf(value: unknown): PhotoModelState {
   const engines = (Array.isArray(view?.engines) ? view.engines : [])
     .flatMap((engine) => member(PHOTO_MODEL_ENGINES, engine) ?? [])
     .filter((engine, index, all) => all.indexOf(engine) === index);
-  return { run: photoModelRunOf(view?.run), canStart: view?.canStart === true, engines: engines.length > 0 ? engines : ['FAST'] };
+  const credits = creditsOf(view?.credits);
+  return { run: photoModelRunOf(view?.run), canStart: view?.canStart === true, engines: engines.length > 0 ? engines : ['FAST'], ...(credits ? { credits } : {}) };
 }
 
 /** OC-17 (spec §9): the vendor has a choice only when the server offers more than one engine. */
@@ -133,7 +166,7 @@ const CONSENT_CODES: readonly string[] = ['OBJECT_CAPTURE_CONSENT_REQUIRED', 'OB
 export function photoModelGateClosed(status: number, code: string | null): boolean {
   return (status === 503 && code === 'PHOTO_MODEL_UNAVAILABLE') || (status === 403 && code === 'PHOTO_MODEL_NOT_OPEN');
 }
-/** Start refusals the screen shows with one generic line (§14 item 5). */
+/** Start refusals the screen shows with one line: the code's own sentence (OC-36, `photoModel.startError`), else the generic one (§14 item 5). */
 export const PHOTO_MODEL_GENERIC_START_CODES: readonly string[] = [
   'PHOTO_MODEL_PAUSED', 'PHOTO_MODEL_CONSENT_TEXT_UNRELEASED', 'PHOTO_MODEL_RUN_EXISTS', 'PHOTO_SET_BUSY', 'PHOTO_SET_CONSENT_OUTDATED',
 ];
@@ -311,6 +344,8 @@ export type StartResult =
   /** 403 PHOTO_MODEL_NOT_OPEN / 503 PHOTO_MODEL_UNAVAILABLE. */
   | { kind: 'closed'; code: string }
   | { kind: 'consent'; code: string }
+  /** OC-36, 403 VENDOR_SCAN_CREDITS_EXHAUSTED: the balance does not pay for this start. */
+  | { kind: 'credits' }
   /** One generic line: PHOTO_MODEL_GENERIC_START_CODES. */
   | { kind: 'generic'; code: string }
   | { kind: 'failed'; status: number; code: string };
@@ -324,6 +359,7 @@ export function startFailureOf(failure: Failure): Exclude<StartResult, { kind: '
     case 'PHOTO_MODEL_DAY_LIMIT': return { kind: 'dayLimit' };
     case 'PHOTO_MODEL_PRODUCT_LIMIT': return { kind: 'productLimit' };
     case 'PHOTO_MODEL_IN_REVIEW': return { kind: 'inReview' };
+    case 'VENDOR_SCAN_CREDITS_EXHAUSTED': return { kind: 'credits' };
     case 'PRODUCT_SIZE_REQUIRED': return { kind: 'size' };
     case 'PHOTO_SET_REQUIRED': return { kind: 'reupload' };
     case 'PHOTO_SLOTS_MISSING': {
@@ -408,8 +444,10 @@ const defaultPollDeps: PollDeps = {
 };
 
 /** A read failure the next read may not have (no answer, a 5xx that is not the gate, 408, 429). */
-const transient = (status: number) => status === 0 || status === 408 || status === 429 || status >= 500;
-export const isPollingStatus = (state: PhotoModelState): boolean => !!state.run && PHOTO_MODEL_POLL_STATUSES.includes(state.run.status);
+export const transientRead = (status: number) => status === 0 || status === 408 || status === 429 || status >= 500;
+/** OC-36: the run is being made or has a model to look at; an accepted model after its review is not (the run stays ACCEPTED). */
+export const isOpenRun = (run: PhotoModelRun): boolean => run.inReview || (run.status !== 'ACCEPTED' && PHOTO_MODEL_LIVE_STATUSES.includes(run.status));
+export const isPollingStatus = (state: Pick<PhotoModelState, 'run'>): boolean => !!state.run && PHOTO_MODEL_POLL_STATUSES.includes(state.run.status);
 
 /**
  * Reads the run at once and then every 2.5 s while it is WORKING or WAITING_BUDGET, giving each good read to `onState`,
@@ -434,7 +472,7 @@ export function pollPhotoModel(productId: string, onState: (state: PhotoModelSta
         last = result.value;
         onState(result.value);
         if (!isPollingStatus(result.value)) return { kind: 'stopped', state: result.value };
-      } else if (!transient(result.status)) return result;
+      } else if (!transientRead(result.status)) return result;
       if (now() - started >= photoModelPollLimitMs(last)) return { kind: 'timeout', state: last };
       await sleep(PHOTO_MODEL_POLL_MS, cancelled);
     }

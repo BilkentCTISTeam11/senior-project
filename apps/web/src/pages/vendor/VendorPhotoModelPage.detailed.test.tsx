@@ -175,7 +175,7 @@ describe('the start: the engine choice', () => {
     const choice = q('[data-testid="photo-model-engine"]')!;
     expect(choice.querySelector('legend')!.textContent).toBe(EN.engine.title);
     expect([...choice.querySelectorAll('label')].map((label) => [label.getAttribute('data-engine'), label.textContent])).toEqual([
-      ['DETAILED', `${EN.engine.detailed}${EN.engine.detailedHint}`],
+      ['DETAILED', `${EN.engine.detailed}${EN.wait.detailedHint}`],
       ['FAST', `${EN.engine.fast}${EN.engine.fastHint}`],
     ]);
     expect((choice.querySelector('input[value="DETAILED"]') as HTMLInputElement).checked).toBe(true);
@@ -219,7 +219,7 @@ describe('the start: the engine choice', () => {
       </I18nextProvider>,
     ));
     const choice = q('[data-testid="photo-model-engine"]')!;
-    expect(choice.textContent).toBe(`${OWNER.tr['engine.title']}${OWNER.tr['engine.detailed']}${OWNER.tr['engine.detailedHint']}${OWNER.tr['engine.fast']}${OWNER.tr['engine.fastHint']}`);
+    expect(choice.textContent).toBe(`${OWNER.tr['engine.title']}${OWNER.tr['engine.detailed']}10–30 dakika sürer; oyma, kavis ve profilleri de çizer.${OWNER.tr['engine.fast']}${OWNER.tr['engine.fastHint']}`);
   });
 });
 
