@@ -3233,6 +3233,27 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
           for (const request of calls) expectToolResultsComplete(request);
         });
 
+        it('OC-39: a rebuild sends only its edits; the worker gets the whole program; an edit that does not fit costs no build', async () => {
+          const whole = (BUILD() as Block).input.code as string, find = whole.slice(0, 12);
+          const edit = (edits: unknown) => toolUse('build', { language: (BUILD() as Block).input.language, edits });
+          const t = setup([...first(), [edit([{ find: 'not in the program', replace: 'x' }])], [edit([{ find: whole, replace: `${whole}\n` }])], [toolUse('check')], zoomer(), zoomer(), [finish()]], SC5G());
+          await play(t);
+          expect(find.length).toBe(12);
+          expect(resultText(t.ai.converseCalls[3]!)).not.toContain('Nothing was changed');
+          expect(resultText(t.ai.converseCalls[4]!)).toContain('Nothing was changed or built: edit 1');
+          expect(t.store).toMatchObject({ status: 'READY' });
+          const sources = [...t.storage.agentObjects.entries()].filter(([key]) => /\/a\/.*\/b\d+\/(source\.py|script\.forma)$/.test(key)).map(([, bytes]) => Buffer.from(bytes).toString('utf8'));
+          expect(sources).toContain(`${whole}\n`);
+        });
+
+        it('OC-39: a passing build no reviewer has seen is asked to be checked at 45 % of the budget, once, before the "nearly used" line', async () => {
+          const t = setup([look(), [toolUse('measure', TABLE)], duringConverse(() => { t.store.roundSpentMicroUsd = 1_150_000n; }, [BUILD()]), [toolUse('check')], zoomer(), zoomer(), [finish()]], SC5G());
+          await play(t);
+          expect(allText(t.ai.converseCalls[3]!)).toContain(SC5G_TEXT.reviewNow);
+          expect(allText(t.ai.converseCalls[3]!)).not.toContain(TEXT.budgetNearlyUsed);
+          expect(reviews(t).length).toBeGreaterThan(0);
+        });
+
         it('OC-38: a fourth cut-off answer in a row ends the round; an older version ends at the second, as before', async () => {
           const cut = () => new AiError('AI_MAX_TOKENS');
           const t = setup([cut(), cut(), cut(), cut(), look()], SC5G());
@@ -3342,14 +3363,14 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
             appendOnly(t);
             return t;
           };
-          // MODERATE: 1.20 USD, 0.12 kept for the finish and 0.06 for the rebuild.
-          it.each([[0n, 2], [750_000n, 2], [760_000n, 1], [870_000n, 1]] as const)('a reviewer that only zooms, %s micro-USD spent: %i turn(s), a verdict', async (spent, turns) => {
+          // MODERATE: 1.20 USD, 0.12 kept for the finish; the round's only review may pass the budget by 0.25 (OC-39).
+          it.each([[0n, 2], [1_060_000n, 2], [1_070_000n, 1], [1_180_000n, 1]] as const)('a reviewer that only zooms, %s micro-USD spent: %i turn(s), a verdict', async (spent, turns) => {
             const t = await at(spent, Array.from({ length: turns }, () => zoomer()));
             expect(reviews(t).map((call) => call.toolChoice)).toEqual(turns === 2 ? [undefined, 'none'] : ['none']);
             expect(allText(reviews(t)[0]!)).toContain(turns === 2 ? 'You have two turns.' : 'You have ONE turn');
             expect(control(t).review).toEqual({ turns, verdict: true });
           });
-          it.each([880_000n, 1_190_000n])('%s micro-USD spent: not started, nothing paid, and finish needs no check', async (spent) => {
+          it.each([1_181_000n, 1_190_000n])('%s micro-USD spent: not started, nothing paid, and finish needs no check', async (spent) => {
             const t = await at(spent, []);
             expect(reviews(t)).toHaveLength(0);
             expect(resultText(t.ai.converseCalls.at(-1)!)).toBe(SC5G_TEXT.reviewNoMoney);
@@ -3357,7 +3378,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
             expect((t.store.versions[0]!.input.buildReport.gates as { refusals: object }).refusals).toEqual({});
           });
           it('finish without a check, when no review can be paid: not sent to ask for one', async () => {
-            const t = setup([...first(), duringConverse(() => { t.store.roundSpentMicroUsd = 1_000_000n; }, [finish()])], SC5G());
+            const t = setup([...first(), duringConverse(() => { t.store.roundSpentMicroUsd = 1_190_000n; }, [finish()])], SC5G());
             await play(t);
             expect(t.store).toMatchObject({ status: 'READY' });
             expect(t.ai.converseCalls).toHaveLength(4);
@@ -3370,14 +3391,14 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
             ['nothing at all, then JSON', [[], [say(OK_REVIEW)]]],
           ] as [string, ConverseStep[]][])('repaired once: %s', async (_name, steps) => {
             // One turn, and each call dear enough to cross the round's budget: a planned call is still made.
-            const t = await at(870_000n, steps, [[finish()]], 330_001n);
+            const t = await at(1_180_000n, steps, [[finish()]], 330_001n);
             expect(reviews(t).map((call) => call.toolChoice)).toEqual(['none', 'none']);
             expect(control(t).review).toEqual({ turns: 1, verdict: true });
           });
           it('what cannot be repaired is no verdict, and is recorded as none', async () => {
-            const t = await at(870_000n, [[say('no')], [say('still no')]]);
+            const t = await at(1_180_000n, [[say('no')], [say('still no')]]);
             expect(control(t).review).toMatchObject({ turns: 1, verdict: false });
-            const twice = await at(870_000n, [new AiError('AI_TIMEOUT'), new AiError('AI_TIMEOUT')]);
+            const twice = await at(1_180_000n, [new AiError('AI_TIMEOUT'), new AiError('AI_TIMEOUT')]);
             expect(reviews(twice)).toHaveLength(2);
             expect(control(twice).review).toMatchObject({ verdict: false });
             const ceiling = await at(0n, [new AiError('AI_BUDGET_EXCEEDED')]);

@@ -229,6 +229,20 @@ describe('OC-30 step 2: the pick', () => {
     expect(picks[0]!.reference.linear[0]).toBeCloseTo(lin(10), 4);
     expect(picks[1]!.reference).toMatchObject({ origin: 'NO_REGION', linear: rows.find((row) => row.slug === picks[1]!.slug)!.params.defaultLinear });
   });
+  it('OC-39: a colour no region could show is the build\'s for a leather and for a wood far from its row\'s; a later round mends an older pick', async () => {
+    const yellow: [number, number, number] = [235, 191, 5], small = await photoOf(yellow);
+    const glb = await glbOf([{ name: 'yellow faux leather satin', rgb: yellow }, { name: 'green oak', rgb: [30, 110, 50] }]);
+    const { picks } = await pickMaterials({ glb, rows, regions: [{ ...region('yellow faux leather satin', small), closeUp: true }], boards: true });
+    for (const [i, rgb] of [yellow, [30, 110, 50]].entries()) {
+      expect(picks[i]!.reference.origin).toBe('NO_REGION_DECLARED');
+      picks[i]!.reference.linear.forEach((value, c) => expect(value).toBeCloseTo(lin(rgb[c]!), 2));
+    }
+    // The live chair's pick: the brown hide in its own colour. The next round, whatever it was asked, gives the declared yellow.
+    const brown = rows.find((row) => row.slug === 'leather.smooth.brown')!;
+    const old = { ...picks[0]!, slug: brown.slug, revision: brown.revision, reference: { origin: 'NO_REGION' as const, linear: [...brown.params.defaultLinear] as [number, number, number], photoContrast: null } };
+    const mended = await pickMaterials({ glb, rows, regions: [], kept: [old], boards: true });
+    mended.picks[0]!.reference.linear.forEach((value, c) => expect(value).toBeCloseTo(lin(yellow[c]!), 2));
+  });
   it('an answer beats the name; a base\'s pick is kept as it was; a chosen colour is never refused for its distance', async () => {
     const glb = await glbOf([{ name: 'body', rgb: [240, 240, 240] }, oak]);
     const first = await pickMaterials({ glb, rows, regions: [], answers: { body: 'gloss lacquer' } });
@@ -700,7 +714,8 @@ describe('OC-34: the rows that wait for a review, and the board around a box', (
     it('an even leather that shows no grain gets the drawn one, a mottled one keeps its row', async () => {
       const leather = async (depth: number, mm: number) => (await pickMaterials({ glb: await glbOf([{ name: 'leather', rgb: [150, 120, 95] }]), rows: pool, boards: true, mmPerPx: { 0: mm }, regions: [region('leather', await photoOf([150, 120, 95], depth))] })).picks[0]!;
       expect((await leather(0.005, 0.9)).pattern).toEqual({ v: 1, kind: 'leather', even: true });
-      expect((await leather(0.005, 3)).patternOff).toBe('COARSE');
+      // OC-39: one too far away to show it says no more than one that shows nothing.
+      expect((await leather(0.005, 3)).pattern).toEqual({ v: 1, kind: 'leather', even: true });
     });
     it('P8: a coloured leather whose boxes disagree lies towards the lightest, a grey one does not', async () => {
       const at = async (tones: [number, number, number][]) => linearToLabExact((await pickMaterials({ glb: await glbOf([{ name: 'leather', rgb: tones[0]! }]), rows: pool, boards: true, regions: await Promise.all(tones.map(async (rgb, i) => region('leather', await photoOf(rgb, 0), i))) })).picks[0]!.reference.linear)[0];

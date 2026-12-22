@@ -744,17 +744,18 @@ describe('OC-30 step 6: the sc-5f texts', () => {
 });
 
 /** OC-33: sc-5g's zoom tool, its system prompt, its lines and its reviewer's turns; every other tool is sc-5f's. */
-const AT_SC5G = { tools: '80c7798aa83cd239651eb01f2ea513dbeccb6ae7f0383d45bf3c76c7ecccf0cd', system: '8d96d74b6fa44f64344c5c99268badb9c7802dcbada26a7094ab3ca7e455d05a', text: '03d9d246eddafec11c12df332cda03fb0ecf72d3b77208e7a9c476168d499b9c', reviewer: '6f372496d8042b7aa12c35cc2e6c1c9d7f31a26daddc918a16e6a58d9a51bbeb' };
+const AT_SC5G = { tools: '4067010561f6d3f32febad38c23ebec4fc93c3aa286fcf3d806d38190ecbaf98', system: '566ec8fe90adaea0714d3d6acb584676698cb6a5174f6f81fec3675a79809ab1', text: '4c78fdd0e7bf74db0e1be3fac40b68700c3a5a6b8c570e94ec99ab412b0c0772', reviewer: '6f372496d8042b7aa12c35cc2e6c1c9d7f31a26daddc918a16e6a58d9a51bbeb' };
 
 describe('OC-33: the sc-5g texts', () => {
   const tools = (control: boolean) => [0, 1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, true, true, true, false, true, true, true, true, true, control)));
   const system = (control: boolean) => [false, true].map((revision) => agentSystemPrompt('SPEC', sizes, 1024, true, true, revision, ['FRONT', 'CLOSEUP', null], true, true, false, true, control));
 
-  it('only zoom differs from sc-5f\'s tools, within the limits', () => {
+  it('only zoom, and build with its edits, differ from sc-5f\'s tools, within the limits', () => {
     const before = tools(false), after = tools(true);
     after.forEach((list, i) => {
       for (const tool of list) {
-        if (tool.name !== 'zoom') expect(tool).toEqual(before[i]!.find((each) => each.name === tool.name));
+        if (tool.name === 'build') { expect(tool.description).toContain('edits instead of code'); expect(tool.input_schema).toMatchObject({ required: ['language'] }); }
+        else if (tool.name !== 'zoom') expect(tool).toEqual(before[i]!.find((each) => each.name === tool.name));
         expect(tool.description.length).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolDescriptionChars);
       }
       expect(Buffer.byteLength(JSON.stringify(list), 'utf8')).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
