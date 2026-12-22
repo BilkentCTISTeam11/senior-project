@@ -824,7 +824,8 @@ function GuidedCaptureFlow() {
     };
     const controller = new GuidedController(guidedStartFor(build, running.start), {
       t: (key, options) => t(key, options), hints: running.hints, now: () => Date.now(),
-      keep: (views, aiCalls) => { void keepViews(views, aiCalls); },
+      // An AI answer after the run ended is the screen's to keep (below): the capture may be gone, or running again.
+      keep: (views, aiCalls) => { if (nativeActive) void keepViews(views, aiCalls); },
       setLine: (line, progress, notShotEnabled, choices, dial, spoken) => {
         if (nativeActive) void setGuidedLine(line, progress, notShotEnabled, choices, dial ?? null, spoken).catch(() => undefined);
       },

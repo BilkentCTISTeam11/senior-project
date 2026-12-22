@@ -3293,7 +3293,7 @@
         "suggest": "Next, if you like: {{view}}",
         "spoken": "Taken: {{taken}}. Missing: {{missing}}.",
         "enough": "The needed photos are in. You can press Finish whenever you like.",
-        "question": "Which side does the last photo show? Choose it, or just go on shooting."
+        "question": "Which side is the last photo? Left: on your left when you face the front. You can also just go on."
       },
       "dial": {
         "label": "Sides seen: {{seen}}. Missing: {{missing}}.",

@@ -3288,7 +3288,7 @@
         "suggest": "İstersen sıradaki: {{view}}",
         "spoken": "Çekildi: {{taken}}. Eksik: {{missing}}.",
         "enough": "Gerekli fotoğraflar tamam. İstediğin zaman Bitir'e basabilirsin.",
-        "question": "Son fotoğraf ürünün hangi tarafı? İstersen seç, istersen çekmeye devam et."
+        "question": "Son fotoğraf hangi taraf? Sol: ürüne önden bakınca solda kalan taraf. Seçmeden de çekebilirsin."
       },
       "dial": {
         "label": "Görülen yanlar: {{seen}}. Eksik: {{missing}}.",

@@ -361,6 +361,23 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
     expect((await readCaptureViews('vendor-user-1', id)).size).toBe(0);
   });
 
+  it('OC-40: an AI answer after the run ended keeps nothing: the cancelled capture\'s views stay away', async () => {
+    const { screen, native, requests, shoot, finish } = await live({ kind: 'recognise', answer: RECOGNISED.answer, usd: 0.0003, ms: 1200 });
+    const id = '9f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e60';
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    native.prepareProductCaptureAiImage.mockImplementation(async (i: number) => { await held; return { uri: `file:///c/00${i}.ai.jpg`, width: 768, height: 576 }; });
+    await shoot({ ...POSES.front, captureId: id } as CaptureSignals);
+    await shoot({ ...POSES.threeQuarter, captureId: id } as CaptureSignals);
+    await waitFor(async () => expect([...await readCaptureViews('vendor-user-1', id)]).toHaveLength(2));
+    finish({ status: 'cancelled' });
+    await waitFor(() => expect(screen.getByTestId('guided-result')).toBeTruthy());
+    release();
+    await waitFor(() => expect(requests.requests).toHaveLength(1));
+    await flush();
+    expect((await readCaptureViews('vendor-user-1', id)).size).toBe(0);
+  });
+
   it('OC-14 template optional: no template found: the capture goes on (setNoTemplate), then the sheet, no measuring card, no request', async () => {
     const { screen, native, requests, shoot, finish } = await live({ kind: 'recognise', answer: { ...RECOGNISED.answer, product: 'Kanepe', template: 'none' }, usd: 0.0003, ms: 900 });
     Object.assign(native, { setProductCaptureNoTemplate: jest.fn(async () => true),

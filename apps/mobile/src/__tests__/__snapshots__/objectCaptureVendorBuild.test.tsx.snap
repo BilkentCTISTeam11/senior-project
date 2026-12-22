@@ -490,9 +490,9 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "tr": "Son çekilen: tarafı belli değil",
     },
     {
-      "en": "Which side does the last photo show? Choose it, or just go on shooting.",
+      "en": "Which side is the last photo? Left: on your left when you face the front. You can also just go on.",
       "key": "objectCapture.guided.views.question",
-      "tr": "Son fotoğraf ürünün hangi tarafı? İstersen seç, istersen çekmeye devam et.",
+      "tr": "Son fotoğraf hangi taraf? Sol: ürüne önden bakınca solda kalan taraf. Seçmeden de çekebilirsin.",
     },
     {
       "en": "Taken: {{taken}}. Missing: {{missing}}.",

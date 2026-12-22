@@ -23,14 +23,10 @@ const ROUND: readonly ViewSlot[] = ['FRONT', 'DIAGONAL_RIGHT', 'SIDE_RIGHT', 'BA
 export const ROUND_VIEWS: readonly ViewSlot[] = ['FRONT', 'BACK', 'DIAGONAL_LEFT', 'DIAGONAL_RIGHT', 'SIDE_LEFT', 'SIDE_RIGHT', 'BACK_DIAGONAL_LEFT', 'BACK_DIAGONAL_RIGHT'];
 const BEHIND: ReadonlySet<ViewSlot> = new Set<ViewSlot>(['BACK', 'BACK_DIAGONAL_LEFT', 'BACK_DIAGONAL_RIGHT']);
 
-/** The view round the product at an azimuth (degrees), and the azimuth of such a view (null for the others). */
+/** The view round the product at an azimuth (degrees). */
 export function roundViewAt(azimuth: number): ViewSlot {
   const turned = (angleDelta(azimuth, 0) + 360) % 360;
   return ROUND[Math.floor((turned + HALF_SECTOR_DEG) / (2 * HALF_SECTOR_DEG)) % ROUND.length]!;
-}
-export function azimuthOfView(view: ViewSlot): number | null {
-  const at = ROUND.indexOf(view);
-  return at < 0 ? null : at * 2 * HALF_SECTOR_DEG;
 }
 
 /**

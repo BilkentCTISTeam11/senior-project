@@ -180,7 +180,7 @@ describe('a turn that is never detected', () => {
     expect(t.requests).toHaveLength(4);
     expect(t.views()).toEqual(['FRONT', null, null, null]);
     expect(t.last().progress).toContain('Son çekilen: tarafı belli değil');
-    // The same look again: nothing new, and nothing said.
+    // The same look again: nothing new.
     await t.hold({ lost: true, ambiguous: true, patch: { look: look(3) } }, 10_000);
     expect(t.requests).toHaveLength(4);
   });
@@ -188,7 +188,7 @@ describe('a turn that is never detected', () => {
     const t = setup();
     await t.hold({ patch: { look: look(0) } }, ONE);
     await t.hold({ lost: true, patch: { look: look(1) } }, ONE);
-    expect(t.last().line).toBe('Son fotoğraf ürünün hangi tarafı? İstersen seç, istersen çekmeye devam et.');
+    expect(t.last().line).toBe('Son fotoğraf hangi taraf? Sol: ürüne önden bakınca solda kalan taraf. Seçmeden de çekebilirsin.');
     expect(t.last().choices).toHaveLength(10);
     expect(t.last().choices[0]).toBe('view:1:front');
     t.controller.onAction('choice', { id: 'view:1:back_diagonal_left' });
@@ -197,7 +197,8 @@ describe('a turn that is never detected', () => {
     await t.hold({ lost: true, patch: { look: look(2) } }, ONE + UNKNOWN_TURN_GAP_MS);
     expect(t.requests).toHaveLength(3);
     await t.hold({ lost: true, patch: { look: look(2) } }, VIEW_QUESTION_MS);
-    expect(t.last().line).toBe('');
+    // The question is over; the same look for so long: only a press takes the next one.
+    expect(t.last().line).toBe("Telefon şu an kendisi çekmiyor. Çekmek için Deklanşör'e bas.");
     expect(t.views()).toEqual(['FRONT', 'BACK_DIAGONAL_LEFT', null]);
   });
   it('an answer labels the photo it was given for, and a tap just as the question changed is not taken for the new one', async () => {
@@ -268,9 +269,9 @@ describe('independent review: a side only from evidence, and never a silent stop
     await t.hold({ patch: { look: look(1) } }, ONE + UNKNOWN_TURN_GAP_MS);
     expect(t.views()).toEqual([null, null]);
     // The answer about the measured one names the lock's front; the other stays unknown.
-    t.controller.onAction('choice', { id: 'view:1:side_left' });
+    t.controller.onAction('choice', { id: 'view:1:back' });
     await t.hold({ camera: cameraAt(90), patch: { look: look(2) } }, ONE);
-    expect(t.views()).toEqual([null, 'SIDE_LEFT', 'FRONT']);
+    expect(t.views()).toEqual([null, 'BACK', 'SIDE_LEFT']);
   });
   it('1. a product that looks the same from every side: no photo by itself, and the line says what works', async () => {
     const t = setup();
@@ -431,6 +432,83 @@ describe('independent review: a side only from evidence, and never a silent stop
     expect(again.views()).toEqual(['FRONT', 'BACK_DIAGONAL_RIGHT']);
   });
 
+  it('A. a product that never fits a tight room: the question about the pressed photo comes before "Biraz uzaklaş"', async () => {
+    const t = setup();
+    const tight = { camera: cameraAt(0, 10, 1.4), patch: { maskMargin: 0 } };
+    await t.hold(tight, 3000);
+    expect(t.last().line).toContain('Biraz uzaklaş');
+    t.controller.onAction('shutter');
+    await flush();
+    await t.hold(tight, 2000);
+    expect(t.last().line).toContain('hangi taraf');
+    t.controller.onAction('choice', { id: 'view:0:front' });
+    expect(t.views()).toEqual(['FRONT']);
+    expect(t.last().line).toContain('Biraz uzaklaş');
+    // Unanswered, the line comes back.
+    t.controller.onAction('shutter');
+    await flush();
+    await t.hold({ camera: cameraAt(0, 10, 1.4), patch: { maskAgeS: 9, maskMargin: null } }, VIEW_QUESTION_MS - 1000);
+    expect(t.last().line).toContain('hangi taraf');
+    await t.hold(tight, 3000);
+    expect(t.last().line).toContain('Biraz uzaklaş');
+  });
+
+  it('B. a left/right mix-up after another tap stays with its own photo; "Ön" or "Arka" names the rest', async () => {
+    const t = setup();
+    await t.hold({}, ONE);
+    t.controller.onAction('productPicked');
+    const scene = (azimuth: number, maskCoverage: number) => ({ lock: tapped(1), camera: cameraAt(azimuth), patch: { turnGeneration: 1, maskCoverage } });
+    await t.hold(scene(90, 0.2), ONE);
+    t.advance(VIEW_ANSWER_MIN_MS);
+    t.controller.onAction('choice', { id: 'view:1:side_left' }); // it is the right
+    await t.hold(scene(180, 0.2), ONE);
+    expect(t.views()).toEqual(['FRONT', 'SIDE_LEFT', null]);
+    t.advance(VIEW_ANSWER_MIN_MS);
+    t.controller.onAction('choice', { id: 'view:2:back' });
+    await t.hold(scene(-90, 0.2), ONE);
+    expect(t.views()).toEqual(['FRONT', 'SIDE_LEFT', 'BACK', 'SIDE_LEFT']);
+  });
+
+  it('C. a yaw that jitters at rest is no turn: at most the 6 s limit; a photo comes', async () => {
+    const t = setup();
+    // The host measures about twice a second: each value is sent more than once.
+    const jitter = [3, 3, -3, -3, 2, 2, -3, 3, 3, -2, -3, -3];
+    for (let i = 0; i < 34; i += 1) await t.hold({ yaw: jitter[i % jitter.length]! }, STEP);
+    expect(t.requests).toHaveLength(1);
+    expect(t.lines.some((l) => l.line.includes('Ürün durunca'))).toBe(false);
+  });
+
+  it('E. a very dark product looks the same all round: after about 8 s the line says that Deklanşör works', async () => {
+    const t = setup();
+    const dark = Array.from({ length: 64 }, (_u, i) => 8 + (i % 2));
+    await t.hold({ patch: { look: dark } }, ONE);
+    await t.hold({ lost: true, patch: { look: dark } }, 7000);
+    expect(t.last().line).toBe('');
+    await t.hold({ lost: true, patch: { look: dark } }, 5000);
+    expect(t.last().line).toBe(ONLY_PRESS);
+    // With the turn known the same place is simply taken: nothing is said.
+    const known = setup();
+    await known.hold({ patch: { look: dark } }, 20_000);
+    expect(known.last().line).toBe('');
+  });
+
+  it('F. a product turned after "Doğru" and before the first photo is asked, not called "Ön"', async () => {
+    const t = setup();
+    await t.hold({ reference: false, patch: { look: look(0) } }, 2 * STEP);
+    await t.hold({ reference: false, patch: { look: look(4) } }, STEP); // hands
+    await t.hold({ reference: false, patch: { look: look(1) } }, 2 * ONE);
+    expect(t.views()).toEqual([null]);
+    expect(t.last().line).toContain('hangi taraf');
+    t.controller.onAction('choice', { id: 'view:0:back' });
+    await t.hold({ camera: cameraAt(90), patch: { look: look(2) } }, ONE);
+    expect(t.views()).toEqual(['BACK', 'SIDE_LEFT']);
+    // What moved before "Doğru" does not count, nor does the phone.
+    const still = setup();
+    await still.hold({ reference: false, patch: { look: look(4), box: null, pose: null } }, 2 * STEP);
+    await still.hold({ reference: false, patch: { look: look(0) } }, ONE + PRODUCT_SETTLE_MS);
+    expect(still.views()).toEqual(['FRONT']);
+  });
+
   it('12. the checklist in words for a screen reader', async () => {
     const t = setup();
     await t.hold({}, ONE);
@@ -532,9 +610,9 @@ describe('the checklist and the end', () => {
     // This session's lock faces the phone, not the product's front: one answer names it.
     expect([...t.controller.views].at(-1)).toEqual([2, null]);
     t.advance(VIEW_ANSWER_MIN_MS);
-    t.controller.onAction('choice', { id: 'view:2:side_right' });
+    t.controller.onAction('choice', { id: 'view:2:back' });
     await t.hold({ camera: cameraAt(180) }, ONE);
-    expect([...t.controller.views].slice(-2)).toEqual([[2, 'SIDE_RIGHT'], [3, 'BACK']]);
+    expect([...t.controller.views].slice(-2)).toEqual([[2, 'BACK'], [3, 'SIDE_LEFT']]);
   });
   it('no sentence asks to walk round the product, to move or clear anything', () => {
     const texts = (value: unknown): string[] => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(texts) : []);

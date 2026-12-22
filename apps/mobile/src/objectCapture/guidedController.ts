@@ -17,7 +17,7 @@ import type { DialSide, DialState, DiagnosticsValue, GuidedAction, GuidedActionD
 import { PHOTO_UPLOAD_MIN } from './photoSlots';
 import { templateRoles } from './shotPlan';
 import {
-  azimuthOfView, checklistViews, DIAL_VIEWS, faceOfView, ROUND_VIEWS, roundViewAt, suggestedView, targetOfView, viewOfPose, viewOfStill, type ViewEvidence, type ViewSlot,
+  checklistViews, DIAL_VIEWS, faceOfView, ROUND_VIEWS, roundViewAt, suggestedView, targetOfView, viewOfPose, viewOfStill, type ViewEvidence, type ViewSlot,
 } from './views';
 import { failureFacts } from './xhrPost';
 
@@ -165,11 +165,16 @@ export const PRODUCT_SETTLE_MS = 1000;
 /** ...but a restless picture never holds the shutter longer than this (ms); a turn the host follows does, and the line says so. */
 export const PRODUCT_SETTLE_MAX_MS = 6000;
 const PRODUCT_TURN_DEG = 5;
+/** A measured yaw also jitters at rest: it is a turn only when it kept going one way for this long (ms), or the look changes too. */
+const TURN_WAY_MS = 2000;
+const TURN_WAY_SHARE = 0.7;
 /** Two looks are compared only from about the same place: a phone that moves sees another picture of a product at rest. */
 const SAME_PLACE_DEG = 5;
 const SAME_PLACE_RATIO = 1.1;
 /** A handled product that looks as in a photo there is, for this long (ms): no photo will come by itself. */
 const ALIKE_LINE_MS = 3000;
+/** The same without a movement seen (a very dark product looks the same all round, hands or not), while the turn is unknown (ms). */
+const ALIKE_UNKNOWN_MS = 8000;
 /** An answer names the product's front when the photo's place is within this of the side it names (the box has four sides). */
 const ANCHOR_TOLERANCE_DEG = 30;
 /** Without a look (an older host): the mask's share of the frame changed by this much. */
@@ -290,6 +295,7 @@ export class GuidedController {
    * resume without the draft's front) nobody knows until one answer about a photo says it (`anchor`).
    */
   private lock = 0;
+  private lockedAt = Number.POSITIVE_INFINITY;
   private frontKnown = true;
   /** A turn was measured under this lock: the host counts it from the first photo it can measure. */
   private referenced = false;
@@ -318,6 +324,7 @@ export class GuidedController {
   private hold: HoldKey | null = null;
   private held: ProblemState<HoldKey> = NO_PROBLEM;
   private readySince: number | null = null;
+  private alikeSince: number | null = null;
   private storedAt = Number.NEGATIVE_INFINITY;
   /** The photo whose side the vendor is asked. */
   private question: { still: Still; since: number; until: number } | null = null;
@@ -500,11 +507,13 @@ export class GuidedController {
     };
     // After the last try the line stays: the shutter now waits for the press it asks for.
     if (this.failure && (now < this.failure.until || this.failures >= MAX_AUTO_FAILURES)) { say('still_failed', this.failure.code); return; }
-    if (this.problem.shown) { say(this.problem.shown); return; }
+    const asked = this.asked(now);
+    // In a tight room the product never fits: that line would hide the question for as long as it is asked.
+    const waits = this.question !== null && (this.problem.shown === 'back' || this.problem.shown === 'reframe');
+    if (this.problem.shown && !waits) { say(this.problem.shown); return; }
     const setup = this.signals ? setupOf(this.signals) : null;
     if (setup) { say(setup); return; }
     if (now < this.blurredUntil) { say('blurred'); return; }
-    const asked = this.asked(now);
     if (!asked && this.held.shown) { say(this.held.shown, '', this.modeChoices()); return; }
     this.logPrompt(asked?.key ?? (this.state.phase === 'stored' ? 'stored' : 'hold'));
     this.send(asked?.line ?? '', asked?.choices ?? this.modeChoices());
@@ -568,6 +577,7 @@ export class GuidedController {
       const base = back ? turnedBox(raw.box, { yaw: back.yaw, shiftX: 0, shiftZ: 0 }) : raw.box;
       this.lockedBox = { ...base, centre: back ? [base.centre[0] + back.shiftX, base.centre[1], base.centre[2] + back.shiftZ] : [...base.centre] as [number, number, number] };
       this.lock += 1;
+      this.lockedAt = this.deps.now();
       this.frontKnown = !this.sided || (this.fixed && raw.box.frontSource === 'prior');
     }
     this.liveTurn = raw.turn ?? null;
@@ -614,8 +624,13 @@ export class GuidedController {
       this.noveltyHeld = !this.noveltyHeld;
       if (this.noveltyHeld) this.rec('shutter', { decision: 'novelty_block', view: this.liveView(s) });
     }
+    // A gate that closes for a moment does not start the wait again.
+    if (worth === 'alike' && !this.liveTurnKnown()) this.alikeSince ??= now;
+    else if (worth !== null) this.alikeSince = null;
     if (worth !== 'new') {
-      if (worth === 'blurred' || (worth === 'alike' && this.productMovedAt > this.storedAt && now - this.productMovedAt >= ALIKE_LINE_MS)) this.hold = 'only_press';
+      const alike = worth === 'alike' && ((this.productMovedAt > this.storedAt && now - this.productMovedAt >= ALIKE_LINE_MS)
+        || (this.alikeSince !== null && now - this.alikeSince >= ALIKE_UNKNOWN_MS));
+      if (worth === 'blurred' || alike) this.hold = 'only_press';
       this.readySince = null;
       return false;
     }
@@ -647,17 +662,35 @@ export class GuidedController {
    */
   private watchProduct(s: CaptureSignals, now: number): void {
     const seen = { at: now, yaw: s.turn && !s.turn.lost ? s.turn.yaw : null, look: s.look ?? null, share: s.maskCoverage, place: this.worldPose(s) };
-    this.seen = this.seen.filter((sample) => now - sample.at <= PRODUCT_SETTLE_MS);
-    const turned = this.seen.some((past) => seen.yaw !== null && past.yaw !== null && Math.abs(deg(wrapAngle(seen.yaw - past.yaw))) > PRODUCT_TURN_DEG);
-    const restless = this.seen.some((past) => {
+    this.seen = this.seen.filter((sample) => now - sample.at <= TURN_WAY_MS);
+    const lately = this.seen.filter((sample) => now - sample.at <= PRODUCT_SETTLE_MS);
+    const yawMoved = lately.some((past) => seen.yaw !== null && past.yaw !== null && Math.abs(deg(wrapAngle(seen.yaw - past.yaw))) > PRODUCT_TURN_DEG);
+    const changed = (past: (typeof lately)[number]) => {
       if (past.place && seen.place && (poseAngle(past.place, seen.place) >= SAME_PLACE_DEG || farther(past.place.distance, seen.place.distance) >= SAME_PLACE_RATIO)) return false;
       const difference = lookDifference(past.look, seen.look);
       return difference !== null ? difference > LOOK_STILL
         : seen.share !== null && past.share !== null && farther(seen.share, past.share) > 1 + COVERAGE_CHANGE;
-    });
+    };
+    const restless = lately.some(changed);
     this.seen.push(seen);
-    if (turned || restless) this.productMovedAt = now;
-    this.productMoves = turned ? 'turned' : restless ? 'restless' : null;
+    if (yawMoved || restless) this.productMovedAt = now;
+    this.productMoves = yawMoved && (restless || this.oneWay()) ? 'turned' : yawMoved || restless ? 'restless' : null;
+    // Turned after "Doğru" and before the first photo: nothing measures that, so the lock's front may not be the product's.
+    if (!this.fixed && this.lockedBox && !this.stills.some((still) => still.lock === this.lock)
+      && lately.some((past) => past.at >= this.lockedAt && changed(past))) this.frontKnown = false;
+  }
+
+  /** The yaw kept going one way over the samples: hands turning it, not a jitter. */
+  private oneWay(): boolean {
+    const steps: number[] = [];
+    let last: number | null = null;
+    for (const { yaw } of this.seen) {
+      if (yaw === null || yaw === last) continue;
+      if (last !== null) steps.push(wrapAngle(yaw - last));
+      last = yaw;
+    }
+    const net = Math.abs(steps.reduce((sum, step) => sum + step, 0)), path = steps.reduce((sum, step) => sum + Math.abs(step), 0);
+    return steps.length >= 2 && net >= TURN_WAY_SHARE * path;
   }
 
   /** The view the camera has now; null when the product's turn or its front is not known (or the product is not found). */
@@ -778,11 +811,12 @@ export class GuidedController {
   }
 
   /**
-   * The vendor's answer about a photo names the front of its lock, when nobody knew it: the box has four sides, the answer says
-   * which one is the front. Every photo of the lock whose turn was measured then has its side.
+   * The vendor's "Ön" or "Arka" about a photo names the front of its lock, when nobody knew it: the box has four sides, the
+   * answer says which one is the front. A side or a diagonal does not: left and right are easily mixed up, and one mix-up would
+   * rename every photo of the lock. Every photo of the lock whose turn was measured then has its side.
    */
   private anchor(still: Still, view: ViewSlot): void {
-    const at = azimuthOfView(view);
+    const at = view === 'FRONT' ? 0 : view === 'BACK' ? 180 : null;
     if (this.frontKnown || !this.lockedBox || at === null || !still.pose || !still.turnKnown || still.lock !== this.lock || still.framed === false) return;
     const off = deg(wrapAngle(((still.pose.azimuth - at) * Math.PI) / 180));
     const quarters = Math.round(off / 90);
