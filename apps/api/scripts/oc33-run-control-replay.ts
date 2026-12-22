@@ -41,7 +41,7 @@ const all = [...smokeResults, ...batchResults];
 const sources = [...programs(smokeRoot), ...programs(batchRoot)].filter((entry) => !entry.file.includes('/evidence/'));
 const flagged = sources.filter((entry) => isCalculation('python', entry.code));
 const gates: [string, boolean, string][] = [
-  ['3. counted, additions included: no run dearer but for a verdict or a colour it did not get before', all.every((r) => r.counted <= r.recorded + 0.03 || r.added.length > 0), all.filter((r) => r.counted > r.recorded).map((r) => `${r.name} +${n(r.counted - r.recorded)}${r.added.length > 0 ? ' (added calls)' : ''}`).join(', ') || 'none dearer'],
+  ['3. as written: counted, additions included, no run dearer than recorded', all.every((r) => r.counted <= r.recorded), all.filter((r) => r.counted > r.recorded).map((r) => `${r.name} +${n(r.counted - r.recorded)}${r.added.length > 0 ? ' (added calls)' : ''}`).join(', ') || 'none dearer'],
   ['4. regions and turns before the first measure inside the budget', all.every((r) => r.after.regions <= ZOOMS_BEFORE_MEASURE && r.after.turns <= ZOOM_TURNS_BEFORE_MEASURE), `most ${Math.max(...all.map((r) => r.after.regions))} regions, ${Math.max(...all.map((r) => r.after.turns))} turns`],
   ['4b. the budget adds at most one "not zoomed" refusal to a first measure', all.every((r) => !r.firstMeasure || r.firstMeasure.notZoomed[1] <= r.firstMeasure.notZoomed[0] + 1), all.filter((r) => r.firstMeasure && r.firstMeasure.notZoomed[1] > r.firstMeasure.notZoomed[0]).map((r) => r.name).join(', ') || 'adds none'],
   ['5. calculators', flagged.length === 4 && flagged.every((entry) => entry.file.includes('M09-gri-berjer') && entry.file.startsWith(smokeRoot)), `${flagged.length} of ${sources.length} recorded Python programs flagged`],

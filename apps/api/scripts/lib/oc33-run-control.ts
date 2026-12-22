@@ -173,7 +173,14 @@ export function replayOc33(run: Oc33Run, rest: Oc33Run | null = null): Oc33Resul
     assumed: (factor) => {
       // Not written again after the first: the later calculators go too. Half of what the removed turns wrote moves into the measure.
       const keep = [...calculators].slice(1);
-      const lean = without(agent, new Set([...drop, ...keep])).map((call) => (call.k === measureAt ? { ...call, output: call.output + carried / 2 } : call));
+      // What moves there is written to the cache by the next call and read by every later one.
+      let behind = -1;
+      const lean = without(agent, new Set([...drop, ...keep])).map((call) => {
+        if (call.k === measureAt) { behind = 0; return { ...call, output: call.output + carried / 2 }; }
+        if (behind < 0) return call;
+        behind += 1;
+        return behind === 1 ? { ...call, write: call.write + carried / 2 } : { ...call, read: call.read + carried / 2 };
+      });
       const tail = rest ? restOf(rest) : [];
       const calls = [...atEffort(lean, factor), ...atEffort(tail.filter((call) => call.role === 'agent'), factor), ...tail.filter((call) => call.role === 'reviewer'), ...extra.map((call) => ({ ...call, output: call.output * factor }))];
       return priced([...classifier, ...calls, ...reviewKept]);

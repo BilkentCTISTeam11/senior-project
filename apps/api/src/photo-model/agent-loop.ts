@@ -2086,7 +2086,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       if (controlled(run)) {
         const { n, made } = zoomRegionsMade(turnUses, results);
         const zooms = { ...withZooms(base.zooms, made, work.checksUsed), n: base.zooms.n + n };
-        const { applying, ...control } = change.control ?? work.control ?? newRunControl();
+        const { applying, stuck, ...control } = change.control ?? work.control ?? newRunControl();
+        // Only turns of refused zooms in a row count: any other use, or none, starts it over (code review).
+        const zoomsOnly = turnUses.length > 0 && turnUses.every((use) => use.name === 'zoom');
         const measuring = turnUses.some((use) => use.name === 'measure');
         const built = change.buildLog !== undefined && change.buildLog.at(-1)?.calculation !== true;
         // The allowance starts anew after the first measure sent, a real build's result, a review's, and a refused finish (it may name parts to zoom).
@@ -2094,7 +2096,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         const waits = checked !== null ? (checked.differences ?? 0) > 0 : applying === true && !built;
         change = {
           ...change, gates: { ...base, zooms },
-          control: { ...control, ...(n > 0 && !control.measured ? { zoomTurns: control.zoomTurns + 1 } : {}), ...(measuring ? { measured: true as const } : {}), ...(milestone ? { mark: zooms.n } : {}), ...(waits ? { applying: true as const } : {}) },
+          control: { ...control, ...(n > 0 && !control.measured ? { zoomTurns: control.zoomTurns + 1 } : {}), ...(measuring ? { measured: true as const } : {}), ...(milestone ? { mark: zooms.n } : {}), ...(zoomsOnly && stuck ? { stuck } : {}), ...(waits ? { applying: true as const } : {}) },
         };
       } else {
         change = { ...change, gates: { ...base, zooms: withZooms(base.zooms, zoomsMade(turnUses, results), work.checksUsed) } };
@@ -2114,7 +2116,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       // OC-33 (`sc-5g`): not between a review's differences and the build that answers them (`applying`): that build is in the review's plan.
       const applying = merged.control?.applying === true;
       const mayWarn = merged.lastPassing !== null && !merged.budgetWarned && !applying;
-      const mayAskPass = controlled(run) && merged.lastPassing === null && !merged.control?.passAsked && !toldToFinish(transcript);
+      // Never in a revision (it edits a model that passed), nor while the first measure is what comes next.
+      const mayAskPass = controlled(run) && !merged.revision && merged.control?.measured === true && merged.lastPassing === null && !merged.control?.passAsked && !toldToFinish(transcript);
       // The round's ledger spend, only when a rule looks at it; a read that fails only skips the budget rules this turn.
       const spent = mayStillEscalate || mayWarn || mayAskPass || (applying && checked !== null) ? await this.host.store.roundSpend(run, new Date(work.roundStartedAt)).catch(() => null) : null;
       const trigger = escalationTrigger({
@@ -2348,6 +2351,11 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         // Part A5: in a revision round a passing build is also within the drift bound (a forced finish falls back to it).
         const drift = built ? this.driftOf(run, work, report) : null;
         passed = built && geometry.ok && (drift === null || driftWithinLimit(drift));
+        // OC-33: a program taken for a calculation that did print a model is a build like any other.
+        if (built && entry.calculation) {
+          const { calculation: _not, ...build } = entry;
+          entry = build;
+        }
         entry = { ...entry, status: report.status, parts: report.parts.length, tris: report.tris, union: report.union, ms: report.ms, passed, deltas: geometry.deltas };
         if (sc3(run)) {
           // OC-20 C3/C11: the table's rows the build does not follow, and whether it stands (lines only: never part of `passed`).
@@ -2490,8 +2498,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       const sameWay = sc4c(run) ? before !== undefined && buildFailureKind(before) !== null && buildFailureKind(before) === buildFailureKind(entry) : before?.errorClass === entry.errorClass;
       const cannotEscalate = sc4c(run) || !mayEscalate(work.tier ?? AGENT_DEFAULT_TIER) || work.escalation || isPrecisionRevision(work.revision);
       // OC-33 (`sc-5g`): what the round's one calculation gave, and that it was the one.
-      if (pending.calculation && block.type === 'tool_result') block = { ...block, content: [...block.content, { type: 'text', text: SC5G_TEXT.calculated }] };
-      if (entry.errorClass && !pending.calculation && !pythonFailed && sameWay && cannotEscalate && !gates.splitHinted && block.type === 'tool_result') {
+      if (entry.calculation && block.type === 'tool_result') block = { ...block, content: [...block.content, { type: 'text', text: SC5G_TEXT.calculated }] };
+      if (entry.errorClass && !entry.calculation && !pythonFailed && sameWay && cannotEscalate && !gates.splitHinted && block.type === 'tool_result') {
         block = { ...block, content: [...block.content, { type: 'text', text: GATE_TEXT.splitSolids }] };
         gates = { ...gates, splitHinted: true };
       }
@@ -2917,7 +2925,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const next = nextTranscript(transcript, { role: 'user', content: [...uses.map((use) => errorResult(use.id, 'No zoom left.')), { type: 'text', text: SC5G_TEXT.verdictOnly }] });
     const written = await this.writeTranscript(run, claim, next, TRANSCRIPT_WORDS.continue, null, state.j);
     if ('outcome' in written) return written.outcome;
-    const saved: DetailedWork = { ...work, check: { ...state, seq: next.seq, transcriptSha: written.sha256, after: written.after, again: true, maxCalls: state.calls + 1 } };
+    // A turn is still planned (words in place of the zooms): that one answers, and the repair is kept (code review).
+    const planned = state.maxCalls !== undefined && state.calls < state.maxCalls;
+    const saved: DetailedWork = { ...work, check: { ...state, seq: next.seq, transcriptSha: written.sha256, after: written.after, ...(planned ? {} : { again: true as const, maxCalls: state.calls + 1 }) } };
     if (!(await this.host.store.saveWork(run, { ...saved }, { expect: guardOf(work) }))) return 'lost';
     return { next: { ...run, work: { ...saved } } };
   }
@@ -2976,8 +2986,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const review = controlled(run) ? known.control?.review : undefined;
     const named = review ? { ...known, control: { ...known.control!, review: { ...review, verdict: isVerdict(answer) } } } : known;
     return this.endCheck(run, claim, named, tier, state, reviewResultText(state.j, cut(agentReviewCopy(cleaned), REVIEW_TEXT_MAX)), count,
-      // OC-33 (`sc-5g`): a review that could not zoom sends no round to Opus.
-      controlled(run) && work.control?.review?.turns === 1 ? 0 : sc4f(run) ? reviewStructuralSc4f(cleaned, state.parts ?? []) : reviewStructural(cleaned));
+      // OC-33 (`sc-5g`): a review that did not zoom sends no round to Opus.
+      controlled(run) && (work.control?.review?.turns === 1 || (transcript !== null && reviewerZooms(transcript) === 0)) ? 0 : sc4f(run) ? reviewStructuralSc4f(cleaned, state.parts ?? []) : reviewStructural(cleaned));
   }
 
   /**

@@ -3295,15 +3295,33 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
             ['nothing at all, then JSON', [[], [say(OK_REVIEW)]]],
           ] as [string, ConverseStep[]][])('repaired once: %s', async (_name, steps) => {
             // One turn, and each call dear enough to cross the round's budget: a planned call is still made.
-            const t = await at(870_000n, steps, [[finish()]], 330_001n / 2n);
+            const t = await at(870_000n, steps, [[finish()]], 330_001n);
             expect(reviews(t).map((call) => call.toolChoice)).toEqual(['none', 'none']);
             expect(control(t).review).toEqual({ turns: 1, verdict: true });
           });
           it('what cannot be repaired is no verdict, and is recorded as none', async () => {
             const t = await at(870_000n, [[say('no')], [say('still no')]]);
             expect(control(t).review).toMatchObject({ turns: 1, verdict: false });
+            const twice = await at(870_000n, [new AiError('AI_TIMEOUT'), new AiError('AI_TIMEOUT')]);
+            expect(reviews(twice)).toHaveLength(2);
+            expect(control(twice).review).toMatchObject({ verdict: false });
+            const ceiling = await at(0n, [new AiError('AI_BUDGET_EXCEEDED')]);
+            expect(control(ceiling).review).toMatchObject({ turns: 2, verdict: false });
             const refused = await at(0n, [new AiError('AI_REFUSAL')]);
             expect(control(refused).review).toMatchObject({ turns: 2, verdict: false });
+          });
+          it('words in place of the first turn\'s zooms do not use the repair up: a cut-off second turn is still made again', async () => {
+            const t = await at(0n, [[say('I will zoom first.')], new AiError('AI_MAX_TOKENS'), [say(OK_REVIEW)]]);
+            expect(reviews(t).map((call) => call.toolChoice)).toEqual([undefined, 'none', 'none']);
+            expect(control(t).review).toEqual({ turns: 2, verdict: true });
+          });
+          it('a structural remark of a review that never zoomed does not send the round to Opus', async () => {
+            const structural = JSON.stringify({ parts: [{ part: 'top', verdict: 'differs' }], missing: ['a shelf'], invented: [], differences: [{ part: 'shelf', photos: '0', evidence: 'photo 0', model: 'none', fix: 'add', kind: 'structure' }] });
+            const t = await at(0n, [[say(structural)]]);
+            expect(t.store.versions[0]!.input.buildReport).toMatchObject({ escalations: [] });
+            const zoomed = setup([...first(), [toolUse('check')], zoomer(structural), zoomer(structural), [finish()]], SC5G());
+            await play(zoomed);
+            expect(zoomed.store.versions[0]!.input.buildReport.escalations).toHaveLength(1);
           });
           it('a monthly ceiling crossed inside a review ends the review, not the round', async () => {
             const t = setup([...first(), duringConverse(() => { t.ai.ceilings.capture = true; }, [toolUse('check')])], SC5G());
@@ -3327,14 +3345,15 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
 
         it('calculators: the first runs and is said to be the only one, the next two are refused unrun, a false alarm cannot hold the round; none counts as a build or a failure', async () => {
           const uses = [CALC(), CALC(), CALC(), CALC()];
-          const t = setup([look(), [toolUse('measure', TABLE)], ...uses.map((use) => [use]), [BUILD()], [toolUse('check')], zoomer(), zoomer(), [finish()]], SC5G());
-          await play(t, [FORMA_ERROR, FORMA_ERROR, undefined]);
+          const t = setup([look(), [toolUse('measure', TABLE)], ...uses.map((use) => [use]), [BUILD()], [BUILD()], [toolUse('check')], zoomer(), zoomer(), [finish()]], SC5G());
+          // The failure after the last calculator is of another kind: two such builds in a row would go to Opus.
+          await play(t, [FORMA_ERROR, FORMA_ERROR, { failed: 'STRICT_FAILED', message: 'non-manifold' }, undefined]);
           expect(t.store).toMatchObject({ status: 'READY' });
           const calls = t.ai.converseCalls;
           expect(resultText(calls[3]!)).toBe(`python failed (exit 1):\nx=3\n${SC5G_TEXT.calculated}`);
           expect([calls[4]!, calls[5]!].map((call) => resultText(call))).toEqual([SC5G_TEXT.calculatorRefused, SC5G_TEXT.calculatorRefused]);
-          expect(t.sculpt.jobs).toHaveLength(3);
-          expect(t.store.versions[0]!.input.buildReport).toMatchObject({ escalations: [], builds: [{ calculation: true, passed: false }, { calculation: true }, { build: 3, passed: true }] });
+          expect(t.sculpt.jobs).toHaveLength(4);
+          expect(t.store.versions[0]!.input.buildReport).toMatchObject({ escalations: [], builds: [{ calculation: true, passed: false }, { calculation: true }, { build: 3, passed: false }, { build: 4, passed: true }] });
           appendOnly(t);
         });
         it('a calculator does not switch the first build\'s gates off', async () => {
@@ -3348,6 +3367,22 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
           await play(u, [], () => u.ai.converseCalls.length >= 5);
           expect(resultText(u.ai.converseCalls[4]!)).toBe(GATE_TEXT.measureFirst);
           expect(u.sculpt.jobs).toHaveLength(1);
+        });
+
+        it('eight more regions after the first measure, a build, a review and a refused finish, and not before', async () => {
+          const eight = () => [regions(Array.from({ length: 8 }, (_v, i): [number, string?] => [i % 3]))], one = () => [regions([[0]])];
+          const t = setup([look(), [toolUse('measure', TABLE)], eight(), one(), [BUILD()], eight(), one(), [toolUse('check')], zoomer(), zoomer(), eight(), one(), [finish({ colour_regions: [] })], eight(), [finish()]], SC5G());
+          await play(t);
+          expect(t.store).toMatchObject({ status: 'READY' });
+          const shownOf = t.ai.converseCalls.filter((call) => call.feature === 'capture-build').slice(1).flatMap((call) => { const result = blocks(call)[0]; return result.content.some((part: Block) => part.type === 'image' && part.mediaType === 'image/jpeg') || allText(call).includes('Not shown') ? [result.content.filter((part: Block) => part.type === 'image').length] : []; });
+          expect(shownOf).toEqual([10, 8, 0, 8, 0, 8, 0, 8]);
+        });
+        it('refused zooms on both sides of a failed build are not three in a row', async () => {
+          const eight = [regions(Array.from({ length: 8 }, (): [number, string?] => [0]))], one = () => [regions([[0]])];
+          const t = setup([look(), [toolUse('measure', TABLE)], eight, one(), one(), [BUILD()], eight, one(), [BUILD()], [toolUse('check')], zoomer(), zoomer(), [finish()]], SC5G());
+          await play(t, [{ failed: 'STRICT_FAILED', message: 'non-manifold' }, undefined]);
+          expect(t.store).toMatchObject({ status: 'READY' });
+          expect(t.ai.converseCalls).toHaveLength(13);
         });
 
         it('half of the budget and no passing build: asked once for one that passes', async () => {
@@ -3388,12 +3423,15 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
           const t = setup([...first(), [toolUse('check')], zoomer(), zoomer(), [finish()], ...Array.from({ length: 4 }, () => [regions([[0], [1], [2], [0], [1], [2]])]), [BUILD()], [finish({ changed: ['top'] })]], SC5G());
           await play(t);
           t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: t.store.versions[0]!.id, points: [{ text: 'Tabla daha kalın olmalı.', photo: null, render: null, counts: null }], by: 'author-1' });
+          t.store.roundSpentMicroUsd = 600_000n;
           await play(t);
           expect(t.store.versions).toHaveLength(2);
           const revision = t.ai.converseCalls.slice(7);
           expect(revision.slice(1, 5).map((call) => blocks(call)[0].content.filter((part: Block) => part.type === 'image').length)).toEqual([6, 6, 6, 6]);
           expect(JSON.stringify(revision)).not.toContain('Before measure you have');
           expect(revision.every((call) => call.effort === 'medium')).toBe(true);
+          // Never told to simplify the model it edits.
+          expect(JSON.stringify(revision)).not.toContain(SC5G_TEXT.passFirst.slice(0, 40));
         });
 
         it('a claim lost and taken again in the middle of a review keeps its plan', async () => {

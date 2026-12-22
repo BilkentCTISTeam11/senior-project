@@ -64,7 +64,7 @@ thing to raise, for the tier that fell. `low` is not taken: the guide says it ch
   `spent + 0.15 + kept <= budget`; else it is **not started**: the agent is told, nothing is paid, and `finish` needs no check. `kept` is 1.5 times the finish reserve: the finish and one rebuild. The measured price of two turns on Opus 5.6 is 0.21 to 0.26 USD.
 - *Kept.* No later money check inside a review: a planned call may pass the round's budget by up to 0.50 USD; the product's cap, the monthly ceilings and the call cap hold. The last planned call is always sent with `tool_choice: none` and the line that it is the last. The reviewer's task says how many turns there are; the old text said four.
 - *One repair.* An answer that is empty or not JSON, a cut-off answer, and a transient provider error each get one more call, once a review in all. That it was used is saved before the call is sent.
-- *Acted on.* A verdict with differences comes with "one more build, then finish" in place of "finish now", which waits until that build is back. A one-turn verdict never escalates a round to Opus: it could not zoom.
+- *Acted on.* A verdict with differences comes with "one more build, then finish" in place of "finish now", which waits until that build is back. A verdict given without a zoom never escalates a round to Opus.
 - *What can still end without a verdict,* logged as such: the model refuses, the product's cap, the call cap or a monthly ceiling is crossed in between, storage fails, the consent ends, or the repair fails too.
 
 ### 3.4 Calculator builds
@@ -72,13 +72,13 @@ thing to raise, for the tier that fell. `low` is not taken: the guide says it ch
 A Python program that never writes `units(` cannot print a model. On all recorded Python builds this separates 4 of 4 calculators from every real program (count in §6).
 - The system prompt and the first refusal say it: a build prints the model; the code fits the front camera from marks; arithmetic belongs in thinking or inside the program that prints the parts.
 - The first one in a round runs (it is paid for already) and its output comes back with that line. **The next two are refused before they run**; after two refusals one runs again, so that a false alarm cannot hold a round.
-- It is no build: the first real program still meets the first build's gates, and it is no failure that sends a round to Opus.
+- It is no build: the first real program still meets the first build's gates, and it is no failure that sends a round to Opus. One that prints a model after all is a build like any other.
 
 ### 3.5 Ending with the best passing build
 
 - *Look-ahead.* An agent call is priced at its last prompt plus 40,000 tokens, at least 100,000 (OC-29's `leanLookAheadTokens`), not at 200,000.
 - *A crossed monthly ceiling* with a passing build: the crossing is looked at once more after ten minutes (it counts what other runs have in flight), then the round finishes with that build (`forced: AI_BUDGET_EXCEEDED` or `VENDOR_BUDGET`) instead of waiting. A crossing inside a review ends only the review. Without one it waits, as today: there is nothing to finish with.
-- *Something that passes, early.* Once a round, when 50 % of its budget is spent and no build passes, the agent is told to build the simplest complete version that passes, then refine. 75 % still escalates a MODERATE round.
+- *Something that passes, early.* Once a round, when 50 % of its budget is spent and no build passes, the agent is told to build the simplest complete version that passes, then refine (first rounds, after the first `measure`). 75 % still escalates a MODERATE round.
 - Round budget, product cap and call cap already finish with the last passing build.
 
 ### 3.6 Materials: only what is general and cheap
@@ -129,7 +129,7 @@ The expected cost against P1's criterion (batch 1 + 0.06 USD) is reported, not a
 |---|---|
 | 1 Reviews | **Pass** in the mocked rounds: a reviewer that only zooms, with 2 and with 1 turn, at the money's edges; prose, a zoom without the tool, a cut-off call, a timeout and an empty answer are each repaired. By construction: the fake reviewer obeys `none`, as the provider does. Not started above 0.67 USD spent (SIMPLE), 0.87 (MODERATE) |
 | 2 "Nearly full" | **Pass**, by construction: it needs a passing build |
-| 3 Not dearer | **As written, fails once the added calls are counted.** Six batch-1 runs +0.018 to +0.026: the review's last call without tools writes its messages anew. M49 dresser +0.074: it now gets a verdict and a rebuild. The other 14 are cheaper or equal; batch 1 in all 20.32 to 19.70. Accepted: it is the price of a certain verdict |
+| 3 Not dearer | **As written, fails once the added calls are counted.** Six batch-1 runs are dearer by 0.018 to 0.026: the review's last call without tools writes its messages anew. M49 dresser +0.074: it now gets a verdict and a rebuild. The other 14 are cheaper or equal; batch 1 in all 20.32 to 19.70. Accepted: it is the price of a certain verdict |
 | 4 Budget | **Pass**: at most 18 regions in 3 turns |
 | 4b First `measure` | **Fails on one of 21**: batch 1's M09 asked for 9 regions in its first three turns (15 in five) and gets two more refusals. It was not told that it had three turns; `sc-5g` is. The rule was not moved. The other 20: none added |
 | 5 Calculators | **Pass**: 4 of 84 recorded Python programs, all M09's |
@@ -139,9 +139,13 @@ The expected cost against P1's criterion (batch 1 + 0.06 USD) is reported, not a
 
 | Product | Smoke | Counted | Assumed | Batch 1 + 0.06 |
 |---|---|---|---|---|
-| M49 dresser | 0.93 | 0.62 | 0.51 / 0.59 / 0.67 | 0.46 |
-| M60 | 0.91 | 0.65 | 0.52 / 0.59 / 0.67 | 0.54 |
-| M19 | 1.16 | 0.87 | 0.65 / 0.77 / 0.89 | 1.44 |
+| M49 dresser | 0.93 | 0.62 | 0.53 / 0.62 / 0.70 | 0.46 |
+| M60 | 0.91 | 0.65 | 0.54 / 0.62 / 0.71 | 0.54 |
+| M19 | 1.16 | 0.87 | 0.68 / 0.81 / 0.94 | 1.44 |
 | M09 | 1.69, no model | n/a | 1.44 / 1.71 / 1.97 (rest from batch 1) | 2.38 |
 
-So **M49 will probably miss P1's cost bar and M60 may**: about 0.22 USD of each is the Opus review, and batch 1's M49 had neither verdict nor rebuild. A Sonnet review (`PHOTO_MODEL_COST_MODE=lean`) would take about 0.10 off; not chosen here.
+So **M49 and M60 will probably miss P1's cost bar**: about 0.22 USD of each is the Opus review, and batch 1's M49 had neither verdict nor rebuild. A Sonnet review (`PHOTO_MODEL_COST_MODE=lean`) would take about 0.10 off; not chosen here.
+
+**Code review (22 Dec), applied.** No blocker. Fixed: refused zooms on both sides of a build no longer add up to "no progress"; a revision is never told to simplify the model it edits; words in a two-turn review's first turn no longer use up its repair; a verdict without zooms
+does not escalate; a flagged program that does build is a build; the replay had left the moved thinking out of later cache costs (figures above are the corrected ones). Tests added for the rules that could be removed unnoticed. Still without a loop test: the 8 region materials, the 15 % question
+(both have unit tests) and the 48-image trigger of the "make one that passes" line.
