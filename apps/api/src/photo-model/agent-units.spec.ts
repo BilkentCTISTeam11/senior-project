@@ -5,14 +5,14 @@ import { BOX_SIZE, testGlb, testReport } from './__fixtures__/agent-fixtures';
 import { acceptRequirements, missingForAccept } from './accept-rules';
 import { adminChecksOf } from './admin-projection';
 import {
-  detailedCheckRows, driftFailures, driftLimit, finishInputFailures, geometryCheck, glbFacts, parseFinishInput, partBoxesFrom, revisionDrift, sameDeclaredSize, sameSize,
-  scaleParts, type PartBox,
+  colourRegionChecks, detailedCheckRows, driftFailures, driftLimit, droppedColourRegionsOf, finishColourRegionsOf, finishInputFailures, geometryCheck, glbFacts, parseFinishInput, partBoxesFrom, revisionDrift,
+  sameDeclaredSize, sameSize, scaleParts, type PartBox,
 } from './agent-checks';
 import { agentSystemPrompt, agentTools, quoted, REVIEWER_TOOLS, reviewerTaskText, revisionOpeningTexts } from './agent-prompts';
 import { reviewDifferences } from './agent-tier';
 import { overviewFrameSuspect, overviewPhoto, parseZoomInput, zoomGrid, zoomImage, zoomScale } from './agent-tools';
 import {
-  decodeTranscript, encodeTranscript, imageCount, nextTranscript, pendingToolUses, pruneImages, resolveMessages, toolResultsComplete, withUserNote,
+  decodeTranscript, encodeTranscript, imageCount, nextTranscript, pendingToolUses, pruneBuildSources, pruneImages, resolveMessages, toolResultsComplete, withUserNote,
   type StoredMessage, type Transcript,
 } from './agent-transcript';
 import { detailedWorkOf, overviewFrameText, withinConverseLimits } from './agent-loop';
@@ -221,6 +221,30 @@ describe('OC-17 part A2: the transcript (agent-transcript)', () => {
     expect(pruneImages(later.messages, 0).removed).toBe(0);
   });
 
+  it('OC-27 sc-4b: superseded build sources become their stubs; the language, the responses, other blocks and the newest message stay', () => {
+    const build = (id: string, code: string) => ({ type: 'tool_use' as const, id, name: 'build', input: { language: 'python', code, responses: [{ difference: 'd', action: 'apply' }] } });
+    const result = (id: string): StoredMessage => ({ role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: 'forma OK.' }] }] });
+    const t1 = nextTranscript(results, { role: 'assistant', content: [{ type: 'thinking', thinking: 't', signature: 's' }, build('toolu_b1', 'print("one")' + 'x'.repeat(100))] });
+    const t2 = nextTranscript(nextTranscript(t1, result('toolu_b1')), { role: 'assistant', content: [build('toolu_b2', 'print("two")')] });
+    const t3 = nextTranscript(nextTranscript(t2, result('toolu_b2')), { role: 'assistant', content: [build('toolu_b3', 'print("three")')] });
+    const stubs = new Map([['toolu_b1', '[stub 1]'], ['toolu_b2', '[stub 2]'], ['toolu_b3', '[stub 3]']]);
+    const pruned = pruneBuildSources(t3.messages, stubs);
+    // The newest message (build 3's call) is never touched; builds 1 and 2 are.
+    expect(pruned.removed).toBe(2);
+    expect(pruned.chars).toBe('print("one")'.length + 100 - '[stub 1]'.length + 'print("two")'.length - '[stub 2]'.length);
+    const blocks = (at: number) => pruned.messages[at]!.content as { type: string; input?: Record<string, unknown>; thinking?: string }[];
+    expect(blocks(3)[0]).toEqual({ type: 'thinking', thinking: 't', signature: 's' });
+    expect(blocks(3)[1]!.input).toEqual({ language: 'python', code: '[stub 1]', responses: [{ difference: 'd', action: 'apply' }] });
+    expect(blocks(5)[0]!.input).toMatchObject({ code: '[stub 2]' });
+    expect(pruned.messages.at(-1)).toBe(t3.messages.at(-1));
+    for (const at of [0, 1, 2, 4]) expect(pruned.messages[at]).toBe(t3.messages[at]);
+    expect(toolResultsComplete(pruned.messages)).toBe(true);
+    // The stored transcript is unchanged; an id without a stub, or a source already stubbed, is left alone.
+    expect((t3.messages[3]!.content[1] as unknown as { input: { code: string } }).input.code).toContain('print("one")');
+    expect(pruneBuildSources(pruned.messages, stubs).removed).toBe(0);
+    expect(pruneBuildSources(t3.messages, new Map()).messages).toEqual(t3.messages);
+  });
+
   it('the invariant: every tool use answered exactly once, results first', () => {
     expect(toolResultsComplete(results.messages)).toBe(true);
     expect(toolResultsComplete(withUserNote(results, 'note').messages)).toBe(true);
@@ -338,6 +362,61 @@ describe('OC-17 part A2: the loop\'s checks (agent-checks)', () => {
     expect(of('a', 'a', 'a', 'b', 'b', 'b', 'c', 'c', 'c', 'd', 'd', 'd')).toHaveProperty('finish');
     expect(of('a', 'a', 'a', 'a')).toEqual({ error: 'At most 3 swatches of one material.' });
     expect(of('a', 'b', 'c', 'd', 'e')).toEqual({ error: 'Swatches for at most 4 materials.' });
+  });
+
+  it('OC-27 sc-4a: colour_regions is read only when asked (closed shapes, at most 3 per material and 4 materials); one that does not read is left out with why, never refused; each kept one names a material of the build inside its photo', () => {
+    const region = (material: string, extra: Record<string, unknown> = {}) => ({ material, photo: 1, x0: 400.9, y0: 1045, x1: 1120, y1: 1085, score: 3, ...extra });
+    const input = { swatches: [], evidence: [], summary: '', colour_regions: [region('walnut')] };
+    // Before sc-4a the key is ignored, as any key the tool does not have.
+    expect(parseFinishInput(input)).toEqual({ finish: { swatches: [], evidence: [], summary: '' } });
+    expect(parseFinishInput(input, { colourRegions: true })).toEqual({ finish: { swatches: [], evidence: [], summary: '', colourRegions: [{ material: 'walnut', photo: 1, x0: 400, y0: 1045, x1: 1120, y1: 1085 }] } });
+    expect(parseFinishInput({ ...input, colour_regions: [] }, { colourRegions: true })).toEqual({ finish: { swatches: [], evidence: [], summary: '' } });
+    expect(parseFinishInput({ ...input, changed: ['top'] }, { colourRegions: true })).toMatchObject({ finish: { changed: ['top'], colourRegions: [{ material: 'walnut' }] } });
+    const of = (...materials: string[]) => parseFinishInput({ ...input, colour_regions: materials.map((material) => region(material)) }, { colourRegions: true });
+    const box = { photo: 1, x0: 400, y0: 1045, x1: 1120, y1: 1085 };
+    expect(of('a', 'a', 'a', 'b', 'b', 'b', 'c', 'd')).not.toHaveProperty('droppedRegions');
+    // Past the caps: the first ones are kept, the rest left out (the loop decides whether the agent is told).
+    expect(of('a', 'a', 'a', 'a')).toEqual({ finish: { swatches: [], evidence: [], summary: '', colourRegions: Array.from({ length: 3 }, () => ({ material: 'a', ...box })) }, droppedRegions: [{ material: 'a', region: box, code: 'REGION_EXTRA' }] });
+    expect(of('a', 'b', 'c', 'd', 'e')).toMatchObject({ finish: { colourRegions: ['a', 'b', 'c', 'd'].map((material) => ({ material })) }, droppedRegions: [{ material: 'e', region: box, code: 'REGION_MATERIALS' }] });
+    expect(parseFinishInput({ ...input, colour_regions: 'x' }, { colourRegions: true })).toEqual({ finish: { swatches: [], evidence: [], summary: '' }, droppedRegions: [{ material: null, region: null, code: 'REGION_SHAPE' }] });
+    const bad = [region('walnut', { photo: 1.5 }), region('oak', { x0: 'a' }), { photo: 1, x0: 0, y0: 0, x1: 1, y1: 1 }, null, region('walnut')];
+    expect(parseFinishInput({ ...input, colour_regions: bad }, { colourRegions: true })).toEqual({
+      finish: { swatches: [], evidence: [], summary: '', colourRegions: [{ material: 'walnut', ...box, x0: 400 }] },
+      droppedRegions: [{ material: 'walnut', region: null, code: 'REGION_SHAPE' }, { material: 'oak', region: null, code: 'REGION_SHAPE' }, { material: null, region: null, code: 'REGION_SHAPE' }, { material: null, region: null, code: 'REGION_SHAPE' }],
+    });
+    // The other keys are still held as before: a region never makes finish's input an error.
+    expect(parseFinishInput({ ...input, colour_regions: [null], changed: 'top' }, { colourRegions: true })).toHaveProperty('error');
+    // The build and the photos: kept, or left out with why. No minimum size here: a thin box on a leg is measured (and refused there when too small).
+    const check = (...regions: { material: string; photo: number; x0: number; y0: number; x1: number; y1: number }[]) => colourRegionChecks(regions, report, photos);
+    expect(check({ material: 'walnut', photo: 1, x0: 400, y0: 1045, x1: 1120, y1: 1085 }, { material: 'walnut', photo: 1, x0: 400, y0: 1045, x1: 410, y1: 1060 })).toEqual({
+      kept: [{ material: 'walnut', photo: 1, x0: 400, y0: 1045, x1: 1120, y1: 1085 }, { material: 'walnut', photo: 1, x0: 400, y0: 1045, x1: 410, y1: 1060 }], dropped: [],
+    });
+    expect(check({ material: 'oak', photo: 1, x0: 0, y0: 0, x1: 10, y1: 10 }).dropped).toEqual([{ material: 'oak', region: { photo: 1, x0: 0, y0: 0, x1: 10, y1: 10 }, code: 'REGION_NO_MATERIAL' }]);
+    expect(check({ material: 'walnut', photo: 3, x0: 0, y0: 0, x1: 10, y1: 10 }).dropped).toMatchObject([{ material: 'walnut', code: 'REGION_NO_PHOTO' }]);
+    expect(check({ material: 'walnut', photo: 0, x0: 0, y0: 0, x1: 2049, y1: 10 }).dropped).toMatchObject([{ material: 'walnut', code: 'REGION_OUTSIDE' }]);
+    expect(check({ material: 'walnut', photo: 0, x0: 10, y0: 0, x1: 10, y1: 10 }, { material: 'walnut', photo: 0, x0: 0, y0: 0, x1: 100, y1: 100 })).toMatchObject({ kept: [{ x1: 100 }], dropped: [{ code: 'REGION_OUTSIDE' }] });
+    // finish's own checks no longer look at the regions: a colour region never costs the finish.
+    const ok = { swatches: [], evidence: [{ part: 'top', photos: [0, 1] }, { part: 'legs', photos: [1, 2] }], summary: '' };
+    expect(finishInputFailures({ ...ok, colourRegions: [{ material: 'oak', photo: 3, x0: 0, y0: 0, x1: 2049, y1: 10 }] }, report, photos)).toEqual([]);
+  });
+
+  it('OC-27: a stored record of colour regions left out reads back into closed shapes', () => {
+    expect(droppedColourRegionsOf(undefined)).toEqual([]);
+    expect(droppedColourRegionsOf([
+      { material: 'walnut', region: { photo: 9, x0: 1, y0: 2, x1: 3, y1: 4 }, code: 'REGION_NO_PHOTO', extra: 1 }, { material: null, region: null, code: 'REGION_SHAPE' },
+      { material: 'walnut', region: { photo: 1.5 }, code: 'REGION_OUTSIDE' }, { material: 'walnut', region: null, code: 'REGION_MIXED' }, null, 'x',
+    ])).toEqual([
+      { material: 'walnut', region: { photo: 9, x0: 1, y0: 2, x1: 3, y1: 4 }, code: 'REGION_NO_PHOTO' }, { material: null, region: null, code: 'REGION_SHAPE' }, { material: 'walnut', region: null, code: 'REGION_OUTSIDE' },
+    ]);
+  });
+
+  it('OC-27 §4.2a: stored colour regions read back into closed shapes, within the same caps (3 per material, 4 materials)', () => {
+    const region = (material: string, extra: Record<string, unknown> = {}) => ({ material, photo: 1, x0: 400, y0: 1045, x1: 1120, y1: 1085, score: 1, ...extra });
+    expect(finishColourRegionsOf(undefined)).toEqual([]);
+    expect(finishColourRegionsOf('x')).toEqual([]);
+    expect(finishColourRegionsOf([region('walnut')])).toEqual([{ material: 'walnut', photo: 1, x0: 400, y0: 1045, x1: 1120, y1: 1085 }]);
+    expect(finishColourRegionsOf([region('walnut', { photo: 1.5 }), region('walnut', { x0: -1 }), region(''), null, region('oak')]).map((r) => r.material)).toEqual(['oak']);
+    expect(finishColourRegionsOf(['a', 'a', 'a', 'a', 'b', 'c', 'd', 'e'].map((m) => region(m))).map((r) => r.material)).toEqual(['a', 'a', 'a', 'b', 'c', 'd']);
   });
 
   it('evidence: two different photos of the set for every part, every evidence part exists; a joined part counts its members\' photos', () => {

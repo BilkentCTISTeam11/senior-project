@@ -10,7 +10,6 @@ import {
   Plus,
   Ruler,
   SlidersHorizontal,
-  Sparkles,
 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -23,6 +22,7 @@ import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
 import { Fab } from './Fab';
 import { useAiPanelStore } from '../ai-panel/ai-panel.store';
 import { ZoomButtons } from './ZoomButtons';
+import { MascotAvatar } from '../../assistant/Mascot';
 
 type Tool = Exclude<Sheet, null | 'variant' | 'cost' | 'room' | 'catalog' | 'ai' | 'customDesign'>;
 
@@ -38,11 +38,12 @@ const MEASUREMENT_OPTIONS: { kind: MeasurementKind; labelKey: string }[] = [
   { kind: 'room', labelKey: 'editor.measurementsRoom' },
   { kind: 'dimensions', labelKey: 'editor.measurementsDimensions' },
   { kind: 'spacing', labelKey: 'editor.measurementsSpacing' },
+  { kind: 'person', labelKey: 'editor.measurementsPerson' },
 ];
 
 /**
- * "Ölçüleri göster": opens a group of three independent choices right below it (room, product
- * dimensions, product spacing). Choosing one keeps the menu open so several can be switched in a row;
+ * "Ölçüleri göster": opens a group of independent choices right below it (room, product
+ * dimensions, product spacing, and the HUMAN-01 165 cm human figure). Choosing one keeps the menu open so several can be switched in a row;
  * the group's open state resets with the menu.
  */
 function MeasurementsMenu() {
@@ -186,13 +187,15 @@ export function ToolRail() {
         label={t('editor.aiPanel.title')}
         active={sheet === 'ai'}
         data-testid="ai-fab"
-        className="relative"
+        // The assistant keeps the light surface of the other rail buttons in every state so the mascot stays legible;
+        // a brand-green ring marks it (thin when closed, full when the panel is open) instead of the dark active fill.
+        className={`relative bg-ink-50 text-ink-950 hover:bg-white ${sheet === 'ai' ? 'ring-[3px] ring-[#2F5D46]' : 'ring-[1.5px] ring-[#2F5D46]/35'}`}
         onClick={() => {
           if (sheet === 'ai') openSheet(null);
           else { openSheet('ai'); useAiPanelStore.getState().show('home'); }
         }}
       >
-        <Sparkles className="size-5" aria-hidden />
+        <MascotAvatar size={32} />
         {aiPhase !== 'idle' && (
           <span
             aria-hidden

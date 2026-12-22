@@ -486,6 +486,36 @@ describe('OC-10a part 2b: the claim', () => {
     expect((await runs.claim())?.id).toBe(held);
   });
 
+  // OC-30 step 0 (S0.2.2): a vendor's DETAILED rounds past its share wait at PREPARE; other vendors, FAST runs and later steps are not held.
+  it('admission per vendor: a DETAILED run at PREPARE waits while its vendor has that many in their agent steps', async () => {
+    const owner = await vendor();
+    const set = async () => { const productId = await product(owner.vendorId); return { ...owner, productId, evidenceId: await photoSet(owner.vendorId, productId, owner.userId) }; };
+    const active = [
+      await insertRun(await set(), { engine: 'DETAILED', step: 'AGENT', next_attempt_at: FAR }),
+      await insertRun(await set(), { engine: 'DETAILED', step: 'AGENT_CHECK', next_attempt_at: FAR }),
+    ];
+    // A run waiting for the budget holds no lease: it is not counted.
+    await insertRun(await set(), { engine: 'DETAILED', step: 'AGENT', status: 'WAITING_BUDGET', resume_at: FAR });
+    const held = await insertRun(await set(), { engine: 'DETAILED', step: 'PREPARE' });
+    const fast = await insertRun(await set(), { step: 'PREPARE' });
+    const other = await insertRun(await fixture(), { engine: 'DETAILED', step: 'PREPARE' });
+    await q(`UPDATE photo_model_runs SET created_at = created_at - interval '1 hour' WHERE id = $1`, [held]);
+    const taken: string[] = [];
+    for (let i = 0; i < 3; i++) { const row = await runs.claim([], { detailedRoundsPerVendor: 2 }); if (row) taken.push(row.id); }
+    expect(taken.sort()).toEqual([fast, other].sort());
+    // One of the vendor's rounds reaches FINISH: the held run is admitted.
+    await setRun(active[0]!, { step: 'FINISH' });
+    expect((await runs.claim([], { detailedRoundsPerVendor: 2 }))?.id).toBe(held);
+  });
+
+  it('admission per vendor is off without the option: the claim is the one it was', async () => {
+    const owner = await vendor();
+    const set = async () => { const productId = await product(owner.vendorId); return { ...owner, productId, evidenceId: await photoSet(owner.vendorId, productId, owner.userId) }; };
+    for (let i = 0; i < 2; i++) await insertRun(await set(), { engine: 'DETAILED', step: 'AGENT', next_attempt_at: FAR });
+    const held = await insertRun(await set(), { engine: 'DETAILED', step: 'PREPARE' });
+    expect((await runs.claim())?.id).toBe(held);
+  });
+
   it('a lapsed lease is claimed again (twice more), a lost lease writes nothing, and the fourth time the run is INTERRUPTED', async () => {
     const f = await fixture();
     const id = await enrolled(f);

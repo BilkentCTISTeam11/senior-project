@@ -1,7 +1,7 @@
 /** OC-17 part B1: the same-material union's plan (spec §6.1) and what is read of forma's observation, on recorded shapes. */
 import { describe, expect, it } from 'vitest';
 import { PHOTO_MODEL_SCULPT_REPORT_MAX_PARTS } from '@keyif/jobs/photo-model';
-import { cutTail, cutText, glbIsSelfContained, isPreviewPng, overlapNote, parseObservation, planUnion, unionEpilogue, type FormaContact } from './sculpt-report.js';
+import { CLAY_TONES, clayEpilogue, cutTail, cutText, glbIsSelfContained, isPreviewPng, overlapNote, parseObservation, planUnion, unionEpilogue, type FormaContact } from './sculpt-report.js';
 
 const parts = (volumes: Record<string, number>) => Object.entries(volumes).map(([name, volume]) => ({ name, volume }));
 const hit = (a: string, b: string, kind = 'Intersecting'): FormaContact => ({ a, b, kind });
@@ -107,5 +107,29 @@ describe('what may be stored', () => {
     };
     expect(isPreviewPng(png(768, 768), 768)).toBe(true);
     for (const bytes of [png(768, 767), png(60_000, 60_000), png(0, 0), png(768, 768).subarray(0, 20), Buffer.from('GIF89a'), Buffer.concat([Buffer.from('x'), png(768, 768)])]) expect(isPreviewPng(bytes, 768)).toBe(false);
+  });
+});
+
+describe('OC-27 step 2: the clay epilogue of a plan build\'s previews', () => {
+  it('gives every identifier-named part its material\'s tone, one tone per material in name order; a part without a material takes the first', () => {
+    const materials = new Map<string, string | null>([['shell', 'fabric'], ['roll_1', 'fabric'], ['front_post_left', 'wood'], ['seat', 'seat_fabric'], ['pin', null]]);
+    const text = clayEpilogue(['shell', 'roll_1', 'front_post_left', 'seat', 'pin'], materials);
+    // fabric, seat_fabric, wood -> clay_0, clay_1, clay_2.
+    expect(text).toBe([
+      'shell = shell | mat("clay_0", color=(0.8,0.77,0.72), roughness=0.9)',
+      'roll_1 = roll_1 | mat("clay_0", color=(0.8,0.77,0.72), roughness=0.9)',
+      'front_post_left = front_post_left | mat("clay_2", color=(0.78,0.66,0.56), roughness=0.9)',
+      'seat = seat | mat("clay_1", color=(0.62,0.7,0.78), roughness=0.9)',
+      'pin = pin | mat("clay_0", color=(0.8,0.77,0.72), roughness=0.9)',
+      '',
+    ].join('\n'));
+  });
+
+  it('never writes a name that is not an identifier into the script; nothing to recolour is empty; tones wrap after the last', () => {
+    expect(clayEpilogue(['a b', '_tmp', '1x', 'x"); del("top'], new Map([['a b', 'oak']]))).toBe('');
+    const many = Array.from({ length: CLAY_TONES.length + 1 }, (_v, i) => `p${i}`);
+    const text = clayEpilogue(many, new Map(many.map((name, i) => [name, `m${String(i).padStart(2, '0')}`])));
+    expect(text.split('\n')[CLAY_TONES.length]).toContain('mat("clay_0", color=(0.8,0.77,0.72)');
+    for (const [r, g, b] of CLAY_TONES) expect(Math.min(r, g, b)).toBeGreaterThanOrEqual(0.55);
   });
 });

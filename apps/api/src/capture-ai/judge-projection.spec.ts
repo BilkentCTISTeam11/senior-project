@@ -10,7 +10,7 @@ function row(over: Partial<JudgementRow> = {}): JudgementRow {
     nextAttemptAt: null, score: 34, layout: 40, detail: 30, materials: 28,
     flaws: [{ code: 'HOLE', view: 'back', severity: 'major' }, { code: 'NOT_A_CODE', view: 'back', severity: 'major' }],
     advice: [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'TOP' } }, { code: 'RESHOOT_MORE_LIGHT', params: {}, score: 34, noteTr: 'leak' }, { code: 'INVENTED', params: {} }],
-    noteTr: 'Arka açık. Kişi görünüyor.', model: 'claude-opus-5-5', createdAt: at(0), finishedAt: at(1), ...over,
+    noteTr: 'Arka açık. Kişi görünüyor.', model: 'claude-opus-5-6', createdAt: at(0), finishedAt: at(1), ...over,
   };
 }
 

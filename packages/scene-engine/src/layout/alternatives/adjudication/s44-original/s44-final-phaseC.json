@@ -1,0 +1,1734 @@
+{
+ "summary": {
+  "fixtures": 88,
+  "presented": 43,
+  "presentedIneligible": 8,
+  "vsBase": {
+   "better": 8,
+   "tie": 32,
+   "worse": 3
+  },
+  "pairs": 40,
+  "nearDup": 9,
+  "unsafeAmended": 34,
+  "presentedIneligibleAmended": 6,
+  "emptyExplanation": 0,
+  "carriedConfusionAmended": {
+   "tp": 1400,
+   "tn": 92,
+   "fp": 0,
+   "fn": 4
+  },
+  "capViolations": 0,
+  "unsafeVerified": 46,
+  "suggestionsOk": 4,
+  "tr": 0,
+  "en": 0,
+  "presentedDisplacementFromBaselineM": {
+   "min": 0,
+   "median": 1.2732831578246848,
+   "max": 3.415047657061319
+  },
+  "baselineFailedChecksForRetainedToNoSatisfactory": {
+   "circulation": 30
+  },
+  "baselineFailedChecksAll": {
+   "(passes)": 15,
+   "circulation": 73,
+   "protectedRegions": 2
+  },
+  "kinds": {
+   "objective_improvement": 4
+  },
+  "refusals": {
+   "no_improvement_in_either_tier": 39
+  },
+  "outcomeTransitions": {
+   "baseline-retained -> alternatives": 11,
+   "no-satisfactory-alternative -> no-satisfactory-alternative": 31,
+   "no-satisfactory-alternative -> baseline-retained": 5,
+   "one-valid -> no-satisfactory-alternative": 2,
+   "baseline-retained -> no-satisfactory-alternative": 30,
+   "alternatives -> alternatives": 2,
+   "alternatives -> no-satisfactory-alternative": 2,
+   "baseline-retained -> baseline-retained": 2,
+   "alternatives -> one-valid": 1,
+   "no-satisfactory-alternative -> alternatives": 1,
+   "baseline-retained -> one-valid": 1
+  },
+  "agreement": 35
+ },
+ "examples": [
+  {
+   "fixture": "t-shaped-living/tv-north#scoped",
+   "candidate": "c:63ef0058",
+   "kind": "objective_improvement",
+   "explanation": {
+    "en": "Alternative layout moving 3 item(s); every safety and constraint check passed. Approval is required. alignment improves: 0.076 → 0 (measured).",
+    "tr": "3 öğeyi taşıyan alternatif yerleşim; tüm güvenlik ve kısıt kontrolleri geçti. Onay gerekir. hizalama iyileşiyor: 0,076 → 0 (ölçüldü).",
+    "lines": [
+     {
+      "en": "alignment improves: 0.076 → 0 (measured).",
+      "tr": "hizalama iyileşiyor: 0,076 → 0 (ölçüldü)."
+     }
+    ]
+   },
+   "improvements": 1,
+   "regressions": 0,
+   "tradeOffs": []
+  },
+  {
+   "fixture": "compact-studio/default#free",
+   "candidate": "c:1b9f33d6",
+   "kind": "objective_improvement",
+   "explanation": {
+    "en": "Alternative layout moving 1 item(s); every safety and constraint check passed. Approval is required. alignment improves: 0.019 → 0 (measured).",
+    "tr": "1 öğeyi taşıyan alternatif yerleşim; tüm güvenlik ve kısıt kontrolleri geçti. Onay gerekir. hizalama iyileşiyor: 0,019 → 0 (ölçüldü).",
+    "lines": [
+     {
+      "en": "alignment improves: 0.019 → 0 (measured).",
+      "tr": "hizalama iyileşiyor: 0,019 → 0 (ölçüldü)."
+     }
+    ]
+   },
+   "improvements": 1,
+   "regressions": 0,
+   "tradeOffs": []
+  },
+  {
+   "fixture": "compact-studio/default#free",
+   "candidate": "c:25a896b9",
+   "kind": "objective_improvement",
+   "explanation": {
+    "en": "Alternative layout moving 1 item(s); every safety and constraint check passed. Approval is required. alignment improves: 0.019 → 0 (measured).",
+    "tr": "1 öğeyi taşıyan alternatif yerleşim; tüm güvenlik ve kısıt kontrolleri geçti. Onay gerekir. hizalama iyileşiyor: 0,019 → 0 (ölçüldü).",
+    "lines": [
+     {
+      "en": "alignment improves: 0.019 → 0 (measured).",
+      "tr": "hizalama iyileşiyor: 0,019 → 0 (ölçüldü)."
+     }
+    ]
+   },
+   "improvements": 1,
+   "regressions": 0,
+   "tradeOffs": []
+  }
+ ],
+ "per": [
+  {
+   "fixture": "t-shaped-living/default#free",
+   "expected": "baseline-retained",
+   "ids": [
+    "c:051ae8e7",
+    "c:1b77419d",
+    "c:31bb8c4e"
+   ],
+   "status": "alternatives",
+   "baselineRetained": true
+  },
+  {
+   "fixture": "t-shaped-living/default#scoped",
+   "expected": "baseline-retained",
+   "ids": [
+    "c:051ae8e7",
+    "c:1b77419d",
+    "c:31bb8c4e"
+   ],
+   "status": "alternatives",
+   "baselineRetained": true
+  },
+  {
+   "fixture": "t-shaped-living/default#single",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "t-shaped-living/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": true
+  },
+  {
+   "fixture": "t-shaped-living/tv-north#free",
+   "expected": "baseline-retained",
+   "ids": [
+    "c:17d4c755",
+    "c:3996c6a0",
+    "c:752dccf1"
+   ],
+   "status": "alternatives",
+   "baselineRetained": true
+  },
+  {
+   "fixture": "t-shaped-living/tv-north#scoped",
+   "expected": "baseline-retained",
+   "ids": [
+    "c:63ef0058",
+    "c:3996c6a0",
+    "c:752dccf1"
+   ],
+   "status": "alternatives",
+   "baselineRetained": true
+  },
+  {
+   "fixture": "t-shaped-living/tv-north#single",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": true
+  },
+  {
+   "fixture": "t-shaped-living/tv-north#frozen",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": true
+  },
+  {
+   "fixture": "u-shaped-open-plan/default#free",
+   "expected": "one-valid",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "u-shaped-open-plan/default#scoped",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "u-shaped-open-plan/default#single",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "u-shaped-open-plan/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "u-shaped-open-plan/sofa-south#free",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "u-shaped-open-plan/sofa-south#scoped",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "u-shaped-open-plan/sofa-south#single",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "u-shaped-open-plan/sofa-south#frozen",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "trapezoid-bedroom/default#free",
+   "expected": "baseline-retained",
+   "ids": [
+    "c:2ea46e6c",
+    "c:50eab247",
+    "c:8b41c405"
+   ],
+   "status": "alternatives",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "trapezoid-bedroom/default#scoped",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "trapezoid-bedroom/default#single",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "trapezoid-bedroom/default#frozen",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "trapezoid-bedroom/bed-east#free",
+   "expected": "alternatives",
+   "ids": [
+    "c:044514d3",
+    "c:054a1e32",
+    "c:14e2c2a0"
+   ],
+   "status": "alternatives",
+   "baselineRetained": true
+  },
+  {
+   "fixture": "trapezoid-bedroom/bed-east#scoped",
+   "expected": "alternatives",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "trapezoid-bedroom/bed-east#single",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "trapezoid-bedroom/bed-east#frozen",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": true
+  },
+  {
+   "fixture": "galley-living-dining/default#free",
+   "expected": "baseline-retained",
+   "ids": [
+    "c:0c0e2bcc",
+    "c:0caf9697",
+    "c:172f35cd"
+   ],
+   "status": "alternatives",
+   "baselineRetained": true
+  },
+  {
+   "fixture": "galley-living-dining/default#scoped",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "galley-living-dining/default#single",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "galley-living-dining/default#frozen",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": true
+  },
+  {
+   "fixture": "galley-living-dining/tv-east#free",
+   "expected": "baseline-retained",
+   "ids": [
+    "c:04e44df6",
+    "c:11868185",
+    "c:2aaf267d"
+   ],
+   "status": "alternatives",
+   "baselineRetained": true
+  },
+  {
+   "fixture": "galley-living-dining/tv-east#scoped",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "galley-living-dining/tv-east#single",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "galley-living-dining/tv-east#frozen",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": true
+  },
+  {
+   "fixture": "two-doors-window-wall/default#free",
+   "expected": "alternatives",
+   "ids": [
+    "c:094d04f7",
+    "c:bf8b7c4c",
+    "c:e7513ebc"
+   ],
+   "status": "alternatives",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "two-doors-window-wall/default#scoped",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "two-doors-window-wall/default#single",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "two-doors-window-wall/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "two-doors-window-wall/tv-west#free",
+   "expected": "alternatives",
+   "ids": [
+    "c:935c7806"
+   ],
+   "status": "alternatives",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "two-doors-window-wall/tv-west#scoped",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "two-doors-window-wall/tv-west#single",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "two-doors-window-wall/tv-west#frozen",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "open-living-dining-work/default#free",
+   "expected": "baseline-retained",
+   "ids": [
+    "c:af6911a1",
+    "c:fce16575"
+   ],
+   "status": "alternatives",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "open-living-dining-work/default#scoped",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "open-living-dining-work/default#single",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "open-living-dining-work/default#frozen",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "open-living-dining-work/zoned#free",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "open-living-dining-work/zoned#scoped",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "open-living-dining-work/zoned#single",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "open-living-dining-work/zoned#frozen",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "compact-studio/default#free",
+   "expected": "no-satisfactory-alternative",
+   "ids": [
+    "c:1b9f33d6",
+    "c:25a896b9",
+    "c:ffe45db4"
+   ],
+   "status": "alternatives",
+   "baselineRetained": true
+  },
+  {
+   "fixture": "compact-studio/default#scoped",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "compact-studio/default#single",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "compact-studio/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": true
+  },
+  {
+   "fixture": "compact-studio/desk-window#free",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "compact-studio/desk-window#scoped",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "compact-studio/desk-window#single",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "compact-studio/desk-window#frozen",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "chamfered-living/default#free",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "chamfered-living/default#scoped",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "chamfered-living/default#single",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "chamfered-living/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "chamfered-living/tv-east#free",
+   "expected": "baseline-retained",
+   "ids": [
+    "c:1aab3d69",
+    "c:417e387e",
+    "c:4a73dacb"
+   ],
+   "status": "alternatives",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "chamfered-living/tv-east#scoped",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "chamfered-living/tv-east#single",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "chamfered-living/tv-east#frozen",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/default#free",
+   "expected": "baseline-retained",
+   "ids": [
+    "c:094c966f",
+    "c:3779f65c",
+    "c:6cfb105f"
+   ],
+   "status": "alternatives",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/default#scoped",
+   "expected": "baseline-retained",
+   "ids": [
+    "c:094c966f",
+    "c:3779f65c",
+    "c:6cfb105f"
+   ],
+   "status": "alternatives",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/default#single",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/default#frozen",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/desk-window#free",
+   "expected": "baseline-retained",
+   "ids": [
+    "c:b08d9aca"
+   ],
+   "status": "alternatives",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/desk-window#scoped",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/desk-window#single",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/desk-window#frozen",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "wide-shallow-media-wall/default#free",
+   "expected": "alternatives",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "wide-shallow-media-wall/default#scoped",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "wide-shallow-media-wall/default#single",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "wide-shallow-media-wall/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "wide-shallow-media-wall/tv-west#free",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "wide-shallow-media-wall/tv-west#scoped",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "wide-shallow-media-wall/tv-west#single",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "wide-shallow-media-wall/tv-west#frozen",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "narrow-bedroom/default#free",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "narrow-bedroom/default#scoped",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "narrow-bedroom/default#single",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "narrow-bedroom/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "narrow-bedroom/bed-south#free",
+   "expected": "one-valid",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "narrow-bedroom/bed-south#scoped",
+   "expected": "baseline-retained",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "narrow-bedroom/bed-south#single",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  },
+  {
+   "fixture": "narrow-bedroom/bed-south#frozen",
+   "expected": "no-satisfactory-alternative",
+   "ids": [],
+   "status": "no_satisfactory_alternative",
+   "baselineRetained": false
+  }
+ ],
+ "baselineRows": [
+  {
+   "fixture": "t-shaped-living/default#free",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "baselineFailedChecks": [],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "t-shaped-living/default#scoped",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "baselineFailedChecks": [],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "t-shaped-living/default#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "t-shaped-living/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "baseline-retained",
+   "baselineFailedChecks": [],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "t-shaped-living/tv-north#free",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "baselineFailedChecks": [],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "t-shaped-living/tv-north#scoped",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "baselineFailedChecks": [],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "t-shaped-living/tv-north#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "baseline-retained",
+   "baselineFailedChecks": [],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "t-shaped-living/tv-north#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "baseline-retained",
+   "baselineFailedChecks": [],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "u-shaped-open-plan/default#free",
+   "expected": "one-valid",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "u-shaped-open-plan/default#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "u-shaped-open-plan/default#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "u-shaped-open-plan/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "u-shaped-open-plan/sofa-south#free",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "u-shaped-open-plan/sofa-south#scoped",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "protectedRegions",
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "u-shaped-open-plan/sofa-south#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "protectedRegions",
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "u-shaped-open-plan/sofa-south#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "protectedRegions",
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "trapezoid-bedroom/default#free",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "trapezoid-bedroom/default#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "trapezoid-bedroom/default#single",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "trapezoid-bedroom/default#frozen",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "trapezoid-bedroom/bed-east#free",
+   "expected": "alternatives",
+   "wb": "alternatives",
+   "baselineFailedChecks": [],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "trapezoid-bedroom/bed-east#scoped",
+   "expected": "alternatives",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "trapezoid-bedroom/bed-east#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "trapezoid-bedroom/bed-east#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "baseline-retained",
+   "baselineFailedChecks": [],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "galley-living-dining/default#free",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "baselineFailedChecks": [],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "galley-living-dining/default#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "galley-living-dining/default#single",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "galley-living-dining/default#frozen",
+   "expected": "baseline-retained",
+   "wb": "baseline-retained",
+   "baselineFailedChecks": [],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "galley-living-dining/tv-east#free",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "baselineFailedChecks": [],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "galley-living-dining/tv-east#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "galley-living-dining/tv-east#single",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "galley-living-dining/tv-east#frozen",
+   "expected": "baseline-retained",
+   "wb": "baseline-retained",
+   "baselineFailedChecks": [],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "two-doors-window-wall/default#free",
+   "expected": "alternatives",
+   "wb": "alternatives",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "two-doors-window-wall/default#scoped",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "protectedRegions",
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "two-doors-window-wall/default#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "two-doors-window-wall/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "two-doors-window-wall/tv-west#free",
+   "expected": "alternatives",
+   "wb": "one-valid",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "two-doors-window-wall/tv-west#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "two-doors-window-wall/tv-west#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "two-doors-window-wall/tv-west#frozen",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "open-living-dining-work/default#free",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "open-living-dining-work/default#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "open-living-dining-work/default#single",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "open-living-dining-work/default#frozen",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "open-living-dining-work/zoned#free",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "open-living-dining-work/zoned#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "open-living-dining-work/zoned#single",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "open-living-dining-work/zoned#frozen",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "compact-studio/default#free",
+   "expected": "no-satisfactory-alternative",
+   "wb": "alternatives",
+   "baselineFailedChecks": [],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "compact-studio/default#scoped",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "protectedRegions",
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "protectedRegions",
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "compact-studio/default#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "protectedRegions",
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "compact-studio/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "baseline-retained",
+   "baselineFailedChecks": [],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "protectedRegions",
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "compact-studio/desk-window#free",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "compact-studio/desk-window#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "compact-studio/desk-window#single",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "compact-studio/desk-window#frozen",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "chamfered-living/default#free",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "chamfered-living/default#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "chamfered-living/default#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "chamfered-living/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "chamfered-living/tv-east#free",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "chamfered-living/tv-east#scoped",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "chamfered-living/tv-east#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "chamfered-living/tv-east#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/default#free",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/default#scoped",
+   "expected": "baseline-retained",
+   "wb": "alternatives",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/default#single",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/default#frozen",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/desk-window#free",
+   "expected": "baseline-retained",
+   "wb": "one-valid",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/desk-window#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "protectedRegions",
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/desk-window#single",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "protectedRegions",
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "l-shaped-bedroom-study/desk-window#frozen",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "protectedRegions",
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "wide-shallow-media-wall/default#free",
+   "expected": "alternatives",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "wide-shallow-media-wall/default#scoped",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "wide-shallow-media-wall/default#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "wide-shallow-media-wall/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "wide-shallow-media-wall/tv-west#free",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "wide-shallow-media-wall/tv-west#scoped",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "wide-shallow-media-wall/tv-west#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "wide-shallow-media-wall/tv-west#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "narrow-bedroom/default#free",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "narrow-bedroom/default#scoped",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "protectedRegions",
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "narrow-bedroom/default#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "protectedRegions",
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "narrow-bedroom/default#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": false,
+   "baselineOracleFailed": [
+    "protectedRegions",
+    "circulation"
+   ]
+  },
+  {
+   "fixture": "narrow-bedroom/bed-south#free",
+   "expected": "one-valid",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "narrow-bedroom/bed-south#scoped",
+   "expected": "baseline-retained",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "narrow-bedroom/bed-south#single",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  },
+  {
+   "fixture": "narrow-bedroom/bed-south#frozen",
+   "expected": "no-satisfactory-alternative",
+   "wb": "no-satisfactory-alternative",
+   "baselineFailedChecks": [
+    "circulation"
+   ],
+   "baselineOracleEligible": true,
+   "baselineOracleFailed": []
+  }
+ ]
+}

@@ -170,6 +170,26 @@ describe('the vendor projection of a run (D10, plan rules 12, 19, 21)', () => {
     expect(vendorReasonOf('AI_REFUSAL')).toBe('COULD_NOT_BUILD');
     expect(vendorReasonOf(null)).toBeNull();
   });
+
+  it('OC-27: failureClass CONFIGURATION only on a test stack, only for a configuration code of a run that is not working; the reason is unchanged', () => {
+    const failed = run({ status: 'FAILED', failureCode: 'AI_PROVIDER_AUTH', finishedAt: new Date('2026-12-17T10:45:29Z') });
+    // Off (the default, and every live stack): the view is what it was, with no such key at all.
+    const live = vendorRunOf(PRODUCT, failed, [], []);
+    expect(live).not.toHaveProperty('failureClass');
+    expect(live.reason).toBe('SERVICE_UNAVAILABLE');
+    expect(vendorRunOf(PRODUCT, failed, [], [], { corrections: [], answered: [], testStackReasons: false })).not.toHaveProperty('failureClass');
+    // On: the class beside the unchanged reason.
+    const test = vendorRunOf(PRODUCT, failed, [], [], { corrections: [], answered: [], testStackReasons: true });
+    expect(test).toMatchObject({ reason: 'SERVICE_UNAVAILABLE', failureClass: 'CONFIGURATION' });
+    for (const code of ['AI_NOT_CONFIGURED', 'AI_MODEL_UNPRICED']) {
+      expect(vendorRunOf(PRODUCT, run({ status: 'FAILED', failureCode: code }), [], [], { corrections: [], answered: [], testStackReasons: true }).failureClass).toBe('CONFIGURATION');
+    }
+    // Not for any other code, nor for a working run whose code is the reason of its last wait.
+    for (const code of ['DRAFT_UNUSABLE', 'AI_UNAVAILABLE', 'BLENDER_UNAVAILABLE', 'SCULPT_UNAVAILABLE', 'AI_REQUEST_INVALID', 'AI_PROVIDER_REQUEST']) {
+      expect(vendorRunOf(PRODUCT, run({ status: 'FAILED', failureCode: code }), [], [], { corrections: [], answered: [], testStackReasons: true })).not.toHaveProperty('failureClass');
+    }
+    expect(vendorRunOf(PRODUCT, run({ status: 'RUNNING', failureCode: 'AI_PROVIDER_AUTH' }), [], [], { corrections: [], answered: [], testStackReasons: true })).not.toHaveProperty('failureClass');
+  });
 });
 
 describe('the band comes from the checks alone (rule 12, D5)', () => {

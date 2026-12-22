@@ -1,40 +1,34 @@
 {
   "id": "vendor",
-  "durationSec": 50,
+  "durationSec": 42,
   "voiceover": "vsl/vendor.tr.mp3",
   "scenes": [
     {
       "id": "s1",
       "start": 0,
-      "end": 6,
+      "end": 3,
       "visual": {
-        "kind": "placeholder",
-        "label": "Yaşam tarzı: showroom'da satıcı",
+        "kind": "screen",
+        "ref": "vendor-catalog",
+        "shot": "V1",
+        "label": "Ekran kaydı: katalogda koltuk, 3B görünüm",
         "move": "push-in"
       },
-      "caption": "Ürünlerin iyi. Ama onları sadece mağazana gelenler görüyor.",
-      "vo": "Ürünlerin iyi. Ama onları sadece mağazana gelenler görüyor."
+      "caption": "Müşteriniz ürününüzü mağazada görüyor.",
+      "vo": "Müşteriniz ürününüzü mağazada görüyor."
     },
     {
       "id": "s2",
-      "start": 6,
-      "end": 11,
-      "visual": { "kind": "shot", "ref": "V1", "move": "push-in" },
-      "caption": "Renoda'da ürünün, müşterinin kendi odasında, gerçek ölçüsüyle görünür.",
-      "vo": "Renoda'da ürünün, müşterinin kendi odasında, gerçek ölçüsüyle görünür."
+      "start": 3,
+      "end": 7,
+      "visual": { "kind": "shot", "ref": "V2", "move": "pull-out" },
+      "caption": "Peki evine sığar mı, salonunda nasıl durur?",
+      "vo": "Peki evine sığar mı, salonunda nasıl durur?"
     },
     {
       "id": "s3",
-      "start": 11,
-      "end": 16,
-      "visual": { "kind": "shot", "ref": "V2", "move": "pull-out" },
-      "caption": "Renoda'da ürünün, müşterinin kendi odasında, gerçek ölçüsüyle görünür.",
-      "vo": ""
-    },
-    {
-      "id": "s4",
-      "start": 16,
-      "end": 22,
+      "start": 7,
+      "end": 12,
       "visual": {
         "kind": "screen",
         "ref": "vendor-add-product",
@@ -42,44 +36,62 @@
         "label": "Ekran kaydı: satıcı paneli, ürün ekleme",
         "move": "pan-right"
       },
-      "caption": "Ürününü ekle, telefonla etrafında dönerek 3B tara.",
-      "vo": "Ürününü ekle, telefonla etrafında dönerek 3B tara."
+      "caption": "Renoda'da ürününüzü panele eklersiniz.",
+      "vo": "Renoda'da ürününüzü panele eklersiniz."
+    },
+    {
+      "id": "s4",
+      "start": 12,
+      "end": 18,
+      "visual": { "kind": "shot", "ref": "V4", "move": "push-in" },
+      "caption": "Ürününüzün 3B modelini Renoda hazırlar.",
+      "vo": "Ürününüzün 3B modelini Renoda hazırlar."
     },
     {
       "id": "s5",
-      "start": 22,
-      "end": 28,
+      "start": 18,
+      "end": 24,
       "visual": {
-        "kind": "screen",
-        "ref": "vendor-scan",
-        "shot": "V4",
-        "label": "Ürünün etrafında dönerek 3B tarama",
+        "kind": "placeholder",
+        "label": "Ekran kaydı: ölçüyle oda çizme",
         "move": "push-in"
       },
-      "caption": "Ürününü ekle, telefonla etrafında dönerek 3B tara.",
-      "vo": ""
+      "caption": "Müşteriniz odasını ölçüleriyle çizer.",
+      "vo": "Müşteriniz odasını ölçüleriyle çizer."
     },
     {
       "id": "s6",
-      "start": 28,
-      "end": 40,
+      "start": 24,
+      "end": 31,
       "visual": {
         "kind": "screen",
-        "ref": "vendor-inbox",
+        "ref": "vendor-place",
         "shot": "V5",
-        "label": "Ekran kaydı: tasarım ekli müşteri mesajı",
+        "label": "Ekran kaydı: koltuğu salona yerleştirme",
         "move": "push-in"
       },
-      "caption": "Müşteri ürününü odasına yerleştirir ve tasarımıyla birlikte sana yazar.",
-      "vo": "Müşteri ürününü odasına yerleştirir ve tasarımıyla birlikte sana yazar."
+      "caption": "Ürününüzü odasına yerleştirir, sığmazsa uyarıyı görür.",
+      "vo": "Ürününüzü odasına yerleştirir, sığmazsa uyarıyı görür."
     },
     {
       "id": "s7",
-      "start": 40,
-      "end": 50,
+      "start": 31,
+      "end": 37,
+      "visual": {
+        "kind": "placeholder",
+        "label": "Ekran kaydı: Plan görünümü ve odada gezinti",
+        "move": "pan-left"
+      },
+      "caption": "Plan görünümünde üstten bakar, bilgisayardan odanın içinde gezer.",
+      "vo": "Plan görünümünde üstten bakar, bilgisayardan odanın içinde gezer."
+    },
+    {
+      "id": "s8",
+      "start": 37,
+      "end": 42,
       "visual": { "kind": "title", "ref": "end" },
-      "caption": "Kataloğunu konuşalım.",
-      "vo": "Kataloğunu konuşalım."
+      "caption": "Kataloğunuzu konuşalım.",
+      "vo": "Kataloğunuzu konuşalım."
     }
   ]
 }

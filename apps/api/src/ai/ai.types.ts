@@ -267,6 +267,8 @@ export interface AiChatRequest {
   onToolUse?: () => void;
   outputSchema?: Record<string, unknown>;
   maxCostMicroUsd?: bigint;
+  /** Called immediately before each provider request. A caller may refuse the request by throwing. */
+  beforeProviderRequest?: (kind: 'count' | 'generation') => void;
 }
 
 export interface AiChatResult {
@@ -291,15 +293,25 @@ export type AiConverseFeature = (typeof AI_CONVERSE_FEATURES)[number];
  * decision 2026-12-13: Sonnet for a simple product, Opus for a curved one). Without a name the call runs on the
  * feature's setting (`AI_CAPTURE_BUILD_MODEL`). Haiku is not here: it is the classifier's, through `generate`.
  */
-export const AI_CONVERSE_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5'] as const;
+export const AI_CONVERSE_MODELS = ['claude-opus-5-6', 'claude-sonnet-5-6'] as const;
 export type AiConverseModel = (typeof AI_CONVERSE_MODELS)[number];
 
 /** The limits of one `converse` request (spec §5.2). `generate` keeps its own, smaller ones. */
 export const AI_CONVERSE_LIMITS = {
-  /** Largest `maxTokens`. With `maxPromptTokens` this is the worst case a call reserves: 0.82 USD on Opus. */
-  maxTokens: 16_000,
+  /**
+   * Largest `maxTokens`. With `maxPromptTokens` this is the worst case a call may reserve: 0.90 USD on Opus. A call reserves
+   * for its own `maxTokens`: 16 000 (0.82 USD) for every tier row, 20 000 only for a COMPLEX round with OC-27 D1 on
+   * (`AGENT_COMPLEX_LONG_CALL`). Was 16 000 before D1.
+   */
+  maxTokens: 20_000,
   /** The counted prompt above which a call is refused (AI_INPUT_TOO_LARGE); the runner prunes old images well before. */
   maxPromptTokens: 100_000,
+  /**
+   * OC-29 A1: the largest `AiConverseRequest.maxPromptTokens` a call may ask for instead (the DETAILED `sc-4c` agent, which
+   * never prunes its history). The models' context is 1M tokens; this bound is the look-ahead's: a call reserves its prompt
+   * as a cache write, 200 000 on Opus with 20 000 output is 1.40 USD, under the DETAILED start and revision reserves.
+   */
+  maxPromptTokensCeiling: 200_000,
   maxMessages: 120,
   /** Blocks of one message, and the text or image blocks inside one tool result. */
   maxBlocks: 96,
@@ -310,8 +322,17 @@ export const AI_CONVERSE_LIMITS = {
   maxMessageBreakpoints: 2,
   /** OC-21b: five since `sc-3` (zoom, build, check, finish and, in a first round, measure). */
   maxTools: 5,
-  /** The tool definitions as JSON, in bytes. */
-  maxToolsJsonBytes: 8192,
+  /**
+   * The tool definitions as JSON, in bytes. OC-27 §4.2a correction 5: 12 288 since `sc-4a`, whose first-round tools (finish
+   * with its colour regions) are 8 224 bytes; `sc-3`'s are 7 503. Was 8 192. OC-27 D (§5.0h): 13 312 since `sc-4e`, whose largest
+   * first-round tools (measure with joints and marks, lean) are 13 017 bytes since §5.0i's trim (13 124 before); `sc-4d`'s largest are 12 287. Was 12 288.
+   */
+  maxToolsJsonBytes: 13_312,
+  /**
+   * One tool's description, in characters (as zod counts a string's length). OC-27 §5.0i: named here so the photo-model tests
+   * hold every version's tools to the same number the envelope enforces (sc-4e's measure was 4 095 and could not start a round).
+   */
+  maxToolDescriptionChars: 4000,
   /** The request as JSON with every image's `data` emptied, in bytes: scripts travel inside `tool_use` inputs. */
   maxRequestJsonBytes: 2 * 1_048_576,
 } as const;
@@ -383,6 +404,23 @@ export interface AiConverseRequest {
   model?: AiConverseModel;
   /** The TTL of every breakpoint of the call; left out, `5m`. See `AI_CONVERSE_CACHE_TTLS`: `1h` is refused until it is priced. */
   cacheTtl?: AiConverseCacheTtl;
+  /**
+   * OC-29 A1: the counted prompt above which this call is refused (AI_INPUT_TOO_LARGE), at most
+   * `AI_CONVERSE_LIMITS.maxPromptTokensCeiling`; left out, `AI_CONVERSE_LIMITS.maxPromptTokens`. A caller's look-ahead
+   * prices the same number (`captureCeilings`'s `promptTokens`).
+   */
+  maxPromptTokens?: number;
+  /**
+   * OC-29 F: `none` sends `tool_choice: {type: "none"}` (the model answers without a tool; the tools stay in the request, so the
+   * tools and system caches hold and the messages cache is written again). Left out, no `tool_choice` is sent.
+   */
+  toolChoice?: 'none';
+  /**
+   * OC-31: the provider drops the thinking blocks whose earlier turns have changed instead of refusing the request
+   * (`thinking.block_binding.prefix_mismatch_behavior: "drop_block"`, beta). Only for a conversation known to hold such a change,
+   * and then on every later request of it; left out, a change is refused (`AiPrefixMismatchError`) and so stays visible.
+   */
+  dropBoundThinking?: true;
 }
 
 export interface AiConverseResult {

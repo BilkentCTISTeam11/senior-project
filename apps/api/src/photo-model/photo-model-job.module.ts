@@ -8,6 +8,7 @@ import { AdminAssetPhotoModelController } from './admin-asset-photo-model.contro
 import { AdminPhotoModelController } from './admin-photo-model.controller';
 import { PHOTO_MODEL_BUILDER, ThreadedPhotoModelBuilder } from './photo-model-builder';
 import { VendorPhotoModelController } from './photo-model.controller';
+import { MaterialLibraryService } from './material-library.service';
 import { PhotoModelAcceptSweep } from './accept.sweep';
 import { PhotoModelAcceptService } from './photo-model-accept.service';
 import { PhotoModelModule } from './photo-model.module';
@@ -41,6 +42,8 @@ import { PhotoModelPurgeSweep } from './photo-model.sweep';
     { provide: PHOTO_MODEL_JOBS, useExisting: PhotoModelJobQueue },
     PhotoModelSculptJobQueue,
     { provide: PHOTO_MODEL_SCULPT_JOBS, useExisting: PhotoModelSculptJobQueue },
+    // OC-30 step 2: the material library, read by DETAILED rounds with material selection.
+    MaterialLibraryService,
     ThreadedPhotoModelBuilder,
     { provide: PHOTO_MODEL_BUILDER, useExisting: ThreadedPhotoModelBuilder },
   ],

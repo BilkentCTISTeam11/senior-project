@@ -526,11 +526,15 @@ describe('CandidateQueryService.pinnedFor', () => {
       'NOT_AVAILABLE', 'UNSUPPORTED_KIND', 'UNSUPPORTED_KIND', 'UNSUPPORTED_KIND', 'NO_USABLE_ASSET', 'NO_FIT', 'ok', 'NOT_AVAILABLE',
     ]);
   });
-  it('deduplicates ids and answers an empty list without a query', async () => {
+  it('looks a repeated id up once and answers once per requested entry (a repeat is a quantity); an empty list needs no query', async () => {
     const h = harness({ pages: [], rows: [objectRow('a')] });
     expect(await h.service.pinnedFor([], room)).toEqual([]);
     expect(h.editorBatch).not.toHaveBeenCalled();
-    expect(await h.service.pinnedFor(['a', 'a'], room)).toHaveLength(1);
+    const four = await h.service.pinnedFor(['a', 'a', 'a', 'a'], room);
+    expect(four).toHaveLength(4);
+    expect(four.every((entry) => 'candidate' in entry && entry.id === 'a')).toBe(true);
+    expect(h.editorBatch).toHaveBeenCalledTimes(1);
+    expect((await h.service.pinnedFor(['a', 'gone', 'a'], room)).map((entry) => entry.id)).toEqual(['a', 'gone', 'a']);
   });
 });
 

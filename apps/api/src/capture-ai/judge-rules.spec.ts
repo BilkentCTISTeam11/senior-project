@@ -143,7 +143,7 @@ describe('OC-08 daily caps', () => {
 
 describe('OC-08 inputs hash', () => {
   const input = {
-    model: 'claude-opus-5-5', evidenceId: 'ev', frameSha256: ['a'.repeat(64), 'b'.repeat(64)], renderSha256: ['c'.repeat(64)],
+    model: 'claude-opus-5-6', evidenceId: 'ev', frameSha256: ['a'.repeat(64), 'b'.repeat(64)], renderSha256: ['c'.repeat(64)],
     sizeMm: [1290, 510, 1910] as const, name: 'Gardırop', categoryId: 'cat',
   };
   it('is stable for the same inputs (a known value) and a sha256', () => {
@@ -157,7 +157,7 @@ describe('OC-08 inputs hash', () => {
     expect(judgeInputsHash({ ...input, scan: { backPanel: false, closedSide: null } })).toBe(first);
   });
   it.each([
-    ['model', { model: 'claude-opus-5-6' }], ['evidence', { evidenceId: 'ev2' }], ['frame order', { frameSha256: ['b'.repeat(64), 'a'.repeat(64)] }],
+    ['model', { model: 'claude-opus-5-5' }], ['evidence', { evidenceId: 'ev2' }], ['frame order', { frameSha256: ['b'.repeat(64), 'a'.repeat(64)] }],
     ['a frame', { frameSha256: ['a'.repeat(64)] }], ['a render', { renderSha256: ['d'.repeat(64)] }], ['the size', { sizeMm: [1290, 1910, 510] as const }],
     ['the name', { name: 'Dolap' }], ['the category', { categoryId: 'cat2' }],
     ['the back panel', { scan: { backPanel: true, closedSide: null } }],

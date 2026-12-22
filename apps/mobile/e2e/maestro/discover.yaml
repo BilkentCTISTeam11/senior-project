@@ -1,5 +1,5 @@
 # Run against a dev client with Metro and the seeded API available.
-appId: com.keyif.app
+appId: com.renoda.app
 ---
 - launchApp:
     stopApp: true

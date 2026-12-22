@@ -6,6 +6,7 @@ import { judgeBandLimitsOf, type JudgeBandLimits } from '../capture-ai/judge-ban
 import type { RefineSettings } from '../capture-ai/refine-plan';
 import type { ReviewGateSettings } from '../capture-ai/review-gate';
 import { type Env, photoModelVendorIdsOf, submitTestUserIdsOf } from './env.schema';
+import { detailedPromptVersionOf, type DetailedPromptVersionSetting, finishVersionOf, type FinishVersionSetting } from './photo-model-versions';
 import { type AdminArea, DEFAULT_APP_ADMIN_AREAS, parseAdminAreas } from '../admin/admin-areas';
 import { evidenceProbeUrlBases } from './evidence-storage';
 import { privateBucketCredentials, type PrivateS3Options } from './private-storage.config';
@@ -101,8 +102,32 @@ export class AppConfigService {
     detailedEnabled?: boolean; detailedVendorIds?: readonly string[];
     /** OC-17 part A2: where the forma language reference lies (`PHOTO_MODEL_FORMA_SPEC_PATH`); absent: DETAILED is offered to nobody. */
     formaSpecPath?: string | null;
+    /** OC-27: test stacks only (`PHOTO_MODEL_TEST_STACK_REASONS`): the vendor's run view names a configuration failure. Absent: off. */
+    testStackReasons?: boolean;
+    /** OC-27 step 1 (`PHOTO_MODEL_FINISH_VERSION`): the finish version a DETAILED first round is recorded with. Absent: `f1`. */
+    finishVersion?: FinishVersionSetting;
+    /** OC-27 D1 (`PHOTO_MODEL_COMPLEX_LONG_CALLS`): a COMPLEX round's calls may write 20 000 tokens in 300 s. Absent: off. */
+    complexLongCalls?: boolean;
+    /** OC-29 D and E (`PHOTO_MODEL_COST_MODE`): the cost rules a DETAILED `sc-4c` round is recorded with. Absent: `standard`. */
+    costMode?: 'standard' | 'lean';
+    /** OC-30 step 0 (`PHOTO_MODEL_MARKS_GATE`): an `sc-4f` round refuses its first build once without a front camera. Absent: off. */
+    marksGate?: boolean;
+    /** OC-30 step 2 (`MATERIAL_LIBRARY_VERSION`): the library release of new rounds with material selection (`sc-4h`, `sc-5e`). */
+    libraryVersion?: string;
+    /** OC-30 step 0 (`PHOTO_MODEL_DETAILED_ROUNDS_PER_VENDOR`): a vendor's DETAILED rounds in their agent steps at once; 0 or absent: no limit. */
+    detailedRoundsPerVendor?: number;
+    /** OC-27 §4.2a (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`): the prompt version a new DETAILED run is enrolled with. Absent: `sc-4f`. */
+    detailedPromptVersion?: DetailedPromptVersionSetting;
   } {
     return {
+      finishVersion: finishVersionOf(this.get('PHOTO_MODEL_FINISH_VERSION')),
+      detailedPromptVersion: detailedPromptVersionOf(this.get('PHOTO_MODEL_DETAILED_PROMPT_VERSION')),
+      complexLongCalls: this.get('PHOTO_MODEL_COMPLEX_LONG_CALLS') === true,
+      marksGate: this.get('PHOTO_MODEL_MARKS_GATE') === true,
+      libraryVersion: this.get('MATERIAL_LIBRARY_VERSION') ?? 'v1',
+      detailedRoundsPerVendor: this.get('PHOTO_MODEL_DETAILED_ROUNDS_PER_VENDOR') ?? 0,
+      costMode: this.get('PHOTO_MODEL_COST_MODE') === 'lean' ? 'lean' : 'standard',
+      testStackReasons: this.get('PHOTO_MODEL_TEST_STACK_REASONS') === true,
       formaSpecPath: this.get('PHOTO_MODEL_FORMA_SPEC_PATH') ?? null,
       // OC-17 (spec §4): DETAILED is off by default and open to nobody until both are set.
       detailedEnabled: this.get('PHOTO_MODEL_DETAILED_ENABLED') === true,
@@ -120,6 +145,12 @@ export class AppConfigService {
   /** OC-08 08b-1: whether the capture judge's runner may enrol and claim (`CAPTURE_JUDGE_ENABLED`, default false). */
   get captureJudgeEnabled(): boolean {
     return this.get('CAPTURE_JUDGE_ENABLED');
+  }
+
+  /** OC-30 step 6: the product-mask service, or null when this deployment has none. */
+  get perception(): { url: string; key: string } | null {
+    const url = this.get('PERCEPTION_URL'), key = this.get('PERCEPTION_KEY');
+    return url && key ? { url, key } : null;
   }
 
   /** OC-08c: whether the pre-check route may call the model (`CAPTURE_PRECHECK_ENABLED`, default false). */
@@ -195,6 +226,11 @@ export class AppConfigService {
   /** The AI layout solver pool: `AI_SOLVER_WORKERS` (default max(1, min(2, CPUs - 1)); 0 = inline) and the per-solve timeout. */
   get aiSolver(): { workers: number; timeoutMs: number } {
     return { workers: this.get('AI_SOLVER_WORKERS') ?? defaultSolverWorkers(), timeoutMs: this.get('AI_SOLVER_TIMEOUT_MS') };
+  }
+
+  /** S4.5 Phase B: true only when AI_DESIGN_ALTERNATIVES_DEV=on (dev/test; `validateEnv` rejects it in production, and it is ignored here as a second line). */
+  get aiDesignAlternativesDev(): boolean {
+    return this.get('AI_DESIGN_ALTERNATIVES_DEV') === 'on' && !this.isProduction;
   }
 
   /** AI-19 F: the dev/phone layout-capture directory (validated by `validateEnv`), or null when off. */

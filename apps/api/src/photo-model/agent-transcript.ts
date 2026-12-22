@@ -17,13 +17,24 @@ import { PHOTO_MODEL_PREVIEW_VIEWS, PHOTO_MODEL_RUN_ID, type PhotoModelPreviewVi
 
 export const TRANSCRIPT_VERSION = 1;
 /** The word a transcript object takes in place of a tool-use id when it follows none (spec §3: "A2 chooses it"). */
-export const TRANSCRIPT_WORDS = { start: 'start', continue: 'continue', cutOff: 'cutoff', prune: 'prune' } as const;
+/**
+ * OC-29 E (lean): `handoff` names the build phase's first transcript, and the Opus conversation written again when it is undone.
+ * OC-30 step 6 (`sc-5f`): `crops` names the first message written once more with the product crops, before anything was sent.
+ * OC-29 decision 2 (lean): `rereview` names the first transcript of an Opus review after a Sonnet one.
+ */
+export const TRANSCRIPT_WORDS = { start: 'start', continue: 'continue', cutOff: 'cutoff', prune: 'prune', handoff: 'handoff', rereview: 'rereview', crops: 'crops' } as const;
 
 export type ImageRef =
   | { kind: 'photo'; i: number }
   | { kind: 'zoom'; photo: number; x0: number; y0: number; x1: number; y1: number; sha: string }
   /** `round`: part A5, a preview of the base version's build, made in an earlier round of the run (absent: this round's). */
-  | { kind: 'preview'; build: number; wait: string; tries: number; view: PhotoModelPreviewView; round?: string };
+  | { kind: 'preview'; build: number; wait: string; tries: number; view: PhotoModelPreviewView; round?: string }
+  /**
+   * OC-27 D (§5.0h, `sc-4e`): a build's outline over photo `photo`, re-drawn on every resolve from the stored photo, the build's
+   * `out.glb` and the camera it carries ([yaw, pitch, roll in degrees, focal in image units, x, y, z mm]): never stored (it is
+   * photo-derived); a different sha is a cache miss and a changed prefix (OC-31, the loop's `dropThinking`), as for a zoom.
+   */
+  | { kind: 'overlay'; build: number; wait: string; tries: number; photo: number; cam: number[]; sha: string };
 
 export type StoredResultPart = { type: 'text'; text: string } | { type: 'image'; ref: ImageRef };
 export type StoredUserBlock =
@@ -59,6 +70,10 @@ function isImageRef(value: unknown): value is ImageRef {
   if (value.kind === 'preview') {
     return int(value.build, 1, 64) && typeof value.wait === 'string' && /^[0-9a-z]{1,16}$/.test(value.wait) && int(value.tries, 1, 2)
       && (PHOTO_MODEL_PREVIEW_VIEWS as readonly unknown[]).includes(value.view) && (value.round === undefined || (typeof value.round === 'string' && PHOTO_MODEL_RUN_ID.test(value.round)));
+  }
+  if (value.kind === 'overlay') {
+    return int(value.build, 1, 64) && typeof value.wait === 'string' && /^[0-9a-z]{1,16}$/.test(value.wait) && int(value.tries, 1, 2) && int(value.photo, 0, 63)
+      && Array.isArray(value.cam) && value.cam.length === 7 && value.cam.every((n) => typeof n === 'number' && Number.isFinite(n)) && typeof value.sha === 'string' && /^[0-9a-f]{64}$/.test(value.sha);
   }
   return false;
 }
@@ -149,7 +164,8 @@ export function imageCount(messages: readonly StoredMessage[]): number {
 
 const removedText = (ref: ImageRef): string => (ref.kind === 'preview'
   ? `[preview ${ref.view} of build ${ref.build} removed to save space; build again to see it]`
-  : ref.kind === 'zoom' ? `[zoom of photo ${ref.photo}, x ${ref.x0}..${ref.x1}, y ${ref.y0}..${ref.y1} removed to save space; zoom again if needed]` : '[image removed]');
+  : ref.kind === 'zoom' ? `[zoom of photo ${ref.photo}, x ${ref.x0}..${ref.x1}, y ${ref.y0}..${ref.y1} removed to save space; zoom again if needed]`
+    : ref.kind === 'overlay' ? `[outline of build ${ref.build} over photo ${ref.photo} not shown here]` : '[image removed]');
 
 /**
  * Spec §5.2 "Pruning": the conversation with the images of its OLDEST tool results replaced by a line of text, `remove` of
@@ -176,6 +192,37 @@ export function pruneImages(messages: readonly StoredMessage[], remove: number):
     return removed === before ? message : { role: 'user', content };
   });
   return { messages: out, removed };
+}
+
+/**
+ * Not called (OC-27 `sc-4b` review of step 2): it edits earlier assistant turns, against this module's rule, and an edit of an
+ * earlier turn invalidates every later thinking block (the provider's history check: HTTP 400 where it is enforced). Kept,
+ * with its unit test, should a later version stub sources in a way the provider allows.
+ *
+ * OC-27 `sc-4b` (architect review, the prompt ceiling): the conversation with the code of superseded builds replaced by a
+ * short stub. `stubs` maps a `build` tool use's id to its stub (the loop gives one only for a build whose source is stored
+ * under the round's `b<k>/` and that a later build replaced). Its language, its responses and every other block stay as
+ * they are; the newest message is never touched; a message nothing was taken from is the stored object itself. Returns how
+ * many sources went and how many characters of code they held.
+ */
+export function pruneBuildSources(messages: readonly StoredMessage[], stubs: ReadonlyMap<string, string>): { messages: StoredMessage[]; removed: number; chars: number } {
+  let removed = 0;
+  let chars = 0;
+  const out = messages.map((message, index): StoredMessage => {
+    if (message.role !== 'assistant' || index === messages.length - 1) return message;
+    let changed = false;
+    const content = message.content.map((block) => {
+      const stub = block.type === 'tool_use' && block.name === 'build' && typeof block.id === 'string' ? stubs.get(block.id) : undefined;
+      const input = block.input as Record<string, unknown> | undefined;
+      if (stub === undefined || !input || typeof input.code !== 'string' || input.code === stub) return block;
+      changed = true;
+      removed += 1;
+      chars += input.code.length - stub.length;
+      return { ...block, input: { ...input, code: stub } };
+    });
+    return changed ? { role: 'assistant', content } : message;
+  });
+  return { messages: out, removed, chars: Math.max(0, chars) };
 }
 
 // ----------------------------------------------------------------------------------------------------------- resolving

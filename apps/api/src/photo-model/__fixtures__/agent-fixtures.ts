@@ -58,8 +58,10 @@ export function testGlb(box: TestBox = {}): Buffer {
 const STEP = { exit: 0, killed: null, ms: 5 };
 
 /** A report as the worker writes it for `job`: BUILT with the box's parts, or a failed build with `message`. */
-export function testReport(job: Pick<PhotoModelSculptJob, 'build' | 'wait' | 'tries' | 'language'>, outcome: { box?: TestBox; glbBytes?: number } | { failed: 'PYTHON_FAILED' | 'EVAL_FAILED' | 'STRICT_FAILED' | 'TOO_SLOW'; message: string }): PhotoModelSculptReport {
-  const base = { v: 1 as const, build: job.build, wait: job.wait, tries: job.tries, language: job.language, steps: { ...(job.language === 'python' ? { python: STEP } : {}), eval: STEP }, ms: 40 };
+export function testReport(job: Pick<PhotoModelSculptJob, 'build' | 'wait' | 'tries' | 'language'> & Partial<Pick<PhotoModelSculptJob, 'prelude'>>, outcome: { box?: TestBox; glbBytes?: number } | { failed: 'PYTHON_FAILED' | 'EVAL_FAILED' | 'STRICT_FAILED' | 'TOO_SLOW'; message: string }): PhotoModelSculptReport {
+  // OC-27 §5.0c B: as the worker writes it, the prelude a Python build of a payload that named one ran with.
+  const base = { v: 1 as const, build: job.build, wait: job.wait, tries: job.tries, language: job.language, steps: { ...(job.language === 'python' ? { python: STEP } : {}), eval: STEP }, ms: 40,
+    ...(job.prelude && job.language === 'python' ? { prelude: job.prelude } : {}) };
   if ('failed' in outcome) {
     return photoModelSculptReportSchema.parse({
       ...base, status: outcome.failed, message: outcome.message, parts: [], materials: [], tris: 0, bounds: null, union: 'NONE', merged: [], findings: [], notes: [], previews: [],
@@ -90,14 +92,14 @@ export function testReport(job: Pick<PhotoModelSculptJob, 'build' | 'wait' | 'tr
  */
 export async function runSculptJob(
   t: { store: MemoryRunStore; storage: FakeStorage }, job: PhotoModelSculptJob,
-  outcome: { box?: TestBox; glb?: Buffer } | { failed: 'PYTHON_FAILED' | 'EVAL_FAILED' | 'STRICT_FAILED' | 'TOO_SLOW'; message: string } | { unavailable: true } = {},
+  outcome: { box?: TestBox; glb?: Buffer; script?: string } | { failed: 'PYTHON_FAILED' | 'EVAL_FAILED' | 'STRICT_FAILED' | 'TOO_SLOW'; message: string } | { unavailable: true } = {},
 ): Promise<boolean> {
   if ('unavailable' in outcome) return t.store.sculptResult({ waitMs: job.waitMs, tries: job.tries, failureCode: 'SCULPT_UNAVAILABLE' });
   const attempt = { build: job.build, wait: job.wait, tries: job.tries };
   const put = (file: Parameters<typeof photoModelSculptOutputKey>[3], body: Buffer): void => {
     t.storage.agentObjects.set(photoModelSculptOutputKey(job.runId, job.roundId, attempt, file), body);
   };
-  put('script.forma', Buffer.from(`units("mm")\n# build ${job.build}\n`, 'utf8'));
+  put('script.forma', Buffer.from(('script' in outcome && outcome.script) || `units("mm")\n# build ${job.build}\n`, 'utf8'));
   if (!('failed' in outcome)) {
     // Part A4: a test may hand a real GLB (with buffers), so FINISH can texture it.
     const glb = outcome.glb ?? testGlb(outcome.box);

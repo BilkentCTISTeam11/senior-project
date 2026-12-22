@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { testGlb } from './__fixtures__/agent-fixtures';
 import { boxesGlb, type GlbBox } from './__fixtures__/oc21-glb';
-import { AGENT_GATE_MAX_REFUSALS, AGENT_GATE_TOTAL_REFUSALS, gateStateOf, parseMeasureInput, symmetricOf, tableSymmetricParts } from './agent-gates';
+import { acceptedObligations, AGENT_GATE_MAX_REFUSALS, AGENT_GATE_TOTAL_REFUSALS, gateStateOf, parseMeasureInput, seedTableText, symmetricOf, tableSymmetricParts, tableText } from './agent-gates';
 import { agentSystemPrompt, agentTools, GATE_TEXT, revisionOpeningTexts } from './agent-prompts';
 import { partSymmetry, symmetryDeltas } from './agent-symmetry';
 import { glbPartMeshes } from './agent-thickness';
@@ -85,6 +85,24 @@ describe('OC-22: a symmetric profile in the measurement table', () => {
     expect(tableSymmetricParts(gateStateOf({ table: { ...accepted.table, profiles: [{ edge: 'apron_bottom', points: 9, photos: [0, 1] }] } }).table)).toEqual([]);
   });
 
+  it('OC-29 E (architect review B): the build phase\'s seed carries the whole accepted table: rows, scales, profiles with their points, and the acceptance\'s obligations', () => {
+    const accepted = parseMeasureInput({ ...base, profiles: [{ edge: 'apron_bottom', length_mm: 640, photos: [0, 1], points: half, symmetric: true, part: 'apron', z_mm: 560 }] }, { ...ctx, shape: true });
+    expect(accepted.table).not.toBeNull();
+    const table = accepted.table!;
+    const obligations = 'Mirror-symmetric (one half measured; mirror it in Python, every build is checked): apron. Tapered (build its sides sloped from its top to its bottom width; every build is checked): pedestal outward.';
+    // The acceptance says them as before (byte for byte), from the one helper the seed uses.
+    expect(acceptedObligations(table)).toBe(` ${obligations}`);
+    expect(accepted.text).toContain(`Build to them; every build is compared with this table. ${obligations}`);
+    const text = seedTableText(table);
+    expect(text.startsWith(tableText(table))).toBe(true);
+    expect(text).toContain('Scales:\n- photo 0: W over 640 px, 1 mm per px\n- photo 1: W over 640 px, 1 mm per px');
+    expect(text).toContain('Profiles:\n- apron_bottom (part apron), mirror-symmetric: the points trace one half, from the edge\'s end (along 0) to its centre, traced at z 560 mm; photos 0, 1; '
+      + 'points [along_mm, depth_mm]: [0, 0] [40, 20] [80, 0] [120, 20] [160, 0] [200, 20] [240, 0] [280, 20] [320, 0]');
+    expect(text.endsWith(obligations)).toBe(true);
+    // A table stored without points (before sc-4c) says how many there were.
+    expect(seedTableText({ ...table, profiles: [{ edge: 'apron_bottom', points: 9, photos: [0, 1] }] })).toContain('- apron_bottom; photos 0, 1; 9 points (not kept)');
+  });
+
   it('the same half without symmetric covers too little of the edge; a symmetric one tracing the whole edge, without its part or with an unknown part is refused', () => {
     expect(profile({}).text).toContain('profile apron_bottom: the points cover 320 of its 640 mm; trace at least 80 % of the edge');
     const whole = Array.from({ length: 9 }, (_v, i) => [i * 80, 0]);
@@ -122,12 +140,12 @@ describe('OC-22: a revision sentence that asks for geometric precision runs on O
     expect(precise).toMatchObject({ model: AGENT_ESCALATED_TIER.model, effort: 'high', ...AGENT_REVISE_ESCALATED_CAPS });
     // The reviewer's reserve (0.30) and first call (0.20) leave room for a check until 1.10 USD of the 1.60.
     expect(precise.budgetMicroUsd - precise.finishReserveMicroUsd - precise.reviewStartMicroUsd).toBe(1_100_000n);
-    expect(precise.model).toBe('claude-opus-5-5');
-    expect(reviewerTierOf(precise)).toMatchObject({ model: 'claude-opus-5-5', effort: 'high' });
-    expect(effectiveTier({ tier: 'SIMPLE', revision: { precision: ['regular'] } })).toMatchObject({ model: 'claude-opus-5-5', ...AGENT_REVISE_ESCALATED_CAPS });
+    expect(precise.model).toBe('claude-opus-5-6');
+    expect(reviewerTierOf(precise)).toMatchObject({ model: 'claude-opus-5-6', effort: 'high' });
+    expect(effectiveTier({ tier: 'SIMPLE', revision: { precision: ['regular'] } })).toMatchObject({ model: 'claude-opus-5-6', ...AGENT_REVISE_ESCALATED_CAPS });
     expect(effectiveTier({ tier: 'MODERATE', revision: {} })).toMatchObject({ model: AGENT_TIERS.MODERATE.model, ...AGENT_REVISE_CAPS });
     // Only closed keys count.
-    expect(effectiveTier({ tier: 'MODERATE', revision: { precision: ['please'] } })!.model).toBe('claude-sonnet-5-5');
+    expect(effectiveTier({ tier: 'MODERATE', revision: { precision: ['please'] } })!.model).toBe('claude-sonnet-5-6');
     expect(precisionWordsOf(['simetrik', 'x', 'simetrik', 3])).toEqual(['simetrik']);
     expect(isPrecisionRevision(undefined)).toBe(false);
   });

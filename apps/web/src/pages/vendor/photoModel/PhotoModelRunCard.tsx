@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
-import { DETAILED_ENGINE_SENTENCES_RELEASED } from '../../../lib/unreadSentences';
+import { BUILD_FAILURE_SENTENCE_RELEASED, CONFIGURATION_REASON_SENTENCE_RELEASED, DETAILED_ENGINE_SENTENCES_RELEASED } from '../../../lib/unreadSentences';
 import { PHOTO_MODEL_HINT_MAX, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, startHintOf } from '../../../vendor/photoModel.api';
 import { ConfirmBox } from './ConfirmBox';
 import { dateText, dateTimeText, type PhotoModelText, usePhotoModelText } from './photoModelText';
@@ -11,8 +11,13 @@ import { dateText, dateTimeText, type PhotoModelText, usePhotoModelText } from '
  * Why a run ended (or its last round failed), as a sentence: the reason's own, else the neutral one. The code itself never
  * reaches the vendor (OC-00 rule 12 as the owner applies it to this page).
  */
-export function runReasonText(text: PhotoModelText, reason: string | null): string | null {
+export function runReasonText(text: PhotoModelText, reason: string | null, failureClass: PhotoModelRun['failureClass'] = null, released = {
+  buildFailure: BUILD_FAILURE_SENTENCE_RELEASED, configuration: CONFIGURATION_REASON_SENTENCE_RELEASED,
+}): string | null {
   if (!reason) return null;
+  // OC-27: a configuration fault, only as the API marks it (test stacks); the page never infers it from the reason.
+  if (failureClass === 'CONFIGURATION' && released.configuration) return text('run.buildFailure.configuration') ?? text(`run.reason.${reason}`) ?? text('run.reason.unknown');
+  if (reason === 'COULD_NOT_BUILD' && released.buildFailure) return text('run.buildFailure.couldNotBuild') ?? text('run.reason.COULD_NOT_BUILD') ?? text('run.reason.unknown');
   return text(`run.reason.${reason}`) ?? text('run.reason.unknown');
 }
 
@@ -38,7 +43,7 @@ export type RunPhotos = 'live' | 'gone' | 'unknown';
 
 function ModelOutcome({ run, photos }: { run: PhotoModelRun; photos: RunPhotos }) {
   const text = usePhotoModelText();
-  const reason = runReasonText(text, run.reason);
+  const reason = runReasonText(text, run.reason, run.failureClass);
   // Only an idle run can be gone on with; an ended one says only what happened.
   const next = run.reason !== 'MODEL_APPROVED' && run.canCancel && photos !== 'unknown' ? text(photos === 'live' ? 'run.modelNext.live' : 'run.modelNext.gone') : null;
   return (
@@ -52,7 +57,7 @@ function ModelOutcome({ run, photos }: { run: PhotoModelRun; photos: RunPhotos }
 function RunStatus({ run, photos }: { run: PhotoModelRun; photos: RunPhotos }) {
   const { i18n } = useTranslation();
   const text = usePhotoModelText();
-  const reason = runReasonText(text, run.reason);
+  const reason = runReasonText(text, run.reason, run.failureClass);
   const outcome = run.reason !== null && MODEL_OUTCOME_REASONS.includes(run.reason);
   switch (run.status) {
     case 'WORKING':

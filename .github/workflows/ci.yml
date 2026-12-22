@@ -329,6 +329,11 @@ jobs:
 
       - name: Export for iOS, Android and web
         # apps/mobile/.env.example holds the public EXPO_PUBLIC_* values the bundler inlines.
+        # Metro's main process peaked at ~1.5 GB heap on main and ~1.8 GB on the AI room design branch (same 4293 modules;
+        # the @keyif/scene-engine dist grew 2.4 -> 3.1 MB), so on ubuntu-latest it hit Node's default ~2 GB limit and died
+        # with "JavaScript heap out of memory". The limit only stops the OOM; the bundle is unchanged.
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: |
           set -a
           . apps/mobile/.env.example

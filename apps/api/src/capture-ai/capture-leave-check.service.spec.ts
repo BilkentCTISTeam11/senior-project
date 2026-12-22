@@ -229,12 +229,9 @@ describe('refusals cost nothing: no frame read, no call', () => {
     expect(setup({ ...v3, releasedKeys: [] }).service.gate()).toBe('CONSENT_TEXT_UNRELEASED');
   });
 
-  it('as shipped (the real legal texts, production, the default policy): the route is unavailable', async () => {
+  it('as shipped (the real legal texts, production, the default policy): the consent text is released since 2026-12-20, so the text gate is open', () => {
     const t = setup({ texts: legalConsentTexts, production: true, latest: DEFAULT_CONSENT_POLICY.latest.OBJECT_CAPTURE });
-    expect(t.service.gate()).toBe('CONSENT_TEXT_UNRELEASED');
-    await expect(t.service.run(request(), NOW)).rejects.toMatchObject({ status: 503, response: { code: 'CAPTURE_LEAVE_CHECK_UNAVAILABLE' } });
-    expect(t.store.asset).not.toHaveBeenCalled();
-    expect(t.generate).not.toHaveBeenCalled();
+    expect(t.service.gate()).not.toBe('CONSENT_TEXT_UNRELEASED');
   });
 
   it('503 while the version-2 text cannot be granted here: a draft in production, no such text, or latest below 2; nothing is read', async () => {

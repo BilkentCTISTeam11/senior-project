@@ -66,6 +66,23 @@ export const CAPTURE_REFINE_SENTENCES_RELEASED = true;
  */
 export const DETAILED_ENGINE_SENTENCES_RELEASED = true;
 
+/**
+ * OC-27 (owner decision 2026-12-20: the DRAFT_UNUSABLE text stops blaming the photos), the same rule 29 for its proposed
+ * sentence `vendorPhotoModel.run.buildFailure.couldNotBuild`, shown for the reason COULD_NOT_BUILD in place of
+ * `run.reason.COULD_NOT_BUILD` ("...from these photos. Try again with clearer photos."). Read and approved by the owner on
+ * 2026-12-20 as proposed (OC-27 spec §3.1). While this was false the old sentence was shown.
+ */
+export const BUILD_FAILURE_SENTENCE_RELEASED = true;
+
+/**
+ * OC-27 (owner decision 2026-12-20: test stacks may show a configuration reason), the same rule 29 for its proposed sentence
+ * `vendorPhotoModel.run.buildFailure.configuration`. It is shown only when the API itself marks the run
+ * `failureClass: "CONFIGURATION"`, which it does only with `PHOTO_MODEL_TEST_STACK_REASONS` on (a test stack); the page
+ * never infers it. Read and approved by the owner on 2026-12-20 as proposed (OC-27 spec §3.1). While this was false the
+ * run's own reason sentence was shown.
+ */
+export const CONFIGURATION_REASON_SENTENCE_RELEASED = true;
+
 /** The re-check's own refusal codes, whose sentences waited for the owner's reading (released 2026-11-16, plan rule 31). */
 export const RECHECK_REFUSAL_CODES: readonly string[] = ['ASSET_RECHECK_BUSY', 'ASSET_RECHECK_FILE_GONE', 'ASSET_RECHECK_NOT_ALLOWED', 'QUEUE_UNAVAILABLE'];
 

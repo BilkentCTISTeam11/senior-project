@@ -64,7 +64,7 @@ function Items() {
 async function mountScene(scene: SceneDocument, templates: TemplateCatalog = storageCatalog()) {
   useEditorStore.setState({ cameraMode: 'ORBIT', sheet: null });
   useEditorStore.getState().load({ designId: 'd', roomId: 'perf-room', name: 'D', version: 1, room: PERF_ROOM, scene, products: storageProducts(), templates });
-  useEditorStore.setState({ selectedId: null, measurements: { room: false, dimensions: false, spacing: false } });
+  useEditorStore.setState({ selectedId: null, measurements: { room: false, dimensions: false, spacing: false, person: false } });
   root = createRoot(canvas);
   await root.configure({
     gl: stubRenderer(canvas) as never,

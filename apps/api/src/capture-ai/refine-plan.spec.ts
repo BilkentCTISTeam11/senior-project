@@ -113,7 +113,7 @@ describe('OC-11 slice 2a caps (rule 33 a) and the end', () => {
   const settings = { scanCapMicroUsd: 1_000_000n, vendorDaily: 10, monthlyBudgetMicroUsd: 120_000_000n };
   const base = { settings, worstCase: 360_000n, spent: 0n, monthSpent: 0n, captureCeiling: 200_000_000n, vendorRunsToday: 0, calledBefore: false };
   it('the worst case of one call on Opus 5.5 is 0.36 USD (40k written to the cache, 8k out)', () => {
-    expect(refineWorstCaseMicroUsd('claude-opus-5-5')).toBe(360_000n);
+    expect(refineWorstCaseMicroUsd('claude-opus-5-6')).toBe(360_000n);
   });
   it.each([
     ['nothing reached', {}, null],
@@ -219,8 +219,8 @@ describe('OC-11 slice 3 refinePlan: T3 part replacement (plan-v2)', () => {
   });
 
   it('the judgement\'s reserve and a T3 step\'s two looks under the scan\'s cap (rule 33 a)', () => {
-    const judge = judgeWorstCaseMicroUsd('claude-opus-5-5');
-    const worst = refineWorstCaseMicroUsd('claude-opus-5-5');
+    const judge = judgeWorstCaseMicroUsd('claude-opus-5-6');
+    const worst = refineWorstCaseMicroUsd('claude-opus-5-6');
     expect(judge).toBe(320_000n);
     expect(worst).toBe(360_000n);
     // Before any look the worst case is reserved; after, the run's dearest look.

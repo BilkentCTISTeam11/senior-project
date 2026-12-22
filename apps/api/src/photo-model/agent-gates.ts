@@ -12,14 +12,22 @@
  *  - OC-21c: the swatch size rule (a region large enough, a texture edge large enough) and the round's close-up photos;
  *  - OC-22: a symmetric profile of `measure` (one half traced, its part named) and the parts a finish names as mirrored;
  *    the mirror check itself is `agent-symmetry.ts`;
- *  - OC-23: each part's taper and its widths read photo by photo (`agent-taper.ts`, which also holds the build to them).
+ *  - OC-23: each part's taper and its widths read photo by photo (`agent-taper.ts`, which also holds the build to them);
+ *  - OC-27 `sc-4c`: each part's shape (axis, section, crown, edge radii), the profiles' part, height and points, and the
+ *    partial update (`agent-shape.ts`; a shape value that does not read is dropped with a line, never refused).
  *
  * Nothing a model wrote is kept as it came: names pass the report's NAME pattern, numbers are finite, lists are bounded.
  */
+import { REVIEW_CATALOGUE_VERSION, REVIEW_QUESTIONS, reviewAnswersOf, type ReviewAnswer, type ReviewQuestionId } from './review-questions';
 import type { PhotoModelSculptReport } from '@keyif/jobs/photo-model';
 import { mm } from './agent-prompts';
+import { mergeByKey, replaceByKey, resamplePoints, shapeOfInput, shapeOfStored, shapeText, SHAPE_DROPPED, storedPointsOf, type PartShape } from './agent-shape';
 import { isTaper, isWidthView, MAX_WIDTH_READINGS, taperRowErrors, widthReadingsOf, type Taper, type WidthReading } from './agent-taper';
-import { isFlatRow, isThicknessKind, isThicknessMethod, kindsForName, THICKNESS_KINDS, type ThicknessRow } from './agent-thickness';
+import { jointLabel, jointsOfInput, jointsOfStored, type Joint } from './agent-joints';
+import { frontCameraOf, frontCameraOfStored, marksOfInput, marksOfStored, type FrontCamera, type MarkPoint } from './agent-marks';
+import type { PhotoFrameView } from './frame-photos';
+import { isFlatRow, isThicknessKind, isThicknessMethod, kindsForName, THICKNESS_KINDS, THICKNESS_RANGES, type ThicknessRow } from './agent-thickness';
+import { V1_SEEN_MAX, V1_SIGHT_MAX, type SightPart } from './agent-v1';
 
 const NAME = /^[\x20-\x7e]{1,64}$/;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -30,14 +38,28 @@ const photoList = (value: unknown, count: number): number[] => (Array.isArray(va
 // ------------------------------------------------------------------------------------------------------------- state
 
 /** The gates that refuse, each bounded, and all of them together bounded by `AGENT_GATE_TOTAL_REFUSALS` (architect review). */
-export const AGENT_GATE_NAMES = ['coverage', 'measure', 'units', 'checkFirst', 'verify', 'evidence', 'noSwatch', 'stability', 'stretch', 'colour', 'symmetry', 'taper'] as const;
+export const AGENT_GATE_NAMES = ['coverage', 'measure', 'units', 'checkFirst', 'verify', 'evidence', 'noSwatch', 'stability', 'stretch', 'colour', 'symmetry', 'taper', 'embedding', 'measureBuild', 'form', 'marks', 'materials'] as const;
 export type AgentGateName = (typeof AGENT_GATE_NAMES)[number];
-/** How often each gate may refuse in a round; after that the tool use is let through and the gate is recorded as bypassed. */
-export const AGENT_GATE_MAX_REFUSALS: Readonly<Record<AgentGateName, number>> = { coverage: 2, measure: 3, units: 2, checkFirst: 2, verify: 2, evidence: 1, noSwatch: 1, stability: 1, stretch: 2, colour: 2, symmetry: 2, taper: 2 };
+/**
+ * How often each gate may refuse in a round; after that the tool use is let through and the gate is recorded as bypassed.
+ * OC-27 `sc-4b` (review of step 2): `measureBuild`, a build sent in measure's turn, refuses once (the turn rule is taught; a
+ * second such build runs, as before `sc-4b`). OC-27 §5.0f (`sc-4c`): `form`, a declared crown or rounded edge the build
+ * clearly lacks (`formHeld`), refuses `finish` once, within the total.
+ */
+export const AGENT_GATE_MAX_REFUSALS: Readonly<Record<AgentGateName, number>> = {
+  coverage: 2, measure: 3, units: 2, checkFirst: 2, verify: 2, evidence: 1, noSwatch: 1, stability: 1, stretch: 2, colour: 2, symmetry: 2, taper: 2, embedding: 2, measureBuild: 1,
+  form: 1,
+  // OC-27 §5.0i (`sc-4f`, `PHOTO_MODEL_MARKS_GATE` only): the first build refused once while the front camera is not fitted
+  // (answered by a measure update with marks).
+  marks: 1,
+  // OC-30 step 2 (`sc-4h`): one answer that asks for missing colour regions (`region:`) and unread names (`family:`).
+  materials: 1,
+};
 /**
  * All gates together refuse at most this many times in a round (each refusal is a paid agent call). OC-21: 6 → 8 for the
  * stretch and colour gates (two each), so they do not crowd out the OC-20 gates. Owner-approved 2026-12-14. OC-22's symmetry
- * gate (two) shares the same total: it is not raised; so does OC-23's taper gate (two).
+ * gate (two) shares the same total: it is not raised; so does OC-23's taper gate (two), and OC-27 `sc-4b`'s embedding gate
+ * (two, as spec §5.5's joint gate: a rigid part inside a soft one, `agent-embedding.ts`).
  */
 export const AGENT_GATE_TOTAL_REFUSALS = 8;
 
@@ -52,7 +74,8 @@ export interface GateZooms {
   after: number;
 }
 export interface MeasureScale { photo: number; known: 'W' | 'D' | 'H'; px: number; mmPerPx: number }
-export interface MeasureRow {
+/** OC-27 `sc-4c`: a row may carry its part's shape (`PartShape`: axis, section, crown, edge radii); older rows have none. */
+export interface MeasureRow extends PartShape {
   part: string; topMm: number; bottomMm: number; heightMm: number; z0Mm: number; photos: number[]; single: boolean;
   /** OC-23: which way the part goes from its top to its bottom, and its widths read photo by photo (a table stored before OC-23 has neither). */
   taper?: Taper;
@@ -62,13 +85,23 @@ export interface MeasureRow {
  * A shaped edge of the table. OC-22: `symmetric` (with its `part`): the edge is mirror-symmetric, its points trace one half
  * (from the edge's end, along 0, to its centre, along length/2), and every build's `part` is checked for mirror symmetry.
  */
-export interface MeasureProfile { edge: string; points: number; photos: number[]; symmetric?: true; part?: string }
+export interface MeasureProfile {
+  edge: string; points: number; photos: number[]; symmetric?: true; part?: string;
+  /** OC-27 `sc-4c`: the traced points (at most 64, resampled) and the height the edge was traced at; `part` also without `symmetric`. */
+  pointsMm?: [number, number][];
+  zMm?: number;
+}
 export interface MeasureTable {
   scales: MeasureScale[];
   parts: MeasureRow[];
   profiles: MeasureProfile[];
   /** OC-21: the thickness of each flat part, measured edge-on (a table stored before OC-21 reads as none). */
   thickness: ThicknessRow[];
+  /** OC-27 §5.0g (`sc-4d`): the joints the agent declared, read on every build (`agent-joints.ts`); older tables have none. */
+  joints?: Joint[];
+  /** OC-27 D (§5.0h, `sc-4e`): the points the agent marked, and the front photo's camera solved from them (absent: none fits). */
+  marks?: MarkPoint[];
+  camera?: FrontCamera;
 }
 
 export interface GateState {
@@ -86,6 +119,26 @@ export interface GateState {
   splitHinted: boolean;
   /** OC-22: the parts a finish call named as mirrored (`symmetric`, a revision's finish); held to the mirror check. */
   symmetric?: string[];
+  /**
+   * OC-29 B1 (`sc-4c`): the last table refused for its content (not its shape), newer than `table`: an `update: true` merges into
+   * it. An accepted table clears it.
+   */
+  draft?: MeasureTable;
+  /** OC-27 D (§5.0h, `sc-4e`): the build whose result carried the agent's one outline over the front photo. */
+  overlaid?: number;
+  /** OC-30 step 4 (`sc-5a`): the parts a build of this round showed, with the last build that showed each (V1 "became hidden"). */
+  seen?: { part: string; build: number }[];
+  /** OC-30 step 4 (`sc-5a`): the last build's parts (box, seen), kept for the review that may start on it. */
+  lastSight?: { build: number; parts: SightPart[] };
+  /** OC-30 step 4 (`sc-5a`): the reviewed build's parts, and the parts its review named once it ended (V1 drift). */
+  reviewed?: { build: number; parts: SightPart[]; named?: string[]; lined?: true };
+  /** OC-30 step 4 (`sc-5a`): the V1 "not read" line was said this round (once a round). */
+  v1UnreadSaid?: true;
+  /** OC-30 step 5 (`sc-5b`): the review's answers from the photos (every later build is compared with them), and the questions the last build contradicts. */
+  answers?: ReviewAnswer[];
+  /** The catalogue the answers were given to: answers of another catalogue are not compared (a deploy in the middle of a round). */
+  catalogue?: string;
+  contradicted?: ReviewQuestionId[];
 }
 
 export const emptyGates = (): GateState => ({ zooms: { n: 0, photos: [], parts: [] , after: 0 }, table: null, checkedBuild: null, claims: null, refusals: {}, bypassed: {}, splitHinted: false });
@@ -118,14 +171,55 @@ export function gateStateOf(value: unknown): GateState {
   if (value.splitHinted === true) state.splitHinted = true;
   const symmetric = namesOf(value.symmetric);
   if (symmetric.length > 0) state.symmetric = symmetric;
+  const draft = isRecord(value.draft) ? tableOf(value.draft) : null;
+  if (draft) state.draft = draft;
+  if (int(value.overlaid, 1, 10_000)) state.overlaid = value.overlaid;
+  const seen = Array.isArray(value.seen) ? value.seen.flatMap((raw) => (isRecord(raw) && typeof raw.part === 'string' && NAME.test(raw.part) && int(raw.build, 1, 10_000)
+    ? [{ part: raw.part, build: raw.build }] : [])).slice(-V1_SEEN_MAX) : [];
+  if (seen.length > 0) state.seen = seen;
+  const lastSight = isRecord(value.lastSight) ? sightOf(value.lastSight) : null;
+  if (lastSight) state.lastSight = lastSight;
+  const reviewed = isRecord(value.reviewed) ? sightOf(value.reviewed) : null;
+  if (reviewed && isRecord(value.reviewed)) {
+    const named = Array.isArray(value.reviewed.named) ? [...new Set(value.reviewed.named.filter((name): name is string => typeof name === 'string' && NAME.test(name)))].slice(0, 64) : null;
+    state.reviewed = { ...reviewed, ...(named ? { named } : {}), ...(value.reviewed.lined === true ? { lined: true as const } : {}) };
+  }
+  if (value.v1UnreadSaid === true) state.v1UnreadSaid = true;
+  const answers = value.catalogue === REVIEW_CATALOGUE_VERSION ? reviewAnswersOf(value.answers) : null;
+  if (answers) {
+    state.answers = answers;
+    state.catalogue = REVIEW_CATALOGUE_VERSION;
+    state.contradicted = REVIEW_QUESTIONS.map((question) => question.id).filter((id) => Array.isArray(value.contradicted) && value.contradicted.includes(id));
+  }
   return state;
+}
+
+/** OC-30 step 4 (`sc-5a`): a stored build sight read back (`V1_SIGHT_MAX` parts at most); null when it does not read. */
+function sightOf(value: Record<string, unknown>): { build: number; parts: SightPart[] } | null {
+  if (!int(value.build, 1, 10_000) || !Array.isArray(value.parts) || value.parts.length > V1_SIGHT_MAX) return null;
+  const vec = (raw: unknown): raw is [number, number, number] => Array.isArray(raw) && raw.length === 3 && raw.every(finite);
+  // A part that does not read is left out, not the whole sight (code review).
+  const parts = value.parts.flatMap((raw) => (isRecord(raw) && typeof raw.name === 'string' && NAME.test(raw.name) && vec(raw.min) && vec(raw.max) && typeof raw.seen === 'boolean'
+    ? [{ name: raw.name, min: raw.min, max: raw.max, seen: raw.seen, ...(raw.hidden === true ? { hidden: true } : raw.hidden === false ? { hidden: false } : {}) }] : []));
+  return { build: value.build, parts };
 }
 
 function rowOf(raw: Record<string, unknown>): MeasureRow {
   const widths = widthReadingsOf(raw.widths);
   return {
     part: raw.part as string, topMm: raw.topMm as number, bottomMm: raw.bottomMm as number, heightMm: raw.heightMm as number, z0Mm: raw.z0Mm as number, photos: photoList(raw.photos, MAX_PHOTOS), single: raw.single === true,
-    ...(isTaper(raw.taper) ? { taper: raw.taper } : {}), ...(widths ? { widths } : {}),
+    ...(isTaper(raw.taper) ? { taper: raw.taper } : {}), ...(widths ? { widths } : {}), ...shapeOfStored(raw),
+  };
+}
+
+/** A stored profile read back; OC-27 `sc-4c`: its part (also when not symmetric), its height and its points. */
+function profileOf(raw: Record<string, unknown>): MeasureProfile {
+  const named = typeof raw.part === 'string' && NAME.test(raw.part) ? raw.part : null;
+  const points = storedPointsOf(raw.pointsMm);
+  return {
+    edge: raw.edge as string, points: raw.points as number, photos: photoList(raw.photos, MAX_PHOTOS),
+    ...(raw.symmetric === true && named !== null ? { symmetric: true as const, part: named } : named !== null ? { part: named } : {}),
+    ...(points ? { pointsMm: points } : {}), ...(finite(raw.zMm) ? { zMm: raw.zMm } : {}),
   };
 }
 
@@ -135,11 +229,14 @@ function tableOf(value: Record<string, unknown>): MeasureTable | null {
   const parts = Array.isArray(value.parts) ? value.parts.flatMap((raw) => (isRecord(raw) && typeof raw.part === 'string' && NAME.test(raw.part) && [raw.topMm, raw.bottomMm, raw.heightMm, raw.z0Mm].every(finite)
     ? [rowOf(raw)] : [])).slice(0, 64) : [];
   const profiles = Array.isArray(value.profiles) ? value.profiles.flatMap((raw): MeasureProfile[] => (isRecord(raw) && typeof raw.edge === 'string' && NAME.test(raw.edge) && int(raw.points, 0, 200)
-    ? [{ edge: raw.edge, points: raw.points, photos: photoList(raw.photos, MAX_PHOTOS), ...(raw.symmetric === true && typeof raw.part === 'string' && NAME.test(raw.part) ? { symmetric: true as const, part: raw.part } : {}) }] : [])).slice(0, 16) : [];
+    ? [profileOf(raw)] : [])).slice(0, 16) : [];
   const thickness = Array.isArray(value.thickness) ? value.thickness.flatMap((raw) => (isRecord(raw) && typeof raw.part === 'string' && NAME.test(raw.part) && isThicknessKind(raw.kind)
     && finite(raw.thicknessMm) && int(raw.photo, 0, 63) && isThicknessMethod(raw.method)
     ? [{ part: raw.part, kind: raw.kind, thicknessMm: raw.thicknessMm, photo: raw.photo, method: raw.method } as ThicknessRow] : [])).slice(0, MEASURE_MAX_PARTS) : [];
-  return parts.length > 0 ? { scales, parts, profiles, thickness } : null;
+  const joints = jointsOfStored(value.joints);
+  const marks = marksOfStored(value.marks);
+  const camera = marks.length > 0 ? frontCameraOfStored(value.camera) : null;
+  return parts.length > 0 ? { scales, parts, profiles, thickness, ...(joints.length > 0 ? { joints } : {}), ...(marks.length > 0 ? { marks } : {}), ...(camera ? { camera } : {}) } : null;
 }
 
 /**
@@ -219,6 +316,12 @@ export function coverageGap(zooms: { n: number; photos: readonly number[] }, min
     + 'Zoom every visible part, and each shaped edge in two or three photos; give each zoom its part. Zooms asked for in the same turn as a build do not count: you have not seen them yet.';
 }
 
+/** OC-29 B2: what the first build still lacks, as numbers (`coverageGap`'s rule), or null when it has its zooms. */
+export function coverageNeeds(zooms: { n: number; photos: readonly number[] }, minZooms: number, photoCount: number): { zooms: number; photos: number[]; minZooms: number; needPhotos: number } | null {
+  const needPhotos = Math.min(3, photoCount);
+  return zooms.n >= minZooms && zooms.photos.length >= needPhotos ? null : { zooms: zooms.n, photos: [...zooms.photos], minZooms, needPhotos };
+}
+
 /**
  * C2 at finish: the parts none of whose evidence photos was zoomed with a label for that part (a merged part's members
  * count for it). Empty when every part has one.
@@ -248,6 +351,26 @@ export interface MeasureContext {
    * are answered): a thickness row's photo must have been zoomed for its part. Left out, that is not checked.
    */
   zoomed?: readonly { part: string; photos: readonly number[] }[];
+  /** OC-27 `sc-4c`: read each part's shape and the profiles' part, height and points, and take `update: true`. */
+  shape?: boolean;
+  /**
+   * OC-27 `sc-4c`: the accepted table an `update: true` is merged into (`work.gates.table` before the turn). The merge replaces
+   * by key, so reading the same update against the table it already made gives the same table and answer.
+   */
+  previous?: MeasureTable | null;
+  /** OC-29 B1 (`sc-4c`): the last refused table (`GateState.draft`); when given, an update merges into it instead of `previous`. */
+  draft?: MeasureTable | null;
+  /** OC-27 §5.0g (`sc-4d`, with `shape`): read the table's `joints` (an update without them keeps the last table's). */
+  joints?: boolean;
+  /** OC-27 D (§5.0h, `sc-4e`, with `joints`): read `marks` and solve the front camera; the set's frame-view photos (`photoFrameViewsOf`). */
+  marks?: { views: readonly PhotoFrameView[] };
+  /** OC-30 step 0 (`sc-4f`, S0.5): the `trim` kind, and a row refused for its kind or range in one line with the kinds that hold it. */
+  sc4f?: boolean;
+  /**
+   * OC-27 §5.0i (`sc-4f`, with `marks`): a table sent again without `update` and without marks keeps the accepted table's marks
+   * (`previous`; batch 1's M32 wiped its marks so).
+   */
+  keepMarks?: boolean;
 }
 const MEASURE_SCALE_TOLERANCE = 0.05;
 const MEASURE_MAX_PARTS = 64;
@@ -257,27 +380,76 @@ const MEASURE_MAX_POINTS = 200;
 const MEASURE_PROFILE_COVER = 0.8;
 const tolerance = (value: number, ratio: number): number => Math.max(10, ratio * value);
 
+/** OC-27 `sc-4c`: the answers of the update form and of the shape values (texts of `measure`'s answer). */
+export const MEASURE_SC4C_TEXT = {
+  updateNone: 'update: true changes your last table, and there is none yet: send the whole table (scales, parts, profiles, thickness) without update.',
+  /** OC-29 B1: a table refused for its content is kept as the draft an update merges into. */
+  kept: 'Your table is kept: to fix these, send measure with update: true and only the rows or lists that change; the rest stays as you gave it.',
+  updateLists: 'with update: true, each of scales, parts, profiles and thickness you give is a list (leave out the ones that do not change).',
+  updated: (names: readonly string[]): string => `Update merged (${names.length > 0 ? names.slice(0, 24).join(', ') : 'nothing changed'}); the whole table was checked again. `,
+  dropped: (lines: readonly string[]): string => `\nShape values not read (left out; the rest of the table stands):\n- ${lines.slice(0, 16).join('\n- ')}`,
+  lacking: (parts: readonly string[]): string => `thickness: give a row for every board, panel, seat, backrest and cushion (a top board, its apron listed separately with its height, a seat, a backrest, a shelf, a panel; a soft one is not flat, give its shape too): ${parts.slice(0, 16).join(', ')}`,
+} as const;
+
+/** OC-27 §5.0g (`sc-4d`): `measure`'s answers about the joints. */
+export const MEASURE_SC4D_TEXT = {
+  jointsDropped: (lines: readonly string[]): string => `\nJoints not read (left out; the rest of the table stands):\n- ${lines.slice(0, JOINT_LINES_MAX).join('\n- ')}`,
+  joints: (count: number): string => ` Joints (${count}): every build is checked against them.`,
+  /** The field is optional, so the answer asks for it once the table stands (the tools JSON has no byte left for an imperative). */
+  none: ' No joints yet: give them (measure update: true with joints) for every place two parts meet in the photos, such as a frame member '
+    + 'against or flush with the body, a leg under it or a rolled edge on its wall; each is checked on every build.',
+} as const;
+const JOINT_LINES_MAX = 16;
+
+/** OC-27 D (§5.0h, `sc-4e`): `measure`'s answers about the marks and the front camera (lines only, never a refusal). */
+export const MEASURE_SC4E_TEXT = {
+  marksDropped: (lines: readonly string[]): string => `\nMarks not read (left out; the rest of the table stands):\n- ${lines.slice(0, 16).join('\n- ')}`,
+  fitted: (photo: number, marks: number, rmsMm: number): string => ` Front camera (photo ${photo}): fitted from ${marks} marks, ${mm(rmsMm)} mm off them on average. `
+    + 'The first build after a fitted camera (once a round) and the reviewed build show the build\'s outline over that photo.',
+  notFitted: (why: string): string => ` Front camera not fitted (${why}), so no outline over the front photo; correct the marks with measure (update: true) to get it.`,
+  /** Optional field, so asked for once the table stands (as the joints). */
+  none: ' No marks yet: to see your build\'s outline over the front photo, give marks (measure update: true with marks): 8 to 16 sharp points (each foot, '
+    + 'joints, corners, the top\'s middle) in the front photo and in every other photo that shows them clearly.',
+} as const;
+
 /**
  * C3: `measure`'s input read and checked. The answer is a function of the input, the photos' sizes and the declared size
- * alone, so the loop can recompute the same text when it commits the turn later (after a build or a check).
+ * alone (OC-27 `sc-4c`: and, for an update, the accepted table it merges into), so the loop can recompute the same text when
+ * it commits the turn later (after a build or a check).
  */
-export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table: MeasureTable | null; text: string } {
+export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table: MeasureTable | null; text: string; draft?: MeasureTable } {
   const errors: string[] = [];
+  // OC-27 `sc-4c`: shape values that do not read, each left out with a line (never a refusal).
+  const shapeDropped: string[] = [];
+  // OC-27 §5.0g (`sc-4d`): joints that do not read, each left out with a line (never a refusal).
+  const jointsDropped: string[] = [];
+  // OC-27 D (§5.0h, `sc-4e`): marks that do not read, each left out with a line.
+  const marksDropped: string[] = [];
+  const answer = (text: string): string => `${shapeDropped.length > 0 ? `${text}${MEASURE_SC4C_TEXT.dropped(shapeDropped)}` : text}${jointsDropped.length > 0 ? MEASURE_SC4D_TEXT.jointsDropped(jointsDropped) : ''}`
+    + (marksDropped.length > 0 ? MEASURE_SC4E_TEXT.marksDropped(marksDropped) : '');
   const no = (text: string) => ({ table: null, text: `Measurements not accepted:\n- ${text}` });
-  if (!isRecord(input) || !Array.isArray(input.scales) || !Array.isArray(input.parts)) return no('measure needs scales and parts (and profiles, which may be empty).');
-  if (input.parts.length > MEASURE_MAX_PARTS || input.scales.length > 64 || (Array.isArray(input.profiles) && input.profiles.length > MEASURE_MAX_PROFILES)) {
+  // OC-27 `sc-4c` (item 4): `update: true` merges into the accepted table; each list is optional then.
+  const update = ctx.shape === true && isRecord(input) && input.update === true;
+  // OC-29 B1 (`sc-4c`): the last refused table is newer than the accepted one (accepting clears it), so an update merges into it.
+  const previous = update ? ctx.draft ?? ctx.previous ?? null : null;
+  if (update && !previous) return no(MEASURE_SC4C_TEXT.updateNone);
+  if (update && [input.scales, input.parts, input.profiles, input.thickness].some((list) => list !== undefined && !Array.isArray(list))) return no(MEASURE_SC4C_TEXT.updateLists);
+  if (!isRecord(input) || (!update && (!Array.isArray(input.scales) || !Array.isArray(input.parts)))) return no('measure needs scales and parts (and profiles, which may be empty).');
+  const inScales: unknown[] = Array.isArray(input.scales) ? input.scales : [];
+  const inParts: unknown[] = Array.isArray(input.parts) ? input.parts : [];
+  if (inParts.length > MEASURE_MAX_PARTS || inScales.length > 64 || (Array.isArray(input.profiles) && input.profiles.length > MEASURE_MAX_PROFILES)) {
     return no(`at most ${MEASURE_MAX_PARTS} parts, 64 scales and ${MEASURE_MAX_PROFILES} profiles.`);
   }
   const count = ctx.photos.length;
-  const scales: MeasureScale[] = [];
-  for (const raw of input.scales) {
+  let scales: MeasureScale[] = [];
+  for (const raw of inScales) {
     if (!isRecord(raw) || !int(raw.photo, 0, count - 1) || (raw.known !== 'W' && raw.known !== 'D' && raw.known !== 'H') || !finite(raw.px) || !finite(raw.mm_per_px) || raw.px <= 0 || raw.mm_per_px <= 0) {
       return no(`each scale needs photo (0 to ${count - 1}), known ("W", "D" or "H"), px and mm_per_px (numbers above 0).`);
     }
     scales.push({ photo: raw.photo, known: raw.known, px: raw.px, mmPerPx: raw.mm_per_px });
   }
-  const parts: MeasureRow[] = [];
-  for (const raw of input.parts) {
+  let parts: MeasureRow[] = [];
+  for (const raw of inParts) {
     if (!isRecord(raw) || typeof raw.part !== 'string' || !NAME.test(raw.part) || ![raw.top_width_mm, raw.bottom_width_mm, raw.height_mm, raw.z0_mm].every(finite) || !Array.isArray(raw.photos)) {
       return no('each part needs part (its name), top_width_mm, bottom_width_mm, height_mm, z0_mm (numbers) and photos (photo numbers).');
     }
@@ -293,12 +465,22 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
       }
       widths.push({ photo: reading.photo, view: reading.view, topMm: reading.top_mm, bottomMm: reading.bottom_mm });
     }
-    parts.push({
+    const row: MeasureRow = {
       part: raw.part, topMm: raw.top_width_mm as number, bottomMm: raw.bottom_width_mm as number, heightMm: raw.height_mm as number, z0Mm: raw.z0_mm as number,
       photos: photoList(raw.photos, count), single: raw.single === true, taper: raw.taper, widths,
-    });
+    };
+    if (ctx.shape) {
+      // OC-27 `sc-4c`: the part's shape; a value that does not read is left out with a line.
+      const read = shapeOfInput(raw, raw.part, { size: ctx.size, row });
+      Object.assign(row, read.shape);
+      shapeDropped.push(...read.dropped);
+    }
+    parts.push(row);
   }
-  const profiles: MeasureProfile[] = [];
+  // OC-27 `sc-4c`: an update's rows replace the accepted ones of the same part (new parts are added).
+  const changed = update ? [...parts.map((row) => row.part)] : [];
+  if (previous) parts = mergeByKey(previous.parts, parts, (row) => row.part);
+  let profiles: MeasureProfile[] = [];
   for (const raw of Array.isArray(input.profiles) ? input.profiles : []) {
     if (!isRecord(raw) || typeof raw.edge !== 'string' || !NAME.test(raw.edge) || !finite(raw.length_mm) || !Array.isArray(raw.points) || !Array.isArray(raw.photos)) {
       return no('each profile needs edge (its name), length_mm, photos and points ([along_mm, depth_mm] pairs).');
@@ -323,26 +505,60 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
     }
     const part = symmetric ? raw.part as string : null;
     if (part !== null && !parts.some((row) => sameLoosely(row.part, part))) errors.push(`profile ${raw.edge}: its part ${part} is not a part of the table; name the part (as in parts) whose edge it is`);
-    profiles.push({ edge: raw.edge, points: points.length, photos: photoList(raw.photos, count), ...(part !== null ? { symmetric: true as const, part } : {}) });
+    // OC-27 `sc-4c`: any profile may name its part (one not in the table is read without it) and the height it was traced at;
+    // its points are kept, resampled to at most 64.
+    const extra: Partial<MeasureProfile> = {};
+    if (ctx.shape) {
+      extra.pointsMm = resamplePoints(points);
+      if (part === null && raw.part !== undefined) {
+        if (typeof raw.part === 'string' && NAME.test(raw.part) && parts.some((row) => sameLoosely(row.part, raw.part as string))) extra.part = raw.part;
+        else shapeDropped.push(SHAPE_DROPPED.profilePart(raw.edge, typeof raw.part === 'string' ? raw.part.slice(0, 64) : String(raw.part).slice(0, 16)));
+      }
+      if (raw.z_mm !== undefined) {
+        if (finite(raw.z_mm) && raw.z_mm >= -10 && raw.z_mm <= ctx.size.H + tolerance(ctx.size.H, 0.02)) extra.zMm = Math.round(raw.z_mm * 10) / 10;
+        else shapeDropped.push(SHAPE_DROPPED.profileZ(raw.edge, ctx.size.H));
+      }
+    }
+    profiles.push({ edge: raw.edge, points: points.length, photos: photoList(raw.photos, count), ...(part !== null ? { symmetric: true as const, part } : {}), ...extra });
+  }
+  if (previous) {
+    changed.push(...profiles.map((profile) => profile.edge));
+    profiles = mergeByKey(previous.profiles, profiles, (profile) => profile.edge);
   }
   if (parts.length === 0) errors.push('no parts: give a row for every visible part');
 
   // OC-21 A2: the thickness of every flat part, read edge-on in a photo zoomed for that part, within its kind's range.
   if (input.thickness !== undefined && (!Array.isArray(input.thickness) || input.thickness.length > MEASURE_MAX_PARTS)) return no(`thickness is a list of at most ${MEASURE_MAX_PARTS} rows.`);
-  const thickness: ThicknessRow[] = [];
+  let thickness: ThicknessRow[] = [];
   for (const raw of Array.isArray(input.thickness) ? input.thickness : []) {
-    if (!isRecord(raw) || typeof raw.part !== 'string' || !NAME.test(raw.part) || !isThicknessKind(raw.kind) || !finite(raw.thickness_mm) || !int(raw.photo, 0, count - 1) || !isThicknessMethod(raw.method)) {
+    // OC-30 step 0: `trim` is an sc-4f kind; before it, the row is refused as any unknown kind (the same text).
+    if (!isRecord(raw) || typeof raw.part !== 'string' || !NAME.test(raw.part) || !isThicknessKind(raw.kind) || (raw.kind === 'trim' && !ctx.sc4f) || !finite(raw.thickness_mm) || !int(raw.photo, 0, count - 1) || !isThicknessMethod(raw.method)) {
       return no(`each thickness row needs part (its name), kind (${Object.keys(THICKNESS_KINDS).join(', ')}), thickness_mm (a number), photo (0 to ${count - 1}) and method (edge_on, side_view or hidden).`);
     }
     thickness.push({ part: raw.part, kind: raw.kind, thicknessMm: raw.thickness_mm, photo: raw.photo, method: raw.method });
   }
+  if (previous) {
+    // The rest of the update merged, then the whole table checked again below (item 4).
+    changed.push(...new Set(thickness.map((row) => `${row.part} thickness`)), ...scales.map((scale) => `scale ${scale.known} of photo ${scale.photo}`));
+    // Review of step 2: a photo may hold one scale per known side (W, D, H), so a scale's key is its photo and side; a part's
+    // thickness rows are replaced together (its identity is the part: no stale row of the part is left beside the new one).
+    thickness = replaceByKey(previous.thickness, thickness, (row) => row.part);
+    scales = mergeByKey(previous.scales, scales, (scale) => `${scale.photo}:${scale.known}`);
+    if (parts.length > MEASURE_MAX_PARTS || scales.length > 64 || profiles.length > MEASURE_MAX_PROFILES || thickness.length > MEASURE_MAX_PARTS) {
+      return no(`at most ${MEASURE_MAX_PARTS} parts, 64 scales and ${MEASURE_MAX_PROFILES} profiles.`);
+    }
+  }
   for (const row of thickness) {
     // The kind is held to the part's name: a part named top is a top (or glass), never "other" or an apron.
-    const allowed = kindsForName(row.part);
-    if (!allowed.includes(row.kind)) errors.push(`${row.part}: kind ${row.kind} does not fit its name; use ${allowed.join(' or ')}`);
-    const range = THICKNESS_KINDS[row.kind];
-    if (row.thicknessMm < range.min || row.thicknessMm > range.max) {
-      errors.push(`${row.part}: a thickness of ${mm(row.thicknessMm)} mm is outside ${range.min}–${range.max} mm for ${range.label}; measure it again edge-on, at the part's own edge, with a scale at the same depth`);
+    const allowed = kindsForName(row.part, ctx.sc4f === true);
+    const range = THICKNESS_RANGES[row.kind];
+    const outside = row.thicknessMm < range.min || row.thicknessMm > range.max;
+    if (ctx.sc4f && (!allowed.includes(row.kind) || outside)) errors.push(kindLine(row, allowed, range, outside));
+    else {
+      if (!allowed.includes(row.kind)) errors.push(`${row.part}: kind ${row.kind} does not fit its name; use ${allowed.join(' or ')}`);
+      if (outside) {
+        errors.push(`${row.part}: a thickness of ${mm(row.thicknessMm)} mm is outside ${range.min}–${range.max} mm for ${range.label}; measure it again edge-on, at the part's own edge, with a scale at the same depth`);
+      }
     }
     // A hidden edge cannot be zoomed: a typical value needs no zoom of it.
     if (row.method !== 'hidden' && ctx.zoomed && !ctx.zoomed.some((entry) => sameLoosely(entry.part, row.part) && entry.photos.includes(row.photo))) {
@@ -352,7 +568,9 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
   // Matched by the same name (a row for `top` does not cover `top_apron`).
   const lacking = parts.filter((part) => isFlatRow(part) && !thickness.some((row) => sameName(row.part, part.part))).map((part) => part.part);
   if (lacking.length > 0) {
-    errors.push(`thickness: give a row for every flat part (a top board, its apron listed separately with its height, a seat, a backrest, a shelf, a panel): ${lacking.slice(0, 16).join(', ')}`);
+    // OC-27 `sc-4c` (item 1): a seat or a cushion is not called flat.
+    errors.push(ctx.shape ? MEASURE_SC4C_TEXT.lacking(lacking)
+      : `thickness: give a row for every flat part (a top board, its apron listed separately with its height, a seat, a backrest, a shelf, a panel): ${lacking.slice(0, 16).join(', ')}`);
   }
 
   // Every scale is the declared size over its pixels; and its pixels fit in the photo.
@@ -387,17 +605,84 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
         + 'your reading of the perspective is wrong; measure again in a straight-on photo. Never scale one axis to fit');
     }
   }
-  if (errors.length > 0) return { table: null, text: `Measurements not accepted:\n- ${errors.slice(0, 24).join('\n- ')}` };
+  // OC-27 §5.0g (`sc-4d`): the declared joints, against the merged table's parts; an update without them keeps the last list.
+  let joints: Joint[] = [];
+  if (ctx.shape && ctx.joints) {
+    if (input.joints !== undefined) {
+      const read = jointsOfInput(input.joints, parts.map((row) => row.part), sameLoosely);
+      jointsDropped.push(...read.dropped);
+      // An update replaces the list; one whose entries all fail to read keeps the last list (a typo never wipes it).
+      if (previous && read.joints.length === 0) joints = previous.joints ?? [];
+      else {
+        joints = read.joints;
+        if (previous) changed.push('joints');
+      }
+    } else if (previous) joints = previous.joints ?? [];
+  }
+  // OC-27 D (§5.0h, `sc-4e`): the marks (an update with them replaces the list, one whose entries all fail keeps the last), and
+  // the front camera solved from them, never from the table.
+  let marks: MarkPoint[] = [];
+  if (ctx.shape && ctx.joints && ctx.marks) {
+    const kept = previous ?? (ctx.keepMarks ? ctx.previous ?? null : null);
+    if (input.marks !== undefined) {
+      const read = marksOfInput(input.marks, ctx.photos);
+      marksDropped.push(...read.dropped);
+      if (kept && read.points.length === 0) marks = kept.marks ?? [];
+      else {
+        marks = read.points;
+        if (previous) changed.push('marks');
+      }
+    } else if (kept) marks = kept.marks ?? [];
+  }
+  // Solved only for a table that stands (a draft's camera is never used; the next update solves again).
+  const fitted = marks.length > 0 && ctx.marks && errors.length === 0 ? frontCameraOf(marks, ctx.marks.views, ctx.photos, ctx.size) : null;
+  const withJoints = { ...(joints.length > 0 ? { joints } : {}), ...(marks.length > 0 ? { marks } : {}), ...(fitted && 'camera' in fitted ? { camera: fitted.camera } : {}) };
+  const marksText = !(ctx.shape && ctx.joints && ctx.marks) ? '' : !fitted ? MEASURE_SC4E_TEXT.none
+    : 'camera' in fitted ? MEASURE_SC4E_TEXT.fitted(fitted.camera.photo, fitted.camera.marks, fitted.camera.rmsMm) : MEASURE_SC4E_TEXT.notFitted(fitted.why);
+  if (errors.length > 0) {
+    const refused = answer(`Measurements not accepted:\n- ${errors.slice(0, 24).join('\n- ')}`);
+    // OC-29 B1 (`sc-4c`): the refused table (merged, for an update) is kept as the draft the next update merges into.
+    if (!ctx.shape || parts.length === 0) return { table: null, text: refused };
+    return { table: null, text: `${refused}\n${MEASURE_SC4C_TEXT.kept}`, draft: { scales, parts, profiles, thickness, ...withJoints } };
+  }
   const single = parts.filter((part) => part.single).map((part) => part.part);
-  const tapered = parts.filter((part) => part.taper && part.taper !== 'none').map((part) => `${part.part} ${part.taper}`);
-  const mirrored = [...new Set(profiles.flatMap((profile) => (profile.part ? [profile.part] : [])))];
   return {
-    table: { scales, parts, profiles, thickness },
-    text: `Measurements accepted: ${parts.length} parts, ${scales.length} scales, ${profiles.length} profiles, ${thickness.length} thicknesses${single.length > 0 ? ` (single-photo: ${single.join(', ')})` : ''}. `
+    table: { scales, parts, profiles, thickness, ...withJoints },
+    text: answer(`${previous ? MEASURE_SC4C_TEXT.updated(changed) : ''}Measurements accepted: ${parts.length} parts, ${scales.length} scales, ${profiles.length} profiles, ${thickness.length} thicknesses${single.length > 0 ? ` (single-photo: ${single.join(', ')})` : ''}. `
       + 'Build to them; every build is compared with this table.'
-      + (mirrored.length > 0 ? ` Mirror-symmetric (one half measured; mirror it in Python, every build is checked): ${mirrored.join(', ')}.` : '')
-      + (tapered.length > 0 ? ` Tapered (build its sides sloped from its top to its bottom width; every build is checked): ${tapered.slice(0, 16).join(', ')}.` : ''),
+      + acceptedObligations({ parts, profiles })
+      + (ctx.shape && ctx.joints ? (joints.length > 0 ? MEASURE_SC4D_TEXT.joints(joints.length) : MEASURE_SC4D_TEXT.none) : '')
+      + marksText),
   };
+}
+
+/**
+ * OC-30 step 0 (`sc-4f`, S0.5): a thickness row refused for its kind, its range or both, in one line with the kinds that fit
+ * its name and hold its value (batch 1: M19's `top_band` took three `measure` calls, apron -> other -> glass; M32's `seat_base`
+ * two), or saying that none does.
+ */
+function kindLine(row: ThicknessRow, allowed: readonly (keyof typeof THICKNESS_RANGES)[], range: { min: number; max: number; label: string }, outside: boolean): string {
+  const why = [
+    ...(allowed.includes(row.kind) ? [] : [`kind ${row.kind} does not fit its name`]),
+    ...(outside ? [`${mm(row.thicknessMm)} mm is outside ${range.min}–${range.max} mm for ${range.label}`] : []),
+  ].join(', and ');
+  const named = (kind: keyof typeof THICKNESS_RANGES) => `${kind} (${THICKNESS_RANGES[kind].min}–${THICKNESS_RANGES[kind].max} mm)`;
+  const fitting = allowed.filter((kind) => row.thicknessMm >= THICKNESS_RANGES[kind].min && row.thicknessMm <= THICKNESS_RANGES[kind].max);
+  return fitting.length > 0
+    ? `${row.part}: ${why}; use ${fitting.map(named).join(' or ')}, which hold ${mm(row.thicknessMm)} mm`
+    : `${row.part}: ${why}; no kind that fits its name (${allowed.map(named).join(', ')}) holds ${mm(row.thicknessMm)} mm: measure it again edge-on, at the part's own edge, `
+      + 'with a scale at the same depth (a part on a base or a frame is two rows)';
+}
+
+/**
+ * What an accepted table asks of every build, as its acceptance says it (OC-22 mirror symmetry, OC-23 tapers): each sentence
+ * starts with a space; nothing when the table asks neither. OC-29 E: the build phase's seed carries the same sentences.
+ */
+export function acceptedObligations(table: Pick<MeasureTable, 'parts' | 'profiles'>): string {
+  const tapered = table.parts.filter((part) => part.taper && part.taper !== 'none').map((part) => `${part.part} ${part.taper}`);
+  const mirrored = [...new Set(table.profiles.flatMap((profile) => (profile.symmetric && profile.part ? [profile.part] : [])))];
+  return (mirrored.length > 0 ? ` Mirror-symmetric (one half measured; mirror it in Python, every build is checked): ${mirrored.join(', ')}.` : '')
+    + (tapered.length > 0 ? ` Tapered (build its sides sloped from its top to its bottom width; every build is checked): ${tapered.slice(0, 16).join(', ')}.` : '');
 }
 
 /** C3 after a build: the table rows the build does not follow (z-range off by more than max(10 mm, 10 %)), or names that are not parts. */
@@ -421,13 +706,36 @@ export function measureDeltas(table: MeasureTable, report: Pick<PhotoModelSculpt
   return lines;
 }
 
+/**
+ * OC-29 E (lean, architect review B): the accepted table as the build phase's first message carries it, so the new
+ * conversation builds from all of it: the part rows and thicknesses (`tableText`), the scales, each profile with its part,
+ * height and traced points ([along_mm, depth_mm], as measure takes them), and what acceptance asked of every build
+ * (`acceptedObligations`). `tableText` itself stays the reviewer's.
+ */
+export function seedTableText(table: MeasureTable): string {
+  const profile = (row: MeasureProfile): string => `- ${row.edge}${row.part ? ` (part ${row.part})` : ''}${row.symmetric ? ', mirror-symmetric: the points trace one half, from the edge\'s end (along 0) to its centre' : ''}`
+    + `${row.zMm !== undefined ? `, traced at z ${mm(row.zMm)} mm` : ''}; photos ${row.photos.join(', ') || 'none'}; `
+    + (row.pointsMm && row.pointsMm.length > 0 ? `points [along_mm, depth_mm]: ${row.pointsMm.map(([along, depth]) => `[${mm(along)}, ${mm(depth)}]`).join(' ')}` : `${row.points} points (not kept)`);
+  const obligations = acceptedObligations(table).trim();
+  return [
+    tableText(table),
+    ...(table.scales.length > 0 ? ['Scales:', ...table.scales.map((row) => `- photo ${row.photo}: ${row.known} over ${mm(row.px)} px, ${row.mmPerPx} mm per px`)] : []),
+    ...(table.profiles.length > 0 ? ['Profiles:', ...table.profiles.map(profile)] : []),
+    ...(obligations === '' ? [] : [obligations]),
+  ].join('\n');
+}
+
 /** The table as the reviewer reads it (C7.2). */
 export function tableText(table: MeasureTable): string {
   return [
     ...table.parts.map((row) => `- ${row.part}: top width ${mm(row.topMm)}, bottom width ${mm(row.bottomMm)}, height ${mm(row.heightMm)}, from z ${mm(row.z0Mm)} mm; photos ${row.photos.join(', ') || 'none'}${row.single ? ' (one photo only)' : ''}`
       + (row.taper ? `; taper ${row.taper}` : '')
-      + (row.widths && row.widths.length > 0 ? ` (read: ${row.widths.map((reading) => `photo ${reading.photo} ${reading.view} ${mm(reading.topMm)} -> ${mm(reading.bottomMm)}`).join(', ')})` : '')),
+      + (row.widths && row.widths.length > 0 ? ` (read: ${row.widths.map((reading) => `photo ${reading.photo} ${reading.view} ${mm(reading.topMm)} -> ${mm(reading.bottomMm)}`).join(', ')})` : '')
+      // OC-27 `sc-4c`: the row's shape (nothing for a row without one).
+      + shapeText(row)),
     ...(table.thickness ?? []).map((row) => `- ${row.part} (${row.kind}): ${row.kind === 'apron' ? 'height' : 'thickness'} ${mm(row.thicknessMm)} mm, photo ${row.photo}, ${row.method === 'hidden' ? 'not visible in any photo (a typical value)' : row.method}`),
+    // OC-27 §5.0g (`sc-4d`): the declared joints (only an sc-4d table has them).
+    ...(table.joints ?? []).map((joint) => `- joint: ${jointLabel(joint)}`),
   ].join('\n');
 }
 
@@ -585,6 +893,21 @@ export function smallSwatchRegions<T extends { photo: number; x0: number; y0: nu
     const h = Math.min(swatch.y1, size.height) - Math.max(swatch.y0, 0);
     return Math.min(w, h) < min.region;
   });
+}
+/**
+ * OC-30 step 2 (`sc-4h`, §5.0i 1(b)): a print's swatch box that cannot be used, or null: under `PRINT_SWATCH_MIN_PX` on its shorter
+ * side, or on an overview photo over `PRINT_SWATCH_OVERVIEW_SHARE` of the photo's short side (the batch's bad boxes were 0.42 to
+ * 0.59). Other materials take no swatch, so the rule costs no turn on a product without a print.
+ */
+export const PRINT_SWATCH_MIN_PX = 120;
+export const PRINT_SWATCH_OVERVIEW_SHARE = 0.4;
+export function printSwatchFault(swatch: { photo: number; x0: number; y0: number; x1: number; y1: number }, sizes: readonly { width: number; height: number }[], closeUps: readonly number[]): 'small' | 'large' | null {
+  const size = sizes[swatch.photo];
+  const f = swatchSizeFactor(size);
+  if (!size || f === null) return null;
+  const side = Math.min(Math.min(swatch.x1, size.width) - Math.max(swatch.x0, 0), Math.min(swatch.y1, size.height) - Math.max(swatch.y0, 0));
+  if (side < PRINT_SWATCH_MIN_PX * f) return 'small';
+  return !closeUps.includes(swatch.photo) && side > PRINT_SWATCH_OVERVIEW_SHARE * Math.min(size.width, size.height) ? 'large' : null;
 }
 /** The photos of the round (by index) whose slot is CLOSEUP. */
 export const closeUpPhotos = (slots: readonly (string | null | undefined)[]): number[] => slots.flatMap((slot, index) => (slot === 'CLOSEUP' ? [index] : []));

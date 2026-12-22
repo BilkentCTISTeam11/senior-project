@@ -2,8 +2,11 @@ import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { seatingGeneratorEnabled, seatingGroupsEnabled } from '../ai/propose/seating-group';
 import { targetedMoveEnabled } from '../ai/propose/targeted-move';
+import { actionPlanMode } from '../ai/propose/plan-proposal';
+import { toolRecoveryEnabled } from '../ai/propose/semantic-contract';
+import { targetedExecutorMode } from '../ai/propose/targeted-executor';
 import { AppConfigService, defaultSolverWorkers } from './app-config.service';
-import { AI_BUDGET_MAX_USD, envSchema, unpricedCaptureModelSettings, validateEnv } from './env.schema';
+import { AI_BUDGET_MAX_USD, envSchema, strictModeFlag, unpricedCaptureModelSettings, validateEnv } from './env.schema';
 
 const BASE = {
   DATABASE_URL: 'postgresql://u:p@localhost:5432/x',
@@ -96,10 +99,27 @@ describe('AI-29 flags survive env validation', () => {
   });
 });
 
+describe('AI-31 flags', () => {
+  it('AI_DESIGN_RULES defaults to off and accepts off|shadow|active only', () => {
+    expect(validateEnv({ ...BASE }).AI_DESIGN_RULES).toBe('off');
+    for (const mode of ['off', 'shadow', 'active'] as const) expect(validateEnv({ ...BASE, AI_DESIGN_RULES: mode }).AI_DESIGN_RULES).toBe(mode);
+    expect(() => validateEnv({ ...BASE, AI_DESIGN_RULES: 'on' })).toThrow();
+    // An empty or differently cased value must not stop the API from booting (same tolerance as the runtime parser).
+    expect(validateEnv({ ...BASE, AI_DESIGN_RULES: '' }).AI_DESIGN_RULES).toBe('off');
+    expect(validateEnv({ ...BASE, AI_DESIGN_RULES: ' Shadow ' }).AI_DESIGN_RULES).toBe('shadow');
+  });
+  it('AI_DESIGN_RULES_OVERRIDES is an optional plain string that survives validation', () => {
+    expect('AI_DESIGN_RULES_OVERRIDES' in validateEnv({ ...BASE })).toBe(false);
+    expect(validateEnv({ ...BASE, AI_DESIGN_RULES_OVERRIDES: 'dining.servingPath:active' }).AI_DESIGN_RULES_OVERRIDES).toBe('dining.servingPath:active');
+  });
+});
+
 describe('AI-30 flags', () => {
-  it('AI_TARGETED_MOVE survives env validation (same plain-string style as AI_SEATING_GROUPS), default off, independent of the seating flag', () => {
+  it('AI_TARGETED_MOVE survives env validation (same plain-string style as AI_SEATING_GROUPS), default ON (kill switch 0/false/off), independent of the seating flag', () => {
     expect('AI_TARGETED_MOVE' in validateEnv({ ...BASE })).toBe(false);
-    expect(targetedMoveEnabled({ AI_TARGETED_MOVE: validateEnv({ ...BASE }).AI_TARGETED_MOVE })).toBe(false);
+    // owner decision 2026-12-09: unset = ON; 0 / false / off is the kill switch
+    expect(targetedMoveEnabled({ AI_TARGETED_MOVE: validateEnv({ ...BASE }).AI_TARGETED_MOVE })).toBe(true);
+    for (const off of ['0', 'false', 'off', ' OFF ']) expect(targetedMoveEnabled({ AI_TARGETED_MOVE: off }), off).toBe(false);
     const env = validateEnv({ ...BASE, AI_TARGETED_MOVE: '1' });
     expect(env.AI_TARGETED_MOVE).toBe('1');
     expect(targetedMoveEnabled({ AI_TARGETED_MOVE: env.AI_TARGETED_MOVE })).toBe(true);
@@ -128,8 +148,8 @@ describe('OC-04 capture settings', () => {
   it('defaults: Haiku precheck, Opus build, judge and refine, capture off (0), builds off (0), 50 USD per vendor (OC-11 slice 2a, rule 33 a; was 20); nothing logged', () => {
     expect(validateEnv(base)).toMatchObject({
       AI_MODEL: 'claude-haiku-5-5', AI_MONTHLY_BUDGET_USD: 20,
-      AI_CAPTURE_PRECHECK_MODEL: 'claude-haiku-5-5', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-5', AI_CAPTURE_JUDGE_MODEL: 'claude-opus-5-5',
-      AI_CAPTURE_REFINE_MODEL: 'claude-opus-5-5',
+      AI_CAPTURE_PRECHECK_MODEL: 'claude-haiku-5-5', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-6', AI_CAPTURE_JUDGE_MODEL: 'claude-opus-5-6',
+      AI_CAPTURE_REFINE_MODEL: 'claude-opus-5-6',
       AI_CAPTURE_MONTHLY_BUDGET_USD: 0, AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: 50, AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD: 0,
       CAPTURE_REFINE: 'off', CAPTURE_REFINE_TIERS: 'T1', CAPTURE_REFINE_MAX_STEPS: 3, CAPTURE_REFINE_EVIDENCE_WAIT_MINUTES: 8,
       CAPTURE_REFINE_SCAN_CAP_USD: 1, CAPTURE_REFINE_VENDOR_DAILY: 10, CAPTURE_REFINE_MONTHLY_BUDGET_USD: 120,
@@ -143,7 +163,7 @@ describe('OC-04 capture settings', () => {
     expect(config.captureRefine.tiers).toEqual(['T1', 'T3']);
   });
   it.each(MODELS)('%s: trimmed, and empty or blank means the default', (name) => {
-    const fallback = name === 'AI_CAPTURE_PRECHECK_MODEL' ? 'claude-haiku-5-5' : 'claude-opus-5-5';
+    const fallback = name === 'AI_CAPTURE_PRECHECK_MODEL' ? 'claude-haiku-5-5' : 'claude-opus-5-6';
     for (const value of ['', '   ', undefined]) expect(validateEnv({ ...base, [name]: value })[name]).toBe(fallback);
     expect(validateEnv({ ...base, [name]: '  claude-haiku-5-5 ' })[name]).toBe('claude-haiku-5-5');
     expect(error).not.toHaveBeenCalled();
@@ -161,11 +181,14 @@ describe('OC-04 capture settings', () => {
     }
   });
   it('lists every unpriced capture model setting by name in one line', () => {
-    expect(unpricedCaptureModelSettings({ AI_CAPTURE_PRECHECK_MODEL: 'x', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-5', AI_CAPTURE_JUDGE_MODEL: 'y', AI_CAPTURE_REFINE_MODEL: 'claude-opus-5-5' }))
+    expect(unpricedCaptureModelSettings({ AI_CAPTURE_PRECHECK_MODEL: 'x', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-6', AI_CAPTURE_JUDGE_MODEL: 'y', AI_CAPTURE_REFINE_MODEL: 'claude-opus-5-6' }))
       .toEqual(['AI_CAPTURE_PRECHECK_MODEL', 'AI_CAPTURE_JUDGE_MODEL']);
     // OC-12 (owner 2026-11-28): Sonnet 5.5 is priced but not approved, so a capture setting naming it is reported like an unpriced one.
-    expect(unpricedCaptureModelSettings({ AI_CAPTURE_PRECHECK_MODEL: 'claude-sonnet-5-5', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-5', AI_CAPTURE_JUDGE_MODEL: 'claude-haiku-5-5', AI_CAPTURE_REFINE_MODEL: 'claude-opus-5-5' }))
+    expect(unpricedCaptureModelSettings({ AI_CAPTURE_PRECHECK_MODEL: 'claude-sonnet-5-5', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-6', AI_CAPTURE_JUDGE_MODEL: 'claude-haiku-5-5', AI_CAPTURE_REFINE_MODEL: 'claude-opus-5-6' }))
       .toEqual(['AI_CAPTURE_PRECHECK_MODEL']);
+    // OC-31: a setting left on 5.5 is named at start, and its calls fail.
+    expect(unpricedCaptureModelSettings({ AI_CAPTURE_PRECHECK_MODEL: 'claude-haiku-5-5', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-5', AI_CAPTURE_JUDGE_MODEL: 'claude-opus-5-5', AI_CAPTURE_REFINE_MODEL: 'claude-sonnet-5-6' }))
+      .toEqual(['AI_CAPTURE_BUILD_MODEL', 'AI_CAPTURE_JUDGE_MODEL', 'AI_CAPTURE_REFINE_MODEL']);
     validateEnv({ ...base, AI_CAPTURE_PRECHECK_MODEL: 'x', AI_CAPTURE_JUDGE_MODEL: 'y' });
     expect(error).toHaveBeenCalledOnce();
     expect(String(error.mock.calls[0]![0])).toMatch(/AI_CAPTURE_PRECHECK_MODEL, AI_CAPTURE_JUDGE_MODEL/);
@@ -206,12 +229,12 @@ describe('OC-04 capture settings', () => {
   it('exposes the capture settings through their own getter in micro-USD and leaves `ai` as it was', () => {
     const values: Record<string, unknown> = {
       AI_MODEL: 'claude-haiku-5-5', ANTHROPIC_API_KEY: '', AI_BASE_URL: '', AI_MONTHLY_BUDGET_USD: 200, AI_LEASE_TTL_SECONDS: 120, AI_DRAFT_DAILY_LIMIT: 20,
-      AI_CAPTURE_PRECHECK_MODEL: 'claude-haiku-5-5', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-5', AI_CAPTURE_JUDGE_MODEL: 'claude-opus-5-5',
+      AI_CAPTURE_PRECHECK_MODEL: 'claude-haiku-5-5', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-6', AI_CAPTURE_JUDGE_MODEL: 'claude-opus-5-6',
       AI_CAPTURE_MONTHLY_BUDGET_USD: 180, AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: 0.5, AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD: 160,
     };
     const facade = new AppConfigService({ get: (name: string) => values[name] } as never);
     expect(facade.aiCapture).toEqual({
-      precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5', refineModel: 'claude-opus-5-5',
+      precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-6', judgeModel: 'claude-opus-5-6', refineModel: 'claude-opus-5-6',
       monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 500_000n, buildMonthlyBudgetMicroUsd: 160_000_000n,
     });
     expect(facade.ai).toEqual({ model: 'claude-haiku-5-5', key: '', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 200_000_000n, leaseTtlSeconds: 120, draftDailyLimit: 20 });
@@ -295,7 +318,7 @@ describe('OC-10a part 5: the photo model settings', () => {
     const values: Record<string, unknown> = { PHOTO_MODEL_ENABLED: false, PHOTO_MODEL_MAX_ROUNDS: 6, PHOTO_MODEL_PRODUCT_BUDGET_USD: 6 };
     // OC-17: DETAILED is off and open to nobody unless both of its settings say otherwise.
     expect(new AppConfigService({ get: (name: string) => values[name] } as never).photoModel)
-      .toEqual({ enabled: false, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: [], detailedEnabled: false, detailedVendorIds: [], formaSpecPath: null });
+      .toEqual({ enabled: false, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: [], detailedEnabled: false, detailedVendorIds: [], formaSpecPath: null, testStackReasons: false, finishVersion: 'f1', complexLongCalls: false, costMode: 'standard', detailedPromptVersion: 'sc-4f', marksGate: false, detailedRoundsPerVendor: 0, libraryVersion: 'v1' });
     const id = '0198a7c2-1111-7222-8333-444455556666';
     const detailed = { ...values, PHOTO_MODEL_DETAILED_ENABLED: true, PHOTO_MODEL_DETAILED_VENDOR_IDS: ` ${id.toUpperCase()} , ${id}` };
     expect(new AppConfigService({ get: (name: string) => (detailed as Record<string, unknown>)[name] } as never).photoModel).toMatchObject({ detailedEnabled: true, detailedVendorIds: [id] });
@@ -308,6 +331,48 @@ describe('OC-10a part 5: the photo model settings', () => {
     expect(envSchema.parse({ ...base, PHOTO_MODEL_FORMA_SPEC_PATH: '/opt/forma/spec-0.4.6.txt' }).PHOTO_MODEL_FORMA_SPEC_PATH).toBe('/opt/forma/spec-0.4.6.txt');
     expect(envSchema.safeParse({ ...base, PHOTO_MODEL_FORMA_SPEC_PATH: 'relative/spec.txt' }).success).toBe(false);
     expect(new AppConfigService({ get: (name: string) => ({ ...values, PHOTO_MODEL_FORMA_SPEC_PATH: '/opt/forma/spec.txt' } as Record<string, unknown>)[name] } as never).photoModel.formaSpecPath).toBe('/opt/forma/spec.txt');
+  });
+  it('OC-27 step 1: the finish version is f1 and the COMPLEX long calls are off unless set; any other version refuses the start', () => {
+    expect(envSchema.parse({ ...base }).PHOTO_MODEL_FINISH_VERSION).toBe('f1');
+    expect(envSchema.parse({ ...base, PHOTO_MODEL_FINISH_VERSION: 'f2' }).PHOTO_MODEL_FINISH_VERSION).toBe('f2');
+    // OC-27 §5.0i: f3 (f2 with the content guard) is a value; OC-30 step 1: so is f4 (f3 with the library); f5 is not.
+    expect(envSchema.parse({ ...base, PHOTO_MODEL_FINISH_VERSION: 'f3' }).PHOTO_MODEL_FINISH_VERSION).toBe('f3');
+    expect(envSchema.parse({ ...base, PHOTO_MODEL_FINISH_VERSION: 'f4' }).PHOTO_MODEL_FINISH_VERSION).toBe('f4');
+    expect(envSchema.safeParse({ ...base, PHOTO_MODEL_FINISH_VERSION: 'f5' }).success).toBe(false);
+    expect(new AppConfigService({ get: (name: string) => ({ PHOTO_MODEL_MAX_ROUNDS: 6, PHOTO_MODEL_PRODUCT_BUDGET_USD: 6, PHOTO_MODEL_FINISH_VERSION: 'f4' } as Record<string, unknown>)[name] } as never).photoModel.finishVersion).toBe('f4');
+    expect(new AppConfigService({ get: (name: string) => ({ PHOTO_MODEL_MAX_ROUNDS: 6, PHOTO_MODEL_PRODUCT_BUDGET_USD: 6, PHOTO_MODEL_FINISH_VERSION: 'f3' } as Record<string, unknown>)[name] } as never).photoModel.finishVersion).toBe('f3');
+    expect(envSchema.parse({ ...base }).PHOTO_MODEL_COMPLEX_LONG_CALLS).toBe(false);
+    expect(envSchema.parse({ ...base, PHOTO_MODEL_COMPLEX_LONG_CALLS: 'true' }).PHOTO_MODEL_COMPLEX_LONG_CALLS).toBe(true);
+    const on: Record<string, unknown> = { PHOTO_MODEL_MAX_ROUNDS: 6, PHOTO_MODEL_PRODUCT_BUDGET_USD: 6, PHOTO_MODEL_FINISH_VERSION: 'f2', PHOTO_MODEL_COMPLEX_LONG_CALLS: true };
+    expect(new AppConfigService({ get: (name: string) => on[name] } as never).photoModel).toMatchObject({ finishVersion: 'f2', complexLongCalls: true, costMode: 'standard' });
+    // OC-29 D and E: the cost mode is `standard` unless set to `lean`; any other value refuses the start.
+    expect(envSchema.parse({ ...base }).PHOTO_MODEL_COST_MODE).toBe('standard');
+    expect(envSchema.parse({ ...base, PHOTO_MODEL_COST_MODE: 'lean' }).PHOTO_MODEL_COST_MODE).toBe('lean');
+    expect(envSchema.safeParse({ ...base, PHOTO_MODEL_COST_MODE: 'cheap' }).success).toBe(false);
+    expect(new AppConfigService({ get: (name: string) => ({ ...on, PHOTO_MODEL_COST_MODE: 'lean' })[name] } as never).photoModel).toMatchObject({ costMode: 'lean' });
+  });
+  it('OC-27 §4.2a: new DETAILED runs enrol with sc-4f (OC-31) unless another version is set; an unknown one refuses the start', () => {
+    expect(envSchema.parse({ ...base }).PHOTO_MODEL_DETAILED_PROMPT_VERSION).toBe('sc-4f');
+    expect(envSchema.parse({ ...base, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4a' }).PHOTO_MODEL_DETAILED_PROMPT_VERSION).toBe('sc-4a');
+    expect(envSchema.parse({ ...base, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4b' }).PHOTO_MODEL_DETAILED_PROMPT_VERSION).toBe('sc-4b');
+    expect(envSchema.parse({ ...base, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4c' }).PHOTO_MODEL_DETAILED_PROMPT_VERSION).toBe('sc-4c');
+    expect(envSchema.parse({ ...base, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4d' }).PHOTO_MODEL_DETAILED_PROMPT_VERSION).toBe('sc-4d');
+    expect(envSchema.parse({ ...base, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4e' }).PHOTO_MODEL_DETAILED_PROMPT_VERSION).toBe('sc-4e');
+    expect(envSchema.parse({ ...base, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4f' }).PHOTO_MODEL_DETAILED_PROMPT_VERSION).toBe('sc-4f');
+    expect(envSchema.parse({ ...base, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-5a' }).PHOTO_MODEL_DETAILED_PROMPT_VERSION).toBe('sc-5a');
+    expect(envSchema.parse({ ...base, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-5b' }).PHOTO_MODEL_DETAILED_PROMPT_VERSION).toBe('sc-5b');
+    for (const value of ['sc-2', 'sc-4', 'sc-4g', 'pm-4']) expect(envSchema.safeParse({ ...base, PHOTO_MODEL_DETAILED_PROMPT_VERSION: value }).success).toBe(false);
+    const numbers: Record<string, unknown> = { PHOTO_MODEL_MAX_ROUNDS: 6, PHOTO_MODEL_PRODUCT_BUDGET_USD: 6 };
+    expect(new AppConfigService({ get: (name: string) => numbers[name] } as never).photoModel.detailedPromptVersion).toBe('sc-4f');
+    expect(new AppConfigService({ get: (name: string) => ({ ...numbers, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4a' } as Record<string, unknown>)[name] } as never).photoModel.detailedPromptVersion).toBe('sc-4f');
+    // OC-27 step 2: OC-31: a version that prunes is never what a new run gets.
+    expect(new AppConfigService({ get: (name: string) => ({ ...numbers, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4b' } as Record<string, unknown>)[name] } as never).photoModel.detailedPromptVersion).toBe('sc-4f');
+    // OC-27 §5.0c: sc-4c likewise.
+    expect(new AppConfigService({ get: (name: string) => ({ ...numbers, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4c' } as Record<string, unknown>)[name] } as never).photoModel.detailedPromptVersion).toBe('sc-4c');
+    // OC-30 step 5: sc-5b likewise.
+    expect(new AppConfigService({ get: (name: string) => ({ ...numbers, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-5b' } as Record<string, unknown>)[name] } as never).photoModel.detailedPromptVersion).toBe('sc-5b');
+    // OC-27 §5.0g: sc-4d likewise.
+    expect(new AppConfigService({ get: (name: string) => ({ ...numbers, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4d' } as Record<string, unknown>)[name] } as never).photoModel.detailedPromptVersion).toBe('sc-4d');
   });
   it('part 7: the route is open for nobody by default; PHOTO_MODEL_VENDOR_IDS names the vendors, and a value that is not a list of ids refuses the start', () => {
     const [a, b] = ['0192f3a4-5b6c-7d8e-9f01-23456789abcd', '0192f3a4-5b6c-7d8e-9f01-23456789abce'];
@@ -360,6 +425,222 @@ describe('M9-4 P1d calibration flags', () => {
     expect(env.ROOM_MATCH_CALIBRATION_ENABLED).toBe(true);
     expect(env.ROOM_MATCH_CALIBRATION_ADMIN_IDS).toBe('a');
     expect(env.ROOM_MATCH_CALIBRATION_USER_IDS).toBeUndefined();
+  });
+});
+
+describe('AI-33 Phase 2 flag', () => {
+  it('AI_RELATION_GRAPH defaults to off and accepts off|shadow only (active is reserved for Phase 3)', () => {
+    expect(validateEnv({ ...BASE }).AI_RELATION_GRAPH).toBe('off');
+    for (const mode of ['off', 'shadow'] as const) expect(validateEnv({ ...BASE, AI_RELATION_GRAPH: mode }).AI_RELATION_GRAPH).toBe(mode);
+    expect(() => validateEnv({ ...BASE, AI_RELATION_GRAPH: 'active' })).toThrow();
+    expect(validateEnv({ ...BASE, AI_RELATION_GRAPH: '' }).AI_RELATION_GRAPH).toBe('off');
+    expect(validateEnv({ ...BASE, AI_RELATION_GRAPH: ' Shadow ' }).AI_RELATION_GRAPH).toBe('shadow');
+  });
+  it('Phase 3 decision 5: an invalid AI_RELATION_GRAPH fails startup with a clear message (never silently off)', () => {
+    expect(() => validateEnv({ ...BASE, AI_RELATION_GRAPH: 'active' })).toThrow("AI_RELATION_GRAPH must be one of off|shadow (got 'active')");
+    expect(() => validateEnv({ ...BASE, AI_RELATION_GRAPH: ' ON ' })).toThrow("AI_RELATION_GRAPH must be one of off|shadow (got 'on')");
+    expect(() => validateEnv({ ...BASE, AI_RELATION_GRAPH: 'true' })).toThrow(/Invalid environment configuration:\n {2}AI_RELATION_GRAPH: AI_RELATION_GRAPH must be one of off\|shadow/);
+  });
+  it('strictModeFlag: the reusable strict flag (for AI_GLOBAL_LAYOUT_SCORE too): default, normalisation, message', () => {
+    const flag = strictModeFlag('AI_GLOBAL_LAYOUT_SCORE', ['off', 'shadow'], 'off');
+    expect(flag.parse(undefined)).toBe('off');
+    expect(flag.parse('  ')).toBe('off');
+    expect(flag.parse('SHADOW')).toBe('shadow');
+    const bad = flag.safeParse('active');
+    expect(bad.success).toBe(false);
+    expect(bad.error!.issues[0]!.message).toBe("AI_GLOBAL_LAYOUT_SCORE must be one of off|shadow (got 'active')");
+  });
+  it('AI_GLOBAL_LAYOUT_SCORE (Phase 3): defaults to off, accepts off|shadow|experimental, rejects anything else with a clear message', () => {
+    expect(validateEnv({ ...BASE }).AI_GLOBAL_LAYOUT_SCORE).toBe('off');
+    for (const mode of ['off', 'shadow', 'experimental'] as const) expect(validateEnv({ ...BASE, AI_GLOBAL_LAYOUT_SCORE: mode }).AI_GLOBAL_LAYOUT_SCORE).toBe(mode);
+    expect(validateEnv({ ...BASE, AI_GLOBAL_LAYOUT_SCORE: '' }).AI_GLOBAL_LAYOUT_SCORE).toBe('off');
+    expect(validateEnv({ ...BASE, AI_GLOBAL_LAYOUT_SCORE: ' Experimental ' }).AI_GLOBAL_LAYOUT_SCORE).toBe('experimental');
+    expect(() => validateEnv({ ...BASE, AI_GLOBAL_LAYOUT_SCORE: 'active' })).toThrow("AI_GLOBAL_LAYOUT_SCORE must be one of off|shadow|experimental (got 'active')");
+    expect(() => validateEnv({ ...BASE, AI_GLOBAL_LAYOUT_SCORE: 'foo' })).toThrow("AI_GLOBAL_LAYOUT_SCORE must be one of off|shadow|experimental (got 'foo')");
+    expect(() => validateEnv({ ...BASE, AI_GLOBAL_LAYOUT_SCORE: 'on' })).toThrow(/AI_GLOBAL_LAYOUT_SCORE: AI_GLOBAL_LAYOUT_SCORE must be one of/);
+  });
+  it('AI_GLOBAL_LAYOUT_SCORE=experimental is rejected at boot when NODE_ENV=production (O1); off and shadow are not', () => {
+    const issuesOf = (raw: Record<string, unknown>) => (envSchema.safeParse(raw).error?.issues ?? []).filter((i) => i.path[0] === 'AI_GLOBAL_LAYOUT_SCORE');
+    const prod = issuesOf({ ...BASE, NODE_ENV: 'production', AI_GLOBAL_LAYOUT_SCORE: 'experimental' });
+    expect(prod).toHaveLength(1);
+    expect(prod[0]!.message).toBe('AI_GLOBAL_LAYOUT_SCORE=experimental is dev/bench only and is not allowed when NODE_ENV=production (use off or shadow)');
+    expect(() => validateEnv({ ...BASE, NODE_ENV: 'production', AI_GLOBAL_LAYOUT_SCORE: 'experimental' })).toThrow(/AI_GLOBAL_LAYOUT_SCORE: AI_GLOBAL_LAYOUT_SCORE=experimental is dev\/bench only/);
+    for (const mode of ['off', 'shadow', ' SHADOW ', undefined]) expect(issuesOf({ ...BASE, NODE_ENV: 'production', AI_GLOBAL_LAYOUT_SCORE: mode })).toEqual([]);
+    for (const env of ['development', 'test']) expect(validateEnv({ ...BASE, NODE_ENV: env, AI_GLOBAL_LAYOUT_SCORE: 'experimental' }).AI_GLOBAL_LAYOUT_SCORE).toBe('experimental');
+  });
+});
+
+describe('AI_HIERARCHICAL_LAYOUT', () => {
+  it.each([
+    [undefined, 'off'], ['', 'off'], ['   ', 'off'], [' Off ', 'off'],
+    [' Shadow ', 'shadow'], [' EXPERIMENTAL ', 'experimental'],
+  ])('normalizes %j to %s independently of the global score mode', (raw, mode) => {
+    const env = validateEnv({ ...BASE, AI_HIERARCHICAL_LAYOUT: raw });
+    expect(env.AI_HIERARCHICAL_LAYOUT).toBe(mode);
+    expect(env.AI_GLOBAL_LAYOUT_SCORE).toBe('off');
+  });
+
+  it('rejects invalid modes at startup and names the offending setting', () => {
+    expect(() => validateEnv({ ...BASE, AI_HIERARCHICAL_LAYOUT: 'active' }))
+      .toThrow("AI_HIERARCHICAL_LAYOUT must be one of off|shadow|experimental (got 'active')");
+  });
+
+  it('allows off and shadow in production and restricts experimental to development and test', () => {
+    const production = { ...BASE, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'k'.repeat(32) };
+    for (const mode of ['off', 'shadow']) expect(validateEnv({ ...production, AI_HIERARCHICAL_LAYOUT: mode }).AI_HIERARCHICAL_LAYOUT).toBe(mode);
+    expect(() => validateEnv({ ...production, AI_HIERARCHICAL_LAYOUT: ' Experimental ' }))
+      .toThrow('AI_HIERARCHICAL_LAYOUT=experimental is dev/bench only');
+    for (const env of ['development', 'test']) expect(validateEnv({ ...BASE, NODE_ENV: env, AI_HIERARCHICAL_LAYOUT: 'experimental' }).AI_HIERARCHICAL_LAYOUT).toBe('experimental');
+  });
+});
+
+describe('AI_TARGETED_EXECUTOR', () => {
+  it.each([
+    [undefined, 'on'], ['', 'on'], ['   ', 'on'], [' Off ', 'off'], [' Shadow ', 'shadow'], [' ON ', 'on'],
+  ])('normalizes %j to %s independently of the layout flags', (raw, mode) => {
+    const env = validateEnv({ ...BASE, AI_TARGETED_EXECUTOR: raw });
+    expect(env.AI_TARGETED_EXECUTOR).toBe(mode);
+    expect(env.AI_HIERARCHICAL_LAYOUT).toBe('off');
+    expect(env.AI_GLOBAL_LAYOUT_SCORE).toBe('off');
+  });
+
+  it('rejects invalid modes at startup and names the offending setting', () => {
+    expect(() => validateEnv({ ...BASE, AI_TARGETED_EXECUTOR: 'experimental' }))
+      .toThrow("AI_TARGETED_EXECUTOR must be one of off|shadow|on (got 'experimental')");
+  });
+
+  it('allows every mode in production (on is the production execution path and the DEFAULT; off is the kill switch)', () => {
+    const production = { ...BASE, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'k'.repeat(32) };
+    for (const mode of ['off', 'shadow', 'on']) expect(validateEnv({ ...production, AI_TARGETED_EXECUTOR: mode }).AI_TARGETED_EXECUTOR).toBe(mode);
+    expect(validateEnv(production).AI_TARGETED_EXECUTOR).toBe('on');
+  });
+});
+
+describe('AI_ACTION_PLAN_EXECUTOR (S2.3)', () => {
+  it.each([[undefined, 'on'], ['', 'on'], [' Off ', 'off'], [' Shadow ', 'shadow'], [' ON ', 'on']])('normalizes %j to %s', (raw, mode) => {
+    expect(validateEnv({ ...BASE, AI_ACTION_PLAN_EXECUTOR: raw }).AI_ACTION_PLAN_EXECUTOR).toBe(mode);
+  });
+
+  it('rejects an invalid mode at startup and names the setting', () => {
+    expect(() => validateEnv({ ...BASE, AI_ACTION_PLAN_EXECUTOR: 'active' })).toThrow("AI_ACTION_PLAN_EXECUTOR must be one of off|shadow|on (got 'active')");
+  });
+
+  it('allows every mode in production (owner decision 2026-12-09: on is the default there too; off is the kill switch)', () => {
+    const production = { ...BASE, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'k'.repeat(32) };
+    for (const mode of ['off', 'shadow', 'on']) expect(validateEnv({ ...production, AI_ACTION_PLAN_EXECUTOR: mode }).AI_ACTION_PLAN_EXECUTOR).toBe(mode);
+    expect(validateEnv({ ...production, AI_ACTION_PLAN_EXECUTOR: ' On ' }).AI_ACTION_PLAN_EXECUTOR).toBe('on');
+    expect(validateEnv(production).AI_ACTION_PLAN_EXECUTOR).toBe('on');
+    for (const env of ['development', 'test']) expect(validateEnv({ ...BASE, NODE_ENV: env, AI_ACTION_PLAN_EXECUTOR: 'on' }).AI_ACTION_PLAN_EXECUTOR).toBe('on');
+  });
+});
+
+describe('AI_DESIGN_ALTERNATIVES_DEV (S4.5 Phase B, dev only)', () => {
+  it('defaults to off, accepts on / off case-insensitively and names the setting on a bad value', () => {
+    expect(validateEnv({ ...BASE }).AI_DESIGN_ALTERNATIVES_DEV).toBe('off');
+    expect(validateEnv({ ...BASE, AI_DESIGN_ALTERNATIVES_DEV: ' ON ' }).AI_DESIGN_ALTERNATIVES_DEV).toBe('on');
+    expect(validateEnv({ ...BASE, AI_DESIGN_ALTERNATIVES_DEV: '' }).AI_DESIGN_ALTERNATIVES_DEV).toBe('off');
+    expect(() => validateEnv({ ...BASE, AI_DESIGN_ALTERNATIVES_DEV: 'shadow' })).toThrow("AI_DESIGN_ALTERNATIVES_DEV must be one of off|on (got 'shadow')");
+  });
+
+  it('is rejected at startup when NODE_ENV=production and on; off is allowed there; development and test allow on', () => {
+    const production = { ...BASE, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'k'.repeat(32) };
+    expect(validateEnv({ ...production, AI_DESIGN_ALTERNATIVES_DEV: 'off' }).AI_DESIGN_ALTERNATIVES_DEV).toBe('off');
+    expect(() => validateEnv({ ...production, AI_DESIGN_ALTERNATIVES_DEV: 'on' })).toThrow('AI_DESIGN_ALTERNATIVES_DEV=on is dev/test only');
+    for (const env of ['development', 'test']) expect(validateEnv({ ...BASE, NODE_ENV: env, AI_DESIGN_ALTERNATIVES_DEV: 'on' }).AI_DESIGN_ALTERNATIVES_DEV).toBe('on');
+  });
+});
+
+describe('owner decision 2026-12-09: the measured live-eval configuration is the production default', () => {
+  const production = { ...BASE, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'k'.repeat(32) };
+  it('unset = on for AI_TARGETED_EXECUTOR, AI_ACTION_PLAN_EXECUTOR and AI_TOOL_RECOVERY (and AI_TARGETED_MOVE reads as on); the dev-only flags stay off', () => {
+    const env = validateEnv({ ...BASE });
+    expect([env.AI_TARGETED_EXECUTOR, env.AI_ACTION_PLAN_EXECUTOR, env.AI_TOOL_RECOVERY]).toEqual(['on', 'on', 'on']);
+    expect([env.AI_SEMANTIC_CORRECTION, env.AI_PLAN_REPLAN, env.AI_DESIGN_ALTERNATIVES_DEV, env.AI_HIERARCHICAL_LAYOUT, env.AI_GLOBAL_LAYOUT_SCORE]).toEqual(['off', 'off', 'off', 'off', 'off']);
+    expect(targetedMoveEnabled({})).toBe(true);
+  });
+  it('NODE_ENV=production with all four on passes validation (and so does the unset default)', () => {
+    const on = validateEnv({ ...production, AI_TARGETED_MOVE: 'true', AI_TARGETED_EXECUTOR: 'on', AI_ACTION_PLAN_EXECUTOR: 'on', AI_TOOL_RECOVERY: 'on' });
+    expect([on.AI_TARGETED_EXECUTOR, on.AI_ACTION_PLAN_EXECUTOR, on.AI_TOOL_RECOVERY]).toEqual(['on', 'on', 'on']);
+    expect(() => validateEnv(production)).not.toThrow();
+  });
+  it('production still refuses the dev-only flags', () => {
+    expect(() => validateEnv({ ...production, AI_SEMANTIC_CORRECTION: 'on' })).toThrow('AI_SEMANTIC_CORRECTION=on is dev/test only');
+    expect(() => validateEnv({ ...production, AI_PLAN_REPLAN: 'on' })).toThrow('AI_PLAN_REPLAN=on is dev/test only');
+    expect(() => validateEnv({ ...production, AI_DESIGN_ALTERNATIVES_DEV: 'on' })).toThrow('AI_DESIGN_ALTERNATIVES_DEV=on is dev/test only');
+    expect(() => validateEnv({ ...production, AI_HIERARCHICAL_LAYOUT: 'experimental' })).toThrow('AI_HIERARCHICAL_LAYOUT=experimental is dev/bench only');
+    expect(() => validateEnv({ ...production, AI_GLOBAL_LAYOUT_SCORE: 'experimental' })).toThrow('AI_GLOBAL_LAYOUT_SCORE=experimental is dev/bench only');
+  });
+  it('the readers: toolRecoveryEnabled is true in production when unset and false when off; the executor / plan modes honour off and shadow', () => {
+    expect(toolRecoveryEnabled({ NODE_ENV: 'production' })).toBe(true);
+    expect(toolRecoveryEnabled({ NODE_ENV: 'production', AI_TOOL_RECOVERY: 'on' })).toBe(true);
+    expect(toolRecoveryEnabled({ NODE_ENV: 'production', AI_TOOL_RECOVERY: 'off' })).toBe(false);
+    expect(targetedExecutorMode({})).toBe('on');
+    expect(targetedExecutorMode({ AI_TARGETED_EXECUTOR: ' Off ' })).toBe('off');
+    expect(targetedExecutorMode({ AI_TARGETED_EXECUTOR: 'shadow' })).toBe('shadow');
+    expect(actionPlanMode({})).toBe('on');
+    expect(actionPlanMode({ AI_ACTION_PLAN_EXECUTOR: 'off' })).toBe('off');
+    expect(actionPlanMode({ AI_ACTION_PLAN_EXECUTOR: 'shadow' })).toBe('shadow');
+  });
+});
+
+describe('OC-27 PHOTO_MODEL_TEST_STACK_REASONS (owner 2026-12-20: test stacks only)', () => {
+  const prod = { ...base, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32) };
+  it('is off by default; the API refuses to start with it on in production; outside production it may be on', () => {
+    expect(validateEnv(base).PHOTO_MODEL_TEST_STACK_REASONS).toBe(false);
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_TEST_STACK_REASONS: 'true' })).toThrow(/PHOTO_MODEL_TEST_STACK_REASONS/);
+    expect(validateEnv({ ...prod, PHOTO_MODEL_TEST_STACK_REASONS: 'false' }).PHOTO_MODEL_TEST_STACK_REASONS).toBe(false);
+    expect(validateEnv({ ...base, NODE_ENV: 'development', PHOTO_MODEL_TEST_STACK_REASONS: 'true' }).PHOTO_MODEL_TEST_STACK_REASONS).toBe(true);
+  });
+});
+
+describe('OC-27 PHOTO_MODEL_DETAILED_PROMPT_VERSION and the finish version it needs in production (review of step 1; OC-31)', () => {
+  const prod = { ...base, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32), PHOTO_MODEL_DETAILED_ENABLED: 'true' };
+  it('OC-31: sc-3, sc-4a and sc-4b refuse the start while DETAILED is on, in every environment, and are ignored while it is off', () => {
+    for (const version of ['sc-3', 'sc-4a', 'sc-4b']) {
+      for (const env of [prod, { ...base, PHOTO_MODEL_DETAILED_ENABLED: 'true' }]) {
+        expect(() => validateEnv({ ...env, PHOTO_MODEL_DETAILED_PROMPT_VERSION: version, PHOTO_MODEL_FINISH_VERSION: 'f3' })).toThrow(new RegExp(`PHOTO_MODEL_DETAILED_PROMPT_VERSION: ${version} cannot start new runs on Claude 5.6 .*sc-4c or later`));
+      }
+      expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_ENABLED: 'false', PHOTO_MODEL_DETAILED_PROMPT_VERSION: version })).not.toThrow();
+    }
+  });
+
+  it('OC-31: the default sc-4f needs f3 in production only while DETAILED is on; an API without DETAILED starts with neither set', () => {
+    expect(validateEnv({ ...prod, PHOTO_MODEL_DETAILED_ENABLED: 'false' })).toMatchObject({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4f', PHOTO_MODEL_FINISH_VERSION: 'f1' });
+    expect(() => validateEnv({ ...prod })).toThrow(/sc-4f needs PHOTO_MODEL_FINISH_VERSION=f3/);
+    expect(validateEnv({ ...prod, PHOTO_MODEL_FINISH_VERSION: 'f3' })).toMatchObject({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4f' });
+    expect(validateEnv({ ...base, PHOTO_MODEL_DETAILED_ENABLED: 'true' })).toMatchObject({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4f', PHOTO_MODEL_FINISH_VERSION: 'f1' });
+  });
+
+  it('OC-27 §5.0c: sc-4c needs f2 in production; outside production the pair may be set', () => {
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4c', PHOTO_MODEL_FINISH_VERSION: 'f1' })).toThrow(/PHOTO_MODEL_DETAILED_PROMPT_VERSION: sc-4c needs PHOTO_MODEL_FINISH_VERSION=f2/);
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4c' })).toThrow(/sc-4c needs PHOTO_MODEL_FINISH_VERSION=f2/);
+    expect(validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4c', PHOTO_MODEL_FINISH_VERSION: 'f2' })).toMatchObject({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4c', PHOTO_MODEL_FINISH_VERSION: 'f2' });
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4d' })).toThrow(/sc-4d needs PHOTO_MODEL_FINISH_VERSION=f2/);
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4e' })).toThrow(/sc-4e needs PHOTO_MODEL_FINISH_VERSION=f2/);
+    // OC-30 step 0: the marks gate is off and the vendor admission is off unless set (0..8).
+    expect(validateEnv({ ...base, NODE_ENV: 'development' })).toMatchObject({ PHOTO_MODEL_MARKS_GATE: false, PHOTO_MODEL_DETAILED_ROUNDS_PER_VENDOR: 0 });
+    expect(validateEnv({ ...base, NODE_ENV: 'development', PHOTO_MODEL_MARKS_GATE: 'true', PHOTO_MODEL_DETAILED_ROUNDS_PER_VENDOR: '2' })).toMatchObject({ PHOTO_MODEL_MARKS_GATE: true, PHOTO_MODEL_DETAILED_ROUNDS_PER_VENDOR: 2 });
+    expect(() => validateEnv({ ...base, NODE_ENV: 'development', PHOTO_MODEL_DETAILED_ROUNDS_PER_VENDOR: '9' })).toThrow();
+    // OC-30 step 2: sc-4h needs f4 on every stack; OC-31: asked while DETAILED is on, as every pairing.
+    expect(() => validateEnv({ ...base, NODE_ENV: 'development', PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4h', PHOTO_MODEL_FINISH_VERSION: 'f3' })).not.toThrow();
+    expect(() => validateEnv({ ...base, NODE_ENV: 'development', PHOTO_MODEL_DETAILED_ENABLED: 'true', PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4h', PHOTO_MODEL_FINISH_VERSION: 'f3' })).toThrow(/sc-4h needs PHOTO_MODEL_FINISH_VERSION=f4/);
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4h', PHOTO_MODEL_FINISH_VERSION: 'f4' })).not.toThrow();
+    // OC-27 §5.0i: f3 holds the rule as f2 does; sc-4f needs f3 itself.
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4f', PHOTO_MODEL_FINISH_VERSION: 'f2' })).toThrow(/sc-4f needs PHOTO_MODEL_FINISH_VERSION=f3/);
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4f', PHOTO_MODEL_FINISH_VERSION: 'f3' })).not.toThrow();
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4f', PHOTO_MODEL_FINISH_VERSION: 'f4' })).not.toThrow();
+    expect(validateEnv({ ...base, NODE_ENV: 'development', PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4f', PHOTO_MODEL_FINISH_VERSION: 'f2' })).toMatchObject({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4f' });
+    // OC-30 step 5: sc-5b is not released: production refuses it with any finish version, a test stack takes it.
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-5b', PHOTO_MODEL_FINISH_VERSION: 'f3' })).toThrow(/sc-5b is not released/);
+    expect(validateEnv({ ...base, NODE_ENV: 'development', PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-5b', PHOTO_MODEL_FINISH_VERSION: 'f3' })).toMatchObject({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-5b' });
+    // OC-30 step 4: sc-5a keeps sc-4f's pairing with f3.
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-5a', PHOTO_MODEL_FINISH_VERSION: 'f2' })).toThrow(/sc-5a needs PHOTO_MODEL_FINISH_VERSION=f3/);
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-5a', PHOTO_MODEL_FINISH_VERSION: 'f3' })).not.toThrow();
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-5a', PHOTO_MODEL_FINISH_VERSION: 'f4' })).not.toThrow();
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4e', PHOTO_MODEL_FINISH_VERSION: 'f3' })).not.toThrow();
+    // OC-30 step 1: f4 is f3 with the library, so it holds the rule too.
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4e', PHOTO_MODEL_FINISH_VERSION: 'f4' })).not.toThrow();
+    expect(validateEnv({ ...base, NODE_ENV: 'development', PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4c', PHOTO_MODEL_FINISH_VERSION: 'f1' })).toMatchObject({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4c' });
   });
 });
 

@@ -506,10 +506,22 @@ export class PhotoModelRunStore {
    * concurrent claims find every due row locked and take nothing (seen as one of six taken in the db-check).
    * OC-17 (spec §5.1, fairness): `exclude` names rows this run of the runner has already given back (a DETAILED yield); they
    * are not taken again in the same run, so a younger row is reached. Empty, the statement is the one it always was.
+   * OC-30 step 0 (S0.2.2): with `detailedRoundsPerVendor`, a DETAILED run at PREPARE is not due while its vendor has that many
+   * DETAILED runs PENDING, RUNNING or WAITING_WORKER at CLASSIFY, AGENT, AGENT_BUILD or AGENT_CHECK (the vendor's calls share one
+   * lease; a run held at PREPARE has made no call and has no cache to lose; a run waiting for the budget holds no lease and is
+   * not counted). A soft bound: two claims at once may each admit one. Absent, the statement is the one it was.
    */
-  async claim(exclude: readonly string[] = []): Promise<ClaimedRun | null> {
+  async claim(exclude: readonly string[] = [], options: { detailedRoundsPerVendor?: number } = {}): Promise<ClaimedRun | null> {
     const token = randomUUID();
     const notExcluded = exclude.length > 0 ? Prisma.sql`AND id <> ALL(${[...exclude]}::text[])` : Prisma.empty;
+    const limit = options.detailedRoundsPerVendor;
+    const admitted = limit !== undefined && Number.isInteger(limit) && limit >= 1
+      ? Prisma.sql`AND NOT (engine = 'DETAILED' AND step = 'PREPARE' AND vendor_id IS NOT NULL AND (
+          SELECT count(*) FROM photo_model_runs active
+          WHERE active.vendor_id = photo_model_runs.vendor_id AND active.id <> photo_model_runs.id AND active.engine = 'DETAILED'
+            AND active.step IN ('CLASSIFY', 'AGENT', 'AGENT_BUILD', 'AGENT_CHECK') AND active.status IN ('PENDING', 'RUNNING', 'WAITING_WORKER')
+        ) >= ${limit}::int)`
+      : Prisma.empty;
     const [row] = await this.prisma.$queryRaw<{
       id: string; product_id: string | null; vendor_id: string | null; evidence_id: string | null; scan_asset_id: string | null; step: PhotoModelStep;
       engine?: string | null; round_calls?: number | null; attempts: number; round_id: string; round_origin: PhotoModelRoundOrigin; round_layer: PhotoModelLayer | null; round_base_version_id: string | null;
@@ -524,6 +536,7 @@ export class PhotoModelRunStore {
           OR (status = 'WAITING_WORKER' AND (worker_result_at IS NOT NULL OR worker_deadline_at <= now()))
           OR (status = 'WAITING_BUDGET' AND resume_at <= now()))
           ${notExcluded}
+          ${admitted}
         ORDER BY created_at, id
         LIMIT 1
         FOR UPDATE SKIP LOCKED)

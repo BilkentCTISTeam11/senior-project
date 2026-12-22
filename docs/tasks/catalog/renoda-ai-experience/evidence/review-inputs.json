@@ -1,0 +1,532 @@
+{
+  "commit": "11fc244d70c6b7cc9c80dffd71e298b331a5bfb7",
+  "workingTree": "Includes in-progress RD-04 as read on 2026-12-18. No application edits.",
+  "scope": {
+    "total": 1444,
+    "filesWithSyntaxDiagnostics": [],
+    "buckets": {
+      "proposal": {
+        "files": 153,
+        "testAndFixtures": 77,
+        "lines": 33501
+      },
+      "apiAi": {
+        "files": 99,
+        "testAndFixtures": 54,
+        "lines": 15287
+      },
+      "chat": {
+        "files": 55,
+        "testAndFixtures": 25,
+        "lines": 11419
+      },
+      "integrations": {
+        "files": 82,
+        "testAndFixtures": 24,
+        "lines": 26057
+      },
+      "eval": {
+        "files": 2,
+        "testAndFixtures": 2,
+        "lines": 466
+      },
+      "placementBench": {
+        "files": 68,
+        "testAndFixtures": 68,
+        "lines": 14358
+      },
+      "browser": {
+        "files": 6,
+        "testAndFixtures": 6,
+        "lines": 1591
+      },
+      "webAssistant": {
+        "files": 37,
+        "testAndFixtures": 15,
+        "lines": 6385
+      },
+      "webAiEditor": {
+        "files": 51,
+        "testAndFixtures": 19,
+        "lines": 12971
+      },
+      "contracts": {
+        "files": 54,
+        "testAndFixtures": 33,
+        "lines": 33513
+      },
+      "engineOther": {
+        "files": 610,
+        "testAndFixtures": 319,
+        "lines": 163375
+      },
+      "engineLayout": {
+        "files": 227,
+        "testAndFixtures": 95,
+        "lines": 51754
+      }
+    }
+  },
+  "ui": {
+    "test": "Installed Chrome via Playwright, plan view. Synthetic API, static catalogue fixture, disabled model downloads. No live account or provider.",
+    "timing": "After fonts, 450 ms on first pass. Control also measured at ~2.5 s after the card. shown is percent of DOM rectangle within viewport and clipping ancestors. Scroll arrays are visible/total CSS px heights.",
+    "syntheticInput": {
+      "maxTRY": 90000,
+      "mode": "FULL_ROOM",
+      "budgetRetainedInBrief": true,
+      "priceBandOnWire": false,
+      "fixtureWarning": "LAYOUT_QUALITY_FLOOR"
+    },
+    "layouts": [
+      {
+        "devPanel": "on (observed process)",
+        "measurements": [
+          {
+            "screen": "1440x900",
+            "dialog": {
+              "x": 1008,
+              "y": 12,
+              "w": 420,
+              "h": 876,
+              "shown": 100
+            },
+            "modalElement": true,
+            "homeScroll": [
+              425,
+              476
+            ],
+            "cta": {
+              "title": "Odayı tasarla",
+              "x": 1042,
+              "y": 1022,
+              "w": 121,
+              "h": 44,
+              "shown": 0
+            },
+            "apply": {
+              "title": "ai-apply",
+              "x": 1025,
+              "y": 823,
+              "w": 158,
+              "h": 48,
+              "shown": 100
+            },
+            "warning": {
+              "title": "ai-quality-floor",
+              "x": 1025,
+              "y": 3230,
+              "w": 386,
+              "h": 32,
+              "shown": 0
+            },
+            "reviewScroll": [
+              659,
+              3195
+            ]
+          },
+          {
+            "screen": "390x844",
+            "dialog": {
+              "x": 0,
+              "y": 119,
+              "w": 390,
+              "h": 725,
+              "shown": 100
+            },
+            "modalElement": false,
+            "homeScroll": [
+              276,
+              484
+            ],
+            "cta": {
+              "title": "Odayı tasarla",
+              "x": 33,
+              "y": 1236,
+              "w": 324,
+              "h": 44,
+              "shown": 0
+            },
+            "apply": {
+              "title": "ai-apply",
+              "x": 16,
+              "y": 780,
+              "w": 130,
+              "h": 48,
+              "shown": 100
+            },
+            "warning": {
+              "title": "ai-quality-floor",
+              "x": 16,
+              "y": 3456,
+              "w": 358,
+              "h": 32,
+              "shown": 0
+            },
+            "reviewScroll": [
+              426,
+              3231
+            ]
+          },
+          {
+            "screen": "1280x720",
+            "dialog": {
+              "x": 848,
+              "y": 12,
+              "w": 420,
+              "h": 696,
+              "shown": 100
+            },
+            "modalElement": true,
+            "homeScroll": [
+              245,
+              476
+            ],
+            "cta": {
+              "title": "Odayı tasarla",
+              "x": 882,
+              "y": 1022,
+              "w": 121,
+              "h": 44,
+              "shown": 0
+            },
+            "apply": {
+              "title": "ai-apply",
+              "x": 865,
+              "y": 643,
+              "w": 158,
+              "h": 48,
+              "shown": 100
+            },
+            "warning": {
+              "title": "ai-quality-floor",
+              "x": 865,
+              "y": 3230,
+              "w": 386,
+              "h": 32,
+              "shown": 0
+            },
+            "reviewScroll": [
+              479,
+              3195
+            ]
+          },
+          {
+            "screen": "360x740",
+            "dialog": {
+              "x": 0,
+              "y": 94,
+              "w": 360,
+              "h": 646,
+              "shown": 100
+            },
+            "modalElement": false,
+            "homeScroll": [
+              175,
+              550
+            ],
+            "cta": {
+              "title": "Odayı tasarla",
+              "x": 33,
+              "y": 1268,
+              "w": 294,
+              "h": 44,
+              "shown": 0
+            },
+            "apply": {
+              "title": "ai-apply",
+              "x": 16,
+              "y": 704,
+              "w": 100,
+              "h": 48,
+              "shown": 75
+            },
+            "warning": {
+              "title": "ai-quality-floor",
+              "x": 16,
+              "y": 3483,
+              "w": 328,
+              "h": 48,
+              "shown": 0
+            },
+            "reviewScroll": [
+              347,
+              3299
+            ]
+          },
+          {
+            "screen": "768x1024",
+            "dialog": {
+              "x": 336,
+              "y": 12,
+              "w": 420,
+              "h": 1000,
+              "shown": 100
+            },
+            "modalElement": true,
+            "cta": {
+              "title": "Odayı tasarla",
+              "x": 370,
+              "y": 1022,
+              "w": 121,
+              "h": 44,
+              "shown": 0
+            },
+            "apply": {
+              "title": "ai-apply",
+              "x": 353,
+              "y": 947,
+              "w": 158,
+              "h": 48,
+              "shown": 100
+            },
+            "warning": {
+              "title": "ai-quality-floor",
+              "x": 353,
+              "y": 3230,
+              "w": 386,
+              "h": 32,
+              "shown": 0
+            },
+            "reviewScroll": [
+              783,
+              3195
+            ]
+          }
+        ]
+      },
+      {
+        "devPanel": "off (browser-only Vite flag override)",
+        "measurements": [
+          {
+            "screen": "1440x900",
+            "dialog": {
+              "x": 1008,
+              "y": 12,
+              "w": 420,
+              "h": 876,
+              "shown": 100
+            },
+            "modalElement": true,
+            "homeScroll": [
+              425,
+              476
+            ],
+            "cta": {
+              "title": "Odayı tasarla",
+              "x": 1042,
+              "y": 1022,
+              "w": 121,
+              "h": 44,
+              "shown": 0
+            },
+            "apply": {
+              "title": "ai-apply",
+              "x": 1025,
+              "y": 823,
+              "w": 158,
+              "h": 48,
+              "shown": 100
+            },
+            "warning": {
+              "title": "ai-quality-floor",
+              "x": 1025,
+              "y": 3048,
+              "w": 386,
+              "h": 32,
+              "shown": 0
+            },
+            "reviewScroll": [
+              659,
+              3013
+            ]
+          },
+          {
+            "screen": "390x844",
+            "dialog": {
+              "x": 0,
+              "y": 119,
+              "w": 390,
+              "h": 725,
+              "shown": 100
+            },
+            "modalElement": false,
+            "homeScroll": [
+              276,
+              484
+            ],
+            "cta": {
+              "title": "Odayı tasarla",
+              "x": 33,
+              "y": 1236,
+              "w": 324,
+              "h": 44,
+              "shown": 0
+            },
+            "apply": {
+              "title": "ai-apply",
+              "x": 16,
+              "y": 780,
+              "w": 130,
+              "h": 48,
+              "shown": 100
+            },
+            "warning": {
+              "title": "ai-quality-floor",
+              "x": 16,
+              "y": 3274,
+              "w": 358,
+              "h": 32,
+              "shown": 0
+            },
+            "reviewScroll": [
+              426,
+              3049
+            ]
+          },
+          {
+            "screen": "1280x720",
+            "dialog": {
+              "x": 848,
+              "y": 12,
+              "w": 420,
+              "h": 696,
+              "shown": 100
+            },
+            "modalElement": true,
+            "homeScroll": [
+              245,
+              476
+            ],
+            "cta": {
+              "title": "Odayı tasarla",
+              "x": 882,
+              "y": 1022,
+              "w": 121,
+              "h": 44,
+              "shown": 0
+            },
+            "apply": {
+              "title": "ai-apply",
+              "x": 865,
+              "y": 643,
+              "w": 158,
+              "h": 48,
+              "shown": 100
+            },
+            "warning": {
+              "title": "ai-quality-floor",
+              "x": 865,
+              "y": 3048,
+              "w": 386,
+              "h": 32,
+              "shown": 0
+            },
+            "reviewScroll": [
+              479,
+              3013
+            ]
+          },
+          {
+            "screen": "360x740",
+            "dialog": {
+              "x": 0,
+              "y": 94,
+              "w": 360,
+              "h": 646,
+              "shown": 100
+            },
+            "modalElement": false,
+            "homeScroll": [
+              175,
+              550
+            ],
+            "cta": {
+              "title": "Odayı tasarla",
+              "x": 33,
+              "y": 1268,
+              "w": 294,
+              "h": 44,
+              "shown": 0
+            },
+            "apply": {
+              "title": "ai-apply",
+              "x": 16,
+              "y": 676,
+              "w": 100,
+              "h": 48,
+              "shown": 100
+            },
+            "warning": {
+              "title": "ai-quality-floor",
+              "x": 16,
+              "y": 3249,
+              "w": 328,
+              "h": 48,
+              "shown": 0
+            },
+            "reviewScroll": [
+              347,
+              3065
+            ]
+          },
+          {
+            "screen": "768x1024",
+            "dialog": {
+              "x": 336,
+              "y": 12,
+              "w": 420,
+              "h": 1000,
+              "shown": 100
+            },
+            "modalElement": true,
+            "cta": {
+              "title": "Odayı tasarla",
+              "x": 370,
+              "y": 1022,
+              "w": 121,
+              "h": 44,
+              "shown": 0
+            },
+            "apply": {
+              "title": "ai-apply",
+              "x": 353,
+              "y": 947,
+              "w": 158,
+              "h": 48,
+              "shown": 100
+            },
+            "warning": {
+              "title": "ai-quality-floor",
+              "x": 353,
+              "y": 3048,
+              "w": 386,
+              "h": 32,
+              "shown": 0
+            },
+            "reviewScroll": [
+              783,
+              3013
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "testRuns": [
+    {
+      "workspace": "packages/scene-engine",
+      "suites": 5,
+      "passed": 176
+    },
+    {
+      "workspace": "apps/api",
+      "suites": 10,
+      "passed": 123
+    },
+    {
+      "workspace": "apps/web",
+      "suites": 7,
+      "passed": 334
+    }
+  ]
+}

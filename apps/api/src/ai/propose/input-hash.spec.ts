@@ -46,6 +46,17 @@ describe('AI-20a existingSuggestions in the input hash', () => {
   });
 });
 
+describe('AI-29 seatingIntent in the input hash', () => {
+  it('absent and auto hash exactly as before; tv and conversation are their own requests', () => {
+    const rearrange = { ...base, mode: 'PLACE_ONLY' as const, allowMoveManual: true };
+    const h = proposalInputHash(rearrange);
+    expect(proposalInputHash({ ...rearrange, seatingIntent: 'auto' })).toBe(h);
+    const tv = proposalInputHash({ ...rearrange, seatingIntent: 'tv' });
+    const conversation = proposalInputHash({ ...rearrange, seatingIntent: 'conversation' });
+    expect(tv).not.toBe(h); expect(conversation).not.toBe(h); expect(tv).not.toBe(conversation);
+  });
+});
+
 describe('AI-29 moveItemIds in the input hash', () => {
   it('absent or empty hashes exactly as before; a targeted move is its own request, independent of id order', () => {
     const h = proposalInputHash({ ...base, mode: 'PLACE_ONLY', allowMoveManual: true });
@@ -68,6 +79,19 @@ describe('AI-29 moveReferenceItemId in the input hash', () => {
   });
 });
 
+describe('S1.2.1 moveReferenceItemIds (between) in the input hash', () => {
+  it('absent hashes as before; the pair is order-insensitive, a different pair is a different request; ignored without moveItemIds', () => {
+    const t = { ...base, mode: 'PLACE_ONLY', allowMoveManual: true, moveItemIds: ['a'] };
+    expect(proposalInputHash({ ...t, moveReferenceItemIds: undefined })).toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, moveReferenceItemIds: ['b', 'c'] })).not.toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, moveReferenceItemIds: ['b', 'c'] })).toBe(proposalInputHash({ ...t, moveReferenceItemIds: ['c', 'b'] }));
+    expect(proposalInputHash({ ...t, moveReferenceItemIds: ['b', 'c'] })).not.toBe(proposalInputHash({ ...t, moveReferenceItemIds: ['b', 'd'] }));
+    expect(proposalInputHash({ ...t, moveReferenceItemIds: ['b', 'c'] })).not.toBe(proposalInputHash({ ...t, moveReferenceItemId: 'b' }));
+    const whole = { ...base, mode: 'PLACE_ONLY', allowMoveManual: true };
+    expect(proposalInputHash({ ...whole, moveReferenceItemIds: ['b', 'c'] })).toBe(proposalInputHash(whole));
+  });
+});
+
 describe('AI-24 image hash boundary', () => {
   it('hashes ordered final-image digests only; absent/empty photos retain text-only receipt identity', () => {
     const a = 'a'.repeat(64), b = 'b'.repeat(64);
@@ -79,5 +103,62 @@ describe('AI-24 image hash boundary', () => {
     Object.defineProperty(untrusted, 'images', { get: () => { throw new Error('Image bytes must never be read by the hash'); } });
     expect(proposalInputHash(untrusted)).toBe(expected);
     expect(() => proposalInputHash({ ...base, imageDigests: ['RAW_PHOTO_BASE64'] })).toThrow('Invalid image digest');
+  });
+});
+
+describe('S1.2 viewHeadingRad in the input hash', () => {
+  const t = { ...base, moveItemIds: ['a'] };
+  it('changes the hash of a targeted move, is rounded to a millimetre of radian, and is ignored without moveItemIds', () => {
+    expect(proposalInputHash({ ...t, viewHeadingRad: undefined })).toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, viewHeadingRad: 3.142 })).not.toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, viewHeadingRad: 3.1420004 })).toBe(proposalInputHash({ ...t, viewHeadingRad: 3.142 }));
+    expect(proposalInputHash({ ...base, viewHeadingRad: 3.142 })).toBe(proposalInputHash(base));
+  });
+});
+
+describe('S1.3 destinationHint and keepItemIds in the input hash', () => {
+  const t = { ...base, moveItemIds: ['a'] };
+  const hint = { kind: 'closer', referenceId: 'b', amount: 'little' };
+  it('absent (or empty) hashes exactly as before; a hint or a keep list is its own request', () => {
+    expect(proposalInputHash({ ...t, destinationHint: undefined, keepItemIds: undefined })).toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, keepItemIds: [] })).toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, destinationHint: hint })).not.toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, destinationHint: { ...hint, amount: 'slight' } })).not.toBe(proposalInputHash({ ...t, destinationHint: hint }));
+    expect(proposalInputHash({ ...t, destinationHint: { kind: 'displacement', direction: 'left', frame: 'view', distanceM: 0.1 } })).not.toBe(proposalInputHash({ ...t, destinationHint: { kind: 'displacement', direction: 'left', frame: 'view', amount: 'little' } }));
+    expect(proposalInputHash({ ...t, keepItemIds: ['c'] })).not.toBe(proposalInputHash(t));
+  });
+  it('key order and the order of the keep list do not matter; both are ignored without moveItemIds', () => {
+    expect(proposalInputHash({ ...t, destinationHint: { amount: 'little', referenceId: 'b', kind: 'closer' } })).toBe(proposalInputHash({ ...t, destinationHint: hint }));
+    expect(proposalInputHash({ ...t, keepItemIds: ['d', 'c'] })).toBe(proposalInputHash({ ...t, keepItemIds: ['c', 'd'] }));
+    expect(proposalInputHash({ ...base, destinationHint: hint, keepItemIds: ['c'] })).toBe(proposalInputHash(base));
+  });
+});
+
+describe('S1.4 canonicalDestination, userRequest and extraConstraints in the input hash', () => {
+  const t = { ...base, moveItemIds: ['a'] };
+  const clause = { kind: 'closer', referenceId: 'b', amount: 'little' };
+  it('absent (or empty) hashes exactly as before; each is its own request', () => {
+    expect(proposalInputHash({ ...t, canonicalDestination: undefined, userRequest: undefined, extraConstraints: undefined })).toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, canonicalDestination: [], extraConstraints: [] })).toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, canonicalDestination: [clause] })).not.toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, canonicalDestination: [{ ...clause, amount: 'slight' }] })).not.toBe(proposalInputHash({ ...t, canonicalDestination: [clause] }));
+    expect(proposalInputHash({ ...t, userRequest: 'tv yi biraz yaklastir' })).not.toBe(proposalInputHash(t));
+    expect(proposalInputHash({ ...t, userRequest: 'a' })).not.toBe(proposalInputHash({ ...t, userRequest: 'b' }));
+    expect(proposalInputHash({ ...t, canonicalDestination: [clause], extraConstraints: ['in the corner'] })).not.toBe(proposalInputHash({ ...t, canonicalDestination: [clause] }));
+  });
+  it('key order does not matter; all three are ignored without moveItemIds', () => {
+    expect(proposalInputHash({ ...t, canonicalDestination: [{ amount: 'little', referenceId: 'b', kind: 'closer' }] })).toBe(proposalInputHash({ ...t, canonicalDestination: [clause] }));
+    expect(proposalInputHash({ ...base, canonicalDestination: [clause], userRequest: 'x', extraConstraints: ['y'] })).toBe(proposalInputHash(base));
+  });
+});
+
+describe('RD-3 variation in the input hash', () => {
+  it('absent (or empty) hashes exactly as before; a nonce is its own request; two nonces differ', () => {
+    const h = proposalInputHash(base);
+    expect(proposalInputHash({ ...base, variation: undefined })).toBe(h);
+    expect(proposalInputHash({ ...base, variation: '' })).toBe(h);
+    expect(proposalInputHash({ ...base, variation: 'v1' })).not.toBe(h);
+    expect(proposalInputHash({ ...base, variation: 'v1' })).not.toBe(proposalInputHash({ ...base, variation: 'v2' }));
+    expect(proposalInputHash({ ...base, variation: 'v1' })).toBe(proposalInputHash({ ...base, variation: 'v1' }));
   });
 });

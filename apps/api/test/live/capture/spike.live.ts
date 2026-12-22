@@ -119,8 +119,8 @@ const RUN = RUN_ID.test(env.CAPTURE_SPIKE_RUN ?? '') ? env.CAPTURE_SPIKE_RUN! : 
 const RUN_DIR = join(SPIKE, RUN);
 const WORKER = join(REPO, 'apps', 'worker');
 const list = (value: string | undefined) => (value ?? '').split(',').map((item) => item.trim()).filter(Boolean);
-const MODELS = list(env.CAPTURE_SPIKE_MODELS ?? 'claude-haiku-5-5,claude-sonnet-5-5,claude-opus-5-5');
-const REFEREE = env.CAPTURE_SPIKE_REFEREE ?? 'claude-opus-5-5';
+const MODELS = list(env.CAPTURE_SPIKE_MODELS ?? 'claude-haiku-5-5,claude-sonnet-5-6,claude-opus-5-6');
+const REFEREE = env.CAPTURE_SPIKE_REFEREE ?? 'claude-opus-5-6';
 const ROUNDS = Math.max(1, Math.min(4, Math.round(Number(env.CAPTURE_SPIKE_ROUNDS ?? '3')) || 3));
 const EFFORTS = ['low', 'medium', 'high'] as const;
 type Effort = (typeof EFFORTS)[number];

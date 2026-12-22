@@ -230,6 +230,11 @@ export interface PhotoModelRun {
   step: PhotoModelStep | null;
   /** A word of the API's closed list, or null. A word this build has no sentence for gets the neutral sentence. */
   reason: string | null;
+  /**
+   * OC-27: CONFIGURATION when the API marks the reason as a configuration fault of the deployment. The API sends it only on a
+   * test stack (`PHOTO_MODEL_TEST_STACK_REASONS`); null otherwise, and never inferred here.
+   */
+  failureClass: 'CONFIGURATION' | null;
   resumeAt: string | null;
   createdAt: string | null;
   finishedAt: string | null;
@@ -535,6 +540,7 @@ function runOf(value: unknown): PhotoModelRun | null {
   if (!run || !id || !status) return null;
   return {
     id, status, engine: engineOf(run.engine), hint: plainModelText(run.hint, PHOTO_MODEL_HINT_MAX), step: member(PHOTO_MODEL_STEPS, run.step), reason: word(run.reason),
+    failureClass: run.failureClass === 'CONFIGURATION' ? 'CONFIGURATION' : null,
     resumeAt: date(run.resumeAt), createdAt: date(run.createdAt), finishedAt: date(run.finishedAt), expiresAt: date(run.expiresAt),
     filesPurged: run.filesPurged === true, canCancel: run.canCancel === true, inReview: run.inReview === true,
     versions: (Array.isArray(run.versions) ? run.versions : []).flatMap((version) => versionOf(version) ?? []),

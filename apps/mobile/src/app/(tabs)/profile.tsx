@@ -10,6 +10,7 @@ import { useSession } from '../../auth/session';
 import { useUnreadCount } from '../../messaging/messaging.api';
 import { colors, radii, spacing, typography } from '../../theme';
 import { Button, Card, ListGroup, ListRow, Screen, toast } from '../../ui';
+import { SupportRows } from '../../account/SupportRows';
 
 export default function ProfileScreen() {
   const { t } = useTranslation();
@@ -78,6 +79,6 @@ export default function ProfileScreen() {
       {me.isError && <Button variant="secondary" onPress={() => { void me.refetch(); }}>{t('common.retry')}</Button>}
       <Button variant="secondary" onPress={() => void logout().catch(() => toast.show(t('profile.signOutError')))}>{t('auth.signOut')}</Button>
     </> : null}
-    <ListGroup><ListRow title={t('profile.credits')} onPress={() => router.push('/credits')} /></ListGroup>
+    <ListGroup><SupportRows /><ListRow title={t('profile.credits')} onPress={() => router.push('/credits')} /></ListGroup>
   </View></Screen>;
 }

@@ -25,9 +25,10 @@ export const TABLE_OBSTACLE_MIN_Y = 0.005;
 export const TABLE_OBSTACLE_CELL = 0.02;
 /**
  * Metres: without the table's model, a square leg of this side stands at each corner of the footprint. The overlap check
- * (`validation.ts`) and the layout solver's tucked seat positions (`layout/effective.ts`) share it.
+ * (`validation.ts`) uses it. Equal to `DESIGN_STANDARDS.dining.tuck.legInsetM` (D3, provisional): the layout solver tucks a
+ * chair that far inside the table's end, so a larger leg here would warn about the solver's own seats. Change both together.
  */
-export const TABLE_LEG_SIZE = 0.08;
+export const TABLE_LEG_SIZE = 0.05;
 /** A table model's zones, one set per kind of seat. */
 export type TableZonesByChair = Readonly<Record<ChairCategory, readonly LocalRect[]>>;
 

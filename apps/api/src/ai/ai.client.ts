@@ -9,7 +9,7 @@ import { AppConfigService } from '../config/app-config.service';
 import { NO_JSON_OBJECT_ISSUE, parseFailureIssues } from './ai-parse-diagnostics';
 import { jsonOf } from './ai-plain-json';
 import { AI_EXISTING_FEATURE_MODELS, aiCostMicroUsd, assertAiModelPriced, assertAiModelUsableForCapture } from './ai-pricing';
-import { AiChatCreditsError, AiError, AiInvalidOutputError, AiNotSentError, AiRefusalError, AiRequestInvalidError, AiTruncatedError } from './ai.errors';
+import { AiChatCreditsError, AiError, AiInvalidOutputError, AiNotSentError, AiPrefixMismatchError, AiRefusalError, AiRequestInvalidError, AiTruncatedError } from './ai.errors';
 import {
   AI_CAPTURE_BUILD_FEATURES, AI_CAPTURE_FEATURES, AI_CAPTURE_IMAGE_DATA_CHARS, AI_CHAT_FEATURES, AI_ENRICH_FEATURES, AI_LEASE_SCOPES, AI_TOKEN_CAPS,
   isCaptureBuildFeature, isCaptureFeature, isEnrichFeature, leaseTtlSecondsOf, modelForFeature,
@@ -352,7 +352,7 @@ export class AiClient {
     const model = modelForFeature(input.feature, this.config);
     if (!capture && !isEnrichFeature(input.feature) && !(AI_EXISTING_FEATURE_MODELS as readonly string[]).includes(model)) throw new AiError('AI_MODEL_UNPRICED');
     assertAiModelPriced(model);
-    // OC-12 (P0 merge): Sonnet 5.5 is priced for main's chat but not approved for capture; a capture call on it fails closed here.
+    // OC-12 (P0 merge): Sonnet is priced but not approved for capture in general, and (OC-31) no 5.5 model is; a capture call on it fails closed here.
     if (capture) assertAiModelUsableForCapture(model);
     if (request.signal?.aborted) throw new AiError('AI_ABORTED');
     if (request.timeoutMs !== undefined && !(Number.isFinite(request.timeoutMs) && request.timeoutMs > 0)) throw new AiError('AI_REQUEST_INVALID');
@@ -461,6 +461,7 @@ export class AiClient {
       let counted: number;
       try {
         const { max_tokens: _maxTokens, ...countBody } = body;
+        request.beforeProviderRequest?.('count');
         const count = await this.bounded(request.signal, endAt, DEFAULT_SDK_TIMEOUT_MS,
           (options) => sdk.messages.countTokens(countBody, options));
         counted = count.input_tokens;
@@ -475,6 +476,7 @@ export class AiClient {
       let response: Message;
       // What the stream has shown so far, so an abort can be booked at what was really used (Y4), not at the reservation.
       const seen: { input?: AiUsage; outputTokens?: number; streamedChars: number; firstEventAt?: number } = { streamedChars: 0 };
+      request.beforeProviderRequest?.('generation');
       try {
         response = await this.bounded(request.signal, endAt, DEFAULT_SDK_TIMEOUT_MS, async (options) => {
           stream = sdk.messages.stream(body, options);
@@ -727,11 +729,13 @@ export class AiClient {
       let issues: readonly string[] = [];
       const texts = response.content.filter((block) => block.type === 'text');
       if (response.stop_reason !== 'end_turn') issues = ['$:stop_reason'];
-      else if (texts.length !== 1 || response.content.some((block) => !['text', 'thinking', 'redacted_thinking'].includes(block.type))) issues = ['$:content_shape'];
+      // OC-31: a structured answer of a capture model is read from its LAST text block (the 5.6 guides: an earlier one can hold
+      // unfinished JSON); every other call still needs exactly one.
+      else if ((streamed && input.schema ? texts.length < 1 : texts.length !== 1) || response.content.some((block) => !['text', 'thinking', 'redacted_thinking'].includes(block.type))) issues = ['$:content_shape'];
       else {
         try {
           // OC-04 04b: without a schema (capture build/review) the object is read out of the text by `jsonOf`; null = none found.
-          const json: unknown = input.schema ? JSON.parse(texts[0]!.text) : jsonOf(texts[0]!.text);
+          const json: unknown = input.schema ? JSON.parse(texts.at(-1)!.text) : jsonOf(texts[0]!.text);
           if (!input.schema && json === null) issues = [NO_JSON_OBJECT_ISSUE];
           else {
             data = request.parse(json);
@@ -824,7 +828,11 @@ export class AiClient {
     if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) return new AiError('AI_PROVIDER_AUTH');
     if (error instanceof Anthropic.BadRequestError) {
       // The provider's 400 text names the rejected field (schema/parameter), never the user's content: log it so a failure is traceable.
-      new Logger('AiClient').warn({ code: 'AI_PROVIDER_REQUEST', provider: String(error.message ?? '').slice(0, 400) });
+      const text = String(error.message ?? '');
+      const mismatch = text.includes(PREFIX_MISMATCH_TEXT);
+      // OC-31: the prefix check says last what changed, so its text is kept longer.
+      new Logger('AiClient').warn({ code: 'AI_PROVIDER_REQUEST', provider: text.slice(0, mismatch ? 1000 : 400) });
+      if (mismatch) return new AiPrefixMismatchError();
       return new AiError('AI_PROVIDER_REQUEST');
     }
     if (error instanceof Anthropic.APIConnectionTimeoutError) return new AiError('AI_TIMEOUT');
@@ -858,7 +866,7 @@ export class AiClient {
    *    `max_tokens` is AI_MAX_TOKENS and `refusal` AI_REFUSAL, both booked; any other stop reason, an unknown block type or
    *    a tool the request did not offer is AI_INVALID_OUTPUT, booked too.
    * The wire body is F0's: `system` with one cache breakpoint, `tools`, `messages`, `max_tokens` and `output_config.effort`;
-   * no `thinking`, no `tool_choice`, no fallback model.
+   * no `thinking` (but `dropBoundThinking`, OC-31), no fallback model, and `tool_choice` only as `none` when the call asks for it (OC-29 F).
    */
   async converse(request: AiConverseRequest): Promise<AiConverseResult> {
     const parsed = parseConverseRequest(request);
@@ -923,12 +931,19 @@ export class AiClient {
     const tools = input.tools.map((tool) => ({ name: tool.name, description: tool.description, input_schema: tool.input_schema as Anthropic.Tool.InputSchema }));
     const messages = converseWireMessages(input.messages, cache_control) as Anthropic.MessageParam[];
     const output_config = { effort: input.effort };
+    // OC-29 F: only a call that asks for it sends `tool_choice` (count and message alike); every other request is as before.
+    const tool_choice = input.toolChoice === 'none' ? { tool_choice: { type: 'none' as const } } : {};
+    // OC-31: the same for `dropBoundThinking`, on the count and the message alike (the count runs the prefix check too). The SDK
+    // types the setting under its beta methods only; the wire is the same endpoint with the beta header.
+    const thinking = (input.dropBoundThinking ? { thinking: DROP_BOUND_THINKING } : {}) as { thinking?: Anthropic.ThinkingConfigParam };
+    const withBeta = <O extends object>(options: O): O => (input.dropBoundThinking ? { ...options, headers: { 'anthropic-beta': DROP_BOUND_THINKING_BETA } } : options);
     let countedInputTokens: number;
     try {
       const count = await this.bounded(signal, Math.min(endAt, Date.now() + CAPTURE_COUNT_MS), CAPTURE_COUNT_MS,
-        (options) => sdk.messages.countTokens({ model, system, tools, messages, output_config }, options));
+        (options) => sdk.messages.countTokens({ model, system, tools, messages, output_config, ...tool_choice, ...thinking }, withBeta(options)));
       if (!Number.isSafeInteger(count.input_tokens) || count.input_tokens < 0) throw new AiError('AI_PROVIDER_ERROR');
-      if (count.input_tokens > AI_CONVERSE_LIMITS.maxPromptTokens) throw new AiError('AI_INPUT_TOO_LARGE');
+      // OC-29 A1: the call's own limit when it gives one (at most the ceiling, checked with the request's shape).
+      if (count.input_tokens > (input.maxPromptTokens ?? AI_CONVERSE_LIMITS.maxPromptTokens)) throw new AiError('AI_INPUT_TOO_LARGE');
       countedInputTokens = count.input_tokens;
       await afterCount(countedInputTokens);
     } catch (error) {
@@ -945,8 +960,8 @@ export class AiClient {
     try {
       // `.finalMessage()` in the same expression as `.stream()`, and `bounded` owning the deadline: see `dispatch`.
       response = await this.bounded(signal, endAt, Number.POSITIVE_INFINITY, (options) => sdk.messages.stream({
-        model, system, tools, messages, max_tokens: input.maxTokens, output_config,
-      }, options).finalMessage());
+        model, system, tools, messages, max_tokens: input.maxTokens, output_config, ...tool_choice, ...thinking,
+      }, withBeta(options)).finalMessage());
     } catch (error) {
       const mapped = this.mapError(error, signal, true);
       try {
@@ -967,6 +982,8 @@ export class AiClient {
     let failure: AiError | undefined;
     let outcome: AiOutcome = 'success';
     let content: AiProviderBlock[] = [];
+    // OC-31: on a conversation told to drop them, how much reasoning is lost (a rise means a further change).
+    if (input.dropBoundThinking) this.logger.warn({ code: 'AI_THINKING_DROPPED', feature: input.feature, operationId: input.operationId, blocks: droppedByPrefix(response) });
     if (response.stop_reason === 'refusal') {
       failure = new AiRefusalError(); outcome = 'refusal';
     } else if (response.stop_reason === 'max_tokens') {
@@ -1021,6 +1038,16 @@ function notSentOnLedgerFailure(error: unknown): never {
   throw error instanceof AiError && error.code === 'AI_ACCOUNTING_FAILED' ? new AiNotSentError() : error;
 }
 
+/** OC-31: the part of the prefix check's 400 the provider says to match on; the rest of the message may change. */
+const PREFIX_MISMATCH_TEXT = 'The block is bound to a different conversation';
+const DROP_BOUND_THINKING_BETA = 'thinking-binding-controls-2026-08-01';
+const DROP_BOUND_THINKING = { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } } as const;
+/** OC-31: how many thinking blocks the provider dropped because an earlier turn changed (the beta's `input_transformations`). */
+function droppedByPrefix(response: unknown): number {
+  const entries = isPlainObject(response) ? response.input_transformations : undefined;
+  return Array.isArray(entries) ? entries.filter((entry) => isPlainObject(entry) && entry.reason === 'prefix_binding_mismatch').length : 0;
+}
+
 const CONVERSE_TOOL_NAME = /^[a-z_]{1,32}$/;
 /** A tool-use id as the provider writes it; also what the agent's storage keys admit (`photo-model-keys.ts`). */
 const CONVERSE_TOOL_USE_ID = /^[0-9A-Za-z_]{1,64}$/;
@@ -1070,7 +1097,7 @@ const converseEnvelopeSchema = z.object({
   systemPrefix: z.string().min(1).max(128_000),
   tools: z.array(z.object({
     name: z.string().regex(CONVERSE_TOOL_NAME),
-    description: z.string().min(1).max(4000),
+    description: z.string().min(1).max(AI_CONVERSE_LIMITS.maxToolDescriptionChars),
     input_schema: z.record(z.string(), z.json()).refine((schema) => schema.type === 'object'),
   }).strict()).min(1).max(AI_CONVERSE_LIMITS.maxTools)
     .refine((tools) => new Set(tools.map((tool) => tool.name)).size === tools.length)
@@ -1081,6 +1108,9 @@ const converseEnvelopeSchema = z.object({
   leaseScope: z.literal('build'),
   model: z.enum(AI_CONVERSE_MODELS).optional(),
   cacheTtl: z.enum(AI_CONVERSE_CACHE_TTLS).optional(),
+  maxPromptTokens: z.number().int().positive().max(AI_CONVERSE_LIMITS.maxPromptTokensCeiling).optional(),
+  toolChoice: z.literal('none').optional(),
+  dropBoundThinking: z.literal(true).optional(),
 });
 
 type ConverseInput = Omit<z.infer<typeof converseEnvelopeSchema>, 'cacheTtl'> & {

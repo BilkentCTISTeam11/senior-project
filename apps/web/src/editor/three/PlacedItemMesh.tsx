@@ -56,6 +56,8 @@ import { type CeilingItemLike, lowestCeilingOverItem } from '../lowestCeilingOve
 import { dimsOf, recessNoHostKey, surfaceGrabPlaneY, surfaceRepickAvailable, useEditorStore } from '../editor.store';
 import { selectRecessCutouts, selectRecessPreview } from '../recessSelectors';
 import { isTouchFirst } from '../../lib/device';
+import { catalogueUrlForBrowser } from '../../lib/localCatalogueAssets';
+import { CatalogueFallbackEvidence, useCatalogueModelEvidence, type CatalogueModelIdentity } from './catalogueModelDiagnostics';
 import { ItemMeasurement } from './MeasurementOverlay';
 import { chandelierShadow, requestLampShadowRefresh } from './lampShadows';
 import { useLampGlowShown } from './lampGlowGate';
@@ -223,6 +225,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
   };
   const cutouts = recess.cutouts;
   const modelRefused = refusedUrl === url && cutouts.length > 0;
+  const catalogueIdentity = { id: props.item.id, name: props.product.name, url: shownUrl ?? url ?? '' };
   return (
     <Draggable {...props} touch={touch} cutouts={cutouts}>
       {modelRefused && <RefusedMarker itemId={props.item.id} />}
@@ -235,13 +238,16 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
       ) : url && shownUrl && !modelRefused ? (
         <ModelErrorBoundary
           key={props.product.id}
-          fallback={<Proxy failed product={props.product} tone="placeholder" cutouts={cutouts} />}
+          fallback={<><Proxy failed product={props.product} tone="placeholder" cutouts={cutouts} />
+            <CatalogueFallbackEvidence identity={catalogueIdentity} state="error" /></>}
         >
           <Suspense
-            fallback={<Proxy product={props.product} tone="loading" cutouts={cutouts} />}
+            fallback={<><Proxy product={props.product} tone="loading" cutouts={cutouts} />
+              <CatalogueFallbackEvidence identity={catalogueIdentity} state="loading" /></>}
           >
             <Model
               url={shownUrl}
+              catalogueIdentity={catalogueIdentity}
               variantValue={variantColour(props)}
               fixture={fixtureType !== 'NONE'}
               chandelier={fixtureType === 'CHANDELIER'}
@@ -255,7 +261,8 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
           </Suspense>
         </ModelErrorBoundary>
       ) : (
-        <Proxy product={props.product} tone="placeholder" cutouts={cutouts} />
+        <><Proxy product={props.product} tone="placeholder" cutouts={cutouts} />
+          <CatalogueFallbackEvidence identity={catalogueIdentity} state={modelRefused ? 'error' : 'unavailable'} /></>
       )}
       {discShape && <FixtureDisc shape={discShape} color={emission.color} brightness={brightness} />}
       {!presenting && (props.selected || props.blocked || props.warned || dragInvalid) && (
@@ -309,7 +316,7 @@ function useRecessRootPreload(itemId: string, product: EditorProduct) {
   );
   const primary = product.acceptsRecessed ? (product.currentValidatedAsset?.glbUrl ?? null) : null;
   useEffect(() => {
-    if (pickingRecessGuest && primary) useGLTF.preload(primary);
+    if (pickingRecessGuest && primary) useGLTF.preload(catalogueUrlForBrowser(primary));
   }, [pickingRecessGuest, primary]);
 }
 
@@ -826,6 +833,7 @@ function modelGlass(root: Object3D, glassMeshes: readonly Object3D[]): ModelGlas
 
 export function Model({
   url,
+  catalogueIdentity,
   variantValue,
   fixture,
   chandelier = false,
@@ -840,6 +848,7 @@ export function Model({
   layerRender,
 }: {
   url: string;
+  catalogueIdentity?: CatalogueModelIdentity;
   variantValue: string | null;
   /** A light-giving product (`fixtureType` not NONE): its materials are prepared for the glow. */
   fixture: boolean;
@@ -873,7 +882,7 @@ export function Model({
    */
   layerRender?: Pick<CurtainLayerPlan, 'renderOrder' | 'foldScale' | 'open'>;
 }) {
-  const gltf = useGLTF(url);
+  const gltf = useGLTF(catalogueUrlForBrowser(url));
   const { gl } = useThree();
   // CV2-21d: only a curtain with a render plan (on a layered rail) is ever split; every other model is untouched.
   const openable = layerRender !== undefined;
@@ -1013,6 +1022,7 @@ export function Model({
   useEffect(() => {
     requestLampShadowRefresh();
   }, [model.scene]);
+  useCatalogueModelEvidence(catalogueIdentity, model.scene, gltf.scene);
   // The per-instance clones are owned: release them with the instance (shared textures/geometry stay untouched).
   useEffect(() => () => {
     model.owned.forEach((material) => material.dispose());

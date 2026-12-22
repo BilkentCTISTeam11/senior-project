@@ -1,0 +1,11 @@
+Renoda's product-mask service (OC-30 step 6) runs Segment Anything Model 2.1 (SAM 2.1), checkpoint sam2.1_hiera_large, and the code of
+https://github.com/facebookresearch/sam2 at 2b90b9f5ceec907a1c18123530e92e794ad901a4, without modifying either.
+
+SAM 2.1, code and model checkpoints: Copyright (c) Meta Platforms, Inc. and affiliates. Licensed under the Apache License, Version 2.0
+(https://www.apache.org/licenses/LICENSE-2.0). Checked on 2026-12-21 on the project page ("The SAM 2 model checkpoints, SAM 2 demo code
+(front-end and back-end), and SAM 2 training code are licensed under Apache 2.0") and on the model card of
+facebook/sam2.1-hiera-large ("License: apache-2.0"). The full licence text is in the image at /opt/sam2/LICENSE.
+The project's demo code and its two OFL fonts, and its optional CUDA extension (adapted from cc_torch, licence in LICENSE_cctorch), are not
+used: the extension is not built.
+
+Other libraries: PyTorch, torchvision, NumPy (BSD-3-Clause); OpenCV (Apache-2.0); Pillow (MIT-CMU); Hydra, iopath (MIT); tqdm (MPL-2.0 and MIT).

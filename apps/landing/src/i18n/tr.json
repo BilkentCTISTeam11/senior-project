@@ -99,23 +99,38 @@
     "finalHeading": "Bir sonraki sunumunu Renoda'da yap."
   },
   "vendor": {
-    "title": "Renoda Satıcı — Ürünün, müşterinin odasında",
-    "description": "Ürünlerin müşterinin kendi odasında, gerçek ölçüsüyle görünsün; müşteri tasarımıyla birlikte sana yazsın.",
+    "title": "Renoda Satıcı: Ürününüz, müşterinizin odasında",
+    "description": "Ürününüz, müşterinizin ölçüleriyle çizdiği odada gerçek ölçüsüyle görünsün. Ürününüzün 3B modelini Renoda hazırlar.",
     "badge": "Satıcı",
-    "h1": "Ürünün, müşterinin odasında.",
-    "lead": "Web sitesi, reklam bütçesi gerekmez. Müşteri ürününü kendi evinde görür, sana yazar.",
+    "h1": "Ürününüz, müşterinizin odasında.",
+    "lead": "Müşteri, ölçüleriyle çizdiği odasına sizin ürününüzü yerleştirir ve sığıp sığmadığını görür. Ürününüzün 3B modelini Renoda hazırlar.",
     "watch": "60 sn izle",
-    "storeTag": "Senin mağazan",
-    "homeTag": "Müşterinin evi",
-    "stepsHeading": "Üç adımda vitrindesin.",
-    "steps": ["1 · Ürününü ekle", "2 · 3B tara", "3 · Müşteri sana yazsın"],
+    "storeTag": "Ürününüz 3B olarak",
+    "homeTag": "Müşterinin odasında",
+    "stepsHeading": "Üç adımda Renoda'da.",
+    "steps": [
+      "1 · Ürününüzü ekleyin",
+      "2 · 3B modelini Renoda hazırlar",
+      "3 · Müşteri odasında dener"
+    ],
+    "stepTexts": [
+      "Ürününüzü satıcı panelinden eklersiniz.",
+      "Ürününüzün 3B modelini Renoda hazırlar. Müşteri ürünü her yönden döndürerek inceler.",
+      "Müşteri ürününüzü ölçüleriyle çizdiği odasına yerleştirir, sığmıyorsa uyarıyı görür."
+    ],
     "benefitsLabel": "Neden Renoda",
     "benefits": [
-      { "title": "Yeni kitle", "text": "Mağazana hiç gelmeyecek alıcılar." },
-      { "title": "Emin alıcı", "text": "Müşteri almadan önce sığdığını görür." },
-      { "title": "İç mimarlar", "text": "Projelerine ürünlerini ekleyen profesyoneller." }
+      { "title": "Yeni kitle", "text": "Mağazanıza hiç gelmeyecek müşteriler." },
+      {
+        "title": "Rahat karar",
+        "text": "Müşteri, ürününüz odasına sığıyor mu diye odasında dener."
+      },
+      {
+        "title": "İç mimarlar",
+        "text": "Katalogdaki ürünleri kendi projelerinde odalara yerleştiren profesyoneller."
+      }
     ],
-    "finalHeading": "Kataloğunu konuşalım.",
+    "finalHeading": "Kataloğunuzu konuşalım.",
     "finalLead": "Planları ve koşulları birebir görüşmede anlatıyoruz."
   },
   "shots": {
@@ -138,10 +153,10 @@
     "S4": "Modüler kanepe yapılandırıcı",
     "S5": "Gezinti modu, birinci şahıs",
     "S6": "Çok satıcılı katalog ızgarası",
-    "V1": "Satıcının ürün fotoğrafı, stüdyo çekimi",
-    "V2": "Aynı ürün, müşterinin taranmış odasında render",
+    "V1": "Katalogdaki koltuğun 3B inceleme görünümü",
+    "V2": "Aynı koltuk, ölçüyle çizilmiş bir salonda, editörün 3B görünümü",
     "V3": "Satıcı paneli: ürün ekleme",
-    "V4": "Telefonla ürünün etrafında dönerek 3B tarama",
-    "V5": "Gelen kutusu: tasarım ekli müşteri mesajı"
+    "V4": "Koltuğun 3B inceleme görünümü, yandan",
+    "V5": "Koltuk salonda, ölçü etiketiyle, editörün 3B görünümü"
   }
 }

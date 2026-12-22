@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, X } from 'lucide-react';
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -48,6 +48,17 @@ interface Props {
    * padding), so a branded surface reads as one piece behind the handle, title and content instead of a box inside a box.
    */
   surfaceClassName?: string;
+  /**
+   * S1-UX phase A: the content fills the sheet's own height (`h-full`) instead of setting it. Half and full are then the nominal stops
+   * (no natural-height cap), and the content decides nothing about the sheet's size, so there is no layout feedback loop.
+   */
+  fillHeight?: boolean;
+  /** S1-UX phase A: a visible expand / collapse button (half <-> full) in the title row on phones, beside the drag handle. */
+  expandable?: boolean;
+  /** Decorative mark (e.g. the Renoda AI avatar) shown before the title; the title text stays the accessible name. */
+  titleIcon?: ReactNode;
+  /** S1-UX phase A2: a back button in the title row, left of the title (the AI panel's way back to its home on phones). */
+  back?: { label: string; onClick: () => void };
 }
 
 /** A move shorter than this on the handle is a tap, not a drag. */
@@ -70,13 +81,44 @@ function editorRootOf(element: HTMLElement | null): HTMLElement | null {
 const layoutHeightOf = (root: HTMLElement | null) =>
   root?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 0);
 
+/** Below this, the gap between the layout and the visual viewport is browser chrome, not a soft keyboard. */
+const KEYBOARD_MIN_PX = 120;
+
+/**
+ * R35-G3: on a phone the soft keyboard (and the zoom of the visual viewport) can cover the bottom of the layout viewport
+ * without resizing it, so a bottom-anchored sheet would sit under the keyboard with its footer. Returns how far the visual
+ * viewport's bottom edge is above the layout's, and the visible height. Zero when there is no `visualViewport` (jsdom, old browsers)
+ * or the difference is browser chrome. Verified in emulation only (R35 suite); real devices stay open.
+ */
+function useKeyboardInset(enabled: boolean, rootOf: () => HTMLElement | null) {
+  const [state, setState] = useState({ inset: 0, visible: 0 });
+  useEffect(() => {
+    const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
+    if (!enabled || !vv) return;
+    const read = () => {
+      const layout = layoutHeightOf(rootOf());
+      const inset = Math.round(layout - vv.offsetTop - vv.height);
+      const next = inset > KEYBOARD_MIN_PX ? { inset, visible: Math.round(vv.height) } : { inset: 0, visible: 0 };
+      setState((old) => (old.inset === next.inset && old.visible === next.visible ? old : next));
+    };
+    read();
+    vv.addEventListener('resize', read);
+    vv.addEventListener('scroll', read);
+    return () => {
+      vv.removeEventListener('resize', read);
+      vv.removeEventListener('scroll', read);
+    };
+  }, [enabled, rootOf]);
+  return state;
+}
+
 /**
  * Editor panel. From md up it floats to the left of the tool rail (Figma "CatalogPanel" /
  * "CostSummaryPanel": 420 px, 20 px radius) and does not block the viewport. On phones (60-A) it is a
  * non-modal bottom sheet with three heights (small / half / full, `sheetSnap` in the store): the handle
  * and title row drag it, the handle is also a keyboard slider, and the canvas around it stays live.
  */
-export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true, testId, stacked = false, id, focusTitle = false, halfRatio, surfaceClassName }: Props) {
+export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true, testId, stacked = false, id, focusTitle = false, halfRatio, surfaceClassName, fillHeight = false, expandable = false, back, titleIcon }: Props) {
   const { t } = useTranslation();
   const phone = !useMediaQuery('(min-width: 768px)');
   const storeSnap = useEditorStore((s) => s.sheetSnap);
@@ -99,6 +141,8 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
   const [headerPx, setHeaderPx] = useState(FALLBACK_HEADER_PX);
   const [safePx, setSafePx] = useState(0);
   const smallPx = headerPx + safePx;
+  const rootOf = useCallback(() => editorRootOf(dialog.current), []);
+  const keyboard = useKeyboardInset(phone, rootOf);
 
   // Focus moves into the panel when it opens and back to whatever opened it when it closes.
   // Review a11y M5: a stacked sheet says `aria-modal`, so it behaves that way: the panels underneath (the kitchen sheet) are
@@ -222,7 +266,7 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
 
   // Heights in px. A panel shorter than half has one open stop at its natural height (S5).
   const nominal = snapHeights(vh, halfRatio);
-  const cap = natural > 0 ? natural : Infinity;
+  const cap = natural > 0 && !fillHeight ? natural : Infinity;
   const single = cap <= nominal.half;
   const fullPx = Math.max(smallPx, Math.min(nominal.full, cap));
   const halfPx = single ? fullPx : Math.max(smallPx, Math.min(nominal.half, cap));
@@ -232,17 +276,28 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
   const heightCss = (to: SheetSnap) =>
     to === 'small' ? `calc(${headerPx}px + env(safe-area-inset-bottom))` : `${heights[to]}px`;
   const atSmall = phone && current === 'small';
+  // With the keyboard up the sheet rides on it and is never taller than what is left above it.
+  const keyboardUp = phone && keyboard.inset > 0;
+  const shownPx = keyboardUp ? Math.min(heights[current], Math.max(smallPx, keyboard.visible - 8)) : heights[current];
   const valueText = t(`editor.sheetHeight.${current}`);
 
   // B2: the settled height, for the bottom row and the placement hints that lift above a small sheet.
   useLayoutEffect(() => {
     const root = editorRootOf(dialog.current);
     if (!root || stacked) return;
-    root.style.setProperty('--editor-sheet-h', phone ? `${heights[current]}px` : '0px');
-  }, [phone, current, heights[current]]); // eslint-disable-line react-hooks/exhaustive-deps
+    root.style.setProperty('--editor-sheet-h', phone ? `${shownPx}px` : '0px');
+  }, [phone, current, shownPx]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The visible height above the keyboard, for content that must fit it (the AI panel body); derived from the visual viewport only, never from
+  // this sheet's own height, so there is no feedback loop with the natural-height cap above.
+  useLayoutEffect(() => {
+    const root = editorRootOf(dialog.current);
+    if (!root || stacked) return;
+    root.style.setProperty('--editor-kb-visible', keyboardUp ? `${keyboard.visible}px` : '9999px');
+  }, [keyboardUp, keyboard.visible, stacked]);
   useLayoutEffect(() => {
     const root = editorRootOf(dialog.current);
     return () => {
+      if (!stacked) root?.style.removeProperty('--editor-kb-visible');
       if (!stacked) root?.style.setProperty('--editor-sheet-h', '0px');
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -384,6 +439,7 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
       aria-modal={stacked ? true : false}
       aria-label={title}
       onKeyDown={trapTab}
+      style={keyboardUp ? { bottom: keyboard.inset } : undefined}
       className={cn(
         'pointer-events-none absolute inset-x-0 bottom-0 flex flex-col justify-end outline-none md:pointer-events-auto md:inset-auto md:right-[108px] md:top-[104px] md:block md:w-[420px] md:max-w-[calc(100%-140px)]',
         stacked ? 'z-30' : 'z-20',
@@ -403,7 +459,7 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
         ref={panel}
         data-testid={testId ?? 'editor-sheet-panel'}
         data-snap={phone ? current : undefined}
-        style={phone ? { height: heightCss(current), ...(modal ? {} : { WebkitTouchCallout: 'none' }) } : modal ? undefined : { WebkitTouchCallout: 'none' }}
+        style={phone ? { height: keyboardUp ? `${shownPx}px` : heightCss(current), ...(modal ? {} : { WebkitTouchCallout: 'none' }) } : modal ? undefined : { WebkitTouchCallout: 'none' }}
         className={cn(
           'pointer-events-auto relative flex w-full flex-col overflow-hidden rounded-t-[20px] bg-ink-50 shadow-xl transition-[height] duration-[220ms] ease-out motion-reduce:transition-none md:max-h-[calc(100vh-200px)] md:overflow-visible md:rounded-[20px] md:transition-none',
           !modal && 'touch-pan-y select-none',
@@ -453,14 +509,38 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
                 </div>
               </div>
             )}
-            <div className="flex items-center gap-2 px-5 pb-2 pt-3 md:pt-5">
+            <div className={cn('flex items-center gap-2 md:pt-5', expandable ? 'pb-0.5 pt-2' : 'pb-2 pt-3', back ? 'pl-2 pr-5' : 'px-5')}>
+              {back && (
+                <button
+                  type="button"
+                  onClick={back.onClick}
+                  aria-label={back.label}
+                  data-testid="sheet-back"
+                  className="flex size-11 shrink-0 items-center justify-center rounded-full text-ink-950 hover:bg-ink-100"
+                >
+                  <ArrowLeft className="size-5" aria-hidden />
+                </button>
+              )}
+              {titleIcon}
               <h2
                 ref={heading}
                 tabIndex={focusTitle ? -1 : undefined}
-                className="flex-1 text-[17px] font-semibold outline-none"
+                className={`flex-1 text-[17px] font-semibold outline-none ${titleIcon ? 'pl-2' : ''}`}
               >
                 {title}
               </h2>
+              {phone && expandable && (
+                <button
+                  type="button"
+                  onClick={() => settle(current === 'full' ? 'half' : 'full')}
+                  aria-label={t(current === 'full' ? 'editor.sheetHeight.collapse' : 'editor.sheetHeight.expand')}
+                  aria-expanded={current === 'full'}
+                  data-testid="sheet-expand"
+                  className="flex size-11 items-center justify-center rounded-full text-ink-700 hover:bg-ink-100 hover:text-ink-950"
+                >
+                  {current === 'full' ? <ChevronDown className="size-5" aria-hidden /> : <ChevronUp className="size-5" aria-hidden />}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onClose}
@@ -490,7 +570,7 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
             if (phone && current !== 'full' && isTextEntry(event.target)) setSheetSnap('full');
           }}
         >
-          <div ref={contentInner} data-sheet-content="">
+          <div ref={contentInner} data-sheet-content="" className={fillHeight ? 'h-full' : undefined}>
             {children}
           </div>
         </div>

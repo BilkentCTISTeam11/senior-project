@@ -4190,7 +4190,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Record that the user accepted a proposal (AI_ACCEPT, once per proposal) */
+        /** Record that the user accepted AND saved a proposal (AI_ACCEPT, once per proposal; 409 ACCEPT_* when it was not applied as proposed) */
         post: operations["AiProposeController_accept_v1"];
         delete?: never;
         options?: never;
@@ -4209,6 +4209,91 @@ export interface paths {
         put?: never;
         /** Code-only "başka öner" for one slot of a stored proposal: product ids and prices, no model call, no allowance */
         post: operations["AiProposeController_alternativesFor_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/designs/{id}/ai/layout-alternatives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** DEV: generate verified alternatives from a confirmed chat request or an allowlisted preset */
+        post: operations["LayoutAlternativesController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/designs/{id}/ai/layout-alternatives/{proposalId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** DEV: read an owned layout proposal */
+        get: operations["LayoutAlternativesController_get_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/designs/{id}/ai/layout-alternatives/{proposalId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** DEV: re-verify and save exactly one stored alternative (409 ALT_APPLY_BLOCKED while the apply gate is blocked) */
+        post: operations["LayoutAlternativesController_approve_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/designs/{id}/ai/layout-alternatives/{proposalId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** DEV: reject an open layout proposal (no design write) */
+        post: operations["LayoutAlternativesController_reject_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/designs/{id}/ai/layout-alternatives/{proposalId}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** DEV: one-step undo of an accepted layout proposal while it is still the current design */
+        post: operations["LayoutAlternativesController_undo_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4982,6 +5067,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inquiries/{id}/block": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** "Engelle": the customer blocks the store in this conversation; nobody can write until unblocked (TF-11, App Review 1.2) */
+        post: operations["InquiriesController_block_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inquiries/{id}/messages": {
         parameters: {
             query?: never;
@@ -5027,6 +5129,23 @@ export interface paths {
         put?: never;
         /** "Raporla": report the conversation or one message to the Renoda team (FR-MSG-06, both parties) */
         post: operations["InquiriesController_report_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inquiries/{id}/unblock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo "Engelle" (TF-11) */
+        post: operations["InquiriesController_unblock_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7857,9 +7976,16 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         AcceptDto: {
-            /** @description What the user actually applied; absent = the proposal-level counts. */
+            /**
+             * @deprecated
+             * @description S3.1: legacy client counts. Accepted for old clients and IGNORED: the server derives every count and total from the receipt and the saved scene.
+             */
             applied?: components["schemas"]["AppliedDto"];
+            /** @description S3.1: true only when the user explicitly approved a PARTIAL proposal (a partial without it is ACCEPT_NOT_APPROVED). */
+            approvedPartial?: boolean;
             requestKey: string;
+            /** @description S3.1: the design version the editor holds right after the save that contains the applied proposal. Must equal the design version; absent or different is ACCEPT_STALE. */
+            savedVersion?: number;
         };
         AcceptVendorInviteDto: {
             password: string;
@@ -8097,6 +8223,8 @@ export interface components {
             image?: components["schemas"]["ChatImageDto"];
             /** @description Explicit consent to send the photo to Anthropic; true required when image exists. */
             imageConsent?: boolean;
+            /** @description S1.3: what the user selected and which movements they applied, previewed or rejected in the editor (max 5 operations, newest last). Validated strictly; ignored unless its designId is the open design. The API keeps no copy. */
+            interaction?: Record<string, never>;
             /**
              * @default auto
              * @enum {string}
@@ -8189,6 +8317,10 @@ export interface components {
             confirm: boolean;
             /** @description The digest of the PROPOSED row the owner saw; the server compares it with the stored one and with a fresh derivation. */
             digest: string;
+        };
+        ApproveLayoutAlternativeDto: {
+            /** @description The candidateId of one stored alternative of this proposal. */
+            candidateId: string;
         };
         ApproveProfessionalDto: {
             /** @description Admin note (audit log only) */
@@ -9340,6 +9472,8 @@ export interface components {
             image?: components["schemas"]["ChatImageDto"];
             /** @description Explicit consent to send the photo to Anthropic; true required when image exists. */
             imageConsent?: boolean;
+            /** @description S1.3: what the user selected and which movements they applied, previewed or rejected in the editor (max 5 operations, newest last). Validated strictly; ignored unless its designId is the open design. The API keeps no copy. */
+            interaction?: Record<string, never>;
             /**
              * @default auto
              * @enum {string}
@@ -9904,6 +10038,18 @@ export interface components {
             adopt: "LATEST" | "NONE";
             /** @description The set’s name ("Yaz", "Kış") */
             name: string;
+        };
+        CreateLayoutAlternativesDto: {
+            /** Format: uuid */
+            chatRequestId?: string;
+            /** @enum {string} */
+            confirmedBalance?: "symmetric" | "asymmetric";
+            /** @enum {string} */
+            confirmedScope?: "whole-room";
+            /** @enum {string} */
+            preset?: "free" | "protect-seating" | "scope-living";
+            /** @enum {string} */
+            profile?: "fixture-symmetric" | "fixture-asymmetric";
         };
         CreateLevelDto: {
             /**
@@ -10755,6 +10901,20 @@ export interface components {
             subtotal?: number;
             vendorId?: string;
             vendorSlug?: string;
+        };
+        DestinationHintDto: {
+            /** @enum {string} */
+            amount?: "slight" | "little" | "default" | "significant";
+            /** @enum {string} */
+            direction?: "left" | "right" | "forward" | "backward" | "north" | "south" | "east" | "west" | "toward" | "away";
+            /** @description Displacement only; instead of amount. */
+            distanceM?: number;
+            /** @enum {string} */
+            frame?: "view" | "world" | "reference";
+            /** @enum {string} */
+            kind: "closer" | "farther" | "near" | "displacement";
+            /** @description Item id of the fixed reference (closer / farther / near, or a reference-frame displacement). Never one of moveItemIds. */
+            referenceId?: string;
         };
         DetectorModelResponse: {
             /** @description Exact archive size in bytes (at most 64 MB). */
@@ -11638,6 +11798,10 @@ export interface components {
             priceDelta: number;
             sku: string | null;
             stock: number | null;
+        };
+        InquiryBlockResponse: {
+            /** @description TF-11: whether the customer now blocks the store in this conversation */
+            blocked: boolean;
         };
         InquiryLastMessageResponse: {
             body: string;
@@ -13101,6 +13265,11 @@ export interface components {
              * @description When the run's renders and file are deleted at the latest (with the photo set); a version must be accepted before
              */
             expiresAt: string;
+            /**
+             * @description OC-27, test stacks only (PHOTO_MODEL_TEST_STACK_REASONS): the reason comes from a configuration fault of the deployment (a bad or missing AI key, an unpriced model). Never sent on the live stack
+             * @enum {string}
+             */
+            failureClass?: "CONFIGURATION";
             filesPurged: boolean;
             /** Format: date-time */
             finishedAt: string | null;
@@ -14833,6 +15002,8 @@ export interface components {
             thread: components["schemas"]["ThreadSummaryResponse"];
         };
         ThreadSummaryResponse: {
+            /** @description TF-11: the customer blocked the store here; it stays readable, nobody can write until the customer unblocks. */
+            blockedByUser: boolean;
             /** Format: date-time */
             createdAt: string;
             designName: string | null;
@@ -23069,6 +23240,113 @@ export interface operations {
             };
         };
     };
+    LayoutAlternativesController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLayoutAlternativesDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    LayoutAlternativesController_get_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                proposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    LayoutAlternativesController_approve_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                proposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveLayoutAlternativeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    LayoutAlternativesController_reject_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                proposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    LayoutAlternativesController_undo_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                proposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AiProposeController_proposalReceipt_v1: {
         parameters: {
             query?: never;
@@ -24945,6 +25223,27 @@ export interface operations {
             };
         };
     };
+    InquiriesController_block_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InquiryBlockResponse"];
+                };
+            };
+        };
+    };
     InquiriesController_reply_v1: {
         parameters: {
             query?: never;
@@ -25017,6 +25316,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InquiryReportResponse"];
+                };
+            };
+        };
+    };
+    InquiriesController_unblock_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InquiryBlockResponse"];
                 };
             };
         };

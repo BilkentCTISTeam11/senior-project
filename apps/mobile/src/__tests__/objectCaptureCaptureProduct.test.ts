@@ -161,6 +161,19 @@ describe('captureProduct', () => {
     expect(await AsyncStorage.getItem(captureProductCorruptKey(owner))).toBeNull();
   });
 
+  it('OC-28 §8.2: a library-only binding keeps `source: library` through its marks; old and unknown values read as a capture', async () => {
+    await setCaptureProduct(owner, 'l1', { ...product, source: 'library' }, T0);
+    expect(await getCaptureProduct(owner, 'l1')).toEqual({ ...fresh, source: 'library' });
+    await markCaptureSetUploaded(owner, 'l1', 'set-1', new Date('2026-12-13T10:00:00Z'));
+    await markCaptureStarted(owner, 'l1', 'run-1', new Date('2026-12-13T10:01:00Z'));
+    expect(await getCaptureProduct(owner, 'l1')).toMatchObject({ source: 'library', setId: 'set-1', runId: 'run-1' });
+    await AsyncStorage.setItem(captureProductKey(owner), JSON.stringify({ c1: good, c2: { ...good, source: 'camera' } }));
+    const all = await listCaptureProducts(owner);
+    expect(all.c1).not.toHaveProperty('source');
+    expect(all.c2).not.toHaveProperty('source');
+    expect(await AsyncStorage.getItem(captureProductCorruptKey(owner))).toBeNull();
+  });
+
   it('keeps owners apart', async () => {
     await setCaptureProduct(owner, 'c1', product, T0);
     expect(await getCaptureProduct('other', 'c1')).toBeNull();

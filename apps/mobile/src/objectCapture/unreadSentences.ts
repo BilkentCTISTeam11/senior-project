@@ -51,3 +51,57 @@ export const PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED = true;
  * default) and a DETAILED run reads with the existing step lines.
  */
 export const DETAILED_ENGINE_SENTENCES_RELEASED = true;
+
+/**
+ * OC-28 (docs/tasks/capture/OC-28-mobile-photo-library-spec.md §1), the review grid's "add from library" sentences: every
+ * key under `objectCapture.library`. Read and approved by the owner on 2026-12-20 (the seven keys as proposed). While this
+ * was false the button rendered only in the test build (`EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1`).
+ */
+export const PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED = true;
+
+/**
+ * OC-28 §8.6, the library-only path's own sentences: every key under `objectCapture.libraryOnly` (the set line, append /
+ * replace, the append limits and the library pending row). Read and approved by the owner on 2026-12-20 (as proposed). While this
+ * was false a library-only upload was a create or replace (approved sentences only), append was not offered, and a library row
+ * showed its product name and "Aç" without a sentence.
+ */
+export const PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED = true;
+
+/**
+ * OC-28 §9, the question before "Yükle" replaces a photo set that no run uses (the owner asked for it on 2026-12-20, as on
+ * the web): `objectCapture.replaceAsk.warn` (its buttons are the approved "Devam et" and "Vazgeç"). Read and approved by the
+ * owner on 2026-12-20 as proposed. While this was false the upload replaced without the question (the test build asked).
+ */
+export const PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED = true;
+
+/**
+ * OC-27 (owner decision 2026-12-20: the DRAFT_UNUSABLE text stops blaming the photos), the phone's proposed sentence
+ * `objectCapture.photoModel.run.buildFailure.couldNotBuild`, shown for the reason COULD_NOT_BUILD in place of
+ * `run.reason.COULD_NOT_BUILD`; the same sentence as the web's `BUILD_FAILURE_SENTENCE_RELEASED`. Read and approved by the
+ * owner on 2026-12-20 as proposed (OC-27 spec §3.1). While this was false the old sentence was shown.
+ */
+export const BUILD_FAILURE_SENTENCE_RELEASED = true;
+
+/**
+ * OC-27 (owner decision 2026-12-20: test stacks may show a configuration reason), the phone's proposed sentence
+ * `objectCapture.photoModel.run.buildFailure.configuration`. Shown only when the API marks the run
+ * `failureClass: "CONFIGURATION"` (only with `PHOTO_MODEL_TEST_STACK_REASONS` on, a test stack); never inferred here. Read
+ * and approved by the owner on 2026-12-20 as proposed (OC-27 spec §3.1). While this was false the run's own reason
+ * sentence was shown.
+ */
+export const CONFIGURATION_REASON_SENTENCE_RELEASED = true;
+
+/**
+ * OC-28 §13 (owner, 2026-12-20: plain camera photos on every iPhone), "Fotoğraf çek" next to "Galeriden ekle": every key
+ * under `objectCapture.cameraStills` (the button, its note, the tile caption, the shared limit and the failure lines). Not
+ * yet read by the owner. While this is false the button renders only in the test build (`EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1`).
+ */
+export const PRODUCT_PHOTO_CAMERA_SENTENCES_RELEASED = false;
+
+/**
+ * OC-28 §11.7, the entry's title and hint on a phone with only the library path: `objectCapture.libraryEntry.title` and
+ * `.hint`. Not yet read by the owner. While this is false such a phone shows the approved vendor title and hint (which
+ * speak of shooting). They show only where "Fotoğraf çek" is not shown (`libraryEntryWording`); the test build always
+ * shows that button, so no build shows these sentences today (spec §11.7, a decision for the owner).
+ */
+export const PRODUCT_PHOTO_LIBRARY_ENTRY_SENTENCES_RELEASED = false;

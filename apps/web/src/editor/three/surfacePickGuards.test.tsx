@@ -128,7 +128,7 @@ describe('surface-pick pointer guards', () => {
         dirty: false,
         past: [],
         products: { [product.id]: product },
-        measurements: { room: false, dimensions: false, spacing: false },
+        measurements: { room: false, dimensions: false, spacing: false, person: false },
         surfacePick: {
           guest,
           spots: [],

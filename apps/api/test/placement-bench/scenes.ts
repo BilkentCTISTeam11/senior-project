@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import type { LayoutContext } from '@keyif/scene-engine';
 import { RoomDocumentSchema, type RoomDocument, type SceneDocument, type PlacedItem, emptyScene } from '@keyif/scene-schema';
 import type { AiRequest } from '../../src/ai/ai.types';
 import { World, uuid, type WorldProduct } from '../../src/ai/propose/__fixtures__/world';
@@ -15,14 +16,30 @@ export interface BenchScene {
   id: string; flow: 'A' | 'B'; roomType: Brief['roomType']; room: RoomDocument; items: BenchItem[]; fixed: BenchItem[]; pins: string[];
   balconyOpeningIds: string[]; expectedReference: { source: string; poses: Record<string, [number, number, number]> } | null;
   script: string; expectedFailure: boolean; scriptedReplies?: Record<string, unknown[]>;
+  /** A chat "place" card: PLACE_ONLY, nothing moved, the items are pinned products (the real mode of `place` cards). Only flow B scenes set it; absent = FULL_ROOM as before. */
+  placeOnly?: true;
+  /** AI-31: the room context the API would resolve from the home (kitchen door, hallway link...). Absent = none. */
+  context?: LayoutContext;
+  /** AI-31: set by the loader on scenes from `fixtures/scenes-heldout.json`; they are reported separately and never used for tuning. */
+  heldout?: true;
 }
-export function loadScenes(): BenchScene[] {
-  const scenes = JSON.parse(readFileSync(resolve(__dirname, 'fixtures/scenes.json'), 'utf8')) as BenchScene[];
+function readScenes(file: string, heldout: boolean): BenchScene[] {
+  const scenes = JSON.parse(readFileSync(resolve(__dirname, file), 'utf8')) as BenchScene[];
   for (const scene of scenes) {
     scene.room = RoomDocumentSchema.parse(scene.room);
     for (const item of [...scene.items, ...scene.fixed]) if (!catalogue[item.productKey]) throw new Error(`Unknown fixture product: ${item.productKey}`);
+    if (heldout) scene.heldout = true;
   }
   return scenes;
+}
+/** True when the held-out scenes are wanted: `BENCH_HELDOUT=1` (the runner's `--heldout` flag sets it). */
+export const heldoutRequested = (env: NodeJS.ProcessEnv = process.env) => env.BENCH_HELDOUT === '1';
+/** The held-out set (AI-31 section 8), always loaded from its own fixture file. */
+export function loadHeldoutScenes(): BenchScene[] { return readScenes('fixtures/scenes-heldout.json', true); }
+/** The benchmark scenes. Held-out scenes are appended only with `{ heldout: true }` or env `BENCH_HELDOUT=1`; default excludes them. */
+export function loadScenes(options: { heldout?: boolean } = {}): BenchScene[] {
+  const scenes = readScenes('fixtures/scenes.json', false);
+  return (options.heldout ?? heldoutRequested()) ? [...scenes, ...loadHeldoutScenes()] : scenes;
 }
 
 export function worldFor(scene: BenchScene) {

@@ -13,10 +13,10 @@ import i18n from '../i18n';
 // `mock`-prefixed so the factory may read it: the device class the capability check sees (A = iOS with the detector).
 let mockClass: 'A' | 'B' = 'A';
 // Pretends the lawyer approved the package texts (`draft: false`), to see the banner follow the flag.
-let mockNoDraft = false;
+let mockDraft = false;
 jest.mock('@keyif/legal', () => {
   const actual = jest.requireActual<typeof Legal>('@keyif/legal');
-  return { ...actual, getCurrentLegalDocument: (...args: Parameters<typeof actual.getCurrentLegalDocument>) => { const doc = actual.getCurrentLegalDocument(...args); return doc && mockNoDraft ? { ...doc, draft: false } : doc; } };
+  return { ...actual, getCurrentLegalDocument: (...args: Parameters<typeof actual.getCurrentLegalDocument>) => { const doc = actual.getCurrentLegalDocument(...args); return doc && mockDraft ? { ...doc, draft: true } : doc; } };
 });
 jest.mock('../capabilities', () => ({ get capabilityClass() { return mockClass; } }));
 jest.mock('../api/client', () => ({ client: { POST: jest.fn() } }));
@@ -39,7 +39,7 @@ const show = async (consents: unknown[], features?: string[]) => {
 beforeEach(async () => {
   jest.clearAllMocks();
   mockClass = 'A';
-  mockNoDraft = false;
+  mockDraft = false;
   useConsentDeclines.getState().reset();
   await i18n.changeLanguage('en');
   useSession.setState({ status: 'authenticated', principal: { id: 'customer', role: 'END_USER', email: 'c@test.local' } });
@@ -149,7 +149,7 @@ describe('withdrawal', () => {
     POST.mockImplementation(() => { order.push(`api:${withdrawnInCache()}`); return ok({ purge: 'done' }); });
     const screen = await open([row('DETECTOR'), row('OBJECT_PHOTOS'), row('OBJECT_PHOTOS_GEN')], label);
     expect(within(screen.getByTestId('consent-withdraw-dialog')).getByText(title)).toBeTruthy();
-    expect(within(screen.getByTestId('consent-withdraw-dialog')).getByText('TASLAK — avukat onayı gerekir.')).toBeTruthy();
+    expect(within(screen.getByTestId('consent-withdraw-dialog')).queryByText('TASLAK — avukat onayı gerekir.')).toBeNull();
     await fireEvent.press(screen.getByTestId('consent-withdraw-confirm'));
     await waitFor(() => expect(screen.getByTestId('consent-withdraw-result')).toBeTruthy());
     expect(purgeLocalForWithdrawal).toHaveBeenCalledWith('customer', type);
@@ -212,10 +212,12 @@ describe('withdrawal', () => {
     expect(within(screen.getByTestId('consent-withdraw-dialog')).getByText('Nesne tanıma da çalışmaz: nesne fotoğrafı izni olmadan eşyalar otomatik tanınmaz.')).toBeTruthy();
   });
   it('the dialog banner follows the package draft flag', async () => {
+    // The shipped texts are released (2026-12-20); a draft text brings the banner back.
+    mockDraft = true;
     const screen = await open([row('DETECTOR')], /Object recognition\./);
     expect(screen.getByTestId('consent-withdraw-draft')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('consent-withdraw-cancel'));
-    mockNoDraft = true;
+    mockDraft = false;
     await fireEvent.press(screen.getByLabelText(/Object recognition\./));
     expect(screen.queryByTestId('consent-withdraw-draft')).toBeNull();
   });

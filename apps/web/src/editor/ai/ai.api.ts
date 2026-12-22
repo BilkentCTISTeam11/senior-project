@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { api } from '../../api/client';
 import {
   AI_NOTE_KINDS,
+  RECOVERY_REASONS,
   type AcceptRequest,
   type AiDesignerNote,
   type AiMode,
@@ -11,6 +12,9 @@ import {
   type AiSuggestion,
   type AlternativesRequest,
   type AlternativesResponse,
+  type CanonicalClause,
+  type DestinationHint,
+  type PlanProposalWire,
   type ProposeBody,
 } from './ai.types';
 
@@ -24,6 +28,11 @@ export function newRequestKey(): string {
   const c = globalThis.crypto as Crypto | undefined;
   if (c && typeof c.randomUUID === 'function') return c.randomUUID();
   return `ai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** RD-3: the nonce of a re-run (the server accepts 1..64 of A-Z a-z 0-9 _ -); a fresh value per call, never reused. */
+export function newVariation(): string {
+  return `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`.slice(0, 24);
 }
 
 /** Trimmed, whitespace collapsed (the server clamps silently in `normaliseBrief`). */
@@ -42,7 +51,26 @@ export interface ProposeForm {
   /** Chat targeted move: ids of the user's own items that may move (PLACE_ONLY + moveConsent only); everything else stays fixed. */
   moveItemIds?: readonly string[];
   /** The fixed item the targeted move goes next to (named in the arrangement step); only with moveItemIds. */
+  arrangeVariant?: 'different';
   moveReferenceItemId?: string;
+  /** S1.2.1: the two fixed items of a between request (the single `moveReferenceItemId` is not sent with it). */
+  moveReferenceItemIds?: readonly [string, string];
+  /** Chat rearrange card: the seating intent the user asked for ('auto' is never stored); PLACE_ONLY + moveConsent only. */
+  seatingIntent?: 'tv' | 'conversation';
+  /** S1.3: the destination the chat tool resolved (follow-ups); passed through to the body unchanged, with `moveItemIds`. */
+  destinationHint?: DestinationHint;
+  /** S1.4: the canonical destination the chat tool resolved; passed through to the body unchanged, with `moveItemIds`. */
+  canonicalDestination?: readonly CanonicalClause[];
+  /** S1.4: the user's own chat message (verbatim); passed through with `moveItemIds`. */
+  userRequest?: string;
+  /** S1.4: explicit placement requirements the model could not express as clauses. */
+  extraConstraints?: readonly string[];
+  /** S1.3: items the user said not to move; passed through with `moveItemIds`. */
+  keepItemIds?: readonly string[];
+  /** S2.3: the coordinated plan of a chat card (untrusted proposal); exclusive with every targeted-move field above. PLACE_ONLY + moveConsent only. */
+  planProposal?: PlanProposalWire;
+  /** S1.2 chat placement: the camera's floor-projected look direction when the request is made (`PlacedItem.rotationY` convention); absent = no usable view direction. PLACE_ONLY only. */
+  viewHeadingRad?: number;
 }
 
 export const EMPTY_FORM: ProposeForm = {
@@ -97,6 +125,42 @@ export function deepFreeze<T>(value: T): T {
  * repairs detached wall items on load, so what the user sees can differ from the stored scene, and the server hash and
  * the solver baseline must be built from what the user sees. The result is deep-frozen so a retry is the same object.
  */
+/**
+ * S2.3: the wire form of a card's plan: ONLY the proposal fields, copied one by one. A card (or anything it was built from) can never add a
+ * validation, authority, scope, binding or digest field: they are not copied, and the server refuses them anyway.
+ */
+export function planWire(plan: PlanProposalWire): PlanProposalWire {
+  const turn = plan.source && { conversationId: plan.source.conversationId, messageId: plan.source.messageId };
+  const source: PlanProposalWire['source'] = turn && plan.source?.assistantMessageId !== undefined
+    ? { ...turn, assistantMessageId: plan.source.assistantMessageId, attemptId: plan.source.attemptId,
+      ...(plan.source.parentAttemptId !== undefined ? { parentAttemptId: plan.source.parentAttemptId } : {}),
+      ...(plan.source.semanticAssessment ? { semanticAssessment: plan.source.semanticAssessment } : {}) }
+    : turn;
+  return {
+    designId: plan.designId,
+    designVersion: plan.designVersion,
+    userRequest: plan.userRequest,
+    ...(source ? { source } : {}),
+    actions: plan.actions.map((action) => ({
+      id: action.id, targetId: action.targetId, mode: action.mode,
+      destination: action.destination.map((clause) => ({
+        kind: clause.kind,
+        ...(clause.referenceId !== undefined ? { referenceId: clause.referenceId } : {}),
+        ...(clause.otherReferenceId !== undefined ? { otherReferenceId: clause.otherReferenceId } : {}),
+        ...(clause.direction !== undefined ? { direction: clause.direction } : {}),
+        ...(clause.frame !== undefined ? { frame: clause.frame } : {}),
+        ...(clause.amount !== undefined ? { amount: clause.amount } : {}),
+        ...(clause.distanceM !== undefined ? { distanceM: clause.distanceM } : {}),
+      })),
+      ...(action.dependsOn !== undefined ? { dependsOn: [...action.dependsOn] } : {}),
+      ...(action.jointWith !== undefined ? { jointWith: [...action.jointWith] } : {}),
+    })),
+    ...(plan.unsupported?.length ? { unsupported: [...plan.unsupported] } : {}),
+    ...(plan.deferred?.length ? { deferred: [...plan.deferred] } : {}),
+    ...(plan.keepItemIds?.length ? { keepItemIds: [...plan.keepItemIds] } : {}),
+  };
+}
+
 export function buildProposeBody(input: {
   requestKey: string;
   baseVersion: number;
@@ -105,7 +169,12 @@ export function buildProposeBody(input: {
   /** AI-15: the UI language, so the designer notes come in it (absent: the server's default, Turkish). */
   locale?: AiNoteLocale;
 }): ProposeBody {
-  const { form } = input;
+  const planned = input.form.mode === 'PLACE_ONLY' && input.form.moveConsent && input.form.planProposal !== undefined;
+  // A plan is exclusive with every targeted-move field and with pins (the server answers PLAN_EXCLUSIVE): none of them is sent with it.
+  const form: ProposeForm = planned
+    ? { ...input.form, pins: [], moveItemIds: undefined, arrangeVariant: undefined, moveReferenceItemId: undefined, moveReferenceItemIds: undefined, seatingIntent: undefined,
+        destinationHint: undefined, canonicalDestination: undefined, userRequest: undefined, extraConstraints: undefined, keepItemIds: undefined }
+    : input.form;
   const pins = form.pins.slice(0, PIN_MAX);
   const body: ProposeBody = {
     requestKey: input.requestKey,
@@ -116,24 +185,81 @@ export function buildProposeBody(input: {
     mode: form.mode,
     // Never sent with another mode: the server answers 400 ALLOW_MOVE_ONLY_PLACE_ONLY.
     ...(form.mode === 'PLACE_ONLY' && form.moveConsent ? { allowMoveManual: true as const } : {}),
-    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length ? { moveItemIds: [...form.moveItemIds], ...(form.moveReferenceItemId ? { moveReferenceItemId: form.moveReferenceItemId } : {}) } : {}),
+    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length ? { moveItemIds: [...form.moveItemIds], ...(form.moveReferenceItemIds ? { moveReferenceItemIds: [...form.moveReferenceItemIds] as [string, string] } : form.moveReferenceItemId ? { moveReferenceItemId: form.moveReferenceItemId } : {}) } : {}),
+    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.arrangeVariant ? { arrangeVariant: form.arrangeVariant } : {}),
+    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.seatingIntent ? { seatingIntent: form.seatingIntent } : {}),
+    // S1.3: part of the body (so of the server hash), passed through exactly like moveItemIds: the same card gives the same body and the same key.
+    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length && form.destinationHint ? { destinationHint: { ...form.destinationHint } } : {}),
+    // S1.4: the canonical destination, the user's own message and the extra constraints: part of the body (so of the server hash), passed through exactly like the hint.
+    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length && form.canonicalDestination?.length ? { canonicalDestination: form.canonicalDestination.map((clause) => ({ ...clause })) } : {}),
+    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length && form.userRequest ? { userRequest: form.userRequest } : {}),
+    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length && form.extraConstraints?.length ? { extraConstraints: [...form.extraConstraints] } : {}),
+    ...(form.mode === 'PLACE_ONLY' && form.moveConsent && form.moveItemIds?.length && form.keepItemIds?.length ? { keepItemIds: [...form.keepItemIds] } : {}),
+    // S1.2: part of the body (so of the server hash): the same view gives the same body and the same key; absent when unknown (never guessed).
+    ...(form.mode === 'PLACE_ONLY' && form.viewHeadingRad !== undefined && Number.isFinite(form.viewHeadingRad) ? { viewHeadingRad: form.viewHeadingRad } : {}),
     ...(pins.length > 0 ? { pinnedProductIds: pins } : {}),
     ...(input.locale ? { locale: input.locale } : {}),
+    ...(planned && input.form.planProposal ? { plan: planWire(input.form.planProposal) } : {}),
     scene: structuredClone(input.scene),
   };
   return deepFreeze(body);
 }
 
-/** Two bodies that differ only in `requestKey` are the same request (same hash on the server). */
+/** Two bodies that differ only in `requestKey` (and the RD-3 `variation`, which only marks a re-run) are the same form. */
 export function sameBody(a: ProposeBody, b: ProposeBody): boolean {
-  const { requestKey: _a, ...left } = a;
-  const { requestKey: _b, ...right } = b;
+  const { requestKey: _a, variation: _va, ...left } = a;
+  const { requestKey: _b, variation: _vb, ...right } = b;
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
 /** AI-07 E6f: an opening's size and offset in a suggestion. */
 const Vec3Guard = z.object({ x: z.number(), y: z.number(), z: z.number() });
 const OpeningSpanGuard = z.object({ width: z.number().positive(), height: z.number().positive(), offset: z.number().nonnegative() });
+
+const IntentOutcomeGuard = z.object({
+  status: z.enum(['satisfied', 'reduced', 'partial', 'unsupported', 'infeasible', 'unresolved', 'recovery_needed']),
+  requirements: z.array(z.object({
+    id: z.string(), itemId: z.string(), predicate: z.string(),
+    source: z.enum(['canonical', 'followup_hint', 'user_extra', 'keep', 'prohibition', 'legacy_a5', 'pinned']),
+    status: z.enum(['satisfied', 'partial', 'unmet', 'unsupported', 'infeasible', 'unverified']),
+  })).max(64).optional().catch(undefined),
+  // FIX-01 R4: an already-true request; anything but literal true is dropped.
+  unchanged: z.literal(true).optional().catch(undefined),
+  // S1.2.1: the typed question of a recovery_needed outcome; a malformed or unknown value is dropped, never crashes the panel.
+  recovery: z.object({ reason: z.enum(RECOVERY_REASONS), detail: z.string().optional().catch(undefined) }).optional().catch(undefined),
+  items: z
+    .array(
+      z.object({
+        itemId: z.string(),
+        operation: z.string(),
+        frame: z.enum(['view', 'world', 'reference']).optional().catch(undefined),
+        direction: z.string().optional().catch(undefined),
+        requestedM: z.number().finite().optional().catch(undefined),
+        preferredM: z.number().finite().optional().catch(undefined),
+        achievedM: z.number().finite(),
+        // FIX-01 Part 5: degrees a facing / rotate / beside / against_wall target turned (signed); a malformed value is dropped.
+        turnedDeg: z.number().finite().optional().catch(undefined),
+      }),
+    )
+    .default([]),
+});
+
+const PlanStatus = z.enum(['satisfied', 'unmet']);
+const PlanAttribution = z.enum(['source_verified', 'model_attributed', 'none']);
+const PlanReportGuard = z.object({
+  outcome: z.string().max(40), applicable: z.boolean(), requiresApproval: z.boolean(), baseVersion: z.number(), sceneDigest: z.string().max(64),
+  actions: z.array(z.object({
+    actionId: z.string(), targetId: z.string(), mode: z.enum(['move', 'achieve', 'maintain']), status: PlanStatus, effect: z.enum(['moved', 'unchanged']), movedM: z.number().finite(),
+    effects: z.array(z.object({ requirementId: z.string(), kind: z.enum(['closer', 'farther']), contributionM: z.number().finite(), status: PlanStatus })).default([]),
+    requirements: z.array(z.object({ id: z.string(), itemId: z.string(), source: z.string(), predicate: z.string(), status: z.string() })).default([]),
+    // S3.1 (additive, optional: an older receipt has none; a malformed value is dropped, never a crash).
+    attribution: z.object({ quantity: PlanAttribution, direction: PlanAttribution }).optional().catch(undefined),
+  })).max(8),
+  unmetReason: z.string().max(40).optional().catch(undefined),
+  refusal: z.object({ code: z.string().max(60), detail: z.string().max(80).optional().catch(undefined) }).optional().catch(undefined),
+  residual: z.array(z.object({ text: z.string().max(160), status: z.enum(['unsupported', 'deferred']) })).max(16).optional().catch(undefined),
+  failures: z.array(z.object({ category: z.string().max(40), code: z.string().max(60), actionId: z.string().max(128).optional(), requirementId: z.string().max(128).optional(), detail: z.string().max(160).optional() })).max(32).optional().catch(undefined),
+});
 
 /** Lenient guard for the response (an older server's receipt must never crash the panel): a bad shape gives `null`. */
 const ProposalGuard = z.object({
@@ -202,6 +328,10 @@ const ProposalGuard = z.object({
     )
     .default([]),
   warnings: z.array(z.object({ code: z.string(), itemIds: z.array(z.string()).default([]) })).default([]),
+  /** S1.2: what the layout did for the requested move; lenient and optional (an older server sends none; a malformed value is dropped, never the whole proposal). */
+  intentOutcome: IntentOutcomeGuard.optional().catch(undefined),
+  /** S2.3: the plan report; lenient and optional (a malformed value is dropped, which makes the proposal a plain one that is never applied as a plan). */
+  plan: PlanReportGuard.optional().catch(undefined),
   unlitFixtureItemIds: z.array(z.string()).default([]),
   /** AI-16 E (S5): the server's added total; a malformed value is dropped, never the whole proposal. */
   addedTotalTry: z.number().optional().catch(undefined),

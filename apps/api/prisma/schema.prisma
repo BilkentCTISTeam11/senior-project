@@ -53,6 +53,7 @@ model User {
   aiConversations               AiConversation[]
   aiCalls                       AiCall[]
   aiProposalReceipts            AiProposalReceipt[]
+  aiLayoutProposals             AiLayoutProposal[]
   creditOperations              CreditOperation[]
   creditLedger                  CreditLedgerEntry[]
   consents                      UserConsent[]
@@ -596,6 +597,38 @@ model AiProposalReceipt {
   @@unique([userId, requestKey])
   @@index([userId, createdAt])
   @@map("ai_proposal_receipts")
+}
+
+/// S4.5 Phase B (dev only, flag AI_DESIGN_ALTERNATIVES_DEV): a materialized layout proposal. NOT an AiProposalReceipt: it never counts against
+/// the AI allowance. `candidates_json` holds the exact full candidate scenes (and their sha256 digests) the user may approve; `baseline_scene`
+/// is the exact scene the proposal was derived from (the one-step undo restores it). Status: open | accepted | rejected | undone | superseded.
+model AiLayoutProposal {
+  id                   String    @id @default(uuid(7))
+  userId               String    @map("user_id")
+  designId             String    @map("design_id")
+  baseVersion          Int       @map("base_version")
+  baselineSceneDigest  String    @map("baseline_scene_digest")
+  baselineScene        Json      @map("baseline_scene")
+  preset               String
+  constraintsJson      Json      @map("constraints_json")
+  constraintsDigest    String    @map("constraints_digest")
+  /// { id, revision, hash } of the server fixture profile that ranked the candidates; null = neutral.
+  profileRef           Json?     @map("profile_ref")
+  knowledgeJson        Json      @map("knowledge_json")
+  candidatesJson       Json      @map("candidates_json")
+  referenceJson        Json      @map("reference_json")
+  status               String    @default("open")
+  acceptedCandidateId  String?   @map("accepted_candidate_id")
+  acceptedVersion      Int?      @map("accepted_version")
+  acceptedSceneDigest  String?   @map("accepted_scene_digest")
+  undoneVersion        Int?      @map("undone_version")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  decidedAt            DateTime? @map("decided_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, designId, createdAt])
+  @@map("ai_layout_proposals")
 }
 
 enum CreditOperationStatus {
@@ -3171,6 +3204,8 @@ model InquiryThread {
   vendorNote    String?       @map("vendor_note")
   /// A28 "Thread'i kısıtla": nobody can write any more; both sides still read it.
   restrictedAt  DateTime?     @map("restricted_at")
+  /// TF-11 (App Review 1.2): the customer blocked the store in this conversation; nobody can write until they unblock.
+  blockedByUserAt DateTime?   @map("blocked_by_user_at")
   /// PRO-V1-6: the sender was a verified professional when the thread was opened (frozen: the label a vendor is billed by
   /// must not change when the badge later does).
   professional   Boolean       @default(false)
@@ -4874,4 +4909,71 @@ model CommerceStockReservation {
   @@id([attemptId, orderLineId])
   @@index([orderLineId])
   @@map("commerce_stock_reservations")
+}
+
+/// OC-30 step 1 (docs/tasks/capture/OC-30-general-architecture-plan.md §11.5, step 1 spec S2/A15): one material of the
+/// CC0 material library (Poly Haven, ambientCG, our generated maps, parametric rows). `slug` is stable; a changed asset
+/// or parameter makes a new `revision`; `libraryVersion` is the release tag the revision belongs to. Only rows an admin
+/// reviewed may be picked by the AI (`aiPickable` implies `level` REVIEWED, a check constraint in the migration).
+/// Runtime maps and thumbnails live in the bucket under `matlib/<libraryVersion>/<sha256>.<ext>`; the 2K masters are
+/// kept off the live bucket (`masterKeys`, relative to the masters root).
+model LibraryMaterial {
+  id                String    @id @default(uuid(7))
+  slug              String
+  revision          Int       @default(1)
+  libraryVersion    String    @map("library_version")
+  /// POLYHAVEN, AMBIENTCG, GENERATED, PARAMETRIC.
+  source            String
+  sourceAssetId     String?   @map("source_asset_id")
+  sourceUrl         String?   @map("source_url")
+  /// "CC0-1.0" for both sources; "OWN" for our generated and parametric rows. Field names as `CatalogSourceTexture`.
+  licenceId         String    @map("licence_id")
+  licenceUrl        String    @map("licence_url")
+  licencePageSha256 String?   @map("licence_page_sha256")
+  licenceFetchedAt  DateTime? @map("licence_fetched_at") @db.Timestamptz
+  author            String
+  changes           String
+  /// File name → sha256 of each downloaded master.
+  fileShas          Json      @map("file_shas")
+  derivedFrom       String?   @map("derived_from")
+  /// wood, laminate, lacquer, stone, ceramic, concrete, fabric, leather, weave, metal, glass, mirror, plastic, rug, other.
+  class             String
+  family            String
+  nameTr            String    @map("name_tr")
+  nameEn            String    @map("name_en")
+  tags              String[]
+  /// CIELAB (D65) of the colour map's mean.
+  colourLab         Float[]   @map("colour_lab")
+  contrast          Float?
+  anisotropy        Float?
+  grainAngleDeg     Float?    @map("grain_angle_deg")
+  features          Json
+  repeatWidthMm     Float     @map("repeat_width_mm")
+  repeatHeightMm    Float     @map("repeat_height_mm")
+  scaleEstimated    Boolean   @map("scale_estimated")
+  /// GAIN, TWO_POINT, FIXED, FACTOR.
+  tintMode          String    @map("tint_mode")
+  params            Json
+  /// { colour?, normal?, mr?, alpha? : { key, sha256, px, bytes, mime } }
+  maps              Json
+  masterKeys        Json      @map("master_keys")
+  thumbKey          String?   @map("thumb_key")
+  sphereKey         String?   @map("sphere_key")
+  /// INGESTED, REVIEWED.
+  level             String    @default("INGESTED")
+  visible           Boolean   @default(true)
+  hiddenReason      String?   @map("hidden_reason")
+  aiPickable        Boolean   @default(false) @map("ai_pickable")
+  duplicateOfId     String?   @map("duplicate_of_id")
+  variationGroup    String?   @map("variation_group")
+  reviewedById      String?   @map("reviewed_by_id")
+  reviewedAt        DateTime? @map("reviewed_at") @db.Timestamptz
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([slug, revision])
+  @@index([libraryVersion])
+  @@index([class, family])
+  @@index([source, sourceAssetId])
+  @@map("library_material")
 }

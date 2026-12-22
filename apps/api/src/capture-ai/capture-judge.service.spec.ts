@@ -13,7 +13,7 @@ function harness(over: { required?: number; enabled?: boolean } = {}) {
   const reader = { reviewStorageConfigured: true, getReviewObject: vi.fn() };
   const config = {
     captureJudgeEnabled: over.enabled ?? true, ai: { model: 'claude-haiku-5-5', leaseTtlSeconds: 120 },
-    aiCapture: { judgeModel: 'claude-opus-5-5', monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n },
+    aiCapture: { judgeModel: 'claude-opus-5-6', monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n },
   };
   const policy = { required: { OBJECT_CAPTURE: over.required ?? 1 }, latest: { OBJECT_CAPTURE: 1 } };
   const audit = { record: vi.fn(async () => undefined) };

@@ -4,12 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { transformFileSync } from '@swc/core';
 import { Document, NodeIO, type Primitive } from '@gltf-transform/core';
-import { ALL_EXTENSIONS, type Clearcoat } from '@gltf-transform/extensions';
+import { ALL_EXTENSIONS, type Clearcoat, type Specular } from '@gltf-transform/extensions';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { pngOf, woodImage } from './__fixtures__/swatch-fixtures';
-import { boxUv, dominantAxis, finishAgentGlb, type AgentFinishInput } from './agent-finish';
-import { runAgentFinish } from './photo-model-builder';
+import { boxUv, dominantAxis, dominantFace, faceTarget, faceUv, finishAgentGlb, grainRuleOf, raisedRepeat, SWATCH_MIN_REPEAT_MM, turnTo, type AgentFinishInput } from './agent-finish';
+import { FABRIC_SPECULAR_FACTOR, takesFabricSpecular } from './material-class';
+import { runAgentFinish, runMaterialPick } from './photo-model-builder';
 
 const io = () => new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -83,12 +84,24 @@ const primitivesOf = async (glb: Uint8Array) => {
 let woodPhoto: Buffer;
 let shinyPhoto: Buffer;
 let bluePhoto: Buffer;
+let overviewPhoto: Buffer;
 beforeAll(async () => {
   woodPhoto = await pngOf(woodImage(900, 600));
+  // An overview photo whose walnut reads (150, 105, 70) in the regions below.
+  overviewPhoto = await pngOf(flatImage(1536, 2048, [150, 105, 70]));
   shinyPhoto = await pngOf(woodImage(400, 400, { base: [70, 42, 25], streak: [190, 188, 185], streakShare: 0.2 }));
   bluePhoto = await pngOf(woodImage(400, 400, { base: [60, 80, 150] }));
 });
 const walnutSwatch = (photo: Uint8Array | null = woodPhoto) => ({ material: 'walnut', photo, region: { x0: 50, y0: 50, x1: 850, y1: 550 }, widthMm: 400 });
+const overviewRegion = (region = { x0: 200, y0: 200, x1: 600, y1: 500 }) => ({ material: 'walnut', photo: overviewPhoto, index: 2, region });
+/** A raster of one colour. */
+function flatImage(width: number, height: number, rgb: [number, number, number]) {
+  const data = new Uint8Array(width * height * 3);
+  for (let p = 0; p < width * height; p++) data.set(rgb, p * 3);
+  return { data, width, height };
+}
+/** The first texture's image bytes in a GLB. */
+const textureOf = async (glb: Uint8Array): Promise<Uint8Array> => (await io().readBinary(glb)).getRoot().listTextures()[0]!.getImage()!;
 
 describe('OC-17 A4: finishAgentGlb', () => {
   it('OC-21c: a used candidate whose tile is under its minEdge is applied and marked lowResolution; at or over it, or without minEdge (sc-1/sc-2), no mark', async () => {
@@ -339,7 +352,7 @@ describe('OC-17 A4: runAgentFinish (the thread)', () => {
     const out = join(__dirname, '..', '..', 'node_modules', '.cache', `oc17-finish-thread-${process.pid}`);
     mkdirSync(out, { recursive: true });
     try {
-      for (const name of ['finish-thread', 'agent-finish', 'swatch-tile']) {
+      for (const name of ['finish-thread', 'agent-finish', 'swatch-tile', 'swatch-grain', 'material-class', 'library-apply', 'library-material', 'material-tint', 'part-frame', 'material-pick', 'photo-mask', 'material-families', 'grain-direction']) {
         const { code } = transformFileSync(join(__dirname, `${name}.ts`), {
           jsc: { parser: { syntax: 'typescript' }, target: 'es2022' }, module: { type: 'commonjs' }, swcrc: false,
         });
@@ -350,8 +363,339 @@ describe('OC-17 A4: runAgentFinish (the thread)', () => {
       expect(done.report).toMatchObject({ changed: true, error: null, clearcoat: ['walnut'], swatches: [{ code: 'APPLIED' }] });
       const material = (await io().readBinary(done.glb)).getRoot().listMaterials()[0]!;
       expect(material.getBaseColorTexture()).not.toBeNull();
+      // OC-27: the f2 path (B1, B2 and its own module) in the compiled thread as well.
+      const f2 = await runAgentFinish({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2' }, { entry: join(out, 'finish-thread.js'), timeoutMs: 20_000 });
+      expect(f2.report).toMatchObject({ version: 'f2', error: null, swatches: [{ code: 'APPLIED', grain: { rule: 'WOOD_LONG_AXIS' } }] });
+      // OC-30 step 2: the same compiled entry answers a pick.
+      const picked = await runMaterialPick({ glb, rows: [], regions: [] }, { entry: join(out, 'finish-thread.js'), timeoutMs: 20_000 });
+      expect(picked.picks).toMatchObject([{ material: 'walnut', family: 'walnut', slug: null }]);
     } finally {
       rmSync(out, { recursive: true, force: true });
     }
   }, 30_000);
+});
+
+/** Per triangle of a primitive: the sign of its UV area against its winding (the same sign everywhere: no face is mirrored). */
+const uvAreaSigns = (prim: Primitive): number[] => {
+  const pos = prim.getAttribute('POSITION')!;
+  const uv = prim.getAttribute('TEXCOORD_0')!;
+  const idx = prim.getIndices()!.getArray()!;
+  const signs: number[] = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => uv.getElement(idx[t + k]!, [0, 0]));
+    signs.push(Math.sign((b![0]! - a![0]!) * (c![1]! - a![1]!) - (c![0]! - a![0]!) * (b![1]! - a![1]!)));
+    void pos;
+  }
+  return signs;
+};
+
+/**
+ * For the face (axis, sign) of the box projection: the world direction along which a streak at `angle` in the tile runs on the
+ * face, when the tile is turned by `turn` (the inverse of `faceUv`'s linear map, in tile pixels = mm / mm-per-px).
+ */
+function streakOnFace(axis: 0 | 1 | 2, sign: 1 | -1, angle: number, turn: number, repeat: [number, number] = [80, 50]): number[] {
+  const others = [0, 1, 2].filter((c) => c !== axis) as [number, number];
+  const at = (d: number[]) => faceUv(d, axis, sign, repeat, turn);
+  const base = at([0, 0, 0]);
+  const unit = (c: number) => { const p = [0, 0, 0]; p[c] = 1; return at(p); };
+  const [d1, d2] = others.map(unit);
+  // Columns: the change of (u * repeat[0], v * repeat[1]) per mm along each in-face world axis.
+  const j = [[(d1![0] - base[0]) * repeat[0], (d2![0] - base[0]) * repeat[0]], [(d1![1] - base[1]) * repeat[1], (d2![1] - base[1]) * repeat[1]]];
+  const r = (angle * Math.PI) / 180;
+  const det = j[0]![0]! * j[1]![1]! - j[0]![1]! * j[1]![0]!;
+  const a1 = (Math.cos(r) * j[1]![1]! - Math.sin(r) * j[0]![1]!) / det;
+  const a2 = (Math.sin(r) * j[0]![0]! - Math.cos(r) * j[1]![0]!) / det;
+  const world = [0, 0, 0];
+  world[others[0]] = a1;
+  world[others[1]] = a2;
+  const len = Math.hypot(...world);
+  return world.map((v) => Math.round((v / len) * 1000) / 1000);
+}
+const FACES: [0 | 1 | 2, 1 | -1][] = [[0, 1], [0, -1], [1, 1], [1, -1], [2, 1], [2, -1]];
+
+describe('OC-27 B2 (f2): sign-aware box UVs and the grain rule', () => {
+  it('the face\'s sign joins its axis; ties as dominantAxis', () => {
+    expect(dominantFace([0, 0, 0], [1, 0, 0], [0, 0, 1])).toEqual({ axis: 1, sign: -1 });
+    expect(dominantFace([0, 0, 0], [0, 0, 1], [1, 0, 0])).toEqual({ axis: 1, sign: 1 });
+    expect(dominantFace([0, 0, 0], [1, 0, 0], [0, 1, 0])).toEqual({ axis: 2, sign: 1 });
+    expect(dominantFace([0, 0, 0], [0, 1, 0], [0, 0, 1])).toEqual({ axis: 0, sign: 1 });
+    expect(dominantFace([0, 0, 0], [1, 0, 0], [0, 0, 1]).axis).toBe(dominantAxis([0, 0, 0], [1, 0, 0], [0, 0, 1]));
+  });
+
+  it('from outside, every face reads the same way: cross(dP/du, dP/dv) has the same sign against the outward normal on all six (f1: +x, -z and -y are mirrored)', () => {
+    const orientation = (uvOf: (p: number[]) => [number, number], axis: 0 | 1 | 2, sign: 1 | -1): number => {
+      const others = [0, 1, 2].filter((c) => c !== axis);
+      const base = uvOf([0, 0, 0]);
+      const [d1, d2] = others.map((c) => { const p = [0, 0, 0]; p[c] = 1; const q = uvOf(p); return [q[0] - base[0], q[1] - base[1]]; });
+      // The handedness of the in-face axes against the outward normal (the triple product e_a x e_b . n).
+      const e = (c: number) => [0, 1, 2].map((k) => (k === c ? 1 : 0));
+      const n = e(axis).map((v) => v * sign);
+      const cross = (a: number[], b: number[]) => [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!];
+      const handed = Math.sign(cross(e(others[0]!), e(others[1]!)).reduce((sum, v, k) => sum + v * n[k]!, 0));
+      return Math.sign(d1![0]! * d2![1]! - d2![0]! * d1![1]!) * handed;
+    };
+    const f2 = FACES.map(([axis, sign]) => orientation((p) => faceUv(p, axis, sign, [80, 50]), axis, sign));
+    expect(new Set(f2).size).toBe(1);
+    // Turning keeps it (a rotation, never a mirror).
+    expect(new Set(FACES.map(([axis, sign]) => orientation((p) => faceUv(p, axis, sign, [80, 50], 37), axis, sign)))).toEqual(new Set(f2));
+    const f1 = FACES.map(([axis, sign]) => orientation((p) => boxUv(p, axis, [80, 50]), axis, sign));
+    expect(f1.filter((value) => value !== f2[0])).toHaveLength(3);
+  });
+
+  it('fabric (the armchair\'s streaks at 40.7°): turned so they run vertical on every vertical face and front to back on the top and bottom', () => {
+    for (const [axis, sign] of FACES) {
+      const streak = streakOnFace(axis, sign, 40.7, turnTo(40.7, faceTarget('FABRIC_VERTICAL', axis, [770, 530, 698])));
+      const along = axis === 1 ? 2 : 1;
+      expect(Math.abs(streak[along]!)).toBeCloseTo(1, 3);
+    }
+    // Unturned (as f1 would leave it), a vertical face shows the close-up's slant instead.
+    expect(Math.abs(streakOnFace(2, 1, 40.7, 0)[1]!)).toBeLessThan(0.7);
+  });
+
+  it('wood runs along its part\'s longer extent in each face: a post\'s sides vertical, a board\'s faces along its length; an end takes the face\'s longer side', () => {
+    const post = [63, 598, 62];
+    for (const [axis, sign] of FACES.filter(([axis]) => axis !== 1)) {
+      expect(Math.abs(streakOnFace(axis, sign, 91.5, turnTo(91.5, faceTarget('WOOD_LONG_AXIS', axis, post)))[1]!)).toBeCloseTo(1, 3);
+    }
+    const board = [800, 30, 300];
+    for (const [axis, sign] of [[1, 1], [1, -1], [2, 1], [2, -1]] as [0 | 1 | 2, 1 | -1][]) {
+      expect(Math.abs(streakOnFace(axis, sign, 160, turnTo(160, faceTarget('WOOD_LONG_AXIS', axis, board)))[0]!)).toBeCloseTo(1, 3);
+    }
+    // The board's ends (x faces): along the depth (300 mm), the longer of z and y.
+    expect(Math.abs(streakOnFace(0, 1, 160, turnTo(160, faceTarget('WOOD_LONG_AXIS', 0, board)))[2]!)).toBeCloseTo(1, 3);
+    expect(faceTarget('WOOD_LONG_AXIS', 1, [60, 600, 60])).toBe(0);
+  });
+
+  it('the turn is the shortest, in (-90, 90]; the rule comes from the material\'s name (Turkish words folded), neither or both: none', () => {
+    expect(turnTo(40.7, 90)).toBeCloseTo(-49.3, 6);
+    expect(turnTo(170, 0)).toBe(-10);
+    expect(turnTo(0, 90)).toBe(90);
+    expect(turnTo(91.5, 90)).toBeCloseTo(1.5, 6);
+    expect(grainRuleOf('fabric')).toBe('FABRIC_VERTICAL');
+    expect(grainRuleOf('seat_fabric')).toBe('FABRIC_VERTICAL');
+    expect(grainRuleOf('Kumaş')).toBe('FABRIC_VERTICAL');
+    expect(grainRuleOf('chenille_brown')).toBe('FABRIC_VERTICAL');
+    expect(grainRuleOf('wood')).toBe('WOOD_LONG_AXIS');
+    expect(grainRuleOf('walnut_top')).toBe('WOOD_LONG_AXIS');
+    expect(grainRuleOf('CEVİZ')).toBe('WOOD_LONG_AXIS');
+    expect(grainRuleOf('ash_legs')).toBe('WOOD_LONG_AXIS');
+    expect(grainRuleOf('cashmere')).toBeNull();
+    expect(grainRuleOf('aluminium')).toBeNull();
+    expect(grainRuleOf('marble')).toBeNull();
+    expect(grainRuleOf('wood_fabric')).toBeNull();
+  });
+
+  it('f2 on a GLB: the report says f2 and records B1 and B2; split by axis and sign (a box: 24 vertices, as f1); no face mirrored (f1: three are)', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.6 }]);
+    const f2 = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2' });
+    expect(f2.report).toMatchObject({ version: 'f2', changed: true, error: null });
+    const [swatch] = f2.report.swatches;
+    // No pin, no revised colour, no colour region: the declared colour is never the target, so nothing is normalised.
+    expect(swatch).toMatchObject({
+      material: 'walnut', code: 'APPLIED', primitives: 1,
+      normalise: { reference: null, outcome: 'NO_REFERENCE', tileGains: null }, grain: { rule: 'WOOD_LONG_AXIS', turned: true },
+    });
+    expect(swatch).not.toHaveProperty('measured');
+    // The photo's bands run at 160°; the box's 800 mm width is its longest side.
+    expect(Math.abs(swatch!.grain!.angle! - 160)).toBeLessThanOrEqual(3);
+    const [top] = (await primitivesOf(f2.glb)).byMaterial('walnut');
+    expect(top!.getAttribute('POSITION')!.getCount()).toBe(24);
+    expect(new Set(uvAreaSigns(top!)).size).toBe(1);
+    const f1 = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20 });
+    expect(new Set(uvAreaSigns((await primitivesOf(f1.glb)).byMaterial('walnut')[0]!)).size).toBe(2);
+    expect(f1.report).not.toHaveProperty('version');
+    expect(f1.report.swatches[0]).not.toHaveProperty('normalise');
+    // Not normalised: the texture is f1's, byte for byte (only the UVs differ).
+    expect(sha(await textureOf(f2.glb))).toBe(sha(await textureOf(f1.glb)));
+  });
+
+  it('f1 named explicitly is the finish as it was: the same bytes and report as no version at all', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.6 }, { name: 'legs', material: 'steel', roughness: 0.05, size: [0.05, 0.4, 0.05] }]);
+    const none = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20 });
+    const f1 = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f1' });
+    expect(sha(f1.glb)).toBe(sha(none.glb));
+    expect(f1.report).toEqual(none.report);
+  });
+
+  it('f2 reference order (§4.2a correction 4): pin > revised this round > measured > none; a pin on a copy leaves the original unpinned', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: [0.5, 0.5, 0.5, 1], roughness: 0.6 }, { name: 'side', material: 'walnut', colour: [0.5, 0.5, 0.5, 1], roughness: 0.6, size: [0.1, 0.1, 0.1] }]);
+    const pin = (parts: string[]) => ({ material: 'walnut', parts, hex: '#7d5234', linear: [WALNUT[0], WALNUT[1], WALNUT[2]] as [number, number, number], metallic: null, roughness: null });
+    const regions = [overviewRegion()];
+    const own = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2', pins: [pin(['top', 'side'])], revised: ['walnut'], colourRegions: regions });
+    expect(own.report.swatches[0]).toMatchObject({ code: 'APPLIED', normalise: { reference: 'pinned', outcome: 'NORMALISE' } });
+    expect(own.report.swatches[0]).not.toHaveProperty('measured');
+    const copy = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2', pins: [pin(['top'])] });
+    expect(copy.report.split).toEqual(['walnut_7d5234']);
+    expect(copy.report.swatches[0]!.normalise).toMatchObject({ reference: null, outcome: 'NO_REFERENCE' });
+    // A colour this round's revision released or changed: the declared colour (here the grey) is the target, ahead of regions.
+    const walnutGlb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.6 }]);
+    const revised = await finishAgentGlb({ glb: walnutGlb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2', revised: ['walnut'], colourRegions: regions });
+    expect(revised.report.swatches[0]).toMatchObject({ code: 'APPLIED', normalise: { reference: 'revised', outcome: 'NORMALISE' } });
+    expect(revised.report.swatches[0]).not.toHaveProperty('measured');
+    const measured = await finishAgentGlb({ glb: walnutGlb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2', revised: ['oak'], colourRegions: regions });
+    expect(measured.report.swatches[0]).toMatchObject({ code: 'APPLIED', normalise: { reference: 'measured', outcome: 'NORMALISE' } });
+  });
+
+  it('f2 measured: the regions\' colour is the target and recorded (per region, combined, declared distance); close-up and extra regions are refused unread', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.6 }]);
+    const out = await finishAgentGlb({
+      glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2',
+      colourRegions: [overviewRegion(), { ...overviewRegion(), index: 9, closeUp: true }, overviewRegion({ x0: 900, y0: 900, x1: 1200, y1: 1200 }), overviewRegion(), { ...overviewRegion(), material: 'oak' }],
+    });
+    const [swatch] = out.report.swatches;
+    expect(swatch).toMatchObject({ code: 'APPLIED', normalise: { reference: 'measured', outcome: 'NORMALISE', capped: false } });
+    expect(swatch!.measured!.regions.map((row) => row.code)).toEqual(['MEASURED', 'REGION_CLOSE_UP', 'MEASURED', 'REGION_EXTRA']);
+    expect(swatch!.measured!.regions[1]).toEqual({ photo: 9, x0: 200, y0: 200, x1: 600, y1: 500, code: 'REGION_CLOSE_UP', colour: null });
+    expect(swatch!.measured).toMatchObject({ colour: [150, 105, 70], spread: 0, code: null, declaredFar: false });
+    expect(swatch!.measured!.declaredDeltaE!).toBeGreaterThan(3);
+    // The texture's mean colour is the measured one.
+    const image = await sharp(await textureOf(out.glb)).raw().toBuffer();
+    const mean = [0, 1, 2].map((c) => { let sum = 0; for (let i = c; i < image.length; i += 3) sum += lin(image[i]!); return sum / (image.length / 3); });
+    for (const [c, want] of [150, 105, 70].entries()) expect(Math.abs(mean[c]! / lin(want) - 1)).toBeLessThan(0.04);
+  });
+
+  it('f2 measured far from the declared colour: declaredFar is recorded; gains out of range keep the f1 guards and the f1 texture', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.6 }]);
+    const light = await pngOf(flatImage(1536, 2048, [205, 165, 125]));
+    const out = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2', colourRegions: [{ material: 'walnut', photo: light, index: 0, region: { x0: 200, y0: 200, x1: 600, y1: 500 } }] });
+    const [swatch] = out.report.swatches;
+    expect(swatch).toMatchObject({ code: 'APPLIED', normalise: { reference: 'measured', outcome: 'GAIN_OUT_OF_RANGE', tileGains: null }, measured: { declaredFar: true } });
+    expect(swatch!.measured!.declaredDeltaE!).toBeGreaterThan(15);
+    const f1 = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20 });
+    expect(sha(await textureOf(out.glb))).toBe(sha(await textureOf(f1.glb)));
+    // No readable region: no colour, no reference.
+    const none = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2', colourRegions: [{ material: 'walnut', photo: null, index: 0, region: { x0: 200, y0: 200, x1: 600, y1: 500 } }] });
+    expect(none.report.swatches[0]).toMatchObject({ normalise: { reference: null, outcome: 'NO_REFERENCE' }, measured: { colour: null, regions: [{ code: 'REGION_UNREADABLE' }] } });
+  });
+
+  it('f1 ignores colour regions and revised colours: the same bytes and report as without them', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.6 }]);
+    const plain = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20 });
+    const extra = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, colourRegions: [overviewRegion()], revised: ['walnut'] });
+    expect(sha(extra.glb)).toBe(sha(plain.glb));
+    expect(extra.report).toEqual(plain.report);
+  });
+
+  it('f2 is deterministic: the same input gives the same bytes', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.6 }]);
+    const a = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2' });
+    const b = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2' });
+    expect(sha(a.glb)).toBe(sha(b.glb));
+  });
+});
+
+describe('OC-27 §5.0b (f2): the matte fabric specular', () => {
+  const FABRIC: [number, number, number, number] = [lin(64), lin(38), lin(30), 1];
+  /** The GLB's JSON chunk (extensionsUsed, extensionsRequired). */
+  const jsonOf = (glb: Uint8Array): { extensionsUsed?: string[]; extensionsRequired?: string[] } => {
+    const bytes = Buffer.from(glb);
+    return JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12))) as { extensionsUsed?: string[]; extensionsRequired?: string[] };
+  };
+  const specularOf = async (glb: Uint8Array): Promise<Record<string, number>> => Object.fromEntries((await io().readBinary(glb)).getRoot().listMaterials()
+    .flatMap((material) => { const ext = material.getExtension<Specular>('KHR_materials_specular'); return ext ? [[material.getName(), ext.getSpecularFactor()] as const] : []; }));
+
+  it('the rule: soft class, not leather or suede (Turkish too), roughness >= 0.7; metals and rigid or mixed names never', () => {
+    expect(FABRIC_SPECULAR_FACTOR).toBe(0.25);
+    for (const name of ['fabric', 'seat_fabric', 'chenille', 'Kumaş', 'bouclé', 'velvet', 'upholstery', 'linen', 'foam']) expect(takesFabricSpecular(name, 0, 0.9), name).toBe(true);
+    for (const name of ['leather', 'suede', 'deri', 'Süet', 'nubuk', 'faux_leather', 'walnut', 'wood', 'steel', 'glass', 'marble', 'paint', 'wood_fabric']) expect(takesFabricSpecular(name, 0, 0.9), name).toBe(false);
+    expect(takesFabricSpecular('fabric', 0, 0.7)).toBe(true);
+    expect(takesFabricSpecular('fabric', 0, 0.69)).toBe(false);
+    expect(takesFabricSpecular('fabric', 0.95, 0.9)).toBe(false);
+    // `deri` is a word, not a part of one.
+    expect(takesFabricSpecular('fabric_derived', 0, 0.9)).toBe(true);
+  });
+
+  it('f2 writes KHR_materials_specular 0.25 on each matte fabric (not required) and lists it; leather, satin, glossy, metal and wood are left as they are', async () => {
+    const glb = await boxGlb([
+      { name: 'shell', material: 'fabric', colour: FABRIC, roughness: 0.9 },
+      { name: 'seat', material: 'seat_fabric', colour: FABRIC, roughness: 0.75, size: [0.6, 0.1, 0.5] },
+      { name: 'arm_pad', material: 'leather', colour: FABRIC, roughness: 0.9, size: [0.1, 0.1, 0.5] },
+      { name: 'cushion', material: 'satin_fabric', colour: FABRIC, roughness: 0.5, size: [0.4, 0.1, 0.4] },
+      { name: 'trim', material: 'glossy_fabric', colour: FABRIC, roughness: 0.1, size: [0.05, 0.05, 0.5] },
+      { name: 'legs', material: 'wood', colour: WALNUT, roughness: 0.9, size: [0.05, 0.2, 0.05] },
+    ]);
+    const out = await finishAgentGlb({ glb, swatches: [], maxBytes: 6 << 20, finish: 'f2' });
+    expect(out.report).toMatchObject({ version: 'f2', changed: true, error: null, specular: ['fabric', 'seat_fabric'], clearcoat: ['glossy_fabric'] });
+    expect(await specularOf(out.glb)).toEqual({ fabric: 0.25, seat_fabric: 0.25 });
+    expect(jsonOf(out.glb).extensionsUsed).toContain('KHR_materials_specular');
+    expect(jsonOf(out.glb).extensionsRequired ?? []).not.toContain('KHR_materials_specular');
+    // A fabric pinned as a metal (a vendor's metal finish) is a metal: no specular.
+    const pinned = await finishAgentGlb({ glb, swatches: [], maxBytes: 6 << 20, finish: 'f2', pins: [{ material: 'fabric', parts: ['shell'], hex: '#888888', linear: [0.25, 0.25, 0.25], metallic: 1, roughness: 0.9 }] });
+    expect(pinned.report.specular).toEqual(['seat_fabric']);
+    // A released metal (by name) too.
+    expect((await finishAgentGlb({ glb, swatches: [], maxBytes: 6 << 20, finish: 'f2', metals: ['fabric'] })).report.specular).toEqual(['seat_fabric']);
+  });
+
+  it('f1 writes no specular: a fabric GLB with nothing else to do comes back as the same bytes, and with a swatch its file names no specular', async () => {
+    const glb = await boxGlb([{ name: 'shell', material: 'fabric', colour: FABRIC, roughness: 0.9 }]);
+    for (const finish of [undefined, 'f1'] as const) {
+      const out = await finishAgentGlb({ glb, swatches: [], maxBytes: 6 << 20, ...(finish ? { finish } : {}) });
+      expect(out.glb).toBe(glb);
+      expect(out.report).toEqual({ clearcoat: [], swatches: [], textureEdge: null, changed: false, error: null });
+    }
+    const swatch = { ...walnutSwatch(), material: 'fabric' };
+    const f1 = await finishAgentGlb({ glb, swatches: [swatch], maxBytes: 6 << 20 });
+    expect(f1.report.swatches[0]).toMatchObject({ material: 'fabric' });
+    expect(f1.report).not.toHaveProperty('specular');
+    expect(jsonOf(f1.glb).extensionsUsed ?? []).not.toContain('KHR_materials_specular');
+    expect(await specularOf(f1.glb)).toEqual({});
+    // f2 with the same swatch: the swatch as f2 makes it, and the specular.
+    const f2 = await finishAgentGlb({ glb, swatches: [swatch], maxBytes: 6 << 20, finish: 'f2' });
+    expect(f2.report.specular).toEqual(['fabric']);
+    expect(f2.report.swatches[0]!.code).toBe(f1.report.swatches[0]!.code);
+    expect(await specularOf(f2.glb)).toEqual({ fabric: 0.25 });
+  });
+
+  it('the box-product control: a walnut product under f2 gets no specular and no report field (its finish is as before)', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.6 }, { name: 'legs', material: 'walnut', colour: WALNUT, roughness: 0.6, size: [0.05, 0.4, 0.05] }]);
+    const bare = await finishAgentGlb({ glb, swatches: [], maxBytes: 6 << 20, finish: 'f2' });
+    expect(bare.glb).toBe(glb);
+    expect(bare.report).not.toHaveProperty('specular');
+    const textured = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2' });
+    expect(textured.report).not.toHaveProperty('specular');
+    expect(jsonOf(textured.glb).extensionsUsed ?? []).not.toContain('KHR_materials_specular');
+  });
+});
+
+describe('OC-27 §5.0f (f2): the least texture repeat per material class', () => {
+  it('the rule: wood 40 mm, fabric 20 mm on the shorter side, both sides by one factor; other materials and repeats at or over the least are left', () => {
+    expect(SWATCH_MIN_REPEAT_MM).toEqual({ WOOD_LONG_AXIS: 40, FABRIC_VERTICAL: 20 });
+    // Paid run 5e548f91's wood: 15.2 mm (its width_mm 38 on a 640 px region, halved by a window, less the band).
+    expect(raisedRepeat('wood', [15.2, 15.2])).toEqual({ repeatMm: [40, 40], minMm: 40 });
+    expect(raisedRepeat('Ceviz', [16, 10])).toEqual({ repeatMm: [64, 40], minMm: 40 });
+    expect(raisedRepeat('chenille', [12, 18])).toEqual({ repeatMm: [20, 30], minMm: 20 });
+    // Repeats the owner has seen: run 4a58fb15's wood 49.6 and fabric 80, the sehpa's walnut 160-200, run 5e548f91's fabric 56.
+    for (const [material, repeat] of [['wood', 49.6], ['fabric', 80], ['walnut', 160], ['walnut', 200], ['fabric', 56], ['wood', 40], ['fabric', 20]] as const) {
+      expect(raisedRepeat(material, [repeat, repeat]), `${material} ${repeat}`).toBeNull();
+    }
+    for (const material of ['steel', 'marble', 'paint', 'wood_fabric']) expect(raisedRepeat(material, [5, 5]), material).toBeNull();
+  });
+
+  it('f2 raises a wood swatch\'s small repeat and records what it asked; the UVs use the raised one; f1 keeps the repeat as it was, with no record', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT }, { name: 'legs', material: 'steel', colour: [0.6, 0.6, 0.6, 1], size: [0.05, 0.5, 0.05] }]);
+    const swatch = { ...walnutSwatch(), widthMm: 20 };
+    const f1 = await finishAgentGlb({ glb, swatches: [swatch], maxBytes: 6 << 20 });
+    expect(f1.report.swatches[0]).toMatchObject({ code: 'APPLIED', repeatMm: [16, 10] });
+    expect(f1.report.swatches[0]).not.toHaveProperty('repeatRaised');
+    const f2 = await finishAgentGlb({ glb, swatches: [swatch], maxBytes: 6 << 20, finish: 'f2' });
+    expect(f2.report.swatches[0]).toMatchObject({ code: 'APPLIED', repeatMm: [64, 40], repeatRaised: { askedMm: [16, 10], minMm: 40 } });
+    // The top face (y = 0.5 m): the 800 mm width is 800 / 64 repeats across (the face's longer side), not 800 / 16.
+    const { byMaterial } = await primitivesOf(f2.glb);
+    const [top] = byMaterial('walnut');
+    const uv = top!.getAttribute('TEXCOORD_0')!;
+    const pos = top!.getAttribute('POSITION')!;
+    const spans: number[] = [];
+    const indices = top!.getIndices()!.getArray()!;
+    const face: number[][] = [];
+    for (let t = 0; t < indices.length; t += 3) {
+      const corners = [0, 1, 2].map((k) => indices[t + k]!);
+      if (corners.every((v) => Math.abs(pos.getElement(v, [0, 0, 0])[1]! - 0.5) < 1e-6)) for (const v of corners) face.push(uv.getElement(v, [0, 0]));
+    }
+    for (const c of [0, 1]) spans.push(Math.max(...face.map((value) => value[c]!)) - Math.min(...face.map((value) => value[c]!)));
+    expect(Math.max(...spans)).toBeLessThanOrEqual(800 / 40 + 1e-6);
+    expect(Math.max(...spans)).toBeGreaterThan(800 / 64 - 1e-6);
+    // A wide enough width is left as it was.
+    const wide = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2' });
+    expect(wide.report.swatches[0]).not.toHaveProperty('repeatRaised');
+  });
 });

@@ -32,6 +32,7 @@ import { KitchenTargetChips } from './KitchenTargetChips';
 import { WalkthroughRig } from './WalkthroughRig';
 import { fixtureDimsOf, fixtureProps } from './fixtureLights';
 import { FixtureHalos } from './FixtureHalos';
+import { HumanReference } from './HumanReference';
 import { lightingAtTime } from '../lightingTime';
 import { Lights } from './Lights';
 import { LightingContext, LightItem, lightingModeFor } from './lampGlowGate';
@@ -278,6 +279,8 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       })}
       {/* Capture proxies only. Placed luminaires show their actual diffusers. */}
       <FixtureHalos room={room} scene={scene} products={products} />
+      {/* HUMAN-01: the 165 cm human scale reference (a view preference; never picked, never rendered or baked). */}
+      <HumanReference mode={mode} />
     </PreviewDaylight.Provider></LightingContext.Provider>
   );
 }

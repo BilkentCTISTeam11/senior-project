@@ -1,6 +1,6 @@
 # Optional M6-02 smoke. Seeded approved vendor; Metro and web/API stay running.
 # Run with -e VENDOR_PASSWORD="$SEED_VENDOR_PASSWORD" (the password `pnpm seed` gave the demo vendors).
-appId: com.keyif.app
+appId: com.renoda.app
 ---
 - launchApp:
     stopApp: true

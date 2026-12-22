@@ -3,14 +3,13 @@ import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import { loadEnv, type ProxyOptions } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { CATALOGUE_CDN_ORIGIN, LOCAL_CATALOGUE_PREFIX, localCatalogueProxyPattern } from './src/lib/localCatalogueAssets.ts';
 
 // Dev server port and API proxy target, overridable so a second worktree can run beside the default stack.
-const rootEnv = {
-  ...loadEnv('development', fileURLToPath(new URL('../..', import.meta.url)), 'WEB_DEV_'),
-  ...process.env,
-};
+const rootEnv = { ...loadEnv('development', fileURLToPath(new URL('../..', import.meta.url)), ['WEB_DEV_', 'ASSET_PUBLIC_URL', 'VITE_LOCAL_CATALOGUE_ASSETS']), ...process.env };
 const devPort = Number(rootEnv.WEB_DEV_PORT ?? 5173);
 const apiTarget = rootEnv.WEB_DEV_API_PROXY ?? 'http://localhost:3000';
+const assetBridge = rootEnv.VITE_LOCAL_CATALOGUE_ASSETS === 'on' && rootEnv.ASSET_PUBLIC_URL?.replace(/\/$/, '') === CATALOGUE_CDN_ORIGIN;
 
 // The dev proxy sends X-Renoda-Surface like Caddy does (docs/architecture/subdomains-partner-admin.md 3.2, 4.2), from the dev
 // hostname and VITE_SURFACE_HOSTS (e.g. `partner=partner.localhost;admin=admin.localhost;default=all`). Same reading as
@@ -72,6 +71,29 @@ export default defineConfig({
       // Same-origin API in dev so auth cookies work without CORS friction.
       '/api': { target: apiTarget, changeOrigin: true, configure: withSurface },
       '/docs': { target: apiTarget, changeOrigin: true, configure: withSurface },
+      ...(assetBridge ? {
+        [localCatalogueProxyPattern]: {
+          target: CATALOGUE_CDN_ORIGIN,
+          changeOrigin: true,
+          proxyTimeout: 20_000,
+          followRedirects: false,
+          rewrite: (path: string) => path.slice(LOCAL_CATALOGUE_PREFIX.length),
+          bypass(req) {
+            const address = req.socket.localAddress;
+            if ((req.method !== 'GET' && req.method !== 'HEAD') ||
+              !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address ?? '')) return false;
+          },
+          configure(proxy) {
+            proxy.on('proxyReq', (request) => {
+              for (const name of ['cookie', 'authorization', 'proxy-authorization', 'origin', 'referer']) request.removeHeader(name);
+            });
+            proxy.on('proxyRes', (response) => {
+              delete response.headers['set-cookie'];
+              delete response.headers.location;
+            });
+          },
+        },
+      } : {}),
     },
   },
   test: {

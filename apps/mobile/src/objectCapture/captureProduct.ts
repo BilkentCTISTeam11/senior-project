@@ -31,6 +31,11 @@ export type CaptureProductBinding = {
    * asks for the same one. Absent when the grid offered no choice; written only with the set's mark.
    */
   engine?: PhotoModelEngine;
+  /**
+   * OC-28 §8: `library` for a library-only photo set (no guided capture behind the id: no stills, manifest or capture to
+   * delete). Absent for a capture; written with the binding at the photo-set 201.
+   */
+  source?: 'library';
 };
 
 export const captureProductKey = (ownerKey: string): string => `${CAPTURE_PRODUCT_KEY}:${API_URL.replace(/\/$/, '')}:${ownerKey}`;
@@ -56,7 +61,10 @@ function bindingOf(value: unknown): CaptureProductBinding | null {
   const runId = isText(entry.runId) ? entry.runId : null;
   // OC-17 B3: optional as well; anything but a known engine reads as absent.
   const engine = ENGINES.find((known) => known === entry.engine);
-  return { productId: entry.productId, productName: entry.productName, boundAt: entry.boundAt, setUploadedAt, setId, startedAt, runId, ...(engine ? { engine } : {}) };
+  // OC-28 §8: optional too; anything but `library` reads as absent (a capture).
+  const source = entry.source === 'library' ? 'library' as const : undefined;
+  return { productId: entry.productId, productName: entry.productName, boundAt: entry.boundAt, setUploadedAt, setId, startedAt, runId,
+    ...(engine ? { engine } : {}), ...(source ? { source } : {}) };
 }
 
 /**
@@ -115,12 +123,14 @@ export async function getCaptureProduct(ownerKey: string, captureId: string): Pr
  * Binds a capture to a product (the native start or a resume). Binding the same product again keeps the binding as it is;
  * another product starts a new binding (`boundAt` now, no marks). Rejects when storage fails.
  */
-export function setCaptureProduct(ownerKey: string, captureId: string, product: { productId: string; productName: string }, at: Date = new Date()): Promise<void> {
+export function setCaptureProduct(ownerKey: string, captureId: string, product: { productId: string; productName: string; source?: 'library' },
+  at: Date = new Date()): Promise<void> {
   if (!captureId || !isText(product.productId)) return Promise.resolve();
   return update(ownerKey, (all) => {
     const old = all[captureId];
     all[captureId] = old?.productId === product.productId ? { ...old, productName: product.productName }
-      : { productId: product.productId, productName: product.productName, boundAt: at.toISOString(), setUploadedAt: null, setId: null, startedAt: null, runId: null };
+      : { productId: product.productId, productName: product.productName, boundAt: at.toISOString(), setUploadedAt: null, setId: null, startedAt: null, runId: null,
+        ...(product.source === 'library' ? { source: 'library' as const } : {}) };
     return true;
   });
 }

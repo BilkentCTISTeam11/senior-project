@@ -44,16 +44,142 @@ export const PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS = 'pm-8';
 export const photoModelPromptVersion = (frameFromPhotos: boolean): string => (frameFromPhotos ? PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS : PHOTO_MODEL_PROMPT_VERSION);
 /**
  * OC-17 (spec §4): the prompt version a DETAILED run is enrolled with: the script agent's system prompt (F0 v3's, with the
- * vendored forma spec text). FAST runs keep `photoModelPromptVersion`.
+ * vendored forma spec text). FAST runs keep `photoModelPromptVersion`. OC-31: `sc-4f`, was `sc-3`: the 5.6 models refuse a
+ * conversation that prunes (every version before `sc-4c`); `sc-4f` is what paid batch 1 ran (`sc-4e`) with that batch's fixes.
  */
-export const PHOTO_MODEL_PROMPT_VERSION_DETAILED: string = 'sc-3';
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED: string = 'sc-4f';
 /**
  * The DETAILED versions before it, whose runs keep their texts and behaviour: `sc-2` (the texture fixes and the coordinate
  * frame, OC-17 spec §17 items 93–100), `sc-1` (the first). `sc-3` is OC-20 (the mandatory process steps, `agent-gates.ts`).
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2 = 'sc-2';
-/** OC-20's version as a literal: the loop gates its steps on exactly this version, never on the moving current one. */
+/**
+ * OC-20's version as a literal: the loop gates its steps on this version or a later one (`promptVersionAtLeast`), never on
+ * the moving current one.
+ */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3 = 'sc-3';
+/**
+ * OC-27 §4.2a correction 5: `sc-4a`, the first part of `sc-4`: `sc-3`'s texts with `finish`'s colour regions (its tool text
+ * and schema, and the revision opening's finish input), built and verified before the rest of `sc-4`. Selectable by
+ * `PHOTO_MODEL_DETAILED_PROMPT_VERSION` until OC-31; only runs already recorded with it still use it.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A = 'sc-4a';
+/**
+ * OC-27 step 2 part 1 (spec §5.0, architect review): `sc-4b` is `sc-4a` with the construction texts (forma's loft and sweep
+ * as they behave, the pieces and setback rules, rigid parts mounted on soft ones, no `measure` with a build in one turn, the
+ * reviewer's clay and joint wording), the worker's `plan` mode (no same-material union, clay previews), checks on a part's
+ * pieces as one and the plan-free embedding probe (the build-source stubs of a pruned conversation were taken out in the
+ * review of step 2: they edited earlier assistant turns). Selectable by
+ * `PHOTO_MODEL_DETAILED_PROMPT_VERSION`, not the default; production requires `f2` as for `sc-4a`.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B = 'sc-4b';
+/**
+ * OC-27 §5.0c (architect review of 5.0b/5.0c, items 1-5 and 7): `sc-4c` is `sc-4b` with each part's shape in `measure`
+ * (axis, section, crown, edge radii; profiles with their part and height; a partial update form; the shape fields kept on
+ * reload), "every flat part" reworded so soft parts are not called flat, and per-part form lines on every build for the parts
+ * declared curved or soft (`agent-form.ts`: lines only, never a refusal). Selectable by `PHOTO_MODEL_DETAILED_PROMPT_VERSION`,
+ * not the default; production requires `f2` as for `sc-4a`.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C = 'sc-4c';
+/**
+ * OC-27 Part 3 (spec §5.0g): `sc-4d` is `sc-4c` with the joints the agent declares in `measure` (`agent-joints.ts`), read on
+ * every build of a first round as lines only (never a refusal: refusals wait for `sc-4f`, spec §5.0g and §5.0h), and the joints not met
+ * passed to the reviewer and the admin build log. The worker is unchanged. Selectable, not the default; f2 in production.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D = 'sc-4d';
+/**
+ * OC-27 D (spec §5.0h, owner option 1): `sc-4e` is `sc-4d` with `measure`'s marks, the front photo's camera solved from them
+ * (`agent-marks.ts`) and the build's outline drawn over the front photo (`agent-overlay.ts`) on the first build of a first
+ * round and for the reviewer of the reviewed build. Side and diagonal cameras are never drawn. API only. Selectable, f2 in production.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E = 'sc-4e';
+/**
+ * OC-27 §5.0i and OC-30 step 0 (paid batch 1): `sc-4f` is `sc-4e` with run control and cost hygiene: calls the model never
+ * answered not counted, the reviewer's calls reserved at its start and its last call made to answer, escalation on a structural
+ * difference only, the `trim` kind and one-line kind refusals, marks kept on a resend, the joint false-alarm fixes and the marks
+ * gate behind its own switch (off). The swatch rules of §5.0i item 1(b)/(c) are not in it (sc-4h). API only. Selectable; f3 in
+ * production (the plan's pairing). The joint refusals once planned as sc-4f are sc-4g.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F = 'sc-4f';
+/**
+ * OC-30 step 2: `sc-4h` is `sc-4f` whose materials are library materials: code picks one per material from its name and its
+ * colour regions (`material-pick.ts`), and `finish` asks for regions instead of swatches. Only with the finish `f4`.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H = 'sc-4h';
+/**
+ * OC-30 step 4: `sc-5a` is `sc-4f` with the code-only checks V1 on every build of a first round (a part hidden inside another,
+ * mirror twins that differ, what changed since the reviewed build) and the joints' footprint and hidden-end rules. Lines only.
+ * API only; its tools, system prompt and reviewer texts are sc-4f's. f3 or f4 in production, as sc-4f. Its order (4.01) is above
+ * every `sc-4<letter>`, so it has their ordered gates; `sc-4h`'s material selection is asked by name and is not its own.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A = 'sc-5a';
+/**
+ * OC-30 step 5: `sc-5b` is `sc-5a` with the closed-question review in a first round: one call that answers a fixed catalogue from
+ * the photos alone (`review-questions.ts`), compared in code with the build (`agent-readings.ts`). Lines only, never an
+ * escalation. API only; the agent's tools and system prompt are sc-5a's. NOT RELEASED: its offline gate did not pass (OC-30 S5.8),
+ * so production refuses it (`env.schema.ts`). Its order is 4.02.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B = 'sc-5b';
+/** The versions with the closed-question review, named one by one: `sc-5e` sorts above `sc-5b` and does not have it. */
+export const PHOTO_MODEL_CLOSED_REVIEW_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B];
+/**
+ * OC-30 integration: `sc-5e` is `sc-5a` with `sc-4h`'s material selection (`PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS`), and without
+ * `sc-5b`'s closed-question review. Its tools and system prompt are sc-4h's, its build lines sc-5a's. Its V1 reads a
+ * see-through material from its family name, Turkish too, because sc-4h's texts ask for such names. API only; the finish `f4`
+ * on every stack. Its order is 4.05: above `sc-5c` and `sc-5d`, which the plan reserves for other steps, so what those bring must
+ * be asked by name, never by order.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E = 'sc-5e';
+/**
+ * OC-30 step 6: `sc-5f` is `sc-5e` with product masks (`perception.ts`): the classifier is also asked for the product's box, a
+ * colour region that lies off the product's mask is asked about, and the first message carries product crops. Without the
+ * service it has `sc-5e`'s conversation but for `finish`'s own text (step 6b, `PHOTO_MODEL_GRAIN_WORD_VERSIONS`). NOT RELEASED: no box of the classifier's has been measured, so production refuses it. The
+ * plan's reserved `sc-5c` is not used: it would sort below `sc-5e`. Its order is 4.06.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F = 'sc-5f';
+/** The versions that ask for product masks, by name. */
+export const PHOTO_MODEL_PERCEPTION_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F];
+/**
+ * OC-30 step 6b: the versions whose `finish` asks for one patch out of a lamp's sheen, the part a patch lies on and the way the grain
+ * runs, by name. The finish `f4` uses all three for every version with material selection, whenever it has them.
+ */
+export const PHOTO_MODEL_GRAIN_WORD_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F];
+/**
+ * The versions with material selection, named one by one and never "sc-4h or later": a later version that was made without it
+ * (`sc-5a`) must not take it by its place in the order. A version that is to have it is added here on purpose.
+ */
+export const PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F];
+/** Whether a run of this version, finished with this finish, has code pick its library materials. The one test for it. */
+export const selectsMaterials = (promptVersion: string, finish: string | null | undefined): boolean => finish === 'f4' && PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS.includes(promptVersion);
+/**
+ * The DETAILED prompt versions a deployment may enrol new runs with (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`): the append-only
+ * ones (OC-31). A run recorded with an earlier version keeps it, texts and behaviour, for every later round.
+ */
+export const PHOTO_MODEL_DETAILED_PROMPT_VERSIONS = [
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F,
+] as const;
+export type PhotoModelDetailedPromptVersion = (typeof PHOTO_MODEL_DETAILED_PROMPT_VERSIONS)[number];
+/**
+ * OC-27 0.2: a DETAILED prompt version's order (`sc-<n>`: n), or null for any other value (a FAST `pm-*`, an unknown string).
+ * OC-27 §4.2a: a part of a version (`sc-<n><letter>`, one lowercase letter) comes after `sc-<n-1>` and before `sc-<n>`, in
+ * letter order (`sc-4a` is 3.01): it keeps every gate of the versions before it, and `sc-4` keeps all of its parts.
+ */
+export function detailedPromptOrder(version: string): number | null {
+  const match = /^sc-([1-9]\d{0,3})([a-z])?$/.exec(version);
+  if (!match) return null;
+  return match[2] ? Number(match[1]) - 1 + (match[2].charCodeAt(0) - 96) / 100 : Number(match[1]);
+}
+/**
+ * OC-27 0.2: whether `version` is the DETAILED version `min` or a later one (`sc-4` keeps every gate of `sc-2` and `sc-3`).
+ * False when either is not an `sc-<n>` version.
+ */
+export function promptVersionAtLeast(version: string, min: string): boolean {
+  const have = detailedPromptOrder(version);
+  const need = detailedPromptOrder(min);
+  return have !== null && need !== null && have >= need;
+}
 /**
  * OC-17: whether this build has a runner for DETAILED runs. True since part A2 (the agent loop, `agent-loop.ts`). While it
  * was false (part A1) no vendor was offered DETAILED (`PhotoModelService.enginesFor` answered FAST only, whatever the switch
@@ -120,6 +246,35 @@ export function photoModelStartWarnings(input: {
   }
   if (input.allowedVendors === 0) warnings.push('PHOTO_MODEL_VENDOR_IDS is empty: the photo-model routes are open for nobody.');
   return warnings;
+}
+
+/**
+ * OC-27 0.5 (2): the shape of the provider key at API start, logged as one of three words (never any part of the value). No
+ * provider call is made: a well-formed key can still be refused (AI_PROVIDER_AUTH at the first call). Well formed: no
+ * surrounding whitespace and Anthropic's `sk-ant-` prefix followed by at least 20 key characters.
+ */
+export type AiKeyShape = 'MISSING' | 'MALFORMED' | 'WELL_FORMED';
+export function aiKeyShapeOf(key: string | null | undefined): AiKeyShape {
+  if (!key || !key.trim()) return 'MISSING';
+  return /^sk-ant-[A-Za-z0-9_-]{20,}$/.test(key) ? 'WELL_FORMED' : 'MALFORMED';
+}
+
+/** The provider's own endpoint (the config's default for an empty AI_BASE_URL): only its keys have the `sk-ant-` shape. */
+export const ANTHROPIC_DEFAULT_BASE_URL = 'https://api.anthropic.com';
+
+/**
+ * OC-27 0.5 (2): the API-start line about the provider key. A missing key is an ERROR (every call fails as
+ * AI_NOT_CONFIGURED). The shape is judged only against Anthropic's own endpoint: behind another AI_BASE_URL (a proxy, a
+ * gateway) a key of another shape may be right, so it is reported at info as set and not checked.
+ */
+export function aiKeyStartLine(key: string | null | undefined, baseUrl: string | null | undefined): { level: 'log' | 'error'; aiKey: AiKeyShape | 'NOT_CHECKED'; message: string } {
+  const shape = aiKeyShapeOf(key);
+  if (shape === 'MISSING') return { level: 'error', aiKey: shape, message: 'Photo model: the AI provider key (ANTHROPIC_API_KEY) is missing; every call will fail as AI_NOT_CONFIGURED.' };
+  const anthropic = !baseUrl || baseUrl.replace(/\/+$/, '') === ANTHROPIC_DEFAULT_BASE_URL;
+  if (!anthropic) return { level: 'log', aiKey: 'NOT_CHECKED', message: 'Photo model: the AI provider key is set; its shape is not checked (AI_BASE_URL is not Anthropic\'s endpoint).' };
+  return shape === 'WELL_FORMED'
+    ? { level: 'log', aiKey: shape, message: 'Photo model: the AI provider key is set and well formed (not verified with the provider).' }
+    : { level: 'error', aiKey: shape, message: 'Photo model: the AI provider key (ANTHROPIC_API_KEY) is malformed; calls will likely fail as AI_PROVIDER_AUTH.' };
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);

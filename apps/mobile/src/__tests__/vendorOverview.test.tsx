@@ -15,7 +15,16 @@ let mockGuidedShown = false;
 jest.mock('../objectCapture/depthCapture', () => ({
   ...jest.requireActual('../objectCapture/depthCapture'),
   guidedEntryShown: (status: string | undefined) => mockGuidedShown && status === 'APPROVED',
-  guidedCaptureBuild: () => (mockGuidedShown ? 'vendor' : null),
+  guidedCaptureBuild: () => (mockGuidedShown || mockLibraryShown ? 'vendor' : null),
+}));
+// OC-28 §11: the library-only path's own gate (an iPhone without LiDAR); its rules are tested in objectCaptureLibraryPhotos.
+let mockLibraryShown = false;
+// OC-28 §11.7: whether the library entry's wording applies (its rules: objectCaptureLibraryPhotos); here only the wiring.
+let mockLibraryWording = false;
+jest.mock('../objectCapture/libraryPhotos', () => ({
+  photoEntryShown: (status: string | undefined) => (mockGuidedShown || mockLibraryShown) && status === 'APPROVED',
+  libraryOnlyEntry: (status: string | undefined) => !mockGuidedShown && mockLibraryShown && status === 'APPROVED',
+  libraryEntryWording: (libraryOnly: boolean) => libraryOnly && mockLibraryWording,
 }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), navigate: jest.fn() } }));
 const mockRefetch = jest.fn();
@@ -161,6 +170,40 @@ it('OC-19: hides the scan card on a supported iPhone while the scan build flag i
     process.env.EXPO_PUBLIC_OBJECT_CAPTURE_SCAN = '1';
     Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
   }
+});
+it('OC-28 §11: the guided entry also shows where only the library-only path is open (an iPhone without LiDAR)', async () => {
+  mockLibraryShown = true;
+  try {
+    const screen = await render(wrap());
+    await fireEvent.press(screen.getByTestId('guided-capture-entry'));
+    expect(router.push).toHaveBeenCalledWith('/vendor-scan/guided');
+    await screen.unmount();
+  } finally { mockLibraryShown = false; }
+});
+it('OC-28 §11.7: a library-only phone reads the library entry\'s title and hint once released; held, the approved vendor ones', async () => {
+  mockLibraryShown = true;
+  try {
+    // Held (the shipped state): the vendor build's approved title and hint.
+    mockGuidedShown = false;
+    let screen = await render(wrap());
+    expect(screen.getByTestId('guided-capture-entry-hint').props.children).toBe(i18n.t('objectCapture.guided.vendorEntryHint'));
+    expect(screen.getByText(i18n.t('objectCapture.guided.vendorTitle'))).toBeTruthy();
+    await screen.unmount();
+    // Released: the library entry's own sentences, and the button still opens the guided screen.
+    mockLibraryWording = true;
+    screen = await render(wrap());
+    expect(screen.getByTestId('guided-capture-entry-hint').props.children).toBe(i18n.t('objectCapture.libraryEntry.hint'));
+    expect(screen.getByText(i18n.t('objectCapture.libraryEntry.title'))).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('guided-capture-entry'));
+    expect(router.push).toHaveBeenCalledWith('/vendor-scan/guided');
+    await screen.unmount();
+    // A phone with the guided capture keeps the approved wording whatever the flag.
+    mockGuidedShown = true;
+    screen = await render(wrap());
+    expect(screen.getByTestId('guided-capture-entry-hint').props.children).toBe(i18n.t('objectCapture.guided.vendorEntryHint'));
+    expect(screen.queryByText(i18n.t('objectCapture.libraryEntry.title'))).toBeNull();
+    await screen.unmount();
+  } finally { mockLibraryShown = false; mockLibraryWording = false; mockGuidedShown = false; }
 });
 it.each(['web', 'android'] as const)('hides the card on %s even with a supported native mock', async (os) => {
   const originalOS = Platform.OS;

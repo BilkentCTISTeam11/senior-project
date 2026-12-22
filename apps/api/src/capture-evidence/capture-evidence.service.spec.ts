@@ -365,8 +365,8 @@ describe('OC-08 part 4 upload: the consent is required, read and never written',
     noConsentWritten(f);
   });
 
-  it('OC-10a part 2c: under the shipped policy (required 1, latest 2) a person who holds only version 1 still uploads scan frames, and the set records 1', async () => {
-    expect(DEFAULT_CONSENT_POLICY).toMatchObject({ required: { OBJECT_CAPTURE: 1 }, latest: { OBJECT_CAPTURE: 2 } });
+  it('OC-10a part 2c: under the shipped policy (required 1, latest 3) a person who holds only version 1 still uploads scan frames, and the set records 1', async () => {
+    expect(DEFAULT_CONSENT_POLICY).toMatchObject({ required: { OBJECT_CAPTURE: 1 }, latest: { OBJECT_CAPTURE: 3 } });
     const f = setup();
     f.db.setConsents([{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: 1, withdrawnAt: null }]);
     await expect(f.upload()).resolves.toMatchObject({ frames: 2 });
@@ -374,11 +374,15 @@ describe('OC-08 part 4 upload: the consent is required, read and never written',
     await expect(f.service.assertObjectCaptureConsent('user-a')).resolves.toBe(1);
     // The same grant is OUTDATED for product photos only, and the answer names the version to grant.
     expect(await rejection(f.service.assertObjectCaptureConsent('user-a', 'PRODUCT_PHOTOS')))
-      .toMatchObject({ status: 400, response: { code: 'OBJECT_CAPTURE_CONSENT_OUTDATED', details: { requiredVersion: 2, latestVersion: 2 } } });
-    // A new grant (version 2) satisfies both purposes.
+      .toMatchObject({ status: 400, response: { code: 'OBJECT_CAPTURE_CONSENT_OUTDATED', details: { requiredVersion: 2, latestVersion: 3 } } });
+    // A version 2 grant (made before v3, OC-28 §10 way B) still satisfies both purposes: nobody is asked again.
     f.db.setConsents([{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: 2, withdrawnAt: null }]);
     await expect(f.service.assertObjectCaptureConsent('user-a', 'SCAN_FRAMES')).resolves.toBe(2);
     await expect(f.service.assertObjectCaptureConsent('user-a', 'PRODUCT_PHOTOS')).resolves.toBe(2);
+    // A new grant (version 3) satisfies both purposes too.
+    f.db.setConsents([{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: 3, withdrawnAt: null }]);
+    await expect(f.service.assertObjectCaptureConsent('user-a', 'SCAN_FRAMES')).resolves.toBe(3);
+    await expect(f.service.assertObjectCaptureConsent('user-a', 'PRODUCT_PHOTOS')).resolves.toBe(3);
     noConsentWritten(f);
   });
 
@@ -427,8 +431,11 @@ describe('OC-08 part 4 upload: the consent is required, read and never written',
       await expect(p.service.assertObjectCaptureConsent('user-a', 'PRODUCT_PHOTOS')).resolves.toBe(2);
     });
 
-    it('as shipped in production (every text a draft): even the shipped sha is OUTDATED, since no text can be granted there', async () => {
+    it('as shipped in production (v3 released on 2026-12-20, v1 and v2 still drafts): a v3 grant counts, a v2 grant is OUTDATED', async () => {
       const f = setup({ production: true });
+      f.db.setConsents([{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: 3, withdrawnAt: null }]);
+      await expect(f.service.assertObjectCaptureConsent('user-a', 'PRODUCT_PHOTOS')).resolves.toBe(3);
+      f.db.setConsents([{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: 2, withdrawnAt: null }]);
       expect(await rejection(f.service.assertObjectCaptureConsent('user-a'))).toMatchObject(outdated);
     });
 

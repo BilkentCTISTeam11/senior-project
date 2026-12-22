@@ -3,6 +3,8 @@
  * that record, photos, a builder that needs no thread, and the wiring of a `PhotoModelRunner` around a given store. No
  * test framework is imported here.
  */
+import { pickMaterials } from '../material-pick';
+import type { MaterialLibraryService } from '../material-library.service';
 import { randomUUID } from 'node:crypto';
 import { NotFoundException } from '@nestjs/common';
 import type { CheckRow, CheckTable, PhotoModelDraftOutput } from '@keyif/photo-model';
@@ -59,7 +61,15 @@ export interface FakeAi {
   hanging: Promise<void>;
   /** OC-17: every request `converse` got, in order, and what it answers from (`ConverseStep`s). */
   converseCalls: AiConverseRequest[];
+  /** OC-27: the input tokens a converse answer reports (default 1000), so a test can reach the pruning threshold. */
+  converseInputTokens?: number;
   converseScript: ConverseStep[];
+  /**
+   * OC-31: where a request would have failed the provider's prefix check (`<call>:<message>`): for an answer sent back, the system
+   * prompt, the tools or a message before it is not, byte for byte, what it was given with (cache marks aside, which the check
+   * does not read). A request with `dropBoundThinking` is not checked. Every answer is held to it, with thinking or without.
+   */
+  prefixBreaks: string[];
   /** OC-17 part A3: the next this many `acquireVendorLease` calls answer AI_BUSY; `leases` counts the held ones and `released` their releases. */
   leaseBusy: number;
   leases: number;
@@ -84,9 +94,14 @@ export const say = (text: string): AiProviderBlock => ({ type: 'text', text });
  * An `AiClient` that answers from a script and calls nothing. Like the real one: `parse` decides whether an answer is
  * usable (undefined: AI_INVALID_OUTPUT), and an aborted signal ends a call as AI_ABORTED.
  */
+export const prefixOf = (request: Pick<AiConverseRequest, 'systemPrefix' | 'tools' | 'messages'>, count: number): string =>
+  JSON.stringify({ system: request.systemPrefix, tools: request.tools, messages: request.messages.slice(0, count) }, (key, value: unknown) => (key === 'cache' ? undefined : value));
+
 export function fakeAi(script: AiStep[] = []): FakeAi {
   let started: () => void = () => undefined;
+  const answered = new Map<string, Set<string>>();
   const fake: FakeAi = {
+    prefixBreaks: [],
     calls: [], script, ceilings: { app: false, capture: false, vendor: false, build: false }, ceilingCalls: [], converseCalls: [], converseScript: [], leaseBusy: 0, leases: 0, released: 0,
     hanging: new Promise<void>((resolve) => { started = resolve; }),
     client: {
@@ -105,15 +120,24 @@ export function fakeAi(script: AiStep[] = []): FakeAi {
       // As the real one: the request is the caller's own objects; an aborted signal ends a call as AI_ABORTED; no parsing.
       converse: async (request: AiConverseRequest): Promise<AiConverseResult> => {
         fake.converseCalls.push(structuredClone({ ...request, signal: undefined }) as AiConverseRequest);
+        if (!request.dropBoundThinking) {
+          for (const [at, message] of request.messages.entries()) {
+            if (message.role !== 'assistant') continue;
+            const given = answered.get(JSON.stringify(message.content));
+            if (given && !given.has(prefixOf(request, at))) fake.prefixBreaks.push(`${fake.converseCalls.length}:${at}`);
+          }
+        }
         if (request.signal?.aborted) throw new AiError('AI_ABORTED');
         if (fake.converseScript.length === 0) throw new Error('fakeAi: a converse call the script does not expect');
         const step = fake.converseScript.shift()!;
         if (step instanceof AiError) throw step;
         if (step instanceof DuringConverse) await step.effect();
         const content = structuredClone(step instanceof DuringConverse ? step.answer : step);
+        const key = JSON.stringify(content);
+        answered.set(key, (answered.get(key) ?? new Set()).add(prefixOf(request, request.messages.length)));
         return {
           content, stopReason: content.some((block) => block.type === 'tool_use') ? 'tool_use' : 'end_turn',
-          usage: { inputTokens: 1000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 }, callId: randomUUID(), model: 'claude-opus-5-5', durationMs: 1,
+          usage: { inputTokens: fake.converseInputTokens ?? 1000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 }, callId: randomUUID(), model: 'claude-opus-5-6', durationMs: 1,
         };
       },
       generate: async (request: AiRequest<unknown>) => {
@@ -289,6 +313,7 @@ export function fakeBuilder(): FakeBuilder {
       fake.finishes++;
       return finishAgentGlb(input);
     },
+    pick: async (input) => pickMaterials(input),
   };
   return fake;
 }
@@ -322,8 +347,18 @@ export function runnerWith(parts: {
   rounds?: PhotoModelRoundStore;
   /** Part 8b: `PHOTO_MODEL_FRAME_FROM_PHOTOS` (absent: off, rule 32(f)'s behaviour); a function is read at every use. */
   frameFromPhotos?: boolean | (() => boolean);
+  /** OC-27 step 1: `PHOTO_MODEL_FINISH_VERSION` (absent: f1); a function is read at every use. */
+  finishVersion?: 'f1' | 'f2' | 'f3' | 'f4' | (() => 'f1' | 'f2' | 'f3' | 'f4');
+  /** OC-27 D1: `PHOTO_MODEL_COMPLEX_LONG_CALLS` (absent: off); a function is read at every use. */
+  complexLongCalls?: boolean | (() => boolean);
+  /** OC-29 D and E: `PHOTO_MODEL_COST_MODE` (absent: standard); a function is read at every use. */
+  costMode?: 'standard' | 'lean' | (() => 'standard' | 'lean');
   /** OC-17: the sculpt queue (absent: one that records and is never asked by a FAST run) and the forma reference the agent's prompt ends with. */
   sculptJobs?: PhotoModelSculptJobs;
+  /** OC-30 step 2: the material library (absent: an empty one, so no round selects materials). */
+  library?: Pick<MaterialLibraryService, 'pool' | 'material'>;
+  /** OC-30 step 6: the product-mask service (absent: none). */
+  perception?: { url: string; key: string };
   formaSpec?: string | null;
 }): { runner: PhotoModelRunner; pause: PhotoModelPause } {
   const world = parts.world;
@@ -352,8 +387,16 @@ export function runnerWith(parts: {
     },
   } as unknown as CaptureEvidenceService);
   const flag = parts.frameFromPhotos;
-  const photoModel = { enabled: true, get frameFromPhotos() { return typeof flag === 'function' ? flag() : flag === true; } };
-  const config = { isTest: true, photoModel } as unknown as AppConfigService;
+  const finishFlag = parts.finishVersion;
+  const longFlag = parts.complexLongCalls;
+  const costFlag = parts.costMode;
+  const photoModel = {
+    enabled: true, get frameFromPhotos() { return typeof flag === 'function' ? flag() : flag === true; },
+    get finishVersion() { return typeof finishFlag === 'function' ? finishFlag() : finishFlag ?? 'f1'; },
+    get complexLongCalls() { return typeof longFlag === 'function' ? longFlag() : longFlag === true; },
+    get costMode() { return (typeof costFlag === 'function' ? costFlag() : costFlag) ?? 'standard'; },
+  };
+  const config = { isTest: true, photoModel, perception: parts.perception ?? null } as unknown as AppConfigService;
   const rounds = parts.rounds ?? (parts.store as unknown as PhotoModelRoundStore);
-  return { runner: new PhotoModelRunner(parts.store, service, pause, parts.ai.client, sets, evidence, parts.storage.service, parts.builder, parts.jobs, config, rounds, parts.sculptJobs ?? fakeSculptJobs()), pause };
+  return { runner: new PhotoModelRunner(parts.store, service, pause, parts.ai.client, sets, evidence, parts.storage.service, parts.builder, parts.jobs, config, rounds, parts.sculptJobs ?? fakeSculptJobs(), (parts.library ?? { pool: async () => [], material: async () => null }) as MaterialLibraryService), pause };
 }

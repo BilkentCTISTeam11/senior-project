@@ -60,7 +60,7 @@ function Items() {
 function load(scene: SceneDocument, templates: TemplateCatalog = lineCatalog(), room = PERF_ROOM) {
   useEditorStore.setState({ cameraMode: 'ORBIT', sheet: null });
   useEditorStore.getState().load({ designId: 'd', roomId: 'perf-room', name: 'D', version: 1, room, scene, products: lineProducts(), templates });
-  useEditorStore.setState({ selectedId: null, measurements: { room: false, dimensions: false, spacing: false } });
+  useEditorStore.setState({ selectedId: null, measurements: { room: false, dimensions: false, spacing: false, person: false } });
 }
 
 async function mount(children: React.ReactNode) {
@@ -522,7 +522,7 @@ describe('PlacedItemMesh with configured modules (CV3-02 §9)', () => {
     const a = byKey('alt-dolap', 0);
     const b = byKey('alt-dolap', 2);
     load(sceneOf(a, b));
-    useEditorStore.setState({ measurements: { room: false, dimensions: true, spacing: false } });
+    useEditorStore.setState({ measurements: { room: false, dimensions: true, spacing: false, person: false } });
     await mount(<Items />);
     expect(measured.widths.get(a.id)).toBe(a.config!.width);
     expect(measured.widths.get(b.id)).toBe(b.config!.width);

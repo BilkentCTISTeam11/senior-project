@@ -12,8 +12,10 @@ interface EvidenceSet { id: string; uploadedBy: string; live: boolean }
 const DEFAULT_TEXTS: Record<string, string> = {
   'DETECTOR:1:tr': SHA('a'), 'OBJECT_PHOTOS:1:tr': SHA('b'), 'OBJECT_PHOTOS_GEN:1:tr': SHA('c'), 'TRAINING:1:tr': SHA('d'),
   'OBJECT_CAPTURE:1:tr': SHA('5'), 'OBJECT_CAPTURE:1:en': SHA('6'),
-  // OC-10a part 2c: version 2 is the text the shipped policy lets a vendor grant.
+  // OC-10a part 2c: version 2 was the text the shipped policy let a vendor grant; product photos need it or later.
   'OBJECT_CAPTURE:2:tr': SHA('1'), 'OBJECT_CAPTURE:2:en': SHA('2'),
+  // OC-28 §10 (way B, non-material): version 3 is the text the shipped policy lets a vendor grant now.
+  'OBJECT_CAPTURE:3:tr': SHA('3'), 'OBJECT_CAPTURE:3:en': SHA('4'),
 };
 /** The OBJECT_CAPTURE text a client shows under the shipped policy, and its hashes in this file's table. */
 const OC_LATEST = DEFAULT_CONSENT_POLICY.latest.OBJECT_CAPTURE;
@@ -381,18 +383,20 @@ describe('OC-08 part 4: ConsentsService.grant for OBJECT_CAPTURE', () => {
     await expect(h.grant('OBJECT_CAPTURE')).resolves.toMatchObject({ created: true });
     expect(h.crops.purgeUserBestEffort).not.toHaveBeenCalled();
   });
-  it('OC-10a part 2c: with the shipped policy the text to grant is version 2; version 1 is CONSENT_OUTDATED; a person who holds version 1 gets a second row and keeps the first', async () => {
-    expect(DEFAULT_CONSENT_POLICY).toMatchObject({ required: { OBJECT_CAPTURE: 1 }, latest: { OBJECT_CAPTURE: 2 } });
+  it('OC-10a part 2c, OC-28 §10: with the shipped policy the text to grant is version 3; version 1 is CONSENT_OUTDATED; a person who holds version 1 gets a second row and keeps the first', async () => {
+    expect(DEFAULT_CONSENT_POLICY).toMatchObject({ required: { OBJECT_CAPTURE: 1 }, latest: { OBJECT_CAPTURE: 3 } });
     const h = harness();
-    await expect(h.grant('OBJECT_CAPTURE', 1)).rejects.toMatchObject({ status: 400, response: { code: 'CONSENT_OUTDATED', details: { requiredVersion: 1, latestVersion: 2 } } });
+    await expect(h.grant('OBJECT_CAPTURE', 1)).rejects.toMatchObject({ status: 400, response: { code: 'CONSENT_OUTDATED', details: { requiredVersion: 1, latestVersion: 3 } } });
+    // OC-28 §10: version 2 is no longer granted (a grant is made at the latest text only), but a v2 row still counts (below).
+    await expect(h.grant('OBJECT_CAPTURE', 2)).rejects.toMatchObject({ status: 400, response: { code: 'CONSENT_OUTDATED', details: { latestVersion: 3 } } });
     expect(h.rows).toHaveLength(0);
     // Granted while version 1 was the latest text: still an active grant (scan frames need 1).
     h.rows.push({ id: 'v1', userId: USER, type: 'OBJECT_CAPTURE', textVersion: 1, textSha256: SHA('5'), locale: 'tr', client: 'mobile', grantedAt: new Date(1_700_000_000_000), withdrawnAt: null } as (typeof h.rows)[number]);
-    await expect(h.grant('OBJECT_CAPTURE')).resolves.toMatchObject({ created: true, textVersion: 2 });
-    expect(h.rows.filter((r) => r.type === 'OBJECT_CAPTURE' && r.withdrawnAt === null).map((r) => r.textVersion).sort()).toEqual([1, 2]);
-    expect(h.events).toEqual([{ event: 'grant', type: 'OBJECT_CAPTURE', version: 2 }]);
+    await expect(h.grant('OBJECT_CAPTURE')).resolves.toMatchObject({ created: true, textVersion: 3 });
+    expect(h.rows.filter((r) => r.type === 'OBJECT_CAPTURE' && r.withdrawnAt === null).map((r) => r.textVersion).sort()).toEqual([1, 3]);
+    expect(h.events).toEqual([{ event: 'grant', type: 'OBJECT_CAPTURE', version: 3 }]);
     // Idempotent from here on.
-    await expect(h.grant('OBJECT_CAPTURE')).resolves.toMatchObject({ created: false, textVersion: 2 });
+    await expect(h.grant('OBJECT_CAPTURE')).resolves.toMatchObject({ created: false, textVersion: 3 });
     expect(h.rows).toHaveLength(2);
   });
   it('only the latest text: an older version is CONSENT_OUTDATED, a newer one or one without a text is VALIDATION_FAILED', async () => {
@@ -473,7 +477,7 @@ describe('OC-08 part 4: ConsentsService.withdrawObjectCapture', () => {
     expect(h.crops.purgeUserBestEffort).not.toHaveBeenCalled();
     expect(h.hook.purgeTrainingItems).not.toHaveBeenCalled();
   });
-  it('OC-10a part 2c: a person who holds version 1 and version 2 has both rows withdrawn, one evidence row each, and every live set expired (scan frames and product photos alike)', async () => {
+  it('OC-10a part 2c: a person who holds version 1 and the latest version has both rows withdrawn, one evidence row each, and every live set expired (scan frames and product photos alike)', async () => {
     const h = harness();
     h.rows.push({ id: 'v1', userId: USER, type: 'OBJECT_CAPTURE', textVersion: 1, textSha256: SHA('5'), locale: 'tr', client: 'mobile', grantedAt: new Date(1_700_000_000_000), withdrawnAt: null } as (typeof h.rows)[number]);
     await h.grant('OBJECT_CAPTURE');
@@ -481,7 +485,7 @@ describe('OC-08 part 4: ConsentsService.withdrawObjectCapture', () => {
     h.events.length = 0;
     expect(await h.service.withdrawObjectCapture(USER)).toEqual({ withdrawn: true, expiredSets: 2 });
     expect(h.rows.filter((r) => r.type === 'OBJECT_CAPTURE').every((r) => r.withdrawnAt instanceof Date)).toBe(true);
-    expect(h.events).toEqual([{ event: 'withdraw', type: 'OBJECT_CAPTURE', version: 1 }, { event: 'withdraw', type: 'OBJECT_CAPTURE', version: 2 }]);
+    expect(h.events).toEqual([{ event: 'withdraw', type: 'OBJECT_CAPTURE', version: 1 }, { event: 'withdraw', type: 'OBJECT_CAPTURE', version: OC_LATEST }]);
     expect(await h.service.withdrawObjectCapture(USER)).toEqual({ withdrawn: false, expiredSets: 0 });
   });
   it('is idempotent: a repeat withdraws nothing, expires nothing and records nothing', async () => {
@@ -514,8 +518,8 @@ describe('OC-08 part 4: ConsentsService.objectCaptureStatus (GET /users/me)', ()
     const policy: ConsentPolicy = { required: { ...DEFAULT_CONSENT_POLICY.required, OBJECT_CAPTURE: 2 }, latest: { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 3 } };
     const texts = { ...DEFAULT_TEXTS, 'OBJECT_CAPTURE:3:tr': SHA('9') };
     expect(harness({ policy, texts }).service.objectCaptureStatus('tr')).toEqual({ required: 2, latest: 3, enabled: true, grantable: true, scanFrames: 'NONE', productPhotos: 'NONE' });
-    // The shipped policy (OC-10a part 2c): scan frames still need version 1, the text to grant is version 2.
-    expect(harness({ evidenceEnabled: false }).service.objectCaptureStatus('tr')).toEqual({ required: 1, latest: 2, enabled: false, grantable: true, scanFrames: 'NONE', productPhotos: 'NONE' });
+    // The shipped policy (OC-10a part 2c, OC-28 §10): scan frames still need version 1, the text to grant is version 3.
+    expect(harness({ evidenceEnabled: false }).service.objectCaptureStatus('tr')).toEqual({ required: 1, latest: 3, enabled: false, grantable: true, scanFrames: 'NONE', productPhotos: 'NONE' });
   });
   it('C2: the state per purpose, from the person\'s rows, as every use decides it (CURRENT / OUTDATED / NONE)', () => {
     const row = (over: Partial<Row>): Row => ({ id: 'r', userId: USER, type: 'OBJECT_CAPTURE', textVersion: OC_LATEST, textSha256: OC_SHA.tr, locale: 'tr', client: 'web', grantedAt: new Date(1_700_000_000_000), withdrawnAt: null, ...over });
@@ -539,13 +543,33 @@ describe('OC-08 part 4: ConsentsService.objectCaptureStatus (GET /users/me)', ()
     expect(status([row({ textSha256: null })])).toEqual(['NONE', 'NONE']);
     expect(status([row({ type: 'DETECTOR', textVersion: 1, textSha256: SHA('a') })])).toEqual(['NONE', 'NONE']);
   });
+  it('OC-28 §10 (way B, non-material v3): a version 2 grant stays CURRENT for both purposes, so nobody is asked again', () => {
+    expect(DEFAULT_CONSENT_POLICY.latest.OBJECT_CAPTURE).toBe(3);
+    const row = (over: Partial<Row>): Row => ({ id: 'r', userId: USER, type: 'OBJECT_CAPTURE', textVersion: 2, textSha256: SHA('1'), locale: 'tr', client: 'web', grantedAt: new Date(1_700_000_000_000), withdrawnAt: null, ...over });
+    const status = (rows: Row[], over: Parameters<typeof harness>[0] = {}) => {
+      const s = harness(over).service.objectCaptureStatus('tr', rows);
+      return [s.scanFrames, s.productPhotos];
+    };
+    // v2 (tr and en, each with its own hash): current for scan frames and product photos.
+    expect(status([row({})])).toEqual(['CURRENT', 'CURRENT']);
+    expect(status([row({ locale: 'en', textSha256: SHA('2') })])).toEqual(['CURRENT', 'CURRENT']);
+    // v3: current too.
+    expect(status([row({ textVersion: 3, textSha256: SHA('3') })])).toEqual(['CURRENT', 'CURRENT']);
+    // v1 still covers scan frames only (unchanged).
+    expect(status([row({ textVersion: 1, textSha256: SHA('5') })])).toEqual(['CURRENT', 'OUTDATED']);
+    // Production with both drafts approved (the lawyer's release): v2 and v3 count; with only v3 released, v2 is outdated.
+    expect(status([row({})], { production: true, approved: true })).toEqual(['CURRENT', 'CURRENT']);
+    const onlyV3 = (_type: string, version: number) => version === 3;
+    expect(status([row({})], { production: true, approved: onlyV3 })).toEqual(['OUTDATED', 'OUTDATED']);
+    expect(status([row({ textVersion: 3, textSha256: SHA('3') })], { production: true, approved: onlyV3 })).toEqual(['CURRENT', 'CURRENT']);
+  });
   it('outside production a draft text is grantable; in production only an approved one', () => {
     expect(harness({ production: false, approved: false }).service.objectCaptureStatus('tr').grantable).toBe(true);
     expect(harness({ production: true, approved: false }).service.objectCaptureStatus('tr').grantable).toBe(false);
     expect(harness({ production: true, approved: true }).service.objectCaptureStatus('tr').grantable).toBe(true);
   });
   it('without a text at the latest version it is not grantable, in production or outside it', () => {
-    const policy: ConsentPolicy = { required: DEFAULT_CONSENT_POLICY.required, latest: { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 3 } };
+    const policy: ConsentPolicy = { required: DEFAULT_CONSENT_POLICY.required, latest: { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 4 } };
     for (const production of [false, true]) {
       expect(harness({ policy, production }).service.objectCaptureStatus('tr').grantable).toBe(false);
     }

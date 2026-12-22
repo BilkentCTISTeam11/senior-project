@@ -9,10 +9,19 @@
                 "$ref": "#/components/schemas/AppliedDto"
               }
             ],
-            "description": "What the user actually applied; absent = the proposal-level counts."
+            "deprecated": true,
+            "description": "S3.1: legacy client counts. Accepted for old clients and IGNORED: the server derives every count and total from the receipt and the saved scene."
+          },
+          "approvedPartial": {
+            "description": "S3.1: true only when the user explicitly approved a PARTIAL proposal (a partial without it is ACCEPT_NOT_APPROVED).",
+            "type": "boolean"
           },
           "requestKey": {
             "type": "string"
+          },
+          "savedVersion": {
+            "description": "S3.1: the design version the editor holds right after the save that contains the applied proposal. Must equal the design version; absent or different is ACCEPT_STALE.",
+            "type": "number"
           }
         },
         "required": [
@@ -864,6 +873,10 @@
             "description": "Explicit consent to send the photo to Anthropic; true required when image exists.",
             "type": "boolean"
           },
+          "interaction": {
+            "description": "S1.3: what the user selected and which movements they applied, previewed or rejected in the editor (max 5 operations, newest last). Validated strictly; ignored unless its designId is the open design. The API keeps no copy.",
+            "type": "object"
+          },
           "mode": {
             "default": "auto",
             "enum": [
@@ -1127,6 +1140,18 @@
         "required": [
           "digest",
           "confirm"
+        ],
+        "type": "object"
+      },
+      "ApproveLayoutAlternativeDto": {
+        "properties": {
+          "candidateId": {
+            "description": "The candidateId of one stored alternative of this proposal.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "candidateId"
         ],
         "type": "object"
       },
@@ -5495,6 +5520,10 @@
             "description": "Explicit consent to send the photo to Anthropic; true required when image exists.",
             "type": "boolean"
           },
+          "interaction": {
+            "description": "S1.3: what the user selected and which movements they applied, previewed or rejected in the editor (max 5 operations, newest last). Validated strictly; ignored unless its designId is the open design. The API keeps no copy.",
+            "type": "object"
+          },
           "mode": {
             "default": "auto",
             "enum": [
@@ -7505,6 +7534,43 @@
         "required": [
           "name"
         ],
+        "type": "object"
+      },
+      "CreateLayoutAlternativesDto": {
+        "properties": {
+          "chatRequestId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "confirmedBalance": {
+            "enum": [
+              "symmetric",
+              "asymmetric"
+            ],
+            "type": "string"
+          },
+          "confirmedScope": {
+            "enum": [
+              "whole-room"
+            ],
+            "type": "string"
+          },
+          "preset": {
+            "enum": [
+              "free",
+              "protect-seating",
+              "scope-living"
+            ],
+            "type": "string"
+          },
+          "profile": {
+            "enum": [
+              "fixture-symmetric",
+              "fixture-asymmetric"
+            ],
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "CreateLevelDto": {
@@ -10422,6 +10488,63 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "DestinationHintDto": {
+        "properties": {
+          "amount": {
+            "enum": [
+              "slight",
+              "little",
+              "default",
+              "significant"
+            ],
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "left",
+              "right",
+              "forward",
+              "backward",
+              "north",
+              "south",
+              "east",
+              "west",
+              "toward",
+              "away"
+            ],
+            "type": "string"
+          },
+          "distanceM": {
+            "description": "Displacement only; instead of amount.",
+            "type": "number"
+          },
+          "frame": {
+            "enum": [
+              "view",
+              "world",
+              "reference"
+            ],
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "closer",
+              "farther",
+              "near",
+              "displacement"
+            ],
+            "type": "string"
+          },
+          "referenceId": {
+            "description": "Item id of the fixed reference (closer / farther / near, or a reference-frame displacement). Never one of moveItemIds.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
         "type": "object"
       },
       "DetectorModelResponse": {
@@ -13483,6 +13606,18 @@
           "leadTimeDays",
           "available",
           "priceDelta"
+        ],
+        "type": "object"
+      },
+      "InquiryBlockResponse": {
+        "properties": {
+          "blocked": {
+            "description": "TF-11: whether the customer now blocks the store in this conversation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "blocked"
         ],
         "type": "object"
       },
@@ -18524,6 +18659,13 @@
           "expiresAt": {
             "description": "When the run's renders and file are deleted at the latest (with the photo set); a version must be accepted before",
             "format": "date-time",
+            "type": "string"
+          },
+          "failureClass": {
+            "description": "OC-27, test stacks only (PHOTO_MODEL_TEST_STACK_REASONS): the reason comes from a configuration fault of the deployment (a bad or missing AI key, an unpriced model). Never sent on the live stack",
+            "enum": [
+              "CONFIGURATION"
+            ],
             "type": "string"
           },
           "filesPurged": {
@@ -25297,6 +25439,10 @@
       },
       "ThreadSummaryResponse": {
         "properties": {
+          "blockedByUser": {
+            "description": "TF-11: the customer blocked the store here; it stays readable, nobody can write until the customer unblocks.",
+            "type": "boolean"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -25378,7 +25524,8 @@
           "unreadCount",
           "lastMessageAt",
           "createdAt",
-          "restricted"
+          "restricted",
+          "blockedByUser"
         ],
         "type": "object"
       },
@@ -40935,7 +41082,7 @@
             "bearer": []
           }
         ],
-        "summary": "Record that the user accepted a proposal (AI_ACCEPT, once per proposal)",
+        "summary": "Record that the user accepted AND saved a proposal (AI_ACCEPT, once per proposal; 409 ACCEPT_* when it was not applied as proposed)",
         "tags": [
           "ai"
         ]
@@ -40975,6 +41122,203 @@
           }
         ],
         "summary": "Code-only \"başka öner\" for one slot of a stored proposal: product ids and prices, no model call, no allowance",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/ai/layout-alternatives": {
+      "post": {
+        "operationId": "LayoutAlternativesController_create_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLayoutAlternativesDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "DEV: generate verified alternatives from a confirmed chat request or an allowlisted preset",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/ai/layout-alternatives/{proposalId}": {
+      "get": {
+        "operationId": "LayoutAlternativesController_get_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposalId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "DEV: read an owned layout proposal",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/ai/layout-alternatives/{proposalId}/approve": {
+      "post": {
+        "operationId": "LayoutAlternativesController_approve_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposalId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveLayoutAlternativeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "DEV: re-verify and save exactly one stored alternative (409 ALT_APPLY_BLOCKED while the apply gate is blocked)",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/ai/layout-alternatives/{proposalId}/reject": {
+      "post": {
+        "operationId": "LayoutAlternativesController_reject_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposalId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "DEV: reject an open layout proposal (no design write)",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/ai/layout-alternatives/{proposalId}/undo": {
+      "post": {
+        "operationId": "LayoutAlternativesController_undo_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposalId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "DEV: one-step undo of an accepted layout proposal while it is still the current design",
         "tags": [
           "ai"
         ]
@@ -43853,6 +44197,42 @@
         ]
       }
     },
+    "/api/v1/inquiries/{id}/block": {
+      "post": {
+        "operationId": "InquiriesController_block_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InquiryBlockResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Engelle\": the customer blocks the store in this conversation; nobody can write until unblocked (TF-11, App Review 1.2)",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
     "/api/v1/inquiries/{id}/messages": {
       "post": {
         "operationId": "InquiriesController_reply_v1",
@@ -43972,6 +44352,42 @@
           }
         ],
         "summary": "\"Raporla\": report the conversation or one message to the Renoda team (FR-MSG-06, both parties)",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/inquiries/{id}/unblock": {
+      "post": {
+        "operationId": "InquiriesController_unblock_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InquiryBlockResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Undo \"Engelle\" (TF-11)",
         "tags": [
           "messaging"
         ]

@@ -4,6 +4,7 @@ import { isAiModelPriced, isAiModelUsable } from '../ai/ai-pricing';
 import { JUDGE_BAND_LIMITS_FORMAT, judgeBandLimitsOf } from '../capture-ai/judge-band';
 import { evidenceStorageError } from './evidence-storage';
 import { layoutCaptureDirError } from './layout-capture-dir';
+import { DETAILED_PROMPT_VERSION_DEFAULT, DETAILED_PROMPT_VERSION_SETTINGS, DETAILED_PROMPT_VERSIONS_NEEDING_F3, DETAILED_PROMPT_VERSIONS_NEEDING_F4, DETAILED_PROMPT_VERSIONS_PRUNING, FINISH_VERSION_SETTINGS } from './photo-model-versions';
 import { privateStorageProblems } from './private-storage.config';
 import { parseAdminAreas } from '../admin/admin-areas';
 
@@ -58,6 +59,17 @@ export function photoModelVendorIdsOf(value: string | undefined): string[] | nul
   const ids = (value ?? '').split(',').map((id) => id.trim().toLowerCase()).filter((id) => id.length > 0);
   return ids.every((id) => VENDOR_ID.test(id)) ? [...new Set(ids)] : null;
 }
+
+/**
+ * Phase 3 owner decision 5 (2026-12-02): a STRICT mode flag. Trimmed and lower-cased; unset or empty = `fallback`; any other value fails
+ * startup validation with a message naming the flag, the allowed values and the value given (e.g. "AI_RELATION_GRAPH must be one of
+ * off|shadow (got 'active')"). Never silently treated as off at boot. Used by AI_RELATION_GRAPH; AI_GLOBAL_LAYOUT_SCORE follows the same rule.
+ */
+export const strictModeFlag = <const T extends readonly [string, ...string[]]>(name: string, values: T, fallback: T[number]) =>
+  z.preprocess(
+    (v) => (typeof v === 'string' ? v.trim().toLowerCase() || undefined : v),
+    z.enum(values, { error: (iss) => `${name} must be one of ${values.join('|')} (got '${String(iss.input)}')` }).default(fallback as never),
+  );
 
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -380,10 +392,10 @@ export const envSchema = z.object({
    */
   AI_CAPTURE_PRECHECK_MODEL: captureModel('claude-haiku-5-5'),
   /** Model of `capture-build` and `capture-review`. */
-  AI_CAPTURE_BUILD_MODEL: captureModel('claude-opus-5-5'),
-  AI_CAPTURE_JUDGE_MODEL: captureModel('claude-opus-5-5'),
+  AI_CAPTURE_BUILD_MODEL: captureModel('claude-opus-5-6'),
+  AI_CAPTURE_JUDGE_MODEL: captureModel('claude-opus-5-6'),
   /** OC-11 slice 2a: model of `capture-refine` (the refinement layer's INSPECT call). */
-  AI_CAPTURE_REFINE_MODEL: captureModel('claude-opus-5-5'),
+  AI_CAPTURE_REFINE_MODEL: captureModel('claude-opus-5-6'),
   /**
    * OC-04: ceiling per UTC month for all capture features together, inside AI_MONTHLY_BUDGET_USD (the start is refused when it is
    * above it). 0 (the default) turns capture off: nothing is sent.
@@ -506,6 +518,75 @@ export const envSchema = z.object({
    */
   PHOTO_MODEL_FRAME_FROM_PHOTOS: bool.default(false),
   /**
+   * OC-27 (owner decision 2026-12-20): TEST STACKS ONLY, never on the live stack. True adds `failureClass: "CONFIGURATION"`
+   * to a vendor's run view when the run failed with a configuration code (a bad or missing provider key, an unpriced model),
+   * so the tester's phone and web can say "configuration" instead of "service unavailable" (once that sentence is released
+   * in the clients). False (the default): the field is never sent and the view is exactly what it was.
+   */
+  PHOTO_MODEL_TEST_STACK_REASONS: bool.default(false),
+  /**
+   * OC-27 step 1 (spec §4.1): the finish version a DETAILED first round is recorded with. `f1` (the default) is the finish
+   * as it was; `f2` adds B1 (the swatch's luminance normalised to the material's colour) and B2 (sign-aware box UVs and grain
+   * alignment). New rounds only: a round keeps the version it was recorded with, and a revision keeps its base version's.
+   * Enabled only after the owner signs off the re-finished armchair and sehpa renders (OC-27 decision 1).
+   * OC-27 §5.0i: `f3` is `f2` with the content guard (a swatch patch holding more than its material is refused, `SWATCH_MIXED`).
+   * OC-30 step 1: `f4` is `f3` with the material library. Only a prompt version with material selection (OC-30 step 2) picks
+   * library materials in the loop; any other f4 round finishes as f3 and its report says `f4`.
+   */
+  PHOTO_MODEL_FINISH_VERSION: z.enum(FINISH_VERSION_SETTINGS).default('f1'),
+  /** OC-30 step 2: the material library release new `sc-4h`, `sc-5e` and `sc-5f` rounds pick from (its reviewed, AI-pickable rows). */
+  MATERIAL_LIBRARY_VERSION: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,31}$/).default('v1'),
+  /**
+   * OC-30 step 6: the self-hosted product-mask service (`apps/gpu-perception`) that `sc-5f` rounds ask, on a private address, and
+   * its key. Unset (the default): no request is made and an `sc-5f` round runs as `sc-5e`.
+   */
+  PERCEPTION_URL: optionalString.pipe(z.string().url().refine((url) => /^https?:\/\//.test(url), 'http(s) only').optional()),
+  PERCEPTION_KEY: optionalString.pipe(z.string().min(24).optional()),
+  /**
+   * OC-31: `sc-4f` is the default. The 5.6 models refuse a conversation that prunes earlier turns, so `sc-3`, `sc-4a` and `sc-4b`
+   * still parse but refuse the start while PHOTO_MODEL_DETAILED_ENABLED is on; runs already recorded with them go on. The
+   * finish pairings below are likewise held only while DETAILED is on.
+   * OC-27 §4.2a correction 5: the prompt version a new DETAILED run is enrolled with. `sc-3` was the first;
+   * `sc-4a` is `sc-3` with `finish`'s colour regions (the overview patches whose measured colour B1 normalises a swatch to
+   * under `f2`). A run keeps the version it was enrolled with. Paid runs on `sc-4a` only after the owner signs off the
+   * harness renders (spec §4.2a item 7). In production `sc-4a` refuses the start unless PHOTO_MODEL_FINISH_VERSION=f2.
+   * OC-27 step 2 part 1: `sc-4b` is `sc-4a` with the construction texts, the worker's `plan` mode (the worker must be
+   * deployed first), pieces checked as one part and the embedding probe; in production it needs f2 as `sc-4a` does.
+   * OC-27 §5.0c: `sc-4c` is `sc-4b` with each part's shape in `measure` and the per-part form lines; f2 in production too.
+   * OC-27 §5.0g: `sc-4d` is `sc-4c` with the declared joints and their probes (API only); f2 in production too.
+   * OC-27 §5.0h: `sc-4e` is `sc-4d` with the front photo's marks and the build's outline over it (API only); f2 in production too.
+   * OC-30 step 4: `sc-5a` is `sc-4f` with the code-only checks V1 (lines only, API only); f3 or f4 in production, as sc-4f.
+   * OC-30 step 5: `sc-5b` is `sc-5a` with the closed-question review; not released (its offline gate did not pass), so production refuses it.
+   * OC-30 step 2: `sc-4h` is `sc-4f` whose materials code picks from the library; it needs f4 on every stack.
+   * OC-30 integration: `sc-5e` is `sc-5a` with `sc-4h`'s material selection, without `sc-5b`'s review; it needs f4 on every stack.
+   * OC-30 step 6: `sc-5f` is `sc-5e` with product masks (`PERCEPTION_URL`); f4 on every stack; not released, so production refuses it.
+   */
+  PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(DETAILED_PROMPT_VERSION_SETTINGS).default(DETAILED_PROMPT_VERSION_DEFAULT),
+  /**
+   * OC-27 D1 (owner 2026-12-20, spec §4.4): true lets a COMPLEX round's calls write up to 20 000 output tokens in 300 s
+   * (16 000 and 240 s when false, the default). Recorded per round at PREPARE. A call whose larger worst case would cross a
+   * monthly AI ceiling that today's call fits under is made at today's limits, so it never makes a run wait.
+   */
+  PHOTO_MODEL_COMPLEX_LONG_CALLS: bool.default(false),
+  /**
+   * OC-30 step 0 (owner D9): true refuses an `sc-4f` round's first build once while the front camera is not fitted (§5.0i item
+   * 8). Off by default: marks stay optional. Recorded per round at PREPARE.
+   */
+  PHOTO_MODEL_MARKS_GATE: bool.default(false),
+  /**
+   * OC-30 step 0 (S0.2.2): a vendor's DETAILED runs past this many in their agent steps wait at PREPARE (the vendor's calls
+   * share one lease; batch 1's 5-6 rounds a vendor left conversations idle past the 5-minute cache). All DETAILED rounds; a
+   * soft bound (concurrent claims may admit one more). 0, the default, is off: the claim is the one it was.
+   */
+  PHOTO_MODEL_DETAILED_ROUNDS_PER_VENDOR: z.coerce.number().int().min(0).max(8).default(0),
+  /**
+   * OC-29 D and E (spec §7): `lean` runs a DETAILED `sc-4c` round under the lean cost rules: per-message effort changes in the
+   * agent's conversation (lower after the first build), the reviewer at medium effort, a COMPLEX round's builds on Sonnet once
+   * Opus's table is accepted, and a review escalating only at four differences. `standard` (the default) changes nothing.
+   * Recorded per round at PREPARE; rounds of older prompt versions are never lean.
+   */
+  PHOTO_MODEL_COST_MODE: z.enum(['standard', 'lean']).default('standard'),
+  /**
    * OC-08 08b-2 (owner decision 2): the limits of the three-step band a vendor sees beside the advice, as
    * `reshootBelow,goodFrom` (e.g. `45,70`). Empty (the default): no band, the vendor sees the advice only; the owner sets it
    * from the first real scans. It never shows the score and never decides anything. A malformed value refuses the start.
@@ -571,10 +652,71 @@ export const envSchema = z.object({
   AI_SEATING_GENERATOR: z.string().optional(),
   /**
    * AI-30 Y2: the chat's targeted move (moveTargets/moveItemIds/moveReference* in propose_rearrange, the server referent resolver and the
-   * lock), read straight from process.env by `targetedMoveEnabled` like the flags above (hence a plain string, 1/true/on, default off).
+   * lock), read straight from process.env by `targetedMoveEnabled` like the flags above (hence a plain string: unset = ON (owner decision 2026-12-09), 1/true/on = on, 0/false/off = the kill switch).
    * Independent of AI_SEATING_GROUPS, which gates only the seating generator/archetypes.
    */
   AI_TARGETED_MOVE: z.string().optional(),
+  /**
+   * AI-31 design rules: `off` (default; no resolver call, no evaluation), `shadow` (measured and reported to an observer only) or
+   * `active` (a rule may steer a generator, and only with AI_SEATING_GROUPS on). Read by `designRulesMode` from process.env.
+   * AI_DESIGN_RULES_OVERRIDES ("id:mode,id:mode") is bench/local only.
+   */
+  AI_DESIGN_RULES: z.preprocess((v) => (typeof v === 'string' ? v.trim().toLowerCase() || undefined : v), z.enum(['off', 'shadow', 'active']).default('off')),
+  AI_DESIGN_RULES_OVERRIDES: z.string().optional(),
+  /**
+   * AI-31 D3: with 1/true/on the relations prompt gives every moved item its current pose (`now`: centreM, wall, faces) and one line saying
+   * it is context, not a constraint. Read from process.env by `relationsContextEnabled`; default off (the request is then byte-identical).
+   */
+  AI_RELATIONS_CONTEXT: z.string().optional(),
+  /**
+   * AI-33 Phase 2 relation graph: `off` (default; nothing built) or `shadow` (the Spatial Relationship Graph is built and evaluated on the
+   * final layout for a dev/bench observer only; it never changes placement, a score or the response). Any other value (including
+   * `active`, reserved for Phase 3) is rejected at startup (`strictModeFlag`, owner decision 5: "AI_RELATION_GRAPH must be one of
+   * off|shadow (got 'active')"). Read by `relationGraphMode` (apps/api/src/ai/propose/relation-graph.ts) from the process.env this schema
+   * validated at boot; independent of AI_DESIGN_RULES.
+   */
+  AI_RELATION_GRAPH: strictModeFlag('AI_RELATION_GRAPH', ['off', 'shadow'], 'off'),
+  /**
+   * AI-33 Phase 3 global layout score: `off` (default; no candidate pool is built, byte-identical behaviour), `shadow` (the route-level
+   * candidates of a proposal are ranked by the Global Layout Objective and traced for a dev/bench observer only; never changes the
+   * response) or `experimental` (the objective's winner replaces the legacy winner, with or without an observer). Strict
+   * (`strictModeFlag`): any other value fails startup ("AI_GLOBAL_LAYOUT_SCORE must be one of off|shadow|experimental (got '<value>')").
+   * `experimental` is dev / bench only (O1): rejected at startup when NODE_ENV=production. Read by `globalLayoutScoreMode`
+   * (apps/api/src/ai/propose/candidate-pool.ts); independent of AI_RELATION_GRAPH and AI_DESIGN_RULES.
+   */
+  AI_GLOBAL_LAYOUT_SCORE: strictModeFlag('AI_GLOBAL_LAYOUT_SCORE', ['off', 'shadow', 'experimental'], 'off'),
+  /** Hierarchical search defaults to off. Production allows shadow evaluation only. */
+  AI_HIERARCHICAL_LAYOUT: strictModeFlag('AI_HIERARCHICAL_LAYOUT', ['off', 'shadow', 'experimental'], 'off'),
+  /**
+   * S1.4 targeted executor (apps/api/src/ai/propose/targeted-executor.ts): `on` (DEFAULT when unset, owner decision 2026-12-09), `off` (the kill switch; byte-identical to the pre-executor behaviour), `shadow` (the legacy
+   * path decides, the executor runs on the side and only a trace comparison is recorded) or `on` (a fully specified canonical targeted move
+   * is executed directly: no A5 call, independent of AI_HIERARCHICAL_LAYOUT). Strict: any other value fails startup. Unlike the experimental
+   * flags above, `on` is allowed in production (it is the production execution path for structured destinations) and is the default; set `off` to switch it off.
+   */
+  AI_TARGETED_EXECUTOR: strictModeFlag('AI_TARGETED_EXECUTOR', ['off', 'shadow', 'on'], 'on'),
+  /**
+   * S2.3 coordinated multi-action plan executor (apps/api/src/ai/propose/plan-proposal.ts): `on` (DEFAULT when unset; the plan result is returned), `off` (the kill switch; the chat tool does not
+   * advertise `actions` and `POST .../ai/propose` refuses a `plan` with 400 PLAN_EXECUTOR_DISABLED, no fallback), `shadow` (the plan
+   * is validated and executed on the server and the trace observed, but the response carries no scene) or `on` (the plan result is
+   * returned). Strict: any other value fails startup. Allowed in production (owner decision 2026-12-09; `off` is the kill switch).
+   */
+  AI_SEMANTIC_CORRECTION: strictModeFlag('AI_SEMANTIC_CORRECTION', ['off', 'on'], 'off'),
+  AI_ACTION_PLAN_EXECUTOR: strictModeFlag('AI_ACTION_PLAN_EXECUTOR', ['off', 'shadow', 'on'], 'on'),
+  /** S3.3: deterministic tool-input normalisation + bounded recovery of recoverable tool-contract errors (shares the semantic correction budget). ON by default, also in production (owner decision 2026-12-09); `off` is the kill switch. */
+  AI_TOOL_RECOVERY: strictModeFlag('AI_TOOL_RECOVERY', ['off', 'on'], 'on'),
+  /** RD-1: the chat tool `propose_room_design` (whole-room design card that opens the editor's "Odayı tasarla" review). `off`: tool list, tool descriptions and system prompt are byte-identical to before. Default `on` (owner decision 2026-12-18). */
+  AI_CHAT_ROOM_DESIGN: strictModeFlag('AI_CHAT_ROOM_DESIGN', ['off', 'on'], 'on'),
+  /** RD-3: style-aware candidate ranking for FULL_ROOM (`ai/propose/style-ranking.ts`). `off`: the pipeline, fixtures and snapshots are byte-identical (default `on`, owner decision 2026-12-18); `shadow`: the ranking is computed and recorded in the proposal trace only, the response is unchanged; `on`: the ranked pool feeds selection. */
+  AI_STYLE_RANKING: strictModeFlag('AI_STYLE_RANKING', ['off', 'shadow', 'on'], 'on'),
+  /** RD-4: whole-room completeness for FULL_ROOM (`ai/propose/room-core.ts`): a prompt variant that asks for a complete, livable room, a deterministic core-category backfill and a rug size filter. `off`: prompt bytes, slots and hashes are unchanged. Default `on` (owner decision 2026-12-18). */
+  AI_ROOM_COMPLETENESS: strictModeFlag('AI_ROOM_COMPLETENESS', ['off', 'on'], 'on'),
+  /** S3.3: bounded geometric replanning inside the plan executor's single budget; replanned results are approval-gated. Dev/test only. */
+  AI_PLAN_REPLAN: strictModeFlag('AI_PLAN_REPLAN', ['off', 'on'], 'off'),
+  /**
+   * S4.5 Phase B: the development-only materialized layout-alternatives routes (`/designs/:id/ai/layout-alternatives`). `off` (default):
+   * every route is 404 before any work. `on` is dev/test only and is rejected at startup when NODE_ENV=production.
+   */
+  AI_DESIGN_ALTERNATIVES_DEV: strictModeFlag('AI_DESIGN_ALTERNATIVES_DEV', ['off', 'on'], 'off'),
 
   /**
    * Worker threads that run the AI layout solver off the API event loop. Unset or empty = max(1, min(2, CPUs - 1)) (computed by
@@ -604,6 +746,46 @@ export const envSchema = z.object({
   }
   if (env.NODE_ENV === 'production' && env.PRODUCT_CAPTURE_AI_TEST_ENABLED) {
     ctx.addIssue({ code: 'custom', path: ['PRODUCT_CAPTURE_AI_TEST_ENABLED'], message: 'is a test-stack switch and cannot be on when NODE_ENV=production (CLO NO-GO for real vendors)' });
+  }
+  if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_TEST_STACK_REASONS) {
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_TEST_STACK_REASONS'], message: 'is a test-stack switch and cannot be on when NODE_ENV=production (the live vendor view must stay unchanged)' });
+  }
+  // OC-27 (review of step 1): sc-4a's colour regions only do anything under f2 (B1 measures them); on f1 the agent would be
+  // asked for regions that are never used, so production refuses the pair.
+  // OC-27 step 2: sc-4b, sc-4c, sc-4d and sc-4e keep sc-4a's colour regions, so the same rule holds for them.
+  // OC-31: a version that prunes cannot start a run on the 5.6 models. This and the pairings are asked only while DETAILED is on:
+  // the default version needs f3, and an API without DETAILED must start with neither set.
+  const detailed = env.PHOTO_MODEL_DETAILED_ENABLED;
+  const prunes = (DETAILED_PROMPT_VERSIONS_PRUNING as readonly string[]).includes(env.PHOTO_MODEL_DETAILED_PROMPT_VERSION);
+  if (detailed && prunes) {
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: `${env.PHOTO_MODEL_DETAILED_PROMPT_VERSION} cannot start new runs on Claude 5.6 (it edits earlier turns, which the API refuses); set sc-4c or later, or remove the line for the default sc-4f` });
+  }
+  const pairs = env.NODE_ENV === 'production' && detailed && !prunes;
+  // OC-27 §5.0i: f3 is f2 with the content guard, so it holds the rule too; OC-30: so does f4 (f3 with the library).
+  if (pairs && env.PHOTO_MODEL_FINISH_VERSION !== 'f2' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3' && env.PHOTO_MODEL_FINISH_VERSION !== 'f4') {
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: `${env.PHOTO_MODEL_DETAILED_PROMPT_VERSION} needs PHOTO_MODEL_FINISH_VERSION=f2 (or f3, f4) when NODE_ENV=production (its colour regions are used only by the f2 finish)` });
+  }
+  // OC-27 §5.0i, OC-30 steps 0 and 4: production pairs sc-4f, and sc-5a (sc-4f with the V1 checks), with f3's swatch content guard;
+  // f4 is f3 with the material library, so it carries the guard too.
+  const version = env.PHOTO_MODEL_DETAILED_PROMPT_VERSION;
+  if (pairs && DETAILED_PROMPT_VERSIONS_NEEDING_F3.includes(version) && env.PHOTO_MODEL_FINISH_VERSION !== 'f3' && env.PHOTO_MODEL_FINISH_VERSION !== 'f4') {
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: `${version} needs PHOTO_MODEL_FINISH_VERSION=f3 (or f4) when NODE_ENV=production (the two are released together)` });
+  }
+  // OC-30 step 2: sc-4h, sc-5e and sc-5f ask for regions that only f4's library uses, on every stack (OC-31: while DETAILED is on, as every pairing).
+  if (detailed && DETAILED_PROMPT_VERSIONS_NEEDING_F4.includes(version) && env.PHOTO_MODEL_FINISH_VERSION !== 'f4') {
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: `${version} needs PHOTO_MODEL_FINISH_VERSION=f4 (its materials come from the library)` });
+  }
+  // OC-30 step 5: the closed-question review has not passed its offline gate nor paid measurement R: test stacks only. A refusal,
+  // not a pairing: asked whether DETAILED is on or not (nothing defaults to it).
+  if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-5b') {
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-5b is not released for NODE_ENV=production (OC-30 step 5: its gates have not passed)' });
+  }
+  // OC-30 step 6: no box of the classifier's has been measured yet: test stacks only.
+  if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-5f') {
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-5f is not released for NODE_ENV=production (OC-30 step 6: the product boxes are not measured)' });
+  }
+  if (env.PERCEPTION_URL && !env.PERCEPTION_KEY) {
+    ctx.addIssue({ code: 'custom', path: ['PERCEPTION_KEY'], message: 'is required with PERCEPTION_URL' });
   }
   if (env.PRODUCT_CAPTURE_AI_TEST_ENABLED && !env.OC12_LEDGER?.trim()) {
     ctx.addIssue({ code: 'custom', path: ['OC12_LEDGER'], message: 'is required while PRODUCT_CAPTURE_AI_TEST_ENABLED is on (the one OC-12 experiment ledger)' });
@@ -670,6 +852,18 @@ export const envSchema = z.object({
   }
   if (env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS && env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS === env.CONSENT_EVIDENCE_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS'], message: 'must differ from CONSENT_EVIDENCE_HMAC_KEY' });
+  }
+  if (env.NODE_ENV === 'production' && env.AI_HIERARCHICAL_LAYOUT === 'experimental') {
+    ctx.addIssue({ code: 'custom', path: ['AI_HIERARCHICAL_LAYOUT'], message: 'AI_HIERARCHICAL_LAYOUT=experimental is dev/bench only' });
+  }
+  if (env.NODE_ENV === 'production' && env.AI_SEMANTIC_CORRECTION === 'on') {
+    ctx.addIssue({ code: 'custom', path: ['AI_SEMANTIC_CORRECTION'], message: 'AI_SEMANTIC_CORRECTION=on is dev/test only' });
+  }
+  for (const flag of ['AI_PLAN_REPLAN', 'AI_DESIGN_ALTERNATIVES_DEV'] as const) {
+    if (env.NODE_ENV === 'production' && env[flag] === 'on') ctx.addIssue({ code: 'custom', path: [flag], message: `${flag}=on is dev/test only` });
+  }
+  if (env.NODE_ENV === 'production' && env.AI_GLOBAL_LAYOUT_SCORE === 'experimental') {
+    ctx.addIssue({ code: 'custom', path: ['AI_GLOBAL_LAYOUT_SCORE'], message: "AI_GLOBAL_LAYOUT_SCORE=experimental is dev/bench only and is not allowed when NODE_ENV=production (use off or shadow)" });
   }
 });
 

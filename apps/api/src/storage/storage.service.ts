@@ -85,6 +85,9 @@ export function pngSize(data: Buffer): { width: number; height: number } | null 
  * Keys are namespaced per resource: products/<productId>/images/<id>.jpg, products/<productId>/assets/<id>.glb …
  * NFR-SEC-04: files are stored outside the executable path and validated by content before upload.
  */
+/** OC-30: the largest runtime map of a library material (a 1024 px JPEG colour map is under 0.5 MiB). */
+const LIBRARY_MAP_MAX_BYTES = 2 * 1_048_576;
+
 @Injectable()
 export class StorageService implements OnModuleInit {
   private readonly log = new Logger(StorageService.name);
@@ -323,6 +326,18 @@ export class StorageService implements OnModuleInit {
     }
     if (data.length < 12 || data.toString('latin1', 0, 4) !== 'glTF') throw new ReviewObjectError('REVIEW_OBJECT_NOT_GLB');
     return { data, contentType: 'model/gltf-binary' };
+  }
+
+  /**
+   * OC-30 step 2: one runtime map of the material library (`matlib/<release>/<sha256>.<jpg|png>`), read whole and bounded; the
+   * bytes must hash to the sha256 in the key. Any other key is refused before a request is made.
+   */
+  async getLibraryMap(key: string, timeoutMs = PHOTO_MODEL_READ_TIMEOUT_MS): Promise<Buffer> {
+    const sha256 = /^matlib\/[a-z0-9][a-z0-9.-]{0,31}\/([0-9a-f]{64})\.(?:jpg|png)$/.exec(key)?.[1];
+    if (!sha256) throw new ReviewObjectError('REVIEW_KEY_INVALID');
+    const data = await this.readBounded(this.bucket, key, LIBRARY_MAP_MAX_BYTES, timeoutMs);
+    if (createHash('sha256').update(data).digest('hex') !== sha256) throw new ReviewObjectError('REVIEW_OBJECT_MISMATCH');
+    return data;
   }
 
   // ------------------------------------------------------------------------- OC-17: a DETAILED round's files (spec §3)

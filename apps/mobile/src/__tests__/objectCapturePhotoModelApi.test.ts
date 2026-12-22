@@ -1,8 +1,8 @@
 import { client } from '../api/client';
 import {
-  getPhotoModelRun, getPhotoSet, failedRunAction, newestRenderUrl, offersEngineChoice, pendingRowAction, runIsOurs, photoModelRenderUrl, photoModelPollLimitMs,
+  appendPhotoSet, getPhotoModelRun, getPhotoSet, failedRunAction, newestRenderUrl, offersEngineChoice, pendingRowAction, runIsOurs, photoModelRenderUrl, photoModelPollLimitMs,
   photoModelStateOf, pollPhotoModel, PHOTO_MODEL_DETAILED_POLL_LIMIT_MS, PHOTO_MODEL_POLL_LIMIT_MS, PHOTO_MODEL_POLL_MS, PHOTO_SET_UPLOAD_TIMEOUT_MS, startEngine,
-  PHOTO_MODEL_HINT_MAX, startHintOf, startPhotoModel, uploadPhotoSet, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type PhotoSet, type ReadResult, type UploadDeps,
+  PHOTO_MODEL_HINT_MAX, startHintOf, startPhotoModel, uploadPhotoSet, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type PhotoSet, type ReadResult, type UploadDeps, type UploadPhoto,
 } from '../objectCapture/photoModel.api';
 
 // OC-15 P2 §6 with §14 B2 and items 1, 5, 6, 11: upload, start, reads, poll, render link and the pending row.
@@ -13,6 +13,9 @@ jest.mock('../config', () => ({ API_URL: 'https://api.test/api/v1' }));
 // The C3 module's own tests cover the shape check; here only "returned by the latest prepare" matters.
 const mockPrepared = new Set<string>();
 jest.mock('../objectCapture/depthCapture', () => ({ isPreparedUploadUri: jest.fn((_captureId: string, uri: string) => mockPrepared.has(uri)), markUploadInFlight: jest.fn() }));
+// OC-28: the library encoder's pins (libraryPhotos tests cover the pinning itself).
+const mockLibrary = new Set<string>();
+jest.mock('../objectCapture/libraryPhotos', () => ({ isLibraryUploadUri: jest.fn((uri: string) => mockLibrary.has(uri)) }));
 
 class FakeFormData {
   parts: Array<[string, unknown]> = [];
@@ -59,6 +62,7 @@ let deps: UploadDeps & { token: jest.Mock; refresh: jest.Mock; active: jest.Mock
 beforeEach(() => {
   mockPrepared.clear();
   for (let n = 0; n < 13; n += 1) mockPrepared.add(photoUri(n));
+  mockLibrary.clear();
   FakeXHR.instances = [];
   FakeXHR.answers = [];
   deps = {
@@ -151,6 +155,38 @@ describe('uploadPhotoSet', () => {
     expect(await upload({ photos: [...photos.slice(0, 2), { uri: `file:///x/${captureId}/007.jpg`, slot: 'SIDE' }] }))
       .toEqual({ kind: 'failed', status: 0, code: 'INVALID_PHOTOS' });
     expect(FakeXHR.instances).toHaveLength(0);
+  });
+
+  it('OC-28: sends a library photo the encoder pinned next to prepared copies, in the given order; an unpinned file is refused', async () => {
+    const libraryUri = 'file:///var/mobile/Containers/Data/Library/Caches/ImageManipulator/5B1F0C2E.jpg';
+    const mixed = [...photos.slice(0, 2), { uri: libraryUri, slot: 'SIDE' as const }];
+    expect(await upload({ photos: mixed })).toEqual({ kind: 'failed', status: 0, code: 'INVALID_PHOTOS' });
+    expect(FakeXHR.instances).toHaveLength(0);
+    mockLibrary.add(libraryUri);
+    FakeXHR.answers = [{ status: 201, body: setBody }];
+    expect((await upload({ photos: mixed })).kind).toBe('uploaded');
+    const parts = FakeXHR.instances[0]!.body!.parts;
+    expect(parts.find(([key]) => key === 'slots')?.[1]).toBe('FRONT,DIAGONAL_LEFT,SIDE');
+    expect(parts.filter(([key]) => key === 'photos').map(([, value]) => (value as { uri: string }).uri)).toEqual([photoUri(0), photoUri(4), libraryUri]);
+  });
+
+  it('OC-28 §8.3: appendPhotoSet posts …/photo-set/photos with slots and no replace; 1 to 12 - stored photos, else nothing is sent', async () => {
+    const libraryUri = 'file:///var/mobile/Containers/Data/Library/Caches/ImageManipulator/A1.jpg';
+    mockLibrary.add(libraryUri);
+    const append = (photosToSend: UploadPhoto[], stored: number) => appendPhotoSet({ productId, captureId, userId: 'u1', photos: photosToSend, stored }, deps);
+    expect(await append([], 4)).toEqual({ kind: 'failed', status: 0, code: 'INVALID_PHOTOS' });
+    expect(await append([{ uri: libraryUri, slot: 'CLOSEUP' }, ...photos], 9)).toEqual({ kind: 'failed', status: 0, code: 'INVALID_PHOTOS' });
+    expect(await append([{ uri: 'file:///elsewhere/x.jpg', slot: 'CLOSEUP' }], 4)).toEqual({ kind: 'failed', status: 0, code: 'INVALID_PHOTOS' });
+    expect(FakeXHR.instances).toHaveLength(0);
+    FakeXHR.answers = [{ status: 201, body: { ...setBody, photos: [...setBody.photos, { index: 3 }] } }];
+    expect(await append([{ uri: libraryUri, slot: 'CLOSEUP' }], 3)).toEqual({ kind: 'uploaded', set: { id: 'set-1', createdAt: setBody.createdAt, photoCount: 4, missing: [] } });
+    const [request] = FakeXHR.instances;
+    expect(request!.url).toBe(`https://api.test/api/v1/vendor/products/${productId}/photo-set/photos`);
+    expect(request!.body!.parts.map(([key]) => key)).toEqual(['slots', 'photos']);
+    expect(request!.body!.parts[0]![1]).toBe('CLOSEUP');
+    // Another member's set: the server's refusal keeps its code.
+    FakeXHR.answers = [{ status: 403, body: { code: 'PHOTO_SET_NOT_UPLOADER', message: 'm' } }];
+    expect(await append([{ uri: libraryUri, slot: 'CLOSEUP' }], 3)).toMatchObject({ kind: 'failed', status: 403, code: 'PHOTO_SET_NOT_UPLOADER' });
   });
 
   it('refuses fewer than 3 or more than 12 photos and unknown slots before sending', async () => {
@@ -488,7 +524,8 @@ describe('OC-16b runIsOurs and failedRunAction', () => {
 
   it.each<[string | null, string]>([
     ['SERVICE_UNAVAILABLE', 'again'], ['INTERNAL', 'again'], [null, 'again'], ['COULD_NOT_RENDER', 'again'], ['SOMETHING_NEW', 'again'],
-    ['COULD_NOT_BUILD', 'photos'], ['PHOTOS_UNREADABLE', 'photos'], ['PRODUCT_LIMIT', 'none'],
+    // OC-27 (owner, 2026-12-20): a build failure starts again on the same photos; only unreadable photos open the grid.
+    ['COULD_NOT_BUILD', 'again'], ['PHOTOS_UNREADABLE', 'photos'], ['PRODUCT_LIMIT', 'none'],
   ])('our FAILED run with reason %s: %s', (reason, action) => {
     expect(failedRunAction(started, failed({ reason }))).toBe(action);
     expect(failedRunAction({ ...started, runId: 'r-1' }, failed({ reason }))).toBe(action);
@@ -502,5 +539,13 @@ describe('OC-16b runIsOurs and failedRunAction', () => {
     expect(failedRunAction(started, failed({ createdAt: 'garbage' }))).toBeNull();
     expect(failedRunAction(started, failed({ createdAt: '2026-12-13T09:45:00.000Z' }))).toBeNull();
     expect(failedRunAction({ ...started, runId: 'r-0' }, failed())).toBeNull();
+  });
+});
+
+describe('OC-27 failureClass', () => {
+  it('only CONFIGURATION is read, as the API marks it (test stacks); otherwise the run has no such field', () => {
+    const view = (extra: Record<string, unknown>) => photoModelStateOf({ run: { id: 'r', status: 'FAILED', reason: 'SERVICE_UNAVAILABLE', ...extra }, engines: ['FAST'] }).run!;
+    expect(view({ failureClass: 'CONFIGURATION' }).failureClass).toBe('CONFIGURATION');
+    for (const other of [{}, { failureClass: 'configuration' }, { failureClass: 'OTHER' }, { failureClass: null }]) expect(view(other)).not.toHaveProperty('failureClass');
   });
 });

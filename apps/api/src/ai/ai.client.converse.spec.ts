@@ -4,11 +4,13 @@ import type { AppConfigService } from '../config/app-config.service';
 import { AGENT_REVISION_SOURCE_MAX_BYTES } from '../photo-model/agent-loop';
 import { colourDemandsOf, colourDemandsText } from '../photo-model/agent-colour';
 import { agentOpeningText, agentSystemPrompt, agentTools, REVIEWER_SYSTEM, reviewerTools, revisionOpeningTexts } from '../photo-model/agent-prompts';
-import { AGENT_REVISE_CAPS, AGENT_TIERS, effectiveTier, reviewerTierOf, type AgentTier, type AgentTierName } from '../photo-model/agent-tier';
+import { AGENT_COMPLEX_LONG_CALL, AGENT_ESCALATED_TIER, AGENT_REVISE_CAPS, AGENT_TIERS, buildPhaseTier, effectiveTier, reviewerTierOf, type AgentTier, type AgentTierName } from '../photo-model/agent-tier';
+import { AGENT_LEAN_SEED_ZOOMS, buildPhaseSeed, seedZooms } from '../photo-model/agent-lean';
+import { EVIDENCE_MAX_FRAMES } from '../storage/evidence-storage.service';
 import { resolveMessages, type StoredMessage, type StoredUserBlock } from '../photo-model/agent-transcript';
 import { PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD } from '../photo-model/run-state';
 import { AiClient, converseRequestSize } from './ai.client';
-import { AiError, AiNotSentError, AiRequestInvalidError } from './ai.errors';
+import { AiError, AiNotSentError, AiPrefixMismatchError, AiRequestInvalidError } from './ai.errors';
 import { aiCostMicroUsd } from './ai-pricing';
 import {
   AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, AI_CONVERSE_MODELS, AI_CONVERSE_PRICED_CACHE_TTLS, AI_TOKEN_CAPS,
@@ -119,7 +121,7 @@ describe('AiClient.converse (OC-17 part A1)', () => {
     mock.count.mockResolvedValue({ input_tokens: 100 });
     mock.final.mockResolvedValue(toolAnswer());
     ai = { key: KEY, model: 'claude-haiku-5-5', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 200_000_000n, leaseTtlSeconds: 120 };
-    aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5',
+    aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-6', judgeModel: 'claude-opus-5-6',
       monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n, buildMonthlyBudgetMicroUsd: 180_000_000n };
     spend = { app: 0n, capture: 0n, vendor: 0n };
     record = vi.fn().mockResolvedValue('call1');
@@ -141,7 +143,7 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       await client.converse(converse());
       const body = sent();
       expect(Object.keys(body).sort()).toEqual(['max_tokens', 'messages', 'model', 'output_config', 'system', 'tools']);
-      expect(body).toMatchObject({ model: 'claude-opus-5-5', max_tokens: 16_000, output_config: { effort: 'high' } });
+      expect(body).toMatchObject({ model: 'claude-opus-5-6', max_tokens: 16_000, output_config: { effort: 'high' } });
       expect(body.system).toEqual([{ type: 'text', text: 'You write Forma-Pipe scripts.', cache_control: { type: 'ephemeral' } }]);
       expect(body.tools).toEqual(TOOLS);
       expect(mock.create).not.toHaveBeenCalled(); expect(mock.final).toHaveBeenCalledOnce();
@@ -168,6 +170,24 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       expect(JSON.stringify(sent()).match(/cache_control/g)).toHaveLength(3);
     });
 
+    it('OC-29 F: a call that asks for tool_choice none sends it on the count and on the message; every other call sends none', async () => {
+      await client.converse(converse({ toolChoice: 'none' }));
+      expect(sent()).toMatchObject({ tool_choice: { type: 'none' } });
+      expect(sent().tools).toHaveLength(converse().tools.length);
+      expect(mock.count.mock.calls[0]![0]).toMatchObject({ tool_choice: { type: 'none' } });
+      vi.clearAllMocks();
+      mock.count.mockResolvedValue({ input_tokens: 100 });
+      mock.final.mockResolvedValue(toolAnswer());
+      await client.converse(converse());
+      expect(sent()).not.toHaveProperty('tool_choice');
+      expect(mock.count.mock.calls[0]![0]).not.toHaveProperty('tool_choice');
+      // Any other value is refused before anything is sent.
+      vi.clearAllMocks();
+      const error = await client.converse(converse({ toolChoice: 'any' as unknown as 'none' })).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(AiRequestInvalidError);
+      nothingSent();
+    });
+
     it('assistant blocks go back as the very objects the caller holds: byte-equal, thinking signatures and unknown fields included', async () => {
       const before = JSON.stringify(ASSISTANT);
       const request = converse();
@@ -187,7 +207,7 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       Object.defineProperty(hidden, '__json_buf', { value: '{"language":"python"', enumerable: false });
       mock.final.mockResolvedValue(toolAnswer({ content: [{ type: 'thinking', thinking: '', signature: 'c2ln' }, { type: 'text', text: 'Building.' }, hidden] }));
       const answer = await client.converse(converse());
-      expect(answer).toMatchObject({ stopReason: 'tool_use', callId: 'call1', model: 'claude-opus-5-5', usage: { inputTokens: 10, outputTokens: 3, cacheReadTokens: 20, cacheWriteTokens: 30 } });
+      expect(answer).toMatchObject({ stopReason: 'tool_use', callId: 'call1', model: 'claude-opus-5-6', usage: { inputTokens: 10, outputTokens: 3, cacheReadTokens: 20, cacheWriteTokens: 30 } });
       expect(answer.content).toEqual([{ type: 'thinking', thinking: '', signature: 'c2ln' }, { type: 'text', text: 'Building.' }, { type: 'tool_use', id: 'toolu_03MnOpQr', name: 'build', input: { language: 'python', code: 'print(1)' } }]);
       expect(answer.content[2]).not.toBe(hidden);
       expect(Object.getOwnPropertyNames(answer.content[2])).toEqual(['type', 'id', 'name', 'input']);
@@ -199,7 +219,7 @@ describe('AiClient.converse (OC-17 part A1)', () => {
     it('end_turn without a tool use is success too; no JSON is parsed out of the text', async () => {
       mock.final.mockResolvedValue({ stop_reason: 'end_turn', usage: USAGE, content: [{ type: 'text', text: 'not json {' }] });
       await expect(client.converse(converse())).resolves.toMatchObject({ stopReason: 'end_turn', content: [{ type: 'text', text: 'not json {' }] });
-      expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'success', stopReason: 'end_turn', feature: 'capture-build', model: 'claude-opus-5-5', operationId: 'pm-run-1', vendorId: V1 });
+      expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'success', stopReason: 'end_turn', feature: 'capture-build', model: 'claude-opus-5-6', operationId: 'pm-run-1', vendorId: V1 });
       expect(record.mock.calls[0]![0]).not.toHaveProperty('userId');
       expect(record.mock.calls[0]![0]).not.toHaveProperty('estimatedCostMicroUsd');
     });
@@ -243,49 +263,78 @@ describe('AiClient.converse (OC-17 part A1)', () => {
     });
   });
 
+  describe('OC-31: the prefix check', () => {
+    const refusal = () => Object.assign(new mock.errors.BadRequestError(400), { message: '400 messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation. Remove the block, or ...' });
+
+    it('a refusal in the free count or in the message is AiPrefixMismatchError, with no cost and no reserve left', async () => {
+      mock.count.mockRejectedValueOnce(refusal());
+      expect(await client.converse(converse()).catch((e: unknown) => e)).toBeInstanceOf(AiPrefixMismatchError);
+      expect(mock.stream).not.toHaveBeenCalled(); expect(record).not.toHaveBeenCalled();
+      mock.final.mockRejectedValueOnce(refusal());
+      expect(await client.converse(converse()).catch((e: unknown) => e)).toMatchObject({ code: 'AI_PROVIDER_REQUEST', name: 'AiPrefixMismatchError' });
+      expect(record.mock.calls[0]![0]).not.toHaveProperty('estimatedCostMicroUsd');
+      expect(reserves()).toBe(0n);
+      mock.count.mockRejectedValueOnce(new mock.errors.BadRequestError(400));
+      expect(await client.converse(converse()).catch((e: unknown) => e)).not.toBeInstanceOf(AiPrefixMismatchError);
+    });
+
+    it('dropBoundThinking sends the setting and its beta header on the count and the message; without it neither is sent', async () => {
+      await client.converse(converse({ dropBoundThinking: true }));
+      for (const [body, options] of [mock.count.mock.calls[0]!, mock.stream.mock.calls[0]!]) {
+        expect(body).toMatchObject({ thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } } });
+        expect(options).toMatchObject({ headers: { 'anthropic-beta': 'thinking-binding-controls-2026-08-01' }, timeout: expect.any(Number) });
+      }
+      vi.clearAllMocks();
+      await client.converse(converse());
+      for (const [body, options] of [mock.count.mock.calls[0]!, mock.stream.mock.calls[0]!]) {
+        expect(body).not.toHaveProperty('thinking'); expect(options).not.toHaveProperty('headers');
+      }
+    });
+  });
+
   describe('the model', () => {
     it('is the feature\'s setting unless the call names one; both features run on the build setting', async () => {
       await client.converse(converse({ feature: 'capture-review' }));
-      expect(sent().model).toBe('claude-opus-5-5');
-      expect(record.mock.calls[0]![0]).toMatchObject({ feature: 'capture-review', model: 'claude-opus-5-5' });
+      expect(sent().model).toBe('claude-opus-5-6');
+      expect(record.mock.calls[0]![0]).toMatchObject({ feature: 'capture-review', model: 'claude-opus-5-6' });
     });
 
     it('owner 2026-12-13: a call may name Sonnet for the script agent and the reviewer; it is counted, reserved and booked as Sonnet', async () => {
-      expect([...AI_CONVERSE_MODELS]).toEqual(['claude-opus-5-5', 'claude-sonnet-5-5']);
+      expect([...AI_CONVERSE_MODELS]).toEqual(['claude-opus-5-6', 'claude-sonnet-5-6']);
       for (const feature of ['capture-build', 'capture-review'] as const) {
         vi.clearAllMocks();
         let duringCall = -1n;
         mock.final.mockImplementation(async () => { duringCall = reserves(); return toolAnswer(); });
-        await expect(client.converse(converse({ feature, model: 'claude-sonnet-5-5' }))).resolves.toMatchObject({ model: 'claude-sonnet-5-5' });
-        expect(mock.count.mock.calls[0]![0]).toMatchObject({ model: 'claude-sonnet-5-5' });
-        expect(sent().model).toBe('claude-sonnet-5-5');
+        await expect(client.converse(converse({ feature, model: 'claude-sonnet-5-6' }))).resolves.toMatchObject({ model: 'claude-sonnet-5-6' });
+        expect(mock.count.mock.calls[0]![0]).toMatchObject({ model: 'claude-sonnet-5-6' });
+        expect(sent().model).toBe('claude-sonnet-5-6');
         expect(duringCall).toBe(SONNET_WORST_AT_100);
-        expect(record.mock.calls[0]![0]).toMatchObject({ feature, model: 'claude-sonnet-5-5', outcome: 'success' });
+        expect(record.mock.calls[0]![0]).toMatchObject({ feature, model: 'claude-sonnet-5-6', outcome: 'success' });
       }
       // The ledger prices such a row at Sonnet's rates (official table re-read 2026-12-14: cache read 0.10 USD/M).
-      expect(aiCostMicroUsd('claude-sonnet-5-5', { inputTokens: 10, outputTokens: 3, cacheReadTokens: 20, cacheWriteTokens: 30 })).toBe(127n);
+      expect(aiCostMicroUsd('claude-sonnet-5-6', { inputTokens: 10, outputTokens: 3, cacheReadTokens: 20, cacheWriteTokens: 30 })).toBe(127n);
     });
 
     it('OC-20 (owner 2026-12-14): the reviewer may be named Opus at effort medium while Sonnet builds; it is sent, counted and booked as Opus', async () => {
-      aiCapture.buildModel = 'claude-sonnet-5-5';
-      await expect(client.converse(converse({ feature: 'capture-review', model: 'claude-opus-5-5', effort: 'medium' }))).resolves.toMatchObject({ model: 'claude-opus-5-5' });
-      expect(mock.count.mock.calls[0]![0]).toMatchObject({ model: 'claude-opus-5-5', output_config: { effort: 'medium' } });
-      expect(sent()).toMatchObject({ model: 'claude-opus-5-5', output_config: { effort: 'medium' } });
-      expect(record.mock.calls[0]![0]).toMatchObject({ feature: 'capture-review', model: 'claude-opus-5-5', outcome: 'success' });
-      aiCapture.buildModel = 'claude-opus-5-5';
+      aiCapture.buildModel = 'claude-sonnet-5-6';
+      await expect(client.converse(converse({ feature: 'capture-review', model: 'claude-opus-5-6', effort: 'medium' }))).resolves.toMatchObject({ model: 'claude-opus-5-6' });
+      expect(mock.count.mock.calls[0]![0]).toMatchObject({ model: 'claude-opus-5-6', output_config: { effort: 'medium' } });
+      expect(sent()).toMatchObject({ model: 'claude-opus-5-6', output_config: { effort: 'medium' } });
+      expect(record.mock.calls[0]![0]).toMatchObject({ feature: 'capture-review', model: 'claude-opus-5-6', outcome: 'success' });
+      aiCapture.buildModel = 'claude-opus-5-6';
     });
 
     it('Sonnet stays out of every other path: the build SETTING cannot be Sonnet, here or in generate; Haiku and unknown names cannot be named', async () => {
-      aiCapture.buildModel = 'claude-sonnet-5-5';
+      aiCapture.buildModel = 'claude-sonnet-5-6';
       // Even a setting of Sonnet is taken by converse only because the feature is approved for it; `generate` still refuses it.
-      await expect(client.converse(converse())).resolves.toMatchObject({ model: 'claude-sonnet-5-5' });
+      await expect(client.converse(converse())).resolves.toMatchObject({ model: 'claude-sonnet-5-6' });
       vi.clearAllMocks();
       await expect(client.generate({
         feature: 'capture-build', vendorId: V1, operationId: 'op-1', systemPrefix: 's', messages: [{ role: 'user', content: [text('x')] }], effort: 'high', maxTokens: 1000,
         timeoutMs: 100_000, leaseScope: 'build', parse: (value) => value,
       })).rejects.toMatchObject({ code: 'AI_MODEL_UNPRICED' });
       nothingSent();
-      aiCapture.buildModel = 'claude-opus-5-5';
+      aiCapture.buildModel = 'claude-opus-5-6';
       for (const model of ['claude-haiku-5-5', 'claude-opus-5', 'claude-sonnet-5', '', 42]) {
         await expect(client.converse(converse({ model: model as never }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
       }
@@ -310,14 +359,15 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       ['no deadline', { timeoutMs: undefined }],
       ['a deadline past the build lease less 5 s', { timeoutMs: 395_001 }],
       ['effort above high', { effort: 'xhigh' }],
-      ['more than 16 000 output tokens', { maxTokens: AI_CONVERSE_LIMITS.maxTokens + 1 }],
+      ['more than 20 000 output tokens', { maxTokens: AI_CONVERSE_LIMITS.maxTokens + 1 }],
       ['no tools', { tools: [] }],
       ['six tools', { tools: [...TOOLS, { ...TOOLS[0]!, name: 'extra' }, { ...TOOLS[0]!, name: 'more' }] }],
       ['a tool name outside ^[a-z_]{1,32}$', { tools: [{ ...TOOLS[0]!, name: 'Zoom-1' }] }],
       ['two tools of one name', { tools: [TOOLS[0]!, TOOLS[0]!] }],
       ['a tool schema that is not an object schema', { tools: [{ ...TOOLS[0]!, input_schema: { type: 'string' } }] }],
       ['a tool with an unknown key', { tools: [{ ...TOOLS[0]!, strict: true }] }],
-      ['tool definitions over 8 KB', { tools: [{ ...TOOLS[0]!, description: 'd'.repeat(3900) }, { ...TOOLS[1]!, description: 'd'.repeat(3900) }, { ...TOOLS[2]!, description: 'd'.repeat(500) }] }],
+      // OC-27 sc-4a: the limit is 12 288 bytes (8 192 before); OC-27 D (sc-4e): 13 312.
+      ['tool definitions over 13 KB', { tools: [{ ...TOOLS[0]!, description: 'd'.repeat(4300) }, { ...TOOLS[1]!, description: 'd'.repeat(4300) }, { ...TOOLS[2]!, description: 'd'.repeat(4300) }, { ...TOOLS[3]!, description: 'd'.repeat(500) }] }],
       ['no messages', { messages: [] }],
       ['a conversation that starts with the assistant', { messages: [{ role: 'assistant', content: ASSISTANT }, { role: 'user', content: [text('x')] }] }],
       ['a conversation that ends with the assistant (prefill)', { messages: [{ role: 'user', content: [text('x')] }, { role: 'assistant', content: ASSISTANT }] }],
@@ -506,18 +556,43 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       mock.count.mockResolvedValue({ input_tokens: AI_CONVERSE_LIMITS.maxPromptTokens });
       let atStream = -1n;
       mock.final.mockImplementation(async () => { atStream = reserves(); return toolAnswer(); });
-      await expect(client.converse(converse())).resolves.toBeDefined();
+      await expect(client.converse(converse({ maxTokens: AI_CONVERSE_LIMITS.maxTokens }))).resolves.toBeDefined();
       // The largest reserve a converse call can hold is the DETAILED round's reserve under the product cap (spec §4, §5.2).
       expect(atStream).toBe(PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD);
     });
 
-    it('0.82 USD: the worst case of one converse call on Opus, from the client\'s own limits and the price table', () => {
-      const worst = aiCostMicroUsd('claude-opus-5-5', { inputTokens: 0, outputTokens: AI_CONVERSE_LIMITS.maxTokens, cacheReadTokens: 0, cacheWriteTokens: AI_CONVERSE_LIMITS.maxPromptTokens });
-      expect(worst).toBe(820_000n);
+    it('OC-29 A1: a call may give its own prompt limit up to the ceiling (200 000): counted against it, reserved at the counted prompt; above the ceiling the request is refused', async () => {
+      const own = AI_CONVERSE_LIMITS.maxPromptTokensCeiling;
+      mock.count.mockResolvedValue({ input_tokens: own + 1 });
+      await expect(client.converse(converse({ maxPromptTokens: own }))).rejects.toMatchObject({ code: 'AI_INPUT_TOO_LARGE' });
+      expect(mock.stream).not.toHaveBeenCalled(); expect(record).not.toHaveBeenCalled(); expect(reserves()).toBe(0n);
+      // Over the default 100 000 but within the call's own limit: sent, and reserved at the counted prompt.
+      mock.count.mockResolvedValue({ input_tokens: own });
+      let atStream = -1n;
+      mock.final.mockImplementation(async () => { atStream = reserves(); return toolAnswer(); });
+      await expect(client.converse(converse({ maxPromptTokens: own, maxTokens: AI_CONVERSE_LIMITS.maxTokens }))).resolves.toBeDefined();
+      const worst = aiCostMicroUsd('claude-opus-5-6', { inputTokens: 0, outputTokens: AI_CONVERSE_LIMITS.maxTokens, cacheReadTokens: 0, cacheWriteTokens: own });
+      expect(worst).toBe(1_400_000n);
+      expect(atStream).toBe(worst);
+      // Without its own limit the same prompt is refused, as before.
+      await expect(client.converse(converse())).rejects.toMatchObject({ code: 'AI_INPUT_TOO_LARGE' });
+      for (const bad of [own + 1, 0, 1.5]) {
+        const error = await client.converse(converse({ maxPromptTokens: bad })).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(AiRequestInvalidError);
+        expect((error as AiRequestInvalidError).reason).toMatch(/^maxPromptTokens:/);
+      }
+    });
+
+    it('0.90 USD (OC-27 D1; 0.82 before): the worst case of one converse call on Opus, from the client\'s own limits and the price table', () => {
+      const worst = aiCostMicroUsd('claude-opus-5-6', { inputTokens: 0, outputTokens: AI_CONVERSE_LIMITS.maxTokens, cacheReadTokens: 0, cacheWriteTokens: AI_CONVERSE_LIMITS.maxPromptTokens });
+      expect(worst).toBe(900_000n);
       expect(PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD).toBe(worst);
       // `generate`'s own caps are not converse's: a build call there may still ask for 32 000 tokens.
       expect(AI_TOKEN_CAPS['capture-build']).toBe(32_000);
-      expect(AI_CONVERSE_LIMITS.maxTokens).toBe(16_000);
+      expect(AI_CONVERSE_LIMITS.maxTokens).toBe(20_000);
+      // Every tier row asks at most today's 16 000; only OC-27 D1's COMPLEX long call asks the cap (its 0.08 USD more).
+      for (const tier of [...Object.values(AGENT_TIERS), AGENT_ESCALATED_TIER]) expect(tier.maxTokens).toBeLessThanOrEqual(16_000);
+      expect(AGENT_COMPLEX_LONG_CALL.maxTokens).toBe(AI_CONVERSE_LIMITS.maxTokens);
     });
   });
 
@@ -542,18 +617,18 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       expect(signal.aborted).toBe(true);
       await expect(outcome).resolves.toBe('AI_ABORTED');
       expect(record).toHaveBeenCalledOnce();
-      expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'aborted', usage: null, stopReason: null, estimatedCostMicroUsd: OPUS_WORST_AT_100, model: 'claude-opus-5-5', feature: 'capture-build' });
+      expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'aborted', usage: null, stopReason: null, estimatedCostMicroUsd: OPUS_WORST_AT_100, model: 'claude-opus-5-6', feature: 'capture-build' });
       expect(reserves()).toBe(0n); expect(lease.release).toHaveBeenCalledOnce();
     });
 
     it('an abort on Sonnet is booked at Sonnet\'s worst case', async () => {
       const ready = waitForStream();
       const controller = new AbortController();
-      const outcome = settle(client.converse(converse({ signal: controller.signal, model: 'claude-sonnet-5-5' })));
+      const outcome = settle(client.converse(converse({ signal: controller.signal, model: 'claude-sonnet-5-6' })));
       await ready;
       controller.abort();
       await expect(outcome).resolves.toBe('AI_ABORTED');
-      expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'aborted', estimatedCostMicroUsd: SONNET_WORST_AT_100, model: 'claude-sonnet-5-5' });
+      expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'aborted', estimatedCostMicroUsd: SONNET_WORST_AT_100, model: 'claude-sonnet-5-6' });
     });
 
     it('a stalled stream that ignores its signal is cut off at the deadline plus the grace and booked at the worst case', async () => {
@@ -626,6 +701,39 @@ describe('AiClient.converse (OC-17 part A1)', () => {
     });
     const firstOpening = (): StoredMessage => ({ role: 'user', content: [...overviews(), { type: 'text', text: agentOpeningText(product, { hint, colours: colourDemandsText(colours) }) }] });
 
+    it('OC-29 E (lean): the build phase\'s seed at the largest photo set (12 photos, 12 zooms) is sent as the loop makes it, and so is its next turn', async () => {
+      const twelve = Array.from({ length: EVIDENCE_MAX_FRAMES }, () => ({ width: 1536, height: 2048 }));
+      const opening: StoredUserBlock[] = [...twelve.flatMap((_size, i): StoredUserBlock[] => [{ type: 'text', text: `Photo ${i}:` }, { type: 'image', ref: { kind: 'photo', i }, ...(i === 11 ? { fixed: true as const } : {}) }]),
+        { type: 'text', text: agentOpeningText(product, { hint, colours: colourDemandsText(colours) }) }];
+      const zooms = Array.from({ length: AGENT_LEAN_SEED_ZOOMS }, (_v, i) => ({ ref: { kind: 'zoom' as const, photo: i, x0: 0, y0: 0, x1: 400, y1: 400, sha: 'ab'.repeat(32) }, text: 'x'.repeat(300), part: `part ${i}` }));
+      const seed = buildPhaseSeed(opening, seedZooms(zooms), 'T'.repeat(6000))!;
+      const tier = buildPhaseTier(effectiveTier({ tier: 'COMPLEX', longCalls: true }, { oneReview: true })!);
+      const resolved = await resolve([{ role: 'user', content: seed }]);
+      await expect(client.converse(request(tier, false, resolved.messages, tier.checks))).resolves.toMatchObject({ stopReason: 'tool_use' });
+      expect(sent()).toMatchObject({ model: 'claude-sonnet-5-6', max_tokens: 20_000 });
+      expect(resolved.images).toBe(24);
+      // The next turn: the build's result, at the conversation's one effort (no per-message change, no beta, no system message).
+      const answer: StoredMessage = { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_01Build', name: 'build', input: { language: 'python', code: 'print(1)' } }] };
+      const turn: StoredMessage = { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_01Build', content: [{ type: 'text', text: 'forma OK.' }, { type: 'image', ref: { kind: 'preview', build: 1, wait: 'abc', tries: 1, view: 'front' } }] }] };
+      const next = await resolveMessages([{ role: 'user', content: seed }, answer, turn], async (ref) => (ref.kind === 'preview' ? png() : jpeg()));
+      vi.clearAllMocks();
+      mock.count.mockResolvedValue({ input_tokens: 100 });
+      mock.final.mockResolvedValue(toolAnswer());
+      await expect(client.converse(request(tier, false, next.messages, tier.checks))).resolves.toMatchObject({ stopReason: 'tool_use' });
+      expect(sent()).not.toHaveProperty('betas');
+      expect(sent().messages.map((message) => message.role)).toEqual(['user', 'assistant', 'user']);
+    });
+
+    it('OC-27 D1: a COMPLEX round with long calls is sent as it is (20 000 tokens, 300 s under the 400 s build lease): never AI_REQUEST_INVALID', async () => {
+      const tier = effectiveTier({ tier: 'COMPLEX', longCalls: true })!;
+      expect(tier).toMatchObject({ maxTokens: 20_000, timeoutMs: 300_000 });
+      const opening = await resolve([firstOpening()]);
+      await expect(client.converse(request(tier, false, opening.messages, tier.checks))).resolves.toMatchObject({ stopReason: 'tool_use' });
+      expect(sent()).toMatchObject({ model: 'claude-opus-5-6', max_tokens: 20_000 });
+      const reviewer = reviewerTierOf(tier);
+      await expect(client.converse({ ...request(reviewer, false, opening.messages, tier.checks), feature: 'capture-review' })).resolves.toBeDefined();
+    });
+
     it.each<AgentTierName>(['MODERATE', 'COMPLEX'])('a first round of %s: the opening, then the call after a measure and a build, are sent with the five tools', async (name) => {
       const tier = effectiveTier({ tier: name })!;
       const tools = agentTools(tier.checks, false, true, true);
@@ -646,6 +754,38 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       vi.clearAllMocks();
       await client.converse(request(tier, false, (await resolve(stored)).messages, tier.checks));
       expect(mock.stream).toHaveBeenCalledOnce();
+    });
+
+    it('OC-27 sc-4a: the tools with finish\'s colour regions (over the old 8 192 bytes) are sent; one byte over the cap (13 312 since sc-4e) is refused before sending', async () => {
+      const tier = effectiveTier({ tier: 'COMPLEX' })!;
+      const opening = await resolve([firstOpening()]);
+      for (const revision of [false, true]) {
+        const tools = agentTools(tier.checks, revision, true, true, true);
+        expect(tools.find((tool) => tool.name === 'finish')!.input_schema.properties).toHaveProperty('colour_regions');
+        expect(Buffer.byteLength(JSON.stringify(tools), 'utf8')).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
+        vi.clearAllMocks();
+        await client.converse({ ...request(tier, revision, opening.messages, tier.checks), tools });
+        expect(sent()).toMatchObject({ tools });
+      }
+      expect(Buffer.byteLength(JSON.stringify(agentTools(tier.checks, false, true, true, true)), 'utf8')).toBeGreaterThan(8192);
+      expect(AI_CONVERSE_LIMITS.maxToolsJsonBytes).toBe(13_312);
+      // Padded to exactly the limit it is sent; one byte more is refused (the size rule: tools:custom) and nothing is sent.
+      const base = agentTools(tier.checks, false, true, true, true);
+      const pad = (extra: number) => {
+        const tools = structuredClone(base);
+        const zoom = tools[0]!;
+        const over = AI_CONVERSE_LIMITS.maxToolsJsonBytes - Buffer.byteLength(JSON.stringify(tools), 'utf8') + extra;
+        zoom.input_schema = { ...zoom.input_schema, padding: 'x'.repeat(over - Buffer.byteLength(JSON.stringify({ padding: '' }), 'utf8') + 1) };
+        return tools;
+      };
+      expect(Buffer.byteLength(JSON.stringify(pad(0)), 'utf8')).toBe(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
+      vi.clearAllMocks();
+      await expect(client.converse({ ...request(tier, false, opening.messages, tier.checks), tools: pad(0) })).resolves.toBeDefined();
+      vi.clearAllMocks();
+      const error = await client.converse({ ...request(tier, false, opening.messages, tier.checks), tools: pad(1) }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(AiRequestInvalidError);
+      expect((error as AiRequestInvalidError).reason).toBe('tools:custom');
+      expect(mock.stream).not.toHaveBeenCalled();
     });
 
     it.each<AgentTierName>(['MODERATE', 'COMPLEX'])('a revision round of %s (no measure: four tools) is sent, and its reviewer (the reviewer tier) too', async (name) => {

@@ -412,6 +412,30 @@ describe('inquiry messaging', () => {
     expect((await t.http().get(`/api/v1/inquiries/${id}`).set(bearer(token)).expect(200)).body.thread.vendorAvailable).toBe(true);
   });
 
+  it('TF-11: the customer blocks the store; nobody can write until unblocked; only the customer can toggle', async () => {
+    const opened = await t.http().post('/api/v1/inquiries').set(bearer(user.accessToken)).send({ vendorId: otherVendorId, body: 'Block test' }).expect(201);
+    const id = opened.body.thread.id as string;
+    expect(opened.body.thread.blockedByUser).toBe(false);
+    // Only the thread's own customer: the store, another customer and an admin get 403 (role) or 404 (not theirs).
+    await t.http().post(`/api/v1/inquiries/${id}/block`).set(bearer(otherVendorToken)).expect(403);
+    const stranger = await registerUser(t);
+    expect((await t.http().post(`/api/v1/inquiries/${id}/block`).set(bearer(stranger.accessToken)).expect(404)).body.code).toBe('NOT_FOUND');
+    expect((await t.http().post(`/api/v1/inquiries/${id}/block`).set(bearer(user.accessToken)).expect(200)).body).toEqual({ blocked: true });
+    expect((await t.http().post(`/api/v1/inquiries/${id}/block`).set(bearer(user.accessToken)).expect(200)).body).toEqual({ blocked: true });
+    const beforeMail = t.mail.sent.length;
+    expect((await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(otherVendorToken)).send({ body: 'Store' }).expect(403)).body.code).toBe('THREAD_BLOCKED');
+    expect((await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(user.accessToken)).send({ body: 'Customer' }).expect(403)).body.code).toBe('THREAD_BLOCKED');
+    expect(t.mail.sent).toHaveLength(beforeMail);
+    expect((await t.http().get(`/api/v1/inquiries/${id}`).set(bearer(user.accessToken)).expect(200)).body.thread.blockedByUser).toBe(true);
+    expect((await t.http().get('/api/v1/inquiries').set(bearer(user.accessToken)).expect(200)).body).toContainEqual(expect.objectContaining({ id, blockedByUser: true }));
+    expect((await t.http().get(`/api/v1/inquiries/${id}`).set(bearer(otherVendorToken)).expect(200)).body.thread.blockedByUser).toBe(true);
+    // The report path stays open for both sides while blocked.
+    await t.http().post(`/api/v1/inquiries/${id}/report`).set(bearer(user.accessToken)).send({ reason: 'ABUSIVE' }).expect(201);
+    expect((await t.http().post(`/api/v1/inquiries/${id}/unblock`).set(bearer(user.accessToken)).expect(200)).body).toEqual({ blocked: false });
+    await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(otherVendorToken)).send({ body: 'Store again' }).expect(201);
+    await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(user.accessToken)).send({ body: 'Customer again' }).expect(201);
+  });
+
   it('vendor unread and read receipts include only customer messages, never a teammate reply', async () => {
     const staff = await registerUser(t);
     const member = await t.prisma.user.update({ where: { email: staff.email }, data: { role: 'VENDOR_USER' } });

@@ -5,6 +5,7 @@ import { lightBudget, resolveFixtureLights, type FixtureDims } from '../lighting
 import { wallsOf } from '../polygon';
 import { footprintOf, productKind, validateScene, type ProductDims } from '../validation';
 import { layoutUnreachableOpenings } from './solve';
+import { POPULATION_SETS } from './graph/registry';
 
 /*
  * AI-29 step 5: accent items that belong to no seating group (flag AI_SEATING_GROUPS only; the API calls this after the solve).
@@ -37,7 +38,8 @@ export const FRONT_DEPTH = 0.5;
 export const FRONT_SIDE = 0.1;
 const WALL_TOUCH = 0.03;
 
-const SEAT_SLUGS: ReadonlySet<string> = new Set(['kanepe', 'moduler-kanepe', 'koltuk', 'berjer']);
+const SEAT_SLUGS: ReadonlySet<string> = POPULATION_SETS.livingSeat4; // AI-33 B2: role registry population (parity in graph/roles.parity.test.ts)
+// B2 kept (not a registry population): exported single slugs; no population for floor lamps, and lightingClass 'spot' also holds ray-spot.
 export const FLOOR_LAMP_SLUG = 'lambader';
 export const SPOT_SLUG = 'spot';
 

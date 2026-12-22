@@ -20,12 +20,13 @@
  *    runner holds it (224 s of CPU either way); the runner's two cores are not faster. The old fixed 180 s would not
  *    do. 480 s is the starting value, chosen to be enough rather than tight; the runner allows at most 600.
  *  - arguments: six (mode, size, samples, width, depth, height) of the runner's eight; OC-22: seven for a DETAILED version
- *    (its look's fixed token).
+ *    (its look's fixed token); OC-27: eight when PHOTO_MODEL_DETAILED_TOP_LIGHT adds the top light's fixed token.
  */
 import { readFile } from 'node:fs/promises';
 import { VIEW_NAMES, type ViewName } from '@keyif/photo-model';
 import type { BlueprintSize } from '@keyif/scene-engine/blueprint';
 import { BlenderInfrastructureError } from './blender-runner/runner-link.js';
+import { config } from './config.js';
 import { blenderWorkspace, ConversionError, plumbingFailure, type BlenderJobLimits, type BlenderOutput } from './convert.js';
 
 export const PHOTO_MODEL_RENDER = {
@@ -44,6 +45,23 @@ export const PHOTO_MODEL_RENDER = {
  */
 export type PhotoModelRenderEngine = 'FAST' | 'DETAILED';
 export const PHOTO_MODEL_DETAILED_LOOK = 'look=detailed';
+/** OC-27 §5.0b: the fixed token of the DETAILED look's top light (`render.py`'s `light=top`), sent only with the look. */
+export const PHOTO_MODEL_DETAILED_TOP_LIGHT = 'light=top';
+/**
+ * OC-30 step 3: the candidate light balances of the DETAILED look (`render.py` `DETAILED_BALANCES`), for the owner's choice on
+ * a sample sheet. The offline harness asks for one; the render job only what `PHOTO_MODEL_F4_LIGHT` says.
+ */
+export const PHOTO_MODEL_LIGHT_CANDIDATES = ['today', 'mild', 'strong', 'balanced'] as const;
+export type PhotoModelLightCandidate = `${(typeof PHOTO_MODEL_LIGHT_CANDIDATES)[number]}${'' | '+room'}`;
+/**
+ * The light of a DETAILED version finished with `f4`: THE OWNER'S CHOICE IS THIS ONE LINE (for example `'balanced'`). Null: today's look, with
+ * the arguments of every other version. No other finish reads it.
+ */
+// Owner, 2026-12-22: liked `mild` and `balanced`; `balanced` keeps the material's colour best (OC-30 step 3).
+export const PHOTO_MODEL_F4_LIGHT: PhotoModelLightCandidate | null = 'balanced';
+/** The light a version is rendered with: its engine and `build_report.finish.version`, both as stored. Anything but DETAILED with `f4`: none. */
+export const photoModelLightOf = (engine: unknown, finish: unknown, f4Light: PhotoModelLightCandidate | null = PHOTO_MODEL_F4_LIGHT): PhotoModelLightCandidate | undefined =>
+  (engine === 'DETAILED' && finish === 'f4' ? f4Light ?? undefined : undefined);
 
 /** The outputs of a render job, in the order of `VIEW_NAMES`; the first is the one Blender is given as its destination. */
 export const PHOTO_MODEL_RENDER_OUTPUTS: BlenderOutput[] = VIEW_NAMES.map((view) => `${view}.png` as const);
@@ -55,14 +73,19 @@ const finitePositive = (value: number) => Number.isFinite(value) && value > 0;
  * `blenderWorkspace` throws: `ConversionError` `BLENDER_UNAVAILABLE` when Blender is off, `BlenderInfrastructureError`
  * for plumbing, a plain error for Blender's own verdict (a failed script, the time limit, an output that is missing,
  * too large or not 768 x 768). `photoModelRenderFailure` turns those into the job's failure code.
+ * `light` (OC-30 step 3: the harness, or `photoModelLightOf`) asks for a candidate balance of a DETAILED version in place of the top light.
  */
-export async function renderPhotoModelViews(glb: Buffer, size: BlueprintSize, signal?: AbortSignal, engine: PhotoModelRenderEngine = 'FAST'): Promise<Record<ViewName, Buffer>> {
+export async function renderPhotoModelViews(glb: Buffer, size: BlueprintSize, signal?: AbortSignal, engine: PhotoModelRenderEngine = 'FAST', light?: PhotoModelLightCandidate): Promise<Record<ViewName, Buffer>> {
   if (![size.width, size.depth, size.height].every(finitePositive)) throw new Error('A photo-model render needs a positive declared size');
   const python = await readFile(new URL('./photo-model/render.py', import.meta.url), 'utf8');
   // Numbers only: nothing a vendor or a model wrote reaches Blender's command line. OC-22: a DETAILED version adds the
   // fixed token of its look (seven of the runner's eight arguments); a FAST one sends exactly the six it always did.
+  // OC-27: with PHOTO_MODEL_DETAILED_TOP_LIGHT on, a DETAILED version also sends the top light's fixed token (eight).
+  if (light !== undefined && engine !== 'DETAILED') throw new Error('A light candidate is for a DETAILED render only');
+  const lightToken = light !== undefined ? [`light=${light}`] : config.PHOTO_MODEL_DETAILED_TOP_LIGHT === 'on' ? [PHOTO_MODEL_DETAILED_TOP_LIGHT] : [];
+  const detailed = engine === 'DETAILED' ? [PHOTO_MODEL_DETAILED_LOOK, ...lightToken] : [];
   const args = ['views', String(PHOTO_MODEL_RENDER.sizePx), String(PHOTO_MODEL_RENDER.samples), String(size.width), String(size.depth), String(size.height),
-    ...(engine === 'DETAILED' ? [PHOTO_MODEL_DETAILED_LOOK] : [])];
+    ...detailed];
   const outputs = await blenderWorkspace(glb, 'glb', python, PHOTO_MODEL_RENDER_OUTPUTS, args, signal, {
     pngSize: PHOTO_MODEL_RENDER.sizePx,
     timeoutSeconds: PHOTO_MODEL_RENDER.timeoutSeconds,
