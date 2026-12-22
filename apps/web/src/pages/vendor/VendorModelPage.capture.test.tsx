@@ -39,6 +39,7 @@ vi.mock('../../vendor/products.api', () => ({
 vi.mock('../../vendor/model.api', () => ({ useSetAssetRecess: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null, isSuccess: false }) }));
 // OC-10a part 11: the link asks the API whether the photo model is open; it has its own tests.
 vi.mock('./photoModel/PhotoModelLink', () => ({ PhotoModelLink: () => null }));
+vi.mock('./photoModel/VendorModelStatus', () => ({ VendorModelLine: () => null }));
 vi.mock('../../api/client', () => ({ isApiError: (error: unknown) => !!error && typeof error === 'object' && 'code' in error }));
 vi.mock('react-router', async (original) => ({ ...(await original<typeof ReactRouter>()), useParams: () => ({ id: 'p' }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

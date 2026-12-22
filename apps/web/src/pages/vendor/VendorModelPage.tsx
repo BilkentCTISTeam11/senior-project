@@ -30,6 +30,7 @@ import { CaptureAdviceList } from '../../components/capture/CaptureAdviceList';
 import { closedSideOf } from '../../components/capture/closedSide';
 import { AiAdviceCard } from './model/AiAdviceCard';
 import { PhotoModelLink } from './photoModel/PhotoModelLink';
+import { VendorModelLine } from './photoModel/VendorModelStatus';
 import { RepairRendersSection } from './model/RepairRendersSection';
 
 const ModelCanvas = lazy(() => import('../../components/catalog/ModelCanvas'));
@@ -223,6 +224,7 @@ export function VendorModelPage() {
           }}
         />
       </div>
+      {(product.data.kind ?? 'OBJECT') === 'OBJECT' && <VendorModelLine productId={product.data.id} />}
       {fileError && <Alert tone="danger">{fileError}</Alert>}
       {makeCurrent.isError && <Alert tone="danger">{toErrorText(t, makeCurrent.error)}</Alert>}
 

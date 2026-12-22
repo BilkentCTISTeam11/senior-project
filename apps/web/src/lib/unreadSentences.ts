@@ -99,6 +99,13 @@ export const VENDOR_CREDIT_SENTENCES_RELEASED: boolean = true;
  */
 export const PHOTO_MODEL_LATER_SENTENCES_RELEASED: boolean = true;
 
+/**
+ * OC-37 (docs/tasks/capture/OC-37-vendor-model-journey.md §10), where a vendor's model from photos stands, outside its own page:
+ * every key under `vendorPhotoModel.journey`. Not yet read by the owner. While this is false the product list has no chip and
+ * the product's pages no state line, and nothing is asked of the server.
+ */
+export const VENDOR_MODEL_JOURNEY_SENTENCES_RELEASED: boolean = false;
+
 /** The re-check's own refusal codes, whose sentences waited for the owner's reading (released 2026-11-16, plan rule 31). */
 export const RECHECK_REFUSAL_CODES: readonly string[] = ['ASSET_RECHECK_BUSY', 'ASSET_RECHECK_FILE_GONE', 'ASSET_RECHECK_NOT_ALLOWED', 'QUEUE_UNAVAILABLE'];
 

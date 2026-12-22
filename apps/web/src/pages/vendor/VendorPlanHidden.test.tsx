@@ -22,6 +22,7 @@ const entitlements = () => ({
   planHidden: mocks.planHidden,
   activeListings: { used: 0, limit: 200 },
 });
+vi.mock('../../vendor/vendorModels.api', () => ({ useVendorModelStatuses: () => ({ data: undefined }) }));
 vi.mock('../../vendor/access', () => ({
   useVendorAccess: () => ({
     isOwner: true,

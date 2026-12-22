@@ -7,7 +7,7 @@ Branch `feature/oc37-vendor-model-journey` from 212b7e38e, 2026-12-22. Nothing h
 - [x] A spec, architect review (12 findings, 5 blockers; all taken)
 - [x] B list endpoint, "Modellerim" on the phone
 - [x] C model screen on the phone
-- [ ] D web panel
+- [x] D web panel
 - [ ] E e-mail
 - [ ] F capture overlay
 - [ ] G small fixes
@@ -86,7 +86,7 @@ The guided screen's result card opens this screen instead of the web page.
 ## 5. D: web panel
 
 Product list (30 a page): a chip beside the 3D chip, from one `productIds` request per page, for the live states and for a FAILED run
-newer than the product's asset. Product edit and 3D page: a line with the state, elapsed time and the link. `PhotoModelLink` keeps
+of a product without a 3D file (the list knows no asset date). Product edit and 3D page: a line with the state, elapsed time and the link. `PhotoModelLink` keeps
 its rule (nothing shown when the feature is closed). The photo-model page scrolls to `go`.
 
 ## 6. E: telling the vendor

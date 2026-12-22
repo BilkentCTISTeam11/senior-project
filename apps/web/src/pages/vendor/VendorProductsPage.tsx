@@ -26,6 +26,9 @@ import {
   useDeleteProduct,
   useVendorProducts,
 } from '../../vendor/products.api';
+import { VENDOR_MODEL_JOURNEY_SENTENCES_RELEASED } from '../../lib/unreadSentences';
+import { useVendorModelStatuses, type VendorModelStatus } from '../../vendor/vendorModels.api';
+import { VendorModelChip } from './photoModel/VendorModelStatus';
 
 type StatusFilter = ProductStatus | 'ALL';
 const STATUSES: StatusFilter[] = ['ALL', 'DRAFT', 'ACTIVE', 'INACTIVE'];
@@ -90,6 +93,8 @@ export function VendorProductsPage() {
   };
 
   const data = products.data;
+  // OC-37: the models from photos of the products on this page, in one request; nothing for a store that is not approved.
+  const models = useVendorModelStatuses(data?.items.map((product) => product.id) ?? [], VENDOR_MODEL_JOURNEY_SENTENCES_RELEASED && canPublish);
   const limit = data?.entitlements.activeListings.limit ?? null;
   const catalogueEmpty = data !== undefined && data.counts.all === 0;
   const compact = new Intl.NumberFormat(i18n.language, {
@@ -222,6 +227,7 @@ export function VendorProductsPage() {
             <ProductRow
               key={product.id}
               product={product}
+              model={models.data?.get(product.id)}
               views={compact.format(product.viewCount)}
               busy={activate.isPending || deactivate.isPending || remove.isPending}
               canWrite={canWrite}
@@ -305,6 +311,7 @@ export function VendorProductsPage() {
 
 function ProductRow({
   product,
+  model,
   views,
   busy,
   canWrite,
@@ -313,6 +320,7 @@ function ProductRow({
   onDelete,
 }: {
   product: VendorProductListItem;
+  model: VendorModelStatus | undefined;
   views: string;
   busy: boolean;
   canWrite: boolean;
@@ -369,6 +377,7 @@ function ProductRow({
             </span>
           )}
           <AssetChip product={product} />
+          <VendorModelChip item={model} hasAsset={product.asset !== null} />
           <div className="flex gap-1">
             <Link
               to={`/vendor/products/${product.id}`}

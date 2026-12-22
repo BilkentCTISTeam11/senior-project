@@ -11062,6 +11062,29 @@
     }
   },
   "vendorPhotoModel": {
+    "journey": {
+      "open": "Open the model",
+      "minutes": "Running for {{n}} min.",
+      "hours": "Running for more than {{n}} h.",
+      "chip": {
+        "WORKING": "Model being made",
+        "PAUSED": "Model on hold",
+        "QUESTION": "Model waits for your answer",
+        "READY": "Look at the model",
+        "IN_REVIEW": "Model in review",
+        "FAILED": "Model could not be made"
+      },
+      "line": {
+        "WORKING": "Your model from photos is being made.",
+        "PAUSED": "Your model from photos is on hold; it goes on by itself.",
+        "QUESTION": "Your model from photos waits for your answer.",
+        "READY": "Your model from photos is ready for you to look at.",
+        "IN_REVIEW": "Our team is reviewing your model from photos.",
+        "APPROVED": "Your model from photos is approved.",
+        "FAILED": "Your model from photos could not be made.",
+        "ENDED": "The work on your model from photos has ended."
+      }
+    },
     "link": "Model from photos",
     "title": "Model from photos",
     "subtitle": "Upload photos of your product and we build its model from them.",
