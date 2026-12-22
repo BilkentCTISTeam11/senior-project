@@ -11619,7 +11619,7 @@
       },
       "version": "{{n}}. sürüm",
       "showNamed": "{{n}}. sürümü göster",
-      "shown": "Gösteriliyor",
+      "shown": "Şu an bu sürüm açık",
       "compareNamed": "{{n}}. sürümü öncekiyle karşılaştır",
       "closeCompare": "Karşılaştırmayı kapat",
       "resend": "Yeniden gönder",

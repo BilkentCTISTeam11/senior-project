@@ -39,9 +39,9 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); cl
 
 const item = (state: string, patch: object = {}) => ({ productId: 'p1', state, roundStartedAt: null, ...patch }) as never;
 
-it('is held until the owner has read its sentences, and asks the server nothing', async () => {
-  expect(VENDOR_MODEL_JOURNEY_SENTENCES_RELEASED).toBe(false);
-  await mount(<VendorModelLine productId="p1" />);
+it('is released (owner, 2026-12-22); switched off it shows nothing and asks the server nothing', async () => {
+  expect(VENDOR_MODEL_JOURNEY_SENTENCES_RELEASED).toBe(true);
+  await mount(<VendorModelLine productId="p1" enabled={false} />);
   expect(host.textContent).toBe('');
   expect(mocks.api).not.toHaveBeenCalled();
 });

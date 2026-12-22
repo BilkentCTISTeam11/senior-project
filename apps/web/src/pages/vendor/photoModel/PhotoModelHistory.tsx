@@ -192,7 +192,7 @@ export function PhotoModelHistory({
     return (
       <>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" className="min-h-11" aria-pressed={shown} disabled={shown} onClick={() => onShow(version.id)}>
+          <Button variant="secondary" className="min-h-11" aria-pressed={shown} onClick={() => onShow(version.id)}>
             {shown ? text('history.shown') : text('history.showNamed', { n: version.n })}
           </Button>
           {parent && (

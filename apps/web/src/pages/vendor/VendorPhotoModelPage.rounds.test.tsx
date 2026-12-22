@@ -730,9 +730,16 @@ describe('part 13: the history', () => {
     await type(round()!.querySelector('textarea'), 'Go back.');
     await click(buttonIn(q('[data-testid="compare-render"]'), 'Model image: Centre'));
     await click(buttonIn(round(), EN.round.addPoint));
+    // OC-39: the version stands above the history, so choosing one there brings it into view.
+    const into = vi.fn(), before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = into;
     await click(buttonIn(q('[data-history-entry="FIRST"]'), 'Show version 1'));
     expect(q('[data-testid="photo-model-version"]')!.getAttribute('data-version')).toBe('1');
     expect(q('[data-testid="version-older"]')!.textContent).toContain('Showing version 1.');
+    await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
+    Element.prototype.scrollIntoView = before;
+    expect((into.mock.contexts as Element[]).some((element) => element.contains(q('[data-testid="photo-model-version"]')))).toBe(true);
+    expect(q('[data-history-entry="FIRST"]')!.textContent).toContain('This version is open');
     expect(q('[data-testid="version-older"]')!.textContent).toContain(EN.round.olderBase);
     expect(q('[data-testid="round-base"]')!.textContent).toBe('Version 1 will be corrected.');
     expect(q('[data-testid="round-older-base"]')!.textContent).toBe(EN.round.olderBase);

@@ -414,14 +414,15 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
         + (sc4b ? BUILD_RETURNS_SC4B : 'front/left/iso renders. One build per turn.')
         + (sc3 ? ' A forma script must set units("mm"). After a review that listed differences, zoom to verify them before this build (it is refused '
           + 'otherwise) and say in responses what you applied or rejected.' : '')
-        + (sc4c ? BUILD_HELPERS_SC4C : ''),
+        + (sc4c ? BUILD_HELPERS_SC4C : '') + (control ? BUILD_EDITS_SC5G : ''),
       input_schema: {
         type: 'object',
         properties: {
           language: { type: 'string', enum: ['forma', 'python'] }, code: { type: 'string' },
+          ...(control ? { edits: { type: 'array', items: { type: 'object', properties: { find: { type: 'string' }, replace: { type: 'string' } }, required: ['find', 'replace'] } } } : {}),
           ...(sc3 ? { responses: { type: 'array', items: { type: 'object', properties: { difference: { type: 'string' }, action: { type: 'string', enum: ['apply', 'reject'] }, photo: { type: 'integer' } }, required: ['difference', 'action'] } } } : {}),
         },
-        required: ['language', 'code'],
+        required: control ? ['language'] : ['language', 'code'],
       },
     },
     {
@@ -645,6 +646,10 @@ const MATERIAL_NAMES_SC4H = `- Name each material by what it is, in English or T
   and any pattern the photos show on it (knotty, straight or cathedral grain, veined, fluted, ribbed, tufted), as in "knotty oak"
   or "walnut-look melamine": ${FAMILY_WORDS_EN}. A material with a one-off print has "printed" or "patterned" in its name.`;
 
+/** OC-39 (`sc-5g`): the build tool's words on edits. */
+const BUILD_EDITS_SC5G = ' Give the whole program in code once; after that, change it with edits instead of code: each find is text that stands exactly once in '
+  + 'the last program you sent, a refused or failed one too (in a correction, first in the current program), and replace takes its place. Leave code out then.';
+
 /** OC-33 (`sc-5g`): what the system prompt says of the run control. Hoisted by the function that reads it; pinned in `AT_SC5G`. */
 const SC5G_PROMPT = {
   zooms: `Give each region its part. You have ${ZOOM_TURNS_BEFORE_MEASURE} zoom turns and ${ZOOMS_BEFORE_MEASURE} regions before measure: ask for all you can already name in the
@@ -655,7 +660,10 @@ const SC5G_PROMPT = {
   zoomsRevision: 'Give each region its part, and ask for all the regions you need in one call (up to 12).',
   build: `   A build prints the model. It is not a calculator: a program that prints numbers and no parts costs as much as a build and
    makes nothing. Do small sums in your thinking, and longer ones inside the program that prints the parts. Never fit cameras
-   yourself: the code fits the front camera from the marks you give in measure.`,
+   yourself: the code fits the front camera from the marks you give in measure.
+   An answer has a length limit, and thinking counts towards it: decide one step at a time, never the whole product in one
+   answer. Write a part that repeats (legs, castors, slats, mirrored halves) once, in a loop or a function. Every later build
+   sends only what changes, as edits; a whole program again costs several times as much and says nothing new.`,
   glass: `- Fluted or ribbed glass is one flat pane: its pattern comes from its material name, never from modelled flutes.`,
 } as const;
 
@@ -1099,8 +1107,14 @@ export const SC5G_TEXT = {
   passFirst: 'Much of this round is used and no build passes the checks yet. Build the simplest complete version that passes them now: every part, at its measured size, no fine detail. Refine it after that.',
   /** The review was not started: the round could not pay for one and still finish. */
   reviewNoMoney: 'Not checked: the round\'s budget does not hold a review. Compare the renders with the photos yourself, then finish with your best build.',
+  /** OC-39: a build passes, much of the round is used and no reviewer has seen it. */
+  reviewNow: 'This build passes and much of the round is used. Call check on it now, before you refine: the review may need what is left. Then apply what the photos confirm, as edits, and finish.',
   /** In place of "budget nearly used" while a review's differences wait for their build. */
   applyThenFinish: 'Budget for one more build: verify the review\'s points together in one zoom call, apply those the photos confirm in one build, then finish.',
+  /** OC-38: after an answer that ran into the length limit (thinking counts); the second line from the second in a row on. */
+  cutOff: 'Your last answer reached the length limit before its tool call, and nothing of it was kept. Thinking counts towards that limit. Do not plan the whole product at once: decide the next step only and send its tool call. '
+    + 'If you were writing a build, send a short first one with the main bodies at their measured sizes, and add the other parts in later builds.',
+  cutOffAgain: 'Cut off again. Send one tool call now, with almost no thinking before it. If a build is next, give only the few largest parts as simple bodies; every later build may add a few more.',
   /** A reviewer's answer that was no verdict: asked once more, without tools. */
   verdictOnly: 'That was not the final JSON. No zoom is left: give the final JSON now, from what you have seen, with a verdict for every part.',
 } as const;

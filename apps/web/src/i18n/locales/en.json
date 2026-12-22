@@ -11627,7 +11627,7 @@
       },
       "version": "Version {{n}}",
       "showNamed": "Show version {{n}}",
-      "shown": "Shown",
+      "shown": "This version is open",
       "compareNamed": "Compare version {{n}} with the previous one",
       "closeCompare": "Close the comparison",
       "resend": "Send again",

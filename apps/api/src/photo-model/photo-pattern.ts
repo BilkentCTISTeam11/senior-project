@@ -396,12 +396,33 @@ export async function patternTile(photo: Uint8Array, at: Pick<PhotoPattern, 'x0'
 }
 
 /** Millimetres a pixel of the even grain below. */
-export const EVEN_GRAIN_MM = 0.7;
-/** OC-35: the grain of a leather too even for its photos to show: fine pebbles of 1 to 2 mm, drawn and not measured. */
+export const EVEN_GRAIN_MM = 0.35;
+/** The pebbles' middle width, how wide the creases between them are, and the relief's slope (rms). */
+const PEBBLE_MM = 2.4, CREASE_MM = 0.55, PEBBLE_SLOPE = 0.11;
+/**
+ * OC-35: the grain of a leather whose photos show none, drawn and not measured. OC-39: pebbles with fine creases between them, as
+ * embossed furniture leather has (the first live chair's close-up); the noise before it read as hammered metal. Goes round at the edges.
+ */
 export function evenGrain(seed = 7): { tile: Plane; strength: number } {
-  const pick = random(seed), n = PATTERN_EDGE, noise: Plane = { data: Float32Array.from({ length: n * n }, () => pick(65536) / 32768 - 1), width: n, height: n };
-  const d = map2(blur(noise, 0.6, true), blur(noise, 1.4, true), (a, b) => a - b), k = PATTERN_MIN / rms(d);
-  return { tile: { ...d, data: d.data.map((v) => v * k) }, strength: PATTERN_MIN };
+  const pick = random(seed), n = PATTERN_EDGE, cells = Math.round((n * EVEN_GRAIN_MM) / PEBBLE_MM), size = n / cells, crease = CREASE_MM / EVEN_GRAIN_MM;
+  // One pebble a cell, anywhere in it, each of its own height.
+  const px = new Float32Array(cells * cells), py = new Float32Array(cells * cells), high = new Float32Array(cells * cells);
+  for (let c = 0; c < px.length; c++) { px[c] = pick(65536) / 65536; py[c] = pick(65536) / 65536; high[c] = 0.75 + pick(65536) / 131072; }
+  const data = new Float32Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const cx = Math.floor(x / size), cy = Math.floor(y / size);
+    let first = Infinity, second = Infinity, top = 1;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const c = ((cy + dy + cells) % cells) * cells + (cx + dx + cells) % cells;
+      const d = Math.hypot((cx + dx + px[c]!) * size - x, (cy + dy + py[c]!) * size - y);
+      if (d < first) { second = first; first = d; top = high[c]!; } else if (d < second) second = d;
+    }
+    const t = Math.min(1, (second - first) / (2 * crease));
+    data[y * n + x] = top * t * (2 - t);
+  }
+  const d = blur({ data, width: n, height: n }, 0.6, true), mean = d.data.reduce((sum, v) => sum + v, 0) / d.data.length;
+  const level = { ...d, data: d.data.map((v) => v - mean) };
+  return { tile: level, strength: rms(level) };
 }
 
 /** The pattern as a grey image to be tinted (`tintGain`): its share in the colour, around 1. */
@@ -412,7 +433,7 @@ export function patternRatio(tile: Plane, kind: PatternKind): LinearImage {
 }
 
 /** The normal map (glTF, y up): the pattern's threads as height, to the kind's slope. RGB bytes. */
-export function patternNormal(tile: Plane, mm: number, kind: PatternKind, strength: number): Uint8Array {
+export function patternNormal(tile: Plane, mm: number, kind: PatternKind, strength: number, slope = slopeOf(kind, strength)): Uint8Array {
   const { width: w, height: h } = tile, z = map2(tile, blur(tile, RELIEF_LOW_MM / mm, true), (a, b) => a - b).data;
   const gx = new Float32Array(w * h), gy = new Float32Array(w * h);
   let sum = 0;
@@ -422,7 +443,7 @@ export function patternNormal(tile: Plane, mm: number, kind: PatternKind, streng
     gy[p] = z[((y + 1) % h) * w + x]! - z[((y + h - 1) % h) * w + x]!;
     sum += gx[p]! ** 2 + gy[p]! ** 2;
   }
-  const k = slopeOf(kind, strength) / Math.max(1e-9, Math.sqrt(sum / (w * h)));
+  const k = slope / Math.max(1e-9, Math.sqrt(sum / (w * h)));
   const out = new Uint8Array(w * h * 3);
   for (let p = 0; p < w * h; p++) {
     const nx = -gx[p]! * k, ny = gy[p]! * k, l = Math.hypot(nx, ny, 1);
@@ -433,7 +454,10 @@ export function patternNormal(tile: Plane, mm: number, kind: PatternKind, streng
 
 /** The maps of a pattern, made once for every slot that shares it (a pin's split copies). */
 const made = new WeakMap<FinishPattern, ReturnType<typeof mapsOf>>();
+/** The drawn grain is the same for every leather. */
+let grain: ReturnType<typeof mapsOf> | null = null;
 export function patternMaps(pattern: FinishPattern): ReturnType<typeof mapsOf> {
+  if ('even' in pattern.pick) return (grain ??= mapsOf(pattern).catch((error: unknown) => { grain = null; throw error; }));
   const known = made.get(pattern) ?? mapsOf(pattern);
   made.set(pattern, known);
   return known;
@@ -443,5 +467,5 @@ export function patternMaps(pattern: FinishPattern): ReturnType<typeof mapsOf> {
 async function mapsOf({ pick, photo }: FinishPattern): Promise<{ ratio: LinearImage; normal: Buffer; repeatMm: number }> {
   if (!('even' in pick) && !photo) throw new Error('the pattern\'s photo is missing');
   const { tile, strength } = 'even' in pick ? evenGrain() : await patternTile(photo!, pick, pick.kind), mm = 'even' in pick ? EVEN_GRAIN_MM : pick.mm;
-  return { ratio: patternRatio(tile, pick.kind), normal: await jpegOf(patternNormal(tile, mm, pick.kind, strength), tile.width, tile.height, PATTERN_NORMAL_QUALITY), repeatMm: PATTERN_EDGE * mm };
+  return { ratio: patternRatio(tile, pick.kind), normal: await jpegOf(patternNormal(tile, mm, pick.kind, strength, 'even' in pick ? PEBBLE_SLOPE : undefined), tile.width, tile.height, PATTERN_NORMAL_QUALITY), repeatMm: PATTERN_EDGE * mm };
 }

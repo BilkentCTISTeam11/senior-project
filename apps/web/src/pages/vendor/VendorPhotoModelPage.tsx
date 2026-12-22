@@ -95,6 +95,8 @@ export function VendorPhotoModelPage() {
     setRevise('');
   }
   const formRef = useRef<HTMLElement | null>(null);
+  // OC-39: the history stands under the model: a version chosen there is brought into view.
+  const versionRef = useRef<HTMLDivElement | null>(null);
   const sent = useSentPhotos(photoSet.data ?? null);
   // The version on screen, however it changed (chosen in the history, or a poll that brought a newer one while the
   // newest is shown): render marks drawn on another version leave the draft, and the form says so (review major 1).
@@ -366,22 +368,24 @@ export function VendorPhotoModelPage() {
 
       {/* The version on screen of a live run, with the compare view, corrections and answers. */}
       {run?.canCancel && shown && (
-        <PhotoModelWorkbench
-          productId={product.data.id}
-          run={run}
-          limits={state.limits}
-          version={shown}
-          isNewest={shown.id === newest?.id}
-          photos={photos}
-          photoSetId={set?.id ?? null}
-          round={round}
-          onRound={setRound}
-          onBackToNewest={() => show(null)}
-          formRef={formRef}
-          revise={revise}
-          onRevise={setRevise}
-          credit={correctionPriceOf(state.credits)}
-        />
+        <div ref={versionRef} tabIndex={-1} className="scroll-mt-20 outline-none">
+          <PhotoModelWorkbench
+            productId={product.data.id}
+            run={run}
+            limits={state.limits}
+            version={shown}
+            isNewest={shown.id === newest?.id}
+            photos={photos}
+            photoSetId={set?.id ?? null}
+            round={round}
+            onRound={setRound}
+            onBackToNewest={() => show(null)}
+            formRef={formRef}
+            revise={revise}
+            onRevise={setRevise}
+            credit={correctionPriceOf(state.credits)}
+          />
+        </div>
       )}
       {pendingResend && (
         <ConfirmBox
@@ -395,7 +399,7 @@ export function VendorPhotoModelPage() {
         />
       )}
       {/* An ended run's files are deleted: its outcome is shown above, and its records stay in the history below. */}
-      {run && <PhotoModelHistory run={run} shownVersionId={shown?.id ?? null} onShow={(versionId) => show(versionId)} canResend={state.limits?.canCorrect === true && !run.inReview} onResend={resend} />}
+      {run && <PhotoModelHistory run={run} shownVersionId={shown?.id ?? null} onShow={(versionId) => { show(versionId); setTimeout(() => { versionRef.current?.focus({ preventScroll: true }); versionRef.current?.scrollIntoView?.({ block: 'start' }); }, 0); }} canResend={state.limits?.canCorrect === true && !run.inReview} onResend={resend} />}
     </section>
   );
 }

@@ -117,6 +117,7 @@ PHOTO_MODEL_DETAILED_VENDOR_IDS=all
 PHOTO_MODEL_DETAILED_PROMPT_VERSION=sc-5g
 PHOTO_MODEL_FINISH_VERSION=f4
 PHOTO_MODEL_VENDOR_DAILY_BUDGET_USD=10
+PHOTO_MODEL_COMPLEX_LONG_CALLS=true
 ```
 
 Nothing else is missing. The forma spec needs no line: `infra/docker-compose.prod.yml` sets `PHOTO_MODEL_FORMA_SPEC_PATH` and mounts
@@ -232,3 +233,25 @@ progress waits with its credits and goes on when the switch is back.
 - **Materials screen:** `GET /vendor/materials` is ready, the screen is not. v2 rows are not AI-pickable: the agent review and the
   general `variantOf` rule are not done.
 - **Consent:** the AI disclosure (`ai/tr/v1` 3.6) and the seller annex (2.4, art. 6) speak of checking models, not of building them from photos.
+
+## 7. First live round (2026-12-22) and OC-38
+
+An office chair from the owner's phone (10 photos, tier COMPLEX) ended `DRAFT_UNUSABLE` after six minutes and 0.83 USD; the credits came
+back. Opus ran into the 16 000-token limit twice in a row before its first `measure`. The paid tests had `PHOTO_MODEL_COMPLEX_LONG_CALLS`
+on (20 000 tokens, 300 s); section 3 had left it out. It is set on the live server since that evening.
+
+OC-38 (`sc-5g` only): three cut-off answers in a row are allowed instead of one. After the first the agent is told to decide one step and
+start with the main bodies; after the second its next call runs at low effort; a kept answer starts the count again. Older versions are
+unchanged. Checked with scripted answers only, not yet with a paid round.
+
+## 8. Second release (OC-37, OC-39, OC-40), 2026-12-22
+
+Owner's approval of 2026-12-22 covers the OC-37 sentences and mails, the OC-39 fixes, the OC-40 labels and the deploy. Order:
+
+1. Merge to `main`; no photo-model run may be under way.
+2. Manual database backup (one new table, `photo_model_notices`; expand only, the old build runs with it).
+3. Live settings: `PHOTO_MODEL_DETAILED_PROMPT_VERSION=sc-5h` (each photo's view named to the agent), `PHOTO_MODEL_VENDOR_MAIL=true`.
+4. `infra/deploy.sh origin/main`; then the panel's product list, one model page and the start-up log.
+5. The phone build comes later, after the review findings of OC-40 are fixed. An older app works with this server.
+
+Back: the old build does not know `sc-5h`: set `sc-5g` again before going back. Runs started under `sc-5h` meanwhile must be over.

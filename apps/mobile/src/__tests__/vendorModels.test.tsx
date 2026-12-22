@@ -57,12 +57,12 @@ beforeEach(async () => {
 });
 afterEach(async () => { await cleanup(); queryClient.clear(); });
 
-it('is held until the owner has read its sentences: no request, no card, and the screens lead home', async () => {
-  expect(VENDOR_MODEL_JOURNEY_SENTENCES_RELEASED).toBe(false);
-  const card = await render(wrap(<VendorModelsCard approved />));
+it('is released (owner, 2026-12-22); switched off: no request, no card, and the screens lead home', async () => {
+  expect(VENDOR_MODEL_JOURNEY_SENTENCES_RELEASED).toBe(true);
+  const card = await render(wrap(<VendorModelsCard approved released={false} />));
   expect(card.queryByTestId('vendor-models-card')).toBeNull();
   await card.unmount();
-  for (const node of [<VendorModelsScreen key="a" />, <VendorModelScreen key="b" />]) {
+  for (const node of [<VendorModelsScreen key="a" released={false} />, <VendorModelScreen key="b" released={false} />]) {
     const screen = await render(wrap(node));
     expect(screen.getByTestId('redirect').props.children).toBe('/');
     await screen.unmount();
