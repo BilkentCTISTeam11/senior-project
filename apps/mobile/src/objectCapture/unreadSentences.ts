@@ -115,9 +115,9 @@ export const PRODUCT_PHOTO_LIBRARY_ENTRY_SENTENCES_RELEASED = false;
 export const VENDOR_CREDIT_SENTENCES_RELEASED: boolean = true;
 
 /**
- * OC-36, sentences NOT yet read by the owner, held apart from the ones above: the detailed engine's hint with its time
+ * OC-36, sentences shown to the owner and released on 2026-12-22, held apart from the ones above: the detailed engine's hint with its time
  * (`objectCapture.photoModel.wait.detailedHint`) and the three under `objectCapture.photoModel.startError` (paused, a run
  * exists, photos being uploaded: the web's own sentences in the phone's tone). While this is false the hint is the released
  * one ("Biraz daha uzun sürer; ...") and a refused start reads `startFailed` with its code.
  */
-export const PHOTO_MODEL_LATER_SENTENCES_RELEASED: boolean = false;
+export const PHOTO_MODEL_LATER_SENTENCES_RELEASED: boolean = true;

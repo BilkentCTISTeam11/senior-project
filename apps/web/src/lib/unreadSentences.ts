@@ -94,10 +94,10 @@ export const CONFIGURATION_REASON_SENTENCE_RELEASED = true;
 export const VENDOR_CREDIT_SENTENCES_RELEASED: boolean = true;
 
 /**
- * OC-36: the detailed engine's hint with its time (`vendorPhotoModel.wait.detailedHint`). NOT yet read by the owner; while this
+ * OC-36: the detailed engine's hint with its time (`vendorPhotoModel.wait.detailedHint`). shown to the owner and released on 2026-12-22; while this
  * is false the released hint ("Biraz daha uzun sürer; ...") is shown.
  */
-export const PHOTO_MODEL_LATER_SENTENCES_RELEASED: boolean = false;
+export const PHOTO_MODEL_LATER_SENTENCES_RELEASED: boolean = true;
 
 /** The re-check's own refusal codes, whose sentences waited for the owner's reading (released 2026-11-16, plan rule 31). */
 export const RECHECK_REFUSAL_CODES: readonly string[] = ['ASSET_RECHECK_BUSY', 'ASSET_RECHECK_FILE_GONE', 'ASSET_RECHECK_NOT_ALLOWED', 'QUEUE_UNAVAILABLE'];
