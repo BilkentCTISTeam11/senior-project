@@ -135,6 +135,8 @@ export const MAX_GUIDE_FAILURES = 2;
 export const MAX_GUIDE_CALLS = 10;
 /** The question which side a photo shows stays this long (ms); the photo is then labelled in the grid. */
 export const VIEW_QUESTION_MS = 15_000;
+/** A tap this soon after the question changed was meant for the one before it (ms). */
+export const VIEW_ANSWER_MIN_MS = 500;
 
 /** A photo is taken by itself only this many degrees from every other one, or this many times nearer or farther. */
 export const NOVELTY_ANGLE_DEG = 15;
@@ -209,7 +211,8 @@ function poseAngle(a: { azimuth: number; elevation: number }, b: { azimuth: numb
 }
 
 const farther = (a: number, b: number) => Math.max(a, b) / Math.max(1e-6, Math.min(a, b));
-const choiceOfView = (view: ViewSlot) => `view:${view.toLowerCase()}`;
+/** The answer carries its photo, so that it never labels the one taken while the vendor was tapping. */
+const choiceOfView = (index: number, view: ViewSlot) => `view:${index}:${view.toLowerCase()}`;
 /** The view the card's one request names (a side of the product). */
 const VIEW_OF_SIDE: Readonly<Record<ProductCaptureSide, ViewSlot>> = { front: 'FRONT', back: 'BACK', left: 'SIDE_LEFT', right: 'SIDE_RIGHT', top: 'TOP', bottom: 'BOTTOM' };
 
@@ -273,7 +276,7 @@ export class GuidedController {
   private readySince: number | null = null;
   private storedAt = Number.NEGATIVE_INFINITY;
   /** The photo whose side the vendor is asked. */
-  private question: { still: Still; until: number } | null = null;
+  private question: { still: Still; since: number; until: number } | null = null;
 
   constructor(private readonly start: GuidedStart, private readonly deps: GuidedControllerDeps) {
     this.templateId = start.templateId;
@@ -406,9 +409,9 @@ export class GuidedController {
     const choice = (id: string, label: string): GuidedChoice => ({ id, label });
     if (this.question && now >= this.question.until) this.question = null;
     if (this.question) {
-      const behind = this.checklist.includes('BACK');
+      const behind = this.checklist.includes('BACK'), { index } = this.question.still;
       return { key: 'hold', line: t('objectCapture.guided.views.question'),
-        choices: ROUND_VIEWS.filter((view) => behind || this.checklist.includes(view)).map((view) => choice(choiceOfView(view), t(`captureAdvice.slot.${view}`))) };
+        choices: ROUND_VIEWS.filter((view) => behind || this.checklist.includes(view)).map((view) => choice(choiceOfView(index, view), t(`captureAdvice.slot.${view}`))) };
     }
     switch (this.phaseValue) {
       case 'proposal': {
@@ -443,7 +446,8 @@ export class GuidedController {
       this.logPrompt(key);
       this.send(t(`objectCapture.guided.prompts.${key}`, { code }));
     };
-    if (this.failure && now < this.failure.until) { say('still_failed', this.failure.code); return; }
+    // After the last try the line stays: the shutter now waits for the press it asks for.
+    if (this.failure && (now < this.failure.until || this.failures >= MAX_AUTO_FAILURES)) { say('still_failed', this.failure.code); return; }
     if (this.problem.shown) { say(this.problem.shown); return; }
     const setup = this.signals ? setupOf(this.signals) : null;
     if (setup) { say(setup); return; }
@@ -722,10 +726,14 @@ export class GuidedController {
       this.turnModeValue = id === 'mode:walk' ? 'walk' : 'both';
       void (this.deps.setTurnMode?.(this.turnModeValue) ?? Promise.resolve(false)).catch(() => false);
     } else if (id.startsWith('view:')) {
-      const view = ROUND_VIEWS.find((slot) => choiceOfView(slot) === id);
-      if (!view || !this.question) return;
-      const { still } = this.question;
-      this.question = null;
+      // The photo the buttons stood for, also when the next one was taken meanwhile.
+      const still = this.stills.find((s) => id.startsWith(`view:${s.index}:`));
+      const view = still && ROUND_VIEWS.find((slot) => choiceOfView(still.index, slot) === id);
+      if (!still || !view) return;
+      if (this.question?.still === still) {
+        if (this.deps.now() - this.question.since < VIEW_ANSWER_MIN_MS) return;
+        this.question = null;
+      }
       still.vendorView = view;
       this.rec('view', { index: still.index, view, source: 'vendor' });
       this.writeLabel(still);
@@ -824,7 +832,8 @@ export class GuidedController {
   /** Asks the vendor which side the photo shows, when it is the last one and nobody can say. */
   private askView(still: Still): void {
     if (still !== this.stills.at(-1) || still.role !== 'view' || !this.counts(still) || viewOfStill(still) !== null) return;
-    this.question = { still, until: this.deps.now() + VIEW_QUESTION_MS };
+    const now = this.deps.now();
+    this.question = { still, since: now, until: now + VIEW_QUESTION_MS };
   }
 
   // MARK: - The AI (the test build; the vendor build has no AI deps)

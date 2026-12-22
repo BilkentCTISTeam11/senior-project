@@ -25,7 +25,8 @@ the exact wording: every sentence is in §7. No release switch. Supersedes the s
   press close to a product that fills the frame is a close detail.
 - **Text only for a real problem**: tracking lost, too fast, too dark, does not fit, not in the frame, blurred. It shows after 1 s
   (0.6 s too fast, 2 s blurred), stays at least 1.5 s and goes 0.7 s after the problem ends. Otherwise there is no line. The host's
-  own steps (floor, tap, measure lines) and a failed photo, with its code, keep theirs. Three failures in a row wait for a press.
+  own steps (floor, tap, measure lines) and a failed photo, with its code, keep theirs. After three
+  failures in a row the shutter waits for a press and its line stays until then.
 - **Nothing ends or holds the capture**: "Bitir" is the vendor's, from the first photo. "Çekilmedi" is gone from the screen.
 - One button remains: "Ürün yerinden oynamaz" (back: "Ürünü çevirebilirim"). It is the certain way for a fixed product: its views
   come from the phone's place alone and its back is not listed.
@@ -36,8 +37,8 @@ All thresholds are assumptions to be set on a phone (D6).
 
 The vendor's answer, then the phone's estimate while the turn is known, then the AI's face. The AI is trusted only for front, back,
 top and bottom at 0.8 or more; its left and right were at chance level (OC-14). Phone and a sure AI in conflict, or neither
-knowing: no label. The vendor is then asked "which side?" with eight buttons for 15 s while the shutter goes on; without an answer the
-photo is unlabelled in the review grid. The grid preselects only labelled photos. Each view is kept on the phone per capture
+knowing: no label. The vendor is then asked "which side?" with eight buttons for 15 s while the shutter goes on; an answer labels the
+photo it was asked about, even when the next one is taken meanwhile. Without an answer the photo is unlabelled in the review grid. The grid preselects only labelled photos. Each view is kept on the phone per capture
 (`captureViews.ts`), because the manifest has no word for a diagonal and is not changed.
 
 **AI calls.** Vendor build: 0 before, 0 now, so there the phone and the vendor decide. Test build: one naming call as before, then at

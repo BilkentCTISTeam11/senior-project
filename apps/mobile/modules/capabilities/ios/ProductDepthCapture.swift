@@ -1054,11 +1054,13 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       row.axis = .horizontal
       row.distribution = .fillEqually
       row.spacing = CGFloat(ProductCaptureControlLimits.spacing)
-      for (offset, choice) in next[start..<min(start + 2, next.count)].enumerated() {
-        var configuration: UIButton.Configuration = start + offset == 0 ? .borderedProminent() : .bordered()
+      for choice in next[start..<min(start + 2, next.count)] {
+        // OC-40: only a yes to a question the capture asks stands out; no other answer looks like the expected one.
+        let prominent = choice.id == "confirm"
+        var configuration: UIButton.Configuration = prominent ? .borderedProminent() : .bordered()
         configuration.title = choice.label
-        configuration.baseForegroundColor = start + offset == 0 ? .white : .label
-        if start + offset != 0 { configuration.baseBackgroundColor = .systemBackground }
+        configuration.baseForegroundColor = prominent ? .white : .label
+        if !prominent { configuration.baseBackgroundColor = .systemBackground }
         let inset = CGFloat(ProductCaptureControlLimits.titleInset)
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: inset, bottom: 10, trailing: inset)
         let button = UIButton(configuration: configuration)

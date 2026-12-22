@@ -10,7 +10,7 @@ import {
 } from '../objectCapture/guidance';
 import {
   BLURRED_LINE_MS, GuidedController, MAX_AUTO_FAILURES, MAX_AUTO_PER_VIEW, MAX_AUTO_STILLS, MAX_GUIDE_CALLS, PRODUCT_SETTLE_MS, STILL_FAILED_LINE_MS, turnedBox, UNKNOWN_TURN_GAP_MS,
-  VIEW_QUESTION_MS, type GuidedControllerDeps, type GuidedStart,
+  VIEW_ANSWER_MIN_MS, VIEW_QUESTION_MS, type GuidedControllerDeps, type GuidedStart,
 } from '../objectCapture/guidedController';
 
 /**
@@ -185,7 +185,8 @@ describe('a turn that is never detected', () => {
     await t.hold({ lost: true, patch: { look: look(1) } }, ONE);
     expect(t.last().line).toBe('Son fotoğraf ürünün hangi tarafı? İstersen seç, istersen çekmeye devam et.');
     expect(t.last().choices).toHaveLength(8);
-    t.controller.onAction('choice', { id: 'view:back_diagonal_left' });
+    expect(t.last().choices[0]).toBe('view:1:front');
+    t.controller.onAction('choice', { id: 'view:1:back_diagonal_left' });
     expect(t.views()).toEqual(['FRONT', 'BACK_DIAGONAL_LEFT']);
     expect(t.last().line).toBe('');
     await t.hold({ lost: true, patch: { look: look(2) } }, ONE + UNKNOWN_TURN_GAP_MS);
@@ -193,6 +194,23 @@ describe('a turn that is never detected', () => {
     await t.hold({ lost: true, patch: { look: look(2) } }, VIEW_QUESTION_MS);
     expect(t.last().line).toBe('');
     expect(t.views()).toEqual(['FRONT', 'BACK_DIAGONAL_LEFT', null]);
+  });
+  it('an answer labels the photo it was given for, and a tap just as the question changed is not taken for the new one', async () => {
+    const t = setup();
+    await t.hold({ patch: { look: look(0) } }, ONE);
+    for (const seed of [1, 2]) await t.hold({ lost: true, patch: { look: look(seed) } }, ONE + UNKNOWN_TURN_GAP_MS);
+    expect(t.last().choices[0]).toBe('view:2:front');
+    t.controller.onAction('choice', { id: 'view:1:back' });
+    expect(t.views()).toEqual(['FRONT', 'BACK', null]);
+    // The question about the last photo stands.
+    expect(t.last().choices[0]).toBe('view:2:front');
+    t.controller.onAction('shutter');
+    await flush();
+    t.controller.onAction('choice', { id: 'view:3:side_left' });
+    expect(t.views()[3]).toBeNull();
+    t.advance(VIEW_ANSWER_MIN_MS);
+    t.controller.onAction('choice', { id: 'view:3:side_left' });
+    expect(t.views()[3]).toBe('SIDE_LEFT');
   });
   it('an older host without the look: the camera elsewhere, or the product larger or smaller in the frame', async () => {
     const t = setup();
@@ -264,6 +282,8 @@ describe('no message without a real problem', () => {
     expect(t.last().line).toBe("Fotoğraf kaydedilemedi (CAPTURE_FAILED). Deklanşör'e basıp tekrar dene.");
     await t.hold({}, 6 * STILL_FAILED_LINE_MS);
     expect(t.requests).toHaveLength(MAX_AUTO_FAILURES);
+    // It stopped trying: the line that asks for the press stays.
+    expect(t.last().line).toContain("Deklanşör'e basıp tekrar dene");
     t.setFail(null);
     t.controller.onAction('shutter');
     await flush();

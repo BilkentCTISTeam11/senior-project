@@ -87,4 +87,3 @@ describe('P1 follow-ups', () => {
     for (const bad of [null, 'left', ['left', 'left'], ['side']]) expect(productCaptureManifestOf({ ...manifest, droppedRequests: bad })).toBeNull();
   });
 });
-
