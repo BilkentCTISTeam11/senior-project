@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { loginWithRetry, skipOrFail, tokenOrThrow } from './modularAuth';
+import { seedAdminPassword } from './seedAccounts';
 
 /**
  * MOD-2 §8: the admin authoring of a modular system, end to end in the browser. Needs the fixture of
@@ -10,12 +11,11 @@ import { loginWithRetry, skipOrFail, tokenOrThrow } from './modularAuth';
  * Assertions use roles, texts and test ids (the fixture products have no GLB, so the 3D tiles are the SVG thumbnails and the
  * coverage rows, never WebGL pixels). The tests of a project run in order and share one system, so run with `--workers=1`.
  */
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? 'admin12345';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? 'admin@keyif.local';
 const ANALYST_EMAIL = 'e2e-bagley-analyst@test.local';
 /** The fixed test password the fixture gives the ANALYST user (the admin's own password is never shared with it). */
 const ANALYST_PASSWORD = 'e2e-analyst-password-1';
-const passwordOf = (email: string) => (email === ANALYST_EMAIL ? ANALYST_PASSWORD : ADMIN_PASSWORD);
+const passwordOf = (email: string) => (email === ANALYST_EMAIL ? ANALYST_PASSWORD : seedAdminPassword());
 
 /** The MOD-0 survey Dove rows (nominal footprints, cm) and the product name of each in the fixture. */
 const MODULES: { key: string; type: string; label: string; w: string; d: string; product: string }[] = [
@@ -60,7 +60,7 @@ test.beforeAll(async ({ request }) => {
   test.setTimeout(150_000);
   const analyst = await loginWithRetry(request, ANALYST_EMAIL, ANALYST_PASSWORD);
   // Every login of the tests happens here, under the long hook timeout: a throttled login retries instead of eating a test's 30 s.
-  if (analyst.ok) await tokenOrThrow(request, ADMIN_EMAIL, ADMIN_PASSWORD);
+  if (analyst.ok) await tokenOrThrow(request, ADMIN_EMAIL, seedAdminPassword());
   if (!analyst.ok) skipOrFail('modular fixture missing: run apps/web/e2e/fixtures/modular-bagley.sql on the e2e database');
 });
 

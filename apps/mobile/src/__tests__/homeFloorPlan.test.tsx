@@ -472,3 +472,9 @@ describe('HomeFloorPlan stairs (P3-6b)', () => {
     expect(screen.getByTestId('home-floor-plan').props.accessibilityLabel).toBe('Floor plan: Ground, 1 room');
   });
 });
+
+it('omits the stair legend on a floor without stairs', async () => {
+  const screen = await render(<HomeFloorPlan home={home} />);
+  expect(screen.queryByText(en.homes.plan.stairProjectionLegend)).toBeNull();
+  expect(screen.queryByText(en.homes.plan.stairWellLegend)).toBeNull();
+});

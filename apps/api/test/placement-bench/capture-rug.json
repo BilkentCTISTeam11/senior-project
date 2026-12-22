@@ -1,0 +1,835 @@
+{
+  "scene": {
+    "id": "a-capture-1",
+    "flow": "A",
+    "roomType": "LIVING",
+    "room": {
+      "schemaVersion": 1,
+      "source": "TEMPLATE",
+      "originClass": "C",
+      "floorPolygon": [
+        [
+          0,
+          0
+        ],
+        [
+          4.8,
+          0
+        ],
+        [
+          4.8,
+          5.6
+        ],
+        [
+          0,
+          5.6
+        ]
+      ],
+      "ceilingHeight": 2.7,
+      "openings": [
+        {
+          "id": "fd869372-f2d1-4408-9b97-388b27721ca0",
+          "wallIndex": 0,
+          "type": "DOOR",
+          "width": 0.95,
+          "height": 2.1,
+          "sillHeight": 0,
+          "offset": 0.3,
+          "swing": "INWARD_RIGHT"
+        },
+        {
+          "id": "a4e8d389-5b35-415e-ad40-7820ae1adcce",
+          "wallIndex": 1,
+          "type": "WINDOW",
+          "width": 2,
+          "height": 1.3,
+          "sillHeight": 0.9,
+          "offset": 1.7,
+          "swing": "NONE"
+        }
+      ],
+      "capturedObjects": [],
+      "raisedAreas": [],
+      "ceilingAreas": [],
+      "walls": [
+        {
+          "id": "4a74b798-69bb-452c-93ce-b53f5cd0e200"
+        },
+        {
+          "id": "e0f0b390-9e6d-43b3-aa26-ecb68944e70e"
+        },
+        {
+          "id": "1da6c7bf-57ca-451c-bdde-c6bdf47fecd3"
+        },
+        {
+          "id": "d992462b-c6eb-47ec-963e-3451690e3b53"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds00",
+        "productKey": "capture-1-product-7",
+        "position": {
+          "x": 4.2,
+          "y": 2.6649999998509886,
+          "z": 0.6
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds01",
+        "productKey": "capture-1-product-7",
+        "position": {
+          "x": 4.2,
+          "y": 2.6649999998509886,
+          "z": 2.067
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds02",
+        "productKey": "capture-1-product-7",
+        "position": {
+          "x": 4.2,
+          "y": 2.6649999998509886,
+          "z": 3.533
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds03",
+        "productKey": "capture-1-product-7",
+        "position": {
+          "x": 4.2,
+          "y": 2.6649999998509886,
+          "z": 5
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds04",
+        "productKey": "capture-1-product-7",
+        "position": {
+          "x": 3,
+          "y": 2.6649999998509886,
+          "z": 0.6
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds05",
+        "productKey": "capture-1-product-7",
+        "position": {
+          "x": 3,
+          "y": 2.6649999998509886,
+          "z": 2.067
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds06",
+        "productKey": "capture-1-product-7",
+        "position": {
+          "x": 3,
+          "y": 2.6649999998509886,
+          "z": 3.533
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds07",
+        "productKey": "capture-1-product-7",
+        "position": {
+          "x": 3,
+          "y": 2.6649999998509886,
+          "z": 5
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds08",
+        "productKey": "capture-1-product-7",
+        "position": {
+          "x": 1.8,
+          "y": 2.6649999998509886,
+          "z": 0.6
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds09",
+        "productKey": "capture-1-product-7",
+        "position": {
+          "x": 1.8,
+          "y": 2.6649999998509886,
+          "z": 2.067
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds10",
+        "productKey": "capture-1-product-7",
+        "position": {
+          "x": 1.8,
+          "y": 2.6649999998509886,
+          "z": 3.533
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds11",
+        "productKey": "capture-1-product-7",
+        "position": {
+          "x": 1.8,
+          "y": 2.6649999998509886,
+          "z": 5
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds12",
+        "productKey": "capture-1-product-7",
+        "position": {
+          "x": 0.6,
+          "y": 2.6649999998509886,
+          "z": 0.9
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds13",
+        "productKey": "capture-1-product-7",
+        "position": {
+          "x": 0.6,
+          "y": 2.6649999998509886,
+          "z": 2.067
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds14",
+        "productKey": "capture-1-product-7",
+        "position": {
+          "x": 0.6,
+          "y": 2.6649999998509886,
+          "z": 3.533
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds15",
+        "productKey": "capture-1-product-7",
+        "position": {
+          "x": 0.6,
+          "y": 2.6649999998509886,
+          "z": 5
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "ai-b3194c871a-p1",
+        "productKey": "capture-1-product-8",
+        "position": {
+          "x": 0.475623132617996,
+          "y": 0,
+          "z": 3.152
+        },
+        "rotationY": 1.5707963267948966
+      },
+      {
+        "id": "ai-b3194c871a-p3",
+        "productKey": "capture-1-product-1",
+        "position": {
+          "x": 2.392,
+          "y": 0,
+          "z": 3.162
+        },
+        "rotationY": -1.5707963267948966
+      },
+      {
+        "id": "ai-b3194c871a-p2",
+        "productKey": "capture-1-product-4",
+        "position": {
+          "x": 4.113,
+          "y": 0,
+          "z": 3.161
+        },
+        "rotationY": -1.5707963267948966
+      },
+      {
+        "id": "ai-c43654b4fe-s2",
+        "productKey": "capture-1-product-6",
+        "position": {
+          "x": 2.376,
+          "y": 0,
+          "z": 1.672
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "ai-c43654b4fe-s3",
+        "productKey": "capture-1-product-5",
+        "position": {
+          "x": 2.376,
+          "y": 0.31,
+          "z": 1.672
+        },
+        "rotationY": 0,
+        "parentItemId": "ai-c43654b4fe-s2"
+      },
+      {
+        "id": "ai-c43654b4fe-s1",
+        "productKey": "capture-1-product-3",
+        "position": {
+          "x": 2.345,
+          "y": 0,
+          "z": 4.687
+        },
+        "rotationY": 3.141592653589793
+      },
+      {
+        "id": "ai-c43654b4fe-s5",
+        "productKey": "capture-1-product-2",
+        "position": {
+          "x": 2.454,
+          "y": 0,
+          "z": 3.155
+        },
+        "rotationY": 3.141592653589793
+      }
+    ],
+    "fixed": [],
+    "pins": [],
+    "balconyOpeningIds": [],
+    "expectedReference": null,
+    "script": "recorded local relations (no live call)",
+    "scriptedReplies": {
+      "relations": [
+        {
+          "relations": [
+            {
+              "item": "a17",
+              "against": {
+                "wallIndex": 2
+              },
+              "facing": "a20"
+            },
+            {
+              "item": "a18",
+              "centeredOn": {
+                "type": "zone",
+                "zoneId": "z-centre"
+              }
+            },
+            {
+              "item": "a19",
+              "zone": "z-nw','facing':'a20"
+            },
+            {
+              "item": "a20",
+              "against": {
+                "wallIndex": 3
+              },
+              "centeredOn": {
+                "type": "wall",
+                "wallIndex": 3
+              },
+              "facing": "a22"
+            },
+            {
+              "item": "a21",
+              "onSurface": "a20"
+            },
+            {
+              "item": "a22",
+              "zone": "z-right','facing':'a20"
+            },
+            {
+              "item": "a23",
+              "under": [
+                "a22",
+                "a17",
+                "a18",
+                "a19"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "expectedFailure": false
+  },
+  "products": {
+    "capture-1-product-1": {
+      "source": "local-layout-capture; ids-only conversion",
+      "category": "sehpa",
+      "name": "[REDACTED_TEXT]",
+      "price": 10000,
+      "priceSynthetic": true,
+      "width": 1.016000151634216,
+      "depth": 0.48262100162317495,
+      "height": 0.4571954172138589,
+      "anchor": "FLOOR",
+      "allowed": [
+        "FLOOR"
+      ],
+      "carriesItems": true,
+      "fixtureType": "NONE"
+    },
+    "capture-1-product-2": {
+      "source": "local-layout-capture; ids-only conversion",
+      "category": "hali",
+      "name": "[REDACTED_TEXT]",
+      "price": 10000,
+      "priceSynthetic": true,
+      "width": 2.4438955783843994,
+      "depth": 1.5314191579818726,
+      "height": 0.023011300712823868,
+      "anchor": "FLOOR",
+      "allowed": [
+        "FLOOR"
+      ],
+      "carriesItems": false,
+      "fixtureType": "NONE"
+    },
+    "capture-1-product-3": {
+      "source": "local-layout-capture; ids-only conversion",
+      "category": "kanepe",
+      "name": "[REDACTED_TEXT]",
+      "price": 10000,
+      "priceSynthetic": true,
+      "width": 1.9869836568832397,
+      "depth": 0.9562286839012362,
+      "height": 0.8465919624545094,
+      "anchor": "FLOOR",
+      "allowed": [
+        "FLOOR"
+      ],
+      "carriesItems": false,
+      "fixtureType": "NONE"
+    },
+    "capture-1-product-4": {
+      "source": "local-layout-capture; ids-only conversion",
+      "category": "berjer",
+      "name": "[REDACTED_TEXT]",
+      "price": 10000,
+      "priceSynthetic": true,
+      "width": 0.8605218529701233,
+      "depth": 0.984256774187088,
+      "height": 1.06423020362854,
+      "anchor": "FLOOR",
+      "allowed": [
+        "FLOOR"
+      ],
+      "carriesItems": false,
+      "fixtureType": "NONE"
+    },
+    "capture-1-product-5": {
+      "source": "local-layout-capture; ids-only conversion",
+      "category": "televizyon",
+      "name": "[REDACTED_TEXT]",
+      "price": 10000,
+      "priceSynthetic": true,
+      "width": 0.906097084236145,
+      "depth": 0.2977926158845425,
+      "height": 0.553895943403244,
+      "anchor": "SURFACE",
+      "allowed": [
+        "WALL",
+        "SURFACE"
+      ],
+      "carriesItems": false,
+      "fixtureType": "NONE"
+    },
+    "capture-1-product-6": {
+      "source": "local-layout-capture; ids-only conversion",
+      "category": "tv-unitesi",
+      "name": "[REDACTED_TEXT]",
+      "price": 10000,
+      "priceSynthetic": true,
+      "width": 1.3997939825057983,
+      "depth": 0.41989120316322803,
+      "height": 0.3098027271685553,
+      "anchor": "FLOOR",
+      "allowed": [
+        "FLOOR"
+      ],
+      "carriesItems": true,
+      "fixtureType": "NONE"
+    },
+    "capture-1-product-7": {
+      "source": "local-layout-capture; ids-only conversion",
+      "category": "spot",
+      "name": "[REDACTED_TEXT]",
+      "price": 10000,
+      "priceSynthetic": true,
+      "width": 0.10000000149011612,
+      "depth": 0.10000000149011612,
+      "height": 0.03500000014901161,
+      "anchor": "CEILING",
+      "allowed": [
+        "CEILING"
+      ],
+      "carriesItems": false,
+      "fixtureType": "SPOT"
+    },
+    "capture-1-product-8": {
+      "source": "local-layout-capture; ids-only conversion",
+      "category": "kanepe",
+      "name": "[REDACTED_TEXT]",
+      "price": 10000,
+      "priceSynthetic": true,
+      "width": 1.8382760286331177,
+      "depth": 0.9502462652359919,
+      "height": 0.963037394559041,
+      "anchor": "FLOOR",
+      "allowed": [
+        "FLOOR"
+      ],
+      "carriesItems": false,
+      "fixtureType": "NONE"
+    }
+  },
+  "finalScene": {
+    "schemaVersion": 1,
+    "roomId": "00000000-0000-4000-8000-000000000001",
+    "items": [
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds00",
+        "productId": "capture-1-product-7",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 4.2,
+          "y": 2.6649999998509886,
+          "z": 0.6
+        },
+        "rotationY": 0,
+        "anchor": "CEILING",
+        "origin": "AI"
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds01",
+        "productId": "capture-1-product-7",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 4.2,
+          "y": 2.6649999998509886,
+          "z": 2.067
+        },
+        "rotationY": 0,
+        "anchor": "CEILING",
+        "origin": "AI"
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds02",
+        "productId": "capture-1-product-7",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 4.2,
+          "y": 2.6649999998509886,
+          "z": 3.533
+        },
+        "rotationY": 0,
+        "anchor": "CEILING",
+        "origin": "AI"
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds03",
+        "productId": "capture-1-product-7",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 4.2,
+          "y": 2.6649999998509886,
+          "z": 5
+        },
+        "rotationY": 0,
+        "anchor": "CEILING",
+        "origin": "AI"
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds04",
+        "productId": "capture-1-product-7",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 3,
+          "y": 2.6649999998509886,
+          "z": 0.6
+        },
+        "rotationY": 0,
+        "anchor": "CEILING",
+        "origin": "AI"
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds05",
+        "productId": "capture-1-product-7",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 3,
+          "y": 2.6649999998509886,
+          "z": 2.067
+        },
+        "rotationY": 0,
+        "anchor": "CEILING",
+        "origin": "AI"
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds06",
+        "productId": "capture-1-product-7",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 3,
+          "y": 2.6649999998509886,
+          "z": 3.533
+        },
+        "rotationY": 0,
+        "anchor": "CEILING",
+        "origin": "AI"
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds07",
+        "productId": "capture-1-product-7",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 3,
+          "y": 2.6649999998509886,
+          "z": 5
+        },
+        "rotationY": 0,
+        "anchor": "CEILING",
+        "origin": "AI"
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds08",
+        "productId": "capture-1-product-7",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 1.8,
+          "y": 2.6649999998509886,
+          "z": 0.6
+        },
+        "rotationY": 0,
+        "anchor": "CEILING",
+        "origin": "AI"
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds09",
+        "productId": "capture-1-product-7",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 1.8,
+          "y": 2.6649999998509886,
+          "z": 2.067
+        },
+        "rotationY": 0,
+        "anchor": "CEILING",
+        "origin": "AI"
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds10",
+        "productId": "capture-1-product-7",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 1.8,
+          "y": 2.6649999998509886,
+          "z": 3.533
+        },
+        "rotationY": 0,
+        "anchor": "CEILING",
+        "origin": "AI"
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds11",
+        "productId": "capture-1-product-7",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 1.8,
+          "y": 2.6649999998509886,
+          "z": 5
+        },
+        "rotationY": 0,
+        "anchor": "CEILING",
+        "origin": "AI"
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds12",
+        "productId": "capture-1-product-7",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 0.6,
+          "y": 2.6649999998509886,
+          "z": 0.9
+        },
+        "rotationY": 0,
+        "anchor": "CEILING",
+        "origin": "AI"
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds13",
+        "productId": "capture-1-product-7",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 0.6,
+          "y": 2.6649999998509886,
+          "z": 2.067
+        },
+        "rotationY": 0,
+        "anchor": "CEILING",
+        "origin": "AI"
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds14",
+        "productId": "capture-1-product-7",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 0.6,
+          "y": 2.6649999998509886,
+          "z": 3.533
+        },
+        "rotationY": 0,
+        "anchor": "CEILING",
+        "origin": "AI"
+      },
+      {
+        "id": "2cec1262-c5d9-49b3-b194-7284438ef063-ds15",
+        "productId": "capture-1-product-7",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 0.6,
+          "y": 2.6649999998509886,
+          "z": 5
+        },
+        "rotationY": 0,
+        "anchor": "CEILING",
+        "origin": "AI"
+      },
+      {
+        "id": "ai-b3194c871a-p1",
+        "productId": "capture-1-product-8",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 2.4,
+          "y": 0,
+          "z": 2.1423646625956008
+        },
+        "rotationY": 0,
+        "anchor": "FLOOR",
+        "origin": "AI"
+      },
+      {
+        "id": "ai-b3194c871a-p3",
+        "productId": "capture-1-product-1",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 2.4,
+          "y": 0,
+          "z": 3.5587982960251843
+        },
+        "rotationY": -3.141592653589793,
+        "anchor": "FLOOR",
+        "origin": "AI"
+      },
+      {
+        "id": "ai-b3194c871a-p2",
+        "productId": "capture-1-product-4",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 3.750128462910652,
+          "y": 0,
+          "z": 3.5587982960251843
+        },
+        "rotationY": -1.5707963267948966,
+        "anchor": "FLOOR",
+        "origin": "AI"
+      },
+      {
+        "id": "ai-c43654b4fe-s2",
+        "productId": "capture-1-product-6",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 2.4,
+          "y": 0,
+          "z": 5.360054398418385
+        },
+        "rotationY": -3.141592653589793,
+        "anchor": "FLOOR",
+        "origin": "AI"
+      },
+      {
+        "id": "ai-c43654b4fe-s3",
+        "productId": "capture-1-product-5",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 2.4,
+          "y": 0.31,
+          "z": 5.360054398418385
+        },
+        "rotationY": -3.141592653589793,
+        "anchor": "SURFACE",
+        "parentItemId": "ai-c43654b4fe-s2",
+        "origin": "AI"
+      },
+      {
+        "id": "ai-c43654b4fe-s1",
+        "productId": "capture-1-product-3",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 0.5581143419506178,
+          "y": 0,
+          "z": 3.5587982960251843
+        },
+        "rotationY": 1.5707963267948966,
+        "anchor": "FLOOR",
+        "origin": "AI"
+      },
+      {
+        "id": "ai-c43654b4fe-s5",
+        "productId": "capture-1-product-2",
+        "variantId": null,
+        "assetVersion": 1,
+        "position": {
+          "x": 2.4,
+          "y": 0,
+          "z": 3.5587982960251843
+        },
+        "rotationY": -1.5707963267948966,
+        "anchor": "FLOOR",
+        "origin": "AI"
+      }
+    ],
+    "floor": {
+      "key": "floor/oak-light"
+    },
+    "defaultWall": {
+      "key": "wall/paint-white"
+    },
+    "walls": [],
+    "openings": [],
+    "lighting": {
+      "preset": "DAYLIGHT",
+      "fixtureItemId": null
+    }
+  }
+}

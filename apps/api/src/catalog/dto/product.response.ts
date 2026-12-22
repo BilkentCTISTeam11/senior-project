@@ -1,9 +1,10 @@
 import { CurtainSpecDto, SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
+import { ProductLightSpecResponse } from './light-profile.dto';
 import { ParamSpecResponse } from './param-spec.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ConfigModuleTypeSchema } from '@keyif/scene-schema';
 import { RECESS_PLACEMENT_REASONS, type RecessPlacementReason } from '@keyif/scene-engine';
-import { AnchorType, AssetTier, FamilyAxis, FixtureType, OpeningSlideMode, ProductKind, SurfacePriceUnit, VariantType } from '../../generated/prisma/client';
+import { AnchorType, AssetTier, CommerceFulfillmentMode, FamilyAxis, FixtureType, OpeningSlideMode, ProductKind, SurfacePriceUnit, VariantType } from '../../generated/prisma/client';
 import { type FamilyChip, type FamilyMember, type FamilySwatch, type ProductCardFamily, type ProductFamilyDetail } from '../product-families.query';
 import { type ProductModularSeries, type ProductModularSeriesFinish } from '../modular-series';
 import { type ProductCard, type ProductCardModular, type ProductPage } from '../products.service';
@@ -134,6 +135,7 @@ export class ProductCardResponse implements ProductCard {
   @ApiProperty({ type: Number }) price!: number;
   @ApiProperty({ type: String }) currency!: string;
   @ApiProperty({ type: Boolean, description: 'CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound.' }) priceIndicative!: boolean;
+  @ApiProperty({ type: Boolean, description: 'S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.' }) displayOnly!: boolean;
   @ApiProperty({ enum: SurfacePriceUnit, nullable: true, description: 'CV2-16b1a: a SURFACE price per m² or per litre; null for an object.' })
   priceUnit!: SurfacePriceUnit | null;
   @ApiProperty({ type: Number }) width!: number;
@@ -235,6 +237,7 @@ export class ProductBatchResponse {
   @ApiProperty({ type: SurfaceSpecResponse, nullable: true }) surface!: SurfaceSpecResponse | null;
   @ApiProperty({ type: OpeningSpecResponse, nullable: true }) opening!: OpeningSpecResponse | null;
   @ApiProperty({ type: CurtainSpecDto, nullable: true, description: 'CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name).' }) curtain!: CurtainSpecDto | null;
+  @ApiProperty({ type: ProductLightSpecResponse, nullable: true, description: 'S7-02 (Işık-2): light profile and optional manufacturer IES; non-null only when fixtureType != NONE and a spec is set.' }) lightSpec!: ProductLightSpecResponse | null;
   @ApiProperty({ type: ParamSpecResponse, nullable: true, description: 'CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product).' }) paramSpec!: ParamSpecResponse | null;
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: String }) slug!: string;
@@ -242,6 +245,7 @@ export class ProductBatchResponse {
   @ApiProperty({ type: Number }) price!: number;
   @ApiProperty({ type: String }) currency!: string;
   @ApiProperty({ type: Boolean, description: 'CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound.' }) priceIndicative!: boolean;
+  @ApiProperty({ type: Boolean, description: 'S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.' }) displayOnly!: boolean;
   @ApiProperty({ type: Number }) width!: number;
   @ApiProperty({ type: Number }) depth!: number;
   @ApiProperty({ type: Number }) height!: number;
@@ -332,11 +336,15 @@ export class ProductDetailCategoryResponse extends ProductCategoryResponse {
 }
 
 export class ProductDetailResponse {
+  @ApiPropertyOptional({ type: Boolean, description: 'Can be added to a cart when commerce is enabled.' }) commerceAvailable?: boolean;
+  @ApiPropertyOptional({ type: [String], description: 'Eligible variant IDs. Empty for an eligible product without variants.' }) commerceVariantIds?: string[];
+  @ApiPropertyOptional({ enum: CommerceFulfillmentMode, enumName: 'CommerceFulfillmentMode' }) commerceFulfillmentMode?: CommerceFulfillmentMode;
   @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
   @ApiProperty({ type: String, description: 'CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one.' }) categorySlug!: string;
   @ApiProperty({ type: SurfaceSpecResponse, nullable: true }) surface!: SurfaceSpecResponse | null;
   @ApiProperty({ type: OpeningSpecResponse, nullable: true }) opening!: OpeningSpecResponse | null;
   @ApiProperty({ type: CurtainSpecDto, nullable: true, description: 'CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name).' }) curtain!: CurtainSpecDto | null;
+  @ApiProperty({ type: ProductLightSpecResponse, nullable: true, description: 'S7-02 (Işık-2): light profile and optional manufacturer IES; non-null only when fixtureType != NONE and a spec is set.' }) lightSpec!: ProductLightSpecResponse | null;
   @ApiProperty({ type: ParamSpecResponse, nullable: true, description: 'CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product).' }) paramSpec!: ParamSpecResponse | null;
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: String }) slug!: string;
@@ -345,6 +353,7 @@ export class ProductDetailResponse {
   @ApiProperty({ type: Number }) price!: number;
   @ApiProperty({ type: String }) currency!: string;
   @ApiProperty({ type: Boolean, description: 'CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound.' }) priceIndicative!: boolean;
+  @ApiProperty({ type: Boolean, description: 'S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.' }) displayOnly!: boolean;
   @ApiProperty({ type: Number }) width!: number;
   @ApiProperty({ type: Number }) depth!: number;
   @ApiProperty({ type: Number }) height!: number;

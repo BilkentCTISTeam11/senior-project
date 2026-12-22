@@ -1,11 +1,13 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import type { LayoutInput, LayoutResult } from '@keyif/scene-engine';
+import { generateLayoutAlternatives, optimizeLayout, type LayoutAlternativesInput, type LayoutAlternativesResult, type LayoutInput, type LayoutResult, type OptimizationRequest, type OptimizationResult } from '@keyif/scene-engine';
 import { AiError } from '../ai.errors';
 import { inlineLayoutRunner, type LayoutRunner } from './pipeline';
 import { AiProposalFailedException } from './propose.errors';
 import { SolverPool, SolverPoolError, type SolverPoolOptions } from './solver-pool';
+import { runVerifyTask, type VerifyTaskInput, type VerifyTaskResult } from '../layout-alternatives/layout-alternatives.verify-task';
+import type { AlternativesTask, OptimizeTask, SolverTask, VerifyCandidateTask } from './solver-worker';
 
 export interface SolverRunnerOptions {
   /** Worker threads; 0 solves inline on the event loop (tests, the eval harness, a one-CPU box that prefers it). */
@@ -16,11 +18,13 @@ export interface SolverRunnerOptions {
   maxQueue?: number;
 }
 
-/** The worker script: the compiled `.js` next to this file in `dist`, else the `.ts` source through the tsx loader (vitest, tsx runs). */
+/** Use the compiled worker in dist or a CommonJS bootstrap that loads the TypeScript worker in source runs. */
 export function solverWorkerSpec(dir: string = __dirname): Pick<SolverPoolOptions, 'workerFile' | 'execArgv'> {
   const compiled = join(dir, 'solver-worker.js');
-  return existsSync(compiled) ? { workerFile: compiled, execArgv: [] } : { workerFile: join(dir, 'solver-worker.ts'), execArgv: ['--import', 'tsx'] };
+  return { workerFile: existsSync(compiled) ? compiled : join(dir, 'solver-worker-source.cjs'), execArgv: [] };
 }
+
+type LayoutPool = SolverPool<SolverTask, LayoutResult | OptimizationResult | LayoutAlternativesResult | VerifyTaskResult>;
 
 const logger = new Logger('AiSolverPool');
 
@@ -44,11 +48,11 @@ export function mapSolverError(error: unknown): unknown {
  * exactly when blocking the event loop hurts most.
  */
 export class PooledLayoutRunner implements LayoutRunner, OnModuleInit, OnModuleDestroy {
-  private readonly pool: SolverPool<LayoutInput, LayoutResult> | null;
+  private readonly pool: LayoutPool | null;
 
   constructor(options: SolverRunnerOptions, spec: Pick<SolverPoolOptions, 'workerFile' | 'execArgv'> = solverWorkerSpec()) {
     this.pool = options.workers > 0
-      ? new SolverPool<LayoutInput, LayoutResult>({
+      ? new SolverPool<SolverTask, LayoutResult | OptimizationResult | LayoutAlternativesResult | VerifyTaskResult>({
         ...spec, size: options.workers, timeoutMs: options.timeoutMs, maxQueue: options.maxQueue ?? options.workers * 8,
         onEvent: (event, detail) => logger.warn({ code: `AI_SOLVER_${event.toUpperCase().replace('-', '_')}`, ...(detail ? { detail } : {}) }),
       })
@@ -63,8 +67,37 @@ export class PooledLayoutRunner implements LayoutRunner, OnModuleInit, OnModuleD
 
   async run(input: LayoutInput): Promise<LayoutResult> {
     if (!this.pool) return inlineLayoutRunner.run(input);
+    return this.dispatch(this.pool, input);
+  }
+
+  async optimize(request: OptimizationRequest): Promise<OptimizationResult> {
+    if (!this.pool) return optimizeLayout(request);
+    return this.dispatch(this.pool, { operation: 'optimize', request });
+  }
+
+  /**
+   * S4.5 Phase B: the materialized layout-alternatives pipeline on a worker (never on the event loop unless `AI_SOLVER_WORKERS=0`, which is
+   * reported as `inline: true`). The pool deadline is the pipeline's own budget plus a small margin, so a stuck worker is cut off.
+   */
+  async alternatives(input: LayoutAlternativesInput): Promise<{ result: LayoutAlternativesResult; inline: boolean }> {
+    if (!this.pool) return { result: generateLayoutAlternatives(input), inline: true };
+    const budgetMs = Math.min(input.budget?.deadlineMs ?? 8_000, 20_000);
+    return { result: await this.dispatch(this.pool, { operation: 'layoutAlternatives', input }, Date.now() + budgetMs + 2_000), inline: false };
+  }
+
+  /** S4.5 Phase B: the approve-time re-verification of one candidate on a worker (inline only when workers=0, which the service refuses in dev). */
+  async verify(input: VerifyTaskInput): Promise<{ result: VerifyTaskResult; inline: boolean }> {
+    if (!this.pool) return { result: runVerifyTask(input), inline: true };
+    return { result: await this.dispatch(this.pool, { operation: 'verifyCandidate', input }, Date.now() + 10_000), inline: false };
+  }
+
+  private dispatch(pool: LayoutPool, task: LayoutInput): Promise<LayoutResult>;
+  private dispatch(pool: LayoutPool, task: OptimizeTask): Promise<OptimizationResult>;
+  private dispatch(pool: LayoutPool, task: AlternativesTask, deadlineMs: number): Promise<LayoutAlternativesResult>;
+  private dispatch(pool: LayoutPool, task: VerifyCandidateTask, deadlineMs: number): Promise<VerifyTaskResult>;
+  private async dispatch(pool: LayoutPool, task: SolverTask, deadlineMs?: number) {
     try {
-      return await this.pool.run(input);
+      return await pool.run(task, deadlineMs ?? ('operation' in task && task.operation === 'optimize' ? task.request.deadlineMs : undefined));
     } catch (error) {
       throw mapSolverError(error);
     }

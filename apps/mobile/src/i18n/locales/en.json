@@ -1,4 +1,66 @@
 {
+  "appLock": {
+    "title": "Renoda is locked",
+    "body": "Confirm it is you to open the admin or store account on this phone.",
+    "prompt": "Unlock Renoda",
+    "cancel": "Cancel",
+    "unlock": "Unlock",
+    "signOut": "Sign out"
+  },
+  "stepUp": {
+    "title": "Confirm it is you",
+    "totpIntro": "This is a sensitive action. Enter the 6-digit code from your authenticator app.",
+    "passwordIntro": "This is a sensitive action. Enter your password to continue.",
+    "codeLabel": "Code",
+    "passwordLabel": "Password",
+    "confirm": "Confirm",
+    "window": "You will not be asked again for the next five minutes.",
+    "errors": {
+      "STEP_UP_CODE_INVALID": "That code is not right.",
+      "STEP_UP_PASSWORD_INVALID": "That password is not right.",
+      "STEP_UP_TOO_MANY_ATTEMPTS": "Too many wrong attempts. Wait a few minutes and try again.",
+      "generic": "The check did not go through. Try again."
+    }
+  },
+  "area": {
+    "INDOOR": "Indoor",
+    "OUTDOOR": "Outdoor",
+    "CIRCULATION": "Stairs and circulation",
+    "GARDEN": "Garden",
+    "stairHall": "Stair hall",
+    "other": "Other",
+    "room": "Room",
+    "invalid": "Invalid room, area unavailable",
+    "unplaced": "Unplaced, excluded from the total",
+    "nested": "Overlapping, excluded from the total",
+    "overlapArea": "Overlap of {{n}} m² counted once",
+    "overlap": "Overlapping",
+    "stairs": "Stair opening of {{n}} m² counted downstairs",
+    "gallery": "Double-height opening of {{n}} m² counted downstairs",
+    "tall": "Double height",
+    "minimumArea": "{{type}} below the PAİY 29 minimum area of {{n}} m²",
+    "minimumSide": "{{type}} below the PAİY 29 minimum short side of {{n}} m",
+    "total": "Total ({{placed}}/{{rooms}} rooms placed)",
+    "outside": "Outdoor areas are excluded from the total.",
+    "garden": "The garden is excluded from the total.",
+    "net": "All areas are net areas from the scan. Gross areas are not provided.",
+    "deduct": "Overlapping areas are counted once ({{n}} m² deducted).",
+    "notice": "Draft based on a scan. This unsigned, unapproved draft is neither a measured survey, an architectural project nor a permit. It cannot be used for official purposes (occupancy, permits, renovations, title deeds, condominium registration, insurance or sales). Verify all dimensions and areas. Areas are not official title deed or occupancy figures.",
+    "tolerance": "Tolerance has not been verified.",
+    "netLabel": "net area from the scan",
+    "unknown": "unknown",
+    "columns": [
+      "No",
+      "Room",
+      "Type",
+      "Floor",
+      "Net m²",
+      "Net height (m)",
+      "Short side (m)",
+      "Below 1.80 m (m²)",
+      "Note"
+    ]
+  },
   "roomType": {
     "LIVING": "Living room",
     "DINING": "Dining room",
@@ -102,7 +164,10 @@
     },
     "privacyPrefix": "I have read and accept the",
     "privacyLink": "privacy notice",
-    "privacySuffix": "",
+    "privacySuffix": " and the user agreement",
+    "termsLink": "User agreement",
+    "sellerLink": "Seller agreement",
+    "privacySuffixSeller": ", the user agreement and the seller agreement",
     "marketing": "Send me product news and offers (optional).",
     "chooseTitle": "Choose account type",
     "haveAccount": "Already have an account?",
@@ -126,6 +191,10 @@
     "district": "District"
   },
   "gate": {
+    "cart": {
+      "title": "Sign in to add items to your cart",
+      "body": "Your cart is saved to your account."
+    },
     "rooms": {
       "title": "My Rooms needs an account",
       "body": "Sign in to create and save rooms. You can still browse products."
@@ -171,17 +240,30 @@
     "settingsMeta": "account info, language",
     "privacy": "Privacy & consents",
     "notifications": "Notifications",
-    "roomsUsed": "{{used}} / {{limit}} homes or single rooms used",
+    "roomsUsed": "{{used}} / {{limit}} rooms used",
     "verifyPending": "Your e-mail is not verified yet. Click the link in your inbox.",
     "planShort": "Plan",
     "privacyShort": "Privacy",
     "credits": "Licences and credits"
   },
+  "planNames": {
+    "user_free": "Free",
+    "user_plus_monthly": "Plus (Monthly)",
+    "user_plus_annual": "Plus (Annual)",
+    "user_pro_monthly": "Pro (Monthly)",
+    "user_pro_annual": "Pro (Annual)",
+    "user_studio_monthly": "Studio (Monthly)",
+    "user_studio_annual": "Studio (Annual)",
+    "user_premium_monthly": "Plus (Monthly)",
+    "user_premium_annual": "Plus (Annual)"
+  },
   "plans": {
     "title": "Choose your plan",
-    "limitTitle": "You've hit a limit on the free plan",
+    "limitTitle": "You’ve reached a plan limit",
+    "limitUsage": "Usage: {{used}} / {{limit}}",
     "chooseTitle": "Pick the plan that fits you",
-    "noPayment": "No payment step — selecting a plan changes your entitlements directly.",
+    "noPayment": "Paid plans are coming soon. Payments are currently disabled.",
+    "yourPlan": "Your plan",
     "free": "0 TL",
     "perMonth": " / mo",
     "perYear": " / yr",
@@ -190,19 +272,46 @@
     "choose": "Choose {{name}}",
     "stayFree": "Stay on Free",
     "switched": "Plan updated.",
-    "capabilityNote": "Room capture is only available on LiDAR-equipped iOS devices; this screen explains, it never blocks the flow.",
+    "capabilityNote": "Room scanning requires a LiDAR-capable iOS device.",
     "f": {
-      "rooms_one": "{{n}} home or single room (up to 30 rooms per home)",
-      "rooms_other": "{{n}} homes or single rooms (up to 30 rooms per home)",
-      "designs_one": "{{n}} design",
-      "designs_other": "{{n}} designs",
-      "configurator": "Configurator & templates",
-      "capture": "Room capture with LiDAR (Class A devices)",
-      "ai": "Renoda AI",
-      "placements_one": "{{n}} placement per design",
-      "placements_other": "{{n}} placements per design"
+      "credits": "{{n}} credits per month",
+      "rooms": "Room limit: {{n}}",
+      "placements": "Placements per room: {{n}}",
+      "totalPlacements": "Total placements: {{n}}",
+      "modes": "AI modes: {{modes}}",
+      "capture": "LiDAR room scanning"
     },
-    "select": "Select"
+    "select": "Select",
+    "billingPeriod": "Period shown for plan limits",
+    "limitsForPeriod": "Limits shown: {{period}}",
+    "period": {
+      "MONTHLY": "Monthly",
+      "ANNUAL": "Annual"
+    },
+    "tiers": {
+      "user_free": "Free",
+      "user_plus": "Plus",
+      "user_pro": "Pro",
+      "user_studio": "Studio"
+    },
+    "comingSoon": "Coming soon",
+    "downgrade": "Switch to Free",
+    "confirmDowngrade": "Switch to the Free plan?",
+    "creditCosts": "Credits per action",
+    "creditJob": "Action",
+    "unavailable": "Unavailable",
+    "mode": {
+      "fast": "Fast",
+      "auto": "Automatic",
+      "balanced": "Balanced",
+      "strong": "Strong"
+    },
+    "job": {
+      "room_design": "Room design",
+      "product_suggestion": "Product suggestion",
+      "chat_message": "Chat message",
+      "realistic_image": "Realistic image"
+    }
   },
   "common": {
     "loading": "Loading…",
@@ -229,6 +338,8 @@
   "catalog": {
     "indicative": "Estimate",
     "indicativeHint": "Estimated price; ask the vendor for a quote.",
+    "displayOnly": "Display product · not for sale",
+    "displayOnlyHint": "This product is only for showing in designs; it cannot be bought, quoted or messaged about.",
     "searchPlaceholder": "Search products, vendors, materials",
     "all": "All",
     "empty": "No products for this selection.",
@@ -245,6 +356,9 @@
     },
     "variants": "Options",
     "standard": "Standard",
+    "addToCart": "Add to cart",
+    "addedToCart": "Added to cart.",
+    "addToCartError": "Could not add this item. Try again.",
     "variantsNote": "Dimensions are the same across all options.",
     "description": "Description",
     "materials": "Material",
@@ -435,7 +549,7 @@
         "AI_INPUT_TOO_LARGE": "The description is too long. Shorten it and try again.",
         "AI_INTERNAL": "Something unexpected went wrong. Try again in a little while.",
         "FEATURE_NOT_IN_PLAN": "Creating rooms with AI is not part of your plan.",
-        "QUOTA_EXCEEDED": "You have used all your homes or single rooms. Upgrade your plan or delete an old home or room to create a new one.",
+        "QUOTA_EXCEEDED": "You have used all your rooms. Delete a room or compare plans to create a new one.",
         "VALIDATION_FAILED": "The description must be {{min}}–{{max}} characters.",
         "NETWORK_ERROR": "Could not reach the server. Check your connection and try again.",
         "generic": "Something went wrong. Try again in a little while."
@@ -474,7 +588,7 @@
     "list": {
       "title": "My Rooms",
       "create": "Create room",
-      "quota": "{{used}} / {{limit}} homes or single rooms used",
+      "quota": "{{used}} / {{limit}} rooms used",
       "empty": "You have no rooms yet",
       "emptyBody": "Draw your first room or start from a ready-made template.",
       "roomMeta": "{{area}} m² · {{ceiling}} m ceiling · {{designs}} designs",
@@ -719,7 +833,7 @@
       "title": "Area table",
       "expand": "Expand the table",
       "collapse": "Collapse the table",
-      "caption": "Areas are shown as {{label}} (net area from the scan).",
+      "caption": "Areas are shown as {{label}}.",
       "subtotal": "subtotal"
     },
     "overlap": {
@@ -1539,6 +1653,40 @@
     }
   },
   "messages": {
+    "safety": {
+      "open": "Report or block"
+    },
+    "report": {
+      "open": "Report",
+      "title": "Report this conversation",
+      "intro": "The report goes to the Renoda team; the other side is not told.",
+      "reason": "Reason",
+      "reasons": {
+        "SPAM": "Spam or repeated messages",
+        "MISLEADING": "Misleading information",
+        "ABUSIVE": "Harassment or abuse",
+        "OFF_PLATFORM": "Taking it off the platform",
+        "PERSONAL_DATA": "Sharing personal data",
+        "OTHER": "Other"
+      },
+      "note": "Details (optional)",
+      "send": "Send report",
+      "sent": "Your report was received (#MSG-{{number}}). Our team will look at it.",
+      "alreadyOpen": "You already have an open report for this conversation; our team is looking at it."
+    },
+    "block": {
+      "title": "Block this store",
+      "body": "Neither you nor the store can write here until you unblock. You can still read the conversation.",
+      "block": "Block",
+      "unblockTitle": "You blocked this store",
+      "unblockBody": "Unblock to write to each other again.",
+      "unblock": "Unblock",
+      "done": "You blocked this store in this conversation.",
+      "undone": "You unblocked this store.",
+      "notice": "You blocked this store. Unblock it from the flag button to write again.",
+      "vendorNotice": "The customer blocked this conversation. You can read it but not reply.",
+      "failure": "This conversation is blocked, so the message was not sent."
+    },
     "vendorPendingEmpty": "Customers can write to you once your store is approved",
     "justNow": "Just now",
     "minutesAgo_one": "{{count}} minute ago",
@@ -1633,6 +1781,8 @@
     "discard": "Discard",
     "retryAvailable": "Message not sent. You can retry it now.",
     "inquiryDisabled": "This vendor is not taking product inquiries right now.",
+    "displayOnly": "This is a display product and not for sale, so no question or quote request can be sent.",
+    "vendorDisplayOnly": "This vendor only shows display products and does not take messages or quote requests.",
     "vendorsSkipped": "{{names}} do not accept messages right now, so they were skipped.",
     "vendorSkipped": "{{name}} does not accept messages right now and is skipped."
   },
@@ -1653,7 +1803,33 @@
     "save": "Save password",
     "mismatch": "Passwords do not match."
   },
+  "consentHistory": {
+    "title": "Consent history",
+    "active": "Active",
+    "granted": "Granted on {{date}}",
+    "withdrawn": "Withdrawn on {{date}}",
+    "types": {
+      "PRIVACY": "Privacy",
+      "CAPTURE": "Room scan",
+      "CAMERA": "Camera",
+      "MARKETING": "Marketing",
+      "OBJECT_CAPTURE": "Object scan",
+      "DETECTOR": "Object recognition",
+      "OBJECT_PHOTOS": "Object photos",
+      "OBJECT_PHOTOS_GEN": "3D generation from photos",
+      "TRAINING": "Model training"
+    }
+  },
   "settings": {
+    "support": {
+      "row": "Help and contact",
+      "privacy": "Privacy notice",
+      "terms": "User agreement",
+      "community": "Community rules",
+      "ai": "AI notice",
+      "licenses": "Licences and attributions",
+      "imprint": "Legal notice"
+    },
     "title": "Settings",
     "language": "Language",
     "languages": {
@@ -1718,7 +1894,7 @@
     "passwordUnchanged": "Choose a different new password.",
     "passwordChanged": "Your password was changed. You were signed out on your other devices.",
     "languageHint": "Choose the language used throughout the app.",
-    "quotaNotification": "You have used {{used}} of {{limit}} homes or single rooms",
+    "quotaNotification": "You have used {{used}} of {{limit}} rooms",
     "notificationsEmptyBody": "Account updates will appear here."
   },
   "mobile": {
@@ -1849,6 +2025,7 @@
     "frameTitle": "3D product preview"
   },
   "panel": {
+    "scanProduct": "Scan in 3D",
     "webTools": "Web tools",
     "openFull": "Open the full web panel",
     "vendorTitle": "Vendor panel",
@@ -1887,7 +2064,9 @@
     "planNames": {
       "vendor_free": "Vendor Starter",
       "vendor_pro_monthly": "Vendor Pro (Monthly)",
-      "vendor_pro_annual": "Vendor Pro (Annual)"
+      "vendor_pro_annual": "Vendor Pro (Annual)",
+      "vendor_business_monthly": "Vendor Business (Monthly)",
+      "vendor_business_annual": "Vendor Business (Annual)"
     },
     "banner": {
       "APPROVED": "Your account is approved — you can publish your products.",
@@ -1903,7 +2082,9 @@
       "plan": "Plan",
       "noLocations": "No store location added yet.",
       "locationActive": "Active on map",
-      "locationMissing": "Location missing"
+      "locationMissing": "Location missing",
+      "scanCredits": "Scan credits",
+      "scanCreditsValue": "{{balance}} credits ({{monthly}} a month)"
     },
     "nextSteps": {
       "title": "Next steps",
@@ -2195,7 +2376,7 @@
         "conflictApply": "Leave out and send",
         "conflictHint": "This scan seems to belong to another account; it cannot be retried.",
         "paused": {
-          "quota": "Your plan's home or single room limit is reached; the remaining rooms wait on this phone.",
+          "quota": "Your plan's room limit is reached; the remaining rooms wait on this phone.",
           "rooms": "A home can have at most {{limit}} rooms. The remaining rooms wait on this phone. You can delete rooms from this home, then tap 'Try again'.",
           "limit": "This home reached its room or floor limit; the remaining rooms wait on this phone. You can delete rooms from this home, then tap 'Try again'.",
           "consent": "Room scan consent is needed; the remaining rooms wait on this phone.",
@@ -2203,6 +2384,7 @@
           "capture": "Your plan does not include room scanning; the remaining rooms wait on this phone."
         },
         "upgrade": "Upgrade your plan",
+        "seeLimits": "See plan limits",
         "consentContinue": "Give consent and continue",
         "details": "Details",
         "retrying": "Waiting for a connection; the rooms will be sent when it is back.",
@@ -2550,8 +2732,8 @@
     },
     "title": "Scan your room",
     "entryBody": "Capture your room’s walls, openings and existing furniture.",
-    "premium": "Available on Premium",
-    "consentBody": "Room scanning processes your room's measurements, items and colours on your phone. Only this is sent to Renoda: normalized room geometry (walls, openings and item boxes), the item types (including items you mark yourself) and the average colours of the walls, floor, ceiling and items (as colour codes only). Colours are worked out on your phone from the camera view during the scan; the images themselves are never stored or sent. Images, point clouds, meshes and USDZ files stay on your phone. You can choose not to save a scan's colours on the review screen. You can withdraw this consent in Settings; existing rooms remain. Your last 10 raw scans stay on this phone for up to 14 days; these raw scan files are never sent to Renoda. You can share or delete them in Settings → Raw scans. When you scan a home with several rooms, the room geometry may wait on this phone for up to 14 days until it is sent to Renoda; it is deleted when you withdraw this consent or delete the scan.",
+    "premium": "Requires a plan with room scanning",
+    "consentBody": "Room scanning processes your room's measurements, items and colours on your phone. Only this is sent to Renoda: normalized room geometry (walls, openings and item boxes), the item types (including items you mark yourself) and the average colours of the walls, floor, ceiling and items (as colour codes only). Colours are worked out on your phone from the camera view during the scan; the images themselves are never stored or sent. Images, point clouds, meshes and USDZ files stay on your phone. You can choose not to save a scan's colours on the review screen. You can withdraw this consent in Settings; existing rooms remain. Your last 10 raw scans stay on this phone for up to 14 days; these raw scan files are never sent to Renoda. You can see and delete them in Settings → Raw scans. When you scan a home with several rooms, the room geometry may wait on this phone for up to 14 days until it is sent to Renoda; it is deleted when you withdraw this consent or delete the scan.",
     "accept": "I consent to processing and saving my room scan (geometry, item types and colours).",
     "start": "Start scan",
     "sample": "Use sample scan",
@@ -2708,7 +2890,7 @@
       "surfaceCeiling": "ceiling",
       "surfaceSurface": "support surface"
     },
-    "rawScanKept": "The raw scan was kept; you can share it from Settings → Raw scans.",
+    "rawScanKept": "The raw scan was kept on this phone; you can see and delete it in Settings → Raw scans.",
     "tips": {
       "title": "Before you scan",
       "curtains": "Open the curtains so window and door edges are visible.",
@@ -2864,6 +3046,383 @@
     }
   },
   "objectCapture": {
+    "pendingOpen": "Open",
+    "pendingRowNoName": "Capture finished, photos not uploaded",
+    "replaceAsk": {
+      "warn": "The current photos are deleted and the new ones take their place. Do you want to continue?"
+    },
+    "cameraStills": {
+      "take": "Take a photo",
+      "note": "Mark the view of every photo you take.",
+      "tile": "Taken with the camera",
+      "full": "You can add at most 12 photos in all with the camera and from your library.",
+      "failed": "The photo could not be added ({{code}}); take it again.",
+      "denied": "The camera cannot be used. If access is off, allow Renoda to use the camera in Settings.",
+      "unavailable": "The camera could not be opened. Try again."
+    },
+    "libraryEntry": {
+      "title": "Build a 3D model from your photos",
+      "hint": "Choose photos of your product from your library; we build its 3D model from the photos."
+    },
+    "libraryOnly": {
+      "hasSet_one": "{{count}} photo is uploaded for this product.",
+      "hasSet_other": "{{count}} photos are uploaded for this product.",
+      "append": "Add to the uploaded photos",
+      "replace": "Replace the photos",
+      "appendBlocked": "Photos cannot be added while a model run is open; you can replace them.",
+      "appendMax_one": "At most {{count}} more photo can be added to this product.",
+      "appendMax_other": "At most {{count}} more photos can be added to this product.",
+      "pendingRow": "{{product}}: photos uploaded, model not started"
+    },
+    "library": {
+      "add": "Add from library",
+      "note": "Mark the view of every photo you add from your library.",
+      "tile": "From library",
+      "full": "You can add at most 12 photos from your library.",
+      "failed_one": "{{count}} photo could not be added ({{code}}); choose another one.",
+      "failed_other": "{{count}} photos could not be added ({{code}}); choose other ones.",
+      "unavailable": "The photo library could not be opened. Try again."
+    },
+    "review": {
+      "prepareFailed": "The photos could not be prepared ({{code}}); nothing was sent.",
+      "count": "{{count}} / 12 photos chosen",
+      "needMore": "Choose at least 3 photos.",
+      "tooMany": "You can choose at most 12 photos.",
+      "needSlot": "Mark the view of every photo you chose.",
+      "title": "Choose the photos to upload",
+      "intro": "Choose up to 12 photos and mark each one's view. A front, a diagonal and a side are required.",
+      "sendNote": "When you tap “Upload”, the photos you chose are sent to build the 3D model.",
+      "unused": "Don't use",
+      "more": "Take one more photo",
+      "upload": "Upload"
+    },
+    "result": {
+      "open": "Review and accept the model",
+      "keepGoing": "You can close the app; the work goes on.",
+      "refresh": "Refresh"
+    },
+    "pendingRow": "{{product}}: capture finished, photos not uploaded",
+    "photoModel": {
+      "engine": {
+        "title": "Model type",
+        "fast": "Fast",
+        "fastHint": "Ready in a few minutes, with simple lines.",
+        "detailed": "Detailed",
+        "detailedHint": "Takes a little longer; also draws carvings, curves and profiles."
+      },
+      "working": {
+        "detailed": "The detailed model is being made. It will appear here when ready."
+      },
+      "startFailed": "The model could not be started ({{code}}). Try again.",
+      "setGone": "The photos are no longer on the server; upload them again.",
+      "run": {
+        "step": {
+          "PREPARING": "Your photos are being prepared.",
+          "DRAFTING": "The product's parts and sizes are being worked out.",
+          "BUILDING": "The model is being built and checked.",
+          "RENDERING": "The model's images are being made."
+        },
+        "READY": "Your model is ready.",
+        "FAILED": "The model could not be built.",
+        "CANCELLED": "The model run was cancelled.",
+        "EXPIRED": "The model run has expired.",
+        "WAITING_ANSWER": "A question has to be answered before the run can go on.",
+        "WAITING_BUDGET": "The model run is waiting right now. It goes on by itself.",
+        "inReview": "The model you accepted is being processed or is in our team's review. Meanwhile no corrections, answers or photo changes can be sent. If the model is approved, your photos are deleted.",
+        "buildFailure": {
+          "couldNotBuild": "The model could not be built this time. Try again; if it happens again, ask our team.",
+          "configuration": "The model could not be built because of a configuration problem on our side (test system). Your photos are not the cause. Tell our team."
+        },
+        "reason": {
+          "CANCELLED_BY_VENDOR": "The run was cancelled by your store.",
+          "PHOTOS_REPLACED": "The run ended because the photos were replaced.",
+          "PHOTOS_GONE": "The run ended because the photos' keeping time was over. Upload the photos again.",
+          "CONSENT_WITHDRAWN": "The run ended because the consent for the photos was withdrawn.",
+          "PRODUCT_GONE": "The run ended because the product was deleted.",
+          "ENDED_BY_TEAM": "Our team ended the run. Ask our team for details.",
+          "NOT_READY": "The photos or the size were not ready for a model. Check the photos and the size and try again.",
+          "PHOTOS_UNREADABLE": "The photos could not be read. Upload the photos again.",
+          "PHOTOS_CHANGED": "The photos changed during the run. Try again.",
+          "COULD_NOT_BUILD": "A model could not be built from these photos. Try again with clearer photos.",
+          "COULD_NOT_RENDER": "The model's images could not be made. Try again.",
+          "PRODUCT_LIMIT": "The limit of model builds for this product is reached. Ask our team to go on.",
+          "SERVICE_UNAVAILABLE": "The model building service cannot be reached right now. Try again later.",
+          "INTERNAL": "Something went wrong on our side. Try again; if it happens again, ask our team.",
+          "MODEL_APPROVED": "Our team approved the model you accepted; it stays with your product. The run ended with it; the run's images, files and your photos are deleted.",
+          "MODEL_TURNED_DOWN": "The model you accepted was turned down and will not be published. It may have been turned down by our team, by the automatic file checks, or because the photos or the consent are no longer valid.",
+          "MODEL_NOT_PROCESSED": "The model you accepted could not be processed; it did not reach our team's review.",
+          "MODEL_TURNED_DOWN_BY_TEAM": "Our team turned down the model you accepted; it will not be published.",
+          "MODEL_TURNED_DOWN_BY_CHECKS": "The model you accepted did not pass the automatic file checks; it will not be published.",
+          "MODEL_TURNED_DOWN_CONSENT_GONE": "The model you accepted was turned down automatically because its photos or the consent to use them are no longer valid; it will not be published.",
+          "unknown": "The run could not be finished. Try again; if it happens again, ask our team."
+        }
+      },
+      "slots": {
+        "replaceWarnRun": "If you replace the photos, the model run made from them ends; its images and model file are deleted. Do you want to go on?",
+        "uploadingUnknown": "Uploading photos.",
+        "uploaded": "The photos were uploaded.",
+        "reason": {
+          "missing": "Missing view: {{slots}}."
+        }
+      },
+      "closed": "This feature is not open for your store yet."
+    },
+    "skeleton": {
+      "steps": { "measured": "Measured", "parts": "Parts found", "material": "Materials", "check": "Check" },
+      "stepState": { "done": "done", "current": "in progress", "waiting": "waiting", "failed": "failed" },
+      "resultTitle": "Template model built from its measurements",
+      "resultSubtitle": "{{template}} template, {{count}} stills",
+      "whatWasMade": "The AI named the product and guided the shots. The shape is the template fitted to the measured size, not a generated 3D model.",
+      "estimated": { "front": "Front seen, geometry estimated", "back": "Back seen, geometry estimated", "left": "Left side seen, geometry estimated", "right": "Right side seen, geometry estimated", "top": "Top seen, geometry estimated", "bottom": "Bottom seen, geometry estimated" },
+      "previewWhy": { "mismatch": "The template did not fit these sizes: our team will look", "notAligned": "Not enough stills could be aligned for a preview", "notReady": "The preview could not be prepared right now" },
+      "sizeRow": "{{axis}}: {{fitted}} cm (you entered {{declared}} cm)",
+      "sizeRowNoDeclared": "{{axis}}: {{fitted}} cm",
+      "sizeOff": "Differs from the size you entered",
+      "axes": { "width": "Width", "depth": "Depth", "height": "Height" },
+      "notShot": { "front": "Front not shot", "back": "Back not shot", "left": "Left side not shot", "right": "Right side not shot", "top": "Top not shot", "bottom": "Bottom not shot" },
+      "againstWall": "Back against the wall, closed flat",
+      "dropped": { "front": "Front shot, not used in the measure", "back": "Back shot, not used in the measure", "left": "Left side shot, not used in the measure", "right": "Right side shot, not used in the measure" },
+      "framesUsed": "{{used}} of the {{total}} view stills sent to the measure were used",
+      "framesUsedNone": "None of the view stills sent to the measure could be used",
+      "request": {
+        "photo": { "front": "Take one more photo from the front", "back": "Take one more photo from the back", "left": "Take one more photo from the left", "right": "Take one more photo from the right", "top": "Take one more photo from the top", "bottom": "Take one more photo from below" },
+        "checkSize": "The measured size differs from the size you entered; please check it",
+        "teamReview": "Our team will review this product"
+      },
+      "preview": "Rotate the model",
+      "submit": "Send for approval",
+      "requestFailed": "The measurement could not be sent. Check your connection and try again.",
+      "previewView": {"turn": "Drag with your finger to turn the model", "size": "Width {{width}} cm · Depth {{depth}} cm · Height {{height}} cm", "close": "Close the preview", "error": {"INVALID": "The model could not be opened.", "EMPTY": "The model has no parts to show.", "TOO_LARGE": "The model is too large to preview."}},
+      "appendFailed": { "NOT_FOUND": "No more stills can be added to this capture: the capture or its AR map was not found. Start a new capture and shoot the missing side too.", "full": "This capture is full: no more stills can be added.", "BUSY": "The capture is being saved right now; try again in a few seconds.", "other": "The extra still could not be added ({{code}})." },
+      "appendPaused": "The extra still was paused; tap the request again to take a new one.",
+      "submitted": "Sent for approval. The test record is deleted by {{date}} at the latest.",
+      "submitNotOpen": "Sending for approval is open to test accounts only for now.",
+      "submitFailed": "It could not be sent for approval. Check your connection and try again.",
+      "failed": {
+        "too_few_aligned": "The shots did not line up. Leave the product where it is and take a few more shots walking round it.",
+        "no_depth": "The depth could not be read; add more light and add shots walking round it.",
+        "template_mismatch": "The template did not fit this product; our team will look at it.",
+        "other": "The measurement did not work this time; try shooting again.",
+        "teamSendClosed": "Sending to the team is not open in this build; our team will still look at it.",
+        "action": { "more": "Add shots walking round it", "template_mismatch": "Send to the team" }
+      }
+    },
+    "guided": {
+      "changeProduct": "Change product",
+      "vendorTitle": "Shoot your product, get its 3D model",
+      "vendorEntryHint": "Shoot your product with the phone; we build its 3D model from the photos.",
+      "pickProduct": "Which product are you shooting?",
+      "sizeFromProduct": "The size comes from your product. If it is wrong, fix it; the product's size is updated too.",
+      "vendorFormNote": "You can walk around the product or turn it. When you finish, you choose the photos to upload.",
+      "title": "Measured capture (test)",
+      "entryHint": "Guided product capture with LiDAR. Test stack only.",
+      "templates": {
+        "cantilever_chair": "Cantilever chair",
+        "four_leg_chair": "Four-leg chair",
+        "box_cabinet": "Cabinet / box",
+        "armchair": "Armchair / bergère"
+      },
+      "otherProduct": "Another product (sofa, table…)",
+      "turn": {
+        "modes": { "both": "Both", "walk": "I'll walk around it", "turn": "I'll turn the product" },
+        "actions": { "turn_left": "Turn the product: front to your left", "turn_right": "Turn the product: front to your right", "show_back": "Turn the product until its back faces us", "show_front": "Turn the product until its front faces us" },
+        "lower": { "turn_left": "turn the product: front to your left", "turn_right": "turn the product: front to your right", "show_back": "turn the product until its back faces us", "show_front": "turn the product until its front faces us" },
+        "missing": { "front": "its front is not in yet", "right": "its right side is not in yet", "back": "its back is not in yet", "left": "its left side is not in yet" },
+        "missingStart": { "front": "Front not in yet", "right": "Right side not in yet", "back": "Back not in yet", "left": "Left side not in yet" },
+        "turnLine": "{{action}} ({{reason}})",
+        "reasonLine": "{{reason}}; {{action}}",
+        "bothLine": "{{reason}}; walk around it or {{action}}",
+        "quarter": { "left": "Turn the product a quarter turn to the left, then tap 'Turned it'.", "right": "Turn the product a quarter turn to the right, then tap 'Turned it'.", "half": "Turn the product half a turn, then tap 'Turned it'." },
+        "turned": "Turned it",
+        "settling": "Finding the product again: hold the phone still.",
+        "question": "The product looks turned. How far did you turn it?",
+        "answers": { "quarter_left": "Quarter left", "quarter_right": "Quarter right", "half": "Half turn", "none": "Did not turn it" }
+      },
+      "ai": {
+        "looking": "The AI is looking…",
+        "seen": "I see: {{face}} · Next: {{next}}",
+        "unsure": "I see: not sure · Next: {{next}}",
+        "faces": { "front": "the front", "back": "the back", "left": "the left side", "right": "the right side", "top": "the top", "bottom": "the bottom" },
+        "next": { "front": "the front", "back": "the back", "left": "the left side", "right": "the right side", "top": "the top", "bottom": "the bottom", "three_quarter": "the front-left corner", "part": "a close-up of the {{part}}" },
+        "already": { "front": "Front already in", "back": "Back already in", "left": "Left side already in", "right": "Right side already in", "top": "Top already in" },
+        "repeat": "{{already}}; {{action}}",
+        "repeatBoth": "{{already}}; walk around it or {{action}}"
+      },
+      "dial": {
+        "label": "Sides seen: {{seen}}. Missing: {{missing}}.",
+        "none": "none",
+        "sides": { "front": "front", "right": "right", "back": "back", "left": "left", "top": "top" }
+      },
+      "otherProductNote": "The measured capture has no template for this product yet. Add it through the photo route, “Scan a product in 3D”, for now.",
+      "size": "Size (cm, optional: where the AR lines start)",
+      "width": "Width",
+      "depth": "Depth",
+      "height": "Height",
+      "sizeInvalid": "Enter all three sizes between 1 and 1000 cm, or leave them all empty.",
+      "confirm": {
+        "title": "Confirm the measure",
+        "size": "Measured: {{width}} × {{depth}} × {{height}} cm",
+        "noSize": "No measured box.",
+        "wall": "Is it against a wall?",
+        "bottom": "Can its underside be seen?",
+        "yes": "Yes",
+        "no": "No",
+        "fix": "Change",
+        "confirm": "Confirm and measure"
+      },
+      "start": "Start capture",
+      "resume": "Resume",
+      "delete": "Delete",
+      "drafts": "Paused captures",
+      "draftRow": "{{template}}: {{frames}} frames",
+      "result": {
+        "finished": "Capture finished: {{count}} frames stored.",
+        "paused": "Paused: {{count}} frames. You can resume where you left off.",
+        "pausedStorage": "The capture could not be finished or fully saved (STORAGE_FAILED); {{count}} frames are kept. Resume it from the paused captures.",
+        "cancelled": "Capture cancelled.",
+        "notMeasured": "Ended before the product type was confirmed; nothing was measured. Pause and resume, or start a new capture."
+      },
+      "progress": "{{done}}/{{total}} shot, {{notShot}} not shot",
+      "material": "Close to the {{part}} material ({{hint}})",
+      "noHint": "no hint",
+      "parts": {
+        "frame": "Frame",
+        "seat": "Seat",
+        "back": "Back",
+        "body": "Body",
+        "door": "Door",
+        "plinth": "Plinth",
+        "leg": "Leg",
+        "cushion": "Cushion",
+        "arm": "Arm"
+      },
+      "steps": {
+        "front": "From the front",
+        "side": "From the right side",
+        "three_quarter": "From the front left",
+        "seat_top": "Seat from above",
+        "top": "From above",
+        "closeup_joint": "Close to a tube joint",
+        "closeup_foot": "Close to a foot or runner",
+        "closeup_detail": "Close to a detail"
+      },
+      "prompts": {
+        "tracking": "move the phone slowly",
+        "slow_down": "slower",
+        "more_light": "not enough light",
+        "find_floor": "show the floor",
+        "pick_product": "tap the product",
+        "find_product": "bring the product into view",
+        "size_check": "size differs from what you typed; if right, press Shutter",
+        "size_check_numbers": "measured {{measured}} cm · typed {{declared}} cm (difference {{difference}} cm); if right, press Shutter",
+        "back": "step back a little",
+        "closer": "come a little closer",
+        "right": "walk to the right",
+        "left": "walk to the left",
+        "higher": "raise the phone",
+        "lower": "lower the phone",
+        "tilt_up": "tilt the phone up",
+        "tilt_down": "tilt the phone down",
+        "pan_left": "turn the phone left",
+        "pan_right": "turn the phone right",
+        "reframe": "keep the product in view",
+        "steady": "hold steady",
+        "hold": "hold still",
+        "capturing": "capturing",
+        "stored": "stored",
+        "complete": "Plan done: press Finish or take extra frames",
+        "still_failed": "frame not stored ({{code}}); press Shutter to try again",
+        "press_shutter": "ready; press Shutter",
+        "measure": "Compare the lines with the product's edges; drag their ends if needed, then press Correct",
+        "blurred": "blurred; hold a little steadier",
+        "shoot_here": "shoot from here",
+        "dropped": "We could not get this angle, that is fine: I will estimate this part."
+      },
+      "native": {
+        "shutter": "Shutter",
+        "notShot": "Not shot",
+        "pause": "Pause",
+        "finish": "Finish",
+        "cancel": "Cancel",
+        "pickProduct": "Tap the product",
+        "retry": "Try again",
+        "interrupted": "Camera stopped; it goes on where you left off when it is back",
+        "resumed": "Camera back; you may need to tap the product again",
+        "failed": "Camera error ({{code}}); press Try again",
+        "measureConfirm": "Correct",
+        "measureAgain": "Measure again",
+        "measureWidth": "W {{value}} cm",
+        "measureDepth": "D {{value}} cm",
+        "measureHeight": "H {{value}} cm",
+        "decimal": ".",
+        "measureTyped": "(form {{value}})"
+      },
+      "retry": "Try again",
+      "errors": {
+        "STORAGE_FAILED": "The capture could not be saved ({{code}}). Make sure the phone has space, then press Try again.",
+        "STORAGE_FULL": "Not enough space on the phone ({{code}}). Free at least 500 MB, then press Try again.",
+        "INTERRUPTED": "The capture was interrupted ({{code}}). Any stored frames are kept; press Try again.",
+        "NOT_READY": "The camera is not ready ({{code}}). Press Try again.",
+        "BUSY": "Another capture or scan is open ({{code}}). Close it, then press Try again.",
+        "CAMERA_DENIED": "No camera permission ({{code}}). Allow it in Settings, then press Try again.",
+        "UNSUPPORTED": "This phone does not support the measured capture ({{code}}).",
+        "NOT_FOUND": "The paused capture was not found ({{code}}). You can start a new one.",
+        "INVALID_ARGUMENT": "The capture's details could not be read ({{code}}). Check the form, then press Try again.",
+        "CAPTURE_FAILED": "The capture could not be opened ({{code}}). Press Try again.",
+        "UNKNOWN": "The capture could not be opened ({{code}}). Press Try again."
+      },
+      "formNote": "No product type is asked: at the start you confirm the size with AR lines, and after the first two shots the AI names the product.",
+      "hint": "Material hint (optional, e.g. brown fabric, wooden legs)",
+      "sides": {
+        "front": "From the front",
+        "right": "From the right side",
+        "back": "From the back",
+        "left": "From the left side",
+        "top": "From above",
+        "bottom": "From below (lower the phone)"
+      },
+      "roles": {
+        "runner": "runner",
+        "bend": "bend",
+        "upright": "upright",
+        "arm": "arm",
+        "seat": "seat",
+        "back": "back",
+        "leg": "leg",
+        "body": "body",
+        "plinth": "plinth",
+        "door": "door",
+        "cushion": "cushion"
+      },
+      "partRequest": "Close up: {{part}}",
+      "why": {
+        "locale": "en",
+        "retake": "The last shot did not count",
+        "more": "One more view for the size",
+        "part": "{{part}} close-up missing",
+        "opening": { "front": "Starting with the front", "three_quarter": "No front-left view yet" },
+        "missing": {
+          "front": "No front yet",
+          "right": "No right side yet",
+          "back": "The back was not seen",
+          "left": "No left side yet",
+          "top": "The top was not seen",
+          "bottom": "The bottom was not seen"
+        }
+      },
+      "recognising": "Recognising the product…",
+      "recognised": "{{product}}: {{parts}}",
+      "chooseTemplate": "Choose the product type",
+      "aiUnreachable": "The AI could not be reached; choose the product type",
+      "noTemplate": "The measured route cannot model this product yet; no more shots are needed. Add it through the photo route (“Scan a product in 3D”).",
+      "finishing": "Capture complete; saving",
+      "photoRouteEnding": "Switching to the photo route; this capture is kept as a draft",
+      "choices": {
+        "confirm": "Confirm",
+        "change": "Change",
+        "photo": "Photo scan"
+      }
+    },
     "native": {
       "cancel": "Cancel",
       "detect": "Detect object",
@@ -2897,12 +3456,21 @@
       "notDetected": "Move slowly around the object and keep its supporting surface visible.",
       "detectHint": "Center the object and keep some table or floor visible, then detect it.",
       "warmup": "Hold steady while the camera understands the surface.",
-      "passComplete": "Pass complete. Finish, make another pass, or flip the object.",
-      "walkHint": "Walk slowly around the object and keep it in view.",
+      "passComplete": "Pass complete. Finish or make another pass.",
+      "walkHint": "Walk slowly as far round the product as you can and keep it in view.",
       "flipHint": "Flip the object while capture is paused, then start the next pass.",
+      "finishLocked": "You can finish after at least %min% photos (now %n%).",
+      "finishAnytime": "Walk as far round as you can; sides you did not shoot may not be right in the model. Finish whenever you like.",
+      "cancelConfirmTitle": "Are you sure you want to delete this scan?",
+      "cancelConfirmDelete": "Delete scan",
+      "cancelConfirmKeep": "Keep scanning",
       "detectionRetry": "Detection could not lock onto the object. Re-center it, keep some table or floor visible, and try again."
     },
     "errors": {
+      "upload": "The photos could not be uploaded ({{code}}). Try again.",
+      "retryAt": "The previous run is ending; try again after {{time}}.",
+      "dayLimit": "Today's model runs are used up; try again tomorrow.",
+      "sizeSave": "The size could not be saved on the product. Try again.",
       "unsupported": "Object capture is not available on this device.",
       "cameraDenied": "Allow camera access in Settings to scan a product.",
       "storageFull": "Free at least 1.5 GB on your phone before starting.",
@@ -2911,7 +3479,47 @@
       "busy": "Close the current scan or preview, or finish reconstruction, then try again.",
       "captureFailed": "The object could not be captured. Try again.",
       "notFound": "This saved capture could not be found.",
-      "reconstructionFailed": "The 3D model could not be created. Your photos are kept; try again."
+      "reconstructionFailed": "The 3D model could not be created. Your photos are kept; try again.",
+      "finishFailed": "The scan could not be finished. Your photos are kept; continue from the saved scan."
+    },
+    "consent": {
+      "title": "Scan photos",
+      "draft": "This text is a draft; it is published after the lawyer's approval.",
+      "checkbox": "I have read the text; I allow my scan photos to be kept and checked with AI.",
+      "grant": "Allow and continue",
+      "decline": "Continue without allowing",
+      "grantFailed": "The consent could not be saved. Try again or continue without allowing.",
+      "row": "Scan photos consent",
+      "rowGive": "Allow",
+      "rowOff": "Not given. Your scan photos do not leave your phone.",
+      "needed": "Without consent for the photos no 3D model can be built.",
+      "withdrawConfirm": "Withdraw the scan photos consent? Your stored scan photos become unusable and are deleted, and so are the ones waiting on this phone. Your scans and models stay."
+    },
+    "scanWarning": {
+      "title": "A scan will most likely not work for this product",
+      "scanAnyway": "Scan anyway"
+    },
+    "precheck": {
+      "check": "Check the photos",
+      "unavailable": "The check is not available now."
+    },
+    "hold": {
+      "title": "This scan was not sent to our team",
+      "body": "The model did not come out close enough to your product. If you shoot again following the advice below, you will get a better model.",
+      "reshoot": "Shoot again"
+    },
+    "refine": {
+      "done": "Your scan was compared with the photos, and the faults that could be corrected were corrected. Places no photo shows were not changed.",
+      "nothing": "No fault that could be corrected was found in the scan. What you see is the scan you uploaded.",
+      "raw": "This scan could not be corrected automatically. What you see is the scan you uploaded."
+    },
+    "advice": {
+      "title": "Tips for this scan",
+      "preparing": "Tips for this scan are being prepared.",
+      "notReady": "Tips are not ready yet.",
+      "decides": "These are tips. Our team reviews your model and decides.",
+      "none": "No tips for this scan.",
+      "part": "Part: {{part}}"
     },
     "flow": {
       "title": "Scan a product in 3D",
@@ -2935,6 +3543,8 @@
       "modelReady": "3D model ready to upload",
       "photos_one": "{{count}} saved photo",
       "photos_other": "{{count}} saved photos",
+      "deletesIn_one": "This unfinished scan will be deleted in {{count}} day.",
+      "deletesIn_other": "This unfinished scan will be deleted in {{count}} days.",
       "continue": "Continue",
       "discard": "Discard",
       "continueCapture": "Continue scanning {{name}}",
@@ -2957,13 +3567,15 @@
         "title": "Scanning tips",
         "lighting": "Use steady, even lighting.",
         "surface": "Place the object on a plain, matte surface that contrasts with it (not a patterned rug).",
-        "walk": "Walk slowly around the object and keep it in view.",
-        "flip": "Flip the object during a new pass if its bottom matters."
+        "walk": "Walk slowly as far round the product as you can and keep it in view; a full circle is not needed.",
+        "server": "Do not flip the product. Sides you cannot reach are guessed in the model and may not be right; shoot every side you can reach."
       },
       "start": "Start product scan",
       "keepOpen": "This can take a few minutes. Keep the app open until the model is ready.",
       "progress": "{{percent}}%",
       "fileSize": "Model size: {{mb}} MB",
+      "listedSize": "Listed size: {{width}} × {{depth}} × {{height}} cm (width × depth × height)",
+      "listedSizeCheck": "If this is not the product's size, correct it in the web panel before you scan; a scan whose model is far from the listed size may be rejected.",
       "preview": "Preview at true scale",
       "upload": "Upload for review",
       "uploadErrors": {
@@ -2989,7 +3601,12 @@
         "FAILED": "Model processing failed"
       },
       "cleanupFailed": "Uploaded successfully. The saved scan could not be removed; discard it later from Saved scans.",
+      "evidenceNotSent": "The reference photos could not be sent. Your model is not affected.",
       "pollTimeout": "We stopped checking after 10 minutes. Follow the model in the web panel.",
+      "evidenceNotSentRefine": "The reference photos could not be sent, so your model may not be compared with the photos and corrected.",
+      "pollTimeoutMinutes":"We stopped checking after {{minutes}} minutes. Follow the model in the web panel.",
+      "refining": "Your model is being compared with the scan photos and corrected. This can take up to 20 minutes.",
+      "noNeedToWait": "You don't have to wait; you can see the result later in the web panel.",
       "statusError": "The model status could not be loaded. Try again or open the web panel.",
       "openPanel": "Open in web panel",
       "done": "Done",

@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProductsService, type ProductCard } from './products.service';
+import { PUBLIC_PRODUCT_INPUT } from './public-where';
 
 @Injectable()
 export class FavoritesService {
@@ -27,7 +28,7 @@ export class FavoritesService {
 
   async add(userId: string, productId: string): Promise<{ favorited: true }> {
     const product = await this.prisma.product.findFirst({
-      where: { id: productId, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
+      where: { id: productId, ...PUBLIC_PRODUCT_INPUT },
       select: { id: true },
     });
     if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });

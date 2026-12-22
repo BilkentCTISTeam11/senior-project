@@ -46,6 +46,7 @@ const saved: SceneDocument = {
   ],
 };
 const products: EditorProduct[] = ['table', 'lamp', 'other'].map((id) => ({
+  displayOnly: false,
   id,
   slug: id,
   name: id,

@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18next from '../i18n';
 import { BackHandler, Linking, Platform, View } from 'react-native';
@@ -15,6 +15,7 @@ import { colors } from '../theme';
 import { CLEAR_PANEL_STORAGE, createPanelTrust, isSameDocumentHistoryUpdate, panelOpenWindow, panelUrl, isPanelPasswordPath, type PanelScope } from './model';
 import { PanelStatus } from './PanelStatus';
 import { usePanelBridge } from './usePanelBridge';
+import { useStepUpPrompt } from './StepUpPrompt';
 import type { PanelHandle } from './handle';
 
 const origin = originOf(WEB_URL) ?? WEB_URL;
@@ -41,9 +42,15 @@ export interface PanelWebViewProps {
   bare?: boolean;
   /** The page failed to load before it ever became ready (load error, HTTP error, no ready within 20 s). Not called once it was ready. */
   onLoadFailed?: (reason?: string) => void;
+  /** The page's current in-panel path changed (bridge `nav`, document load, Android history update). Seed it with `path`. */
+  onPanelPath?: (path: string) => void;
+  /** The page asked to start the 3D scan for a product (`scan` message). Absent = ignored. */
+  onScanProduct?: (productId: string) => void;
+  /** Extra app bar actions, shown before Close. */
+  headerActions?: ReactNode;
 }
 
-export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, onHomeRoomCleared, onBuildingUnitOpen, onDraftApplied, onCameraAzimuth, onStairDrag, onReady, onNotReady, handleRef, bare, onLoadFailed }: PanelWebViewProps) {
+export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, onHomeRoomCleared, onBuildingUnitOpen, onDraftApplied, onCameraAzimuth, onStairDrag, onReady, onNotReady, handleRef, bare, onLoadFailed, onPanelPath, onScanProduct, headerActions }: PanelWebViewProps) {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const webRef = useRef<WebView | null>(null);
@@ -83,7 +90,10 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, o
     if (!readyRef.current) loadFailed.current?.(detail);
   }, []);
   const reload = useCallback(() => webRef.current?.reload(), []);
-  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected, homeRoomCleared: onHomeRoomCleared, buildingUnitOpen: onBuildingUnitOpen, onDraftApplied, onCameraAzimuth, onStairDrag });
+  // M4: the page's `auth/stepUp` is answered with a native prompt (the code is never typed into the WebView).
+  const stepUpPrompt = useStepUpPrompt();
+  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected, homeRoomCleared: onHomeRoomCleared, buildingUnitOpen: onBuildingUnitOpen, onDraftApplied, onCameraAzimuth, onStairDrag, stepUp: stepUpPrompt.ask, onPanelPath, onScanProduct });
+  const followUrl = (url: string) => { if (onPanelPath && originOf(url) === origin) onPanelPath(url.slice(origin.length) || '/'); };
   const { ready, resetReady, onMessage, back } = bridge;
   const readyCallback = useRef(onReady);
   useEffect(() => { readyCallback.current = onReady; }, [onReady]);
@@ -120,13 +130,13 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, o
 
   return <View style={{ flex: 1, paddingBottom: bare ? 0 : insets.bottom, backgroundColor: colors.ink[50] }}>
     {/* Back walks the web history; Close leaves the panel in one tap from any depth. */}
-    {!bare && <AppBar title={title} back onBack={headerBack} actions={<IconButton testID="panel-close" icon={<X color={colors.ink[700]} size={22} />} accessibilityLabel={t('common.close')} onPress={leave} />} />}
+    {!bare && <AppBar title={title} back onBack={headerBack} actions={<>{headerActions}<IconButton testID="panel-close" icon={<X color={colors.ink[700]} size={22} />} accessibilityLabel={t('common.close')} onPress={leave} /></>} />}
     <View style={{ flex: 1 }}>
       {token && <WebView
         key={mount}
         ref={attach}
         source={{ uri: panelUrl(WEB_URL, path) }}
-        injectedJavaScriptBeforeContentLoaded={injectedBootstrap({ locale: i18n.language === 'en' ? 'en' : 'tr' }, origin)}
+        injectedJavaScriptBeforeContentLoaded={injectedBootstrap({ locale: i18n.language === 'en' ? 'en' : 'tr', stepUp: true }, origin)}
         injectedJavaScriptBeforeContentLoadedForMainFrameOnly
         originWhitelist={['*']}
         onShouldStartLoadWithRequest={(request) => {
@@ -157,11 +167,12 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, o
           // Android also reports every in-page history change (SPA pushState) as a load start, with the page
           // already loaded and no load end afterwards. That is the same document: keep the bridge, only follow
           // the new URL. A real document load always resets the trust and the ready state.
-          if (isSameDocumentHistoryUpdate(Platform.OS, event.nativeEvent)) { trust.current.loaded(event.nativeEvent.url); return; }
+          if (isSameDocumentHistoryUpdate(Platform.OS, event.nativeEvent)) { trust.current.loaded(event.nativeEvent.url); followUrl(event.nativeEvent.url); return; }
           trust.current.reset(); pendingReady.current = null; bridge.onLoadStart(); resetReady(); setLoadedAt(null);
         }}
         onLoadEnd={(event) => {
           trust.current.loaded(event.nativeEvent.url);
+          followUrl(event.nativeEvent.url);
           setLoadedAt(Date.now());
           if (pendingReady.current && trust.current.canSend()) {
             onMessage(pendingReady.current);
@@ -182,5 +193,6 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, o
       />}
       {(!token || !ready || error) && <PanelStatus error={error} retry={load} />}
     </View>
+    {stepUpPrompt.prompt}
   </View>;
 }

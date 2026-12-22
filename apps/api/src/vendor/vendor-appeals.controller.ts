@@ -172,9 +172,14 @@ export class VendorAppealsController {
     if (appeal.message.trim().length < APPEAL_MIN_MESSAGE) {
       throw new BadRequestException({ code: 'APPEAL_MESSAGE_SHORT', message: `Explain the appeal in at least ${APPEAL_MIN_MESSAGE} characters.` });
     }
-    const updated = await this.prisma.vendorAppeal.update({
-      where: { id: appeal.id },
+    // Claimed once: two submits at the same moment both read the draft, only one moves it (and mails the team).
+    const claimed = await this.prisma.vendorAppeal.updateMany({
+      where: { id: appeal.id, status: AppealStatus.DRAFT },
       data: { status: AppealStatus.SUBMITTED, submittedAt: new Date() },
+    });
+    if (claimed.count === 0) throw new ConflictException({ code: 'APPEAL_OPEN', message: 'Your appeal is already with the Renoda team.' });
+    const updated = await this.prisma.vendorAppeal.findUniqueOrThrow({
+      where: { id: appeal.id },
       include: { vendor: { select: { companyName: true } } },
     });
     // A18 "Yeni itiraz": the team mailbox hears about it unless the setting is off.

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the editor store is reached through a dynamic import inside the page, so it is untyped here */
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { seedAdminPassword } from './seedAccounts';
 
 /**
  * Shared world helpers of the bedding specs (66-D bedding-fit.spec.ts, 66-E bedding-drape.spec.ts): an approved vendor lists beds with
@@ -52,7 +53,7 @@ export async function approvedVendor(request: APIRequestContext): Promise<Header
     },
   });
   expect(registration.ok()).toBeTruthy();
-  const admin = await login(request, 'admin@keyif.local', 'admin12345');
+  const admin = await login(request, 'admin@keyif.local', seedAdminPassword());
   const pending = await request.get(`/api/v1/admin/vendors?status=PENDING&q=${encodeURIComponent(email)}`, { headers: admin });
   const { items } = (await pending.json()) as { items: { id: string; user: { email: string } }[] };
   const vendor = items.find((v) => v.user.email === email);

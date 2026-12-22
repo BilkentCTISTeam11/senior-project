@@ -105,7 +105,7 @@ function setup(saved = proposed, enabled = true) {
   };
   const service = new DesignsService(
     prisma as unknown as PrismaService,
-    { assertUser: vi.fn() } as unknown as EntitlementsService,
+    { assertUser: vi.fn(), assertPlacements: vi.fn() } as unknown as EntitlementsService,
     { get: () => false } as unknown as AppConfigService, // recess gate off
     new EmptyModularCatalogProvider(),
     {} as HomesService,

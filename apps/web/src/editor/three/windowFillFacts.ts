@@ -13,8 +13,8 @@ import { glassShare, type OpeningGlass } from './glazedOpenings';
 import { doorIsOpen, slideSpecOf } from './slidingProduct';
 
 /**
- * The web-only inputs of the window fills (`windowFillLights`), gathered in ONE place: `Lights.tsx` (the live fills) and the render
- * hand-over (`renderWebFacts`, LV-8i) both call this, so live and render agree by construction. Pure.
+ * The web-only inputs of the window fills (`windowFillLights`), gathered in ONE place for the render hand-over
+ * (`renderWebFacts`, LV-8i). S1-03a removed the live view's window fills; the render's daylight still uses these facts. Pure.
  *
  * - `fittedOpeningIds`: fitted openings whose model has LOADED (a report in `glass`); the draft opening is left out by `fittedOpeningIds`.
  * - `glazedOpenings` / `openGlazedOpenings`: glass share of a fitted door, shut / (sliding) open.

@@ -7,8 +7,8 @@ export function quotaLine(used: number, limit: number | null, plan: string, t: (
   return t('rooms.quota', { used, limit: limit ?? t('plans.unlimited'), plan });
 }
 export function isRoomQuotaFull(used: number, limit: number | null): boolean { return limit !== null && used >= limit; }
-export function newRoomDestination(used: number, limit: number | null): '/rooms/new' | '/plans?reason=quota' {
-  return isRoomQuotaFull(used, limit) ? '/plans?reason=quota' : '/rooms/new';
+export function newRoomDestination(used: number, limit: number | null): '/rooms/new' | `/plans?reason=quota&used=${number}&limit=${number}` {
+  return limit !== null && isRoomQuotaFull(used, limit) ? `/plans?reason=quota&used=${used}&limit=${limit}` : '/rooms/new';
 }
 export function relativeTime(date: string, now: number, t: (key: string, vars?: Record<string, unknown>) => string): string {
   const minutes = Math.max(0, Math.floor((now - new Date(date).getTime()) / 60_000));

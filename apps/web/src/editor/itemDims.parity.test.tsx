@@ -8,7 +8,7 @@ import { useEditorStore } from './editor.store';
 import { FloorPlanView } from './FloorPlanView';
 import { selectRecessPreview } from './recessSelectors';
 import { itemOutline } from './three/MeasurementOverlay';
-import { modelUrlOf } from './three/PlacedItemMesh';
+import { modelUrlOf } from './modelUrl';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ i18n: { language: 'en' }, t: (key: string) => key }) }));
 // P3-6i: the plan's home-stairs layer reads the API client, which these tests do not load.
@@ -22,6 +22,7 @@ const room: RoomDocument = {
 };
 // Its measured model (0.8 × 0.6 × 0.9) describes the template's default only.
 const template: EditorProduct = {
+  displayOnly: false,
   id: 'template', slug: 'template', name: 'Alt modül', price: 0, currency: 'TRY', width: 0.6, depth: 0.56, height: 0.72,
   anchorType: 'FLOOR', allowedAnchors: ['FLOOR', 'WALL'], categorySlug: 'mutfak-dolabi', fixtureType: 'NONE',
   thumbnailUrl: null, available: true, vendor: { id: 'v', slug: 'v', companyName: 'Renoda' }, variants: [],

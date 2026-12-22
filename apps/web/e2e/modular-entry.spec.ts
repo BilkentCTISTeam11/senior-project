@@ -5,7 +5,7 @@ import { keepModuleEntries } from './moduleEntries';
 
 /**
  * MOD-4 (docs/tasks/catalog/MOD-4-entry-points.md rev 2 §5): the entry points to the modular configurator on the web: the
- * product page block, the "Modüler" badge on the shop and editor cards, and the editor card tap. Same fixture and API flags as
+ * product page block, the "Modüler" badge on the shop and editor series cards (MOD-8), and the editor card tap. Same fixture and API flags as
  * modular-editor.spec.ts (the fixture adds the unmapped "Plain Stool" product used as the non-module control). Run with
  * E2E_REQUIRE_MODULAR=1. Assertions use roles, texts and test ids.
  */
@@ -110,11 +110,14 @@ test.describe('entry points', () => {
     expect(snap.items).toBe(0);
   });
 
-  test('shop listing: the module card has the Modüler badge, a plain product card does not', async ({ page }) => {
+  test('shop listing: the modules collapse into a series card with the Modüler badge, a plain product card has none', async ({ page }) => {
     await page.goto('/search?q=Cfg%20Armless%20Chair%2C%20Dove');
-    const module = page.locator(`a[href="/p/${MODULE_SLUG}"]`).first();
-    await expect(module).toBeVisible();
-    await expect(module.getByTestId('card-modular-badge')).toHaveText('Modüler');
+    // MOD-8 §3.1: the card stands for the series; it links to the configurator, not to the module's product page.
+    const series = page.locator(`a[href="/configure/${SLUG}"]`).first();
+    await expect(series).toBeVisible();
+    await expect(series.getByTestId('card-modular-badge')).toHaveText('Modüler');
+    await expect(series.getByTestId('card-title')).toHaveText('E2E Bagley kanepe');
+    await expect(page.locator(`a[href="/p/${MODULE_SLUG}"]`)).toHaveCount(0);
     await page.goto('/search?q=Plain%20Stool');
     const plain = page.locator(`a[href="/p/${PLAIN_SLUG}"]`).first();
     await expect(plain).toBeVisible();
@@ -122,7 +125,7 @@ test.describe('entry points', () => {
     expect(await noHorizontalScroll(page)).toBe(true);
   });
 
-  test('editor catalogue: badge on the module card, tap opens the choice without a by-product request, a plain card adds directly', async ({ page, request }, info) => {
+  test('editor catalogue: badge on the series card, tap opens the configurator without a by-product request, a plain card adds directly', async ({ page, request }, info) => {
     const designId = await makeDesign(request, info.project.name);
     const byProduct: string[] = [];
     page.on('request', (r) => {
@@ -137,17 +140,18 @@ test.describe('entry points', () => {
     const search = catalog.getByRole('searchbox');
 
     await search.fill('Cfg Armless Chair, Dove');
-    const card = catalog.getByRole('button', { name: /E2E Cfg Armless Chair, Dove/ }).first();
+    // MOD-8 §3.3: one series card; the tap opens the configurator, with no "single or configure" choice.
+    const card = catalog.getByRole('button', { name: /E2E Bagley kanepe/ }).first();
     await expect(card).toBeVisible();
     await expect(card.getByTestId('card-modular-badge')).toHaveText('Modüler');
     await card.click();
-    await expect(page.getByTestId('modular-choice')).toBeVisible();
-    await expect(page.getByTestId('choice-single')).toBeVisible();
-    await expect(page.getByTestId('configure-product')).toBeVisible();
-    expect((await snapshot(page)).items).toBe(0);
-    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('modular-sheet')).toHaveAttribute('data-mode', 'new');
     await expect(page.getByTestId('modular-choice')).toHaveCount(0);
+    expect((await snapshot(page)).items).toBe(0);
+    await page.getByTestId('modular-sheet-close').click();
+    await expect(page.getByTestId('modular-sheet')).toHaveCount(0);
 
+    await page.getByRole('button', { name: 'Ürün ekle', exact: true }).click();
     await search.fill('Plain Stool');
     const plain = catalog.getByRole('button', { name: /E2E Plain Stool, Dove/ }).first();
     await expect(plain).toBeVisible();

@@ -3,7 +3,16 @@ export type LegalDocumentType =
   | 'DETECTOR'
   | 'OBJECT_PHOTOS'
   | 'OBJECT_PHOTOS_GEN'
-  | 'TRAINING';
+  | 'TRAINING'
+  | 'OBJECT_CAPTURE'
+  /** Terms of use (App Store 1.2): read at sign-up; not a consent type. */
+  | 'TERMS'
+  /** Published legal pages without a consent of their own (Ulas's Drive set, cleaned 2026-12-20). */
+  | 'COMMUNITY'
+  | 'AI'
+  | 'LICENSES'
+  | 'SELLER'
+  | 'IMPRINT';
 
 export interface LegalDocumentEntry {
   type: LegalDocumentType;

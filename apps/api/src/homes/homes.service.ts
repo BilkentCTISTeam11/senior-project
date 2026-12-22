@@ -168,6 +168,12 @@ export interface HomeConnectionView {
   source: ConnectionSource;
 }
 
+/** B7: the client project this home is linked to, if any. */
+export interface HomeProjectView {
+  id: string;
+  name: string;
+}
+
 export interface HomeDetailView {
   id: string;
   name: string;
@@ -180,11 +186,28 @@ export interface HomeDetailView {
   exterior: HomeExterior | null;
   /** P3-7 S11a: the building this home is a unit of (the caller's own, live) with its live-unit count; null = not a unit of any. Detail only. */
   buildingUnit: BuildingUnitView | null;
+  /** B7: the client project this home is linked to, if any. */
+  project: HomeProjectView | null;
   levels: HomeLevelView[];
   spaces: HomeSpaceView[];
   connections: HomeConnectionView[];
   createdAt: string;
   updatedAt: string;
+}
+
+/** AI-31 section 3: what the layout engine needs to know about a room's place in its home (one read, see `contextForRoom`). */
+export interface RoomHomeContext {
+  roomType: RoomType | null;
+  spaceId: string;
+  connections: {
+    kind: ConnectionKind;
+    /** The opening id in OUR room's document (`openingAId` if our space is side A, `openingBId` if B); null when the link has none. */
+    ourOpeningId: string | null;
+    otherRoomType: RoomType | null;
+    /** `spaceBId = null`: the connection leads outside (entrance, balcony). */
+    outside: boolean;
+    stale: boolean;
+  }[];
 }
 
 /** What a room-side hook needs about the room's space, taken under the home lock (§5.3). */
@@ -478,6 +501,36 @@ export class HomesService {
 
   // ───────────────────────── read (§5.4) ─────────────────────────
 
+  /**
+   * AI-31 section 3: the room's function and its connections, seen from this room. A constant number of queries (Prisma resolves the nested selects per
+   * relation level), the neighbours' room types come with it (no per-connection read). Null when the room has no HomeSpace (a standalone room). Interpreting the rows (door vs
+   * stair, stale, which openings are in the document) is `room-context.ts`'s job; this only reads.
+   */
+  async contextForRoom(roomId: string): Promise<RoomHomeContext | null> {
+    const space = await this.prisma.homeSpace.findUnique({
+      where: { roomId },
+      select: {
+        id: true,
+        roomType: true,
+        connectionsA: { orderBy: { id: 'asc' }, select: { kind: true, stale: true, openingAId: true, spaceBId: true, spaceB: { select: { roomType: true } } } },
+        connectionsB: { orderBy: { id: 'asc' }, select: { kind: true, stale: true, openingBId: true, spaceA: { select: { roomType: true } } } },
+      },
+    });
+    if (!space) return null;
+    return {
+      roomType: space.roomType,
+      spaceId: space.id,
+      connections: [
+        ...space.connectionsA.map((c) => ({
+          kind: c.kind, ourOpeningId: c.openingAId, otherRoomType: c.spaceB?.roomType ?? null, outside: c.spaceBId === null, stale: c.stale,
+        })),
+        ...space.connectionsB.map((c) => ({
+          kind: c.kind, ourOpeningId: c.openingBId, otherRoomType: c.spaceA.roomType, outside: false, stale: c.stale,
+        })),
+      ],
+    };
+  }
+
   async list(userId: string): Promise<HomeSummaryView[]> {
     await this.sweepUser(userId);
     const homes = await this.prisma.home.findMany({
@@ -530,6 +583,11 @@ export class HomesService {
     const liveUnitCount = unit
       ? await db.buildingUnit.count({ where: { buildingId: unit.buildingId, home: { deletedAt: null, spaces: { some: LIVE_SPACE } } } })
       : 0;
+    // B7: look up the project this home is linked to, if any.
+    const projectHome = await db.projectHome.findUnique({
+      where: { homeId: id },
+      select: { project: { select: { id: true, name: true } } },
+    });
     return {
       id: home.id,
       name: home.name ?? spaces[0]?.room.name ?? '',
@@ -538,6 +596,7 @@ export class HomesService {
       northAngle: home.northAngle,
       exterior: homeExteriorOf(home.exterior),
       buildingUnit: buildingUnitOf(unit && { buildingId: unit.buildingId, liveUnitCount }),
+      project: projectHome ? { id: projectHome.project.id, name: projectHome.project.name } : null,
       levels: home.levels.map(levelView),
       spaces: spaces.map((s) => homeSpaceView(s, geometry.get(s.room.id) ?? null)),
       connections: home.connections.map(connectionView),
@@ -894,7 +953,7 @@ export class HomesService {
       const targetLive = await tx.homeSpace.count({ where: { homeId: id, ...LIVE_SPACE } });
       // Re-checked under the lock: sweepUser soft-deletes empty homes without the per-home lock.
       if (targetLive === 0) throw notFound();
-      // P3-quota §2: the cap on the target is 30 rooms (a move frees a unit of the quota and uses none).
+      // P3-quota §2: the cap on the target is 30 rooms (S6 §4.5: a move neither uses nor frees a room of the quota).
       if (targetLive >= HOME_LIMITS.rooms) throw limit('rooms', HOME_LIMITS.rooms);
       if (targetLive >= HOME_LIMITS.spaces) throw limit('spaces', HOME_LIMITS.spaces);
       const now = new Date();

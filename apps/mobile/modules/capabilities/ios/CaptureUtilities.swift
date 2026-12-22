@@ -5,7 +5,7 @@ import RoomPlan
 
 // Shared with Quick Look; no ObjectCapture SDK symbols are referenced on the simulator.
 enum CapabilityOperation {
-  case room, ar, objectCapture, reconstruction, homeCapture
+  case room, ar, objectCapture, reconstruction, homeCapture, productDepth
   #if DEBUG
   case multiRoomProbe
   #endif
@@ -107,6 +107,117 @@ struct CaptureInterruptionHistory {
 
 func shouldDiscardObjectCapture(outcome: String?, imageCount: Int) -> Bool {
   outcome == "CANCELLED" || outcome == "CAPTURE_FAILED" || (outcome == "INTERRUPTED" && imageCount == 0)
+}
+
+// Fixed-product mode (OC-06d, minimal): Finish is allowed once a full pass is done, or at any
+// time during capturing after `minShots` images. A requested finish that fails is FINISH_FAILED,
+// which is never discarded (see shouldDiscardObjectCapture), so the resume path keeps the images.
+let objectCaptureDefaultMinShots = 20
+func objectCaptureMinShots(_ value: String?) -> Int {
+  guard let value, let parsed = Int(value), parsed >= 1, parsed <= 1000 else { return objectCaptureDefaultMinShots }
+  return parsed
+}
+// "Vazgeç" deletes the capture (CANCELLED is always discarded above), so it asks first as soon as one image exists,
+// not only once Finish is unlocked (owner's test, 2026-11-15). With no image there is nothing to lose: it leaves at once.
+func objectCaptureCancelAsks(shots: Int) -> Bool { shots > 0 }
+func canFinishObjectCapture(capturing: Bool, paused: Bool, passComplete: Bool, shots: Int, minShots: Int) -> Bool {
+  capturing && !paused && (passComplete || shots >= max(1, minShots))
+}
+// OC-07 07e: what the phone shot, kept in meta.json and sent with the model. meta.json stays `[String: String]` (a record
+// it cannot parse is pruned), so every fact is a string. `userCompletedScanPass` is "at least one scan pass of this capture
+// was completed": the SDK's own flag resets when a new pass begins, so the passes are counted here.
+let objectCaptureFactKeys = ["captureFactsVersion", "captureUserCompletedScanPass", "captureShotsTaken",
+                             "captureScanPasses", "captureCompletedScanPasses"]
+func objectCaptureFactsRecord(shotsTaken: Int, scanPasses: Int, completedScanPasses: Int) -> [String: String] {
+  let passes = min(100, max(1, scanPasses))
+  let completed = min(passes, max(0, completedScanPasses))
+  return ["captureFactsVersion": "1", "captureUserCompletedScanPass": completed > 0 ? "true" : "false",
+          "captureShotsTaken": String(min(10_000, max(0, shotsTaken))), "captureScanPasses": String(passes),
+          "captureCompletedScanPasses": String(completed)]
+}
+/// The passes of one capture. A new pass is begun only after a completed one (the model's guards), so it counts that one.
+struct ObjectCapturePassTally: Equatable {
+  private(set) var started = 1
+  private(set) var completed = 0
+  mutating func beganNewPass() { started += 1; completed += 1 }
+  /// The record at the end: the current pass counts when the session says it is complete.
+  func record(shotsTaken: Int, currentPassComplete: Bool) -> [String: String] {
+    objectCaptureFactsRecord(shotsTaken: shotsTaken, scanPasses: started, completedScanPasses: completed + (currentPassComplete ? 1 : 0))
+  }
+}
+// OC-06 06c-1: evidence frame selection, the pure part (the ImageIO part is ObjectCaptureEvidence.swift).
+/// `runs` consecutive, near-equal index ranges over `count` images; with fewer images than runs, one image per run.
+func evidenceRuns(count: Int, runs: Int) -> [Range<Int>] {
+  guard count > 0, runs > 0 else { return [] }
+  let n = min(count, runs)
+  return (0..<n).map { (count * $0 / n)..<(count * ($0 + 1) / n) }
+}
+/// At most `max` evenly spaced indices of a run (the centres of `max` equal slices); the whole run when it is shorter.
+func evidenceCandidates(run: Range<Int>, max: Int) -> [Int] {
+  guard !run.isEmpty, max > 0 else { return [] }
+  if run.count <= max { return Array(run) }
+  return (0..<max).map { run.lowerBound + run.count * (2 * $0 + 1) / (2 * max) }
+}
+/// Position of the highest score. A missing or non-finite score is skipped; a tie goes to the position nearest the middle.
+func pickSharpest(_ scores: [Double?]) -> Int? {
+  let middle = Double(scores.count - 1) / 2
+  var best: (index: Int, score: Double)?
+  for (index, value) in scores.enumerated() {
+    guard let score = value, score.isFinite else { continue }
+    if let current = best {
+      let closer = abs(Double(index) - middle) < abs(Double(current.index) - middle)
+      if score > current.score || (score == current.score && closer) { best = (index, score) }
+    } else { best = (index, score) }
+  }
+  return best?.index
+}
+/// Variance of the 4-neighbour Laplacian over a grey buffer (row-major, `width` bytes a row): higher is sharper.
+func laplacianVariance(_ grey: [UInt8], width: Int, height: Int) -> Double? {
+  guard width >= 3, height >= 3, grey.count >= width * height else { return nil }
+  var sum = 0.0, squares = 0.0
+  for y in 1..<(height - 1) {
+    for x in 1..<(width - 1) {
+      let i = y * width + x
+      let value = Double(4 * Int(grey[i]) - Int(grey[i - 1]) - Int(grey[i + 1]) - Int(grey[i - width]) - Int(grey[i + width]))
+      sum += value; squares += value * value
+    }
+  }
+  let n = Double((width - 2) * (height - 2)), mean = sum / n
+  return squares / n - mean * mean
+}
+/// The size a frame is written at: never enlarged, the long side at most `maxEdge`.
+func evidenceTargetSize(width: Int, height: Int, maxEdge: Int) -> (width: Int, height: Int)? {
+  guard width > 0, height > 0, maxEdge > 0 else { return nil }
+  let long = max(width, height)
+  if long <= maxEdge { return (width, height) }
+  let scale = Double(maxEdge) / Double(long)
+  return (max(1, Int((Double(width) * scale).rounded())), max(1, Int((Double(height) * scale).rounded())))
+}
+/// Capture order of the session's image files: by creation date when every file has one, the name (numbers compared as
+/// numbers) breaking ties; by name alone otherwise. The session's file naming is not known from code (OC-06 06a records it).
+func orderCaptureImages(names: [String], dates: [Date?]) -> [String] {
+  let byName: (String, String) -> Bool = { $0.compare($1, options: [.numeric, .caseInsensitive]) == .orderedAscending }
+  guard names.count == dates.count, !dates.contains(where: { $0 == nil }) else { return names.sorted(by: byName) }
+  return zip(names, dates).sorted { a, b in a.1! != b.1! ? a.1! < b.1! : byName(a.0, b.0) }.map { $0.0 }
+}
+// OC-06 local retention, applied when captures are listed. A folder goes when it is older than 14 days, or when its
+// record was read and is not a record (it could never be listed, so never deleted). A folder that changed within the
+// last hour is never touched: something may still be writing to it. A record that is missing or cannot be read is not
+// "unparseable": such a folder goes only by its own age.
+let objectCaptureMaxAgeDays = 14.0
+let objectCapturePruneQuietSeconds = 3_600.0
+enum ObjectCaptureRecordState { case parsed, unparseable, missing }
+func shouldPruneObjectCapture(record: ObjectCaptureRecordState, createdAt: String?, folderCreatedAt: Date?,
+                              lastModifiedAt: Date?, now: Date) -> Bool {
+  if let lastModifiedAt, now.timeIntervalSince(lastModifiedAt) < objectCapturePruneQuietSeconds { return false }
+  if record == .unparseable { return true }
+  let recorded = record == .parsed ? createdAt.flatMap { ISO8601DateFormatter().date(from: $0) } : nil
+  guard let date = recorded ?? folderCreatedAt else { return false }
+  return now.timeIntervalSince(date) > objectCaptureMaxAgeDays * 86_400
+}
+// After finish(): the session must leave `capturing` within 20 s and reach `completed` within 120 s.
+func objectCaptureFinishTimedOut(requestedAt: TimeInterval, now: TimeInterval, stillCapturing: Bool) -> Bool {
+  now - requestedAt >= (stillCapturing ? 20 : 120)
 }
 
 // Promise settlement and SDK resource release are separate. A timeout may settle the

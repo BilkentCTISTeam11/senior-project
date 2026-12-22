@@ -612,7 +612,7 @@ export function parseExpectDb(value?: unknown): string {
   return value;
 }
 export function parsePlanCode(value?: unknown): string {
-  if (value === undefined) return 'user_premium_annual';
+  if (value === undefined) return 'user_plus_annual';
   if (typeof value !== 'string' || !/^[a-z0-9_]{1,64}$/.test(value))
     throw new Error('ImportPlanCodeInvalid');
   return value;

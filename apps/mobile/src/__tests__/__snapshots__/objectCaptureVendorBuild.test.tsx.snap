@@ -1,0 +1,1164 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`§8.4 the keys reachable in the vendor build generates the list (key, tr, en) 1`] = `
+{
+  "count": 231,
+  "keys": [
+    {
+      "en": "Cancel",
+      "key": "common.cancel",
+      "tr": "Vazgeç",
+    },
+    {
+      "en": "Retry",
+      "key": "common.retry",
+      "tr": "Tekrar dene",
+    },
+    {
+      "en": "I have read the text; I allow my scan photos to be kept and checked with AI.",
+      "key": "objectCapture.consent.checkbox",
+      "tr": "Metni okudum; tarama fotoğraflarımın saklanmasına ve yapay zekâ ile kontrol edilmesine izin veriyorum.",
+    },
+    {
+      "en": "Continue without allowing",
+      "key": "objectCapture.consent.decline",
+      "tr": "İzin vermeden devam et",
+    },
+    {
+      "en": "This text is a draft; it is published after the lawyer's approval.",
+      "key": "objectCapture.consent.draft",
+      "tr": "Bu metin taslaktır; avukat onayından sonra yayımlanır.",
+    },
+    {
+      "en": "Allow and continue",
+      "key": "objectCapture.consent.grant",
+      "tr": "İzin ver ve devam et",
+    },
+    {
+      "en": "The consent could not be saved. Try again or continue without allowing.",
+      "key": "objectCapture.consent.grantFailed",
+      "tr": "İzin kaydedilemedi. Tekrar dene veya izin vermeden devam et.",
+    },
+    {
+      "en": "Without consent for the photos no 3D model can be built.",
+      "key": "objectCapture.consent.needed",
+      "tr": "Fotoğraflar için izin vermeden 3B model hazırlanamaz.",
+    },
+    {
+      "en": "Allow",
+      "key": "objectCapture.consent.rowGive",
+      "tr": "İzin ver",
+    },
+    {
+      "en": "Today's model runs are used up; try again tomorrow.",
+      "key": "objectCapture.errors.dayLimit",
+      "tr": "Bugünlük model hakkı doldu; yarın yeniden dene.",
+    },
+    {
+      "en": "This saved capture could not be found.",
+      "key": "objectCapture.errors.notFound",
+      "tr": "Bu kayıtlı tarama bulunamadı.",
+    },
+    {
+      "en": "The previous run is ending; try again after {{time}}.",
+      "key": "objectCapture.errors.retryAt",
+      "tr": "Önceki çalışma bitiyor; saat {{time}} sonrasında yeniden dene.",
+    },
+    {
+      "en": "The size could not be saved on the product. Try again.",
+      "key": "objectCapture.errors.sizeSave",
+      "tr": "Ölçüler üründe kaydedilemedi. Tekrar dene.",
+    },
+    {
+      "en": "The photos could not be uploaded ({{code}}). Try again.",
+      "key": "objectCapture.errors.upload",
+      "tr": "Fotoğraflar yüklenemedi ({{code}}). Tekrar dene.",
+    },
+    {
+      "en": "Continue",
+      "key": "objectCapture.flow.continue",
+      "tr": "Devam et",
+    },
+    {
+      "en": "Load more",
+      "key": "objectCapture.flow.loadMore",
+      "tr": "Daha fazla yükle",
+    },
+    {
+      "en": "Search covers the products loaded so far. Load more to see the rest.",
+      "key": "objectCapture.flow.loadedSearch",
+      "tr": "Arama şu ana kadar yüklenen ürünleri kapsar. Kalanları görmek için daha fazla yükle.",
+    },
+    {
+      "en": "No products to show. Add a product in the web panel or load more.",
+      "key": "objectCapture.flow.noProducts",
+      "tr": "Gösterilecek ürün yok. Web panelinden ürün ekle veya daha fazla yükle.",
+    },
+    {
+      "en": "Search your products",
+      "key": "objectCapture.flow.search",
+      "tr": "Ürünlerinde ara",
+    },
+    {
+      "en": "Select product",
+      "key": "objectCapture.flow.select",
+      "tr": "Ürünü seç",
+    },
+    {
+      "en": "Select product: {{name}}",
+      "key": "objectCapture.flow.selectProduct",
+      "tr": "Ürünü seç: {{name}}",
+    },
+    {
+      "en": "Change product",
+      "key": "objectCapture.guided.changeProduct",
+      "tr": "Ürünü değiştir",
+    },
+    {
+      "en": "Delete",
+      "key": "objectCapture.guided.delete",
+      "tr": "Sil",
+    },
+    {
+      "en": "Depth",
+      "key": "objectCapture.guided.depth",
+      "tr": "Derinlik",
+    },
+    {
+      "en": "Sides seen: {{seen}}. Missing: {{missing}}.",
+      "key": "objectCapture.guided.dial.label",
+      "tr": "Görülen yanlar: {{seen}}. Eksik: {{missing}}.",
+    },
+    {
+      "en": "none",
+      "key": "objectCapture.guided.dial.none",
+      "tr": "yok",
+    },
+    {
+      "en": "back",
+      "key": "objectCapture.guided.dial.sides.back",
+      "tr": "arka",
+    },
+    {
+      "en": "front",
+      "key": "objectCapture.guided.dial.sides.front",
+      "tr": "ön",
+    },
+    {
+      "en": "left",
+      "key": "objectCapture.guided.dial.sides.left",
+      "tr": "sol",
+    },
+    {
+      "en": "right",
+      "key": "objectCapture.guided.dial.sides.right",
+      "tr": "sağ",
+    },
+    {
+      "en": "top",
+      "key": "objectCapture.guided.dial.sides.top",
+      "tr": "üst",
+    },
+    {
+      "en": "{{template}}: {{frames}} frames",
+      "key": "objectCapture.guided.draftRow",
+      "tr": "{{template}}: {{frames}} kare",
+    },
+    {
+      "en": "Paused captures",
+      "key": "objectCapture.guided.drafts",
+      "tr": "Ara verilen çekimler",
+    },
+    {
+      "en": "Another capture or scan is open ({{code}}). Close it, then press Try again.",
+      "key": "objectCapture.guided.errors.BUSY",
+      "tr": "Başka bir çekim ya da tarama açık ({{code}}). Onu kapat, sonra Tekrar dene'ye bas.",
+    },
+    {
+      "en": "No camera permission ({{code}}). Allow it in Settings, then press Try again.",
+      "key": "objectCapture.guided.errors.CAMERA_DENIED",
+      "tr": "Kamera izni yok ({{code}}). Ayarlar'dan izin ver, sonra Tekrar dene'ye bas.",
+    },
+    {
+      "en": "The capture could not be opened ({{code}}). Press Try again.",
+      "key": "objectCapture.guided.errors.CAPTURE_FAILED",
+      "tr": "Çekim açılamadı ({{code}}). Tekrar dene'ye bas.",
+    },
+    {
+      "en": "The capture was interrupted ({{code}}). Any stored frames are kept; press Try again.",
+      "key": "objectCapture.guided.errors.INTERRUPTED",
+      "tr": "Çekim kesildi ({{code}}). Kaydedilen kare varsa duruyor; Tekrar dene'ye bas.",
+    },
+    {
+      "en": "The capture's details could not be read ({{code}}). Check the form, then press Try again.",
+      "key": "objectCapture.guided.errors.INVALID_ARGUMENT",
+      "tr": "Çekim bilgileri okunamadı ({{code}}). Formu kontrol et, sonra Tekrar dene'ye bas.",
+    },
+    {
+      "en": "The paused capture was not found ({{code}}). You can start a new one.",
+      "key": "objectCapture.guided.errors.NOT_FOUND",
+      "tr": "Ara verilen çekim bulunamadı ({{code}}). Yeni bir çekime başlayabilirsin.",
+    },
+    {
+      "en": "The camera is not ready ({{code}}). Press Try again.",
+      "key": "objectCapture.guided.errors.NOT_READY",
+      "tr": "Kamera hazır değil ({{code}}). Tekrar dene'ye bas.",
+    },
+    {
+      "en": "The capture could not be saved ({{code}}). Make sure the phone has space, then press Try again.",
+      "key": "objectCapture.guided.errors.STORAGE_FAILED",
+      "tr": "Çekim kaydedilemedi ({{code}}). Telefonda yer olduğundan emin ol, sonra Tekrar dene'ye bas.",
+    },
+    {
+      "en": "Not enough space on the phone ({{code}}). Free at least 500 MB, then press Try again.",
+      "key": "objectCapture.guided.errors.STORAGE_FULL",
+      "tr": "Telefonda yer yetmiyor ({{code}}). En az 500 MB yer aç, sonra Tekrar dene'ye bas.",
+    },
+    {
+      "en": "The capture could not be opened ({{code}}). Press Try again.",
+      "key": "objectCapture.guided.errors.UNKNOWN",
+      "tr": "Çekim açılamadı ({{code}}). Tekrar dene'ye bas.",
+    },
+    {
+      "en": "This phone does not support the measured capture ({{code}}).",
+      "key": "objectCapture.guided.errors.UNSUPPORTED",
+      "tr": "Bu telefon ölçülü çekimi desteklemiyor ({{code}}).",
+    },
+    {
+      "en": "Capture complete; saving",
+      "key": "objectCapture.guided.finishing",
+      "tr": "Çekim tamam; kaydediliyor",
+    },
+    {
+      "en": "Height",
+      "key": "objectCapture.guided.height",
+      "tr": "Yükseklik",
+    },
+    {
+      "en": "Material hint (optional, e.g. brown fabric, wooden legs)",
+      "key": "objectCapture.guided.hint",
+      "tr": "Malzeme ipucu (isteğe bağlı, ör. kahve kumaş, ahşap ayak)",
+    },
+    {
+      "en": "Cancel",
+      "key": "objectCapture.guided.native.cancel",
+      "tr": "Vazgeç",
+    },
+    {
+      "en": ".",
+      "key": "objectCapture.guided.native.decimal",
+      "tr": ",",
+    },
+    {
+      "en": "Camera error ({{code}}); press Try again",
+      "key": "objectCapture.guided.native.failed",
+      "tr": "Kamera hata verdi ({{code}}); Tekrar dene'ye bas",
+    },
+    {
+      "en": "Finish",
+      "key": "objectCapture.guided.native.finish",
+      "tr": "Bitir",
+    },
+    {
+      "en": "Camera stopped; it goes on where you left off when it is back",
+      "key": "objectCapture.guided.native.interrupted",
+      "tr": "Kamera durdu; geri gelince kaldığın yerden devam eder",
+    },
+    {
+      "en": "Measure again",
+      "key": "objectCapture.guided.native.measureAgain",
+      "tr": "Yeniden ölç",
+    },
+    {
+      "en": "Correct",
+      "key": "objectCapture.guided.native.measureConfirm",
+      "tr": "Doğru",
+    },
+    {
+      "en": "D {{value}} cm",
+      "key": "objectCapture.guided.native.measureDepth",
+      "tr": "D {{value}} cm",
+    },
+    {
+      "en": "H {{value}} cm",
+      "key": "objectCapture.guided.native.measureHeight",
+      "tr": "Y {{value}} cm",
+    },
+    {
+      "en": "(form {{value}})",
+      "key": "objectCapture.guided.native.measureTyped",
+      "tr": "(formda {{value}})",
+    },
+    {
+      "en": "W {{value}} cm",
+      "key": "objectCapture.guided.native.measureWidth",
+      "tr": "G {{value}} cm",
+    },
+    {
+      "en": "Not shot",
+      "key": "objectCapture.guided.native.notShot",
+      "tr": "Çekilmedi",
+    },
+    {
+      "en": "Pause",
+      "key": "objectCapture.guided.native.pause",
+      "tr": "Ara ver",
+    },
+    {
+      "en": "Tap the product",
+      "key": "objectCapture.guided.native.pickProduct",
+      "tr": "Ürüne dokun",
+    },
+    {
+      "en": "Camera back; you may need to tap the product again",
+      "key": "objectCapture.guided.native.resumed",
+      "tr": "Kamera döndü; ürüne yeniden dokunman gerekebilir",
+    },
+    {
+      "en": "Try again",
+      "key": "objectCapture.guided.native.retry",
+      "tr": "Tekrar dene",
+    },
+    {
+      "en": "Shutter",
+      "key": "objectCapture.guided.native.shutter",
+      "tr": "Deklanşör",
+    },
+    {
+      "en": "Another product (sofa, table…)",
+      "key": "objectCapture.guided.otherProduct",
+      "tr": "Başka bir ürün (kanepe, masa…)",
+    },
+    {
+      "en": "Which product are you shooting?",
+      "key": "objectCapture.guided.pickProduct",
+      "tr": "Hangi ürünü çekiyorsun?",
+    },
+    {
+      "en": "{{done}}/{{total}} shot, {{notShot}} not shot",
+      "key": "objectCapture.guided.progress",
+      "tr": "{{done}}/{{total}} çekildi, {{notShot}} çekilmedi",
+    },
+    {
+      "en": "step back a little",
+      "key": "objectCapture.guided.prompts.back",
+      "tr": "biraz geri",
+    },
+    {
+      "en": "blurred; hold a little steadier",
+      "key": "objectCapture.guided.prompts.blurred",
+      "tr": "bulanık çıktı; biraz daha sabit tut",
+    },
+    {
+      "en": "capturing",
+      "key": "objectCapture.guided.prompts.capturing",
+      "tr": "çekiliyor",
+    },
+    {
+      "en": "come a little closer",
+      "key": "objectCapture.guided.prompts.closer",
+      "tr": "biraz yaklaş",
+    },
+    {
+      "en": "Plan done: press Finish or take extra frames",
+      "key": "objectCapture.guided.prompts.complete",
+      "tr": "Plan tamam: Bitir'e bas ya da ek kare çek",
+    },
+    {
+      "en": "We could not get this angle, that is fine: I will estimate this part.",
+      "key": "objectCapture.guided.prompts.dropped",
+      "tr": "Bu açıyı alamadık, sorun değil: bu kısmı tahmin edeceğim.",
+    },
+    {
+      "en": "show the floor",
+      "key": "objectCapture.guided.prompts.find_floor",
+      "tr": "zemini göster",
+    },
+    {
+      "en": "bring the product into view",
+      "key": "objectCapture.guided.prompts.find_product",
+      "tr": "ürünü kadraja al",
+    },
+    {
+      "en": "raise the phone",
+      "key": "objectCapture.guided.prompts.higher",
+      "tr": "telefonu yükselt",
+    },
+    {
+      "en": "hold still",
+      "key": "objectCapture.guided.prompts.hold",
+      "tr": "kıpırdama",
+    },
+    {
+      "en": "walk to the left",
+      "key": "objectCapture.guided.prompts.left",
+      "tr": "sola doğru yürü",
+    },
+    {
+      "en": "lower the phone",
+      "key": "objectCapture.guided.prompts.lower",
+      "tr": "telefonu alçalt",
+    },
+    {
+      "en": "Compare the lines with the product's edges; drag their ends if needed, then press Correct",
+      "key": "objectCapture.guided.prompts.measure",
+      "tr": "Çizgileri ürünün kenarlarıyla karşılaştır; gerekirse uçlarını sürükle, doğruysa Doğru'ya bas",
+    },
+    {
+      "en": "not enough light",
+      "key": "objectCapture.guided.prompts.more_light",
+      "tr": "ışık yetersiz",
+    },
+    {
+      "en": "turn the phone left",
+      "key": "objectCapture.guided.prompts.pan_left",
+      "tr": "telefonu sola çevir",
+    },
+    {
+      "en": "turn the phone right",
+      "key": "objectCapture.guided.prompts.pan_right",
+      "tr": "telefonu sağa çevir",
+    },
+    {
+      "en": "tap the product",
+      "key": "objectCapture.guided.prompts.pick_product",
+      "tr": "ürüne dokun",
+    },
+    {
+      "en": "ready; press Shutter",
+      "key": "objectCapture.guided.prompts.press_shutter",
+      "tr": "hazır; Deklanşör'e bas",
+    },
+    {
+      "en": "keep the product in view",
+      "key": "objectCapture.guided.prompts.reframe",
+      "tr": "ürünü kadrajda tut",
+    },
+    {
+      "en": "walk to the right",
+      "key": "objectCapture.guided.prompts.right",
+      "tr": "sağa doğru yürü",
+    },
+    {
+      "en": "shoot from here",
+      "key": "objectCapture.guided.prompts.shoot_here",
+      "tr": "buradan çek",
+    },
+    {
+      "en": "size differs from what you typed; if right, press Shutter",
+      "key": "objectCapture.guided.prompts.size_check",
+      "tr": "ölçü yazdığından farklı; doğruysa Deklanşör'e bas",
+    },
+    {
+      "en": "measured {{measured}} cm · typed {{declared}} cm (difference {{difference}} cm); if right, press Shutter",
+      "key": "objectCapture.guided.prompts.size_check_numbers",
+      "tr": "ölçülen {{measured}} cm · yazdığın {{declared}} cm (fark {{difference}} cm); doğruysa Deklanşör'e bas",
+    },
+    {
+      "en": "slower",
+      "key": "objectCapture.guided.prompts.slow_down",
+      "tr": "daha yavaş",
+    },
+    {
+      "en": "hold steady",
+      "key": "objectCapture.guided.prompts.steady",
+      "tr": "sabit tut",
+    },
+    {
+      "en": "frame not stored ({{code}}); press Shutter to try again",
+      "key": "objectCapture.guided.prompts.still_failed",
+      "tr": "kare kaydedilemedi ({{code}}); Deklanşör'e basıp tekrar dene",
+    },
+    {
+      "en": "stored",
+      "key": "objectCapture.guided.prompts.stored",
+      "tr": "kaydedildi",
+    },
+    {
+      "en": "tilt the phone down",
+      "key": "objectCapture.guided.prompts.tilt_down",
+      "tr": "telefonu aşağı eğ",
+    },
+    {
+      "en": "tilt the phone up",
+      "key": "objectCapture.guided.prompts.tilt_up",
+      "tr": "telefonu yukarı eğ",
+    },
+    {
+      "en": "move the phone slowly",
+      "key": "objectCapture.guided.prompts.tracking",
+      "tr": "telefonu yavaşça gezdir",
+    },
+    {
+      "en": "Capture cancelled.",
+      "key": "objectCapture.guided.result.cancelled",
+      "tr": "Çekim iptal edildi.",
+    },
+    {
+      "en": "Capture finished: {{count}} frames stored.",
+      "key": "objectCapture.guided.result.finished",
+      "tr": "Çekim bitti: {{count}} kare kaydedildi.",
+    },
+    {
+      "en": "Paused: {{count}} frames. You can resume where you left off.",
+      "key": "objectCapture.guided.result.paused",
+      "tr": "Ara verildi: {{count}} kare. Kaldığın yerden devam edebilirsin.",
+    },
+    {
+      "en": "The capture could not be finished or fully saved (STORAGE_FAILED); {{count}} frames are kept. Resume it from the paused captures.",
+      "key": "objectCapture.guided.result.pausedStorage",
+      "tr": "Çekim bitirilemedi ya da tam kaydedilemedi (STORAGE_FAILED); {{count}} kare duruyor. Ara verilen çekimlerden devam et.",
+    },
+    {
+      "en": "Resume",
+      "key": "objectCapture.guided.resume",
+      "tr": "Devam et",
+    },
+    {
+      "en": "Try again",
+      "key": "objectCapture.guided.retry",
+      "tr": "Tekrar dene",
+    },
+    {
+      "en": "From the back",
+      "key": "objectCapture.guided.sides.back",
+      "tr": "Arkadan",
+    },
+    {
+      "en": "From below (lower the phone)",
+      "key": "objectCapture.guided.sides.bottom",
+      "tr": "Alttan (telefonu alçalt)",
+    },
+    {
+      "en": "From the front",
+      "key": "objectCapture.guided.sides.front",
+      "tr": "Önden",
+    },
+    {
+      "en": "From the left side",
+      "key": "objectCapture.guided.sides.left",
+      "tr": "Sol yandan",
+    },
+    {
+      "en": "From the right side",
+      "key": "objectCapture.guided.sides.right",
+      "tr": "Sağ yandan",
+    },
+    {
+      "en": "From above",
+      "key": "objectCapture.guided.sides.top",
+      "tr": "Yukarıdan",
+    },
+    {
+      "en": "The size comes from your product. If it is wrong, fix it; the product's size is updated too.",
+      "key": "objectCapture.guided.sizeFromProduct",
+      "tr": "Ölçüler üründen geldi. Yanlışsa düzelt; ürünün ölçüleri de güncellenir.",
+    },
+    {
+      "en": "Enter all three sizes between 1 and 1000 cm, or leave them all empty.",
+      "key": "objectCapture.guided.sizeInvalid",
+      "tr": "Üç ölçüyü de 1 ile 1000 cm arasında yaz ya da hepsini boş bırak.",
+    },
+    {
+      "en": "Start capture",
+      "key": "objectCapture.guided.start",
+      "tr": "Çekime başla",
+    },
+    {
+      "en": "Close to a detail",
+      "key": "objectCapture.guided.steps.closeup_detail",
+      "tr": "Ayrıntıya yakından",
+    },
+    {
+      "en": "Close to a foot or runner",
+      "key": "objectCapture.guided.steps.closeup_foot",
+      "tr": "Ayağa ya da kızağa yakından",
+    },
+    {
+      "en": "Close to a tube joint",
+      "key": "objectCapture.guided.steps.closeup_joint",
+      "tr": "Boru birleşimine yakından",
+    },
+    {
+      "en": "From the front",
+      "key": "objectCapture.guided.steps.front",
+      "tr": "Önden",
+    },
+    {
+      "en": "Seat from above",
+      "key": "objectCapture.guided.steps.seat_top",
+      "tr": "Oturağa yukarıdan",
+    },
+    {
+      "en": "From the right side",
+      "key": "objectCapture.guided.steps.side",
+      "tr": "Sağ yandan",
+    },
+    {
+      "en": "From the front left",
+      "key": "objectCapture.guided.steps.three_quarter",
+      "tr": "Sol ön çaprazdan",
+    },
+    {
+      "en": "From above",
+      "key": "objectCapture.guided.steps.top",
+      "tr": "Yukarıdan",
+    },
+    {
+      "en": "{{reason}}; walk around it or {{action}}",
+      "key": "objectCapture.guided.turn.bothLine",
+      "tr": "{{reason}}; etrafından dolaş ya da {{action}}",
+    },
+    {
+      "en": "turn the product until its back faces us",
+      "key": "objectCapture.guided.turn.lower.show_back",
+      "tr": "ürünü bize arkasını dönecek kadar çevir",
+    },
+    {
+      "en": "turn the product until its front faces us",
+      "key": "objectCapture.guided.turn.lower.show_front",
+      "tr": "ürünü önü bize bakacak kadar çevir",
+    },
+    {
+      "en": "turn the product: front to your left",
+      "key": "objectCapture.guided.turn.lower.turn_left",
+      "tr": "ürünü çevir: önü senin soluna baksın",
+    },
+    {
+      "en": "turn the product: front to your right",
+      "key": "objectCapture.guided.turn.lower.turn_right",
+      "tr": "ürünü çevir: önü senin sağına baksın",
+    },
+    {
+      "en": "Back not in yet",
+      "key": "objectCapture.guided.turn.missingStart.back",
+      "tr": "Arkası henüz yok",
+    },
+    {
+      "en": "Front not in yet",
+      "key": "objectCapture.guided.turn.missingStart.front",
+      "tr": "Önü henüz yok",
+    },
+    {
+      "en": "Left side not in yet",
+      "key": "objectCapture.guided.turn.missingStart.left",
+      "tr": "Sol yanı henüz yok",
+    },
+    {
+      "en": "Right side not in yet",
+      "key": "objectCapture.guided.turn.missingStart.right",
+      "tr": "Sağ yanı henüz yok",
+    },
+    {
+      "en": "Shoot your product with the phone; we build its 3D model from the photos.",
+      "key": "objectCapture.guided.vendorEntryHint",
+      "tr": "Ürününü telefonla çek; fotoğraflardan 3B modelini hazırlayalım.",
+    },
+    {
+      "en": "You can walk around the product or turn it. When you finish, you choose the photos to upload.",
+      "key": "objectCapture.guided.vendorFormNote",
+      "tr": "Ürünün etrafında dolaşabilir ya da ürünü çevirebilirsin. Bitirince yüklenecek fotoğrafları sen seçersin.",
+    },
+    {
+      "en": "Shoot your product, get its 3D model",
+      "key": "objectCapture.guided.vendorTitle",
+      "tr": "Ürünü çek, 3B modelini oluştur",
+    },
+    {
+      "en": "en",
+      "key": "objectCapture.guided.why.locale",
+      "tr": "tr",
+    },
+    {
+      "en": "The back was not seen",
+      "key": "objectCapture.guided.why.missing.back",
+      "tr": "Arka görünmedi",
+    },
+    {
+      "en": "The bottom was not seen",
+      "key": "objectCapture.guided.why.missing.bottom",
+      "tr": "Alt görünmedi",
+    },
+    {
+      "en": "No front yet",
+      "key": "objectCapture.guided.why.missing.front",
+      "tr": "Ön henüz yok",
+    },
+    {
+      "en": "No left side yet",
+      "key": "objectCapture.guided.why.missing.left",
+      "tr": "Sol yan henüz yok",
+    },
+    {
+      "en": "No right side yet",
+      "key": "objectCapture.guided.why.missing.right",
+      "tr": "Sağ yan henüz yok",
+    },
+    {
+      "en": "The top was not seen",
+      "key": "objectCapture.guided.why.missing.top",
+      "tr": "Üst görünmedi",
+    },
+    {
+      "en": "One more view for the size",
+      "key": "objectCapture.guided.why.more",
+      "tr": "Ölçü için bir görünüm daha",
+    },
+    {
+      "en": "Starting with the front",
+      "key": "objectCapture.guided.why.opening.front",
+      "tr": "Önden başlıyoruz",
+    },
+    {
+      "en": "No front-left view yet",
+      "key": "objectCapture.guided.why.opening.three_quarter",
+      "tr": "Sol ön çapraz henüz yok",
+    },
+    {
+      "en": "{{part}} close-up missing",
+      "key": "objectCapture.guided.why.part",
+      "tr": "{{part}} yakın plan eksik",
+    },
+    {
+      "en": "The last shot did not count",
+      "key": "objectCapture.guided.why.retake",
+      "tr": "Son kare sayılmadı",
+    },
+    {
+      "en": "Width",
+      "key": "objectCapture.guided.width",
+      "tr": "Genişlik",
+    },
+    {
+      "en": "Add from library",
+      "key": "objectCapture.library.add",
+      "tr": "Galeriden ekle",
+    },
+    {
+      "en": "{{count}} photo could not be added ({{code}}); choose another one.",
+      "key": "objectCapture.library.failed_one",
+      "tr": "{{count}} fotoğraf eklenemedi ({{code}}); başka bir fotoğraf seç.",
+    },
+    {
+      "en": "{{count}} photos could not be added ({{code}}); choose other ones.",
+      "key": "objectCapture.library.failed_other",
+      "tr": "{{count}} fotoğraf eklenemedi ({{code}}); başka fotoğraflar seç.",
+    },
+    {
+      "en": "You can add at most 12 photos from your library.",
+      "key": "objectCapture.library.full",
+      "tr": "Galeriden en çok 12 fotoğraf ekleyebilirsin.",
+    },
+    {
+      "en": "Mark the view of every photo you add from your library.",
+      "key": "objectCapture.library.note",
+      "tr": "Galeriden eklediğin her fotoğrafın görünümünü işaretle.",
+    },
+    {
+      "en": "From library",
+      "key": "objectCapture.library.tile",
+      "tr": "Galeriden",
+    },
+    {
+      "en": "The photo library could not be opened. Try again.",
+      "key": "objectCapture.library.unavailable",
+      "tr": "Galeri açılamadı. Tekrar dene.",
+    },
+    {
+      "en": "Add to the uploaded photos",
+      "key": "objectCapture.libraryOnly.append",
+      "tr": "Yüklü fotoğraflara ekle",
+    },
+    {
+      "en": "Photos cannot be added while a model run is open; you can replace them.",
+      "key": "objectCapture.libraryOnly.appendBlocked",
+      "tr": "Model çalışması sürerken fotoğraf eklenemez; fotoğrafları değiştirebilirsin.",
+    },
+    {
+      "en": "At most {{count}} more photo can be added to this product.",
+      "key": "objectCapture.libraryOnly.appendMax_one",
+      "tr": "Bu ürüne en çok {{count}} fotoğraf daha eklenebilir.",
+    },
+    {
+      "en": "At most {{count}} more photos can be added to this product.",
+      "key": "objectCapture.libraryOnly.appendMax_other",
+      "tr": "Bu ürüne en çok {{count}} fotoğraf daha eklenebilir.",
+    },
+    {
+      "en": "{{count}} photo is uploaded for this product.",
+      "key": "objectCapture.libraryOnly.hasSet_one",
+      "tr": "Bu ürün için {{count}} fotoğraf yüklü.",
+    },
+    {
+      "en": "{{count}} photos are uploaded for this product.",
+      "key": "objectCapture.libraryOnly.hasSet_other",
+      "tr": "Bu ürün için {{count}} fotoğraf yüklü.",
+    },
+    {
+      "en": "{{product}}: photos uploaded, model not started",
+      "key": "objectCapture.libraryOnly.pendingRow",
+      "tr": "{{product}}: fotoğraflar yüklendi, model başlatılmadı",
+    },
+    {
+      "en": "Replace the photos",
+      "key": "objectCapture.libraryOnly.replace",
+      "tr": "Fotoğrafları değiştir",
+    },
+    {
+      "en": "Open",
+      "key": "objectCapture.pendingOpen",
+      "tr": "Aç",
+    },
+    {
+      "en": "{{product}}: capture finished, photos not uploaded",
+      "key": "objectCapture.pendingRow",
+      "tr": "{{product}}: çekim bitti, fotoğraflar yüklenmedi",
+    },
+    {
+      "en": "Capture finished, photos not uploaded",
+      "key": "objectCapture.pendingRowNoName",
+      "tr": "Çekim bitti, fotoğraflar yüklenmedi",
+    },
+    {
+      "en": "This feature is not open for your store yet.",
+      "key": "objectCapture.photoModel.closed",
+      "tr": "Bu özellik mağazan için henüz açık değil.",
+    },
+    {
+      "en": "Detailed",
+      "key": "objectCapture.photoModel.engine.detailed",
+      "tr": "Detaylı",
+    },
+    {
+      "en": "Takes a little longer; also draws carvings, curves and profiles.",
+      "key": "objectCapture.photoModel.engine.detailedHint",
+      "tr": "Biraz daha uzun sürer; oyma, kavis ve profilleri de çizer.",
+    },
+    {
+      "en": "Fast",
+      "key": "objectCapture.photoModel.engine.fast",
+      "tr": "Hızlı",
+    },
+    {
+      "en": "Ready in a few minutes, with simple lines.",
+      "key": "objectCapture.photoModel.engine.fastHint",
+      "tr": "Birkaç dakikada, sade çizgilerle.",
+    },
+    {
+      "en": "Model type",
+      "key": "objectCapture.photoModel.engine.title",
+      "tr": "Model türü",
+    },
+    {
+      "en": "The model run was cancelled.",
+      "key": "objectCapture.photoModel.run.CANCELLED",
+      "tr": "Model çalışması iptal edildi.",
+    },
+    {
+      "en": "The model run has expired.",
+      "key": "objectCapture.photoModel.run.EXPIRED",
+      "tr": "Model çalışmasının süresi doldu.",
+    },
+    {
+      "en": "The model could not be built.",
+      "key": "objectCapture.photoModel.run.FAILED",
+      "tr": "Model hazırlanamadı.",
+    },
+    {
+      "en": "Your model is ready.",
+      "key": "objectCapture.photoModel.run.READY",
+      "tr": "Modelin hazır.",
+    },
+    {
+      "en": "A question has to be answered before the run can go on.",
+      "key": "objectCapture.photoModel.run.WAITING_ANSWER",
+      "tr": "Devam etmek için bir sorunun cevaplanması gerekiyor.",
+    },
+    {
+      "en": "The model run is waiting right now. It goes on by itself.",
+      "key": "objectCapture.photoModel.run.WAITING_BUDGET",
+      "tr": "Model hazırlama şu anda beklemede. Kendiliğinden devam edecek.",
+    },
+    {
+      "en": "The model could not be built because of a configuration problem on our side (test system). Your photos are not the cause. Tell our team.",
+      "key": "objectCapture.photoModel.run.buildFailure.configuration",
+      "tr": "Model, bizim taraftaki bir yapılandırma sorunu nedeniyle kurulamadı (test sistemi). Sorun fotoğraflarında değil. Ekibimize bildir.",
+    },
+    {
+      "en": "The model could not be built this time. Try again; if it happens again, ask our team.",
+      "key": "objectCapture.photoModel.run.buildFailure.couldNotBuild",
+      "tr": "Model bu sefer kurulamadı. Yeniden dene; sorun sürerse ekibimize başvur.",
+    },
+    {
+      "en": "The model you accepted is being processed or is in our team's review. Meanwhile no corrections, answers or photo changes can be sent. If the model is approved, your photos are deleted.",
+      "key": "objectCapture.photoModel.run.inReview",
+      "tr": "Kabul ettiğin model işleniyor ya da ekibimizin incelemesinde. Bu sürede düzeltme, cevap ve fotoğraf değişikliği gönderilemez. Model onaylanırsa fotoğrafların silinir.",
+    },
+    {
+      "en": "The run was cancelled by your store.",
+      "key": "objectCapture.photoModel.run.reason.CANCELLED_BY_VENDOR",
+      "tr": "Çalışma mağazan tarafından iptal edildi.",
+    },
+    {
+      "en": "The run ended because the consent for the photos was withdrawn.",
+      "key": "objectCapture.photoModel.run.reason.CONSENT_WITHDRAWN",
+      "tr": "Fotoğraf izni geri çekildiği için çalışma sona erdi.",
+    },
+    {
+      "en": "A model could not be built from these photos. Try again with clearer photos.",
+      "key": "objectCapture.photoModel.run.reason.COULD_NOT_BUILD",
+      "tr": "Bu fotoğraflardan model kurulamadı. Daha net fotoğraflarla yeniden dene.",
+    },
+    {
+      "en": "The model's images could not be made. Try again.",
+      "key": "objectCapture.photoModel.run.reason.COULD_NOT_RENDER",
+      "tr": "Modelin görüntüleri hazırlanamadı. Yeniden dene.",
+    },
+    {
+      "en": "Our team ended the run. Ask our team for details.",
+      "key": "objectCapture.photoModel.run.reason.ENDED_BY_TEAM",
+      "tr": "Çalışmayı ekibimiz sonlandırdı. Ayrıntı için ekibimize başvur.",
+    },
+    {
+      "en": "Something went wrong on our side. Try again; if it happens again, ask our team.",
+      "key": "objectCapture.photoModel.run.reason.INTERNAL",
+      "tr": "Bizden kaynaklanan bir sorun oluştu. Yeniden dene; sorun sürerse ekibimize başvur.",
+    },
+    {
+      "en": "Our team approved the model you accepted; it stays with your product. The run ended with it; the run's images, files and your photos are deleted.",
+      "key": "objectCapture.photoModel.run.reason.MODEL_APPROVED",
+      "tr": "Kabul ettiğin model ekibimizce onaylandı ve ürününde duruyor. Çalışma bununla sona erdi; çalışmanın görüntüleri, dosyaları ve fotoğrafların silinir.",
+    },
+    {
+      "en": "The model you accepted could not be processed; it did not reach our team's review.",
+      "key": "objectCapture.photoModel.run.reason.MODEL_NOT_PROCESSED",
+      "tr": "Kabul ettiğin model işlenemedi; ekibimizin incelemesine ulaşmadı.",
+    },
+    {
+      "en": "The model you accepted was turned down and will not be published. It may have been turned down by our team, by the automatic file checks, or because the photos or the consent are no longer valid.",
+      "key": "objectCapture.photoModel.run.reason.MODEL_TURNED_DOWN",
+      "tr": "Kabul ettiğin model reddedildi ve yayımlanmayacak. Ret ekibimizden, otomatik dosya kontrollerinden ya da fotoğrafların veya iznin artık geçerli olmamasından gelmiş olabilir.",
+    },
+    {
+      "en": "The model you accepted did not pass the automatic file checks; it will not be published.",
+      "key": "objectCapture.photoModel.run.reason.MODEL_TURNED_DOWN_BY_CHECKS",
+      "tr": "Kabul ettiğin model otomatik dosya kontrollerinden geçemedi ve yayımlanmayacak.",
+    },
+    {
+      "en": "Our team turned down the model you accepted; it will not be published.",
+      "key": "objectCapture.photoModel.run.reason.MODEL_TURNED_DOWN_BY_TEAM",
+      "tr": "Kabul ettiğin model ekibimiz tarafından reddedildi ve yayımlanmayacak.",
+    },
+    {
+      "en": "The model you accepted was turned down automatically because its photos or the consent to use them are no longer valid; it will not be published.",
+      "key": "objectCapture.photoModel.run.reason.MODEL_TURNED_DOWN_CONSENT_GONE",
+      "tr": "Kabul ettiğin model, fotoğrafları ya da kullanım izni artık geçerli olmadığı için kendiliğinden reddedildi ve yayımlanmayacak.",
+    },
+    {
+      "en": "The photos or the size were not ready for a model. Check the photos and the size and try again.",
+      "key": "objectCapture.photoModel.run.reason.NOT_READY",
+      "tr": "Fotoğraflar veya ölçüler model için hazır değildi. Fotoğrafları ve ölçüleri kontrol edip yeniden dene.",
+    },
+    {
+      "en": "The photos changed during the run. Try again.",
+      "key": "objectCapture.photoModel.run.reason.PHOTOS_CHANGED",
+      "tr": "Çalışma sırasında fotoğraflar değişti. Yeniden dene.",
+    },
+    {
+      "en": "The run ended because the photos' keeping time was over. Upload the photos again.",
+      "key": "objectCapture.photoModel.run.reason.PHOTOS_GONE",
+      "tr": "Fotoğrafların saklama süresi dolduğu için çalışma sona erdi. Fotoğrafları yeniden yükle.",
+    },
+    {
+      "en": "The run ended because the photos were replaced.",
+      "key": "objectCapture.photoModel.run.reason.PHOTOS_REPLACED",
+      "tr": "Fotoğraflar değiştirildiği için çalışma sona erdi.",
+    },
+    {
+      "en": "The photos could not be read. Upload the photos again.",
+      "key": "objectCapture.photoModel.run.reason.PHOTOS_UNREADABLE",
+      "tr": "Fotoğraflar okunamadı. Fotoğrafları yeniden yükle.",
+    },
+    {
+      "en": "The run ended because the product was deleted.",
+      "key": "objectCapture.photoModel.run.reason.PRODUCT_GONE",
+      "tr": "Ürün silindiği için çalışma sona erdi.",
+    },
+    {
+      "en": "The limit of model builds for this product is reached. Ask our team to go on.",
+      "key": "objectCapture.photoModel.run.reason.PRODUCT_LIMIT",
+      "tr": "Bu ürün için model hazırlama sınırına ulaşıldı. Devam etmek için ekibimize başvur.",
+    },
+    {
+      "en": "The model building service cannot be reached right now. Try again later.",
+      "key": "objectCapture.photoModel.run.reason.SERVICE_UNAVAILABLE",
+      "tr": "Model hazırlama hizmetine şu anda ulaşılamıyor. Daha sonra yeniden dene.",
+    },
+    {
+      "en": "The run could not be finished. Try again; if it happens again, ask our team.",
+      "key": "objectCapture.photoModel.run.reason.unknown",
+      "tr": "Çalışma tamamlanamadı. Yeniden dene; sorun sürerse ekibimize başvur.",
+    },
+    {
+      "en": "The model is being built and checked.",
+      "key": "objectCapture.photoModel.run.step.BUILDING",
+      "tr": "Model kuruluyor ve kontrol ediliyor.",
+    },
+    {
+      "en": "The product's parts and sizes are being worked out.",
+      "key": "objectCapture.photoModel.run.step.DRAFTING",
+      "tr": "Ürünün parçaları ve ölçüleri çıkarılıyor.",
+    },
+    {
+      "en": "Your photos are being prepared.",
+      "key": "objectCapture.photoModel.run.step.PREPARING",
+      "tr": "Fotoğrafların hazırlanıyor.",
+    },
+    {
+      "en": "The model's images are being made.",
+      "key": "objectCapture.photoModel.run.step.RENDERING",
+      "tr": "Modelin görüntüleri hazırlanıyor.",
+    },
+    {
+      "en": "The photos are no longer on the server; upload them again.",
+      "key": "objectCapture.photoModel.setGone",
+      "tr": "Fotoğraflar artık sunucuda yok; yeniden yükle.",
+    },
+    {
+      "en": "Missing view: {{slots}}.",
+      "key": "objectCapture.photoModel.slots.reason.missing",
+      "tr": "Eksik görünüm: {{slots}}.",
+    },
+    {
+      "en": "If you replace the photos, the model run made from them ends; its images and model file are deleted. Do you want to go on?",
+      "key": "objectCapture.photoModel.slots.replaceWarnRun",
+      "tr": "Fotoğrafları değiştirirsen bu fotoğraflardan hazırlanan model çalışması sona erer; görüntüleri ve model dosyası silinir. Devam etmek istiyor musun?",
+    },
+    {
+      "en": "The photos were uploaded.",
+      "key": "objectCapture.photoModel.slots.uploaded",
+      "tr": "Fotoğraflar yüklendi.",
+    },
+    {
+      "en": "Uploading photos.",
+      "key": "objectCapture.photoModel.slots.uploadingUnknown",
+      "tr": "Fotoğraflar yükleniyor.",
+    },
+    {
+      "en": "The model could not be started ({{code}}). Try again.",
+      "key": "objectCapture.photoModel.startFailed",
+      "tr": "Model başlatılamadı ({{code}}). Tekrar dene.",
+    },
+    {
+      "en": "The detailed model is being made. It will appear here when ready.",
+      "key": "objectCapture.photoModel.working.detailed",
+      "tr": "Detaylı model hazırlanıyor. Bitince burada görünecek.",
+    },
+    {
+      "en": "The current photos are deleted and the new ones take their place. Do you want to continue?",
+      "key": "objectCapture.replaceAsk.warn",
+      "tr": "Şimdiki fotoğraflar silinir ve yerlerini yeni fotoğraflar alır. Devam etmek istiyor musun?",
+    },
+    {
+      "en": "You can close the app; the work goes on.",
+      "key": "objectCapture.result.keepGoing",
+      "tr": "Uygulamayı kapatabilirsin; hazırlık devam eder.",
+    },
+    {
+      "en": "Review and accept the model",
+      "key": "objectCapture.result.open",
+      "tr": "Modeli incele ve kabul et",
+    },
+    {
+      "en": "Refresh",
+      "key": "objectCapture.result.refresh",
+      "tr": "Yenile",
+    },
+    {
+      "en": "{{count}} / 12 photos chosen",
+      "key": "objectCapture.review.count",
+      "tr": "{{count}} / 12 fotoğraf seçildi",
+    },
+    {
+      "en": "Choose up to 12 photos and mark each one's view. A front, a diagonal and a side are required.",
+      "key": "objectCapture.review.intro",
+      "tr": "En çok 12 fotoğraf seç ve her birinin görünümünü işaretle. Ön, bir çapraz ve yan gerekli.",
+    },
+    {
+      "en": "Take one more photo",
+      "key": "objectCapture.review.more",
+      "tr": "Bir fotoğraf daha çek",
+    },
+    {
+      "en": "Choose at least 3 photos.",
+      "key": "objectCapture.review.needMore",
+      "tr": "En az 3 fotoğraf seç.",
+    },
+    {
+      "en": "Mark the view of every photo you chose.",
+      "key": "objectCapture.review.needSlot",
+      "tr": "Seçtiğin her fotoğrafın görünümünü işaretle.",
+    },
+    {
+      "en": "The photos could not be prepared ({{code}}); nothing was sent.",
+      "key": "objectCapture.review.prepareFailed",
+      "tr": "Fotoğraflar hazırlanamadı ({{code}}); hiçbir şey gönderilmedi.",
+    },
+    {
+      "en": "When you tap “Upload”, the photos you chose are sent to build the 3D model.",
+      "key": "objectCapture.review.sendNote",
+      "tr": "“Yükle”ye dokunduğunda seçtiğin fotoğraflar 3B model için gönderilir.",
+    },
+    {
+      "en": "Choose the photos to upload",
+      "key": "objectCapture.review.title",
+      "tr": "Yüklenecek fotoğrafları seç",
+    },
+    {
+      "en": "You can choose at most 12 photos.",
+      "key": "objectCapture.review.tooMany",
+      "tr": "En çok 12 fotoğraf seçebilirsin.",
+    },
+    {
+      "en": "Don't use",
+      "key": "objectCapture.review.unused",
+      "tr": "Kullanma",
+    },
+    {
+      "en": "Upload",
+      "key": "objectCapture.review.upload",
+      "tr": "Yükle",
+    },
+    {
+      "en": "The capture is being saved right now; try again in a few seconds.",
+      "key": "objectCapture.skeleton.appendFailed.BUSY",
+      "tr": "Çekim şu an kaydediliyor; birkaç saniye sonra yeniden dene.",
+    },
+    {
+      "en": "No more stills can be added to this capture: the capture or its AR map was not found. Start a new capture and shoot the missing side too.",
+      "key": "objectCapture.skeleton.appendFailed.NOT_FOUND",
+      "tr": "Bu çekime ek kare eklenemiyor: çekim ya da AR haritası bulunamadı. Eksik yanı da çekerek yeni bir çekim başlat.",
+    },
+    {
+      "en": "This capture is full: no more stills can be added.",
+      "key": "objectCapture.skeleton.appendFailed.full",
+      "tr": "Bu çekim dolu: daha fazla kare eklenemez.",
+    },
+    {
+      "en": "The extra still could not be added ({{code}}).",
+      "key": "objectCapture.skeleton.appendFailed.other",
+      "tr": "Ek kare eklenemedi ({{code}}).",
+    },
+    {
+      "en": "The extra still was paused; tap the request again to take a new one.",
+      "key": "objectCapture.skeleton.appendPaused",
+      "tr": "Ek kare ara verildi; isteğe yeniden dokununca yeni bir ek kare çekilir.",
+    },
+    {
+      "en": "New product",
+      "key": "panel.tools.newProduct",
+      "tr": "Yeni ürün",
+    },
+  ],
+}
+`;

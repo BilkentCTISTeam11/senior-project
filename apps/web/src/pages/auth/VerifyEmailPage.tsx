@@ -6,6 +6,7 @@ import { isApiError } from '../../api/client';
 import { useVerifyEmail } from '../../auth/auth.api';
 import { Alert } from '../../components/ui/Alert';
 import { toErrorText } from '../../lib/errorText';
+import { currentSurface } from '../../surface/surface';
 
 /** Screen 34 — landing page for the verification link in the registration e-mail (FR-ACC-01). */
 export function VerifyEmailPage() {
@@ -40,7 +41,7 @@ export function VerifyEmailPage() {
       )}
       <p>
         <Link to="/" className="text-sm text-ink-700 underline-offset-2 hover:underline">
-          {t('verify.back')}
+          {currentSurface() === 'partner' ? t('partner.verifyBack') : t('verify.back')}
         </Link>
       </p>
     </div>

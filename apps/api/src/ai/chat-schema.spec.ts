@@ -7,7 +7,7 @@ const schema = readFileSync(resolve(__dirname, '../../prisma/schema.prisma'), 'u
 
 describe('AI-25 chat data contract', () => {
   it('keeps human-message accounting distinct from model-generated tool results', () => {
-    expect(schema).toMatch(/model AiChatMessage \{[\s\S]*?model String @default\(""\)/);
+    expect(schema).toMatch(/model AiChatMessage \{[\s\S]*?model\s+String\s+@default\(""\)/);
     expect(migration).toContain('"model" TEXT NOT NULL DEFAULT \'\'');
     expect(migration).toContain('CHECK ("role" IN (\'user\', \'assistant\'))');
     expect(migration).toContain('"truncated" BOOLEAN NOT NULL DEFAULT false');

@@ -49,6 +49,8 @@ vi.mock('@react-three/fiber', () => ({
   useFrame: vi.fn(),
 }));
 vi.mock('@react-three/drei', () => ({ Edges: () => null, useGLTF: vi.fn() }));
+// S7-07d: the lamp-glow gate is a bake-store hook; PlacedItemMesh is called outside a React render here.
+vi.mock('./lampGlowGate', () => ({ useLampGlowShown: () => false, lampGlowShownNow: () => false }));
 
 const room: RoomDocument = {
   schemaVersion: 1,
@@ -73,6 +75,7 @@ const item: PlacedItem = {
   origin: 'MANUAL',
 };
 const product: EditorProduct = {
+  displayOnly: false,
   id: 'shelf-p',
   slug: 'shelf',
   name: 'Shelf',
@@ -125,7 +128,7 @@ describe('surface-pick pointer guards', () => {
         dirty: false,
         past: [],
         products: { [product.id]: product },
-        measurements: { room: false, dimensions: false, spacing: false },
+        measurements: { room: false, dimensions: false, spacing: false, person: false },
         surfacePick: {
           guest,
           spots: [],
@@ -143,7 +146,7 @@ describe('surface-pick pointer guards', () => {
           wall: wallsOf(room.floorPolygon)[0]!,
           finish: { style: 'PANEL', colorKey: 'white', hex: '#fff' },
         });
-      else if (kind === 'sun') tree = SunHandle({ room, scene });
+      else if (kind === 'sun') tree = SunHandle({ room, scene })!; // S1-02: null only in presentation mode
       else {
         const placed = (
           PlacedItemMesh as unknown as {

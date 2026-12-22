@@ -20,6 +20,7 @@ const KEY2 = 's-00000000-0000-4000-8000-000000000002';
 const polygon = rectangularRoomPolygon(8, 8);
 
 const product = (patch: Partial<EditorProduct>): EditorProduct => ({
+  displayOnly: false,
   id: 'p', slug: 'p', name: 'P', width: 1, depth: 1, height: 0.75, price: 1, currency: 'TRY', anchorType: 'FLOOR', allowedAnchors: ['FLOOR', 'WALL'], carriesItems: true,
   fixtureType: 'NONE', thumbnailUrl: null, available: true, vendor: { id: 'v', slug: 'v', companyName: 'V' }, variants: [], assetVersions: [],
   asset: { id: 'a', version: 1, tier: 'TIER_1', glbUrl: '/p.glb' }, ...patch,

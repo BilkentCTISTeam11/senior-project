@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { emptyScene, RoomDocumentSchema, type RoomDocument, type Vec2 } from '@keyif/scene-schema';
 import { type Prisma } from '../src/generated/prisma/client';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, registerUser, type TestApp, assignPlan } from './helpers/app';
 
 /** P3-4d S2: POST /homes/:id/spaces/:spaceId/merge (docs/tasks/mobile/P3-4d-nested-rooms-to-zones.md §3, §5, §9). */
 describe('homes merge', () => {
@@ -13,7 +13,7 @@ describe('homes merge', () => {
   type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
   async function user(): Promise<User> {
     const u = await registerUser(t);
-    await t.http().post(`${api}/users/me/plan`).set(bearer(u.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+    await assignPlan(t, u.accessToken, 'user_plus_monthly');
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
     users.push(row.id);
     return { ...u, id: row.id };

@@ -47,11 +47,15 @@ function NewInquiry({ slug }: { slug?: string }) {
         <Card style={{ gap: spacing[2] }}>{!!p.images[0] && <Image source={{ uri: p.images[0].url }} style={{ height: 160, width: '100%' }} contentFit="contain" />}
           <Text style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{p.name}</Text><Text>{p.vendor.companyName}</Text><Text>{formatPrice(p.price, p.currency, i18n.language)}</Text></Card>
         {inquiries.isError && <><Text accessibilityRole="alert">{t('common.error')}</Text><Button onPress={() => { void inquiries.refetch(); }}>{t('common.retry')}</Button></>}
-        {inquiries.isPending ? <Spinner /> : existing ? <Button testID="continue-conversation" block onPress={() => router.replace({ pathname: '/messages/[id]', params: { id: existing.id } })}>{t('messages.continue')}</Button>
+        {/* S5: a display product is never inquired about (a deep link can still land here); an older thread stays reachable. */}
+        {p.displayOnly && !existing ? <Text testID="display-only-notice" accessibilityRole="alert" style={{ color: colors.ink[700] }}>{t('messages.displayOnly')}</Text>
+          : inquiries.isPending ? <Spinner /> : existing ? <Button testID="continue-conversation" block onPress={() => router.replace({ pathname: '/messages/[id]', params: { id: existing.id } })}>{t('messages.continue')}</Button>
             : <Composer body={body} onChange={setDraft} sending={open.isPending} onSend={() => open.mutate({ productId: p.id, body: body.trim() }, {
               onSuccess: (detail) => router.replace({ pathname: '/messages/[id]', params: { id: detail.thread.id } }),
             })} />}
-        {open.isError && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{t(open.error instanceof ApiError && open.error.code === 'INQUIRY_DISABLED' ? 'messages.inquiryDisabled' : open.error instanceof ApiError && open.error.code === 'NOT_FOUND' ? 'messages.createUnavailable'
+        {open.isError && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{t(open.error instanceof ApiError && open.error.code === 'INQUIRY_DISABLED' ? 'messages.inquiryDisabled'
+          : open.error instanceof ApiError && open.error.code === 'PRODUCT_DISPLAY_ONLY' ? 'messages.displayOnly'
+          : open.error instanceof ApiError && open.error.code === 'VENDOR_DISPLAY_ONLY' ? 'messages.vendorDisplayOnly' : open.error instanceof ApiError && open.error.code === 'NOT_FOUND' ? 'messages.createUnavailable'
           : open.error instanceof ApiError && open.error.statusCode === 429 ? 'messages.rateLimited' : 'common.error')}</Text>}
       </>}
     </View>

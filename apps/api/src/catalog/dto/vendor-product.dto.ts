@@ -1,4 +1,5 @@
 import { CurtainSpecDto, SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
+import { ProductLightSpecDto } from './light-profile.dto';
 import { ParamSpecDto } from './param-spec.dto';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -124,6 +125,11 @@ export class CreateProductDto {
   @ValidateNested()
   @Type(() => CurtainSpecDto)
   curtain?: CurtainSpecDto | null;
+  @ApiPropertyOptional({ type: ProductLightSpecDto, nullable: true, description: 'S7-02 (Işık-2): photometric profile settings of a lighting OBJECT product; null clears non-IES fields.' })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ProductLightSpecDto)
+  lightSpec?: ProductLightSpecDto | null;
   @ApiPropertyOptional({ type: ParamSpecDto, description: 'CV2-16e0b: resize settings of a stretchable OBJECT; needs ITEM_PARAMS_ENABLED. Set or replace only (never cleared once placed designs may rely on it).' })
   @IsOptional()
   @ValidateNested()

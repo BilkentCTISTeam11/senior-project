@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEditorStore } from './editor.store';
 import { kitchenRefusalText } from './kitchen';
+import { StorageAnnouncer } from './StorageAnnouncer';
 
 export const KITCHEN_NOTICE_MS = 4000;
 const SPEAK_GAP_MS = 60;
@@ -17,6 +18,8 @@ export function KitchenAnnouncer() {
   const notice = useEditorStore((s) => s.runNotice);
   const announcement = useEditorStore((s) => s.runAnnouncement);
   const moduleOpen = useEditorStore((s) => !!s.kitchenModule);
+  // S1-02: presentation mode shows no notice (the live region still speaks).
+  const presenting = useEditorStore((s) => s.presenting);
   const [shown, setShown] = useState<number | null>(null);
   const [spoken, setSpoken] = useState('');
   useEffect(() => {
@@ -41,9 +44,10 @@ export function KitchenAnnouncer() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seq, t]);
-  const visible = !!notice && shown === notice.seq && !moduleOpen;
+  const visible = !!notice && shown === notice.seq && !moduleOpen && !presenting;
   return (
     <>
+      <StorageAnnouncer />
       <p role="status" aria-live="polite" data-testid="kitchen-notice" className="sr-only">
         {spoken}
       </p>

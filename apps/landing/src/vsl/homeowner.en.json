@@ -1,0 +1,129 @@
+{
+  "id": "homeowner",
+  "durationSec": 62,
+  "voiceover": "vsl/homeowner.en.mp3",
+  "scenes": [
+    {
+      "id": "s1",
+      "start": 0,
+      "end": 6,
+      "visual": {
+        "kind": "placeholder",
+        "label": "Lifestyle: a person measuring an empty room",
+        "move": "push-in"
+      },
+      "caption": "Will this sofa fit your living room? How will it look in the evening light?",
+      "vo": "Will this sofa fit your living room? How will it look in the evening light?"
+    },
+    {
+      "id": "s2",
+      "start": 6,
+      "end": 14,
+      "visual": {
+        "kind": "placeholder",
+        "label": "Lifestyle: store aisles; a sofa stuck in a doorway",
+        "move": "pan-right"
+      },
+      "caption": "You go from store to store. You guess the size. Then the wrong piece arrives at home.",
+      "vo": "You go from store to store. You guess the size. Then the wrong piece arrives at home."
+    },
+    {
+      "id": "s3",
+      "start": 14,
+      "end": 17,
+      "visual": { "kind": "title", "ref": "wordmark" },
+      "caption": "With Renoda, no more guessing.",
+      "vo": "With Renoda, no more guessing."
+    },
+    {
+      "id": "s4",
+      "start": 17,
+      "end": 27,
+      "visual": {
+        "kind": "screen",
+        "ref": "homeowner-scan",
+        "shot": "H3",
+        "label": "Screen recording: scan → floor plan",
+        "move": "push-in"
+      },
+      "caption": "Scan your room with your phone. Your floor plan and 3D model are ready.",
+      "vo": "Scan your room with your phone. Your floor plan and 3D model are ready."
+    },
+    {
+      "id": "s5",
+      "start": 27,
+      "end": 37,
+      "visual": {
+        "kind": "screen",
+        "ref": "homeowner-place",
+        "shot": "H4",
+        "label": "Screen recording: dragging a sofa, size label, warning",
+        "move": "pan-right"
+      },
+      "caption": "Place products from different vendors at their real size. We tell you if it doesn't fit.",
+      "vo": "Place products from different vendors at their real size. We tell you if it doesn't fit."
+    },
+    {
+      "id": "s6",
+      "start": 37,
+      "end": 41,
+      "visual": {
+        "kind": "screen",
+        "ref": "homeowner-assistant",
+        "label": "Screen recording: the AI assistant furnishing the room"
+      },
+      "caption": "Describe what you want and let AI furnish your room.",
+      "vo": "Describe what you want and let AI furnish your room."
+    },
+    {
+      "id": "s7",
+      "start": 41,
+      "end": 44,
+      "visual": {
+        "kind": "screen",
+        "ref": "homeowner-walkthrough",
+        "label": "Screen recording: walking through the room",
+        "move": "push-in"
+      },
+      "caption": "Then walk around inside; see it by day and by night.",
+      "vo": "Then walk around inside; see it by day and by night."
+    },
+    {
+      "id": "s8",
+      "start": 44,
+      "end": 46.5,
+      "visual": { "kind": "shot", "ref": "H1", "move": "push-in" },
+      "caption": "Then walk around inside; see it by day and by night.",
+      "vo": ""
+    },
+    {
+      "id": "s9",
+      "start": 46.5,
+      "end": 49,
+      "visual": { "kind": "shot", "ref": "H2", "move": "pull-out" },
+      "caption": "Then walk around inside; see it by day and by night.",
+      "vo": ""
+    },
+    {
+      "id": "s10",
+      "start": 49,
+      "end": 55,
+      "visual": {
+        "kind": "screen",
+        "ref": "homeowner-message",
+        "label": "Screen recording: a message to a vendor with the design attached",
+        "move": "push-in"
+      },
+      "caption": "Like a product? Write to the vendor with your design attached.",
+      "vo": "Like a product? Write to the vendor with your design attached."
+    },
+    {
+      "id": "s11",
+      "start": 55,
+      "end": 62,
+      "visual": { "kind": "title", "ref": "end" },
+      "caption": "Renoda. See it in your home first.",
+      "vo": "Renoda. See it in your home first."
+    }
+  ]
+}

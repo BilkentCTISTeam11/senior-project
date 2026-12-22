@@ -1,6 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  CITED_SEED_CATALOG_SHA256,
+  credentialKeyPaths,
+  SEED_CATALOG_SHA256,
+} from './testing/seed-catalog-pin';
+import {
   A09_REVIEWED_PINS,
   a09SourceId,
   CategoryRolesSchema,
@@ -440,8 +445,12 @@ describe('frozen revision-3 data against the reviewed pins', () => {
     expect(r3.sourceArtifacts).toEqual(r2.sourceArtifacts);
     expect(r3.sourceArtifacts).toEqual(CITED);
     // Committed or already tracked files must equal the cited bytes.
+    // catalog.json is cited at its frozen digest; the live file differs only by the removed credentials (seed-catalog-pin.ts).
+    expect(CITED.find((a) => a.path === 'catalog.json')!.sha256).toBe(CITED_SEED_CATALOG_SHA256);
+    const liveCatalog = file('../../../seed/catalog.json');
+    expect(sha256(liveCatalog)).toBe(SEED_CATALOG_SHA256);
+    expect(credentialKeyPaths(json(liveCatalog))).toEqual([]);
     const tracked: Record<string, Buffer> = {
-      'catalog.json': file('../../../seed/catalog.json'),
       'category-roles.json': data('selection-r2-sources/category-roles.json'),
       'fixture-sources.json': data('selection-r2-sources/fixture-sources.json'),
       'fixture-fixes.json': data('selection-r2-sources/fixture-fixes.json'),

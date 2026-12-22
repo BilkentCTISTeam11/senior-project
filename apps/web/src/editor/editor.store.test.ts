@@ -51,6 +51,7 @@ const scene: SceneDocument = {
 };
 
 const wallProduct: EditorProduct = {
+  displayOnly: false,
   id: 'wall-product',
   slug: 'wall-product',
   name: 'Tall mirror',
@@ -1561,13 +1562,14 @@ describe('removing an item that carries others', () => {
 
 describe('measurement choices', () => {
   it('switches room, product dimensions and product spacing independently', () => {
-    useEditorStore.setState({ measurements: { room: false, dimensions: false, spacing: false } });
+    useEditorStore.setState({ measurements: { room: false, dimensions: false, spacing: false, person: false } });
     const store = useEditorStore.getState();
     store.toggleMeasurement('dimensions');
     expect(useEditorStore.getState().measurements).toEqual({
       room: false,
       dimensions: true,
       spacing: false,
+      person: false,
     });
     store.toggleMeasurement('room');
     store.toggleMeasurement('spacing');
@@ -1575,12 +1577,22 @@ describe('measurement choices', () => {
       room: true,
       dimensions: true,
       spacing: true,
+      person: false,
     });
     store.toggleMeasurement('dimensions');
     expect(useEditorStore.getState().measurements).toEqual({
       room: true,
       dimensions: false,
       spacing: true,
+      person: false,
+    });
+    // HUMAN-01: the human figure is a fourth, independent choice.
+    store.toggleMeasurement('person');
+    expect(useEditorStore.getState().measurements).toEqual({
+      room: true,
+      dimensions: false,
+      spacing: true,
+      person: true,
     });
   });
 });

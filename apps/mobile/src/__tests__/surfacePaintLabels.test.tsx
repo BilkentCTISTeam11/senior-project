@@ -92,6 +92,26 @@ describe('CV2-16b1a price labels', () => {
   });
 });
 
+describe('S5 display-only label', () => {
+  it('shows "Gösterim ürünü · satışta değil" instead of "Tahmini" and reads it in the card label', async () => {
+    await setLanguage('tr');
+    const display = { ...paint, kind: 'OBJECT', slug: 'abo-sandalye', priceUnit: null, displayOnly: true } as unknown as Product;
+    const card = await show(display);
+    expect(card.getByTestId('display-only-abo-sandalye').props.children).toBe('Gösterim ürünü · satışta değil');
+    expect(card.queryByTestId('price-indicative-abo-sandalye')).toBeNull();
+    const labels = card.getAllByRole('button').map((b) => b.props.accessibilityLabel as string | undefined);
+    expect(labels).toContain('İç Cephe Boyası – Kırık Beyaz, Renoda Stüdyo, 300 ₺, Gösterim ürünü · satışta değil');
+    expect(labels.some((l) => l?.includes('Tahmini'))).toBe(false);
+  });
+
+  it('shows no display-only label on an ordinary card', async () => {
+    await setLanguage('tr');
+    const card = await show({ ...paint, displayOnly: false } as unknown as Product);
+    expect(card.queryByTestId(`display-only-${paint.slug}`)).toBeNull();
+    expect(card.getByTestId(`price-indicative-${paint.slug}`)).toBeTruthy();
+  });
+});
+
 describe('CV2-16b1a default catalogue listing', () => {
   it('asks for objects only without a category and without search text', () => {
     expect(listingQuery({}, 1)).toEqual({ kind: 'OBJECT', page: 1, pageSize: 24 });

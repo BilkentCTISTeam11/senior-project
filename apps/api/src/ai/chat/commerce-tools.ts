@@ -12,6 +12,7 @@ import {
 import { encodeComposeDraft, ModularSystemRevPayloadSchema } from '@keyif/scene-schema';
 import { z } from 'zod';
 import { publicContactPrefs } from '../../catalog/contact-prefs';
+import { DISPLAY_ONLY_PRODUCT_SELECT, isDisplayOnly } from '../../catalog/display-only';
 import { PUBLIC_PRODUCT_INPUT } from '../../catalog/public-where';
 import { ModularSystemsService } from '../../modular-systems/modular-systems.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -69,7 +70,7 @@ export class ChatCommerceTools {
     {
       name: 'draft_inquiry',
       description:
-        'Prepare an editable product question or quote-request draft for an accepting public vendor. This only shows a pending draft card; the user must open it, edit and submit the normal message form. Never claim a message was sent.',
+        'Prepare an editable product question or quote-request draft for an accepting public vendor. A display product (displayOnly) is not for sale and returns PRODUCT_DISPLAY_ONLY: say so instead of drafting. This only shows a pending draft card; the user must open it, edit and submit the normal message form. Never claim a message was sent.',
       input_schema: providerSchema(inquiryInput).schema as Tool['input_schema'],
       strict: true,
     },
@@ -99,10 +100,13 @@ export class ChatCommerceTools {
             id: true,
             slug: true,
             name: true,
-            vendor: { select: { companyName: true, contactPrefs: true } },
+            vendor: { select: { slug: true, companyName: true, contactPrefs: true } },
+            ...DISPLAY_ONLY_PRODUCT_SELECT,
           },
         });
         if (!product) return error('PRODUCT_NOT_FOUND');
+        // S5: a display product (Açık Katalog / ABO) is not for sale; a distinct code so the model can say so.
+        if (isDisplayOnly(product)) return error('PRODUCT_DISPLAY_ONLY');
         if (!publicContactPrefs(product.vendor.contactPrefs).inquiry)
           return error('INQUIRY_DISABLED');
         const inquiry: InquiryDraft = {

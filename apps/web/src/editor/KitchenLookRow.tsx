@@ -18,8 +18,9 @@ export function KitchenLookRow({ target, title }: { target: KitchenPickerTarget;
   const id = useId();
   const scene = useFrozenDuringRunDrag((s) => s.scene);
   const templates = useEditorStore((s) => s.templates);
-  const lineId = useEditorStore((s) => s.kitchenCatalog.lineId);
-  const draftValue = useEditorStore((s) => s.kitchenDraft?.look?.[target.kind]);
+  const storage = target.tool === 'storage';
+  const lineId = useEditorStore((s) => (storage ? s.storageCatalog.lineId : s.kitchenCatalog.lineId));
+  const draftValue = useEditorStore((s) => (storage ? s.storageDraft?.look?.[target.kind as 'frontFinish'] : s.kitchenDraft?.look?.[target.kind]));
   const options = useMemo(() => lineOptionsFor(templates, scene, target, lineId), [templates, scene, target, lineId]);
   const baseline = useMemo(
     () => (target.draft || !scene ? { value: draftValue, mixed: false } : baselineOf(scene, templates, target, target.scope)),
@@ -27,7 +28,7 @@ export function KitchenLookRow({ target, title }: { target: KitchenPickerTarget;
   );
   const option = options?.[target.kind].find((o) => o.id === baseline.value);
   const name = baseline.mixed ? t('editor.kitchen.picker.mixed') : option ? (i18n.language.startsWith('tr') ? option.labelTr : option.labelEn) : t('editor.kitchen.picker.notSet');
-  const kindName = title ?? t(`editor.kitchen.picker.title.${target.kind}`);
+  const kindName = title ?? (storage ? t([`editor.storage.picker.title.${target.kind}`, `editor.kitchen.picker.title.${target.kind}`]) : t(`editor.kitchen.picker.title.${target.kind}`));
   return (
     <button
       type="button"

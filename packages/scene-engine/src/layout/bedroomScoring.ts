@@ -3,10 +3,11 @@ import { effectiveCapturedObjects } from '../capturedEdits';
 import { convexPolygonsOverlap, doorSwingPolygon, footprintCorners, footprintInsidePolygon, polygonDistance } from '../geometry';
 import { signedArea, validatePolygon, wallsOf } from '../polygon';
 import { structureCorners } from '../structures';
-import { footprintOf, isCapturedFloorObstacle, slidingDoorIds, validateScene } from '../validation';
+import { footprintOf, isCapturedFloorObstacle, slidingDoorIds, validateScene, type ProductDims } from '../validation';
 import { createWalkwayGrid } from '../walkway';
 import { pathWidth, windowBlockCost } from './seatingArchetypes';
 import type { LayoutInput } from './types';
+import { DESIGN_STANDARDS as DS } from './designStandards';
 
 /*
  * AI-29 step 3c: pure bedroom SCORING (no generator). It judges a whole layout (the input scene, or what today's solver made of it) so
@@ -27,14 +28,23 @@ import type { LayoutInput } from './types';
  *   doorCrowd      a solid bedroom item closer than 0.3 m to the (enlarged) door swing (10 pts/m, <= 3 each)
  */
 
+// B2 kept (not a registry population): exported bedroom slugs; scoring needs exactly a yatak (sleeping anchors also hold ranza, besik, ...).
 export const BEDROOM_BED = 'yatak', BEDROOM_NIGHTSTAND = 'komodin', BEDROOM_WARDROBE = 'gardirop';
 export interface BedroomEvaluation {
   valid: boolean; score: number; costs: Record<string, number>; metrics: Record<string, number>; walkwayWidthM: number;
 }
-const WIDTHS = [0.9, 0.8, 0.7, 0.6];
+const WIDTHS = [...DS.circulation.walkwayLadderM];
 const sum = (r: Record<string, number>) => Object.values(r).reduce((a, b) => a + b, 0);
 const cap = (v: number, max: number) => Math.min(max, Math.max(0, v));
 const toLocal = (c: Vec2, theta: number, p: Vec2): Vec2 => [(p[0] - c[0]) * Math.cos(theta) - (p[1] - c[1]) * Math.sin(theta), (p[0] - c[0]) * Math.sin(theta) + (p[1] - c[1]) * Math.cos(theta)];
+
+/** Side-access region in the bed frame, using the side and front axes of the scorer. */
+export function bedSideAccessStrip(centre: Vec2, rotationY: number, dims: Pick<ProductDims, 'width' | 'depth'>,
+  side: Vec2, front: Vec2, sign: number): Vec2[] {
+  const cx = centre[0] + side[0] * sign * (dims.width / 2 + 0.3) + front[0] * (dims.depth / 2 - 0.45);
+  const cz = centre[1] + side[1] * sign * (dims.width / 2 + 0.3) + front[1] * (dims.depth / 2 - 0.45);
+  return footprintCorners({ cx, cz, width: DS.bed.sideAccessM.stripWidthM, depth: DS.bed.sideAccessM.length, rotationY });
+}
 
 /** True when the scene holds exactly one bed (the only layouts this scoring judges). */
 export function hasBedroomBed(input: LayoutInput, items: readonly PlacedItem[]): boolean {
@@ -101,7 +111,7 @@ export function evaluateBedroomLayout(input: LayoutInput, items: PlacedItem[]): 
     const g = sign < 0 ? -Math.max(...us) - bd.width / 2 : Math.min(...us) - bd.width / 2;
     const headOff = Math.min(...vs) + bd.depth / 2;
     minGap = Math.min(minGap, g);
-    nightstand += cap((g - 0.1) * 10, 4) + cap((Math.abs(headOff) - 0.15) * 4, 2);
+    nightstand += cap((g - DS.bed.nightstandGapM.preferredMax) * 10, 4) + cap((Math.abs(headOff) - 0.15) * 4, 2);
     offsets.push({ sign, dist: Math.abs(centre) });
   }
   if (stands.length >= 2 && offsets.every((o) => o.sign === offsets[0]!.sign)) nightstand += 1;
@@ -117,9 +127,7 @@ export function evaluateBedroomLayout(input: LayoutInput, items: PlacedItem[]): 
   const bedBlockers = blockersFor(bed);
   let open = 0;
   for (const sign of [-1, 1]) {
-    const cx = bc[0] + side[0] * sign * (bd.width / 2 + 0.3) + front[0] * (bd.depth / 2 - 0.45);
-    const cz = bc[1] + side[1] * sign * (bd.width / 2 + 0.3) + front[1] * (bd.depth / 2 - 0.45);
-    const strip = footprintCorners({ cx, cz, width: 0.56, depth: 0.9, rotationY: r });
+    const strip = bedSideAccessStrip(bc, r, bd, side, front, sign);
     if (footprintInsidePolygon(strip, polygon) && !bedBlockers.some((b) => convexPolygonsOverlap(strip, b))) open++;
   }
   const sideAccess = open === 2 ? 0 : open === 1 ? 1.5 : 8;
@@ -136,7 +144,7 @@ export function evaluateBedroomLayout(input: LayoutInput, items: PlacedItem[]): 
       if (footprintInsidePolygon(strip, polygon) && !blockers.some((b) => convexPolygonsOverlap(strip, b))) { clear = Math.round(len * 100) / 100; break; }
     }
     minFront = Math.min(minFront, clear);
-    wardrobeFront += cap((0.6 - clear) * 10, 5);
+    wardrobeFront += cap((DS.bed.wardrobeFrontMinM - clear) * 10, 5);
   }
   metrics.wardrobeFrontM = minFront === Infinity ? -1 : minFront;
 

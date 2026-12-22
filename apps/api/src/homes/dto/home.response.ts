@@ -144,6 +144,12 @@ export class BuildingUnitResponse {
   @ApiProperty({ minimum: 1, description: 'Live units of that building, this home included' }) unitCount!: number;
 }
 
+/** B7: the client project this home is linked to, if any. */
+export class HomeProjectResponse {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+}
+
 export class HomeDetailResponse implements HomeDetailView {
   @ApiProperty() id!: string;
   @ApiProperty({ description: 'Home name, or the primary room’s name when none was set' }) name!: string;
@@ -165,6 +171,12 @@ export class HomeDetailResponse implements HomeDetailView {
       'Villa rule: >= 2 levels joined by a STAIR/RAMP/LIFT connection and not a unit of a building with unitCount >= 2.',
   })
   buildingUnit!: BuildingUnitResponse | null;
+  @ApiProperty({
+    type: HomeProjectResponse,
+    nullable: true,
+    description: 'B7: the client project this home is linked to, if any; null = not linked to a project.',
+  })
+  project!: HomeProjectResponse | null;
   @ApiProperty({ type: [HomeLevelResponse] }) levels!: HomeLevelResponse[];
   @ApiProperty({ type: [HomeSpaceResponse], description: 'Live spaces, lowest level first' }) spaces!: HomeSpaceResponse[];
   @ApiProperty({ type: [HomeConnectionResponse] }) connections!: HomeConnectionResponse[];

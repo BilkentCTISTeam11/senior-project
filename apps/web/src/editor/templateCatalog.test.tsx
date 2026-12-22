@@ -27,6 +27,7 @@ const options = { frontFinish: [{ id: 'oak', labelTr: 'Meşe', labelEn: 'Oak' }]
 /** CV3-02a §8: the options read carries the line's six carcass defaults (here a 0.12 m plinth). */
 const lineCarcass = { panelT: 0.018, backT: 0.008, plinthH: 0.12, worktopT: 0.04, toeRecess: 0.05, wallUnitBottom: 1.45 };
 const product = (id: string, extra: Partial<EditorProduct> = {}): EditorProduct => ({
+  displayOnly: false,
   id, slug: id, name: id === 'module' ? 'Alt modül' : 'Kanepe', price: id === 'module' ? 0 : 100, currency: 'TRY', width: 0.6, depth: 0.56,
   height: 0.72, anchorType: 'FLOOR', allowedAnchors: ['FLOOR'], categorySlug: 'x', categoryId: `cat-${id}`, fixtureType: 'NONE',
   thumbnailUrl: null, available: true, vendor: { id: `v-${id}`, slug: `v-${id}`, companyName: `V ${id}` }, variants: [],

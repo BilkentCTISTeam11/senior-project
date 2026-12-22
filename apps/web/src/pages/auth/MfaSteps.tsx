@@ -1,0 +1,174 @@
+import qrcode from 'qrcode-generator';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { type TokenPair } from '../../api/client';
+import { cleanCode, useMfaEnrollConfirm, useMfaEnrollStart, useMfaVerify } from '../../auth/mfa.api';
+import { Alert } from '../../components/ui/Alert';
+import { Button } from '../../components/ui/Button';
+import { Field } from '../../components/ui/Field';
+import { toErrorText } from '../../lib/errorText';
+
+/** Inline SVG QR code of the otpauth:// link (qrcode-generator, MIT); one path, no innerHTML. */
+function SetupQr({ value, label }: { value: string; label: string }) {
+  const { size, path } = useMemo(() => {
+    const code = qrcode(0, 'M');
+    code.addData(value);
+    code.make();
+    const count = code.getModuleCount();
+    const margin = 4;
+    let d = '';
+    for (let row = 0; row < count; row++)
+      for (let col = 0; col < count; col++) if (code.isDark(row, col)) d += `M${col + margin} ${row + margin}h1v1h-1z`;
+    return { size: count + margin * 2, path: d };
+  }, [value]);
+  return (
+    <svg role="img" aria-label={label} data-testid="mfa-setup-qr" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" className="mx-auto size-44 rounded-lg bg-white">
+      <rect width={size} height={size} fill="#fff" />
+      <path d={path} fill="#000" />
+    </svg>
+  );
+}
+
+/** M2: the code step after the password. A recovery code can be used instead. */
+export function MfaCodeStep({ ticket, onDone, onRestart }: { ticket: string; onDone: (pair: TokenPair) => void; onRestart: () => void }) {
+  const { t } = useTranslation();
+  const verify = useMfaVerify();
+  const [useRecovery, setUseRecovery] = useState(false);
+  const [value, setValue] = useState('');
+
+  const onSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const body = useRecovery ? { ticket, recoveryCode: value.trim() } : { ticket, code: cleanCode(value) };
+    const pair = await verify.mutateAsync(body).catch(() => null);
+    if (pair) onDone(pair);
+  };
+  const expired = verify.error && toErrorCode(verify.error) === 'MFA_TICKET_INVALID';
+
+  return (
+    <form onSubmit={onSubmit} className="space-y-4" data-testid="mfa-code-step">
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight">{t('mfa.code.title')}</h1>
+        <p className="mt-1 text-sm text-ink-500">{useRecovery ? t('mfa.code.recoveryBody') : t('mfa.code.body')}</p>
+      </div>
+      {verify.isError && <Alert tone="danger">{toErrorText(t, verify.error, 'mfa')}</Alert>}
+      <Field
+        label={useRecovery ? t('mfa.code.recoveryLabel') : t('mfa.code.label')}
+        inputMode={useRecovery ? 'text' : 'numeric'}
+        autoComplete="one-time-code"
+        autoFocus
+        required
+        maxLength={useRecovery ? 32 : 7}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+      />
+      {expired ? (
+        <Button type="button" block onClick={onRestart}>
+          {t('mfa.restart')}
+        </Button>
+      ) : (
+        <Button type="submit" block loading={verify.isPending}>
+          {t('mfa.code.submit')}
+        </Button>
+      )}
+      <button
+        type="button"
+        className="text-sm text-emerald-600 underline-offset-2 hover:underline"
+        onClick={() => {
+          setUseRecovery((v) => !v);
+          setValue('');
+          verify.reset();
+        }}
+      >
+        {useRecovery ? t('mfa.code.useApp') : t('mfa.code.useRecovery')}
+      </button>
+    </form>
+  );
+}
+
+/**
+ * M2: first sign-in of an admin on the console: scan the QR code (or type the key) into an authenticator app, enter the first
+ * code, then write the recovery codes down. Tokens are kept until "I saved them" so the codes are seen before the page moves on.
+ */
+export function MfaEnrollStep({ ticket, onDone, onRestart }: { ticket: string; onDone: (pair: TokenPair) => void; onRestart: () => void }) {
+  const { t } = useTranslation();
+  const start = useMfaEnrollStart();
+  const confirm = useMfaEnrollConfirm();
+  const [code, setCode] = useState('');
+  const { mutate: begin } = start;
+  // Once per ticket: every start makes a new secret, so a second one (StrictMode, re-render) would replace the shown one.
+  const started = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (started.current === ticket) return;
+    started.current = ticket;
+    begin({ ticket });
+  }, [begin, ticket]);
+
+  if (confirm.data) {
+    const { recoveryCodes, ...pair } = confirm.data;
+    return (
+      <div className="space-y-4" data-testid="mfa-recovery-codes">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">{t('mfa.recovery.title')}</h1>
+          <p className="mt-1 text-sm text-ink-500">{t('mfa.recovery.body')}</p>
+        </div>
+        <ol className="grid grid-cols-2 gap-2 rounded-xl bg-ink-50 p-4 font-mono text-sm">
+          {recoveryCodes.map((c) => (
+            <li key={c}>{c}</li>
+          ))}
+        </ol>
+        <Button type="button" block onClick={() => onDone(pair)}>
+          {t('mfa.recovery.saved')}
+        </Button>
+      </div>
+    );
+  }
+
+  const onSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    await confirm.mutateAsync({ ticket, code: cleanCode(code) }).catch(() => null);
+  };
+  const failed = start.error ?? confirm.error;
+  const expired = failed && toErrorCode(failed) === 'MFA_TICKET_INVALID';
+
+  return (
+    <form onSubmit={onSubmit} className="space-y-4" data-testid="mfa-enroll-step">
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight">{t('mfa.enroll.title')}</h1>
+        <p className="mt-1 text-sm text-ink-500">{t('mfa.enroll.body')}</p>
+      </div>
+      {failed && <Alert tone="danger">{toErrorText(t, failed, 'mfa')}</Alert>}
+      {start.data && (
+        <>
+          <SetupQr value={start.data.otpauthUri} label={t('mfa.enroll.qrLabel')} />
+          <p className="text-sm text-ink-700">{t('mfa.enroll.manual')}</p>
+          <p className="break-all rounded-xl bg-ink-50 p-3 text-center font-mono text-sm" data-testid="mfa-setup-key">
+            {start.data.secret.replace(/(.{4})/g, '$1 ').trim()}
+          </p>
+          <Field
+            label={t('mfa.code.label')}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            required
+            maxLength={7}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
+        </>
+      )}
+      {expired ? (
+        <Button type="button" block onClick={onRestart}>
+          {t('mfa.restart')}
+        </Button>
+      ) : (
+        <Button type="submit" block loading={start.isPending || confirm.isPending} disabled={!start.data}>
+          {t('mfa.enroll.submit')}
+        </Button>
+      )}
+    </form>
+  );
+}
+
+function toErrorCode(error: unknown): string | undefined {
+  return (error as { code?: string } | null)?.code;
+}

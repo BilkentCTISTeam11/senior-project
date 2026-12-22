@@ -9,6 +9,19 @@ test.beforeEach(keepModuleEntries);
  * Then Ctrl+S (the request declares the scene capabilities) and a reload gives the same runs and members. With the
  * feature off (the design read says so) the tool is not offered.
  */
+/**
+ * Özelleştir › Özel tasarım reaches the kitchen sheet with either storage flag: with CUSTOM_STORAGE_ENABLED on, the entry opens
+ * the CV3-09 hub first and its Mutfak card opens the kitchen sheet (so these specs run on a stack with both flags on too).
+ */
+async function openKitchenEntry(page: Page) {
+  await page.getByRole('menuitem', { name: 'Özel tasarım', exact: true }).click();
+  const hub = page.getByTestId('custom-design-hub');
+  const sheet = page.getByTestId('kitchen-sheet');
+  await expect(hub.or(sheet)).toBeVisible();
+  if (await hub.isVisible()) await hub.getByTestId('hub-card-kitchen').click();
+  await expect(sheet).toBeVisible();
+}
+
 const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 async function setup(page: Page) {
@@ -54,7 +67,7 @@ test('Mutfak: an L from the wall picker, created in one step, saved with Ctrl+S 
   await page.goto(`/editor/${designId}`);
   await expect(page.getByTestId('editor')).toBeVisible();
   await page.getByRole('button', { name: 'Özelleştir' }).click();
-  await page.getByRole('menuitem', { name: 'Özel tasarım', exact: true }).click();
+  await openKitchenEntry(page);
   const sheet = page.getByTestId('kitchen-sheet');
   await expect(sheet).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Mutfak' })).toBeVisible();
@@ -162,7 +175,7 @@ const screenOf = (page: Page, id: string) =>
 
 async function createL(page: Page) {
   await page.getByRole('button', { name: 'Özelleştir' }).click();
-  await page.getByRole('menuitem', { name: 'Özel tasarım', exact: true }).click();
+  await openKitchenEntry(page);
   const sheet = page.getByTestId('kitchen-sheet');
   await sheet.getByRole('button', { name: /^Duvar 1,/ }).click();
   await sheet.getByRole('button', { name: /^Duvar 4,/ }).click();
@@ -254,7 +267,7 @@ test('module editing: delete with close-up, drag along the run, stepper width wi
   // Insert from a target chip: palette (Mutfak › Modüller), nothing selected → "Hedef seçin" → a "+" chip.
   await store(page, 's.getState().select(null);');
   await page.getByRole('button', { name: 'Özelleştir' }).click();
-  await page.getByRole('menuitem', { name: 'Özel tasarım', exact: true }).click();
+  await openKitchenEntry(page);
   const base = await store<string>(page, "return [...s.getState().templates.entries()].find(([, e]) => e.moduleType === 'BASE' && 'shelves' in e.revisions.get(e.currentRev).options)[0]");
   const count = (await qBase(page)).length;
   // CV3-05a5c: "Modül ekle" opens the module picker (catalogue-like cards); a card starts "Hedef seçin".

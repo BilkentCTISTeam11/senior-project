@@ -67,13 +67,14 @@ export function designSummary(summary: unknown) {
 }
 
 export const permanentReplyFailure = (message: LocalMessage) => !!message.permanent ||
-  ['THREAD_CLOSED', 'THREAD_RESTRICTED', 'VENDOR_UNAVAILABLE', 'VENDOR_READ_ONLY', 'VENDOR_NOT_APPROVED'].includes(message.failureCode ?? '');
+  ['THREAD_CLOSED', 'THREAD_RESTRICTED', 'THREAD_BLOCKED', 'VENDOR_UNAVAILABLE', 'VENDOR_READ_ONLY', 'VENDOR_NOT_APPROVED', 'PRODUCT_DISPLAY_ONLY', 'VENDOR_DISPLAY_ONLY'].includes(message.failureCode ?? '');
 
 export function recoveredReplyFailure(message: LocalMessage, thread: ThreadSummary | undefined, vendorApproved: boolean) {
   if (!thread || thread.status === 'CLOSED' || thread.restricted) return false;
   switch (message.failureCode) {
     case 'THREAD_CLOSED': return true;
     case 'THREAD_RESTRICTED': return !thread.restricted;
+    case 'THREAD_BLOCKED': return !thread.blockedByUser;
     case 'VENDOR_UNAVAILABLE': return thread.vendorAvailable === true;
     case 'VENDOR_READ_ONLY':
     case 'VENDOR_NOT_APPROVED': return vendorApproved;

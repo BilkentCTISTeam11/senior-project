@@ -50,6 +50,7 @@ const room = RoomDocumentSchema.parse({
   ],
 });
 const product: EditorProduct = {
+  displayOnly: false,
   id: 'p',
   slug: 'p',
   name: 'P',

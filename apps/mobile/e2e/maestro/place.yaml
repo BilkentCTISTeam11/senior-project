@@ -1,6 +1,6 @@
 # Fresh account and template room; use a unique EMAIL like the rooms flow.
 # maestro --device <simulator-udid> test -e EMAIL=place-<unique>@test.local apps/mobile/e2e/maestro/place.yaml
-appId: com.keyif.app
+appId: com.renoda.app
 ---
 - runFlow: rooms.yaml
 - tapOn: ".*(Discover|Keşfet).*"

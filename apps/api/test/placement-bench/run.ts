@@ -21,11 +21,12 @@ export async function runScene(scene: BenchScene, traceEnabled = true, relationR
     } : undefined }, { ...DEFAULT_OPTIONS, existingSuggestions: false });
   const input: PipelineInput = {
     roomId: uuid(1), designId: uuid(2), userId: 'bench-user', baseVersion: 1, operationId: `prop-${scene.id.padEnd(10, '0')}`,
-    mode: scene.flow === 'A' ? 'PLACE_ONLY' : 'FULL_ROOM', allowMoveManual: scene.flow === 'A',
+    mode: scene.flow === 'A' || scene.placeOnly ? 'PLACE_ONLY' : 'FULL_ROOM', allowMoveManual: scene.flow === 'A',
     room: scene.room, working, stored: working, priceBand: null, brief: `A benchmark ${scene.roomType.toLowerCase()} room.`, startedAt: Date.now(),
     pinned: scene.pins.map((key) => ({ id: key, categorySlug: catalogue[key]!.category, candidate: toCandidate(world.byId.get(key)!) })),
     lease: { subject: 'bench', renew: async () => undefined, release: async () => undefined }, maxNewItems: null, styles: ['modern'], existingSuggestions: false,
     ...(seatingIntent ? { seatingIntent } : {}),
+    ...(scene.context ? { roomContext: scene.context } : {}),
   };
   const started = performance.now();
   let core: Awaited<ReturnType<ProposalPipeline['run']>> | undefined, failure: string | null = null;
@@ -48,9 +49,11 @@ export async function runScene(scene: BenchScene, traceEnabled = true, relationR
   }
   // AI-29: present only with env AI_SEATING_GROUPS, so a flag-off result is byte-identical to before.
   const seating = events.find((e) => e.phase === 'seating')?.seating;
-  return { ...(seating ? { seating } : {}), id: scene.id, flow: scene.flow, roomType: scene.roomType, script: scene.script, expectedFailure: scene.expectedFailure,
+  // AI-31: design rules of the final layout (observer event of the hard-check); [] when AI_DESIGN_RULES is off or no rule is registered.
+  const rules = events.find((e) => e.phase === 'hard-check')?.rules ?? [];
+  return { ...(seating ? { seating } : {}), ...(scene.heldout ? { heldout: true as const } : {}), id: scene.id, flow: scene.flow, roomType: scene.roomType, script: scene.script, expectedFailure: scene.expectedFailure,
     room: scene.room, products: [...catalog.dims], inputScene: working, finalScene: after, reference,
-    failure, unplaced, completed: !!core, measurements, elapsedMs: Math.round(performance.now() - started),
+    failure, unplaced, completed: !!core, measurements, rules, elapsedMs: Math.round(performance.now() - started),
     trace: { stages, events, solverInput: layout ? serialiseLayoutInput(layout.input) : null,
       solverResult: layout?.result ?? null },
   };

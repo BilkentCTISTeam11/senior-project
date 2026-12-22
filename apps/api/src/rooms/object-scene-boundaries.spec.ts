@@ -33,7 +33,7 @@ function setup(product: unknown) {
     interactionEvent: { createMany: vi.fn() },
     $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback(prisma)),
   };
-  const entitlements = { assertUser: vi.fn() };
+  const entitlements = { assertUser: vi.fn(), assertPlacements: vi.fn() };
   return { prisma, service: new DesignsService(prisma as unknown as PrismaService, entitlements as unknown as EntitlementsService, { get: () => false } as unknown as AppConfigService, new EmptyModularCatalogProvider(), {} as HomesService) };
 }
 

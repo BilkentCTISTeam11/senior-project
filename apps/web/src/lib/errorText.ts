@@ -12,6 +12,27 @@ export function toErrorText(t: (key: string, options?: Record<string, unknown>) 
     const own = t(`${scope}.errors.${error.code}`, { defaultValue: '' });
     if (own) return own;
   }
+  // B8: VALIDATION_FAILED details are strings like "field: message" or "field must be..."; extract field-specific errors.
+  if (error.code === 'VALIDATION_FAILED' && Array.isArray(error.details) && error.details.length > 0) {
+    const msgs = (error.details as string[]).map((d) => {
+      // e.g. "email: not a valid address" or "phone: digits, spaces..."
+      const colonMatch = /^(\w+):\s*(.+)$/i.exec(d);
+      if (colonMatch) {
+        const [, field, msg] = colonMatch;
+        const fieldLabel = scope ? t(`${scope}.fields.${field}`, { defaultValue: field }) : field;
+        return `${fieldLabel}: ${msg}`;
+      }
+      // e.g. "email must be an email"
+      const wordMatch = /^(\w+)\s+(.+)$/i.exec(d);
+      if (wordMatch) {
+        const [, field, rest] = wordMatch;
+        const fieldLabel = scope ? t(`${scope}.fields.${field}`, { defaultValue: field }) : field;
+        return `${fieldLabel} ${rest}`;
+      }
+      return d;
+    });
+    return msgs.join('; ');
+  }
   // A code whose first detail names the exact rule (e.g. POLYGON_INVALID / POLYGON_TOO_LARGE) reads that rule's text.
   const detail = Array.isArray(error.details) ? (error.details[0] as { code?: unknown } | undefined)?.code : undefined;
   if (typeof detail === 'string') {

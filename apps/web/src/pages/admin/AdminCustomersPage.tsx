@@ -17,6 +17,7 @@ import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
 import { ROW_PRIMARY } from '../../lib/rowLink';
 import { AdminWrite } from '../../admin/components/AdminWrite';
+import { PlanAssignment } from '../../admin/components/PlanAssignment';
 
 const RISK_TONE: Record<Risk, ChipTone> = { HIGH: 'danger', MEDIUM: 'warning', LOW: 'neutral' };
 type Filter = 'all' | 'high' | 'medium' | 'suspended';
@@ -173,6 +174,8 @@ function CustomerPanel({ id, thresholds }: { id: string; thresholds?: { high: { 
           )}
         </div>
       </AdminCard>
+
+      {c.plan && <PlanAssignment id={id} audience="END_USER" current={c.plan} />}
 
       <AdminCard title={t('admin.customers.privacyTitle')}>
         <p className="text-[13px] text-ink-700">{t('admin.customers.privacyBody')}</p>

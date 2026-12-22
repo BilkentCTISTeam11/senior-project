@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, HttpException, Injectable, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, Injectable, Optional, UnprocessableEntityException } from '@nestjs/common';
 import { emptyScene, RoomDocumentSchema, SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
 import { applyHomeDesignOp, effectiveRoom, type CostSummary, type HomeDesignKept, type HomeDesignOp, type HomeDesignOpKind, type HomeDesignPrevious, type VendorSubtotal } from '@keyif/scene-engine';
 import { Prisma, type Design, type HomeDesign } from '../generated/prisma/client';
@@ -9,6 +9,7 @@ import { etagMatches } from '../buildings/buildings.rules';
 import { HomesService, LIVE_SPACE, limit, notFound } from '../homes/homes.service';
 import { buildContents, type ContentsSpaceRow, type HomeContentsBody } from '../homes/homes.contents';
 import { DesignsService, type PreparedSave } from '../rooms/designs.service';
+import { DesignBakesService } from '../rooms/design-bakes.service';
 import {
   ApplyBodyError,
   HOME_DESIGN_LIMITS,
@@ -23,6 +24,7 @@ import {
   type SetContentsSpaceRow,
 } from './home-designs.rules';
 import type { AdoptMode, ApplyHomeDesignDto } from './dto/home-design.dto';
+import { buildFurniture, type FurnitureResult } from './home-designs.furniture';
 
 type Tx = Prisma.TransactionClient;
 interface ParsedApply {
@@ -126,6 +128,7 @@ export class HomeDesignsService {
     private readonly homes: HomesService,
     private readonly designs: DesignsService,
     private readonly config: AppConfigService,
+    @Optional() private readonly bakes?: DesignBakesService,
   ) {}
 
   // ───────────────────────── reads ─────────────────────────
@@ -176,14 +179,20 @@ export class HomeDesignsService {
     });
   }
 
-  /** Soft-deletes the set and its live member designs (they would otherwise stay as orphans no list shows). */
+  /**
+   * Soft-deletes the set and its live member designs (they would otherwise stay as orphans no list shows), then removes the
+   * members' S7-03 bake objects, best effort as on a design or room delete (S9 audit).
+   */
   async remove(userId: string, id: string): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
+    const memberIds = await this.prisma.$transaction(async (tx) => {
       await this.lockSet(tx, userId, id);
       const now = new Date();
+      const members = await tx.design.findMany({ where: { homeDesignId: id, deletedAt: null }, select: { id: true } });
       await tx.design.updateMany({ where: { homeDesignId: id, deletedAt: null }, data: { deletedAt: now } });
       await tx.homeDesign.update({ where: { id }, data: { deletedAt: now } });
+      return members.map((m) => m.id);
     });
+    await this.bakes?.purgeForDesignIds(memberIds);
   }
 
   /**
@@ -230,6 +239,7 @@ export class HomeDesignsService {
         name: set.name,
         scene: emptyScene(roomId) as unknown as Prisma.InputJsonValue,
         itemCount: 0,
+        placementCount: 0,
       },
     });
     return { design, spaceId: home.spaceId };
@@ -507,6 +517,30 @@ export class HomeDesignsService {
     }));
   }
 
+  // ───────────────────────── furniture (PRO-V1-3) ─────────────────────────
+
+  /**
+   * GET /home-designs/:id/furniture: the member designs' placed items of every placed live room of the set's home, for the furniture layout plan.
+   * Rooms are filtered like `cost()` (owner's, live, not a template); the member must be the owner's live design of THIS set. One catalogue load.
+   */
+  async furniture(userId: string, setId: string): Promise<{ homeDesignId: string } & FurnitureResult> {
+    const set = await this.liveSet(this.prisma, userId, setId);
+    const rows = await this.prisma.$queryRaw<{ space_id: string; floor_polygon: unknown; ceiling_height: number; items: unknown }[]>`
+      SELECT s.id AS space_id, r.floor_polygon, r.ceiling_height,
+             CASE WHEN jsonb_typeof(d.scene->'items') = 'array' THEN d.scene->'items' ELSE '[]'::jsonb END AS items
+        FROM home_spaces s
+        JOIN rooms r ON r.id = s.room_id AND r.deleted_at IS NULL AND r.user_id = ${userId} AND NOT r.is_template
+        JOIN designs d ON d.room_id = r.id AND d.home_design_id = ${set.id} AND d.deleted_at IS NULL AND d.user_id = ${userId}
+       WHERE s.home_id = ${set.homeId} AND s.placed
+       ORDER BY s.created_at ASC, s.id ASC`;
+    const productIds = new Set<string>();
+    for (const r of rows) for (const it of Array.isArray(r.items) ? r.items : []) if (typeof (it as { productId?: unknown })?.productId === 'string') productIds.add((it as { productId: string }).productId);
+    // `fixtures` carries each OBJECT product's listed (catalogue) width/depth/height: the plan draws those, not the measured model bounds.
+    const { dims, priced, fixtures } = await this.designs.catalogForProductIds(productIds);
+    const result = buildFurniture(rows.map((r) => ({ spaceId: r.space_id, floorPolygon: r.floor_polygon, ceilingHeight: Number(r.ceiling_height), items: r.items })), dims, priced, fixtures);
+    return { homeDesignId: setId, ...result };
+  }
+
   // ───────────────────────── cost (S4) ─────────────────────────
 
   /**
@@ -655,7 +689,7 @@ function placeholderDesign(userId: string, set: HomeDesign, roomId: string): Des
   const now = new Date();
   return {
     id: `new:${roomId}`, userId, roomId, homeId: set.homeId, homeDesignId: set.id, name: set.name, scene: emptyScene(roomId) as unknown as Prisma.JsonValue,
-    version: 1, itemCount: 0, deletedAt: null, createdAt: now, updatedAt: now,
+    version: 1, itemCount: 0, placementCount: 0, deletedAt: null, createdAt: now, updatedAt: now,
   } as unknown as Design;
 }
 const badApply = (message: string, details: Record<string, unknown>) => new BadRequestException({ code: 'VALIDATION_FAILED', message, details });

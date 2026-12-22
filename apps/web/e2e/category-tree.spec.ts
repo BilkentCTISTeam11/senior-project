@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { seedAdminPassword } from './seedAccounts';
 
 test('discover, search suggestions, search filters and map hide empty roots', async ({ page }) => {
   const tree = (await (await page.request.get('/api/v1/categories')).json()) as {
@@ -43,7 +44,7 @@ test('admin edits room-type chips and sees their compact count', async ({ page }
   const auth = await page.request.post('/api/v1/auth/login', {
     data: {
       email: process.env.ADMIN_EMAIL ?? 'admin@keyif.local',
-      password: process.env.ADMIN_PASSWORD ?? 'admin12345',
+      password: seedAdminPassword(),
     },
   });
   expect(auth.ok()).toBeTruthy();

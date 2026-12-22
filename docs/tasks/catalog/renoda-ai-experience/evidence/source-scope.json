@@ -1,0 +1,75 @@
+{
+  "componentIndex": "Reviewed working tree including tracked and non-ignored untracked files. Hashes identify the content, not an approval or a reconstructible backup. No content, credentials or environment values stored.",
+  "base": "11fc244d70c6b7cc9c80dffd71e298b331a5bfb7",
+  "method": "Each per-scope digest hashes the UTF-8 sorted lines of lower-case SHA256 of file bytes, two spaces, repository-relative filename, then LF. Buckets assigned once in scan order.",
+  "scopeSha256": "1e2485984788a3ab710d637832841a5d13f0c5398b1f6096d62daa6c6f48adda",
+  "buckets": {
+    "apiAi": {
+      "count": 99,
+      "digest": "e9fb19866da4c4e9901b2b8b414829c49688fa77a2e221740a8faeb4f1f4b2df"
+    },
+    "browser": {
+      "count": 6,
+      "digest": "0f38e38719b13a321c8f25627fcef47e2bfe776254b3baf5bd3304bdd5351d84"
+    },
+    "chat": {
+      "count": 55,
+      "digest": "d9cd8af30c37680f8eecd47f7174f5da031fb2a7a53e0caa80109eff7beb5ec8"
+    },
+    "contracts": {
+      "count": 54,
+      "digest": "2e073735722f4cd1864b8278ff8fa1a9c584cba836a4b0c9056e9e480ddbbab2"
+    },
+    "engineLayout": {
+      "count": 227,
+      "digest": "44f051327f2b77e7df661f557cf41fa7cfc6fbed6a1c126ec16d234aa8b79761"
+    },
+    "engineOther": {
+      "count": 610,
+      "digest": "e6efe5d1a927f6fd2e2439fd364a3ab0d394e339e4607141b42a9a09a059d0f8"
+    },
+    "eval": {
+      "count": 2,
+      "digest": "6694674691c04b8023c059c96df052b461ba7398934c355a263081f09a86dd15"
+    },
+    "integrations": {
+      "count": 82,
+      "digest": "276143bd93087dfcd75c95511814e1ecda496fbf010038f019f3254459493934"
+    },
+    "placementBench": {
+      "count": 68,
+      "digest": "b1ed277a5569e719bbd1dbdcfc4e296c70074d87cf04eb23c15f6800416d6319"
+    },
+    "proposal": {
+      "count": 153,
+      "digest": "92e39fa0b463e0505062654e7bfa14bd2d8d378d3bca2639698798c3fca27d3a"
+    },
+    "webAiEditor": {
+      "count": 51,
+      "digest": "ba51ef3eda23a117f76733651b1d133b7ea957369ff5616c82d5d574d4eae34f"
+    },
+    "webAssistant": {
+      "count": 37,
+      "digest": "079cc829fac2e3dd1d50869420aed8e86ac3af518bc6f4142fe290b3ee569da1"
+    }
+  },
+  "modifiedOrNewCodeSha256": {
+    "apps/api/src/ai/propose/lamp-default.spec.ts": "3dc2e86a894c02349fa93454422e562dc4c227d91acb53db8436320d0e154a30",
+    "apps/api/src/ai/propose/lamp-default.ts": "2709033a6da585e8ea734c8e84c2f1b929ff682874867913739087ede90ee7f1",
+    "apps/api/src/ai/propose/lamp-guard.spec.ts": "646c84ddd3808c85da534a3e756af1fa1b42109a219301f26c382336bf0e9c5f",
+    "apps/api/src/ai/propose/lamp-guard.ts": "d29153e650e88487e34fbc1931435bc992ed397e0f3428b3ae0ae76187c29ad7",
+    "apps/api/src/ai/propose/pipeline.ts": "f7ebba8935a9dd64477a7aa31ea1b6f68023f48bd197c664ff62d57f44902bad",
+    "apps/api/src/ai/propose/proposal-trace.ts": "3b2b2389f0d5361abd77dc5107076b803c76a6704fe4d189dec9551a84566677",
+    "apps/api/src/ai/propose/propose.service.ts": "425eaea5eaa33efc5c0f37b74b20109bc0de0b0bf4caafa7389c625835fe3803",
+    "apps/api/src/ai/propose/room-core.spec.ts": "20e42b02b5782c48490a5180afca10e72f042dbc301b099ff595dc9c90c918e6",
+    "apps/api/src/ai/propose/room-core.ts": "9a93525882fe2b14bbc1493307fc97c05c7f2c933adbc2f48b103f0fd5137335",
+    "apps/api/src/ai/propose/room-robust.spec.ts": "a5722fca3cfe2c305b39f8b24e8c3cc2cb8f4d6a448a275a83dcdcb0ea291fab",
+    "apps/api/src/ai/propose/stages/brief.ts": "a8b93d2c0643a6ad231af54cab42e100d55e41338f78c5753f0d4f41dcf9fbff",
+    "apps/api/src/ai/propose/stages/relations.ts": "8c7ac7c579ace54f0f91573a5769f27284ced8532cf5bddf4b9047742ad76593",
+    "apps/api/src/ai/propose/stages/selection.ts": "ff625a0f04f3ec354a2d4193c13a393e47218f50f03e10f8cd3bc6311eb48d44",
+    "apps/api/src/ai/propose/style-ranking.spec.ts": "800206c1b38c046cadf8729e09e727a707a55cda2507015c536826eecb2d4d0f",
+    "apps/api/src/ai/propose/style-ranking.ts": "351e2815518404bf1ca878a9b641050d001f5b585e1b8769e629f25fdd5e7899",
+    "apps/api/src/config/env.schema.ts": "f0896ac69c68555119c8030c27236c2ab785bc9780b0c9f796b8bfb72eef2b3c",
+    "docs/tasks/ai-room-design/run-room-design-eval.mjs": "8d56b1a44932a3d1a815af735fed8deb396a2882b97bb10730152e3f62dcc841"
+  }
+}

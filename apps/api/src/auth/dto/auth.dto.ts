@@ -150,6 +150,14 @@ export class RefreshDto {
   @IsOptional()
   @IsString()
   refreshToken?: string;
+
+  @ApiPropertyOptional({
+    description: 'M5: ECDSA-SHA256 signature (DER, base64) of "renoda-device-refresh-v1\\n<refreshToken>" by the key this session is bound to (phone only).',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  deviceSignature?: string;
 }
 
 export class VerifyEmailDto {

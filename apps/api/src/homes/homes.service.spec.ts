@@ -455,9 +455,10 @@ describe('HomesService home view and list carry the exterior only on the detail 
     levels: [], spaces: [], connections: [],
   });
   const unitDb = { findFirst: vi.fn(async () => null as { buildingId: string } | null), count: vi.fn(async () => 0) };
+  const projectHomeDb = { findUnique: vi.fn(async () => null) }; // B7: mock projectHome
   const detail = async (exterior: unknown) => {
     const { service } = setup();
-    const db = { home: { findFirst: vi.fn(async () => row(exterior)) }, buildingUnit: unitDb, $queryRaw: vi.fn(async () => []) };
+    const db = { home: { findFirst: vi.fn(async () => row(exterior)) }, buildingUnit: unitDb, projectHome: projectHomeDb, $queryRaw: vi.fn(async () => []) };
     return service.get('user', 'home', db as never);
   };
 
@@ -654,6 +655,7 @@ describe('HomesService.get buildingUnit (P3-7 S11a)', () => {
     const db = {
       home: { findFirst: vi.fn(async () => ({ id: 'home', userId: 'user', name: 'Ev', outerWallThickness: null, northAngle: null, exterior: null, createdAt: at, updatedAt: at, levels: [], spaces: [], connections: [] })) },
       buildingUnit,
+      projectHome: { findUnique: vi.fn(async () => null) }, // B7: mock projectHome
       $queryRaw: vi.fn(async () => []),
     };
     const view = await service.get('user', 'home', db as never);
@@ -679,6 +681,37 @@ describe('HomesService.get buildingUnit (P3-7 S11a)', () => {
   });
 });
 
+describe('HomesService.get project (B7)', () => {
+  const at = new Date('2026-12-10T10:00:00.000Z');
+  const baseHome = { id: 'home', userId: 'user', name: 'Ev', outerWallThickness: null, northAngle: null, exterior: null, createdAt: at, updatedAt: at, levels: [], spaces: [], connections: [] };
+
+  const read = async (projectHome: { project: { id: string; name: string } } | null) => {
+    const { service } = setup();
+    const db = {
+      home: { findFirst: vi.fn(async () => baseHome) },
+      buildingUnit: { findFirst: vi.fn(async () => null), count: vi.fn(async () => 0) },
+      projectHome: { findUnique: vi.fn(async () => projectHome) },
+      $queryRaw: vi.fn(async () => []),
+    };
+    const view = await service.get('user', 'home', db as never);
+    return { view, projectHomeDb: db.projectHome };
+  };
+
+  it('returns null when the home has no project link', async () => {
+    const { view, projectHomeDb } = await read(null);
+    expect(view.project).toBeNull();
+    expect(projectHomeDb.findUnique).toHaveBeenCalledWith({
+      where: { homeId: 'home' },
+      select: { project: { select: { id: true, name: true } } },
+    });
+  });
+
+  it('returns project id and name when the home is linked to a project', async () => {
+    const { view } = await read({ project: { id: 'proj-1', name: 'Lüks Proje' } });
+    expect(view.project).toEqual({ id: 'proj-1', name: 'Lüks Proje' });
+  });
+});
+
 describe('isVilla (P3-7 S11a predicate)', () => {
   const levels = [{ id: 'l0' }, { id: 'l1' }];
   const spaces = [{ id: 'a', levelId: 'l0' }, { id: 'b', levelId: 'l1' }, { id: 'c', levelId: 'l0' }];
@@ -699,5 +732,42 @@ describe('isVilla (P3-7 S11a predicate)', () => {
     expect(isVilla(home({ buildingUnit: { buildingId: 'b', unitCount: 2 } }))).toBe(false);
     expect(isVilla(home({ buildingUnit: { buildingId: 'b', unitCount: 1 } }))).toBe(true);
     expect(isVilla(home({ buildingUnit: null }))).toBe(true);
+  });
+});
+
+describe('HomesService.contextForRoom (AI-31)', () => {
+  const make = (space: unknown) => {
+    const prisma = { homeSpace: { findUnique: vi.fn(async () => space) } };
+    return { service: new HomesService(prisma as unknown as PrismaService), prisma };
+  };
+
+  it('null when the room has no HomeSpace', async () => {
+    const { service, prisma } = make(null);
+    await expect(service.contextForRoom('r1')).resolves.toBeNull();
+    expect(prisma.homeSpace.findUnique).toHaveBeenCalledTimes(1);
+  });
+
+  it('one query for the whole context; our opening id is openingAId on side A and openingBId on side B; spaceB null is outside', async () => {
+    const { service, prisma } = make({
+      id: 's1', roomType: 'DINING',
+      connectionsA: [
+        { kind: 'DOOR', stale: false, openingAId: 'a-kitchen', spaceBId: 'sk', spaceB: { roomType: 'KITCHEN' } },
+        { kind: 'DOOR', stale: false, openingAId: 'a-balcony', spaceBId: null, spaceB: null },
+        { kind: 'OPENING', stale: true, openingAId: null, spaceBId: 'sh', spaceB: { roomType: null } },
+      ],
+      connectionsB: [{ kind: 'STAIR', stale: false, openingBId: 'b-stair', spaceA: { roomType: 'HALLWAY' } }],
+    });
+    const out = await service.contextForRoom('r1');
+    expect(prisma.homeSpace.findUnique).toHaveBeenCalledTimes(1);
+    expect(prisma.homeSpace.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { roomId: 'r1' } }));
+    expect(out).toEqual({
+      roomType: 'DINING', spaceId: 's1',
+      connections: [
+        { kind: 'DOOR', ourOpeningId: 'a-kitchen', otherRoomType: 'KITCHEN', outside: false, stale: false },
+        { kind: 'DOOR', ourOpeningId: 'a-balcony', otherRoomType: null, outside: true, stale: false },
+        { kind: 'OPENING', ourOpeningId: null, otherRoomType: null, outside: false, stale: true },
+        { kind: 'STAIR', ourOpeningId: 'b-stair', otherRoomType: 'HALLWAY', outside: false, stale: false },
+      ],
+    });
   });
 });

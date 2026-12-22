@@ -19,6 +19,7 @@ export const SKYLIGHT_FILL_INSET = 0.02;
  * intensity x max(sin(elevation), floor)`, where the floor is the window facing floor (a sun at the horizon still lights through a roof window). A
  * stand-in like the window fills: no shadow, no bounce, no sky irradiance. Empty without a skylight or with the exterior light off, so a room without an
  * opening costs nothing and keeps its lighting goldens. Largest areas first, cut to `options.max`.
+ * S1-03a: the live view no longer mounts these fills (the display rig lights every room); kept as data for the bake (S7).
  */
 export function skylightFillLights(
   room: Pick<RoomDocument, 'ceilingHeight'>,

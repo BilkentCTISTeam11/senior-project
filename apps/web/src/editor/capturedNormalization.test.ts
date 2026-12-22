@@ -56,6 +56,7 @@ function replacePose(raw: unknown) {
   )!;
   if (!scan) return null;
   const product: EditorProduct = {
+    displayOnly: false,
     id: 'p',
     slug: 'p',
     name: 'P',

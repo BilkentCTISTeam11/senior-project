@@ -1,0 +1,12 @@
+This Stability AI Model is licensed under the Stability AI Community License, Copyright (c) Stability AI Ltd. All Rights Reserved.
+
+Renoda's staging SF3D preview service runs Stable Fast 3D (model stabilityai/stable-fast-3d, revision
+f0c9a8ffd62cb1bbc8a7a53c9f87a0be1b6be778; code Stability-AI/stable-fast-3d at ff21fc491b4dc5314bf6734c7c0dabd86b5f5bb2) without
+modifying it. Renoda's own code around it (apps/gpu-sf3d/sf3d_service) crops the input to the object mask and, after inference,
+rotates the exported mesh to undo the phone camera's pitch; it exports geometry only (no texture bake).
+Licence: https://huggingface.co/stabilityai/stable-fast-3d/blob/main/LICENSE.md - free for commercial use under USD 1M annual
+revenue with registration at https://stability.ai/community-license.
+Before production use, the licence requires the "Powered by Stability AI" notice on a related website, UI or documentation page.
+
+Sub-models loaded by SF3D (downloaded into the same cache, unmodified): facebook/dinov2-large (Apache License 2.0) and
+laion/CLIP-ViT-B-32-laion2B-s34B-b79K open_clip weights (MIT License).

@@ -11,6 +11,7 @@ import {
   adminToken,
   bearer,
   createTestApp,
+  pinPlanLimits,
   registerUser,
   registerVendor,
   type TestApp,
@@ -33,6 +34,8 @@ describe('default spots and the placement quota (CV2-16c2)', () => {
   let owner: { accessToken: string; email: string };
   let designId = '';
   let version = 1;
+  // Written against a free plan of 50 placements per design (the former CI plan env): pinned in beforeAll, restored after.
+  let restorePlan = async (): Promise<void> => undefined;
   let base: SceneDocument;
   let spots: [number, number][] = [];
   const CEILING = 2.7;
@@ -82,6 +85,8 @@ describe('default spots and the placement quota (CV2-16c2)', () => {
 
   beforeAll(async () => {
     t = await createTestApp();
+    // Per-room 50 and no total limit (S6 §4.5): the suite saves 50 counted placements in one design.
+    restorePlan = await pinPlanLimits(t, 'user_free', { placementQuota: 50, placementTotalQuota: null });
     const vendor = await registerVendor(t, `Spot Vendor ${stamp}`);
     emails.push(vendor.email);
     const me = await t.http().get('/api/v1/vendor/me').set(bearer(vendor.accessToken)).expect(200);
@@ -145,6 +150,7 @@ describe('default spots and the placement quota (CV2-16c2)', () => {
 
   afterAll(async () => {
     try {
+      await restorePlan();
       const users = await t.prisma.user.findMany({
         where: { email: { in: emails } },
         select: { id: true },
@@ -165,7 +171,7 @@ describe('default spots and the placement quota (CV2-16c2)', () => {
     }
   });
 
-  it('the free plan allows 50 placements per design (entitlements response)', async () => {
+  it('the free plan (pinned to 50) allows 50 placements per design (entitlements response)', async () => {
     const me = await t.http().get('/api/v1/users/me').set(bearer(owner.accessToken)).expect(200);
     expect(me.body.entitlements.placementsPerDesign.limit).toBe(50);
   });

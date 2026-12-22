@@ -22,6 +22,7 @@ const room: RoomDocument = {
   ceilingAreas: [],
 };
 const curtain: EditorProduct = {
+  displayOnly: false,
   id: 'curtain',
   slug: 'curtain',
   name: 'Curtain',

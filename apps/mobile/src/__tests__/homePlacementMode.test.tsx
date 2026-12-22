@@ -913,9 +913,18 @@ describe('Kaymaları düzelt', () => {
     const screen = await enter(home3);
     await tap([5.5, 1.5], 'l1', home3);
     await fireEvent(screen.getByTestId('placement-pin'), 'valueChange', true);
-    await fireEvent.press(screen.getByTestId('placement-align-level'));
-    await fireEvent.press(screen.getByTestId('placement-cancel')); // refused while calculating; no prompt
-    expect(Alert.alert).not.toHaveBeenCalled();
+    // The calculation runs on a `setTimeout(0)` (`runAlign`). With real timers a slow runner fires it between the two presses, the
+    // calculation ends, and the cancel then rightly asks to discard: hold the timer so the cancel lands while it is still calculating.
+    jest.useFakeTimers();
+    try {
+      await fireEvent.press(screen.getByTestId('placement-align-level'));
+      expect(screen.getByTestId('placement-cancel').props.accessibilityState.disabled).toBe(true);
+      await fireEvent.press(screen.getByTestId('placement-cancel')); // refused while calculating; no prompt
+      expect(Alert.alert).not.toHaveBeenCalled();
+      await act(async () => { jest.runOnlyPendingTimers(); });
+    } finally {
+      jest.useRealTimers();
+    }
     await waitFor(() => expect(screen.getByTestId('placement-align-summary')).toBeTruthy());
     answerAlerts('confirm');
     await fireEvent.press(screen.getByTestId('placement-cancel'));

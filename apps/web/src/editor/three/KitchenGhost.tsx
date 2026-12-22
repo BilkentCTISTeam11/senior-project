@@ -9,6 +9,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { PlacedItem } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
 import { selectKitchenPreview } from '../kitchenPreview';
+import { selectStoragePreview } from '../storagePreview';
 
 const noRaycast = () => undefined;
 
@@ -34,7 +35,10 @@ export function ghostGeometry(items: readonly PlacedItem[]): BufferGeometry | nu
 
 export function KitchenGhost() {
   const open = useEditorStore((s) => s.sheet === 'kitchen');
-  const preview = useEditorStore(selectKitchenPreview);
+  const kitchenPreview = useEditorStore(selectKitchenPreview);
+  // CV3-09h: the storage tool shares the ghost (its draft and the kitchen's are never both set).
+  const storagePreview = useEditorStore(selectStoragePreview);
+  const preview = storagePreview ?? kitchenPreview;
   const geometries = useMemo(
     () => (open && preview ? { BASE: ghostGeometry(preview.items.BASE), WALL: ghostGeometry(preview.items.WALL) } : null),
     [open, preview],

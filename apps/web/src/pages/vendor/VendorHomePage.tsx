@@ -1,5 +1,6 @@
 import { Store } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { cn } from '../../lib/cn';
 import { planName } from '../../lib/localNames';
 import { Link, useNavigate } from 'react-router';
 import { Button } from '../../components/ui/Button';
@@ -8,7 +9,10 @@ import { NoticeBanner, type NoticeTone } from '../../components/ui/NoticeBanner'
 import { StatCard } from '../../components/ui/StatCard';
 import { type AccountStatus } from '../../components/ui/StatusBadge';
 import { useUnreadCount } from '../../messaging/messaging.api';
+import { leave } from '../../surface/crossSurface';
+import { surfaceUrl } from '../../surface/surface';
 import { useVendorAccess } from '../../vendor/access';
+import { isApplicationPlan } from '../../vendor/account.api';
 import { VendorDocumentsCard } from '../../vendor/components/VendorDocumentsCard';
 
 const bannerTone: Record<AccountStatus, NoticeTone> = {
@@ -28,6 +32,10 @@ export function VendorHomePage() {
   const navigate = useNavigate();
   const { vendor: v, status } = useVendorAccess();
   const unread = useUnreadCount();
+  // P7 (D3): an applicant holds no plan offer; the cards say so instead of a plan name and "0 / 0".
+  const application = isApplicationPlan(v.entitlements.plan);
+  // S4-01: the panel demo store shows no plan card (no plan name, no link to the plan page).
+  const planHidden = v.entitlements.planHidden === true;
 
   return (
     <div className="space-y-6">
@@ -41,7 +49,9 @@ export function VendorHomePage() {
       </div>
 
       <NoticeBanner tone={bannerTone[status]}>
-        {t(`vendorPortal.banner.${status}`)}
+        {application && status === 'APPROVED'
+          ? t('vendorPlan.application.bannerApproved')
+          : t(`vendorPortal.banner.${status}`)}
         {v.decisionReason && (
           <span className="mt-0.5 block font-normal">
             {t('vendor.reason')}: {v.decisionReason}
@@ -49,22 +59,28 @@ export function VendorHomePage() {
         )}
       </NoticeBanner>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      <div className={cn('grid grid-cols-1 gap-4', planHidden ? 'md:grid-cols-2' : 'md:grid-cols-3')}>
         <StatCard
           label={t('vendorPortal.home.activeListings')}
-          value={`${v.entitlements.activeListings.used} / ${v.entitlements.activeListings.limit ?? '∞'}`}
+          value={
+            application
+              ? t('vendorPlan.application.listingsClosed')
+              : `${v.entitlements.activeListings.used} / ${v.entitlements.activeListings.limit ?? '∞'}`
+          }
         />
         <StatCard
           label={t('vendorPortal.home.newInquiries')}
           value={unread.data?.unread ?? v._count.inquiries}
         />
-        <Link to="/vendor/plan" aria-label={t('vendorPlan.title')} className="block hover:opacity-90">
-          <StatCard
-            label={t('vendorPortal.home.plan')}
-            value={planName(t, v.entitlements.plan)}
-            className="h-full"
-          />
-        </Link>
+        {!planHidden && (
+          <Link to="/vendor/plan" aria-label={t('vendorPlan.title')} className="block hover:opacity-90">
+            <StatCard
+              label={t('vendorPortal.home.plan')}
+              value={application ? t('vendorPlan.application.card') : planName(t, v.entitlements.plan)}
+              className="h-full"
+            />
+          </Link>
+        )}
       </div>
 
       {status !== 'APPROVED' && (
@@ -82,7 +98,7 @@ export function VendorHomePage() {
                 {t('vendorPortal.banner.appeal')}
               </Button>
             )}
-            <Button size="sm" onClick={() => navigate('/support')}>
+            <Button size="sm" onClick={() => leave(surfaceUrl('consumer', '/support'), navigate)}>
               {t('vendorPortal.nextSteps.getSupport')}
             </Button>
           </div>

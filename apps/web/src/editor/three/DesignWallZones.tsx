@@ -5,6 +5,23 @@ import type { MaterialRef } from '@keyif/scene-schema';
 import { materialByKey } from '../materials';
 import { openingRects, wallZonePieces, zoneRect, type Rect } from '../designWalls/wallFrame';
 import { DESIGN_WALL_LIFT, prismGeometry, wallQuadsGeometry, type WallFrameLike } from './designWallGeometry';
+import { WallTreatmentZone } from './WallTreatmentZone';
+
+/** CV3-10-2: a lining with a relief panel or recesses: drawn by `WallTreatmentZone` (its own body, face and returns). */
+export const isTreatedZone = (z: { protrusion?: number; panel?: unknown; recesses?: readonly unknown[] }): boolean =>
+  z.protrusion !== undefined && (z.panel !== undefined || (z.recesses?.length ?? 0) > 0);
+
+/**
+ * CV3-10-2: a floor-to-ceiling treated lining whose structure skirting would cover part of the treatment: a bottom LED strip (and its floor
+ * wash) at the floor, or a recess starting below the skirting top. Such a lining gets no skirting round its footprint.
+ */
+export const treatedZoneDropsSkirting = (
+  z: { protrusion?: number; panel?: { led?: string } | undefined; recesses?: readonly { bottom: number }[] | undefined; bottom?: number | undefined },
+  skirtingHeight: number,
+): boolean =>
+  isTreatedZone(z) &&
+  (z.bottom ?? 0) < 1e-3 &&
+  (z.panel?.led === 'BOTTOM' || z.panel?.led === 'BOTH' || (z.recesses ?? []).some((r) => r.bottom < skirtingHeight + 1e-9));
 
 /** The finish identity two zones share when they can be drawn as one mesh (a library key, a product + variant or a free colour). */
 export const finishIdentity = (f: MaterialRef): string => `${f.productId ?? ''}|${f.variantId ?? ''}|${f.colorHex ?? ''}|${f.key}`;
@@ -26,7 +43,7 @@ export interface WallPiece {
 export function wallFinishPieces(design: Pick<ResolvedDesign, 'wallZones'>, wallIndex: number, openings: readonly Rect[]): WallPiece[] {
   const groups = new Map<string, WallPiece>();
   for (const z of design.wallZones) {
-    if (z.wallIndex !== wallIndex || !z.finish || z.nicheDepth !== undefined) continue;
+    if (z.wallIndex !== wallIndex || !z.finish || z.nicheDepth !== undefined || isTreatedZone(z)) continue;
     const depth = (z.protrusion ?? 0) + DESIGN_WALL_LIFT;
     const rects = z.protrusion !== undefined ? [zoneRect(z)] : wallZonePieces(zoneRect(z), openings);
     if (rects.length === 0) continue;
@@ -55,6 +72,8 @@ export function DesignWallZones({
   bodyColor,
   nicheBacks,
   material,
+  surface = material,
+  ceilingHeight = Number.POSITIVE_INFINITY,
 }: {
   design: ResolvedDesign;
   wallIndex: number;
@@ -63,6 +82,10 @@ export function DesignWallZones({
   bodyColor: string;
   nicheBacks: readonly { zoneId: string; geo: BufferGeometry }[];
   material: (finish: MaterialRef) => ReactNode;
+  /** CV3-10-2: the material of a solid treatment surface (no overlay polygon offset); default `material`. */
+  surface?: (finish: MaterialRef) => ReactNode;
+  /** CV3-10-2: the room's ceiling height (where a top LED washes the ceiling instead of the wall). */
+  ceilingHeight?: number;
 }) {
   const holes = useMemo(() => openingRects(room, wallIndex), [room, wallIndex]);
   const pieces = useMemo(() => wallFinishPieces(design, wallIndex, holes), [design, wallIndex, holes]);
@@ -70,7 +93,7 @@ export function DesignWallZones({
   const returns = useMemo(
     () =>
       design.obstacles
-        .filter((o) => o.kind === 'lining' && design.wallZones.some((z) => z.zoneId === o.zoneId && z.wallIndex === wallIndex))
+        .filter((o) => o.kind === 'lining' && design.wallZones.some((z) => z.zoneId === o.zoneId && z.wallIndex === wallIndex && !isTreatedZone(z)))
         .map((o) => ({ zoneId: o.zoneId, geo: prismGeometry(o.footprint, o.baseY, o.topY, true) })),
     [design, wallIndex],
   );
@@ -89,7 +112,8 @@ export function DesignWallZones({
   useEffect(() => () => returns.forEach((r) => r.geo.dispose()), [returns]);
   useEffect(() => () => boxes.forEach((b) => b.geo.dispose()), [boxes]);
   const niches = nicheBacks.filter((b) => design.wallZones.some((z) => z.zoneId === b.zoneId));
-  if (pieces.length === 0 && returns.length === 0 && boxes.length === 0 && niches.length === 0) return null;
+  const treated = design.wallZones.filter((z) => z.wallIndex === wallIndex && isTreatedZone(z));
+  if (pieces.length === 0 && returns.length === 0 && boxes.length === 0 && niches.length === 0 && treated.length === 0) return null;
   return (
     <group name={`design-wall-zones:${wallIndex}`}>
       {pieces.map((p, i) => (
@@ -110,6 +134,9 @@ export function DesignWallZones({
           </mesh>
         );
       })}
+      {treated.map((z) => (
+        <WallTreatmentZone key={z.zoneId} zone={z} wall={wall} openings={holes} ceilingHeight={ceilingHeight} bodyColor={bodyColor} surface={surface} />
+      ))}
       {boxes.map(({ j, geo }) => (
         <mesh key={j.zoneId} name={`design-joinery:${j.zoneId}`} userData={{ type: j.type }} geometry={geo} castShadow receiveShadow raycast={() => null}>
           <meshStandardMaterial

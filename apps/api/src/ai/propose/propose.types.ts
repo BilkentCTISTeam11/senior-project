@@ -1,6 +1,9 @@
 import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
 import { z } from 'zod';
+import { PLAN_FAILURES_MAX, PlanFailureSchema } from './plan-failures';
 import { ROOM_TYPES } from './vocabulary';
+
+const ATTRIBUTION_STATUSES = ['source_verified', 'model_attributed', 'none'] as const;
 
 export const PROPOSE_MODES = ['FULL_ROOM', 'PLACE_ONLY', 'PICK_ONLY'] as const;
 export type ProposeMode = (typeof PROPOSE_MODES)[number];
@@ -92,6 +95,36 @@ const ExistingSuggestionSchema = z.object({
 }).strict();
 export type ExistingSuggestionContract = z.infer<typeof ExistingSuggestionSchema>;
 
+/**
+ * S2.3: the report of a coordinated multi-action plan (`POST .../ai/propose` with `plan`). Server-made; `applicable` is true only for a
+ * `satisfied` / `partial` plan that passed every post-check, and then `scene` of the response is the materialised scene. For every other
+ * outcome `scene` is the SAVED scene unchanged and `refusal` names why (a stable code).
+ */
+export const PlanReportSchema = z.object({
+  outcome: z.string().max(40), applicable: z.boolean(), requiresApproval: z.boolean(), baseVersion: z.number().int().min(0),
+  /** sha256 of the scene the response carries (the materialised one when applicable, else the saved one). */
+  sceneDigest: z.string().max(64),
+  actions: z.array(z.object({
+    actionId: z.string().max(128), targetId: z.string().max(128), mode: z.enum(['move', 'achieve', 'maintain']), status: z.enum(['satisfied', 'unmet']),
+    effect: z.enum(['moved', 'unchanged']), movedM: z.number(),
+    effects: z.array(z.object({ requirementId: z.string().max(128), kind: z.enum(['closer', 'farther']), contributionM: z.number(), status: z.enum(['satisfied', 'unmet']) }).strict()).max(16),
+    requirements: z.array(z.object({ id: z.string().max(128), itemId: z.string().max(128), source: z.string().max(40), predicate: z.string().max(160), status: z.string().max(40) }).strict()).max(16),
+    /** S3.1: whose number / direction this is. Absent on older receipts and on flag-off reports. */
+    attribution: z.object({ quantity: z.enum(ATTRIBUTION_STATUSES), direction: z.enum(ATTRIBUTION_STATUSES) }).strict().optional(),
+  }).strict()).max(8),
+  /** S3.1 / S4.0: parts of the request this card does NOT do (canonical form: propose/residuals.ts). `unsupported` = no tool can do it; `deferred` = an existing tool does it in a separate step (wall colour). Never satisfied, never dropped. */
+  residual: z.array(z.object({ text: z.string().max(120), status: z.enum(['unsupported', 'deferred']) }).strict()).max(8).optional(),
+  /** S3.1: the failure taxonomy (a closed category list), also for refusals. */
+  failures: z.array(PlanFailureSchema).max(PLAN_FAILURES_MAX).optional(),
+  /** S3.3: the returned scene came from the bounded replan phase (always approval-gated). */
+  replanned: z.literal(true).optional(),
+  /** S3.3: the card is a corrected / repaired attempt (parent attempt) and was approval-gated. */
+  corrected: z.literal(true).optional(),
+  unmetReason: z.string().max(40).optional(),
+  refusal: z.object({ code: z.string().max(60), detail: z.string().max(80).optional() }).strict().optional(),
+}).strict();
+export type PlanReport = z.infer<typeof PlanReportSchema>;
+
 /** The response of `POST /designs/:id/ai/propose`; also re-validates a replayed snapshot. */
 export const ProposalResponseSchema = z.object({
   proposalId: z.string(),
@@ -157,6 +190,37 @@ export const ProposalResponseSchema = z.object({
    * items bound it. Absent when skipped, off or empty; optional for older receipts.
    */
   existingSuggestions: z.array(ExistingSuggestionSchema).optional(),
+  /**
+   * S1.2: the measured outcome of a targeted movement request (satisfied, reduced = met with less than 80 % of a vague preferred
+   * amount, partial = measurable progress but unmet, unsupported / infeasible / unresolved, recovery_needed = S1.2.1: nothing was
+   * moved and the user is asked, see `recovery`). `items` carry metres: `requestedM` an explicit
+   * number, `preferredM` the provisional target of a vague amount, `achievedM` what the returned scene did. Optional for older receipts.
+   */
+  intentOutcome: z.object({
+    status: z.enum(['satisfied', 'reduced', 'partial', 'unsupported', 'infeasible', 'unresolved', 'recovery_needed']),
+    items: z.array(z.object({
+      itemId: z.string(), operation: z.string(), frame: z.enum(['view', 'world', 'reference']).optional(), direction: z.string().optional(),
+      requestedM: z.number().optional(), preferredM: z.number().optional(), achievedM: z.number(),
+      /** FIX-01 Part 5: degrees a facing / rotate / beside / against_wall target turned (signed, rotationY increase positive). Absent for a move without a turn. */
+      turnedDeg: z.number().optional(),
+    }).strict()).max(40),
+    /** FIX-01 R4: set (true) only with status `satisfied` when the shipped scene equals the baseline for every target: the request already held, nothing moved. Absent otherwise. */
+    unchanged: z.literal(true).optional(),
+    requirements: z.array(z.object({
+      id: z.string(), itemId: z.string(), source: z.enum(['canonical', 'followup_hint', 'user_extra', 'keep', 'prohibition', 'legacy_a5', 'pinned']),
+      predicate: z.string(), status: z.enum(['satisfied', 'partial', 'unmet', 'unsupported', 'infeasible', 'unverified']),
+    }).strict()).max(64).optional(),
+    /**
+     * S1.2.1: set with status `recovery_needed` only. The request could not be carried out as asked (a missing destination, reference
+     * or quantity, a contradiction, an ambiguity, a prohibition); the scene is returned unchanged and the user is asked. Absent otherwise.
+     */
+    recovery: z.object({
+      reason: z.enum(['MISSING_DESTINATION', 'MISSING_REFERENCE', 'MISSING_QUANTITY', 'CONTRADICTORY', 'AMBIGUOUS_INSTRUCTION', 'PROHIBITED_BY_USER', 'UNVERIFIED_REQUIREMENTS', 'MOVE_UNAVAILABLE']),
+      detail: z.string().max(160).optional(),
+    }).strict().optional(),
+  }).strict().optional(),
+  /** S2.3: present only on a response to a request with `plan`; absent on every other response and on older receipts. */
+  plan: PlanReportSchema.optional(),
   usage: z.object({
     replayed: z.boolean(), calls: z.number(), inputTokens: z.number(), outputTokens: z.number(), cacheReadTokens: z.number(),
     cacheWriteTokens: z.number(), costMicroUsd: z.string(), durationMs: z.number(),
@@ -165,6 +229,7 @@ export const ProposalResponseSchema = z.object({
       costMicroUsd: z.string().nullable(),
     }).strict()),
   }).strict(),
+  /** S6: `remaining` is the user's credit pool after this proposal (CreditBalance.total), no longer a count of proposals. */
   allowance: z.object({ remaining: z.number() }).strict(),
 }).strict();
 

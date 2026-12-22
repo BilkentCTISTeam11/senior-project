@@ -67,11 +67,16 @@ export const nicheMaxCm = (room: RoomDocument, wallIndex: number): number => Mat
 
 // ───────────────────────────── write side ─────────────────────────────
 
-/** Commits `next` when the touched zone passes the schema; a schema failure is refused with the notice (nothing enters the history). */
-function commitChecked(next: readonly DesignZone[], touchedId: string): boolean {
+export type WallNotice = { code: string; params?: Record<string, string | number> } | null;
+
+/**
+ * Commits `next` when the touched zone passes the schema; a schema failure is refused with the notice (nothing enters the history).
+ * CV3-10-3: `notify` is where the notice goes (default: the wall editor's; the wall tool passes its own).
+ */
+export function commitChecked(next: readonly DesignZone[], touchedId: string, notify: (notice: WallNotice) => void = (n) => ui().setNotice(n)): boolean {
   const zone = next.find((z) => z.id === touchedId);
   if (zone && !DesignZoneSchema.safeParse(zone).success) {
-    ui().setNotice({ code: 'shape' });
+    notify({ code: 'shape' });
     return false;
   }
   // A new layer over the caps would be refused by the API: refuse it before it enters the history.
@@ -79,14 +84,14 @@ function commitChecked(next: readonly DesignZone[], touchedId: string): boolean 
   const was = (kind: string) => zonesOf().filter((z) => z.kind === kind).length;
   for (const [kind, cap] of [['WALL_ZONE', DESIGN_LIMITS.wallZones], ['NEW_WALL', DESIGN_LIMITS.newWalls], ['JOINERY', DESIGN_LIMITS.joinery]] as const)
     if (count(kind) > cap && count(kind) > was(kind)) {
-      ui().setNotice({ code: 'DESIGN_ZONES_OVER_CAP', params: { limit: cap } });
+      notify({ code: 'DESIGN_ZONES_OVER_CAP', params: { limit: cap } });
       return false;
     }
   const changed = commitLayer(next);
   if (changed && zone) {
     // Live refusal: a layer BLOCK on the touched zone is shown at once (the zone stays, drawn red; the save is stopped by the same BLOCK).
     const blocked = issuesOfLayer(next).find((i) => i.severity === 'BLOCK' && (i.zoneIds.includes(touchedId) || i.details?.otherZoneId === touchedId));
-    ui().setNotice(blocked ? refusalOf([blocked]) : null);
+    notify(blocked ? refusalOf([blocked]) : null);
   }
   return changed;
 }

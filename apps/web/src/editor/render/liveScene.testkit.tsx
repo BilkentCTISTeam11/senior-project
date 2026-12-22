@@ -4,9 +4,9 @@
  * frameloop 'never', `advance` runs the real fade loops) and hands back the three `Scene`. IMPORT THIS FILE FIRST in a test: its `vi.mock`s
  * (drei, device, proxy texture, i18n, proxy templates) are registered when it evaluates, before the editor modules load.
  *
- * Real: RoomShell (walls, floor, ceiling, openings, door arc, outlines, shadow stand-ins, the real fade frame loop), PlacedItemMesh items
+ * Real: RoomShell (walls, floor, ceiling, openings, door arc, outlines, the real fade frame loop), PlacedItemMesh items
  * (plain, fixture, metal GLB, a wall item that fades, a placeholder box), CapturedObjectsMesh, SunHandle, RoomMeasurements, ItemMeasurement,
- * SpacingLines, selection ring / outline / height handle.
+ * SpacingLines, selection ring / outline / height handle, the fixtures' glow halos (S1-03b `FixtureHalos`).
  * Stand-ins: drei `Line` / `Edges` / `Html` are forwarded to a plain three `Line` / `LineSegments` / `Group` carrying the same props
  * (drei itself forwards `userData`, `name`, `renderOrder`), so untagged ones are still visible to the lint; `useGLTF` returns synthetic GLBs.
  * Not mounted: Lights, camera rigs, CeilingHolePreview / PlacementHintLine / draft opening (need a drag or hint state) -- covered by element props
@@ -21,6 +21,8 @@ import { product } from '../recessTestKit';
 import { useEditorStore } from '../editor.store';
 import { fixtureProps } from '../three/fixtureLights';
 import { CapturedObjectsMesh } from '../three/CapturedObjectsMesh';
+import { FixtureHalos } from '../three/FixtureHalos';
+import { HumanReference } from '../three/HumanReference';
 import { RoomMeasurements, SpacingLines } from '../three/MeasurementOverlay';
 import { PlacedItemMesh } from '../three/PlacedItemMesh';
 import { RoomShell } from '../three/RoomShell';
@@ -172,10 +174,12 @@ function LiveTree({ selectedId }: { selectedId: string | null }) {
             warned={false}
             editable
             interactive
-            {...fixtureProps(p, { on: true }, true)}
+            {...fixtureProps(p, { on: true })}
           />
         );
       })}
+      <FixtureHalos room={room} scene={scene} products={products} />
+      <HumanReference mode="ORBIT" />
     </>
   );
 }
@@ -194,7 +198,7 @@ export async function mountLiveScene(options: LiveSceneOptions = {}): Promise<Li
     activeOpeningId: 'door-1',
     ...(options.draftOpeningId ? { draftOpeningId: options.draftOpeningId } : {}),
     hoveredItemId: 'sofa-1',
-    measurements: { room: true, dimensions: true, spacing: true },
+    measurements: { room: true, dimensions: true, spacing: true, person: true },
     validation: { clearances: [{ itemId: 'sofa-1', nearestWall: { wallIndex: 1, distance: 0.5 }, neighbours: [] }] },
   ...options.store,
   } as never);

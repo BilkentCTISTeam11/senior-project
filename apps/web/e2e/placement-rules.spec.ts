@@ -2,6 +2,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { keepModuleEntries } from './moduleEntries';
+import { seedAdminPassword } from './seedAccounts';
 
 /**
  * Task 63 placement rules, end to end against the real API (validation + save) and the editor (pills).
@@ -66,7 +67,7 @@ async function approvedVendor(request: APIRequestContext): Promise<Headers> {
     },
   });
   expect(registration.ok()).toBeTruthy();
-  const admin = await login(request, 'admin@keyif.local', 'admin12345');
+  const admin = await login(request, 'admin@keyif.local', seedAdminPassword());
   const pending = await request.get(
     `/api/v1/admin/vendors?status=PENDING&q=${encodeURIComponent(email)}`,
     { headers: admin },

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { planCreditCost } from '@keyif/api-client';
 import {
   AlertCircle,
   ArrowDown,
@@ -11,20 +12,22 @@ import {
   X,
   Lock,
   Plus,
-  Sparkles,
   Square,
   Trash2,
 } from 'lucide-react';
 import { Link } from 'react-router';
 import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
+import { usePlanCatalogue } from '../auth/auth.api';
 import { useAuthStore } from '../auth/auth.store';
+import { DisplayOnlyBadge } from '../components/catalog/DisplayOnlyBadge';
 import { FavoriteIconButton } from '../components/catalog/FavoriteButton';
 import { DesignCards, parsePlacement, parseFit, parseBudget } from './DesignCards';
 import { CommerceCards, parseInquiry, parseModular } from './CommerceCards';
 import { ChatText } from './ChatText';
 import { readChatResume, writeChatResume } from './chatResume';
 import { StoreMiniMap } from './StoreMiniMap';
+import { MascotAvatar, MascotWelcome } from './Mascot';
 import { SkeletonBar, SkeletonLines } from './Skeleton';
 import { CHAT_TOOL_NAMES, toolLabel, toolStatusLabel } from './toolLabels';
 import {
@@ -43,6 +46,13 @@ import { readChatEvents, type ChatEvent } from './sse';
 import { ctaPrimary, ctaSecondary, ctaText, safeImage } from './styles';
 import { DictationControl } from './DictationControl';
 import { useDictation } from './useDictation';
+import { saveOpenDesignBeforeChat } from './saveBeforeChat';
+import { buildInteractionContext, cardMoveOf, markProposed } from '../editor/ai-panel/interactionLog';
+import { cardKey, useAiPanelStore } from '../editor/ai-panel/ai-panel.store';
+import { readDraft, writeDraft } from './draftMemory';
+import { alternativesEnabled } from '../editor/alternatives/alternatives.api';
+import { DesignAlternativesPanel } from '../editor/alternatives/DesignAlternativesPanel';
+import { layoutAlternativesRequestSchema } from '../editor/alternatives/alternatives.types';
 
 const upgradeDetailsSchema = z.object({
   currentPlan: z
@@ -53,14 +63,26 @@ const upgradeDetailsSchema = z.object({
     })
     .strict()
     .optional(),
-  requiredTier: z.enum(['fast', 'balanced', 'strong']).optional(),
+  // S6: MODE_NOT_IN_PLAN names the chosen mode, which may be auto on a plan without it.
+  requiredTier: z.enum(['auto', 'fast', 'balanced', 'strong']).optional(),
 });
 type UpgradeDetails = z.infer<typeof upgradeDetailsSchema>;
 function upgradeDetails(data: unknown): UpgradeDetails {
   const parsed = upgradeDetailsSchema.safeParse(data);
   return parsed.success ? parsed.data : {};
 }
+
+function alternativesRequestFor(value: unknown, designId?: string): ChatMessage['layoutAlternativesRequest'] {
+  if (!designId || !alternativesEnabled()) return undefined;
+  const request = layoutAlternativesRequestSchema.safeParse(value);
+  return request.success && request.data.designId === designId ? request.data : undefined;
+}
 const modes: ChatMode[] = ['auto', 'fast', 'balanced', 'strong'];
+const chatModesFor = (status: ChatStatus | null): ChatMode[] => {
+  if (!status) return [];
+  const allowed = status.modes ?? ['auto' as const, ...status.tiers];
+  return modes.filter((mode) => allowed.includes(mode) && (mode !== 'auto' || status.tiers.length > 0));
+};
 const toolNames: readonly string[] = CHAT_TOOL_NAMES;
 const retryableErrors = new Set(['CHAT_FAILED', 'CHAT_TIMEOUT', 'CHAT_RATE_LIMITED', 'CHAT_BUSY']);
 interface ConversationPage {
@@ -131,12 +153,27 @@ function AssistantSession({
     null,
   );
   const [status, setStatus] = useState<ChatStatus | null>(null);
+  const catalogue = usePlanCatalogue().data;
+  const accountModes = chatModesFor(status);
+  const jobModes = catalogue ? catalogue.jobModes.chat_message ?? [] : modes;
+  const selectionScope = status ? `${status.currentPlan.id}:${accountModes.join(',')}` : '';
+  const lockedMode = (value: ChatMode) => !authenticated
+    ? value !== 'fast'
+    : !accountModes.includes(value) || !jobModes.includes(value);
+  const [selection, setSelection] = useState<{ mode: ChatMode; scope: string } | null>(null);
+  const defaultMode = catalogue?.defaultMode ?? 'auto';
+  const mode = !authenticated ? 'fast' : selection?.scope === selectionScope && jobModes.includes(selection.mode)
+    ? selection.mode
+    : [defaultMode, ...modes].find((value) => !lockedMode(value)) ?? defaultMode;
+  const setMode = (value: ChatMode) => setSelection({ mode: value, scope: selectionScope });
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [conversation, setConversation] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState(() => readDraft(userId, designId));
+  // R35-G5: the unsent draft outlives the panel (Escape, FAB); memory only, per user and design.
+  useEffect(() => { writeDraft(userId, designId, input); }, [userId, designId, input]);
   const [dictationLanguage, setDictationLanguage] = useState(() => i18n.language.startsWith('tr') ? 'tr-TR' : 'en-US');
   const [imageConsent, setImageConsent] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
@@ -194,7 +231,6 @@ function AssistantSession({
     },
     [],
   );
-  const [mode, setMode] = useState<ChatMode>(authenticated ? 'auto' : 'fast');
   const [busy, setBusy] = useState(false);
   const [stopped, setStopped] = useState(false);
   const [stoppedMessageId, setStoppedMessageId] = useState<string | null>(null);
@@ -228,6 +264,11 @@ function AssistantSession({
   const stuck = useRef(true);
   const scrollToQuestion = useRef(false);
   const [showJump, setShowJump] = useState(false);
+  // R35-G1: a room-design card that arrived while the user had scrolled away is announced on the jump button instead of being missed.
+  const [newCard, setNewCard] = useState(false);
+  const userScrolled = useRef(false);
+  const seenCard = useRef<string | null>(null);
+  const discardNote = useAiPanelStore((state) => state.discardNote);
   const editor = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (panel?.view === 'chat' && panel.active !== false && !panel.fullPage) editor.current?.focus();
@@ -249,7 +290,11 @@ function AssistantSession({
       const data = await chatJson<{ messages: ChatMessage[] }>(`/conversations/${encodeURIComponent(id)}`, signal);
       if (signal.aborted) return;
       rememberConversation(id);
-      setMessages(data.messages);
+      setMessages(data.messages.map((row) => {
+        if (!row.layoutAlternativesRequest) return row;
+        const request = row.role === 'assistant' ? alternativesRequestFor(row.layoutAlternativesRequest, designId) : undefined;
+        return { ...row, layoutAlternativesRequest: request?.requestId === row.id ? request : undefined };
+      }));
       if (activate) panel?.onChat();
     } catch (failure) {
       if (signal.aborted) return;
@@ -316,6 +361,34 @@ function AssistantSession({
     } else if (stuck.current) box.scrollTop = box.scrollHeight;
     setShowJump(!stuck.current && box.scrollHeight - box.scrollTop - box.clientHeight > 120);
   }, [messages, tools]);
+  // R35-G1: when the assistant's turn ends with a card (budget, credit cost, action), reveal it whole; if the user scrolled
+  // up meanwhile, leave the position alone and announce the card on the "En yeniye git" button.
+  useEffect(() => {
+    const box = log.current;
+    if (!box || busy) return;
+    const cards = box.querySelectorAll<HTMLElement>('[data-chat-card]');
+    const card = cards[cards.length - 1];
+    const id = card?.closest('article')?.getAttribute('data-message-id') ?? null;
+    if (!card || !id || id === seenCard.current) return;
+    seenCard.current = id;
+    if (userScrolled.current) {
+      setNewCard(true);
+      setShowJump(true);
+      return;
+    }
+    const view = box.getBoundingClientRect();
+    const rect = card.getBoundingClientRect();
+    const overflow = rect.bottom + 12 - view.bottom;
+    // Bottom-aligned: the action, budget and credit lines sit at the card's end and must be in view even when the card is taller than the log.
+    if (overflow > 0) box.scrollTop += overflow;
+    setShowJump(box.scrollHeight - box.scrollTop - box.clientHeight > 120);
+  }, [messages, busy]);
+  useEffect(() => {
+    const box = log.current;
+    if (!box || discardNote === null) return;
+    box.scrollTop = box.scrollHeight;
+    stuck.current = true;
+  }, [discardNote]);
   useEffect(() => {
     // The history popover is a plain details element: close it on a press outside, like a menu.
     const close = (event: PointerEvent) => {
@@ -426,7 +499,7 @@ function AssistantSession({
     setStopped(false);
     setResend(null);
     panel?.onChat();
-    if (authenticated && mode !== 'auto' && !status?.tiers.includes(mode)) {
+    if (authenticated && lockedMode(mode)) {
       setError('CHAT_UPGRADE_REQUIRED');
       setUpgradeInfo(upgradeDetails({ currentPlan: status?.currentPlan, requiredTier: mode }));
       return;
@@ -455,11 +528,8 @@ function AssistantSession({
     setUpgradeInfo({});
     setNotice(null);
     setTools({});
-    if (!retry) {
-      setInput('');
-      clearPhoto();
-    }
     let terminal = false;
+    let layoutAlternativesRequest: ChatMessage['layoutAlternativesRequest'];
     const update = (fn: (row: ChatMessage) => ChatMessage) => {
       if (!run.signal.aborted)
         setMessages((old) => old.map((row) => (row.id === assistantId ? fn(row) : row)));
@@ -470,6 +540,11 @@ function AssistantSession({
         const refreshed = await chatJson<ChatStatus>('/status', run.signal);
         if (run.signal.aborted) return;
         setStatus(refreshed);
+        if (!refreshed.enabled || !chatModesFor(refreshed).includes(mode)) {
+          reportError('CHAT_UPGRADE_REQUIRED');
+          setUpgradeInfo(upgradeDetails({ currentPlan: refreshed.currentPlan, requiredTier: mode }));
+          return;
+        }
       }
       let id = conversation;
       if (authenticated && !id) {
@@ -479,7 +554,17 @@ function AssistantSession({
         rememberConversation(id);
       }
       if (run.signal.aborted) return;
+      // The tools read the saved design: save what the editor still holds unsaved (a card just applied) before the message goes out.
+      if (authenticated) await saveOpenDesignBeforeChat(designId);
+      if (run.signal.aborted) return;
+      if (!retry) {
+        setInput('');
+        clearPhoto();
+      }
       scrollToQuestion.current = true;
+      userScrolled.current = false;
+      setNewCard(false);
+      useAiPanelStore.getState().clearDiscardNote();
       setMessages((old) => [
         ...old,
         {
@@ -491,6 +576,7 @@ function AssistantSession({
         },
         { id: assistantId, role: 'assistant', text: '', products: [], fresh: true },
       ]);
+      const interaction = authenticated ? buildInteractionContext(designId) : undefined;
       const response = await chatFetch(
         authenticated
           ? `/conversations/${encodeURIComponent(id!)}/messages`
@@ -501,6 +587,8 @@ function AssistantSession({
               text,
               mode,
               ...(designId ? { designId } : {}),
+              // S1.3: read now, after the save above: the version that holds the applied moves, the selection and the last 5 move operations.
+              ...(interaction ? { interaction } : {}),
               ...(attachedPhoto ? { image: attachedPhoto, imageConsent: true } : {}),
             }
           : { text, mode: 'fast', history },
@@ -518,7 +606,12 @@ function AssistantSession({
         if (name === 'placement' && authenticated) {
           const placement = parsePlacement(data);
           if (placement) update((row) => ({ ...row, placement }));
+          // S1.3: a targeted move the chat just showed is "proposed" until the user acts on it (never applied by being shown).
+          const move = placement?.kind === 'rearrange' ? cardMoveOf(placement) : null;
+          if (move) markProposed(cardKey(assistantId), move);
         }
+        if (name === 'layout_alternatives_request' && authenticated)
+          layoutAlternativesRequest = alternativesRequestFor(data, designId);
         if (name === 'inquiry' && authenticated) {
           const inquiry = parseInquiry(data);
           if (inquiry) update((row) => ({ ...row, inquiries: [...(row.inquiries ?? []), inquiry].slice(0, 3) }));
@@ -553,7 +646,8 @@ function AssistantSession({
           setTools((old) => ({ ...old, [data.name as string]: String(data.status) }));
         }
         if (name === 'notice' && typeof data.code === 'string') {
-          if (data.code === 'reset_text')
+          if (data.code === 'reset_text') {
+            layoutAlternativesRequest = undefined;
             update((row) => ({
               ...row,
               text: '',
@@ -564,7 +658,7 @@ function AssistantSession({
               inquiries: undefined,
               modular: undefined,
             }));
-          else if (['tier_capped', 'refusal', 'max_tokens'].includes(data.code))
+          } else if (['tier_capped', 'budget_capped', 'refusal', 'max_tokens'].includes(data.code))
             setNotice(data.code);
           if (data.code === 'max_tokens') update((row) => ({ ...row, truncated: true }));
         }
@@ -587,7 +681,8 @@ function AssistantSession({
           if (typeof data.code === 'string') endChatSessionIfRevoked(data.code);
           terminal = true;
           turnRow.current = null;
-          const code = typeof data.code === 'string' ? data.code : 'CHAT_FAILED';
+          // S6: an explicit mode outside the plan (MODE_NOT_IN_PLAN) is the same upgrade card as before.
+          const code = typeof data.code === 'string' ? (data.code === 'MODE_NOT_IN_PLAN' ? 'CHAT_UPGRADE_REQUIRED' : data.code) : 'CHAT_FAILED';
           setError(code);
           setResend(lastSend.current && retryableErrors.has(code) ? { text: lastSend.current.text, code } : null);
           setUpgradeInfo(upgradeDetails(data));
@@ -600,6 +695,8 @@ function AssistantSession({
         }
         if (name === 'done') {
           terminal = true;
+          const request = layoutAlternativesRequest;
+          if (request?.requestId === data.messageId) update((row) => ({ ...row, layoutAlternativesRequest: request }));
           // Transport may stay open after done; Stop must not interrupt a completed turn.
           turnRow.current = null;
         }
@@ -635,7 +732,8 @@ function AssistantSession({
     error &&
     [
       'CHAT_UPGRADE_REQUIRED',
-      'CHAT_CREDITS_EXHAUSTED',
+      'CREDITS_EXHAUSTED',
+      'CHAT_TURN_LIMIT',
       'CHAT_DAILY_LIMIT',
       'CHAT_TOO_LONG',
       'AI_NOT_CONFIGURED',
@@ -658,25 +756,23 @@ function AssistantSession({
       : 'CHAT_FAILED';
   const upgrade =
     error === 'CHAT_UPGRADE_REQUIRED' ||
-    error === 'CHAT_CREDITS_EXHAUSTED' ||
+    error === 'CREDITS_EXHAUSTED' ||
     (authenticated && status?.enabled === false);
   // The upgrade card already says what the banner would say, so those two codes get only the card.
-  const showBanner = Boolean(error) && error !== 'CHAT_UPGRADE_REQUIRED' && error !== 'CHAT_CREDITS_EXHAUSTED';
+  const showBanner = Boolean(error) && error !== 'CHAT_UPGRADE_REQUIRED' && error !== 'CREDITS_EXHAUSTED';
   const recoverable =
     errorKey === 'CHAT_DAILY_LIMIT' ||
     errorKey === 'AI_RATE_LIMITED' ||
     errorKey === 'CHAT_TOO_LONG' ||
     String(errorKey).startsWith('IMAGE');
-  const lockedMode = (value: ChatMode) =>
-    !authenticated ? value !== 'fast' : value !== 'auto' && !status?.tiers.includes(value);
   const canContinueFast =
     authenticated &&
     status?.enabled &&
-    status.tiers.includes('fast') &&
+    !lockedMode('fast') &&
     status.creditsLeft > 0 &&
     status.dailyLeft > 0 &&
     (!upgradeInfo.currentPlan || upgradeInfo.currentPlan.id === status.currentPlan.id) &&
-    error !== 'CHAT_CREDITS_EXHAUSTED' &&
+    error !== 'CREDITS_EXHAUSTED' &&
     error !== 'CHAT_DAILY_LIMIT';
   const lastRow = messages[messages.length - 1];
   const streaming = busy && lastRow?.role === 'assistant' && lastRow.text !== '';
@@ -689,6 +785,7 @@ function AssistantSession({
     } else setPhotoOpen(true);
   };
   const modeLocked = lockedMode(mode);
+  const creditCost = authenticated && catalogue && !modeLocked ? planCreditCost(catalogue, 'chat_message', mode) : null;
   const column = panel?.fullPage ? 'max-w-3xl' : 'max-w-2xl';
   const labelHidden = panel ? 'sr-only' : 'max-sm:sr-only';
   const focusRing =
@@ -703,14 +800,12 @@ function AssistantSession({
     <div className={`flex h-full min-h-0 flex-col ${panel ? '' : 'bg-white'} ${panel?.fullPage ? 'md:grid md:grid-cols-[18rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[20rem_minmax(0,1fr)]' : ''}`}>
       <HeaderElement role={panel ? 'toolbar' : undefined} aria-label={panel ? t('assistant.title') : undefined} className={`flex shrink-0 items-center gap-3 px-4 ${panel ? `ai-panel-toolbar h-16 ${panel.fullPage ? 'max-md:h-14 md:col-start-1 md:row-span-2 md:row-start-1 md:h-auto md:flex-col md:items-stretch md:gap-0 md:self-start md:px-8 md:pb-6 md:pt-12 lg:px-10' : ''}` : 'h-14 border-b border-ink-100'}`}>
         {panel?.fullPage && <>
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-ink-50 md:hidden"><Sparkles aria-hidden className="size-4" /></span>
+          <MascotAvatar size={32} className="md:hidden" />
           <p aria-hidden className="text-base font-semibold text-ink-950 md:hidden">{t('assistant.title')}</p>
           {panel.aside && <div aria-hidden className="hidden md:block">{panel.aside}</div>}
         </>}
         {!panel && <>
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-          <Sparkles aria-hidden className="size-4" />
-        </span>
+        <MascotAvatar size={32} />
         <div className="flex min-w-0 flex-col">
           <p className="text-base font-semibold leading-tight text-ink-950">
             {t('assistant.title')}
@@ -830,7 +925,10 @@ function AssistantSession({
             const near = box.scrollHeight - box.scrollTop - box.clientHeight <= 120;
             stuck.current = near;
             setShowJump(!near);
+            if (near) setNewCard(false);
           }}
+          onWheel={() => { userScrolled.current = true; }}
+          onTouchMove={() => { userScrolled.current = true; }}
         >
           <div className={`mx-auto flex min-h-full w-full ${column} flex-col gap-6 px-4 py-6`}>
             {panel?.view === 'home' && <AssistantHomeContent renderHome={panel.home} onSendPrompt={(prompt) => { void send(undefined, prompt); }} onFocusComposer={focusComposer} disabled={busy || loading || readingPhoto || !allowed} />}
@@ -849,6 +947,7 @@ function AssistantSession({
                   {t('assistant.welcome')}
                 </h2>
                 <p className="ai-welcome-item mt-3 max-w-md text-chat text-ink-700 [text-wrap:balance]">{t('assistant.intro')}</p>
+                {panel?.fullPage && <MascotWelcome className="ai-welcome-item mt-3 w-full max-w-[11rem] min-[400px]:max-w-[20rem] [@media(max-height:640px)]:hidden" />}
                 {allowed && (
                   <div className="mt-7 flex flex-wrap gap-2.5">
                     {(['chairs', 'compare', 'budget'] as const).map((key) => (
@@ -874,11 +973,9 @@ function AssistantSession({
                   </div>
                 </article>
               ) : (
-                <article key={row.id} className={`min-w-0 ${row.fresh ? 'chat-reply-in' : ''}`}>
+                <article key={row.id} data-message-id={row.id} className={`min-w-0 ${row.fresh ? 'chat-reply-in' : ''}`}>
                   <p className="mb-1.5 flex items-center gap-2 text-xs font-semibold text-ink-700">
-                    <span className="flex size-5 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-                      <Sparkles aria-hidden className="size-3" />
-                    </span>
+                    <MascotAvatar size={24} />
                     {t('assistant.title')}
                     {row.tier && (
                       <span className="rounded-full bg-ink-100 px-2 py-0.5 font-medium text-ink-700">
@@ -897,6 +994,9 @@ function AssistantSession({
                     </p>
                   )}
                   <DesignCards message={row} onPlacementConfirmed={onPlacementConfirmed} />
+                  {authenticated && row.layoutAlternativesRequest && panel?.active !== false && panel?.view !== 'home' && (
+                    <DesignAlternativesPanel request={row.layoutAlternativesRequest} turnPending={busy} />
+                  )}
                   <CommerceCards message={row} />
                   {row.map && <StoreMiniMap map={row.map} />}
                   {row.products.length > 0 && (
@@ -929,6 +1029,7 @@ function AssistantSession({
                               {product.name}
                             </Link>
                             <p className="mt-0.5 truncate text-xs text-ink-700">{product.vendor}</p>
+                            {product.displayOnly && <DisplayOnlyBadge className="ml-0 mt-1 self-start" />}
                             <div className="mt-auto flex items-end justify-between gap-2 pt-3">
                               <p
                                 className={`min-w-0 text-sm tabular-nums ${product.price === null ? 'font-normal text-ink-700' : 'text-base font-bold text-ink-950'}`}
@@ -952,6 +1053,9 @@ function AssistantSession({
                   )}
                 </article>
               ),
+            )}
+            {discardNote !== null && !busy && (
+              <p role="status" data-testid="assistant-discard-note" className="text-center text-xs text-ink-700">{t('assistant.discardNote')}</p>
             )}
             {busy && (
               <div className="flex flex-wrap items-center gap-2">
@@ -1093,6 +1197,7 @@ function AssistantSession({
             </div>
           </div>
         </div>
+        <p aria-live="polite" className="sr-only">{newCard ? t('assistant.newCardAnnounce') : ''}</p>
         {showJump && panel?.view !== 'home' && (
           <button
             type="button"
@@ -1102,10 +1207,11 @@ function AssistantSession({
               if (box) box.scrollTop = box.scrollHeight;
               stuck.current = true;
               setShowJump(false);
+              setNewCard(false);
             }}
           >
             <ArrowDown aria-hidden className="size-3.5" />
-            {t('assistant.jumpToLatest')}
+            {newCard ? t('assistant.jumpToNewCard') : t('assistant.jumpToLatest')}
           </button>
         )}
       </div>
@@ -1267,10 +1373,10 @@ function AssistantSession({
                       {modes.map((value) => {
                         const locked = lockedMode(value);
                         return (
-                          <option key={value} value={value} disabled={!authenticated && locked}>
+                          <option key={value} value={value} disabled={authenticated ? !jobModes.includes(value) : locked}>
                             {t(`assistant.modes.${value}`)}
                             {locked
-                              ? ` · ${authenticated ? t('assistant.upgradeMode') : t('assistant.signIn')}`
+                              ? ` · ${authenticated ? t(jobModes.includes(value) ? 'assistant.upgradeMode' : 'plans.unavailable') : t('assistant.signIn')}`
                               : value !== 'auto' && status
                                 ? ` · ${status.currentPlan.name}`
                                 : ''}
@@ -1332,6 +1438,7 @@ function AssistantSession({
               </div>
             </div>
             <p className={`mt-2.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-caption ${panel ? 'text-ink-700' : 'text-ink-500'}`}>
+              {creditCost !== null && <span>{t('assistant.creditCost', { n: creditCost })}</span>}
               {status && (
                 <span className={status.dailyLeft <= 3 ? 'font-medium text-warning-800' : undefined}>
                   {t('assistant.credits', {

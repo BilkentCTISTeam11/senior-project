@@ -15,6 +15,8 @@ export const MAX_ITEM_NOTES = 5;
 export function renderNotes(report: RenderSceneReport, nameOf: (itemId: string | undefined, fallback: string) => string): RenderNote[] {
   const notes: RenderNote[] = [];
   if (report.estimatedLights > 0) notes.push({ key: 'render.notes.estimated' });
+  if (report.iesFallbacks) notes.push({ key: 'render.notes.iesFallback', values: { count: report.iesFallbacks } });
+  if (report.estimatedBulbLayouts) notes.push({ key: 'editor.lightRingCount', values: { count: report.estimatedBulbLayouts } });
   if (report.dark) notes.push({ key: 'render.notes.dark' });
   const seen = new Set<string>();
   const items: RenderNote[] = [];

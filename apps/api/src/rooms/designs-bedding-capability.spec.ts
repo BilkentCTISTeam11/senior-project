@@ -105,7 +105,7 @@ const setup = (stored: SceneDocument, drapeOn: boolean) => {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   };
   const config = { get: (key: string) => (key === 'BEDDING_DRAPE_ENABLED' ? drapeOn : false) } as unknown as AppConfigService;
-  const service = new DesignsService(prisma as unknown as PrismaService, { assertUser: vi.fn() } as unknown as EntitlementsService, config, new EmptyModularCatalogProvider(), {} as never);
+  const service = new DesignsService(prisma as unknown as PrismaService, { assertUser: vi.fn(), assertPlacements: vi.fn() } as unknown as EntitlementsService, config, new EmptyModularCatalogProvider(), {} as never);
   return { service, prisma };
 };
 const codeOf = async (promise: Promise<unknown>) =>

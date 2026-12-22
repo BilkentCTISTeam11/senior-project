@@ -22,7 +22,7 @@ const count = (list: Notice[], code: string) => list.filter((n) => n.code === co
 const poly = (points: Vec2[], extra: Partial<RoomPlan> = {}): RoomPlan =>
   emptyPlan({ shapeKind: 'POLYGON', vertices: points.map(([x, z]) => ({ x, z })), ...extra });
 
-// seed/rooms/bedroom-large.json floorPolygon, in the template's own order
+// apps/api/assets/rooms/bedroom-large.json floorPolygon, in the template's own order
 const L_SHAPE: Vec2[] = [[0, 0], [4.2, 0], [4.2, 4.5], [1.4, 4.5], [1.4, 3.2], [0, 3.2]];
 
 async function assertCreateAccepts(result: ReturnType<typeof ok>) {

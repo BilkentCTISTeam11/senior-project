@@ -9,6 +9,7 @@ import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 import { configureBodyParsers } from './body-parsers';
+import { configureCors } from './common/cors';
 import { HttpExceptionFilter } from './common/http-exception.filter';
 import { AppConfigService } from './config/app-config.service';
 import { buildOpenApiDocument, configureRouting } from './openapi';
@@ -24,8 +25,9 @@ async function bootstrap(): Promise<void> {
   app.set('trust proxy', 1);
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(cookieParser());
-  configureBodyParsers(app);
-  app.enableCors({ origin: config.corsOrigins, credentials: true });
+  configureBodyParsers(app, config.get('COMMERCE_ENABLED') === 'on');
+  // Subdomains P3b: per surface under SURFACE_ENFORCEMENT; `off` = { origin: CORS_ORIGINS, credentials: true } as before.
+  configureCors(app, config);
   app.enableShutdownHooks();
 
   configureRouting(app);

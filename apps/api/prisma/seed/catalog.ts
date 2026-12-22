@@ -1,15 +1,15 @@
 import { seedSurfaces } from './surfaces';
 import { ensureBucket } from '../../src/storage/ensure-bucket';
-import { HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import { getBounds, NodeIO } from '@gltf-transform/core';
 import { CategoryRolesSchema } from '@keyif/catalog-manifest';
 import { hashPassword } from '../../src/auth/password';
+import { seedPassword } from '../dev/seed-credentials';
 import { seedRoomTemplates } from '../../src/bootstrap/roomTemplates';
 import { recessHostSlugs } from '../scripts/genCategoryRecess';
 import { softHostRules, type SoftHostRules } from '../scripts/genCategorySoftHost';
 import { softHostRulesV2To } from '../scripts/genCategorySoftHostV2';
 import { RETIRED_CATEGORY_SUCCESSORS } from './retired-categories';
-import { readFile, stat } from 'node:fs/promises';
+import { createStorage, inspectModel, type ModelMetrics, uploadIfChanged } from './storage';
+import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
@@ -48,7 +48,7 @@ interface LocationSeed {
 
 interface VendorSeed {
   email: string;
-  password: string;
+  // No password here: `seed/catalog.json` carries no credentials (owner decision 2026-11-30); see seedVendors.
   name: string;
   companyName: string;
   slug: string;
@@ -119,115 +119,12 @@ interface CatalogSeed {
   products: ProductSeed[];
 }
 
-interface ModelMetrics {
-  triangleCount: number;
-  fileSize: number;
-  boundsWidth: number;
-  boundsDepth: number;
-  boundsHeight: number;
-}
-
 const repoRoot = path.resolve(__dirname, '../../../..');
 const categoryRolesPath = path.join(repoRoot, 'packages/catalog-manifest/data/category-roles.json');
 const seedRoot = path.join(repoRoot, 'seed');
 
 async function readJson<T>(filePath: string): Promise<T> {
   return JSON.parse(await readFile(filePath, 'utf8')) as T;
-}
-
-function requireEnv(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`Missing required environment variable: ${name}`);
-  return value;
-}
-
-function isNotFound(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const candidate = error as { name?: string; $metadata?: { httpStatusCode?: number } };
-  return (
-    candidate.$metadata?.httpStatusCode === 404 ||
-    candidate.name === 'NotFound' ||
-    candidate.name === 'NoSuchBucket' ||
-    candidate.name === 'NoSuchKey'
-  );
-}
-
-function createStorage(): {
-  client: S3Client;
-  bucket: string;
-  publicUrl: string;
-} {
-  return {
-    client: new S3Client({
-      endpoint: requireEnv('S3_ENDPOINT'),
-      region: process.env.S3_REGION ?? 'us-east-1',
-      forcePathStyle: (process.env.S3_FORCE_PATH_STYLE ?? 'true').toLowerCase() !== 'false',
-      credentials: {
-        accessKeyId: requireEnv('S3_ACCESS_KEY_ID'),
-        secretAccessKey: requireEnv('S3_SECRET_ACCESS_KEY'),
-      },
-    }),
-    bucket: requireEnv('S3_BUCKET'),
-    publicUrl: requireEnv('ASSET_PUBLIC_URL').replace(/\/$/, ''),
-  };
-}
-
-async function uploadIfChanged(
-  client: S3Client,
-  bucket: string,
-  key: string,
-  filePath: string,
-  contentType: string,
-): Promise<boolean> {
-  const file = await stat(filePath);
-  try {
-    const existing = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
-    if (existing.ContentLength === file.size) return false;
-  } catch (error) {
-    if (!isNotFound(error)) throw error;
-  }
-
-  await client.send(
-    new PutObjectCommand({
-      Bucket: bucket,
-      Key: key,
-      Body: await readFile(filePath),
-      ContentLength: file.size,
-      ContentType: contentType,
-    }),
-  );
-  return true;
-}
-
-function countPrimitiveTriangles(mode: number, vertexCount: number): number {
-  if (mode === 4) return Math.floor(vertexCount / 3);
-  if (mode === 5 || mode === 6) return Math.max(0, vertexCount - 2);
-  return 0;
-}
-
-async function inspectModel(filePath: string): Promise<ModelMetrics> {
-  const document = await new NodeIO().read(filePath);
-  const scene = document.getRoot().getDefaultScene() ?? document.getRoot().listScenes()[0];
-  if (!scene) throw new Error(`GLB has no scene: ${filePath}`);
-
-  let triangleCount = 0;
-  for (const mesh of document.getRoot().listMeshes()) {
-    for (const primitive of mesh.listPrimitives()) {
-      const vertexCount =
-        primitive.getIndices()?.getCount() ?? primitive.getAttribute('POSITION')?.getCount();
-      if (vertexCount) triangleCount += countPrimitiveTriangles(primitive.getMode(), vertexCount);
-    }
-  }
-
-  const bounds = getBounds(scene);
-  const file = await stat(filePath);
-  return {
-    triangleCount,
-    fileSize: file.size,
-    boundsWidth: bounds.max[0] - bounds.min[0],
-    boundsDepth: bounds.max[2] - bounds.min[2],
-    boundsHeight: bounds.max[1] - bounds.min[1],
-  };
 }
 
 export function validateCatalog(catalog: CatalogSeed): void {
@@ -459,9 +356,11 @@ export async function seedPlacementRules(
 async function seedVendors(prisma: PrismaClient, vendors: VendorSeed[]): Promise<void> {
   const plan = await prisma.planDefinition.findUniqueOrThrow({ where: { code: 'vendor_free' } });
   let locationCount = 0;
+  // One password for the demo vendors: SEED_VENDOR_PASSWORD, or random for this run (printed once at the end).
+  const password = seedPassword('SEED_VENDOR_PASSWORD', process.env.SEED_VENDOR_PASSWORD);
+  const passwordHash = await hashPassword(password.value);
 
   for (const vendor of vendors) {
-    const passwordHash = await hashPassword(vendor.password);
     const user = await prisma.user.upsert({
       where: { email: vendor.email },
       create: {
@@ -534,6 +433,10 @@ async function seedVendors(prisma: PrismaClient, vendors: VendorSeed[]): Promise
   }
 
   console.log(`vendors: ${vendors.length} users and profiles upserted`);
+  if (password.generated)
+    console.log(
+      `vendor password (random, this run only; set SEED_VENDOR_PASSWORD in .env to choose your own): ${password.value}`,
+    );
   console.log(`store locations: ${locationCount} upserted`);
 }
 
@@ -681,7 +584,8 @@ async function seedProducts(
 }
 
 async function seedRooms(prisma: PrismaClient): Promise<void> {
-  const { templates, openings } = await seedRoomTemplates(prisma, path.join(seedRoot, 'rooms'));
+  // The same runtime assets the production bootstrap uses (apps/api/assets/rooms), not seed data.
+  const { templates, openings } = await seedRoomTemplates(prisma, path.join(repoRoot, 'apps/api/assets/rooms'));
   console.log(`room templates: ${templates} upserted`);
   console.log(`room openings: ${openings} replaced`);
 }

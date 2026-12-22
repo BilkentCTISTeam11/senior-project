@@ -10,8 +10,10 @@ import {
   ConfigLineCarcassDefaultsSchema,
   ConfigLineOptionsSchema,
   configRevisionPayloadSchemaFor,
+  isStorageModuleType,
   type ConfigLineOptions,
   type ConfigModuleType,
+  type ConfigRevisionPayloadAny,
   type ConfigRevisionPayload,
   type PlacedItem,
 } from '@keyif/scene-schema';
@@ -19,6 +21,8 @@ import { lineCarcassOf, type LineCarcass } from './carcass/constants';
 import { allowedFinishIds, resolveConfig, type ConfigRejection } from './config';
 
 export type ConfigLineStatus = 'DRAFT' | 'ACTIVE' | 'HIDDEN';
+/** `ConfigLine.kind`: what the line makes (CV3-09 R10: a run is a storage run when its line is `STORAGE`). */
+export type ConfigLineKind = 'KITCHEN' | 'STORAGE';
 
 /** The small mutable template facts of a product (`/products/batch` `configTemplate`). */
 export interface ProductConfigTemplateRef {
@@ -26,6 +30,8 @@ export interface ProductConfigTemplateRef {
   lineStatus: ConfigLineStatus;
   moduleType: ConfigModuleType;
   currentRev: number;
+  /** The line's kind when the read carries it (an older API does not; then the line rows or the module type decide). */
+  lineKind?: ConfigLineKind;
 }
 
 export interface TemplateCatalogEntry extends ProductConfigTemplateRef {
@@ -35,7 +41,7 @@ export interface TemplateCatalogEntry extends ProductConfigTemplateRef {
    */
   available: boolean;
   /** Pinned and current revisions by `rev`, each read with the schema of its own payload version. */
-  revisions: ReadonlyMap<number, ConfigRevisionPayload>;
+  revisions: ReadonlyMap<number, ConfigRevisionPayloadAny>;
   /** The line's option catalogue, hidden entries included (they stay valid for unchanged items, C1). */
   lineOptions: ConfigLineOptions;
   /**
@@ -57,8 +63,8 @@ export type TemplateCatalog = ReadonlyMap<string, TemplateCatalogEntry>;
 export interface TemplateCatalogSource {
   products: readonly { id: string; available: boolean; configTemplate?: ProductConfigTemplateRef | null }[];
   revisions: readonly { productId: string; rev: number; payloadVersion: number; payload: unknown }[];
-  /** `carcassDefaults` is absent from an older API's reads (then the engine defaults). */
-  lines: readonly { id: string; options: unknown; carcassDefaults?: unknown }[];
+  /** `carcassDefaults` is absent from an older API's reads (then the engine defaults); `kind` too (then the module type decides). */
+  lines: readonly { id: string; options: unknown; carcassDefaults?: unknown; kind?: ConfigLineKind }[];
 }
 
 const EMPTY_OPTIONS: ConfigLineOptions = { frontFinish: [], handle: [], carcass: [], worktop: [] };
@@ -72,13 +78,15 @@ const EMPTY_OPTIONS: ConfigLineOptions = { frontFinish: [], handle: [], carcass:
 export function templateCatalogOf(source: TemplateCatalogSource): TemplateCatalog {
   const options = new Map<string, ConfigLineOptions>();
   const carcass = new Map<string, LineCarcass>();
+  const kinds = new Map<string, ConfigLineKind>();
   for (const line of source.lines) {
+    if (line.kind !== undefined) kinds.set(line.id, line.kind);
     const parsed = ConfigLineOptionsSchema.safeParse(line.options);
     options.set(line.id, parsed.success ? parsed.data : EMPTY_OPTIONS);
     if (line.carcassDefaults !== undefined && ConfigLineCarcassDefaultsSchema.safeParse(line.carcassDefaults).success)
       carcass.set(line.id, lineCarcassOf(line.carcassDefaults));
   }
-  const revisions = new Map<string, Map<number, ConfigRevisionPayload>>();
+  const revisions = new Map<string, Map<number, ConfigRevisionPayloadAny>>();
   for (const row of source.revisions) {
     const parsed = configRevisionPayloadSchemaFor(row.payloadVersion)?.safeParse(row.payload);
     if (!parsed?.success) continue;
@@ -90,8 +98,10 @@ export function templateCatalogOf(source: TemplateCatalogSource): TemplateCatalo
   for (const product of source.products) {
     const template = product.configTemplate;
     if (!template) continue;
+    const lineKind = template.lineKind ?? kinds.get(template.lineId);
     catalog.set(product.id, {
       lineId: template.lineId,
+      ...(lineKind !== undefined ? { lineKind } : {}),
       lineStatus: template.lineStatus,
       moduleType: template.moduleType,
       currentRev: template.currentRev,
@@ -104,6 +114,13 @@ export function templateCatalogOf(source: TemplateCatalogSource): TemplateCatalo
   }
   return catalog;
 }
+
+/**
+ * CV3-09 R10: whether the template belongs to a storage line. The line kind decides; only an entry that does not carry
+ * one (an older read, a hand-made catalogue) falls back to its module type.
+ */
+export const isStorageEntry = (entry: Pick<TemplateCatalogEntry, 'lineKind' | 'moduleType'>): boolean =>
+  entry.lineKind === undefined ? isStorageModuleType(entry.moduleType) : entry.lineKind === 'STORAGE';
 
 /**
  * The `(productId, rev)` pairs a scene needs: each configured item's pinned revision and the current revision of every

@@ -71,11 +71,12 @@ import {
 import { CANARY_MAX_PRODUCTS, CHUNK_MAX_PRODUCTS } from './family-attach-types';
 import { embeddedAttachData, type AttachReviewedData } from './family-attach-inputs';
 import { parseStrictJson } from './strict-json';
+import { ACIK_KATALOG_VENDOR_SLUG } from './display-only';
 
 /* -------------------------------------------------------------- constants */
 
-/** The one vendor of the bulk import (owner decision 2026-10-30; created and bound live by the seed batch). */
-export const BULK_VENDOR_SLUG = 'renoda-acik-katalog';
+/** The one vendor of the bulk import (owner decision 2026-10-30; created and bound live by the seed batch). S5: defined once in `display-only`. */
+export const BULK_VENDOR_SLUG = ACIK_KATALOG_VENDOR_SLUG;
 /** Spec 4.4: chunks hold at most this many products; the canary is chunk 0 (4.4.1). */
 export const BULK_CHUNK_PRODUCTS = CHUNK_MAX_PRODUCTS;
 export const BULK_CANARY_MAX = CANARY_MAX_PRODUCTS;

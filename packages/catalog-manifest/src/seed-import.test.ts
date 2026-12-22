@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { credentialKeyPaths, SEED_CATALOG_SHA256 } from './testing/seed-catalog-pin';
 import {
   assetFactsViolations,
   canonicalLeaves,
@@ -89,9 +90,8 @@ describe('embedded data and pins', () => {
     const roles = JSON.parse(SEED_DATA.categoryRoles);
     const leaves = canonicalLeaves(catalog, roles);
     expect(JSON.parse(SEED_DATA.canonicalLeaves)).toEqual([...leaves].sort());
-    expect(sha256(file('../../seed/catalog.json'))).toBe(
-      '462385fdc50af587a824499572eb18b575832ea20f4f2082a0c13158f8d30cc3',
-    );
+    expect(sha256(file('../../seed/catalog.json'))).toBe(SEED_CATALOG_SHA256);
+    expect(credentialKeyPaths(catalog)).toEqual([]);
   });
   it('tamper per embedded artifact is reported by name', () => {
     const names: [keyof typeof SEED_DATA, string][] = [

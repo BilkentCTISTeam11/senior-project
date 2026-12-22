@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ApiError } from '../../api/client';
 import { useAuthStore } from '../../auth/auth.store';
 import { testI18n } from '../../test-i18n';
 import { NewMessagePage } from './NewMessagePage';
@@ -142,4 +143,34 @@ it('consumes two sequential draft navigations to the same product independently 
   expect(container.querySelector('textarea')?.value).toBe('Second draft');
   expect(container.querySelector('output')?.textContent).toBe('null');
   expect(mocks.open).not.toHaveBeenCalled();
+});
+
+it('S5: a display product (deep link) shows the not-for-sale notice and keeps Send disabled', async () => {
+  mocks.product = {
+    data: {
+      id: productId,
+      slug: 'chair',
+      name: 'Chair',
+      images: [],
+      displayOnly: true,
+      vendor: { companyName: 'Renoda Açık Katalog' },
+    },
+    isError: false,
+  };
+  await mount(null);
+  expect(container.textContent).toContain('This is a display product and not for sale');
+  expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
+});
+
+it('S5: a 409 PRODUCT_DISPLAY_ONLY reads as readable text, not a generic error', async () => {
+  mocks.open.mockRejectedValueOnce(
+    new ApiError({ statusCode: 409, code: 'PRODUCT_DISPLAY_ONLY', message: 'x' }),
+  );
+  await mount({ chatInquiry: { userId: 'u', productId, body: 'Is it in stock?' } });
+  await act(async () =>
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+  );
+  expect(container.textContent).toContain('This is a display product and not for sale');
 });

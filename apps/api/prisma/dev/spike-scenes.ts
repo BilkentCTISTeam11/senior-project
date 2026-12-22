@@ -48,7 +48,7 @@ const LABEL = process.env.SPIKE_LABEL?.trim() || null;
 const HEAVY_SLUG = LABEL ? `spike-${LABEL}-model` : 'spike-heavy-model';
 const HEAVY_NAME = LABEL ? `Spike ${LABEL} model` : 'Spike heavy model';
 const BUDGET_DESIGN = LABEL ? `Spike — ${LABEL}` : 'Spike — budget';
-const PREMIUM_PLAN = 'user_premium_monthly';
+const PREMIUM_PLAN = 'user_plus_monthly';
 const ITEMS = 12;
 const COLS = 4;
 const ROWS = 3;
@@ -271,7 +271,7 @@ async function ensureHeavyProduct(glbPath: string, cell: Cell): Promise<{ id: st
     `model ${round(size.width)} × ${round(size.depth)} × ${round(size.height)} m → declared ${dims.width} × ${dims.depth} × ${dims.height} m`);
 
   const catalog = JSON.parse(await readFile(path.join(repoRoot, 'seed/catalog.json'), 'utf8')) as {
-    vendors: { email: string; password: string; slug: string }[];
+    vendors: { email: string; slug: string }[];
     products: { vendorSlug: string; categorySlug: string }[];
   };
   const vendorSeed = catalog.vendors[0]!;
@@ -300,7 +300,10 @@ async function ensureHeavyProduct(glbPath: string, cell: Cell): Promise<{ id: st
   console.log(`heavy product: ${existing ? 'updated' : 'created'} ${product.id} under vendor ${vendorSeed.slug}`);
 
   // 1) The normal path: vendor upload → worker validation (CON-06).
-  const vendorToken = await login(vendorSeed.email, vendorSeed.password);
+  // The seed vendors' password is SEED_VENDOR_PASSWORD (the same value `pnpm seed` used); none is written in the repo.
+  const vendorPassword = process.env.SEED_VENDOR_PASSWORD?.trim();
+  if (!vendorPassword) throw new Error('Set SEED_VENDOR_PASSWORD (the value `pnpm seed` used) to sign in as the seed vendor');
+  const vendorToken = await login(vendorSeed.email, vendorPassword);
   const form = new FormData();
   form.append('file', new Blob([new Uint8Array(file)], { type: 'model/gltf-binary' }), path.basename(glbPath));
   const pending = await call<{ id: string }>('POST', `/vendor/products/${product.id}/assets/upload`, { token: vendorToken, form });

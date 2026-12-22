@@ -7,7 +7,7 @@ import type { KitchenRun, PlacedItem, RoomDocument, SceneDocument, Vec3 } from '
 import { footprintCorners } from '../geometry';
 import { minCeilingOverFootprint, type CeilingMembersField } from '../ceilingSurface';
 import { floorElevationAt } from '../raisedAreas';
-import type { TemplateCatalog } from '../templateCatalog';
+import { isStorageEntry, type ConfigLineKind, type TemplateCatalog } from '../templateCatalog';
 import { FILLER_RANGE, POSE_EPS, RUN_EPS } from './constants';
 import { resolveCorners } from './corners';
 import { fixedSideOf, freeSideOf, runFrame } from './frame';
@@ -41,9 +41,11 @@ function layoutRun(
   const frame = 'detached' in resolved ? null : resolved;
   let detach = 'detached' in resolved ? resolved.detached : undefined;
   const members: RunMember[] = [];
+  let lineKind: ConfigLineKind | null = null;
   for (const item of scene.items) {
     if (item.runId !== run.id || item.slot !== undefined || !item.config || item.runOffset === undefined) continue;
     const entry = templates?.get(item.productId);
+    if (entry && lineKind === null) lineKind = isStorageEntry(entry) ? 'STORAGE' : 'KITCHEN';
     const { width, depth, height } = item.config;
     members.push({
       item, moduleType: entry?.moduleType ?? null, lineId: entry?.lineId ?? null, width, depth, height,
@@ -114,6 +116,7 @@ function layoutRun(
   }
   return {
     run,
+    lineKind,
     frame: attached ? frame : null,
     ...(detach ? { detach } : {}),
     members,

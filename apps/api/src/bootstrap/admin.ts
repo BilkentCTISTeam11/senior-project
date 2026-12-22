@@ -1,9 +1,25 @@
+import { createHash } from 'node:crypto';
 import { hashPassword } from '../auth/password';
 import { AdminRole, type PrismaClient, Role } from '../generated/prisma/client';
 import { Refusal } from './refusal';
 
-/** The development seed's well-known credentials: never acceptable to the bootstrap, whatever NODE_ENV says. */
-export const DEV_ADMIN_PASSWORD = 'admin12345';
+/**
+ * SHA-256 of the passwords the development seed used to hard-code (admin, demo vendors). They are public in git history,
+ * so they are refused everywhere, whatever NODE_ENV says. Only the digests are kept so the values are not in the code.
+ */
+export const KNOWN_DEV_PASSWORD_SHA256: ReadonlySet<string> = new Set([
+  '41e5653fc7aeb894026d6bb7b2db7f65902b454945fa8fd65a6327047b5277fb',
+  '5c676bf317f8dd7f6a1eb905f5a0b02a45bc54ac60e37ac5d752deaeef5fba7e',
+]);
+
+/** True when `password` is one of the former hard-coded development passwords. */
+export function isKnownDevPassword(
+  password: string,
+  digests: ReadonlySet<string> = KNOWN_DEV_PASSWORD_SHA256,
+): boolean {
+  return digests.has(createHash('sha256').update(password, 'utf8').digest('hex'));
+}
+
 export const MIN_ADMIN_PASSWORD = 12;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -24,13 +40,16 @@ export function adminFromEnv(env: NodeJS.ProcessEnv): AdminInput {
 }
 
 /** Always applied (not only under NODE_ENV=production): a developer machine pointed at the live URL is the risk. */
-export function assertAdminAcceptable(admin: AdminInput): void {
+export function assertAdminAcceptable(
+  admin: AdminInput,
+  knownDevDigests: ReadonlySet<string> = KNOWN_DEV_PASSWORD_SHA256,
+): void {
   if (!EMAIL.test(admin.email)) throw new Refusal('ADMIN_EMAIL is not an e-mail address');
   // infra/.env.production.example ships `<random, 16+ characters>`: an unfilled placeholder is long enough to pass the length rule.
   if (/^<.*>$/.test(admin.password.trim()))
     throw new Refusal('ADMIN_PASSWORD is an unfilled placeholder');
-  if (admin.password === DEV_ADMIN_PASSWORD)
-    throw new Refusal(`Refusing the default admin password (${DEV_ADMIN_PASSWORD})`);
+  if (isKnownDevPassword(admin.password, knownDevDigests))
+    throw new Refusal('Refusing the default admin password (a former development default, public in git history)');
   if (admin.password.length < MIN_ADMIN_PASSWORD)
     throw new Refusal(`ADMIN_PASSWORD must be at least ${MIN_ADMIN_PASSWORD} characters`);
 }

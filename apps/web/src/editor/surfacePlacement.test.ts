@@ -23,6 +23,7 @@ export const surfaceRoom: RoomDocument = {
   ceilingAreas: [],
 };
 export const surfaceProduct = (patch: Partial<EditorProduct> = {}): EditorProduct => ({
+  displayOnly: false,
   id: 'host-product',
   slug: 'nightstand',
   name: 'Nightstand',

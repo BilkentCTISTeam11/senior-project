@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { CAPTURE_REGISTRY, type RoomDocument } from '@keyif/scene-schema';
 import type { Prisma } from '../src/generated/prisma/client';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, registerUser, type TestApp, assignPlan } from './helpers/app';
 
 // Validation is asynchronous; these retype assertions protect all room truth, including updatedAt.
 // Capture validation state itself is covered in room-capture-validation.e2e.ts.
@@ -28,12 +28,7 @@ beforeAll(async () => {
   t = await createTestApp();
   token = (await registerUser(t)).accessToken;
   otherToken = (await registerUser(t)).accessToken;
-  await t
-    .http()
-    .post('/api/v1/users/me/plan')
-    .set(bearer(token))
-    .send({ planCode: 'user_premium_monthly' })
-    .expect(201);
+  await assignPlan(t, token, 'user_plus_monthly');
   const room = await t
     .http()
     .post('/api/v1/rooms/capture')

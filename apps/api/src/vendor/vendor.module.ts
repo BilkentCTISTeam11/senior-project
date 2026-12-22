@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { VendorScanCreditsService } from '../billing/vendor-scan-credits.service';
 import { VendorAnalyticsController } from './vendor-analytics.controller';
 import { VendorAppealsController } from './vendor-appeals.controller';
 import { VendorCampaignsController } from './vendor-campaigns.controller';
@@ -28,6 +29,8 @@ import { VendorTeamController } from './vendor-team.controller';
     VendorProfileController,
     VendorAnalyticsController,
   ],
-  providers: [VendorImportsService],
+  // S6-5: exported for the future generation endpoint (the only caller of spend/refund).
+  providers: [VendorImportsService, VendorScanCreditsService],
+  exports: [VendorScanCreditsService],
 })
 export class VendorModule {}

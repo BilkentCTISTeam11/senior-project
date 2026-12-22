@@ -9,6 +9,7 @@ const room: RoomDocument = {
   ceilingHeight: 2.7, openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [],
 };
 const product = (id: string, extra: Partial<EditorProduct> = {}): EditorProduct => ({
+  displayOnly: false,
   id, slug: id, name: id, price: 0, currency: 'TRY', width: 0.6, depth: 0.56, height: 0.72, anchorType: 'FLOOR',
   allowedAnchors: ['FLOOR', 'WALL'], categorySlug: 'mutfak-dolabi', fixtureType: 'NONE', thumbnailUrl: null, available: true,
   vendor: { id: 'v', slug: 'v', companyName: 'V' }, variants: [], familyId: 'fam', familyAxis: 'SIZE',

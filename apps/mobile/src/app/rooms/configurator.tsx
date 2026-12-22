@@ -1,4 +1,4 @@
-import { ApiError, type Room } from '@keyif/api-client';
+import { quotaParams, ApiError, type Room } from '@keyif/api-client';
 import { ensureCounterClockwise, signedArea, validatePolygon, wallsOf } from '@keyif/scene-engine';
 import type { RoomOpening, Vec2 } from '@keyif/scene-schema';
 import { Redirect, router, useNavigation, useLocalSearchParams } from 'expo-router';
@@ -219,7 +219,7 @@ export default function RoomConfigurator() {
       // CV2-16c2: the new room opens with its default ceiling spots.
       setDestination(`/editor/${design.id}${newRoomEditorSearch(place, compose)}`);
     } catch (value) {
-      if (value instanceof ApiError && value.code === 'QUOTA_EXCEEDED') { setDestination('/plans?reason=quota'); return; }
+      if (value instanceof ApiError && value.code === 'QUOTA_EXCEEDED') { setDestination(`/plans?${new URLSearchParams(quotaParams(value.details))}`); return; }
       if (value instanceof ApiError && value.code === 'POLYGON_INVALID') {
         setServerPolygonInvalid(true); setServerEdges(serverInvalidEdges(value)); setError(t('configurator.polygonInvalid'));
       } else if (value instanceof ApiError && value.code.startsWith('OPENING_')) {

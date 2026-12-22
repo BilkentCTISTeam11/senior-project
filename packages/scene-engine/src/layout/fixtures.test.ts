@@ -160,7 +160,7 @@ const plans: Record<string, LayoutInput['relations']> = {
 
 const root = new URL('../../../../', import.meta.url);
 const templates = JSON.parse(
-  readFileSync(new URL('seed/rooms/index.json', root), 'utf8'),
+  readFileSync(new URL('apps/api/assets/rooms/index.json', root), 'utf8'),
 ) as Array<{ key: string; file: string }>;
 
 describe('six real room template layout fixtures', () => {
@@ -172,7 +172,7 @@ describe('six real room template layout fixtures', () => {
     '$key places required furniture with clear access and actual relations',
     ({ key, file }) => {
       const room = RoomDocumentSchema.parse(
-        JSON.parse(readFileSync(new URL(`seed/rooms/${file}`, root), 'utf8')),
+        JSON.parse(readFileSync(new URL(`apps/api/assets/rooms/${file}`, root), 'utf8')),
       );
       const relations = plans[key] as {
         items: Array<{

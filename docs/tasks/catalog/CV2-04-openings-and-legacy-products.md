@@ -220,7 +220,7 @@ Tiers (normative here; 05L imports them, finding 12). Tiers apply per group, **T
 ### 8.2 CI, e2e and seed dependencies (verified)
 - CI runs `pnpm seed` (`.github/workflows/ci.yml:169`); `apps/api/prisma/seed/catalog.ts` requires **exactly 3 vendors and 24 to 50 products** (lines 292 to 293) and the seed tests read `seed/catalog.json` for the 114-category tree (`catalog-v2-tree.test`, `category-*.test`, `catalog-kirlent.test`, `placement-seed.test`, `catalog-seed.spec`, `spike-scenes.ts`).
 - Split `seed/catalog.json`: keep categories and retired slugs (tree), remove legacy vendors/products; relax the validator; keep CI green.
-- Users of the legacy vendor accounts and public password `vendor12345`: `apps/web/e2e/first-increment.spec.ts`, `apps/web/e2e/curtain.spec.ts` (fetches `/products/blackout-perde`), `apps/mobile/e2e/web/{messages,vendor-inbox,panel,roles}.spec.ts`, `apps/mobile/e2e/maestro/{messages-reply.js,vendor-inbox.yaml,panel.yaml}`, `apps/worker/test/cleanup-demo-rehearsal.cjs`, `README.md:69`, `docs/ops/deploy.md:53`, `docs/ops/deploy-ai-server.md:126`.
+- Users of the legacy vendor accounts and the former public dev vendor password: `apps/web/e2e/first-increment.spec.ts`, `apps/web/e2e/curtain.spec.ts` (fetches `/products/blackout-perde`), `apps/mobile/e2e/web/{messages,vendor-inbox,panel,roles}.spec.ts`, `apps/mobile/e2e/maestro/{messages-reply.js,vendor-inbox.yaml,panel.yaml}`, `apps/worker/test/cleanup-demo-rehearsal.cjs`, `README.md:69`, `docs/ops/deploy.md:53`, `docs/ops/deploy-ai-server.md:126`.
 - Replacement: a **test-only fixture vendor** (and one product set) seeded only under a CI/e2e profile with a non-public password from env, never in the live profile; the e2e files above are repointed to it, and `curtain.spec.ts` to a seed/replacement curtain. `pnpm seed` refuses the live profile and any DB that already has a `SEED` batch (05b R2-7). The generators `generateBuildingElementModels.ts` and `generateFixtureModels.ts` (and their `seed/assets` outputs) are removed or marked dev-only in the same part.
 
 ### 8.3 Vendor removal
@@ -294,10 +294,10 @@ Karar verilenler (tekrar sorulmuyor): kapı/pencere ürünü odadaki boşluğu �
 - **Q-A (yeni):** Bir oda birden fazla tasarımda kullanılıyorsa ve ürün boyutu için oda ölçüsü değişecekse, şu an uyarı gösterip odayı değiştiriyorum (öneri). İleride "önce odanın kopyasını al" seçeneği de ister misin? (Bu ayrı bir oda-kopyalama uç noktası gerektirir, şimdilik yapılmıyor.)
 - **Q-B (yeni):** Tarama ile otomatik eşleşen nesnelerde "sende zaten var" satırı gösterilsin (fiyatı 0, toplamda yok) mü, yoksa listede hiç görünmesin mi? Önerim: görünsün, "Sende var" etiketiyle.
 - **Q-C (yeni):** Satıcı hesaplarını silerken yerel `inquiry` ve model isteği kayıtları test verisidir; canlıda varsa T0 sayımını sana göstermeden silmeyeceğim. Uygun mu?
-- **Q-D:** Test-only e2e satıcısı yalnızca CI/e2e profilinde, parolası ortam değişkeninden gelecek şekilde oluşturulsun (herkese açık `vendor12345` kalkar). Uygun mu?
+- **Q-D:** Test-only e2e satıcısı yalnızca CI/e2e profilinde, parolası ortam değişkeninden gelecek şekilde oluşturulsun (herkese açık the former dev vendor default kalkar). Uygun mu?
 
 ## Owner answers to Q-A..Q-D (2026-10-28, binding)
 - **Q-A.** No "copy the room" option. When a door or window product with a different size or type is chosen, the room is customised automatically: the opening's type, size and clearance (swing or slide) update in the room document. This is the same work the existing "resize opening" edit does today. The other designs that use the room get the existing load-time warnings.
 - **Q-B.** Auto-matched scan items stay visible in the cost list as "Sende var" at 0 ₺.
 - **Q-C.** Yes. The legacy inquiry and model-request rows are deleted only after the live T0 counts have been reviewed.
-- **Q-D.** Yes. A test-only e2e vendor takes its password from the environment and replaces `vendor12345`. Owner note: the live test environment only admits registered e-mails, so the password is low-risk there.
+- **Q-D.** Yes. A test-only e2e vendor takes its password from the environment and replaces the former dev vendor default. Owner note: the live test environment only admits registered e-mails, so the password is low-risk there.

@@ -160,6 +160,7 @@ describe('admin vendor management', () => {
         data: { vendorId: v.id, kind: 'TAX_CERTIFICATE', key: `vendors/${v.id}/documents/${stamp}.pdf`, name: 'vergi_levhası.pdf', size: pdf.length, contentType: 'application/pdf', uploadedById: v.id },
       });
       const detail = await t.http().get(`/api/v1/admin/vendors/${v.id}`).set(bearer(admin)).expect(200);
+      expect(detail.body.planAssignmentAllowed).toBe(true);
       expect(detail.body.documents).toHaveLength(1);
       expect(JSON.stringify(detail.body.documents)).not.toMatch(/"(url|key)"/);
       const link = await t.http().get(`/api/v1/admin/vendors/${v.id}/documents/${doc.id}/link`).set(bearer(admin)).expect(200);

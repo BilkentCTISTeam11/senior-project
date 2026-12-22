@@ -24,3 +24,5 @@ packages/catalog-manifest/data/selection-r2-sources/opening-sources-g1b.json
 packages/catalog-manifest/data/category-roles-cv222.json
 packages/catalog-manifest/data/canonical-leaves-cv222.json
 packages/catalog-manifest/data/catalog-gated-cv222.json
+apps/landing/.generated/
+apps/landing/out/

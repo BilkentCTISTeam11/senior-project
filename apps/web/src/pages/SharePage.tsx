@@ -65,6 +65,7 @@ export function SharePage() {
         }),
         // Review C2: the share lists configured modules when custom furniture is on (absent on an older API: off).
         customFurnitureEnabled: share.data.features?.customFurniture ?? false,
+        customStorageEnabled: share.data.features?.customStorage ?? false,
       });
   }, [share.data]);
   if (share.isError)

@@ -515,6 +515,28 @@ describe('ObjectCropsService', () => {
       await expect(h.service.setManifest(USER, ROOM, { objects: [{ objectRef: REF, crops: [{ kind: 'GEN', index: 4, meta: {} }] }] })).rejects.toMatchObject({ response: { code: 'INVALID_CROP' } });
     });
 
+    it('RS-01: a GEN manifest is observed (counts in the log, no ids), never rejected; an observation failure never fails the request', async () => {
+      await putGen(tinyJpeg(), 1);
+      const logs: unknown[] = [];
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const logger = (h.service as any).log;
+      const spy = vi.spyOn(logger, 'log').mockImplementation((entry: unknown) => { logs.push(entry); });
+      const bad = { quadrant: 1, azimuthDeg: 120, matrixOrder: 'row-major' };
+      expect(await h.service.setManifest(USER, ROOM, { objects: [{ objectRef: REF, crops: [{ kind: 'GEN', index: 1, meta: bad }] }] })).toEqual({ updated: 1 });
+      expect(h.rows.get(`${ROOM}/${REF}/gen-1`)!.meta).toEqual(bad);
+      const entry = logs.find((l) => (l as { event?: string }).event === 'object_crops.gen_meta_observed') as Record<string, unknown>;
+      expect(entry).toMatchObject({ mode: 'observe', crops: 1, clean: 0 });
+      expect((entry.rules as Record<string, number>).DQ01_missing).toBe(1);
+      expect(JSON.stringify(entry)).not.toContain(REF);
+      expect(JSON.stringify(entry)).not.toContain(ROOM);
+      h.prisma.roomObjectCrop.findMany.mockRejectedValueOnce(new Error('db down'));
+      expect(await h.service.setManifest(USER, ROOM, { objects: [{ objectRef: REF, crops: [{ kind: 'GEN', index: 1, meta: bad }] }] })).toEqual({ updated: 1 });
+      logs.length = 0;
+      await h.service.setManifest(USER, ROOM, { objects: [{ objectRef: REF, crops: [{ index: 0, meta: { score: 1 } }] }] });
+      expect(logs.some((l) => (l as { event?: string }).event === 'object_crops.gen_meta_observed')).toBe(false);
+      spy.mockRestore();
+    });
+
     it('list returns kind and the GEN key joins the listing == rows invariant; deleteAll and purgeUser remove gen keys', async () => {
       await putGen(tinyJpeg(), 0);
       await put(h, tinyJpeg(), 0);

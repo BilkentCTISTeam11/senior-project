@@ -70,6 +70,13 @@ export interface MeshData {
   normals: Float32Array;
   uvs: Float32Array; // uv pairs, metres (tile textures at 1 m)
   indices: Uint32Array;
+  /** CV3-09r-3: baked ambient occlusion per vertex, 0.55..1 (absent = 1 everywhere); only carcass meshes built with `ao` carry it. */
+  ao?: Float32Array;
+  /**
+   * CV3-09r-2: per vertex `[u, v, width, height]` in metres: the vertex's position inside its flat face and that face's extent, so the
+   * shader can tell the distance to the nearest face edge (absent = no edge band). Only carcass and front meshes built with `edge` carry it.
+   */
+  edge?: Float32Array;
 }
 
 export interface WallMesh extends MeshData {
@@ -337,9 +344,13 @@ export function mergeMeshData(parts: readonly MeshData[]): MeshData {
   const normals = new Float32Array(vertexCount * 3);
   const uvs = new Float32Array(vertexCount * 2);
   const indices = new Uint32Array(indexCount);
+  const ao = parts.some((p) => p.ao) ? new Float32Array(vertexCount).fill(1) : undefined;
+  const edge = parts.some((p) => p.edge) ? new Float32Array(vertexCount * 4) : undefined;
   let vertexOffset = 0;
   let indexOffset = 0;
   for (const part of parts) {
+    if (ao && part.ao) ao.set(part.ao, vertexOffset);
+    if (edge && part.edge) edge.set(part.edge, vertexOffset * 4);
     positions.set(part.positions, vertexOffset * 3);
     normals.set(part.normals, vertexOffset * 3);
     uvs.set(part.uvs, vertexOffset * 2);
@@ -349,7 +360,10 @@ export function mergeMeshData(parts: readonly MeshData[]): MeshData {
     vertexOffset += part.positions.length / 3;
     indexOffset += part.indices.length;
   }
-  return { positions, normals, uvs, indices };
+  const merged: MeshData = { positions, normals, uvs, indices };
+  if (ao) merged.ao = ao;
+  if (edge) merged.edge = edge;
+  return merged;
 }
 
 const EMPTY_MESH: MeshData = {

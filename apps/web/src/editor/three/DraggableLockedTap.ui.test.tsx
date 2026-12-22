@@ -28,6 +28,7 @@ const room = RoomDocumentSchema.parse({
   floorPolygon: [[0, 0], [6, 0], [6, 6], [0, 6]],
 });
 const product = {
+  displayOnly: false,
   id: 'p', slug: 'p', name: 'P', price: 0, currency: 'TRY', width: 1, depth: 0.6, height: 0.9, anchorType: 'FLOOR',
   fixtureType: 'NONE', thumbnailUrl: null, available: true, vendor: { id: 'v', slug: 'v', companyName: 'V' }, variants: [],
   asset: null, assetVersions: [],

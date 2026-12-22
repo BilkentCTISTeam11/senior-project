@@ -146,12 +146,19 @@ test('copy invite preview, acceptance, reuse and quota', async ({ page, browser 
   await expect(
     recipient.getByText('Davet geçersiz, kullanılmış ya da süresi dolmuş'),
   ).toBeVisible();
+  for (const suffix of ['2', '3']) {
+    const extra = await recipient.request.post('/api/v1/rooms/rect', {
+      headers: user.headers,
+      data: { name: `Sharing quota room ${suffix}`, width: 4, depth: 4, ceilingHeight: 2.7 },
+    });
+    expect(extra.status()).toBe(201);
+  }
   const another = await page.request.post(`/api/v1/designs/${owner.designId}/copy-invites`, {
     headers: owner.headers,
   });
   await recipient.goto(`/invite/${(await another.json()).code}`);
   await recipient.getByRole('button', { name: 'Hesabıma kopyala' }).click();
-  await expect(recipient.getByRole('alert')).toContainText('en fazla 1 oda');
+  await expect(recipient.getByRole('alert')).toContainText('en fazla 3 oda');
   await expect(recipient.getByRole('link', { name: 'Planları karşılaştır' })).toBeVisible();
   await context.close();
 });

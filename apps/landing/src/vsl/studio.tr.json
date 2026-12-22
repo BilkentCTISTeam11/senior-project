@@ -1,0 +1,93 @@
+{
+  "id": "studio",
+  "durationSec": 60,
+  "voiceover": "vsl/studio.tr.mp3",
+  "scenes": [
+    {
+      "id": "s1",
+      "start": 0,
+      "end": 6,
+      "visual": {
+        "kind": "placeholder",
+        "label": "Yaşam tarzı: iç mimar ve müşterisi masada, yüzler görünmez",
+        "move": "push-in"
+      },
+      "caption": "Müşterin planı anlamıyor. Render'ı bekliyor.",
+      "vo": "Müşterin planı anlamıyor. Render'ı bekliyor."
+    },
+    {
+      "id": "s2",
+      "start": 6,
+      "end": 12,
+      "visual": {
+        "kind": "screen",
+        "ref": "studio-villa-scan",
+        "label": "Ekran kaydı: villa taraması"
+      },
+      "caption": "Evi tara: katlar, dış cephe, bahçe. Tek oda değil, tüm proje.",
+      "vo": "Evi tara: katlar, dış cephe, bahçe. Tek oda değil, tüm proje."
+    },
+    {
+      "id": "s3",
+      "start": 12,
+      "end": 18,
+      "visual": { "kind": "shot", "ref": "S2", "move": "push-in" },
+      "caption": "Evi tara: katlar, dış cephe, bahçe. Tek oda değil, tüm proje.",
+      "vo": ""
+    },
+    {
+      "id": "s4",
+      "start": 18,
+      "end": 24,
+      "visual": { "kind": "screen", "ref": "studio-catalog", "label": "Ekran kaydı: katalog" },
+      "caption": "Farklı satıcıların ürünlerini ve özel üretim modülleri gerçek ölçüsüyle yerleştir.",
+      "vo": "Farklı satıcıların ürünlerini ve özel üretim modülleri gerçek ölçüsüyle yerleştir."
+    },
+    {
+      "id": "s5",
+      "start": 24,
+      "end": 30,
+      "visual": {
+        "kind": "screen",
+        "ref": "studio-configurator",
+        "shot": "S4",
+        "label": "Ekran kaydı: modüler kanepe yapılandırıcı",
+        "move": "pan-left"
+      },
+      "caption": "Farklı satıcıların ürünlerini ve özel üretim modülleri gerçek ölçüsüyle yerleştir.",
+      "vo": ""
+    },
+    {
+      "id": "s6",
+      "start": 30,
+      "end": 37,
+      "visual": { "kind": "shot", "ref": "S3", "move": "push-in" },
+      "caption": "Gündüz ve gece render al. Müşterin evin içinde gezsin.",
+      "vo": "Gündüz ve gece render al. Müşterin evin içinde gezsin."
+    },
+    {
+      "id": "s7",
+      "start": 37,
+      "end": 44,
+      "visual": { "kind": "shot", "ref": "S5", "move": "push-in" },
+      "caption": "Gündüz ve gece render al. Müşterin evin içinde gezsin.",
+      "vo": ""
+    },
+    {
+      "id": "s8",
+      "start": 44,
+      "end": 52,
+      "visual": { "kind": "title", "ref": "tools" },
+      "caption": "Plan, 3D, katalog, render ve sunum tek yerde.",
+      "vo": "Plan, 3D, katalog, render ve sunum tek yerde."
+    },
+    {
+      "id": "s9",
+      "start": 52,
+      "end": 60,
+      "visual": { "kind": "title", "ref": "end" },
+      "caption": "Bir sonraki sunumunu Renoda'da yap.",
+      "vo": "Bir sonraki sunumunu Renoda'da yap."
+    }
+  ]
+}

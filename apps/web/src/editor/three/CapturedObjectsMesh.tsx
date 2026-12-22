@@ -107,7 +107,8 @@ export function CapturedObjectProxyView({
   template?: ProxyTemplate;
   editable: boolean;
 }) {
-  const selected = useEditorStore((s) => s.selectedCapturedId === object.id);
+  // S1-02 §3: in presentation mode the selection outline follows the "Seçim çerçevesi" switch.
+  const selected = useEditorStore((s) => s.selectedCapturedId === object.id && (!s.presenting || s.presentationOptions.outline));
   const select = useEditorStore((s) => s.selectCaptured);
   const dragHandlers = useCapturedDrag(object, editable);
   const box = capturedObjectBox(object);
@@ -176,7 +177,7 @@ export function CapturedObjectProxyView({
       >
         <boxGeometry args={box.size} />
         <meshStandardMaterial colorWrite={false} depthWrite={false} />
-        {selected && editable && <Edges color="#c9643a" raycast={() => {}} {...renderExclude('selection')} />}
+        {selected && editable && <Edges color="#c9643a" toneMapped={false} raycast={() => {}} {...renderExclude('selection')} />}
       </mesh>
     </group>
   );
@@ -184,6 +185,9 @@ export function CapturedObjectProxyView({
 
 function CapturedBox({ object }: { object: CapturedObject }) {
   const box = capturedObjectBox(object);
+  // S1-02 §3: the translucent stand-in box of a scanned object is an editor helper (the render drops it too).
+  const presenting = useEditorStore((s) => s.presenting);
+  if (presenting) return null;
   return (
     <mesh position={box.position} rotation={box.rotation} raycast={() => null} {...renderExclude('proxy-box')}>
       <boxGeometry args={box.size} />

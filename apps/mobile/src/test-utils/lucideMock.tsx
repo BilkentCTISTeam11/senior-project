@@ -40,3 +40,4 @@ export const ArrowDown = Icon;
 export const ChevronDown = Icon;
 export const ChevronUp = Icon;
 export const Building2 = Icon;
+export const Flag = Icon;

@@ -1,81 +1,133 @@
-import { useId } from 'react';
 import { cn } from '../../lib/cn';
+import { ICON_PATH, ICON_VIEW_BOX, WORDMARK_PATH, WORDMARK_VIEW_BOX } from './brandPaths';
 
 /**
- * Renoda wordmark: the uppercase name, drawn as geometric outlines so it renders identically everywhere and needs
- * no font. Stroked paths (constant weight, flat terminals) sit on a 24-unit cap height; the viewBox is cropped to
- * the letters, so the `size` height is the cap height.
- *
- * Distinctive detail: the "A" has no crossbar. A single dot sits where it would be, like a marker dropped into a
- * room to place a piece of furniture.
- *
- * Colour: the letters use `currentColor`, so the wordmark follows the surrounding text colour on light and dark
- * headers. The dot is the copper accent (`--color-copper-500`) unless `mono` is set, which makes it `currentColor`
- * too (single-colour print, disabled states).
+ * Brand green (owner decisions 2026-12-08: `#2F5D46`, the icon's own colour, not a theme token). The icon always uses it;
+ * the customer header also draws the wordmark in it so both greens match.
  */
-const HEIGHTS = { sm: 14, md: 18, lg: 24, xl: 32 } as const;
+export const ICON_COLOR = '#2F5D46';
+
+/**
+ * Renoda wordmark (S2, docs/tasks/branding/S2-brand-mark.md): the lowercase name as one filled outline, taken verbatim
+ * from the owner's file `assets/brand/renoda-wordmark.svg`. No font needed; renders the same everywhere.
+ *
+ * Colour: the fill is `currentColor`, so the wordmark follows the surrounding text colour on light and dark headers
+ * (the light brand file is the same outline in `#F7F4EF`).
+ *
+ * Size is the full height, from the top of the `d` to the baseline; the x-height is about 71 % of it.
+ */
+const HEIGHTS = { sm: 18, md: 24, lg: 30, xl: 40 } as const;
 
 export type RenodaLogoSize = keyof typeof HEIGHTS;
 
+const [, , VIEW_WIDTH, VIEW_HEIGHT] = WORDMARK_VIEW_BOX.split(' ').map(Number) as [number, number, number, number];
+
 type Props = {
-  /** Cap height: sm 14 px, md 18 px, lg 24 px, xl 32 px. Default md. */
+  /** Full height: sm 18 px, md 24 px, lg 30 px, xl 40 px. Default md. */
   size?: RenodaLogoSize;
-  /** Draw the dot in `currentColor` instead of the copper accent. */
+  /** Kept for API compatibility. The wordmark has a single colour, so this changes nothing. */
   mono?: boolean;
   className?: string;
   /** Accessible name; defaults to the brand name, which is not translated. */
   label?: string;
 };
 
-const VIEW_WIDTH = 156.5;
-const VIEW_HEIGHT = 24;
-
-export function RenodaLogo({ size = 'md', mono = false, className, label = 'Renoda' }: Props) {
-  const clipId = useId();
+export function RenodaLogo({ size = 'md', className, label = 'Renoda' }: Props) {
   const height = HEIGHTS[size];
   return (
     <svg
       role="img"
       aria-label={label}
-      viewBox={`0 4 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
+      viewBox={WORDMARK_VIEW_BOX}
       height={height}
-      width={(height * VIEW_WIDTH) / VIEW_HEIGHT}
+      width={Math.round((height * VIEW_WIDTH) / VIEW_HEIGHT)}
       className={cn('inline-block shrink-0 align-middle', className)}
     >
-      <defs>
-        {/* Flat tops and baselines: diagonals (R leg, N, A) are drawn long and trimmed to the cap height. */}
-        <clipPath id={clipId}>
-          <rect x="-2" y="4" width="162" height="24" />
-        </clipPath>
-      </defs>
-      <g
-        clipPath={`url(#${clipId})`}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="3.6"
-        strokeLinejoin="miter"
-        strokeMiterlimit="6"
-      >
-        {/* R */}
-        <path d="M1.8 4V28M1.8 5.8H11.4A5.6 5.6 0 0 1 11.4 17H1.8M9.6 17.2L18 30" />
-        {/* E */}
-        <path d="M26.8 4V28M26.8 5.8H40M26.8 16H38M26.8 26.2H40" />
-        {/* N */}
-        <path d="M47.8 28V4L64.2 28V4" />
-        {/* O */}
-        <circle cx="82" cy="16" r="10.2" />
-        {/* D */}
-        <path d="M99.8 4V28M99.8 5.8H108A10.2 10.2 0 0 1 108 26.2H99.8" />
-        {/* A, without a crossbar */}
-        <path d="M119.6 30L131 5L142.4 30" />
-      </g>
-      {/* The dot that stands in for the crossbar */}
-      <circle
-        cx="131"
-        cy="20"
-        r="2.3"
-        fill={mono ? 'currentColor' : 'var(--color-copper-500, currentColor)'}
-      />
+      <path fill="currentColor" fillRule="evenodd" d={WORDMARK_PATH} />
+    </svg>
+  );
+}
+
+const [, , ICON_WIDTH, ICON_HEIGHT] = ICON_VIEW_BOX.split(' ').map(Number) as [number, number, number, number];
+
+/**
+ * Renoda icon (`assets/brand/renoda-icon.svg`), shown before the wordmark in the headers. Decorative: hidden from
+ * assistive technology, since the wordmark or the surrounding link names the app. `size` uses the wordmark's heights.
+ * `tone="current"` draws it in the text colour (dark headers); the default is the brand green.
+ */
+export function RenodaIcon({
+  size = 'md',
+  tone = 'brand',
+  className,
+}: {
+  size?: RenodaLogoSize;
+  tone?: 'brand' | 'current';
+  className?: string;
+}) {
+  const height = HEIGHTS[size];
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      viewBox={ICON_VIEW_BOX}
+      height={height}
+      width={Math.round((height * ICON_WIDTH) / ICON_HEIGHT)}
+      className={cn('inline-block shrink-0 align-middle', className)}
+    >
+      <path fill={tone === 'current' ? 'currentColor' : ICON_COLOR} fillRule="evenodd" d={ICON_PATH} />
+    </svg>
+  );
+}
+
+/** Wordmark ink on light backgrounds: the fill of `assets/brand/renoda-wordmark.svg`. */
+export const WORDMARK_INK = '#1F1B16';
+/** Cream of the light brand files (icon on the green tile, wordmark on dark headers). */
+export const BRAND_CREAM = '#F7F4EF';
+
+// Lockup geometry in wordmark units (owner-approved variant D, logo-exploration/lockup-fix/build.py). The wordmark
+// glyphs run from the top of the `d` (23.5) to the baseline (200); the tile is 1.31x that height and centred on it.
+const GLYPH_TOP = 23.5;
+const GLYPH_BOTTOM = 200;
+const TILE = 232; // ~1.31 x the glyph height (176.5)
+const TILE_GAP = 56; // ~0.32 x the glyph height, from the wordmark's box edge
+const TILE_Y = (GLYPH_TOP + GLYPH_BOTTOM) / 2 - TILE / 2;
+const TILE_PAD = TILE * 0.2; // icon is 60 % of the tile
+const LOCKUP_WIDTH = TILE + TILE_GAP + VIEW_WIDTH;
+
+/**
+ * Icon in a rounded square tile, next to the wordmark; one image named Renoda. Replaces the bare icon + wordmark pair,
+ * which read as "nrenoda" at header size. `tone="light"` (light headers): green tile, cream icon, ink wordmark.
+ * `tone="dark"` (dark headers): cream tile, green icon, wordmark in the text colour. `size` is the wordmark's size.
+ */
+export function RenodaLockup({
+  size = 'md',
+  tone = 'light',
+  className,
+  label = 'Renoda',
+}: {
+  size?: RenodaLogoSize;
+  tone?: 'light' | 'dark';
+  className?: string;
+  label?: string;
+}) {
+  const scale = HEIGHTS[size] / VIEW_HEIGHT;
+  const light = tone === 'light';
+  return (
+    <svg
+      role="img"
+      aria-label={label}
+      viewBox={`0 ${TILE_Y} ${LOCKUP_WIDTH} ${TILE}`}
+      height={Math.round(TILE * scale * 10) / 10}
+      width={Math.round(LOCKUP_WIDTH * scale * 10) / 10}
+      className={cn('inline-block shrink-0 align-middle', className)}
+    >
+      <rect y={TILE_Y} width={TILE} height={TILE} rx={TILE * 0.22} fill={light ? ICON_COLOR : BRAND_CREAM} />
+      <svg x={TILE_PAD} y={TILE_Y + TILE_PAD} width={TILE - 2 * TILE_PAD} height={TILE - 2 * TILE_PAD} viewBox={ICON_VIEW_BOX}>
+        <path fill={light ? BRAND_CREAM : ICON_COLOR} fillRule="evenodd" d={ICON_PATH} />
+      </svg>
+      <svg x={TILE + TILE_GAP} y={0} width={VIEW_WIDTH} height={VIEW_HEIGHT} viewBox={WORDMARK_VIEW_BOX}>
+        <path fill={light ? WORDMARK_INK : 'currentColor'} fillRule="evenodd" d={WORDMARK_PATH} />
+      </svg>
     </svg>
   );
 }

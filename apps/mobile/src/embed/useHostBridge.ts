@@ -8,6 +8,8 @@ export function useHostBridge(send: (message: HostToWeb) => void, options: {
   sendTokenOnReady: boolean;
   onMessage: (message: WebToHost) => void;
   onAuthError?: () => void;
+  /** M4: the native prompt for the fresh check (panels only); see createHostBridgeCore. */
+  stepUp?: (method: 'totp' | 'password') => Promise<boolean>;
 }) {
   const [ready, setReady] = useState(false);
   const callbacks = useRef({ send, options });
@@ -23,6 +25,8 @@ export function useHostBridge(send: (message: HostToWeb) => void, options: {
       onMessage: (message) => callbacks.current.options.onMessage(message),
       onAuthError: () => callbacks.current.options.onAuthError?.(),
       sendTokenOnReady: options.sendTokenOnReady,
+      // Read at call time: a host without a prompt (the editor) answers `ok: false`.
+      stepUp: (method) => callbacks.current.options.stepUp?.(method) ?? Promise.resolve(false),
     });
     core.current = instance;
     return () => { instance.reset(); core.current = null; };

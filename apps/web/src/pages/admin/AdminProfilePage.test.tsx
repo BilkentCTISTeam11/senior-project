@@ -16,6 +16,8 @@ import { AdminProfilePage } from './AdminProfilePage';
 const mocks = vi.hoisted(() => ({ api: vi.fn(), embedded: false, accountLocale: 'tr', areas: ['content', 'audit'] }));
 vi.mock('../../api/client', async (original) => ({ ...(await original<typeof ApiClient>()), api: mocks.api }));
 vi.mock('../../embed/host', () => ({ isEmbedded: () => mocks.embedded }));
+// M3: the session list has its own test (auth/SessionsList.test.tsx) and its own request.
+vi.mock('../../auth/SessionsList', () => ({ SessionsList: () => null }));
 vi.mock('../../admin/access.api', () => ({
   useAdminMe: () => ({ data: { id: 'a1', name: 'Ada Admin', role: 'CONTENT_EDITOR', areas: mocks.areas, readOnly: false } }),
 }));

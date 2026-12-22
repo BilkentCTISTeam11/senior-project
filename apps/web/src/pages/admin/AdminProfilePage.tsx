@@ -8,6 +8,7 @@ import { SubNav } from '../../admin/components/SubNav';
 import { settingsNav } from '../../admin/nav';
 import { adminLinkButton } from '../../admin/styles';
 import { useMe, useUpdateMe } from '../../auth/auth.api';
+import { SessionsList } from '../../auth/SessionsList';
 import { isEmbedded } from '../../embed/host';
 import { cn } from '../../lib/cn';
 
@@ -99,6 +100,14 @@ export function AdminProfilePage() {
             {t('settings.changePassword')}
           </Link>
         </AdminCard>
+
+        <SessionsList
+          frame={(title, hint, body) => (
+            <AdminCard title={title} subtitle={hint}>
+              {body}
+            </AdminCard>
+          )}
+        />
       </div>
     </AdminPage>
   );

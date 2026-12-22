@@ -246,6 +246,7 @@ it.each([false, true])(
 
 it('moving through structures is allowed and placed-item CAPTURED_OVERLAP follows the moved scan', () => {
   const product: EditorProduct = {
+    displayOnly: false,
     id: 'p',
     slug: 'p',
     name: 'P',

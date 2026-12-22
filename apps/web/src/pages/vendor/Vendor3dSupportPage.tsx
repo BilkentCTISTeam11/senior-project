@@ -16,6 +16,7 @@ import {
 } from '../../vendor/model.api';
 import { useVendorProducts, useVendorAssets } from '../../vendor/products.api';
 import { toErrorText } from '../../lib/errorText';
+import { PhotoModelLink } from './photoModel/PhotoModelLink';
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
@@ -226,6 +227,8 @@ export function Vendor3dSupportPage() {
                 </Link>
               </p>
             )}
+            {/* OC-10a part 11: building the model from the vendor's own photos, only where the server opens it for this vendor. */}
+            {product && <PhotoModelLink key={product.id} productId={product.id} />}
             <div>
               <p className="mb-1 text-sm font-medium text-ink-700">
                 {t('vendor3d.form.photos', {

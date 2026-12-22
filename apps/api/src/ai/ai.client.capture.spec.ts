@@ -4,11 +4,15 @@ import { z } from 'zod';
 import type { AppConfigService } from '../config/app-config.service';
 import { AiClient, captureRequestSize } from './ai.client';
 import type { AiError } from './ai.errors';
-import { AI_CAPTURE_FEATURES, type AiFeature, type AiImageBlock, type AiInputMessage, type AiRequest } from './ai.types';
+import { AI_CAPTURE_FEATURES, isCaptureBuildFeature, type AiFeature, type AiImageBlock, type AiInputMessage, type AiRequest } from './ai.types';
 import { MemoryBudgetStore } from './ai-budget-memory-store';
 import { AiBudgetReservations } from './ai-budget-reservations';
 import type { AiLease, AiLeaseService } from './ai-lease.service';
 import type { AiUsageService } from './ai-usage.service';
+import {
+  AGENT_CLASSIFIER_MAX_PHOTOS, AGENT_CLASSIFIER_MAX_TOKENS, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM, classifierAnswerOf, classifierMessage, classifierTimeoutMs,
+  type AgentClassifierAnswer,
+} from '../photo-model/agent-tier';
 
 /**
  * OC-04 04b: images, plain-JSON answers, effort `high`, streaming, the `timeoutMs` rule and the failure accounting of streamed
@@ -56,13 +60,17 @@ const answer = (over: Record<string, unknown> = {}) => ({ stop_reason: 'end_turn
   usage: { input_tokens: 10, output_tokens: 3, cache_read_input_tokens: 20, cache_creation_input_tokens: 30 }, ...over });
 
 /** A plain-JSON `capture-build` call (no schema) with two photos. */
-const build = (over: Partial<AiRequest<{ value: number }>> = {}): AiRequest<{ value: number }> => ({
+// OC-10a part 5 review 6: a build feature must run under the `build` lease scope; the helper adds it unless a test sets one.
+const build = (over: Partial<AiRequest<{ value: number }>> = {}): AiRequest<{ value: number }> => withBuildScope({
   feature: 'capture-build', vendorId: V1, operationId: 'op-1', systemPrefix: 'Stable instructions',
   messages: [{ role: 'user', content: [text('Photo 0'), jpeg(), text('Photo 1'), png({ cache: true }), text('Task')] }],
   effort: 'high', maxTokens: 24_000, timeoutMs: 100_000,
   parse: (value) => z.object({ value: z.number() }).strict().parse(value),
   ...over,
-});
+}, over);
+function withBuildScope<R extends AiRequest<{ value: number }>>(request: R, over: object): R {
+  return !('leaseScope' in over) && isCaptureBuildFeature(request.feature) ? { ...request, leaseScope: 'build' } : request;
+}
 const existing = (feature: AiFeature, over: Partial<AiRequest<{ value: number }>> = {}): AiRequest<{ value: number }> => ({
   feature, operationId: 'op-1', systemPrefix: 'Stable instructions', schema: SCHEMA,
   messages: [{ role: 'user', content: [text('Private input')] }], effort: 'low', maxTokens: 100,
@@ -92,8 +100,8 @@ describe('AiClient OC-04 04b: capture transport', () => {
     mock.create.mockResolvedValue(answer());
     mock.final.mockResolvedValue(answer({ content: [{ type: 'text', text: '```json\n{"value":1}\n```' }] }));
     ai = { key: KEY, model: 'claude-haiku-5-5', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 200_000_000n, leaseTtlSeconds: 120 };
-    const aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5',
-      monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n };
+    const aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-6', judgeModel: 'claude-opus-5-6',
+      monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n, buildMonthlyBudgetMicroUsd: 180_000_000n };
     record = vi.fn().mockResolvedValue('call1');
     lease = { subject: `vendor:${V1}`, renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) };
     acquire = vi.fn().mockResolvedValue(lease);
@@ -140,11 +148,11 @@ describe('AiClient OC-04 04b: capture transport', () => {
         { type: 'image', source: { type: 'base64', media_type: 'image/png', data: png().data }, cache_control: { type: 'ephemeral' } },
         { type: 'text', text: 'Task' },
       ] }];
-      expect(body).toEqual({ model: 'claude-opus-5-5', max_tokens: 24_000, messages: expected,
+      expect(body).toEqual({ model: 'claude-opus-5-6', max_tokens: 24_000, messages: expected,
         system: [{ type: 'text', text: 'Stable instructions', cache_control: { type: 'ephemeral' } }], output_config: { effort: 'high' } });
       expect(JSON.stringify(body.messages[0].content[1])).toBe(JSON.stringify(expected[0]!.content[1])); // no `cache_control` key at all
       for (const key of ['thinking', 'stream', 'temperature', 'tools']) expect(body).not.toHaveProperty(key);
-      expect(mock.count.mock.calls[0]![0]).toEqual({ model: 'claude-opus-5-5', system: body.system, messages: expected, output_config: { effort: 'high' } });
+      expect(mock.count.mock.calls[0]![0]).toEqual({ model: 'claude-opus-5-6', system: body.system, messages: expected, output_config: { effort: 'high' } });
     });
     it.each([
       ['a JPEG declared as PNG', png({ data: b64(JPEG_HEAD) })],
@@ -283,6 +291,15 @@ describe('AiClient OC-04 04b: capture transport', () => {
       await expect(client.generate(build({ schema: SCHEMA }))).rejects.toMatchObject({ code: 'AI_INVALID_OUTPUT', issues: ['$:json_syntax'] });
       expect(mock.stream.mock.calls[0]![0].output_config).toEqual({ format: { type: 'json_schema', schema: SCHEMA }, effort: 'high' });
     });
+    it('OC-31: a structured answer is read from its last text block (an earlier one can hold unfinished JSON); without a schema two are refused; schema_enforcement_failed is an unusable answer, booked', async () => {
+      mock.final.mockResolvedValue(answer({ content: [{ type: 'text', text: '{"val' }, { type: 'thinking', thinking: '', signature: 's' }, { type: 'text', text: '{"value":1}' }] }));
+      await expect(client.generate(build({ schema: SCHEMA }))).resolves.toMatchObject({ data: { value: 1 } });
+      await expect(client.generate(build())).rejects.toMatchObject({ code: 'AI_INVALID_OUTPUT', issues: ['$:content_shape'] });
+      record.mockClear();
+      mock.final.mockResolvedValue(answer({ stop_reason: 'schema_enforcement_failed', content: [{ type: 'text', text: '{"value":1}' }] }));
+      await expect(client.generate(build({ schema: SCHEMA }))).rejects.toMatchObject({ code: 'AI_INVALID_OUTPUT', issues: ['$:stop_reason'] });
+      expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'invalid_output', stopReason: 'schema_enforcement_failed' });
+    });
     it('refuses a missing schema for capture-precheck, capture-judge and every existing feature', async () => {
       for (const feature of ['capture-precheck', 'capture-judge'] as const) {
         await expect(client.generate(build({ feature, effort: 'medium', maxTokens: 100 }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
@@ -310,21 +327,28 @@ describe('AiClient OC-04 04b: capture transport', () => {
       expect(mock.stream).toHaveBeenCalledTimes(2); expect(mock.create).not.toHaveBeenCalled();
     });
     it('requires timeoutMs for capture, at most the lease TTL minus 5 s, before any lease or SDK call', async () => {
-      for (const timeoutMs of [undefined, 115_001, Number.POSITIVE_INFINITY, Number.NaN]) {
-        for (const feature of AI_CAPTURE_FEATURES) {
+      // OC-10a part 5: the TTL is the global one (120 s here) for the pre-check and the judge, and the build scope's 400 s for
+      // the build features, whatever the global one is.
+      for (const feature of AI_CAPTURE_FEATURES) {
+        const over = isCaptureBuildFeature(feature) ? 395_001 : 115_001;
+        for (const timeoutMs of [undefined, over, Number.POSITIVE_INFINITY, Number.NaN]) {
           await expect(client.generate(build({ feature, schema: SCHEMA, effort: 'low', maxTokens: 100, timeoutMs }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
         }
       }
       nothingSent();
-      await expect(client.generate(build({ timeoutMs: 115_000 }))).resolves.toMatchObject({ data: { value: 1 } });
+      const judge = { feature: 'capture-judge', schema: SCHEMA, effort: 'low', maxTokens: 100 } as const;
+      mock.final.mockResolvedValue(answer()); // a bare object: a call with a schema is read strictly
+      await expect(client.generate(build({ ...judge, timeoutMs: 115_000 }))).resolves.toMatchObject({ data: { value: 1 } });
+      await expect(client.generate(build({ timeoutMs: 395_000 }))).resolves.toMatchObject({ data: { value: 1 } });
       ai.leaseTtlSeconds = 900;
-      await expect(client.generate(build({ timeoutMs: 895_000 }))).resolves.toMatchObject({ data: { value: 1 } });
-      await expect(client.generate(build({ timeoutMs: 895_001 }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+      await expect(client.generate(build({ ...judge, timeoutMs: 895_000 }))).resolves.toMatchObject({ data: { value: 1 } });
+      await expect(client.generate(build({ ...judge, timeoutMs: 895_001 }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+      await expect(client.generate(build({ timeoutMs: 395_001 }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
       // The existing features keep their optional timeoutMs, unbounded by the lease.
       await expect(client.generate(existing('brief', { timeoutMs: 200_000 }))).resolves.toMatchObject({ data: { value: 1 } });
     });
     it('uses a caller-owned vendor lease: renewed once, never released, no own lease taken; another subject is refused', async () => {
-      const own: AiLease = { subject: `vendor:${V1}`, renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) };
+      const own: AiLease = { subject: `vendor:${V1}:build`, renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) };
       await expect(client.generate(build({ lease: own }))).resolves.toMatchObject({ data: { value: 1 } });
       expect(own.renew).toHaveBeenCalledOnce(); expect(own.release).not.toHaveBeenCalled(); expect(acquire).not.toHaveBeenCalled();
       await expect(client.generate(build({ lease: { ...own, subject: 'vendor:someone-else' } }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
@@ -336,7 +360,7 @@ describe('AiClient OC-04 04b: capture transport', () => {
     it('records the usage of the final message', async () => {
       mock.final.mockResolvedValue(answer({ usage: { input_tokens: 11, output_tokens: 7_000, cache_read_input_tokens: 2_000, cache_creation_input_tokens: 300 } }));
       await client.generate(build());
-      expect(record.mock.calls[0]![0]).toMatchObject({ feature: 'capture-build', model: 'claude-opus-5-5', vendorId: V1, outcome: 'success', stopReason: 'end_turn',
+      expect(record.mock.calls[0]![0]).toMatchObject({ feature: 'capture-build', model: 'claude-opus-5-6', vendorId: V1, outcome: 'success', stopReason: 'end_turn',
         usage: { inputTokens: 11, outputTokens: 7_000, cacheReadTokens: 2_000, cacheWriteTokens: 300 } });
       expect(record.mock.calls[0]![0]).not.toHaveProperty('estimatedCostMicroUsd');
       expect(reserves()).toBe(0n);
@@ -465,6 +489,38 @@ describe('AiClient OC-04 04b: capture transport', () => {
           expect(reserves()).toBe(0n);
         } finally { process.off('unhandledRejection', unhandled); }
       });
+    });
+  });
+
+  describe('OC-17 part A3: the DETAILED round\'s classifier', () => {
+    it('its exact request (12 photos, the closed schema, effort low, 2 048 tokens, 60 s, no lease scope) is accepted on Haiku and booked as one capture-precheck row of the run\'s operation', async () => {
+      const operationId = 'pm-0192f3a4-5b6c-7d8e-9f01-23456789abcd';
+      const photos = Array.from({ length: AGENT_CLASSIFIER_MAX_PHOTOS }, (_v, index) => ({ index, jpegOrPng: Buffer.from(b64(JPEG_HEAD), 'base64') }));
+      // Earlier tests leave implementations behind (a throwing stream, a late count): start from clean mocks.
+      for (const fn of [mock.final, mock.count, mock.stream, mock.create]) fn.mockReset();
+      mock.count.mockResolvedValue({ input_tokens: 100 });
+      mock.final.mockResolvedValue(answer({ content: [{ type: 'text', text: '{"tier":"COMPLEX","features":["upholstery","curved_profile"],"reason":"an armchair"}' }] }));
+      // The loop takes the plain vendor lease first (nothing is counted while it is busy) and passes it to the call.
+      const held = await client.acquireVendorLease(V1);
+      const result = await client.generate({
+        feature: 'capture-precheck', vendorId: V1, operationId, lease: held, systemPrefix: AGENT_CLASSIFIER_SYSTEM, schema: AGENT_CLASSIFIER_SCHEMA as Record<string, unknown>,
+        messages: [classifierMessage(photos, { name: 'Berjer "x"', category: 'Koltuk', width: 0.8, depth: 0.85, height: 0.95 })],
+        effort: 'low', maxTokens: AGENT_CLASSIFIER_MAX_TOKENS, timeoutMs: classifierTimeoutMs(ai.leaseTtlSeconds),
+        parse: (json) => classifierAnswerOf(json) ?? (undefined as unknown as AgentClassifierAnswer),
+      });
+      expect(result.data).toEqual({ tier: 'COMPLEX', features: ['upholstery', 'curved_profile'], reason: 'an armchair' });
+      const body = mock.stream.mock.calls[0]![0];
+      expect(body).toMatchObject({ model: 'claude-haiku-5-5', max_tokens: 2048, output_config: { format: { type: 'json_schema', schema: AGENT_CLASSIFIER_SCHEMA }, effort: 'low' } });
+      expect(body.messages[0].content.filter((block: { type: string }) => block.type === 'image')).toHaveLength(12);
+      // The plain vendor lease (no scope: the global TTL), taken once (the call used the caller's), and one ledger row under
+      // the run's operation id.
+      expect(acquire).toHaveBeenCalledOnce();
+      expect(acquire).toHaveBeenCalledWith(`vendor:${V1}`);
+      expect(lease.renew).toHaveBeenCalled();
+      await expect(client.acquireVendorLease('not-a-vendor')).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+      expect(record).toHaveBeenCalledOnce();
+      expect(record.mock.calls[0]![0]).toMatchObject({ feature: 'capture-precheck', model: 'claude-haiku-5-5', vendorId: V1, operationId, outcome: 'success' });
+      expect(record.mock.calls[0]![0]).not.toHaveProperty('estimatedCostMicroUsd');
     });
   });
 });

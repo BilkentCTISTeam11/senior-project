@@ -1,0 +1,129 @@
+{
+  "id": "homeowner",
+  "durationSec": 62,
+  "voiceover": "vsl/homeowner.tr.mp3",
+  "scenes": [
+    {
+      "id": "s1",
+      "start": 0,
+      "end": 6,
+      "visual": {
+        "kind": "placeholder",
+        "label": "Yaşam tarzı: boş odayı ölçen kişi",
+        "move": "push-in"
+      },
+      "caption": "Bu kanepe salonuna sığar mı? Akşam ışığında nasıl görünür?",
+      "vo": "Bu kanepe salonuna sığar mı? Akşam ışığında nasıl görünür?"
+    },
+    {
+      "id": "s2",
+      "start": 6,
+      "end": 14,
+      "visual": {
+        "kind": "placeholder",
+        "label": "Yaşam tarzı: mağaza koridorları; kapıda sıkışan kanepe",
+        "move": "pan-right"
+      },
+      "caption": "Mağaza mağaza geziyorsun. Ölçüyü tahmin ediyorsun. Sonra eve yanlış ürün geliyor.",
+      "vo": "Mağaza mağaza geziyorsun. Ölçüyü tahmin ediyorsun. Sonra eve yanlış ürün geliyor."
+    },
+    {
+      "id": "s3",
+      "start": 14,
+      "end": 17,
+      "visual": { "kind": "title", "ref": "wordmark" },
+      "caption": "Renoda'yla tahmin bitti.",
+      "vo": "Renoda'yla tahmin bitti."
+    },
+    {
+      "id": "s4",
+      "start": 17,
+      "end": 27,
+      "visual": {
+        "kind": "screen",
+        "ref": "homeowner-scan",
+        "shot": "H3",
+        "label": "Ekran kaydı: tarama → kat planı",
+        "move": "push-in"
+      },
+      "caption": "Telefonunla odanı tara. Kat planın ve 3D modelin hazır.",
+      "vo": "Telefonunla odanı tara. Kat planın ve 3D modelin hazır."
+    },
+    {
+      "id": "s5",
+      "start": 27,
+      "end": 37,
+      "visual": {
+        "kind": "screen",
+        "ref": "homeowner-place",
+        "shot": "H4",
+        "label": "Ekran kaydı: kanepe sürükleme, ölçü etiketi, uyarı",
+        "move": "pan-right"
+      },
+      "caption": "Farklı satıcıların ürünlerini gerçek ölçüsüyle yerleştir. Sığmazsa söyleriz.",
+      "vo": "Farklı satıcıların ürünlerini gerçek ölçüsüyle yerleştir. Sığmazsa söyleriz."
+    },
+    {
+      "id": "s6",
+      "start": 37,
+      "end": 41,
+      "visual": {
+        "kind": "screen",
+        "ref": "homeowner-assistant",
+        "label": "Ekran kaydı: yapay zekâ asistanı odayı kuruyor"
+      },
+      "caption": "Ne istediğini anlat, yapay zekâ odanı kursun.",
+      "vo": "Ne istediğini anlat, yapay zekâ odanı kursun."
+    },
+    {
+      "id": "s7",
+      "start": 41,
+      "end": 44,
+      "visual": {
+        "kind": "screen",
+        "ref": "homeowner-walkthrough",
+        "label": "Ekran kaydı: odanın içinde gezinti",
+        "move": "push-in"
+      },
+      "caption": "Sonra içinde gez; gündüz ve gece gör.",
+      "vo": "Sonra içinde gez; gündüz ve gece gör."
+    },
+    {
+      "id": "s8",
+      "start": 44,
+      "end": 46.5,
+      "visual": { "kind": "shot", "ref": "H1", "move": "push-in" },
+      "caption": "Sonra içinde gez; gündüz ve gece gör.",
+      "vo": ""
+    },
+    {
+      "id": "s9",
+      "start": 46.5,
+      "end": 49,
+      "visual": { "kind": "shot", "ref": "H2", "move": "pull-out" },
+      "caption": "Sonra içinde gez; gündüz ve gece gör.",
+      "vo": ""
+    },
+    {
+      "id": "s10",
+      "start": 49,
+      "end": 55,
+      "visual": {
+        "kind": "screen",
+        "ref": "homeowner-message",
+        "label": "Ekran kaydı: tasarım ekli satıcı mesajı",
+        "move": "push-in"
+      },
+      "caption": "Beğendiğin ürün için satıcıya tasarımınla birlikte yaz.",
+      "vo": "Beğendiğin ürün için satıcıya tasarımınla birlikte yaz."
+    },
+    {
+      "id": "s11",
+      "start": 55,
+      "end": 62,
+      "visual": { "kind": "title", "ref": "end" },
+      "caption": "Renoda. Almadan önce, evinde gör.",
+      "vo": "Renoda. Almadan önce, evinde gör."
+    }
+  ]
+}

@@ -2,7 +2,8 @@ import { lazy, Suspense, type CSSProperties, useEffect, useRef, useState } from 
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { Sparkles, ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
+import { MascotAvatar } from './Mascot';
 import { useMobileActionBarOffset, useScrollCollapse } from './launcherLayout';
 import { AiPanelHero, aiPanelIconButton, aiPanelIconDisc } from './AiPanelHero';
 import type { AssistantPanel } from './Assistant';
@@ -65,9 +66,9 @@ function Launcher() {
           }
         }}
         onBlur={() => setFocused(false)}
-        className="ai-launcher fixed cursor-pointer bottom-[var(--launcher-bottom,6rem)] right-4 z-30 inline-flex h-12 items-center rounded-full pl-4 pr-5 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 max-md:size-12 max-md:justify-center max-md:px-0 md:bottom-6 md:right-6"
+        className="ai-launcher fixed cursor-pointer bottom-[var(--launcher-bottom,6rem)] right-4 z-30 inline-flex h-12 items-center rounded-full pl-1.5 pr-5 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 max-md:size-12 max-md:justify-center max-md:px-0 md:bottom-6 md:right-6"
       >
-        <Sparkles aria-hidden className="size-[18px] max-md:size-5" />
+        <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/90"><MascotAvatar size={32} /></span>
         <span className="ai-launcher-label max-md:sr-only">{t('assistant.title')}</span>
       </button>
       {open && (

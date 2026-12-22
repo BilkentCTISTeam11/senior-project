@@ -12,8 +12,9 @@ const devPort =
 
 export default defineConfig({
   testDir: './e2e',
-  // TOUCH-01 runs only through playwright.touch.config.ts (own mocked dev server, touch projects).
-  testIgnore: 'touch-zoom.spec.ts',
+  // TOUCH-01, S1-01, S1-02, S1-03, S1-04 and R35 run only through their own configs (playwright.touch.config.ts, playwright.saved-cameras.config.ts,
+  // playwright.presentation.config.ts, playwright.display-lighting.config.ts, playwright.render.config.ts, playwright.r35.config.ts).
+  testIgnore: ['touch-zoom.spec.ts', 'saved-cameras.spec.ts', 'presentation-mode.spec.ts', 'display-lighting.spec.ts', 'render-view.spec.ts', 'ai-review-r35.spec.ts'],
   timeout: 30_000,
   fullyParallel: false,
   retries: process.env.CI ? 1 : 0,
@@ -28,6 +29,8 @@ export default defineConfig({
     // Chromium-based phone emulation (390px class); WebKit is not installed on the dev box.
     { name: 'mobile', use: { ...devices['Pixel 7'] } },
     { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
+    // CV3-09r-9: the phone gate's emulated iPhone (viewport, DPR 3, touch, UA) on Chromium; the storage perf / shelf-hosting, wall-treatments and light-lines specs run here.
+    { name: 'iphone', use: { ...devices['iPhone 15'], browserName: 'chromium' }, testMatch: /(storage-(perf|shelf-hosting)|wall-treatments|light-lines)\.spec\.ts/ },
   ],
   webServer: process.env.E2E_BASE_URL
     ? undefined

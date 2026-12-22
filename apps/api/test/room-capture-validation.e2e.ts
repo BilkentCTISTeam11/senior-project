@@ -9,7 +9,7 @@ import { Queue } from 'bullmq';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, registerUser, type TestApp, assignPlan } from './helpers/app';
 import { perfBudget } from '../src/testing/perfBudget';
 let t: TestApp;
 let token: string;
@@ -42,12 +42,7 @@ beforeAll(async () => {
   token = (await registerUser(t)).accessToken;
   other = (await registerUser(t)).accessToken;
   queue = t.app.get(getQueueToken(ROOM_CAPTURE_QUEUE));
-  await t
-    .http()
-    .post('/api/v1/users/me/plan')
-    .set(bearer(token))
-    .send({ planCode: 'user_premium_monthly' })
-    .expect(201);
+  await assignPlan(t, token, 'user_plus_monthly');
 });
 afterAll(async () => {
   await queue?.resume();

@@ -53,6 +53,7 @@ export function DimensionLine({
           color={COLOR}
           lineWidth={1.5}
           depthTest={false}
+          toneMapped={false}
           transparent
           renderOrder={30}
           raycast={() => null}

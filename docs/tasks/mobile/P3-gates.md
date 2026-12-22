@@ -229,7 +229,7 @@ Measured on the author's Mac (vitest, node; the page's own numbers on a device w
 | `units=50&levels=8&vertices=32&stacked=1` (400 unit-levels, stress) | 26 | 47 840 | 400 | 593 ms | 170.4 kB | 2.8 ms |
 
 **Finding B1 (building view, for the owner).** The 400 unit-level stress profile builds in about 575 ms on a laptop (warm and cold alike), four times the R3.7 limit. R3.7 gates
-50 x 8 (5-7 units per level), where the build is 40-60 ms; the stress profile has only a tripwire (1.5 s x scale) so a regression shows, not the 150 ms limit.
+50 x 8 (5-7 units per level), where the build is 40-60 ms; the stress profile has only a tripwire (25x the 50 x 8 build at 32 vertices, timed in the same test, so it holds on any machine) so a regression shows, not the 150 ms limit.
 On a phone the stress profile will probably build in more than a second. Nothing is gated on it; if real buildings reach that size, the massing needs a worker or a
 cache of the outline unions. The 64-vertex stacked profile (not one of the three below; reachable only with `vertices=64` on the page) takes about 1.07 s and
 its JSON is 324 kB: it exceeds the 250 kB gate, but the endpoint and the view cap at 32 vertices (`MASSING_MAX_VERTICES`), so the real API never sends it.

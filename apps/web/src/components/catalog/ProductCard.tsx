@@ -13,6 +13,7 @@ import { type FamilySwatch, familyPickerHidden, isPickerMember, trAblativeSuffix
 import { labelOf } from '../../configurator/labelOf';
 import { cn } from '../../lib/cn';
 import { FavoriteIconButton } from './FavoriteButton';
+import { DisplayOnlyBadge } from './DisplayOnlyBadge';
 import { IndicativeBadge } from './IndicativeBadge';
 
 /** Visible swatch size (px) is 24; the touch/click target around it is 44 (`size-11`). */
@@ -296,7 +297,7 @@ export function ProductCardView({
                 })
               : formatPrice(product.price, product.currency)}
             {!series && priceUnitSuffix(product.priceUnit)}
-            {product.priceIndicative && <IndicativeBadge />}
+            {product.displayOnly ? <DisplayOnlyBadge /> : product.priceIndicative && <IndicativeBadge />}
           </p>
         </div>
       </Link>

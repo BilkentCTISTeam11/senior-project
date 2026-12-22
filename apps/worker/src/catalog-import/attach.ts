@@ -41,6 +41,7 @@ import { assertNotHalted } from './attach-latch.js';
 import { attachScope, attachSnapshot, requireAttachVendorFreePlan } from './attach-snapshot.js';
 import { assertImportableCategory } from './reserved-categories.js';
 import type { ImportTarget } from './profile.js';
+import { flagTestListing } from './test-listing.js';
 
 /** The plan input without the snapshot (the snapshot is read per run and per chunk). */
 export type AttachPlanBase = Omit<AttachPlanInput, 'snapshot'>;
@@ -424,6 +425,7 @@ async function insertSibling(
     is_bundle: false,
     updated_at: SQL_NOW,
   });
+  await flagTestListing(client, m.productId, d.name);
   const bounds = src.primary.bounds;
   await insert(client, 'assets_3d', {
     id: m.assetId,

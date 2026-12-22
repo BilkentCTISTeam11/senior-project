@@ -1,0 +1,97 @@
+{
+  "id": "vendor",
+  "durationSec": 42,
+  "voiceover": "vsl/vendor.tr.mp3",
+  "scenes": [
+    {
+      "id": "s1",
+      "start": 0,
+      "end": 3,
+      "visual": {
+        "kind": "screen",
+        "ref": "vendor-catalog",
+        "shot": "V1",
+        "label": "Ekran kaydı: katalogda koltuk, 3B görünüm",
+        "move": "push-in"
+      },
+      "caption": "Müşteriniz ürününüzü mağazada görüyor.",
+      "vo": "Müşteriniz ürününüzü mağazada görüyor."
+    },
+    {
+      "id": "s2",
+      "start": 3,
+      "end": 7,
+      "visual": { "kind": "shot", "ref": "V2", "move": "pull-out" },
+      "caption": "Peki evine sığar mı, salonunda nasıl durur?",
+      "vo": "Peki evine sığar mı, salonunda nasıl durur?"
+    },
+    {
+      "id": "s3",
+      "start": 7,
+      "end": 12,
+      "visual": {
+        "kind": "screen",
+        "ref": "vendor-add-product",
+        "shot": "V3",
+        "label": "Ekran kaydı: satıcı paneli, ürün ekleme",
+        "move": "pan-right"
+      },
+      "caption": "Renoda'da ürününüzü panele eklersiniz.",
+      "vo": "Renoda'da ürününüzü panele eklersiniz."
+    },
+    {
+      "id": "s4",
+      "start": 12,
+      "end": 18,
+      "visual": { "kind": "shot", "ref": "V4", "move": "push-in" },
+      "caption": "Ürününüzün 3B modelini Renoda hazırlar.",
+      "vo": "Ürününüzün 3B modelini Renoda hazırlar."
+    },
+    {
+      "id": "s5",
+      "start": 18,
+      "end": 24,
+      "visual": {
+        "kind": "placeholder",
+        "label": "Ekran kaydı: ölçüyle oda çizme",
+        "move": "push-in"
+      },
+      "caption": "Müşteriniz odasını ölçüleriyle çizer.",
+      "vo": "Müşteriniz odasını ölçüleriyle çizer."
+    },
+    {
+      "id": "s6",
+      "start": 24,
+      "end": 31,
+      "visual": {
+        "kind": "screen",
+        "ref": "vendor-place",
+        "shot": "V5",
+        "label": "Ekran kaydı: koltuğu salona yerleştirme",
+        "move": "push-in"
+      },
+      "caption": "Ürününüzü odasına yerleştirir, sığmazsa uyarıyı görür.",
+      "vo": "Ürününüzü odasına yerleştirir, sığmazsa uyarıyı görür."
+    },
+    {
+      "id": "s7",
+      "start": 31,
+      "end": 37,
+      "visual": {
+        "kind": "placeholder",
+        "label": "Ekran kaydı: Plan görünümü ve odada gezinti",
+        "move": "pan-left"
+      },
+      "caption": "Plan görünümünde üstten bakar, bilgisayardan odanın içinde gezer.",
+      "vo": "Plan görünümünde üstten bakar, bilgisayardan odanın içinde gezer."
+    },
+    {
+      "id": "s8",
+      "start": 37,
+      "end": 42,
+      "visual": { "kind": "title", "ref": "end" },
+      "caption": "Kataloğunuzu konuşalım.",
+      "vo": "Kataloğunuzu konuşalım."
+    }
+  ]
+}

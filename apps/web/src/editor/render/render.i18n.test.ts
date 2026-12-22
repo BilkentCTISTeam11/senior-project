@@ -33,7 +33,7 @@ describe('render locale parity', () => {
   it('has a text for every capability reason, camera refusal and failure code', () => {
     const keys = new Set(Object.keys(a));
     for (const reason of RENDER_CAPABILITY_REASONS) expect(keys.has(`reasons.${reason}`), reason).toBe(true);
-    for (const refusal of [...RENDER_REFUSALS, 'NO_SOURCE', 'NO_ROOM']) expect(keys.has(`refusals.${refusal}`), refusal).toBe(true);
+    for (const refusal of [...RENDER_REFUSALS, 'NO_SOURCE', 'NO_ROOM', 'TOO_LARGE', 'CAMERA_NOT_READY']) expect(keys.has(`refusals.${refusal}`), refusal).toBe(true);
     for (const failure of ['DEVICE_LOST', 'GPU_ERROR', 'LOAD_FAILED', 'BUILD_FAILED', 'READBACK_FAILED', 'PREPARE_FAILED']) expect(keys.has(`failures.${failure}`), failure).toBe(true);
     for (const phase of ['preparing', 'building', 'accumulating', 'denoising', 'done', 'cancelled', 'failed']) expect(keys.has(`phase.${phase}`), phase).toBe(true);
   });

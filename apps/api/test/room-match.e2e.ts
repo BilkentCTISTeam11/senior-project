@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { tinyJpeg } from '../src/capture/object-crops.fixtures';
 import { RoomMatchEnqueuer, RUN_KEEP_PER_ROOM } from '../src/capture/room-match/room-match-enqueuer';
 import { sweepDeletedRoomMatchData } from '../src/capture/room-match/surface-purge';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, registerUser, type TestApp, assignPlan } from './helpers/app';
 import { grantConsents } from './helpers/consents';
 
 // The flag is read when the app module is imported, so it is set before any import (the off case is test/room-match-off.e2e.ts).
@@ -33,7 +33,7 @@ const capture = {
 async function account(t: TestApp, opts: { flagged?: boolean } = {}) {
   const u = await registerUser(t);
   const row = await t.prisma.user.update({ where: { email: u.email }, data: opts.flagged === false ? {} : { features: ['ROOM_DETECTOR'] } });
-  await t.http().post('/api/v1/users/me/plan').set(bearer(u.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+  await assignPlan(t, u.accessToken, 'user_plus_monthly');
   if (opts.flagged !== false) await grantConsents(t, u.accessToken);
   return { token: u.accessToken, id: row.id };
 }

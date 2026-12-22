@@ -21,6 +21,7 @@ import { VendorScoped } from '../tenancy/tenant.guard';
 import { MessagingService } from './messaging.service';
 import {
   InquiryUnreadResponse,
+  InquiryBlockResponse,
   InquiryReportResponse,
   MessageResponse,
   ThreadDetailResponse,
@@ -118,6 +119,26 @@ export class InquiriesController {
   @ApiOperation({ summary: '"Raporla": report the conversation or one message to the Renoda team (FR-MSG-06, both parties)' })
   report(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReportThreadDto) {
     return this.messaging.report(user, id, dto);
+  }
+
+  @Post(':id/block')
+  @HttpCode(200)
+  @Roles(Role.END_USER)
+  @ApiOkResponse({ type: InquiryBlockResponse })
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiOperation({ summary: '"Engelle": the customer blocks the store in this conversation; nobody can write until unblocked (TF-11, App Review 1.2)' })
+  block(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.messaging.setBlocked(user, id, true);
+  }
+
+  @Post(':id/unblock')
+  @HttpCode(200)
+  @Roles(Role.END_USER)
+  @ApiOkResponse({ type: InquiryBlockResponse })
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Undo "Engelle" (TF-11)' })
+  unblock(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.messaging.setBlocked(user, id, false);
   }
 
   @Post(':id/read')

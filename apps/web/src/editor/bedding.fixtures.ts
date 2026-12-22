@@ -11,6 +11,7 @@ export const WIDTHS = [90, 100, 120, 140, 160, 180] as const;
 export const BEDDING_LEAVES = ['yorgan-nevresim', 'yatak-ortusu', 'yastik', 'battaniye'];
 
 const base = (patch: Partial<EditorProduct>): EditorProduct => ({
+  displayOnly: false,
   id: 'p', slug: 'p', name: 'P', width: 1, depth: 1, height: 0.8, price: 100, currency: 'TRY', anchorType: 'FLOOR',
   allowedAnchors: ['FLOOR'], carriesItems: false, fixtureType: 'NONE', thumbnailUrl: null, available: true,
   vendor: { id: 'v', slug: 'v', companyName: 'V' }, variants: [], assetVersions: [],

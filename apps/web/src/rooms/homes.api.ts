@@ -90,6 +90,8 @@ export interface HomeDetail {
    * buildings; ABSENT = an older API (unknown: the walk gate treats it as no building, `isVillaHome`).
    */
   buildingUnit?: { buildingId: string; unitCount: number } | null;
+  /** B7: the client project this home is linked to, if any. ABSENT = an older API without the field. */
+  project?: { id: string; name: string } | null;
   levels: HomeLevelView[];
   spaces: HomeSpaceView[];
   connections: HomeConnectionView[];

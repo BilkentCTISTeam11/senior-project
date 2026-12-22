@@ -1,11 +1,11 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import type { CaptureCheck, CaptureReport, CaptureStatus, CostSummary, ValidationResult } from '@keyif/scene-engine';
 import { CapabilityClass, RoomSource } from '../../generated/prisma/client';
 import type { RoomView } from '../rooms.service';
 import { ModularPublicMappingResponse } from '../../modular-systems/modular-systems.responses';
 import { MODULAR_SYSTEM_KINDS } from '../../modular-systems/modular-systems.dto';
-import type { DesignDetail, DesignSaveResult, DesignView } from '../designs.service';
+import type { DesignDetail, DesignListItemView, DesignSaveResult, DesignView } from '../designs.service';
 
 export class CaptureCheckTargetResponse {
   @ApiProperty({ enum: ['room', 'wall', 'opening', 'object', 'structure', 'raisedArea', 'ceilingArea'] }) kind!: CaptureCheck['target']['kind'];
@@ -65,10 +65,14 @@ export class DesignResponse implements DesignView {
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }
 
+export class DesignListItemResponse extends OmitType(DesignResponse, ['scene'] as const) implements DesignListItemView {}
+
 export class ValidationResponse implements ValidationResult {
   @ApiProperty() ok!: boolean;
   @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } }) issues!: ValidationResult['issues'];
   @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } }) clearances!: ValidationResult['clearances'];
+  @ApiPropertyOptional({ type: 'object', additionalProperties: true, description: 'Present only when ITEM_OVERLAP output or pair checks were capped.' })
+  overlapSummary?: ValidationResult['overlapSummary'];
 }
 
 export class CostResponse implements CostSummary {
@@ -110,6 +114,8 @@ export class ErrorResponse {
 export class DesignFeaturesResponse {
   @ApiProperty({ description: 'CV3 custom furniture is enabled in this environment (CUSTOM_FURNITURE_ENABLED).' })
   customFurniture!: boolean;
+  @ApiProperty({ description: 'CV3-09 storage systems (wardrobe, bookcase; capability custom-furniture-v3) are enabled in this environment (CUSTOM_STORAGE_ENABLED).' })
+  customStorage!: boolean;
   @ApiProperty({ description: 'MOD modular furniture (compositions) is enabled in this environment (MODULAR_ENABLED).' })
   modular!: boolean;
   @ApiProperty({ description: 'CV2 stretchable products and host binding are enabled in this environment (ITEM_PARAMS_ENABLED).' })
@@ -130,6 +136,15 @@ export class DesignFeaturesResponse {
   designWallOpenings!: boolean;
   @ApiProperty({ description: 'LV-8k: a wall\'s typed thickness can be set (WALL_THICKNESS_ENABLED); off, a new or changed thickness is refused (422 FEATURE_DISABLED).' })
   wallThickness!: boolean;
+  @ApiProperty({ description: 'CV3-10: wall panels, niches and built-in LED (wall-treatments-v1) are enabled in this environment (WALL_TREATMENTS_ENABLED); writing them also needs designWalls.' })
+  wallTreatments!: boolean;
+  @ApiProperty({ description: 'S1-01: saving new or changed camera poses (saved-cameras-v1) is enabled in this environment (SAVED_CAMERAS_ENABLED); off, stored cameras can still be restored, kept and deleted.' })
+  savedCameras!: boolean;
+  @ApiProperty({ description: 'S7-02 (Işık-2): per-fixture light profile selection (light-profiles-v1) is enabled in this environment (LIGHT_PROFILES_ENABLED).' })
+  lightProfiles!: boolean;
+
+  @ApiProperty({ description: 'CV3-11: built-in light lines, stair lights and niche lighting extras (light-lines-v1) are enabled in this environment (LIGHT_LINES_ENABLED); niche lighting extras are also wall zone writes and need designWalls and wallTreatments; the server gates the other lines by this flag alone (the web adds the wall flags for wall-hosted ones).' })
+  lightLines!: boolean;
 }
 
 export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {

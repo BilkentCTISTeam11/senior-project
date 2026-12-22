@@ -60,8 +60,17 @@ MAX_LINES = 64
 LINE_CAP = 1024
 STDERR_TAIL = 4096
 INPUTS = ('model.glb', 'model.fbx', 'model.usdz')
+# The same closed list as RUNNER_OUTPUTS in apps/worker/src/blender-runner/runner-link.ts. The last four are the
+# photo model's diagonal views (OC-10a part 3b).
 OUTPUTS = ('model.glb', 'model.usdz', 'analysis.json', 'metrics.json',
-           'front.png', 'back.png', 'left.png', 'right.png', 'top.png', 'bottom.png')
+           'front.png', 'back.png', 'left.png', 'right.png', 'top.png', 'bottom.png',
+           'front_left.png', 'front_right.png', 'top_front.png', 'back_left.png')
+# The views only a photo-model render asks for (RUNNER_VIEW_OUTPUTS in runner-link.ts): a job that names one is a
+# 768 px job, and only in such a job may a PNG be as large as PNG_CAP (RUNNER_PNG_BYTES). In every other job a PNG is a
+# 256 px preview and keeps the cap it always had, PREVIEW_PNG_CAP (RUNNER_PREVIEW_PNG_BYTES).
+VIEW_OUTPUTS = ('front_left.png', 'front_right.png', 'top_front.png', 'back_left.png')
+PNG_CAP = 1536 * 1024
+PREVIEW_PNG_CAP = 1024 * 1024
 JOB_KEYS = frozenset(('input', 'outputs', 'args', 'timeoutSeconds', 'threads'))
 STATE_FILE = 'keyif-runner.state'
 STATES = (b'waiting', b'connected', b'busy')
@@ -80,11 +89,12 @@ PIPE_GRACE_SECONDS = 0.5
 FRAME_TIMEOUT_SECONDS = 300
 
 
-def output_cap(name: str) -> int:
+def output_cap(name: str, outputs=()) -> int:
+    """The cap of one output; `outputs` are all the outputs of its job (see VIEW_OUTPUTS)."""
     if name.endswith('.json'):
         return 2 * 1024 * 1024
     if name.endswith('.png'):
-        return 1024 * 1024
+        return PNG_CAP if any(o in VIEW_OUTPUTS for o in outputs) else PREVIEW_PNG_CAP
     return 60 * 1024 * 1024
 
 
@@ -681,7 +691,7 @@ class Runner:
         if not timed_out and rc == 0:
             total = 0
             for name in outputs:
-                data = read_output(os.path.join(job_dir, name), output_cap(name))
+                data = read_output(os.path.join(job_dir, name), output_cap(name, outputs))
                 if data is not None and total + len(data) > TOTAL_OUTPUT_CAP:
                     data = None
                 if data is not None:

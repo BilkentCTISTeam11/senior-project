@@ -16,9 +16,13 @@ export default tseslint.config(
       '**/coverage/**',
       'apps/api/src/generated/**',
       'infra/data/**',
+      // OC-12: git-ignored experiment and replay outputs (owner captures read by path; scratch scripts), never source.
+      'oc12-experiments-out/**',
       'seed/assets/**',
       'ml/**',
       'docs/tasks/catalog/CV2-20-scripts/**',
+      'apps/landing/.generated/**',
+      'apps/landing/out/**',
     ],
   },
   eslint.configs.recommended,
@@ -57,6 +61,18 @@ export default tseslint.config(
     rules: { '@typescript-eslint/no-explicit-any': 'off' },
   },
   {
+    // LP-01: the landing's dev-only Node scripts (export:animatic).
+    files: ['apps/landing/scripts/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        process: 'readonly',
+        console: 'readonly',
+        URL: 'readonly',
+        setTimeout: 'readonly',
+      },
+    },
+  },
+  {
     // OC-02: the Blender runner's integration driver, a standalone Node script run by infra/docker/blender-runner-it.sh.
     files: ['infra/docker/**/*.mjs'],
     languageOptions: {
@@ -68,6 +84,27 @@ export default tseslint.config(
         AbortController: 'readonly',
         setTimeout: 'readonly',
         clearTimeout: 'readonly',
+      },
+    },
+  },
+  {
+    // AI room design branch: standalone Node scripts (eval runners, prisma local migration, visual-eval tools),
+    // run directly by Node, not bundled for the browser: Node globals.
+    files: [
+      'apps/api/prisma/scripts/**/*.mjs',
+      'docs/tasks/ai-room-design/**/*.mjs',
+      'docs/tasks/live-eval/**/*.mjs',
+      'docs/tasks/s45-visual-eval/tools/**/*.{mjs,mts}',
+    ],
+    languageOptions: {
+      globals: {
+        process: 'readonly',
+        console: 'readonly',
+        Buffer: 'readonly',
+        URL: 'readonly',
+        fetch: 'readonly',
+        performance: 'readonly',
+        setTimeout: 'readonly',
       },
     },
   },

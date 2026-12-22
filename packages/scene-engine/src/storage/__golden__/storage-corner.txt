@@ -1,0 +1,102 @@
+## doors flat
+side-a SIDE carcass x 23000x5600x180 @4910,12500,-2200 gL e:lengthA
+side-b SIDE carcass z 23000x5600x180 @-2200,12500,4910 gL e:lengthA
+bottom-a BOTTOM carcass y 9740x5520x180 @-50,1090,-2160 gL e:lengthA
+bottom-b BOTTOM carcass y 5520x4220x180 @-2160,1090,2710 gW e:widthA
+top-a TOP carcass y 9740x5520x180 @-50,23910,-2160 gL e:lengthA
+top-b TOP carcass y 5520x4220x180 @-2160,23910,2710 gW e:widthA
+back-a BACK carcass z 23000x9820x80 @-90,12500,-4960 g- e-
+back-b BACK carcass x 23000x9740x80 @-4960,12500,-50 g- e-
+plinth-a PLINTH carcass z 1000x4880x180 @2560,500,210 gW e-
+plinth-b PLINTH carcass x 1000x4700x180 @210,500,2650 gW e-
+divider-v-1 DIVIDER carcass z 22640x5520x180 @-2160,12500,690 gL e-
+shelf-b2z1-1 SHELF carcass y 5320x4040x180 @-2260,4893,2800 gW e:widthA zone=b2z1
+shelf-b2z1-2 SHELF carcass y 5320x4040x180 @-2260,8696,2800 gW e:widthA zone=b2z1
+shelf-b2z1-3 SHELF carcass y 5320x4040x180 @-2260,12499,2800 gW e:widthA zone=b2z1
+shelf-b2z1-4 SHELF carcass y 5320x4040x180 @-2260,16302,2800 gW e:widthA zone=b2z1
+shelf-b2z1-5 SHELF carcass y 5320x4040x180 @-2260,20105,2800 gW e:widthA zone=b2z1
+door-b1-1 DOOR front z 22970x4350x180 @2810,12500,710 gL e:lengthA+lengthB+widthA+widthB zone=b1z1 group=door-b1-1 hinge=R
+door-b2-1 DOOR front x 22970x4170x180 @710,12500,2900 gL e:lengthA+lengthB+widthA+widthB zone=b2z1 group=door-b2-1 hinge=L
+rail-b1z1 HANGING_RAIL metal y 9740x250x150 @-50,22945,-2160 g- e- hw zone=b1z1
+handle-b1-1 HANDLE handle z 1280x120x300 @1095,10500,950 g- e- hw zone=b1z1 group=door-b1-1 hinge=R
+handle-b2-1 HANDLE handle x 1280x120x300 @950,10500,1275 g- e- hw zone=b2z1 group=door-b2-1 hinge=L
+
+## doors shaker
+side-a SIDE carcass x 23000x5600x180 @4910,12500,-2200 gL e:lengthA
+side-b SIDE carcass z 23000x5600x180 @-2200,12500,4910 gL e:lengthA
+bottom-a BOTTOM carcass y 9740x5520x180 @-50,1090,-2160 gL e:lengthA
+bottom-b BOTTOM carcass y 5520x4220x180 @-2160,1090,2710 gW e:widthA
+top-a TOP carcass y 9740x5520x180 @-50,23910,-2160 gL e:lengthA
+top-b TOP carcass y 5520x4220x180 @-2160,23910,2710 gW e:widthA
+back-a BACK carcass z 23000x9820x80 @-90,12500,-4960 g- e-
+back-b BACK carcass x 23000x9740x80 @-4960,12500,-50 g- e-
+plinth-a PLINTH carcass z 1000x4880x180 @2560,500,210 gW e-
+plinth-b PLINTH carcass x 1000x4700x180 @210,500,2650 gW e-
+divider-v-1 DIVIDER carcass z 22640x5520x180 @-2160,12500,690 gL e-
+shelf-b2z1-1 SHELF carcass y 5320x4040x180 @-2260,4893,2800 gW e:widthA zone=b2z1
+shelf-b2z1-2 SHELF carcass y 5320x4040x180 @-2260,8696,2800 gW e:widthA zone=b2z1
+shelf-b2z1-3 SHELF carcass y 5320x4040x180 @-2260,12499,2800 gW e:widthA zone=b2z1
+shelf-b2z1-4 SHELF carcass y 5320x4040x180 @-2260,16302,2800 gW e:widthA zone=b2z1
+shelf-b2z1-5 SHELF carcass y 5320x4040x180 @-2260,20105,2800 gW e:widthA zone=b2z1
+door-b1-1-stile-l DOOR front z 22970x700x180 @985,12500,710 gL e:lengthA+lengthB+widthA+widthB zone=b1z1 group=door-b1-1 hinge=R
+door-b1-1-stile-r DOOR front z 22970x700x180 @4635,12500,710 gL e:lengthA+lengthB+widthA+widthB zone=b1z1 group=door-b1-1 hinge=R
+door-b1-1-rail-b DOOR front z 700x2950x180 @2810,1365,710 gW e:lengthA+lengthB+widthA+widthB zone=b1z1 group=door-b1-1 hinge=R
+door-b1-1-rail-t DOOR front z 700x2950x180 @2810,23635,710 gW e:lengthA+lengthB+widthA+widthB zone=b1z1 group=door-b1-1 hinge=R
+door-b1-1-panel DOOR front z 21570x2950x60 @2810,12500,650 g- e- zone=b1z1 group=door-b1-1 hinge=R
+door-b2-1-stile-l DOOR front x 22970x700x180 @710,12500,4635 gL e:lengthA+lengthB+widthA+widthB zone=b2z1 group=door-b2-1 hinge=L
+door-b2-1-stile-r DOOR front x 22970x700x180 @710,12500,1165 gL e:lengthA+lengthB+widthA+widthB zone=b2z1 group=door-b2-1 hinge=L
+door-b2-1-rail-b DOOR front x 700x2770x180 @710,1365,2900 gW e:lengthA+lengthB+widthA+widthB zone=b2z1 group=door-b2-1 hinge=L
+door-b2-1-rail-t DOOR front x 700x2770x180 @710,23635,2900 gW e:lengthA+lengthB+widthA+widthB zone=b2z1 group=door-b2-1 hinge=L
+door-b2-1-panel DOOR front x 21570x2770x60 @650,12500,2900 g- e- zone=b2z1 group=door-b2-1 hinge=L
+rail-b1z1 HANGING_RAIL metal y 9740x250x150 @-50,22945,-2160 g- e- hw zone=b1z1
+handle-b1-1 HANDLE handle z 1280x120x300 @1095,10500,950 g- e- hw zone=b1z1 group=door-b1-1 hinge=R
+handle-b2-1 HANDLE handle x 1280x120x300 @950,10500,1275 g- e- hw zone=b2z1 group=door-b2-1 hinge=L
+
+## open
+side-a SIDE carcass x 23000x5600x180 @4910,12500,-2200 gL e:lengthA
+side-b SIDE carcass z 23000x5600x180 @-2200,12500,4910 gL e:lengthA
+bottom-a BOTTOM carcass y 9740x5520x180 @-50,1090,-2160 gL e:lengthA
+bottom-b BOTTOM carcass y 5520x4220x180 @-2160,1090,2710 gW e:widthA
+top-a TOP carcass y 9740x5520x180 @-50,23910,-2160 gL e:lengthA
+top-b TOP carcass y 5520x4220x180 @-2160,23910,2710 gW e:widthA
+back-a BACK carcass z 23000x9820x80 @-90,12500,-4960 g- e-
+back-b BACK carcass x 23000x9740x80 @-4960,12500,-50 g- e-
+plinth-a PLINTH carcass z 1000x4880x180 @2560,500,210 gW e-
+plinth-b PLINTH carcass x 1000x4700x180 @210,500,2650 gW e-
+divider-v-1 DIVIDER carcass z 22640x5520x180 @-2160,12500,690 gL e-
+divider-b2-1 DIVIDER carcass y 5520x4040x180 @-2160,10270,2800 gW e:widthA
+shelf-b2z1-1 SHELF carcass y 5320x4040x180 @-2260,4150,2800 gW e:widthA zone=b2z1
+shelf-b2z1-2 SHELF carcass y 5320x4040x180 @-2260,7210,2800 gW e:widthA zone=b2z1
+shelf-b2z2-1 SHELF carcass y 5320x4040x180 @-2260,13680,2800 gW e:widthA zone=b2z2
+shelf-b2z2-2 SHELF carcass y 5320x4040x180 @-2260,17090,2800 gW e:widthA zone=b2z2
+shelf-b2z2-3 SHELF carcass y 5320x4040x180 @-2260,20500,2800 gW e:widthA zone=b2z2
+rail-b1z1 HANGING_RAIL metal y 9740x250x150 @-50,22945,-2160 g- e- hw zone=b1z1
+
+## doors flat, top box 400, leg 700 on 1.2 x 1.2
+side-a SIDE carcass x 26000x6800x180 @5910,14000,-2600 gL e:lengthA
+side-b SIDE carcass z 26000x6800x180 @-2600,14000,5910 gL e:lengthA
+bottom-a BOTTOM carcass y 11740x6720x180 @-50,1090,-2560 gL e:lengthA
+bottom-b BOTTOM carcass y 6720x5020x180 @-2560,1090,3310 gW e:widthA
+top-a TOP carcass y 11740x6720x180 @-50,26910,-2560 gL e:lengthA
+top-b TOP carcass y 6720x5020x180 @-2560,26910,3310 gW e:widthA
+back-a BACK carcass z 26000x11820x80 @-90,14000,-5960 g- e-
+back-b BACK carcass x 26000x11740x80 @-5960,14000,-50 g- e-
+plinth-a PLINTH carcass z 1000x5680x180 @3160,500,410 gW e-
+plinth-b PLINTH carcass x 1000x5500x180 @410,500,3250 gW e-
+divider-v-1 DIVIDER carcass z 21460x6720x180 @-2560,11910,890 gL e-
+bottom-top-box-a BOTTOM carcass y 11740x6720x180 @-50,22730,-2560 gL e:lengthA zone=top
+bottom-top-box-b BOTTOM carcass y 6720x5020x180 @-2560,22730,3310 gW e:widthA zone=top
+shelf-b2z1-1 SHELF carcass y 6520x4840x180 @-2660,4696,3400 gW e:widthA zone=b2z1
+shelf-b2z1-2 SHELF carcass y 6520x4840x180 @-2660,8302,3400 gW e:widthA zone=b2z1
+shelf-b2z1-3 SHELF carcass y 6520x4840x180 @-2660,11908,3400 gW e:widthA zone=b2z1
+shelf-b2z1-4 SHELF carcass y 6520x4840x180 @-2660,15514,3400 gW e:widthA zone=b2z1
+shelf-b2z1-5 SHELF carcass y 6520x4840x180 @-2660,19120,3400 gW e:widthA zone=b2z1
+door-b1-1 DOOR front z 21706x5150x180 @3410,11868,910 gL e:lengthA+lengthB+widthA+widthB zone=b1z1 group=door-b1-1 hinge=R
+door-b2-1 DOOR front x 21706x4970x180 @910,11868,3500 gL e:lengthA+lengthB+widthA+widthB zone=b2z1 group=door-b2-1 hinge=L
+top-b1-1 DOOR front z 4248x5150x180 @3410,24861,910 gL e:lengthA+lengthB+widthA+widthB zone=top group=top-b1-1 hinge=R
+top-b2-1 DOOR front x 4248x4970x180 @910,24861,3500 gL e:lengthA+lengthB+widthA+widthB zone=top group=top-b2-1 hinge=L
+rail-b1z1 HANGING_RAIL metal y 11740x250x150 @-50,21765,-2560 g- e- hw zone=b1z1
+handle-b1-1 HANDLE handle z 1280x120x300 @1295,10500,1150 g- e- hw zone=b1z1 group=door-b1-1 hinge=R
+handle-b2-1 HANDLE handle x 1280x120x300 @1150,10500,1475 g- e- hw zone=b2z1 group=door-b2-1 hinge=L
+handle-top-b1-1 HANDLE handle z 1280x120x300 @1295,23777,1150 g- e- hw zone=top group=top-b1-1 hinge=R
+handle-top-b2-1 HANDLE handle x 1280x120x300 @1150,23777,1475 g- e- hw zone=top group=top-b2-1 hinge=L

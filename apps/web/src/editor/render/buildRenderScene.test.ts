@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { cabinetLookOf, mirrorLook } from '../materials';
+import { createCabinetMaterial } from '../three/cabinetMaterials';
 import {
   Bone,
   BoxGeometry,
   BufferGeometry,
-  type DataTexture,
+  DataTexture,
   DirectionalLight,
   DoubleSide,
   Float32BufferAttribute,
@@ -34,19 +36,25 @@ import {
   openingEmission,
   pointCandela,
   renderLighting,
-  spotCandela,
+  softSpotCandela,
   areaLuminanceNits,
   type RenderLight,
   type RenderLighting,
 } from '@keyif/scene-engine';
+import { applyFixtureEmission, prepareFixturePart, setFixtureGlowGain } from '../three/fixtureEmission';
+import { recordLuminairePart } from '../three/fixtureParts';
 import { RECESS_PROGRAM_KEY } from '../three/recessMaterials';
 import { applyAlpha } from '../three/RoomShell';
 import { buildRenderScene, COPLANAR_LIFT_PER_STEP_M, RENDER_REFUSALS } from './buildRenderScene';
 import { boxOfPoints, worldCornerPoints } from './renderBounds';
 import { curtainReach, DEFAULT_RENDER_BEAM_DEG, MAX_CURTAIN_PUSH_M, orientRect } from './renderLightRig';
-import { GLOW_NITS, SHADE_MIN_ROUGHNESS, SHADE_TRANSMISSION } from './renderMaterials';
+import { GLOW_NITS, GLOW_NITS_RANGE, SHADE_MIN_ROUGHNESS, SHADE_TRANSMISSION } from './renderMaterials';
 import { renderSceneLint } from './renderSceneLint';
-import { renderExclude, renderKeep } from './renderTags';
+import { GATED_GLOW_TAG, renderExclude, renderKeep } from './renderTags';
+import { LED_LOOK, createLedMaterial, createLedWashMaterial, setLedOn } from '../three/ledLook';
+import { wallTreatmentGeometry } from '../three/wallTreatmentMeshes';
+import { lightLineGeometry } from '../three/lightLineMeshes';
+import { ZONES, lit as litLines } from '../three/lightLineTestKit';
 
 /** A 4 x 3 room with one window on wall 0 (z = 0, facing +z), daytime. */
 const room: RoomDocument = {
@@ -140,7 +148,7 @@ describe('buildRenderScene: dropping editor-only objects', () => {
     const pick = new Mesh(new BoxGeometry(), new MeshStandardMaterial({ colorWrite: false }));
     Object.assign(pick, renderExclude('pick-box'));
     const shadow = new Mesh(new BoxGeometry(), new MeshBasicMaterial({ colorWrite: false }));
-    Object.assign(shadow, renderExclude('shadow-caster'));
+    Object.assign(shadow, renderExclude('helper'));
     const hidden = new Mesh(new BoxGeometry(), new MeshStandardMaterial());
     hidden.visible = false;
     const line = new Line(new BufferGeometry(), new LineBasicMaterial());
@@ -150,7 +158,7 @@ describe('buildRenderScene: dropping editor-only objects', () => {
     live.add(pick, shadow, hidden, line, real, new DirectionalLight(), new PerspectiveCamera());
     const out = build(live);
     expect(meshes(out.scene).map((m) => m.name)).toEqual(['real']);
-    expect(out.report.excluded).toMatchObject({ 'pick-box': 1, 'shadow-caster': 1, invisible: 1, line: 1, light: 1, camera: 1 });
+    expect(out.report.excluded).toMatchObject({ 'pick-box': 1, helper: 1, invisible: 1, line: 1, light: 1, camera: 1 });
     expect(out.report.unsupported.map((u) => u.kind)).toContain('object-type');
     expect(renderSceneLint(live).map((v) => v.rule).sort()).toEqual(['invisible', 'object-type']);
     expect(out.report.lint).toEqual([]);
@@ -242,6 +250,40 @@ describe('buildRenderScene: material conversion', () => {
     expect(out.report.materials).toMatchObject({ metalsRestored: 1, highlightsCleared: 1 });
   });
 
+  it('a cabinet material with the room environment (CV3-09r-1) goes to the tracer without envMap and with plain metalness', () => {
+    const live = new Scene();
+    const metal = createCabinetMaterial(cabinetLookOf('handle', { materialKey: 'handle.bar-steel' }), new DataTexture(new Uint8Array(4), 1, 1));
+    expect([metal.metalness, metal.envMap === null]).toEqual([1, false]);
+    live.add(new Mesh(new BoxGeometry(), metal));
+    const r = material(meshes(build(live).scene)[0]!);
+    expect([r.metalness, r.envMap, r.roughness]).toEqual([0, null, 0.38]);
+    expect(metal.envMap).not.toBeNull();
+  });
+
+  it('CV3-09r-7: a storage mirror stays a mirror in the tracer; cabinet glass with the Fresnel patch still becomes transmission', () => {
+    const env = new DataTexture(new Uint8Array(4), 1, 1);
+    const live = new Scene();
+    const mirror = new Mesh(new BoxGeometry(), createCabinetMaterial(mirrorLook(), env));
+    mirror.name = 'cabinet-mirror';
+    const glass = new Mesh(new BoxGeometry(), createCabinetMaterial(cabinetLookOf('glass', { materialKey: 'glass.clear' }), env));
+    glass.name = 'cabinet-glass';
+    live.add(mirror, glass);
+    const out = build(live);
+    const [m, g] = meshes(out.scene).map((mesh) => material(mesh) as MeshPhysicalMaterial);
+    expect([m!.type, m!.metalness, m!.roughness, m!.envMap]).toEqual(['MeshStandardMaterial', 1, 0.02, null]);
+    expect([g!.type, g!.transmission, g!.metalness]).toEqual(['MeshPhysicalMaterial', 1, 0]);
+    expect(out.report.materials).toMatchObject({ glass: 1 });
+  });
+
+  it('a carcass material with baked cavity occlusion (CV3-09r-3) goes to the tracer without vertex colours; the live one keeps them', () => {
+    const live = new Scene();
+    const carcass = createCabinetMaterial(cabinetLookOf('carcass', { materialKey: 'carcass.white-matt' }), null, true);
+    expect(carcass.vertexColors).toBe(true);
+    live.add(new Mesh(new BoxGeometry(), carcass));
+    expect(material(meshes(build(live).scene)[0]!).vertexColors).toBe(false);
+    expect(carcass.vertexColors).toBe(true);
+  });
+
   it('a recess shader patch is reported with the item id; the host is rendered uncut', () => {
     const live = new Scene();
     const item = new Group();
@@ -322,15 +364,15 @@ const lightsOf = <T extends Object3D>(root: Object3D, type: abstract new (...a: 
 };
 
 describe('buildRenderScene: lights', () => {
-  it('replaces every live light: a 500 lm spot (60 deg) in uniform-cone candela and an 800 lm pendant in nits over its disc', () => {
+  it('replaces every live light: a 500 lm spot (60 deg) in soft-cone candela and an 800 lm pendant in nits over its disc', () => {
     const live = new Scene();
     live.add(new DirectionalLight(), new PointLight(), new SpotLight());
     const out = build(live, lit([spot(), pendant()]));
     expect(lightsOf(out.scene, DirectionalLight)).toHaveLength(0);
     expect(lightsOf(out.scene, PointLight)).toHaveLength(0);
     const [s] = lightsOf(out.scene, SpotLight);
-    expect(s!.intensity).toBeCloseTo(spotCandela(500, 60));
-    expect(s!.intensity).toBeCloseTo(500 / (2 * Math.PI * (1 - Math.cos(Math.PI / 6))));
+    expect(s!.intensity).toBeCloseTo(softSpotCandela(500, 60, 0.25));
+    expect(s!.intensity).toBeCloseTo(500 / (Math.PI * (2 - Math.cos(Math.PI / 6) - Math.cos(Math.PI / 8))));
     expect(s!.angle).toBeCloseTo(Math.PI / 6);
     expect(s!.position.toArray()).toEqual([1, 2.5, 1]);
     // the target sits one unit along the aim and lives in the graph
@@ -373,7 +415,25 @@ describe('buildRenderScene: lights', () => {
     }
   });
 
-  it('SHADE and PROXY housings: the fixture body stops shadowing its own light (visibleToShadowRays false), still visible; FLUSH untouched; missing bodies reported', () => {
+  it('keeps a model-free chandelier proxy visible without blocking its five fallback sources', () => {
+    const live = new Scene();
+    const group = new Group();
+    group.name = 'placed-item-p1';
+    const box = new Mesh(new BoxGeometry(), new MeshStandardMaterial());
+    box.userData = { renderPlaceholder: 'placeholder', fixtureProxy: true };
+    group.add(box);
+    live.add(group);
+    const out = build(live, lit([pendant({ fixtureType: 'CHANDELIER', kind: 'POINT',
+      bulbs: [[0, 0, 0.3], [0.3, 0, 0], [0, 0, -0.3], [-0.3, 0, 0], [0.2, 0, 0.2]], bulbSource: 'RING' })]));
+    const proxy = meshes(out.scene.getObjectByName('placed-item-p1')!)[0]!;
+    expect(proxy.visible).toBe(true);
+    expect(proxy).toHaveProperty('visibleToShadowRays', false);
+    expect(out.report.estimatedBulbLayouts).toBe(1);
+    expect(box).not.toHaveProperty('visibleToShadowRays');
+    out.dispose();
+  });
+
+  it('unidentified housing stays opaque, capture proxy clears shadow rays and missing bodies are reported', () => {
     const live = new Scene();
     const shade = new Group();
     shade.name = 'placed-item-p1';
@@ -387,7 +447,7 @@ describe('buildRenderScene: lights', () => {
     live.add(shade, proxy, flush);
     const out = build(live, lit([pendant(), spot(), spot({ id: 'cap:obj1', captured: true, housing: 'PROXY', fixtureType: 'SPOT' }), pendant({ id: 'ghost' })]));
     const flag = (name: string) => meshes(out.scene.getObjectByName(name)!).map((m) => (m as Mesh & { visibleToShadowRays?: boolean }).visibleToShadowRays);
-    expect(flag('placed-item-p1')).toEqual([false, false]);
+    expect(flag('placed-item-p1')).toEqual([undefined, undefined]);
     expect(flag('captured-group-obj1')).toEqual([false]);
     expect(flag('placed-item-s1')).toEqual([undefined]);
     expect(meshes(out.scene).every((m) => m.visible)).toBe(true);
@@ -692,7 +752,7 @@ describe('review N1 / N2 / N8', () => {
     const [s] = lightsOf(out.scene, SpotLight);
     expect(DEFAULT_RENDER_BEAM_DEG).toBe(100);
     expect(s!.angle).toBeCloseTo((100 / 2) * (Math.PI / 180));
-    expect(s!.intensity).toBeCloseTo(spotCandela(500, 100));
+    expect(s!.intensity).toBeCloseTo(softSpotCandela(500, 100, 0.25));
   });
 });
 
@@ -711,7 +771,7 @@ describe('review N6 / N7: how a lit lamp looks (the analytic light does the ligh
     g.add(glow, shade, base, disc);
     return g;
   };
-  it('SHADE: the glow is capped at a fixed luminance in the light colour, non-metal meshes get a thin translucency, metal is unchanged', () => {
+  it('SHADE: the glow shows its physical luminance (LV-9 1d) in the light colour, non-metal meshes get a thin translucency, metal is unchanged', () => {
     const live = new Scene();
     const g = fixtureGroup('p1');
     live.add(g);
@@ -719,20 +779,50 @@ describe('review N6 / N7: how a lit lamp looks (the analytic light does the ligh
     const find = (name: string) => material(named(out.scene.getObjectByName('placed-item-p1')!, name));
     const glow = find('Glow');
     expect(glow.emissiveIntensity).toBe(1);
-    expect(glow.emissive.r).toBeGreaterThan(GLOW_NITS * 0.5);
+    expect(glow.emissive.r).toBeGreaterThan(GLOW_NITS_RANGE.min * 0.5);
     expect(glow.emissive.r).toBeGreaterThan(glow.emissive.b); // 2700 K is warm
-    expect(glow.emissive.r).toBeLessThan(GLOW_NITS * 3);
+    expect(glow.emissive.r).toBeLessThan(GLOW_NITS_RANGE.max * 3);
     const shade = find('Shade') as MeshPhysicalMaterial;
     expect([shade.isMeshPhysicalMaterial, shade.transmission, shade.roughness >= SHADE_MIN_ROUGHNESS, shade.thickness]).toEqual([true, SHADE_TRANSMISSION, true, 0]);
     expect(find('Base').isMeshPhysicalMaterial).toBeFalsy();
     expect(find('Base').metalness).toBe(0.9);
     // the unlit disc surface counts as a glow surface too
-    expect(find('Disc').emissive.r).toBeGreaterThan(GLOW_NITS * 0.5);
+    expect(find('Disc').emissive.r).toBeGreaterThan(GLOW_NITS_RANGE.min * 0.5);
     expect(out.report).toMatchObject({ glowSurfaces: 2, translucentShades: 1 });
     // live materials untouched
     expect((g.children[0] as Mesh<BoxGeometry, MeshStandardMaterial>).material.emissiveIntensity).toBe(0.4);
     expect(((g.children[1] as Mesh).material as { isMeshPhysicalMaterial?: boolean }).isMeshPhysicalMaterial).toBeFalsy();
   });
+  it.each([true, false])('keeps an unsplit, masked chandelier opaque and obeys the switch in bake mode %s', (bakeMode) => {
+    const live = new Scene();
+    const group = new Group();
+    group.name = 'placed-item-p1';
+    live.add(group);
+    const mask = new DataTexture(new Uint8Array([0, 0, 0, 255, 255, 169, 40, 255]), 2, 1);
+    const std = new MeshStandardMaterial({ metalness: 1, map: mask, emissive: '#ffffff', emissiveMap: mask });
+    recordLuminairePart(std, 'housing');
+    const mesh = new Mesh(new BoxGeometry(0.3, 0.35, 0.3), std);
+    mesh.name = 'one-atlas';
+    group.add(mesh);
+    const part = prepareFixturePart(mesh, std, { isGlow: false, modelHasGlow: false });
+    const lamp = pendant({ fixtureType: 'CHANDELIER', bulbs: [[0, 2, 0], [0.1, 2, 0]], bulbSource: 'RING' });
+    const setting = { on: true, strength: 1, brightness: 0.5, color: '#fff4db' };
+    applyFixtureEmission([part], setting, false);
+    const result = build(live, lit([lamp]), { bakeMode });
+    const on = named(result.scene, 'one-atlas');
+    expect((on as Mesh & { visibleToShadowRays?: boolean }).visibleToShadowRays).not.toBe(false);
+    expect(material(on).emissiveMap).toBe(mask);
+    expect(material(on).emissive.r).toBeGreaterThan(0);
+    expect(result.report.glowSurfaces).toBe(1);
+    applyFixtureEmission([part], { ...setting, on: false }, true);
+    const off = build(live, NO_LIGHTING, { bakeMode });
+    expect(material(named(off.scene, 'one-atlas')).emissiveIntensity).toBe(0);
+    expect(off.report.glowSurfaces).toBe(0);
+    expect(std.emissiveMap).toBe(mask);
+    result.dispose();
+    off.dispose();
+  });
+
   it('FLUSH (spot): glow capped, no shade translucency; an unlit or zero-lumen fixture keeps the plain look', () => {
     const live = new Scene();
     live.add(fixtureGroup('s1'), fixtureGroup('s2'));
@@ -744,5 +834,152 @@ describe('review N6 / N7: how a lit lamp looks (the analytic light does the ligh
     const off = out.scene.getObjectByName('placed-item-s2')!;
     expect(material(named(off, 'Glow')).emissive.r).toBeLessThanOrEqual(1);
     expect(out.report.glowSurfaces).toBe(2);
+  });
+});
+
+describe('S7-07a §9 item 6: the baked camera\'s fixture glow gain stays out of the render', () => {
+  it('a fixture body scaled live by the gain is handed over at its unscaled intensity', () => {
+    const live = new Scene();
+    const body = new Mesh(new BoxGeometry(0.2, 0.2, 0.2), new MeshStandardMaterial({ color: '#ffffff', map: new DataTexture() }));
+    body.name = 'Body';
+    live.add(body);
+    const parts = [prepareFixturePart(body, body.material, { isGlow: false, modelHasGlow: false })];
+    applyFixtureEmission(parts, { on: true, color: '#ffffff', strength: 0.8, brightness: 1 }, true);
+    setFixtureGlowGain(body.material, 2.5);
+    expect(body.material.emissiveIntensity).toBeCloseTo(2, 12);
+    const out = build(live);
+    expect(material(named(out.scene, 'Body')).emissiveIntensity).toBeCloseTo(0.8, 12);
+    // live material keeps its gain
+    expect(body.material.emissiveIntensity).toBeCloseTo(2, 12);
+  });
+});
+
+describe('S7-07d: the lamp-glow gate stays out of the render and the bake', () => {
+  const discOf = (tag: Record<string, unknown>) => {
+    const disc = new Mesh(new PlaneGeometry(0.1, 0.1), new MeshBasicMaterial({ color: '#ffd9a0', colorWrite: false, depthWrite: false }));
+    disc.name = 'fixture-disc';
+    disc.userData = tag;
+    return disc;
+  };
+  it('an on flush disc before a bake (colour write closed, gatedGlow) is kept and becomes the capped glow; an off disc is dropped', () => {
+    const live = new Scene();
+    const on = new Group();
+    on.name = 'placed-item-s1';
+    on.add(discOf(GATED_GLOW_TAG as Record<string, unknown>));
+    const off = new Group();
+    off.name = 'placed-item-s2';
+    off.add(discOf(renderExclude('glow-halo').userData as Record<string, unknown>));
+    live.add(on, off);
+    const out = build(live, lit([spot(), spot({ id: 's2' })]));
+    const disc = material(named(out.scene.getObjectByName('placed-item-s1')!, 'fixture-disc'));
+    expect(disc.emissive.r).toBeGreaterThan(GLOW_NITS * 0.5);
+    expect(disc.colorWrite).toBe(true);
+    expect(out.scene.getObjectByName('placed-item-s2')!.getObjectByName('fixture-disc')).toBeUndefined();
+    expect(out.report.glowSurfaces).toBe(1);
+    expect(renderSceneLint(out.scene, { stage: 'render' })).toEqual([]);
+  });
+
+  it('an on map-glow body with the gate closed (intensity 0 live) is handed over at its base; in bake mode it is not flattened and keeps its map', () => {
+    const live = new Scene();
+    const map = new DataTexture(new Uint8Array([255, 200, 150, 255]), 1, 1);
+    const body = new Mesh(new BoxGeometry(0.2, 0.2, 0.2), new MeshStandardMaterial({ color: '#ffffff', map }));
+    body.name = 'Body';
+    live.add(body);
+    applyFixtureEmission([prepareFixturePart(body, body.material, { isGlow: false, modelHasGlow: false })], { on: true, color: '#ffffff', strength: 0.8, brightness: 1 }, false);
+    expect(body.material.emissiveIntensity).toBe(0);
+    const render = material(named(build(live).scene, 'Body'));
+    expect(render.emissiveIntensity).toBeCloseTo(0.8, 12);
+    const baked = material(named(build(live, NO_LIGHTING, { bakeMode: true }).scene, 'Body'));
+    expect(baked.emissiveIntensity).toBeCloseTo(0.8, 12);
+    expect(baked.map).toBe(map);
+    expect(baked.emissiveMap).toBe(map);
+    // live material untouched by the hand-over
+    expect(body.material.emissiveIntensity).toBe(0);
+  });
+
+  it('a hidden-LED storage strip with the gate closed is handed over at the switch intensity', () => {
+    const live = new Scene();
+    const led = createLedMaterial();
+    setLedOn(led, true, false);
+    expect(led.emissiveIntensity).toBe(0);
+    const strip = new Mesh(new BoxGeometry(0.5, 0.01, 0.02), led);
+    strip.name = 'storage-led-strip';
+    live.add(strip);
+    expect(material(named(build(live).scene, 'storage-led-strip')).emissiveIntensity).toBe(LED_LOOK.intensity);
+  });
+});
+
+describe('CV3-10-2: built-in LED in the Render view', () => {
+  const ledScene = (on: boolean) => {
+    // The way WallTreatmentZone leaves it (wall along x at z = 0, room toward +z).
+    const live = shell(false);
+    const g = wallTreatmentGeometry({ zoneId: 'z', from: 0.5, to: 3, top: 1.0, protrusion: 0.04, panel: { style: 'FLAT', led: 'TOP' } }, { start: [0, 0], dir: [1, 0], inwardNormal: [0, 1] }, { ceilingHeight: 2.6 })!;
+    const led = createLedMaterial('wall-led');
+    led.userData.base = 1;
+    setLedOn(led, on, true);
+    const strip = new Mesh(g.strips!, led);
+    strip.name = 'wall-led-strip:z';
+    strip.userData = { ledStrip: true };
+    live.add(strip);
+    if (on) {
+      const diffuser = new Mesh(g.diffuser!, led);
+      diffuser.name = 'wall-led-diffuser:z';
+      diffuser.visible = false;
+      diffuser.userData = { render: 'keep', ledDiffuser: true };
+      const wash = new Mesh(g.wash!, createLedWashMaterial(0.6));
+      wash.name = 'wall-led-wash:z';
+      wash.userData = { ledWash: true };
+      live.add(diffuser, wash);
+    }
+    return live;
+  };
+
+  it('drops the wash, turns the diffuser face into a capped 3000 K emitter and the strip body into a plain diffuser', () => {
+    const live = ledScene(true);
+    expect(renderSceneLint(live)).toEqual([]);
+    const out = build(live);
+    expect(out.report.excluded['led-wash']).toBe(1);
+    expect(meshes(out.scene).some((m) => m.name === 'wall-led-wash:z')).toBe(false);
+    expect(out.report.ledEmitters).toBe(1);
+    // The strip is a light source: no "No light is on" note.
+    expect(out.report.anyLightOn).toBe(true);
+    expect(out.report.dark).toBe(false);
+    const diffuser = named(out.scene, 'wall-led-diffuser:z');
+    expect(diffuser.visible).toBe(true);
+    expect(material(diffuser).emissive.r).toBeGreaterThan(GLOW_NITS * 0.5);
+    expect(material(diffuser).emissive.r).toBeGreaterThan(material(diffuser).emissive.b);
+    expect(material(named(out.scene, 'wall-led-strip:z')).emissiveIntensity).toBe(0);
+    expect(out.report.lint).toEqual([]);
+    // The live strip keeps its glow.
+    expect(material(named(live, 'wall-led-strip:z')).emissiveIntensity).toBe(LED_LOOK.intensity);
+  });
+
+  it('CV3-11: light line faces and hidden emitters become emitters, a lit niche back at its own lower share', () => {
+    const { room: lineRoom, design } = litLines([ZONES.gap, ZONES.slot]);
+    const g = lightLineGeometry(design.lightLines, { room: lineRoom });
+    const led = createLedMaterial('light-line-led');
+    const live = ledScene(false);
+    (named(live, 'wall-led-strip:z').material as MeshStandardMaterial).vertexColors = true;
+    const add = (name: string, geometry: BufferGeometry, userData: Record<string, unknown>, visible = true) => {
+      const m = new Mesh(geometry, led);
+      Object.assign(m, { name, userData, visible });
+      live.add(m);
+    };
+    add('light-line-faces', g.faces!.geometry, { render: 'keep', ledDiffuser: true });
+    add('light-line-emitters', g.emitters!.geometry, { render: 'keep', ledDiffuser: true }, false);
+    add('wall-led-back:z', g.faces!.geometry, { render: 'keep', ledDiffuser: true, ledGlowScale: 0.15 }, false);
+    const out = build(live);
+    expect(out.report.ledEmitters).toBe(3);
+    expect(named(out.scene, 'light-line-emitters').visible).toBe(true);
+    expect(material(named(out.scene, 'light-line-emitters')).emissiveIntensity).toBe(1);
+    expect(material(named(out.scene, 'wall-led-back:z')).emissiveIntensity).toBe(0.15);
+    expect(material(named(out.scene, 'wall-led-strip:z')).vertexColors).toBe(false);
+    expect(out.report.lint).toEqual([]);
+  });
+
+  it('with "Gizli LED" off the strips are plain in the tracer and nothing emits', () => {
+    const out = build(ledScene(false));
+    expect(out.report.ledEmitters).toBe(0);
+    expect(material(named(out.scene, 'wall-led-strip:z')).emissiveIntensity).toBe(0);
   });
 });

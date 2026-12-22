@@ -2,7 +2,7 @@ import { ConfigLineOptionsSchema } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import { Refusal } from '../../bootstrap/refusal';
 import { parseArgs } from './cli';
-import { loadRenodaStandardLine, parseLineData, resolvePayload, slotCategorySlugs } from './line-data';
+import { SEED_LINES, loadRenodaStandardLine, loadRenodaStorageLine, parseLineData, resolvePayload, slotCategorySlugs } from './line-data';
 import { describeSeedError, mergeLineOptions, serverOf, stableJson } from './line-seed';
 
 describe('config-line seed CLI arguments', () => {
@@ -13,6 +13,14 @@ describe('config-line seed CLI arguments', () => {
     expect(parseArgs([...required, '--apply', '--activate'])).toMatchObject({ apply: true, activate: true, reviseTemplates: false });
     expect(parseArgs([...required, '--revise-templates'])).toMatchObject({ apply: false, reviseTemplates: true });
     expect(parseArgs(['--actor-email=a@x.test', '--expect-database=db'])).toMatchObject({ actorEmail: 'a@x.test', expectDatabase: 'db' });
+  });
+
+  it('--line picks the line to seed (CV3-09f); absent it is the kitchen line, an unknown slug is refused', () => {
+    expect(parseArgs(required)).not.toHaveProperty('line');
+    expect(parseArgs([...required, '--line', 'renoda-dolap'])).toMatchObject({ line: 'renoda-dolap', apply: false });
+    expect(parseArgs([...required, '--line=renoda-standart'])).toMatchObject({ line: 'renoda-standart' });
+    expect(() => parseArgs([...required, '--line', 'renoda-x'])).toThrow(/Unknown --line renoda-x \(one of: renoda-standart, renoda-dolap\)/);
+    expect(() => parseArgs([...required, '--line'])).toThrow(/--line needs a value/);
   });
 
   it('requires the actor and the expected database, and refuses unknown or empty flags', () => {
@@ -47,6 +55,46 @@ describe('Renoda standard line data', () => {
     expect(() => parseLineData({ ...raw, templates: [bad] })).toThrow(Refusal);
     expect(() => parseLineData({ ...raw, templates: [bad] })).toThrow(/template "alt-dolap" has an invalid payload/);
     expect(() => parseLineData({ ...raw, version: 0 })).toThrow(/^line data: version: /);
+  });
+});
+
+describe('Renoda Dolap storage line data (CV3-09f)', () => {
+  const data = loadRenodaStorageLine();
+
+  it('is the STORAGE line renoda-dolap: all six carcass keys, ten templates with unique seed keys, no appliance slots', () => {
+    expect(data.version).toBe(1);
+    expect(data.line).toMatchObject({ slug: 'renoda-dolap', name: 'Renoda Dolap', kind: 'STORAGE' });
+    expect(Object.keys(data.line.carcassDefaults).sort()).toEqual(['backT', 'panelT', 'plinthH', 'toeRecess', 'wallUnitBottom', 'worktopT']);
+    expect(data.templates).toHaveLength(10);
+    expect(new Set(data.templates.map((t) => t.seedKey)).size).toBe(10);
+    expect(slotCategorySlugs(data)).toEqual([]);
+    expect(Object.keys(SEED_LINES)).toEqual(['renoda-standart', 'renoda-dolap']);
+  });
+
+  it('resolves the version 2 payload of the carcass types with their interior, and version 1 for filler and end panel', () => {
+    const wardrobe = data.templates.find((t) => t.seedKey === 'gardirop-kapakli')!;
+    const payload = resolvePayload(wardrobe, (slug) => `id-${slug}`);
+    expect('interior' in payload && payload.interior?.default.bays[0]?.zones.map((z) => z.kind)).toEqual(['DRAWERS', 'HANG', 'SHELVES']);
+    const filler = data.templates.find((t) => t.seedKey === 'dolap-dolgu')!;
+    expect('interior' in resolvePayload(filler, (slug) => slug)).toBe(false);
+  });
+
+  it('refuses a kitchen module type in a storage line and a storage type in a kitchen line', () => {
+    const raw = (d: ReturnType<typeof loadRenodaStorageLine>) => ({ version: 1, line: { ...d.line }, templates: d.templates.map(({ rawPayload, ...t }) => ({ ...t, payload: rawPayload })) });
+    const storage = raw(data);
+    expect(() => parseLineData({ ...storage, templates: [{ ...storage.templates[0], moduleType: 'BASE' }] })).toThrow(/template "gardirop-kapakli" is BASE, which does not belong to a STORAGE line/);
+    const kitchen = raw(loadRenodaStandardLine() as never);
+    expect(() => parseLineData({ ...kitchen, templates: [{ ...kitchen.templates[0], moduleType: 'STORAGE_FILLER' }] })).toThrow(/is STORAGE_FILLER, which does not belong to a KITCHEN line/);
+  });
+
+  it('refuses a version 2 payload with an unknown interior key, and a carcass type without one', () => {
+    const wardrobe = data.templates.find((t) => t.seedKey === 'gardirop-kapakli')!;
+    const { rawPayload, ...rest } = wardrobe;
+    const doc = (payload: unknown) => ({ version: 1, line: { ...data.line }, templates: [{ ...rest, payload }] });
+    const unknown = JSON.parse(JSON.stringify(rawPayload));
+    unknown.interior.default.bays[0].zones[0].extra = 1;
+    expect(() => parseLineData(doc(unknown))).toThrow(/template "gardirop-kapakli" has an invalid payload/);
+    expect(() => parseLineData(doc(rawPayload))).not.toThrow();
   });
 });
 

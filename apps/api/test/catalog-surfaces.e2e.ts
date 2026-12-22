@@ -310,7 +310,13 @@ describe('surface catalog and design costs', () => {
       .get(`/api/v1/designs?roomId=${roomId}`)
       .set(bearer(user))
       .expect(200);
-    const design = list.body[0];
+    // GET /designs is slim (no scene); fetch the full design for PUT.
+    const detail = await t
+      .http()
+      .get(`/api/v1/designs/${list.body[0].id}`)
+      .set(bearer(user))
+      .expect(200);
+    const design = detail.body;
     const saved = await t
       .http()
       .put(`/api/v1/designs/${design.id}`)

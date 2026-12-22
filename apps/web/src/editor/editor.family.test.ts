@@ -26,6 +26,7 @@ const room: RoomDocument = {
 };
 
 const product = (id: string, over: Partial<EditorProduct> = {}): EditorProduct => ({
+  displayOnly: false,
   id,
   slug: id,
   name: id,

@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { seedAdminPassword } from './seedAccounts';
 
 const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -9,7 +10,7 @@ interface CategoryNode {
 
 async function approveVendor(request: APIRequestContext, email: string): Promise<void> {
   const login = await request.post('/api/v1/auth/login', {
-    data: { email: 'admin@keyif.local', password: 'admin12345' },
+    data: { email: 'admin@keyif.local', password: seedAdminPassword() },
   });
   expect(login.ok()).toBeTruthy();
   const { accessToken } = (await login.json()) as { accessToken: string };

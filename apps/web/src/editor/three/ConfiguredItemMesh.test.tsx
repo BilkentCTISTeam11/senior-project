@@ -9,6 +9,7 @@ import { selectRunParts, useEditorStore } from '../editor.store';
 import { RunPartsLayer } from './RunPartsLayer';
 import { configuredModulePlan, ConfiguredItemMesh } from './ConfiguredItemMesh';
 import { PlacedItemMesh } from './PlacedItemMesh';
+import { RECESS_PROGRAM_KEY } from './recessMaterials';
 import { shellFade } from './shellFade';
 import { lineCatalog, lineProducts, PERF_PARTITION_ROOM, PERF_ROOM, PERF_RUNS_ROOM, perfPartitionScene, perfRunsScene, perfScene, productIdOf } from './cabinetTestKit';
 
@@ -59,7 +60,7 @@ function Items() {
 function load(scene: SceneDocument, templates: TemplateCatalog = lineCatalog(), room = PERF_ROOM) {
   useEditorStore.setState({ cameraMode: 'ORBIT', sheet: null });
   useEditorStore.getState().load({ designId: 'd', roomId: 'perf-room', name: 'D', version: 1, room, scene, products: lineProducts(), templates });
-  useEditorStore.setState({ selectedId: null, measurements: { room: false, dimensions: false, spacing: false } });
+  useEditorStore.setState({ selectedId: null, measurements: { room: false, dimensions: false, spacing: false, person: false } });
 }
 
 async function mount(children: React.ReactNode) {
@@ -485,7 +486,8 @@ describe('ConfiguredItemMesh (CV3-02 §9)', () => {
         </group>
       </>,
     );
-    const hooked = (material: Material) => Object.prototype.hasOwnProperty.call(material, 'onBeforeCompile');
+    // The cabinet materials carry the edge-band hook (09r-2) from the start, so the recess hook is told by its program cache key.
+    const hooked = (material: Material) => material.customProgramCacheKey().includes(RECESS_PROGRAM_KEY);
     const hostMeshes = slotMeshes(sceneRoot().getObjectByName('host')!);
     const otherMeshes = slotMeshes(sceneRoot().getObjectByName('other')!);
     expect(hostMeshes.length).toBeGreaterThan(0);
@@ -520,7 +522,7 @@ describe('PlacedItemMesh with configured modules (CV3-02 §9)', () => {
     const a = byKey('alt-dolap', 0);
     const b = byKey('alt-dolap', 2);
     load(sceneOf(a, b));
-    useEditorStore.setState({ measurements: { room: false, dimensions: true, spacing: false } });
+    useEditorStore.setState({ measurements: { room: false, dimensions: true, spacing: false, person: false } });
     await mount(<Items />);
     expect(measured.widths.get(a.id)).toBe(a.config!.width);
     expect(measured.widths.get(b.id)).toBe(b.config!.width);

@@ -67,6 +67,17 @@ export function runIssues(
         for (const m of hit) block({ code: 'RUN_OPENING_CONFLICT', itemIds: [m.item.id], message: 'This kitchen run crosses a door.', details });
         continue;
       }
+      if (l.lineKind === 'STORAGE') {
+        // CV3-09 §4.6: no worktop and no splash. A storage member is judged by its own top: a sill lower than the top
+        // is `RUN_OPENING_CONFLICT` (never `WALL_UNIT_OVER_WINDOW`, however tall the module is).
+        for (const m of l.members)
+          if (meets(o.t0, o.t1, m.t0, m.t1) && o.sill < bottomOf(m) + m.height - RUN_EPS)
+            block({
+              code: 'RUN_OPENING_CONFLICT', itemIds: [m.item.id], message: 'A window sill is lower than the top of this storage module.',
+              details: { runId, openingId: o.openingId, kind: 'window', key: `${o.openingId}:window`, line: 'storage' },
+            });
+        continue;
+      }
       if (l.run.kind === 'BASE')
         for (const m of l.members)
           if (isBaseHeight(m) && meets(o.t0, o.t1, m.t0, m.t1) && o.sill < bottomOf(m) + m.height + WINDOW_WORKTOP_CLEARANCE)
@@ -177,6 +188,6 @@ const sideOf = (c: CornerResolution, runId: string) => (c.runs[1] === runId ? 's
 
 /** Fillers, end panels and panel-only wall fillers have no fronts that a corner could hide. */
 function hasFronts(m: RunMember): boolean {
-  if (m.moduleType === 'FILLER' || m.moduleType === 'END_PANEL') return false;
+  if (m.moduleType === 'FILLER' || m.moduleType === 'END_PANEL' || m.moduleType === 'STORAGE_FILLER' || m.moduleType === 'STORAGE_END_PANEL') return false;
   return m.item.config?.options?.panelOnly !== true;
 }

@@ -19,6 +19,33 @@ export class AiRefusalError extends AiError {
 export class AiTruncatedError extends AiError {
   constructor() { super('AI_MAX_TOKENS'); }
 }
+/**
+ * OC-21b: a request the client refused before sending anything, with WHY: a field path and a code (zod's issue code or a
+ * fixed tag such as `messages.images`), never a value, a text or an image. For internal logs only; an HTTP response maps
+ * the code alone (`toAiHttpException`).
+ */
+export class AiRequestInvalidError extends AiError {
+  constructor(readonly reason: string) { super('AI_REQUEST_INVALID'); }
+}
+/**
+ * P0 merge review B2: a call the client never sent because its budget check could not be made before the send (the shared
+ * ledger's store down, a spend read that failed, stale epochs past the retries: the ledger's `AI_ACCOUNTING_FAILED`). Its
+ * code is the transient `AI_UNAVAILABLE`, so a caller's failure table treats it as a passing fault; `notSent` tells a caller
+ * that counts calls before sending them (the DETAILED round's `round_calls`) that this one may be given back. Nothing was
+ * billed and no ledger row was written. (`AI_ACCOUNTING_FAILED` itself keeps one meaning: sent, but the usage is unusable.)
+ */
+export class AiNotSentError extends AiError {
+  readonly notSent = true as const;
+  constructor() { super('AI_UNAVAILABLE'); }
+}
+/**
+ * OC-31: the provider's prefix check refused a conversation (HTTP 400, "The block is bound to a different conversation"):
+ * something before a thinking block differs from what the model saw when it wrote it. Nothing was generated or billed. The caller
+ * goes on by sending the conversation again, and from then on always, with `AiConverseRequest.dropBoundThinking`.
+ */
+export class AiPrefixMismatchError extends AiError {
+  constructor() { super('AI_PROVIDER_REQUEST'); }
+}
 export class AiInvalidOutputError extends AiError {
   /**
    * Privacy-safe parse diagnostics (`ai-parse-diagnostics.ts`: schema paths and issue codes only, never values) for internal
@@ -27,7 +54,11 @@ export class AiInvalidOutputError extends AiError {
   constructor(readonly issues: readonly string[] = []) { super('AI_INVALID_OUTPUT'); }
 }
 
-/** A chat turn's remaining credits cannot cover the next call; distinct from the global budget guard. */
+/**
+ * S6: a chat call's worst-case cost exceeds what is left of the turn's provider-cost budget (the turn ceiling per mode, capped
+ * by the user's monthly AI cost cap; ChatAccessService.turnBudgetMicroUsd); distinct from the global budget guard. The turn's
+ * credits were charged up front; the chat SSE reports this as CHAT_TURN_LIMIT (the answer got too long), never as a credits upsell.
+ */
 export class AiChatCreditsError extends AiError {
   constructor() { super('AI_BUDGET_EXCEEDED'); }
 }

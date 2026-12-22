@@ -3,7 +3,7 @@
 Blender is a build tool only: this script runs headless (pinned image `renoda/blender:4.2.3` for the frozen run) and writes, per asset,
 
     <out>/<assetId>/<assetId>.glb   glTF Y-up, metres, +Z toward the room, origin opening-bottom-centre, z = 0 at the wall centre
-    <out>/<assetId>/studio.webp     studio render (Cycles CPU, fixed seed/threads, no denoise)
+    <out>/<assetId>/studio.webp     studio render (Cycles, GPU when BLENDER_GPU allows it (gen_common), fixed seed/threads, no denoise)
     <out>/<assetId>/room.webp       the door in a room
     <out>/<assetId>/receipt.json    {assetId, paramsSha256, scriptSha256, blender, imageDigest, outputs[{path, sha256, bytes}], measured}
 
@@ -16,7 +16,7 @@ Server run (owner's SSH pane, no sudo, no network):
 `--check-params` validates the params file without Blender (no `bpy` import) and prints its sha256; `--only A,B` generates a subset;
 `--samples N` overrides the render samples; `--no-render` skips the two renders (tests); `--allow-other-blender` is a local dry run
 (the receipt carries `"dryRun": true` and the importer's `freeze` MUST refuse any receipt with `dryRun` true or an `imageDigest`
-of `local-dry-run`; without the flag the script itself refuses a Blender that is not the pinned 4.2.3). Renders use Cycles CPU with a
+of `local-dry-run`; without the flag the script itself refuses a Blender that is not the pinned 4.2.3). Renders use Cycles (the GPU when BLENDER_GPU allows it, else the CPU; bakes always CPU) with a
 fixed seed and thread count; a double render at the same samples is asserted equal in the tests, but only the GLB bytes are pinned.
 
 Model (hinged single leaf, interior): leaf 40 mm in a kasa (frame) of the wall's thickness with a 3 mm reveal, 12 mm stops on the back,

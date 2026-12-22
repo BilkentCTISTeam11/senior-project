@@ -19,3 +19,22 @@ describe('chat DTOs: text is strictly a string (D6)', () => {
     await expect(run(AnonymousChatDto, { text: 'ok', history: [{ role: 'user', text: 5 }] })).rejects.toBeInstanceOf(BadRequestException);
   });
 });
+
+describe('chat DTO interaction context (S1.3)', () => {
+  const operation = { id: 'o1', status: 'applied', kind: 'closer', targetIds: ['a'], referenceIds: ['b'], amount: 'little' };
+  const context = { designId: '019a1122-1234-7123-8123-123456789abc', designVersion: 3, selectedItemIds: ['a'], operations: [operation] };
+  it('is optional; a valid context passes through unchanged', async () => {
+    expect(((await run(ChatMessageDto, { text: 'biraz daha' })) as { interaction?: unknown }).interaction).toBeUndefined();
+    await expect(run(ChatMessageDto, { text: 'biraz daha', designId: context.designId, interaction: context })).resolves.toMatchObject({ interaction: context });
+  });
+  it.each([
+    [{ ...context, operations: Array.from({ length: 6 }, (_, n) => ({ ...operation, id: `o${n}` })) }],
+    [{ ...context, operations: [{ ...operation, status: 'done' }] }],
+    [{ ...context, operations: [{ ...operation, secret: 1 }] }],
+    [{ ...context, designVersion: 'x' }],
+    [{ ...context, unknown: true }],
+    ['text'], [[]], [5],
+  ])('rejects a malformed context strictly: %j', async (interaction) => {
+    await expect(run(ChatMessageDto, { text: 'x', interaction })).rejects.toBeInstanceOf(BadRequestException);
+  });
+});

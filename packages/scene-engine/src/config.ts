@@ -8,14 +8,17 @@
  */
 import {
   CONFIG_FINISH_KINDS,
+  isStorageModuleType,
   type ConfigFinishKind,
   type ConfigLineOptions,
   type ConfigModuleType,
-  type ConfigRevisionPayload,
+  type ConfigRevisionPayloadAny,
   type PlacedItemConfig,
 } from '@keyif/scene-schema';
 import { type LineCarcass } from './carcass/constants';
 import { carcassConfigIssues } from './carcass/feasibility';
+import { type ResolvedInterior } from './storage/interior';
+import { resolveStorageInteriorOf } from './storage/resolve';
 
 export type { ConfigDimensionRange, ConfigOptionDeclaration, ConfigRevisionPayload } from '@keyif/scene-schema';
 
@@ -26,7 +29,7 @@ export type ConfigFinishIds = Partial<Record<ConfigFinishKind, readonly string[]
 export interface ResolvableRevision {
   productId: string;
   rev: number;
-  payload: ConfigRevisionPayload;
+  payload: ConfigRevisionPayloadAny;
   finishes: ConfigFinishIds;
   /**
    * CV3-02a §5: the template's module type and its line's carcass, for the feasibility check. `null` skips it on purpose
@@ -119,7 +122,15 @@ export function resolveConfig(revision: ResolvableRevision, config: PlacedItemCo
   const defaults = Object.fromEntries(
     Object.entries(payload.options).flatMap(([key, declared]) => (declared.default !== undefined ? [[key, declared.default]] : [])),
   );
-  const resolved: PlacedItemConfig = { ...config, options: { ...defaults, ...config.options } };
+  let resolved: PlacedItemConfig = { ...config, options: { ...defaults, ...config.options } };
+  let interior: ResolvedInterior | undefined;
+  // CV3-09 §4.2: storage modules also resolve their interior (rejected, never clamped); an absent one takes the default.
+  if (revision.carcass && isStorageModuleType(revision.carcass.moduleType)) {
+    const step = resolveStorageInterior(payload, revision.carcass.moduleType, revision.carcass.line, resolved);
+    if (!step.ok) return step;
+    resolved = step.config;
+    interior = step.interior;
+  }
   // CV3-02a: in range but not buildable (e.g. a custom width with one door wider than 0.60 m). Field `carcass.<reason>`.
   if (revision.carcass) {
     const firstSlotKind = payload.slots?.[0]?.kind;
@@ -131,9 +142,31 @@ export function resolveConfig(revision: ResolvableRevision, config: PlacedItemCo
       depth: resolved.depth,
       options: resolved.options,
       line: revision.carcass.line,
+      ...(interior ? { interior } : {}),
     });
     const reasons = [...new Set(issues.map((i) => i.reason))];
     if (reasons.length) return { ok: false, rejections: reasons.map((reason) => ({ field: `carcass.${reason}`, reason: 'infeasible' })) };
   }
   return { ok: true, config: resolved };
+}
+
+/**
+ * CV3-09 §4.2: the interior step of `resolveConfig` for a storage module type: the config with `interior` filled from the
+ * revision default when absent (not for a filler or end panel, which carry none), or one rejection per reason, field
+ * `interior.<reason>`. `interior` is the resolved layout the generators draw.
+ */
+export function resolveStorageInterior(
+  payload: ConfigRevisionPayloadAny,
+  moduleType: ConfigModuleType,
+  line: LineCarcass,
+  config: PlacedItemConfig,
+): { ok: true; config: PlacedItemConfig; interior: ResolvedInterior } | { ok: false; rejections: ConfigRejection[] } {
+  const declared = 'interior' in payload ? payload.interior : undefined;
+  const result = resolveStorageInteriorOf(payload, moduleType, line, config);
+  if (!result.ok) {
+    const reasons = [...new Set(result.issues.map((i) => i.reason))];
+    return { ok: false, rejections: reasons.map((reason) => ({ field: `interior.${reason}`, reason: 'infeasible' })) };
+  }
+  const carries = declared !== undefined && moduleType !== 'STORAGE_FILLER' && moduleType !== 'STORAGE_END_PANEL';
+  return { ok: true, config: carries ? { ...config, interior: config.interior ?? declared.default } : config, interior: result.interior };
 }

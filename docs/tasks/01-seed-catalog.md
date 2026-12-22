@@ -37,7 +37,7 @@ it. No API code, no UI — data files + one seed module only.
      `yatak`, `komodin`, `gardirop`, `yemek-masasi`, `sandalye`, `sehpa`, `kitaplik`).
      Each product belongs to exactly one **leaf** category.
    - `vendors`: exactly 3. Each: `email` (`<slug>@vendor.keyif.local`), `password`
-     (`vendor12345`), `name` (contact person), `companyName` (fictional Turkish furniture
+     (the former dev vendor default), `name` (contact person), `companyName` (fictional Turkish furniture
      brands — do NOT use real company names), `slug`, `taxId` (10 digits), `description`,
      `contactPhone`, `websiteUrl` (fictional), `locations`: 1–2 each with `name`,
      `address`, `city`, `district`, `latitude`, `longitude` (real Istanbul / Ankara / İzmir

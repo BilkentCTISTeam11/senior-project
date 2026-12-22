@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { seedAdminPassword } from './seedAccounts';
 
 test('vendor creates and publishes a surface material with a texture', async ({ page }) => {
   const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -17,7 +18,7 @@ test('vendor creates and publishes a surface material with a texture', async ({ 
   });
   expect(registered.ok()).toBeTruthy();
   const login = await page.request.post('/api/v1/auth/login', {
-    data: { email: 'admin@keyif.local', password: 'admin12345' },
+    data: { email: 'admin@keyif.local', password: seedAdminPassword() },
   });
   expect(login.ok()).toBeTruthy();
   const headers = { authorization: `Bearer ${(await login.json()).accessToken}` };

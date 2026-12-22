@@ -53,6 +53,13 @@ describe('cursorFor', () => {
     ],
     // Walkthrough / the 2D plan never touch this canvas's cursor.
     ['not editable, even mid-drag', { editable: false, dragging: true, hoveredItem: true }, 'auto'],
+    // S1-02: presentation mode shows no hover hint (a product, a scan, a shell element, a handle); a live drag or turn still does.
+    ['presenting, hovering a product', { presenting: true, hoveredItem: true }, 'auto'],
+    ['presenting, hovering a shell element', { presenting: true, hoveredShell: true }, 'auto'],
+    ['presenting, hovering a captured proxy', { presenting: true, hoveredCaptured: true, hoveredCapturedMovable: true }, 'auto'],
+    ['presenting, over a handle', { presenting: true, hoveredHandle: 'height' as const }, 'auto'],
+    ['presenting, dragging the selected item', { presenting: true, dragging: true, hoveredItem: true }, 'grabbing'],
+    ['presenting, turning the camera', { presenting: true, orbiting: true, hoveredItem: true }, ORBIT_CURSOR],
   ])('%s -> %s', (_label, overrides, expected) => {
     expect(cursorFor({ ...base, ...overrides })).toBe(expected);
   });

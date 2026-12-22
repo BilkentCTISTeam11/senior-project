@@ -230,3 +230,182 @@ What this settles and what it does not:
   sweeps, a bed in the way. A good capture of this product would still meet the mirrors; how much better it would be
   is not known.
 - This was not the phone's guided capture session, which masks the object and uses depth.
+
+## Case 2026-11-15: a hallway chair, back closed by a draped sheet
+
+The owner scanned a real upholstered dining chair with the phone app (guided `ObjectCaptureSession`, on-device
+`PhotogrammetrySession`) in a narrow hallway: front and sides only, never behind. The app allows finishing after 20
+shots; whether this capture completed a scan pass is not recorded anywhere. Uploaded file: `mwi5umw9-706e830c4aba.usdz` (7.3 MB; one mesh, 25 000
+triangles, a 2048² colour, normal and AO texture; `metersPerUnit` 1, up Y). Worker log: `asset rejected
+{issues:["SCALE_MISMATCH"]}`, then `size check: not a partial scan; rejection stands {strategy:"none", uncertain:true}`.
+The listing (0.70 × 0.80 × 0.85 m, W × D × H) was wrong; that part is the vendor's. This section is about the other
+part: with a correct listing this scan would have gone to admin review as it is, with nothing flagged.
+
+Files (outside git): `~/.claude/jobs/68d19766/tmp/owner-scan/` (the USDZ; `glb/chair.glb`, the worker's own USDZ
+import script plus `normalizeGlb`'s translation; `analysis/listing*.json` and `analysis/measured*.json`, the
+production `analyse.py` in v2 mode with each declared size; `measure/chair.json`; `renders/`). Scripts:
+`~/.claude/jobs/68d19766/tmp/owner-scan-tools/`. Nothing ran in the worker, no database, no paid call.
+
+### What the file is
+
+| Measure | Value |
+| --- | --- |
+| Size (W × D × H) | 0.466 × 0.541 × 0.987 m (Apple's file is already centred and on the floor) |
+| Triangles, components | 25 000, one |
+| Welded topology | **0 boundary edges**, 0 non-manifold edges, Euler characteristic 0 (genus 1): a closed surface |
+| Boundary loops seen by `analyse.py` | none |
+| Seat top, backrest | seat at y ≈ 0.48 m; backrest from z = −0.27 to −0.16 m (front is +Z) |
+| Triangle size by facing (mean area) | front 0.25 cm², right 0.16, top 0.32, left 0.58, **back 1.22**, **bottom 2.02** |
+| Triangles per m² by facing | front 40 500, right 63 800, top 31 300, left 17 300, **back 8 200**, **bottom 4 900** |
+| Share of surface / of triangles | back 25 % of the area on 8 % of the triangles; bottom 16 % on 3 % |
+| Slivers (longest edge > 8 × its altitude) | back 4.9 %, bottom 3.4 %, left 7.1 %; front and right 1.3 % |
+| Lowest point per quadrant | front-left 0.000, front-right 0.001, **rear-left 0.015**, **rear-right 0.180 m** |
+| Cross-section 5–8 cm above the floor | front legs 2.2 × 0.6 and 2.0 × 2.5 cm; rear left **0.2 × 0.6 cm** (a drip, 5 vertices); rear right nothing |
+| Texture local contrast (mean abs. difference to pixels 3 px away) | right 0.017, top 0.016, front 0.010, **back 0.006** (lowest) |
+| Mean colour (RGB 0–1) | front 0.49/0.41/0.34, back 0.52/0.46/0.40, the sheet under the seat at the rear 0.50/0.44/0.37 |
+
+Looked at (renders, Workbench, glTF +Z = front):
+
+- `renders/probe-tex-front.png`: the front, the seat and both front legs are right, with texture.
+- `renders/probe-tex-left.png`: from the side, the rear legs are thin drips; one ends in mid-air.
+- `renders/probe-tex-back.png`: the back of the backrest is one smooth sheet with a crease; under it the surface
+  hangs down in points instead of two legs.
+- `renders/probe-solid-rear34.png`: without texture, a triangular sheet runs from the backrest's lower edge diagonally
+  down to a needle near the floor.
+- `renders/probe-solid-below_rear.png`: from low behind, the backrest's sheet runs into the seat's underside. The
+  "rear legs" are two hanging spikes and a thin sheet.
+- `renders/probe-tex-right.png`, `probe-tex-top.png`, and every view untextured (`probe-solid-*.png`).
+
+So the reconstruction **closed what it never saw**. There is no hole. The back is a coarse, smooth, chair-coloured sheet,
+and the rear legs are missing apart from drips. The sheet has the chair's colour, not the floor's or the wall's, so it
+is not fused surroundings: 07c's clean stage would not remove it.
+
+**This contradicts the recon-1 conclusion above** ("on this evidence Apple leaves an open back"), which consequence 1
+and 07b-1 rest on. recon-1 was a Mac reconstruction of rendered photos without the phone's session, masking or depth.
+This scan, the phone's own output for a real product shot from the front half, is watertight; whether that is the
+rule is not known (one scan).
+
+### Why the worker said "not a partial scan" (and what `uncertain` means)
+
+1. `validateGlb` (`apps/worker/src/glb.ts:712-730`): the best of the two yaws is the direct one. Its largest ratio is
+   width 0.70 / 0.466 = 1.50 (depth 1.48, height 1.16), above 1.35, so the only issue is `SCALE_MISMATCH`.
+   `pipeline.ts:137-149` stores the rejection and calls `partialScanChild`.
+2. `partialScanChild` (`pipeline.ts:335-383`): the gate at :338-339 passes (v2, Blender on, vendor scan, one
+   `SCALE_MISMATCH`). The unit-error test at :345-346 passes: 0.54 < 1.35 × hypot(0.70, 0.80) = 1.44, and
+   0.99 < 1.35 × 0.85 = 1.15. Then `analyseScanV2` runs (:351).
+3. In `analyse.py`, **the decisive fact is that there is no loop at all**. `oriented_rings` → `boundary_loops` yields
+   nothing on a closed mesh, so `opening_of` (:285-295) returns None, and `alignment.opening` is false (:305, :317).
+   Without an opening, `open_back` can never find a back, and `cap_back` can never be selected
+   (`heuristic.ts:88-90`).
+4. `uncertain: true` is the alignment's verdict, and here it is secondary. The footprint's hull rectangle is
+   0.537 × 0.467 at about 89°, and only the quarter turns that fit 1.10 × declared are kept (:348). The best one
+   costs |0.537/0.70 − 1| = 0.233 for width, plus 1 − 0.467/0.80 = 0.416 for depth. A short depth is charged
+   because there is no opening (:352). The total is 0.649, above `ALIGN_MAX_COST` 0.30, and the runner-up is only
+   0.0125 behind (less than 0.03), so `uncertain` (:369). `analyse_v2` then returns early (:470-471).
+   `ALIGNMENT_UNCERTAIN` is recorded only when there is an opening (`heuristic.ts:89`), so this scan's report has
+   no skip reason at all: `strategy none`, `skipReasons []`, `unsupported []`.
+5. `pipeline.ts:354-359` needs a certain alignment **and** `cap_back`. Both fail, so the result is the log line at
+   :361, and the `SCALE_MISMATCH` rejection stands. That outcome is correct for this listing.
+
+**With a listing of 0.47 × 0.54 × 0.99 m** the path is a different one. `validateGlb` passes (ratios ≤ 1.01), so
+`partialScanChild` never runs. `scanCheckpoint` (`pipeline.ts:159`, :272-303) runs analyse v2. Measured with that
+declared size: aligned, yaw −1.0°, fit 0.988, no opening, `openBack` null, no operation, strategy `none`, no skip
+reason, no unsupported opening. `enqueueScanChild` returns at :306 (strategy `none`): no repair child. The asset
+goes to `ADMIN_REVIEW` as uploaded (:162-179). The admin sees the six before-renders (one of them is the back) and,
+when the judge runs, its note. Nothing in code marks the back as invented. The judge prompt
+(`apps/api/src/capture-ai/judge-prompt.ts:35`) tells the judge: "A flat back or a flat underside in one plain colour is
+therefore expected and is not a flaw … It is a flaw only when such a side is still open". So the one check that looks
+at the renders is told to excuse exactly this.
+
+**v2 is blind to this class by construction.** Every v2 rule (alignment's front, `open_back`, D1's partial test, the
+`OPEN_FACE_UNSUPPORTED` list) starts from a boundary loop. A scan that the reconstruction closed has none. This is
+not a threshold that is slightly off.
+
+### What the server knows about the shooting directions
+
+Nothing today:
+
+- The model upload sends only the file (`apps/mobile/src/objectCapture/upload.ts:108-109`).
+- The evidence upload sends `assetId` and up to 10 (12 with close-ups) JPEGs (`evidenceUpload.ts:40-43`). They are
+  re-encoded without metadata (`ObjectCaptureEvidence.swift:64-65`) and carry no pose.
+- The USDZ has no cameras or poses. Its layer data holds only the reconstruction config and the creator.
+- The raw shots are deleted after the reconstruction (`ObjectReconstruction.swift:111`).
+
+The phone does know something:
+
+- `ObjectCaptureSession.userCompletedScanPass` and `numberOfShotsTaken` are already read in
+  `ObjectCaptureModel.swift:153-157`. Finishing is allowed after the minimum shot count without a completed pass
+  (:172-175, "finishAnytime").
+- The reconstruction could also be asked for the camera poses. Whether `PhotogrammetrySession`'s poses request is
+  available at the app's minimum iOS has not been checked.
+
+### What would catch it, and options
+
+What has to be detected: **a side the cameras never saw, closed by the reconstruction with an invented surface**
+rather than left open. Repairing it blindly is ruled out (rule 19: the true back and rear legs are unknown). The
+target is that such a scan is never shown or approved as if it were complete: a visible flag, and advice to the
+vendor.
+
+**(a) The phone says what it saw.** At finish, keep `userCompletedScanPass`, `numberOfShotsTaken` and, if
+available, the reconstruction's camera poses (a few kB). Send them with the model upload. The server stores them on
+the asset. With poses, the faces whose normal points away from every camera are a lower bound of the invented area
+(occluded faces that face a camera are unseen too); they can be measured, rendered in a colour for the admin, or cut
+away. Without poses, "pass not completed" is a cheap signal that unseen sides may exist. Whether a front-and-sides arc
+can ever complete a pass is not known; if it can, only poses would catch this scan.
+- Cost: mobile native and JS, an upload field, an API and schema column, worker use. About one task of the size of
+  06c.
+- Risk: low. It is evidence, not inference. Old app versions send nothing, so the server must treat "missing" as
+  "unknown", never as "complete".
+
+**(b) A file-only review flag for closed meshes, never a repair.** In `analyse_v2`, when the mesh has no large
+opening, compare each horizontal facing with its opposite (front/back, left/right in the footprint's frame) by
+triangle size and texture contrast, and look at the floor contacts. Without an opening the alignment cannot tell
+front from back (a half turn counts as the same answer, `analyse.py:363`), and a scan is stored as the phone held it.
+So the rule must not assume which side is the front. Flag (a skip-reason style code, e.g. `UNSEEN_SIDE_CLOSED`, with
+the facing) the side that is much coarser and flatter than its opposite. For legged products, also flag a corner of
+the footprint without floor contact.
+For this chair: back 1.22 vs front 0.25 cm² (4.9×), with the lowest texture contrast; one rear corner 18 cm off the
+floor and the other a 3 mm drip.
+**The same file shows the weakness.** The left side, which was seen, is 3.7× coarser than the right (0.58 vs
+0.16 cm²). On this one scan a density threshold would have to sit between 3.7 and 4.9: too narrow to call. The
+underside (8× coarser) is no evidence either way, since every scan's underside is unseen. Texture contrast and floor
+contacts are the more usable parts.
+- Cost: about 50 lines of Python in `analyse.py`, a contract field, tests. Blender time is about the same as today.
+- Risk: medium to high. It is n = 1 and uncalibrated. Apple's adaptive meshing also gives large triangles on any
+  genuinely flat surface (a wardrobe's side, a table top), and the legs test only fits furniture with legs. It has to
+  be calibrated on this scan, the two recon-1 scans and complete real scans before it is trusted (rule 18). As a flag
+  that only sends a scan to a closer look, a false positive costs an admin a glance.
+
+**(c) The judge.** Change `judge-prompt.ts:35`: a plain back is acceptable only when the repair put it there (the
+"after" set), not when the scan arrives closed. Add a flaw such as "invented side".
+- Cost: a prompt and schema version bump, paid calls as today.
+- Risk: it does not gate. It runs only with consented evidence and the judge enabled, and a model's reading of a
+  smooth back is itself uncertain.
+
+**Recommendation:** (a) as the durable fix. It turns "what was seen" from a guess into data the phone already has.
+Add (b) as the stop-gap that keeps such a scan from shipping silently until (a) is live and old app versions are
+gone. (b) only flags; it never repairs.
+
+**Caveat on (b), rule 19.** A code in `analysis.skipReasons` is not visible today. The API passes `skipReasons`
+through (`apps/api/src/assets/vendor-assets.controller.ts:68`), but no web component outside tests renders them; the
+admin review page shows renders, evidence photos and the judge's note. So (b) needs one display line in the admin
+review (and, for the vendor, an advice text such as "the back was not shot; it is invented in the model"). Without
+that line, (b) is still silent. That UI line and any change to `pipeline.ts` (e.g. holding such a scan in review with
+the flag rather than as an ordinary `ADMIN_REVIEW`) are product changes, not made in this pass.
+
+(c) is worth doing when the judge prompt is next revised, whatever is chosen, because today its sentence excuses this
+case.
+
+### Not determined
+
+- Whether the phone's guided capture *always* closes unseen sides, or only with this product and light. This is one
+  scan. recon-1's open backs came from a different setup.
+- The detail level: the USD layer says `detail level: .mobile`, while `ObjectReconstruction.swift:78` requests
+  `.reduced`. Why they differ was not looked into.
+- The thresholds for (b): not calibrated. No complete real scan was measured for comparison.
+- Whether this capture had `userCompletedScanPass` true (the app does not record it), and whether a front-and-sides
+  arc can ever set it. The owner may remember whether the app showed its "pass complete" hint.
+- Whether `PhotogrammetrySession` can return per-shot poses on the app's minimum iOS, and their size.
+- The floor's colour in the hallway (no evidence frames were looked at), so "not fused surroundings" rests on the
+  sheet having the chair's colour.
+- What the judge actually said about this asset, if it ran (no database access in this pass).

@@ -19,6 +19,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const card = (id: string, category: string, extra: Partial<ProductCard> = {}): ProductCard => ({
+  displayOnly: false,
   modular: null, id, slug: id, name: `Card ${id}`, price: 100, currency: 'TRY', width: 0.3, depth: 0.3, height: 0.3, anchorType: 'SURFACE',
   thumbnailUrl: null, images: [], has3d: true, mountable: false, carriesItems: false, isBundle: false, bundleItemCount: 0, averageScore: 0,
   reviewCount: 0, vendor: { id: 'v', slug: 'v', companyName: 'Vendor' }, category: { id: category, slug: category, name: category }, family: null, ...extra,

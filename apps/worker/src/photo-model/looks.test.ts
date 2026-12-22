@@ -31,13 +31,15 @@ describe('OC-01c close-up list', () => {
   it('refuses anything else, with the reason', () => {
     const bad = (value: unknown) => () => parseCloseups(value, WARDROBE);
     expect(bad({ band })).toThrow(/Invalid close-ups/);
-    expect(bad(Array.from({ length: 7 }, (_, i) => ({ ...band, id: `r${i}` })))).toThrow(/Invalid close-ups/);
+    expect(bad(Array.from({ length: 9 }, (_, i) => ({ ...band, id: `r${i}` })))).toThrow(/Invalid close-ups/);
     expect(bad([{ ...band, id: 'Band' }])).toThrow(/id/);
     expect(bad([{ ...band, id: '' }])).toThrow(/id/);
     expect(bad([{ ...band, id: 'a'.repeat(25) }])).toThrow(/id/);
     expect(bad([{ ...band, id: 'a/b' }])).toThrow(/id/);
     expect(bad([band, band])).toThrow(/"band" is used twice/);
-    expect(bad([{ ...band, view: 'left' }])).toThrow(/view/);
+    expect(bad([{ ...band, view: 'top' }])).toThrow(/view/);
+    // Seen from the left, x runs over the depth: 344 mm is more than the 574 mm deep box allows only past 574.
+    expect(bad([{ ...band, view: 'left', x: { min: 300, max: 700 } }])).toThrow(/x 300\.\.700 mm leaves the declared box \(0\.\.574 mm\)/);
     expect(bad([{ ...band, part: 'doors' }])).toThrow(/Invalid close-ups/);
     expect(bad([{ ...band, x: { min: 0, max: 344, mid: 100 } }])).toThrow(/Invalid close-ups/);
     expect(bad([{ ...band, x: { min: '0', max: 344 } }])).toThrow(/x\.min/);
@@ -125,6 +127,25 @@ describe('OC-01c close-up framing', () => {
     expect(moved[1]).toBeCloseTo(0.1, 5);
   });
 
+  it('frames a close-up of the left side across the depth and one of the back from the right face, following the shift', () => {
+    const side = closeupFrame({ view: 'left', x: { min: 100, max: 300 }, y: { min: 500, max: 700 } }, WARDROBE);
+    // 200 mm from the back of a 574 mm deep box is 87 mm behind its middle: Blender +Y, so +0.087 seen from the left.
+    expect(side.view).toBe('left');
+    expect(side.centre[0]).toBeCloseTo(0.087, 9);
+    expect(side.centre[1]).toBeCloseTo(0.6, 9);
+    expect(side.shown.x.min + side.shown.x.max).toBeCloseTo(400, 9);
+    const back = closeupFrame({ view: 'back', x: { min: 0, max: 344 }, y: { min: 780, max: 1000 } }, WARDROBE);
+    // 172 mm from the right face is 860 mm right of the middle: Blender +X.
+    expect(back.centre[0]).toBeCloseTo(0.86, 9);
+    expect(back.orthoScale).toBeCloseTo(closeupFrame(band, WARDROBE).orthoScale, 9);
+    // The side view follows the shift along Z, the back view the one along X, with their own signs.
+    const shift = [0.02, 0.01, 0.03] as const;
+    expect(closeupFrame({ view: 'left', x: { min: 100, max: 300 }, y: { min: 500, max: 700 } }, WARDROBE, shift).centre[0]).toBeCloseTo(0.087 + 0.03, 9);
+    expect(closeupFrame({ view: 'back', x: { min: 0, max: 344 }, y: { min: 780, max: 1000 } }, WARDROBE, shift).centre[0]).toBeCloseTo(0.86 - 0.02, 9);
+    // Blender is told the view only when it is not the front.
+    expect(closeupArgument([side, back])).toBe('0.087000,0.600000,0.240000,640,640,left;0.860000,0.890000,0.412800,640,409,back');
+  });
+
   it('hands the cameras to Blender as plain numbers', () => {
     const frames = [closeupFrame(band, WARDROBE), closeupFrame({ view: 'front', x: { min: 932, max: 1132 }, y: { min: 950, max: 1250 } }, WARDROBE)];
     expect(closeupArgument(frames)).toBe('-0.860000,0.890000,0.412800,640,409;0.000000,1.100000,0.360000,427,640');
@@ -151,7 +172,7 @@ describe('OC-01c looks', () => {
     // What `closeupsOfLooks` gives is a valid `--closeups` list.
     expect(parseCloseups(closeupsOfLooks(looks), WARDROBE)).toHaveLength(2);
     const bad = (value: unknown, photos = 2) => () => parseLooks(value, WARDROBE, photos);
-    expect(bad(Array.from({ length: 7 }, (_, i) => ({ ...look, id: `l${i}` })))).toThrow(/Invalid looks/);
+    expect(bad(Array.from({ length: 9 }, (_, i) => ({ ...look, id: `l${i}` })))).toThrow(/Invalid looks/);
     expect(bad([look, look])).toThrow(/"band" is used twice/);
     expect(bad([{ ...look, photo: 2 }])).toThrow(/photo 2 does not exist \(2 prepared photos\)/);
     expect(bad([{ ...look, photo: 0.5 }])).toThrow(/photo/);

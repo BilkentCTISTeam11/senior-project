@@ -1,7 +1,11 @@
 """Six fixed orthographic cameras. glTF (x,y,z) -> Blender (x,-z,y)."""
 import bpy, sys, json, os, math
 from mathutils import Vector, Matrix
-src, destination, encoded_bounds = sys.argv[sys.argv.index('--')+1:]
+args = sys.argv[sys.argv.index('--')+1:]
+if len(args) not in (3, 4): raise SystemExit('render.py: src destination bounds [size]')
+src, destination, encoded_bounds = args[:3]
+# OC-08 08b-0: an optional fourth argument sets the image size for the judge's evaluation; production passes three.
+size = int(args[3]) if len(args) > 3 else 256
 bounds = json.loads(encoded_bounds)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=src)
@@ -9,7 +13,7 @@ scene = bpy.context.scene
 scene.render.engine = 'CYCLES'
 scene.cycles.samples = 16
 scene.cycles.use_denoising = True
-scene.render.resolution_x = scene.render.resolution_y = 256
+scene.render.resolution_x = scene.render.resolution_y = size
 scene.render.resolution_percentage = 100
 scene.render.image_settings.file_format = 'PNG'
 scene.render.image_settings.color_mode = 'RGB'

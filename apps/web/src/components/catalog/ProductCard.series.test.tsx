@@ -24,6 +24,7 @@ const series = (over: Partial<ProductModularSeries> = {}): ProductModularSeries 
 });
 
 const card = (over: Partial<ProductCard> = {}): ProductCard => ({
+  displayOnly: false,
   id: 'elvas-chair',
   slug: 'elvas-koltuk-gri',
   name: 'Elvas tekli modül',

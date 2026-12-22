@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isApiError } from '../../api/client';
+import { apiErrorMessage } from './apiErrorMessage';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
 import { type ReasonCode } from '../api';
@@ -81,12 +81,9 @@ export function DecisionModal({
     onConfirm({ reasonCode: reasonCode || undefined, note: note.trim() });
   };
 
-  const serverMessage =
-    isApiError(error) && error.statusCode === 409
-      ? t('admin.decision.conflict')
-      : error
-        ? t('admin.decision.failed')
-        : null;
+  // A known refusal code has its own text (admin.errors.<CODE>, e.g. PROFESSIONAL_CHANGED); only an unnamed 409 reads as
+  // "another admin decided first" (smoke B1).
+  const serverMessage = apiErrorMessage(t, error);
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-ink-950/40 p-4">

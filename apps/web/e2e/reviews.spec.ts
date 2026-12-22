@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { seedAdminPassword } from './seedAccounts';
 
 const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -102,7 +103,7 @@ test.describe('reviews', () => {
 
     // The admin finds the customer's report and removes the review for good.
     const adminLogin = await page.request.post('/api/v1/auth/login', {
-      data: { email: 'admin@keyif.local', password: 'admin12345' },
+      data: { email: 'admin@keyif.local', password: seedAdminPassword() },
     });
     await signIn(page, ((await adminLogin.json()) as { accessToken: string }).accessToken);
     await page.goto('/admin/moderation');

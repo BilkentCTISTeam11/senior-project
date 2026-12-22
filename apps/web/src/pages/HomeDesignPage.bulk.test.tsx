@@ -3,17 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import type * as Client from '../api/client';
 import { flush, mount, click } from '../buildings/testkit';
+import { sceneCapabilityHeaders } from '../editor/editor.api';
 import { HomeDesignPage } from './HomeDesignPage';
 
 /** P3-7 S6 web: "Toplu kaplama" (bulk finish) on the set page — dialog, apply, undo, errors, capability gating. */
-type Call = { path: string; method?: string; body?: Record<string, unknown> };
+type Call = { path: string; method?: string; body?: Record<string, unknown>; headers?: Record<string, string> };
 const state = vi.hoisted(() => ({
   caps: [] as string[],
-  api: undefined as unknown as (path: string, options?: { method?: string; body?: unknown }) => Promise<unknown>,
+  api: undefined as unknown as (path: string, options?: { method?: string; body?: unknown; headers?: Record<string, string> }) => Promise<unknown>,
 }));
 vi.mock('../api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof Client>()),
-  api: (path: string, options?: { method?: string; body?: unknown }) => state.api(path, options),
+  api: (path: string, options?: { method?: string; body?: unknown; headers?: Record<string, string> }) => state.api(path, options),
 }));
 vi.mock('../api/capabilities', () => ({ useServerCapability: (key: string) => ({ supported: state.caps.includes(key), pending: false, failed: false, retry: () => {} }) }));
 vi.mock('../rooms/HomeOverview', () => ({ default: () => <div data-testid="overview" /> }));
@@ -71,7 +72,7 @@ beforeEach(() => {
   applied = false;
   state.caps = ['home-design@1', 'home-design-apply@1'];
   state.api = async (path, options) => {
-    calls.push({ path, method: options?.method, body: options?.body as Record<string, unknown> | undefined });
+    calls.push({ path, method: options?.method, body: options?.body as Record<string, unknown> | undefined, headers: options?.headers });
     if (path === '/homes/h1') return home();
     if (path === '/home-designs/set1') return set();
     if (path.startsWith('/home-designs/set1/cost')) return emptyCost();
@@ -231,6 +232,23 @@ describe('HomeDesignPage bulk finish', () => {
     const after = calls.slice(before).map((c) => c.path);
     expect(after).toContain('/home-designs/set1');
     expect(after.some((p) => p.startsWith('/home-designs/set1/cost'))).toBe(true);
+    done();
+  });
+
+  it('the dry run, the apply and its undo declare the editor\'s scene capabilities, so a room with a free colour, curtain layers or a modular group is not refused', async () => {
+    const { element, done } = await mountPage();
+    await reviewFloorOnZemin(element);
+    setVersion = 2; // the refetch after the apply sees the version the apply produced, so Geri al stays enabled
+    await click(q(element, 'bulk-confirm'));
+    await flush();
+    await click(q(element, 'bulk-undo'));
+    await flush();
+    const sent = [...previews(), ...applies()];
+    expect(sent.length).toBeGreaterThanOrEqual(3);
+    for (const call of sent) expect(call.headers).toEqual(sceneCapabilityHeaders());
+    expect(sceneCapabilityHeaders()['X-Scene-Capabilities']).toEqual(expect.stringContaining('material-color-v1'));
+    expect(sceneCapabilityHeaders()['X-Scene-Capabilities']).toEqual(expect.stringContaining('curtain-layers-v1'));
+    expect(sceneCapabilityHeaders()['X-Scene-Capabilities']).toEqual(expect.stringContaining('modular-v2'));
     done();
   });
 

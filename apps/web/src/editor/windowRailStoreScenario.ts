@@ -11,6 +11,7 @@ export const WINDOW_WIDTHS = [1.2, 1.5, 1.8] as const;
 export const CURTAIN_WIDTHS = [1.4, 2.0, 2.8] as const;
 
 const base: EditorProduct = {
+  displayOnly: false,
   id: 'p', slug: 'p', name: 'p', price: 0, currency: 'TRY', width: 1, depth: 0.1, height: 2.5, anchorType: 'WALL', fixtureType: 'NONE',
   thumbnailUrl: null, available: true, vendor: { id: 'v', slug: 'v', companyName: 'V' }, variants: [],
   asset: { id: 'a', version: 1, tier: 'TIER_1', glbUrl: 'https://example.test/p.glb' }, assetVersions: [],

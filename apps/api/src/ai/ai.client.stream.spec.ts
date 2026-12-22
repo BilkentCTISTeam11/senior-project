@@ -27,7 +27,7 @@ const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(
 const WORST = 20_500n;
 
 const sse = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-const START = sse('message_start', { type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [],
+const START = sse('message_start', { type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-6', content: [],
   stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1, cache_creation_input_tokens: 30, cache_read_input_tokens: 20 } } });
 const REST = [
   sse('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }),
@@ -51,6 +51,8 @@ describe('AiClient OC-04 04b: real SDK streaming against a local SSE server', ()
 
   beforeAll(async () => {
     server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      // Each test owns its connection. Undici must not reuse a socket closed by the previous test's teardown.
+      res.setHeader('Connection', 'close');
       let raw = '';
       req.on('data', (chunk: Buffer) => { raw += chunk.toString(); });
       req.on('end', () => {
@@ -81,8 +83,8 @@ describe('AiClient OC-04 04b: real SDK streaming against a local SSE server', ()
     unhandled = vi.fn<(reason: unknown) => void>();
     process.on('unhandledRejection', unhandled);
     const ai = { key: 'test-only-never-network', model: 'claude-haiku-5-5', baseUrl, monthlyBudgetMicroUsd: 200_000_000n, leaseTtlSeconds: 120 };
-    const aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5',
-      monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n };
+    const aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-6', judgeModel: 'claude-opus-5-6',
+      monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n, buildMonthlyBudgetMicroUsd: 180_000_000n };
     const lease = { subject: `vendor:${V1}`, renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) };
     budgetStore = new MemoryBudgetStore();
     client = new AiClient({ ai, aiCapture, aiEnrich: { model: 'claude-haiku-5-5' } } as unknown as AppConfigService,
@@ -102,19 +104,19 @@ describe('AiClient OC-04 04b: real SDK streaming against a local SSE server', ()
   const build = (over: Partial<AiRequest<{ value: number }>> = {}): AiRequest<{ value: number }> => ({
     feature: 'capture-build', vendorId: V1, operationId: 'op-1', systemPrefix: 'Stable instructions',
     messages: [{ role: 'user', content: [{ type: 'text', text: 'Photo 0' }, { type: 'image', mediaType: 'image/jpeg', data: JPEG, cache: true }, { type: 'text', text: 'Task' }] }],
-    effort: 'high', maxTokens: 1_000, timeoutMs: 10_000,
+    effort: 'high', leaseScope: 'build', maxTokens: 1_000, timeoutMs: 10_000,
     parse: (value) => z.object({ value: z.number() }).strict().parse(value), ...over,
   });
   const settle = (promise: Promise<unknown>) => promise.then(() => 'resolved', (e: unknown) => (e as AiError).code ?? String(e));
 
   it('streams the answer, reads the plain JSON and books the final message\'s usage; the wire carries stream: true and the image', async () => {
     mode = 'ok';
-    await expect(client.generate(build())).resolves.toMatchObject({ data: { value: 1 }, model: 'claude-opus-5-5' });
+    await expect(client.generate(build())).resolves.toMatchObject({ data: { value: 1 }, model: 'claude-opus-5-6' });
     expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'success', stopReason: 'end_turn',
       usage: { inputTokens: 10, outputTokens: 7, cacheReadTokens: 20, cacheWriteTokens: 30 } });
     expect(bodies.map((b) => b.path.split('?')[0])).toEqual(['/v1/messages/count_tokens', '/v1/messages']);
     const sent = bodies[1]!.body;
-    expect(sent).toMatchObject({ stream: true, model: 'claude-opus-5-5', max_tokens: 1_000, output_config: { effort: 'high' } });
+    expect(sent).toMatchObject({ stream: true, model: 'claude-opus-5-6', max_tokens: 1_000, output_config: { effort: 'high' } });
     expect(sent).not.toHaveProperty('thinking');
     expect((sent.messages as { content: unknown[] }[])[0]!.content[1]).toEqual(
       { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: JPEG }, cache_control: { type: 'ephemeral' } });
@@ -148,7 +150,7 @@ describe('AiClient OC-04 04b: real SDK streaming against a local SSE server', ()
   it('control: the detector works. `.finalMessage()` called only after an await lets the same early error escape as unhandled', async () => {
     mode = 'error-event';
     const sdk = new Anthropic({ apiKey: 'test-only-never-network', baseURL: baseUrl, maxRetries: 0, logLevel: 'off' });
-    const stream = sdk.messages.stream({ model: 'claude-opus-5-5', max_tokens: 10, messages: [{ role: 'user', content: 'x' }] });
+    const stream = sdk.messages.stream({ model: 'claude-opus-5-6', max_tokens: 10, messages: [{ role: 'user', content: 'x' }] });
     await new Promise((resolve) => setTimeout(resolve, 200)); // the error arrives while nothing listens
     await stream.finalMessage().catch(() => undefined);
     await new Promise((resolve) => setImmediate(resolve));

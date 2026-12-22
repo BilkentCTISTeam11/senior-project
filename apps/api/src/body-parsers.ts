@@ -9,7 +9,7 @@ import { DESIGN_BODY_LIMIT } from '@keyif/scene-schema';
  */
 const express = createRequire(createRequire(__filename).resolve('@nestjs/platform-express'))('express') as {
   json: (options: { limit: number | string }) => RequestHandler;
-  raw: (options: { type: string; limit: number | string }) => RequestHandler;
+  raw: (options: { type: string; limit: number | string; inflate?: boolean }) => RequestHandler;
   urlencoded: (options: { extended: boolean; limit: number | string }) => RequestHandler;
 };
 
@@ -27,8 +27,14 @@ export function isCropBodyRoute(method: string, path: string): boolean {
 }
 
 export const DEFAULT_BODY_LIMIT = 100 * 1024;
+
+/** Exactly `POST /api/v1/webhooks/resend`: read as raw bytes for the signature check (mail bounce tracking). */
+export const WEBHOOK_BODY_LIMIT = 256 * 1024;
+export const isWebhookBodyRoute = (method: string, path: string): boolean => method === 'POST' && path === '/api/v1/webhooks/resend';
 export const PROPOSE_BODY_LIMIT = 16 * 1024 * 1024;
 const PROPOSE_ROUTE = /^\/api\/v1\/designs\/[0-9a-fA-F-]{36}\/ai\/propose$/;
+const IYZICO_RETURN_ROUTE = /^\/api\/v1\/commerce\/iyzico\/callback\/?$/i;
+const IYZICO_WEBHOOK_ROUTE = /^\/api\/v1\/commerce\/iyzico\/webhook\/?$/i;
 
 /** Only the photo-bearing proposal request gets the 16 MB JSON allowance. */
 export function isProposeBodyRoute(method: string, path: string): boolean {
@@ -78,7 +84,13 @@ export function jsonDepthExceeds(value: unknown, max = MAX_BODY_DEPTH): boolean 
  * looks for when deciding whether to add its own global parser. A JSON body nested deeper than 64 levels is a JSON 400
  * `PAYLOAD_TOO_DEEP`.
  */
-export function configureBodyParsers(app: INestApplication): void {
+export function configureBodyParsers(app: INestApplication, commerceEnabled = false): void {
+  // Mail bounce tracking: the Resend webhook keeps its exact bytes (the Svix signature covers them), any content type, 256 kB.
+  const webhookRaw = express.raw({ type: '*/*', limit: WEBHOOK_BODY_LIMIT });
+  app.use(function webhookBodyParser(req: Request, res: Response, next: NextFunction) {
+    if (isWebhookBodyRoute(req.method, req.path)) webhookRaw(req, res, next);
+    else next();
+  });
   const proposeJson = express.json({ limit: PROPOSE_BODY_LIMIT });
   app.use(function proposeBodyParser(req: Request, res: Response, next: NextFunction) {
     if (isProposeBodyRoute(req.method, req.path)) proposeJson(req, res, next);
@@ -119,6 +131,38 @@ export function configureBodyParsers(app: INestApplication): void {
   app.use(function chatImageBodyParser(req: Request, res: Response, next: NextFunction) {
     if (isChatImageBodyRequest(req.method, req.path, req.headers.authorization)) chatImageJson(req, res, next);
     else next();
+  });
+  const iyzicoWebhookRaw = express.raw({ type: 'application/json', limit: 16 * 1024, inflate: false });
+  if (commerceEnabled) app.use(function iyzicoWebhookBodyParser(req: Request, res: Response, next: NextFunction) {
+    if (req.method !== 'POST' || !IYZICO_WEBHOOK_ROUTE.test(req.path)) return next();
+    const unsupported = () => res.status(415).json({ statusCode: 415, code: 'UNSUPPORTED_MEDIA_TYPE', message: 'Expected uncompressed JSON.' });
+    if (!req.is('application/json')) {
+      unsupported();
+      return;
+    }
+    iyzicoWebhookRaw(req, res, (err?: unknown) => {
+      const type = (err as { type?: string } | undefined)?.type;
+      if (!err || type === 'entity.too.large') return next(err);
+      if (type === 'encoding.unsupported') {
+        unsupported();
+        return;
+      }
+      // Body parser errors can carry raw payment notification bytes.
+      res.status(400).json({ statusCode: 400, code: 'COMMERCE_WEBHOOK_BODY_INVALID', message: 'Invalid payment notification.' });
+    });
+  });
+  const iyzicoReturnForm = express.urlencoded({ extended: false, limit: 16 * 1024 });
+  if (commerceEnabled) app.use(function iyzicoReturnBodyParser(req: Request, res: Response, next: NextFunction) {
+    if (req.method !== 'POST' || !IYZICO_RETURN_ROUTE.test(req.path)) return next();
+    if (!req.is('application/x-www-form-urlencoded')) {
+      res.status(415).json({ statusCode: 415, code: 'UNSUPPORTED_MEDIA_TYPE', message: 'Expected a checkout return form.' });
+      return;
+    }
+    iyzicoReturnForm(req, res, (err?: unknown) => {
+      if (!err || (err as { type?: string }).type === 'entity.too.large') return next(err);
+      // Parser errors can contain the raw provider token.
+      res.status(400).json({ statusCode: 400, code: 'INVALID_FORM', message: 'The checkout return form is invalid.' });
+    });
   });
   app.use(express.json({ limit: DEFAULT_BODY_LIMIT }));
   app.use(express.urlencoded({ extended: true, limit: DEFAULT_BODY_LIMIT }));

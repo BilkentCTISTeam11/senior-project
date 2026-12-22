@@ -3,6 +3,9 @@
 > **The running demo is not on a VPS.** It is on the team's ai-server behind a Cloudflare Tunnel at
 > `renoda.app`: follow [deploy-ai-server.md](deploy-ai-server.md). This page describes the planned
 > VPS setup; the environment variables, backup/restore and sizing sections apply to both.
+> The VPS Caddyfile (`infra/Caddyfile`) serves one host as the single `all` surface: the partner and admin host rules
+> (`PARTNER_HOST`, `ADMIN_HOST`, ...; [subdomains-partner-admin.md](../architecture/subdomains-partner-admin.md) 4.2) exist only in
+> `infra/Caddyfile.tunnel` and are not ported until a VPS deployment becomes real.
 
 Target: one Hetzner Cloud VPS, x86-64 (≥ 8 GB RAM because the Blender container is limited to 4 GB and needs
 ~1.5 GB per conversion), Ubuntu 24.04, Docker Engine + Compose v2. Everything else is external SaaS:
@@ -53,8 +56,8 @@ The intended workflow, for when it is written: on a `v*` tag, build and push
 First deploy only: a fresh database has no plan definitions, so sign-up fails with 500 until you run the production
 bootstrap in the api container: `docker compose ... exec -T api node /app/api/dist/bootstrap/cli.js` (plans, room
 templates and, only with `--create-admin`, the admin from `ADMIN_EMAIL`/`ADMIN_PASSWORD`; see deploy-ai-server.md §4.1). Do **not** run
-`pnpm seed` against a live database: it creates the admin with default credentials and the legacy demo vendors with the
-public password `vendor12345` (deploy-ai-server.md §4.2).
+`pnpm seed` against a live database: it creates (and on every run re-sets) the admin and the legacy demo vendors with
+development passwords (from `ADMIN_PASSWORD` / `SEED_VENDOR_PASSWORD`, or random and printed) (deploy-ai-server.md §4.2).
 
 Blender runs in the `blender` service (OC-02): the worker listens on a Unix socket and the locked-down Blender container
 connects to it; no service mounts the Docker socket. See "Blender on the server" in deploy-ai-server.md, section 3.

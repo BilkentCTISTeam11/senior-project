@@ -49,6 +49,7 @@ const room: RoomDocument = {
 };
 
 const chair: EditorProduct = {
+  displayOnly: false,
   id: 'chair',
   slug: 'chair',
   name: 'Chair',

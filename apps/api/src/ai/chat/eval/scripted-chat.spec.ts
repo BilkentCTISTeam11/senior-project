@@ -48,8 +48,8 @@ function harness(tier: 'fast' | 'balanced' = 'balanced') {
     if (!result.is_error && result.products) facts.set(active, [...(facts.get(active) ?? []), ...result.products]);
     return result;
   });
-  const status: ChatStatus = { currentPlan: { id: 'plan', code: 'premium', name: 'Premium' }, enabled: true, tiers: ['fast', 'balanced', 'strong'], creditsUsed: 0, creditsLeft: 3000, dailyLeft: 200, monthlyCostCapMicroUsd: 10000000n, remainingMicroUsd: 3000000n };
-  const credits = { assertTurn: vi.fn().mockResolvedValue(status), status: vi.fn().mockResolvedValue(status) };
+  const status: ChatStatus = { currentPlan: { id: 'plan', code: 'user_pro_monthly', name: 'Pro' }, customer: true, enabled: true, tiers: ['fast', 'balanced', 'strong'], modes: ['fast', 'auto', 'balanced', 'strong'], creditsUsed: 0, creditsLeft: 400, dailyLeft: 200, monthlyCostCapMicroUsd: 10000000n };
+  const credits = { assertTurn: vi.fn().mockResolvedValue(status), status: vi.fn().mockResolvedValue(status), charge: vi.fn(), turnBudgetMicroUsd: vi.fn().mockResolvedValue(3000000n), refundUnbilled: vi.fn() };
   const router = { choose: vi.fn().mockResolvedValue({ tier, model: tier === 'fast' ? 'claude-haiku-5-5' : 'claude-sonnet-5-5', reason: 'scripted' }) };
   const ai = { streamChat: vi.fn(async (request: AiChatRequest) => {
     requests.push(structuredClone({ system: request.system, messages: request.messages, tools: request.tools }));

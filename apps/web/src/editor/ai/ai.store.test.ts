@@ -1,4 +1,8 @@
 // @vitest-environment jsdom
+import { candidateIdOf } from '@keyif/scene-engine';
+import phase4 from './__fixtures__/proposal.phase4.json';
+import { RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
+import type { EditorProduct } from '../editor.api';
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError } from '../../api/client';
@@ -26,6 +30,16 @@ const proposalJson = (patch: Record<string, unknown> = {}) => ({ ...structuredCl
 const proposeCalls = () => apiMock.mock.calls.filter(([path]) => String(path).endsWith('/ai/propose'));
 const proposeBodies = () => proposeCalls().map(([, options]) => (options as { body: { requestKey: string } }).body);
 const settle = () => vi.advanceTimersByTimeAsync(0);
+/** S3.1: the versioned save that contains the editor's current scene succeeded (what EditorPage does after the PUT): returns the saved version. */
+const saveApplied = () => { const s = editor(); s.markSaved(s.version + 1, s.scene!, { scene: s.scene!, name: s.name }); return s.version + 1; };
+const acceptCalls = () => apiMock.mock.calls.filter(([path]) => String(path).endsWith('/accept'));
+
+it('S1.2.1: the between pair is per request too: any other form edit drops it', () => {
+  ai().setForm({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: ['a'], moveReferenceItemIds: ['b', 'c'] });
+  expect(ai().form.moveReferenceItemIds).toEqual(['b', 'c']);
+  ai().setForm({ brief: 'edited by hand' });
+  expect(ai().form.moveReferenceItemIds).toBeUndefined();
+});
 
 it('AI-29: a targeted move survives only the setForm that sets it; any other edit drops it', () => {
   ai().setForm({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: ['a'], moveReferenceItemId: 'b' });
@@ -34,6 +48,13 @@ it('AI-29: a targeted move survives only the setForm that sets it; any other edi
   expect(ai().form.moveItemIds).toBeUndefined();
   expect(ai().form.moveReferenceItemId).toBeUndefined();
   expect(ai().form).toMatchObject({ mode: 'PLACE_ONLY', moveConsent: true, brief: 'edited by hand' });
+});
+
+it('AI-29: seatingIntent is per request like the targeted move', () => {
+  ai().setForm({ mode: 'PLACE_ONLY', moveConsent: true, seatingIntent: 'conversation' });
+  expect(ai().form.seatingIntent).toBe('conversation');
+  ai().setForm({ brief: 'edited by hand' });
+  expect(ai().form.seatingIntent).toBeUndefined();
 });
 
 function fillForm(patch = {}) {
@@ -57,9 +78,28 @@ afterEach(() => {
 });
 
 describe('success path', () => {
+  it('previews and applies the worker-selected eight-piece replay; undo restores the input', async () => {
+    const start = SceneDocumentSchema.parse(phase4.start);
+    const products = phase4.products as unknown as EditorProduct[];
+    editor().load({ designId:phase4.core.designId, roomId:start.roomId, name:'Replay', version:phase4.core.baseVersion,
+      room:RoomDocumentSchema.parse(phase4.room), scene:start, products });
+    vi.mocked(fetchProductsBatch).mockResolvedValue(products);
+    apiMock.mockImplementation(async path => String(path).endsWith('/accept') ? { ok:true } : proposalJson(phase4.core));
+    fillForm({ mode:'PLACE_ONLY', moveConsent:true });
+    expect(ai().submit()).toBe(true);
+    await settle();
+    expect(ai().phase).toBe('review');
+    expect(ai().previewScene).not.toBeNull();
+    expect(candidateIdOf(ai().previewScene!)).toBe(phase4.selected);
+    expect(ai().applySelected().ok).toBe(true);
+    expect(candidateIdOf(editor().scene!)).toBe(phase4.selected);
+    expect(editor().scene!.items).toHaveLength(8);
+    editor().undo();
+    expect(editor().scene).toEqual(start);
+  });
   it('sends the editor scene and version, locks the editor, then reviews and updates the allowance', async () => {
     const qc = new QueryClient();
-    qc.setQueryData(meQueryKey, { id: 'u1', entitlements: { aiAllowanceRemaining: 3 } } as unknown as Me);
+    qc.setQueryData(meQueryKey, { id: 'u1', entitlements: { credits: { total: 3 } } } as unknown as Me);
     bindAiQueryClient(qc);
     apiMock.mockResolvedValue(proposalJson());
     fillForm();
@@ -75,7 +115,7 @@ describe('success path', () => {
     expect(ai().productsStatus).toBe('ready');
     expect(editor().aiPreview).not.toBeNull();
     expect(editor().scene).toEqual(fixture.request.scene);
-    expect(qc.getQueryData<Me>(meQueryKey)!.entitlements.aiAllowanceRemaining).toBe(2);
+    expect(qc.getQueryData<Me>(meQueryKey)!.entitlements.credits.total).toBe(2);
     expect(ai().replayedNote).toBe(false);
   });
 
@@ -99,12 +139,148 @@ describe('success path', () => {
     expect(editor().past).toHaveLength(1);
     expect(editor().aiPhase).toBe('idle');
     await settle();
-    const accept = apiMock.mock.calls.find(([path]) => String(path).endsWith('/accept'))!;
-    expect(accept[1]).toMatchObject({ method: 'POST', body: { requestKey: proposeBodies()[0]!.requestKey, applied: { itemCount: 5 } } });
+    // S3.1: applying is not accepting: nothing is sent until the versioned save that contains the applied scene succeeded.
+    expect(acceptCalls()).toHaveLength(0);
+    const savedVersion = saveApplied();
+    await settle();
+    expect(acceptCalls()).toHaveLength(1);
+    const accept = acceptCalls()[0]!;
+    expect(accept[1]).toMatchObject({ method: 'POST', body: { requestKey: proposeBodies()[0]!.requestKey, savedVersion } });
+    // the client never reports counts or totals; the server derives them
+    expect((accept[1] as { body: Record<string, unknown> }).body).not.toHaveProperty('applied');
+    expect((accept[1] as { body: Record<string, unknown> }).body).not.toHaveProperty('approvedPartial');
     expect(localStorage.getItem(resumeStorageKey('u1', 'design-1'))).toBeNull();
   });
 
-  it('AI-20b: approved existing-item suggestions apply in the SAME commit; one undo restores the exact scene; accept counts them', async () => {
+  it('S3.1: no accept when the scene was edited after the apply (the saved scene is no longer the proposal), when the save fails, or for a save that was already in flight before the apply', async () => {
+    apiMock.mockImplementation(async (path) => (String(path).endsWith('/accept') ? { ok: true } : proposalJson()));
+    fillForm();
+    ai().submit();
+    await settle();
+    const preApply = editor().scene!;
+    expect(ai().applySelected().ok).toBe(true);
+    // a save that left BEFORE the apply resolves now: it carried the old scene, the applied scene is still unsaved (dirty)
+    editor().markSaved(editor().version + 1, preApply, { scene: preApply, name: editor().name });
+    await settle();
+    expect(editor().dirty).toBe(true);
+    expect(acceptCalls()).toHaveLength(0);
+    // the save of the applied scene is the one that counts, with the version it produced
+    const savedVersion = saveApplied();
+    await settle();
+    expect(acceptCalls().map(([, o]) => (o as { body: { savedVersion: number } }).body.savedVersion)).toEqual([savedVersion]);
+    // a second apply, edited before it is saved: never accepted
+    ai().reset(); loadFixture(); fillForm(); ai().submit(); await settle();
+    expect(ai().applySelected().ok).toBe(true);
+    editor().commit((scene) => ({ ...scene, items: scene.items.slice(0, -1) }));
+    saveApplied();
+    await settle();
+    expect(acceptCalls()).toHaveLength(1);
+  });
+
+  it('S3.1: an explicitly approved partial is reported as approvedPartial: true; an unapproved or non-partial apply never is', async () => {
+    apiMock.mockImplementation(async path => String(path).endsWith('/accept') ? { ok: true } : proposalJson({ intentOutcome: { status: 'partial', items: [] } }));
+    fillForm();
+    ai().submit();
+    await settle();
+    expect(ai().applySelected(true).ok).toBe(true);
+    const savedVersion = saveApplied();
+    await settle();
+    expect(acceptCalls()[0]![1]).toMatchObject({ body: { savedVersion, approvedPartial: true } });
+  });
+
+  it('requires explicit approval for a partial intent and refuses blocked intent outcomes', async () => {
+    apiMock.mockImplementation(async path => String(path).endsWith('/accept') ? { ok: true } : proposalJson({
+      intentOutcome: { status: 'partial', items: [] },
+    }));
+    fillForm();
+    ai().submit();
+    await settle();
+    const before = editor().scene;
+    expect(ai().applySelected().ok).toBe(false);
+    expect(editor().scene).toBe(before);
+    const proposal = ai().proposal!;
+    useAiStore.setState({ proposal: { ...proposal, intentOutcome: { status: 'unsupported', items: [] } } });
+    expect(ai().applySelected(true).ok).toBe(false);
+    expect(editor().scene).toBe(before);
+    useAiStore.setState({ proposal });
+    expect(ai().applySelected(true).ok).toBe(true);
+  });
+
+  it('S2.3 plan policy: satisfied applies; partial needs explicit approval of the preview; unsafe, refusals and a stale base version never apply', async () => {
+    apiMock.mockImplementation(async path => String(path).endsWith('/accept') ? { ok: true } : proposalJson({ intentOutcome: { status: 'satisfied', items: [] } }));
+    fillForm();
+    ai().submit();
+    await settle();
+    const proposal = ai().proposal!;
+    const base = editor().version;
+    const planOf = (patch: object) => ({ outcome: 'satisfied', applicable: true, requiresApproval: false, baseVersion: base, sceneDigest: 'd', actions: [], ...patch }) as never;
+    const withPlan = (plan: object, status = 'satisfied') => useAiStore.setState({ proposal: { ...proposal, plan: planOf(plan), intentOutcome: { status, items: [] } } as never });
+    const before = editor().scene;
+    for (const [plan, status] of [
+      [{ outcome: 'unsafe', applicable: false }, 'recovery_needed'], [{ outcome: 'rejected', applicable: false, refusal: { code: 'PLAN_SHADOW' } }, 'recovery_needed'],
+      [{ baseVersion: base + 1 }, 'satisfied'], [{ outcome: 'partial', applicable: false, requiresApproval: false }, 'partial'],
+    ] as const) { withPlan(plan, status); expect(ai().applySelected(true).ok).toBe(false); expect(editor().scene).toBe(before); }
+    withPlan({ outcome: 'partial', applicable: false, requiresApproval: true }, 'partial');
+    expect(ai().applySelected().ok).toBe(false);
+    expect(editor().scene).toBe(before);
+    expect(ai().applySelected(true).ok).toBe(true);
+  });
+
+  it('S3.3: a replanned or corrected result (satisfied, requiresApproval, not applicable) applies only with the explicit approval, and its accept carries approvedPartial', async () => {
+    const start = structuredClone(fixture.request.scene);
+    const first = start.items[0]!;
+    const server = { ...structuredClone(start), items: start.items.map((i) => (i.id === first.id ? { ...i, position: { ...i.position, x: i.position.x + 0.3 } } : i)) };
+    const plan = { outcome: 'satisfied', applicable: false, requiresApproval: true, replanned: true, baseVersion: editor().version, sceneDigest: 'd', actions: [] };
+    apiMock.mockImplementation(async (path) => (String(path).endsWith('/accept') ? { ok: true } : proposalJson({ scene: server, aiItemIds: [first.id], slots: [], plan, intentOutcome: { status: 'satisfied', items: [] } })));
+    fillForm({ mode: 'PLACE_ONLY', moveConsent: true });
+    ai().submit();
+    await settle();
+    const before = editor().scene;
+    expect(ai().applySelected().ok).toBe(false);
+    expect(editor().scene).toBe(before);
+    expect(ai().applySelected(true).ok).toBe(true);
+    expect(editor().scene).toEqual(server);
+    saveApplied();
+    await settle();
+    expect(acceptCalls().map(([, o]) => (o as { body: { approvedPartial?: boolean } }).body.approvedPartial)).toEqual([true]);
+  });
+
+  it('S3.1: a plan proposal is returned = previewed = saved: the preview and the applied scene equal the server scene, the save keeps it, and only then the accept goes out', async () => {
+    const start = structuredClone(fixture.request.scene);
+    const first = start.items[0]!;
+    const server = { ...structuredClone(start), items: start.items.map((i) => (i.id === first.id ? { ...i, position: { ...i.position, x: i.position.x - 0.4137 } } : i)) };
+    const plan = { outcome: 'satisfied', applicable: true, requiresApproval: false, baseVersion: editor().version, sceneDigest: 'd', actions: [] };
+    apiMock.mockImplementation(async (path) => (String(path).endsWith('/accept') ? { ok: true } : proposalJson({ scene: server, aiItemIds: [first.id], slots: [], plan, intentOutcome: { status: 'satisfied', items: [] } })));
+    fillForm({ mode: 'PLACE_ONLY', moveConsent: true });
+    ai().submit();
+    await settle();
+    expect(ai().previewScene).toEqual(server);
+    expect(ai().applySelected().ok).toBe(true);
+    expect(editor().scene).toEqual(server);
+    const savedVersion = saveApplied();
+    await settle();
+    expect(editor().scene).toEqual(server);
+    expect(acceptCalls().map(([, o]) => (o as { body: { savedVersion: number } }).body.savedVersion)).toEqual([savedVersion]);
+  });
+
+  it('S3.1: a plan item the editor cannot merge exactly (a composition member) refuses the whole apply: no partial silent merge, no accept', async () => {
+    const start = structuredClone(fixture.request.scene);
+    const first = start.items[0]!;
+    const grouped = { ...structuredClone(start), items: start.items.map((i) => (i.id === first.id ? { ...i, compositionId: 'comp-1' } : i)) } as never;
+    loadFixture(grouped);
+    const server = { ...structuredClone(grouped) as { items: { id: string; position: { x: number } }[] }, items: (grouped as { items: { id: string; position: { x: number; y: number; z: number } }[] }).items.map((i) => (i.id === first.id ? { ...i, position: { ...i.position, x: i.position.x + 0.6 } } : i)) };
+    const plan = { outcome: 'satisfied', applicable: true, requiresApproval: false, baseVersion: editor().version, sceneDigest: 'd', actions: [] };
+    apiMock.mockImplementation(async (path) => (String(path).endsWith('/accept') ? { ok: true } : proposalJson({ scene: server, aiItemIds: [first.id], slots: [], plan, intentOutcome: { status: 'satisfied', items: [] } })));
+    fillForm({ mode: 'PLACE_ONLY', moveConsent: true });
+    ai().submit();
+    await settle();
+    const before = editor().scene;
+    expect(ai().applySelected()).toEqual({ ok: false, reason: 'editor.ai.blocked' });
+    expect(editor().scene).toBe(before);
+    expect(acceptCalls()).toHaveLength(0);
+  });
+
+  it('AI-20b: approved existing-item suggestions apply in the SAME commit; one undo restores the exact scene; the accept follows the save', async () => {
     const from = { productId: '00000000-0000-4000-8000-000000000073', position: { x: 4.6, y: 0, z: 3.4 }, rotationY: 0 };
     const suggestions = [
       { id: 'x1', itemId: 'item-user-1', action: 'REMOVE', reason: 'FLOW', note: 'Geçişi daraltıyor.', from, priceDeltaTry: -17_500 },
@@ -129,10 +305,12 @@ describe('success path', () => {
     expect(editor().scene!.items.some((i) => i.id === 'item-user-1')).toBe(false);
     expect(ai().applied!.itemIds).toEqual([]);
     expect(ai().applied!.suggestionCount).toBe(1);
+    const savedVersion = saveApplied();
     await settle();
-    const accept = apiMock.mock.calls.find(([path]) => String(path).endsWith('/accept'))!;
-    expect((accept[1] as { body: { applied: Record<string, number> } }).body.applied).toMatchObject({ itemCount: 0, suggestionsOffered: 2, suggestionsAccepted: 1 });
-    expect((accept[1] as { body: { applied: { totalTry: number } } }).body.applied.totalTry).toBeLessThan(0);
+    // S3.1: the suggestion counts and the (negative) total are no longer sent; the server derives what it records.
+    const accept = acceptCalls()[0]!;
+    expect((accept[1] as { body: Record<string, unknown> }).body).toMatchObject({ savedVersion });
+    expect((accept[1] as { body: Record<string, unknown> }).body).not.toHaveProperty('applied');
     editor().undo();
     expect(editor().scene).toEqual(before);
   });
@@ -150,6 +328,9 @@ describe('success path', () => {
     ai().submit();
     await settle();
     ai().applySelected();
+    await settle();
+    expect(accepts).toBe(0);
+    saveApplied();
     await settle();
     expect(accepts).toBe(1);
     await vi.advanceTimersByTimeAsync(5_000);
@@ -455,6 +636,42 @@ describe('alternatives', () => {
     expect(ai().alts[floorSlot]).toMatchObject({ status: 'error', noTarget: true });
     expect(ai().selection.swaps).toEqual({});
     expect(ALL_SELECTED.swaps).toEqual({});
+  });
+});
+
+describe('RD-3 variation nonce only on "Yeniden öner"', () => {
+  type B = { requestKey: string; variation?: string };
+  it('backToForm + unchanged submit reuses the key and sends no variation (free replay)', async () => {
+    apiMock.mockResolvedValue(proposalJson());
+    fillForm();
+    ai().submit();
+    await settle();
+    ai().backToForm();
+    ai().submit();
+    await settle();
+    const bodies = proposeBodies() as B[];
+    expect(bodies[1]!.requestKey).toBe(bodies[0]!.requestKey);
+    expect(bodies[0]).not.toHaveProperty('variation');
+    expect(bodies[1]).not.toHaveProperty('variation');
+  });
+
+  it('again() sends a new key and a fresh variation; a failed again() run then submit keeps that key and variation', async () => {
+    apiMock.mockResolvedValueOnce(proposalJson());
+    fillForm();
+    ai().submit();
+    await settle();
+    apiMock.mockRejectedValue(err(422, 'AI_PROPOSAL_FAILED'));
+    ai().again();
+    ai().submit();
+    await settle();
+    ai().backToForm();
+    ai().submit();
+    await settle();
+    const bodies = proposeBodies() as B[];
+    expect(bodies[1]!.requestKey).not.toBe(bodies[0]!.requestKey);
+    expect(bodies[1]!.variation).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+    expect(bodies[2]!.requestKey).toBe(bodies[1]!.requestKey);
+    expect(bodies[2]!.variation).toBe(bodies[1]!.variation);
   });
 });
 

@@ -98,6 +98,7 @@ import {
 } from './rollback.js';
 import type { ObjectStore } from './target.js';
 import { headObject, uploadObjects, type ConditionalMode } from './upload.js';
+import { flagTestListing } from './test-listing.js';
 
 /** The wave identity of a loaded set: (frozen set sha, verify-report sha), the `selection_sha256` / `report_sha256` of every batch. */
 export const surfaceWaveOf = (loaded: Pick<LoadedSurfaceSet, 'setSha256' | 'verifyReportSha256'>) =>
@@ -952,6 +953,7 @@ async function insertSurfaceRecord(
     is_bundle: false,
     updated_at: SQL_NOW,
   });
+  await flagTestListing(client, ids.productId, r.nameTr);
   if (!c.omitSpec)
     await insert(client, 'product_surface_specs', {
       product_id: ids.productId,

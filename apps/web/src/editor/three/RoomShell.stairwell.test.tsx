@@ -14,10 +14,15 @@ import { RoomShell } from './RoomShell';
 // P3-6i: RoomShell with and without stairwell rings. Renderer-less, as roomShellSlide.test.tsx; effects' cleanups are collected.
 const holes = vi.hoisted(() => ({ feed: new Map<string, unknown>() }));
 const cleanups = vi.hoisted(() => [] as (() => void)[]);
+// StrictMode (development) runs every memo twice.
+const strict = vi.hoisted(() => ({ on: false }));
 vi.mock('react', async (original) => ({
   ...(await original<typeof ReactModule>()),
   useRef: (value: unknown) => ({ current: value }),
-  useMemo: (compute: () => unknown) => compute(),
+  useMemo: (compute: () => unknown) => {
+    if (strict.on) compute();
+    return compute();
+  },
   useState: (value: unknown) => [typeof value === 'function' ? value() : value, vi.fn()],
   useEffect: (effect: () => void | (() => void)) => {
     const cleanup = effect();
@@ -99,20 +104,22 @@ beforeEach(() => {
     draftOpeningId: null, activeOpeningId: null, openDoors: {},
   });
 });
-afterEach(() => { cleanups.length = 0; });
+afterEach(() => {
+  cleanups.length = 0;
+  strict.on = false;
+});
 
 describe('RoomShell without stairwell rings', () => {
-  it('draws the shell exactly as before: no hole sides, whole floor and ceiling, one geometry for floor and ceiling', () => {
+  it('keeps a whole floor and independent, inward-facing ceiling with no hole sides', () => {
     for (const view of [undefined, EMPTY_ROOM_STAIR_VIEW]) {
       const root = render(lower(), view);
       expect(meshNamed(root, 'shell-floor-hole-sides')).toHaveLength(0);
       expect(meshNamed(root, 'shell-ceiling-hole-sides')).toHaveLength(0);
       expect(areaXZ(geometryOf(floorMesh(root)))).toBeCloseTo(12, 5);
       expect(areaXZ(geometryOf(meshNamed(root, 'shell-ceiling')[0]!))).toBeCloseTo(12, 5);
-      // The cut floor IS the uncut floor: the floor mesh, the floor caster and the ceiling caster share one geometry.
-      const [floorCaster, , , ceilingCaster] = casters(root);
-      expect(geometryOf(floorMesh(root))).toBe(geometryOf(floorCaster!));
-      expect(geometryOf(ceilingCaster!)).toBe(geometryOf(floorMesh(root)));
+      const ceiling = geometryOf(meshNamed(root, 'shell-ceiling')[0]!);
+      expect(ceiling).not.toBe(geometryOf(floorMesh(root)));
+      expect(ceiling.getAttribute('normal').getY(0)).toBe(-1);
     }
   });
 });
@@ -128,11 +135,8 @@ describe('RoomShell of the upper room (floor rings)', () => {
     expect(meshNamed(root, 'shell-ceiling-hole-sides')).toHaveLength(0);
   });
 
-  it('the floor shadow caster follows the cut floor, the ceiling caster stays the uncut base', () => {
-    const root = render(upper(), v);
-    const list = casters(root);
-    expect(areaXZ(geometryOf(list[0]!))).toBeCloseTo(9 - UPPER_RING_IN_ROOM, 3);
-    expect(areaXZ(geometryOf(list[3]!))).toBeCloseTo(9, 5);
+  it('S1-03a: the shell mounts no shadow stand-ins (the display key is shadowed by products only)', () => {
+    expect(casters(render(upper(), v))).toEqual([]);
   });
 
   it('cuts the raised floor parts under the opening too (the live raised areas are used)', () => {
@@ -165,7 +169,12 @@ describe('RoomShell of the lower room (ceiling rings)', () => {
     // The ceiling mesh sits at the room height, so its geometry is in local coordinates (y 0).
     const ceiling = geometryOf(meshNamed(root, 'shell-ceiling')[0]!);
     expect(ceiling.getAttribute('position').getY(0)).toBeCloseTo(0, 5);
-    expect(areaXZ(geometryOf(casters(root)[3]!))).toBeCloseTo(areaXZ(ceiling), 5);
+  });
+
+  it('keeps the cut ceiling at the room height when StrictMode runs the memos twice', () => {
+    strict.on = true;
+    const ceiling = geometryOf(meshNamed(render(lower(), v), 'shell-ceiling')[0]!);
+    expect(ceiling.getAttribute('position').getY(0)).toBeCloseTo(0, 5);
   });
 
   it('stays uncut when a dropped ceiling area is over the opening (all or nothing)', () => {

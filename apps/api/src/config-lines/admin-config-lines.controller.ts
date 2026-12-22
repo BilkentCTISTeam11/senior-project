@@ -75,7 +75,7 @@ export class AdminConfigLinesController {
   }
 
   @Post(':id/templates')
-  @ApiOperation({ summary: 'Create a template product (price 0, mutfak-modulu, platform owner) with revision 1, moderated at write' })
+  @ApiOperation({ summary: 'Create a template product (price 0, the reserved leaf of the line kind, platform owner) with revision 1, moderated at write' })
   @ApiCreatedResponse({ type: ConfigTemplateCreatedResponse })
   @ApiNotFoundResponse({ description: 'NOT_FOUND (line)' })
   @ApiConflictResponse({ description: 'CONFIG_LINE_NOT_PLATFORM, CONFIG_CATEGORY_MISSING' })

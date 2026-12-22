@@ -156,7 +156,7 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
       expect(b.body.options).toEqual({ frontFinish: [], handle: [], carcass: [], worktop: [] });
       expect(await t.prisma.platformVendor.findMany()).toEqual([expect.objectContaining({ vendorId: PLATFORM_LINE_OWNER.vendorId, purpose: 'CONFIG_LINE' })]);
       const vendor = await t.prisma.vendorProfile.findUniqueOrThrow({ where: { id: PLATFORM_LINE_OWNER.vendorId }, include: { user: true, plan: true } });
-      expect(vendor).toMatchObject({ status: 'SUSPENDED', slug: 'renoda-standart-seri', companyName: 'Renoda Standart Seri', contactPrefs: { inquiry: false }, plan: { audience: 'VENDOR', isDefault: true } });
+      expect(vendor).toMatchObject({ status: 'SUSPENDED', slug: 'renoda-standart-seri', companyName: 'Renoda Standart Seri', contactPrefs: { inquiry: false }, plan: { audience: 'VENDOR', code: 'vendor_free', isDefault: false } });
       expect(vendor.user).toMatchObject({ email: 'platform-lines@renoda.invalid', role: 'VENDOR_USER', status: 'SUSPENDED' });
       expect(vendor.user.passwordHash).toMatch(/^\$argon2id\$/);
       expect(await t.prisma.adminAuditLog.count({ where: { action: 'config.platform_owner.create', targetId: PLATFORM_LINE_OWNER.vendorId, createdAt: { gte: started } } })).toBe(1);

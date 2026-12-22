@@ -3,6 +3,7 @@ import en from '../../i18n/locales/en.json';
 import tr from '../../i18n/locales/tr.json';
 import { costOf } from '../costOf';
 import { ALL_SELECTED, FINISHES_SLOT_ID } from './ai.types';
+import type { AiProposal } from './ai.types';
 import { buildReview, finishCosts, initialSelection, isRowOn, keptItemCount, rowTotal, setGroupOn, setItemOn, setRowOn, setSwap } from './aiReview';
 import { mergeAiProposal } from './mergeProposal';
 import { chosenProductOf, clone, fixture, itemIdOf, otherProductOf, productsById, proposalOf, slotIdOf, unitPriceOf } from './aiTestKit';
@@ -12,6 +13,11 @@ const room = fixture.room;
 const products = productsById();
 const review = (proposal = proposalOf(), allowMove = false) => buildReview({ proposal, current, room, allowMove, products });
 const rows = (r: ReturnType<typeof review>) => r.groups.flatMap((g) => g.rows);
+
+const shifted = (proposal: AiProposal) => {
+  proposal.scene = { ...proposal.scene, items: proposal.scene.items.map((i) => (i.id === 'item-user-1' ? { ...i, position: { ...i.position, x: i.position.x + 0.5 } } : i)) };
+  return proposal;
+};
 
 describe('buildReview', () => {
   it('orders the layers like the owner list and derives the baseboard and light rows', () => {
@@ -78,16 +84,22 @@ describe('buildReview', () => {
   });
 
   it('the moved group exists only for PLACE_ONLY with consent', () => {
-    const proposal = proposalOf();
+    const proposal = shifted(proposalOf());
     proposal.aiItemIds = [...proposal.aiItemIds, 'item-user-1'];
     expect(review(proposal, false).groups.some((g) => g.key === 'moved')).toBe(false);
     expect(review(proposal, true).groups.find((g) => g.key === 'moved')!.rows.map((x) => x.id)).toEqual(['moved:item-user-1']);
+  });
+
+  it('an item the proposal leaves exactly where it is gets no moved row', () => {
+    const proposal = proposalOf();
+    proposal.aiItemIds = [...proposal.aiItemIds, 'item-user-1'];
+    expect(review(proposal, true).groups.some((g) => g.key === 'moved')).toBe(false);
   });
 });
 
 describe('selection', () => {
   it('starts all on, except unavailable products and moved items the user changed since the request', () => {
-    const proposal = proposalOf();
+    const proposal = shifted(proposalOf());
     proposal.aiItemIds = [...proposal.aiItemIds, 'item-user-1'];
     const table = chosenProductOf('sehpa');
     const unavailable = { ...products, [table]: { ...products[table]!, available: false } };

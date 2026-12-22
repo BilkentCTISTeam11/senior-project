@@ -26,10 +26,12 @@ import {
   isCapturedFloorObstacle,
   productKind,
   validateScene,
+  type ProductDims,
   type ValidationResult,
 } from '../validation';
 import { createWalkwayGrid, walkwayClearance } from '../walkway';
 import { layoutCandidates, type LayoutCandidate } from './candidates';
+import { DESIGN_STANDARDS } from './designStandards';
 import { hasImportance, importanceOf } from './importance';
 import { effectiveRelations, GROUP_OPTIONS, namedWallOf, preferredFacingAngle, type EffectiveRelation, type GroupOptions } from './effective';
 import {
@@ -93,6 +95,64 @@ const unsafeCodes = new Set([
   'WALL_TOO_SHORT',
   'CURTAIN_NOT_ON_WINDOW',
 ]);
+/** The solver treats these editor warnings as unsafe placements. All layout selectors share its policy. */
+export function isUnsafeLayoutIssue(issue: ValidationResult['issues'][number]): boolean {
+  return issue.severity === 'BLOCK' || unsafeCodes.has(issue.code);
+}
+
+/** Supplement editor validation with the same cross-anchor volume checks used in solveLayout. */
+export function appendLayoutVolumeIssues(
+  trial: SceneDocument, products: ReadonlyMap<string, ProductDims>, polygon: Vec2[], issues: ValidationResult['issues'],
+): void {
+  // The shared validator compares floor pairs and same-host guests. Other anchor pairs still
+  // occupy physical volumes (in particular a pendant projected over a tall wardrobe).
+  for (let a = 0; a < trial.items.length; a++)
+    for (let b = a + 1; b < trial.items.length; b++) {
+      const first = trial.items[a]!,
+        second = trial.items[b]!;
+      if (first.anchor === 'FLOOR' && second.anchor === 'FLOOR') continue;
+      if (
+        first.anchor === 'SURFACE' &&
+        second.anchor === 'SURFACE' &&
+        first.parentItemId === second.parentItemId
+      )
+        continue;
+      const ad = products.get(first.productId),
+        bd = products.get(second.productId);
+      if (
+        !ad ||
+        !bd ||
+        productKind(ad, first.anchor) === 'rug' ||
+        productKind(bd, second.anchor) === 'rug'
+      )
+        continue;
+      if (
+        Math.min(first.position.y + ad.height, second.position.y + bd.height) -
+          Math.max(first.position.y, second.position.y) <=
+        1e-6
+      )
+        continue;
+      // A supported recessed guest legitimately occupies part of its own host volume.
+      if (
+        (first.parentItemId === second.id && (ad.resolvedRecessDepth ?? 0) > 0) ||
+        (second.parentItemId === first.id && (bd.resolvedRecessDepth ?? 0) > 0)
+      )
+        continue;
+      if (
+        convexPolygonsOverlap(
+          footprintCorners(footprintOf(first, ad, polygon)),
+          footprintCorners(footprintOf(second, bd, polygon)),
+        )
+      )
+        issues.push({
+          code: 'ITEM_OVERLAP',
+          severity: 'WARNING',
+          itemIds: [first.id, second.id],
+          message: 'Two item volumes overlap.',
+          details: { kind: 'layout-volume' },
+        });
+    }
+}
 /** Admissible candidates examined before the best one is taken (a perfect score stops sooner). */
 const ADMISSIBLE_ALTERNATIVES = 8;
 /** E9c: how many more admissible candidates a zone-bound group member may look at while all of them miss its zone. */
@@ -154,7 +214,7 @@ export function layoutUnreachableOpenings(
     input.room.floorPolygon,
     input.room.openings,
     layoutFloorObstacles(input, scene),
-    0.6,
+    DESIGN_STANDARDS.circulation.walkwayM.hard,
   );
 }
 
@@ -413,13 +473,13 @@ function solveRetries(
   // take the length a standalone FLOOR item (a wardrobe) needed. When seats were actually re-seated and the winner leaves such an
   // item unplaced for want of room, the input is solved once more with re-seating off, with what the shared budget has left, and
   // kept by `keepReseatFallback` (the no-loss keep rule, or as many items with one more root and no root lost). E10b (spec
-  // 4.4.2): with importance it also runs for an essential left without room, of any anchor or group; the standalone trigger
+  // 4.4.2): with importance it also runs for an essential left without room, except chairs restricted to dining slots; the standalone trigger
   // stays (c34|3 on `e9e-hs`: without it a non-essential TV unit the fallback places is lost), and the keep rule never lets
   // the fallback give up an essential for it.
   let reseatFallback: 'kept' | 'rejected' | 'skipped' | undefined;
   if (
     reseatedSeats(input) > 0 &&
-    (hasRoomlessStandalone(input, winner) || roomlessEssentials(input, winner).size > 0)
+    (hasRoomlessStandalone(input, winner) || hasRoomlessEssentialOutsideDiningSlots(input, winner))
   ) {
     const rest = { cost: full.cost - spent.cost, total: full.total - spent.total };
     if (rest.cost > 0 && rest.total > 0) {
@@ -581,6 +641,16 @@ function reseatedSeatIds(input: LayoutInput): Set<string> {
   if (!parsed.success || !GROUP_OPTIONS.reseatBesideChains) return new Set();
   const effective = effectiveRelations(input, parsed.data);
   return new Set(parsed.data.items.filter((r) => r.beside && effective.get(r.item)?.pair?.rule === 'seat').map((r) => r.item));
+}
+
+/** Running without re-seating cannot trade a missing dining slot for a free-standing chair. */
+function hasRoomlessEssentialOutsideDiningSlots(input: LayoutInput, result: LayoutResult): boolean {
+  const roomless = roomlessEssentials(input, result);
+  if (!roomless.size) return false;
+  const parsed = LayoutRelationsSchema.safeParse(input.relations);
+  if (!parsed.success) return true;
+  const effective = effectiveRelations(input, parsed.data);
+  return [...roomless].some((id) => !effective.get(id)?.pair?.diningSeats);
 }
 
 /** Whether `result` leaves a FLOOR request outside every functional group unplaced `NO_FIT` / `WALKWAY_BLOCKED`. */
@@ -1085,7 +1155,7 @@ function solveWith(
   const options = {
     previousAnchors: previousAnchorsOf(original),
     previousSurfaceBindings: previousSurfaceBindingsOf(original),
-    walkwayWidth: 0.6,
+    walkwayWidth: DESIGN_STANDARDS.circulation.walkwayM.hard,
   };
   // Walkway raster: the obstacle-independent part is built once; each obstacle's blocked cells are
   // cached per object (placed items keep their identity across trials), so a trial only pays for the
@@ -1161,54 +1231,7 @@ function solveWith(
       ...options,
       skipWalkway: walkway !== 'validator',
     });
-    // The shared validator compares floor pairs and same-host guests. Other anchor pairs still
-    // occupy physical volumes (in particular a pendant projected over a tall wardrobe).
-    for (let a = 0; a < trial.items.length; a++)
-      for (let b = a + 1; b < trial.items.length; b++) {
-        const first = trial.items[a]!,
-          second = trial.items[b]!;
-        if (first.anchor === 'FLOOR' && second.anchor === 'FLOOR') continue;
-        if (
-          first.anchor === 'SURFACE' &&
-          second.anchor === 'SURFACE' &&
-          first.parentItemId === second.parentItemId
-        )
-          continue;
-        const ad = input.products.get(first.productId),
-          bd = input.products.get(second.productId);
-        if (
-          !ad ||
-          !bd ||
-          productKind(ad, first.anchor) === 'rug' ||
-          productKind(bd, second.anchor) === 'rug'
-        )
-          continue;
-        if (
-          Math.min(first.position.y + ad.height, second.position.y + bd.height) -
-            Math.max(first.position.y, second.position.y) <=
-          1e-6
-        )
-          continue;
-        // A supported recessed guest legitimately occupies part of its own host volume.
-        if (
-          (first.parentItemId === second.id && (ad.resolvedRecessDepth ?? 0) > 0) ||
-          (second.parentItemId === first.id && (bd.resolvedRecessDepth ?? 0) > 0)
-        )
-          continue;
-        if (
-          convexPolygonsOverlap(
-            footprintCorners(footprintOf(first, ad, polygon)),
-            footprintCorners(footprintOf(second, bd, polygon)),
-          )
-        )
-          result.issues.push({
-            code: 'ITEM_OVERLAP',
-            severity: 'WARNING',
-            itemIds: [first.id, second.id],
-            message: 'Two item volumes overlap.',
-            details: { kind: 'layout-volume' },
-          });
-      }
+    appendLayoutVolumeIssues(trial, input.products, polygon, result.issues);
     const unreachable =
       walkway === 'validator'
         ? layoutUnreachableOpenings(input, trial)
@@ -1331,7 +1354,12 @@ function solveWith(
   }
   const oldItems = new Map(original.items.map((i) => [i.id, i]));
   const dependencies = new Map(
-    relations.items.map((r) => [r.item, dependenciesOf(r).filter((id) => requests.has(id))]),
+    relations.items.map((r) => {
+      const effective = relationMap.get(r.item);
+      // A dining slot no longer depends on the chair the model placed it beside.
+      const dependencyRelation = effective?.pair?.diningSeats ? effective : r;
+      return [r.item, dependenciesOf(dependencyRelation).filter((id) => requests.has(id))];
+    }),
   );
   for (const request of input.requests) {
     const d = input.products.get(request.productId),
@@ -1702,7 +1730,8 @@ function solveWith(
             // E9c (review finding 1): a group-positioned item with a model zone keeps looking (up to 4x) while every scored
             // candidate is outside that zone, so the zone grid is reached and the explicit zone wins.
             // E9d.2: an intruding admissible candidate counts half.
-            if (isPerfect(score)) break;
+            // Dining slots are ordered by row balance and reachability; use the first admissible one.
+            if (relation.pair?.diningSeats || isPerfect(score)) break;
             good += score[2]! > 0 ? 0.5 : 1;
             if (
               good >= ADMISSIBLE_ALTERNATIVES &&

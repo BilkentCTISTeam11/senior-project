@@ -21,6 +21,11 @@ export function editorEnvironment(gl: WebGLRenderer): Texture {
   return target.texture;
 }
 
+/** S7-07b: this renderer's environment if it was built, without building it (the probe binder's identity test). */
+export function peekEditorEnvironment(gl: WebGLRenderer): Texture | undefined {
+  return environments.get(gl)?.texture;
+}
+
 /** Disposes this renderer's environment and forgets it, so the next `editorEnvironment` builds a fresh one. */
 export function disposeEditorEnvironment(gl: WebGLRenderer): void {
   environments.get(gl)?.dispose();

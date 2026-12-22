@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { type RoomDocument } from '@keyif/scene-schema';
 import type { Prisma } from '../src/generated/prisma/client';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, registerUser, type TestApp, assignPlan } from './helpers/app';
 
 /**
  * Each test captures its own room, so any one of them runs alone (`-t`).
@@ -67,7 +67,7 @@ beforeAll(async () => {
   // M9-3b tripwire: createCapture refuses DETECTOR boxes without the DETECTOR consent.
   const row = await t.prisma.user.findUniqueOrThrow({ where: { email: user.email } });
   await t.prisma.userConsent.create({ data: { userId: row.id, type: 'DETECTOR', textVersion: 1 } });
-  await t.http().post('/api/v1/users/me/plan').set(bearer(token)).send({ planCode: 'user_premium_monthly' }).expect(201);
+  await assignPlan(t, token, 'user_plus_monthly');
 });
 afterAll(async () => {
   await t?.close();

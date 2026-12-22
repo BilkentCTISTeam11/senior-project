@@ -1,7 +1,10 @@
 import type { AnchorType } from '@keyif/scene-schema';
+import { destinationInconsistency, makeDestinationSchema, type SpatialDestination } from '@keyif/scene-engine';
 import { z } from 'zod';
 import { providerSchema } from '../../provider-schema';
+import { AMOUNT_GUIDANCE } from '../intent-vocabulary';
 import { RELATION_CONVENTIONS, RELATION_VOCABULARY, UNTRUSTED_CLAUSE, twoBlockMessage } from './common';
+import type { intentPromptOf } from '../authoritative-intent';
 
 const wall = z.number().int().min(0).max(63);
 export const PlaceAlias = z.string().regex(/^a[0-9]{1,3}$/);
@@ -13,7 +16,10 @@ const Target = z.discriminatedUnion('type', [
   z.object({ type: z.literal('wall'), wallIndex: wall }).strict(),
   z.object({ type: z.literal('item'), itemId: ItemRef }).strict(),
   z.object({ type: z.literal('zone'), zoneId: ZoneId }).strict(),
+  z.object({ type: z.literal('opening'), openingId: OpeningAlias }).strict(),
 ]);
+const Destination = makeDestinationSchema(ItemRef);
+const MAX_DESTINATIONS = 4;
 
 /** The alias-typed mirror of the AI-03 `Relation`; the AI-03 schema stays the authority after translation. */
 export const RelationA5 = z.object({
@@ -27,13 +33,30 @@ export const RelationA5 = z.object({
   above: ItemRef.optional(),
   onSurface: ItemRef.optional(),
   zone: ZoneId.optional(),
+  destination: z.array(Destination).min(1).max(MAX_DESTINATIONS).optional(),
 }).strict();
 export type RelationAlias = z.infer<typeof RelationA5>;
 
 export const RelationsOutput = z.object({ relations: z.array(RelationA5).min(1).max(64) }).strict();
 export const RepairOutput = z.object({ relations: z.array(RelationA5).max(12) }).strict();
-export const relationsProvider = providerSchema(RelationsOutput);
-export const repairProvider = providerSchema(RepairOutput);
+// The provider allows only ten optional properties across each schema. Use required nullable
+// slots for the optional destination fields on the wire, and normalize them before tolerant parsing.
+const NULLABLE_SLOTS = ['referenceId', 'direction', 'frame', 'amount', 'distanceM'] as const;
+const ProviderDestination = z.union(Destination.options.map((option) => {
+  const shape = option.shape as Record<string, z.ZodType>;
+  const slots = NULLABLE_SLOTS.filter((key) => shape[key] instanceof z.ZodOptional);
+  return slots.length === 0 ? option
+    : option.extend(Object.fromEntries(slots.map((key) => [key, (shape[key] as z.ZodOptional<z.ZodType>).unwrap().nullable()])) as never);
+}));
+const ProviderRelation = RelationA5.extend({
+  destination: z.array(ProviderDestination).min(1).max(MAX_DESTINATIONS).nullable(),
+});
+export const relationsProvider = providerSchema(RelationsOutput.extend({ relations: z.array(ProviderRelation).min(1).max(64) }));
+export const repairProvider = providerSchema(RepairOutput.extend({ relations: z.array(ProviderRelation).max(12) }));
+
+const destinationRefs = (destination: SpatialDestination): string[] =>
+  destination.kind === 'between' ? [destination.referenceId, destination.otherReferenceId]
+    : destination.referenceId === undefined ? [] : [destination.referenceId];
 
 export interface RelationAliasSets {
   /** `a` aliases (items to place). */
@@ -41,26 +64,33 @@ export interface RelationAliasSets {
   /** `a` and `e` aliases that may be referenced. */
   refs: ReadonlySet<string>;
   openings: ReadonlySet<string>;
+  /** Wall windows supplied to the model. Other openings cannot be centring targets. */
+  windowAliases?: ReadonlySet<string>;
   zones: ReadonlySet<string>;
   wallCount: number;
 }
 
 /** Every reference must be an alias the server supplied (the strict check; the tolerant parser applies the same rules field by field). */
 export function checkRelationAliases(r: RelationAlias, sets: RelationAliasSets): void {
-  const refs: string[] = [r.facing, r.above, r.onSurface, r.beside?.itemId, ...(r.under ?? []), r.centeredOn?.type === 'item' ? r.centeredOn.itemId : undefined]
+  const refs: string[] = [r.facing, r.above, r.onSurface, r.beside?.itemId, ...(r.under ?? []), ...(r.destination ?? []).flatMap(destinationRefs), r.centeredOn?.type === 'item' ? r.centeredOn.itemId : undefined]
     .filter((v): v is string => v !== undefined);
   if (!sets.items.has(r.item)) throw new Error('unknown item alias');
   for (const ref of refs) if (!sets.refs.has(ref)) throw new Error('unknown reference alias');
   if (r.onWindow !== undefined && !sets.openings.has(r.onWindow)) throw new Error('unknown opening alias');
+  if (r.centeredOn?.type === 'opening' && !sets.windowAliases?.has(r.centeredOn.openingId)) throw new Error('unknown opening alias');
   const zones = [r.zone, r.centeredOn?.type === 'zone' ? r.centeredOn.zoneId : undefined].filter((v): v is string => v !== undefined);
   for (const z of zones) if (!sets.zones.has(z)) throw new Error('unknown zone');
   const walls = [r.against?.wallIndex, r.centeredOn?.type === 'wall' ? r.centeredOn.wallIndex : undefined].filter((v): v is number => v !== undefined);
   for (const w of walls) if (w >= sets.wallCount) throw new Error('unknown wall');
 }
 
-/** Why a relation, or one field of it, was discarded by the tolerant parser (AI-07 E6b). */
-export const DROP_CODES = ['SHAPE', 'UNKNOWN_ITEM', 'DUPLICATE', 'UNKNOWN_REF', 'UNKNOWN_WALL', 'UNKNOWN_ZONE', 'UNKNOWN_OPENING',
-  'CONFLICT', 'SELF_REF', 'ANCHOR_MISMATCH', 'OVER_LIMIT'] as const;
+/**
+ * Why a relation, or one field of it, was discarded by the tolerant parser (AI-07 E6b). A second object for the same item is no
+ * longer dropped (the former `DUPLICATE`): it is merged, and only a field that cannot merge is trimmed as `MERGE_CONFLICT`.
+ * S1.2: `FALLBACK_OVERRIDE` is set by the server, not the parser: the compatibility fallback replaced a positional hint the model gave.
+ */
+export const DROP_CODES = ['SHAPE', 'UNKNOWN_ITEM', 'UNKNOWN_REF', 'UNKNOWN_WALL', 'UNKNOWN_ZONE', 'UNKNOWN_OPENING',
+  'CONFLICT', 'SELF_REF', 'ANCHOR_MISMATCH', 'OVER_LIMIT', 'MERGE_CONFLICT', 'FALLBACK_OVERRIDE'] as const;
 export type DropCode = (typeof DROP_CODES)[number];
 
 export interface RelationsParse {
@@ -96,6 +126,31 @@ export interface TolerantSets extends RelationAliasSets {
 
 type Draft = Record<string, unknown> & { item: string };
 export const RELATION_KEYS = Object.keys(RelationA5.shape).filter((k) => k !== 'item') as (keyof RelationAlias & string)[];
+
+/** Keep valid clauses even when another clause in the same destination array is malformed. */
+function parseDestinations(value: unknown, item: string, refs: ReadonlySet<string>, trimmed: RelationsParse['trimmed']): SpatialDestination[] {
+  const codes = new Set<DropCode>();
+  const kept: SpatialDestination[] = [];
+  if (!Array.isArray(value) || value.length === 0) codes.add('SHAPE');
+  else {
+    if (value.length > MAX_DESTINATIONS) codes.add('OVER_LIMIT');
+    for (const clause of value.slice(0, MAX_DESTINATIONS)) {
+      // The wire format carries null for every unused optional slot; absent and null mean the same.
+      const input: unknown = clause && typeof clause === 'object' && !Array.isArray(clause)
+        ? Object.fromEntries(Object.entries(clause).filter(([, v]) => v !== null)) : clause;
+      const parsed = Destination.safeParse(input);
+      if (!parsed.success) { codes.add('SHAPE'); continue; }
+      // S1.2: cross-field rules (distance xor amount, frame vs direction, toward/away need a reference) reject the clause, never repair it.
+      if (destinationInconsistency(parsed.data)) { codes.add('SHAPE'); continue; }
+      const targets = destinationRefs(parsed.data);
+      if (targets.some((ref) => !refs.has(ref))) { codes.add('UNKNOWN_REF'); continue; }
+      if (targets.includes(item)) { codes.add('SELF_REF'); continue; }
+      kept.push(parsed.data);
+    }
+  }
+  for (const code of codes) trimmed.push({ item, fields: ['destination'], code });
+  return kept;
+}
 
 /** Recover only a complete, unambiguous quoted field list after a valid scalar prefix. No eval or prose parsing. */
 function embeddedFields(raw: Record<string, unknown>, sets: TolerantSets): { raw: Record<string, unknown>; repairs: { source: string; fields: string[] }[] } {
@@ -171,6 +226,26 @@ export function a5MinUsableShare(itemCount: number): number {
 }
 
 /**
+ * RD-4 (env `AI_ROOM_COMPLETENESS=on`): the strict parse, and when only its usability floor failed (`RelationsUnusableError`) the
+ * lenient parse of the same answer, kept instead of a paid retry when the main seating piece (`seatAlias`; without one, any item)
+ * kept a relation with model content. Any other failure, or a seatless answer, rethrows the strict error (the retry as before).
+ */
+export function parseWithSalvage(
+  json: unknown, strict: (json: unknown) => RelationsParse, lenient: (json: unknown) => RelationsParse, seatAlias: string | undefined,
+): { parsed: RelationsParse; salvaged: boolean } {
+  try { return { parsed: strict(json), salvaged: false }; } catch (error) {
+    if (!(error instanceof RelationsUnusableError)) throw error;
+    const parsed = lenient(json);
+    const seat = seatAlias ? parsed.relations.find((r) => r.item === seatAlias) : parsed.relations.find((r) => Object.keys(r).length > 1);
+    if (!seat || Object.keys(seat).length <= 1) throw error;
+    return { parsed, salvaged: true };
+  }
+}
+
+/** RD-4 (env AI_ROOM_COMPLETENESS=on): items the model left out get deterministic default relations, so a third usable is enough. */
+export const a5MinUsableShareTolerant = (itemCount: number): number => (itemCount <= 2 ? 0 : 0.34);
+
+/**
  * The usability count of a returned parse, as the parser's step 7 counts it: relations that kept a model field, plus the ones the
  * model sent bare on purpose (`bare`; a relation stripped to `{ item }` is neither). Lets the pipeline report an answer that only
  * the small-set rule accepted (AI-07 E10c `belowFloor`).
@@ -180,11 +255,22 @@ export function usableRelations(parsed: Pick<RelationsParse, 'relations' | 'bare
 }
 /** One positional operator per relation (AI-03); on a conflict the first of this order is kept. */
 const POSITIONAL = ['onWindow', 'above', 'onSurface', 'under', 'beside'] as const;
+/** Structural equality of parsed field values (plain JSON data only), independent of object key order. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  // Arrays of aliases (`under`) are sets: the same targets in another order are the same relation.
+  if (Array.isArray(a) && Array.isArray(b) && a.every((v) => typeof v === 'string') && b.every((v) => typeof v === 'string')) {
+    return a.length === b.length && [...a].sort().join('\u0000') === [...b].sort().join('\u0000');
+  }
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a), kb = Object.keys(b);
+  return ka.length === kb.length && ka.every((k) => sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
 const Container = z.object({ relations: z.array(z.unknown()) }).strict();
 
 /**
  * `parse` of the relations and repair calls (AI-07 E6b). One bad relation costs that relation or one field of it, not the
- * answer: unknown or duplicate items are dropped, unknown references, walls, zones and openings, operators the item's anchors
+ * answer: unknown items are dropped, several objects for one item are merged (step 5b), unknown references, walls, zones and openings, operators the item's anchors
  * cannot use and conflicting operators are removed field by field, so the translated set always passes `LayoutRelationsSchema`.
  * Throws (the stage's one retry) only when the container is malformed or fewer than `minUsableShare` of the items keep a usable
  * relation: one that still carries model content, or that the model itself sent as a bare `{ item }` (a deliberate default).
@@ -200,6 +286,29 @@ export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableSha
       if (fields.length > 0) out.trimmed.push({ item: draft.item, fields, code });
     };
     const drop = (item: string | null, code: DropCode) => out.dropped.push({ item, code });
+    /**
+     * 5b. Several objects for one item (the prompt asks for one; models sometimes split it, e.g. `{item, zone}` + `{item, facing}`).
+     * Each later object, already cleaned on its own by steps 1-5, is merged into the item's first relation field by field, in answer
+     * order. A field the merged relation lacks is added; the same value again merges silently (no log entry). The earlier value
+     * wins for that FIELD only, and the later field alone is trimmed as `MERGE_CONFLICT`, when the merged relation already holds
+     * the field with another value, or when adding it would break an AI-03 refinement of `LayoutRelationsSchema`: a second
+     * positional operator (`POSITIONAL`), or `against` and a wall `centeredOn` naming different walls. Self references are
+     * already removed per object (the item is the same). Every other field of the later object still merges.
+     */
+    const mergeInto = (into: Draft, from: Draft) => {
+      const conflicts: string[] = [];
+      for (const key of RELATION_KEYS) {
+        const value = from[key];
+        if (value === undefined) continue;
+        if (into[key] !== undefined) { if (!sameValue(into[key], value)) conflicts.push(key); continue; }
+        if ((POSITIONAL as readonly string[]).includes(key) && POSITIONAL.some((p) => into[p] !== undefined)) { conflicts.push(key); continue; }
+        const against = (key === 'against' ? value : into.against) as RelationAlias['against'];
+        const centred = (key === 'centeredOn' ? value : into.centeredOn) as RelationAlias['centeredOn'];
+        if (against && centred?.type === 'wall' && against.wallIndex !== centred.wallIndex) { conflicts.push(key); continue; }
+        (into as Record<string, unknown>)[key] = value;
+      }
+      if (conflicts.length > 0) out.trimmed.push({ item: into.item, fields: conflicts, code: 'MERGE_CONFLICT' });
+    };
 
     let foreign = 0;
     for (const el of elements) {
@@ -214,7 +323,10 @@ export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableSha
         raw = repair.raw;
         if (repair.repairs.length) (out.repaired ??= []).push(...repair.repairs.map(r => ({ item, ...r })));
       }
-      const whole = RelationA5.safeParse(raw ?? el);
+      const destination = raw?.destination;
+      const fields = raw && Object.hasOwn(raw, 'destination') ? { ...raw } : raw;
+      if (fields && fields !== raw) delete fields.destination;
+      const whole = RelationA5.safeParse(fields ?? el);
       if (whole.success) {
         if (!item) { drop(null, 'UNKNOWN_ITEM'); continue; }
         draft = { ...whole.data };
@@ -222,7 +334,7 @@ export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableSha
         if (!item || !raw) { drop(null, typeof raw?.item === 'string' ? 'UNKNOWN_ITEM' : 'SHAPE'); continue; }
         draft = { item };
         const bad: string[] = [];
-        for (const [key, value] of Object.entries(raw)) {
+        for (const [key, value] of Object.entries(fields ?? {})) {
           if (key === 'item') continue;
           const field = (RELATION_KEYS as string[]).includes(key) ? RelationA5.pick({ [key]: true } as never).safeParse({ [key]: value }) : null;
           if (field?.success && (field.data as Record<string, unknown>)[key] !== undefined) draft[key] = (field.data as Record<string, unknown>)[key];
@@ -230,9 +342,13 @@ export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableSha
         }
         if (bad.length > 0) out.trimmed.push({ item, fields: bad, code: 'SHAPE' });
       }
-      const sentContent = Object.keys(raw ?? {}).some((k) => k !== 'item');
-      // 2. One relation per item: the first wins.
-      if (kept.some((k) => k.draft.item === item)) { drop(item, 'DUPLICATE'); continue; }
+      if (destination !== undefined && destination !== null) {
+        const clauses = parseDestinations(destination, item, sets.refs, out.trimmed);
+        if (clauses.length > 0) draft.destination = clauses;
+      }
+      const sentContent = (destination !== undefined && destination !== null) || Object.keys(fields ?? {}).some((k) => k !== 'item');
+      // 2. Another object for an item already seen is checked on its own (steps 3-5) and then merged into the first (step 5b).
+      const prior = kept.find((k) => k.draft.item === item);
       const r = draft as RelationAlias;
 
       // 3. References, field by field.
@@ -255,7 +371,10 @@ export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableSha
         ...(r.zone !== undefined && !sets.zones.has(r.zone) ? ['zone'] : []),
         ...(r.centeredOn?.type === 'zone' && !sets.zones.has(r.centeredOn.zoneId) ? ['centeredOn'] : []),
       ], 'UNKNOWN_ZONE');
-      trim(draft, r.onWindow !== undefined && !sets.openings.has(r.onWindow) ? ['onWindow'] : [], 'UNKNOWN_OPENING');
+      trim(draft, [
+        ...(r.onWindow !== undefined && !sets.openings.has(r.onWindow) ? ['onWindow'] : []),
+        ...(r.centeredOn?.type === 'opening' && !sets.windowAliases?.has(r.centeredOn.openingId) ? ['centeredOn'] : []),
+      ], 'UNKNOWN_OPENING');
 
       // 4. Operator / anchor compatibility before the conflict rule, so a non-curtain with onWindow + above keeps its above.
       const anchors = sets.anchors.get(item) ?? [];
@@ -278,6 +397,9 @@ export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableSha
       const positional = POSITIONAL.filter((key) => r[key] !== undefined);
       trim(draft, positional.slice(1), 'CONFLICT');
       trim(draft, r.against && r.centeredOn?.type === 'wall' && r.against.wallIndex !== r.centeredOn.wallIndex ? ['centeredOn'] : [], 'CONFLICT');
+      // Usability (step 7) follows the merged relation: an item stays model-sent if either object was, but a later object whose content
+      // was all trimmed must not turn a usable earlier object into an unusable one (it only counts when it added a field).
+      if (prior) { const before = Object.keys(prior.draft).length; mergeInto(prior.draft, draft); if (Object.keys(prior.draft).length > before) prior.sentContent ||= sentContent; continue; }
       kept.push({ draft, sentContent });
     }
 
@@ -302,6 +424,7 @@ export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableSha
 }
 
 const SHARED = [RELATION_VOCABULARY, RELATION_CONVENTIONS].join('\n');
+const DESTINATION_LINE = `For an explicit movement request, use "destination" as a list of clauses: "closer" or "farther" change the distance to "referenceId" from today, with "amount" ("slight" for very little, "little" for a bit, "default", "significant" for much; null when the user gave no degree); "near" requests proximity; "distance" sets the gap in "distanceM" to "referenceId"; "displacement" moves from today by either "distanceM" (the user gave a number) or "amount" (a vague degree, "distanceM" null), with "direction": "toward" or "away" (needs "referenceId"), "left", "right", "forward" or "backward" (the user's own view, "frame" "view"), or "north", "south", "east" or "west" (plan compass, "frame" "world"); "referenceId", "frame" and unused slots are null otherwise; "between" names "referenceId" and "otherReferenceId". Each clause has a "kind" and uses only supplied item aliases. Use a null destination when none is requested. When using a typed destination, omit guessed "zone" or zone "centeredOn" hints. ${AMOUNT_GUIDANCE} A number with a unit ("10 cm", "1,5 m", "20 santim") ALWAYS needs a clause with "distanceM" in metres (cm / 100, decimal comma = point); never answer a numeric movement without one. "between A and B" / "A ile B arasına" is one "between" clause with both fixed aliases named in the request.`;
 
 const SEATING_LINE = 'Seating and the TV unit always face each other: give the sofa (and armchairs) "facing" the TV unit and the TV unit "facing" the sofa. Choose the TV wall first and put the TV unit "against" it; leave the sofa in front of it, facing it, without "against" (a zone is fine): the server keeps the sofa and the TV about 2 m apart (1.5-3.5 m). Give the sofa "against" a wall only when that wall is in the TV wall\'s "opposite" list about 3-5 m away. Never put the TV unit on a wall beside the sofa or across another area (dining, kitchen).';
 
@@ -309,6 +432,7 @@ export const relationsPrefix = [
   'You turn a design intent into spatial relations between items of a room. You never compute positions: the server places every item from your relations.',
   'Return ONE JSON object {"relations":[...]} with exactly ONE relation object for every item in "items".',
   SHARED,
+  DESTINATION_LINE,
   'Rules: "items" lists the things to place (aliases a1, a2, ...); "fixed" lists furniture that already stands in the room (aliases e1, e2, ...) and stays where it is; arrange around it. Openings are o1, o2, ...; zones are z-...; walls are integer indices.',
   'Compass: north = top of the plan (-z), south = bottom (+z), east = right (+x), west = left (-x); each wall carries its compass side, its endpoints fromM/toM [x, z] and "opposite": the walls it faces across the room with their distance in m. Zones are rectangles [x, z]; z-centre is the middle of the room.',
   SEATING_LINE,
@@ -320,24 +444,31 @@ export const relationsPrefix = [
 export const repairPrefix = [
   'You fix a room layout. Some items could not be placed; you receive why. Return ONE JSON object {"relations":[...]} containing a replacement relation ONLY for the items you change.',
   SHARED,
+  DESTINATION_LINE,
+  'Preserve the explicit destination of each item you repair.',
   'Change only the relations of the failing items or of the items that block them. Prefer another wall, another side (beside), a different facing, or dropping centeredOn. Do not invent items; use only the aliases you were given.',
   UNTRUSTED_CLAUSE,
 ].join('\n');
 
 export interface RelationItemRow {
   alias: string; slot: string; category: string; anchor: string; allowedAnchors: readonly string[]; sizeM: readonly number[];
+  /** AI-31 D3 (env `AI_RELATIONS_CONTEXT` only): a moved item's current pose; absent keeps the row byte-identical. */
+  now?: { centreM: readonly number[]; wall?: number; faces: string };
 }
 
 /**
  * AI-17b (rev 2): the fixed rule of a chunked relations request, in the trusted block (the cached prefix stays the same for chunked
  * and unchunked requests). `others` are the items of the other chunks.
  */
-export const PART_RULE = '"part.others" are placed by another request at the same time: you may name their aliases in facing, beside, under, onSurface, above or centeredOn, but never return a relation whose item is one of them. Return exactly one relation for every item in "items".';
+export const PART_RULE = '"part.others" are placed by another request at the same time: you may name their aliases in facing, beside, under, onSurface, above, centeredOn or destination, but never return a relation whose item is one of them. Return exactly one relation for every item in "items".';
 
 export interface RelationOtherRow { alias: string; category: string; anchor: string; sizeM: readonly number[] }
 
+export const AUTHORITATIVE_INTENT_LINE = 'For targeted moves, the server-owned requirements are listed in authoritativeIntent. Do not replace, reinterpret or drop a required predicate, keep or unresolved user constraint. Your additional relation fields are placement suggestions. The server verifies requirements independently.';
+
 export function relationsMessage(input: {
   style: readonly string[]; room: unknown; zones: unknown; fixed: unknown[]; items: RelationItemRow[]; brief: string;
+  authoritativeIntent?: ReturnType<typeof intentPromptOf>;
   /** AI-17b: set for a chunked request only; absent keeps the unchunked request byte-identical. */
   part?: { others: RelationOtherRow[] };
 }) {
@@ -346,7 +477,7 @@ export function relationsMessage(input: {
       task: 'arrange', style: input.style, room: input.room, zones: input.zones, fixed: input.fixed, items: input.items,
       ...(input.part ? { part: { rule: PART_RULE, others: input.part.others } } : {}),
     },
-    { brief: input.brief },
+    { brief: input.brief, ...(input.authoritativeIntent ? { authoritativeIntent: input.authoritativeIntent } : {}) },
   );
 }
 
@@ -355,8 +486,9 @@ export interface RepairLine {
   blockers: { code: string; with: string }[]; relation: unknown;
 }
 
-export function repairMessage(input: { lines: RepairLine[]; related: unknown[] }) {
-  return twoBlockMessage({ task: 'repair', failing: input.lines, related: input.related }, {});
+export function repairMessage(input: { lines: RepairLine[]; related: unknown[]; authoritativeIntent?: ReturnType<typeof intentPromptOf> }) {
+  return twoBlockMessage({ task: 'repair', failing: input.lines, related: input.related },
+    input.authoritativeIntent ? { authoritativeIntent: input.authoritativeIntent } : {});
 }
 
 /**
@@ -368,6 +500,13 @@ export const SEATING_LINE_BY_INTENT = {
   tv: 'The seating group and the TV unit are already placed by the server and listed under "fixed": the seats face the TV unit. Place the remaining items around them; keep the sight line between the seats and the TV unit free, never put a tall item between them and never move or re-aim the fixed seating.',
   conversation: 'The seating group (seats, coffee table, rug) is already placed by the server as a conversation group and listed under "fixed": the seats face the coffee table and each other, the TV only has to stay visible from the main seat. Place the remaining items around it; keep the paths to the seats and the coffee table free and never re-aim the fixed seating at the TV.',
 } as const;
-export function relationsPrefixFor(intent?: 'tv' | 'conversation'): string {
-  return intent ? relationsPrefix.replace(SEATING_LINE, SEATING_LINE_BY_INTENT[intent]) : relationsPrefix;
+/**
+ * AI-31 D3 (env `AI_RELATIONS_CONTEXT`): the one line that explains `now` on a moved item's row. Appended to the prefix only with the
+ * flag; without it the prefix (and its hash pin) is unchanged.
+ */
+export const CURRENT_POSE_LINE = 'Moved items carry "now": where the item stands today (centreM [x, z], wall = the wall its back is against, faces = the compass side its front looks at). It is context, not a constraint: keep what already works (the same wall, still facing the same item) and change what the brief or the room needs. Only an item listed under "fixed" is a constraint.';
+export function relationsPrefixFor(intent?: 'tv' | 'conversation', opts: { currentPose?: boolean } = {}): string {
+  const prefix = intent ? relationsPrefix.replace(SEATING_LINE, SEATING_LINE_BY_INTENT[intent]) : relationsPrefix;
+  // The line goes before the closing untrusted-data clause, which stays the last line of the prefix.
+  return opts.currentPose ? `${prefix.slice(0, prefix.length - UNTRUSTED_CLAUSE.length)}${CURRENT_POSE_LINE}\n${UNTRUSTED_CLAUSE}` : prefix;
 }

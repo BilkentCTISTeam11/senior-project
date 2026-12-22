@@ -1,25 +1,19 @@
 import { publicContactPrefs } from '../catalog/contact-prefs';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { SceneDocumentSchema, RoomDocumentSchema } from '@keyif/scene-schema';
-import { effectiveRoom, summarizeCost, type CostLine, type VendorSubtotal } from '@keyif/scene-engine';
+import { SceneDocumentSchema } from '@keyif/scene-schema';
 import { type AuthUser } from '../auth/auth.types';
 import { InquiryStatus, InteractionType, type MessageReportReason, Prisma, ReportSide, Role, VendorStatus } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DesignsService } from '../rooms/designs.service';
+import { assertPurchasable, assertVendorSells, DISPLAY_ONLY_PRODUCT_SELECT, displayOnlyIds, PRODUCT_DISPLAY_ONLY } from '../catalog/display-only';
+import { PUBLIC_PRODUCT_INPUT, PUBLIC_VENDOR_INPUT } from '../catalog/public-where';
+import { buildDesignSnapshot } from './design-snapshot';
+import { type QuoteSnapshot, QuoteSnapshotSchema } from '../projects/quote-request.snapshot';
+import { VendorRequestSource } from '../generated/prisma/client';
+import { ProfessionalService } from '../professional/professional.service';
 
-export interface DesignSnapshot {
-  designName: string;
-  roomName: string;
-  version: number;
-  capturedAt: string;
-  currency: string;
-  total: number;
-  vendors: VendorSubtotal[];
-  lines: Omit<CostLine, 'itemId'>[];
-  surfaceLines?: ReturnType<typeof summarizeCost>['surfaceLines'];
-  otherVendorCount: number;
-}
+export type { DesignSnapshot } from './design-snapshot';
 
 export interface ThreadSummary {
   id: string;
@@ -34,7 +28,13 @@ export interface ThreadSummary {
   createdAt: string;
   /** A28: the team restricted the conversation; it stays readable, nobody can write. */
   restricted: boolean;
+  /** TF-11: the customer blocked the store here; it stays readable, nobody can write until the customer unblocks. */
+  blockedByUser: boolean;
   vendorAvailable: boolean;
+  /** PRO-V1-6 D8: sent by a verified professional (frozen when the thread was opened). */
+  professionalRequest: boolean;
+  /** PRO-V1-6: opened by a project quote request ("teklif iste"). */
+  quoteRequest: boolean;
 }
 
 export interface MessageView {
@@ -46,7 +46,14 @@ export interface MessageView {
   sentAt: string;
   readAt: string | null;
   attachedDesign: { id: string; name: string; summary: unknown } | null;
+  /** PRO-V1-6: the item list of a project quote request (only on its first message). */
+  quote: QuoteSnapshot | null;
 }
+
+const quoteOf = (summary: unknown): QuoteSnapshot | null => {
+  const parsed = QuoteSnapshotSchema.safeParse(summary);
+  return parsed.success ? parsed.data : null;
+};
 
 /**
  * FR-MSG-01/02/04/05 + FR-VND-12. Polling, not sockets (SRS 5.11 design decision).
@@ -59,6 +66,7 @@ export class MessagingService {
     private readonly prisma: PrismaService,
     private readonly mail: MailService,
     private readonly designs: DesignsService,
+    private readonly professional: ProfessionalService,
   ) {}
 
   // ───────────────────────── end user ─────────────────────────
@@ -70,8 +78,13 @@ export class MessagingService {
     let vendorId = input.vendorId;
     let productId: string | null = null;
     if (input.productId) {
-      const product = await this.prisma.product.findFirst({ where: { id: input.productId, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } } });
+      const product = await this.prisma.product.findFirst({
+        where: { id: input.productId, ...PUBLIC_PRODUCT_INPUT },
+        include: { vendor: { select: { slug: true } }, ...DISPLAY_ONLY_PRODUCT_SELECT },
+      });
       if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+      // S5: a display product (Açık Katalog / ABO) takes no inquiry, whatever the vendor's editable contact preferences say.
+      assertPurchasable(product);
       vendorId = product.vendorId;
       productId = product.id;
     }
@@ -81,10 +94,12 @@ export class MessagingService {
         message: 'Choose a product or a vendor to ask.',
       });
     const vendor = await this.prisma.vendorProfile.findFirst({
-      where: { id: vendorId, status: 'APPROVED' },
+      where: { id: vendorId, ...PUBLIC_VENDOR_INPUT },
       include: { user: { select: { email: true } } },
     });
     if (!vendor) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Vendor not found.' });
+    // S5: nor does a display-only vendor (vendor-level and design inquiries), before the editable contact preferences.
+    assertVendorSells(vendor);
     // CV2-05g / F15: a vendor who switched inquiries off (or nobody serves yet, e.g. an imported catalogue
     // vendor) takes no new inquiry thread (product or design), whatever client or deep link asked. Existing threads, product questions
     // and reviews never pass through here.
@@ -99,8 +114,14 @@ export class MessagingService {
       : null;
 
     const thread = await this.prisma.$transaction(async (tx) => {
+      // PRO-V1-6 D8: the label is decided once, here, by the same rule as the badge.
+      const professional = await this.professional.isVerified(user.id, tx);
       const t = await tx.inquiryThread.create({
-        data: { userId: user.id, vendorId, productId, lastMessageAt: new Date() },
+        data: { userId: user.id, vendorId, productId, professional, lastMessageAt: new Date() },
+      });
+      // PRO-V1-6 D9: every new inquiry thread counts in the vendor's request meter.
+      await tx.vendorRequestEvent.create({
+        data: { vendorId, threadId: t.id, source: VendorRequestSource.INQUIRY, professional },
       });
       await tx.message.create({
         data: {
@@ -129,7 +150,8 @@ export class MessagingService {
     });
     void this.mail.sendInquiryNotification(
       vendor.user.email,
-      sender?.name ?? user.email,
+      // Never the customer's address: the vendor sees the name only.
+      sender?.name?.trim() || 'Bir müşteri',
       input.body,
       thread.id,
       'vendor',
@@ -205,6 +227,7 @@ export class MessagingService {
         attachedDesign: m.attachedDesign
           ? { id: m.attachedDesign.id, name: m.attachedDesign.name, summary: m.attachedSummary }
           : null,
+        quote: m.attachedDesignId ? null : quoteOf(m.attachedSummary),
       })),
     };
   }
@@ -221,6 +244,14 @@ export class MessagingService {
     }
     if (thread.status === InquiryStatus.CLOSED) throw new ForbiddenException({ code: 'THREAD_CLOSED', message: 'This conversation is closed.' });
     if (thread.restrictedAt) throw new ForbiddenException({ code: 'THREAD_RESTRICTED', message: 'This conversation was restricted by the Renoda team.' });
+    if (thread.blockedByUserAt) throw new ForbiddenException({ code: 'THREAD_BLOCKED', message: 'This conversation is blocked by the customer.' });
+    // S5: a thread opened before the display-only rule (or while a vendor switch was on) takes no new customer message for a
+    // display-only vendor or product; the vendor side may still answer.
+    if (!isVendorSide) {
+      assertVendorSells(thread.vendor);
+      if (thread.productId && (await displayOnlyIds(this.prisma, [thread.productId])).size)
+        throw new ConflictException({ code: PRODUCT_DISPLAY_ONLY, message: 'This is a display product and is not for sale.' });
+    }
     const attachment =
       !isVendorSide && input.designId
         ? await this.designAttachment(user.id, input.designId, thread.vendorId)
@@ -266,6 +297,7 @@ export class MessagingService {
             summary: message.attachedSummary,
           }
         : null,
+      quote: null,
     };
   }
 
@@ -299,6 +331,19 @@ export class MessagingService {
       }
       throw err;
     }
+  }
+
+  /**
+   * TF-11 (App Review 1.2): the customer blocks (or unblocks) the store in this conversation. Only the thread's own customer;
+   * the store side already has close/reopen and the team has restrict. Idempotent.
+   */
+  async setBlocked(user: AuthUser, threadId: string, blocked: boolean): Promise<{ blocked: boolean }> {
+    const thread = await this.prisma.inquiryThread.findUnique({ where: { id: threadId }, select: { id: true, userId: true, blockedByUserAt: true } });
+    if (!thread || thread.userId !== user.id) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
+    if (blocked !== (thread.blockedByUserAt !== null)) {
+      await this.prisma.inquiryThread.update({ where: { id: threadId }, data: { blockedByUserAt: blocked ? new Date() : null } });
+    }
+    return { blocked };
   }
 
   /** Marks every message from the other party as read (FR-MSG-05 unread indicators). */
@@ -363,27 +408,19 @@ export class MessagingService {
     if (!design) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' });
     const scene = SceneDocumentSchema.parse(design.scene);
     const { priced } = await this.designs.catalogFor(scene);
-    const cost = summarizeCost(scene, priced, effectiveRoom(RoomDocumentSchema.parse(design.room.document), scene));
-    const vendors = cost.vendors.filter((v) => v.vendorId === recipientVendorId);
-    const lines = cost.lines.filter((l) => l.vendorId === recipientVendorId);
-    const snapshot: DesignSnapshot = {
-      designName: design.name,
+    const snapshot = buildDesignSnapshot({
+      design,
       roomName: design.room.name,
-      version: design.version,
-      capturedAt: new Date().toISOString(),
-      surfaceLines: cost.surfaceLines.filter((line) => line.vendorId === recipientVendorId),
-      currency: (lines[0] ? priced.get(lines[0].productId)?.currency : undefined) ?? cost.currency,
-      total: vendors[0]?.subtotal ?? 0,
-      otherVendorCount: cost.vendors.length - vendors.length,
-      vendors,
-      lines: lines.map((l) => ({
-        productId: l.productId,
-        name: l.name,
-        variantName: l.variantName,
-        unitPrice: l.unitPrice,
-        vendorId: l.vendorId,
-      })),
-    };
+      scene,
+      room: design.room.document,
+      priced,
+      recipientVendorId,
+      capturedAt: new Date(),
+    });
+    // S5: the licence follows the asset; a display-only line (an ABO product, under any vendor) is never sent out as a quoted line.
+    const quotedIds = [...snapshot.lines.map((l) => l.productId), ...(snapshot.surfaceLines ?? []).map((l) => l.productId)];
+    if ((await displayOnlyIds(this.prisma, quotedIds)).size)
+      throw new ConflictException({ code: PRODUCT_DISPLAY_ONLY, message: 'This design holds display products that are not for sale.' });
     // Plain JSON for the Json column (Prisma's InputJsonValue rejects typed arrays of interfaces).
     const summary = JSON.parse(JSON.stringify(snapshot)) as Prisma.InputJsonObject;
     return { designId: design.id, summary };
@@ -429,6 +466,9 @@ export class MessagingService {
       id: string;
       status: InquiryStatus;
       restrictedAt: Date | null;
+      blockedByUserAt: Date | null;
+      professional: boolean;
+      quoteRequestId: string | null;
       lastMessageAt: Date;
       createdAt: Date;
       product: { id: string; slug: string; name: string; images: { url: string }[] } | null;
@@ -447,6 +487,8 @@ export class MessagingService {
       id: t.id,
       status: t.status,
       designName: t.product ? null : designName,
+      professionalRequest: t.professional,
+      quoteRequest: t.quoteRequestId !== null,
       product: t.product
         ? {
             id: t.product.id,
@@ -464,6 +506,7 @@ export class MessagingService {
       lastMessageAt: t.lastMessageAt.toISOString(),
       createdAt: t.createdAt.toISOString(),
       restricted: t.restrictedAt !== null,
+      blockedByUser: t.blockedByUserAt !== null,
       vendorAvailable: t.vendor.status === VendorStatus.APPROVED,
     };
   }

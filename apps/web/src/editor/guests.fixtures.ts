@@ -15,6 +15,7 @@ export const guestRoom: RoomDocument = {
 };
 
 const base = (patch: Partial<EditorProduct>): EditorProduct => ({
+  displayOnly: false,
   id: 'p',
   slug: 'p',
   name: 'P',

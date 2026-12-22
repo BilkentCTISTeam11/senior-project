@@ -11,6 +11,7 @@ import { useEditorStore } from '../editor.store';
 import { useSkylightStatus } from './skylight/skylightStatus';
 import { testHome } from '../homeStairsTestKit';
 import { RoomShell } from './RoomShell';
+import { localCeilingGeometry } from './meshData';
 
 // LV-8g-2: RoomShell with a skylight. Renderer-less, as RoomShell.stairwell.test.tsx; effects' cleanups are collected.
 const holes = vi.hoisted(() => ({ feed: new Map<string, unknown>() }));
@@ -100,8 +101,43 @@ beforeEach(() => {
 });
 afterEach(() => { cleanups.length = 0; });
 
-describe('RoomShell without a skylight is unchanged (byte-identical geometry)', () => {
-  it('the slab caster is the extrusion\'s own ceilingTop, nothing of the skylight is mounted, the ceiling is whole', () => {
+describe('RoomShell without a skylight', () => {
+  it('is repeatable under StrictMode without moving the shared engine ceiling', () => {
+    const room = base(4, 3);
+    const { ceiling } = extrudeRoom(room);
+    const original = ceiling.positions.slice();
+    for (let i = 0; i < 2; i++) {
+      const local = localCeilingGeometry(ceiling, room.ceilingHeight);
+      expect(local.attributes.position!.getY(0)).toBeCloseTo(0, 5);
+      expect(local.attributes.position!.array).not.toBe(ceiling.positions);
+      expect(ceiling.positions).toEqual(original);
+      local.dispose();
+    }
+  });
+
+  it('keeps the floor facing up and the underside facing into the room at one ceiling height', () => {
+    const root = render(base(4, 3));
+    const ceiling = meshNamed(root, 'shell-ceiling')[0]!;
+    const floor = findAll(root, (e) => e.type === 'mesh' && !!geometryOf(e))[0]!;
+    expect(geometryOf(floor)).not.toBe(geometryOf(ceiling));
+    expect((ceiling.props as { position: number[] }).position[1]).toBe(2.6);
+    for (const [mesh, sign] of [[ceiling, -1], [floor, 1]] as const) {
+      const g = geometryOf(mesh);
+      const normal = g.getAttribute('normal');
+      const p = g.getAttribute('position');
+      for (let i = 0; i < p.count; i++) {
+        expect(normal.getY(i)).toBe(sign);
+        expect(p.getY(i)).toBeCloseTo(0, 5);
+      }
+      const idx = g.getIndex()!;
+      for (let j = 0; j < idx.count; j += 3) {
+        const a = idx.getX(j), b = idx.getX(j + 1), c = idx.getX(j + 2);
+        const ny = (p.getZ(b) - p.getZ(a)) * (p.getX(c) - p.getX(a)) - (p.getX(b) - p.getX(a)) * (p.getZ(c) - p.getZ(a));
+        expect(Math.sign(ny)).toBe(sign);
+      }
+    }
+  });
+  it('nothing of the skylight is mounted, the ceiling is whole, and (S1-03a) no shadow stand-in is mounted', () => {
     for (const scene of [emptyScene('r'), sceneWith([])]) {
       const room = base(4, 3);
       const root = render(room, scene);
@@ -109,9 +145,7 @@ describe('RoomShell without a skylight is unchanged (byte-identical geometry)', 
       expect(named(root, 'SkylightSkyCard')).toHaveLength(0);
       expect(meshNamed(root, 'shell-ceiling-hole-sides')).toHaveLength(0);
       expect(areaXZ(geometryOf(meshNamed(root, 'shell-ceiling')[0]!))).toBeCloseTo(12, 5);
-      const list = casters(root);
-      const slab = geometryOf(list[4]!).getAttribute('position').array as Float32Array;
-      expect(Array.from(slab)).toEqual(Array.from(extrudeRoom(room).ceilingTop.positions));
+      expect(casters(root)).toEqual([]);
     }
   });
 });
@@ -120,21 +154,18 @@ describe('RoomShell with a skylight', () => {
   const room = base(4, 3);
   const scene = sceneWith([sky('s')]);
 
-  it('cuts the ceiling plane, the slab top and the sun caster; the well has 4 faces from the slab top to the glass, the glass is flat at the top', () => {
+  it('cuts the ceiling plane; the well has 4 faces from the slab top to the glass, the glass is flat at the top', () => {
     holes.feed = feedOf(room, scene);
     const root = render(room, scene);
     expect(areaXZ(geometryOf(meshNamed(root, 'shell-ceiling')[0]!))).toBeCloseTo(11, 5);
     expect(meshNamed(root, 'shell-ceiling-hole-sides')).toHaveLength(1);
-    const list = casters(root);
-    expect(areaXZ(geometryOf(list[4]!))).toBeCloseTo(11, 5);
+    expect(casters(root)).toEqual([]);
     const [wells] = named(root, 'SkylightWells');
     const { wellGeo, glassGeo } = wells!.props as { wellGeo: BufferGeometry; glassGeo: BufferGeometry };
     expect(wellGeo.getAttribute('position').count).toBe(16);
     expect(yRange(wellGeo).map((n) => Math.round(n * 1e6) / 1e6)).toEqual([2.7, 3.0]);
     expect(glassGeo.getAttribute('position').count).toBe(4);
     expect(yRange(glassGeo).map((n) => Math.round(n * 1e6) / 1e6)).toEqual([3.0, 3.0]);
-    // the opaque shaft also shades the sun patch
-    expect(list.some((c) => geometryOf(c) === wellGeo)).toBe(true);
   });
 
   it('mounts the sky card with the opening count and the exposure hint (the gate itself is skyCardVisible)', () => {

@@ -5,6 +5,7 @@ import { RoomDocumentSchema, emptyScene, type PlacedItem } from '@keyif/scene-sc
 import { footprintCorners, convexPolygonsOverlap } from '../geometry';
 import { footprintOf, validateScene, type ProductDims } from '../validation';
 import { diningArchetypesWithReasons, evaluateDiningLayout } from './diningArchetypes';
+import { chairAtTable, tableFrameOf } from './diningMeasure';
 import type { LayoutInput } from './types';
 
 const fixture = JSON.parse(readFileSync(join(__dirname, '__fixtures__/dining-office.json'), 'utf8'));
@@ -47,7 +48,12 @@ describe('AI-29 step 3a dining group generator', () => {
     for (const c of chairs) {
       // table along x (turn 0): chairs north of it face +z (rotation 0), south of it face -z (rotation pi)
       expect(Math.cos(c.rotationY) * Math.sign(table.position.z - c.position.z)).toBeGreaterThan(0.99);
-      expect(convexPolygonsOverlap(shape(input, c), shape(input, table))).toBe(false);
+      // D3 (owner decision 2026-12-01): two chairs a side fit 10 cm inside the side ends, so each tucks 8 cm under the top (was 6 cm out),
+      // its centre outside the top (validator seat-centre rule) and no tuck beyond its geometric limit.
+      const at = chairAtTable(c, input.products.get(CHAIR)!, tableFrameOf(table, input.products.get(TABLE)!, input.room.floorPolygon), input.products.get(TABLE)!, input.room.floorPolygon);
+      expect(at.offsetM).toBeCloseTo(-0.08, 6);
+      expect(at.overTuckM).toBe(0);
+      expect(convexPolygonsOverlap(shape(input, c), shape(input, table))).toBe(true);
     }
     for (const i of best.items) expect(Math.sin(i.rotationY * 2)).toBeCloseTo(0, 7);
     expect(best.costs.symmetry).toBeCloseTo(0, 6);
@@ -124,4 +130,115 @@ describe('AI-29 step 3a dining group generator', () => {
     expect(best.costs.rug).toBeLessThan(1);
     expect(best.metrics.rugShortfallM).toBeLessThan(0.05);
   }, 5000);
+});
+
+describe('AI-31 C4: designRules.tableClearance (h31-2, the L-shaped room)', () => {
+  const L_ROOM = { ...fixture.room, floorPolygon: [[0, 0], [4.8, 0], [4.8, 2.4], [2.8, 2.4], [2.8, 4.8], [0, 4.8]], openings: [] };
+  const table160: ProductDims = { productId: 'dining-table-160', width: 1.6, depth: 0.9, height: 0.76, anchorType: 'FLOOR', allowedAnchors: ['FLOOR'], categorySlug: 'yemek-masasi' };
+  const chair: ProductDims = { productId: 'chair-s', width: 0.45, depth: 0.5, height: 0.9, anchorType: 'FLOOR', allowedAnchors: ['FLOOR'], categorySlug: 'sandalye' };
+  const items = [item('t', 'dining-table-160', 2.0, 2.25), item('c1', 'chair-s', 1.6, 1.49), item('c2', 'chair-s', 2.4, 1.49), item('c3', 'chair-s', 1.6, 3.01, Math.PI), item('c4', 'chair-s', 2.4, 3.01, Math.PI)];
+  const input: LayoutInput = {
+    room: RoomDocumentSchema.parse(L_ROOM), scene: { ...emptyScene('00000000-0000-4000-8000-000000000001'), items },
+    products: new Map([['dining-table-160', table160], ['chair-s', chair]]), fixtures: new Map(),
+    requests: items.map((i) => ({ itemId: i.id, productId: i.productId, variantId: null, assetVersion: 1, anchor: i.anchor })),
+    relations: { zones: [], items: [] }, allowMoveManual: true,
+  };
+  const on = { designRules: { servingPath: false, tableClearance: true } };
+
+  it('with the option no candidate leaves a pinched end, and the input table is charged for it', () => {
+    const g = diningArchetypesWithReasons(input, on);
+    expect(g.candidates.length).toBeGreaterThan(0);
+    for (const c of g.candidates.slice(0, 5)) {
+      expect(c.metrics.pinchedSides).toBe(0);
+      expect(c.costs.clearance).toBe(0);
+      expect(c.costs).toHaveProperty('flushEnd');
+    }
+    const best = g.candidates[0]!, table = best.items.find((i) => i.id === 't')!;
+    // the old spot (east end at the inner corner) is not the answer any more: the table moved or turned
+    expect(Math.hypot(table.position.x - 2.0, table.position.z - 2.25) > 0.1 || Math.abs(Math.sin(table.rotationY)) > 0.5).toBe(true);
+    const now = evaluateDiningLayout(input, items, g.candidates, on)!;
+    expect(now.metrics.pinchedSides).toBe(1);
+    expect(now.costs.clearance).toBeCloseTo(3.2, 6);
+    expect(now.score).toBeGreaterThan(best.score + 2);
+  }, 30_000);
+
+  it('cluster dedupe: no two candidates are within 0.6 m of each other, and no valid shifted pose near the best one scores lower', () => {
+    const g = diningArchetypesWithReasons(input, on);
+    const tableOf = (c: (typeof g.candidates)[number]) => c.items.find((i) => i.id === 't')!;
+    for (let i = 0; i < g.candidates.length; i++) for (let j = i + 1; j < g.candidates.length; j++) {
+      const a = g.candidates[i]!, b = g.candidates[j]!, ta = tableOf(a), tb = tableOf(b);
+      const sameTurn = Math.abs(Math.sin(ta.rotationY - tb.rotationY)) < 0.1;
+      const close = a.items.every((x) => { const y = b.items.find((k) => k.id === x.id); return !!y && Math.hypot(x.position.x - y.position.x, x.position.z - y.position.z) <= 0.6; });
+      expect(sameTurn && close, `${i}/${j}`).toBe(false);
+    }
+    const best = g.candidates[0]!;
+    for (const [dx, dz] of [[0.2, 0], [-0.2, 0], [0, 0.2], [0, -0.2], [0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]]) {
+      const moved = best.items.map((i) => ({ ...i, position: { ...i.position, x: i.position.x + dx, z: i.position.z + dz } }));
+      const ev = evaluateDiningLayout(input, moved, g.candidates, on);
+      if (ev?.valid) expect(ev.score, `${dx},${dz}`).toBeGreaterThanOrEqual(best.score - 1e-9);
+    }
+  }, 30_000);
+
+  it('without the option nothing changes: no clearance key, no pinched metric, the same notes, and an explicit false option is the same', () => {
+    const plain = diningArchetypesWithReasons(input);
+    const off = diningArchetypesWithReasons(input, { designRules: { servingPath: false } });
+    expect(JSON.stringify(off.candidates)).toBe(JSON.stringify(plain.candidates));
+    expect(JSON.stringify(diningArchetypesWithReasons(input, { designRules: { servingPath: false, tableClearance: false } }).candidates)).toBe(JSON.stringify(plain.candidates));
+    for (const c of plain.candidates) {
+      expect(Object.keys(c.costs)).not.toContain('clearance');
+      expect(Object.keys(c.costs)).not.toContain('flushEnd');
+      expect(Object.keys(c.metrics)).not.toContain('pinchedSides');
+    }
+    const now = evaluateDiningLayout(input, items, plain.candidates)!;
+    expect(Object.keys(now.costs)).not.toContain('clearance');
+    expect(Object.keys(now.costs)).not.toContain('flushEnd');
+    // the old `against` test exempts the end that touches the inner corner
+    expect(now.notes).toContain('TABLE_AGAINST_WALL');
+    expect(now.costs.symmetry).toBeCloseTo(0, 6);
+  }, 30_000);
+});
+
+describe('AI-31 mixed kitchen zoning options of the dining generator', () => {
+  it('without options the generator is unchanged; zoneCentres pulls the winner to the given centre, candidateAllowed filters and is counted', () => {
+    const plain = diningArchetypesWithReasons(inputOf());
+    expect(JSON.stringify(diningArchetypesWithReasons(inputOf(), { zoneCentres: [], candidateAllowed: () => true }))).toBe(JSON.stringify(plain));
+    const far = plain.candidates.at(-1)!.items.find((i) => i.productId === TABLE)!;
+    const zoned = diningArchetypesWithReasons(inputOf(), { zoneCentres: [[far.position.x, far.position.z]] });
+    const best = zoned.candidates[0]!;
+    expect(best.metrics.centreOffsetM).toBeLessThanOrEqual(0.25 + 1e-9);
+    expect(best.costs.centring).toBe(0);
+    const none = diningArchetypesWithReasons(inputOf(), { candidateAllowed: () => false });
+    expect(none.candidates).toEqual([]);
+    expect(none.rejected.kitchenWorkZone).toBeGreaterThan(0);
+    const input = inputOf();
+    expect(evaluateDiningLayout(input, plain.candidates[0]!.items, plain.candidates, { candidateAllowed: () => false })?.valid).toBe(false);
+  }, 30_000);
+});
+
+describe('Phase 3 owner decision 4: the pulled-out pose stays an alternative when a tucked proposal is rejected', () => {
+  it('a hook that refuses any chair under the table top (unknown armrests): every candidate falls back to pulled-out chairs', () => {
+    const input = inputOf();
+    const noTuck = (items: readonly PlacedItem[]) => {
+      const table = items.find((i) => i.productId === TABLE);
+      return !table || items.filter((i) => i.productId === CHAIR).every((c) => !convexPolygonsOverlap(shape(input, c), shape(input, table)));
+    };
+    const plain = diningArchetypesWithReasons(input);
+    expect(plain.candidates[0]!.notes).not.toContain('PULLED_OUT_FALLBACK');
+    const g = diningArchetypesWithReasons(input, { candidateAllowed: noTuck });
+    expect(g.reasons).toEqual([]);
+    expect(g.candidates.length).toBeGreaterThan(0);
+    for (const c of g.candidates) {
+      const table = c.items.find((i) => i.productId === TABLE)!;
+      const frame = tableFrameOf(table, input.products.get(TABLE)!, input.room.floorPolygon);
+      for (const ch of c.items.filter((i) => i.productId === CHAIR)) {
+        // The conservative pose: front edge 6 cm out (dining.chairFrontOffsetM.pulledOutTarget), not under the top.
+        expect(chairAtTable(ch, input.products.get(CHAIR)!, frame, input.products.get(TABLE)!, input.room.floorPolygon).offsetM).toBeCloseTo(0.06, 6);
+      }
+      expect(validateScene(input.room, { ...input.scene, items: c.items }, input.products, { skipWalkway: true }).ok).toBe(true);
+    }
+    expect(g.candidates.some((c) => c.notes.includes('PULLED_OUT_FALLBACK'))).toBe(true);
+    // The tucked rejections are still counted; the fallback never weakens the hook (no candidate breaks it).
+    expect(g.rejected.kitchenWorkZone).toBeGreaterThan(0);
+    for (const c of g.candidates) expect(noTuck(c.items)).toBe(true);
+  }, 30_000);
 });

@@ -43,8 +43,8 @@ it.each(['VENDOR_USER', 'ADMIN'] as const)('shows exactly the More account rows 
   expect(screen.getByRole('header', { name: 'More' })).toBeTruthy();
   expect(screen.getByText(mockMe.name)).toBeTruthy();
   expect(screen.getByText(mockMe.email)).toBeTruthy();
-  expect(screen.getAllByRole('button')).toHaveLength(5);
-  for (const label of ['Account information', 'Change password', 'Language', 'privacy notice', 'Sign out']) expect(screen.getByText(label)).toBeTruthy();
+  expect(screen.getAllByRole('button')).toHaveLength(6);
+  for (const label of ['Account information', 'Change password', 'Language', 'Help and contact', 'privacy notice', 'Sign out']) expect(screen.getByText(label)).toBeTruthy();
   expect(screen.queryByText('Plan & quota')).toBeNull();
   expect(screen.queryByText('Notifications')).toBeNull();
 });

@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, apiUpload } from '../api/client';
+import { aiReviewPollInterval } from './aiReview';
 
 export type ProductStatus = 'DRAFT' | 'ACTIVE' | 'INACTIVE';
 export type AssetStatus =
@@ -89,6 +90,16 @@ export interface OpeningSpec {
    */
   slideMode?: 'SURFACE' | 'POCKET' | 'IN_FRAME' | null;
 }
+import { type ProductLightSpec } from '../editor/lightProfiles.api';
+export type { ProductLightSpec };
+
+export interface ProductLightSpecInput {
+  lightType?: string | null;
+  profileId?: string | null;
+  lumens?: number | null;
+  cct?: number | null;
+}
+
 /** CV2-21 21a0: the curtain type of a perde listing (Tül / Fon / Karartma). */
 export type CurtainType = 'SHEER' | 'DRAPE' | 'BLACKOUT';
 export const CURTAIN_TYPES: readonly CurtainType[] = ['SHEER', 'DRAPE', 'BLACKOUT'];
@@ -105,6 +116,8 @@ export interface ProductInput {
   opening?: OpeningSpec | null;
   /** CV2-21: only for OBJECT listings in the perde leaf; null removes the type. The response is null outside perde. */
   curtain?: { curtainType: CurtainType } | null;
+  /** S7-02 (Işık-2): photometric profile settings of a lighting OBJECT product. */
+  lightSpec?: ProductLightSpecInput | null;
   name: string;
   description?: string;
   categoryId: string;
@@ -140,11 +153,12 @@ export interface VendorFamilyContext {
   memberCount: number;
 }
 
-export interface VendorProduct extends Omit<ProductInput, 'bundleMembers'> {
+export interface VendorProduct extends Omit<ProductInput, 'bundleMembers' | 'lightSpec'> {
   id: string;
   slug: string;
   currency: string;
   status: ProductStatus;
+  lightSpec?: ProductLightSpec | null;
   images: ProductImage[];
   variants: ProductVariant[];
   isBundle: boolean;
@@ -182,7 +196,12 @@ export interface VendorProductListItem {
   family?: VendorFamilyContext | null;
 }
 
-export type AssetTier = 'TIER1_MISSING' | 'TIER2_PARAMETRIC' | 'TIER3_VENDOR_SCAN';
+/**
+ * The API's `AssetTier` enum (`schema.prisma`). This read 'TIER1_MISSING' until OC-10a part 10: a typo for TIER1_TEAM
+ * (no code compared against it, so nothing changes behaviour). TIER3_PHOTO_MODEL is a version a vendor accepted from a
+ * model built from their photos.
+ */
+export type AssetTier = 'TIER1_TEAM' | 'TIER2_PARAMETRIC' | 'TIER3_VENDOR_SCAN' | 'TIER3_PHOTO_MODEL';
 export type AssetSourceFormat = 'GLB' | 'GLTF' | 'OBJ' | 'FBX' | 'USDZ' | 'GENERATED';
 
 export interface VendorAsset {
@@ -208,6 +227,31 @@ export interface VendorAsset {
   rejectionReason: string | null;
   isCurrent: boolean;
   createdAt: string;
+  /**
+   * OC-08: what a vendor gets of the AI judge (`vendorAiReview`): null, `{ status: 'PENDING' }` or `{ status: 'DONE',
+   * advice, band? }`. Kept `unknown` and read through `vendorAiReviewOf` (`./aiReview`), so that nothing else a response might carry
+   * (a score, a flaw, a note, a model name) has a field to be read from (OC-00 rule 12).
+   */
+  aiReview?: unknown;
+  /** OC-07: the repair's review renders, signed anew on every response; parsed where shown (`components/capture/repairPanes`). */
+  repairReview?: unknown;
+  /** OC-00 rule 28 (b): this rejected scan can be checked again against the current listed size (`useRecheckAssetSize`). Absent from an older API. */
+  sizeRecheck?: boolean;
+  /** The root this version was made from (a repair or refined child), or null. Absent from an older API. */
+  repairSourceAssetId?: string | null;
+  /** OC-11 slice 2b: a refined child's state (codes only), read through `refinementOf` (`./refinement`). */
+  refinement?: unknown;
+}
+
+/**
+ * How often the vendor's asset list is refetched: every 2.5 s while the worker moves a version. With `tips` (the
+ * model page, which shows the AI's tips; OC-09 D6) also while a version's tips are PENDING, at the pace of
+ * `aiReviewPollInterval`. Without `tips` a page never polls for them.
+ */
+export function vendorAssetsPollInterval(assets: readonly Pick<VendorAsset, 'status' | 'aiReview' | 'createdAt'>[] | undefined, now: number, tips = false): number | false {
+  if (!assets) return false;
+  if (assets.some((asset) => ASSET_IN_PROGRESS.includes(asset.status))) return 2500;
+  return tips ? aiReviewPollInterval(assets, now) : false;
 }
 
 export interface AssetBudget {
@@ -224,6 +268,8 @@ export interface VendorAssetsResponse {
 export interface VendorEntitlements {
   activeListings: { used: number; limit: number | null };
   plan: { id: string; code: string; name: string };
+  /** S4-01: the panel shows no plan name or price (the panel demo store). */
+  planHidden?: boolean;
 }
 
 export interface VendorProductsPage {
@@ -334,13 +380,19 @@ export function useDeleteImage() {
 
 export const assetsKey = (productId: string) => [...productKey(productId), 'assets'] as const;
 
-export function useVendorAssets(productId: string | undefined) {
+/**
+ * The versions of a product. `tips: true` is for the page that shows the AI's tips: it also polls while tips are
+ * PENDING and refetches when the tab becomes visible again (the app's queries do not refetch on focus by default), so
+ * tips that come late appear without a reload. Background tabs do not poll (react-query's default).
+ */
+export function useVendorAssets(productId: string | undefined, options: { tips?: boolean } = {}) {
+  const tips = options.tips === true;
   return useQuery({
     queryKey: assetsKey(productId ?? ''),
     queryFn: () => api<VendorAssetsResponse>(`/vendor/products/${productId}/assets`),
     enabled: Boolean(productId),
-    refetchInterval: (query) =>
-      query.state.data?.assets.some((asset) => ASSET_IN_PROGRESS.includes(asset.status)) ? 2500 : false,
+    refetchInterval: (query) => vendorAssetsPollInterval(query.state.data?.assets, Date.now(), tips),
+    refetchOnWindowFocus: (query) => (tips && aiReviewPollInterval(query.state.data?.assets ?? [], Date.now()) !== false ? 'always' : false),
   });
 }
 
@@ -370,6 +422,20 @@ export function useMakeAssetCurrent() {
   });
 }
 
+/**
+ * OC-00 rule 28 (b): checks a scan turned down for its size alone again, against the product's current listed size, from
+ * the file stored with it (no new scan). The answer is the new version (or, for a repeat, the one still on its way); the
+ * list is read again either way, so the page follows the newest version.
+ */
+export function useRecheckAssetSize() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, assetId }: { id: string; assetId: string }) =>
+      api<VendorAsset & { created?: boolean }>(`/vendor/products/${id}/assets/${assetId}/size-recheck`, { method: 'POST', body: {} }),
+    onSettled: (_data, _error, { id }) => void queryClient.invalidateQueries({ queryKey: assetsKey(id) }),
+  });
+}
+
 export function useUploadSurfaceTexture() {
   return useProductMutation(({ id, slot, file }: { id: string; slot: string; file: File }) => {
     const body = new FormData();
@@ -380,5 +446,33 @@ export function useUploadSurfaceTexture() {
 export function useDeleteSurfaceTexture() {
   return useProductMutation(({ id, slot }: { id: string; slot: string }) =>
     api<SurfaceSpec>(`/vendor/products/${id}/surface-textures/${slot}`, { method: 'DELETE' }),
+  );
+}
+
+export function useUploadProductLightIes() {
+  return useProductMutation(
+    ({
+      id,
+      file,
+      sourceUrl,
+      licenceTerms,
+    }: {
+      id: string;
+      file: File;
+      sourceUrl: string;
+      licenceTerms: string;
+    }) => {
+      const body = new FormData();
+      body.append('file', file);
+      body.append('sourceUrl', sourceUrl);
+      body.append('licenceTerms', licenceTerms);
+      return apiUpload<ProductLightSpec>(`/vendor/products/${id}/light-ies`, body);
+    },
+  );
+}
+
+export function useDeleteProductLightIes() {
+  return useProductMutation(({ id }: { id: string }) =>
+    api<ProductLightSpec | null>(`/vendor/products/${id}/light-ies`, { method: 'DELETE' }),
   );
 }

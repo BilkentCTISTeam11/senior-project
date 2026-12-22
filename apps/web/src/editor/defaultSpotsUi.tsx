@@ -4,12 +4,18 @@ import { TriangleAlert } from 'lucide-react';
 import {
   emittingCapturedLightIds,
   lightBudget,
-  estimateRoomIlluminance,
+  estimateDaylight,
+  estimatedFixtureLux,
+  renderLights,
+  polygonArea,
   isDefaultSpot,
   LOW_LIGHT_LUX,
 } from '@keyif/scene-engine';
+import { isDesignZoneOfKind, type SceneDocument } from '@keyif/scene-schema';
 import { cn } from '../lib/cn';
 import { type EditorState, useEditorStore } from './editor.store';
+import { useBakeStore } from './bake/bake.store';
+import { lightingAtTime } from './lightingTime';
 import { fixtureDimsOf, sessionTier } from './three/fixtureLights';
 
 export interface LowLight {
@@ -29,12 +35,14 @@ let lowLightValue: LowLight = NO_LIGHT;
  * One shared, memoised selector (review 2026-11-03): keyed on the lighting block, the items' id/product signature (positions do not
  * matter), the floor polygon, the openings and the product cache, so a drag neither recomputes nor re-renders the banner and dots.
  */
-export function selectLowLight(state: Pick<EditorState, 'room' | 'scene' | 'products'>): LowLight {
+export function selectLowLight(
+  state: Pick<EditorState, 'room' | 'scene' | 'products'>, time: 'day' | 'night' | null = null, solo: string | null = null,
+): LowLight {
   const { room, scene, products } = state;
   if (!room || !scene) return NO_LIGHT;
-  const signature = scene.items.map((item) => `${item.id}\u0000${item.productId}`).join('\u0001');
+  const signature = scene.items.map((item) => `${item.id}\u0000${item.productId}\u0000${JSON.stringify(item.config ?? null)}`).join('\u0001');
   const key = [
-    scene.lighting,
+    time, solo, scene.lighting,
     signature,
     room.floorPolygon,
     room.openings,
@@ -45,7 +53,10 @@ export function selectLowLight(state: Pick<EditorState, 'room' | 'scene' | 'prod
   ];
   if (lowLightKey && lowLightKey.every((value, index) => value === key[index]))
     return lowLightValue;
-  const estimate = estimateRoomIlluminance(room, scene, fixtureDimsOf(products));
+  const lights = renderLights({ room, scene, fixtures: fixtureDimsOf(products) });
+  const artificial = estimatedFixtureLux(solo ? lights.filter((l) => l.id === solo) : lights, polygonArea(room.floorPolygon));
+  const daylight = solo ? 0 : estimateDaylight(room, lightingAtTime(scene.lighting, time));
+  const estimate = { artificial, daylight, lux: artificial + daylight };
   lowLightKey = key;
   lowLightValue = {
     lux: estimate.lux,
@@ -56,7 +67,11 @@ export function selectLowLight(state: Pick<EditorState, 'room' | 'scene' | 'prod
   return lowLightValue;
 }
 
-export const useLowLight = (): LowLight => useEditorStore(selectLowLight);
+export function useLowLight(): LowLight {
+  const time = useBakeStore((s) => s.viewMode);
+  const solo = useBakeStore((s) => s.soloId);
+  return useEditorStore((s) => selectLowLight(s, time, solo));
+}
 
 /**
  * The non-blocking low-light banner of the Lighting sheet: a note, not a live region whose numbers change while lamps are dimmed.
@@ -65,6 +80,8 @@ export const useLowLight = (): LowLight => useEditorStore(selectLowLight);
 export function LowLightBanner() {
   const { t } = useTranslation();
   const { lux, luxNoSun, daylight, low } = useLowLight();
+  const solo = useBakeStore((s) => s.soloId);
+  if (solo) return null;
   return (
     <>
       <p role="status" className="sr-only">
@@ -189,6 +206,69 @@ export function CapturedLightsControls() {
             'min-h-11 min-w-11 rounded-full px-3 text-xs font-medium',
             on ? 'bg-amber-400 text-ink-950' : 'bg-ink-200 text-ink-600',
           )}
+        >
+          {on ? t('editor.on') : t('editor.off')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * CV3-10-4: the built-in LED strips of the design: one per lit panel edge, one per lit recess, one per storage module with `interior.led` and a lit section.
+ * CV3-11: plus one per light line and per stair light and, per recess, two for `ledSides`, one per shelf for `ledShelves` and one for a `backGlow` panel (no `backFinish`).
+ * Pure, for the "Gizli LED" switch's count.
+ */
+export function builtInLedCount(scene: Pick<SceneDocument, 'items' | 'designZones'>): number {
+  let n = 0;
+  for (const zone of scene.designZones ?? []) {
+    if (isDesignZoneOfKind(zone, 'LIGHT_LINE') || isDesignZoneOfKind(zone, 'STAIR_LIGHT')) n++;
+    if (!isDesignZoneOfKind(zone, 'WALL_ZONE')) continue;
+    if (zone.panel?.led) n += zone.panel.led === 'BOTH' ? 2 : 1;
+    for (const r of zone.recesses ?? []) {
+      if (r.led) n++;
+      if (r.ledSides) n += 2;
+      if (r.ledShelves) n += r.shelves ?? 0;
+      if (r.backGlow && !r.backFinish) n++;
+    }
+  }
+  for (const item of scene.items) {
+    const interior = item.config?.interior;
+    // A module whose every section is switched off on its own draws no strip.
+    if (interior?.led === true && interior.bays.some((b) => b.zones.some((z) => z.kind !== 'DRAWERS' && z.led !== false))) n++;
+  }
+  return n;
+}
+
+/**
+ * CV3-10-4 (spec §4.2): "Gizli LED", next to "Varsayılan spotlar": one switch for every built-in strip of the room (wall panels, recesses,
+ * storage interiors). Off darkens the strips and drops the wash everywhere; the strips stay priced. Shown while the design has a strip, or
+ * while the switch is off (so it can be switched back on).
+ */
+export function BuiltInLedControls({ className }: { className?: string }) {
+  const { t } = useTranslation();
+  const scene = useEditorStore((s) => s.scene);
+  const setBuiltInLedOn = useEditorStore((s) => s.setBuiltInLedOn);
+  const count = useMemo(() => (scene ? builtInLedCount(scene) : 0), [scene]);
+  if (!scene) return null;
+  const on = scene.lighting.builtInLedOn !== false;
+  if (count === 0 && on) return null;
+  return (
+    <div className={cn('rounded-xl border border-ink-200 bg-white p-3', className)} data-testid="built-in-led">
+      <div className="flex min-w-0 items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium">{t('editor.builtInLed')}</p>
+          <p className="text-xs text-ink-500">
+            {t('editor.builtInLedCount', { count })} · {t('editor.builtInLedNote')}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={t('editor.builtInLedOnOff')}
+          onClick={() => setBuiltInLedOn(!on)}
+          className={cn('min-h-11 min-w-11 shrink-0 rounded-full px-3 text-xs font-medium', on ? 'bg-amber-400 text-ink-950' : 'bg-ink-200 text-ink-600')}
         >
           {on ? t('editor.on') : t('editor.off')}
         </button>

@@ -48,9 +48,12 @@ it('has pure helpers for changes, URLs, photo grouping and the contact flag', ()
   expect(isHttpUrl('javascript:alert(1)')).toBe(false);
   expect(isHttpUrl(null)).toBe(false);
   expect(groupImageCredits([{ ...image, sourceUrl: 'a' }, { ...image, sourceUrl: 'b' }, { ...image, author: 'Other', sourceUrl: 'c' }])).toHaveLength(2);
-  expect(canInquire({ vendor: { contactPrefs: { inquiry: false } } })).toBe(false);
-  expect(canInquire({ vendor: { contactPrefs: { inquiry: true } } })).toBe(true);
-  expect(canInquire({ vendor: {} })).toBe(true);
+  expect(canInquire({ displayOnly: false, vendor: { contactPrefs: { inquiry: false } } })).toBe(false);
+  expect(canInquire({ displayOnly: false, vendor: { contactPrefs: { inquiry: true } } })).toBe(true);
+  expect(canInquire({ displayOnly: false, vendor: {} })).toBe(true);
+  // S5: a display product is never inquired about, whatever the vendor's contact flag says.
+  expect(canInquire({ displayOnly: true, vendor: { contactPrefs: { inquiry: true } } })).toBe(false);
+  expect(canInquire({ displayOnly: true, vendor: {} })).toBe(false);
 });
 
 it('renders the ABO credit with a licence link that opens in the in-app browser, and links to all credits', async () => {

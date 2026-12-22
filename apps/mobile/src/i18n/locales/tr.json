@@ -1,4 +1,66 @@
 {
+  "appLock": {
+    "title": "Renoda kilitli",
+    "body": "Bu telefonda yönetici veya mağaza hesabını açmak için kimliğini doğrula.",
+    "prompt": "Renoda kilidini aç",
+    "cancel": "Vazgeç",
+    "unlock": "Kilidi aç",
+    "signOut": "Çıkış yap"
+  },
+  "stepUp": {
+    "title": "Sen olduğunu doğrula",
+    "totpIntro": "Bu önemli bir işlem. Doğrulama uygulamandaki 6 haneli kodu gir.",
+    "passwordIntro": "Bu önemli bir işlem. Devam etmek için şifreni gir.",
+    "codeLabel": "Kod",
+    "passwordLabel": "Şifre",
+    "confirm": "Onayla",
+    "window": "Sonraki beş dakika yeniden sorulmayacak.",
+    "errors": {
+      "STEP_UP_CODE_INVALID": "Kod doğru değil.",
+      "STEP_UP_PASSWORD_INVALID": "Şifre doğru değil.",
+      "STEP_UP_TOO_MANY_ATTEMPTS": "Çok fazla hatalı deneme. Birkaç dakika bekleyip tekrar dene.",
+      "generic": "Doğrulama yapılamadı. Tekrar dene."
+    }
+  },
+  "area": {
+    "INDOOR": "İç mekân",
+    "OUTDOOR": "Açık alan",
+    "CIRCULATION": "Merdiven ve sirkülasyon",
+    "GARDEN": "Bahçe",
+    "stairHall": "Merdiven holü",
+    "other": "Diğer",
+    "room": "Oda",
+    "invalid": "geçersiz oda, alan yok",
+    "unplaced": "yerleştirilmemiş, toplama girmez",
+    "nested": "üst üste biniyor, toplama dahil değil",
+    "overlapArea": "üst üste biniyor: {{n}} m² toplamda bir kez sayıldı",
+    "overlap": "üst üste biniyor",
+    "stairs": "boşluk: merdiven {{n}} m² (alt katta sayıldı)",
+    "gallery": "boşluk: çift yükseklik {{n}} m² (alt katta sayıldı)",
+    "tall": "çift yükseklik",
+    "minimumArea": "PAİY 29 {{type}} asgarisi {{n}} m² altında",
+    "minimumSide": "PAİY 29 {{type}} kısa kenar asgarisi {{n}} m altında",
+    "total": "Toplam (yerleştirilmiş {{placed}}/{{rooms}} oda)",
+    "outside": "Açık alan toplama dahil değildir.",
+    "garden": "Bahçe toplama dahil değildir.",
+    "net": "Her alan taramadan net alandır; brüt alan verilmez.",
+    "deduct": "Üst üste binen alanlar toplamda bir kez sayılmıştır ({{n}} m² düşüldü).",
+    "notice": "Tarama ile üretilmiş rölöve taslağı. Ölçülmüş rölöve, mimari proje veya ruhsat belgesi değildir; imzasız ve onaysızdır. Resmi işlemlerde (iskan, ruhsat/tadilat, tapu, kat mülkiyeti, sigorta, satış) kullanılamaz. Ölçüler ve alanlar doğrulanmalıdır. Alanlar tapu/iskan alanı değildir.",
+    "tolerance": "Tolerans doğrulanmadı.",
+    "netLabel": "taramadan net alan",
+    "unknown": "bilinmiyor",
+    "columns": [
+      "No",
+      "Oda",
+      "Tür",
+      "Kat",
+      "Net m²",
+      "Net h (m)",
+      "Kısa kenar (m)",
+      "1,80 m altı m²",
+      "Not"
+    ]
+  },
   "roomType": {
     "LIVING": "Oturma odası",
     "DINING": "Yemek odası",
@@ -102,7 +164,10 @@
     },
     "privacyPrefix": "",
     "privacyLink": "KVKK aydınlatma metnini",
-    "privacySuffix": " okudum ve kabul ediyorum.",
+    "privacySuffix": " okudum ve kullanıcı sözleşmesini kabul ediyorum.",
+    "termsLink": "Kullanıcı sözleşmesi",
+    "sellerLink": "Satıcı sözleşmesi",
+    "privacySuffixSeller": " okudum, kullanıcı sözleşmesini ve satıcı sözleşmesini kabul ediyorum.",
     "marketing": "Kampanya ve yenilik e-postaları almak istiyorum (isteğe bağlı).",
     "chooseTitle": "Hesap türünü seç",
     "haveAccount": "Zaten hesabın var mı?",
@@ -126,6 +191,10 @@
     "district": "İlçe"
   },
   "gate": {
+    "cart": {
+      "title": "Sepete ürün eklemek için giriş yapın",
+      "body": "Sepetiniz hesabınıza kaydedilir."
+    },
     "rooms": {
       "title": "Odalarım için hesap gerekiyor",
       "body": "Oda oluşturup kaydetmek için giriş yapın. Ürünlere göz atmaya devam edebilirsiniz."
@@ -171,17 +240,30 @@
     "settingsMeta": "hesap, dil",
     "privacy": "Gizlilik ve izinler",
     "notifications": "Bildirimler",
-    "roomsUsed": "{{used}} / {{limit}} ev ya da tek oda kullanıldı",
+    "roomsUsed": "{{used}} / {{limit}} oda kullanıldı",
     "verifyPending": "E-posta adresin henüz doğrulanmadı. Gelen kutundaki bağlantıya tıkla.",
     "planShort": "Plan",
     "privacyShort": "Gizlilik",
     "credits": "Lisanslar ve katkılar"
   },
+  "planNames": {
+    "user_free": "Ücretsiz",
+    "user_plus_monthly": "Plus (Aylık)",
+    "user_plus_annual": "Plus (Yıllık)",
+    "user_pro_monthly": "Pro (Aylık)",
+    "user_pro_annual": "Pro (Yıllık)",
+    "user_studio_monthly": "Studio (Aylık)",
+    "user_studio_annual": "Studio (Yıllık)",
+    "user_premium_monthly": "Plus (Aylık)",
+    "user_premium_annual": "Plus (Yıllık)"
+  },
   "plans": {
     "title": "Planını seç",
-    "limitTitle": "Ücretsiz planın sınırına ulaştın",
+    "limitTitle": "Plan limitine ulaştın",
+    "limitUsage": "Kullanım: {{used}} / {{limit}}",
     "chooseTitle": "Sana uygun planı seç",
-    "noPayment": "Ödeme adımı yok — plan seçimi yetkilerini doğrudan değiştirir.",
+    "noPayment": "Ücretli planlar yakında. Ödeme henüz açık değil.",
+    "yourPlan": "Planın",
     "free": "0 TL",
     "perMonth": " / ay",
     "perYear": " / yıl",
@@ -190,16 +272,46 @@
     "choose": "{{name}} seç",
     "stayFree": "Ücretsiz kal",
     "switched": "Planın güncellendi.",
-    "capabilityNote": "Oda tarama yalnızca LiDAR'lı iOS cihazlarda kullanılabilir; bu ekran bunu açıklar, akışı engellemez.",
+    "capabilityNote": "Oda tarama için LiDAR destekli bir iOS cihaz gerekir.",
     "f": {
-      "rooms": "{{n}} ev ya da tek oda (ev başına 30 odaya kadar)",
-      "designs": "{{n}} tasarım",
-      "configurator": "Oda düzenleyici ve şablonlar",
-      "capture": "LiDAR ile oda tarama (A sınıfı cihazlar)",
-      "ai": "Renoda AI",
-      "placements": "Tasarım başına {{n}} ürün"
+      "credits": "Ayda {{n}} kredi",
+      "rooms": "Oda limiti: {{n}}",
+      "placements": "Oda başına yerleşim: {{n}}",
+      "totalPlacements": "Toplam yerleşim: {{n}}",
+      "modes": "AI modları: {{modes}}",
+      "capture": "LiDAR ile oda tarama"
     },
-    "select": "Seç"
+    "select": "Seç",
+    "billingPeriod": "Hakların gösterildiği dönem",
+    "limitsForPeriod": "Gösterilen haklar: {{period}}",
+    "period": {
+      "MONTHLY": "Aylık",
+      "ANNUAL": "Yıllık"
+    },
+    "tiers": {
+      "user_free": "Ücretsiz",
+      "user_plus": "Plus",
+      "user_pro": "Pro",
+      "user_studio": "Studio"
+    },
+    "comingSoon": "Yakında",
+    "downgrade": "Ücretsiz plana geç",
+    "confirmDowngrade": "Ücretsiz plana geçmek istiyor musun?",
+    "creditCosts": "İşlem başına kredi",
+    "creditJob": "İşlem",
+    "unavailable": "Kullanılamaz",
+    "mode": {
+      "fast": "Hızlı",
+      "auto": "Otomatik",
+      "balanced": "Dengeli",
+      "strong": "Güçlü"
+    },
+    "job": {
+      "room_design": "Oda tasarımı",
+      "product_suggestion": "Ürün önerisi",
+      "chat_message": "Sohbet mesajı",
+      "realistic_image": "Gerçekçi görsel"
+    }
   },
   "common": {
     "loading": "Yükleniyor…",
@@ -226,6 +338,8 @@
   "catalog": {
     "indicative": "Tahmini",
     "indicativeHint": "Fiyat tahminidir; kesin fiyat için satıcıdan teklif isteyin.",
+    "displayOnly": "Gösterim ürünü · satışta değil",
+    "displayOnlyHint": "Bu ürün yalnızca tasarımda göstermek içindir; satın alınamaz, teklif veya mesaj alınmaz.",
     "searchPlaceholder": "Ürün, satıcı ya da malzeme ara",
     "all": "Tümü",
     "empty": "Bu seçimde ürün yok.",
@@ -242,6 +356,9 @@
     },
     "variants": "Seçenekler",
     "standard": "Standart",
+    "addToCart": "Sepete ekle",
+    "addedToCart": "Sepete eklendi.",
+    "addToCartError": "Ürün sepete eklenemedi. Tekrar deneyin.",
     "variantsNote": "Ölçüler tüm seçeneklerde aynıdır.",
     "description": "Açıklama",
     "materials": "Malzeme",
@@ -432,7 +549,7 @@
         "AI_INPUT_TOO_LARGE": "Açıklama çok uzun. Kısaltıp tekrar dene.",
         "AI_INTERNAL": "Beklenmeyen bir hata oluştu. Biraz sonra tekrar dene.",
         "FEATURE_NOT_IN_PLAN": "Yapay zekâ ile oda oluşturma planında yok.",
-        "QUOTA_EXCEEDED": "Ev ya da tek oda hakkın dolmuş. Yeni bir oda için planını yükselt veya eski bir evi ya da odayı sil.",
+        "QUOTA_EXCEEDED": "Oda limitin dolmuş. Yeni bir oda oluşturmak için bir odayı sil veya planları karşılaştır.",
         "VALIDATION_FAILED": "Açıklama {{min}}–{{max}} karakter arasında olmalı.",
         "NETWORK_ERROR": "Sunucuya ulaşılamadı. Bağlantını kontrol edip tekrar dene.",
         "generic": "Bir şeyler ters gitti. Biraz sonra tekrar dene."
@@ -471,7 +588,7 @@
     "list": {
       "title": "Odalarım",
       "create": "Oda oluştur",
-      "quota": "{{used}} / {{limit}} ev ya da tek oda kullanıldı",
+      "quota": "{{used}} / {{limit}} oda kullanıldı",
       "empty": "Henüz odan yok",
       "emptyBody": "İlk odanı çiz veya hazır bir şablondan başla.",
       "roomMeta": "{{area}} m² · {{ceiling}} m tavan · {{designs}} tasarım",
@@ -569,7 +686,7 @@
       "openings": "Kapı ve pencerelerin genişliği ile konumu seçilen duvara sığmalı."
     },
     "captureSoon": "LiDAR ile oda taraması telefonda yakında.",
-    "quota": "{{plan}} planında kullanılan ev ya da tek oda: {{used}} / {{limit}}",
+    "quota": "{{plan}} planında kullanılan oda: {{used}} / {{limit}}",
     "newRoom": "Yeni oda",
     "yourRooms": "Odaların",
     "homeSections": {
@@ -1536,6 +1653,40 @@
     }
   },
   "messages": {
+    "safety": {
+      "open": "Raporla veya engelle"
+    },
+    "report": {
+      "open": "Raporla",
+      "title": "Görüşmeyi raporla",
+      "intro": "Rapor Renoda ekibine gider; karşı taraf bilgilendirilmez.",
+      "reason": "Neden",
+      "reasons": {
+        "SPAM": "Spam veya tekrar eden mesaj",
+        "MISLEADING": "Yanıltıcı bilgi",
+        "ABUSIVE": "Taciz veya hakaret",
+        "OFF_PLATFORM": "Platform dışına yönlendirme",
+        "PERSONAL_DATA": "Kişisel veri paylaşımı",
+        "OTHER": "Diğer"
+      },
+      "note": "Açıklama (isteğe bağlı)",
+      "send": "Raporu gönder",
+      "sent": "Raporunuz alındı (#MSG-{{number}}). Ekibimiz inceleyecek.",
+      "alreadyOpen": "Bu görüşme için açık bir raporunuz zaten var; ekibimiz inceliyor."
+    },
+    "block": {
+      "title": "Bu satıcıyı engelle",
+      "body": "Engeli kaldırana kadar ne sen ne satıcı buraya yazabilir. Görüşmeyi okumaya devam edebilirsin.",
+      "block": "Engelle",
+      "unblockTitle": "Bu satıcıyı engelledin",
+      "unblockBody": "Tekrar yazışmak için engeli kaldır.",
+      "unblock": "Engeli kaldır",
+      "done": "Bu görüşmede satıcıyı engelledin.",
+      "undone": "Satıcının engelini kaldırdın.",
+      "notice": "Bu satıcıyı engelledin. Tekrar yazmak için bayrak düğmesinden engeli kaldırabilirsin.",
+      "vendorNotice": "Müşteri bu görüşmeyi engelledi. Okuyabilirsin ama yanıt veremezsin.",
+      "failure": "Bu görüşme engelli olduğu için mesaj gönderilmedi."
+    },
     "vendorPendingEmpty": "Mağazanız onaylandıktan sonra müşteriler size yazabilir",
     "justNow": "Az önce",
     "minutesAgo_one": "{{count}} dakika önce",
@@ -1630,6 +1781,8 @@
     "discard": "Sil",
     "retryAvailable": "Mesaj gönderilmedi. Şimdi tekrar deneyebilirsiniz.",
     "inquiryDisabled": "Bu satıcı şu anda ürün sorusu almıyor.",
+    "displayOnly": "Bu bir gösterim ürünü; satışta değil, bu yüzden satıcıya soru veya teklif isteği gönderilemez.",
+    "vendorDisplayOnly": "Bu satıcı yalnızca gösterim ürünleri sunuyor; mesaj veya teklif isteği almıyor.",
     "vendorsSkipped": "{{names}} şu anda mesaj almıyor, bu yüzden atlandı.",
     "vendorSkipped": "{{name}} şu anda mesaj almıyor, atlanacak."
   },
@@ -1650,7 +1803,33 @@
     "save": "Şifreyi kaydet",
     "mismatch": "Şifreler eşleşmiyor."
   },
+  "consentHistory": {
+    "title": "Onay geçmişi",
+    "active": "Aktif",
+    "granted": "Onay tarihi: {{date}}",
+    "withdrawn": "Geri çekildi ({{date}})",
+    "types": {
+      "PRIVACY": "Gizlilik",
+      "CAPTURE": "Oda tarama",
+      "CAMERA": "Kamera",
+      "MARKETING": "Pazarlama",
+      "OBJECT_CAPTURE": "Nesne tarama",
+      "DETECTOR": "Nesne tanıma",
+      "OBJECT_PHOTOS": "Nesne fotoğrafları",
+      "OBJECT_PHOTOS_GEN": "Fotoğraflardan 3B üretim",
+      "TRAINING": "Model eğitimi"
+    }
+  },
   "settings": {
+    "support": {
+      "row": "Yardım ve iletişim",
+      "privacy": "Gizlilik bildirimi",
+      "terms": "Kullanıcı sözleşmesi",
+      "community": "Topluluk kuralları",
+      "ai": "Yapay zekâ bilgilendirmesi",
+      "licenses": "Lisanslar ve atıflar",
+      "imprint": "Künye ve iletişim"
+    },
     "title": "Ayarlar",
     "language": "Dil",
     "languages": {
@@ -1715,7 +1894,7 @@
     "passwordUnchanged": "Farklı bir yeni şifre seç.",
     "passwordChanged": "Şifren değiştirildi. Diğer cihazlardaki oturumların kapatıldı.",
     "languageHint": "Uygulamada kullanılacak dili seç.",
-    "quotaNotification": "{{limit}} ev ya da tek odadan {{used}} tanesini kullandın",
+    "quotaNotification": "{{limit}} odadan {{used}} tanesini kullandın",
     "notificationsEmptyBody": "Hesap güncellemeleri burada görünecek."
   },
   "mobile": {
@@ -1813,7 +1992,7 @@
     "openingInvalid": "Açıklığı kontrol et: mevcut bir duvar, 0,3–6 m genişlik ve yükseklik, 0–3 m eşik ve duvara sığan başlangıç mesafesi seç.",
     "maxOpenings": "Bir odada en fazla 20 açıklık olabilir.",
     "save": "Odayı kaydet",
-    "quota": "Kullanılan ev ya da tek oda: {{used}} / {{limit}}",
+    "quota": "Kullanılan oda: {{used}} / {{limit}}",
     "shortWalls": "{{walls}} numaralı duvarlar 1 m’den kısa. Kaydetmeye devam edilsin mi?",
     "discard": "Odanı kaydetmeden çıkmak istiyor musun?",
     "continue": "Devam et",
@@ -1846,6 +2025,7 @@
     "frameTitle": "3D ürün önizlemesi"
   },
   "panel": {
+    "scanProduct": "3D tara",
     "webTools": "Web araçları",
     "openFull": "Tam web panelini aç",
     "vendorTitle": "Satıcı paneli",
@@ -1884,7 +2064,9 @@
     "planNames": {
       "vendor_free": "Satıcı Başlangıç",
       "vendor_pro_monthly": "Satıcı Pro (Aylık)",
-      "vendor_pro_annual": "Satıcı Pro (Yıllık)"
+      "vendor_pro_annual": "Satıcı Pro (Yıllık)",
+      "vendor_business_monthly": "Satıcı Business (Aylık)",
+      "vendor_business_annual": "Satıcı Business (Yıllık)"
     },
     "banner": {
       "APPROVED": "Hesabınız onaylandı — ürünlerinizi yayınlayabilirsiniz.",
@@ -1900,7 +2082,9 @@
       "plan": "Plan",
       "noLocations": "Henüz mağaza konumu eklenmemiş.",
       "locationActive": "Haritada aktif",
-      "locationMissing": "Konum eksik"
+      "locationMissing": "Konum eksik",
+      "scanCredits": "Tarama kredisi",
+      "scanCreditsValue": "{{balance}} kredi (ayda {{monthly}})"
     },
     "nextSteps": {
       "title": "Sonraki adımlar",
@@ -2192,7 +2376,7 @@
         "conflictApply": "Dışarıda bırak ve gönder",
         "conflictHint": "Bu tarama başka bir hesaba ait görünüyor; tekrar denenemez.",
         "paused": {
-          "quota": "Planının ev ya da tek oda sınırı doldu; kalan odalar telefonda bekliyor.",
+          "quota": "Planının oda limiti doldu; kalan odalar telefonda bekliyor.",
           "rooms": "Bir evde en çok {{limit}} oda olabilir. Kalan odalar telefonda bekliyor. Bu evden oda silip 'Tekrar dene'ye dokunabilirsin.",
           "limit": "Bu ev oda ya da kat sınırına ulaştı; kalan odalar telefonda bekliyor. Bu evden oda silip 'Tekrar dene'ye dokunabilirsin.",
           "consent": "Oda taraması izni gerekli; kalan odalar telefonda bekliyor.",
@@ -2200,6 +2384,7 @@
           "capture": "Planın oda taramasını içermiyor; kalan odalar telefonda bekliyor."
         },
         "upgrade": "Planını yükselt",
+        "seeLimits": "Plan limitlerini gör",
         "consentContinue": "İzin ver ve devam et",
         "details": "Ayrıntılar",
         "retrying": "Bağlantı bekleniyor; odalar bağlantı gelince gönderilecek.",
@@ -2546,8 +2731,8 @@
     },
     "title": "Odanı tara",
     "entryBody": "Odanın duvarlarını, açıklıklarını ve mevcut mobilyalarını tara.",
-    "premium": "Premium ile kullanılabilir",
-    "consentBody": "Oda taraması; odanın ölçülerini, eşyalarını ve renklerini telefonunda işler. Renoda’ya yalnızca şunlar gönderilir: normalleştirilmiş oda geometrisi (duvarlar, açıklıklar ve eşya kutuları), eşyaların türleri (kendi işaretlediğin eşyalar dahil) ve duvarların, zeminin, tavanın ve eşyaların ortalama renkleri (yalnızca renk kodu olarak). Renkler tarama sırasında kamera görüntüsünden telefonunda hesaplanır; görüntünün kendisi saklanmaz ve gönderilmez. Fotoğraflar, nokta bulutları, ağlar ve USDZ dosyaları telefonunda kalır. İncelemede bir taramanın renklerini kaydetmemeyi seçebilirsin. Ayarlar’dan bu izni geri çekebilirsin; mevcut odaların korunur. Son 10 ham taraman bu telefonda en fazla 14 gün saklanır; bu ham tarama dosyaları Renoda’ya gönderilmez. Ayarlar → Ham taramalar’dan paylaşabilir veya silebilirsin. Bir evi birden çok odayla taradığında, oda geometrisi Renoda'ya gönderilene kadar bu telefonda en fazla 14 gün bekleyebilir; bu izni geri çektiğinde veya taramayı sildiğinde bekleyen veriler silinir.",
+    "premium": "Oda taramayı içeren bir plan gerekir",
+    "consentBody": "Oda taraması; odanın ölçülerini, eşyalarını ve renklerini telefonunda işler. Renoda’ya yalnızca şunlar gönderilir: normalleştirilmiş oda geometrisi (duvarlar, açıklıklar ve eşya kutuları), eşyaların türleri (kendi işaretlediğin eşyalar dahil) ve duvarların, zeminin, tavanın ve eşyaların ortalama renkleri (yalnızca renk kodu olarak). Renkler tarama sırasında kamera görüntüsünden telefonunda hesaplanır; görüntünün kendisi saklanmaz ve gönderilmez. Fotoğraflar, nokta bulutları, ağlar ve USDZ dosyaları telefonunda kalır. İncelemede bir taramanın renklerini kaydetmemeyi seçebilirsin. Ayarlar’dan bu izni geri çekebilirsin; mevcut odaların korunur. Son 10 ham taraman bu telefonda en fazla 14 gün saklanır; bu ham tarama dosyaları Renoda’ya gönderilmez. Ayarlar → Ham taramalar’dan görebilir ve silebilirsin. Bir evi birden çok odayla taradığında, oda geometrisi Renoda'ya gönderilene kadar bu telefonda en fazla 14 gün bekleyebilir; bu izni geri çektiğinde veya taramayı sildiğinde bekleyen veriler silinir.",
     "accept": "Oda taramamın (geometri, eşya türleri ve renkler) işlenmesine ve kaydedilmesine izin veriyorum.",
     "start": "Taramayı başlat",
     "sample": "Örnek tarama kullan",
@@ -2703,7 +2888,7 @@
       "surfaceCeiling": "tavan",
       "surfaceSurface": "eşya yüzeyi"
     },
-    "rawScanKept": "Ham taraman saklandı; Ayarlar → Ham taramalar’dan paylaşabilirsin.",
+    "rawScanKept": "Ham taraman bu telefonda saklandı; Ayarlar → Ham taramalar’dan görebilir ve silebilirsin.",
     "tips": {
       "title": "Taramadan önce",
       "curtains": "Perdeleri aç; pencere ve kapı kenarları görünsün.",
@@ -2856,6 +3041,383 @@
     }
   },
   "objectCapture": {
+    "pendingOpen": "Aç",
+    "pendingRowNoName": "Çekim bitti, fotoğraflar yüklenmedi",
+    "replaceAsk": {
+      "warn": "Şimdiki fotoğraflar silinir ve yerlerini yeni fotoğraflar alır. Devam etmek istiyor musun?"
+    },
+    "cameraStills": {
+      "take": "Fotoğraf çek",
+      "note": "Çektiğin her fotoğrafın görünümünü işaretle.",
+      "tile": "Kamerayla çekildi",
+      "full": "Kamerayla ve galeriden toplam en çok 12 fotoğraf ekleyebilirsin.",
+      "failed": "Fotoğraf eklenemedi ({{code}}); yeniden çek.",
+      "denied": "Kamera kullanılamıyor. İzin kapalıysa Ayarlar’dan Renoda’ya kamera izni ver.",
+      "unavailable": "Kamera açılamadı. Tekrar dene."
+    },
+    "libraryEntry": {
+      "title": "Fotoğraflarından 3B model oluştur",
+      "hint": "Ürününün fotoğraflarını galeriden seç; fotoğraflardan 3B modelini hazırlayalım."
+    },
+    "libraryOnly": {
+      "hasSet_one": "Bu ürün için {{count}} fotoğraf yüklü.",
+      "hasSet_other": "Bu ürün için {{count}} fotoğraf yüklü.",
+      "append": "Yüklü fotoğraflara ekle",
+      "replace": "Fotoğrafları değiştir",
+      "appendBlocked": "Model çalışması sürerken fotoğraf eklenemez; fotoğrafları değiştirebilirsin.",
+      "appendMax_one": "Bu ürüne en çok {{count}} fotoğraf daha eklenebilir.",
+      "appendMax_other": "Bu ürüne en çok {{count}} fotoğraf daha eklenebilir.",
+      "pendingRow": "{{product}}: fotoğraflar yüklendi, model başlatılmadı"
+    },
+    "library": {
+      "add": "Galeriden ekle",
+      "note": "Galeriden eklediğin her fotoğrafın görünümünü işaretle.",
+      "tile": "Galeriden",
+      "full": "Galeriden en çok 12 fotoğraf ekleyebilirsin.",
+      "failed_one": "{{count}} fotoğraf eklenemedi ({{code}}); başka bir fotoğraf seç.",
+      "failed_other": "{{count}} fotoğraf eklenemedi ({{code}}); başka fotoğraflar seç.",
+      "unavailable": "Galeri açılamadı. Tekrar dene."
+    },
+    "review": {
+      "prepareFailed": "Fotoğraflar hazırlanamadı ({{code}}); hiçbir şey gönderilmedi.",
+      "count": "{{count}} / 12 fotoğraf seçildi",
+      "needMore": "En az 3 fotoğraf seç.",
+      "tooMany": "En çok 12 fotoğraf seçebilirsin.",
+      "needSlot": "Seçtiğin her fotoğrafın görünümünü işaretle.",
+      "title": "Yüklenecek fotoğrafları seç",
+      "intro": "En çok 12 fotoğraf seç ve her birinin görünümünü işaretle. Ön, bir çapraz ve yan gerekli.",
+      "sendNote": "“Yükle”ye dokunduğunda seçtiğin fotoğraflar 3B model için gönderilir.",
+      "unused": "Kullanma",
+      "more": "Bir fotoğraf daha çek",
+      "upload": "Yükle"
+    },
+    "result": {
+      "open": "Modeli incele ve kabul et",
+      "keepGoing": "Uygulamayı kapatabilirsin; hazırlık devam eder.",
+      "refresh": "Yenile"
+    },
+    "pendingRow": "{{product}}: çekim bitti, fotoğraflar yüklenmedi",
+    "photoModel": {
+      "engine": {
+        "title": "Model türü",
+        "fast": "Hızlı",
+        "fastHint": "Birkaç dakikada, sade çizgilerle.",
+        "detailed": "Detaylı",
+        "detailedHint": "Biraz daha uzun sürer; oyma, kavis ve profilleri de çizer."
+      },
+      "working": {
+        "detailed": "Detaylı model hazırlanıyor. Bitince burada görünecek."
+      },
+      "startFailed": "Model başlatılamadı ({{code}}). Tekrar dene.",
+      "setGone": "Fotoğraflar artık sunucuda yok; yeniden yükle.",
+      "run": {
+        "step": {
+          "PREPARING": "Fotoğrafların hazırlanıyor.",
+          "DRAFTING": "Ürünün parçaları ve ölçüleri çıkarılıyor.",
+          "BUILDING": "Model kuruluyor ve kontrol ediliyor.",
+          "RENDERING": "Modelin görüntüleri hazırlanıyor."
+        },
+        "READY": "Modelin hazır.",
+        "FAILED": "Model hazırlanamadı.",
+        "CANCELLED": "Model çalışması iptal edildi.",
+        "EXPIRED": "Model çalışmasının süresi doldu.",
+        "WAITING_ANSWER": "Devam etmek için bir sorunun cevaplanması gerekiyor.",
+        "WAITING_BUDGET": "Model hazırlama şu anda beklemede. Kendiliğinden devam edecek.",
+        "inReview": "Kabul ettiğin model işleniyor ya da ekibimizin incelemesinde. Bu sürede düzeltme, cevap ve fotoğraf değişikliği gönderilemez. Model onaylanırsa fotoğrafların silinir.",
+        "buildFailure": {
+          "couldNotBuild": "Model bu sefer kurulamadı. Yeniden dene; sorun sürerse ekibimize başvur.",
+          "configuration": "Model, bizim taraftaki bir yapılandırma sorunu nedeniyle kurulamadı (test sistemi). Sorun fotoğraflarında değil. Ekibimize bildir."
+        },
+        "reason": {
+          "CANCELLED_BY_VENDOR": "Çalışma mağazan tarafından iptal edildi.",
+          "PHOTOS_REPLACED": "Fotoğraflar değiştirildiği için çalışma sona erdi.",
+          "PHOTOS_GONE": "Fotoğrafların saklama süresi dolduğu için çalışma sona erdi. Fotoğrafları yeniden yükle.",
+          "CONSENT_WITHDRAWN": "Fotoğraf izni geri çekildiği için çalışma sona erdi.",
+          "PRODUCT_GONE": "Ürün silindiği için çalışma sona erdi.",
+          "ENDED_BY_TEAM": "Çalışmayı ekibimiz sonlandırdı. Ayrıntı için ekibimize başvur.",
+          "NOT_READY": "Fotoğraflar veya ölçüler model için hazır değildi. Fotoğrafları ve ölçüleri kontrol edip yeniden dene.",
+          "PHOTOS_UNREADABLE": "Fotoğraflar okunamadı. Fotoğrafları yeniden yükle.",
+          "PHOTOS_CHANGED": "Çalışma sırasında fotoğraflar değişti. Yeniden dene.",
+          "COULD_NOT_BUILD": "Bu fotoğraflardan model kurulamadı. Daha net fotoğraflarla yeniden dene.",
+          "COULD_NOT_RENDER": "Modelin görüntüleri hazırlanamadı. Yeniden dene.",
+          "PRODUCT_LIMIT": "Bu ürün için model hazırlama sınırına ulaşıldı. Devam etmek için ekibimize başvur.",
+          "SERVICE_UNAVAILABLE": "Model hazırlama hizmetine şu anda ulaşılamıyor. Daha sonra yeniden dene.",
+          "INTERNAL": "Bizden kaynaklanan bir sorun oluştu. Yeniden dene; sorun sürerse ekibimize başvur.",
+          "MODEL_APPROVED": "Kabul ettiğin model ekibimizce onaylandı ve ürününde duruyor. Çalışma bununla sona erdi; çalışmanın görüntüleri, dosyaları ve fotoğrafların silinir.",
+          "MODEL_TURNED_DOWN": "Kabul ettiğin model reddedildi ve yayımlanmayacak. Ret ekibimizden, otomatik dosya kontrollerinden ya da fotoğrafların veya iznin artık geçerli olmamasından gelmiş olabilir.",
+          "MODEL_NOT_PROCESSED": "Kabul ettiğin model işlenemedi; ekibimizin incelemesine ulaşmadı.",
+          "MODEL_TURNED_DOWN_BY_TEAM": "Kabul ettiğin model ekibimiz tarafından reddedildi ve yayımlanmayacak.",
+          "MODEL_TURNED_DOWN_BY_CHECKS": "Kabul ettiğin model otomatik dosya kontrollerinden geçemedi ve yayımlanmayacak.",
+          "MODEL_TURNED_DOWN_CONSENT_GONE": "Kabul ettiğin model, fotoğrafları ya da kullanım izni artık geçerli olmadığı için kendiliğinden reddedildi ve yayımlanmayacak.",
+          "unknown": "Çalışma tamamlanamadı. Yeniden dene; sorun sürerse ekibimize başvur."
+        }
+      },
+      "slots": {
+        "replaceWarnRun": "Fotoğrafları değiştirirsen bu fotoğraflardan hazırlanan model çalışması sona erer; görüntüleri ve model dosyası silinir. Devam etmek istiyor musun?",
+        "uploadingUnknown": "Fotoğraflar yükleniyor.",
+        "uploaded": "Fotoğraflar yüklendi.",
+        "reason": {
+          "missing": "Eksik görünüm: {{slots}}."
+        }
+      },
+      "closed": "Bu özellik mağazan için henüz açık değil."
+    },
+    "skeleton": {
+      "steps": { "measured": "Ölçüldü", "parts": "Parçalar çıkarıldı", "material": "Malzeme", "check": "Kontrol" },
+      "stepState": { "done": "tamam", "current": "sürüyor", "waiting": "bekliyor", "failed": "olmadı" },
+      "resultTitle": "Ölçülerinden şablon modeli kuruldu",
+      "resultSubtitle": "{{template}} şablonu, {{count}} kare",
+      "whatWasMade": "Ürünü yapay zekâ adlandırdı ve çekimi yönlendirdi. Şekil, ölçülen boyuta uydurulan şablondur; üretilmiş bir 3D model değildir.",
+      "estimated": { "front": "Önü görüldü, geometrisi tahmini", "back": "Arkası görüldü, geometrisi tahmini", "left": "Sol yanı görüldü, geometrisi tahmini", "right": "Sağ yanı görüldü, geometrisi tahmini", "top": "Üstü görüldü, geometrisi tahmini", "bottom": "Altı görüldü, geometrisi tahmini" },
+      "previewWhy": { "mismatch": "Şablon bu ölçülere uymadı: ekibimiz bakacak", "notAligned": "Önizleme için yeterli kare hizalanamadı", "notReady": "Önizleme şu an hazırlanamadı" },
+      "sizeRow": "{{axis}}: {{fitted}} cm (girdiğin: {{declared}} cm)",
+      "sizeRowNoDeclared": "{{axis}}: {{fitted}} cm",
+      "sizeOff": "Girdiğin ölçüden farklı",
+      "axes": { "width": "Genişlik", "depth": "Derinlik", "height": "Yükseklik" },
+      "notShot": { "front": "Önü çekilmedi", "back": "Arkası çekilmedi", "left": "Sol yanı çekilmedi", "right": "Sağ yanı çekilmedi", "top": "Üstü çekilmedi", "bottom": "Altı çekilmedi" },
+      "againstWall": "Arkası duvara dayalı, düz kapatıldı",
+      "dropped": { "front": "Önü çekildi, ölçüye katılamadı", "back": "Arkası çekildi, ölçüye katılamadı", "left": "Sol yanı çekildi, ölçüye katılamadı", "right": "Sağ yanı çekildi, ölçüye katılamadı" },
+      "framesUsed": "Ölçüme giren {{total}} görünüm karesinin {{used}}{{suffix}} katıldı",
+      "framesUsedNone": "Ölçüme giren görünüm karelerinden hiçbiri katılamadı",
+      "request": {
+        "photo": { "front": "Önden bir fotoğraf daha çek", "back": "Arkadan bir fotoğraf daha çek", "left": "Sol yandan bir fotoğraf daha çek", "right": "Sağ yandan bir fotoğraf daha çek", "top": "Üstten bir fotoğraf daha çek", "bottom": "Alttan bir fotoğraf daha çek" },
+        "checkSize": "Ölçülen boyut girdiğin ölçüden farklı; ölçüyü kontrol et",
+        "teamReview": "Bu ürünü ekibimiz inceleyecek"
+      },
+      "preview": "Modeli döndür",
+      "submit": "Onaya gönder",
+      "requestFailed": "Ölçüm sunucuya gönderilemedi. Bağlantını kontrol edip yeniden dene.",
+      "previewView": {"turn": "Modeli döndürmek için parmağınla sürükle", "size": "Genişlik {{width}} cm · Derinlik {{depth}} cm · Yükseklik {{height}} cm", "close": "Önizlemeyi kapat", "error": {"INVALID": "Model açılamadı.", "EMPTY": "Modelde gösterilecek parça yok.", "TOO_LARGE": "Model önizleme için çok büyük."}},
+      "appendFailed": { "NOT_FOUND": "Bu çekime ek kare eklenemiyor: çekim ya da AR haritası bulunamadı. Eksik yanı da çekerek yeni bir çekim başlat.", "full": "Bu çekim dolu: daha fazla kare eklenemez.", "BUSY": "Çekim şu an kaydediliyor; birkaç saniye sonra yeniden dene.", "other": "Ek kare eklenemedi ({{code}})." },
+      "appendPaused": "Ek kare ara verildi; isteğe yeniden dokununca yeni bir ek kare çekilir.",
+      "submitted": "Onaya gönderildi. Test kaydı en geç {{date}} tarihinde silinir.",
+      "submitNotOpen": "Onaya gönderme şimdilik yalnız test hesaplarına açık.",
+      "submitFailed": "Onaya gönderilemedi. Bağlantını kontrol edip yeniden dene.",
+      "failed": {
+        "too_few_aligned": "Kareler birleşmedi. Ürünü bırak, etrafında yürüyerek birkaç kare daha çek.",
+        "no_depth": "Derinlik okunamadı; ışığı artır, etrafında yürüyerek kare ekle.",
+        "template_mismatch": "Şablon bu ürüne uymadı; ekibimiz bakacak.",
+        "other": "Ölçü bu kez çıkmadı; yeniden çekmeyi dene.",
+        "teamSendClosed": "Ekibe gönderme bu yapıda açık değil; ekibimiz yine de bakacak.",
+        "action": { "more": "Etrafında yürüyerek kare ekle", "template_mismatch": "Ekibe gönder" }
+      }
+    },
+    "guided": {
+      "changeProduct": "Ürünü değiştir",
+      "vendorTitle": "Ürünü çek, 3B modelini oluştur",
+      "vendorEntryHint": "Ürününü telefonla çek; fotoğraflardan 3B modelini hazırlayalım.",
+      "pickProduct": "Hangi ürünü çekiyorsun?",
+      "sizeFromProduct": "Ölçüler üründen geldi. Yanlışsa düzelt; ürünün ölçüleri de güncellenir.",
+      "vendorFormNote": "Ürünün etrafında dolaşabilir ya da ürünü çevirebilirsin. Bitirince yüklenecek fotoğrafları sen seçersin.",
+      "title": "Ölçülü çekim (test)",
+      "entryHint": "LiDAR ile yönlendirmeli ürün çekimi. Yalnızca test ortamında.",
+      "templates": {
+        "cantilever_chair": "Kızaklı (konsol) sandalye",
+        "four_leg_chair": "Dört ayaklı sandalye",
+        "box_cabinet": "Dolap / kutu",
+        "armchair": "Koltuk / berjer"
+      },
+      "otherProduct": "Başka bir ürün (kanepe, masa…)",
+      "turn": {
+        "modes": { "both": "İkisi", "walk": "Etrafında dolaşacağım", "turn": "Ürünü çevireceğim" },
+        "actions": { "turn_left": "Ürünü çevir: önü senin soluna baksın", "turn_right": "Ürünü çevir: önü senin sağına baksın", "show_back": "Ürünü bize arkasını dönecek kadar çevir", "show_front": "Ürünü önü bize bakacak kadar çevir" },
+        "lower": { "turn_left": "ürünü çevir: önü senin soluna baksın", "turn_right": "ürünü çevir: önü senin sağına baksın", "show_back": "ürünü bize arkasını dönecek kadar çevir", "show_front": "ürünü önü bize bakacak kadar çevir" },
+        "missing": { "front": "önü henüz yok", "right": "sağ yanı henüz yok", "back": "arkası henüz yok", "left": "sol yanı henüz yok" },
+        "missingStart": { "front": "Önü henüz yok", "right": "Sağ yanı henüz yok", "back": "Arkası henüz yok", "left": "Sol yanı henüz yok" },
+        "turnLine": "{{action}} ({{reason}})",
+        "reasonLine": "{{reason}}; {{action}}",
+        "bothLine": "{{reason}}; etrafından dolaş ya da {{action}}",
+        "quarter": { "left": "Ürünü çeyrek tur sola çevir, sonra 'Çevirdim'e dokun.", "right": "Ürünü çeyrek tur sağa çevir, sonra 'Çevirdim'e dokun.", "half": "Ürünü yarım tur çevir, sonra 'Çevirdim'e dokun." },
+        "turned": "Çevirdim",
+        "settling": "Ürünü yeniden buluyorum: telefonu sabit tut.",
+        "question": "Ürün dönmüş görünüyor. Ne kadar çevirdin?",
+        "answers": { "quarter_left": "Çeyrek sola", "quarter_right": "Çeyrek sağa", "half": "Yarım tur", "none": "Çevirmedim" }
+      },
+      "ai": {
+        "looking": "Yapay zekâ bakıyor…",
+        "seen": "Gördüğüm: {{face}} · Sırada: {{next}}",
+        "unsure": "Gördüğüm: emin değilim · Sırada: {{next}}",
+        "faces": { "front": "ön", "back": "arka", "left": "sol yan", "right": "sağ yan", "top": "üst", "bottom": "alt" },
+        "next": { "front": "ön", "back": "arka", "left": "sol yan", "right": "sağ yan", "top": "üst", "bottom": "alt", "three_quarter": "sol ön çapraz", "part": "{{part}} yakın planı" },
+        "already": { "front": "Önü zaten var", "back": "Arkası zaten var", "left": "Sol yan zaten var", "right": "Sağ yan zaten var", "top": "Üstü zaten var" },
+        "repeat": "{{already}}; {{action}}",
+        "repeatBoth": "{{already}}; etrafından dolaş ya da {{action}}"
+      },
+      "dial": {
+        "label": "Görülen yanlar: {{seen}}. Eksik: {{missing}}.",
+        "none": "yok",
+        "sides": { "front": "ön", "right": "sağ", "back": "arka", "left": "sol", "top": "üst" }
+      },
+      "otherProductNote": "Ölçülü çekimin bu ürün için henüz bir şablonu yok. Bu ürünü şimdilik fotoğraflı yoldan, “Ürününü 3D tara” ile ekle.",
+      "size": "Ölçü (cm, isteğe bağlı: AR çizgilerinin başlangıcı)",
+      "width": "Genişlik",
+      "depth": "Derinlik",
+      "height": "Yükseklik",
+      "sizeInvalid": "Üç ölçüyü de 1 ile 1000 cm arasında yaz ya da hepsini boş bırak.",
+      "confirm": {
+        "title": "Ölçüyü onayla",
+        "size": "Ölçülen: {{width}} × {{depth}} × {{height}} cm",
+        "noSize": "Ölçü kutusu yok.",
+        "wall": "Duvara dayalı mı?",
+        "bottom": "Altı görünüyor mu?",
+        "yes": "Evet",
+        "no": "Hayır",
+        "fix": "Düzelt",
+        "confirm": "Onayla ve ölç"
+      },
+      "start": "Çekime başla",
+      "resume": "Devam et",
+      "delete": "Sil",
+      "drafts": "Ara verilen çekimler",
+      "draftRow": "{{template}}: {{frames}} kare",
+      "result": {
+        "finished": "Çekim bitti: {{count}} kare kaydedildi.",
+        "paused": "Ara verildi: {{count}} kare. Kaldığın yerden devam edebilirsin.",
+        "pausedStorage": "Çekim bitirilemedi ya da tam kaydedilemedi (STORAGE_FAILED); {{count}} kare duruyor. Ara verilen çekimlerden devam et.",
+        "cancelled": "Çekim iptal edildi.",
+        "notMeasured": "Ürün tipi onaylanmadan bitti; ölçüm yapılmadı. Ara verip devam edebilir ya da yeni çekime başlayabilirsin."
+      },
+      "progress": "{{done}}/{{total}} çekildi, {{notShot}} çekilmedi",
+      "material": "{{part}} malzemesine yakından ({{hint}})",
+      "noHint": "ipucu yok",
+      "parts": {
+        "frame": "İskelet",
+        "seat": "Oturak",
+        "back": "Sırtlık",
+        "body": "Gövde",
+        "door": "Kapak",
+        "plinth": "Baza",
+        "leg": "Ayak",
+        "cushion": "Minder",
+        "arm": "Kolçak"
+      },
+      "steps": {
+        "front": "Önden",
+        "side": "Sağ yandan",
+        "three_quarter": "Sol ön çaprazdan",
+        "seat_top": "Oturağa yukarıdan",
+        "top": "Yukarıdan",
+        "closeup_joint": "Boru birleşimine yakından",
+        "closeup_foot": "Ayağa ya da kızağa yakından",
+        "closeup_detail": "Ayrıntıya yakından"
+      },
+      "prompts": {
+        "tracking": "telefonu yavaşça gezdir",
+        "slow_down": "daha yavaş",
+        "more_light": "ışık yetersiz",
+        "find_floor": "zemini göster",
+        "pick_product": "ürüne dokun",
+        "find_product": "ürünü kadraja al",
+        "size_check": "ölçü yazdığından farklı; doğruysa Deklanşör'e bas",
+        "size_check_numbers": "ölçülen {{measured}} cm · yazdığın {{declared}} cm (fark {{difference}} cm); doğruysa Deklanşör'e bas",
+        "back": "biraz geri",
+        "closer": "biraz yaklaş",
+        "right": "sağa doğru yürü",
+        "left": "sola doğru yürü",
+        "higher": "telefonu yükselt",
+        "lower": "telefonu alçalt",
+        "tilt_up": "telefonu yukarı eğ",
+        "tilt_down": "telefonu aşağı eğ",
+        "pan_left": "telefonu sola çevir",
+        "pan_right": "telefonu sağa çevir",
+        "reframe": "ürünü kadrajda tut",
+        "steady": "sabit tut",
+        "hold": "kıpırdama",
+        "capturing": "çekiliyor",
+        "stored": "kaydedildi",
+        "complete": "Plan tamam: Bitir'e bas ya da ek kare çek",
+        "still_failed": "kare kaydedilemedi ({{code}}); Deklanşör'e basıp tekrar dene",
+        "press_shutter": "hazır; Deklanşör'e bas",
+        "measure": "Çizgileri ürünün kenarlarıyla karşılaştır; gerekirse uçlarını sürükle, doğruysa Doğru'ya bas",
+        "blurred": "bulanık çıktı; biraz daha sabit tut",
+        "shoot_here": "buradan çek",
+        "dropped": "Bu açıyı alamadık, sorun değil: bu kısmı tahmin edeceğim."
+      },
+      "native": {
+        "shutter": "Deklanşör",
+        "notShot": "Çekilmedi",
+        "pause": "Ara ver",
+        "finish": "Bitir",
+        "cancel": "Vazgeç",
+        "pickProduct": "Ürüne dokun",
+        "retry": "Tekrar dene",
+        "interrupted": "Kamera durdu; geri gelince kaldığın yerden devam eder",
+        "resumed": "Kamera döndü; ürüne yeniden dokunman gerekebilir",
+        "failed": "Kamera hata verdi ({{code}}); Tekrar dene'ye bas",
+        "measureConfirm": "Doğru",
+        "measureAgain": "Yeniden ölç",
+        "measureWidth": "G {{value}} cm",
+        "measureDepth": "D {{value}} cm",
+        "measureHeight": "Y {{value}} cm",
+        "decimal": ",",
+        "measureTyped": "(formda {{value}})"
+      },
+      "retry": "Tekrar dene",
+      "errors": {
+        "STORAGE_FAILED": "Çekim kaydedilemedi ({{code}}). Telefonda yer olduğundan emin ol, sonra Tekrar dene'ye bas.",
+        "STORAGE_FULL": "Telefonda yer yetmiyor ({{code}}). En az 500 MB yer aç, sonra Tekrar dene'ye bas.",
+        "INTERRUPTED": "Çekim kesildi ({{code}}). Kaydedilen kare varsa duruyor; Tekrar dene'ye bas.",
+        "NOT_READY": "Kamera hazır değil ({{code}}). Tekrar dene'ye bas.",
+        "BUSY": "Başka bir çekim ya da tarama açık ({{code}}). Onu kapat, sonra Tekrar dene'ye bas.",
+        "CAMERA_DENIED": "Kamera izni yok ({{code}}). Ayarlar'dan izin ver, sonra Tekrar dene'ye bas.",
+        "UNSUPPORTED": "Bu telefon ölçülü çekimi desteklemiyor ({{code}}).",
+        "NOT_FOUND": "Ara verilen çekim bulunamadı ({{code}}). Yeni bir çekime başlayabilirsin.",
+        "INVALID_ARGUMENT": "Çekim bilgileri okunamadı ({{code}}). Formu kontrol et, sonra Tekrar dene'ye bas.",
+        "CAPTURE_FAILED": "Çekim açılamadı ({{code}}). Tekrar dene'ye bas.",
+        "UNKNOWN": "Çekim açılamadı ({{code}}). Tekrar dene'ye bas."
+      },
+      "formNote": "Ürün tipini sormuyoruz: çekimin başında ölçüyü AR çizgileriyle onaylarsın, ilk iki kareden sonra yapay zekâ ürünü adlandırır.",
+      "hint": "Malzeme ipucu (isteğe bağlı, ör. kahve kumaş, ahşap ayak)",
+      "sides": {
+        "front": "Önden",
+        "right": "Sağ yandan",
+        "back": "Arkadan",
+        "left": "Sol yandan",
+        "top": "Yukarıdan",
+        "bottom": "Alttan (telefonu alçalt)"
+      },
+      "roles": {
+        "runner": "kızak",
+        "bend": "büküm",
+        "upright": "dikme",
+        "arm": "kolçak",
+        "seat": "oturak",
+        "back": "sırt",
+        "leg": "ayak",
+        "body": "gövde",
+        "plinth": "baza",
+        "door": "kapak",
+        "cushion": "minder"
+      },
+      "partRequest": "Yakından: {{part}}",
+      "why": {
+        "locale": "tr",
+        "retake": "Son kare sayılmadı",
+        "more": "Ölçü için bir görünüm daha",
+        "part": "{{part}} yakın plan eksik",
+        "opening": { "front": "Önden başlıyoruz", "three_quarter": "Sol ön çapraz henüz yok" },
+        "missing": {
+          "front": "Ön henüz yok",
+          "right": "Sağ yan henüz yok",
+          "back": "Arka görünmedi",
+          "left": "Sol yan henüz yok",
+          "top": "Üst görünmedi",
+          "bottom": "Alt görünmedi"
+        }
+      },
+      "recognising": "Ürün tanınıyor…",
+      "recognised": "{{product}}: {{parts}}",
+      "chooseTemplate": "Ürün tipini seç",
+      "aiUnreachable": "Yapay zekâya ulaşılamadı; ürün tipini sen seç",
+      "noTemplate": "Bu ürün ölçülü yoldan henüz modellenemiyor; başka kare gerekmez. Fotoğraflı yoldan (“Ürününü 3D tara”) ekleyebilirsin.",
+      "finishing": "Çekim tamam; kaydediliyor",
+      "photoRouteEnding": "Fotoğraflı yola geçiliyor; bu çekim taslak olarak saklandı",
+      "choices": {
+        "confirm": "Onayla",
+        "change": "Değiştir",
+        "photo": "Fotoğrafla tara"
+      }
+    },
     "native": {
       "cancel": "Vazgeç",
       "detect": "Nesneyi algıla",
@@ -2889,12 +3451,21 @@
       "notDetected": "Nesnenin etrafında yavaşça hareket et ve altındaki yüzeyi kadrajda tut.",
       "detectHint": "Nesneyi ortala, masa veya zeminin bir kısmını kadrajda tut, sonra algıla.",
       "warmup": "Kamera yüzeyi tanırken sabit dur.",
-      "passComplete": "Tur tamamlandı. Bitir, yeni tur başlat veya nesneyi çevir.",
-      "walkHint": "Nesnenin etrafında yavaşça dolaş ve kadrajda tut.",
+      "passComplete": "Tur tamamlandı. Bitir veya yeni tur başlat.",
+      "walkHint": "Ürünün etrafında ulaşabildiğin kadar yavaşça dolaş ve kadrajda tut.",
       "flipHint": "Tarama duraklatılmışken nesneyi çevir, sonra yeni turu başlat.",
+      "finishLocked": "En az %min% fotoğraf sonra bitirebilirsin (şu an %n%).",
+      "finishAnytime": "Ulaşabildiğin kadar dolaş; çekmediğin taraflar modelde doğru çıkmayabilir. İstediğin zaman Bitir.",
+      "cancelConfirmTitle": "Taramayı silmek istediğine emin misin?",
+      "cancelConfirmDelete": "Taramayı sil",
+      "cancelConfirmKeep": "Taramaya devam et",
       "detectionRetry": "Nesne algılanamadı. Yeniden ortala, masa veya zeminin bir kısmını kadrajda tut ve tekrar dene."
     },
     "errors": {
+      "upload": "Fotoğraflar yüklenemedi ({{code}}). Tekrar dene.",
+      "retryAt": "Önceki çalışma bitiyor; saat {{time}} sonrasında yeniden dene.",
+      "dayLimit": "Bugünlük model hakkı doldu; yarın yeniden dene.",
+      "sizeSave": "Ölçüler üründe kaydedilemedi. Tekrar dene.",
       "unsupported": "Bu cihazda nesne taraması kullanılamıyor.",
       "cameraDenied": "Ürün taramak için Ayarlar’dan kamera erişimine izin ver.",
       "storageFull": "Başlamadan önce telefonunda en az 1,5 GB yer aç.",
@@ -2903,7 +3474,47 @@
       "busy": "Açık taramayı ya da önizlemeyi kapat veya model oluşturmanın bitmesini bekle, sonra tekrar dene.",
       "captureFailed": "Nesne taranamadı. Tekrar dene.",
       "notFound": "Bu kayıtlı tarama bulunamadı.",
-      "reconstructionFailed": "3D model oluşturulamadı. Fotoğrafların duruyor; tekrar dene."
+      "reconstructionFailed": "3D model oluşturulamadı. Fotoğrafların duruyor; tekrar dene.",
+      "finishFailed": "Tarama bitirilemedi. Fotoğrafların duruyor; kayıtlı taramadan devam et."
+    },
+    "consent": {
+      "title": "Tarama fotoğrafları",
+      "draft": "Bu metin taslaktır; avukat onayından sonra yayımlanır.",
+      "checkbox": "Metni okudum; tarama fotoğraflarımın saklanmasına ve yapay zekâ ile kontrol edilmesine izin veriyorum.",
+      "grant": "İzin ver ve devam et",
+      "decline": "İzin vermeden devam et",
+      "grantFailed": "İzin kaydedilemedi. Tekrar dene veya izin vermeden devam et.",
+      "row": "Tarama fotoğrafları izni",
+      "rowGive": "İzin ver",
+      "rowOff": "İzin verilmedi. Tarama fotoğrafların telefonundan çıkmaz.",
+      "needed": "Fotoğraflar için izin vermeden 3B model hazırlanamaz.",
+      "withdrawConfirm": "Tarama fotoğrafları iznini geri çekmek istiyor musun? Saklanan tarama fotoğrafların kullanılmaz olur ve silinir; bu telefonda bekleyenler de silinir. Taramaların ve modellerin kalır."
+    },
+    "scanWarning": {
+      "title": "Bu ürün için tarama büyük olasılıkla işe yaramaz",
+      "scanAnyway": "Yine de tara"
+    },
+    "precheck": {
+      "check": "Fotoğrafları kontrol et",
+      "unavailable": "Kontrol şu anda yapılamıyor."
+    },
+    "hold": {
+      "title": "Bu tarama ekibimize gönderilmedi",
+      "body": "Model ürününüze yeterince benzemedi. Aşağıdaki önerilere göre yeniden çekerseniz daha iyi bir model çıkar.",
+      "reshoot": "Yeniden çekin"
+    },
+    "refine": {
+      "done": "Taramanız fotoğraflarla karşılaştırıldı; düzeltilebilen hatalar düzeltildi. Hiçbir fotoğrafta görünmeyen yerler değiştirilmedi.",
+      "nothing": "Taramada düzeltilebilecek bir hata bulunmadı. Gördüğünüz, yüklediğiniz taramanın kendisidir.",
+      "raw": "Bu tarama otomatik olarak düzeltilemedi. Gördüğünüz, yüklediğiniz taramanın kendisidir."
+    },
+    "advice": {
+      "title": "Çekim önerileri",
+      "preparing": "Bu tarama için öneriler hazırlanıyor.",
+      "notReady": "Öneriler henüz hazır değil.",
+      "decides": "Bunlar öneridir. Modelinizi ekibimiz inceler ve kararı ekibimiz verir.",
+      "none": "Bu tarama için öneri yok.",
+      "part": "Bölüm: {{part}}"
     },
     "flow": {
       "title": "Ürününü 3D tara",
@@ -2927,6 +3538,8 @@
       "modelReady": "3D model yüklemeye hazır",
       "photos_one": "{{count}} kayıtlı fotoğraf",
       "photos_other": "{{count}} kayıtlı fotoğraf",
+      "deletesIn_one": "Bu tamamlanmamış tarama {{count}} gün içinde silinecek.",
+      "deletesIn_other": "Bu tamamlanmamış tarama {{count}} gün içinde silinecek.",
       "continue": "Devam et",
       "discard": "Kaydı sil",
       "continueCapture": "Devam et: {{name}} taraması",
@@ -2949,13 +3562,15 @@
         "title": "Tarama ipuçları",
         "lighting": "Sabit ve dengeli ışık kullan.",
         "surface": "Nesneyi düz, mat ve nesneden farklı renkte bir zemine koy (desenli halı olmasın).",
-        "walk": "Nesnenin etrafında yavaşça dolaş ve kadrajda tut.",
-        "flip": "Alt yüzeyi önemliyse yeni turda nesneyi çevir."
+        "walk": "Ürünün etrafında ulaşabildiğin kadar yavaşça dolaş ve kadrajda tut; tam tur gerekmez.",
+        "server": "Ürünü çevirme. Ulaşamadığın taraflar modelde tahmin edilir ve doğru çıkmayabilir; ulaşabildiğin her tarafı çek."
       },
       "start": "Ürün taramasını başlat",
       "keepOpen": "Bu işlem birkaç dakika sürebilir. Model hazır olana kadar uygulamayı açık tut.",
       "progress": "%{{percent}}",
       "fileSize": "Model boyutu: {{mb}} MB",
+      "listedSize": "İlandaki ölçü: {{width}} × {{depth}} × {{height}} cm (genişlik × derinlik × yükseklik)",
+      "listedSizeCheck": "Ürünün ölçüsü bu değilse taramadan önce web panelinde düzelt; model ilandaki ölçüden çok farklıysa tarama reddedilebilir.",
       "preview": "Gerçek ölçekte önizle",
       "upload": "İncelemeye yükle",
       "uploadErrors": {
@@ -2981,7 +3596,12 @@
         "FAILED": "Model işlenemedi"
       },
       "cleanupFailed": "Başarıyla yüklendi. Kayıtlı tarama silinemedi; Kayıtlı taramalar’dan daha sonra sil.",
+      "evidenceNotSent": "Referans fotoğrafları gönderilemedi. Modelin bundan etkilenmez.",
       "pollTimeout": "10 dakika sonra kontrolü durdurduk. Modeli web panelinden takip et.",
+      "evidenceNotSentRefine": "Referans fotoğrafları gönderilemedi. Bu yüzden modeliniz fotoğraflarla karşılaştırılıp düzeltilemeyebilir.",
+      "pollTimeoutMinutes":"{{minutes}} dakika sonra kontrolü durdurduk. Modeli web panelinden takip edin.",
+      "refining": "Modeliniz tarama fotoğraflarıyla karşılaştırılıp düzeltiliyor. Bu 20 dakikaya kadar sürebilir.",
+      "noNeedToWait": "Beklemen gerekmiyor; sonucu daha sonra web panelinde görebilirsin.",
       "statusError": "Model durumu yüklenemedi. Tekrar dene veya web panelini aç.",
       "openPanel": "Web panelinde aç",
       "done": "Tamam",

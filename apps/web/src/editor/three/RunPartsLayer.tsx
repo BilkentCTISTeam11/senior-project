@@ -16,7 +16,7 @@ import { runPartGroup, runPartsToMeshData, type RunPart, type TemplateCatalog } 
 import { cabinetLookOf, type CabinetLook } from '../materials';
 import { selectRunParts, useEditorStore } from '../editor.store';
 import { runFade } from '../runs';
-import { createCabinetMaterial } from './cabinetMaterials';
+import { createCabinetMaterial, useCabinetEnvIntensity, useCabinetEnvironment } from './cabinetMaterials';
 import { requestLampShadowRefresh } from './lampShadows';
 import { toGeometry } from './meshData';
 import { renderTag } from '../render/renderTags';
@@ -73,7 +73,9 @@ function RunPartsGroup({ runId, parts, fadeWall, lineId }: { runId: string; part
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `looksKey` and the catalogue name every input
   }, [looksKey, templates]);
   // Per run, never shared: the fade writes opacity (§8.4). Grain textures are shared per key by `createCabinetMaterial`.
-  const materials = useMemo(() => new Map([...looks].map(([key, look]) => [key, createCabinetMaterial(look)] as const)), [looks]);
+  const environment = useCabinetEnvironment();
+  const materials = useMemo(() => new Map([...looks].map(([key, look]) => [key, createCabinetMaterial(look, environment)] as const)), [looks, environment]);
+  useCabinetEnvIntensity(materials);
   useEffect(() => () => geometries.forEach((g: BufferGeometry) => g.dispose()), [geometries]);
   useEffect(() => () => materials.forEach((m: MeshStandardMaterial) => m.dispose()), [materials]);
   const group = useMemo(() => {

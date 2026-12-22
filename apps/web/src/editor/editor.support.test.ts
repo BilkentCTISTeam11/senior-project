@@ -21,6 +21,7 @@ const room: RoomDocument = {
   ceilingAreas: [],
 };
 const product: EditorProduct = {
+  displayOnly: false,
   id: 'host',
   slug: 'host',
   name: 'Host',

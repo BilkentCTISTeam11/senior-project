@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { assignPlan } from './assignPlan';
 
 /**
  * Task 61-C/D/H: lowering a 285 cm room to 200 cm in "Odayı özelleştir" previews what the design adapts (shortened
@@ -162,9 +163,8 @@ async function setup(page: Page, { withWardrobe = true, withDoor = true, otherDe
   });
   expect(saved.ok(), await saved.text()).toBeTruthy();
   if (otherDesign) {
-    // The free plan allows one design: switch this test user to the premium plan for a second one (dev endpoint).
-    const plan = await page.request.post('/api/v1/users/me/plan', { headers, data: { planCode: 'user_premium_monthly' } });
-    expect(plan.ok(), await plan.text()).toBeTruthy();
+    // The free plan allows one design per room: give this test user a paid plan for a second one (S6: admin-assigned).
+    await assignPlan(page.request, headers, 'user_plus_monthly');
     const other = await page.request.post('/api/v1/designs', { headers, data: { roomId, name: 'Misafir odası' } });
     expect(other.ok(), await other.text()).toBeTruthy();
     const { id, version: v } = (await other.json()) as { id: string; version: number };

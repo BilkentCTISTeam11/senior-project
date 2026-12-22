@@ -1,6 +1,6 @@
 /** CV3-05a §6.5: the Mutfak tool's chip radio groups and toggles (shared by the kitchen and module sheets). */
 import { ChevronDown } from 'lucide-react';
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
 
 /** Visible press feedback for the Mutfak sheets' buttons (the editor's `active:` tokens: ink-200 fill, a small squeeze). */
@@ -22,12 +22,15 @@ export function ChipRadios<T extends string>({
   value,
   options,
   onChange,
+  hideReasons = false,
 }: {
   /** The group's own name; omit it when a visible text names it (`labelledBy`) or a fieldset's legend does (review m5). */
   label?: string;
   labelledBy?: string;
+  /** 09m2: a disabled chip stays disabled but its reason is not written under it (the caller says it once, for all of them). */
+  hideReasons?: boolean;
   value: T | null;
-  options: { value: T; label: string; disabled?: string | null }[];
+  options: { value: T; label: ReactNode; disabled?: string | null }[];
   onChange: (value: T) => void;
 }) {
   const id = useId();
@@ -59,7 +62,7 @@ export function ChipRadios<T extends string>({
             aria-checked={value === o.value}
             disabled={!!o.disabled}
             tabIndex={index === stop ? 0 : -1}
-            aria-describedby={o.disabled ? `${id}-${o.value}` : undefined}
+            aria-describedby={o.disabled && !hideReasons ? `${id}-${o.value}` : undefined}
             onClick={() => onChange(o.value)}
             onKeyDown={(e) => onKey(e, index)}
             className={cn(
@@ -69,7 +72,7 @@ export function ChipRadios<T extends string>({
           >
             {o.label}
           </button>
-          {o.disabled && (
+          {o.disabled && !hideReasons && (
             <span id={`${id}-${o.value}`} className="w-full text-xs text-ink-700">
               {o.disabled}
             </span>
@@ -90,13 +93,83 @@ export function Toggle({ label, checked, onChange, testId }: { label: string; ch
 }
 
 
+/** The element ids a `Tabs` group and its panels share: the tab button of `value` and the panel it controls. */
+export const tabIds = (idBase: string, value: string) => ({ tab: `${idBase}-tab-${value}`, panel: `${idBase}-panel-${value}` });
+
+/**
+ * 09m2: a segmented control of tabs (WAI-ARIA tabs, automatic activation): one Tab stop (the selected tab), Left / Right / Home / End move
+ * and select, every tab is a 44 px target. The caller renders the `role="tabpanel"` with `tabIds(idBase, value).panel` and labels it by the tab.
+ */
+export function Tabs<T extends string>({
+  label,
+  idBase,
+  value,
+  options,
+  onChange,
+  testId,
+}: {
+  label: string;
+  idBase: string;
+  value: T;
+  options: { value: T; label: ReactNode; testId?: string }[];
+  onChange: (value: T) => void;
+  testId?: string;
+}) {
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const onKey = (event: KeyboardEvent, index: number) => {
+    const last = options.length - 1;
+    const next = event.key === 'ArrowRight' ? (index === last ? 0 : index + 1) : event.key === 'ArrowLeft' ? (index === 0 ? last : index - 1) : event.key === 'Home' ? 0 : event.key === 'End' ? last : null;
+    if (next === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    buttons.current[next]?.focus();
+    onChange(options[next]!.value);
+  };
+  return (
+    <div role="tablist" aria-label={label} data-testid={testId} className="flex rounded-full bg-ink-100 p-1">
+      {options.map((o, index) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={o.value}
+            ref={(el) => {
+              buttons.current[index] = el;
+            }}
+            type="button"
+            role="tab"
+            id={tabIds(idBase, o.value).tab}
+            aria-selected={on}
+            aria-controls={tabIds(idBase, o.value).panel}
+            tabIndex={on ? 0 : -1}
+            data-testid={o.testId}
+            onClick={() => onChange(o.value)}
+            onKeyDown={(e) => onKey(e, index)}
+            className={cn(
+              'h-11 min-w-0 flex-1 rounded-full px-2 text-[13px] font-semibold transition-colors',
+              on ? cn('bg-white text-ink-950 shadow-sm', PRESS) : cn('text-ink-700 hover:bg-ink-50', PRESS),
+            )}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * A disclosure section (WAI-ARIA disclosure pattern): a button with `aria-expanded` / `aria-controls` and a chevron that
  * turns with the state. The body stays mounted (`hidden`) so live regions and ids inside it keep working.
  */
-export function Disclosure({ title, defaultOpen = false, testId, children }: { title: string; defaultOpen?: boolean; testId?: string; children: ReactNode }) {
+export function Disclosure({ title, defaultOpen = false, testId, reveal = false, children }: { title: string; defaultOpen?: boolean; testId?: string; reveal?: boolean; children: ReactNode }) {
   const id = useId();
   const [open, setOpen] = useState(defaultOpen);
+  const body = useRef<HTMLDivElement>(null);
+  // `reveal` (the storage sheet, whose sticky footer covers the bottom of the scroller): opening scrolls the new content above the footer,
+  // else the expander looks empty (the scroller's scroll padding, set by the editor, keeps it clear of the footer).
+  useEffect(() => {
+    if (reveal && open) body.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [reveal, open]);
   return (
     <section data-testid={testId}>
       <h3 className="text-[13px] font-semibold">
@@ -111,7 +184,7 @@ export function Disclosure({ title, defaultOpen = false, testId, children }: { t
           <ChevronDown className={cn('size-4 shrink-0 text-ink-700 transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
         </button>
       </h3>
-      <div id={`${id}-body`} hidden={!open} className="space-y-4 pt-1.5">
+      <div ref={body} id={`${id}-body`} hidden={!open} className="space-y-4 pt-1.5">
         {children}
       </div>
     </section>

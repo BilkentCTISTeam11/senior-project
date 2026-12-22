@@ -204,6 +204,9 @@ export function buildReview({ proposal, current, room, allowMove, products, drif
     for (const id of proposal.aiItemIds) {
       const item = currentById.get(id);
       if (!item) continue;
+      // An item the server left exactly where it is is not "moved": no row, so a no-op proposal lists nothing to toggle.
+      const proposed = proposal.scene.items.find((candidate) => candidate.id === id);
+      if (proposed && samePose(item, proposed)) continue;
       const product = products[item.productId];
       add({
         id: `moved:${id}`,

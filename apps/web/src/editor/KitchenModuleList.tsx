@@ -13,7 +13,11 @@ import { PRESS } from './KitchenControls';
 import { dimsOf, useEditorStore } from './editor.store';
 import { selectSteadyScene } from './kitchenPreview';
 
-export function KitchenModuleList() {
+/**
+ * `only` (CV3-09h): a tool lists its own runs, the storage sheet the storage runs and the kitchen sheet the others. Without it
+ * (and for a design without storage runs) the list is what it always was.
+ */
+export function KitchenModuleList({ only }: { only?: 'storage' | 'kitchen' } = {}) {
   const { t } = useTranslation();
   const room = useEditorStore((s) => s.room);
   const scene = useEditorStore(selectSteadyScene);
@@ -25,8 +29,10 @@ export function KitchenModuleList() {
   const runs = useMemo(() => {
     if (!room || !scene) return [];
     let n = 0;
-    return [...layoutRuns(room, scene, dimsOf(products), templates).runs.values()].map((l) => ({ l, n: ++n })).filter(({ l }) => l.members.length > 0);
-  }, [room, scene, products, templates]);
+    return [...layoutRuns(room, scene, dimsOf(products), templates).runs.values()]
+      .map((l) => ({ l, n: ++n }))
+      .filter(({ l }) => l.members.length > 0 && (only === undefined || (l.lineKind === 'STORAGE') === (only === 'storage')));
+  }, [room, scene, products, templates, only]);
   if (!runs.length) return null;
   const total = runs.reduce((sum, r) => sum + r.l.members.length, 0);
   return (
@@ -44,7 +50,7 @@ export function KitchenModuleList() {
       </button>
       <div id={bodyId} hidden={!open} data-testid="kitchen-module-list">
       {runs.map(({ l, n }) => {
-        const run = t('editor.kitchen.module.runLabel', { n, kind: t(`editor.kitchen.module.kind.${l.run.kind}`) });
+        const run = l.lineKind === 'STORAGE' ? t('editor.storage.runLabel', { n }) : t('editor.kitchen.module.runLabel', { n, kind: t(`editor.kitchen.module.kind.${l.run.kind}`) });
         return (
           <section key={l.run.id} aria-label={run} className="mb-2">
             <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-700">{run}</h4>

@@ -34,6 +34,7 @@ const room: RoomDocument = {
   ceilingAreas: [],
 };
 const product = (id: string, width: number, depth: number, height: number): EditorProduct => ({
+  displayOnly: false,
   id,
   slug: id,
   name: id,
@@ -177,7 +178,7 @@ beforeEach(async () => {
     surfacePick: null,
     dragging: false,
     hoveredItemId: null,
-    measurements: { room: false, dimensions: false, spacing: false },
+    measurements: { room: false, dimensions: false, spacing: false, person: false },
   });
   root = createRoot(canvas);
   await root.configure({

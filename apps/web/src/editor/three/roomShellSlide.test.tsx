@@ -176,55 +176,17 @@ describe('RoomShell draws an interior-wall barn on the face its swing names', ()
 const productProps2 = (r: RoomDocument, scene: SceneDocument): Record<string, ProductProps & { face?: number }> =>
   Object.fromEntries(findAll(RoomShell({ room: r, scene }), (e) => e.type === OpeningProduct).map((e) => [(e.props as ProductProps).opening.id, e.props as ProductProps & { face?: number }]));
 
-describe('RoomShell sun caster of a sliding door', () => {
-  const loaded = () => registerOpeningGlass('door', { bounds: { minX: -0.3, maxX: 0.3, minY: -0.5, maxY: 0.5 } }, null);
-  it('a shut door casts its leaf; an open barn or pocket leaf casts nothing (bare), an open sürme and an open hinged door keep their frame ring', () => {
-    const off = loaded();
-    for (const [productId, bareWhenOpen] of [['barn', true], ['pocket', true], ['surme', false], ['hinged', false], ['nullMode', false]] as const) {
-      const scene = sceneWith([{ openingId: 'door', productId }]);
-      useEditorStore.setState({ openDoors: {} });
-      expect(casters(scene).door).toMatchObject({ fullLeaf: true, bare: false });
-      useEditorStore.setState({ openDoors: { door: true } });
-      expect(casters(scene).door, productId).toMatchObject({ fullLeaf: false, bare: bareWhenOpen });
-    }
-    off();
-  });
-});
-
-describe('RoomShell caster: interior walls and a stale open flag (CV2-16g1b-1b-render review)', () => {
-  const withSwing = (swing: 'NONE' | 'INWARD_LEFT'): RoomDocument => ({
-    ...room,
-    openings: room.openings.map((o) => ({ ...o, swing })),
-    structureOpenings: room.structureOpenings!.map((o) => ({ ...o, swing })),
-  });
-  const glass = { bounds: { minX: -0.3, maxX: 0.3, minY: -0.5, maxY: 0.5 } };
-
-  it('an open interior-wall barn or pocket is bare too, a sürme and a hinged door are not', () => {
-    const offs = [registerOpeningGlass('inner', glass, null)];
-    for (const [productId, bare] of [['barn', true], ['pocket', true], ['surme', false], ['hinged', false]] as const) {
-      const scene = sceneWith([{ openingId: 'inner', productId }]);
-      useEditorStore.setState({ openDoors: {} });
-      expect(casters(scene).inner).toMatchObject({ fullLeaf: true, bare: false });
-      useEditorStore.setState({ openDoors: { inner: true } });
-      expect(casters(scene).inner, productId).toMatchObject({ fullLeaf: false, bare });
-    }
-    offs.forEach((off) => off());
-  });
-
-  it('a stale openDoors flag on a slide door with swing NONE keeps the leaf shut (full leaf, not bare), as its pose; a hinged door keeps the raw flag', () => {
+describe('S1-03a: no sun caster for fitted doors and windows', () => {
+  it('a loaded fitted door, shut or open, inner or outer, mounts no FittedOpeningCaster (the display key is shadowed by products only)', () => {
+    const glass = { bounds: { minX: -0.3, maxX: 0.3, minY: -0.5, maxY: 0.5 } };
     const offs = [registerOpeningGlass('door', glass, null), registerOpeningGlass('inner', glass, null)];
-    useEditorStore.setState({ openDoors: { door: true, inner: true } });
-    for (const productId of ['barn', 'pocket', 'surme']) {
+    for (const productId of ['barn', 'pocket', 'surme', 'hinged', 'nullMode']) {
       const scene = sceneWith([{ openingId: 'door', productId }, { openingId: 'inner', productId }]);
-      const none = casters(scene, withSwing('NONE'));
-      expect(none.door, productId).toMatchObject({ fullLeaf: true, bare: false });
-      expect(none.inner, productId).toMatchObject({ fullLeaf: true, bare: false });
-      // With a side set the same flag opens it.
-      expect(casters(scene, withSwing('INWARD_LEFT')).door, productId).toMatchObject({ fullLeaf: false });
+      for (const openDoors of [{}, { door: true, inner: true }] as Record<string, true>[]) {
+        useEditorStore.setState({ openDoors });
+        expect(Object.keys(casters(scene)), productId).toEqual([]);
+      }
     }
-    // Unchanged for a hinged door: the raw flag decides.
-    const hinged = casters(sceneWith([{ openingId: 'door', productId: 'hinged' }]), withSwing('NONE'));
-    expect(hinged.door).toMatchObject({ fullLeaf: false, bare: false });
     offs.forEach((off) => off());
   });
 });

@@ -76,12 +76,14 @@ const product: ProductDetail = {
   opening: null,
   curtain: null,
   paramSpec: null,
+  lightSpec: null,
   id: 'chair',
   slug: 'chair',
   name: 'Chair',
   price: 100,
   currency: 'TRY',
   priceIndicative: false,
+  displayOnly: false,
   width: 0.46,
   height: 0.82,
   depth: 0.5,
@@ -231,4 +233,24 @@ it('accepts only ready/error from the trusted viewer and rejects sibling iframe 
   expect(viewerMessage({ type: 'error', message: 'load failed' })).toBe('error');
   expect(viewerMessage({ type: 'auth/refresh', requestId: 'ignored' })).toBeNull();
   expect(viewerMessage('invalid')).toBeNull();
+});
+
+it('S5: a display product shows the display-only label (not "Tahmini") and no ask-vendor or vendor-store action', async () => {
+  useProduct.mockReturnValue({
+    data: { ...product, displayOnly: true, priceIndicative: true, externalUrl: 'https://vendor.example/item' },
+  });
+  const screen = await render(wrap(<ProductScreen />));
+  expect(screen.getByTestId('display-only')).toBeTruthy();
+  expect(screen.getByText('Display product · not for sale')).toBeTruthy();
+  expect(screen.queryByTestId('price-indicative')).toBeNull();
+  expect(screen.queryByTestId('ask-vendor')).toBeNull();
+  expect(screen.queryByTestId('visit-vendor-store')).toBeNull();
+});
+
+it('S5: an ordinary product keeps the ask-vendor and vendor-store actions and shows no display-only label', async () => {
+  useProduct.mockReturnValue({ data: { ...product, externalUrl: 'https://vendor.example/item' } });
+  const screen = await render(wrap(<ProductScreen />));
+  expect(screen.queryByTestId('display-only')).toBeNull();
+  expect(screen.getByTestId('ask-vendor')).toBeTruthy();
+  expect(screen.getByTestId('visit-vendor-store')).toBeTruthy();
 });

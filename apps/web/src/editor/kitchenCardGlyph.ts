@@ -52,7 +52,7 @@ export function glyphModelOf(
   const w = Math.min(MAX_W, Math.max(MIN_W, Math.round(GLYPH_H * aspect)));
   const marks: GlyphMark[] = [];
   const shelves = count(options, 'shelves') ?? 0;
-  if (moduleType === 'FILLER' || moduleType === 'END_PANEL' || options.panelOnly === true)
+  if (moduleType === 'FILLER' || moduleType === 'END_PANEL' || moduleType === 'STORAGE_FILLER' || moduleType === 'STORAGE_END_PANEL' || options.panelOnly === true)
     return { w, h: GLYPH_H, aspect, body: 'panel', doors: 0, drawers: 0, shelves: 0, marks };
   if (options.glass === true) marks.push('glass');
   if (moduleType === 'BASE_SINK') marks.push('sink');

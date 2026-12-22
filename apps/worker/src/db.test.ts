@@ -125,6 +125,13 @@ describe('scan repair persistence', () => {
     const target = await getScanTarget('asset', 'product');
     expect(target.tier).toBe('TIER1_TEAM');
     expect(target.declared).toEqual({ width: 1, depth: 2, height: 3 });
+    // OC-07 07e: no capture facts is null (unknown), never anything else.
+    expect(target.captureFacts).toBeNull();
+    expect(String(query.mock.calls[0]![0])).toContain('a.capture_facts');
+    const facts = { schemaVersion: 1, userCompletedScanPass: false, shotsTaken: 23, scanPasses: 1, completedScanPasses: 0 };
+    query.mockResolvedValue({ rows: [{ id: 'asset', product_id: 'product', kind: 'OBJECT', tier: 'TIER3_VENDOR_SCAN', status: 'PENDING',
+      repair_source_asset_id: null, capture_facts: facts, width: 1, depth: 2, height: 3 }] });
+    expect((await getScanTarget('asset', 'product')).captureFacts).toEqual(facts);
   });
 
   it('claims atomically with bounded attempts and an expiring lease', async () => {
@@ -168,7 +175,8 @@ describe('scan repair persistence', () => {
 
   it('limits reconciliation and records exhausted expired attempts', async () => {
     const { pendingRepairJobs } = await import('./db.js');
-    query.mockResolvedValueOnce({ rowCount: 1, rows: [] }).mockResolvedValueOnce({ rows: [
+    // The refine tables are absent (this build before its migration): the select names neither them nor `refine-v1`.
+    query.mockResolvedValueOnce({ rowCount: 1, rows: [] }).mockResolvedValueOnce({ rows: [{ ok: false }] }).mockResolvedValueOnce({ rows: [
       { id: 'child', product_id: 'product', repair_source_asset_id: 'source', repair_input_hash: 'a'.repeat(64) },
     ] });
     expect(await pendingRepairJobs(1000)).toEqual([{ type: 'repair-asset', assetId: 'child', productId: 'product',
@@ -176,8 +184,19 @@ describe('scan repair persistence', () => {
     expect(query.mock.calls[0]![1]).toEqual([100]);
     expect(query.mock.calls[0]![0]).toContain('EXHAUSTED');
     expect(query.mock.calls[0]![0]).toContain('FOR UPDATE SKIP LOCKED');
-    expect(query.mock.calls[1]![0]).toContain('SKIPPED_BLENDER_UNAVAILABLE');
-    expect(query.mock.calls[1]![0]).not.toContain('ADMIN_REVIEW');
+    expect(query.mock.calls[1]![0]).toContain("to_regclass('capture_refine_runs')");
+    expect(query.mock.calls[2]![0]).toContain('SKIPPED_BLENDER_UNAVAILABLE');
+    expect(query.mock.calls[2]![0]).not.toContain('ADMIN_REVIEW');
+    expect(query.mock.calls[2]![0]).not.toContain('capture_refine_runs');
+    expect(query.mock.calls[2]![0]).not.toContain('refine-v1');
+  });
+
+  it('reconciles a refine child only until its run exists, once the refine tables are there', async () => {
+    const { pendingRepairJobs } = await import('./db.js');
+    query.mockResolvedValueOnce({ rowCount: 0, rows: [] }).mockResolvedValueOnce({ rows: [{ ok: true }] }).mockResolvedValueOnce({ rows: [] });
+    await pendingRepairJobs(5);
+    expect(query.mock.calls[2]![0]).toContain("'refine-v1'");
+    expect(query.mock.calls[2]![0]).toContain('NOT EXISTS (SELECT 1 FROM capture_refine_runs r WHERE r.child_asset_id = assets_3d.id)');
   });
 
   it('locks product then source, reuses child and leaves the source untouched', async () => {
@@ -374,6 +393,16 @@ describe('repair versions (OC-07)', () => {
     expect(clientQuery).toHaveBeenLastCalledWith('COMMIT');
   });
 
+  it('OC-11: a v2 child may remove a fused floor; a v1 child may not', async () => {
+    const { createRepairChild } = await import('./db.js');
+    source();
+    await createRepairChild(childInput({ analysis: v2Analysis('remove_floor') }));
+    expect(inserted()![1][5]).toBe('remove_floor');
+    clientQuery.mockReset();
+    source();
+    await expect(createRepairChild(childInput({ algorithmVersion: undefined, analysis: { strategy: 'remove_floor' } }))).rejects.toBeInstanceOf(AssetTargetError);
+  });
+
   it('keeps the v1 statements byte for byte when no version is given', async () => {
     const { createRepairChild } = await import('./db.js');
     source();
@@ -401,6 +430,21 @@ describe('repair versions (OC-07)', () => {
     await expect(createRepairChild(childInput(change as never))).rejects.toBeInstanceOf(AssetTargetError);
     expect(inserted()).toBeUndefined();
     expect(clientQuery).toHaveBeenLastCalledWith('ROLLBACK');
+  });
+
+  it('OC-07 07e: a child carries its root\'s closed-side record, and nothing when the root has none', async () => {
+    const { createRepairChild } = await import('./db.js');
+    const closedSide = { schemaVersion: 1, code: 'CLOSED_SIDE_SUSPECTED', basis: ['PHONE_NO_SCAN_PASS'], side: null, phone: 'NO_SCAN_PASS', file: null };
+    source({ repair_metadata: { state: 'ANALYSED', closedSide } });
+    const child = await createRepairChild(childInput());
+    expect(child.repairMetadata.closedSide).toEqual(closedSide);
+    expect(JSON.parse(inserted()![1][6] as string).closedSide).toEqual(closedSide);
+    clientQuery.mockClear();
+    for (const repair_metadata of [{ state: 'ANALYSED' }, { closedSide: null }, { closedSide: 'x' }, null]) {
+      source({ repair_metadata });
+      const plain = await createRepairChild(childInput());
+      expect(plain.repairMetadata).not.toHaveProperty('closedSide');
+    }
   });
 
   it.each(['heuristic-v1', 'heuristic-v2'] as const)('finds an existing %s child by its own version', async version => {
@@ -530,15 +574,39 @@ describe('repair versions (OC-07)', () => {
     expect(query).toHaveBeenCalledTimes(2);
   });
 
-  it('reconciles both versions and returns each row\'s own version', async () => {
+  it('reconciles every version and returns each row\'s own version (OC-11: a refine child only until its run exists)', async () => {
     const { pendingRepairJobs } = await import('./db.js');
     query.mockResolvedValueOnce({ rowCount: 0, rows: [] }).mockResolvedValueOnce({ rows: [
       { id: 'one', product_id: 'product', repair_source_asset_id: 'source', repair_input_hash: hash, repair_algorithm_version: 'heuristic-v1' },
       { id: 'two', product_id: 'product', repair_source_asset_id: 'source', repair_input_hash: hash, repair_algorithm_version: 'heuristic-v2' },
+      { id: 'three', product_id: 'product', repair_source_asset_id: 'source', repair_input_hash: hash, repair_algorithm_version: 'refine-v1' },
     ] });
-    expect((await pendingRepairJobs(5)).map(job => [job.assetId, job.algorithmVersion])).toEqual([['one', 'heuristic-v1'], ['two', 'heuristic-v2']]);
+    expect((await pendingRepairJobs(5)).map(job => [job.assetId, job.algorithmVersion])).toEqual([['one', 'heuristic-v1'], ['two', 'heuristic-v2'], ['three', 'refine-v1']]);
     const select = flat(query.mock.calls[1]![0]);
-    expect(select).toContain("repair_algorithm_version IN ('heuristic-v1', 'heuristic-v2')");
+    expect(select).toContain("repair_algorithm_version IN ('heuristic-v1', 'heuristic-v2', 'refine-v1')");
+    expect(select).toContain("(repair_algorithm_version <> 'refine-v1' OR NOT EXISTS (SELECT 1 FROM capture_refine_runs r WHERE r.child_asset_id = assets_3d.id))");
     expect(select).toMatch(/^SELECT id, product_id, repair_source_asset_id, repair_input_hash, repair_algorithm_version FROM/);
+  });
+
+  it('OC-11: a refine child is claimed only before its run exists; v1 and v2 claims keep their text', async () => {
+    const { claimRepair } = await import('./db.js');
+    query.mockResolvedValue({ rowCount: 1, rows: [{ id: 'child' }] });
+    await claimRepair('child', 'refine-v1');
+    expect(flat(query.mock.calls.at(-1)![0])).toContain("AND repair_algorithm_version = 'refine-v1' AND COALESCE((repair_metadata->>'attempt')::int, 0) < 2 AND NOT EXISTS (SELECT 1 FROM capture_refine_runs r WHERE r.child_asset_id = assets_3d.id)");
+    await claimRepair('child', 'heuristic-v2');
+    expect(flat(query.mock.calls.at(-1)![0])).not.toContain('capture_refine_runs');
+  });
+});
+
+describe('OC-25 (F3): capture evidence beside a root scan', () => {
+  it('asks for a complete, live photo set of the asset and answers the EXISTS', async () => {
+    const { hasCaptureEvidence } = await import('./db.js');
+    query.mockResolvedValue({ rows: [{ ok: true }] });
+    expect(await hasCaptureEvidence('asset')).toBe(true);
+    const sql = String(query.mock.calls[0]![0]);
+    for (const part of ['FROM capture_evidence', 'asset_id = $1', 'purged_at IS NULL', 'expires_at > now()', 'jsonb_array_length(frames) = frame_count']) expect(sql).toContain(part);
+    expect(query.mock.calls[0]![1]).toEqual(['asset']);
+    query.mockResolvedValue({ rows: [{ ok: false }] });
+    expect(await hasCaptureEvidence('asset')).toBe(false);
   });
 });

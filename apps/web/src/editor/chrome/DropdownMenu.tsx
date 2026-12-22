@@ -151,6 +151,8 @@ interface MenuItemProps {
   /** Id of the group an `expanded` item controls. */
   controls?: string;
   disabled?: boolean;
+  /** Id of an element describing the item (e.g. why it is disabled). */
+  describedBy?: string;
   children: ReactNode;
 }
 
@@ -163,6 +165,7 @@ export function MenuItem({
   expanded,
   controls,
   disabled,
+  describedBy,
   children,
 }: MenuItemProps) {
   const stateful = checked !== undefined || toggled !== undefined;
@@ -181,6 +184,7 @@ export function MenuItem({
       aria-expanded={expanded}
       aria-controls={expanded ? controls : undefined}
       aria-current={active ? 'true' : undefined}
+      aria-describedby={describedBy}
       disabled={disabled}
       tabIndex={-1} // arrow keys move between items; Tab leaves the menu
       onClick={onClick}

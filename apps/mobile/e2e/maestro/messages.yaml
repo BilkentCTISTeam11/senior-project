@@ -1,6 +1,7 @@
 # Fresh end-user account is created by the caller. MESSAGE_BODY must be unique.
-# maestro test -e EMAIL=... -e PASSWORD=password123 -e MESSAGE_BODY=... apps/mobile/e2e/maestro/messages.yaml
-appId: com.keyif.app
+# maestro test -e EMAIL=... -e PASSWORD=password123 -e MESSAGE_BODY=... -e VENDOR_PASSWORD="$SEED_VENDOR_PASSWORD" \
+#   apps/mobile/e2e/maestro/messages.yaml
+appId: com.renoda.app
 ---
 - launchApp:
     stopApp: true
@@ -66,6 +67,7 @@ appId: com.keyif.app
     file: messages-reply.js
     env:
       MESSAGE_BODY: ${MESSAGE_BODY}
+      VENDOR_PASSWORD: ${VENDOR_PASSWORD}
 - extendedWaitUntil:
     visible: ".*Maestro vendor reply.*"
     timeout: 12000

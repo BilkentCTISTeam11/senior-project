@@ -9,6 +9,7 @@ import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { useCaptureStore } from '../../capture/store';
 import { deleteRoomScans, usePurgeWithdrawnRoomScans } from '../../capture/rawScans';
 import { purgeHomeCaptures } from '../../capture/homeCaptureControl';
+import { deleteProductDepthRecordings } from '../../objectCapture/depthCapture';
 import { DetectorConsentSettings } from '../../capture/DetectorConsentSettings';
 import { detectorConsentRowsShown } from '../../capture/DetectorConsentSettings';
 import { useSession } from '../../auth/session';
@@ -38,7 +39,9 @@ export default function Settings() {
     try {
       if (ownerKey) {
         const before = Date.now();
-        const results = await Promise.allSettled([deleteRoomScans(ownerKey, before), purgeHomeCaptures(ownerKey, before)]);
+        const results = await Promise.allSettled([deleteRoomScans(ownerKey, before), purgeHomeCaptures(ownerKey, before),
+          // OC-12 P2.5 review I3: and every product capture recording of this owner.
+          deleteProductDepthRecordings(ownerKey)]);
         if (results.some((result) => result.status === 'rejected') && useSession.getState().principal?.id === ownerKey) {
           toast.show(t('common.error'));
         }
@@ -93,6 +96,20 @@ export default function Settings() {
             plain
           />
         </ListGroup>
+        {!!me.data?.consents.length && (
+          <>
+            <Text accessibilityRole="header" style={{ color: colors.ink[700], fontWeight: typography.weights.semibold }}>
+              {t('consentHistory.title')}
+            </Text>
+            {me.data.consents.map(({ type, grantedAt, withdrawnAt }, index) => (
+              <Card key={index}>
+                <Text style={{ fontWeight: typography.weights.semibold }}>{t(`consentHistory.types.${type}`, { defaultValue: type })}</Text>
+                <Text>{t('consentHistory.granted', { date: new Date(grantedAt).toLocaleDateString(i18n.language) })}</Text>
+                <Text>{withdrawnAt ? t('consentHistory.withdrawn', { date: new Date(withdrawnAt).toLocaleDateString(i18n.language) }) : t('consentHistory.active')}</Text>
+              </Card>
+            ))}
+          </>
+        )}
         {(activeConsent || showRawScans || detectorConsentRowsShown(me.data)) && (
           <>
             <Text accessibilityRole="header" style={{ color: colors.ink[700], fontWeight: typography.weights.semibold }}>

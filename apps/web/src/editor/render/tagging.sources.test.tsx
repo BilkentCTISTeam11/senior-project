@@ -33,18 +33,16 @@ describe('LV-8i: the tag helpers', () => {
     expect(renderExclude('pick-box').userData).toBe(renderExclude('pick-box').userData);
     expect(Object.isFrozen(renderExclude('line').userData)).toBe(true);
     expect(renderKeep().userData).toEqual({ render: 'keep' });
-    const merged = renderTag('exclude', { fittedOpening: 'o', leaf: true }, 'shadow-caster');
-    expect(merged).toEqual({ fittedOpening: 'o', leaf: true, render: 'exclude', renderReason: 'shadow-caster' });
+    const merged = renderTag('exclude', { fittedOpening: 'o', leaf: true }, 'pick-box');
+    expect(merged).toEqual({ fittedOpening: 'o', leaf: true, render: 'exclude', renderReason: 'pick-box' });
     expect(Object.isFrozen(merged)).toBe(false);
   });
 });
 
 describe('LV-8i: tags on a mounted live scene (desktop)', () => {
-  it('every shell shadow stand-in is excluded', async () => {
+  it('S1-03a: the shell has no shadow stand-ins any more (the key light is shadowed by products only)', async () => {
     live = await mountLiveScene();
-    const casters = all(live.scene, (o) => o.name === 'shell-shadow-caster');
-    expect(casters.length).toBeGreaterThan(10);
-    for (const caster of casters) expect(caster.userData).toMatchObject({ render: 'exclude', renderReason: 'shadow-caster' });
+    expect(all(live.scene, (o) => o.name === 'shell-shadow-caster')).toEqual([]);
   });
 
   it('the door arc, the opening / wall outlines, the selection ring and the item outline are excluded', async () => {

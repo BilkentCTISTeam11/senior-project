@@ -5,8 +5,9 @@
  * line's carcass was not read (`lineCarcassKnown`, CV3-02a review 13), the pinned revision is missing, or the config is
  * rejected. Moved here from the web's `configuredModulePlan`, so a module and its run always decide alike.
  */
-import type { PlacedItemConfig } from '@keyif/scene-schema';
+import { isStorageModuleType, type PlacedItemConfig } from '@keyif/scene-schema';
 import { allowedFinishIds, resolveConfig } from '../config';
+import { resolveStorageInteriorOf } from '../storage/resolve';
 import type { TemplateCatalogEntry } from '../templateCatalog';
 import { handleStyleOf } from './constants';
 import { carcassInputOf } from './feasibility';
@@ -42,8 +43,15 @@ export function moduleCarcassPlan(
   if (!resolved.ok) return null;
   const handleId = resolved.config.handle;
   const handle = handleId === undefined ? undefined : entry.lineOptions.handle.find((o) => o.id === handleId);
+  // CV3-09: a storage module is drawn from its resolved interior (the config's, or the revision default).
+  const interior = isStorageModuleType(entry.moduleType) ? resolveStorageInteriorOf(payload, entry.moduleType, entry.lineCarcass, resolved.config) : null;
+  if (interior && !interior.ok) return null;
   return {
-    input: carcassInputOf(entry.moduleType, payload, resolved.config, entry.lineCarcass, { handle: handleStyleOf(handle?.materialKey), inRun: false }),
+    input: carcassInputOf(entry.moduleType, payload, resolved.config, entry.lineCarcass, {
+      handle: handleStyleOf(handle?.materialKey),
+      inRun: false,
+      ...(interior ? { interior: interior.interior } : {}),
+    }),
     config: resolved.config,
   };
 }

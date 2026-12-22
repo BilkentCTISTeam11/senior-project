@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { seedVendorPassword } from './seedAccounts';
 
 const api = 'http://localhost:3000/api/v1';
 
@@ -7,7 +8,7 @@ test('asks about a product, polls a vendor reply, clears unread badges and offer
   const password = 'password123';
   const registration = await request.post(`${api}/auth/register`, { data: { name: 'Messaging QA', email, password, privacyConsent: true, marketingConsent: false } });
   expect(registration.ok()).toBeTruthy();
-  const vendorLogin = await request.post(`${api}/auth/login`, { data: { email: 'mera-form@vendor.keyif.local', password: 'vendor12345' } });
+  const vendorLogin = await request.post(`${api}/auth/login`, { data: { email: 'mera-form@vendor.keyif.local', password: seedVendorPassword() } });
   expect(vendorLogin.ok()).toBeTruthy();
   const vendor = await vendorLogin.json() as { accessToken: string };
   const headers = { Authorization: `Bearer ${vendor.accessToken}` };

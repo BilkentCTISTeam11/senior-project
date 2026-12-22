@@ -1,0 +1,1429 @@
+{
+  "note": "CV3-09f §8 Renoda Dolap storage line, version 1 (payload version 2 for the three carcass types). Shared by the engine tests and the seed CLI (config-lines/seed, `--line renoda-dolap`). Sizes in metres, interior heights and widths in whole millimetres. A change here is a reviewed geometry/data change: write a new version file instead of editing this one once seeded.",
+  "version": 1,
+  "line": {
+    "slug": "renoda-dolap",
+    "name": "Renoda Dolap",
+    "kind": "STORAGE",
+    "carcassDefaults": {
+      "panelT": 0.018,
+      "backT": 0.008,
+      "plinthH": 0.08,
+      "worktopT": 0,
+      "toeRecess": 0.02,
+      "wallUnitBottom": 1.45
+    },
+    "options": {
+      "frontFinish": [
+        {
+          "id": "mel-white",
+          "labelTr": "Mat beyaz melamin",
+          "labelEn": "Matt white melamine",
+          "colourHex": "#f2f1ec",
+          "materialKey": "front.white-matt",
+          "tier": 0
+        },
+        {
+          "id": "mel-cream",
+          "labelTr": "Mat krem melamin",
+          "labelEn": "Matt cream melamine",
+          "colourHex": "#e6dcc6",
+          "materialKey": "front.cream-matt",
+          "tier": 0
+        },
+        {
+          "id": "mel-sand",
+          "labelTr": "Mat kum beji melamin",
+          "labelEn": "Matt sand beige melamine",
+          "colourHex": "#cdbfa6",
+          "materialKey": "front.sand-matt",
+          "tier": 0
+        },
+        {
+          "id": "mel-oak",
+          "labelTr": "Açık meşe melamin",
+          "labelEn": "Light oak melamine",
+          "colourHex": "#c8a77c",
+          "materialKey": "front.oak-light",
+          "tier": 0
+        },
+        {
+          "id": "mel-walnut",
+          "labelTr": "Ceviz melamin",
+          "labelEn": "Walnut melamine",
+          "colourHex": "#6b4a33",
+          "materialKey": "front.walnut",
+          "tier": 0
+        },
+        {
+          "id": "mel-anthracite",
+          "labelTr": "Mat antrasit melamin",
+          "labelEn": "Matt anthracite melamine",
+          "colourHex": "#3b3d40",
+          "materialKey": "front.anthracite-matt",
+          "tier": 0
+        },
+        {
+          "id": "mel-mink",
+          "labelTr": "Mat vizon melamin",
+          "labelEn": "Matt mink melamine",
+          "colourHex": "#8a7a6d",
+          "materialKey": "front.mink-matt",
+          "tier": 0
+        },
+        {
+          "id": "mel-cashmere",
+          "labelTr": "Mat kaşmir melamin",
+          "labelEn": "Matt cashmere melamine",
+          "colourHex": "#b9a894",
+          "materialKey": "front.cashmere-matt",
+          "tier": 0
+        },
+        {
+          "id": "lake-white",
+          "labelTr": "Mat lake beyaz",
+          "labelEn": "Matt lacquer white",
+          "colourHex": "#f1f0ea",
+          "materialKey": "front.lake-white-silk",
+          "tier": 1
+        },
+        {
+          "id": "lake-cream",
+          "labelTr": "Mat lake krem",
+          "labelEn": "Matt lacquer cream",
+          "colourHex": "#ece0c8",
+          "materialKey": "front.lake-cream-matt",
+          "tier": 1
+        },
+        {
+          "id": "lake-cashmere",
+          "labelTr": "Mat lake kaşmir",
+          "labelEn": "Matt lacquer cashmere",
+          "colourHex": "#c4b4a0",
+          "materialKey": "front.lake-cashmere-matt",
+          "tier": 1
+        },
+        {
+          "id": "lake-sage",
+          "labelTr": "Mat lake adaçayı yeşili",
+          "labelEn": "Matt lacquer sage green",
+          "colourHex": "#8c9b84",
+          "materialKey": "front.sage-matt",
+          "tier": 1
+        },
+        {
+          "id": "veneer-oak",
+          "labelTr": "Meşe kaplama",
+          "labelEn": "Oak veneer",
+          "colourHex": "#8a6a47",
+          "materialKey": "front.oak-dark",
+          "tier": 2
+        },
+        {
+          "id": "veneer-walnut",
+          "labelTr": "Ceviz kaplama",
+          "labelEn": "Walnut veneer",
+          "colourHex": "#6b4a33",
+          "materialKey": "front.walnut",
+          "tier": 2
+        },
+        {
+          "id": "lake-gloss-white",
+          "labelTr": "Parlak lake beyaz",
+          "labelEn": "Gloss lacquer white",
+          "colourHex": "#f7f7f5",
+          "materialKey": "front.white-gloss",
+          "tier": 3
+        },
+        {
+          "id": "lake-gloss-anthracite",
+          "labelTr": "Parlak lake antrasit",
+          "labelEn": "Gloss lacquer anthracite",
+          "colourHex": "#2c2e31",
+          "materialKey": "front.lake-gloss-anthracite",
+          "tier": 3
+        }
+      ],
+      "handle": [
+        {
+          "id": "bar-chrome",
+          "labelTr": "Çubuk kulp krom",
+          "labelEn": "Chrome bar handle",
+          "colourHex": "#a7a9ac",
+          "materialKey": "handle.bar-steel",
+          "tier": 0
+        },
+        {
+          "id": "bar-black",
+          "labelTr": "Çubuk kulp siyah",
+          "labelEn": "Black bar handle",
+          "colourHex": "#1f1f1f",
+          "materialKey": "handle.bar-black",
+          "tier": 0
+        },
+        {
+          "id": "bar-bronze",
+          "labelTr": "Çubuk kulp bronz",
+          "labelEn": "Bronze bar handle",
+          "colourHex": "#8a6a43",
+          "materialKey": "handle.bar-bronze",
+          "tier": 0
+        },
+        {
+          "id": "knob-chrome",
+          "labelTr": "Düğme kulp krom",
+          "labelEn": "Chrome knob",
+          "colourHex": "#a7a9ac",
+          "materialKey": "handle.knob-steel",
+          "tier": 0
+        },
+        {
+          "id": "knob-black",
+          "labelTr": "Düğme kulp siyah",
+          "labelEn": "Black knob",
+          "colourHex": "#1f1f1f",
+          "materialKey": "handle.knob-black",
+          "tier": 0
+        },
+        {
+          "id": "knob-bronze",
+          "labelTr": "Düğme kulp bronz",
+          "labelEn": "Bronze knob",
+          "colourHex": "#8a6a43",
+          "materialKey": "handle.knob-bronze",
+          "tier": 0
+        },
+        {
+          "id": "profile-black",
+          "labelTr": "Kenar profil kulp siyah",
+          "labelEn": "Black edge-profile handle",
+          "colourHex": "#1f1f1f",
+          "materialKey": "handle.profile-black",
+          "tier": 2
+        },
+        {
+          "id": "profile-bronze",
+          "labelTr": "Kenar profil kulp bronz",
+          "labelEn": "Bronze edge-profile handle",
+          "colourHex": "#8a6a43",
+          "materialKey": "handle.profile-bronze",
+          "tier": 2
+        },
+        {
+          "id": "push-open",
+          "labelTr": "Kulpsuz bas-aç",
+          "labelEn": "Push-open (handleless)",
+          "colourHex": "#8c8f93",
+          "materialKey": "handle.push-open",
+          "tier": 0
+        }
+      ],
+      "carcass": [
+        {
+          "id": "white",
+          "labelTr": "Beyaz",
+          "labelEn": "White",
+          "colourHex": "#f4f4f2",
+          "materialKey": "carcass.white",
+          "tier": 0
+        },
+        {
+          "id": "cream-gloss",
+          "labelTr": "Parlak krem",
+          "labelEn": "Gloss cream",
+          "colourHex": "#ece3cf",
+          "materialKey": "carcass.cream-gloss",
+          "tier": 0
+        },
+        {
+          "id": "sand-beige",
+          "labelTr": "Kum beji",
+          "labelEn": "Sand beige",
+          "colourHex": "#cdbfa6",
+          "materialKey": "carcass.sand-beige",
+          "tier": 0
+        },
+        {
+          "id": "oak-light",
+          "labelTr": "Açık meşe",
+          "labelEn": "Light oak",
+          "colourHex": "#c8a77c",
+          "materialKey": "carcass.oak-light",
+          "tier": 0
+        },
+        {
+          "id": "walnut",
+          "labelTr": "Ceviz",
+          "labelEn": "Walnut",
+          "colourHex": "#6b4a33",
+          "materialKey": "carcass.walnut",
+          "tier": 0
+        },
+        {
+          "id": "anthracite",
+          "labelTr": "Antrasit",
+          "labelEn": "Anthracite",
+          "colourHex": "#3b3d40",
+          "materialKey": "carcass.anthracite",
+          "tier": 0
+        },
+        {
+          "id": "mink",
+          "labelTr": "Vizon",
+          "labelEn": "Mink",
+          "colourHex": "#8a7a6d",
+          "materialKey": "carcass.mink",
+          "tier": 0
+        },
+        {
+          "id": "cashmere",
+          "labelTr": "Kaşmir",
+          "labelEn": "Cashmere",
+          "colourHex": "#b9a894",
+          "materialKey": "carcass.cashmere",
+          "tier": 0
+        }
+      ],
+      "worktop": []
+    }
+  },
+  "templates": [
+    {
+      "seedKey": "gardirop-kapakli",
+      "name": "Kapaklı gardırop",
+      "moduleType": "STORAGE",
+      "width": 0.8,
+      "height": 2.4,
+      "depth": 0.58,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.4,
+            "max": 1.2,
+            "step": 0.01,
+            "standard": [
+              0.4,
+              0.5,
+              0.6,
+              0.8,
+              0.9,
+              1.0,
+              1.2
+            ]
+          },
+          "height": {
+            "min": 2.0,
+            "max": 2.8,
+            "step": 0.01,
+            "standard": [
+              2.2,
+              2.4,
+              2.6
+            ]
+          },
+          "depth": {
+            "min": 0.5,
+            "max": 0.65,
+            "step": 0.01,
+            "standard": [
+              0.58
+            ]
+          }
+        },
+        "options": {
+          "frontStyle": {
+            "values": [
+              "flat",
+              "shaker",
+              "fluted",
+              "cane"
+            ],
+            "default": "flat"
+          },
+          "glassTint": {
+            "values": [
+              "clear",
+              "bronze",
+              "fume"
+            ],
+            "default": "clear"
+          },
+          "metal": {
+            "values": [
+              "chrome",
+              "black",
+              "bronze"
+            ],
+            "default": "chrome"
+          },
+          "topBox": {
+            "values": [
+              0,
+              400
+            ],
+            "default": 0
+          },
+          "decor": {
+            "values": [
+              "auto",
+              "none"
+            ],
+            "default": "auto"
+          }
+        },
+        "finishKinds": [
+          "frontFinish",
+          "handle",
+          "carcass"
+        ],
+        "interior": {
+          "bays": {
+            "min": 1,
+            "max": 2
+          },
+          "bayWidth": {
+            "min": 300,
+            "max": 1500
+          },
+          "zonesMax": 5,
+          "zoneKinds": [
+            "SHELVES",
+            "HANG",
+            "DRAWERS"
+          ],
+          "fronts": [
+            "DOOR",
+            "GLASS",
+            "OPEN"
+          ],
+          "default": {
+            "bays": [
+              {
+                "zones": [
+                  {
+                    "kind": "DRAWERS",
+                    "front": "DOOR",
+                    "h": 300,
+                    "n": 2
+                  },
+                  {
+                    "kind": "HANG",
+                    "front": "DOOR"
+                  },
+                  {
+                    "kind": "SHELVES",
+                    "front": "OPEN",
+                    "h": 300,
+                    "n": 1
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "seedKey": "gardirop-surgulu",
+      "name": "Sürgülü gardırop",
+      "moduleType": "STORAGE_SLIDING",
+      "width": 2.0,
+      "height": 2.4,
+      "depth": 0.65,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 1.7,
+            "max": 2.4,
+            "step": 0.01,
+            "standard": [
+              1.7,
+              2.0,
+              2.4
+            ]
+          },
+          "height": {
+            "min": 2.0,
+            "max": 2.8,
+            "step": 0.01,
+            "standard": [
+              2.4
+            ]
+          },
+          "depth": {
+            "min": 0.6,
+            "max": 0.68,
+            "step": 0.01,
+            "standard": [
+              0.65
+            ]
+          }
+        },
+        "options": {
+          "frontStyle": {
+            "values": [
+              "flat",
+              "shaker"
+            ],
+            "default": "flat"
+          },
+          "glassTint": {
+            "values": [
+              "clear",
+              "bronze",
+              "fume"
+            ],
+            "default": "clear"
+          },
+          "metal": {
+            "values": [
+              "chrome",
+              "black",
+              "bronze"
+            ],
+            "default": "chrome"
+          },
+          "topBox": {
+            "values": [
+              0,
+              400
+            ],
+            "default": 0
+          },
+          "decor": {
+            "values": [
+              "auto",
+              "none"
+            ],
+            "default": "auto"
+          },
+          "panels": {
+            "values": [
+              2,
+              3
+            ],
+            "default": 2
+          },
+          "panelMix": {
+            "values": [
+              "same",
+              "alt-mirror",
+              "alt-glass"
+            ],
+            "default": "same"
+          }
+        },
+        "finishKinds": [
+          "frontFinish",
+          "handle",
+          "carcass"
+        ],
+        "interior": {
+          "bays": {
+            "min": 2,
+            "max": 4
+          },
+          "bayWidth": {
+            "min": 300,
+            "max": 1500
+          },
+          "zonesMax": 5,
+          "zoneKinds": [
+            "SHELVES",
+            "HANG",
+            "DRAWERS"
+          ],
+          "fronts": [
+            "OPEN"
+          ],
+          "default": {
+            "bays": [
+              {
+                "zones": [
+                  {
+                    "kind": "HANG",
+                    "front": "OPEN"
+                  },
+                  {
+                    "kind": "SHELVES",
+                    "front": "OPEN",
+                    "h": 500,
+                    "n": 2
+                  }
+                ]
+              },
+              {
+                "zones": [
+                  {
+                    "kind": "DRAWERS",
+                    "front": "OPEN",
+                    "h": 450,
+                    "n": 3
+                  },
+                  {
+                    "kind": "SHELVES",
+                    "front": "OPEN",
+                    "n": 4
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "seedKey": "gardirop-surgulu-genis",
+      "name": "Sürgülü gardırop (geniş)",
+      "moduleType": "STORAGE_SLIDING",
+      "width": 3.0,
+      "height": 2.4,
+      "depth": 0.65,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 2.3,
+            "max": 3.6,
+            "step": 0.01,
+            "standard": [
+              2.3,
+              3.0,
+              3.6
+            ]
+          },
+          "height": {
+            "min": 2.0,
+            "max": 2.8,
+            "step": 0.01,
+            "standard": [
+              2.4
+            ]
+          },
+          "depth": {
+            "min": 0.6,
+            "max": 0.68,
+            "step": 0.01,
+            "standard": [
+              0.65
+            ]
+          }
+        },
+        "options": {
+          "frontStyle": {
+            "values": [
+              "flat",
+              "shaker"
+            ],
+            "default": "flat"
+          },
+          "glassTint": {
+            "values": [
+              "clear",
+              "bronze",
+              "fume"
+            ],
+            "default": "clear"
+          },
+          "metal": {
+            "values": [
+              "chrome",
+              "black",
+              "bronze"
+            ],
+            "default": "chrome"
+          },
+          "topBox": {
+            "values": [
+              0,
+              400
+            ],
+            "default": 0
+          },
+          "decor": {
+            "values": [
+              "auto",
+              "none"
+            ],
+            "default": "auto"
+          },
+          "panels": {
+            "values": [
+              3,
+              4
+            ],
+            "default": 3
+          },
+          "panelMix": {
+            "values": [
+              "same",
+              "alt-mirror",
+              "alt-glass"
+            ],
+            "default": "same"
+          }
+        },
+        "finishKinds": [
+          "frontFinish",
+          "handle",
+          "carcass"
+        ],
+        "interior": {
+          "bays": {
+            "min": 2,
+            "max": 4
+          },
+          "bayWidth": {
+            "min": 300,
+            "max": 1500
+          },
+          "zonesMax": 5,
+          "zoneKinds": [
+            "SHELVES",
+            "HANG",
+            "DRAWERS"
+          ],
+          "fronts": [
+            "OPEN"
+          ],
+          "default": {
+            "bays": [
+              {
+                "zones": [
+                  {
+                    "kind": "HANG",
+                    "front": "OPEN"
+                  },
+                  {
+                    "kind": "SHELVES",
+                    "front": "OPEN",
+                    "h": 500,
+                    "n": 2
+                  }
+                ]
+              },
+              {
+                "zones": [
+                  {
+                    "kind": "DRAWERS",
+                    "front": "OPEN",
+                    "h": 450,
+                    "n": 3
+                  },
+                  {
+                    "kind": "SHELVES",
+                    "front": "OPEN",
+                    "n": 4
+                  }
+                ]
+              },
+              {
+                "zones": [
+                  {
+                    "kind": "SHELVES",
+                    "front": "OPEN",
+                    "n": 5
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "seedKey": "gardirop-acik",
+      "name": "Açık gardırop (giyinme odası)",
+      "moduleType": "STORAGE",
+      "width": 0.8,
+      "height": 2.4,
+      "depth": 0.5,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.4,
+            "max": 1.2,
+            "step": 0.01,
+            "standard": [
+              0.4,
+              0.5,
+              0.6,
+              0.8,
+              0.9,
+              1.0,
+              1.2
+            ]
+          },
+          "height": {
+            "min": 2.0,
+            "max": 2.8,
+            "step": 0.01,
+            "standard": [
+              2.2,
+              2.4,
+              2.6
+            ]
+          },
+          "depth": {
+            "min": 0.45,
+            "max": 0.58,
+            "step": 0.01,
+            "standard": [
+              0.5
+            ]
+          }
+        },
+        "options": {
+          "frontStyle": {
+            "values": [
+              "flat",
+              "shaker",
+              "fluted",
+              "cane"
+            ],
+            "default": "flat"
+          },
+          "glassTint": {
+            "values": [
+              "clear",
+              "bronze",
+              "fume"
+            ],
+            "default": "clear"
+          },
+          "metal": {
+            "values": [
+              "chrome",
+              "black",
+              "bronze"
+            ],
+            "default": "chrome"
+          },
+          "decor": {
+            "values": [
+              "auto",
+              "none"
+            ],
+            "default": "auto"
+          }
+        },
+        "finishKinds": [
+          "frontFinish",
+          "handle",
+          "carcass"
+        ],
+        "interior": {
+          "bays": {
+            "min": 1,
+            "max": 2
+          },
+          "bayWidth": {
+            "min": 300,
+            "max": 1500
+          },
+          "zonesMax": 5,
+          "zoneKinds": [
+            "SHELVES",
+            "HANG",
+            "DRAWERS"
+          ],
+          "fronts": [
+            "OPEN",
+            "GLASS"
+          ],
+          "default": {
+            "bays": [
+              {
+                "zones": [
+                  {
+                    "kind": "HANG",
+                    "front": "OPEN"
+                  },
+                  {
+                    "kind": "SHELVES",
+                    "front": "OPEN",
+                    "h": 500,
+                    "n": 2
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "seedKey": "gardirop-kose",
+      "name": "Köşe gardırop",
+      "moduleType": "STORAGE_CORNER",
+      "width": 0.95,
+      "height": 2.4,
+      "depth": 0.95,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.85,
+            "max": 1.1,
+            "step": 0.01,
+            "standard": [
+              0.85,
+              0.95,
+              1.1
+            ]
+          },
+          "height": {
+            "min": 2.0,
+            "max": 2.8,
+            "step": 0.01,
+            "standard": [
+              2.2,
+              2.4,
+              2.6
+            ]
+          },
+          "depth": {
+            "min": 0.85,
+            "max": 1.1,
+            "step": 0.01,
+            "standard": [
+              0.85,
+              0.95,
+              1.1
+            ]
+          }
+        },
+        "options": {
+          "frontStyle": {
+            "values": [
+              "flat",
+              "shaker",
+              "fluted",
+              "cane"
+            ],
+            "default": "flat"
+          },
+          "metal": {
+            "values": [
+              "chrome",
+              "black",
+              "bronze"
+            ],
+            "default": "chrome"
+          },
+          "topBox": {
+            "values": [
+              400
+            ],
+            "default": 400
+          },
+          "decor": {
+            "values": [
+              "auto",
+              "none"
+            ],
+            "default": "auto"
+          },
+          "legDepth": {
+            "values": [
+              580
+            ],
+            "default": 580
+          }
+        },
+        "finishKinds": [
+          "frontFinish",
+          "handle",
+          "carcass"
+        ],
+        "interior": {
+          "bays": {
+            "min": 2,
+            "max": 2
+          },
+          "bayWidth": {
+            "min": 200,
+            "max": 1500
+          },
+          "zonesMax": 4,
+          "zoneKinds": [
+            "SHELVES",
+            "HANG"
+          ],
+          "fronts": [
+            "OPEN",
+            "DOOR"
+          ],
+          "default": {
+            "bays": [
+              {
+                "zones": [
+                  {
+                    "kind": "HANG",
+                    "front": "DOOR"
+                  },
+                  {
+                    "kind": "SHELVES",
+                    "front": "DOOR",
+                    "h": 500,
+                    "n": 2
+                  }
+                ]
+              },
+              {
+                "zones": [
+                  {
+                    "kind": "HANG",
+                    "front": "DOOR"
+                  },
+                  {
+                    "kind": "SHELVES",
+                    "front": "DOOR",
+                    "h": 500,
+                    "n": 2
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "seedKey": "kitaplik",
+      "name": "Kitaplık",
+      "moduleType": "STORAGE",
+      "width": 0.9,
+      "height": 2.0,
+      "depth": 0.35,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.4,
+            "max": 1.2,
+            "step": 0.01,
+            "standard": [
+              0.4,
+              0.6,
+              0.8,
+              0.9,
+              1.0,
+              1.2
+            ]
+          },
+          "height": {
+            "min": 0.8,
+            "max": 2.8,
+            "step": 0.01,
+            "standard": [
+              1.2,
+              1.6,
+              2.0,
+              2.4
+            ]
+          },
+          "depth": {
+            "min": 0.25,
+            "max": 0.4,
+            "step": 0.01,
+            "standard": [
+              0.3,
+              0.35
+            ]
+          }
+        },
+        "options": {
+          "frontStyle": {
+            "values": [
+              "flat",
+              "shaker",
+              "fluted",
+              "cane"
+            ],
+            "default": "flat"
+          },
+          "glassTint": {
+            "values": [
+              "clear",
+              "bronze",
+              "fume"
+            ],
+            "default": "clear"
+          },
+          "metal": {
+            "values": [
+              "chrome",
+              "black",
+              "bronze"
+            ],
+            "default": "chrome"
+          },
+          "decor": {
+            "values": [
+              "auto",
+              "none"
+            ],
+            "default": "auto"
+          }
+        },
+        "finishKinds": [
+          "frontFinish",
+          "handle",
+          "carcass"
+        ],
+        "interior": {
+          "bays": {
+            "min": 1,
+            "max": 2
+          },
+          "bayWidth": {
+            "min": 300,
+            "max": 1500
+          },
+          "zonesMax": 5,
+          "zoneKinds": [
+            "SHELVES",
+            "DRAWERS"
+          ],
+          "fronts": [
+            "OPEN",
+            "DOOR",
+            "GLASS"
+          ],
+          "default": {
+            "bays": [
+              {
+                "zones": [
+                  {
+                    "kind": "SHELVES",
+                    "front": "OPEN",
+                    "n": 4
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "seedKey": "tv-unitesi",
+      "name": "TV ünitesi (alt)",
+      "moduleType": "STORAGE",
+      "width": 1.6,
+      "height": 0.5,
+      "depth": 0.4,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.8,
+            "max": 2.4,
+            "step": 0.01,
+            "standard": [
+              0.8,
+              1.2,
+              1.6,
+              1.8,
+              2.0,
+              2.4
+            ]
+          },
+          "height": {
+            "min": 0.35,
+            "max": 0.6,
+            "step": 0.01,
+            "standard": [
+              0.45,
+              0.5
+            ]
+          },
+          "depth": {
+            "min": 0.35,
+            "max": 0.5,
+            "step": 0.01,
+            "standard": [
+              0.4
+            ]
+          }
+        },
+        "options": {
+          "frontStyle": {
+            "values": [
+              "flat",
+              "shaker",
+              "fluted",
+              "cane"
+            ],
+            "default": "flat"
+          },
+          "decor": {
+            "values": [
+              "auto",
+              "none"
+            ],
+            "default": "auto"
+          }
+        },
+        "finishKinds": [
+          "frontFinish",
+          "handle",
+          "carcass"
+        ],
+        "interior": {
+          "bays": {
+            "min": 1,
+            "max": 4
+          },
+          "bayWidth": {
+            "min": 200,
+            "max": 1500
+          },
+          "zonesMax": 2,
+          "zoneKinds": [
+            "SHELVES",
+            "DRAWERS"
+          ],
+          "fronts": [
+            "OPEN",
+            "DOOR"
+          ],
+          "default": {
+            "bays": [
+              {
+                "zones": [
+                  {
+                    "kind": "SHELVES",
+                    "front": "OPEN",
+                    "n": 0
+                  }
+                ]
+              },
+              {
+                "zones": [
+                  {
+                    "kind": "SHELVES",
+                    "front": "OPEN",
+                    "n": 0
+                  }
+                ]
+              },
+              {
+                "zones": [
+                  {
+                    "kind": "SHELVES",
+                    "front": "OPEN",
+                    "n": 0
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "seedKey": "vestiyer",
+      "name": "Vestiyer",
+      "moduleType": "STORAGE",
+      "width": 0.9,
+      "height": 2.2,
+      "depth": 0.35,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.6,
+            "max": 1.2,
+            "step": 0.01,
+            "standard": [
+              0.6,
+              0.8,
+              0.9,
+              1.0,
+              1.2
+            ]
+          },
+          "height": {
+            "min": 1.8,
+            "max": 2.6,
+            "step": 0.01,
+            "standard": [
+              2.0,
+              2.2,
+              2.4
+            ]
+          },
+          "depth": {
+            "min": 0.3,
+            "max": 0.4,
+            "step": 0.01,
+            "standard": [
+              0.35
+            ]
+          }
+        },
+        "options": {
+          "frontStyle": {
+            "values": [
+              "flat",
+              "shaker",
+              "fluted",
+              "cane"
+            ],
+            "default": "flat"
+          },
+          "metal": {
+            "values": [
+              "chrome",
+              "black",
+              "bronze"
+            ],
+            "default": "chrome"
+          },
+          "decor": {
+            "values": [
+              "auto",
+              "none"
+            ],
+            "default": "auto"
+          }
+        },
+        "finishKinds": [
+          "frontFinish",
+          "handle",
+          "carcass"
+        ],
+        "interior": {
+          "bays": {
+            "min": 1,
+            "max": 2
+          },
+          "bayWidth": {
+            "min": 300,
+            "max": 1500
+          },
+          "zonesMax": 4,
+          "zoneKinds": [
+            "SHELVES",
+            "HANG",
+            "DRAWERS"
+          ],
+          "fronts": [
+            "OPEN",
+            "DOOR",
+            "GLASS"
+          ],
+          "default": {
+            "bays": [
+              {
+                "zones": [
+                  {
+                    "kind": "DRAWERS",
+                    "front": "OPEN",
+                    "h": 300,
+                    "n": 1
+                  },
+                  {
+                    "kind": "HANG",
+                    "front": "OPEN"
+                  },
+                  {
+                    "kind": "SHELVES",
+                    "front": "DOOR",
+                    "h": 400,
+                    "n": 1
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "seedKey": "dolap-dolgu",
+      "name": "Dolgu",
+      "moduleType": "STORAGE_FILLER",
+      "width": 0.05,
+      "height": 2.4,
+      "depth": 0.58,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.03,
+            "max": 0.15,
+            "step": 0.01,
+            "standard": [
+              0.05,
+              0.1,
+              0.15
+            ]
+          },
+          "height": {
+            "min": 0.35,
+            "max": 2.8,
+            "step": 0.01,
+            "standard": [
+              2.2,
+              2.4,
+              2.6
+            ]
+          },
+          "depth": {
+            "min": 0.25,
+            "max": 0.68,
+            "step": 0.01,
+            "standard": [
+              0.35,
+              0.5,
+              0.58
+            ]
+          }
+        },
+        "options": {},
+        "finishKinds": [
+          "frontFinish",
+          "carcass"
+        ]
+      }
+    },
+    {
+      "seedKey": "dolap-yan-panel",
+      "name": "Yan panel",
+      "moduleType": "STORAGE_END_PANEL",
+      "width": 0.018,
+      "height": 2.4,
+      "depth": 0.58,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.018,
+            "max": 0.018
+          },
+          "height": {
+            "min": 0.35,
+            "max": 2.8,
+            "step": 0.01,
+            "standard": [
+              2.2,
+              2.4,
+              2.6
+            ]
+          },
+          "depth": {
+            "min": 0.25,
+            "max": 0.68,
+            "step": 0.01,
+            "standard": [
+              0.35,
+              0.5,
+              0.58
+            ]
+          }
+        },
+        "options": {},
+        "finishKinds": [
+          "frontFinish",
+          "carcass"
+        ]
+      }
+    }
+  ]
+}

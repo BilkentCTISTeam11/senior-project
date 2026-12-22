@@ -71,13 +71,16 @@ function EmbeddedEditor({ children }: { children: ReactNode }) {
     };
   }, [dirty, saving, version]);
 
-  // Host back button: close what is open, then leave.
+  // Host back button: leave presentation mode, close what is open, then leave.
   useEffect(
     () =>
       onHostMessage((message) => {
         if (message.type !== 'host/back') return;
         const store = useEditorStore.getState();
-        if (document.querySelector('[role="menu"], [data-editor-menu-open]')) {
+        // S1-02: presentation mode hides every menu and sheet; back leaves the mode first (the chrome comes back as it was).
+        if (store.presenting) {
+          store.exitPresentation();
+        } else if (document.querySelector('[role="menu"], [data-editor-menu-open]')) {
           // Dropdown menus and the editor disclosure close on Escape dispatched to window.
           window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         } else if (store.sheet) {

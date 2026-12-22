@@ -45,7 +45,7 @@ function me(role: 'VENDOR_USER' | 'ADMIN') {
       placementsPerDesign: line,
       captureEnabled: false,
       aiEnabled: false,
-      aiAllowanceRemaining: 0,
+      credits: { plan: { limit: 0, used: 0, remaining: 0, periodStart: '2026-01-01T00:00:00.000Z', periodEnd: '2026-02-01T00:00:00.000Z' }, promo: 0, addon: 0, total: 0 }, modes: ['fast', 'auto'],
       variantsEnabled: false,
     },
     consents: [],

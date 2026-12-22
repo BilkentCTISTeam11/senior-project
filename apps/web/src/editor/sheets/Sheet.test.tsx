@@ -70,6 +70,36 @@ afterEach(() => {
 describe('phone', () => {
   beforeEach(() => stubViewport(false));
 
+  it('S1-UX phase A: an expandable sheet has a chevron button that toggles half and full; a plain sheet has none', () => {
+    act(() => useEditorStore.getState().openSheet('floor'));
+    render(<Sheet title="Zemin" onClose={() => {}}><p>x</p></Sheet>);
+    expect(editor.querySelector('[data-testid="sheet-expand"]')).toBeNull();
+    render(<Sheet title="Zemin" onClose={() => {}} expandable fillHeight><p>x</p></Sheet>);
+    const button = editor.querySelector<HTMLButtonElement>('[data-testid="sheet-expand"]')!;
+    expect(panel().dataset.snap).toBe('half');
+    expect(button.getAttribute('aria-label')).toBe('Paneli genişlet');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    act(() => button.click());
+    expect(panel().dataset.snap).toBe('full');
+    expect(button.getAttribute('aria-label')).toBe('Paneli küçült');
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    act(() => button.click());
+    expect(panel().dataset.snap).toBe('half');
+  });
+
+  it('S1-UX phase A2: a back action renders in the title row, before the title, and calls back', () => {
+    act(() => useEditorStore.getState().openSheet('floor'));
+    const onBack = vi.fn();
+    render(<Sheet title="Zemin" onClose={() => {}} back={{ label: 'Geri', onClick: onBack }}><p>x</p></Sheet>);
+    const back = editor.querySelector<HTMLButtonElement>('[data-testid="sheet-back"]')!;
+    const heading = editor.querySelector('h2')!;
+    expect(back.getAttribute('aria-label')).toBe('Geri');
+    expect(back.parentElement).toBe(heading.parentElement);
+    expect(back.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    act(() => back.click());
+    expect(onBack).toHaveBeenCalledOnce();
+  });
+
   it('is a non-modal sheet without a backdrop; the handle slider steps through the snaps', () => {
     act(() => useEditorStore.getState().openSheet('floor'));
     render(

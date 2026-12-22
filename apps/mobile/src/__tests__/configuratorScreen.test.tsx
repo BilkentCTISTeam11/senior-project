@@ -80,9 +80,9 @@ test('quota redirects with reason and opening server errors stay on the form', a
   await fireEvent.press(screen.getByTestId('configurator-save'));
   await waitFor(() => expect(screen.getAllByText(i18n.t('configurator.openingInvalid')).length).toBeGreaterThan(0));
   await fireEvent.changeText(screen.getByLabelText('Opening width (m)'), '0.8');
-  (createConfiguredRoom as jest.Mock).mockRejectedValueOnce(new ApiError(403, 'QUOTA_EXCEEDED', 'quota'));
+  (createConfiguredRoom as jest.Mock).mockRejectedValueOnce(new ApiError(403, 'QUOTA_EXCEEDED', 'quota', { action: 'room.create', used: 4, limit: 3 }));
   await fireEvent.press(screen.getByTestId('configurator-save'));
-  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/plans?reason=quota'));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/plans?reason=quota&used=3&limit=3'));
 });
 
 const canvasProps = () => {

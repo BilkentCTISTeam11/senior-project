@@ -11,7 +11,7 @@ function harness(previous: UserFeature[]) {
   };
   const prisma = { $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)), user: { findFirst: vi.fn(async () => null) } };
   const objectCrops = { purgeUserBestEffort: vi.fn(async () => ({ purge: 'done' })) };
-  const controller = new AdminUsersController(prisma as never, { record: vi.fn(async () => undefined) } as never, {} as never, objectCrops as never);
+  const controller = new AdminUsersController(prisma as never, { record: vi.fn(async () => undefined) } as never, {} as never, objectCrops as never, {} as never);
   return { controller, tx, prisma, objectCrops };
 }
 const admin = { id: 'admin', adminRole: AdminRole.SUPER_ADMIN } as never;

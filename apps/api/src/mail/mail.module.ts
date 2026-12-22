@@ -1,11 +1,14 @@
 import { Global, Module } from '@nestjs/common';
 import { AppConfigService } from '../config/app-config.service';
 import { NoopMailer, ResendMailer, SmtpMailer } from './adapters';
+import { MailSuppressionService } from './mail-suppression.service';
 import { MailService } from './mail.service';
 import { MailerPort } from './mailer.port';
+import { ResendWebhookController } from './resend-webhook.controller';
 
 @Global()
 @Module({
+  controllers: [ResendWebhookController],
   providers: [
     {
       provide: MailerPort,
@@ -20,8 +23,9 @@ import { MailerPort } from './mailer.port';
         return new SmtpMailer(from, smtpHost, smtpPort);
       },
     },
+    MailSuppressionService,
     MailService,
   ],
-  exports: [MailerPort, MailService],
+  exports: [MailerPort, MailService, MailSuppressionService],
 })
 export class MailModule {}

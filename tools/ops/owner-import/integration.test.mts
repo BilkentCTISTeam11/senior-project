@@ -215,7 +215,7 @@ test('integration: generated SQL against a scratch database', { skip: !enabled }
       1,
       'the invented chair maps by slug',
     );
-    const options = { expectDb: DB, planCode: 'user_premium_annual', migrations };
+    const options = { expectDb: DB, planCode: 'user_plus_annual', migrations };
     importSql = generateSql(mapped.bundle, snapshot, options);
     rollbackSql = generateRollbackSql(mapped.bundle, { expectDb: DB });
     wrongDbSql = generateSql(mapped.bundle, snapshot, {
@@ -242,7 +242,7 @@ test('integration: generated SQL against a scratch database', { skip: !enabled }
         'the owner address must not appear in psql output',
       );
       assert.match(r.out, /ImportCounts \{"phase" : "before"|ImportCounts \{"phase":"before"/);
-      assert.match(r.out, /"owner_active_plan"\s*:\s*"user_premium_annual"/);
+      assert.match(r.out, /"owner_active_plan"\s*:\s*"user_plus_annual"/);
       assert.equal(
         count(
           `SELECT count(*) FROM rooms r JOIN users u ON u.id = r.user_id WHERE u.email = '${OWNER}'`,
@@ -255,7 +255,7 @@ test('integration: generated SQL against a scratch database', { skip: !enabled }
         sql(
           `SELECT p.code FROM user_subscriptions s JOIN plan_definitions p ON p.id = s.plan_id JOIN users u ON u.id = s.user_id WHERE u.email = '${OWNER}' AND s.status = 'ACTIVE'`,
         ),
-        'user_premium_annual',
+        'user_plus_annual',
       );
       assert.equal(
         count(

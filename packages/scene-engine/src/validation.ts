@@ -20,9 +20,10 @@ import { effectiveFit, roomOpenings, type OpeningFitSpec } from './openingProduc
 import { POCKET_MIN_WALL_DEPTH, slideFaceOf, slideModeOfSpec, slideNeedsRun, slideSideOf, slideStackSpace, SURFACE_RAIL_TOP } from './slidingDoors';
 import { WALL_THICKNESS } from './extrude';
 import { surfaceHostOf, surfaceItemIndex, type PreviousSurfaceBindings } from './surfaceBindings';
-import { wallFloorIssues, wallOverlapIssues } from './wallItemChecks';
+import { wallFloorIssues, wallOverlapIssues, type OverlapGuard } from './wallItemChecks';
 import { BEDDING_STACK_ALLOWANCE, beddingLayerOf, beddingLayersDiffer, hostCarriesGuest, softSeatFraction, softSeatRange, softSeatSupport } from './softHost';
 import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
+import { TABLE_LEG_SIZE, type ChairCategory, type LocalRect, type TableZonesByChair } from './tableObstacles';
 import {
   isCeilingRecessGuest,
   isRecessGuest,
@@ -79,6 +80,9 @@ import { compositionReport, structuralCompositionIssues, type ModularBaseline, t
 import { deriveRuns } from './runs/layout';
 import { RUN_GEOMETRIC_CODES, runIssues } from './runs/issues';
 import { runParts, type RunPartsResult } from './runs/parts';
+import { storageFrontIssues } from './storage/front';
+import { shelfCellKey, shelfSupport, type ShelfHost } from './storage/cells';
+import { storageShelfHost } from './storage/shelfHost';
 import { itemWallSegment } from './runs/walls';
 import type { RunsLayout } from './runs/types';
 import { DRAPE_OFFSET_TOLERANCE, DRAPE_ROTATION_TOLERANCE, drapeOf, isDrapedLayerZero, supportDimsOf, type DrapeMeta, type FoldMeta } from './drape';
@@ -87,6 +91,65 @@ import { itemSurfaceSupport, restPlaneY } from './surfacePlacement';
 
 export const CAPTURED_OBSTACLE_MAX_BOTTOM = 1.0;
 export const CAPTURED_FLOOR_TOUCH = 0.15;
+/** Prod-A9: nearest neighbours kept per item in `clearances` (editor UI draws at most 2). */
+export const MAX_CLEARANCE_NEIGHBOURS = 4;
+/** Issue B: max ITEM_OVERLAP issues emitted per validateScene call (response size cap). */
+export const MAX_ITEM_OVERLAP_ISSUES = 50;
+/** Issue B: max AABB-overlapping pair checks per validateScene call (covers 400*399/2 = 79,800 exactly while guarding huge direct inputs). */
+export const MAX_OVERLAP_PAIR_CHECKS = 100_000;
+
+type Box2 = { x0: number; x1: number; z0: number; z1: number };
+function polyAabb(corners: readonly Vec2[]): Box2 {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const [x, z] of corners) {
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (z < z0) z0 = z;
+    if (z > z1) z1 = z;
+  }
+  return { x0, x1, z0, z1 };
+}
+function aabbMeet(a: Box2, b: Box2): boolean {
+  return a.x0 <= b.x1 && b.x0 <= a.x1 && a.z0 <= b.z1 && b.z0 <= a.z1;
+}
+function aabbDistance(a: Box2, b: Box2): number {
+  const dx = a.x1 < b.x0 ? b.x0 - a.x1 : b.x1 < a.x0 ? a.x0 - b.x1 : 0;
+  const dz = a.z1 < b.z0 ? b.z0 - a.z1 : b.z1 < a.z0 ? a.z0 - b.z1 : 0;
+  return Math.hypot(dx, dz);
+}
+
+/** Issue B: tracks emitted ITEM_OVERLAP issues and pair checks across all overlap passes. */
+function createOverlapTracker(maxIssues = MAX_ITEM_OVERLAP_ISSUES, maxChecks = MAX_OVERLAP_PAIR_CHECKS) {
+  let emitted = 0;
+  let total = 0;
+  let checks = 0;
+  let truncated = false;
+  const guard: OverlapGuard = {
+    canCheck() {
+      if (checks >= maxChecks) {
+        truncated = true;
+        return false;
+      }
+      checks++;
+      return true;
+    },
+    recordMatch() {
+      total++;
+      if (emitted < maxIssues) {
+        emitted++;
+        return true;
+      }
+      truncated = true;
+      return false;
+    },
+  };
+  return {
+    guard,
+    summary(): OverlapSummary | undefined {
+      return truncated ? { shown: emitted, total, truncated: true } : undefined;
+    },
+  };
+}
 
 /** Elevated boxes do not block walking; floor-touching fixtures do, regardless of anchor. */
 export function isCapturedFloorObstacle(object: CapturedObject): boolean {
@@ -237,6 +300,31 @@ export function itemParamIssues(scene: Pick<SceneDocument, 'items'>): PlacementI
   return issues;
 }
 
+/** Fallback without the table's model (server, proxy box, not loaded yet): a square leg at each corner of the footprint. */
+function tableLegZones(corners: readonly (readonly [number, number])[]): [number, number][][] {
+  if (corners.length !== 4) return [];
+  return corners.map((c, i) => {
+    const next = corners[(i + 1) % 4]!, prev = corners[(i + 3) % 4]!;
+    const unit = (to: readonly [number, number]): [number, number] => {
+      const dx = to[0] - c[0], dz = to[1] - c[1], len = Math.hypot(dx, dz) || 1;
+      return [(dx / len) * TABLE_LEG_SIZE, (dz / len) * TABLE_LEG_SIZE];
+    };
+    const u = unit(next), v = unit(prev);
+    return [[c[0], c[1]], [c[0] + u[0], c[1] + u[1]], [c[0] + u[0] + v[0], c[1] + u[1] + v[1]], [c[0] + v[0], c[1] + v[1]]];
+  });
+}
+
+/** A table's item-local obstacle rectangles on the floor, turned and moved with the table (as `footprintCorners`). */
+function placedZones(zones: readonly LocalRect[], table: Footprint): [number, number][][] {
+  const c = Math.cos(table.rotationY),
+    s = Math.sin(table.rotationY);
+  return zones.map((r) =>
+    ([[r.minX, r.minZ], [r.maxX, r.minZ], [r.maxX, r.maxZ], [r.minX, r.maxZ]] as const).map(
+      ([x, z]): [number, number] => [table.cx + x * c + z * s, table.cz - x * s + z * c],
+    ),
+  );
+}
+
 export function productKind(dims: ProductDims, anchor: AnchorType = dims.anchorType): ProductKind {
   const slug = dims.categorySlug ?? '';
   if (anchor === 'FLOOR' && (RUG_CATEGORIES.has(slug) || dims.height <= RUG_MAX_HEIGHT))
@@ -341,6 +429,8 @@ export type IssueCode =
   | 'RUN_PART_INVALID'
   | 'WORKTOP_CUTOUT_UNCUT'
   | 'WORKTOP_CORNER_OPEN'
+  // CV3-09 storage run fronts (storage/front.ts)
+  | 'STORAGE_FRONT_BLOCKED'
   // MOD-1a modular compositions (compositions.ts)
   | 'COMPOSITION_UNKNOWN'
   | 'COMPOSITION_DUPLICATE_ID'
@@ -398,10 +488,21 @@ export interface ItemClearance {
   neighbours: { id: string; kind: 'item' | 'captured'; distance: number }[];
 }
 
+export interface OverlapSummary {
+  /** Number of ITEM_OVERLAP issues included in `issues`. */
+  shown: number;
+  /** Number of overlapping pairs detected before hitting the check guard. */
+  total: number;
+  /** True when additional overlaps were omitted or pair checks hit the CPU guard. */
+  truncated: true;
+}
+
 export interface ValidationResult {
   ok: boolean; // no BLOCKs
   issues: PlacementIssue[];
   clearances: ItemClearance[];
+  /** Issue B: present only when ITEM_OVERLAP output or pair checks were truncated. */
+  overlapSummary?: OverlapSummary;
 }
 
 export interface ValidationOptions {
@@ -413,6 +514,11 @@ export interface ValidationOptions {
   wallTolerance?: number;
   /** Skip the walkway search (expensive) — e.g. while dragging; run it on drop/save. */
   skipWalkway?: boolean;
+  /**
+   * By table item id: where its model's lower structure stands, per kind of seat (`createTableZoneRaster`). A table
+   * without an entry, or with no zone for the seat, falls back to a square leg at each corner.
+   */
+  tableObstacles?: ReadonlyMap<string, TableZonesByChair>;
   /**
    * CV2-09a2: strict-current geometry of recess roots, keyed by productId, used only in the recess
    * path (never merged into the shared dims). The server's dims are already strict-current.
@@ -479,7 +585,7 @@ export interface ValidationOptions {
 const DEFAULTS: Required<
   Omit<
     ValidationOptions,
-    'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture' | 'templates' | 'runParts' | 'modular' | 'previousModular' | 'visibleProductIds' | 'previousItemParams' | 'previousOpeningProducts' | 'previousDesignZones' | 'ceilingOpeningEnv' | 'previousItems' | 'openingProductSizes'
+    'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture' | 'templates' | 'runParts' | 'modular' | 'previousModular' | 'visibleProductIds' | 'previousItemParams' | 'previousOpeningProducts' | 'previousDesignZones' | 'ceilingOpeningEnv' | 'previousItems' | 'openingProductSizes' | 'tableObstacles'
   >
 > = {
   walkwayWidth: 0.6,
@@ -1154,6 +1260,8 @@ export function validateScene(
   input: SceneDocument,
   products: ReadonlyMap<string, ProductDims>,
   options: ValidationOptions = {},
+  /** Optional evidence from the same raster used by the validator. Skipped with the walkway check. */
+  observeWalkway?: (unreachableOpeningIds: readonly string[]) => void,
 ): ValidationResult {
   // LV-8 ADR-1 §3.4: the first line, so server, web and AI cannot forget the layer. Idempotent (a room that is already effective for
   // this scene is returned as it is), and the very same object, byte-identical outputs, when the scene has no layer.
@@ -1237,6 +1345,12 @@ export function validateScene(
   /** Items with a vertical issue: the headroom warnings below do not pile onto them. */
   const verticalIssueIds = new Set<string>();
 
+  // CV3-09s: the shelf host of each storage host, built once (its derived pose, the editor's layout).
+  const shelfHosts = new Map<string, ShelfHost | null>();
+  const shelfHostFor = (host: PlacedEntry): ShelfHost | null => {
+    if (!shelfHosts.has(host.id)) shelfHosts.set(host.id, storageShelfHost(host.item, templates, polygon));
+    return shelfHosts.get(host.id)!;
+  };
   const recessed: { id: string; hostId: string; corners: Vec2[] }[] = [];
   // 66-E D1: the ids of the hosts that hold a draped or folded layer-0 cover (computed once, only when a throw or pillow asks).
   let coverHosts: Set<string> | undefined;
@@ -1299,7 +1413,29 @@ export function validateScene(
         const saved = opt.previousSurfaceBindings?.get(p.id);
         const sameBinding = saved?.productId === p.item.productId &&
           saved.parentItemId === host.id && saved.hostProductId === host.item.productId;
-        if (isRecessGuest(p.dims) && p.dims.recessShape === 'CIRCLE') {
+        if (p.item.shelf) {
+          // CV3-09s §3.4: a shelf guest stands on a cell of a storage module, judged by `shelfSupport` against the host's layout
+          // (its derived pose). Without a template catalogue the cells are unknown: no shelf judgement (as the other template rules).
+          if (templates) {
+            const shelfHost = shelfHostFor(host);
+            if (!shelfHost) block('shelf-invalid');
+            else {
+              if (!hostCarriesGuest(host.dims, p.dims)) {
+                if (sameBinding) issues.push({
+                  code: 'SURFACE_HOST_NO_LONGER_ALLOWED', severity: 'WARNING', itemIds: [p.id, host.id],
+                  message: 'The saved supporting surface no longer accepts new items.',
+                });
+                else block('host-disabled');
+              }
+              const y = p.item.position.y;
+              const support = shelfSupport(shelfHost, p.item.shelf, p.fp, p.dims.height, {
+                recessed: isRecessGuest(p.dims), ...(Number.isFinite(y) ? { baseY: y } : {}),
+              });
+              if (!support.supported) block(support.reason);
+              else if (!Number.isFinite(y)) block('base-height');
+            }
+          }
+        } else if (isRecessGuest(p.dims) && p.dims.recessShape === 'CIRCLE') {
           // CV2-04g: a CIRCLE flange only recesses into the ceiling; on a surface it is a loud shape BLOCK, never a cutout.
           block('recess-shape');
         } else if (isRecessGuest(p.dims)) {
@@ -1399,6 +1535,12 @@ export function validateScene(
       }
     }
 
+    // CV3-09s §3.4: `shelf` belongs to a SURFACE guest only, never with a `host`, a `slot` or a `runId`.
+    if (p.item.shelf && (p.anchor !== 'SURFACE' || p.item.host !== undefined || p.item.slot !== undefined || p.item.runId !== undefined))
+      issues.push({
+        code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: [p.id],
+        message: 'This item needs a valid supporting surface.', details: { reason: 'shelf-invalid' },
+      });
     // CV2-04g: a ceiling item whose product resolves a recess depth must be a circular SPOT (the rest is in `ceilingRecessIssues`).
     if (ceilingRecessShapeMismatch(p))
       issues.push({
@@ -1453,24 +1595,9 @@ export function validateScene(
     }
   const recessedById = new Map(recessed.map((r) => [r.id, r]));
 
-  // One unordered warning per same-host guest pair. No exemption from any hard check above. Two recessed
-  // footprints that intersect are one BLOCK instead (never also this warning); an ordinary guest over a
-  // recessed guest keeps this single warning.
-  const guests = placed.filter((p) => p.anchor === 'SURFACE' && surfaceHosts.has(p.id));
-  for (let i = 0; i < guests.length; i++) for (let j = i + 1; j < guests.length; j++) {
-    const a = guests[i]!, b = guests[j]!;
-    if (surfaceHosts.get(a.id) !== surfaceHosts.get(b.id)) continue;
-    const ra = recessedById.get(a.id), rb = recessedById.get(b.id);
-    if (ra && rb) {
-      // An over-cap host is already one BLOCK for all its openings; pairwise BLOCKs would only multiply
-      // the output (quadratic) without adding information.
-      if (!overflowHosts.has(ra.hostId) && recessFootprintsOverlap(ra.corners, rb.corners))
-        issues.push({ code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: [a.id, b.id].sort(),
-          message: 'Two recessed items overlap.', details: { reason: 'recess-overlap' } });
-    } else if (convexPolygonsOverlap(a.corners, b.corners) && !beddingLayersDiffer(a.dims, b.dims))
-      issues.push({ code: 'ITEM_OVERLAP', severity: 'WARNING', itemIds: [a.id, b.id],
-        message: 'Two items on the same supporting surface overlap.', details: { kind: 'surface-guests' } });
-  }
+  // Issue B: shared overlap cap & CPU guard; wall-vs-wall BLOCKs run first so WARNINGs never suppress a BLOCK.
+  const overlapTracker = createOverlapTracker();
+  const wallItems = placed.filter((p) => p.anchor === 'WALL');
 
   // CV3-03 §6.3 step 6: pairs exempt from ITEM_OVERLAP — members of one resolved run with derived poses (m5), the
   // corner-end members of a resolved corner, and a slot guest with its host. Detached and unplaced members keep it.
@@ -1488,40 +1615,104 @@ export function validateScene(
     a.item.slot?.hostItemId === b.id ||
     b.item.slot?.hostItemId === a.id;
 
+  // Task 63 B: wall-vs-wall overlap is a BLOCK (evaluated before WARNING passes so warnings cannot starve BLOCKs,
+  // then appended at its original position before wallFloorIssues to preserve issue ordering).
+  const wallOverlapList = wallOverlapIssues(wallItems, overlapExempt, overlapTracker.guard);
+
+  // One unordered warning per same-host guest pair. No exemption from any hard check above. Two recessed
+  // footprints that intersect are one BLOCK instead (never also this warning); an ordinary guest over a
+  // recessed guest keeps this single warning.
+  const guests = placed.filter((p) => p.anchor === 'SURFACE' && surfaceHosts.has(p.id));
+  const guestBoxes = guests.map((g) => polyAabb(g.corners));
+  guestLoop: for (let i = 0; i < guests.length; i++) for (let j = i + 1; j < guests.length; j++) {
+    const a = guests[i]!, b = guests[j]!;
+    if (surfaceHosts.get(a.id) !== surfaceHosts.get(b.id)) continue;
+    // CV3-09s §3.4: guests on different levels of one host (the top, or two shelf cells) never overlap.
+    if (levelKey(a.item) !== levelKey(b.item)) continue;
+    const ra = recessedById.get(a.id), rb = recessedById.get(b.id);
+    if (ra && rb) {
+      // An over-cap host is already one BLOCK for all its openings; pairwise BLOCKs would only multiply
+      // the output (quadratic) without adding information.
+      if (!overflowHosts.has(ra.hostId) && recessFootprintsOverlap(ra.corners, rb.corners))
+        issues.push({ code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: [a.id, b.id].sort(),
+          message: 'Two recessed items overlap.', details: { reason: 'recess-overlap' } });
+    } else if (aabbMeet(guestBoxes[i]!, guestBoxes[j]!)) {
+      if (!overlapTracker.guard.canCheck()) break guestLoop;
+      if (convexPolygonsOverlap(a.corners, b.corners) && !beddingLayersDiffer(a.dims, b.dims)) {
+        if (overlapTracker.guard.recordMatch())
+          issues.push({ code: 'ITEM_OVERLAP', severity: 'WARNING', itemIds: [a.id, b.id],
+            message: 'Two items on the same supporting surface overlap.', details: { kind: 'surface-guests' } });
+      }
+    }
+  }
+
   // Pairwise overlaps (WARNING) — floor-anchored items only (a chandelier above a table is not an overlap).
+  // Sweep-and-prune on X so spaced-out rooms are O(n log n + k) and only AABB-overlapping pairs consume the check budget.
   const floorItems = placed.filter((p) => p.anchor === 'FLOOR');
-  for (let i = 0; i < floorItems.length; i++) {
-    for (let j = i + 1; j < floorItems.length; j++) {
-      const a = floorItems[i]!,
-        b = floorItems[j]!;
+  const floorSweep = floorItems
+    .map((entry, idx) => ({ entry, idx, box: polyAabb(entry.corners), kind: productKind(entry.dims, entry.anchor) }))
+    .filter((e) => e.kind !== 'rug')
+    .sort((u, v) => u.box.x0 - v.box.x0 || u.idx - v.idx);
+  const floorOverlapList: { i: number; j: number; issue: PlacementIssue }[] = [];
+  floorOverlapLoop: for (let i = 0; i < floorSweep.length; i++) {
+    const si = floorSweep[i]!;
+    for (let j = i + 1; j < floorSweep.length; j++) {
+      const sj = floorSweep[j]!;
+      if (sj.box.x0 > si.box.x1) break;
+      if (sj.box.z0 > si.box.z1 || si.box.z0 > sj.box.z1) continue;
+      if (!overlapTracker.guard.canCheck()) break floorOverlapLoop;
+      const [eA, eB] = si.idx < sj.idx ? [si, sj] : [sj, si];
+      const a = eA.entry, b = eB.entry;
       if (overlapExempt(a, b)) continue;
-      const ka = productKind(a.dims, a.anchor);
-      const kb = productKind(b.dims, b.anchor);
-      // Rugs lie under everything.
-      if (ka === 'rug' || kb === 'rug') continue;
       if (!convexPolygonsOverlap(a.corners, b.corners)) continue;
       const scanB = scanFootprints.get(b.id);
       if (scanB && noWorseThanScan(scanFootprints.get(a.id), scanB, a.corners, b.corners)) continue;
       // A chair may tuck under a table as long as its centre (the seat) stays outside the table top.
-      if ((ka === 'table' && kb === 'chair') || (ka === 'chair' && kb === 'table')) {
-        const chair = ka === 'chair' ? a : b;
-        const table = ka === 'table' ? a : b;
-        if (!pointInPolygon([chair.fp.cx, chair.fp.cz], table.corners)) continue;
-        issues.push({
-          code: 'ITEM_OVERLAP',
-          severity: 'WARNING',
-          itemIds: [chair.id, table.id],
-          message: 'The chair is pushed too far under the table.',
-          details: { kind: 'chair-under-table' },
-        });
+      if ((eA.kind === 'table' && eB.kind === 'chair') || (eA.kind === 'chair' && eB.kind === 'table')) {
+        const chair = eA.kind === 'chair' ? a : b;
+        const table = eA.kind === 'table' ? a : b;
+        const seatUnder = pointInPolygon([chair.fp.cx, chair.fp.cz], table.corners);
+        // A tucked chair that still hits a leg or the base is just as wrong (z8tj1hyzyf): the seat clears the top, they do not.
+        const zones = opt.tableObstacles?.get(table.id)?.[chair.dims.categorySlug as ChairCategory];
+        const hitsLeg =
+          !seatUnder &&
+          (zones?.length ? placedZones(zones, table.fp) : tableLegZones(table.corners)).some((zone) =>
+            convexPolygonsOverlap(chair.corners, zone),
+          );
+        if (!seatUnder && !hitsLeg) continue;
+        if (overlapTracker.guard.recordMatch())
+          floorOverlapList.push({
+            i: eA.idx,
+            j: eB.idx,
+            issue: {
+              code: 'ITEM_OVERLAP',
+              severity: 'WARNING',
+              itemIds: [chair.id, table.id],
+              message: seatUnder ? 'The chair is pushed too far under the table.' : 'The chair hits a leg or the base of the table.',
+              details: { kind: seatUnder ? 'chair-under-table' : 'chair-table-leg' },
+            },
+          });
         continue;
       }
-      issues.push({
-        code: 'ITEM_OVERLAP',
-        severity: 'WARNING',
-        itemIds: [a.id, b.id],
-        message: 'Two items overlap.',
-      });
+      if (overlapTracker.guard.recordMatch())
+        floorOverlapList.push({
+          i: eA.idx,
+          j: eB.idx,
+          issue: {
+            code: 'ITEM_OVERLAP',
+            severity: 'WARNING',
+            itemIds: [a.id, b.id],
+            message: 'Two items overlap.',
+          },
+        });
+    }
+  }
+  floorOverlapList.sort((a, b) => a.i - b.i || a.j - b.j);
+  let floorOverlapCursor = 0;
+  for (let i = 0; i < floorItems.length; i++) {
+    while (floorOverlapCursor < floorOverlapList.length && floorOverlapList[floorOverlapCursor]!.i === i) {
+      issues.push(floorOverlapList[floorOverlapCursor]!.issue);
+      floorOverlapCursor++;
     }
     if (productKind(floorItems[i]!.dims, floorItems[i]!.anchor) === 'rug') continue;
     for (const c of captured) {
@@ -1613,6 +1804,10 @@ export function validateScene(
   }
 
   // Clearances (FR-DSN-19) for every placed item, incl. distance to captured objects.
+  // Prod-A9: keep only the MAX_CLEARANCE_NEIGHBOURS nearest neighbours per floor item (AABB lower-bound skips far pairs).
+  const floorBoxes = floorItems.map((f) => polyAabb(f.corners));
+  const capturedBoxes = captured.map((c) => polyAabb(c.corners));
+  const floorIndexById = new Map(floorItems.map((f, idx) => [f.id, idx]));
   for (const p of placed) {
     const wallsD = clearanceToWalls(p.corners, polygon);
     let nearest: ItemClearance['nearestWall'] = null;
@@ -1620,21 +1815,30 @@ export function validateScene(
       if (!nearest || d < nearest.distance) nearest = { wallIndex: wi, distance: d };
     });
     const neighbours: ItemClearance['neighbours'] = [];
-    for (const o of placed)
-      if (o.id !== p.id && o.anchor === 'FLOOR' && p.anchor === 'FLOOR')
-        neighbours.push({
-          id: o.id,
-          kind: 'item',
-          distance: polygonDistance(p.corners, o.corners),
-        });
-    for (const c of captured)
-      if (p.anchor === 'FLOOR')
-        neighbours.push({
-          id: c.id,
-          kind: 'captured',
-          distance: polygonDistance(p.corners, c.corners),
-        });
-    neighbours.sort((a, b) => a.distance - b.distance);
+    if (p.anchor === 'FLOOR') {
+      const pIdx = floorIndexById.get(p.id);
+      const pBox = pIdx !== undefined ? floorBoxes[pIdx]! : polyAabb(p.corners);
+      const insertNeighbour = (entry: ItemClearance['neighbours'][number]) => {
+        if (neighbours.length < MAX_CLEARANCE_NEIGHBOURS) {
+          neighbours.push(entry);
+          neighbours.sort((a, b) => a.distance - b.distance);
+        } else if (entry.distance < neighbours[neighbours.length - 1]!.distance) {
+          neighbours[neighbours.length - 1] = entry;
+          neighbours.sort((a, b) => a.distance - b.distance);
+        }
+      };
+      for (let oi = 0; oi < floorItems.length; oi++) {
+        const o = floorItems[oi]!;
+        if (o.id === p.id) continue;
+        if (neighbours.length >= MAX_CLEARANCE_NEIGHBOURS && aabbDistance(pBox, floorBoxes[oi]!) >= neighbours[neighbours.length - 1]!.distance) continue;
+        insertNeighbour({ id: o.id, kind: 'item', distance: polygonDistance(p.corners, o.corners) });
+      }
+      for (let ci = 0; ci < captured.length; ci++) {
+        const c = captured[ci]!;
+        if (neighbours.length >= MAX_CLEARANCE_NEIGHBOURS && aabbDistance(pBox, capturedBoxes[ci]!) >= neighbours[neighbours.length - 1]!.distance) continue;
+        insertNeighbour({ id: c.id, kind: 'captured', distance: polygonDistance(p.corners, c.corners) });
+      }
+    }
     clearances.push({ itemId: p.id, walls: wallsD, nearestWall: nearest, neighbours });
   }
 
@@ -1659,14 +1863,15 @@ export function validateScene(
         details: { count: blocked.length, width: opt.walkwayWidth },
       });
     }
+    observeWalkway?.(blocked);
   }
 
-  // Task 63 B + C: wall-vs-wall overlap is a BLOCK (no run-member shortcut, no legacy softening), wall-vs-floor a WARNING.
-  const wallItems = placed.filter((p) => p.anchor === 'WALL');
-  issues.push(...wallOverlapIssues(wallItems, overlapExempt));
+  // Task 63 B + C: append pre-computed wall-vs-wall BLOCKs at their original slot, then wall-vs-floor WARNINGs.
+  issues.push(...wallOverlapList);
   issues.push(...wallFloorIssues(wallItems, floorItems, (e) => productKind(e.dims, e.anchor) === 'rug',
     // Two run members are judged by the run engine (RUN_STACK_CONFLICT and friends), not twice.
-    (a, b) => overlapExempt(a, b) || (layout.memberOf.has(a.id) && layout.memberOf.has(b.id))));
+    (a, b) => overlapExempt(a, b) || (layout.memberOf.has(a.id) && layout.memberOf.has(b.id)),
+    overlapTracker.guard));
 
   issues.push(...itemParamIssues(scene));
   // CV2-21: layered curtain rails (nothing to check, and no cost, without `layers`).
@@ -1685,6 +1890,8 @@ export function validateScene(
   issues.push(...customFurnitureIssues(scene, opt.previousCustomFurniture, templates));
   // §6.3 step 7: the geometric (G) and warning (W) run issues come after the structural ones.
   issues.push(...runIssues(layout, scene, products, room));
+  // CV3-09 §4.8: a storage door or drawer that cannot open (static geometry; never the editor's open state).
+  if (layout.runs.size) issues.push(...storageFrontIssues(room, scene, layout, templates, products));
   // CV3-04 §6: the run-part warnings, from the same `runParts` call the renderer uses. Review mn4: a caller that already
   // holds the result for this scene (the editor's `runPartsFor` selector, 04c) passes it instead of computing it again.
   if (layout.runs.size) issues.push(...(opt.runParts ?? runParts(room, scene, layout, templates, products)).issues);
@@ -1739,7 +1946,13 @@ export function validateScene(
   }
   issues.push(...openingProductIssues(room, scene, polygon, products, placed, opt.previousOpeningProducts));
 
-  return { ok: !issues.some((i) => i.severity === 'BLOCK'), issues, clearances };
+  const overlapSummary = overlapTracker.summary();
+  return {
+    ok: !issues.some((i) => i.severity === 'BLOCK'),
+    issues,
+    clearances,
+    ...(overlapSummary ? { overlapSummary } : {}),
+  };
 }
 
 /** CV2-16d0c: the stored scene's door/window products by opening id, for `ValidationOptions.previousOpeningProducts`. */
@@ -1974,4 +2187,9 @@ function projectAlongWall(x: number, z: number, wall: WallSegment): number {
 
 function label(anchor: AnchorType): string {
   return { FLOOR: 'floor', WALL: 'wall', CEILING: 'ceiling', SURFACE: 'surface' }[anchor];
+}
+
+/** CV3-09s §3.4: the level a SURFACE guest stands on: `top`, or its shelf cell key (`b2z1:0`). */
+function levelKey(item: Pick<PlacedItem, 'shelf'>): string {
+  return item.shelf ? shelfCellKey(item.shelf) : 'top';
 }

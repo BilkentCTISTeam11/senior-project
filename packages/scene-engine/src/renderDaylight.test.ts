@@ -108,8 +108,8 @@ describe('renderExterior: presets to physical values', () => {
     expect(moon(0.1, 6500)).toMatchObject({ on: true, mode: 'MOON' });
     expect(moon(0.1, 6500).sun.illuminanceLux).toBeCloseTo(RENDER_MOON_LUX, 12);
     expect(moon(0.1, 6500).sky.illuminanceLux).toBeCloseTo(RENDER_MOON_SKY_LUX, 12);
-    expect(moon(0.1, 6500).sun.cctK).toBe(RENDER_MOON_CCT_K);
-    expect(moon(0.1).sun.cctK).toBe(4100);
+    expect(moon(0.1, 6500).sun.cctK).toBe(6500);
+    expect(moon(0.1).sun.cctK).toBe(RENDER_MOON_CCT_K);
     expect(moon(0.2).sun.illuminanceLux).toBeCloseTo(2 * RENDER_MOON_LUX, 12);
     expect(moon(0.1, 3000).sun.cctK).toBe(3000);
     // No elevation dependence for the moon, and it is a million times dimmer than the sun.

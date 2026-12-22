@@ -26,3 +26,19 @@ export const CONFIG_OPTIONS_MAX = 32;
 
 /** The largest configured size per axis in metres (a placed `config` and every revision range stay within it). */
 export const CONFIG_DIMENSION_MAX = { width: 6, height: 3.2, depth: 1.2 } as const;
+
+/** UTF-8 length of the compact JSON, without depending on a platform encoder. */
+export function jsonByteLength(value: unknown): number {
+  const text = JSON.stringify(value) ?? '';
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff) {
+      bytes += 4;
+      i++;
+    } else bytes += 3;
+  }
+  return bytes;
+}

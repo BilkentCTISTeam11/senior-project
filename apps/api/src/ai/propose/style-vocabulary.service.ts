@@ -23,7 +23,8 @@ export class StyleVocabularyService {
     try {
       const rows = await this.prisma.$queryRaw<{ tag: string }[]>`
         SELECT tag FROM (SELECT unnest(style_tags) AS tag, vendor_id FROM products
-          WHERE status = 'ACTIVE' AND deleted_at IS NULL AND taken_down_at IS NULL) t
+          WHERE status = 'ACTIVE' AND deleted_at IS NULL AND taken_down_at IS NULL AND is_test_listing = false
+            AND NOT EXISTS (SELECT 1 FROM vendor_profiles tv WHERE tv.id = products.vendor_id AND tv.is_test)) t
         GROUP BY tag HAVING count(DISTINCT vendor_id) >= ${MIN_VENDORS_FOR_STYLE}
         ORDER BY count(DISTINCT vendor_id) DESC, tag LIMIT 60`;
       styles = rows.map((r) => r.tag.normalize('NFKC').trim().toLowerCase()).filter((t) => PLAIN_STYLE_TAG.test(t));
@@ -47,7 +48,8 @@ export class StyleVocabularyService {
     try {
       const rows = await this.prisma.$queryRaw<{ slug: string }[]>`
         SELECT DISTINCT c.slug FROM products p JOIN categories c ON c.id = p.category_id
-        WHERE p.status = 'ACTIVE' AND p.deleted_at IS NULL AND p.taken_down_at IS NULL`;
+        WHERE p.status = 'ACTIVE' AND p.deleted_at IS NULL AND p.taken_down_at IS NULL AND p.is_test_listing = false
+          AND NOT EXISTS (SELECT 1 FROM vendor_profiles tv WHERE tv.id = p.vendor_id AND tv.is_test)`;
       const allowed = new Set<string>(CATEGORY_SLUGS);
       slugs = [...new Set(rows.map((r) => r.slug))].filter((slug) => allowed.has(slug)).sort();
     } catch {

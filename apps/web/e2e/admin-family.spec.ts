@@ -1,9 +1,10 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { seedAdminPassword, seedVendorPassword } from './seedAccounts';
 
 /**
  * CV2-05v-3c: the admin family panel with its audited edit form, and the vendor's read-only family context. Needs the synthetic
  * families of `e2e/fixtures/family-variants.sql` (run it once on the scratch e2e database after `pnpm seed`); without them the
- * suite skips with a hint. The sofa family belongs to the demo vendor `lal-ev` (seed password vendor12345).
+ * suite skips with a hint. The sofa family belongs to the demo vendor `lal-ev` (seed password: SEED_VENDOR_PASSWORD).
  *
  *   sofa: Gri (default), Bej, Deri, 460 cm, Seçenek 5
  *
@@ -29,7 +30,7 @@ async function login(request: APIRequestContext, email: string, password: string
   return ((await res.json()) as { accessToken: string }).accessToken;
 }
 const adminLogin = (request: APIRequestContext) =>
-  login(request, process.env.ADMIN_EMAIL ?? 'admin@keyif.local', process.env.ADMIN_PASSWORD ?? 'admin12345');
+  login(request, process.env.ADMIN_EMAIL ?? 'admin@keyif.local', seedAdminPassword());
 
 async function signIn(page: Page, token: string) {
   await page.goto('/');
@@ -177,7 +178,7 @@ test.describe('admin: family panel on the product detail (05v-3c)', () => {
 
 test.describe('vendor: read-only family context (05v-3c)', () => {
   test('the list and the product page show "Aile: Gri (5 seçenek)" and the bundle option is locked', async ({ page, request }, info) => {
-    const token = await login(request, 'lal-ev@vendor.keyif.local', 'vendor12345');
+    const token = await login(request, 'lal-ev@vendor.keyif.local', seedVendorPassword());
     const list = await request.get('/api/v1/vendor/products?pageSize=100', { headers: { authorization: `Bearer ${token}` } });
     const sofa = ((await list.json()) as { items: { id: string; slug: string; family: { label: string; memberCount: number } | null }[] }).items.find((p) => p.slug === SOFA)!;
     expect(sofa.family).toMatchObject({ label: 'Gri', memberCount: 5 });

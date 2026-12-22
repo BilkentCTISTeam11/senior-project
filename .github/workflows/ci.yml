@@ -56,7 +56,6 @@ env:
     ASSET_MAX_FILE_BYTES=5242880
     ASSET_MAX_TEXTURE_PX=2048
     ADMIN_EMAIL=admin@keyif.local
-    ADMIN_PASSWORD=admin12345
     BLENDER_MODE=off
     AI_CHAT_ENABLED=true
     WORKER_CONCURRENCY=1
@@ -108,6 +107,8 @@ jobs:
     # (see perfBudget in the test helpers, the vitest/jest configs and infra/docker/blender-runner_test.py). Unset locally = 1.
     env:
       PERF_BUDGET_SCALE: '5'
+      # The web typecheck needs about 3 GB; Node's default heap on a GitHub-hosted runner is smaller and it ran out of memory.
+      NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -151,6 +152,11 @@ jobs:
         run: pnpm lint
 
       - name: Typecheck
+        # apps/web's `tsc -b` peaks near Node's default ~2 GB heap (measured 1.8-2.1 GB on main, 2026-12-12) and was killed
+        # by "JavaScript heap out of memory" on ubuntu-latest (mirror run 48984703574). The limit only stops the OOM; the
+        # type check itself is unchanged.
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm typecheck
 
       - name: Unit tests
@@ -159,6 +165,10 @@ jobs:
         env:
           pnpm_config_workspace_concurrency: '1'
         run: pnpm test
+
+      - name: Release inventory script (R-001)
+        # infra/release-inventory.sh against a stub docker: migration state, revision check and the secret filter.
+        run: bash infra/test/release-inventory.sh
 
   # README "Verification" row 2: API integration suites against the live stack
   # (auth, tenant isolation, catalog, assets — needs the worker running, rooms/designs,
@@ -203,8 +213,9 @@ jobs:
         # Only the keyif-ci project; the developer stack `keyif` is never addressed.
         run: docker compose -p keyif-ci -f infra/docker-compose.yml -f infra/docker-compose.ci.yml down -v --remove-orphans || true
 
-      - name: Start Postgres (PostGIS + pgvector), Valkey and object storage
-        run: docker compose -p keyif-ci -f infra/docker-compose.yml -f infra/docker-compose.ci.yml up -d --wait postgres valkey s3
+      - name: Start Postgres (PostGIS + pgvector), Valkey, object storage and the mail sink
+        # Mailpit only collects mail on loopback (apps/api/test/mail-flows.e2e.ts reads it); nothing is delivered anywhere.
+        run: docker compose -p keyif-ci -f infra/docker-compose.yml -f infra/docker-compose.ci.yml up -d --wait postgres valkey s3 mailpit
 
       - name: Wait for object storage to accept requests
         run: |
@@ -240,6 +251,15 @@ jobs:
       - name: Generated API client is up to date
         # Exports the OpenAPI document, regenerates packages/api-client and fails when the committed files differ.
         run: pnpm --filter @keyif/api-client check
+
+      - name: Seed account passwords (random per run)
+        # No password is written in the repo: the seed accounts get fresh random values for this run only.
+        run: |
+          for name in ADMIN_PASSWORD SEED_VENDOR_PASSWORD; do
+            value=$(openssl rand -base64 24 | tr -d '/+=\n')
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
 
       - name: Seed (plans + admin + demo catalog)
         run: pnpm seed
@@ -309,6 +329,11 @@ jobs:
 
       - name: Export for iOS, Android and web
         # apps/mobile/.env.example holds the public EXPO_PUBLIC_* values the bundler inlines.
+        # Metro's main process peaked at ~1.5 GB heap on main and ~1.8 GB on the AI room design branch (same 4293 modules;
+        # the @keyif/scene-engine dist grew 2.4 -> 3.1 MB), so on ubuntu-latest it hit Node's default ~2 GB limit and died
+        # with "JavaScript heap out of memory". The limit only stops the OOM; the bundle is unchanged.
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: |
           set -a
           . apps/mobile/.env.example

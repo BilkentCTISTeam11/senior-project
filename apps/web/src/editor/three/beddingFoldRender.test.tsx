@@ -17,7 +17,8 @@ import { useEditorStore } from '../editor.store';
 import { FloorPlanView } from '../FloorPlanView';
 import { loadScene, product, room } from '../recessTestKit';
 import { itemOutline } from './MeasurementOverlay';
-import { modelUrlOf, PlacedItemMesh } from './PlacedItemMesh';
+import { modelUrlOf } from '../modelUrl';
+import { PlacedItemMesh } from './PlacedItemMesh';
 
 const loaded: string[] = [];
 vi.mock('../../lib/device', () => ({ isTouchFirst: () => false, deviceTier: () => 'desktop' }));

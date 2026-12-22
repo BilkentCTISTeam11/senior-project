@@ -31,17 +31,19 @@ async function mount(url: string) {
   return host;
 }
 
-it('renders the current notice without being signed in, with version, date placeholder and draft banner', async () => {
+it('renders the current notice without being signed in: released (no draft banner), with version, effective date and controller', async () => {
   expect(useAuthStore.getState().principal).toBeNull();
   const host = await mount('/privacy');
   expect(host.querySelector('h1')?.textContent).toBe('KVKK Aydınlatma Metni');
   expect(host.querySelector('[lang="tr"]')).not.toBeNull();
-  // The title is the first element; the draft banner follows it.
+  // The title is the first element. The shipped text is released (2026-12-20), so there is no draft banner.
   expect(host.querySelector('main :is(h1, h2, p, ul, [role])')?.tagName).toBe('H1');
-  expect(host.textContent).toContain('Taslak — avukat onayı bekleniyor');
+  expect(host.textContent).not.toContain('Taslak — avukat onayı bekleniyor');
   expect(host.textContent).toContain('Sürüm 1');
-  expect(host.textContent).toContain('[YÜRÜRLÜK TARİHİ]');
-  expect(host.textContent).toContain('[VERİ SORUMLUSU AD SOYAD]');
+  expect(host.textContent).toContain('Yürürlük tarihi: 20 Aralık 2026');
+  expect(host.textContent).toContain('Veri sorumlusu: Ulaş Çete');
+  expect(host.textContent).not.toContain('[YÜRÜRLÜK TARİHİ]');
+  expect(host.textContent).not.toContain('[VERİ SORUMLUSU AD SOYAD]');
   expect(host.textContent).toContain('3. Verilerini kimler görür');
   expect(host.querySelectorAll('li').length).toBeGreaterThan(20);
 });

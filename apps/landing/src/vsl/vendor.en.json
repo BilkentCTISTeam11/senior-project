@@ -1,0 +1,97 @@
+{
+  "id": "vendor",
+  "durationSec": 42,
+  "voiceover": "vsl/vendor.en.mp3",
+  "scenes": [
+    {
+      "id": "s1",
+      "start": 0,
+      "end": 3,
+      "visual": {
+        "kind": "screen",
+        "ref": "vendor-catalog",
+        "shot": "V1",
+        "label": "Screen recording: a sofa in the catalogue, 3D view",
+        "move": "push-in"
+      },
+      "caption": "Your customer sees your product in your store.",
+      "vo": "Your customer sees your product in your store."
+    },
+    {
+      "id": "s2",
+      "start": 3,
+      "end": 7,
+      "visual": { "kind": "shot", "ref": "V2", "move": "pull-out" },
+      "caption": "But will it fit their home, and how will it look in their living room?",
+      "vo": "But will it fit their home, and how will it look in their living room?"
+    },
+    {
+      "id": "s3",
+      "start": 7,
+      "end": 12,
+      "visual": {
+        "kind": "screen",
+        "ref": "vendor-add-product",
+        "shot": "V3",
+        "label": "Screen recording: vendor panel, adding a product",
+        "move": "pan-right"
+      },
+      "caption": "On Renoda, you add your product in the vendor panel.",
+      "vo": "On Renoda, you add your product in the vendor panel."
+    },
+    {
+      "id": "s4",
+      "start": 12,
+      "end": 18,
+      "visual": { "kind": "shot", "ref": "V4", "move": "push-in" },
+      "caption": "Renoda prepares the 3D model of your product.",
+      "vo": "Renoda prepares the 3D model of your product."
+    },
+    {
+      "id": "s5",
+      "start": 18,
+      "end": 24,
+      "visual": {
+        "kind": "placeholder",
+        "label": "Screen recording: drawing a room to measure",
+        "move": "push-in"
+      },
+      "caption": "Your customer draws their room to their measurements.",
+      "vo": "Your customer draws their room to their measurements."
+    },
+    {
+      "id": "s6",
+      "start": 24,
+      "end": 31,
+      "visual": {
+        "kind": "screen",
+        "ref": "vendor-place",
+        "shot": "V5",
+        "label": "Screen recording: placing the sofa in the room",
+        "move": "push-in"
+      },
+      "caption": "They place your product in it and see a warning if it doesn't fit.",
+      "vo": "They place your product in it and see a warning if it doesn't fit."
+    },
+    {
+      "id": "s7",
+      "start": 31,
+      "end": 37,
+      "visual": {
+        "kind": "placeholder",
+        "label": "Screen recording: Plan view and room walkthrough",
+        "move": "pan-left"
+      },
+      "caption": "They look at it from above in the Plan view and walk through the room on a computer.",
+      "vo": "They look at it from above in the Plan view and walk through the room on a computer."
+    },
+    {
+      "id": "s8",
+      "start": 37,
+      "end": 42,
+      "visual": { "kind": "title", "ref": "end" },
+      "caption": "Let's talk about your catalogue.",
+      "vo": "Let's talk about your catalogue."
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { seedVendorPassword } from './seedAccounts';
 
 const api = 'http://localhost:3000/api/v1';
 async function signIn(page: Page, email: string, password: string, vendor = false) {
@@ -59,7 +60,7 @@ test('saved design inquiry reaches the store inbox, vendor replies, and the cust
   const vendorContext = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-US' });
   try {
     const vendor = await vendorContext.newPage();
-    await signIn(vendor, 'mera-form@vendor.keyif.local', 'vendor12345', true);
+    await signIn(vendor, 'mera-form@vendor.keyif.local', seedVendorPassword(), true);
     await vendor.getByRole('tab', { name: /^Inbox/ }).click();
     const row = vendor.getByTestId(`inquiry-${id}`);
     await expect(row).toContainText('Design Inbox QA');

@@ -16,7 +16,7 @@ export const DESCRIPTION_MAX = 500;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 /** Empty strings clear an optional field; the DTO lets them through so a vendor can blank a value. */
-class UpdateStoreProfileDto {
+export class UpdateStoreProfileDto {
   @ApiPropertyOptional({ maxLength: 80 })
   @IsOptional()
   @IsString()

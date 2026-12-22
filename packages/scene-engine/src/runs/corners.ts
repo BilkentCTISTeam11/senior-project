@@ -11,10 +11,12 @@ import { alongInterval, fixedSideOf } from './frame';
 import { sweepClear } from './sweep';
 import type { CornerResolution, CornerStatus, CornerType, RunLayout, RunMember, RunSide } from './types';
 
-const CORNER_FAMILY = new Set(['BASE_CORNER_L', 'BASE_CORNER_BLIND', 'WALL_CORNER']);
+const CORNER_FAMILY = new Set(['BASE_CORNER_L', 'BASE_CORNER_BLIND', 'WALL_CORNER', 'STORAGE_CORNER']);
 
 export const isCornerModule = (m: Pick<RunMember, 'moduleType'>): boolean => m.moduleType !== null && CORNER_FAMILY.has(m.moduleType);
-export const isLCorner = (m: Pick<RunMember, 'moduleType'>): boolean => m.moduleType === 'BASE_CORNER_L' || m.moduleType === 'WALL_CORNER';
+/** An L corner module: the kitchen ones and (CV3-09 §4.6) the storage corner, all at the run's start with leg B along the corner wall. */
+export const isLCorner = (m: Pick<RunMember, 'moduleType'>): boolean =>
+  m.moduleType === 'BASE_CORNER_L' || m.moduleType === 'WALL_CORNER' || m.moduleType === 'STORAGE_CORNER';
 /** A blind corner's blind side (`blindSide`, default `L` as in the carcass options). */
 export const blindSideOf = (m: Pick<RunMember, 'item'>): 'L' | 'R' => (m.item.config?.options?.blindSide === 'R' ? 'R' : 'L');
 /** The wall end a corner or blind module's corner is on: L and WALL_CORNER at the local −X end (the wall start). */

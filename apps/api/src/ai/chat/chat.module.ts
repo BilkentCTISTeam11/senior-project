@@ -5,7 +5,7 @@ import { AiModule } from '../ai.module';
 import { AiUserThrottlerGuard } from '../ai-throttle.guard';
 import { AnonymousChatController, ChatController } from './chat.controller';
 import { ChatService } from './chat.service';
-import { ChatCreditsService } from './credits.service';
+import { ChatAccessService } from './chat-access.service';
 import { ChatRouter } from './router';
 import { RoomsModule } from '../../rooms/rooms.module';
 import { ChatDesignTools } from './design-tools';
@@ -18,6 +18,6 @@ import { ModularSystemsModule } from '../../modular-systems/modular-systems.modu
 @Module({
   imports: [AiModule, CatalogModule, RateLimitModule, RoomsModule, ModularSystemsModule],
   controllers: [ChatController, AnonymousChatController],
-  providers: [ChatService, ChatCreditsService, ChatRouter, ChatTools, ChatDesignTools, ChatDelegate, ChatCommerceTools, ChatVisualSearch, AiUserThrottlerGuard],
+  providers: [ChatService, ChatAccessService, ChatRouter, ChatTools, ChatDesignTools, ChatDelegate, ChatCommerceTools, ChatVisualSearch, AiUserThrottlerGuard],
 })
 export class ChatModule {}

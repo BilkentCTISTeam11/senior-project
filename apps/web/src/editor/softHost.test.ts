@@ -8,6 +8,7 @@ const surfaceRoom: RoomDocument = {
   ceilingHeight: 4, openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [],
 };
 const surfaceProduct = (patch: Partial<EditorProduct> = {}): EditorProduct => ({
+  displayOnly: false,
   id: 'p', slug: 'p', name: 'P', width: 1, depth: 1, height: 0.8, price: 1, currency: 'TRY', anchorType: 'FLOOR',
   allowedAnchors: ['FLOOR', 'WALL'], carriesItems: false, fixtureType: 'NONE', thumbnailUrl: null, available: true,
   vendor: { id: 'v', slug: 'v', companyName: 'V' }, variants: [], assetVersions: [],

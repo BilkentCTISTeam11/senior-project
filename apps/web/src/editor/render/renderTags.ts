@@ -3,8 +3,8 @@
  * `Object3D.userData`, set where the object is born, so the live view is unchanged. R3F overwrites `userData` with the prop value, so
  * every tag is a FRESH or FROZEN object, never one shared mutable one; a source that has own userData merges via `renderTag`'s `extra`.
  *
- * - `userData.render = 'exclude'` (+ `renderReason`): editor-only (helpers, handles, outlines, lines, labels, pick boxes, shadow
- *   stand-ins, leaving duplicates). The whole subtree is dropped from the render scene.
+ * - `userData.render = 'exclude'` (+ `renderReason`): editor-only (helpers, handles, outlines, lines, labels, pick boxes, leaving
+ *   duplicates; S1-03a retired the shell's shadow stand-ins and their `shadow-caster` reason). The whole subtree is dropped from the render scene.
  * - `userData.render = 'keep'`: drawn in the render, but the live view may hide or fade it (shell fade, item fade, ceiling fade,
  *   occlusion hide). The hand-over forces it visible and restores its materials' resting opacity.
  * - Material resting state (read by the hand-over; materials are never tagged `render`):
@@ -14,7 +14,6 @@
  */
 
 export const RENDER_EXCLUDE_REASONS = [
-  'shadow-caster',
   'sky-card',
   'line',
   'label',
@@ -29,6 +28,9 @@ export const RENDER_EXCLUDE_REASONS = [
   'selection',
   'leaving',
   'helper',
+  // S1-03b: the fixtures' glow halos (`FixtureHalos`) and a switched-off lamp's light disc (mounted, drawing nothing): the render lights
+  // its lamps itself.
+  'glow-halo',
 ] as const;
 export type RenderExcludeReason = (typeof RENDER_EXCLUDE_REASONS)[number];
 
@@ -61,6 +63,14 @@ export const renderTagOf = (object: { userData?: Record<string, unknown> }): Ren
 };
 export const renderReasonOf = (object: { userData?: Record<string, unknown> }): string =>
   typeof object.userData?.renderReason === 'string' ? object.userData.renderReason : 'untyped';
+
+/**
+ * S7-07d: an object of the render scene whose live colour write is closed by the lamp-glow gate (lighting is shown only in the
+ * bake): a switched-on lamp's flush disc before a bake is applied. The render keeps it (a lamp emitter, `renderFromBasic`); the live
+ * lint excuses its `colorWrite = false` (the render clone writes colour). Frozen and shared.
+ */
+export const GATED_GLOW_TAG: RenderUserData = Object.freeze({ gatedGlow: true });
+export const isGatedGlow = (object: { userData?: Record<string, unknown> }): boolean => object.userData?.gatedGlow === true;
 
 /** LV-8i: a material's resting opacity for the hand-over, or undefined when nothing was stored (leave it as it is). */
 export function restOpacityOf(userData: Record<string, unknown>): number | undefined {

@@ -93,12 +93,8 @@ const baseEnv = () => ({
   HOME: process.env.HOME,
   TMPDIR: process.env.TMPDIR,
 });
-const PLAN_ENV = {
-  PLAN_FREE_USER_ROOMS: '5',
-  PLAN_FREE_USER_DESIGNS: '5',
-  PLAN_FREE_USER_PLACEMENTS: '50',
-  PLAN_FREE_VENDOR_LISTINGS: '10',
-};
+// S6: plan limits come from src/billing/catalogue.ts only (the PLAN_FREE_* overrides are gone).
+const PLAN_ENV = {};
 /** Everything the API needs, with every target overridden to the scratch stack. */
 const apiEnv = (database) => ({
   ...baseEnv(),
@@ -233,8 +229,6 @@ async function main(admin) {
 
   const ci = await scratch(admin, {
     ...PLAN_ENV,
-    PLAN_FREE_USER_ROOMS: '1',
-    PLAN_FREE_USER_DESIGNS: '1',
   });
   const ciDb = await connect(ci);
   try {
@@ -247,7 +241,7 @@ async function main(admin) {
     ['exec', 'vitest', 'run', '--config', 'vitest.e2e.config.ts', 'test/sharing.e2e.ts'],
     {
       cwd: apiRoot,
-      env: { ...apiEnv(ci), PLAN_FREE_USER_ROOMS: '1', PLAN_FREE_USER_DESIGNS: '1' },
+      env: apiEnv(ci),
     },
   );
   writeFileSync(join(out, 'api-sharing-e2e.log'), sharing.output, { mode: 0o600 });

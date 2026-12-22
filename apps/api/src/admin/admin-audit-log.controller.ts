@@ -1,13 +1,18 @@
-import { Controller, Get, Query, Res } from '@nestjs/common';
+import { Controller, Get, Query, Req, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProduces, ApiPropertyOptional, ApiTags, IntersectionType } from '@nestjs/swagger';
 import { IsDateString, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
-import { type Response } from 'express';
-import { AdminAreas } from './admin-access';
+import { type Request, type Response } from 'express';
+import { AdminAreas, NotOnPhone } from './admin-access';
 import { CSV_BOM, csvLine } from '../common/csv-write';
+import { type AuthUser } from '../auth/auth.types';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { PageQueryDto, pageArgs, paged } from '../common/pagination';
-import { type Prisma, Role } from '../generated/prisma/client';
+import { AdminRole, type Prisma, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { COMMERCE_COMMISSION_AUDIT_TARGET } from '../commerce/commission';
+import { AppConfigService } from '../config/app-config.service';
+import { requestSurface } from '../common/surface';
 
 class AuditFilterQuery {
   @ApiPropertyOptional({ description: 'Exact actions (vendor.suspend) or prefixes ending with a dot (review.), comma-separated' })
@@ -62,12 +67,12 @@ const CSV_BATCH = 1000;
 @AdminAreas('audit')
 @Controller('admin/audit-log')
 export class AdminAuditLogController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly config: AppConfigService) {}
 
   @Get()
   @ApiOperation({ summary: 'Audit records, newest first, filtered and paged in SQL' })
-  async list(@Query() query: AuditListQuery) {
-    const where = await this.where(query);
+  async list(@Query() query: AuditListQuery, @CurrentUser() user: AuthUser, @Req() request: Request) {
+    const where = await this.where(query, user, request);
     const [rows, total] = await Promise.all([
       this.prisma.adminAuditLog.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], ...pageArgs(query) }),
       this.prisma.adminAuditLog.count({ where }),
@@ -81,10 +86,11 @@ export class AdminAuditLogController {
   }
 
   @Get('export.csv')
+  @NotOnPhone()
   @ApiOperation({ summary: 'Every record matching the filters as CSV (streamed in batches, never truncated)' })
   @ApiProduces('text/csv')
-  async export(@Query() query: AuditFilterQuery, @Res() res: Response): Promise<void> {
-    const where = await this.where(query);
+  async export(@Query() query: AuditFilterQuery, @CurrentUser() user: AuthUser, @Req() request: Request, @Res() res: Response): Promise<void> {
+    const where = await this.where(query, user, request);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="renoda-islem-gecmisi-${new Date().toISOString().slice(0, 10)}.csv"`);
     res.write(CSV_BOM + csvLine(['created_at', 'action', 'target_type', 'target_id', 'target', 'reason_code', 'note', 'admin']));
@@ -107,13 +113,15 @@ export class AdminAuditLogController {
     res.end();
   }
 
-  private async where(query: AuditFilterQuery): Promise<Prisma.AdminAuditLogWhereInput> {
+  private async where(query: AuditFilterQuery, user: AuthUser, request: Request): Promise<Prisma.AdminAuditLogWhereInput> {
     const q = query.q?.trim();
     const actorIds = q
       ? (await this.prisma.user.findMany({ where: { role: Role.ADMIN, name: { contains: q, mode: 'insensitive' } }, select: { id: true }, take: 50 })).map((u) => u.id)
       : [];
     const actions = (query.action ?? '').split(',').map((a) => a.trim()).filter(Boolean);
+    const allowCommissionAudit = this.config.get('COMMERCE_ENABLED') === 'on' && user.adminRole === AdminRole.SUPER_ADMIN && requestSurface(request) !== 'app';
     return {
+      ...(!allowCommissionAudit && { NOT: { targetType: COMMERCE_COMMISSION_AUDIT_TARGET } }),
       ...(actions.length
         ? { AND: [{ OR: actions.map((a) => ({ action: a.endsWith('.') ? { startsWith: a } : a })) }] }
         : {}),

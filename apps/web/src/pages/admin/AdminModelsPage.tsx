@@ -12,10 +12,11 @@ import { type ChipTone, StatusChip } from '../../admin/components/StatusChip';
 import { SubNav } from '../../admin/components/SubNav';
 import { formatDayTime } from '../../admin/format';
 import { productsNav } from '../../admin/nav';
-import { type AssetRow, formatMb, type ModelRequestRow, useDeliverModel, useModelRequestStatus } from '../../admin/products.api';
+import { type AssetRow, formatMb, type ModelRequestRow, type ReviewQueue as ReviewQueueName, useDeliverModel, useModelRequestStatus, useReviewQueueCounts } from '../../admin/products.api';
 import { adminButton, adminLinkButton } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { AdminWrite } from '../../admin/components/AdminWrite';
+import { aiColumnText } from './model/aiColumn';
 
 type Tab = 'review' | 'requests';
 
@@ -52,7 +53,11 @@ export function AdminModelsPage() {
 
 function ReviewQueue() {
   const { t } = useTranslation();
-  const list = useAdminList<AssetRow>(['catalog', 'assets'], '/admin/assets');
+  // OC-11 A: the score gate's three queues. The default (open) leaves out what the AI check holds and what it is checking.
+  const [queue, setQueue] = useState<ReviewQueueName>('open');
+  const counts = useReviewQueueCounts();
+  const list = useAdminList<AssetRow>(['catalog', 'assets'], '/admin/assets', { queue });
+  const count = (name: ReviewQueueName) => (counts.data ? ` (${counts.data[name]})` : '');
   const columns: Column<AssetRow>[] = [
     {
       key: 'product',
@@ -77,6 +82,8 @@ function ReviewQueue() {
       render: (a) => `${formatMb(a.fileSize)} · ${a.triangleCount?.toLocaleString('tr-TR') ?? '—'} ${t('admin.models.triangles')}`,
     },
     { key: 'date', header: t('admin.models.columns.uploaded'), className: 'w-[150px]', render: (a) => formatDayTime(a.createdAt) },
+    // OC-09 W5c: the AI note as a number or a state word. Plain text: no sorting, no filter, no colour (rules 11 and 21).
+    { key: 'ai', header: t('admin.models.aiColumn.header'), className: 'w-[130px]', render: (a) => aiColumnText(a.aiReview, t) },
     {
       key: 'open',
       header: '',
@@ -88,13 +95,25 @@ function ReviewQueue() {
     },
   ];
   return (
-    <AdminTable
-      title={t('admin.models.reviewTitle')}
-      list={list}
-      columns={columns}
-      rowKey={(a) => a.id}
-      empty={<EmptyState title={t('admin.models.reviewEmpty')} />}
-    />
+    <>
+      <FilterChips
+        label={t('admin.models.queues.label')}
+        value={queue}
+        onChange={setQueue}
+        options={[
+          { value: 'open', label: `${t('admin.models.queues.open')}${count('open')}` },
+          { value: 'held', label: `${t('admin.models.queues.held')}${count('held')}` },
+          { value: 'waiting', label: `${t('admin.models.queues.waiting')}${count('waiting')}` },
+        ]}
+      />
+      <AdminTable
+        title={t('admin.models.reviewTitle')}
+        list={list}
+        columns={columns}
+        rowKey={(a) => a.id}
+        empty={<EmptyState title={t('admin.models.reviewEmpty')} />}
+      />
+    </>
   );
 }
 

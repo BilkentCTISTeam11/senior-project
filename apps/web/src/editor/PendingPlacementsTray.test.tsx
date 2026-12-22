@@ -21,6 +21,7 @@ const room: RoomDocument = {
   openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [],
 };
 const product = (patch: Partial<EditorProduct>): EditorProduct => ({
+  displayOnly: false,
   id: 'host-product', slug: 'nightstand', name: 'Nightstand', width: 1.2, depth: 1, height: 0.8, price: 1, currency: 'TRY', anchorType: 'FLOOR',
   allowedAnchors: ['FLOOR', 'WALL'], carriesItems: true, fixtureType: 'NONE', thumbnailUrl: null, available: true,
   vendor: { id: 'v', slug: 'v', companyName: 'V' }, variants: [], assetVersions: [],

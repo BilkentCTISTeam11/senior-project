@@ -1,6 +1,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { expectLiveSources, expectNoHalos, setLightingView } from './lampGlowGate';
+import { keepModuleEntries } from './moduleEntries';
 
 /**
  * CV2-16c1 §6.5: the imported Renoda Stüdyo spots in the editor (web 5274 → API 3101 on the runner's scratch database). Runs ONLY from
@@ -10,7 +12,7 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
  *
  *  - each spot is placed flush under the ceiling (y + height = ceiling height) and stays there after the editor loads it;
  *  - the Lighting panel lists one lamp row per spot; the master switch turns both off and on;
- *  - evening preset: the viewport is brighter with the spots on than off (the Glow 1/0 uniform itself is unit-tested in fixtureGlow.test.tsx);
+ *  - evening preset: real direct sources brighten the same view with both spots switched on, without halos;
  *  - the cost sheet lists each spot with its price and "Tahmini";
  *  - rev 4/5 size family: the editor catalogue shows the slim family as one card; picking its Ø150 swatch places Ø150 flush; the Seçenek
  *    sheet swaps it to Ø80 in place (same item, re-pinned to the new height) and the cost follows the new price.
@@ -31,6 +33,7 @@ test.skip(
   !stateDir || !objectsDir || slugs.length !== 2 || !slimSlugs['Ø150 mm'],
   'runs only from run-catalog-object.cjs',
 );
+test.beforeEach(keepModuleEntries);
 const ROOM = { width: 4, depth: 3.6, ceilingHeight: 2.6 };
 /** Per-step durations of one test, written to the state directory for the runner's evidence. */
 function stepTimer(info: TestInfo, label: string) {
@@ -260,6 +263,11 @@ test('spots: placed flush, lamp rows, glow on/off in the evening, "Tahmini" in t
     expect(item, s.slug).toBeDefined();
     expect(item.position.y + s.height).toBeCloseTo(ROOM.ceilingHeight, 3);
   }
+  // Compare the same live view with and without directional fixture light.
+  await expectNoHalos(page);
+  await setLightingView(page, 'live');
+  await expectLiveSources(page);
+  await frames(page);
   const on = await page.screenshot({
     path: join(stateDir, `spots-on-${info.project.name}.png`),
     timeout: 90_000,
@@ -278,7 +286,7 @@ test('spots: placed flush, lamp rows, glow on/off in the evening, "Tahmini" in t
   await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   timer.mark('lamps-off');
-  // State wait (no fixed sleep): the viewport darkens once the switched-off lights are rendered.
+  // Wait for the viewport to darken when the visible spots switch off.
   await expect
     .poll(async () => luminance(page, await page.screenshot({ timeout: 90_000 })), {
       timeout: 60_000,

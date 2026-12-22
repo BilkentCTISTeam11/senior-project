@@ -3,7 +3,7 @@
 Blender is a build tool only (plan 0c): this script runs headless inside the pinned image on the ai-server and writes, per asset,
 
     <out>/<assetId>/<assetId>.glb   Y-up, metres, front +Z, origin bottom-centre; meshes `Housing` (+ `Reflector`) and `Glow`
-    <out>/<assetId>/studio.webp     studio render (1024², Cycles CPU, fixed seed/samples/threads, procedural world)
+    <out>/<assetId>/studio.webp     studio render (1024², Cycles on the GPU when BLENDER_GPU allows it, else the CPU; fixed seed/samples/threads, procedural world)
     <out>/<assetId>/lit.webp        the spot under a ceiling, switched on (room render)
     <out>/<assetId>/receipt.json    {assetId, paramsSha256, scriptSha256, blender, imageDigest, outputs[{path, sha256, bytes}]}
 
@@ -621,10 +621,46 @@ def colour_of_kelvin(kelvin):
     return tuple(max(0.0, min(1.0, c)) for c in (r, g, b))
 
 
+_GPU = []
+
+
+def gpu_helper():
+    """The shared Cycles device helper (`apps/worker/src/blender/keyif_blender_gpu.py`; for a /work run, copied next to this
+    file), or None when it is not found: then the renders stay on the CPU."""
+    if not _GPU:
+        import importlib.util  # noqa: PLC0415
+
+        here = os.path.dirname(os.path.abspath(__file__))
+        module = None
+        for path in (os.path.join(here, "keyif_blender_gpu.py"),
+                     os.path.join(here, "..", "..", "..", "apps", "worker", "src", "blender", "keyif_blender_gpu.py")):
+            if os.path.isfile(path):
+                spec = importlib.util.spec_from_file_location("keyif_blender_gpu", path)
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                break
+        if module is None:
+            print('KEYIF_BLENDER_DEVICE {"device": "CPU", "freeMb": null, "reason": "helper-missing"}', flush=True)
+        _GPU.append(module)
+    return _GPU[0]
+
+
+def render_still(bpy):
+    """The render, on the GPU when BLENDER_GPU allows it (`setup_render`), repeated once on the CPU if the GPU fails."""
+    helper = gpu_helper()
+    if helper is None:
+        bpy.ops.render.render(write_still=True)
+    else:
+        helper.with_cpu_fallback(lambda: bpy.ops.render.render(write_still=True))
+
+
 def setup_render(bpy, render, path):
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
-    scene.cycles.device = "CPU"
+    scene.cycles.device = "CPU"  # BLENDER_GPU=auto: the helper's device override below wins over this
+    helper = gpu_helper()
+    if helper is not None:
+        helper.enable_gpu()
     scene.cycles.samples = render["samples"]
     scene.cycles.seed = render["seed"]
     scene.cycles.use_denoising = False
@@ -696,7 +732,7 @@ def render_studio(bpy, params, asset, path):
     area_light(bpy, "Fill", (-size * 4, -size * 2, -size * 1), (0, 0, body_height / 2), 0.4, size * 4)
     camera(bpy, (size * 2.2, -size * 3.2, -size * 2.0), (0, 0, body_height * 0.4), 60)
     setup_render(bpy, params["render"], path)
-    bpy.ops.render.render(write_still=True)
+    render_still(bpy)
 
 
 def render_lit(bpy, params, asset, path):
@@ -727,7 +763,7 @@ def render_lit(bpy, params, asset, path):
     obj.rotation_euler = (0, 0, 0)  # a Blender spot points down −Z by default
     camera(bpy, (0.55, -1.0, top - 1.0), tuple(Vector((0, 0.1, top - 0.3))), 26)
     setup_render(bpy, params["render"], path)
-    bpy.ops.render.render(write_still=True)
+    render_still(bpy)
 
 
 def write_exclusive(path, data):

@@ -1,0 +1,31 @@
+# Staging only (ai-server): the local GPU service on renoda-staging-net, no published port, GPU through CDI.
+#   python3 tools/gpu-service/broker/gpu_broker.py --socket /srv/agentic-os/data/gpu-models/run/broker.sock &   # host side
+#   GPU_SERVICE_KEY=$(cat /srv/agentic-os/data/gpu-models/run/.svc-key) docker compose -f tools/gpu-service/compose.staging.yml up -d
+# Weights once (pinned): docker run --rm --network renoda-staging-net -e HF_HUB_OFFLINE=0 -v /srv/agentic-os/data/gpu-models/hf:/models/hf \
+#   renoda-staging/gpu-service:0.1 python -c "from huggingface_hub import snapshot_download as s; s('facebook/sam2.1-hiera-small', revision='ee5bba1d82bb8749febdf90f45e84b687142ba03')"
+name: renoda-staging-gpu
+services:
+  gpu3d:
+    image: renoda-staging/gpu-service:0.1
+    build: .
+    container_name: renoda-staging-gpu3d
+    devices: ["nvidia.com/gpu=all"]
+    read_only: true
+    tmpfs: ["/tmp:size=2g"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 8g
+    environment:
+      GPU_SERVICE_KEY: ${GPU_SERVICE_KEY:?}
+      GPU_SERVICE_PUBLIC_URL: http://gpu3d:8000
+      GPU_SERVICE_PRIORITY: staging
+    volumes:
+      - /srv/agentic-os/data/gpu-models/hf:/models/hf:ro
+      - /srv/agentic-os/data/gpu-models/run:/run/gpu-broker      # the broker's socket only
+    networks:
+      default:
+        aliases: [gpu3d]
+networks:
+  default:
+    name: renoda-staging-net
+    external: true

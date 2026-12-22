@@ -1,0 +1,921 @@
+{
+  "schemaVersion": 1,
+  "seed": 4545,
+  "warning": "ANSWER KEY. The review page must never load, import or bundle this file.",
+  "entries": [
+    {
+      "id": "p-a51253",
+      "order": 1,
+      "stratum": "h",
+      "repeatOf": null,
+      "kind": "single",
+      "room": "two-doors-window-wall/default",
+      "generation": "A",
+      "profile": null,
+      "left": {
+        "role": "current-layout",
+        "candidateId": "c:16223d06",
+        "gatePassing": true,
+        "compositionExcess": 0.775383,
+        "compositionIssues": 2
+      },
+      "right": null,
+      "meta": {
+        "fixture": "two-doors-window-wall/default#scoped",
+        "expectedOutcome": "no-satisfactory-alternative"
+      }
+    },
+    {
+      "id": "p-3c0b67",
+      "order": 2,
+      "stratum": "a1",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "open-living-dining-work/zoned",
+      "generation": "Aprime",
+      "profile": null,
+      "left": {
+        "role": "v2",
+        "candidateId": "c:2a973313",
+        "gatePassing": true,
+        "compositionExcess": 0,
+        "compositionIssues": 0
+      },
+      "right": {
+        "role": "selector-A",
+        "candidateId": "c:260acf81",
+        "gatePassing": true,
+        "compositionExcess": 1.2,
+        "compositionIssues": 1
+      },
+      "meta": {
+        "outcome": "reordered",
+        "reason": "v2_prefers_other",
+        "nearDuplicate": false,
+        "frozenRow": "s44-final-Aprime ab.rows[open-living-dining-work/zoned]"
+      }
+    },
+    {
+      "id": "p-c1aeed",
+      "order": 3,
+      "stratum": "a2",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "two-doors-window-wall/tv-west",
+      "generation": "Aprime",
+      "profile": null,
+      "left": {
+        "role": "selector-A",
+        "candidateId": "c:de7b7d8a",
+        "gatePassing": true,
+        "compositionExcess": 0.781641,
+        "compositionIssues": 2
+      },
+      "right": {
+        "role": "tie-band-member",
+        "candidateId": "c:3b34a6b9",
+        "gatePassing": true,
+        "compositionExcess": 0.365062,
+        "compositionIssues": 2
+      },
+      "meta": {
+        "reason": "v2_tie",
+        "bandSize": 2
+      }
+    },
+    {
+      "id": "p-38aeef",
+      "order": 4,
+      "stratum": "b",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "compact-studio/default",
+      "generation": "A",
+      "profile": null,
+      "left": {
+        "role": "presented-alternative",
+        "candidateId": "c:25a896b9",
+        "gatePassing": true,
+        "compositionExcess": 2.302869,
+        "compositionIssues": 2
+      },
+      "right": {
+        "role": "current-layout",
+        "candidateId": "c:1f10a85f",
+        "gatePassing": true,
+        "compositionExcess": 1.035676,
+        "compositionIssues": 1
+      },
+      "meta": {
+        "oracleVsBase": "worse",
+        "nearDuplicate": true,
+        "fixture": "compact-studio/default#free"
+      }
+    },
+    {
+      "id": "p-d045a2",
+      "order": 5,
+      "stratum": "b",
+      "repeatOf": "p-c52585",
+      "kind": "pair",
+      "room": "trapezoid-bedroom/default",
+      "generation": "A",
+      "profile": null,
+      "left": {
+        "role": "presented-alternative",
+        "candidateId": "c:2ea46e6c",
+        "gatePassing": true,
+        "compositionExcess": 0,
+        "compositionIssues": 0
+      },
+      "right": {
+        "role": "current-layout",
+        "candidateId": "c:0970cb16",
+        "gatePassing": true,
+        "compositionExcess": 0,
+        "compositionIssues": 0
+      },
+      "meta": {
+        "oracleVsBase": "tie",
+        "nearDuplicate": false,
+        "fixture": "trapezoid-bedroom/default#free"
+      }
+    },
+    {
+      "id": "p-0d0d41",
+      "order": 6,
+      "stratum": "f",
+      "repeatOf": "p-0f062c",
+      "kind": "pair",
+      "room": "l-shaped-bedroom-study/default",
+      "generation": "A",
+      "profile": null,
+      "left": {
+        "role": "functional-eligible-visually-worse",
+        "candidateId": "c:010aef6a",
+        "gatePassing": true,
+        "compositionExcess": 0.066667,
+        "compositionIssues": 1
+      },
+      "right": {
+        "role": "current-layout",
+        "candidateId": "c:20d13db9",
+        "gatePassing": true,
+        "compositionExcess": 0,
+        "compositionIssues": 0
+      },
+      "meta": {
+        "fixture": "l-shaped-bedroom-study/default#free",
+        "baselineFailed": [
+          "circulation"
+        ]
+      }
+    },
+    {
+      "id": "p-c25efd",
+      "order": 7,
+      "stratum": "e",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "l-shaped-bedroom-study/default",
+      "generation": "Aprime",
+      "profile": null,
+      "left": {
+        "role": "balance.pair-at-least-0.10",
+        "candidateId": "c:010aef6a",
+        "gatePassing": true,
+        "compositionExcess": 0.066667,
+        "compositionIssues": 1
+      },
+      "right": {
+        "role": "balance.pair-within-tolerance",
+        "candidateId": "c:ac972adc",
+        "gatePassing": true,
+        "compositionExcess": 0,
+        "compositionIssues": 0
+      },
+      "meta": {
+        "pairValueFirst": 0,
+        "pairValueSecond": 0.102041,
+        "tolerance": 0.02
+      }
+    },
+    {
+      "id": "p-4e7991",
+      "order": 8,
+      "stratum": "c",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "narrow-bedroom/default",
+      "generation": "Aprime",
+      "profile": "tv-compact",
+      "left": {
+        "role": "profile-pick",
+        "candidateId": "c:ad207627",
+        "gatePassing": true,
+        "compositionExcess": 1,
+        "compositionIssues": 1
+      },
+      "right": {
+        "role": "neutral-pick",
+        "candidateId": "c:b889ccca",
+        "gatePassing": true,
+        "compositionExcess": 1,
+        "compositionIssues": 1
+      },
+      "meta": {
+        "nearDuplicate": true,
+        "frozenRow": "s44-final-Aprime profiles.rowsData[narrow-bedroom/default/tv-compact]"
+      }
+    },
+    {
+      "id": "p-f9c7db",
+      "order": 9,
+      "stratum": "b",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "trapezoid-bedroom/bed-east",
+      "generation": "A",
+      "profile": null,
+      "left": {
+        "role": "presented-alternative",
+        "candidateId": "c:044514d3",
+        "gatePassing": true,
+        "compositionExcess": 0,
+        "compositionIssues": 0
+      },
+      "right": {
+        "role": "current-layout",
+        "candidateId": "c:ed9e291a",
+        "gatePassing": true,
+        "compositionExcess": 0.066667,
+        "compositionIssues": 1
+      },
+      "meta": {
+        "oracleVsBase": "better",
+        "nearDuplicate": false,
+        "fixture": "trapezoid-bedroom/bed-east#free"
+      }
+    },
+    {
+      "id": "p-817966",
+      "order": 10,
+      "stratum": "e",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "l-shaped-bedroom-study/desk-window",
+      "generation": "Aprime",
+      "profile": null,
+      "left": {
+        "role": "balance.pair-at-least-0.10",
+        "candidateId": "c:617c850e",
+        "gatePassing": true,
+        "compositionExcess": 0.066667,
+        "compositionIssues": 1
+      },
+      "right": {
+        "role": "balance.pair-within-tolerance",
+        "candidateId": "c:621b92f4",
+        "gatePassing": true,
+        "compositionExcess": 2.466667,
+        "compositionIssues": 1
+      },
+      "meta": {
+        "pairValueFirst": 0,
+        "pairValueSecond": 0.11291,
+        "tolerance": 0.02
+      }
+    },
+    {
+      "id": "p-3be074",
+      "order": 11,
+      "stratum": "b",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "galley-living-dining/tv-east",
+      "generation": "A",
+      "profile": null,
+      "left": {
+        "role": "presented-alternative",
+        "candidateId": "c:2aaf267d",
+        "gatePassing": true,
+        "compositionExcess": 1.2,
+        "compositionIssues": 1
+      },
+      "right": {
+        "role": "current-layout",
+        "candidateId": "c:e88a5c54",
+        "gatePassing": true,
+        "compositionExcess": 0,
+        "compositionIssues": 0
+      },
+      "meta": {
+        "oracleVsBase": "worse",
+        "nearDuplicate": false,
+        "fixture": "galley-living-dining/tv-east#free"
+      }
+    },
+    {
+      "id": "p-53f7d3",
+      "order": 12,
+      "stratum": "b",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "trapezoid-bedroom/default",
+      "generation": "A",
+      "profile": null,
+      "left": {
+        "role": "presented-alternative",
+        "candidateId": "c:8b41c405",
+        "gatePassing": true,
+        "compositionExcess": 0.067583,
+        "compositionIssues": 1
+      },
+      "right": {
+        "role": "current-layout",
+        "candidateId": "c:0970cb16",
+        "gatePassing": true,
+        "compositionExcess": 0,
+        "compositionIssues": 0
+      },
+      "meta": {
+        "oracleVsBase": "worse",
+        "nearDuplicate": false,
+        "fixture": "trapezoid-bedroom/default#free"
+      }
+    },
+    {
+      "id": "p-0f062c",
+      "order": 13,
+      "stratum": "f",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "l-shaped-bedroom-study/default",
+      "generation": "A",
+      "profile": null,
+      "left": {
+        "role": "current-layout",
+        "candidateId": "c:20d13db9",
+        "gatePassing": true,
+        "compositionExcess": 0,
+        "compositionIssues": 0
+      },
+      "right": {
+        "role": "functional-eligible-visually-worse",
+        "candidateId": "c:010aef6a",
+        "gatePassing": true,
+        "compositionExcess": 0.066667,
+        "compositionIssues": 1
+      },
+      "meta": {
+        "fixture": "l-shaped-bedroom-study/default#free",
+        "baselineFailed": [
+          "circulation"
+        ]
+      }
+    },
+    {
+      "id": "p-479882",
+      "order": 14,
+      "stratum": "c",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "wide-shallow-media-wall/tv-west",
+      "generation": "Aprime",
+      "profile": "tv-compact",
+      "left": {
+        "role": "neutral-pick",
+        "candidateId": "c:e34d53eb",
+        "gatePassing": true,
+        "compositionExcess": 8.581669,
+        "compositionIssues": 4
+      },
+      "right": {
+        "role": "profile-pick",
+        "candidateId": "c:b5740621",
+        "gatePassing": true,
+        "compositionExcess": 8.581669,
+        "compositionIssues": 4
+      },
+      "meta": {
+        "nearDuplicate": false,
+        "frozenRow": "s44-final-Aprime profiles.rowsData[wide-shallow-media-wall/tv-west/tv-compact]"
+      }
+    },
+    {
+      "id": "p-2600fb",
+      "order": 15,
+      "stratum": "a2",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "narrow-bedroom/default",
+      "generation": "Aprime",
+      "profile": null,
+      "left": {
+        "role": "selector-A",
+        "candidateId": "c:b889ccca",
+        "gatePassing": true,
+        "compositionExcess": 1,
+        "compositionIssues": 1
+      },
+      "right": {
+        "role": "tie-band-member",
+        "candidateId": "c:e959b5c2",
+        "gatePassing": true,
+        "compositionExcess": 1,
+        "compositionIssues": 1
+      },
+      "meta": {
+        "reason": "v2_tie",
+        "bandSize": 9
+      }
+    },
+    {
+      "id": "p-ef60bc",
+      "order": 16,
+      "stratum": "d",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "narrow-bedroom/bed-south",
+      "generation": "Aprime",
+      "profile": "guest-symmetric-oak",
+      "left": {
+        "role": "profile-pick",
+        "candidateId": "c:968ae167",
+        "gatePassing": true,
+        "compositionExcess": 10.576465,
+        "compositionIssues": 3
+      },
+      "right": {
+        "role": "other-tie-band-member",
+        "candidateId": "c:5928b649",
+        "gatePassing": true,
+        "compositionExcess": 10.339057,
+        "compositionIssues": 3
+      },
+      "meta": {
+        "expected": "no-change"
+      }
+    },
+    {
+      "id": "p-4400a2",
+      "order": 17,
+      "stratum": "g",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "t-shaped-living/default",
+      "generation": "A",
+      "profile": null,
+      "left": {
+        "role": "disputed-candidate",
+        "candidateId": "c:051ae8e7",
+        "gatePassing": true,
+        "compositionExcess": 0.066667,
+        "compositionIssues": 1
+      },
+      "right": {
+        "role": "pool-baseline",
+        "candidateId": "c:027149d2",
+        "gatePassing": true,
+        "compositionExcess": 0.066667,
+        "compositionIssues": 1
+      },
+      "meta": {
+        "case": "t-shaped-living/default#scoped|c:051ae8e7",
+        "adjudicationLabel": "engine-correct",
+        "engineCirculation": "pass",
+        "oracleCirculation": false,
+        "nearDuplicate": false
+      }
+    },
+    {
+      "id": "p-f61ae1",
+      "order": 18,
+      "stratum": "d",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "trapezoid-bedroom/bed-east",
+      "generation": "Aprime",
+      "profile": "tv-compact",
+      "left": {
+        "role": "other-tie-band-member",
+        "candidateId": "c:2e4db5d0",
+        "gatePassing": true,
+        "compositionExcess": 0.066667,
+        "compositionIssues": 1
+      },
+      "right": {
+        "role": "profile-pick",
+        "candidateId": "c:ed9e291a",
+        "gatePassing": true,
+        "compositionExcess": 0.066667,
+        "compositionIssues": 1
+      },
+      "meta": {
+        "expected": "no-change"
+      }
+    },
+    {
+      "id": "p-8fd59a",
+      "order": 19,
+      "stratum": "e",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "trapezoid-bedroom/default",
+      "generation": "Aprime",
+      "profile": null,
+      "left": {
+        "role": "balance.pair-at-least-0.10",
+        "candidateId": "c:569ded52",
+        "gatePassing": true,
+        "compositionExcess": 0.066667,
+        "compositionIssues": 1
+      },
+      "right": {
+        "role": "balance.pair-within-tolerance",
+        "candidateId": "c:2865bfc6",
+        "gatePassing": true,
+        "compositionExcess": 0,
+        "compositionIssues": 0
+      },
+      "meta": {
+        "pairValueFirst": 0,
+        "pairValueSecond": 0.102402,
+        "tolerance": 0.02
+      }
+    },
+    {
+      "id": "p-0e2675",
+      "order": 20,
+      "stratum": "a2",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "chamfered-living/default",
+      "generation": "Aprime",
+      "profile": null,
+      "left": {
+        "role": "selector-A",
+        "candidateId": "c:33ea41a9",
+        "gatePassing": true,
+        "compositionExcess": 0.180629,
+        "compositionIssues": 2
+      },
+      "right": {
+        "role": "tie-band-member",
+        "candidateId": "c:7e4b5aa4",
+        "gatePassing": true,
+        "compositionExcess": 0.245175,
+        "compositionIssues": 2
+      },
+      "meta": {
+        "reason": "v2_tie",
+        "bandSize": 2
+      }
+    },
+    {
+      "id": "p-5d8ed1",
+      "order": 21,
+      "stratum": "g",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "two-doors-window-wall/default",
+      "generation": "A",
+      "profile": null,
+      "left": {
+        "role": "pool-baseline",
+        "candidateId": "c:16223d06",
+        "gatePassing": true,
+        "compositionExcess": 0.775383,
+        "compositionIssues": 2
+      },
+      "right": {
+        "role": "disputed-candidate",
+        "candidateId": "c:d9ab24f2",
+        "gatePassing": true,
+        "compositionExcess": 0.719558,
+        "compositionIssues": 2
+      },
+      "meta": {
+        "case": "two-doors-window-wall/default#scoped|c:d9ab24f2",
+        "adjudicationLabel": "oracle-correct",
+        "engineCirculation": "fail",
+        "oracleCirculation": true,
+        "nearDuplicate": false
+      }
+    },
+    {
+      "id": "p-a7a48e",
+      "order": 22,
+      "stratum": "b",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "galley-living-dining/default",
+      "generation": "A",
+      "profile": null,
+      "left": {
+        "role": "presented-alternative",
+        "candidateId": "c:172f35cd",
+        "gatePassing": true,
+        "compositionExcess": 0,
+        "compositionIssues": 0
+      },
+      "right": {
+        "role": "current-layout",
+        "candidateId": "c:289e5160",
+        "gatePassing": true,
+        "compositionExcess": 0,
+        "compositionIssues": 0
+      },
+      "meta": {
+        "oracleVsBase": "tie",
+        "nearDuplicate": false,
+        "fixture": "galley-living-dining/default#free"
+      }
+    },
+    {
+      "id": "p-67ed93",
+      "order": 23,
+      "stratum": "b",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "trapezoid-bedroom/bed-east",
+      "generation": "A",
+      "profile": null,
+      "left": {
+        "role": "presented-alternative",
+        "candidateId": "c:054a1e32",
+        "gatePassing": true,
+        "compositionExcess": 0,
+        "compositionIssues": 0
+      },
+      "right": {
+        "role": "current-layout",
+        "candidateId": "c:ed9e291a",
+        "gatePassing": true,
+        "compositionExcess": 0.066667,
+        "compositionIssues": 1
+      },
+      "meta": {
+        "oracleVsBase": "better",
+        "nearDuplicate": false,
+        "fixture": "trapezoid-bedroom/bed-east#free"
+      }
+    },
+    {
+      "id": "p-59c237",
+      "order": 24,
+      "stratum": "h",
+      "repeatOf": null,
+      "kind": "single",
+      "room": "narrow-bedroom/default",
+      "generation": "A",
+      "profile": null,
+      "left": {
+        "role": "current-layout",
+        "candidateId": "c:b889ccca",
+        "gatePassing": true,
+        "compositionExcess": 1,
+        "compositionIssues": 1
+      },
+      "right": null,
+      "meta": {
+        "fixture": "narrow-bedroom/default#free",
+        "expectedOutcome": "baseline-retained"
+      }
+    },
+    {
+      "id": "p-647306",
+      "order": 25,
+      "stratum": "b",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "l-shaped-bedroom-study/default",
+      "generation": "A",
+      "profile": null,
+      "left": {
+        "role": "presented-alternative",
+        "candidateId": "c:3779f65c",
+        "gatePassing": true,
+        "compositionExcess": 0,
+        "compositionIssues": 0
+      },
+      "right": {
+        "role": "current-layout",
+        "candidateId": "c:20d13db9",
+        "gatePassing": true,
+        "compositionExcess": 0,
+        "compositionIssues": 0
+      },
+      "meta": {
+        "oracleVsBase": "tie",
+        "nearDuplicate": false,
+        "fixture": "l-shaped-bedroom-study/default#free"
+      }
+    },
+    {
+      "id": "p-30a319",
+      "order": 26,
+      "stratum": "a1",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "narrow-bedroom/bed-south",
+      "generation": "Aprime",
+      "profile": null,
+      "left": {
+        "role": "selector-A",
+        "candidateId": "c:f9dfa1d5",
+        "gatePassing": true,
+        "compositionExcess": 10.339057,
+        "compositionIssues": 3
+      },
+      "right": {
+        "role": "v2",
+        "candidateId": "c:968ae167",
+        "gatePassing": true,
+        "compositionExcess": 10.576465,
+        "compositionIssues": 3
+      },
+      "meta": {
+        "outcome": "reordered",
+        "reason": "v2_prefers_other",
+        "nearDuplicate": true,
+        "frozenRow": "s44-final-Aprime ab.rows[narrow-bedroom/bed-south]"
+      }
+    },
+    {
+      "id": "p-22694e",
+      "order": 27,
+      "stratum": "b",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "compact-studio/default",
+      "generation": "A",
+      "profile": null,
+      "left": {
+        "role": "current-layout",
+        "candidateId": "c:1f10a85f",
+        "gatePassing": true,
+        "compositionExcess": 1.035676,
+        "compositionIssues": 1
+      },
+      "right": {
+        "role": "presented-alternative",
+        "candidateId": "c:ffe45db4",
+        "gatePassing": true,
+        "compositionExcess": 0.964868,
+        "compositionIssues": 1
+      },
+      "meta": {
+        "oracleVsBase": "better",
+        "nearDuplicate": true,
+        "fixture": "compact-studio/default#free"
+      }
+    },
+    {
+      "id": "p-cff018",
+      "order": 28,
+      "stratum": "g",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "compact-studio/default",
+      "generation": "A",
+      "profile": null,
+      "left": {
+        "role": "pool-baseline",
+        "candidateId": "c:1f10a85f",
+        "gatePassing": true,
+        "compositionExcess": 1.035676,
+        "compositionIssues": 1
+      },
+      "right": {
+        "role": "disputed-candidate",
+        "candidateId": "c:ed63968a",
+        "gatePassing": true,
+        "compositionExcess": 0.964868,
+        "compositionIssues": 1
+      },
+      "meta": {
+        "case": "compact-studio/default#free|c:ed63968a",
+        "adjudicationLabel": "engine-correct",
+        "engineCirculation": "pass",
+        "oracleCirculation": false,
+        "nearDuplicate": true
+      }
+    },
+    {
+      "id": "p-c52585",
+      "order": 29,
+      "stratum": "b",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "trapezoid-bedroom/default",
+      "generation": "A",
+      "profile": null,
+      "left": {
+        "role": "current-layout",
+        "candidateId": "c:0970cb16",
+        "gatePassing": true,
+        "compositionExcess": 0,
+        "compositionIssues": 0
+      },
+      "right": {
+        "role": "presented-alternative",
+        "candidateId": "c:2ea46e6c",
+        "gatePassing": true,
+        "compositionExcess": 0,
+        "compositionIssues": 0
+      },
+      "meta": {
+        "oracleVsBase": "tie",
+        "nearDuplicate": false,
+        "fixture": "trapezoid-bedroom/default#free"
+      }
+    },
+    {
+      "id": "p-b9667a",
+      "order": 30,
+      "stratum": "d",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "t-shaped-living/tv-north",
+      "generation": "Aprime",
+      "profile": "conflict-explicit-conversation-inferred-tv",
+      "left": {
+        "role": "profile-pick",
+        "candidateId": "c:0437ee35",
+        "gatePassing": true,
+        "compositionExcess": 0.066667,
+        "compositionIssues": 1
+      },
+      "right": {
+        "role": "other-tie-band-member",
+        "candidateId": "c:3996c6a0",
+        "gatePassing": true,
+        "compositionExcess": 0,
+        "compositionIssues": 0
+      },
+      "meta": {
+        "expected": "no-change"
+      }
+    },
+    {
+      "id": "p-129e23",
+      "order": 31,
+      "stratum": "g",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "chamfered-living/default",
+      "generation": "A",
+      "profile": null,
+      "left": {
+        "role": "disputed-candidate",
+        "candidateId": "c:d951cf44",
+        "gatePassing": true,
+        "compositionExcess": 0.180629,
+        "compositionIssues": 2
+      },
+      "right": {
+        "role": "pool-baseline",
+        "candidateId": "c:155fbb8f",
+        "gatePassing": true,
+        "compositionExcess": 0.113962,
+        "compositionIssues": 1
+      },
+      "meta": {
+        "case": "chamfered-living/default#scoped|c:d951cf44",
+        "adjudicationLabel": "oracle-correct",
+        "engineCirculation": "fail",
+        "oracleCirculation": true,
+        "nearDuplicate": false
+      }
+    },
+    {
+      "id": "p-eb15bb",
+      "order": 32,
+      "stratum": "a2",
+      "repeatOf": null,
+      "kind": "pair",
+      "room": "wide-shallow-media-wall/tv-west",
+      "generation": "Aprime",
+      "profile": null,
+      "left": {
+        "role": "selector-A",
+        "candidateId": "c:e34d53eb",
+        "gatePassing": true,
+        "compositionExcess": 8.581669,
+        "compositionIssues": 4
+      },
+      "right": {
+        "role": "tie-band-member",
+        "candidateId": "c:4882cdbf",
+        "gatePassing": true,
+        "compositionExcess": 8.570775,
+        "compositionIssues": 4
+      },
+      "meta": {
+        "reason": "v2_tie",
+        "bandSize": 12
+      }
+    }
+  ]
+}

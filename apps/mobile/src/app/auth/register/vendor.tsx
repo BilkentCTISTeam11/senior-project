@@ -65,7 +65,7 @@ export default function RegisterVendor() {
         {field('address', t('fields.address'))}
         {field('city', t('fields.city'))}
         {field('district', t('fields.district'), { optional: true })}
-        <PrivacyConsent checked={privacy} onChange={setPrivacy} />
+        <PrivacyConsent checked={privacy} onChange={setPrivacy} seller />
         {submitted && !privacy && <Text style={{ color: colors.danger }}>{t('account.consentRequired')}</Text>}
         {submitted && !vendorValid && <Text style={{ color: colors.danger }}>{t('account.checkFields')}</Text>}
         {!!error && <Text style={{ color: colors.danger }}>{error}</Text>}

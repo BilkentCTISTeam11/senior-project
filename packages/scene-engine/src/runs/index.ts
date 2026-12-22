@@ -23,6 +23,7 @@ export {
   tierRate,
   toMm,
   type ReferencePrice,
+  type ReferencePriceBand,
   type ReferencePriceDelta,
   type ReferencePriceLine,
 } from './referencePrice';

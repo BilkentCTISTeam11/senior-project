@@ -1,5 +1,6 @@
 import { SetMetadata } from '@nestjs/common';
 import { AdminRole } from '../generated/prisma/client';
+import { ADMIN_AREAS, type AdminArea } from './admin-areas';
 
 /**
  * A14 Admin rolleri: which part of the console each role works in. Roles are fixed in code (no "Rol ekle"): a
@@ -8,8 +9,7 @@ import { AdminRole } from '../generated/prisma/client';
  * - ANALYST: reads every area, changes nothing;
  * - the others: their areas, read and write. The audit log is readable by every role.
  */
-export const ADMIN_AREAS = ['vendors', 'catalog', 'moderation', 'content', 'users', 'settings', 'admins', 'audit'] as const;
-export type AdminArea = (typeof ADMIN_AREAS)[number];
+export { ADMIN_AREAS, type AdminArea } from './admin-areas';
 
 export const ROLE_AREAS: Record<AdminRole, readonly AdminArea[]> = {
   [AdminRole.SUPER_ADMIN]: ADMIN_AREAS,
@@ -32,9 +32,46 @@ export const AdminAreas = (...areas: AdminArea[]): MethodDecorator & ClassDecora
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-export function adminMay(role: AdminRole, areas: readonly AdminArea[] | undefined, method: string): boolean {
-  if (role === AdminRole.SUPER_ADMIN) return true;
+export const NOT_ON_PHONE_KEY = 'keyif:admin-not-on-phone';
+
+/**
+ * M1 (docs/architecture/mobile-admin-vendor-access.md O1): a route that is never served to an admin on the phone (`app`
+ * surface), whatever its areas say. Used where an allowed area would otherwise reach something MD1 keeps on the computer:
+ * the costs pages (`settings` or `catalog`) and the CSV exports.
+ */
+export const NotOnPhone = (): MethodDecorator & ClassDecorator => SetMetadata(NOT_ON_PHONE_KEY, true);
+
+/**
+ * Where the admin is working. `phoneAreas` is set only on the phone (`app` surface): the areas allowed there. On the phone
+ * the role keeps only those of its areas, the SUPER_ADMIN shortcut does not apply, and routes without an area (reserved to
+ * SUPER_ADMIN) are refused.
+ */
+export interface AdminContext {
+  phoneAreas?: readonly AdminArea[];
+}
+
+/** The areas the role covers in this context (what `GET /admin/me` reports, so the phone and the console hide the rest). */
+export function effectiveAreas(role: AdminRole, ctx: AdminContext = {}): readonly AdminArea[] {
+  const own = ROLE_AREAS[role];
+  if (!ctx.phoneAreas) return own;
+  const phone = ctx.phoneAreas;
+  return ADMIN_AREAS.filter((a) => own.includes(a) && phone.includes(a));
+}
+
+export function adminMay(role: AdminRole, areas: readonly AdminArea[] | undefined, method: string, ctx: AdminContext = {}): boolean {
+  const onPhone = ctx.phoneAreas !== undefined;
+  if (role === AdminRole.SUPER_ADMIN && !onPhone) return true;
   if (READ_ONLY_ROLES.includes(role) && !SAFE_METHODS.has(method.toUpperCase())) return false;
   if (!areas || areas.length === 0) return false;
-  return areas.some((a) => ROLE_AREAS[role].includes(a));
+  const covered = effectiveAreas(role, ctx);
+  return areas.some((a) => covered.includes(a));
+}
+
+/**
+ * Whether a role may change things in one of `areas` (for the catalog area: approve or reject a model). The write rule of
+ * `adminMay`, for the few GET routes that must be as closed as a write (OC-09 A2: a scan's shoot photos are shown only to
+ * admins who may decide on the model, although the route that serves them is a GET). No role at all is refused.
+ */
+export function adminMayWrite(role: AdminRole | undefined, areas: readonly AdminArea[]): boolean {
+  return role !== undefined && adminMay(role, areas, 'POST');
 }

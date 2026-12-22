@@ -31,6 +31,7 @@ const room: RoomDocument = {
 };
 
 const product = (overrides: Partial<EditorProduct>): EditorProduct => ({
+  displayOnly: false,
   id: 'tv',
   slug: 'tv',
   name: 'TV',

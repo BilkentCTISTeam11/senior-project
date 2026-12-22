@@ -8,9 +8,19 @@
  * card's table prices at the highest tier that table defines (never at 0). The card is an argument: deltas and totals
  * must always come from the same card. Joints, cutouts, appliances, installation and delivery are not priced.
  */
-import { tierRate, type ConfigFinishKind, type ConfigLineOptions, type RateCardV1, type SceneDocument } from '@keyif/scene-schema';
-import type { TemplateCatalog, TemplateCatalogEntry } from '../templateCatalog';
+import {
+  isKitchenModuleType,
+  tierRate,
+  type ConfigFinishKind,
+  type ConfigLineOptions,
+  type RateCardV1,
+  type SceneDocument,
+  type StorageRateCardV1,
+} from '@keyif/scene-schema';
+import { isStorageEntry, type TemplateCatalog, type TemplateCatalogEntry } from '../templateCatalog';
 import type { RunCostLine } from './runCost';
+import type { WallTreatmentPrice } from '../wallTreatments';
+import { storageModuleLine, storagePlinthKurus } from './storagePrice';
 
 export interface ReferencePriceLine {
   kind: 'module' | 'worktop' | 'plinth' | 'cornice';
@@ -23,6 +33,19 @@ export interface ReferencePriceLine {
   kurus: number;
   /** A module's components (`base`, `width`, `drawers`, `shelves`, `slot`, `front`, `handle`, `carcass`), each an integer. */
   parts?: Record<string, number>;
+  /**
+   * CV3-09j: set (to true) only on the lines of a storage module and of a storage run's plinth, priced with the storage card
+   * (`storage/…` components, see `storagePrice.ts`). Kitchen lines never carry it.
+   */
+  storage?: true;
+}
+
+/** A band of one rate card: the figures of a family of lines (integer kuruş). */
+export interface ReferencePriceBand {
+  low: number;
+  mid: number;
+  high: number;
+  cardVersion: string;
 }
 
 export interface ReferencePrice {
@@ -31,6 +54,16 @@ export interface ReferencePrice {
   mid: number;
   high: number;
   cardVersion: string;
+  /**
+   * CV3-09j: the storage lines' own band (its card's spread), only when the scene has storage lines. `low`, `mid` and `high`
+   * above are the sums over both families; the kitchen band is the difference. Absent for a kitchen-only scene.
+   */
+  storage?: ReferencePriceBand;
+  /**
+   * CV3-10 §4.1-§4.3: the wall treatments' own lines and band (panels, recesses, built-in LED), set by `summarizeCost` when the design has
+   * any. NOT part of `low`/`mid`/`high` above (those stay kitchen + storage); the web decides how to show it (10-3).
+   */
+  walls?: WallTreatmentPrice;
 }
 
 /** The change of the three figures between two prices of one card (integer kuruş; after − before). */
@@ -86,7 +119,12 @@ function handlePieces(options: Readonly<Record<string, string | number | boolean
   return Math.max(1, Math.round(widthMm / 600));
 }
 
-function moduleLines(scene: Pick<SceneDocument, 'items'>, templates: TemplateCatalog, card: RateCardV1): ReferencePriceLine[] {
+function moduleLines(
+  scene: Pick<SceneDocument, 'items'>,
+  templates: TemplateCatalog,
+  card: RateCardV1,
+  storageCard: StorageRateCardV1 | undefined,
+): ReferencePriceLine[] {
   const guests = new Map<string, number>();
   for (const item of scene.items) if (item.slot) guests.set(item.slot.hostItemId, (guests.get(item.slot.hostItemId) ?? 0) + 1);
   const lines: ReferencePriceLine[] = [];
@@ -94,7 +132,15 @@ function moduleLines(scene: Pick<SceneDocument, 'items'>, templates: TemplateCat
     const config = item.config;
     const entry = templates.get(item.productId);
     if (!config || !entry) continue;
+    // CV3-09a (review R1): the kitchen card is keyed by kitchen types; CV3-09j: a storage module is priced from the storage card
+    // (and not at all without one: the kitchen card never prices a storage type).
+    if (!isKitchenModuleType(entry.moduleType)) {
+      const line = storageCard ? storageModuleLine(item, entry, storageCard) : null;
+      if (line) lines.push(line);
+      continue;
+    }
     const rate = card.modules[entry.moduleType];
+    if (!rate) continue;
     const revision = entry.revisions.get(config.templateRev);
     const kinds = revision?.finishKinds ?? MODULE_KINDS;
     const options: Record<string, string | number | boolean> = {};
@@ -136,11 +182,21 @@ function moduleLines(scene: Pick<SceneDocument, 'items'>, templates: TemplateCat
   return lines;
 }
 
-function runPriceLines(runLines: readonly RunCostLine[], templates: TemplateCatalog, card: RateCardV1): ReferencePriceLine[] {
+function runPriceLines(runLines: readonly RunCostLine[], templates: TemplateCatalog, card: RateCardV1, storageCard: StorageRateCardV1 | undefined): ReferencePriceLine[] {
   const optionsOfLine = new Map<string, ConfigLineOptions>();
-  for (const entry of templates.values()) if (!optionsOfLine.has(entry.lineId)) optionsOfLine.set(entry.lineId, entry.lineOptions);
+  const storageLines = new Set<string>();
+  for (const entry of templates.values()) {
+    if (!optionsOfLine.has(entry.lineId)) optionsOfLine.set(entry.lineId, entry.lineOptions);
+    if (isStorageEntry(entry)) storageLines.add(entry.lineId);
+  }
   const lines: ReferencePriceLine[] = [];
   for (const run of runLines) {
+    // CV3-09j: a storage run has a plinth only (no worktop, no cornice), priced with the storage card; the kitchen card never prices it.
+    if (storageLines.has(run.lineId)) {
+      if (storageCard && run.plinth)
+        lines.push({ kind: 'plinth', runId: run.runId, storage: true, kurus: storagePlinthKurus(storageCard, toMm(run.plinth.lengthM + (run.plinth.returnsLengthM ?? 0))) });
+      continue;
+    }
     if (run.worktop) {
       const options = optionsOfLine.get(run.lineId);
       const tier = options && run.worktop.finish ? optionTier(options, 'worktop', run.worktop.finish) : undefined;
@@ -175,13 +231,27 @@ export function referencePrice(
   templates: TemplateCatalog,
   runLines: readonly RunCostLine[],
   card: RateCardV1,
+  /** CV3-09j: the storage card; without it storage modules and storage plinths are not priced (kitchen scenes are unaffected). */
+  storageCard?: StorageRateCardV1,
 ): ReferencePrice {
-  const lines = [...moduleLines(scene, templates, card), ...runPriceLines(runLines, templates, card)];
-  const mid = lines.reduce((sum, line) => sum + line.kurus, 0);
+  const lines = [...moduleLines(scene, templates, card, storageCard), ...runPriceLines(runLines, templates, card, storageCard)];
+  const kitchenMid = lines.filter((line) => !line.storage).reduce((sum, line) => sum + line.kurus, 0);
   // A NaN or infinite size must not reach the UI as "₺NaN".
-  if (!Number.isFinite(mid)) throw new RangeError('referencePrice: non-finite input (size or length)');
-  const spread = Math.round((mid * card.spreadBp) / 10_000);
-  return { lines, low: mid - spread, mid, high: mid + spread, cardVersion: card.cardVersion };
+  if (!Number.isFinite(kitchenMid)) throw new RangeError('referencePrice: non-finite input (size or length)');
+  const spread = Math.round((kitchenMid * card.spreadBp) / 10_000);
+  const storageLines = lines.filter((line) => line.storage);
+  if (!storageCard || storageLines.length === 0) return { lines, low: kitchenMid - spread, mid: kitchenMid, high: kitchenMid + spread, cardVersion: card.cardVersion };
+  const storageMid = storageLines.reduce((sum, line) => sum + line.kurus, 0);
+  if (!Number.isFinite(storageMid)) throw new RangeError('referencePrice: non-finite input (size or length)');
+  const storageSpread = Math.round((storageMid * storageCard.spreadBp) / 10_000);
+  return {
+    lines,
+    low: kitchenMid - spread + storageMid - storageSpread,
+    mid: kitchenMid + storageMid,
+    high: kitchenMid + spread + storageMid + storageSpread,
+    cardVersion: card.cardVersion,
+    storage: { low: storageMid - storageSpread, mid: storageMid, high: storageMid + storageSpread, cardVersion: storageCard.cardVersion },
+  };
 }
 
 /**
@@ -196,8 +266,9 @@ export function priceDelta(
   card: RateCardV1,
   /** The run lines after the change, when it moves them (a worktop finish); default: the same as before. */
   runLinesAfter: readonly RunCostLine[] = runLines,
+  storageCard?: StorageRateCardV1,
 ): ReferencePriceDelta {
-  const a = referencePrice(before, templates, runLines, card);
-  const b = referencePrice(after, templates, runLinesAfter, card);
+  const a = referencePrice(before, templates, runLines, card, storageCard);
+  const b = referencePrice(after, templates, runLinesAfter, card, storageCard);
   return { low: b.low - a.low, mid: b.mid - a.mid, high: b.high - a.high, cardVersion: card.cardVersion };
 }

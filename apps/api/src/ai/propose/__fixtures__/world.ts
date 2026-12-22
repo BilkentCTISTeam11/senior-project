@@ -18,7 +18,7 @@ import { AiError, AiInvalidOutputError, AiRefusalError, AiTruncatedError } from 
 export const uuid = (n: number): string => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
 
 export function livingRoom(): RoomDocument {
-  const file = resolve(__dirname, '../../../../../../seed/rooms/living-room.json');
+  const file = resolve(__dirname, '../../../../assets/rooms/living-room.json');
   return RoomDocumentSchema.parse(JSON.parse(readFileSync(file, 'utf8')));
 }
 
