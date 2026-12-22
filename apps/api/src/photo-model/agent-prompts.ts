@@ -645,7 +645,7 @@ const MATERIAL_NAMES_SC4H = `- Name each material by what it is, in English or T
 
 /** OC-39 (`sc-5g`): the build tool's words on edits. */
 const BUILD_EDITS_SC5G = ' Give the whole program in code once; after that, change it with edits instead of code: each find is text that stands exactly once in '
-  + 'the last program that was built (in a correction, first in the current program), and replace takes its place. Leave code out then.';
+  + 'the last program you sent, a refused or failed one too (in a correction, first in the current program), and replace takes its place. Leave code out then.';
 
 /** OC-33 (`sc-5g`): what the system prompt says of the run control. Hoisted by the function that reads it; pinned in `AT_SC5G`. */
 const SC5G_PROMPT = {

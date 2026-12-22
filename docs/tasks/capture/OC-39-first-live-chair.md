@@ -15,6 +15,10 @@ too dear. All rules below are general and in `sc-5g` / `f4`; earlier prompt vers
 | D5 | Each rebuild sent the whole program again (1.08 USD of builds), three did not pass (0.68), one answer was cut off (0.45). | `build` takes `edits` (find/replace on the last program, all or none). The prompt says thinking counts towards the length limit, and that repeated parts go in a loop. |
 | D6 | The version list stands under the model; choosing one changed the model above, out of sight. "Gösteriliyor" read as "loading". | The page scrolls to the version; the label is "Şu an bu sürüm açık". |
 
+Independent review (one blocker, four to fix), all applied: the agent's calls after an owed review may pass the budget by the same 0.25 USD, so the verdict is acted on and the
+round finishes itself; edits apply to the last program *sent*, read from the conversation, so also to one a gate refused, and never to a calculation; a correction also gives a kept
+hide the drawn grain, and a declared colour at any distance; small and fourth leathers get the grain too; choosing a version moves the keyboard focus with the page.
+
 ## Limits
 
 - The close-up photo itself is not used for the grain: it carries no scale (OC-35, C3). The pebble size is a common furniture leather's, not this chair's.

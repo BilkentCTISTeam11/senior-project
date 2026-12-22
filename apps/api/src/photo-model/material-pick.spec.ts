@@ -242,6 +242,17 @@ describe('OC-30 step 2: the pick', () => {
     const old = { ...picks[0]!, slug: brown.slug, revision: brown.revision, reference: { origin: 'NO_REGION' as const, linear: [...brown.params.defaultLinear] as [number, number, number], photoContrast: null } };
     const mended = await pickMaterials({ glb, rows, regions: [], kept: [old], boards: true });
     mended.picks[0]!.reference.linear.forEach((value, c) => expect(value).toBeCloseTo(lin(yellow[c]!), 2));
+    // Its mottles go too, and a declared colour near the hide's own (a dark brown, a grey) is taken as a new pick takes it.
+    const { pattern: _pattern, ...bare } = old;
+    for (const rgb of [yellow, [60, 40, 30], [70, 70, 75]] as [number, number, number][]) {
+      const again = await pickMaterials({ glb: await glbOf([{ name: 'yellow faux leather satin', rgb }]), rows, regions: [], kept: [{ ...bare, patternOff: 'NO_BOX' as const }], boards: true });
+      expect(again.picks[0]!.pattern).toEqual({ v: 1, kind: 'leather', even: true });
+      expect(again.picks[0]!.patternOff).toBeUndefined();
+      again.picks[0]!.reference.linear.forEach((value, c) => expect(value).toBeCloseTo(lin(rgb[c]!), 2));
+    }
+    // One a photo showed mottled keeps its hide.
+    const mottled = await pickMaterials({ glb, rows, regions: [], kept: [{ ...bare, features: { ...bare.features, contrast: 0.3 }, patternOff: 'NO_WINDOW' as const }], boards: true });
+    expect(mottled.picks[0]).toMatchObject({ patternOff: 'NO_WINDOW' });
   });
   it('an answer beats the name; a base\'s pick is kept as it was; a chosen colour is never refused for its distance', async () => {
     const glb = await glbOf([{ name: 'body', rgb: [240, 240, 240] }, oak]);

@@ -334,7 +334,7 @@ export function VendorPhotoModelPage() {
 
       {/* The version on screen of a live run, with the compare view, corrections and answers. */}
       {run?.canCancel && shown && (
-        <div ref={versionRef} className="scroll-mt-20">
+        <div ref={versionRef} tabIndex={-1} className="scroll-mt-20 outline-none">
           <PhotoModelWorkbench
             productId={product.data.id}
             run={run}
@@ -365,7 +365,7 @@ export function VendorPhotoModelPage() {
         />
       )}
       {/* An ended run's files are deleted: its outcome is shown above, and its records stay in the history below. */}
-      {run && <PhotoModelHistory run={run} shownVersionId={shown?.id ?? null} onShow={(versionId) => { show(versionId); setTimeout(() => versionRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 0); }} canResend={state.limits?.canCorrect === true && !run.inReview} onResend={resend} />}
+      {run && <PhotoModelHistory run={run} shownVersionId={shown?.id ?? null} onShow={(versionId) => { show(versionId); setTimeout(() => { versionRef.current?.focus({ preventScroll: true }); versionRef.current?.scrollIntoView?.({ block: 'start' }); }, 0); }} canResend={state.limits?.canCorrect === true && !run.inReview} onResend={resend} />}
     </section>
   );
 }

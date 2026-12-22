@@ -121,7 +121,7 @@ export const REVIEW_LOOK_AHEAD_TOKENS = 40_000;
  * rebuild a verdict asks for: a verdict that comes with nothing left to act on it is not worth its price (architect review). `calls`: the calls the round can give it. `spent` null: the ledger could
  * not be read; as the other budget rules, that alone stops nothing.
  * OC-39 `owed`: a first round's only review, which the first live round went without (2.38 of 3.00 USD were spent): the finish alone is
- * kept back, and the round may pass its budget by `REVIEW_OWED_OVER_MICRO_USD`.
+ * kept back, and the round may pass its budget by `REVIEW_OWED_OVER_MICRO_USD`, the agent's calls after the verdict too.
  */
 export function reviewTurns(input: { calls: number; budgetMicroUsd: bigint; spentMicroUsd: bigint | null; reserveMicroUsd: bigint; owed?: boolean }): 0 | 1 | 2 {
   if (input.calls < 1) return 0;

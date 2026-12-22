@@ -3246,6 +3246,21 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
           expect(sources).toContain(`${whole}\n`);
         });
 
+        it('OC-39: edits after a first program a gate refused apply to that program', async () => {
+          const whole = (BUILD() as Block).input.code as string, language = (BUILD() as Block).input.language;
+          const t = setup([look(), [BUILD()], [toolUse('measure', TABLE)], [toolUse('build', { language, edits: [{ find: whole, replace: `${whole}\n` }] })], [toolUse('check')], zoomer(), zoomer(), [finish()]], SC5G());
+          await play(t);
+          expect(t.store).toMatchObject({ status: 'READY' });
+          expect(t.store.versions[0]!.input.buildReport).toMatchObject({ forced: null });
+        });
+
+        it.each([900_000n, 1_000_000n, 1_060_000n, 1_180_000n])('OC-39: an owed review leaves the agent its own finish (%s micro-USD spent, 0.13 a call)', async (spent) => {
+          const t = setup([...first(), duringConverse(() => { t.store.roundSpentMicroUsd = spent; t.store.costPerCallMicroUsd = 131_000n; }, [toolUse('check')]), zoomer(), zoomer(), [finish()], [finish()]], SC5G());
+          await play(t);
+          expect(t.store).toMatchObject({ status: 'READY' });
+          expect(t.store.versions[0]!.input.buildReport).toMatchObject({ forced: null });
+        });
+
         it('OC-39: a passing build no reviewer has seen is asked to be checked at 45 % of the budget, once, before the "nearly used" line', async () => {
           const t = setup([look(), [toolUse('measure', TABLE)], duringConverse(() => { t.store.roundSpentMicroUsd = 1_150_000n; }, [BUILD()]), [toolUse('check')], zoomer(), zoomer(), [finish()]], SC5G());
           await play(t);

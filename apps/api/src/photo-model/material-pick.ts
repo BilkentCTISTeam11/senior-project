@@ -553,8 +553,10 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
     const calm = input.boards === true && (family?.class === 'leather' || (family?.class === 'fabric' && (row?.contrast ?? 0) >= PICK_LOUD_CLOTH)) && tintContrast !== null ? { calm: true as const } : {};
     const area = round(shares.get(name) ?? 0);
     const kind: PatternKind | null = family?.class === 'leather' ? 'leather' : family?.class !== 'fabric' ? null : family.family === 'velvet' ? 'pile' : 'woven';
-    const pattern = input.boards !== true || !kind || row?.tintMode !== 'GAIN' || area < PICK_MIN_AREA ? {} : !patterned.has(name) ? { patternOff: 'LIMIT' as const }
-      : await patternOfMaterial(used, kind, input, (photo) => boardOf(photo, name).on, row.slug === LEATHER_PEARL || contrast === null || contrast < PICK_EVEN_LEATHER);
+    // OC-39: the drawn grain needs no photo, so neither the limit nor a small area (a stripe, a piping) keeps a hide's mottles.
+    const even = kind === 'leather' && unmottled(row?.slug, contrast);
+    const pattern = input.boards !== true || !kind || row?.tintMode !== 'GAIN' ? {} : area < PICK_MIN_AREA ? (even ? { pattern: EVEN_GRAIN } : {}) : !patterned.has(name) ? (even ? { pattern: EVEN_GRAIN } : { patternOff: 'LIMIT' as const })
+      : await patternOfMaterial(used, kind, input, (photo) => boardOf(photo, name).on, even);
     picks.push({
       material: name, family: family?.family ?? null, class: family?.class ?? null, named, finishes, slug: variant.slug, revision: row?.revision ?? null, reason: variant.reason,
       reference: { ...(free ? { origin: 'revised' as const, linear: declared, photoContrast: tintContrast } : referenceOfPick(colours, combined, declared, row, family?.class ?? 'other', tintContrast, family?.family ?? null, finishes.includes('dark'))), ...calm, ...view, ...(pile ? { pile: pile.light } : {}) }, declared: now, ...(answer ? { answer } : {}), ...settled, regions: reads.map((read) => read.report),
@@ -594,7 +596,7 @@ async function patternOfMaterial(used: readonly Read[], kind: PatternKind, input
   }
   if (best) return { pattern: best.at };
   // OC-39: whatever kept a photo from showing it, an even leather's own row has creases a product's has not: the drawn grain.
-  return kind === 'leather' && even ? { pattern: { v: 1, kind: 'leather', even: true } } : { patternOff: off };
+  return kind === 'leather' && even ? { pattern: EVEN_GRAIN } : { patternOff: off };
 }
 
 /**
@@ -684,9 +686,21 @@ function grainOfMaterial(used: readonly Read[], parts: readonly WoodPart[], name
  * under it, and a material whose look goes by its colour or gloss (stone, leather, lacquer, metal, glass) is picked again.
  */
 function repainted(kept: MaterialPick, now: MaterialPick['declared'], chosen: boolean, rows: readonly LibraryMaterialRow[], own: boolean, pinned: boolean): MaterialPick {
+  const next = recolouredPick(kept, now, chosen, rows, own, pinned);
+  // OC-39: and one whose hide no photo showed mottled gets the drawn grain it would get now.
+  if (!own || next.class !== 'leather' || next.pattern || !unmottled(next.slug, next.features.contrast) || rows.find((row) => row.slug === next.slug)?.tintMode !== 'GAIN') return next;
+  const { patternOff: _off, ...rest } = next;
+  return { ...rest, pattern: EVEN_GRAIN };
+}
+
+const EVEN_GRAIN: PickPattern = { v: 1, kind: 'leather', even: true };
+/** OC-39: a leather no photo shows mottled. */
+const unmottled = (slug: string | null | undefined, contrast: number | null): boolean => slug === LEATHER_PEARL || contrast === null || contrast < PICK_EVEN_LEATHER;
+
+function recolouredPick(kept: MaterialPick, now: MaterialPick['declared'], chosen: boolean, rows: readonly LibraryMaterialRow[], own: boolean, pinned: boolean): MaterialPick {
   // OC-39: a pick made before the declared colour stood in for a missing region is mended by any later round.
   const recoloured = chosen || deltaE2000(linearToLabExact(kept.declared.linear), linearToLabExact(now.linear)) > REPAINT_DELTA_E
-    || (kept.reference.origin === 'NO_REGION' && farFrom(now.linear, kept.reference.linear));
+    || (kept.reference.origin === 'NO_REGION' && (DYED_CLASSES.has(kept.class ?? 'other') || farFrom(now.linear, kept.reference.linear)));
   const reglossed = Math.abs(kept.declared.roughness - now.roughness) > REPAINT_ROUGHNESS;
   // Its colours are drawn: a colour pinned since then needs the row that takes one.
   const stuck = own && pinned && kept.slug === BLACK_FINE;

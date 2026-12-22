@@ -454,7 +454,10 @@ export function patternNormal(tile: Plane, mm: number, kind: PatternKind, streng
 
 /** The maps of a pattern, made once for every slot that shares it (a pin's split copies). */
 const made = new WeakMap<FinishPattern, ReturnType<typeof mapsOf>>();
+/** The drawn grain is the same for every leather. */
+let grain: ReturnType<typeof mapsOf> | null = null;
 export function patternMaps(pattern: FinishPattern): ReturnType<typeof mapsOf> {
+  if ('even' in pattern.pick) return (grain ??= mapsOf(pattern).catch((error: unknown) => { grain = null; throw error; }));
   const known = made.get(pattern) ?? mapsOf(pattern);
   made.set(pattern, known);
   return known;

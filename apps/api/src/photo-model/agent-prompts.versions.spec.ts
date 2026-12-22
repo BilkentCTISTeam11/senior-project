@@ -744,7 +744,7 @@ describe('OC-30 step 6: the sc-5f texts', () => {
 });
 
 /** OC-33: sc-5g's zoom tool, its system prompt, its lines and its reviewer's turns; every other tool is sc-5f's. */
-const AT_SC5G = { tools: '4067010561f6d3f32febad38c23ebec4fc93c3aa286fcf3d806d38190ecbaf98', system: '566ec8fe90adaea0714d3d6acb584676698cb6a5174f6f81fec3675a79809ab1', text: '4c78fdd0e7bf74db0e1be3fac40b68700c3a5a6b8c570e94ec99ab412b0c0772', reviewer: '6f372496d8042b7aa12c35cc2e6c1c9d7f31a26daddc918a16e6a58d9a51bbeb' };
+const AT_SC5G = { tools: '0f5d5db73c253deb7a49c7d6c2bd6d695c944a5dc74aaf7005303d1e059f953e', system: '566ec8fe90adaea0714d3d6acb584676698cb6a5174f6f81fec3675a79809ab1', text: '4c78fdd0e7bf74db0e1be3fac40b68700c3a5a6b8c570e94ec99ab412b0c0772', reviewer: '6f372496d8042b7aa12c35cc2e6c1c9d7f31a26daddc918a16e6a58d9a51bbeb' };
 
 describe('OC-33: the sc-5g texts', () => {
   const tools = (control: boolean) => [0, 1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, true, true, true, false, true, true, true, true, true, control)));
