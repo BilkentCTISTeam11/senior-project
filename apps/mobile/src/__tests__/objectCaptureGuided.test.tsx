@@ -7,7 +7,7 @@ import { Redirect, router } from 'expo-router';
 import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import i18n from '../i18n';
-import { readCaptureAiCalls, readCaptureViews } from '../objectCapture/captureViews';
+import { readCaptureAiCalls, readCaptureViews, saveCaptureViews } from '../objectCapture/captureViews';
 import { type AiRole } from '../objectCapture/captureAi';
 import { parseProductCaptureDraft, PRODUCT_CAPTURE_TEMPLATES } from '../objectCapture/depthCapture';
 import { draftRunning, guidedFormOf, GuidedCaptureScreen, PROVISIONAL_TEMPLATE_ID } from '../objectCapture/GuidedCaptureScreen';
@@ -361,7 +361,7 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
     expect((await readCaptureViews('vendor-user-1', id)).size).toBe(0);
   });
 
-  it('OC-40: an AI answer after the run ended keeps nothing: the cancelled capture\'s views stay away', async () => {
+  it('OC-40: an AI answer after a paused run writes nothing: what a later session kept stands', async () => {
     const { screen, native, requests, shoot, finish } = await live({ kind: 'recognise', answer: RECOGNISED.answer, usd: 0.0003, ms: 1200 });
     const id = '9f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e60';
     let release: () => void = () => undefined;
@@ -370,12 +370,14 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
     await shoot({ ...POSES.front, captureId: id } as CaptureSignals);
     await shoot({ ...POSES.threeQuarter, captureId: id } as CaptureSignals);
     await waitFor(async () => expect([...await readCaptureViews('vendor-user-1', id)]).toHaveLength(2));
-    finish({ status: 'cancelled' });
+    finish({ status: 'paused', captureId: id, frameCount: 2, endReason: 'paused' });
     await waitFor(() => expect(screen.getByTestId('guided-result')).toBeTruthy());
+    await saveCaptureViews('vendor-user-1', id, new Map([[0, 'BACK']]), 3);
     release();
     await waitFor(() => expect(requests.requests).toHaveLength(1));
     await flush();
-    expect((await readCaptureViews('vendor-user-1', id)).size).toBe(0);
+    await flush();
+    expect([[...await readCaptureViews('vendor-user-1', id)], await readCaptureAiCalls('vendor-user-1', id)]).toEqual([[[0, 'BACK']], 3]);
   });
 
   it('OC-14 template optional: no template found: the capture goes on (setNoTemplate), then the sheet, no measuring card, no request', async () => {
