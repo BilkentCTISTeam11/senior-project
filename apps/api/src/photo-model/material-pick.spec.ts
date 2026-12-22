@@ -666,4 +666,54 @@ describe('OC-34: the rows that wait for a review, and the board around a box', (
     expect((await hide(0.8, { kept: await hide(0.5, { rows }) }))[0]!.slug).toBe('leather.smooth.brown');
     expect((await at(0.12, { pins: [{ material: 'black_marble', parts: ['another'] }] }))[0]!.slug).toBe('stone.marble.black-veined');
   });
+
+  describe('OC-35: the pattern of the product\'s own photo', () => {
+    /** Ribs of a cloth, 1080 x 1440. */
+    const ribbed = async (rgb: readonly number[], depth = 0.12): Promise<Buffer> => {
+      const w = 1080, h = 1440, data = Buffer.alloc(w * h * 3), rib = Array.from({ length: w }, (_v, x) => 1 + depth * Math.sin(x * 2.2));
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) data[(y * w + x) * 3 + c] = Math.min(255, Math.round(rgb[c]! * rib[x]!));
+      return sharp(data, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer();
+    };
+    const sofa = async (over: Partial<MaterialPickInput> = {}) => (await pickMaterials({ glb: await glbOf([{ name: 'woven fabric', rgb: [160, 140, 120] }]), rows, boards: true, mmPerPx: { 2: 0.9 }, regions: [region('woven fabric', await ribbed([160, 140, 120]), 2)], ...over })).picks[0]!;
+    it('says where it is, or why not, and an older version says nothing', async () => {
+      const seen = await sofa();
+      expect(seen.patternOff ?? seen.regions[0]!.code).toBe('ACCEPTED');
+      expect(seen.pattern).toMatchObject({ v: 1, kind: 'woven', photo: 2, mm: 0.9 });
+      expect((await sofa({ mmPerPx: {} })).patternOff).toBe('NO_SCALE');
+      expect((await sofa({ uneven: [2] })).patternOff).toBe('NO_SCALE');
+      expect((await sofa({ regions: [] })).patternOff).toBe('NO_BOX');
+      const old = await sofa({ boards: false });
+      expect([old.pattern, old.patternOff]).toEqual([undefined, undefined]);
+    });
+    it('storage and a revision keep it, under a new colour too', async () => {
+      const first = await sofa(), stored = materialPicksOf(JSON.parse(JSON.stringify([first])));
+      expect(stored[0]!.pattern).toEqual(first.pattern);
+      expect((await sofa({ kept: stored, regions: [] })).pattern).toEqual(first.pattern);
+      const blue = await sofa({ kept: stored, regions: [], glb: await glbOf([{ name: 'woven fabric', rgb: [60, 80, 140] }]) });
+      expect([blue.reference.origin, blue.pattern]).toEqual(['revised', first.pattern]);
+      expect(materialPicksOf([{ ...stored[0]!, pattern: { ...first.pattern, x1: 9 } }])[0]).not.toHaveProperty('pattern');
+    });
+    it('an even leather that shows no grain gets the drawn one, a mottled one keeps its row', async () => {
+      const leather = async (depth: number, mm: number) => (await pickMaterials({ glb: await glbOf([{ name: 'leather', rgb: [150, 120, 95] }]), rows: pool, boards: true, mmPerPx: { 0: mm }, regions: [region('leather', await photoOf([150, 120, 95], depth))] })).picks[0]!;
+      expect((await leather(0.005, 0.9)).pattern).toEqual({ v: 1, kind: 'leather', even: true });
+      expect((await leather(0.005, 3)).patternOff).toBe('COARSE');
+    });
+    it('P8: a coloured leather whose boxes disagree lies towards the lightest, a grey one does not', async () => {
+      const at = async (tones: [number, number, number][]) => linearToLabExact((await pickMaterials({ glb: await glbOf([{ name: 'leather', rgb: tones[0]! }]), rows: pool, boards: true, regions: await Promise.all(tones.map(async (rgb, i) => region('leather', await photoOf(rgb, 0), i))) })).picks[0]!.reference.linear)[0];
+      expect(await at([[146, 126, 106], [178, 154, 124], [120, 103, 82]])).toBeGreaterThan(l([146, 126, 106]) + 3);
+      expect(await at([[84, 84, 84], [88, 88, 88], [132, 132, 132]])).toBeCloseTo(l([88, 88, 88]), 0);
+    });
+    it('P7: a velvet\'s tone is the middle of its boxes\' dark strokes, its sheen at most 25 L* over it', async () => {
+      const strokes = async (dark: number, light: number): Promise<Buffer> => {
+        const w = 1080, h = 1440, data = Buffer.alloc(w * h * 3);
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = dark + (light - dark) * Math.abs(((x / 40) % 2) - 1); data.set([v, v * 0.66, v * 0.62], (y * w + x) * 3); }
+        return sharp(data, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer();
+      };
+      const { reference } = (await pickMaterials({ glb: await glbOf([{ name: 'velvet', rgb: [120, 82, 82] }]), rows, boards: true, regions: [region('velvet', await strokes(70, 190), 0), region('velvet', await strokes(100, 190), 1)] })).picks[0]!;
+      const dark = linearToLabExact(reference.linear)[0], light = linearToLabExact(reference.pile!)[0];
+      expect(dark).toBeGreaterThan(l([72, 48, 45]));
+      expect(dark).toBeLessThan(l([120, 79, 74]));
+      expect(light - dark).toBeLessThanOrEqual(25.01);
+    });
+  });
 });

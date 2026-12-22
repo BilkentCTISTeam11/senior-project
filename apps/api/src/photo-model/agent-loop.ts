@@ -55,7 +55,7 @@ import {
 } from './agent-checks';
 import {
   agentReviewCopy, coverageGap, coverageNeeds, dropOverallSizeDifferences, sameFloorParts, emptyGates, evidenceUnseen, evidenceZoomGaps, formaErrorClass, gateRefuses, gateStateOf, measureDeltas, parseMeasureInput, patternedWithoutSwatch, plainOf, responsesOf,
-  closeUpPhotos, photoScales, printSwatchFault, reviewCount, reviewerAnswerGaps, seedTableText, smallSwatchRegions, stabilityCheck, swatchMinimums, symmetricOf, tableSymmetricParts, tableText, withCodeDifferences, withZooms, zoomLabelOf, type AgentGateName,
+  closeUpPhotos, photoScales, unevenScales, printSwatchFault, reviewCount, reviewerAnswerGaps, seedTableText, smallSwatchRegions, stabilityCheck, swatchMinimums, symmetricOf, tableSymmetricParts, tableText, withCodeDifferences, withZooms, zoomLabelOf, type AgentGateName,
   type FormaErrorClass, type GateState, type MeasureTable, sameLoosely,
 } from './agent-gates';
 import { saidColours } from './colour-words';
@@ -3741,7 +3741,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const off = held.off ? { off: held.off } : {};
     try {
       const input: MaterialPickInput = {
-        glb, rows: await library.pool(work.library), answers, pins: pins.map((pin) => ({ material: pin.material, parts: [...pin.parts] })), chosen: [...new Set([...metals, ...revised])], ...(controlled(run) ? { boards: true, ...(run.materialHint ? { said: saidColours(run.materialHint) } : {}), ...(work.gates?.table ? { mmPerPx: photoScales(work.gates.table) } : {}) } : {}),
+        glb, rows: await library.pool(work.library), answers, pins: pins.map((pin) => ({ material: pin.material, parts: [...pin.parts] })), chosen: [...new Set([...metals, ...revised])], ...(controlled(run) ? { boards: true, ...(run.materialHint ? { said: saidColours(run.materialHint) } : {}), ...(work.gates?.table ? { mmPerPx: photoScales(work.gates.table), uneven: unevenScales(work.gates.table) } : {}) } : {}),
         kept: base.filter((pick) => !(work.revision?.held ?? []).includes(pick.material)),
         regions: said.regions.map((region) => ({
           material: region.material, photo: frames[region.photo] ?? null, index: region.photo, region: { x0: region.x0, y0: region.y0, x1: region.x1, y1: region.y1 },
@@ -3777,6 +3777,21 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       // The library could not be read: a revision still keeps its base's materials.
       picks = picked.picks ?? work.revision?.picks ?? [];
     }
+    // OC-35: a pattern is made again from its photo.
+    let photos: Buffer[] = [];
+    if (picks.some((pick) => pick.slug && pick.pattern && !('even' in pick.pattern))) {
+      if (this.host.stopped()) return { outcome: await this.host.shutdown(run) };
+      const ended = await this.host.setStillHolds(run, claim);
+      if (ended) return { outcome: ended };
+      const read = await this.framesOf(run, claim);
+      if (!Array.isArray(read)) return { outcome: read };
+      photos = read;
+    }
+    const patternFor = (pick: MaterialPick): Pick<AgentFinishLibraryInput, 'pattern'> => {
+      if (!pick.pattern) return {};
+      const photo = 'even' in pick.pattern ? undefined : photos[pick.pattern.photo];
+      return { pattern: { pick: pick.pattern, ...(photo ? { photo } : {}) } };
+    };
     const entries: AgentFinishLibraryInput[] = [];
     const unreadable: string[] = [];
     for (const pick of picks) {
@@ -3785,7 +3800,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       for (let tries = 0; tries < 2 && !found; tries++) {
         try { found = await this.host.library!.material(pick.slug, pick.revision); } catch { found = null; }
       }
-      if (found) entries.push({ material: pick.material, ...found, reference: { ...pick.reference }, ...(pick.grain ? { grain: directionOf(pick.grain) } : {}) });
+      if (found) entries.push({ material: pick.material, ...found, reference: { ...pick.reference }, ...(pick.grain ? { grain: directionOf(pick.grain) } : {}), ...patternFor(pick) });
       else unreadable.push(pick.material);
     }
     if (unreadable.length > 0) this.host.log.warn(`Photo model: run ${run.id}: ${unreadable.length} library material(s) could not be read; they keep the build's own look.`);

@@ -262,3 +262,26 @@ describe('OC-30 step 1: finish f4 (the library)', () => {
     expect([...at(a.drawer_a!)].some((uv) => at(a.drawer_b!).has(uv))).toBe(false);
   });
 });
+
+describe('OC-35: a slot with the pattern of the product\'s photo', () => {
+  const pick = { v: 1 as const, kind: 'woven' as const, photo: 0, x0: 0, y0: 0, x1: 256, y1: 256, mm: 0.8, strength: 0.1 };
+  const fabric = { slug: 'fabric.test', class: 'fabric' as const, grainAngleDeg: null, params: { ...row().params, contrastMatch: false, grainRule: null, normalScale: 1.5, extensions: {} } };
+  const run = async (pattern?: AgentFinishLibraryInput['pattern']) => {
+    const glb = await boxGlb([{ name: 'seat', material: 'cloth' }]);
+    const out = await finishAgentGlb({ glb, swatches: [], maxBytes: 6 << 20, finish: 'f4', library: [{ ...entry('cloth', fabric), reference: { origin: 'measured', linear: [0.3, 0.25, 0.2], photoContrast: 0.1 }, ...(pattern ? { pattern } : {}) }] });
+    return { ...out, material: (await io().readBinary(out.glb)).getRoot().listMaterials()[0]!, report: out.report.library!.materials[0]! };
+  };
+  it('has the photo\'s maps at the photo\'s scale, the row\'s factors and the target\'s mean colour', async () => {
+    const photo = await jpeg((x, y) => { const v = 130 + 25 * Math.sin((x >> 1) * 12.9898) + 8 * Math.sin(y * 78.2); return [v, v, v]; }, 256);
+    const { material, report, glb } = await run({ pick, photo });
+    expect(report).toMatchObject({ pattern: pick, repeatMm: [819.2, 819.2], edges: { colour: 1024, maps: 1024 } });
+    expect([material.getMetallicRoughnessTexture(), material.getNormalScale(), material.getRoughnessFactor()]).toEqual([null, 1, 0.5]);
+    const { channels } = await sharp(Buffer.from(material.getBaseColorTexture()!.getImage()!)).stats();
+    expect(channels[0]!.mean).toBeGreaterThan(channels[2]!.mean + 10);
+    expect(sha((await run({ pick, photo })).glb)).toBe(sha(glb));
+  });
+  it('keeps the row\'s own maps, byte for byte, when the photo is missing or the box is not on it', async () => {
+    const plain = await run(), photo = await jpeg(() => [120, 120, 120], 64);
+    for (const pattern of [{ pick }, { pick, photo }]) { const out = await run(pattern); expect(out.report.patternOff).toBe('FAILED'); expect(sha(out.glb)).toBe(sha(plain.glb)); }
+  });
+});

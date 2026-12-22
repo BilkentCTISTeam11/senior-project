@@ -94,7 +94,7 @@ export const STARTER_POOL: readonly CuratedEntry[] = [
     params: { roughness: 0.45, metallic: 0, normalScale: 0.5, chromaKeep: 0.3, contrastMatch: false, grainRule: null, defaultLinear: [0.46, 0.33, 0.22], extensions: {} } },
   // OC-34 (R10): the pearl is a part-metal base: it lights up with the room and keeps the leather's colour, where a gloss or a clearcoat only adds white.
   { slug: 'leather.pearl', source: 'AMBIENTCG', assetId: 'Leather004', derivedFrom: 'leather.even', class: 'leather', family: 'leather', nameTr: 'Sedefli deri', nameEn: 'Pearl leather', tags: ['leather', 'deri', 'pearl', 'sedef', 'metallic'], tintMode: 'GAIN', repeatMm: [400, 400], grainAngleDeg: null,
-    params: { roughness: 0.42, metallic: 0.4, normalScale: 0.35, chromaKeep: 0.3, contrastMatch: false, grainRule: null, defaultLinear: [0.46, 0.33, 0.22], extensions: {} } },
+    params: { roughness: 0.42, metallic: 0.2, normalScale: 0.35, chromaKeep: 0.3, contrastMatch: false, grainRule: null, defaultLinear: [0.46, 0.33, 0.22], extensions: {} } },
   { slug: 'weave.rattan', source: 'AMBIENTCG', assetId: 'Wicker010A', class: 'weave', family: 'rattan', nameTr: 'Rattan hasır', nameEn: 'Rattan', tags: ['weave', 'rattan', 'hasir', 'wicker'], tintMode: 'GAIN', repeatMm: [250, 250],
     params: { roughness: 0.6, metallic: 0, normalScale: 1, chromaKeep: 0.5, contrastMatch: false, grainRule: 'LONG_AXIS', defaultLinear: [0.45, 0.32, 0.16], extensions: {} } },
   // Metal with maps (2)

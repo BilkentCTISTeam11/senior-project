@@ -20,6 +20,7 @@ import { LIBRARY_SCALE_MAX, LIBRARY_SCALE_MIN } from './library-material';
 import {
   CONTRAST_GAMMA_MIN, contrastGamma, decodeLinear, jpegOf, LIBRARY_COLOUR_QUALITY, LIBRARY_MR_QUALITY, LIBRARY_NORMAL_QUALITY, linearToLabExact, tintGain, tintTwoPoint, twoPointBase, viewContrast,
 } from './material-tint';
+import { patternMaps, type PickPattern } from './photo-pattern';
 import { frameMatrix, partFrameOf, partOffsetMm, surfaceCovariance, type FrameKind, type PartFrame } from './part-frame';
 
 /** The colour map's edge a slot is tinted at (the ladder's first rung). */
@@ -65,6 +66,9 @@ export interface LibraryMaterialReport {
   frames: Record<FrameKind, number>;
   /** OC-30 step 6b: the known grain direction, and how many parts it turned. */
   grain?: GrainDirection & { parts: number };
+  /** OC-35: the pattern taken from the product's photo; `patternOff`: it could not be made and the row's own maps are used. */
+  pattern?: PickPattern;
+  patternOff?: 'FAILED';
   extensions: string[];
   bytes: { colour: number | null; normal: number | null; mr: number | null };
   edges: { colour: number | null; maps: number | null };
@@ -80,6 +84,8 @@ export interface PreparedLibrary {
   baseFactor: [number, number, number];
   /** The sheen colour (from the target), when the row has sheen. */
   sheenColour: [number, number, number] | null;
+  /** OC-35: the relief of the photo's pattern (JPEG); the slot then has none of the row's maps. */
+  ownNormal?: Buffer;
   report: LibraryMaterialReport;
 }
 
@@ -112,22 +118,25 @@ async function fitWeave(map: Uint8Array, repeatMm: number, view: number): Promis
 export async function prepareLibrary(material: string, input: AgentFinishLibraryInput, reference: LibraryReference): Promise<PreparedLibrary> {
   const row = input.row;
   const p = row.params;
-  const fit = reference.view && input.scale === undefined && input.maps.colour && row.tintMode === 'GAIN' ? await fitWeave(input.maps.colour, row.repeatWidthMm, reference.view) : null;
-  const scale = clampScale(fit?.scale ?? input.scale);
+  // OC-35: any failure leaves the row's own maps.
+  const own = input.pattern && input.maps.colour && row.tintMode === 'GAIN' ? await patternMaps(input.pattern).catch(() => null) : null;
+  const fit = !own && reference.view && input.scale === undefined && input.maps.colour && row.tintMode === 'GAIN' ? await fitWeave(input.maps.colour, row.repeatWidthMm, reference.view) : null;
+  const scale = own ? 1 : clampScale(fit?.scale ?? input.scale);
   const report: LibraryMaterialReport = {
     material, slug: row.slug, revision: row.revision, source: row.source, sourceAssetId: row.sourceAssetId, tintMode: row.tintMode,
     origin: reference.origin, reference: srgb1(reference.linear), ...(reference.spread ? { spread: reference.spread } : {}),
     target: reference.linear.map(round4) as [number, number, number],
-    repeatMm: [round4(row.repeatWidthMm * scale), round4(row.repeatHeightMm * scale)], scale, rotationDeg: input.rotationDeg ?? 0,
+    repeatMm: own ? [round4(own.repeatMm), round4(own.repeatMm)] : [round4(row.repeatWidthMm * scale), round4(row.repeatHeightMm * scale)], scale, rotationDeg: input.rotationDeg ?? 0,
     frames: { world: 0, long: 0, flat: 0, slat: 0 }, extensions: [], bytes: { colour: null, normal: null, mr: null }, edges: { colour: null, maps: null }, primitives: 0,
+    ...(own ? { pattern: input.pattern!.pick } : input.pattern ? { patternOff: 'FAILED' as const } : {}),
   };
   let colour: PreparedLibrary['colour'] = null;
   let baseFactor: [number, number, number] = [1, 1, 1];
   let sheenTarget: readonly number[] = reference.linear;
   if (input.maps.colour && row.tintMode === 'GAIN') {
-    const image = await decodeLinear(input.maps.colour, LIBRARY_COLOUR_EDGE);
+    const image = own ? own.ratio : await decodeLinear(input.maps.colour, LIBRARY_COLOUR_EDGE);
     const matched = contrastGamma(reference.photoContrast, row.contrast);
-    const gamma = fit ? fit.gamma : p.contrastMatch ? matched : reference.calm ? Math.min(1, matched) : 1;
+    const gamma = own ? 1 : fit ? fit.gamma : p.contrastMatch ? matched : reference.calm ? Math.min(1, matched) : 1;
     const t = tintGain(image, reference.linear, p.chromaKeep, gamma);
     colour = { jpeg: await jpegOf(t.srgb, t.width, t.height, LIBRARY_COLOUR_QUALITY), width: t.width, height: t.height };
     sheenTarget = t.target;
@@ -159,7 +168,7 @@ export async function prepareLibrary(material: string, input: AgentFinishLibrary
     report.target = baseFactor.map(round4) as [number, number, number];
   }
   const sheenColour = p.extensions.sheen ? sheenTarget.map((v, c) => Math.min(1, round4(Math.max(v * p.extensions.sheen!.k, reference.pile?.[c] ?? 0)))) as [number, number, number] : null;
-  return { material, input, colour, baseFactor, sheenColour, report };
+  return { material, input, colour, baseFactor, sheenColour, ...(own ? { ownNormal: own.normal } : {}), report };
 }
 
 /** glTF sampler values. */
@@ -184,8 +193,9 @@ export async function rungMaps(prepared: PreparedLibrary, rung: { colour: number
   };
   return {
     colour: prepared.colour ? await fit(prepared.colour.jpeg, rung.colour, LIBRARY_COLOUR_QUALITY) : null,
-    normal: await fit(prepared.input.maps.normal, rung.maps, LIBRARY_NORMAL_QUALITY),
-    mr: await fit(prepared.input.maps.mr, rung.maps, LIBRARY_MR_QUALITY),
+    // OC-35: a photo's tile is two to four times as wide as a row's, so its relief keeps twice the edge.
+    normal: prepared.ownNormal ? await fit(prepared.ownNormal, rung.maps * 2, LIBRARY_NORMAL_QUALITY) : await fit(prepared.input.maps.normal, rung.maps, LIBRARY_NORMAL_QUALITY),
+    mr: prepared.ownNormal ? null : await fit(prepared.input.maps.mr, rung.maps, LIBRARY_MR_QUALITY),
   };
 }
 
@@ -250,7 +260,7 @@ export function applyLibrarySlot(doc: Document, material: Material, prepared: Pr
   }
   if (maps?.normal) {
     material.setNormalTexture(texture('normal', maps.normal)); wrap(material.getNormalTextureInfo());
-    material.setNormalScale(p.normalScale);
+    material.setNormalScale(prepared.ownNormal ? 1 : p.normalScale);
     report.bytes.normal = maps.normal.bytes.byteLength; report.edges.maps = maps.normal.edge;
   }
   const e = p.extensions;
@@ -276,7 +286,8 @@ export function applyLibrarySlot(doc: Document, material: Material, prepared: Pr
   const repeat: [number, number] = report.repeatMm;
   const rotation = report.rotationDeg;
   const angle = row.grainAngleDeg === null ? null : (row.grainAngleDeg + rotation) % 180;
-  const rule = ruleOf(row);
+  // A photo's pattern lies as the photo has it: up stays up.
+  const rule = prepared.ownNormal ? null : ruleOf(row);
   const mapping: BoxUvMapping = { angle: rule === null ? null : angle, rule };
   const grain = rule === 'WOOD_LONG_AXIS' ? prepared.input.grain : undefined;
   if (grain) report.grain = { ...grain, parts: 0 };
