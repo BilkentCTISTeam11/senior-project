@@ -33,7 +33,9 @@ export const F4_RUNGS: readonly { colour: number; maps: number }[] = [
 export type LibraryTargetOrigin = 'pinned' | 'revised' | 'measured' | 'NO_REGION' | 'NO_REGION_DECLARED';
 export interface LibraryReference { origin: LibraryTargetOrigin; linear: readonly [number, number, number]; photoContrast: number | null;
   /** OC-34: the asset's own pattern is lowered to the photo's, whatever the row says; never raised. */
-  calm?: true; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' }
+  calm?: true;
+  /** OC-34: a pile's light tone, at least what the sheen shows. */
+  pile?: readonly [number, number, number]; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' }
 
 export interface LibraryMaterialReport {
   material: string;
@@ -135,7 +137,7 @@ export async function prepareLibrary(material: string, input: AgentFinishLibrary
     baseFactor = p.baseLinear ?? [...p.defaultLinear];
     report.target = baseFactor.map(round4) as [number, number, number];
   }
-  const sheenColour = p.extensions.sheen ? sheenTarget.map((v) => Math.min(1, round4(v * p.extensions.sheen!.k))) as [number, number, number] : null;
+  const sheenColour = p.extensions.sheen ? sheenTarget.map((v, c) => Math.min(1, round4(Math.max(v * p.extensions.sheen!.k, reference.pile?.[c] ?? 0)))) as [number, number, number] : null;
   return { material, input, colour, baseFactor, sheenColour, report };
 }
 

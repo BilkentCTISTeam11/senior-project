@@ -3194,16 +3194,13 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
         /** A reviewer that asks for zooms as long as it has the tool, and gives its JSON when it has not. */
         const zoomer = (answer = OK_REVIEW): ConverseStep => (request) => (request.toolChoice === 'none' ? [say(answer)] : [zoomOf(0), zoomOf(1)]);
 
-        it('OC-34: a finish is not refused for what the zooms were called before the build had names; a photo never enlarged still is', async () => {
-          const other: [number, string?][] = TEN.map(([photo]) => [photo, 'side_frame']);
+        it('OC-34: a finish is not refused for what the zooms were called before the build had names (a photo never enlarged: agent-gates.spec)', async () => {
+          const other: [number, string?][] = TEN.map(([photo], i) => [photo, i === 0 ? 'top' : 'side_frame']);
           const named = setup([[regions(other)], [toolUse('measure', TABLE)], [BUILD()], [toolUse('check')], zoomer(), zoomer(), [finish()]], SC5G());
           await play(named);
           expect(named.store).toMatchObject({ status: 'READY' });
           expect(named.ai.converseCalls).toHaveLength(7);
           expect((named.store.versions[0]!.input.buildReport as { gates: { refusals: Record<string, number> } }).gates.refusals).not.toHaveProperty('evidence');
-          const unseen = setup([...first(), [toolUse('check')], zoomer(), zoomer(), [finish({ evidence: [{ part: 'top', photos: [0] }, { part: 'legs', photos: [7] }] })], [finish()]], SC5G());
-          await play(unseen);
-          expect(unseen.store.versions[0]!.input.buildReport).toMatchObject({ gates: { refusals: { evidence: 1 } } });
         });
         it('a whole round: medium effort, ten regions in one call that all count, two review turns, the last without tools', async () => {
           const t = setup([...first(), [toolUse('check')], zoomer(), zoomer(), [finish()]], SC5G());

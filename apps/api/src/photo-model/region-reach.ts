@@ -29,6 +29,8 @@ export const REACH_LEAST_CHROMA = 0.12;
 /** A strip's median L* against the box's: a dark streak is further off (M19: 18) than a lighter one. */
 export const REACH_DARKER = 22;
 export const REACH_LIGHTER = 12;
+/** The longer side the box and its surroundings are read at: 24 boxes of a full-size photo took 60 s of the pick's 30, and a colour needs no more. */
+const READ_EDGE = 512;
 /** The longer side the contrast is read at (`logContrast`'s own). */
 const CONTRAST_EDGE = 256;
 /** A pixel is of the wood's kind of colour only with this share of the box's own C* / (L* + 16). */
@@ -50,12 +52,20 @@ async function smallContrast(rgb: Uint8Array, own: Uint8Array, width: number, he
 }
 
 /** The box grown over the same wood, inside the photo, and that wood's colour and pattern; null when too little of it is wood. `box`: whole pixels, already inside. `on`: whether a strip lies on the product. */
-export async function readBoard(photo: Uint8Array, box: SwatchRegion, on?: (strip: Reach) => boolean): Promise<BoardReading | null> {
-  const w = box.x1 - box.x0, h = box.y1 - box.y0;
+export async function readBoard(photo: Uint8Array, given: SwatchRegion, onProduct?: (strip: Reach) => boolean): Promise<BoardReading | null> {
   const meta = await sharp(photo).metadata();
-  const left = Math.max(0, box.x0 - Math.ceil(w * REACH_MAX)), top = Math.max(0, box.y0 - Math.ceil(h * REACH_MAX));
-  const right = Math.min(meta.width ?? 0, box.x1 + Math.ceil(w * REACH_MAX)), bottom = Math.min(meta.height ?? 0, box.y1 + Math.ceil(h * REACH_MAX));
-  const { data, info } = await sharp(photo).extract({ left, top, width: right - left, height: bottom - top }).removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
+  const wide = { x: Math.ceil((given.x1 - given.x0) * REACH_MAX), y: Math.ceil((given.y1 - given.y0) * REACH_MAX) };
+  const from = { left: Math.max(0, given.x0 - wide.x), top: Math.max(0, given.y0 - wide.y) };
+  const span = { width: Math.min(meta.width ?? 0, given.x1 + wide.x) - from.left, height: Math.min(meta.height ?? 0, given.y1 + wide.y) - from.top };
+  const cut = sharp(photo).extract({ ...from, ...span }).removeAlpha().toColourspace('srgb');
+  const { data, info } = await (Math.max(span.width, span.height) > READ_EDGE ? cut.resize({ width: READ_EDGE, height: READ_EDGE, fit: 'inside' }) : cut).raw().toBuffer({ resolveWithObject: true });
+  // From here on everything is in the pixels of this reading; `back` gives the photo's.
+  const kx = span.width / info.width, ky = span.height / info.height;
+  const back = (r: Reach): Reach => ({ x0: from.left + Math.round(r.x0 * kx), y0: from.top + Math.round(r.y0 * ky), x1: from.left + Math.round(r.x1 * kx), y1: from.top + Math.round(r.y1 * ky) });
+  const on = onProduct && ((strip: Reach): boolean => onProduct(back(strip)));
+  const x0 = Math.min(info.width - 1, Math.round((given.x0 - from.left) / kx)), y0 = Math.min(info.height - 1, Math.round((given.y0 - from.top) / ky));
+  const box: Reach = { x0, y0, x1: Math.max(x0 + 1, Math.round((given.x1 - from.left) / kx)), y1: Math.max(y0 + 1, Math.round((given.y1 - from.top) / ky)) };
+  const w = box.x1 - box.x0, h = box.y1 - box.y0, left = 0, top = 0, right = info.width, bottom = info.height;
   const n = info.width * info.height;
   // Per pixel: a and b over (L + 16), and whether it is clipped.
   const l = new Float32Array(n), u = new Float32Array(n), v = new Float32Array(n), clipped = new Uint8Array(n);
@@ -103,5 +113,5 @@ export async function readBoard(photo: Uint8Array, box: SwatchRegion, on?: (stri
     for (let c = 0; c < 3; c++) sum[c]! += SRGB8_TO_LINEAR[data[p * 3 + c]!]!;
   }
   if (count < REACH_MIN_SHARE * inside.length) return null;
-  return { reach: out, linear: sum.map((s) => s / count) as [number, number, number], contrast: await smallContrast(rgb, own, rw, rh) };
+  return { reach: back(out), linear: sum.map((s) => s / count) as [number, number, number], contrast: await smallContrast(rgb, own, rw, rh) };
 }

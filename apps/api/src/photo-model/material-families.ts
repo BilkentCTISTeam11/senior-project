@@ -123,6 +123,20 @@ function finishesOf(words: readonly string[], stone: boolean): FinishWord[] {
   return [...out];
 }
 
+/** OC-34 (R8): a cloth or a skin beats what it is coated or mixed with; a coat beats the board or metal under it. */
+const SOFT_CLASSES: ReadonlySet<LibraryClass> = new Set<LibraryClass>(['fabric', 'leather', 'weave']);
+const COAT_CLASSES: ReadonlySet<LibraryClass> = new Set<LibraryClass>(['lacquer', 'laminate', 'plastic']);
+/** The one family of a name that says several. `woven` only says how another cloth is made; else the first named (a powder coat is found first). */
+function settled(pool: readonly MaterialFamily[]): MaterialFamily | null {
+  const soft = pool.filter((entry) => SOFT_CLASSES.has(entry.class)), coat = pool.filter((entry) => COAT_CLASSES.has(entry.class));
+  const of = coat.length === 0 ? pool : soft.length > 0 ? soft : coat;
+  return of.find((entry) => entry.family !== 'woven') ?? of[0] ?? null;
+}
+
+/** OC-34 (R10): a leather with a shimmer of its own, which its colour cannot show. */
+const PEARL_WORDS: ReadonlySet<string> = new Set(['pearl', 'pearly', 'pearlescent', 'pearlized', 'sedef', 'sedefli', 'metallic', 'metalic', 'metalik', 'shimmer', 'simli']);
+export const isPearly = (name: string, answer?: string): boolean => some([...wordsOfName(name), ...(answer ? wordsOfName(answer) : [])], PEARL_WORDS);
+
 /** The name's words: split at anything that is not a letter, and where a small letter meets a capital one. */
 export const wordsOfName = (name: string): string[] => normaliseMaterialName(name.replace(/([a-z])([A-Z])/g, '$1 $2')).split(/[^a-z]+/).filter((word) => word.length > 0);
 
@@ -131,8 +145,9 @@ export const wordsOfName = (name: string): string[] => normaliseMaterialName(nam
  * else a specific word beats a class word of its own class (`oak wood` is oak) and gives way to one of another (`glass_shade` is
  * glass) unless it is a coating; a species under a lacquer is `coated`. Any other two families say nothing certain: null. `glassy`
  * (the build's alpha and roughness) reads the ASCII word `cam`, which is both glass and pine in Turkish.
+ * `settle` (OC-34 R8, `sc-5g`): two families are still one of them, never none (`settled`).
  */
-export function familyOfName(name: string, glassy = true): NamedMaterial {
+export function familyOfName(name: string, glassy = true, settle = false): NamedMaterial {
   const words = wordsOfName(name);
   const board = some(words, BOARD_WORDS), veneer = some(words, VENEER_WORDS), goods = some(words, CLOTH_GOODS);
   const natural = (word: string | undefined): boolean => { const cls = BY_WORD.get(word ?? '')?.class; return cls === 'wood' || cls === 'stone' || word === 'cam'; };
@@ -180,16 +195,16 @@ export function familyOfName(name: string, glassy = true): NamedMaterial {
   const coated = species.length === 1 && species[0]!.class === 'wood' && specific.length === 2 && painted;
   if (coated) specific = species;
   const pool = specific.length > 0 ? specific : [...found].filter((entry) => !entry.specific);
-  return { family: pool.length === 1 ? pool[0]! : null, finishes, ...(coated ? { coated: true as const } : {}) };
+  return { family: pool.length === 1 ? pool[0]! : settle ? settled(pool) : null, finishes, ...(coated ? { coated: true as const } : {}) };
 }
 
 /**
  * What a material is, from the agent's answer and its name: the answer's family, else the name's; the answer's finish words, with the
  * name's grain kept when the answer says none (`knotty_oak`, answered `matt oak`, is still knotty).
  */
-export function namedMaterial(name: string, answer: string | undefined, glassy = true): NamedMaterial & { by: 'answer' | 'name' | 'none' } {
-  const own = familyOfName(name, glassy);
-  const said = answer ? familyOfName(answer, glassy) : null;
+export function namedMaterial(name: string, answer: string | undefined, glassy = true, settle = false): NamedMaterial & { by: 'answer' | 'name' | 'none' } {
+  const own = familyOfName(name, glassy, settle);
+  const said = answer ? familyOfName(answer, glassy, settle) : null;
   if (!said) return { ...own, by: own.family ? 'name' : 'none' };
   const read = said.family ? said : own;
   const grain = said.finishes.some((finish) => GRAIN_WORDS.has(finish)) ? [] : own.finishes.filter((finish) => GRAIN_WORDS.has(finish));

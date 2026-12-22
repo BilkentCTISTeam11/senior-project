@@ -30,13 +30,13 @@ New row `stone.marble.black-fine`, a drawn seamless tile (1,200 mm, seed 11, `bl
 would turn its hairlines white. It takes the place of the dense row where
 that was picked for a marble that is black: declared L* up to 25, photographed up to 48 (the room in its polish), C* up to 6. Its colours are drawn,
 so a green or brown marble, and a colour the vendor chose or pinned for the whole material, keep the dense row, which takes a colour. If the owner retires the
-dense row, the sparse one is the black marble. A product whose black marble really is dense then comes out too calm: the rarer and the less visible mistake.
+dense row, the sparse one is the black marble; a chosen colour then has no black row to go to, so the dense row should stay. A product whose black marble really is dense then comes out too calm: the rarer and the less visible mistake.
 
 **R3 A wood's tint is read on the board, not on the box.** For wood, an accepted box is grown side by side over the same wood, at most by its own size on
 each side. "The same wood" is judged on a* and b* over L* + 16, which light and shade leave alone, within 0.6 of the box's own ratio (at most 0.17). A
 strip of one eighth is taken when 90 % of it is that wood, at most 2 % is clipped and its median L* is no more than 12 lighter or 22 darker than the
 box's (M19's dark streaks are 18 darker). A box with a ratio under 0.12 (grey or bleached wood) is not grown: nothing tells it from a wall. Where the photo has a trusted product mask, a strip must lie on it to 90 %, as the box must.
-A floor of the same wood and lightness is told apart by that mask alone. The contrast is read at 256 px, as the library's is (at full size a large board took 20 s of the finish's 30). The board's mean colour and its contrast, over its own pixels, go to the tint: the tint sets a texture's *mean*, so
+A floor of the same wood and lightness is told apart by that mask alone. The contrast is read at 256 px, as the library's is (at full size a large board took 20 s of the finish's 30), and box and surroundings at 512 px (24 large boxes took 60 s). The board's mean colour and its contrast, over its own pixels, go to the tint: the tint sets a texture's *mean*, so
 it needs a mean and not the median of a patch. The box still decides whether it is believed, and the variant is still picked by the box's
 contrast (the signatures' contrasts were set on boxes). Strongly streaked wood is not matched on dark and light parts apart: once the mean and the contrast are the board's, both ends follow (scored below).
 
@@ -50,13 +50,26 @@ any label. The refusal's text is unchanged. Older versions keep their gate.
 
 **R6 New rows wait for the owner.** They enter as `INGESTED`, not pickable. The finish code is ready for them and falls back without them.
 
-**R7 A leather is no more mottled than its photo.** Both reviewed leathers are mottled hides (contrast 0.15) and their rows keep it whatever the photo shows. In a
-local round a smooth pearly leather (photo 0.067) came out blotched. A leather's measured contrast is now a ceiling on the row's own; it never adds pattern. No reviewed
-leather is smooth, so faint patches stay; v2 has even ones (Leather004, 0.025, beige), for the owner to review. That chair's colour is not at fault: its backrest reads L* 57 C* 12
-in the model, 57/14 in the photo. The pearl sheen that lights the photographed seat to L* 70 has no row.
+**R7 A leather is no more mottled than its photo.** Both reviewed leathers are mottled hides (contrast 0.15) and their rows keep it whatever the photo shows. A leather's
+measured contrast is now a ceiling on the row's own; it never adds pattern. The same holds for a cloth's row louder than 0.2 (chenille 0.61); quieter weaves are left alone, because a photo from afar blurs a weave away.
 
-**A velvet armchair of the same rounds, no rule.** It came out a flat saturated red (C* 21; the photo reads 13 to 18 at the same hue). The agent's round ended without its own `finish`, so no region
-was ever given and the colour is the one it declared. Nothing in the tint could know better. The light and dark brushed patches have no row either: the velvet's map is even (0.038). Its true colour is asked of the owner; nothing was tuned.
+### Added after four local rounds (chair, armchair, sofa, bed; the owner's home photos, never in git)
+
+**R8 What is named keeps its own kind.** "matt beige chenille woven fabric" says two cloths, two specific words cancelled each other, and a material without a family is painted: the sofa became matt lacquer.
+"black powder coat steel" (the smoke's M49) fell the same way. For `sc-5g` a name with several families is one of them: a cloth or skin beats a coat or board, a coat
+beats what is under it, `woven` gives way to the other cloth, else the first named. When no reviewed row of its family exists it takes the nearest of its class, and without one the build's own material stays; never paint. Two exceptions stand, both older
+decisions: `wood` with no species whose photo shows no grain, and a lacquered wood. A material whose name says nothing at all is asked about by itself when it covers 15 % of the surface (it could only be asked beside another reason before).
+
+**R9 A velvet's colour is its dark tone, its light tone is sheen** (the owner's choice for the armchair). The target is the darkest fifth of the darkest region that is not in the shade (15 L* under the middle one); the lightest fifth is the least its sheen shows.
+glTF sheen changes with the angle in the app's viewer too, but no still material shows the brushed strokes. A box with two hard-edged tones is still refused as mixed.
+
+**R10 A pearl is a property of its own.** On the chair a gloss or a clearcoat only adds white glare; a part-metal base (0.4) lights up with the room in the leather's own colour. New rows `leather.even` and `leather.pearl` (ambientCG Leather004, CC0): pearl when the
+name or answer says pearl, sedef, metallic or shimmer; even when the photo's contrast is under 0.1.
+
+**R11 A loud weave takes the coarse row.** Every woven cloth got `fabric.woven.fine` (0.08), the bed's tweed (0.51 in the photo) too. From 0.19, halfway in ratio, it is `fabric.woven.coarse` (0.45).
+
+**R12 Where the photos of a cloth disagree, the lightest reading counts.** The middle one was used, so the bed took its backlit front photo (L* 37) and not the even one (55). Cloth is matt: lighter is more light and no mirror image. Left aside: a reading 20 L* over the middle
+(direct sun), and one a white window has washed (under 0.75 of the middle C* / (L* + 16)); *the second was added after the sofa's first render came out lilac grey.* Not for gloss materials, whose lighter reading may be a reflection. Wood has R4.
 
 ## D4: no leg check
 
@@ -73,7 +86,7 @@ height), so it compares a number with a photo and not two pictures; and let it s
 
 ## Scores
 
-21 products: the four of the repeat smoke with their recorded regions and answers, and 17 batch-1 builds with regions boxed by eye. 60 materials; 42 unchanged.
+21 products: the four of the repeat smoke with their recorded regions and answers, and 17 batch-1 builds with regions boxed by eye. 60 materials; 35 unchanged.
 Before = 576ee5076. L*/C* of the tint's target:
 
 | Material | Before | After | The board in the photo | |
@@ -87,10 +100,30 @@ Before = 576ee5076. L*/C* of the tint's target:
 | **M26 table** | 62/14 | **58/14** | about 77/10 | **worse.** Already wrong before: the older glare rule takes its pale top for a lamp on the darker shelf |
 | M18, M19, M35, M47, M49b, M49d, M60 (by eye) | | within 5 L* | | contrast up on the oaks (gamma to 1.1) |
 
+Later rules, L*/C* of the target:
+
+| Material | Before | After | |
+|---|---|---|---|
+| M49 legs (smoke) | matt lacquer | powder coat | R8 |
+| Sofa | matt lacquer | chenille, same colour 64/11 | R8; still pinker than the cream in the front photos: its three readings differ in hue, and nothing in the photo says which is white |
+| Bed tweed | fine weave, 37 | coarse weave, 55 | R11, R12; the photos run from 37 to 52, so now a little light; the weave does not show from across the room |
+| Chair leather | mottled, matt | even, pearl | R10; needs the new row. Without it: R7, faint patches |
+| Armchair velvet | 41/22, declared | 41/17 with a light sheen | R9, with boxes drawn by hand. **Less red, but still not the dark brown the owner sees.** The round itself gave no box |
+| M05, M09 (two builds) cloth | 84, 61, 53 | 90, 65, 62 | R12; M05 may now be a little too white |
+| M32 velvet | 88 | 82 | R9; nearer to the photo's cream |
+| M47 cushions | fine weave | coarse weave | R11 |
+
 Each constant of R3 moved by a quarter either way moves no wood by more than 5.3 ΔE (the walnut, when the colour limit is tightened to 0.45) and changes one variant
 once (at 0.75). The products scored are also those the causes were found on; the neighbours in the unit tests are not. A held-out product is what the next smoke can add.
 
 Evidence gate: replayed on the seven recorded rounds, 0 first finishes refused (before: all four of the repeat smoke). It can fire only for a photo never enlarged.
+
+## Proposed, not built: a check after the finish
+
+The review sees clay renders, so nobody compares the finished materials with the photos. Colour needs no check: a tinted texture's mean is its target. What can differ is the pattern: finished contrast against the photo's, per material. Over the 60 materials a
+limit of 2.5 times either way flags 3 before these rules (M47 canvas, M47 teak, M35 shade) and 2 after, and the bed's tweed (6 times): few, and each worth a look, but only one is a known defect, so it belongs in the report and not in a gate. `REGION_SPREAD`, already there, flags 12 and 8: too many for a gate as well.
+
+Recorded only: sets of nine photos reached the round's conversation limits after the review (the chair got no rebuild, the armchair's last build went unreviewed). The bed cover's print repeats like a tile because the agent's box is 430 mm of a 2 m cover; a print needs a larger box, which is a rule for the prompt.
 
 Known limits: a cabinet's closed inside renders darker in Blender than in life (Cycles' four diffuse bounces; 24 lift it by about 10 L* at a cost in time). The dark knots of the
 oak are greyer than the photo's: at a large hue move the tint keeps no colour of the asset's own.

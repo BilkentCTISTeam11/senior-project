@@ -84,9 +84,9 @@ describe('OC-30 step 1: classification, tint mode, dedup hash, starter pool', ()
     expect(hamming(await dctHash(a), await dctHash(a2))).toBeLessThanOrEqual(6);
     expect(hamming(await dctHash(a), await dctHash(b))).toBeGreaterThan(10);
   });
-  it('the starter pool: 39 unique slugs, CC0 sources or ours, every row with a default colour; a parse of --library choices', () => {
-    expect(STARTER_POOL).toHaveLength(39);
-    expect(new Set(STARTER_POOL.map((e) => e.slug)).size).toBe(39);
+  it('the starter pool: 41 unique slugs, CC0 sources or ours, every row with a default colour; a parse of --library choices', () => {
+    expect(STARTER_POOL).toHaveLength(41);
+    expect(new Set(STARTER_POOL.map((e) => e.slug)).size).toBe(41);
     for (const e of STARTER_POOL) {
       expect(e.params.defaultLinear).toHaveLength(3);
       if (e.source === 'POLYHAVEN' || e.source === 'AMBIENTCG') expect(e.assetId).toBeTruthy();

@@ -83,7 +83,7 @@ export interface AgentFinishLibraryInput {
    * OC-30 step 2: the tint's target as the pick decided it from the guarded regions (`material-pick.ts`). Used after a pin and a
    * revised colour, in place of measuring the regions again. Absent (the offline tools): measured from `colourRegions`.
    */
-  reference?: { origin: 'measured' | 'revised' | 'NO_REGION' | 'NO_REGION_DECLARED'; linear: [number, number, number]; photoContrast: number | null; calm?: true; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' };
+  reference?: { origin: 'measured' | 'revised' | 'NO_REGION' | 'NO_REGION_DECLARED'; linear: [number, number, number]; photoContrast: number | null; calm?: true; pile?: [number, number, number]; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' };
   /** OC-30 step 6b: which way the grain runs, by facing (`MaterialPick.grain`). Absent: along each part's longer side. */
   grain?: GrainDirection;
   /** The repeat's scale (0.5–2; absent 1). */
