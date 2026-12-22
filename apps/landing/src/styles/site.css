@@ -1099,6 +1099,11 @@ main > .section:last-child {
   font-weight: 600;
 }
 
+.card p {
+  margin-inline: 12px;
+  color: var(--muted);
+}
+
 .benefits {
   display: grid;
   gap: 32px;
