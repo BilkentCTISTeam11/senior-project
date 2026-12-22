@@ -340,6 +340,15 @@ export function evidenceZoomGaps(evidence: readonly { part: string; photos: read
   return gaps;
 }
 
+/**
+ * OC-34 (`sc-5g`): the parts none of whose evidence photos was enlarged at all, under any label. The zooms are made before the build, when its
+ * part names do not exist, so `evidenceZoomGaps` refused every first finish of the smoke for a word; and nothing changed after it.
+ */
+export function evidenceUnseen(evidence: readonly { part: string; photos: readonly number[] }[], report: Pick<PhotoModelSculptReport, 'parts' | 'merged'>, zoomed: readonly number[]): string[] {
+  const all = report.parts.map((entry) => entry.name);
+  return evidenceZoomGaps(evidence, report, all.flatMap((name) => [name, ...(report.merged.find((group) => group.keep === name)?.members ?? [])]).map((part) => ({ part, photos: zoomed })));
+}
+
 // -------------------------------------------------------------------------------------------------------- C3 measure
 
 export interface MeasureContext {
