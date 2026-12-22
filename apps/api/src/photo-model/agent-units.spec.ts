@@ -410,13 +410,20 @@ describe('OC-17 part A2: the loop\'s checks (agent-checks)', () => {
     ]);
   });
 
-  it('OC-27 §4.2a: stored colour regions read back into closed shapes, within the same caps (3 per material, 4 materials)', () => {
+  it('OC-33: finish reads the regions of 4 materials, of 8 when asked to (sc-5g)', () => {
+    const input = { swatches: [], evidence: [], summary: '', colour_regions: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'].map((material) => ({ material, photo: 0, x0: 0, y0: 0, x1: 40, y1: 40 })) };
+    const read = (options: object) => { const parsed = parseFinishInput(input, { colourRegions: true, ...options }); if ('error' in parsed) throw new Error(parsed.error); return [parsed.finish.colourRegions!.length, parsed.droppedRegions!.map((entry) => entry.code)]; };
+    expect(read({})).toEqual([4, Array.from({ length: 5 }, () => 'REGION_MATERIALS')]);
+    expect(read({ regionMaterials: 8 })).toEqual([8, ['REGION_MATERIALS']]);
+  });
+
+  it('OC-27 §4.2a: stored colour regions read back into closed shapes, within the caps (3 per material; OC-33: 8 materials, no older version stored more than 4)', () => {
     const region = (material: string, extra: Record<string, unknown> = {}) => ({ material, photo: 1, x0: 400, y0: 1045, x1: 1120, y1: 1085, score: 1, ...extra });
     expect(finishColourRegionsOf(undefined)).toEqual([]);
     expect(finishColourRegionsOf('x')).toEqual([]);
     expect(finishColourRegionsOf([region('walnut')])).toEqual([{ material: 'walnut', photo: 1, x0: 400, y0: 1045, x1: 1120, y1: 1085 }]);
     expect(finishColourRegionsOf([region('walnut', { photo: 1.5 }), region('walnut', { x0: -1 }), region(''), null, region('oak')]).map((r) => r.material)).toEqual(['oak']);
-    expect(finishColourRegionsOf(['a', 'a', 'a', 'a', 'b', 'c', 'd', 'e'].map((m) => region(m))).map((r) => r.material)).toEqual(['a', 'a', 'a', 'b', 'c', 'd']);
+    expect(finishColourRegionsOf(['a', 'a', 'a', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'].map((m) => region(m))).map((r) => r.material)).toEqual(['a', 'a', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
   });
 
   it('evidence: two different photos of the set for every part, every evidence part exists; a joined part counts its members\' photos', () => {
@@ -526,7 +533,7 @@ describe('OC-17 part A2: the failure table of a DETAILED call (run-state)', () =
 });
 
 describe('OC-17 part A2: a request over the client\'s limits is never sent', () => {
-  it('120 messages, 96 blocks a message, 16 parts a tool result, 64 images: over any of them the conversation is not a request', () => {
+  it('120 messages, 96 blocks a message, 32 parts a tool result, 64 images: over any of them the conversation is not a request', () => {
     const user = (blocks: number) => ({ role: 'user' as const, content: Array.from({ length: blocks }, () => ({ type: 'text' as const, text: 'x' })) });
     const assistant = { role: 'assistant' as const, content: [{ type: 'text' as const, text: 'y' }] };
     expect(withinConverseLimits([user(96)], 64)).toBe(true);
@@ -538,8 +545,8 @@ describe('OC-17 part A2: a request over the client\'s limits is never sent', () 
     expect(withinConverseLimits(long.slice(0, 119), 0)).toBe(true);
     expect(withinConverseLimits(long.slice(0, 121), 0)).toBe(false);
     const result = (parts: number) => ({ role: 'user' as const, content: [{ type: 'tool_result' as const, tool_use_id: 'toolu_1', content: Array.from({ length: parts }, () => ({ type: 'text' as const, text: 'x' })) }] });
-    expect(withinConverseLimits([result(16)], 0)).toBe(true);
-    expect(withinConverseLimits([result(17)], 0)).toBe(false);
+    expect(withinConverseLimits([result(32)], 0)).toBe(true);
+    expect(withinConverseLimits([result(33)], 0)).toBe(false);
     expect(withinConverseLimits([result(0)], 0)).toBe(false);
   });
 });

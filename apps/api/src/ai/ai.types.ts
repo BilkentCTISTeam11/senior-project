@@ -313,9 +313,9 @@ export const AI_CONVERSE_LIMITS = {
    */
   maxPromptTokensCeiling: 200_000,
   maxMessages: 120,
-  /** Blocks of one message, and the text or image blocks inside one tool result. */
+  /** Blocks of one message, and the text or image blocks inside one tool result (OC-33: 32, was 16: `sc-5g`'s zoom answers up to 12 regions in one). */
   maxBlocks: 96,
-  maxToolResultBlocks: 16,
+  maxToolResultBlocks: 32,
   /** Images in the whole request, those inside tool results included. */
   maxImages: 64,
   /** Cache breakpoints on message blocks. With the automatic one on the system prompt: three in a request. */

@@ -554,6 +554,7 @@ export const envSchema = z.object({
    * OC-30 step 2: `sc-4h` is `sc-4f` whose materials code picks from the library; it needs f4 on every stack.
    * OC-30 integration: `sc-5e` is `sc-5a` with `sc-4h`'s material selection, without `sc-5b`'s review; it needs f4 on every stack.
    * OC-30 step 6: `sc-5f` is `sc-5e` with product masks (`PERCEPTION_URL`); f4 on every stack; not released, so production refuses it.
+   * OC-33: `sc-5g` is `sc-5f` with the run control for Claude 5.6; f4 on every stack; not released, so production refuses it.
    */
   PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(DETAILED_PROMPT_VERSION_SETTINGS).default(DETAILED_PROMPT_VERSION_DEFAULT),
   /**
@@ -777,6 +778,10 @@ export const envSchema = z.object({
   // OC-30 step 6: no box of the classifier's has been measured yet: test stacks only.
   if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-5f') {
     ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-5f is not released for NODE_ENV=production (OC-30 step 6: the product boxes are not measured)' });
+  }
+  // OC-33: sc-5g has sc-5f's boxes, and effort `medium` on Claude 5.6 is not measured: test stacks only.
+  if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-5g') {
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-5g is not released for NODE_ENV=production (OC-33: its cost and quality on Claude 5.6 are not measured)' });
   }
   if (env.PERCEPTION_URL && !env.PERCEPTION_KEY) {
     ctx.addIssue({ code: 'custom', path: ['PERCEPTION_KEY'], message: 'is required with PERCEPTION_URL' });

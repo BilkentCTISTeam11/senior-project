@@ -516,15 +516,18 @@ export function materialPicksOf(value: unknown): MaterialPick[] {
 const NO_REGION_CLASSES: ReadonlySet<LibraryClass> = new Set<LibraryClass>(['metal', 'glass', 'mirror']);
 /** The least share of the surface for which a missing region is worth a line. */
 export const PICK_MIN_AREA = 0.03;
+/** OC-33 (`sc-5g`): missing regions over this share of the surface are asked for by themselves (the smoke's M19: a top of 28 % in a default colour). */
+export const PICK_ASK_AREA = 0.15;
 
 /**
  * What the agent could still say about a build's materials (S2.8): those that need a colour region and have none, and those whose
  * name says nothing. `alone`: worth a refusal of its own: not one material that needs a region has one. Never about a material
- * whose colour the vendor set or that a revision keeps. `offProduct` (`sc-5f`): those with half or more of their regions off the product's mask.
+ * whose colour the vendor set or that a revision keeps. OC-33 (`sc-5g`, `bigArea`): also alone when those without a region cover this
+ * share of the surface. `offProduct` (`sc-5f`): those with half or more of their regions off the product's mask.
  */
-export function materialQuestions(picks: readonly MaterialPick[]): { regions: MaterialPick[]; families: MaterialPick[]; alone: boolean; offProduct: MaterialPick[] } {
+export function materialQuestions(picks: readonly MaterialPick[], bigArea = Number.POSITIVE_INFINITY): { regions: MaterialPick[]; families: MaterialPick[]; alone: boolean; offProduct: MaterialPick[] } {
   const open = picks.filter((pick) => !pick.kept && !pick.settled && pick.area >= PICK_MIN_AREA);
   const need = open.filter((pick) => pick.class === null || !NO_REGION_CLASSES.has(pick.class));
   const regions = need.filter((pick) => pick.reference.origin !== 'measured');
-  return { regions, families: open.filter((pick) => pick.named === 'none'), alone: need.length > 0 && regions.length === need.length, offProduct: need.filter((pick) => pick.offProduct === true) };
+  return { regions, families: open.filter((pick) => pick.named === 'none'), alone: need.length > 0 && (regions.length === need.length || regions.reduce((sum, pick) => sum + pick.area, 0) >= bigArea), offProduct: need.filter((pick) => pick.offProduct === true) };
 }

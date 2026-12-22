@@ -5,7 +5,7 @@ import { STARTER_POOL } from '../../scripts/lib/matlib/starter-pool';
 import type { LibraryMaterialRow } from './library-material';
 import { answeredFamilies, familyOfName, isPrintName, isSeeThroughName, namedMaterial } from './material-families';
 import type { PhotoMask } from './photo-mask';
-import { materialPicksOf, materialQuestions, pickMaterials, withoutVeil, variantOf, VARIANT_SIGNATURES, type MaterialPickInput, type PickFacts } from './material-pick';
+import { materialPicksOf, materialQuestions, PICK_ASK_AREA, pickMaterials, withoutVeil, variantOf, VARIANT_SIGNATURES, type MaterialPickInput, type PickFacts } from './material-pick';
 
 /** OC-30 step 2: names, the region guard, plain or textured, the variant and the colour (spec S2.2 to S2.8). */
 const rows: LibraryMaterialRow[] = STARTER_POOL.map((entry) => ({
@@ -239,6 +239,9 @@ describe('OC-30 step 2: the pick', () => {
     const some = materialQuestions((await pickMaterials({ glb, rows, regions: [region('white', await photoOf([236, 236, 236]))] })).picks);
     expect({ regions: some.regions.map((pick) => pick.material), alone: some.alone }).toEqual({ regions: ['oak'], alone: false });
     expect(materialQuestions((await pickMaterials({ glb, rows, regions: [], pins: [{ material: 'oak', parts: ['oak'] }], chosen: ['white'] })).picks).alone).toBe(false);
+    // OC-33 (`sc-5g`): alone too when what has no region covers much of the surface; the default never does.
+    const picks = (await pickMaterials({ glb, rows, regions: [region('white', await photoOf([236, 236, 236]))] })).picks;
+    expect([materialQuestions(picks, PICK_ASK_AREA).alone, materialQuestions(picks, 0.9).alone, materialQuestions(picks).alone]).toEqual([true, false, false]);
   });
   it('a material only some of whose parts are pinned keeps its colour guard; one wholly pinned does not need it', async () => {
     const glb = await glbOf([oak]);

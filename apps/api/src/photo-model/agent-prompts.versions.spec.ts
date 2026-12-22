@@ -6,7 +6,7 @@ import {
   AGENT_PRELUDE, PRELUDE_SIGNATURE_MAX_BYTES, agentOpeningText, agentSystemPrompt, agentTools, checksNowText, GATE_TEXT, REVIEWER_MAX_TURNS_SC4C, reviewerTaskText, reviewerTools, reviewResultText, revisionOpeningTexts,
   SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, SC4H_TEXT, TEXT, zoomText,
   SC5A_TEXT, SC5B_TEXT,
-  SC5F_TEXT,
+  SC5F_TEXT, SC5G_TEXT,
 } from './agent-prompts';
 import { AGENT_CLASSIFIER_BOXES_SCHEMA, AGENT_CLASSIFIER_BOXES_SYSTEM, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM } from './agent-tier';
 import { MEASURE_SC4C_TEXT, MEASURE_SC4D_TEXT, MEASURE_SC4E_TEXT, reviewerZoomsNeeded } from './agent-gates';
@@ -740,6 +740,42 @@ describe('OC-30 step 6: the sc-5f texts', () => {
   it('are pinned; the classifier without boxes is every earlier version\'s', () => {
     expect(sha([SC5F_TEXT.offProduct('oak', [1]), SC5F_TEXT.offProduct('oak', [0, 2]), SC5F_TEXT.crop('x')])).toBe(AT_SC5F.text);
     expect(sha([AGENT_CLASSIFIER_SYSTEM, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_BOXES_SYSTEM, AGENT_CLASSIFIER_BOXES_SCHEMA])).toBe(AT_SC5F.classifier);
+  });
+});
+
+/** OC-33: sc-5g's zoom tool, its system prompt, its lines and its reviewer's turns; every other tool is sc-5f's. */
+const AT_SC5G = { tools: '80c7798aa83cd239651eb01f2ea513dbeccb6ae7f0383d45bf3c76c7ecccf0cd', system: '8d96d74b6fa44f64344c5c99268badb9c7802dcbada26a7094ab3ca7e455d05a', text: '2567576cf98e92ddcda4ea40362a66f97a7f5fa85a7bc160cc0e3e65a523a3cb', reviewer: '6f372496d8042b7aa12c35cc2e6c1c9d7f31a26daddc918a16e6a58d9a51bbeb' };
+
+describe('OC-33: the sc-5g texts', () => {
+  const tools = (control: boolean) => [0, 1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, true, true, true, false, true, true, true, true, true, control)));
+  const system = (control: boolean) => [false, true].map((revision) => agentSystemPrompt('SPEC', sizes, 1024, true, true, revision, ['FRONT', 'CLOSEUP', null], true, true, false, true, control));
+
+  it('only zoom differs from sc-5f\'s tools, within the limits', () => {
+    const before = tools(false), after = tools(true);
+    after.forEach((list, i) => {
+      for (const tool of list) {
+        if (tool.name !== 'zoom') expect(tool).toEqual(before[i]!.find((each) => each.name === tool.name));
+        expect(tool.description.length).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolDescriptionChars);
+      }
+      expect(Buffer.byteLength(JSON.stringify(list), 'utf8')).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
+    });
+    expect(sha(after)).toBe(AT_SC5G.tools);
+  });
+  it('the system prompt is sc-5f\'s without the run control, and pinned with it', () => {
+    expect(sha([false, true].map((revision) => agentSystemPrompt('SPEC', sizes, 1024, true, true, revision, ['FRONT', 'CLOSEUP', null], true, true, false, true)))).toBe(AT_SC4H.system);
+    expect(sha(system(false))).toBe(AT_SC4H.system);
+    const [first, revision] = system(true);
+    expect(first).toContain('You have 3 zoom turns and 18 regions before measure');
+    expect(revision).not.toContain('before measure');
+    for (const text of [first!, revision!]) { expect(text).toContain('It is not a calculator'); expect(text).toContain('one flat pane'); expect(text).not.toContain('undefined'); }
+    expect(sha(system(true))).toBe(AT_SC5G.system);
+  });
+  it('the lines and the reviewer\'s turns are pinned; without turns the reviewer\'s text is sc-4f\'s', () => {
+    expect(sha([SC5G_TEXT.zoomsLeft(8, 2), SC5G_TEXT.zoomsLeft(1, 1), ...Object.values(SC5G_TEXT).filter((text) => typeof text === 'string')])).toBe(AT_SC5G.text);
+    const text = (turns?: 1 | 2) => reviewerTaskText(product, undefined, true, reviewerParts, true, true, true, turns);
+    expect(text()).toContain('at most 4 turns');
+    for (const turns of [1, 2] as const) expect(text(turns)).not.toContain('at most 4 turns');
+    expect(sha([text(1), text(2)])).toBe(AT_SC5G.reviewer);
   });
 });
 

@@ -80,7 +80,8 @@ export interface FakeAi {
  * OC-17: one step of a scripted `converse`: the answer's blocks (a `tool_use` among them makes the stop reason `tool_use`),
  * an error, or `duringConverse(effect, blocks)`: something that happens while the call is in flight, then its answer.
  */
-export type ConverseStep = AiProviderBlock[] | AiError | DuringConverse;
+/** OC-33: or a function of the request (an agent or a reviewer that behaves by what it is sent, its `toolChoice` too). */
+export type ConverseStep = AiProviderBlock[] | AiError | DuringConverse | ((request: AiConverseRequest) => AiProviderBlock[] | AiError);
 class DuringConverse {
   constructor(readonly effect: () => void | Promise<void>, readonly answer: AiProviderBlock[]) {}
 }
@@ -129,7 +130,8 @@ export function fakeAi(script: AiStep[] = []): FakeAi {
         }
         if (request.signal?.aborted) throw new AiError('AI_ABORTED');
         if (fake.converseScript.length === 0) throw new Error('fakeAi: a converse call the script does not expect');
-        const step = fake.converseScript.shift()!;
+        const given = fake.converseScript.shift()!;
+        const step = typeof given === 'function' ? given(request) : given;
         if (step instanceof AiError) throw step;
         if (step instanceof DuringConverse) await step.effect();
         const content = structuredClone(step instanceof DuringConverse ? step.answer : step);

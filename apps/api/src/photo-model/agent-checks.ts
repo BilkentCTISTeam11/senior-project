@@ -28,6 +28,11 @@ export const AGENT_MAX_PARTS = 64;
 export const AGENT_MAX_MATERIALS = 16;
 /** Swatches name at most 4 materials (§7: ≤ 4 swatches), with up to 3 candidate regions each (the texture fixes, §17). */
 export const AGENT_MAX_SWATCH_MATERIALS = 4;
+/**
+ * OC-33 (`sc-5g`): colour regions are read for this many materials. The 4 of the photo swatches cost the smoke's M60 the colour of its
+ * legs (5 materials). Older versions read 4 at the finish call (`parseFinishInput`), so nothing they stored holds more.
+ */
+export const AGENT_MAX_REGION_MATERIALS = 8;
 export const AGENT_MAX_SWATCH_CANDIDATES = 3;
 export const AGENT_MAX_SWATCHES = AGENT_MAX_SWATCH_MATERIALS * AGENT_MAX_SWATCH_CANDIDATES;
 /** OC-27 §4.2a correction 5 (`sc-4a`): `finish`'s colour regions, at most this many per material (`COLOUR_REGION_MAX`). */
@@ -169,7 +174,7 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
  * `sc-4a` it is ignored, as any other key the tool does not have. A colour region that does not read never refuses here:
  * it is left out and returned in `droppedRegions` (the loop decides whether the agent is told, `colourRegionsOf`).
  */
-export function parseFinishInput(input: unknown, options: { colourRegions?: boolean; regionParts?: boolean } = {}): { finish: FinishInput; droppedRegions?: DroppedColourRegion[] } | { error: string } {
+export function parseFinishInput(input: unknown, options: { colourRegions?: boolean; regionParts?: boolean; regionMaterials?: number } = {}): { finish: FinishInput; droppedRegions?: DroppedColourRegion[] } | { error: string } {
   if (!isRecord(input)) return { error: 'finish needs swatches, evidence and summary.' };
   const swatches: FinishSwatch[] = [];
   for (const raw of list(input.swatches)) {
@@ -195,7 +200,7 @@ export function parseFinishInput(input: unknown, options: { colourRegions?: bool
   }
   // eslint-disable-next-line no-control-regex
   const summary = typeof input.summary === 'string' ? input.summary.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, AGENT_SUMMARY_MAX) : '';
-  const regions = options.colourRegions === true ? colourRegionsOf(input.colour_regions, options.regionParts === true) : { list: [], dropped: [] };
+  const regions = options.colourRegions === true ? colourRegionsOf(input.colour_regions, options.regionParts === true, options.regionMaterials ?? AGENT_MAX_SWATCH_MATERIALS) : { list: [], dropped: [] };
   const colourRegions = regions.list.length > 0 ? { colourRegions: regions.list } : {};
   const droppedRegions = regions.dropped.length > 0 ? { droppedRegions: regions.dropped } : {};
   if (input.changed === undefined) return { finish: { swatches, evidence, summary, ...colourRegions }, ...droppedRegions };
@@ -216,7 +221,7 @@ const COLOUR_REGIONS_READ_MAX = 32;
  * those left out with why (an entry that is not a region; past `AGENT_MAX_COLOUR_REGIONS` of one material; past
  * `AGENT_MAX_SWATCH_MATERIALS` materials, the first ones kept). Never refuses: a colour region never costs the finish.
  */
-function colourRegionsOf(value: unknown, parts: boolean): { list: FinishColourRegion[]; dropped: DroppedColourRegion[] } {
+function colourRegionsOf(value: unknown, parts: boolean, materials: number): { list: FinishColourRegion[]; dropped: DroppedColourRegion[] } {
   if (value === undefined) return { list: [], dropped: [] };
   if (!Array.isArray(value)) return { list: [], dropped: [{ material: null, region: null, code: 'REGION_SHAPE' }] };
   const list: FinishColourRegion[] = [];
@@ -229,7 +234,7 @@ function colourRegionsOf(value: unknown, parts: boolean): { list: FinishColourRe
     }
     const region = { photo: raw.photo as number, x0: Math.trunc(raw.x0 as number), y0: Math.trunc(raw.y0 as number), x1: Math.trunc(raw.x1 as number), y1: Math.trunc(raw.y1 as number) };
     const n = perMaterial.get(raw.material) ?? 0;
-    if (n === 0 && perMaterial.size >= AGENT_MAX_SWATCH_MATERIALS) { dropped.push({ material: raw.material, region, code: 'REGION_MATERIALS' }); continue; }
+    if (n === 0 && perMaterial.size >= materials) { dropped.push({ material: raw.material, region, code: 'REGION_MATERIALS' }); continue; }
     if (n >= AGENT_MAX_COLOUR_REGIONS) { dropped.push({ material: raw.material, region, code: 'REGION_EXTRA' }); continue; }
     perMaterial.set(raw.material, n + 1);
     list.push({ material: raw.material, ...region, ...(parts ? partOf(raw.part) : {}) });
@@ -272,7 +277,7 @@ export function droppedColourRegionsOf(value: unknown): DroppedColourRegion[] {
 
 /**
  * OC-27 §4.2a correction 4: stored colour regions (a draft's, a work's) read back into closed shapes, at most
- * `AGENT_MAX_COLOUR_REGIONS` per material and `AGENT_MAX_SWATCH_MATERIALS` materials (as `parseFinishInput` takes them).
+ * `AGENT_MAX_COLOUR_REGIONS` per material and `AGENT_MAX_REGION_MATERIALS` materials (`parseFinishInput` took no more).
  */
 export function finishColourRegionsOf(value: unknown): FinishColourRegion[] {
   if (!Array.isArray(value)) return [];
@@ -280,7 +285,7 @@ export function finishColourRegionsOf(value: unknown): FinishColourRegion[] {
   return value.flatMap((raw): FinishColourRegion[] => {
     if (!isRecord(raw) || typeof raw.material !== 'string' || raw.material.length < 1 || raw.material.length > 64 || ![raw.photo, raw.x0, raw.y0, raw.x1, raw.y1].every((side) => Number.isInteger(side) && (side as number) >= 0 && (side as number) <= 100_000)) return [];
     const n = (count.get(raw.material) ?? 0) + 1;
-    if (n > AGENT_MAX_COLOUR_REGIONS || (n === 1 && count.size >= AGENT_MAX_SWATCH_MATERIALS)) return [];
+    if (n > AGENT_MAX_COLOUR_REGIONS || (n === 1 && count.size >= AGENT_MAX_REGION_MATERIALS)) return [];
     count.set(raw.material, n);
     return [{ material: raw.material, photo: raw.photo as number, x0: raw.x0 as number, y0: raw.y0 as number, x1: raw.x1 as number, y1: raw.y1 as number, ...partOf(raw.part) }];
   });

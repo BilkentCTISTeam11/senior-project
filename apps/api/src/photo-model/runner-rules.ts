@@ -137,18 +137,26 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E = 'sc-5e';
  * plan's reserved `sc-5c` is not used: it would sort below `sc-5e`. Its order is 4.06.
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F = 'sc-5f';
+/**
+ * OC-33: `sc-5g` is `sc-5f` with the run control for Claude 5.6 (`agent-run-control.ts`): effort medium, a zoom budget that ends in a
+ * `measure`, a review planned from the money left that always ends in a verdict, one calculator build a round, and a finish with the
+ * last passing build where a round would have waited for a monthly ceiling. API only; the finish `f4`. NOT RELEASED: production
+ * refuses it until a paid run has measured it. Its order is 4.07; its rules are asked by name (`PHOTO_MODEL_RUN_CONTROL_VERSIONS`).
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5G = 'sc-5g';
+export const PHOTO_MODEL_RUN_CONTROL_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5G];
 /** The versions that ask for product masks, by name. */
-export const PHOTO_MODEL_PERCEPTION_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F];
+export const PHOTO_MODEL_PERCEPTION_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5G];
 /**
  * OC-30 step 6b: the versions whose `finish` asks for one patch out of a lamp's sheen, the part a patch lies on and the way the grain
  * runs, by name. The finish `f4` uses all three for every version with material selection, whenever it has them.
  */
-export const PHOTO_MODEL_GRAIN_WORD_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F];
+export const PHOTO_MODEL_GRAIN_WORD_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5G];
 /**
  * The versions with material selection, named one by one and never "sc-4h or later": a later version that was made without it
  * (`sc-5a`) must not take it by its place in the order. A version that is to have it is added here on purpose.
  */
-export const PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F];
+export const PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5G];
 /** Whether a run of this version, finished with this finish, has code pick its library materials. The one test for it. */
 export const selectsMaterials = (promptVersion: string, finish: string | null | undefined): boolean => finish === 'f4' && PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS.includes(promptVersion);
 /**
@@ -159,6 +167,7 @@ export const PHOTO_MODEL_DETAILED_PROMPT_VERSIONS = [
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C,
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H,
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5G,
 ] as const;
 export type PhotoModelDetailedPromptVersion = (typeof PHOTO_MODEL_DETAILED_PROMPT_VERSIONS)[number];
 /**

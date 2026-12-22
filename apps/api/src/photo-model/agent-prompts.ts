@@ -17,6 +17,7 @@
  */
 import type { PhotoModelSculptPrelude } from '@keyif/jobs/photo-model';
 import { FAMILY_WORDS_EN } from './material-families';
+import { ZOOM_TURNS_BEFORE_MEASURE, ZOOMS_AFTER_MILESTONE, ZOOMS_BEFORE_MEASURE } from './agent-run-control';
 import type { AiToolDefinition } from '../ai/ai.types';
 import { escapeData } from './prompts';
 
@@ -54,6 +55,30 @@ const zoomTool = (sc2: boolean, sc3 = false, lean = false): AiToolDefinition => 
     required: ['photo', 'x0', 'y0', 'x1', 'y1'],
   },
 });
+
+/**
+ * OC-33 (`sc-5g`): several regions in one call, one image each. `part` may name every part a region shows, so one crop serves them all
+ * (measure, evidence). Its own object: every other version's zoom is never changed.
+ */
+const ZOOM_TOOL_SC5G: AiToolDefinition = {
+  name: 'zoom',
+  description: 'See regions of the ORIGINAL full-resolution photos, enlarged, with a pixel grid, to measure positions and proportions. Give every region you need now in one call (up to 12), for '
+    + 'several parts and photos at once. Coordinates are ORIGINAL photo pixels, as the rulers on the overview photos show them (never the overview image\'s own pixels). part: the part the region shows, '
+    + 'as you will name it in the script; separate several with commas.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      regions: {
+        type: 'array',
+        items: {
+          type: 'object', properties: { photo: { type: 'integer' }, x0: { type: 'number' }, y0: { type: 'number' }, x1: { type: 'number' }, y1: { type: 'number' }, part: { type: 'string' } },
+          required: ['photo', 'x0', 'y0', 'x1', 'y1'],
+        },
+      },
+    },
+    required: ['regions'],
+  },
+};
 
 /**
  * OC-20 C3 (`sc-3`, first rounds): the measurement table, checked in code before the first build. OC-21: its thickness rows.
@@ -316,8 +341,9 @@ const FINISH_GRAIN_SC5F = ' When wood grain does not run along a board\'s longer
  * OC-27 `sc-4b` (`sc4b`, with `sc4a`): `build` returns clay renders and never comes with `measure`; `measure` says so.
  * OC-27 `sc-4c` (`sc4c`, with `sc4b`): `measure` takes each part's shape and the update form (`MEASURE_TOOL_SC4C`), and `build`
  * names the helpers of the prelude its Python programs run with (`BUILD_HELPERS_SC4C`), in first rounds and revisions.
+ * OC-33 `sc-5g` (`control`): `zoom` takes several regions (`ZOOM_TOOL_SC5G`); every other tool is `sc-5f`'s.
  */
-export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false, sc4c = false, lean = false, sc4d = false, sc4e = false, sc4f = false, materials = false, grain = false): AiToolDefinition[] {
+export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false, sc4c = false, lean = false, sc4d = false, sc4e = false, sc4f = false, materials = false, grain = false, control = false): AiToolDefinition[] {
   const swatch = sc2
     ? 'Finish with your last build. For each material with a visible pattern (wood grain, fabric), give a swatch: a flat, evenly lit '
       + 'patch of it in one ORIGINAL photo, and how wide that patch is on the real product. The patch must show only that material, with no window '
@@ -379,7 +405,7 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
     },
   };
   return [
-    zoomTool(sc2, sc3, lean),
+    control ? ZOOM_TOOL_SC5G : zoomTool(sc2, sc3, lean),
     {
       name: 'build',
       description: 'Build the model. language "forma": code is a Forma-Pipe script. language "python": code is a Python 3 program (stdlib only, no files, '
@@ -525,7 +551,7 @@ const SHAPE_RULE_SC4C = `- Shape: soft and curved parts are rarely boxes. Before
  * `sc4c`, `PHOTO_MODEL_COST_MODE=lean`): the zoom line asks for every nameable zoom in one turn (`LEAN_TEXT.zoomBatch`).
  */
 export function agentSystemPrompt(formaSpec: string, sizes: readonly { width: number; height: number }[], overviewEdge = 1024, sc2 = true, sc3 = false, revision = false, slots: readonly (string | null)[] = [],
-  sc4b = false, sc4c = false, lean = false, materials = false): string {
+  sc4b = false, sc4c = false, lean = false, materials = false, control = false): string {
   // OC-20: a revision round (no measure tool, no first-build or check gate) keeps only the zoom, verify, size and symmetry lines.
   const first = sc3 && !revision;
   // OC-21c (`sc-3` only): a photo of the CLOSEUP slot is marked close-up in the list (the swatch rule points to it).
@@ -552,13 +578,14 @@ Work like a careful draughtsman:
    For every part measure its top width and its bottom width separately (front and side views) so tapers and flares are
    not lost, and trace each shaped edge point by point along its whole length.
    Write down the measurements (part sizes, profile points as distance-from-corner and height pairs, tapers, flares).${sc3 ? `
-   ${lean ? LEAN_TEXT.zoomBatch : 'Give each zoom its part, and ask for all the zooms one part needs in one turn (up to 12).'}` : ''}${first ? ` Then call measure with the
+   ${control ? (first ? SC5G_PROMPT.zooms : SC5G_PROMPT.zoomsRevision) : lean ? LEAN_TEXT.zoomBatch : 'Give each zoom its part, and ask for all the zooms one part needs in one turn (up to 12).'}` : ''}${first ? ` Then call measure with the
    table (a scale per photo, every part's top and bottom width, height and z0 in two photos, each shaped edge's profile,
    ${sc4c ? MEASURE_LIST_SC4C : MEASURE_LIST_SC3}
    The first build is refused until the table is accepted and you have zoomed enough regions in at least three photos
    (zooms of earlier turns: you must have seen them).` : ''}
 2. Build with the build tool. Use language "python" to compute outlines from your measured points (if/min/max, loops,
-   interpolation, mirroring) and print the Forma-Pipe script.
+   interpolation, mirroring) and print the Forma-Pipe script.${control ? `
+${SC5G_PROMPT.build}` : ''}
 3. Look at the renders${sc4b ? ' (clay: one light tone per material, edges drawn; they show shape and joints, not colour)' : ''}, zoom into the photos again where they differ, fix, rebuild. Use check (an independent reviewer)
    when you think it matches. The reviewer can be wrong: zoom to verify each of its points, apply only what the photos
    confirm, and never undo a shape you measured unless a zoom shows you misread it.${first ? `
@@ -575,7 +602,8 @@ Modelling rules
 ${sc4c ? PARTS_RULE_SC4C : sc4b ? PARTS_RULE_SC4B : PARTS_RULE_SC3}
 - Materials with mat("name", color=(r,g,b), metallic=, roughness=): colours read from the photos (sRGB 0..1). Gloss lacquer or
   varnish: roughness <= 0.1; satin about 0.4. Parts of one material share the material name.${materials ? `
-${MATERIAL_NAMES_SC4H}` : ''}${forma}
+${MATERIAL_NAMES_SC4H}` : ''}${control ? `
+${SC5G_PROMPT.glass}` : ''}${forma}
 - Only model what at least two photos show. Reflections, shadows and grain are not geometry: no invented grooves or lines.${sc3 ? `
 - A hidden counterpart of a visible symmetric part (back legs) is modelled by symmetry; say so in the summary. The model
   must stand: its centre lies over what touches the floor.
@@ -613,6 +641,20 @@ ${formaSpec}`;
 const MATERIAL_NAMES_SC4H = `- Name each material by what it is, in English or Turkish, with its finish (gloss, satin, matt, brushed, polished, smoked, frosted)
   and any pattern the photos show on it (knotty, straight or cathedral grain, veined, fluted, ribbed, tufted), as in "knotty oak"
   or "walnut-look melamine": ${FAMILY_WORDS_EN}. A material with a one-off print has "printed" or "patterned" in its name.`;
+
+/** OC-33 (`sc-5g`): what the system prompt says of the run control. Hoisted by the function that reads it; pinned in `AT_SC5G`. */
+const SC5G_PROMPT = {
+  zooms: `Give each region its part. You have ${ZOOM_TURNS_BEFORE_MEASURE} zoom turns and ${ZOOMS_BEFORE_MEASURE} regions before measure: ask for all you can already name in the
+   first, for several parts at once (each turn re-reads the whole conversation), then only for the edges you still cannot read.
+   The table is checked in code and the answer names what to read again. It needs a scale for every photo you
+   read a size in, and each thickness row needs a photo you zoomed for that part in an earlier turn (else method hidden).
+   After it, after each build and after the review you have ${ZOOMS_AFTER_MILESTONE} more regions.`,
+  zoomsRevision: 'Give each region its part, and ask for all the regions you need in one call (up to 12).',
+  build: `   A build prints the model. It is not a calculator: a program that prints numbers and no parts costs as much as a build and
+   makes nothing. Do small sums in your thinking, and longer ones inside the program that prints the parts. Never fit cameras
+   yourself: the code fits the front camera from the marks you give in measure.`,
+  glass: `- Fluted or ribbed glass is one flat pane: its pattern comes from its material name, never from modelled flutes.`,
+} as const;
 
 export const REVIEWER_SYSTEM = 'You are a strict reviewer of 3D furniture models against product photos.';
 
@@ -774,6 +816,12 @@ const REVIEWER_JOINTS_SC4B = '\nJudge the JOINTS the product has, each in a phot
  * parts and was asked again; b608402b's second review took 6 calls of one or two zooms.
  */
 export const REVIEWER_MAX_TURNS_SC4C = 4;
+/** OC-33 (`sc-5g`): in place of the zoom rule below: the turns the review was planned with (`reviewTurns`), the last without the zoom. */
+const reviewerTurnsSc5g = (parts: number, turns: 1 | 2): string => (turns === 2
+  ? `\nYou have two turns. First ask for every zoom you need, all together: one per part above (${Math.min(parts, 12)} here), up to 12 fit in the turn. Then give the final JSON from what you saw, with a verdict `
+    + 'for every part: there is no zoom in the second turn and no third turn.'
+  : '\nYou have ONE turn and no zoom tool in it: judge from the photos and renders above. Where this text asks for a zoom, look at the photo instead; report only what the photos show clearly, and '
+    + 'give a verdict for every part.');
 const reviewerZoomRuleSc4c = (parts: number): string => `\nZoom at least ${Math.min(parts, 8)} region${Math.min(parts, 8) === 1 ? '' : 's'} before your final answer (one per part above), `
   + `and ask for them together: up to 12 zooms fit in one turn. An answer after fewer zooms, or without a verdict for every part, is asked again. You have at most `
   + `${REVIEWER_MAX_TURNS_SC4C} turns in all.`;
@@ -783,7 +831,7 @@ const REVIEWER_SHAPE_SC4C = '\nJudge each part\'s SHAPE in a photo that shows it
   + 'fix. A part built in pieces (name_1, name_2, ...) shows a line where two pieces meet in the clay renders: that line is not a defect.';
 
 export function reviewerTaskText(product: Pick<AgentProduct, 'width' | 'depth' | 'height'>, onPurpose?: readonly string[], sc2 = true, sc3: ReviewerParts | null = null, sc4b = false,
-  sc4c = false, sc4f = false): string {
+  sc4c = false, sc4f = false, turns?: 1 | 2): string {
   const revision = onPurpose === undefined ? ''
     : onPurpose.length > 0
       ? ` This model is a revision of an earlier one. These parts were changed on purpose, on the product owner's request, and may differ from the photos: ${onPurpose.map((name) => unmark(name)).join(', ')}.`
@@ -799,7 +847,7 @@ export function reviewerTaskText(product: Pick<AgentProduct, 'width' | 'depth' |
     + (sc4b ? '' : 'colour, ') + 'and anything the model has that the photos do not show. Zoom into the original photos to verify each point before you '
     + (sc2 ? 'report it (zoom coordinates are ORIGINAL photo pixels, as the rulers on the photos show; never the photo image\'s own pixels); ' : 'report it; ')
     + 'report only what you verified. '
-    + (sc3 ? reviewerPartsText(sc3, sc4b, sc4c, sc4f) : 'Final answer JSON only: {"differences":[{"part":"","photos":"","evidence":"photo N, '
+    + (sc3 ? reviewerPartsText(sc3, sc4b, sc4c, sc4f, turns) : 'Final answer JSON only: {"differences":[{"part":"","photos":"","evidence":"photo N, '
     + 'region","model":"","fix":""}]}; an empty list if it matches.')
     + revision;
 }
@@ -808,7 +856,7 @@ export function reviewerTaskText(product: Pick<AgentProduct, 'width' | 'depth' |
  * OC-20 C7.2 (`sc-3`): the part-by-part answer, with the model's parts and the agent's table. OC-27 `sc-4b`: and the joint
  * questions; `sc-4c`: and the shape questions.
  */
-function reviewerPartsText(input: ReviewerParts, sc4b = false, sc4c = false, sc4f = false): string {
+function reviewerPartsText(input: ReviewerParts, sc4b = false, sc4c = false, sc4f = false, turns?: 1 | 2): string {
   const thick = (name: string) => {
     const found = input.thickness?.find((entry) => entry.part === name);
     return found ? `, material thickness ${mm(found.mm)} (along ${found.axis})` : '';
@@ -829,7 +877,7 @@ function reviewerPartsText(input: ReviewerParts, sc4b = false, sc4c = false, sc4
     + (input.code && input.code.length > 0 ? `\nDifferences measured in code through the model (thickness against the builder's table and plausible ranges; tapers and flares against the table's top and bottom widths; they are reported to the builder as differences; zoom to confirm or correct the measured value):\n- ${input.code.map(unmark).join('\n- ')}` : '')
     + (sc4b ? REVIEWER_JOINTS_SC4B : '')
     + (input.joints && input.joints.length > 0 ? SC4D_TEXT.reviewer(input.joints) : '')
-    + (sc4c ? REVIEWER_SHAPE_SC4C + reviewerZoomRuleSc4c(input.parts.length) : '')
+    + (sc4c ? REVIEWER_SHAPE_SC4C + (turns ? reviewerTurnsSc5g(input.parts.length, turns) : reviewerZoomRuleSc4c(input.parts.length)) : '')
     + (sc4f ? REVIEWER_KIND_SC4F : '')
     + '\nFinal answer JSON only: {"parts":[{"part":"","verdict":"ok|differs","photos":"","evidence":"photo N, region"}],"missing":[],"invented":[],'
     + `"differences":[{"part":"","photos":"","evidence":"photo N, region","model":"","fix":""${sc4f ? ',"kind":"structure|size|detail"' : ''}}]}; every "differs" verdict also has its entry in differences; `
@@ -1029,6 +1077,29 @@ export const SC5F_TEXT = {
   offProduct: (material: string, photos: readonly number[]): string => `region: the colour region of ${material} on photo ${photos.join(' and ')} looks to be off the product (the floor, the wall or another thing): `
     + 'give a patch that is on the product, or the same one again if it is, with all the other colour regions as before',
   crop: (zoom: string): string => `Enlarged: ${zoom}`,
+} as const;
+
+/** OC-33 (`sc-5g`): the loop's lines of the run control, product-neutral, pinned in `AT_SC5G`. */
+export const SC5G_TEXT = {
+  /** After a zoom turn before the first `measure`. */
+  zoomsLeft: (left: number, turns: number): string => `Before measure you have ${turns} zoom turn${turns === 1 ? '' : 's'} and ${left} region${left === 1 ? '' : 's'} left.`,
+  measureNext: `No zooms left before measure. Your next call is measure, with every part you saw, its joints, and marks for the front camera if the photos show clear points: give your best reading, `
+    + `a scale for every photo you read a size in, and method hidden for an edge you did not zoom. The answer names what to read again, and you have ${ZOOMS_AFTER_MILESTONE} more regions for that.`,
+  /** In place of a region over the budget. */
+  overMeasure: 'Not shown: no zooms left before measure. Send measure now.',
+  overBuild: 'Not shown: no zooms left until your next build. Build with what you know.',
+  /** The one calculator build's result, after its own output; and in place of a later one. */
+  calculated: 'This program printed no model: it was a calculation, at the price of a build. It was the only one of this round. The next program must print the parts.',
+  calculatorRefused: 'Not run: this program prints no model (it never sets units("mm")), and the round\'s one calculation is used. Put the sums inside the program that prints the parts, or work them out in your '
+    + 'thinking. The front camera is fitted in code from the marks in measure.',
+  /** Half of the budget or most of the images used, nothing passes yet. */
+  passFirst: 'Much of this round is used and no build passes the checks yet. Build the simplest complete version that passes them now: every part, at its measured size, no fine detail. Refine it after that.',
+  /** The review was not started: the round could not pay for one and still finish. */
+  reviewNoMoney: 'Not checked: the round\'s budget does not hold a review. Compare the renders with the photos yourself, then finish with your best build.',
+  /** In place of "budget nearly used" while a review's differences wait for their build. */
+  applyThenFinish: 'Budget for one more build: verify the review\'s points together in one zoom call, apply those the photos confirm in one build, then finish.',
+  /** A reviewer's answer that was no verdict: asked once more, without tools. */
+  verdictOnly: 'That was not the final JSON. No zoom is left: give the final JSON now, from what you have seen, with a verdict for every part.',
 } as const;
 
 /**

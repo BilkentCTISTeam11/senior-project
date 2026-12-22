@@ -198,6 +198,18 @@ export function leanReviewerTier(tier: AgentTier, work: { tier: AgentTierName | 
   return { ...row, model: sonnet ? AGENT_LEAN_REVIEWER_MODEL : row.model, effort: AGENT_LEAN_REVIEWER_EFFORT };
 }
 
+/**
+ * OC-33 (`sc-5g`): the effort by role on Claude 5.6. Its guides start both models at `medium` and say a level is not the same amount of
+ * thinking as on 5.5; the first paid smoke measured 3.6 to 4.3 times the output at `high`. Agent and reviewer run at medium; the
+ * rescue after an escalation and the owner's precision revisions (OC-22) stay at the row's own. One effort per conversation. What
+ * `medium` costs and how good it is on these products is not measured yet.
+ */
+export const AGENT_CONTROL_EFFORT = 'medium' as const;
+export const controlAgentTier = (tier: AgentTier, work: { escalation?: AgentEscalation | null; revision?: unknown }): AgentTier =>
+  (work.escalation || isPrecisionRevision(work.revision) ? tier : { ...tier, effort: AGENT_CONTROL_EFFORT });
+/** `row`: the review's row as its cost mode chose it (`reviewerTierOf`, `sc4fLeanReviewerTier`). */
+export const controlReviewerTier = (row: AgentTier, work: { revision?: unknown }): AgentTier => (isPrecisionRevision(work.revision) ? row : { ...row, effort: AGENT_CONTROL_EFFORT });
+
 // ------------------------------------------------------------------------------------------------- geometric precision
 
 /**

@@ -49,7 +49,7 @@ import { AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, type AiCaptureFeature,
 import type { ProductPhotoSet } from '../capture-evidence/product-photo-set.service';
 import { ReviewObjectError, type StorageService } from '../storage/storage.service';
 import {
-  AGENT_MAX_COLOUR_REGIONS, AGENT_MAX_PARTS, AGENT_MAX_SWATCH_MATERIALS, AGENT_MAX_SWATCHES, colourRegionChecks, detailedCheckRows, driftChangedParts, driftFailures, driftText, driftWithinLimit, droppedColourRegionsOf, finishColourRegionsOf,
+  AGENT_MAX_COLOUR_REGIONS, AGENT_MAX_PARTS, AGENT_MAX_SWATCH_MATERIALS, AGENT_MAX_SWATCHES, AGENT_MAX_REGION_MATERIALS, colourRegionChecks, detailedCheckRows, driftChangedParts, driftFailures, driftText, driftWithinLimit, droppedColourRegionsOf, finishColourRegionsOf,
   finishInputFailures, geometryCheck, glbFacts, parseFinishInput, partBoxesFrom, partBoxesOf, revisionDrift, sameDeclaredSize, sameSize, scaleParts, sizeOfParts, type ColourRegionDropCode, type DriftBase,
   type DroppedColourRegion, type FinishColourRegion, type FinishEvidence, type FinishSwatch, type GeometryCheck, type GlbFacts, type RevisionDrift,
 } from './agent-checks';
@@ -70,18 +70,21 @@ import { glbPartMeshes, partThicknesses, stretchAgainstTable, stretchInSource, t
 import {
   AGENT_CLASSIFIER_EDGE, AGENT_CLASSIFIER_MAX_TOKENS, mayEscalate, reviewerTierOf, AGENT_CLASSIFIER_BOXES_SCHEMA, AGENT_CLASSIFIER_BOXES_SYSTEM, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM, AGENT_DEFAULT_TIER, AGENT_TIERS, classificationOf, classifierAnswerOf, classifierBoxesAnswerOf,
   classifierMessage, classifierPhotos, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, geometryPrecisionWords, isAgentTierName, isPrecisionRevision, nearlyUsedBudget, precisionWordsOf,
-  reviewDifferences, shortCallOf, tierFromClassifier, AGENT_ESCALATED_TIER, AGENT_LEAN_REREVIEW_DIFFERENCES, AGENT_LEAN_REVIEWER_MODEL, buildFailureKind, leanAgentTier, leanReviewerTier, reviewStructural, reviewStructuralSc4f, sc4fLeanReviewerTier, closedReviewerTier, type AgentClassification, type GeometryPrecisionWord, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
+  reviewDifferences, shortCallOf, tierFromClassifier, AGENT_ESCALATED_TIER, AGENT_LEAN_REREVIEW_DIFFERENCES, AGENT_LEAN_REVIEWER_MODEL, buildFailureKind, leanAgentTier, leanReviewerTier, reviewStructural, reviewStructuralSc4f, sc4fLeanReviewerTier, closedReviewerTier, controlAgentTier, controlReviewerTier, type AgentClassification, type GeometryPrecisionWord, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
 } from './agent-tier';
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
 import { buildPhaseSeed, conversationZooms, seedZooms } from './agent-lean';
 import type { AgentFinishLibraryInput, LibraryMaterialRow } from './library-material';
 import { directionOf } from './grain-direction';
 import { ANSWER_MAX, answeredFamilies, isPrintName, isSeeThroughName, looksGlassy } from './material-families';
-import { materialPicksOf, materialQuestions, PICK_ON_MASK_MIN, type MaterialPick, type MaterialPickInput, type MaterialPickOutput } from './material-pick';
+import { materialPicksOf, materialQuestions, PICK_ASK_AREA, PICK_ON_MASK_MIN, type MaterialPick, type MaterialPickInput, type MaterialPickOutput } from './material-pick';
 import { COLOUR_REGION_MAX_SHARE, finishFromF2, laterFinishOf, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
 import {
-  AGENT_PRELUDE, AGENT_TOOL_NAMES, REVIEWER_MAX_TURNS_SC4C, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, SC4F_TEXT, SC4H_TEXT, SC5A_TEXT, SC5B_TEXT, TEXT, overviewScale, SC5F_TEXT,
+  AGENT_PRELUDE, AGENT_TOOL_NAMES, REVIEWER_MAX_TURNS_SC4C, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, SC4F_TEXT, SC4H_TEXT, SC5A_TEXT, SC5B_TEXT, TEXT, overviewScale, SC5F_TEXT, SC5G_TEXT,
 } from './agent-prompts';
+import {
+  CALCULATOR_REFUSALS_MAX, isCalculation, isVerdict, newRunControl, PASS_ASKED_IMAGES, passDue, REVIEW_LOOK_AHEAD_TOKENS, REVIEW_OVER_BUDGET_MICRO_USD, reviewTurns, runControlOf, STUCK_TURNS_MAX, zoomRoom, type RunControl, type ZoomRoom,
+} from './agent-run-control';
 import { renderOverlay, type OverlayCamera } from './agent-overlay';
 import { twinRead } from './agent-twins';
 import { buildReadings, compareAnswers, contradictedTopics, type Comparison } from './agent-readings';
@@ -107,7 +110,7 @@ import {
   detailedAiFailureEffect, mayAgentCall, notAnsweredByModel, PHOTO_MODEL_BUSY_RETRY_MS_SC4F, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_TRANSIENT_RETRY_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
 } from './run-state';
 import {
-  PHOTO_MODEL_GRAIN_WORD_VERSIONS, PHOTO_MODEL_PERCEPTION_VERSIONS, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_CLOSED_REVIEW_VERSIONS, PHOTO_MODEL_TICK_MS, promptVersionAtLeast, selectsMaterials,
+  PHOTO_MODEL_GRAIN_WORD_VERSIONS, PHOTO_MODEL_PERCEPTION_VERSIONS, PHOTO_MODEL_RUN_CONTROL_VERSIONS, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_CLOSED_REVIEW_VERSIONS, PHOTO_MODEL_TICK_MS, promptVersionAtLeast, selectsMaterials,
 } from './runner-rules';
 import { waitMsOf, waitNonce, type ClaimedRun, type PhotoModelRunStore, type PhotoModelVersionFull, type WorkGuard } from './run-store';
 import {
@@ -218,6 +221,8 @@ interface BuildEntry {
   v1?: V1Entry;
   /** OC-30 step 5 (`sc-5b`): this build against the review's answers (question ids and counts; admin-only, lines only). */
   reading?: ReadingEntry;
+  /** OC-33 (`sc-5g`): the program printed no model (`isCalculation`): no build and no failure of one (gates, escalation). */
+  calculation?: true;
 }
 interface ReadingEntry { agree: number; contradict: ReviewQuestionId[]; unread: number; cannotTell: number }
 interface CheckState {
@@ -245,6 +250,8 @@ interface CheckState {
    * every bound that read the constant reads it. Absent: the version's constant.
    */
   maxCalls?: number;
+  /** OC-33 (`sc-5g`): the review's one repair is used (a call cut off, empty or lost, or an answer that was no verdict). Saved before it is sent. */
+  again?: true;
 }
 interface FinishState {
   build: PhotoModelSculptAttempt;
@@ -334,7 +341,7 @@ export interface DetailedWork {
   builds: number;
   /** Written by the store with the wait itself (`waitForWorker`, `enqueueAgain`). */
   lastBuild?: { build: number; tries: number; waitMs: number };
-  pendingBuild?: { toolUseId: string; language: PhotoModelSculptLanguage; responses?: { apply: number; reject: number } };
+  pendingBuild?: { toolUseId: string; language: PhotoModelSculptLanguage; responses?: { apply: number; reject: number }; calculation?: true };
   /** The newest build that gave a model, and the newest that also passed the loop's checks. */
   lastBuilt: (PhotoModelSculptAttempt & { language: PhotoModelSculptLanguage }) | null;
   lastPassing: (PhotoModelSculptAttempt & { language: PhotoModelSculptLanguage }) | null;
@@ -405,6 +412,8 @@ export interface DetailedWork {
   buildPhase?: { from: { seq: number; transcriptSha: string; after: PhotoModelTranscriptAfter; promptTokens?: number } };
   /** OC-29 E (lean): the handoff is not made in this round (it failed, or was undone). */
   buildPhaseOff?: true;
+  /** OC-33 (`sc-5g`): the round's run control (`agent-run-control.ts`). Absent: every other version. */
+  control?: RunControl;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -461,6 +470,7 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
     work.pendingBuild = { toolUseId: value.pendingBuild.toolUseId, language: value.pendingBuild.language };
     const responses = value.pendingBuild.responses;
     if (isRecord(responses) && int(responses.apply, 0, 64) && int(responses.reject, 0, 64)) work.pendingBuild.responses = { apply: responses.apply, reject: responses.reject };
+    if (value.pendingBuild.calculation === true) work.pendingBuild.calculation = true;
   }
   if (isRecord(value.check)) {
     const checkAfter = afterOf(value.check.after);
@@ -470,6 +480,7 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
     if (Array.isArray(value.check.onPurpose)) work.check.onPurpose = value.check.onPurpose.filter((name): name is string => typeof name === 'string').slice(0, 128);
     if (Array.isArray(value.check.parts)) work.check.parts = value.check.parts.filter((name): name is string => typeof name === 'string' && name.length <= 64).slice(0, AGENT_MAX_PARTS);
     if (value.check.asked === true) work.check.asked = true;
+    if (value.check.again === true) work.check.again = true;
     if (int(value.check.maxCalls, 1, 64)) work.check.maxCalls = value.check.maxCalls;
     if (isRecord(value.check.rereview) && isRecord(value.check.rereview.from)) {
       const from = value.check.rereview.from;
@@ -533,6 +544,7 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
   if (value.leanReview === true) work.leanReview = true;
   if (value.lean === true) work.lean = true;
   if (value.buildPhaseOff === true) work.buildPhaseOff = true;
+  if (value.control !== undefined) work.control = runControlOf(value.control);
   if (isRecord(value.buildPhase)) {
     // A build phase whose Opus conversation does not read is not guessed at: dropped, a failed handoff could not go back.
     const from = isRecord(value.buildPhase.from) ? value.buildPhase.from : null;
@@ -767,6 +779,10 @@ const readingEntryOf = (compared: readonly Comparison[]): ReadingEntry => ({
  * `f4` (`selectsMaterials`) and a release with rows was recorded at PREPARE. Every rule of the step asks this and nothing else.
  */
 const materialSelection = (run: Pick<ClaimedRun, 'promptVersion'>, work: Pick<DetailedWork, 'finishVersion' | 'library'>): boolean => work.library !== undefined && selectsMaterials(run.promptVersion, work.finishVersion);
+/** OC-33: the versions with the run control for Claude 5.6, by name (`sc-5g`). Every rule of it asks this. */
+const controlled = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => PHOTO_MODEL_RUN_CONTROL_VERSIONS.includes(run.promptVersion);
+/** Whether the round's first real build is still to come (a calculator build of `sc-5g` is none). */
+const firstBuildDue = (work: Pick<DetailedWork, 'builds' | 'buildLog'>): boolean => work.builds === 0 || (work.buildLog.length > 0 && work.buildLog.every((entry) => entry.calculation === true));
 /** An overlay reference's camera ([yaw, pitch, roll, focal, x, y, z]) as the renderer takes it. */
 const overlayCameraOf = (cam: readonly number[], aspect: number): OverlayCamera => ({
   yawDeg: cam[0]!, pitchDeg: cam[1]!, rollDeg: cam[2]!, focal: cam[3]!, at: { x: cam[4]!, y: cam[5]!, z: cam[6]! }, aspect,
@@ -789,6 +805,7 @@ const sonnetReview = (run: Pick<ClaimedRun, 'promptVersion'>, work: Pick<Detaile
  */
 function agentTierOf(run: Pick<ClaimedRun, 'promptVersion'>, work: DetailedWork): AgentTier | null {
   const tier = effectiveTier(work, tierRules(run));
+  if (tier && controlled(run)) return controlAgentTier(tier, work);
   return tier && leanRules(run, work) ? leanAgentTier(tier, work) : tier;
 }
 /**
@@ -798,7 +815,9 @@ function agentTierOf(run: Pick<ClaimedRun, 'promptVersion'>, work: DetailedWork)
  */
 export const leanLookAheadTokens = (promptTokens: number): number => Math.min(AGENT_SC4C_MAX_PROMPT_TOKENS, Math.max(AI_CONVERSE_LIMITS.maxPromptTokens, promptTokens + AGENT_LEAN_LOOK_AHEAD_HEADROOM));
 export const AGENT_LEAN_LOOK_AHEAD_HEADROOM = 40_000;
-const agentLookAhead = (run: Pick<ClaimedRun, 'promptVersion'>, work: Pick<DetailedWork, 'lean' | 'promptTokens'>): number => (leanRules(run, work) ? leanLookAheadTokens(work.promptTokens) : agentPromptLimit(run));
+/** OC-33 (`sc-5g`): when a crossed monthly ceiling is looked at again before a round is ended for it. */
+const CEILING_RECHECK_MS = 10 * 60_000;
+const agentLookAhead = (run: Pick<ClaimedRun, 'promptVersion'>, work: Pick<DetailedWork, 'lean' | 'promptTokens'>): number => (leanRules(run, work) || controlled(run) ? leanLookAheadTokens(work.promptTokens) : agentPromptLimit(run));
 const embeddedLine = (found: EmbeddedPart): string => SC4B_TEXT.embeddedPart(found.part, found.soft, found.depthMm, found.axis, found.z);
 /** OC-27 §5.0f (`sc-4c`): the declared crowns and rounded edges a build clearly lacks, as the agent reads them. */
 const formHeldText = (held: readonly FormHeld[]): string => SC4C_TEXT.formHeld(held.map((found) => SC4C_TEXT.formHeldPart(found.part, found.what, found.measuredMm, found.declaredMm)));
@@ -828,6 +847,36 @@ function zoomsMade(uses: readonly ToolUse[], results: readonly StoredUserBlock[]
     if (!image || image.type !== 'image' || image.ref.kind !== 'zoom' || use?.name !== 'zoom') return [];
     return [{ photo: image.ref.photo, part: zoomLabelOf(use.input) }];
   });
+}
+/** OC-33 (`sc-5g`): the regions of a zoom use: its `regions`, or the use itself in the one-region form. */
+const zoomRegionsOf = (input: Record<string, unknown>): unknown[] => (Array.isArray(input.regions) ? input.regions : [input]);
+/** The parts a region's `part` names, separated by commas; [null] for none. */
+const zoomPartsOf = (region: unknown): (string | null)[] => {
+  const names = isRecord(region) && typeof region.part === 'string' ? region.part.split(',').map((part) => zoomLabelOf({ part })).filter((part): part is string => part !== null) : [];
+  return names.length > 0 ? [...new Set(names)] : [null];
+};
+/**
+ * OC-33 (`sc-5g`): what a turn's zooms showed: `n` regions, and each region's photo once for every part it names. A result holds, region by
+ * region in the use's order, an image and its line, or a line alone for one not shown (`zoomRegions`), so a refused one shifts nothing.
+ */
+function zoomRegionsMade(uses: readonly ToolUse[], results: readonly StoredUserBlock[]): { n: number; made: { photo: number; part: string | null }[] } {
+  const byId = new Map(uses.map((use) => [use.id, use]));
+  const made: { photo: number; part: string | null }[] = [];
+  let n = 0;
+  for (const block of results) {
+    const use = block.type === 'tool_result' ? byId.get(block.tool_use_id) : undefined;
+    if (block.type !== 'tool_result' || use?.name !== 'zoom') continue;
+    const regions = zoomRegionsOf(use.input);
+    let at = 0;
+    for (const part of block.content) {
+      if (part.type === 'text') at += 1;
+      else if (part.ref.kind === 'zoom') {
+        n += 1;
+        for (const name of zoomPartsOf(regions[at])) made.push({ photo: part.ref.photo, part: name });
+      }
+    }
+  }
+  return { n, made };
 }
 /** OC-20: a reviewer's last final answer (an assistant message without a tool use), or null. */
 function lastAnswer(transcript: Transcript): string | null {
@@ -865,11 +914,11 @@ const regionMayRefuse = (warned: readonly string[], material: string | null): bo
 const pickRegionReason = (code: MaterialPick['regions'][number]['code'], photo: number): string => (code === 'REGION_OFF_PRODUCT' ? 'it is off the product' : code === 'REGION_COLOUR' ? 'its colour is far from the material\'s in this build (another part or the floor?)'
   : code === 'ACCEPTED' ? 'used' : colourRegionReason(code, photo, undefined));
 /** OC-27: why a colour region cannot be used, as the agent reads it (`photo`, `size`: the region's photo, when it names one). */
-function colourRegionReason(code: ColourRegionDropCode | ColourRegionRefusal | 'REGION_EXTRA', photo: number | null, size: PhotoSize | undefined): string {
+function colourRegionReason(code: ColourRegionDropCode | ColourRegionRefusal | 'REGION_EXTRA', photo: number | null, size: PhotoSize | undefined, materials = AGENT_MAX_SWATCH_MATERIALS): string {
   switch (code) {
     case 'REGION_SHAPE': return 'it is not a region: each needs material (a material name of the script), photo (an integer) and x0, y0, x1, y1 (numbers)';
     case 'REGION_EXTRA': return `more than ${AGENT_MAX_COLOUR_REGIONS} regions of one material; only the first ${AGENT_MAX_COLOUR_REGIONS} are read`;
-    case 'REGION_MATERIALS': return `colour regions are read for at most ${AGENT_MAX_SWATCH_MATERIALS} materials`;
+    case 'REGION_MATERIALS': return `colour regions are read for at most ${materials} materials`;
     case 'REGION_NO_MATERIAL': return 'the build has no material of that name';
     case 'REGION_NO_PHOTO': return `there is no photo ${photo}`;
     case 'REGION_OUTSIDE': return size ? `the region is not inside photo ${photo} (${size.width}x${size.height})` : 'the region is not inside its photo';
@@ -1095,6 +1144,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       ...(sc4f(run) && this.host.leanCost?.() === true ? { leanReview: true as const } : {}),
       // OC-30 step 0 (owner D9): the marks gate, off unless the deployment turns it on, and only for sc-4f.
       ...(sc4f(run) && this.host.marksGate?.() === true ? { marksGate: true as const } : {}),
+      ...(controlled(run) ? { control: newRunControl() } : {}),
     };
     // A first round is classified; a revision has its base's tier and goes to the agent at once (spec §5.6).
     return this.advance(run, input.revision ? 'AGENT' : 'CLASSIFY', work);
@@ -1493,7 +1543,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if (!spec) return this.host.fail(run, 'SCULPT_UNAVAILABLE');
     // OC-27 D1: the look-ahead, which may make a long call at today's limits (`fitCall`); every use below is this row.
     // OC-29 D (lean): priced at the previous prompt plus headroom (`leanLookAheadTokens`), not the ceiling.
-    const fitted = await this.fitCall(run, 'capture-build', rowTier, agentLookAhead(run, work));
+    const fitted = await this.fitCall(run, 'capture-build', rowTier, agentLookAhead(run, work), this.finishInstead(run, work));
     if ('outcome' in fitted) return fitted.outcome;
     const tier = fitted.tier;
 
@@ -1560,8 +1610,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     claim.agent!.paidCalls += 1;
     let result: AiConverseResult;
     try {
-      const system = agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : [], sc4b(run), sc4c(run), leanRules(run, work), materialSelection(run, work));
-      result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work, run), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run), leanRules(run, work), sc4d(run), sc4e(run), sc4f(run), materialSelection(run, work), PHOTO_MODEL_GRAIN_WORD_VERSIONS.includes(run.promptVersion)), resolved.messages,
+      const system = agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : [], sc4b(run), sc4c(run), leanRules(run, work), materialSelection(run, work), controlled(run));
+      result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work, run), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run), leanRules(run, work), sc4d(run), sc4e(run), sc4f(run), materialSelection(run, work), PHOTO_MODEL_GRAIN_WORD_VERSIONS.includes(run.promptVersion), controlled(run)), resolved.messages,
         appendOnly ? AGENT_SC4C_MAX_PROMPT_TOKENS : undefined, undefined, work.dropThinking);
     } catch (error) {
       if (error instanceof AiPrefixMismatchError && !work.dropThinking) return this.dropThinking(run, work, 'agent');
@@ -1604,7 +1654,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const firstRound = !work.revision;
     const nearEnd = toldToFinish(transcript) || work.budgetWarned === true || work.contextWarned === true || tier.callCap - run.roundCalls <= AGENT_FINISH_NOW_CALLS;
     // Architect review: a round that has used half its calls without a build is near its end for the gates too.
-    const gateNearEnd = nearEnd || (work.builds === 0 && run.roundCalls >= tier.callCap * AGENT_GATE_NO_BUILD_SHARE);
+    const gateNearEnd = nearEnd || (firstBuildDue(work) && run.roundCalls >= tier.callCap * AGENT_GATE_NO_BUILD_SHARE);
     let gates: GateState = work.gates ?? emptyGates();
     const refuseLate = (gate: AgentGateName, late: boolean): boolean => {
       const decided = gateRefuses(gates, gate, gateNearEnd || late);
@@ -1643,26 +1693,34 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           // C5: a forma script without millimetres is refused before the worker's round trip. C2 and C3: the first build of a
           // first round. C8: a review listed differences; a zoom in a later turn before the build that applies them. Only zooms
           // of earlier turns count: the agent has not seen this turn's crops when it writes the build.
-          const gap = firstRound && work.builds === 0 ? coverageGap(gates.zooms, tier.minZooms, work.photoPlan.photos.length) : null;
+          const gap = firstRound && firstBuildDue(work) ? coverageGap(gates.zooms, tier.minZooms, work.photoPlan.photos.length) : null;
           // OC-21 A4: a first round's script that scales coordinates to reach the declared size (a revision edits the base's program as it is).
           const stretch = firstRound ? stretchInSource(code) : null;
           if (language === 'forma' && !UNITS_MM.test(code) && refuse('units')) refusal = GATE_TEXT.unitsMm;
           else if (stretch && refuse('stretch')) refusal = GATE_TEXT.stretch(stretch);
           else if (gap && refuse('coverage')) refusal = gap;
-          else if (firstRound && work.builds === 0 && !gates.table && refuse('measure')) refusal = GATE_TEXT.measureFirst;
+          else if (firstRound && firstBuildDue(work) && !gates.table && refuse('measure')) refusal = GATE_TEXT.measureFirst;
           // OC-27 §5.0i (`sc-4f`): the first build is refused once while the front camera is not fitted (batch 1: 0 of 17 fitted;
           // the optional line was ignored), with the solve's own reason; a set without a front photo is never asked.
-          else if (sc4f(run) && work.marksGate === true && firstRound && work.builds === 0 && gates.table && !gates.table.camera && (unfitted = this.frontUnfitted(claim, work, gates.table)) !== null && refuse('marks')) {
+          else if (sc4f(run) && work.marksGate === true && firstRound && firstBuildDue(work) && gates.table && !gates.table.camera && (unfitted = this.frontUnfitted(claim, work, gates.table)) !== null && refuse('marks')) {
             refusal = SC4F_TEXT.marks(unfitted);
           }
           else if (gates.claims && gates.zooms.after < gates.claims.j && refuse('verify')) refusal = GATE_TEXT.verifyFirst(gates.claims.j, gates.claims.count);
+        }
+        // OC-33 (`sc-5g`): a program that prints no model runs once a round (it is paid for), and is refused after that.
+        const calculation = controlled(run) && isCalculation(language, code);
+        const control = work.control ?? newRunControl();
+        if (calculation && !refusal && control.calculated && (control.calculatorRefused ?? 0) < CALCULATOR_REFUSALS_MAX) {
+          refusal = SC5G_TEXT.calculatorRefused;
+          change = { ...change, control: { ...control, calculatorRefused: (control.calculatorRefused ?? 0) + 1 } };
         }
         if (refusal) {
           answered.set(major.id, errorResult(major.id, refusal));
         } else {
           const responses = gated ? responsesOf(major.input) : null;
-          const next: DetailedWork = gated ? { ...work, gates: { ...gates, claims: null } } : work;
-          return this.startBuild(run, claim, next, major.id, language, code, responses);
+          const { calculatorRefused: _refused, ...kept } = control;
+          const next: DetailedWork = { ...work, ...(gated ? { gates: { ...gates, ...(calculation ? {} : { claims: null }) } } : {}), ...(calculation ? { control: { ...kept, calculated: true as const } } : {}) };
+          return this.startBuild(run, claim, next, major.id, language, code, responses, calculation);
         }
       }
     } else if (major?.name === 'check') {
@@ -1670,6 +1728,15 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       else if (work.checksUsed >= Math.min(tier.checks, PHOTO_MODEL_MAX_CHECK)) answered.set(major.id, textResult(major.id, TEXT.noChecksLeft));
       // OC-29 C (`sc-4c`): the one review is spent on a build that passed the loop's checks.
       else if (sc4c(run) && work.lastPassing?.build !== work.lastBuilt.build) answered.set(major.id, textResult(major.id, SC4C_COST_TEXT.checkPassing));
+      // OC-33 (`sc-5g`): planned from the calls and the money left; not started when the round could not pay for it and still act on it.
+      else if (controlled(run)) {
+        const turns = await this.reviewPlan(run, work, tier);
+        if (turns !== 0) return this.startCheck(run, claim, { ...work, gates }, size, major.id, work.lastBuilt, turns);
+        const left = tier.callCap - run.roundCalls;
+        this.host.log.log(`Photo model: run ${run.id} round ${run.round.id}: no review: the calls or the money left do not hold one.`);
+        answered.set(major.id, textResult(major.id, left <= AGENT_FINISH_NOW_CALLS + 1 ? SC4F_TEXT.reviewNone(Math.max(0, left)) : SC5G_TEXT.reviewNoMoney));
+        change = { ...change, reviewWaived: tier.callCap, control: { ...(work.control ?? newRunControl()), review: { turns: 0 } } };
+      }
       // OC-27 §5.0i (`sc-4f`): no review without the calls for it and a rebuild (batch 1: M49's review cut, M60's not applied).
       // Architect review: a cap of 1 would be one call with no zoom and no "answer now" line: under 2 the review is waived.
       else if (sc4f(run) && reviewCapOf(run, tier) < reviewMinCalls(run, work)) {
@@ -1679,7 +1746,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     } else if (major?.name === 'finish') {
       if (!work.lastBuilt) answered.set(major.id, textResult(major.id, TEXT.buildFirst));
       else {
-        const parsed = parseFinishInput(major.input, { colourRegions: sc4a(run), regionParts: PHOTO_MODEL_GRAIN_WORD_VERSIONS.includes(run.promptVersion) });
+        const parsed = parseFinishInput(major.input, { colourRegions: sc4a(run), regionParts: PHOTO_MODEL_GRAIN_WORD_VERSIONS.includes(run.promptVersion), ...(controlled(run) ? { regionMaterials: AGENT_MAX_REGION_MATERIALS } : {}) });
         if ('error' in parsed) answered.set(major.id, errorResult(major.id, parsed.error));
         else {
           const build = await this.readBuild(run, work.lastBuilt, size);
@@ -1717,7 +1784,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           // C2 evidence photos that were zoomed for their part; C9 a patterned material with no swatch (unless plain).
           if (failures.length === 0 && gated && !('missing' in build) && view) {
             const lines: string[] = [];
-            if (firstRound && this.needsCheck(work, tier) && refuse('checkFirst')) lines.push(GATE_TEXT.checkFirst);
+            // OC-33 (`sc-5g`): never for a review the round could not pay for.
+            if (firstRound && this.needsCheck(work, tier) && (!controlled(run) || (await this.reviewPlan(run, work, tier)) !== 0) && refuse('checkFirst')) lines.push(GATE_TEXT.checkFirst);
             // C11: skipped in a revision that left what stands on the floor as the base had it.
             const baseParts = work.revision?.drift.parts ?? null;
             const unstable = baseParts && sameFloorParts(baseParts, build.report) ? null : stabilityCheck(build.report);
@@ -1776,14 +1844,14 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             picks = picked.picks;
             if (picked.off && work.perception) change = { ...change, perception: { ...work.perception, state: 'off', code: picked.off } };
             if (firstRound) {
-              const asked = picks ? materialQuestions(picks) : { regions: [], families: [], alone: false, offProduct: [] };
+              const asked = picks ? materialQuestions(picks, controlled(run) ? PICK_ASK_AREA : undefined) : { regions: [], families: [], alone: false, offProduct: [] };
               const others = failures.length > 0 || refused.text.length > 0 || (refused.regionText ?? []).length > 0;
               const closeUps = closeUpPhotos(this.photoSlots(claim, work));
               const boxes = [...new Map(parsed.finish.swatches.map((swatch) => [swatch.material, printSwatchFault(swatch, sizes, closeUps)] as const)).entries()].filter((entry): entry is [string, 'small' | 'large'] => entry[1] !== null);
               if (((asked.regions.length > 0 || asked.families.length > 0) && others) || asked.alone || boxes.length > 0 || asked.offProduct.length > 0) {
                 // Never a turn of its own for a name; one for regions only when no material has a usable one, or for a print's box.
                 if (refuse('materials')) {
-                  const why = droppedRegions.map((entry) => colourRegionLine(entry.material, entry.region, colourRegionReason(entry.code, entry.region?.photo ?? null, entry.region ? sizes[entry.region.photo] : undefined), sizes, work.photoPlan.edge));
+                  const why = droppedRegions.map((entry) => colourRegionLine(entry.material, entry.region, colourRegionReason(entry.code, entry.region?.photo ?? null, entry.region ? sizes[entry.region.photo] : undefined, controlled(run) ? AGENT_MAX_REGION_MATERIALS : undefined), sizes, work.photoPlan.edge));
                   const read = (picks ?? []).flatMap((pick) => pick.regions.filter((row) => row.code !== 'ACCEPTED').map((row) => `${pick.material} on photo ${row.photo}: ${pickRegionReason(row.code, row.photo)}`));
                   if (asked.regions.length > 0) failures.push(SC4H_TEXT.region(asked.regions.map((pick) => pick.material), [...why, ...read]));
                   if (asked.families.length > 0) failures.push(SC4H_TEXT.family(asked.families.map((pick) => pick.material)));
@@ -1819,8 +1887,16 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       }
     }
     if (gated) change = { ...change, gates };
-    const results = await this.turnResults(run, claim, work, uses, answered);
+    const results = await this.turnResults(run, claim, work, uses, answered, transcript);
     if (!Array.isArray(results)) return results;
+    // OC-33 (`sc-5g`): an agent that only asks for zooms it is refused does not run to the call cap.
+    if (controlled(run)) {
+      const refusedOnly = uses.every((use) => use.name === 'zoom') && results.every((block) => block.type === 'tool_result' && block.is_error === true);
+      const stuck = refusedOnly ? (work.control?.stuck ?? 0) + 1 : 0;
+      if (stuck >= STUCK_TURNS_MAX) return this.finishOrFail(run, work, 'NO_PROGRESS', 'DRAFT_UNUSABLE');
+      const { stuck: _stuck, ...rest } = change.control ?? work.control ?? newRunControl();
+      change = { ...change, control: stuck > 0 ? { ...rest, stuck } : rest };
+    }
     return this.commitTurn(run, claim, work, transcript, results, uses[0]!.id, change, 'AGENT', tier);
   }
 
@@ -1870,9 +1946,12 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
    * The results of one turn, every tool use answered exactly once and in the agent's order: what `answered` already holds
    * (the build's, the check's or the finish's result), each zoom re-cropped now, and a line for anything else.
    */
-  private async turnResults(run: ClaimedRun, claim: C, work: DetailedWork, uses: readonly ToolUse[], answered: ReadonlyMap<string, StoredUserBlock>): Promise<StoredUserBlock[] | PhotoModelRowOutcome> {
+  private async turnResults(run: ClaimedRun, claim: C, work: DetailedWork, uses: readonly ToolUse[], answered: ReadonlyMap<string, StoredUserBlock>, transcript: Transcript): Promise<StoredUserBlock[] | PhotoModelRowOutcome> {
     const results: StoredUserBlock[] = [];
     let zooms = 0;
+    // OC-33 (`sc-5g`): what this turn may still show; counted down region by region over all its zooms.
+    const room = this.zoomRoomOf(run, claim, work, transcript, answered);
+    const shown = { regions: 0, left: room?.left ?? 0 };
     // OC-20 C3 (`sc-3`, first rounds): the turn's first measure is answered from its own input (the same text on every path).
     const measuring = sc3(run) && !work.revision;
     let measured = false;
@@ -1886,6 +1965,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           const read = parseMeasureInput(use.input, this.measureContext(run, claim, work));
           results.push(read.table ? textResult(use.id, read.text) : errorResult(use.id, read.text));
         }
+      } else if (use.name === 'zoom' && controlled(run)) {
+        const zoom = await this.zoomRegions(run, claim, work, use, room, shown);
+        if (typeof zoom === 'string') return zoom;
+        results.push(zoom);
       } else if (use.name === 'zoom') {
         zooms += 1;
         if (zooms > AGENT_MAX_ZOOMS_PER_TURN) {
@@ -1925,6 +2008,69 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     }
   }
 
+  /** OC-33 (`sc-5g`, first rounds): the zooms a turn may still show (`zoomRoom`); null where there is no budget (a revision). */
+  private zoomRoomOf(run: ClaimedRun, claim: C, work: DetailedWork, transcript: Transcript, answered: ReadonlyMap<string, StoredUserBlock> = new Map()): ZoomRoom | null {
+    if (!controlled(run) || work.revision) return null;
+    const zooms = work.gates?.zooms ?? emptyGates().zooms;
+    return zoomRoom({
+      control: work.control ?? newRunControl(), zooms: zooms.n, minZooms: agentTierOf(run, work)?.minZooms ?? AGENT_TIERS[AGENT_DEFAULT_TIER].minZooms,
+      photos: zooms.photos.length, needPhotos: Math.min(3, work.photoPlan.photos.length), hasPassing: work.lastPassing !== null,
+      images: imageCount(transcript.messages) + imageCount([{ role: 'user', content: [...answered.values()] }]),
+    });
+  }
+
+  /**
+   * OC-33 (`sc-5g`): one zoom use with several regions: each as `zoom` crops it, its image and its line, in order; a region over the
+   * turn's cap or the round's budget is a line alone and is not cropped. `shown` counts over all zoom uses of the turn; a region
+   * that does not read uses up nothing.
+   */
+  private async zoomRegions(run: ClaimedRun, claim: C, work: DetailedWork, use: ToolUse, room: ZoomRoom | null, shown: { regions: number; left: number }): Promise<StoredUserBlock | PhotoModelRowOutcome> {
+    const content: StoredResultPart[] = [];
+    let images = 0;
+    // One line of room is kept for the line that ends the list.
+    for (const region of zoomRegionsOf(use.input)) {
+      if (shown.regions >= AGENT_MAX_ZOOMS_PER_TURN || content.length >= AI_CONVERSE_LIMITS.maxToolResultBlocks - 2) { content.push({ type: 'text', text: `At most ${AGENT_MAX_ZOOMS_PER_TURN} regions in one turn.` }); break; }
+      if (room && shown.left <= 0) { content.push({ type: 'text', text: room.next === 'measure' ? SC5G_TEXT.overMeasure : SC5G_TEXT.overBuild }); break; }
+      const one = await this.zoom(run, claim, work, { id: use.id, name: use.name, input: isRecord(region) ? region : {} });
+      if (typeof one === 'string') return one;
+      if (one.type !== 'tool_result') continue;
+      const image = one.content.find((part) => part.type === 'image');
+      if (image) {
+        content.push(image);
+        images += 1;
+        shown.regions += 1;
+        shown.left -= 1;
+      }
+      content.push({ type: 'text', text: one.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n') });
+    }
+    if (content.length === 0) content.push({ type: 'text', text: 'zoom needs regions, each with photo (an integer) and x0, y0, x1, y1 (numbers, original photo pixels).' });
+    return { type: 'tool_result', tool_use_id: use.id, content, ...(images === 0 ? { is_error: true as const } : {}) };
+  }
+
+  /** OC-33 (`sc-5g`): the turns a review started now would get (`reviewTurns`). */
+  private async reviewPlan(run: ClaimedRun, work: DetailedWork, tier: AgentTier): Promise<0 | 1 | 2> {
+    const spent = await this.host.store.roundSpend(run, new Date(work.roundStartedAt)).catch(() => null);
+    return reviewTurns({ calls: tier.callCap - run.roundCalls - AGENT_FINISH_NOW_CALLS - 1, budgetMicroUsd: tier.budgetMicroUsd, spentMicroUsd: spent, reserveMicroUsd: tier.finishReserveMicroUsd });
+  }
+
+  /**
+   * OC-33 (`sc-5g`): a call that a monthly ceiling would refuse, in a round with a passing build: looked at once more after ten minutes
+   * (the crossing counts what other runs have in flight), then the round finishes with that build instead of waiting for the
+   * next month. Undefined: the round waits, as every other version, for there is nothing to finish with.
+   */
+  private finishInstead(run: ClaimedRun, work: DetailedWork): ((code: string) => Promise<AgentStepResult>) | undefined {
+    if (!controlled(run) || !work.lastPassing) return undefined;
+    return async (code) => {
+      if (work.control?.ceilingSeen) {
+        this.host.log.warn(`Photo model: run ${run.id} round ${run.round.id}: a monthly ceiling (${code}) refuses its next call; it finishes with build ${work.lastPassing!.build}.`);
+        return this.finishOrFail(run, work, code, code);
+      }
+      const next: DetailedWork = { ...work, control: { ...(work.control ?? newRunControl()), ceilingSeen: true } };
+      if (!(await this.host.store.saveWork(run, { ...next }, { expect: guardOf(work) }))) return 'lost';
+      return (await this.host.store.release({ ...run, work: { ...next } }, { afterMs: CEILING_RECHECK_MS, countAttempt: false, code })) ? 'delayed' : 'lost';
+    };
+  }
+
   /** The turn's results as the next user message, committed with the step (`AGENT`, or back to it from a build or a check). */
   private async commitTurn(
     run: ClaimedRun, claim: C, work: DetailedWork, transcript: Transcript, results: StoredUserBlock[], word: string, changeIn: Partial<DetailedWork>, to: PhotoModelStep, tier: AgentTier,
@@ -1935,9 +2081,24 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // agent is never told to finish and then given a larger cap. At most once per round (`escalationTrigger`).
     // OC-20 C2/C8 (`sc-3`): the turn's answered zooms go into the log, tagged with the checks answered before they were asked for.
     if (sc3(run)) {
-      const made = zoomsMade(pendingToolUses(transcript) ?? [], results);
+      const turnUses = pendingToolUses(transcript) ?? [];
       const base = change.gates ?? work.gates ?? emptyGates();
-      change = { ...change, gates: { ...base, zooms: withZooms(base.zooms, made, work.checksUsed) } };
+      if (controlled(run)) {
+        const { n, made } = zoomRegionsMade(turnUses, results);
+        const zooms = { ...withZooms(base.zooms, made, work.checksUsed), n: base.zooms.n + n };
+        const { applying, ...control } = change.control ?? work.control ?? newRunControl();
+        const measuring = turnUses.some((use) => use.name === 'measure');
+        const built = change.buildLog !== undefined && change.buildLog.at(-1)?.calculation !== true;
+        // The allowance starts anew after the first measure sent, a real build's result, a review's, and a refused finish (it may name parts to zoom).
+        const milestone = (measuring && !control.measured) || checked !== null || built || turnUses.some((use) => use.name === 'finish');
+        const waits = checked !== null ? (checked.differences ?? 0) > 0 : applying === true && !built;
+        change = {
+          ...change, gates: { ...base, zooms },
+          control: { ...control, ...(n > 0 && !control.measured ? { zoomTurns: control.zoomTurns + 1 } : {}), ...(measuring ? { measured: true as const } : {}), ...(milestone ? { mark: zooms.n } : {}), ...(waits ? { applying: true as const } : {}) },
+        };
+      } else {
+        change = { ...change, gates: { ...base, zooms: withZooms(base.zooms, zoomsMade(turnUses, results), work.checksUsed) } };
+      }
     }
     const merged: DetailedWork = { ...work, ...change };
     const lean = leanRules(run, merged);
@@ -1950,13 +2111,16 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       // OC-29 E (lean): a COMPLEX round's Sonnet build phase escalates (back to Opus) as a MODERATE round does.
       const buildPhase = lean && merged.buildPhase !== undefined;
       const mayStillEscalate = !merged.escalation && !precise && (mayEscalate(merged.tier) || buildPhase) && !merged.lastPassing;
-      const mayWarn = merged.lastPassing !== null && !merged.budgetWarned;
+      // OC-33 (`sc-5g`): not between a review's differences and the build that answers them (`applying`): that build is in the review's plan.
+      const applying = merged.control?.applying === true;
+      const mayWarn = merged.lastPassing !== null && !merged.budgetWarned && !applying;
+      const mayAskPass = controlled(run) && merged.lastPassing === null && !merged.control?.passAsked && !toldToFinish(transcript);
       // The round's ledger spend, only when a rule looks at it; a read that fails only skips the budget rules this turn.
-      const spent = mayStillEscalate || mayWarn ? await this.host.store.roundSpend(run, new Date(work.roundStartedAt)).catch(() => null) : null;
+      const spent = mayStillEscalate || mayWarn || mayAskPass || (applying && checked !== null) ? await this.host.store.roundSpend(run, new Date(work.roundStartedAt)).catch(() => null) : null;
       const trigger = escalationTrigger({
-        tier: merged.tier, escalated: merged.escalation !== undefined || precise, current: tier, builds: merged.buildLog.map((entry) => entry.status), hasPassingBuild: merged.lastPassing !== null,
+        tier: merged.tier, escalated: merged.escalation !== undefined || precise, current: tier, builds: merged.buildLog.filter((entry) => !entry.calculation).map((entry) => entry.status), hasPassingBuild: merged.lastPassing !== null,
         check: checked, roundCalls: run.roundCalls, spentMicroUsd: spent, toldToFinish: toldToFinish(transcript),
-        ...(sc4c(run) ? { sc4c: true, kinds: merged.buildLog.map(buildFailureKind) } : {}), ...(lean ? { lean: true } : {}), ...(buildPhase ? { buildPhase: true } : {}),
+        ...(sc4c(run) ? { sc4c: true, kinds: merged.buildLog.filter((entry) => !entry.calculation).map(buildFailureKind) } : {}), ...(lean ? { lean: true } : {}), ...(buildPhase ? { buildPhase: true } : {}),
         ...(sc4f(run) ? { sc4f: true } : {}),
       });
       if (trigger) {
@@ -1972,17 +2136,28 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         extra.push({ type: 'text', text: TEXT.budgetNearlyUsed });
         turn.budgetWarned = true;
         if (lean) this.host.log.log(`Photo model: run ${run.id} round ${run.round.id}: the "budget nearly used" line at ${spent} micro-USD of ${current.budgetMicroUsd}.`);
+      } else if (applying && checked !== null && spent !== null && nearlyUsedBudget(spent, current.budgetMicroUsd)) {
+        extra.push({ type: 'text', text: SC5G_TEXT.applyThenFinish });
+      } else if (mayAskPass && ((spent !== null && passDue(spent, current.budgetMicroUsd)) || imageCount(transcript.messages) + imageCount([{ role: 'user', content: results }]) >= PASS_ASKED_IMAGES)) {
+        // OC-33 (`sc-5g`): half of the budget, or most of the images, and nothing to finish with yet: one line asks for it.
+        extra.push({ type: 'text', text: SC5G_TEXT.passFirst });
+        turn.control = { ...(merged.control ?? newRunControl()), passAsked: true };
       }
     }
     // OC-29 B2 (`sc-4c`, first rounds): after a turn with a measure, while the first build is to come and lacks zooms (this
     // turn's included: the agent sees them now), the numbers the coverage gate would refuse it with.
-    const needs = sc4c(run) && !merged.revision && merged.builds === 0 && merged.gates?.table && (pendingToolUses(transcript) ?? []).some((use) => use.name === 'measure')
+    const needs = sc4c(run) && !merged.revision && firstBuildDue(merged) && merged.gates?.table && (pendingToolUses(transcript) ?? []).some((use) => use.name === 'measure')
       ? coverageNeeds(merged.gates.zooms, current.minZooms, merged.photoPlan.photos.length) : null;
     if (needs) extra.push({ type: 'text', text: SC4C_COST_TEXT.zoomStatus(needs.zooms, needs.photos, needs.minZooms, needs.needPhotos) });
+    // OC-33 (`sc-5g`): after a zoom turn before the first measure: what is left, or that measure is next.
+    if (controlled(run) && !merged.control?.measured && (pendingToolUses(transcript) ?? []).some((use) => use.name === 'zoom')) {
+      const room = this.zoomRoomOf(run, claim, merged, { ...transcript, messages: [...transcript.messages, { role: 'user', content: results }] });
+      if (room) extra.push({ type: 'text', text: room.left > 0 ? SC5G_TEXT.zoomsLeft(room.left, room.turns ?? 1) : SC5G_TEXT.measureNext });
+    }
     // OC-29 A1 (`sc-4c`): the conversation is never pruned, so once a round, near the request's limits, the agent is told to finish.
     // OC-29 E (lean, architect review): only once a passing build exists; without one the line would only stop the gates and an
     // escalation (`toldToFinish`, `nearEnd`) and leave nothing to finish with.
-    if (sc4c(run) && !merged.contextWarned && (!lean || merged.lastPassing !== null)
+    if (sc4c(run) && !merged.contextWarned && ((!lean && !controlled(run)) || merged.lastPassing !== null)
       && agentContextAction(true, merged.promptTokens, imageCount(transcript.messages) + imageCount([{ role: 'user', content: results }]), merged.imageChars ?? 0) === 'nearlyFull') {
       extra.push({ type: 'text', text: SC4C_COST_TEXT.contextNearlyFull });
       turn.contextWarned = true;
@@ -2100,14 +2275,14 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   // -------------------------------------------------------------------------------------------------------- AGENT_BUILD
 
   /** The `build` tool: the source under `b<k>/`, the wait at AGENT_BUILD (the store writes `work.lastBuild` with it), the job. */
-  private async startBuild(run: ClaimedRun, claim: C, work: DetailedWork, toolUseId: string, language: PhotoModelSculptLanguage, code: string, responses: { apply: number; reject: number } | null = null): Promise<AgentStepResult> {
+  private async startBuild(run: ClaimedRun, claim: C, work: DetailedWork, toolUseId: string, language: PhotoModelSculptLanguage, code: string, responses: { apply: number; reject: number } | null = null, calculation = false): Promise<AgentStepResult> {
     const build = work.builds + 1;
     const ended = await this.host.setStillHolds(run, claim);
     if (ended) return ended;
     if (!(await this.host.store.renew(run))) return 'lost';
     const key = photoModelSculptSourceKey(run.id, run.round.id, build, language === 'python' ? 'source.py' : 'script.forma');
     if (!(await this.put(run, key, Buffer.from(code, 'utf8')))) return this.host.retryOrFail(run, 'STORAGE_UNAVAILABLE');
-    const waiting: DetailedWork = { ...work, builds: build, pendingBuild: { toolUseId, language, ...(responses ? { responses } : {}) }, noToolTurns: 0 };
+    const waiting: DetailedWork = { ...work, builds: build, pendingBuild: { toolUseId, language, ...(responses ? { responses } : {}), ...(calculation ? { calculation: true as const } : {}) }, noToolTurns: 0 };
     const wait = await this.host.store.waitForWorker(run, 'AGENT_BUILD', PHOTO_MODEL_SCULPT_DEADLINE_SECONDS, { build, work: { ...waiting }, expect: guardOf(work) });
     if (!wait) return 'lost';
     await this.enqueueSculpt(run, build, wait, 1, language);
@@ -2145,7 +2320,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     let block: StoredUserBlock;
     let entry: BuildEntry = {
       build: last.build, tries: last.tries, language: pending.language, status: 'NO_RESULT', parts: 0, tris: 0, union: 'NONE', ms: 0, passed: false, deltas: null,
-      ...(sc4b(run) ? { toolUseId: pending.toolUseId } : {}),
+      ...(sc4b(run) ? { toolUseId: pending.toolUseId } : {}), ...(pending.calculation ? { calculation: true as const } : {}),
     };
     let built = false;
     let passed = false;
@@ -2307,19 +2482,21 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if (sc3(run)) {
       if (pending.responses) entry = { ...entry, responses: pending.responses };
       // OC-20 C10: two builds in a row failed the same way in a round that cannot escalate: one line, once per round.
-      const before = work.buildLog.at(-1);
+      const before = work.buildLog.filter((each) => !each.calculation).at(-1);
       // OC-27 §5.0f (`sc-4c`): never after a Python failure (a program's own error: separate solids do not fix it; paid run
       // 5e548f91 got the line after a helper's ValueError and a TypeError).
       const pythonFailed = sc4c(run) && entry.status === 'PYTHON_FAILED';
       // OC-29 A2 (`sc-4c`): two failures of one kind never escalate, so any round gets the line (the same kind: status and class).
       const sameWay = sc4c(run) ? before !== undefined && buildFailureKind(before) !== null && buildFailureKind(before) === buildFailureKind(entry) : before?.errorClass === entry.errorClass;
       const cannotEscalate = sc4c(run) || !mayEscalate(work.tier ?? AGENT_DEFAULT_TIER) || work.escalation || isPrecisionRevision(work.revision);
-      if (entry.errorClass && !pythonFailed && sameWay && cannotEscalate && !gates.splitHinted && block.type === 'tool_result') {
+      // OC-33 (`sc-5g`): what the round's one calculation gave, and that it was the one.
+      if (pending.calculation && block.type === 'tool_result') block = { ...block, content: [...block.content, { type: 'text', text: SC5G_TEXT.calculated }] };
+      if (entry.errorClass && !pending.calculation && !pythonFailed && sameWay && cannotEscalate && !gates.splitHinted && block.type === 'tool_result') {
         block = { ...block, content: [...block.content, { type: 'text', text: GATE_TEXT.splitSolids }] };
         gates = { ...gates, splitHinted: true };
       }
     }
-    const results = await this.turnResults(run, claim, work, uses, new Map([[pending.toolUseId, block]]));
+    const results = await this.turnResults(run, claim, work, uses, new Map([[pending.toolUseId, block]]), loaded.transcript);
     if (!Array.isArray(results)) return results;
     const change: Partial<DetailedWork> = {
       buildLog: [...work.buildLog, entry].slice(-64), ...(built ? { lastBuilt: attempt } : {}), ...(passed ? { lastPassing: attempt } : {}), ...(sc3(run) ? { gates } : {}),
@@ -2504,7 +2681,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   // -------------------------------------------------------------------------------------------------------- AGENT_CHECK
 
   /** The `check` tool: the reviewer's first message (the overviews, the last build's previews, its task) as `c<j>-0`, then AGENT_CHECK. */
-  private async startCheck(run: ClaimedRun, claim: C, work: DetailedWork, size: { width: number; depth: number; height: number }, toolUseId: string, build: PhotoModelSculptAttempt): Promise<AgentStepResult> {
+  private async startCheck(run: ClaimedRun, claim: C, work: DetailedWork, size: { width: number; depth: number; height: number }, toolUseId: string, build: PhotoModelSculptAttempt, turns?: 1 | 2): Promise<AgentStepResult> {
     const j = work.checksUsed + 1;
     // Part A5 review (2): in a revision the reviewer gets a neutral line naming the parts this build changed against the base
     // on purpose (the drift's names, never the vendor's sentence); differences it names for them do not escalate.
@@ -2562,7 +2739,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     else content.push({ type: 'text', text: reviewerTaskText(size, onPurpose, sc2(run), parts ? {
       parts, table: gates.table ? tableText(gates.table) : null, ...(thickness ? { thickness } : {}), ...(widths ? { widths } : {}), code: code.map((entry) => `${entry.part}: the model is ${entry.model}; expected ${entry.fix}`),
       ...(unmetJoints.length > 0 ? { joints: unmetJoints } : {}),
-    } : null, sc4b(run), sc4c(run), sc4f(run)) });
+    } : null, sc4b(run), sc4c(run), sc4f(run), turns) });
     const transcript: Transcript = { v: TRANSCRIPT_VERSION, seq: 0, messages: [{ role: 'user', content }] };
     const written = await this.writeTranscript(run, claim, transcript, TRANSCRIPT_WORDS.start, null, j);
     if ('outcome' in written) return written.outcome;
@@ -2570,9 +2747,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       ...work, noToolTurns: 0, ...(gated ? { gates: { ...withoutReviewed(gates), checkedBuild: build.build, ...(sc5a(run) && !work.revision && gates.lastSight?.build === build.build ? { reviewed: { build: build.build, parts: gates.lastSight.parts } } : {}) } } : {}),
       check: {
         j, seq: 0, transcriptSha: written.sha256, after: written.after, toolUseId, calls: 0, ...(onPurpose ? { onPurpose } : {}),
-        ...(closed ? { maxCalls: 1 } : sc4f(run) ? { maxCalls: Math.max(AGENT_REVIEW_MIN_CALLS_SC4F, reviewCapOf(run, agentTierOf(run, work) ?? AGENT_TIERS.COMPLEX)) } : {}), ...(parts && !closed ? { parts: parts.map((part) => part.name).slice(0, AGENT_MAX_PARTS) } : {}),
+        ...(closed ? { maxCalls: 1 } : turns ? { maxCalls: turns } : sc4f(run) ? { maxCalls: Math.max(AGENT_REVIEW_MIN_CALLS_SC4F, reviewCapOf(run, agentTierOf(run, work) ?? AGENT_TIERS.COMPLEX)) } : {}), ...(parts && !closed ? { parts: parts.map((part) => part.name).slice(0, AGENT_MAX_PARTS) } : {}),
         ...(code.length > 0 ? { code } : {}),
       },
+      ...(turns ? { control: { ...(work.control ?? newRunControl()), review: { turns } } } : {}),
     };
     return this.advance(run, 'AGENT_CHECK', next, guardOf(work));
   }
@@ -2594,6 +2772,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const lean = leanRules(run, work);
     // OC-30 step 0 (S0.4): the reviewer's lean rules (Sonnet, medium, the refused review's Opus fallback) in an sc-4f round too.
     const leanReview = lean || sonnetReview(run, work);
+    // OC-33 (`sc-5g`): the review was planned with its turns (`reviewTurns`); its last is made without tools and it is repaired once.
+    const planned = controlled(run);
     // A reviewer failure never fails the round: the check's result says so, and the check still counts (spec §5.4).
     // OC-20: a reviewer asked once more that cannot answer again keeps its first answer; OC-29 (lean): an Opus review that
     // cannot answer keeps the Sonnet review's.
@@ -2602,11 +2782,15 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if (uses !== null) {
       // OC-29 F (lean): the reviewer's last call is made without tools (`tool_choice: none`); should it still ask for a zoom,
       // nothing is run: its earlier answer (or the Sonnet review's) stands.
-      if ((lean || sc4f(run)) && uses.length > 0 && state.calls >= maxCalls) return unavailable();
+      if ((lean || sc4f(run)) && uses.length > 0 && state.calls >= maxCalls) {
+        if (planned && !state.again) return this.askVerdict(run, claim, work, state, transcript, uses);
+        return unavailable();
+      }
       // The reviewer's answer: its zooms, or (no tool use) its difference list.
       if (uses.length === 0) {
         const last = transcript.messages.at(-1)!;
         const answer = last.role === 'assistant' ? textOf(last.content).trim() : '';
+        if (planned && !isVerdict(answer) && !state.again) return this.askVerdict(run, claim, work, state, transcript, uses);
         if (sc3(run) && answer !== '') {
           // OC-20 C7.2: an answer that skips a part, or too few zooms, is asked once more (within the reviewer's calls and the reserve).
           // OC-29 C (`sc-4c`): asked again only with a call to zoom and one to answer left.
@@ -2650,16 +2834,18 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
 
     if (state.calls >= maxCalls) return unavailable();
     // OC-20 C10 (`sc-3`): the reviewer never spends the round's finish reserve.
-    if (sc3(run) && !(await this.reserveHolds(run, work, tier, state.calls === 0 ? tier.reviewStartMicroUsd : tier.reviewCallMicroUsd))) return unavailable();
+    if (sc3(run) && !planned && !(await this.reserveHolds(run, work, tier, state.calls === 0 ? tier.reviewStartMicroUsd : tier.reviewCallMicroUsd))) return unavailable();
     // OC-20 C7.3 (`sc-3`, the owner's tier change): the reviewer's own model and effort (Opus medium when Sonnet builds).
     // OC-27 D1: the look-ahead, which may make a long call at today's limits (`fitCall`).
     // OC-29 (lean): one fixed effort per reviewer conversation, medium; a SIMPLE or MODERATE round's review on Sonnet, its Opus
     // review after a Sonnet one with many differences on Opus (`leanReviewerTier`, owner decision 2).
     // OC-30 step 0 (S0.4, code review): an sc-4f lean round moves only a SIMPLE or MODERATE review to Sonnet (`sc4fLeanReviewerTier`).
     const closed = closedReview(run, work);
-    const reviewRow = closed ? closedReviewerTier(tier, work) : lean ? leanReviewerTier(tier, work, state.rereview !== undefined) : sonnetReview(run, work) ? sc4fLeanReviewerTier(tier, work, state.rereview !== undefined)
+    const chosenRow = closed ? closedReviewerTier(tier, work) : lean ? leanReviewerTier(tier, work, state.rereview !== undefined) : sonnetReview(run, work) ? sc4fLeanReviewerTier(tier, work, state.rereview !== undefined)
       : sc3(run) ? reviewerTierOf(tier) : tier;
-    const fittedReview = await this.fitCall(run, 'capture-review', reviewRow);
+    const reviewRow = planned ? controlReviewerTier(chosenRow, work) : chosenRow;
+    // OC-33 (`sc-5g`): priced at a review's own prompt; a crossed ceiling ends the review, not the round (the agent's next call decides that).
+    const fittedReview = await this.fitCall(run, 'capture-review', reviewRow, planned ? REVIEW_LOOK_AHEAD_TOKENS : undefined, planned ? unavailable : undefined);
     if ('outcome' in fittedReview) return fittedReview.outcome;
     const reviewTier = fittedReview.tier;
     const ended = await this.host.setStillHolds(run, claim);
@@ -2667,7 +2853,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const resolved = await this.resolve(run, claim, work, transcript.messages);
     if ('outcome' in resolved) return resolved.outcome;
     if (!toolResultsComplete(transcript.messages) || !withinConverseLimits(resolved.messages, resolved.images) || resolved.imageDataChars > AGENT_PRUNE_ABOVE_IMAGE_CHARS) return unavailable();
-    const noted = await this.note(run, claim, work, tier);
+    // OC-33 (`sc-5g`): a planned call is not stopped by the round's budget (its start was); the product's cap and the call cap hold.
+    const noted = await this.note(run, claim, work, planned ? { ...tier, budgetMicroUsd: tier.budgetMicroUsd + REVIEW_OVER_BUDGET_MICRO_USD } : tier);
     if ('outcome' in noted) return noted.outcome;
     // The round's budget, the product's cap or the call cap: no review; AGENT then decides what the round does.
     if ('stop' in noted) return unavailable();
@@ -2682,7 +2869,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       // cache No").
       // OC-27 §5.0i (`sc-4f`): the review's last call always answers, so a review cut by its reserved cap still gives a verdict.
       // OC-30 step 0 (S0.2.4): and the call after which the round's calls left would no longer hold a rebuild and the finish margin.
-      const lastCall = (lean || sc4f(run)) && (state.calls + 1 >= maxCalls || (sc4f(run) && reviewCapOf(run, tier) < 1));
+      const lastCall = (lean || sc4f(run)) && (state.calls + 1 >= maxCalls || (sc4f(run) && !planned && reviewCapOf(run, tier) < 1));
       result = await this.converse(run, 'capture-review', reviewTier, closed ? REVIEW_SYSTEM_SC5B : REVIEWER_SYSTEM, reviewerTools(sc2(run)), resolved.messages, undefined, lastCall ? 'none' : undefined, work.dropThinking);
     } catch (error) {
       if (error instanceof AiPrefixMismatchError && !work.dropThinking) return this.dropThinking(run, work, 'reviewer');
@@ -2700,6 +2887,11 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       // OC-30 step 0 (`sc-4f`, S0.2.1): a call the model never answered is not counted.
       if (sc4f(run) && notAnsweredByModel(error.code)) return this.notAnswered(run, work, error);
       const effect = detailedAiFailureEffect(error.code, { cutOffs: work.cutOffs, transients: work.transients, ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }) });
+      // OC-33 (`sc-5g`): a call cut off, misshaped or lost is made once more; a crossed ceiling ends the review only.
+      if (planned && effect.kind === 'WAIT_BUDGET') return unavailable();
+      if (planned && !state.again && (effect.kind === 'CUT_OFF' || (effect.kind === 'RELEASE' && effect.transient) || ['AI_MAX_TOKENS', 'AI_INVALID_OUTPUT', 'AI_TIMEOUT', 'AI_PROVIDER_ERROR', 'AI_ABORTED'].includes(error.code))) {
+        return this.repeatReviewCall(run, work, state, effect.kind === 'RELEASE' ? effect.afterMs : 0, error.code);
+      }
       // OC-27 D1: the wait is priced at today's call (`shortCallOf`): a refused long call never waits where a 16k call fits.
       if (effect.kind === 'WAIT_BUDGET') {
         const waitTier = shortCallOf(reviewTier) ?? reviewTier;
@@ -2709,7 +2901,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       if (effect.kind === 'FAIL_ROUND') return this.host.fail(run, effect.code, effect.pauseEnrolmentMs);
       return unavailable();
     }
-    if (result.content.length === 0) return unavailable();
+    if (result.content.length === 0) return planned && !state.again ? this.repeatReviewCall(run, work, state, 0, 'AI_INVALID_OUTPUT') : unavailable();
     const entry = this.callEntry('reviewer', reviewTier, result, result.content.flatMap((block) => (block.type === 'tool_use' ? [String(block.name)] : [])));
     this.logCall(run, entry, state.seq + 1);
     const answered = nextTranscript(transcript, { role: 'assistant', content: result.content });
@@ -2720,17 +2912,39 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     return { next: { ...run, attempts: 0, work: { ...saved } } };
   }
 
+  /** OC-33 (`sc-5g`): the review's one repair after an answer that is no verdict: asked for the JSON alone, in a call without tools. */
+  private async askVerdict(run: ClaimedRun, claim: C, work: DetailedWork, state: CheckState, transcript: Transcript, uses: readonly ToolUse[]): Promise<AgentStepResult> {
+    const next = nextTranscript(transcript, { role: 'user', content: [...uses.map((use) => errorResult(use.id, 'No zoom left.')), { type: 'text', text: SC5G_TEXT.verdictOnly }] });
+    const written = await this.writeTranscript(run, claim, next, TRANSCRIPT_WORDS.continue, null, state.j);
+    if ('outcome' in written) return written.outcome;
+    const saved: DetailedWork = { ...work, check: { ...state, seq: next.seq, transcriptSha: written.sha256, after: written.after, again: true, maxCalls: state.calls + 1 } };
+    if (!(await this.host.store.saveWork(run, { ...saved }, { expect: guardOf(work) }))) return 'lost';
+    return { next: { ...run, work: { ...saved } } };
+  }
+
+  /** OC-33 (`sc-5g`): the review's one repair after a call that gave no answer: the same call again, later when the provider was at fault. */
+  private async repeatReviewCall(run: ClaimedRun, work: DetailedWork, state: CheckState, afterMs: number, code: string): Promise<AgentStepResult> {
+    this.host.log.warn(`Photo model: run ${run.id} round ${run.round.id} check ${state.j}: a review call gave no answer (${code}); it is made once more.`);
+    const saved: DetailedWork = { ...work, check: { ...state, again: true } };
+    if (!(await this.host.store.saveWork(run, { ...saved }, { freshAttempts: true, expect: guardOf(work) }))) return 'lost';
+    const next: ClaimedRun = { ...run, attempts: 0, work: { ...saved } };
+    if (afterMs === 0) return { next };
+    return (await this.host.store.release(next, { afterMs, countAttempt: false, code })) ? 'delayed' : 'lost';
+  }
+
   /** The reviewer is done (or could not be asked): `text` is the check's tool result in the agent's conversation; then AGENT. */
   private async endCheck(run: ClaimedRun, claim: C, work: DetailedWork, tier: AgentTier, state: CheckState, text: string, differences: number | null = null, structural: number | null = null): Promise<AgentStepResult> {
     const loaded = await this.loadTranscript(run, work.seq, work.transcriptSha, work.after, null);
     if ('outcome' in loaded) return loaded.outcome;
     const uses = pendingToolUses(loaded.transcript);
     if (!uses || !uses.some((use) => use.id === state.toolUseId)) return this.host.fail(run, 'INTERNAL');
-    const results = await this.turnResults(run, claim, work, uses, new Map([[state.toolUseId, textResult(state.toolUseId, text)]]));
+    const results = await this.turnResults(run, claim, work, uses, new Map([[state.toolUseId, textResult(state.toolUseId, text)]]), loaded.transcript);
     if (!Array.isArray(results)) return results;
     // OC-20 C8 (`sc-3`): a review that lists differences: the next build needs a zoom after it.
     const claims = differences !== null && differences > 0 ? { j: state.j, count: differences } : null;
-    const change: Partial<DetailedWork> = { checksUsed: state.j, ...(sc3(run) ? { gates: { ...(work.gates ?? emptyGates()), claims } } : {}) };
+    const review = work.control?.review;
+    if (controlled(run)) this.host.log.log(`Photo model: run ${run.id} round ${run.round.id} check ${state.j}: planned ${review?.turns ?? '-'} turn(s), ${review?.verdict ? `a verdict with ${differences ?? 0} difference(s)` : 'NO VERDICT'}.`);
+    const change: Partial<DetailedWork> = { checksUsed: state.j, ...(controlled(run) && work.control && review ? { control: { ...work.control, review: { ...review, verdict: review.verdict === true } } } : {}), ...(sc3(run) ? { gates: { ...(work.gates ?? emptyGates()), claims } } : {}) };
     return this.commitTurn(run, claim, work, loaded.transcript, results, uses[0]!.id, change, 'AGENT', tier, { j: state.j, differences, structural });
   }
 
@@ -2757,9 +2971,13 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // An answer that does not read names nothing known: no drift is said for it (architect review).
     const reviewed = sc5a(run) ? work.gates?.reviewed : undefined;
     const parts = reviewed ? reviewNamedParts(cleaned) : null;
-    const named = reviewed && parts ? { ...work, gates: { ...work.gates!, reviewed: { ...reviewed, named: parts } } } : work;
+    const known = reviewed && parts ? { ...work, gates: { ...work.gates!, reviewed: { ...reviewed, named: parts } } } : work;
+    // OC-33 (`sc-5g`): whether the reviewer itself gave a verdict (the code's differences are in `cleaned` either way).
+    const review = controlled(run) ? known.control?.review : undefined;
+    const named = review ? { ...known, control: { ...known.control!, review: { ...review, verdict: isVerdict(answer) } } } : known;
     return this.endCheck(run, claim, named, tier, state, reviewResultText(state.j, cut(agentReviewCopy(cleaned), REVIEW_TEXT_MAX)), count,
-      sc4f(run) ? reviewStructuralSc4f(cleaned, state.parts ?? []) : reviewStructural(cleaned));
+      // OC-33 (`sc-5g`): a review that could not zoom sends no round to Opus.
+      controlled(run) && work.control?.review?.turns === 1 ? 0 : sc4f(run) ? reviewStructuralSc4f(cleaned, state.parts ?? []) : reviewStructural(cleaned));
   }
 
   /**
@@ -2827,7 +3045,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if ('outcome' in written) return written.outcome;
     const { asked: _asked, ...rest } = state;
     const saved: DetailedWork = {
-      ...work, check: { ...rest, seq: next.seq, transcriptSha: written.sha256, after: written.after, calls: 0, ...(sc4f(run) ? { maxCalls: Math.max(AGENT_REVIEW_MIN_CALLS_SC4F, reviewCapOf(run, agentTierOf(run, work) ?? AGENT_TIERS.COMPLEX)) } : {}), rereview: { from: { seq: state.seq, transcriptSha: state.transcriptSha, after: state.after } } },
+      ...work, check: { ...rest, seq: next.seq, transcriptSha: written.sha256, after: written.after, calls: 0, ...(sc4f(run) ? { maxCalls: controlled(run) ? state.maxCalls ?? 1 : Math.max(AGENT_REVIEW_MIN_CALLS_SC4F, reviewCapOf(run, agentTierOf(run, work) ?? AGENT_TIERS.COMPLEX)) } : {}), rereview: { from: { seq: state.seq, transcriptSha: state.transcriptSha, after: state.after } } },
     };
     if (!(await this.host.store.saveWork(run, { ...saved }, { expect: guardOf(work) }))) return 'lost';
     this.host.log.log(`Photo model: run ${run.id} round ${run.round.id} check ${state.j}: the Sonnet review ${why === 'refused' ? 'was refused' : `listed ${why} differences`}; it is reviewed again on Opus.`);
@@ -3008,6 +3226,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           tierOverride: isPrecisionRevision(work.revision)
             ? { reason: 'GEOMETRY_PRECISION', model: AGENT_ESCALATED_TIER.model, effort: AGENT_ESCALATED_TIER.effort, words: [...(work.revision?.precision ?? [])] } : null,
         } : {}),
+        // OC-33 (`sc-5g`): the round's run control: zoom turns, the calculator build, the review's plan and whether it gave a verdict.
+        ...(work.control ? { runControl: { ...work.control } } : {}),
         revision: work.revision && drift ? {
           baseVersionId: work.revision.baseVersionId, baseN: work.revision.baseN, changed: chosen.forced ? null : chosen.changed ?? [],
           drift: { changed: drift.changed, added: drift.added, removed: drift.removed, differing: drift.differing, limit: drift.limit, countOnly: drift.countOnly, scaled: drift.scaled },
@@ -3114,7 +3334,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
    * review B1): the converse call that follows, priced as its reserve is (`converseLookAhead`); the classifier's `generate`
    * passes none.
    */
-  private async lookAhead(run: ClaimedRun, feature: AiCaptureFeature, maxTokens: number, call?: ConverseLookAhead): Promise<PhotoModelRowOutcome | null> {
+  private async lookAhead(run: ClaimedRun, feature: AiCaptureFeature, maxTokens: number, call?: ConverseLookAhead, instead?: (code: string) => Promise<AgentStepResult>): Promise<AgentStepResult | null> {
     let crossed: CaptureCeilingsCrossed;
     try {
       crossed = await this.host.ai.captureCeilings(feature, run.vendorId!, maxTokens, call);
@@ -3123,6 +3343,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       return (await this.host.store.release(run, { afterMs: 15 * 60_000, countAttempt: false, code })) ? 'delayed' : 'lost';
     }
     const waiting = budgetCodeOf(crossed);
+    // OC-33 (`sc-5g`): what the caller does in place of waiting.
+    if (waiting && instead) return instead(waiting);
     return waiting ? ((await this.host.store.waitForBudget(run, waiting)) ? 'waiting-budget' : 'lost') : null;
   }
 
@@ -3132,15 +3354,15 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
    * today's limits (`shortCallOf`) under today's look-ahead, so D1 never makes a run wait where it would have called before.
    * Any other row: the plain look-ahead, as before.
    */
-  private async fitCall(run: ClaimedRun, feature: AiCaptureFeature, tier: AgentTier, promptTokens: number = AI_CONVERSE_LIMITS.maxPromptTokens): Promise<{ tier: AgentTier } | { outcome: PhotoModelRowOutcome }> {
+  private async fitCall(run: ClaimedRun, feature: AiCaptureFeature, tier: AgentTier, promptTokens: number = AI_CONVERSE_LIMITS.maxPromptTokens, instead?: (code: string) => Promise<AgentStepResult>): Promise<{ tier: AgentTier } | { outcome: AgentStepResult }> {
     const short = shortCallOf(tier);
     if (short) {
       const crossed = await this.host.ai.captureCeilings(feature, run.vendorId!, tier.maxTokens, converseLookAhead(tier, promptTokens)).catch(() => null);
       if (crossed && !budgetCodeOf(crossed)) return { tier };
-      const waiting = await this.lookAhead(run, feature, short.maxTokens, converseLookAhead(short, promptTokens));
+      const waiting = await this.lookAhead(run, feature, short.maxTokens, converseLookAhead(short, promptTokens), instead);
       return waiting ? { outcome: waiting } : { tier: short };
     }
-    const waiting = await this.lookAhead(run, feature, tier.maxTokens, converseLookAhead(tier, promptTokens));
+    const waiting = await this.lookAhead(run, feature, tier.maxTokens, converseLookAhead(tier, promptTokens), instead);
     return waiting ? { outcome: waiting } : { tier };
   }
 
@@ -3219,6 +3441,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         // OC-27 D1: priced at today's call (`shortCallOf`), so a refused 20k call never waits a month where a 16k call fits
         // (the next call's own look-ahead, `fitCall`, then makes it at 16k).
         const waitTier = shortCallOf(tier) ?? tier;
+        const instead = this.finishInstead(run, work);
+        if (instead) return instead(error.code);
         return this.waitForBudget(run, 'capture-build', waitTier.maxTokens, converseLookAhead(waitTier, agentLookAhead(run, work)));
       }
       case 'RELEASE': {
