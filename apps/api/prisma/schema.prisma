@@ -4088,6 +4088,7 @@ model PhotoModelRun {
   /// NO ACTION: a version is deleted only with its run, and a run's round always names a version that exists.
   roundBaseVersion PhotoModelVersion? @relation("PhotoModelRunRoundBase", fields: [roundBaseVersionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
+  notices     PhotoModelNotice[]
   versions    PhotoModelVersion[]
   corrections PhotoModelCorrection[]
   questions   PhotoModelQuestion[]
@@ -4113,6 +4114,25 @@ model PhotoModelRoundFailure {
 
   @@index([vendorId, createdAt])
   @@map("photo_model_round_failures")
+}
+
+/// OC-37: what a vendor is told of a round's end (`PHOTO_MODEL_VENDOR_MAIL`), written in the transaction that ends it. No
+/// person and no text: whom to tell is read when it is sent.
+model PhotoModelNotice {
+  roundId   String    @id @map("round_id")
+  runId     String    @map("run_id")
+  /// READY, ROUND_FAILED (an earlier version stands), FAILED.
+  kind      String
+  /// PENDING, SENT (handed to the mailer, at most once), SKIPPED (the run had moved on, or nobody to tell).
+  status    String    @default("PENDING")
+  createdAt DateTime  @default(now()) @map("created_at")
+  handledAt DateTime? @map("handled_at")
+
+  run PhotoModelRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([runId])
+  @@map("photo_model_notices")
 }
 
 /// One model of a run. Immutable: the API writes it once at creation, the worker writes its result once while it is

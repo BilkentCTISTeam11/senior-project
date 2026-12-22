@@ -1,6 +1,7 @@
 /**
  * OC-37 §3 against a real PostgreSQL: the vendor's model list (`VendorModelListStore`): one row per product, whose rows,
- * their order and pages, every state from stored rows, and the number of statements. No AppModule, no Redis, no storage.
+ * their order and pages, every state from stored rows, and the number of statements; and §6: the notices of ended rounds and
+ * whom the sweep tells (`VendorNoticeSweep`). No AppModule, no Redis, no storage.
  *
  * Runs only against a disposable local database whose name holds `_tmp_`, migrated to head:
  *   DATABASE_URL=postgresql://…@127.0.0.1:5467/oc37_tmp_checks pnpm --filter @keyif/api exec vitest run --config test/vitest.vendor-model-list-db.config.ts
@@ -10,10 +11,12 @@ import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AppConfigService } from '../src/config/app-config.service';
 import { PhotoModelRoundStore } from '../src/photo-model/round-store';
-import type { PhotoModelRunStore } from '../src/photo-model/run-store';
+import type { MailService } from '../src/mail/mail.service';
+import { type ClaimedRun, PhotoModelRunStore } from '../src/photo-model/run-store';
 import { PHOTO_MODEL_VIEWS, photoModelGlbKey, photoModelRenderKey } from '../src/photo-model/storage-keys';
 import { CONSENT_GONE_REJECTION } from '../src/photo-model/turned-down';
 import { VendorModelListStore } from '../src/photo-model/vendor-model-list.store';
+import { VendorNoticeSweep } from '../src/photo-model/vendor-notice.sweep';
 import { PrismaService } from '../src/prisma/prisma.service';
 
 const url = new URL(process.env.DATABASE_URL ?? 'postgresql://refused/');
@@ -205,5 +208,96 @@ describe('OC-37: the state of a row', () => {
       await insert('photo_model_questions', { id: randomUUID(), run_id: runId, version_id: versionId, position: 0, source: 'CHECK', code: 'COUNT_DIFFERS', kind: 'COUNT', created_at: at(6) });
       expect(await only(p)).toMatchObject({ state: 'READY', openQuestions: expected });
     }
+  });
+});
+
+describe('OC-37 §6: telling the vendor', () => {
+  type Told = [to: string, name: string, model: { kind: string; productId: string; productName: string }, locale: string];
+  let mails: Told[];
+  const config = (vendorMail: boolean) => ({ isTest: true, photoModel: { vendorMail } }) as unknown as AppConfigService;
+  const charge = { refund: async () => undefined, take: async () => undefined } as never;
+  const store = (vendorMail = true) => new PhotoModelRunStore(prisma, charge, config(vendorMail));
+  const sweep = () => new VendorNoticeSweep(prisma, { sendVendorPhotoModel: async (...mail: Told) => { mails.push(mail); } } as unknown as MailService, config(true));
+  const notices = async (runId: string) => (await db.query('SELECT kind, status FROM photo_model_notices WHERE run_id = $1 ORDER BY created_at', [runId])).rows as { kind: string; status: string }[];
+  const member = async (role: 'OWNER' | 'MEMBER', over: Row = {}, vendorOf = vendorId) => {
+    const id = randomUUID();
+    made.users.push(id);
+    await insert('users', { id, email: `oc37-${role.toLowerCase()}-${id}@example.test`, password_hash: 'x', role: 'VENDOR_USER', name: role, updated_at: new Date(), ...over });
+    await insert('vendor_members', { id: randomUUID(), vendor_id: vendorOf, user_id: id, role });
+    return id;
+  };
+  /** A run whose three claims are used up: `failInterrupted` ends its round. */
+  const spent = (productId: string, over: Row = {}) => run(vendorId, productId, { attempts: 3, ...over });
+  const mailed = (userId: string) => mails.filter(([to]) => to.includes(userId)).map(([, , model]) => model.kind);
+
+  beforeEach(async () => { mails = []; await db.query('DELETE FROM photo_model_notices'); });
+
+  it('a round that ends with a version, with an earlier one, or with nothing: one notice each, told once', async () => {
+    const owner = await member('OWNER');
+    const [a, b, c] = [await product(vendorId, 'A'), await product(vendorId, 'B'), await product(vendorId, 'C')];
+    const roundId = randomUUID(), leaseToken = randomUUID();
+    const done = await run(vendorId, a, { status: 'RUNNING', step: 'RENDER', round_id: roundId, lease_token: leaseToken, lease_until: new Date(Date.now() + 3_600_000), attempts: 1 });
+    await version(done, 1, { round_id: roundId });
+    expect(await store().finishRound({ id: done, leaseToken } as ClaimedRun)).not.toBeNull();
+    const later = await run(vendorId, b, { ...IDLE });
+    const first = await version(later, 1);
+    await db.query(`UPDATE photo_model_runs SET status = 'PENDING', step = 'PREPARE', round_id = $2, round_origin = 'PHOTOS_ADDED', round_base_version_id = $3, attempts = 3 WHERE id = $1`, [later, randomUUID(), first]);
+    const failed = await spent(c);
+    await store().failInterrupted();
+    expect([await notices(done), await notices(later), await notices(failed)]).toEqual([[{ kind: 'READY', status: 'PENDING' }], [{ kind: 'ROUND_FAILED', status: 'PENDING' }], [{ kind: 'FAILED', status: 'PENDING' }]]);
+    // Two sweeps at once (two API processes): each notice goes out once.
+    await Promise.all([sweep().runOnce(), sweep().runOnce()]);
+    await sweep().runOnce();
+    expect(mailed(owner).sort()).toEqual(['FAILED', 'READY', 'ROUND_FAILED']);
+    expect(mails.find(([, , model]) => model.kind === 'READY')!.slice(1)).toEqual(['OWNER', { kind: 'READY', productId: a, productName: 'A' }, 'tr']);
+  });
+
+  it('writes nothing while the switch is off', async () => {
+    const id = await spent(await product(vendorId, 'Off'));
+    await store(false).failInterrupted();
+    expect(await notices(id)).toEqual([]);
+  });
+
+  it('tells who started the run while still a member, else the owner; nobody outside the vendor, closed, or of a store not approved', async () => {
+    const owner = await member('OWNER');
+    const starter = await member('MEMBER');
+    const suspended = await member('MEMBER', { status: 'SUSPENDED' });
+    const outsider = await member('OWNER', {}, await vendor());
+    for (const startedBy of [starter, suspended, outsider]) {
+      await spent(await product(vendorId, 'P'), { started_by_id: startedBy });
+    }
+    await store().failInterrupted();
+    await sweep().runOnce();
+    expect([mailed(starter), mailed(owner), mailed(suspended), mailed(outsider)]).toEqual([['FAILED'], ['FAILED', 'FAILED'], [], []]);
+
+    mails = [];
+    const id = await spent(await product(vendorId, 'Q'));
+    await store().failInterrupted();
+    await db.query(`UPDATE vendor_profiles SET status = 'SUSPENDED' WHERE id = $1`, [vendorId]);
+    await sweep().runOnce();
+    expect(mails).toEqual([]);
+    expect(await notices(id)).toEqual([{ kind: 'FAILED', status: 'SKIPPED' }]);
+  });
+
+  it('says nothing that is no longer so: another round, an accept, a newer run, a deleted product, a day-old notice', async () => {
+    await member('OWNER');
+    const ready = async (name: string, over: Row = {}) => {
+      const productId = await product(vendorId, name);
+      const id = await run(vendorId, productId, { ...IDLE, ...over });
+      await insert('photo_model_notices', { round_id: randomUUID(), run_id: id, kind: 'READY', created_at: new Date() });
+      return { id, productId };
+    };
+    await ready('working', { status: 'PENDING', step: 'PREPARE', round_id: randomUUID(), round_origin: 'FIRST' });
+    await ready('accepted', { status: 'ACCEPTED' });
+    const newer = await ready('newer', { status: 'CANCELLED', failure_code: 'CANCELLED_BY_VENDOR', finished_at: new Date() });
+    await run(vendorId, newer.productId, { created_at: at(30) });
+    const gone = await ready('gone');
+    await db.query('UPDATE products SET deleted_at = now() WHERE id = $1', [gone.productId]);
+    const old = await ready('old');
+    await db.query(`UPDATE photo_model_notices SET created_at = now() - interval '25 hours' WHERE run_id = $1`, [old.id]);
+    expect(await sweep().runOnce()).toEqual({ sent: 0, skipped: 5 });
+    await ready('fresh');
+    expect(await sweep().runOnce()).toEqual({ sent: 1, skipped: 0 });
+    expect(mails.map(([, , model]) => model.productName)).toEqual(['fresh']);
   });
 });

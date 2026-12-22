@@ -166,6 +166,29 @@ export class MailService {
     );
   }
 
+  /**
+   * OC-37 §6: a model from photos is ready, or its round failed (`ROUND_FAILED`: the earlier model stands). Names the product and
+   * leads to its page; no image and no reason. Outside production only the local sink, as {@link sendAccountDeleted}.
+   */
+  async sendVendorPhotoModel(to: string, name: string, model: { kind: 'READY' | 'ROUND_FAILED' | 'FAILED'; productId: string; productName: string }, locale: string): Promise<void> {
+    if (!this.localOrProduction()) return;
+    const en = locale === 'en';
+    const url = `${this.base('partner')}/vendor/products/${encodeURIComponent(model.productId)}/photo-model`;
+    const p = model.productName.replace(/\s+/g, ' ').trim();
+    const text = en
+      ? {
+          READY: { subject: `Renoda — the 3D model of ${p} is ready`, body: `The 3D model of ${p} is ready. Look at it: accept it if it is right, or write what should change.`, label: 'Look at the model' },
+          ROUND_FAILED: { subject: `Renoda — the correction for ${p} could not be made`, body: `The correction you asked for on ${p} could not be made. The earlier model stands; you can accept it or try again.`, label: 'Open the model' },
+          FAILED: { subject: `Renoda — the 3D model of ${p} could not be made`, body: `The 3D model of ${p} could not be made. The reason and the way to start again are on its page.`, label: 'Open the page' },
+        }[model.kind]
+      : {
+          READY: { subject: `Renoda — ${p} için 3D model hazır`, body: `${p} ürününün 3D modeli hazır. Modele bak: doğruysa kabul et, değilse neyin değişmesi gerektiğini yaz.`, label: 'Modele bak' },
+          ROUND_FAILED: { subject: `Renoda — ${p} için düzeltme tamamlanamadı`, body: `${p} modelinde istediğin düzeltme tamamlanamadı. Önceki model duruyor; onu kabul edebilir ya da yeniden deneyebilirsin.`, label: 'Modeli aç' },
+          FAILED: { subject: `Renoda — ${p} için 3D model hazırlanamadı`, body: `${p} ürününün 3D modeli hazırlanamadı. Nedenini ve yeniden deneme yolunu ürünün model sayfasında bulabilirsin.`, label: 'Sayfayı aç' },
+        }[model.kind];
+    await this.deliver(`photo-model-${model.kind.toLowerCase().replace('_', '-')}`, this.compose(to, text.subject, { name, paragraphs: [text.body], action: { label: text.label, url } }, en ? 'en' : 'tr'));
+  }
+
   /** A11 "Yayından kaldır": hidden from customers until the team restores it. */
   async sendProductTakenDown(to: string, productName: string, reason: string): Promise<void> {
     await this.deliver(

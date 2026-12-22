@@ -1,5 +1,6 @@
 import { VendorModelListController } from './vendor-model-list.controller';
 import { VendorModelListStore } from './vendor-model-list.store';
+import { VendorNoticeSweep } from './vendor-notice.sweep';
 import { VendorMaterialsController } from './vendor-materials.controller';
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
@@ -39,6 +40,8 @@ import { PhotoModelPurgeSweep } from './photo-model.sweep';
     PhotoModelAcceptService,
     // OC-37: a vendor's models across all products.
     VendorModelListStore,
+    // OC-37 §6: the vendor's mail when a round ends.
+    VendorNoticeSweep,
     PhotoModelRunner,
     PhotoModelPurgeSweep,
     // Review of part 10: the accepted models' outbox, automatic turn-downs and file deletes.

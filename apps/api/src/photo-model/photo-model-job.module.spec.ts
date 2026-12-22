@@ -12,6 +12,7 @@ import { CaptureEvidenceModule } from '../capture-evidence/capture-evidence.modu
 import { PHOTO_SET_RUN_SEAM } from '../capture-evidence/photo-set-run.seam';
 import { ProductPhotoSetService } from '../capture-evidence/product-photo-set.service';
 import { AppConfigService } from '../config/app-config.service';
+import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PerUserRateCounter } from '../rate-limit/per-user-throttle';
 import { StorageService } from '../storage/storage.service';
@@ -46,8 +47,10 @@ const config = {
     { provide: PerUserRateCounter, useValue: new PerUserRateCounter() },
     // `@StepUp` on the caps reset (the application's step-up module is global).
     { provide: StepUpService, useValue: {} },
+    // OC-37: the vendor's mail when a round ends (the application's mail module is global).
+    { provide: MailService, useValue: {} },
   ],
-  exports: [PrismaService, AppConfigService, StorageService, TenantService, AuditService, PerUserRateCounter, StepUpService],
+  exports: [PrismaService, AppConfigService, StorageService, TenantService, AuditService, PerUserRateCounter, StepUpService, MailService],
 })
 class AppGlobals {}
 @Module({ providers: [{ provide: AiClient, useValue: {} }], exports: [AiClient] })

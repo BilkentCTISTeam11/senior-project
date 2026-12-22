@@ -543,6 +543,11 @@ export const envSchema = z.object({
    */
   PHOTO_MODEL_TEST_STACK_REASONS: bool.default(false),
   /**
+   * OC-37 §6: e-mails to the vendor when a photo model is ready or its round failed. False (the default): nothing is written
+   * down and nothing is sent. Its sentences wait for the owner's reading.
+   */
+  PHOTO_MODEL_VENDOR_MAIL: bool.default(false),
+  /**
    * OC-27 step 1 (spec §4.1): the finish version a DETAILED first round is recorded with. `f1` (the default) is the finish
    * as it was; `f2` adds B1 (the swatch's luminance normalised to the material's colour) and B2 (sign-aware box UVs and grain
    * alignment). New rounds only: a round keeps the version it was recorded with, and a revision keeps its base version's.
