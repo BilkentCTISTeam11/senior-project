@@ -17,13 +17,21 @@ the exact wording: every sentence is in §7. No release switch. Supersedes the s
 
 - **Free order.** A photo is taken by itself when tracking is good, the phone is steady, there is light, the whole product is in the
   frame, the picture is sharp *for this product* (half of what the camera showed in the last 6 s, at most 100) and the view is new.
-- **New** means 15° away or 1.35 times nearer or farther than every counted photo, at most two of one view, 24 in all. When the turn
-  is not known: the product looks different (an 8×8 brightness grid over its own rectangle), or its size in the frame or the
-  phone's place changed, and 2.5 s passed.
-- While the vendor's hands turn the product nothing is taken: it must rest 1 s (never waited for longer than 6 s).
+- **New** means 15° away or 1.35 times nearer or farther than every counted photo, at most two of one named view, 24 good ones in all (34
+  with the blurred). When the turn is not known: the product looks different (an 8×8 brightness grid over its own rectangle), or the
+  phone's place changed, and 2.5 s passed. A side nobody can name never stops the shutter.
+- While the vendor's hands turn the product nothing is taken: it must rest 1 s, compared with everything seen in that second, so a
+  slow turn counts too. A turn the phone follows is waited for however long; a merely restless picture for at most 6 s.
+- A view whose photo comes out blurred is tried three times.
+- **No silent stop.** Where no photo will come by itself although nothing is wrong, the line says what works (`only_press`, `at_rest`,
+  `full` in §7): after the 24, after three blurred tries, for a handled product that looks the same from every side, and during a
+  long turn.
+- ARKit has 5 s to answer for a photo; then the preview picture is stored instead, or the photo fails with its code.
 - **Deklanşör** always takes one, except while the measure lines are up or tracking is lost (the native host has no frame then). A
-  press close to a product that fills the frame is a close detail.
-- **Text only for a real problem**: tracking lost, too fast, too dark, does not fit, not in the frame, blurred. It shows after 1 s
+  press within 0.5 m of the product's box, with the product not wholly in the frame, is a close detail; further away such a photo
+  has no side and the vendor is asked.
+- **Text only for a real problem**: tracking lost, too fast, too dark, does not fit, not in the frame, blurred. Too near counts
+  as not fitting, and that line also says that Deklanşör works. It shows after 1 s
   (0.6 s too fast, 2 s blurred), stays at least 1.5 s and goes 0.7 s after the problem ends. Otherwise there is no line. The host's
   own steps (floor, tap, measure lines) and a failed photo, with its code, keep theirs. After three
   failures in a row the shutter waits for a press and its line stays until then.
@@ -35,14 +43,28 @@ All thresholds are assumptions to be set on a phone (D6).
 
 ## 3. Which side a photo shows
 
+**A side is named only on evidence.** The phone names one only when all of these hold; otherwise the photo is unlabelled and asked:
+
+- *The turn is measured*: the host has a reference, is not lost and not ambiguous, and measured this photo itself. A live pass that
+  cannot be measured makes the turn lost. If the reference only starts at a later photo, the front is unknown.
+- *The front is known.* The first tap is made in front of the product. Every later lock (another tap, "Tekrar dene", a resume or an
+  added photo without the draft's front, "Ürünü çevirebilirim") only faces the phone: unknown. One answer about a measured photo
+  names the front (within 30° of a side of the box), and with it every measured photo of that lock.
+- "Ürün yerinden oynamaz" keeps the turn known at that moment; with it unknown the front is unknown.
+- *The product was wholly in the frame.*
+- *Top*: at least 60° over the top face's own middle, with more of the top showing than of the sides. From 50° up to that the vendor
+  is asked: the top or that side. *Bottom*: only from the vendor or a sure AI, never from a phone held low.
+
 The vendor's answer, then the phone's estimate while the turn is known, then the AI's face. The AI is trusted only for front, back,
 top and bottom at 0.8 or more; its left and right were at chance level (OC-14). Phone and a sure AI in conflict, or neither
-knowing: no label. The vendor is then asked "which side?" with eight buttons for 15 s while the shutter goes on; an answer labels the
+knowing: no label. The vendor is then asked "which side?" with up to ten buttons (the eight views round it, the top and the bottom) for 15 s while the shutter goes on; an answer labels the
 photo it was asked about, even when the next one is taken meanwhile. Without an answer the photo is unlabelled in the review grid. The grid preselects only labelled photos. Each view is kept on the phone per capture
-(`captureViews.ts`), because the manifest has no word for a diagonal and is not changed.
+(`captureViews.ts`), because the manifest has no word for a diagonal and is not changed. It is saved
+after every photo and answer, so an app closed by iOS loses nothing. A frame without a saved view gets one only from a sure AI face, or
+from a front, top or diagonal it was taken for: a `side` target was also a back diagonal's.
 
 **AI calls.** Vendor build: 0 before, 0 now, so there the phone and the vendor decide. Test build: one naming call as before, then at
-most 10 single-photo calls, only for a new or unknown view (before: every photo, up to 22). No new endpoint.
+most 10 single-photo calls a capture (counted across resumes), only for a new or unknown view (before: every photo, up to 22). No new endpoint.
 
 ## 4. The checklist
 
@@ -98,6 +120,7 @@ Android and iPhones without LiDAR do not have this screen. They get the new labe
 | `guided.views.last` | (new) | Son çekilen: {{view}} | Last photo: {{view}} |
 | `guided.views.lastUnknown` | (new) | Son çekilen: tarafı belli değil | Last photo: side not known |
 | `guided.views.suggest` | (new) | İstersen sıradaki: {{view}} | Next, if you like: {{view}} |
+| `guided.views.spoken` (VoiceOver) | (new) | Çekildi: {{taken}}. Eksik: {{missing}}. | Taken: {{taken}}. Missing: {{missing}}. |
 | `guided.views.enough` | (new) | Gerekli fotoğraflar tamam. İstediğin zaman Bitir'e basabilirsin. | The needed photos are in. You can press Finish whenever you like. |
 | `guided.views.question` | (new) | Son fotoğraf ürünün hangi tarafı? İstersen seç, istersen çekmeye devam et. | Which side does the last photo show? Choose it, or just go on shooting. |
 | `guided.prompts.tracking` | telefonu yavaşça gezdir | Telefon yerini bulamıyor. Yavaşça gezdir. | The phone cannot find its place. Move it slowly. |
@@ -106,11 +129,14 @@ Android and iPhones without LiDAR do not have this screen. They get the new labe
 | `guided.prompts.find_floor` | zemini göster | Önce zemini göster. | First show the floor. |
 | `guided.prompts.pick_product` | ürüne dokun | Ürünün önüne geç ve ürüne dokun. | Stand in front of the product and tap it. |
 | `guided.prompts.find_product` | ürünü kadraja al | Ürün aranıyor. Ürünü kadraja al. | Looking for the product. Bring it into the frame. |
-| `guided.prompts.back` | biraz geri | Ürün kadraja sığmıyor. Biraz uzaklaş. | The product does not fit the frame. Move back a little. |
+| `guided.prompts.back` | biraz geri | Ürün kadraja sığmıyor. Biraz uzaklaş ya da Deklanşör'e bas. | The product does not fit the frame. Move back a little, or press Shutter. |
 | `guided.prompts.reframe` | ürünü kadrajda tut | Ürün kadrajda değil. | The product is not in the frame. |
 | `guided.prompts.steady` | sabit tut | Görüntü bulanık. Telefonu sabit tut. | The picture is blurred. Hold the phone still. |
 | `guided.prompts.still_failed` | kare kaydedilemedi ({{code}}); Deklanşör'e basıp tekrar dene | Fotoğraf kaydedilemedi ({{code}}). Deklanşör'e basıp tekrar dene. | The photo was not stored ({{code}}). Press Shutter to try again. |
 | `guided.prompts.blurred` | bulanık çıktı; biraz daha sabit tut | Son fotoğraf bulanık çıktı. İstersen yeniden çek. | The last photo came out blurred. Take it again if you like. |
+| `guided.prompts.only_press` | (new) | Telefon şu an kendisi çekmiyor. Çekmek için Deklanşör'e bas. | The phone is not taking photos by itself now. Press Shutter to take one. |
+| `guided.prompts.at_rest` | (new) | Ürün durunca çekilir. İstersen Deklanşör'e bas. | The photo is taken once the product rests. You can also press Shutter. |
+| `guided.prompts.full` | (new) | Bu çekim doldu ({{max}} fotoğraf). Bitir'e bas. | This capture is full ({{max}} photos). Press Finish. |
 | `native.notDetected` | Nesnenin etrafında yavaşça hareket et ve altındaki yüzeyi kadrajda tut. | Telefonu yavaşça gezdir ve nesnenin altındaki yüzeyi kadrajda tut. | Move the phone slowly and keep the surface under the object visible. |
 | `native.walkHint` | Ürünün etrafında ulaşabildiğin kadar yavaşça dolaş ve kadrajda tut. | Telefonu yavaşça gezdir, ürünü kadrajda tut. | Move the phone slowly and keep the product in view. |
 | `native.finishAnytime` | Ulaşabildiğin kadar dolaş; çekmediğin taraflar modelde doğru çıkmayabilir. İstediğin zaman Bitir. | Ulaşabildiğin yanları çek; çekmediğin taraflar modelde doğru çıkmayabilir. İstediğin zaman Bitir. | Shoot the sides you can reach; sides you did not shoot may not be right in the model. Finish whenever you like. |
@@ -170,3 +196,13 @@ A new iPhone build is needed: the native part is small but could not be compiled
 10. Is the checklist readable and does it leave the product visible (small phone, large text, sideways)?
 11. An interruption (a call): the "Kamera döndü" line should go away after 4 s.
 12. On Android or without LiDAR: choose library photos and use the new labels.
+13. Turn the product by hand very slowly, for more than 6 s: no photo with hands on it, and "Ürün durunca çekilir" shows.
+14. After two photos tap the product again from its side. The next photo has no label; answer once: are it and the later ones right?
+15. Turn the product a quarter, tap "Ürün yerinden oynamaz" and shoot: are the sides still right? Then "Ürünü çevirebilirim": asked again?
+16. A pouf or low table from standing height, and a wardrobe with the phone held low: never "Üst" or "Alt" for a photo of the front.
+17. A sofa in a tight room, too near to fit: the line shows and Deklanşör works. Near its arm: "Yakın detay".
+18. Take three photos, answer one question, then close the app from the app switcher. Resume: are the labels there?
+19. A dark or shaky corner: after three blurred photos "Telefon şu an kendisi çekmiyor" shows; elsewhere photos come again.
+20. VoiceOver on the checklist reads "Çekildi: … Eksik: …".
+21. The ten answer buttons on a small phone and with large text: reachable by scrolling?
+22. If a photo hangs ("Deklanşör" grey), it must be free again after about 5 s.
