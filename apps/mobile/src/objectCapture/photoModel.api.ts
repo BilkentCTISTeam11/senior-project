@@ -109,6 +109,10 @@ function creditsOf(value: unknown): PhotoModelCredits | null {
   return balance === null || fast === null || detailed === null ? null : { balance, start: { FAST: fast, DETAILED: detailed } };
 }
 
+/** OC-36: no engine offered can be paid. False when the credits are not known. */
+export const cannotStartAny = (state: Pick<PhotoModelState, 'credits' | 'engines'>): boolean =>
+  !!state.credits && state.engines.every((engine) => state.credits!.start[engine] > state.credits!.balance);
+
 /**
  * OC-36: the price of a start that asks for `preferred`: that engine when it is offered, else the server's default
  * (`engines[0]`), as `startEngine` sends it. Null when the credits are not known.
@@ -440,7 +444,7 @@ const defaultPollDeps: PollDeps = {
 };
 
 /** A read failure the next read may not have (no answer, a 5xx that is not the gate, 408, 429). */
-const transient = (status: number) => status === 0 || status === 408 || status === 429 || status >= 500;
+export const transientRead = (status: number) => status === 0 || status === 408 || status === 429 || status >= 500;
 /** OC-36: the run is being made or has a model to look at; an accepted model after its review is not (the run stays ACCEPTED). */
 export const isOpenRun = (run: PhotoModelRun): boolean => run.inReview || (run.status !== 'ACCEPTED' && PHOTO_MODEL_LIVE_STATUSES.includes(run.status));
 export const isPollingStatus = (state: Pick<PhotoModelState, 'run'>): boolean => !!state.run && PHOTO_MODEL_POLL_STATUSES.includes(state.run.status);
@@ -468,7 +472,7 @@ export function pollPhotoModel(productId: string, onState: (state: PhotoModelSta
         last = result.value;
         onState(result.value);
         if (!isPollingStatus(result.value)) return { kind: 'stopped', state: result.value };
-      } else if (!transient(result.status)) return result;
+      } else if (!transientRead(result.status)) return result;
       if (now() - started >= photoModelPollLimitMs(last)) return { kind: 'timeout', state: last };
       await sleep(PHOTO_MODEL_POLL_MS, cancelled);
     }

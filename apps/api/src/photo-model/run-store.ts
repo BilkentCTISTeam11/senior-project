@@ -502,11 +502,11 @@ export class PhotoModelRunStore {
   /**
    * OC-36: whether a vendor's next round waits for the next UTC day: three of its rounds failed today after a paid call, or
    * what its rounds cost today, what its rounds under way may still cost and this round's reserve do not fit its daily
-   * ceiling (so the ceiling holds without stopping a round half way). Asked before the charge, under a lock per vendor that
-   * the caller's transaction keeps, so two starts cannot both take the last room.
+   * ceiling (so the ceiling holds without stopping a round half way). Asked before the charge, under the vendor row lock
+   * (the charge's and the refund's own, `withVendorLock`, so there is one lock order), so two starts cannot both take the last room.
    */
   async vendorDayPause(vendorId: string, caps: PhotoModelCaps, reserveMicroUsd: bigint, tx: PhotoModelDb): Promise<VendorDayPause | null> {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`photo-model-day:${vendorId}`}, 0))`;
+    await tx.$queryRaw`SELECT id FROM vendor_profiles WHERE id = ${vendorId} FOR NO KEY UPDATE`;
     const [failed] = await tx.$queryRaw<{ n: number }[]>`
       SELECT count(*)::int AS n FROM photo_model_round_failures WHERE vendor_id = ${vendorId} AND created_at >= ${UTC_DAY_START}`;
     if ((failed?.n ?? 0) >= PHOTO_MODEL_VENDOR_DAILY_FAILURES) return 'FAILURES';
@@ -514,7 +514,8 @@ export class PhotoModelRunStore {
     if (ceiling <= 0n) return null;
     const [day] = await tx.$queryRaw<{ spent: bigint }[]>`
       SELECT coalesce(sum(cost_micro_usd), 0)::bigint AS spent FROM ai_calls
-      WHERE vendor_id = ${vendorId} AND feature IN (${Prisma.join([...AI_CAPTURE_BUILD_FEATURES])}) AND created_at >= ${UTC_DAY_START}`;
+      WHERE vendor_id = ${vendorId} AND (feature IN (${Prisma.join([...AI_CAPTURE_BUILD_FEATURES])}) OR operation_id LIKE 'pm-%') AND created_at >= ${UTC_DAY_START}`;
+    // A run's calls carry its operation id (`pm-<runId>`), the classifier's (another feature) included.
     // A first round's own cost so far comes off its reserve; a later round's cannot be told from its run's, so all of it is held.
     const working = await tx.$queryRaw<{ engine: string | null; first: boolean; booked: bigint }[]>`
       SELECT r.engine, r.round_origin = 'FIRST' AS first,

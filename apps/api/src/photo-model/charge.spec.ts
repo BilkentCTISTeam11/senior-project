@@ -167,9 +167,6 @@ describe('OC-17 B4: the start is charged after its insert', () => {
   });
 });
 
-/** Statements that change rows; the vendor-day lock (OC-36) changes none. */
-const isWrite = (call: { kind: string; text: string }) => call.kind === 'execute' && !call.text.includes('pg_advisory_xact_lock');
-
 describe('OC-17 B4: a round is charged by its kind and the run\'s revisions', () => {
   const point = { text: 'Ayaklar daha ince', photo: null, render: null, counts: null };
   const correction: RoundRequest = { origin: 'CORRECTION', layer: 'PARTS', baseVersionId: VERSION, points: [point] };
@@ -200,7 +197,7 @@ describe('OC-17 B4: a round is charged by its kind and the run\'s revisions', ()
     expect(memory.calls).toEqual([{ op: 'charge', vendorId: 'v1', key: `pm-${RUN}-${roundId}`, kind: 'photo_model_revision', credits: 5, answer: 'OK' }]);
     // The charge comes before the first write of the round.
     const charged = later.calls.findIndex((call) => call.text.startsWith('SELECT count(*)'));
-    expect(later.calls.findIndex(isWrite)).toBeGreaterThan(charged);
+    expect(later.calls.findIndex((call) => call.kind === 'execute')).toBeGreaterThan(charged);
   });
 
   it('owner 2026-12-14: an ANSWER round is charged as a revision on the shared counter; a PHOTOS_ADDED round never is, so the seam\'s own transaction is never refused', async () => {
@@ -224,7 +221,7 @@ describe('OC-17 B4: a round is charged by its kind and the run\'s revisions', ()
     const memory = new MemoryCharge({ v1: 4 });
     const { rounds, calls } = fake(memory, answers({ priorRevisions: 2 }));
     expect(await rounds.queueRound(input(correction))).toEqual({ kind: 'CREDITS_EXHAUSTED', credits: 5 });
-    expect(calls.some(isWrite)).toBe(false);
+    expect(calls.some((call) => call.kind === 'execute')).toBe(false);
     expect(memory.balance.get('v1')).toBe(4);
   });
 });

@@ -665,7 +665,7 @@ describe('PhotoModelRoundStore.queueRound', () => {
     return undefined;
   };
   const input = { vendorId: 'v1', runId: RUN, createdById: 'u1', caps, round: correction };
-  const wrote = (calls: Call[]) => calls.some((call) => call.kind === 'execute' && !call.text.includes('pg_advisory_xact_lock'));
+  const wrote = (calls: Call[]) => calls.some((call) => call.kind === 'execute');
 
   it.each(['PENDING', 'RUNNING', 'WAITING_WORKER', 'WAITING_VENDOR', 'WAITING_BUDGET', 'FAILED', 'CANCELLED', 'EXPIRED', null])('a run that is %s is not idle: nothing is written', async (status) => {
     const { rounds, calls } = fake(answers({ status }));

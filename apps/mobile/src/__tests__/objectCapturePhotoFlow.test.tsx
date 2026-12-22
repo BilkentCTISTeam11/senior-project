@@ -315,7 +315,9 @@ describe('OC-36 the credits before a start', () => {
     expect(screen.getByTestId('photo-credits-low')).toBeTruthy();
     expect(upload(screen)).toMatchObject({ disabled: false });
     await fireEvent.press(screen.getByTestId('photo-review-upload'));
-    await waitFor(() => expect(lineOf(screen)).toBe('Kredin yetmiyor. Yeni kredi için bizimle iletişime geç.'));
+    await waitFor(() => expect(lineOf(screen)).toBe('Fotoğraflar yüklendi. Kredin yetmiyor. Yeni kredi için bizimle iletişime geç.'));
+    await waitFor(() => expect(screen.getByText('Koltuk: fotoğraflar yüklendi, model başlatılmadı')).toBeTruthy());
+    expect(screen.getByTestId(`guided-pending-credits-${CAPTURE_ID}-line`).props.children).toBe('Bu model 20 kredi. Bakiyen: 0 kredi.');
     expect(uploadPhotoSet).toHaveBeenCalledTimes(1);
     expect(startPhotoModel).not.toHaveBeenCalled();
     expect(screen.queryByTestId('photo-review')).toBeNull();
@@ -336,6 +338,26 @@ describe('OC-36 the credits before a start', () => {
     expect(upload(screen)).toMatchObject({ disabled: false });
     await fireEvent.press(screen.getByTestId('photo-review-upload'));
     await waitFor(() => expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id, 'DETAILED'));
+  });
+
+  it('no credits and a live run: the shoot stops, because its photos would end a run that no new one could replace', async () => {
+    jest.mocked(getPhotoModelRun).mockResolvedValue(withCredits(0, ['DETAILED', 'FAST'], run()));
+    const mod = nativeModule();
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(mod as never);
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId(`guided-product-${PRODUCT.id}`));
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(lineOf(screen)).toBe('Kredin yetmiyor. Yeni kredi için bizimle iletişime geç.'));
+    expect(mod.startProductDepthCapture).not.toHaveBeenCalled();
+  });
+
+  it('no credits and a run started elsewhere since the shoot: the upload sends nothing', async () => {
+    jest.mocked(getPhotoModelRun).mockResolvedValue(withCredits(0));
+    const { screen } = await toGrid();
+    jest.mocked(getPhotoModelRun).mockResolvedValue(withCredits(0, ['DETAILED', 'FAST'], run()));
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(lineOf(screen)).toBe('Kredin yetmiyor. Yeni kredi için bizimle iletişime geç.'));
+    expect(uploadPhotoSet).not.toHaveBeenCalled();
   });
 
   it('enough for the fast model only: the detailed one reads too few, the fast one does not; "Yükle" is on for both', async () => {
@@ -434,6 +456,17 @@ describe('OC-36 a run goes on without the screen or the app', () => {
     const later = await reopened();
     await waitFor(() => expect(getPhotoModelRun).toHaveBeenCalled());
     expect(later.queryByTestId(row)).toBeNull();
+  });
+
+  it('a read that will not pass by itself (the product is gone, the gate closed) ends the row', async () => {
+    const listeners: ((next: string) => void)[] = [];
+    jest.spyOn(AppState, 'addEventListener').mockImplementation(((_type: string, listener: (next: string) => void) => { listeners.push(listener); return { remove: jest.fn() }; }) as never);
+    jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(run()) });
+    const screen = await reopened();
+    await waitFor(() => expect(screen.getByTestId(row)).toBeTruthy());
+    jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'failed', status: 404, code: 'NOT_FOUND' });
+    await act(async () => { for (const listener of listeners) listener('active'); });
+    await waitFor(() => expect(screen.queryByTestId(row)).toBeNull());
   });
 
   it('a run started on the web (nothing kept on this phone): its row when the product is picked', async () => {
@@ -959,7 +992,7 @@ describe('C4 §2.4 with §14 B2 the pending row', () => {
   });
 
   it.each<[string, PhotoModelState, unknown, 'poll' | 'start' | 'upload']>([
-    ['a live run → poll', state(run()), { id: 'set-1', createdAt: null, photoCount: 4, missing: [] }, 'poll'],
+    ['a live run that is not ours → poll', state(run({ createdAt: '2026-12-13T09:00:00.000Z' })), { id: 'set-1', createdAt: null, photoCount: 4, missing: [] }, 'poll'],
     ['no run, our set → start', state(null), { id: 'set-1', createdAt: null, photoCount: 4, missing: [] }, 'start'],
     ['our ended run, our set → start again', state(run({ status: 'FAILED', createdAt: '2026-12-13T10:06:00.000Z', canCancel: false })),
       { id: 'set-1', createdAt: null, photoCount: 4, missing: [] }, 'start'],
@@ -976,6 +1009,17 @@ describe('C4 §2.4 with §14 B2 the pending row', () => {
     expect(mod.listProductDepthCaptureStills).toHaveBeenCalledTimes(expected === 'upload' ? 1 : 0);
     if (expected !== 'start') expect(startPhotoModel).not.toHaveBeenCalled();
     expect(uploadPhotoSet).not.toHaveBeenCalled();
+  });
+
+  it('OC-36: our start went through but its mark was lost (the app closed): the capture is started, its run has the row', async () => {
+    await bind();
+    jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(run()) });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule({ listProductDepthCaptures: jest.fn(async () => [finishedRow]) }) as never);
+    const screen = await wrap();
+    await waitFor(() => expect(screen.getByTestId(`guided-open-run-${PRODUCT.id}`)).toBeTruthy());
+    await waitFor(() => expect(screen.queryByTestId(`guided-pending-${CAPTURE_ID}`)).toBeNull());
+    expect(await getCaptureProduct(OWNER, CAPTURE_ID)).toMatchObject({ runId: RUN_ID });
+    expect(startPhotoModel).not.toHaveBeenCalled();
   });
 
   it('a failed read: a line, nothing decided', async () => {
@@ -1857,6 +1901,19 @@ describe('OC-28 §8 the library-only path', () => {
     await fireEvent.press(screen.getByTestId('photo-review-upload'));
     await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalled());
     expect(jest.mocked(uploadPhotoSet).mock.calls[0]![0].captureId).toBe(id);
+  });
+
+  it('OC-36: the material hint is kept with the set, so a start after the app was closed sends it', async () => {
+    mockLibraryOnlyReleased = true;
+    const id = '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0d';
+    await setCaptureProduct(OWNER, id, { productId: PRODUCT.id, productName: 'Koltuk', source: 'library' });
+    await markCaptureSetUploaded(OWNER, id, 'set-1', undefined, null, 'gri kumaş');
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: { id: 'set-1', createdAt: null, photoCount: 4, missing: [] } });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule() as never);
+    const screen = await wrap();
+    await waitFor(() => expect(screen.getByTestId(`guided-pending-${id}`)).toBeTruthy());
+    await fireEvent.press(screen.getByTestId(`guided-pending-${id}`));
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id, undefined, 'gri kumaş'));
   });
 
   it('the picked tiles stay for the session: a second library start for the product reopens them without the picker', async () => {

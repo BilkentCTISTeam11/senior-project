@@ -21,7 +21,7 @@ import {
   type ProductCaptureManifest, type ProductCaptureSize, type ProductCaptureStill, type ProductCaptureTemplateId,
 } from './depthCapture';
 import {
-  getCaptureProduct, isPendingCaptureProduct, isStartedCaptureProduct, listCaptureProducts, markCaptureSetUploaded, markCaptureStarted, removeCaptureProduct, setCaptureProduct,
+  getCaptureProduct, isPendingCaptureProduct, isStartedCaptureProduct, isUploadedCaptureProduct, listCaptureProducts, markCaptureSetUploaded, markCaptureStarted, removeCaptureProduct, setCaptureProduct,
   type CaptureProductBinding,
 } from './captureProduct';
 import { poseFromPosition } from './coverage';
@@ -29,8 +29,8 @@ import { MIN_SHARPNESS } from './guidance';
 import { GuidedProductStep, scannableProducts } from './GuidedProductStep';
 import { isScanId, listedSizeCm, type ScanProduct } from './model';
 import {
-  failedReasonAction, failedRunAction, getPhotoModelRun, getPhotoSet, isOpenRun, isPollingStatus, offersEngineChoice, pendingRowAction, PHOTO_MODEL_LIVE_STATUSES, pollPhotoModel, startEngine, startPriceOf,
-  appendPhotoSet, startHintOf, startPhotoModel, uploadPhotoSet, type FailedAction, type PhotoModelCredits, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type StartPrice, type StartResult,
+  cannotStartAny, failedReasonAction, failedRunAction, getPhotoModelRun, getPhotoSet, isOpenRun, isPollingStatus, offersEngineChoice, pendingRowAction, PHOTO_MODEL_LIVE_STATUSES, pollPhotoModel, startEngine, startPriceOf, runIsOurs,
+  appendPhotoSet, startHintOf, startPhotoModel, transientRead, uploadPhotoSet, type FailedAction, type PhotoModelCredits, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type StartPrice, type StartResult,
 } from './photoModel.api';
 import {
   DETAILED_ENGINE_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED, PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED,
@@ -648,7 +648,8 @@ function GuidedCaptureFlow() {
     const newest = new Map<string, { captureId: string; binding: CaptureProductBinding }>();
     for (const row of rows) {
       const binding = row.binding;
-      if (!isStartedCaptureProduct(binding)) continue;
+      // OC-36: an uploaded set too: its start may have gone through although the app closed before the mark was written.
+      if (!isUploadedCaptureProduct(binding)) continue;
       const have = newest.get(binding.productId);
       if (!have || at(binding.setUploadedAt) > at(have.binding.setUploadedAt)) newest.set(binding.productId, { captureId: row.captureId, binding });
     }
@@ -663,10 +664,12 @@ function GuidedCaptureFlow() {
     const open: Record<string, OpenRun> = {};
     const noteOpen = (productId: string, name: string, captureId: string | null, read: Awaited<ReturnType<typeof getPhotoModelRun>> | null) => {
       const before = openRunsRef.current[productId];
-      if (read?.kind !== 'ok') { if (before) open[productId] = before; return; }
+      // Only a failure the next read may not have keeps what was known (else a deleted product would be read for ever).
+      if (read?.kind !== 'ok') { if (before && (!read || (read.kind === 'failed' && transientRead(read.status)))) open[productId] = before; return; }
       const { run } = read.value;
-      // A run seen here that ended without its own failed row still says how it ended.
-      if (run && (isOpenRun(run) || (before?.run.id === run.id && !(captureId && next[captureId])))) open[productId] = { name, captureId, run };
+      // A run seen here that ended without its own row (failed, or new photos that wait for a start) still says how it ended.
+      const hasRow = (captureId && next[captureId]) || rows.some((row) => row.binding?.productId === productId && isPendingCaptureProduct(row.binding));
+      if (run && (isOpenRun(run) || (before?.run.id === run.id && !hasRow))) open[productId] = { name, captureId, run };
     };
     picked.forEach((item, index) => {
       const read = reads[index];
@@ -681,15 +684,21 @@ function GuidedCaptureFlow() {
       if (extraRead?.kind === 'ok') noteEngines(extra.id, extraRead.value);
       noteOpen(extra.id, extra.name, null, extraRead);
     }
+    // The start's mark was lost: this set's run is under way, so the capture is a started one.
+    const lost = picked.flatMap((item) => {
+      const run = open[item.binding.productId]?.run;
+      return run && isOpenRun(run) && isPendingCaptureProduct(item.binding) && runIsOurs(item.binding, run) ? [{ captureId: item.captureId, runId: run.id }] : [];
+    });
+    if (ownerKey && lost.length > 0) void Promise.all(lost.map((item) => markCaptureStarted(ownerKey, item.captureId, item.runId))).then(() => refresh(), () => undefined);
     setFailed(next);
     openRunsRef.current = open;
     setOpenRuns(open);
-  }, [noteEngines]);
+  }, [noteEngines, ownerKey, refresh]);
   const formProductId = product?.id ?? null;
   const formProductName = product?.name ?? '';
   const finishedRef = useRef(finished);
   useEffect(() => { finishedRef.current = finished; }, [finished]);
-  const startedKey = [...finished.map((row) => ({ captureId: row.entry.captureId, binding: row.binding })), ...libraryRows].flatMap((row) => (isStartedCaptureProduct(row.binding)
+  const startedKey = [...finished.map((row) => ({ captureId: row.entry.captureId, binding: row.binding })), ...libraryRows].flatMap((row) => (isUploadedCaptureProduct(row.binding)
     ? [`${row.captureId}:${row.binding.productId}:${row.binding.setUploadedAt}:${row.binding.startedAt}:${row.binding.runId}`] : [])).join('|');
   // On focus (also the return from the panel page), when a started binding changes, and on a `failedReads` bump; only while
   // the photos' consent holds.
@@ -933,6 +942,8 @@ function GuidedCaptureFlow() {
     if (read.kind === 'failed') { line('objectCapture.photoModel.run.reason.SERVICE_UNAVAILABLE'); return 'stop'; }
     noteEngines(productId, read.value);
     if (read.value.run?.inReview) { line('objectCapture.photoModel.run.inReview'); return 'stop'; }
+    // OC-36: with too few credits the shoot and the upload go on, except where they would end a run that no new one could replace.
+    if (VENDOR_CREDIT_SENTENCES_RELEASED && read.value.run?.canCancel && cannotStartAny(read.value)) { line('objectCapture.photoModel.credits.low'); return 'stop'; }
     return read.value.run?.canCancel ? 'warn' : 'go';
   };
 
@@ -1028,7 +1039,7 @@ function GuidedCaptureFlow() {
     try {
       // OC-24: the capture's own material hint (from its manifest, so a start after a restart or from the pending row
       // sends it too); an unreadable manifest is no hint. Never logged: the hint is the vendor's own words.
-      const hint = libraryIds.current.has(captureId) ? libraryHints.current.get(captureId) ?? null : await captureHintOf(ownerKey, captureId);
+      const hint = libraryIds.current.has(captureId) ? libraryHints.current.get(captureId) ?? (await getCaptureProduct(ownerKey, captureId))?.hint ?? null : await captureHintOf(ownerKey, captureId);
       const answer: StartResult = hint ? await startPhotoModel(productId, engine, hint)
         : engine ? await startPhotoModel(productId, engine) : await startPhotoModel(productId);
       if (answer.kind === 'started') {
@@ -1148,6 +1159,19 @@ function GuidedCaptureFlow() {
     failedGen.current += 1;
     const append = appendActive(current) && current.library?.set.kind === 'existing' ? current.library.set.stored : null;
     try {
+      // OC-36: too few credits stop only the start, but photos that would end a live run are not sent when no new one can be
+      // paid. Photos added to a run's own set end nothing: their round goes on by itself, and the start finds it.
+      let startWaits = priceFor(bound.productId, engine)?.low === true;
+      if (startWaits) {
+        const read = await getPhotoModelRun(bound.productId);
+        if (read.kind !== 'ok') { line(read.kind === 'closed' ? 'objectCapture.photoModel.closed' : 'objectCapture.photoModel.run.reason.SERVICE_UNAVAILABLE'); return; }
+        noteEngines(bound.productId, read.value);
+        startWaits = startPriceOf(read.value.credits, read.value.engines, engine)?.low === true;
+        if (startWaits && read.value.run?.canCancel) {
+          if (append === null) { line('objectCapture.photoModel.credits.low'); return; }
+          startWaits = false;
+        }
+      }
       // OC-28 §9: a replace of a set that no run uses asks first (a set a run uses was asked about at the start, with
       // `replaceWarnRun`). The library grid knows its set; a capture's grid reads the set and the run (a failed read asks nothing).
       if (!replaceConfirmed && append === null && replaceAskShown) {
@@ -1192,7 +1216,7 @@ function GuidedCaptureFlow() {
           if (kept) libraryTiles.current.set(captureId, { ...kept, sent });
           if (mounted.current) setReview((latest) => (latest?.captureId === captureId ? { ...latest, sent } : latest));
         }
-        if (setId) await markCaptureSetUploaded(ownerKey, captureId, setId, undefined, engine).catch(() => undefined);
+        if (setId) await markCaptureSetUploaded(ownerKey, captureId, setId, undefined, engine, current.library ? libraryHints.current.get(captureId) : null).catch(() => undefined);
         // OC-16b §4.6: the mark starts the binding over (pending until this set's start), so the list is read again.
         if (setId) void refresh();
       }
@@ -1200,7 +1224,7 @@ function GuidedCaptureFlow() {
       switch (sent.kind) {
         case 'uploaded': {
           // OC-36: too few credits stop only the start: the photos are kept, and the capture's row ("Aç") starts it later.
-          if (priceFor(bound.productId, engine)?.low) { setReview(null); line('objectCapture.photoModel.credits.low'); return; }
+          if (startWaits) { setReview(null); setPhotoLine(`${t('objectCapture.photoModel.slots.uploaded')} ${t('objectCapture.photoModel.credits.low')}`); return; }
           line('objectCapture.photoModel.slots.uploaded');
           await startModel(bound.productId, captureId, engine);
           return;
@@ -1580,6 +1604,10 @@ function GuidedCaptureFlow() {
   // OC-28 §8.2: the library rows shown (pending, or failed and not the result section's), never the open grid's.
   const libraryListed = libraryRows.filter((row) => (isPendingCaptureProduct(row.binding)
     || (isStartedCaptureProduct(row.binding) && !!failed[row.captureId] && row.captureId !== modelFor?.captureId)) && row.captureId !== review?.captureId);
+  /** OC-36: "Aç" on an uploaded set starts its model: the price and the balance stand above it. */
+  const pendingCredits = (captureId: string, binding: CaptureProductBinding | null) => (binding && binding.setUploadedAt !== null
+    ? <PhotoCredits testID={`guided-pending-credits-${captureId}`} price={priceFor(binding.productId, binding.engine)} busy={pendingBusy}
+      onRefresh={() => { void refreshCredits(binding.productId); }} /> : null);
   const reviewEngine = review ? engineChipsFor(review.product.productId) : null;
   const resultRetry = modelFor?.captureId && modelRun?.status === 'FAILED' && failedReasonAction(modelRun.reason) !== 'none'
     ? { captureId: modelFor.captureId, run: modelRun } : null;
@@ -1662,8 +1690,10 @@ function GuidedCaptureFlow() {
                 <Text testID={`guided-failed-${row.entry.captureId}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.photoModel.run.FAILED')}</Text>
                 {reasonLine && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{reasonLine}</Text>}
               </> : <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{!row.binding ? t('objectCapture.guided.result.finished', { count: row.entry.frameCount })
+                : row.binding.setUploadedAt !== null && row.binding.productName ? t('objectCapture.libraryOnly.pendingRow', { product: row.binding.productName })
                 : row.binding.productName ? t('objectCapture.pendingRow', { product: row.binding.productName }) : t('objectCapture.pendingRowNoName')}</Text>}
               {failure && failure.action === 'again' && row.binding && <PhotoCredits testID={`guided-failed-credits-${row.entry.captureId}`} price={priceFor(row.binding.productId, failure.run.engine)} />}
+              {!failure && pendingCredits(row.entry.captureId, row.binding)}
               <View style={{ flexDirection: 'row', gap: spacing[2] }}>
                 {failure ? failure.action !== 'none' && <Button testID={`guided-failed-retry-${row.entry.captureId}`} size="sm" loading={pendingBusy} disabled={disabled}
                   onPress={() => { void retryFailed(row.entry.captureId, failure.run); }}>{t('objectCapture.guided.retry')}</Button>
@@ -1687,6 +1717,7 @@ function GuidedCaptureFlow() {
               </> : libraryOnlyReleased && <Text testID={`guided-library-pending-${row.captureId}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>
                 {t('objectCapture.libraryOnly.pendingRow', { product: row.binding.productName })}</Text>}
               {failure && failure.action === 'again' && <PhotoCredits testID={`guided-failed-credits-${row.captureId}`} price={priceFor(row.binding.productId, failure.run.engine)} />}
+              {!failure && pendingCredits(row.captureId, row.binding)}
               <View style={{ flexDirection: 'row', gap: spacing[2] }}>
                 {failure ? failure.action !== 'none' && <Button testID={`guided-failed-retry-${row.captureId}`} size="sm" loading={pendingBusy} disabled={disabled}
                   onPress={() => { void retryFailed(row.captureId, failure.run); }}>{t('objectCapture.guided.retry')}</Button>

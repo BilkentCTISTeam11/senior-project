@@ -465,6 +465,18 @@ describe('OC-10a part 2b: enrolment', () => {
       expect(await start(await another(f))).toEqual({ kind: 'DAY_PAUSED', reason: 'SPEND' });
     });
 
+    it('the classifier\'s cost (another feature, the run\'s operation id) counts; a pre-check of a shoot does not', async () => {
+      const f = await fixture();
+      const book = (operationId: string) => q(
+        `INSERT INTO ai_calls(id, operation_id, feature, model, outcome, duration_ms, pricing_version, cost_micro_usd, vendor_id) VALUES ($1, $2, 'capture-precheck', $3, 'ok', 1, 'test', 7000000, $4)`,
+        [randomUUID(), operationId, LEDGER_MODEL, f.vendorId]);
+      await book('precheck-1');
+      expect((await start(f)).kind).toBe('INSERTED');
+      await park(f);
+      await book('pm-other-run');
+      expect(await start(await another(f))).toEqual({ kind: 'DAY_PAUSED', reason: 'SPEND' });
+    });
+
     it('yesterday\'s cost is not today\'s; 0 is no ceiling; a correction is asked too', async () => {
       const f = await fixture();
       await spend(f.vendorId, 'pm-x', 9, `now() - interval '1 day'`);
