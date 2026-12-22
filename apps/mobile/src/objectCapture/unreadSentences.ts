@@ -108,12 +108,11 @@ export const PRODUCT_PHOTO_LIBRARY_ENTRY_SENTENCES_RELEASED = false;
 
 /**
  * OC-36 (credits are charged for photo models), the phone's sentences of the price and the balance: every key under
- * `objectCapture.photoModel.credits`. NOT yet read by the owner: they need his approval before this ships. Set to true with
- * that approval, before the release, as on the web: a vendor must see the price before being charged (OC-36 runbook). While this is
- * false no price or balance is shown, no start is stopped for want of credits and the server's refusal reads `startFailed`.
+ * `objectCapture.photoModel.credits`. Released on 2026-12-22 (the owner's approval, OC-36 §6), as on the web:
+ * a vendor must see the price before being charged. Were this false, no price or balance is shown, no start is stopped for want of credits and the server's refusal reads `startFailed`.
  * It also holds `objectCapture.photoModel.wait.running` (how long a detailed model usually takes).
  */
-export const VENDOR_CREDIT_SENTENCES_RELEASED: boolean = false;
+export const VENDOR_CREDIT_SENTENCES_RELEASED: boolean = true;
 
 /**
  * OC-36, sentences NOT yet read by the owner, held apart from the ones above: the detailed engine's hint with its time

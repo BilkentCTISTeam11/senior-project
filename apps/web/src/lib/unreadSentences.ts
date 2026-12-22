@@ -86,12 +86,12 @@ export const CONFIGURATION_REASON_SENTENCE_RELEASED = true;
 /**
  * OC-36 (credits are charged for photo models), the vendor sentences of the price and the balance: every key under
  * `vendorPhotoModel.credits` (the line beside the start, a correction and the answers, and "not enough credits") and
- * `vendorPlan.scan.granted`. NOT yet read by the owner: they need his approval before this ships. Set to true with that
- * approval, before the release: a vendor must see the price before being charged (OC-36 runbook). While this is false no
+ * `vendorPlan.scan.granted`. Released on 2026-12-22 (the owner's approval, OC-36 §6): a vendor must see the price before
+ * being charged. Were this false, no
  * price or balance is shown and no button is disabled for want of credits (the server still refuses the send). It also holds
  * `vendorPhotoModel.wait.intro` and `.running` (how long a detailed model usually takes; "a few minutes" until then).
  */
-export const VENDOR_CREDIT_SENTENCES_RELEASED: boolean = false;
+export const VENDOR_CREDIT_SENTENCES_RELEASED: boolean = true;
 
 /**
  * OC-36: the detailed engine's hint with its time (`vendorPhotoModel.wait.detailedHint`). NOT yet read by the owner; while this
