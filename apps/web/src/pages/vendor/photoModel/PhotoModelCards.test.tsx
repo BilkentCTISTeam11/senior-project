@@ -881,7 +881,9 @@ describe('photoModelErrorText: every code has its own sentence (OC-00 rule 19)',
   });
 
   it('PHOTO_SLOTS_MISSING names the missing views from details.missing', () => {
-    expect(photoModelErrorText(text, 'en', error(409, 'PHOTO_SLOTS_MISSING', { missing: [['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE'], ['NEW_SLOT']] }))).toBe('Missing view: Left diagonal / Right diagonal; Side. Add a photo of this view.');
+    expect(photoModelErrorText(text, 'en', error(409, 'PHOTO_SLOTS_MISSING', { missing: [['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE'], ['NEW_SLOT']] }))).toBe('Missing view: Front left diagonal / Front right diagonal; Side. Add a photo of this view.');
+    // OC-40: the group's older value is not named beside the two sides it stands for.
+    expect(photoModelErrorText(text, 'en', error(409, 'PHOTO_SLOTS_MISSING', { missing: [['SIDE', 'SIDE_LEFT', 'SIDE_RIGHT']] }))).toBe('Missing view: Left side / Right side. Add a photo of this view.');
     expect(photoModelErrorText(text, 'en', error(409, 'PHOTO_SLOTS_MISSING', { missing: 'x' }))).toBe(EN.errors.PHOTO_SLOTS_MISSING);
   });
 

@@ -172,7 +172,7 @@ describe('VendorPhotoModelPage: consent, size and the start', () => {
   it('a set with a missing view: that view is named among the reasons', async () => {
     answers[`/vendor/products/${P}/photo-set`] = completeSet({ photos: [{ index: 0, slot: 'FRONT', width: 1, height: 1 }], missing: [['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE']] });
     await mount();
-    expect(body()).toContain('Add a photo of the missing view: Left diagonal / Right diagonal; Side.');
+    expect(body()).toContain('Add a photo of the missing view: Front left diagonal / Front right diagonal; Side.');
   });
 
   it.each([

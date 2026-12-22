@@ -20,6 +20,7 @@ import { FAMILY_WORDS_EN } from './material-families';
 import { ZOOM_TURNS_BEFORE_MEASURE, ZOOMS_AFTER_MILESTONE, ZOOMS_BEFORE_MEASURE } from './agent-run-control';
 import type { AiToolDefinition } from '../ai/ai.types';
 import { escapeData } from './prompts';
+import { PHOTO_VIEW_LINE, photoViewSuffix } from './photo-view-words';
 
 /** px of the stored photo between two thin grid lines of a zoom; every fourth line is a bright one. */
 export const ZOOM_GRID_PX = 25;
@@ -552,11 +553,12 @@ const SHAPE_RULE_SC4C = `- Shape: soft and curved parts are rarely boxes. Before
  * `sc4c`, `PHOTO_MODEL_COST_MODE=lean`): the zoom line asks for every nameable zoom in one turn (`LEAN_TEXT.zoomBatch`).
  */
 export function agentSystemPrompt(formaSpec: string, sizes: readonly { width: number; height: number }[], overviewEdge = 1024, sc2 = true, sc3 = false, revision = false, slots: readonly (string | null)[] = [],
-  sc4b = false, sc4c = false, lean = false, materials = false, control = false): string {
+  sc4b = false, sc4c = false, lean = false, materials = false, control = false, views = false): string {
   // OC-20: a revision round (no measure tool, no first-build or check gate) keeps only the zoom, verify, size and symmetry lines.
   const first = sc3 && !revision;
   // OC-21c (`sc-3` only): a photo of the CLOSEUP slot is marked close-up in the list (the swatch rule points to it).
-  const closeUp = (index: number): string => (sc3 && slots[index] === 'CLOSEUP' ? ', close-up' : '');
+  // OC-40 (`sc-5h`, `views`): every photo is named by its view, a close-up in the same word.
+  const closeUp = (index: number): string => (views ? photoViewSuffix(slots[index]) : sc3 && slots[index] === 'CLOSEUP' ? ', close-up' : '');
   const list = sizes.map((size, index) => `${index}: ${size.width}x${size.height}${sc2 ? ` (overview x${factorText(overviewScale(size, overviewEdge))}${closeUp(index)})` : ''}`).join(', ');
   const forma = sc2 ? `
 - mat() is only a pipe stage: top = box(...) | mat("walnut", ...). Never write it on a line of its own.
@@ -564,7 +566,8 @@ export function agentSystemPrompt(formaSpec: string, sizes: readonly { width: nu
   const frame = sc2 ? `Photos (index: original size, and the factor its overview is downscaled by): ${list}.
 Every coordinate you send (zoom, swatches) is in ORIGINAL photo pixels. The overview images are downscaled, but their
 top and left rulers are labelled in original pixels every ${OVERVIEW_RULER_PX} px: read positions from the rulers, never from the
-overview image's own pixels (on its own pixels, multiply by the factor above).` : `Photos (index: original size): ${list}. Overview images are downscaled; zoom coordinates are original pixels.`;
+overview image's own pixels (on its own pixels, multiply by the factor above).${views ? `
+${PHOTO_VIEW_LINE}` : ''}` : `Photos (index: original size): ${list}. Overview images are downscaled; zoom coordinates are original pixels.`;
   return `You build 3D models of furniture for an online catalogue. You get the vendor's photos of ONE product, its real overall
 size and a material hint. The model must reproduce the product as it is: silhouette, every part and its proportions, and the
 exact shape of edges and profiles (scallop patterns as they are, not a regular wave; tapers and flares; chamfers; steps).

@@ -1,5 +1,5 @@
 import {
-  CAPTURE_COMPLEXITIES, CAPTURE_PHOTO_SLOTS, CAPTURE_PRECHECK_CONDITION_CODES, CAPTURE_REFLECTIVE, CAPTURE_ROUTES, CAPTURE_SCAN_BLOCKERS,
+  CAPTURE_COMPLEXITIES, CAPTURE_PRECHECK_PHOTO_SLOTS, CAPTURE_PRECHECK_CONDITION_CODES, CAPTURE_REFLECTIVE, CAPTURE_ROUTES, CAPTURE_SCAN_BLOCKERS,
 } from '@keyif/scene-schema';
 import { z } from 'zod';
 import { providerSchema } from '../ai/provider-schema';
@@ -26,7 +26,7 @@ export const precheckAnswerShape = z.strictObject({
   frontal: z.boolean(),
   frontRatio: z.number().nullable(),
   conditions: z.array(z.enum(CAPTURE_PRECHECK_CONDITION_CODES)),
-  photoSlots: z.array(z.enum([...CAPTURE_PHOTO_SLOTS, PRECHECK_NO_SLOT])),
+  photoSlots: z.array(z.enum([...CAPTURE_PRECHECK_PHOTO_SLOTS, PRECHECK_NO_SLOT])),
 });
 
 /** What the model is asked to write. What is stored is `StoredPrecheck` (`precheck-answer.ts`). */

@@ -31,7 +31,9 @@ export const PHOTO_MODEL_POLL_STATUSES: readonly PhotoModelStatus[] = ['WORKING'
 export const PHOTO_MODEL_LIVE_STATUSES: readonly PhotoModelStatus[] = ['WORKING', 'WAITING_BUDGET', 'WAITING_ANSWER', 'READY', 'ACCEPTED'];
 
 export type PhotoModelRender = { view: string; path: string };
-export type PhotoModelVersion = { id: string; n: number; createdAt: string | null; accepted: boolean; renders: PhotoModelRender[] };
+export type PhotoModelVersion = { id: string; n: number; createdAt: string | null; accepted: boolean; renders: PhotoModelRender[];
+  /** OC-37: the version's model file can be looked at (the page fetches it; the phone never reads the path). */
+  hasModel?: true };
 export type PhotoModelRun = {
   id: string;
   status: PhotoModelStatus;
@@ -50,15 +52,25 @@ export type PhotoModelRun = {
   versions: PhotoModelVersion[];
   /** OC-17: the engine chosen at the run's start (FAST when the server sent none: a run made before OC-17). */
   engine: PhotoModelEngine;
+  /** OC-37: when the run's files are deleted at the latest. */
+  expiresAt?: string;
+  /** OC-37: how many questions about the newest version are open (absent: none). */
+  openQuestions?: number;
+  /** OC-37: the newest correction round failed; the version before it stands. */
+  lastRoundFailed?: true;
 };
 /** OC-17: `engines` are the engines this vendor may start a run with now, the default (a start without a body) first. */
 export type PhotoModelState = {
   run: PhotoModelRun | null; canStart: boolean; engines: PhotoModelEngine[];
   /** OC-36: absent from an API that does not send it (or sends what this build cannot read): then nothing about credits is shown. */
   credits?: PhotoModelCredits;
+  /** OC-37: the server would take a correction now (`limits.canCorrect`). */
+  canCorrect?: true;
 };
 /** OC-36: the vendor's scan credits, and what a start costs per engine. */
-export type PhotoModelCredits = { balance: number; start: Record<PhotoModelEngine, number> };
+export type PhotoModelCredits = { balance: number; start: Record<PhotoModelEngine, number>;
+  /** OC-37: what the run's next correction costs (0: free); absent when the server did not say. */
+  correction?: number };
 /** What one start costs, the balance, and whether the balance is too low for it. */
 export type StartPrice = { price: number; balance: number; low: boolean };
 export type PhotoSet = { id: string; createdAt: string | null; photoCount: number; missing: CapturePhotoSlot[][] };
@@ -81,7 +93,7 @@ function versionOf(value: unknown): PhotoModelVersion | null {
     const path = text(render?.path);
     return view && path ? [{ view, path }] : [];
   });
-  return { id, n, createdAt: date(version.createdAt), accepted: version.accepted === true, renders };
+  return { id, n, createdAt: date(version.createdAt), accepted: version.accepted === true, renders, ...(text(version.glbPath) ? { hasModel: true as const } : {}) };
 }
 
 /** A run as it came over the wire; null for anything this build cannot read. */
@@ -95,7 +107,9 @@ export function photoModelRunOf(value: unknown): PhotoModelRun | null {
     ...(run.failureClass === 'CONFIGURATION' ? { failureClass: 'CONFIGURATION' as const } : {}), resumeAt: date(run.resumeAt),
     createdAt: date(run.createdAt), canCancel: run.canCancel === true, inReview: run.inReview === true,
     versions: (Array.isArray(run.versions) ? run.versions : []).flatMap((version) => versionOf(version) ?? []),
-    engine: member(PHOTO_MODEL_ENGINES, run.engine) ?? 'FAST',
+    engine: member(PHOTO_MODEL_ENGINES, run.engine) ?? 'FAST', ...(date(run.expiresAt) ? { expiresAt: date(run.expiresAt)! } : {}),
+    ...(Array.isArray(run.questions) && run.questions.length > 0 ? { openQuestions: run.questions.length } : {}),
+    ...(Array.isArray(run.rounds) && record(run.rounds.at(-1))?.state === 'FAILED' ? { lastRoundFailed: true as const } : {}),
   };
 }
 
@@ -106,7 +120,9 @@ function creditsOf(value: unknown): PhotoModelCredits | null {
   const balance = wholeNumber(credits?.balance);
   const fast = wholeNumber(start?.FAST);
   const detailed = wholeNumber(start?.DETAILED);
-  return balance === null || fast === null || detailed === null ? null : { balance, start: { FAST: fast, DETAILED: detailed } };
+  const correction = wholeNumber(credits?.correction);
+  return balance === null || fast === null || detailed === null ? null
+    : { balance, start: { FAST: fast, DETAILED: detailed }, ...(correction === null ? {} : { correction }) };
 }
 
 /** OC-36: no engine offered can be paid. False when the credits are not known. */
@@ -133,7 +149,8 @@ export function photoModelStateOf(value: unknown): PhotoModelState {
     .flatMap((engine) => member(PHOTO_MODEL_ENGINES, engine) ?? [])
     .filter((engine, index, all) => all.indexOf(engine) === index);
   const credits = creditsOf(view?.credits);
-  return { run: photoModelRunOf(view?.run), canStart: view?.canStart === true, engines: engines.length > 0 ? engines : ['FAST'], ...(credits ? { credits } : {}) };
+  return { run: photoModelRunOf(view?.run), canStart: view?.canStart === true, engines: engines.length > 0 ? engines : ['FAST'], ...(credits ? { credits } : {}),
+    ...(record(view?.limits)?.canCorrect === true ? { canCorrect: true as const } : {}) };
 }
 
 /** OC-17 (spec §9): the vendor has a choice only when the server offers more than one engine. */
@@ -172,7 +189,7 @@ export const PHOTO_MODEL_GENERIC_START_CODES: readonly string[] = [
 ];
 
 type Failure = { status: number; code: string; details?: unknown };
-function failureOf(error: unknown): Failure {
+export function failureOf(error: unknown): Failure {
   if (error instanceof ApiError) return { status: error.statusCode, code: error.code, details: error.details };
   return { status: 0, code: 'NETWORK_ERROR' };
 }

@@ -97,8 +97,8 @@ func productCaptureLabel(_ instances: ProductCaptureInstances, at point: (u: Dou
   return productCaptureLabel(at: (x, y), labels: instances.labels, width: instances.width, height: instances.height, radius: radius)
 }
 
-/// The Laplacian sharpness of a camera image's luma plane (bi-planar YCbCr, as ARKit gives); nil for another format.
-func productCaptureSharpness(_ buffer: CVPixelBuffer) -> Double? {
+/// The small grey copy of a camera image's luma plane (bi-planar YCbCr, as ARKit gives); nil for another format.
+func productCaptureGreyCopy(_ buffer: CVPixelBuffer) -> (grey: [UInt8], width: Int, height: Int)? {
   let format = CVPixelBufferGetPixelFormatType(buffer)
   guard format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange || format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
     CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
@@ -107,8 +107,12 @@ func productCaptureSharpness(_ buffer: CVPixelBuffer) -> Double? {
   let row = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
   guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0)?.assumingMemoryBound(to: UInt8.self), height > 0 else { return nil }
   let plane = UnsafeBufferPointer(start: base, count: row * (height - 1) + width)
-  guard let grey = productCaptureGrey(plane, width: width, height: height, bytesPerRow: row, maxEdge: ProductCaptureCadence.sharpnessEdge)
-  else { return nil }
+  return productCaptureGrey(plane, width: width, height: height, bytesPerRow: row, maxEdge: ProductCaptureCadence.sharpnessEdge)
+}
+
+/// The Laplacian sharpness of a camera image (its small grey copy); nil for another format.
+func productCaptureSharpness(_ buffer: CVPixelBuffer) -> Double? {
+  guard let grey = productCaptureGreyCopy(buffer) else { return nil }
   return laplacianVariance(grey.grey, width: grey.width, height: grey.height)
 }
 
@@ -248,6 +252,8 @@ private struct ProductCaptureVisionResult {
   var lines: ProductCaptureBandHeights?
   /// OC-12 P2.3: this pass's wall verdict behind the locked box (nil: no locked box, or its back not in view enough).
   var wallBehind: Bool?
+  /// OC-40: how the product looks in this frame (`productCaptureLook`); JS compares two to tell that it was turned.
+  var look: [Double]?
 }
 
 /// What a requested still is: its target, role and part, and whether the auto-shutter asked for it.
@@ -503,7 +509,11 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   private let measureRow = UIStackView()
   private let measureOverlay = ProductCaptureMeasureOverlay()
   private let choiceStack = UIStackView()
+  /// OC-37 §9: holds the instruction, the choices, the retry button and the dial.
+  private let topScroll = UIScrollView()
   private var choices: [(id: String, label: String)] = []
+  /// OC-40: JS's last line (the host's own lines stand over it for a while).
+  private var jsLine = ""
   private var appliedButtonLayout: ProductCaptureButtonLayout?
   private var contentSizeObserver: NSObjectProtocol?
   private var deactivateObserver: NSObjectProtocol?
@@ -558,6 +568,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   private var placement: (coverage: Double, margin: Double)?
   private var placementAt: TimeInterval?
   private var sharpness: Double?
+  private var look: [Double]?
   private var visionBusy = false
   /// OC-12 §20.1: the measure lines while they are up: the frame they stand in, the box size they started from (the 3x
   /// limit), their lengths now, whether the vendor dragged one (then they no longer follow the live box) and the handle
@@ -639,10 +650,11 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     measureOverlay.isHidden = true
     view.addSubview(measureOverlay)
 
-    for (label, style) in [(guidance, UIFont.TextStyle.title3), (progress, UIFont.TextStyle.subheadline)] {
+    // OC-37 §9: the text grows with the user's size up to 1.6 times (as the app's own screens), so a line stays a line.
+    for (label, style, size) in [(guidance, UIFont.TextStyle.title3, CGFloat(20)), (progress, UIFont.TextStyle.subheadline, CGFloat(15))] {
       label.translatesAutoresizingMaskIntoConstraints = false
       label.textColor = .white
-      label.font = .preferredFont(forTextStyle: style)
+      label.font = UIFontMetrics(forTextStyle: style).scaledFont(for: .systemFont(ofSize: size), maximumPointSize: size * 1.6)
       label.adjustsFontForContentSizeCategory = true
       label.numberOfLines = 0
       label.textAlignment = .center
@@ -680,6 +692,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     pauseButton.addTarget(self, action: #selector(pauseTapped), for: .touchUpInside)
     retryButton.addTarget(self, action: #selector(retryTapped), for: .touchUpInside)
     retryButton.isHidden = true
+    // OC-40: "Çekilmedi" is there only while JS asks for something that can be skipped (it no longer does).
+    notShotButton.isHidden = true
     measureConfirmButton.addTarget(self, action: #selector(measureConfirmTapped), for: .touchUpInside)
     measureAgainButton.addTarget(self, action: #selector(measureAgainTapped), for: .touchUpInside)
     for button in [measureAgainButton, measureConfirmButton] { measureRow.addArrangedSubview(button) }
@@ -710,9 +724,20 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     buttons.axis = .vertical
     for stack in [measureRow, upper, lower, buttons] { stack.spacing = CGFloat(ProductCaptureControlLimits.spacing) }
     buttons.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(top)
+    // OC-37 §9: the instruction and its choices never run under the buttons nor over more than half of the screen (a long
+    // line, the largest text, a small phone, landscape): they stand in a scroll view as tall as they are, up to that limit.
+    topScroll.translatesAutoresizingMaskIntoConstraints = false
+    topScroll.alwaysBounceVertical = false
+    topScroll.indicatorStyle = .white
+    topScroll.addSubview(top)
+    view.addSubview(topScroll)
     view.addSubview(buttons)
     let guide = view.safeAreaLayoutGuide
+    let hugTop = topScroll.heightAnchor.constraint(equalTo: top.heightAnchor)
+    hugTop.priority = UILayoutPriority(749) // under the labels' own height (750): the limit scrolls them, it never squeezes them
+    // Just under required: a hidden label's own zero height in the stack wins without a conflict.
+    let guidanceHeight = guidance.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+    guidanceHeight.priority = UILayoutPriority(999)
     let margin = CGFloat(ProductCaptureControlLimits.sideMargin)
     NSLayoutConstraint.activate([
       sceneView.topAnchor.constraint(equalTo: view.topAnchor),
@@ -724,10 +749,18 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       measureOverlay.leadingAnchor.constraint(equalTo: sceneView.leadingAnchor),
       measureOverlay.trailingAnchor.constraint(equalTo: sceneView.trailingAnchor),
       measureRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
-      top.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 16),
-      top.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -16),
-      top.topAnchor.constraint(equalTo: guide.topAnchor, constant: 12),
-      guidance.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+      topScroll.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 16),
+      topScroll.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -16),
+      topScroll.topAnchor.constraint(equalTo: guide.topAnchor, constant: 12),
+      topScroll.bottomAnchor.constraint(lessThanOrEqualTo: buttons.topAnchor, constant: -8),
+      topScroll.heightAnchor.constraint(lessThanOrEqualTo: guide.heightAnchor, multiplier: 0.5),
+      hugTop,
+      top.leadingAnchor.constraint(equalTo: topScroll.contentLayoutGuide.leadingAnchor),
+      top.trailingAnchor.constraint(equalTo: topScroll.contentLayoutGuide.trailingAnchor),
+      top.topAnchor.constraint(equalTo: topScroll.contentLayoutGuide.topAnchor),
+      top.bottomAnchor.constraint(equalTo: topScroll.contentLayoutGuide.bottomAnchor),
+      top.widthAnchor.constraint(equalTo: topScroll.frameLayoutGuide.widthAnchor),
+      guidanceHeight,
       buttons.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: margin),
       buttons.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -margin),
       buttons.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -12),
@@ -855,7 +888,16 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     interrupted = false
     log("interruptionEnded", ["frameCount": frames.count])
     record("interruptionEnded")
-    if failedCode == nil { showLine(captureLabel(labels, "resumed")) }
+    if failedCode == nil {
+      showLine(captureLabel(labels, "resumed"))
+      // OC-40: JS sends a line only when it changes, so its last one (often none) comes back by itself.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+        MainActor.assumeIsolated {
+          guard let self, !self.ended, !self.interrupted, self.failedCode == nil else { return }
+          self.showLine(self.jsLine)
+        }
+      }
+    }
     updateControls()
   }
 
@@ -881,7 +923,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     // draft's `segments`). A resumed capture relocalises to its saved map; a new one has no map, so its stills before
     // and after the retry are NOT in one world frame (§19.2; the server only reads `segment`, it does not align them).
     if !frames.isEmpty { segment += 1 }
-    floorY = nil; floorClassified = false; seed = nil; box = nil; boxSource = nil; placement = nil; placementAt = nil; sharpness = nil
+    floorY = nil; floorClassified = false; seed = nil; box = nil; boxSource = nil; placement = nil; placementAt = nil; sharpness = nil; look = nil
     visionMisses = 0; lastPose = nil; lastSignalAt = 0; lastVisionAt = 0; lastDepthSize = nil
     // Device test 2: a new world frame: the locked box goes; the first box found in it is locked with the confirmed size.
     boxLock.clear()
@@ -898,10 +940,19 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     updateControls()
   }
 
+  /// OC-37 §9: a new instruction or new choices are read from their start; the scroll bar shows when there is more below.
+  private func showTopStart() {
+    topScroll.setContentOffset(.zero, animated: false)
+    DispatchQueue.main.async { [weak self] in self?.topScroll.flashScrollIndicators() }
+  }
+
+  /// OC-40: an empty line hides the label: the screen says something only when there is something to say.
   private func showLine(_ line: String) {
-    guard !line.isEmpty, line != guidance.text else { return }
+    guard line != (guidance.text ?? "") else { return }
     guidance.text = line
-    UIAccessibility.post(notification: .announcement, argument: line)
+    guidance.isHidden = line.isEmpty
+    showTopStart()
+    if !line.isEmpty { UIAccessibility.post(notification: .announcement, argument: line) }
   }
 
   override func viewDidDisappear(_ animated: Bool) {
@@ -915,9 +966,15 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   func setGuidance(_ state: [String: Any]) {
     guard !ended else { return }
     // While ARKit is stopped or failed, the host's own line (and its code) stays.
-    if let line = state["line"] as? String, !interrupted, failedCode == nil { showLine(line) }
+    if let line = state["line"] as? String {
+      jsLine = line
+      if !interrupted, failedCode == nil { showLine(line) }
+    }
     if let text = state["progress"] as? String { progress.text = text }
-    if let enabled = state["notShotEnabled"] as? Bool { notShotButton.isEnabled = enabled && !ended }
+    if let enabled = state["notShotEnabled"] as? Bool {
+      notShotButton.isEnabled = enabled && !ended
+      notShotButton.isHidden = !enabled
+    }
     if let list = state["choices"] as? [[String: Any]] { setChoices(list) }
     // §21.3: the five sides' dial from JS's coverage (`{front: "seen" | "missing" | "off", ..., label}`).
     if let states = state["dial"] as? [String: Any] {
@@ -997,11 +1054,13 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       row.axis = .horizontal
       row.distribution = .fillEqually
       row.spacing = CGFloat(ProductCaptureControlLimits.spacing)
-      for (offset, choice) in next[start..<min(start + 2, next.count)].enumerated() {
-        var configuration: UIButton.Configuration = start + offset == 0 ? .borderedProminent() : .bordered()
+      for choice in next[start..<min(start + 2, next.count)] {
+        // OC-40: only a yes to a question the capture asks stands out; no other answer looks like the expected one.
+        let prominent = choice.id == "confirm"
+        var configuration: UIButton.Configuration = prominent ? .borderedProminent() : .bordered()
         configuration.title = choice.label
-        configuration.baseForegroundColor = start + offset == 0 ? .white : .label
-        if start + offset != 0 { configuration.baseBackgroundColor = .systemBackground }
+        configuration.baseForegroundColor = prominent ? .white : .label
+        if !prominent { configuration.baseBackgroundColor = .systemBackground }
         let inset = CGFloat(ProductCaptureControlLimits.titleInset)
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: inset, bottom: 10, trailing: inset)
         let button = UIButton(configuration: configuration)
@@ -1024,6 +1083,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       choiceStack.addArrangedSubview(row)
     }
     choiceStack.isHidden = next.isEmpty
+    showTopStart()
     appliedButtonLayout = nil
     view.setNeedsLayout()
   }
@@ -1693,6 +1753,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     // OC-12 P2.3: the wall behind the locked box, once the same verdict came 3 passes running (absent: unknown).
     if header.sizeConfirmed, usedBox != nil, let wall = wallVote.stable { signals["wallBehind"] = wall }
     signals["turnMode"] = turnMode.rawValue
+    // OC-40: absent while the last pass did not see the product.
+    if let look { signals["look"] = look }
     signals["turnGeneration"] = turnGeneration
     if header.sizeConfirmed, turnMode.tracks, referenceBox != nil {
       signals["turn"] = ["yaw": turn.yaw, "shiftX": turn.shift.x, "shiftZ": turn.shift.y, "lost": turn.lost, "reference": turn.hasReference,
@@ -1767,7 +1829,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       // OC-12 P2.5: the recorded frame's product mask (the stills' 512 px mask of the instance under the target).
       var recordedMask: (mask: [UInt8], width: Int, height: Int)?
       let result = autoreleasepool { () -> ProductCaptureVisionResult in
-        let sharpness = productCaptureSharpness(input.image)
+        let grey = productCaptureGreyCopy(input.image)
+        let sharpness = grey.flatMap { laplacianVariance($0.grey, width: $0.width, height: $0.height) }
         guard let target = input.target, let instances = productCaptureInstances(input.image),
           let point = productCaptureProject(target, transform: input.transform, intrinsics: input.intrinsics) else {
           return ProductCaptureVisionResult(box: nil, placement: nil, sharpness: sharpness)
@@ -1787,6 +1850,11 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
         var result = ProductCaptureVisionResult(box: nil, placement: placement, sharpness: sharpness)
         result.instanceCount = instances.count
         result.label = Int(label)
+        let look = grey.flatMap {
+          productCaptureLook(grey: $0.grey, width: $0.width, height: $0.height, labels: instances.labels, labelsWidth: instances.width,
+                             labelsHeight: instances.height, label: label)
+        }
+        result.look = look
         if let depth = input.depth, let floorY = input.floorY {
           let points = productCaptureInstancePoints(depth, instances: instances, label: label, intrinsics: input.depthIntrinsics,
                                                     transform: input.transform)
@@ -1824,7 +1892,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
           }
           return ProductCaptureVisionResult(box: measured?.box, placement: placement, sharpness: sharpness, instanceCount: result.instanceCount,
             label: result.label, pointsBefore: result.pointsBefore, pointsAfter: result.pointsAfter, radius: result.radius, centre: result.centre,
-            turn: turned, turnTooFewPoints: tooFew, lines: measured?.lines, wallBehind: wall)
+            turn: turned, turnTooFewPoints: tooFew, lines: measured?.lines, wallBehind: wall, look: look)
         }
         return result
       }
@@ -1867,6 +1935,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       if diagnostics != nil, turnLiveLog.takePoints(at: timestamp) { log("turnLive", productCaptureTurnLivePointsFields(count)) }
     }
     sharpness = result.sharpness
+    look = result.look
     placement = result.placement
     placementAt = result.placement == nil ? nil : timestamp
     // OC-12 P2.3: the wall verdict only counts against a locked box (a "Yeniden ölç" starts it again).

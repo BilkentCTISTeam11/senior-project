@@ -5,7 +5,7 @@
  */
 import type { BoxMm, Mm3 } from './frame';
 
-/** The photo slots a camera is fitted for. BACK and CLOSEUP photos travel in the call as evidence but are never fitted. */
+/** The photo slots a camera is fitted for. The back views, TOP, BOTTOM and CLOSEUP photos travel in the call as evidence but are never fitted. */
 export const PHOTO_FRAME_SLOTS = ['FRONT', 'DIAGONAL_LEFT', 'DIAGONAL_RIGHT', 'SIDE'] as const;
 export type PhotoFrameSlot = (typeof PHOTO_FRAME_SLOTS)[number];
 export type PhotoSide = 'NONE' | 'LEFT' | 'RIGHT';

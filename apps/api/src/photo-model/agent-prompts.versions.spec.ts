@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { CAPTURE_PHOTO_SLOTS } from '@keyif/scene-schema';
+import { PHOTO_VIEW_LINE, photoViewSuffix } from './photo-view-words';
 import { describe, expect, it } from 'vitest';
 import { AI_CONVERSE_LIMITS } from '../ai/ai.types';
 import { SWATCH_MIN_REPEAT_MM } from './agent-finish';
@@ -778,6 +780,33 @@ describe('OC-33: the sc-5g texts', () => {
     for (const turns of [1, 2] as const) expect(text(turns)).not.toContain('at most 4 turns');
     expect(sha([text(1), text(2)])).toBe(AT_SC5G.reviewer);
   });
+});
+
+/** OC-40: sc-5h is sc-5g with each photo's view in the photo list; its tools, lines and reviewer are sc-5g's (the same flags). */
+const AT_SC5H = { system: '06486013ef8c7ea77508edb793cdd4c0a69f2e57e0398d887d6575831e0f4408' };
+
+describe('OC-40: the sc-5h system prompt', () => {
+  const slots = ['FRONT', 'SIDE_LEFT', 'TOP', 'CLOSEUP', null];
+  const all = slots.map(() => sizes[0]!);
+  const system = (views: boolean, list: (string | null)[] = slots) => [false, true].map((revision) => agentSystemPrompt('SPEC', all, 1024, true, true, revision, list, true, true, false, true, true, views));
+
+  it('differs from sc-5g only in the photo list and the line under it', () => {
+    system(true).forEach((text, index) => {
+      const before = system(false)[index]!.split('\n'), after = text.split('\n');
+      const added = after.filter((line) => !before.includes(line)), gone = before.filter((line) => !after.includes(line));
+      expect(gone).toHaveLength(1);
+      expect(added).toHaveLength(3);
+      for (const word of [', front)', ', left side)', ', top, from above)', ', close-up)']) expect(added[0]).toContain(word);
+      expect(added[0]!.replace(/, (front|left side|top, from above)\)/g, ')')).toBe(gone[0]);
+      expect(added.slice(1).join('\n')).toBe(PHOTO_VIEW_LINE);
+    });
+  });
+  it('names every stored view, the older ones too; a photo without a view is listed without a word', () => {
+    for (const slot of CAPTURE_PHOTO_SLOTS) expect(photoViewSuffix(slot), slot).toMatch(/^, [a-z]/);
+    expect(new Set(CAPTURE_PHOTO_SLOTS.map(photoViewSuffix)).size).toBe(CAPTURE_PHOTO_SLOTS.length);
+    for (const junk of [null, undefined, '', 'LEFT', 'constructor']) expect(photoViewSuffix(junk)).toBe('');
+  });
+  it('is pinned', () => expect(sha(system(true))).toBe(AT_SC5H.system));
 });
 
 /** OC-30 step 4: the sc-5a line texts (V1), product-neutral; sc-5a's tools and reviewer text are sc-4f's (the same flags). */

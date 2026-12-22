@@ -36,6 +36,7 @@ import { NoticeBanner } from '../../components/ui/NoticeBanner';
 import { Field, Select, SteppedNumberField, TextArea } from '../../components/ui/Field';
 import { formatPrice } from '../../catalog/catalog.api';
 import { cn } from '../../lib/cn';
+import { VendorModelLine } from './photoModel/VendorModelStatus';
 import { useVendorAccess } from '../../vendor/access';
 import { toErrorText } from '../../lib/errorText';
 import { assetReasonText } from '../../lib/assetReason';
@@ -1436,6 +1437,7 @@ export function VendorProductEditPage() {
         >
           {editing ? (
             <>
+              <VendorModelLine productId={id} />
               <div
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={onAssetDrop}

@@ -1,5 +1,5 @@
 import {
-  CAPTURE_ADVICE_CODES, CAPTURE_CLOSED_SIDE_ADVICE_CODES, CAPTURE_COMPLEXITIES, CAPTURE_COMPUTED_ADVICE_CODES, CAPTURE_PHOTO_SLOTS, CAPTURE_PRECHECK_CONDITION_CODES, CAPTURE_REFLECTIVE,
+  CAPTURE_ADVICE_CODES, CAPTURE_CLOSED_SIDE_ADVICE_CODES, CAPTURE_COMPLEXITIES, CAPTURE_COMPUTED_ADVICE_CODES, CAPTURE_PRECHECK_PHOTO_SLOTS, CAPTURE_PRECHECK_CONDITION_CODES, CAPTURE_REFLECTIVE,
   CAPTURE_ROUTES, CAPTURE_SCAN_BLOCKERS,
 } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
@@ -48,7 +48,7 @@ describe('OC-08c pre-check answer schema', () => {
     expect(p.reflective).toEqual({ type: 'string', enum: [...CAPTURE_REFLECTIVE] });
     expect(node(p.blockers!.items)).toEqual({ type: 'string', enum: [...CAPTURE_SCAN_BLOCKERS] });
     expect(node(p.conditions!.items)).toEqual({ type: 'string', enum: [...CAPTURE_PRECHECK_CONDITION_CODES] });
-    expect(node(p.photoSlots!.items)).toEqual({ type: 'string', enum: [...CAPTURE_PHOTO_SLOTS, PRECHECK_NO_SLOT] });
+    expect(node(p.photoSlots!.items)).toEqual({ type: 'string', enum: [...CAPTURE_PRECHECK_PHOTO_SLOTS, PRECHECK_NO_SLOT] });
     expect(p.frontal).toEqual({ type: 'boolean' });
     expect(p.frontRatio).toEqual({ anyOf: [{ type: 'number' }, { type: 'null' }] });
     expect(nodes(PRECHECK_SCHEMA).filter((item) => item.enum !== undefined)).toHaveLength(6);
@@ -74,7 +74,7 @@ describe('OC-08c pre-check answer schema', () => {
 describe('OC-08c pre-check prompt', () => {
   it('explains every blocker and condition the schema allows, and names the no-slot word', () => {
     for (const code of PRECHECK_PROMPT_CODES) expect(PRECHECK_SYSTEM).toContain(code);
-    for (const slot of [...CAPTURE_PHOTO_SLOTS, PRECHECK_NO_SLOT]) expect(PRECHECK_SYSTEM).toContain(slot);
+    for (const slot of [...CAPTURE_PRECHECK_PHOTO_SLOTS, PRECHECK_NO_SLOT]) expect(PRECHECK_SYSTEM).toContain(slot);
     for (const value of [...CAPTURE_ROUTES, ...CAPTURE_COMPLEXITIES, ...CAPTURE_REFLECTIVE]) expect(PRECHECK_SYSTEM).toContain(value);
     expect(PRECHECK_PROMPT_VERSION).toBe('precheck-v2');
   });

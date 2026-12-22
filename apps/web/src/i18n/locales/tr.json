@@ -11054,6 +11054,30 @@
     }
   },
   "vendorPhotoModel": {
+    "journey": {
+      "severalPhotos": "Her görünüme birden çok fotoğraf ekleyebilirsiniz.",
+      "open": "Modeli aç",
+      "minutes": "{{n}} dakikadır sürüyor.",
+      "hours": "{{n}} saatten uzun süredir sürüyor.",
+      "chip": {
+        "WORKING": "Model hazırlanıyor",
+        "PAUSED": "Model beklemede",
+        "QUESTION": "Model cevabınızı bekliyor",
+        "READY": "Modele bakın",
+        "IN_REVIEW": "Model incelemede",
+        "FAILED": "Model hazırlanamadı"
+      },
+      "line": {
+        "WORKING": "Fotoğraflardan modeliniz hazırlanıyor.",
+        "PAUSED": "Fotoğraflardan modeliniz beklemede; kendiliğinden devam edecek.",
+        "QUESTION": "Fotoğraflardan modeliniz cevabınızı bekliyor.",
+        "READY": "Fotoğraflardan modeliniz hazır; bakmanızı bekliyor.",
+        "IN_REVIEW": "Fotoğraflardan modeliniz ekibimizin incelemesinde.",
+        "APPROVED": "Fotoğraflardan modeliniz onaylandı.",
+        "FAILED": "Fotoğraflardan modeliniz hazırlanamadı.",
+        "ENDED": "Fotoğraflardan model çalışması sona erdi."
+      }
+    },
     "link": "Fotoğraflardan model",
     "title": "Fotoğraflardan model",
     "subtitle": "Ürününüzün fotoğraflarını yükleyin; modeli bu fotoğraflardan hazırlayalım.",
@@ -11061,9 +11085,10 @@
     "refreshFailed": "Durum şu anda güncellenemiyor. Sayfa açık kaldıkça yeniden denenir.",
     "slots": {
       "title": "Fotoğraflar",
-      "intro": "En az {{min}}, en çok {{max}} fotoğraf yükleyin. Ön, bir çapraz ve yan görünüm gereklidir.",
+      "intro": "En az {{min}}, en çok {{max}} fotoğraf yükleyin. Ön, bir ön çapraz ve bir yan görünüm gereklidir.",
       "required": "Gerekli",
-      "oneOf": "İki çaprazdan biri gerekli",
+      "oneOf": "İki ön çaprazdan biri gerekli",
+      "oneOfSides": "İki yandan biri gerekli",
       "optional": "İsteğe bağlı",
       "missing": "Eksik",
       "stored": "Yüklü fotoğraf: {{count}}",
@@ -11624,7 +11649,7 @@
       "network": "Bağlantı kurulamadı. İnternet bağlantınızı kontrol edip yeniden deneyin.",
       "unknown": "İşlem tamamlanamadı. Yeniden deneyin. (Kod: {{code}})",
       "PHOTO_SLOTS_INVALID": "Fotoğrafların görünüm bilgisi okunamadı. Fotoğrafları yeniden seçip tekrar deneyin.",
-      "PHOTO_SLOTS_MISSING": "Ön, bir çapraz ve yan görünüm gereklidir. Eksik görünümün fotoğrafını ekleyin.",
+      "PHOTO_SLOTS_MISSING": "Ön, bir ön çapraz ve bir yan görünüm gereklidir. Eksik görünümün fotoğrafını ekleyin.",
       "PHOTO_SLOTS_MISSING_named": "Eksik görünüm: {{slots}}. Bu görünümün fotoğrafını ekleyin.",
       "PHOTO_SET_EXISTS": "Bu ürünün fotoğrafları zaten yüklü. Değiştirmek için \"Fotoğrafları değiştir\" seçeneğini kullanın.",
       "PHOTO_SET_NOT_UPLOADER": "Bu fotoğrafları mağazanızdan başka bir kullanıcı yükledi; yalnızca o kullanıcı fotoğraf ekleyebilir. Siz fotoğrafları değiştirebilirsiniz.",

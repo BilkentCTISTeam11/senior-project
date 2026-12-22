@@ -26,6 +26,8 @@ jest.mock('../objectCapture/libraryPhotos', () => ({
   libraryOnlyEntry: (status: string | undefined) => !mockGuidedShown && mockLibraryShown && status === 'APPROVED',
   libraryEntryWording: (libraryOnly: boolean) => libraryOnly && mockLibraryWording,
 }));
+// OC-37: its own tests (vendorModels).
+jest.mock('../objectCapture/VendorModelsCard', () => ({ VendorModelsCard: () => null }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), navigate: jest.fn() } }));
 const mockRefetch = jest.fn();
 const mockUnreadRefetch = jest.fn();

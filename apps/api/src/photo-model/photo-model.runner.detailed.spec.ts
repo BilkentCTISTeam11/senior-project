@@ -3471,6 +3471,18 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
           for (const call of t.ai.converseCalls.filter((each) => each.feature === 'capture-build')) expect([call.maxImages, call.maxImageDataChars]).toEqual([AI_CONVERSE_LIMITS.maxImages + 4, 19 * 1_048_576]);
           appendOnly(t);
         });
+        it('OC-40: sc-5h runs as sc-5g and names each photo\'s view to the agent; sc-5g does not', async () => {
+          const script = () => [...first(), [toolUse('check')], zoomer(), zoomer(), [finish()]];
+          const calls = async (version: string) => { const t = setup(script(), SC5G({ promptVersion: version })); await play(t); return t.ai.converseCalls; };
+          const before = await calls('sc-5g'), after = await calls('sc-5h');
+          expect(after.length).toBeGreaterThan(3);
+          expect(before[0]!.systemPrefix).not.toContain('front left diagonal');
+          expect(after[0]!.systemPrefix).toMatch(/\n?Photos \(index: .*, front\), 1: .*, front left diagonal\), 2: .*, a side\)/);
+          expect(after[0]!.systemPrefix).toContain('go by the photo.');
+          // Only the agent's own system prompt differs: the same number of calls, the same tools, the reviewer's prompt too.
+          expect(after.map((call) => call.tools)).toEqual(before.map((call) => call.tools));
+          expect(after.filter((call) => !call.systemPrefix.startsWith('You build 3D'))).toHaveLength(before.filter((call) => !call.systemPrefix.startsWith('You build 3D')).length);
+        });
         it('OC-36: the image limits: only sc-5g, only above 8 opening images, never over the client\'s ceiling', () => {
           const opening = (n: number) => [{ role: 'user', content: Array.from({ length: n }, () => ({ type: 'image' })) }] as never;
           expect(roundImageLimits('sc-5f', opening(12))).toEqual({ extra: 0, maxImages: 64, fullImages: 48, maxChars: 11 * 1_048_576, fullChars: AGENT_SC4C_FULL_IMAGE_CHARS });

@@ -242,6 +242,28 @@ do {
   let grey = plane.withUnsafeBufferPointer { productCaptureGrey($0, width: 6, height: 6, bytesPerRow: 8, maxEdge: 3) }!
   check(grey.width == 3 && grey.height == 3 && grey.grey[0] == 0 && grey.grey[1] == 60, "grey \(grey)")
   check(plane.withUnsafeBufferPointer { productCaptureGrey($0, width: 9, height: 6, bytesPerRow: 8, maxEdge: 3) } == nil, "short rows")
+  // OC-40: the product's look, a grid over its mask's rectangle: the same when it stands elsewhere in the frame, another
+  // when what it shows changes; nil without it.
+  do {
+    let side = 40
+    func scene(at offset: Int, dark: Bool) -> (grey: [UInt8], labels: [UInt8]) {
+      var grey = [UInt8](repeating: 90, count: side * side), labels = [UInt8](repeating: 0, count: side * side)
+      for y in 0..<16 { for x in 0..<16 {
+        let i = (y + offset) * side + x + offset
+        labels[i] = 2
+        grey[i] = (x < 8) == dark ? 20 : 220
+      } }
+      return (grey, labels)
+    }
+    func look(_ s: (grey: [UInt8], labels: [UInt8]), label: UInt8 = 2) -> [Double]? {
+      productCaptureLook(grey: s.grey, width: side, height: side, labels: s.labels, labelsWidth: side, labelsHeight: side, label: label)
+    }
+    let first = look(scene(at: 2, dark: true))
+    check(first?.count == 64 && first?[0] == 20 && first?[7] == 220, "the look is the grid's means: \(String(describing: first))")
+    check(look(scene(at: 20, dark: true)) == first, "the look follows the product in the frame")
+    check(look(scene(at: 2, dark: false)) != first, "another side looks different")
+    check(look(scene(at: 2, dark: true), label: 3) == nil, "no product, no look")
+  }
 }
 
 // MARK: - §19 device test 1: a crowded room (the seed-neighbourhood filter)

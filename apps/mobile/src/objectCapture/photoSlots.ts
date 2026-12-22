@@ -1,33 +1,24 @@
 import { CAPTURE_PHOTO_SLOTS, missingPhotoSlots, type CapturePhotoSlot } from '@keyif/scene-schema';
 
 /**
- * OC-15 P2 §5 with §14 B1 and item 10 (docs/tasks/capture/OC-15-p2-capture-to-model-spec.md): the review grid's choice of
- * stills and their views, pure. Every uploaded photo needs one known slot (the server answers 400 PHOTO_SLOTS_INVALID
- * otherwise), so a tile is selected exactly when it has a slot: "Kullanma" is `slot: null`.
+ * OC-15 P2 §5 with §14 B1 (docs/tasks/capture/OC-15-p2-capture-to-model-spec.md): the review grid's choice of stills and
+ * their views, pure. Every uploaded photo needs one known slot (the server answers 400 PHOTO_SLOTS_INVALID otherwise), so a
+ * tile is selected exactly when it has a slot: "Kullanma" is `slot: null`.
  *
- * Preselection: stills at or above the sharpness floor; the sharpest of each known face (front, left, right, back, top), then
- * the `three_quarter` stills, then the sharpest rest; each gets its hint in that order, a still without a hint is not
- * selected, at most 12 are. Hints (only hints; the vendor changes them):
- * - face front → FRONT;
- * - target three_quarter → DIAGONAL_RIGHT when the still's azimuth is positive (+90 is the right of a person standing in
- *   front of the product, facing it: coverage.ts), else DIAGONAL_LEFT (the opening asks −45);
- * - the first left or right face → SIDE; a second side → CLOSEUP;
- * - back → BACK; top and close-ups → CLOSEUP;
- * - anything else (no face, `unknown`, `bottom`, a plain view) → no hint.
+ * Preselection (OC-40): the stills at or above the sharpness floor that have a view (views.ts: what the capture or the
+ * vendor knows, never a guess); the sharpest of each view first, then the rest by sharpness, at most 12. A still without a
+ * view is not selected: the vendor names it. Every view is only a hint; the vendor changes any of them.
  * The shape of a still is local on purpose: the screen adapts the native listing to it.
  */
 export type PhotoStill = {
   index: number;
   uri: string;
-  /** The manifest's label (`manifestWithLabels`); absent or `unknown` when nobody knows. */
-  face?: string;
+  /** The view the still shows; null or absent when nobody knows. */
+  view?: CapturePhotoSlot | null;
   target: string;
   sharpness: number;
   /** Quarter turns to make the still upright (the grid rotates its thumbnail by these). */
   turns: number;
-  /** Degrees in the product frame; absent or null when unknown. */
-  azimuth?: number | null;
-  role?: string;
 };
 export type PhotoChoice = { index: number; slot: CapturePhotoSlot | null };
 
@@ -40,57 +31,16 @@ export const PHOTO_UPLOAD_MAX = 12;
 export const LIBRARY_INDEX_BASE = 1000;
 export const isLibraryIndex = (index: number): boolean => index >= LIBRARY_INDEX_BASE;
 
-const KNOWN_FACES = ['front', 'left', 'right', 'back', 'top'] as const;
-const CLOSEUP_TARGETS: readonly string[] = ['closeup_joint', 'closeup_foot', 'closeup_detail'];
-
-const isCloseUp = (still: PhotoStill) => still.role === 'closeup' || CLOSEUP_TARGETS.includes(still.target);
-const bySharpness = (a: PhotoStill, b: PhotoStill) => b.sharpness - a.sharpness || a.index - b.index;
-
-/** The diagonal a three-quarter still shows, from its azimuth's sign. */
-export function diagonalSlot(azimuth: number | null | undefined): CapturePhotoSlot {
-  return typeof azimuth === 'number' && Number.isFinite(azimuth) && azimuth > 0 ? 'DIAGONAL_RIGHT' : 'DIAGONAL_LEFT';
-}
-
-/** The stills in preselection order (no cap, no hint yet): faces, then three-quarters, then the sharpest rest. */
-function preselectionOrder(stills: readonly PhotoStill[], minSharpness: number): PhotoStill[] {
-  const candidates = stills.filter((still) => Number.isFinite(still.sharpness) && still.sharpness >= minSharpness).sort(bySharpness);
-  const order: PhotoStill[] = [];
-  const taken = new Set<number>();
-  const take = (still: PhotoStill | undefined) => { if (still && !taken.has(still.index)) { taken.add(still.index); order.push(still); } };
-  for (const face of KNOWN_FACES) take(candidates.find((still) => still.face === face));
-  for (const still of candidates) if (still.target === 'three_quarter') take(still);
-  for (const still of candidates) take(still);
-  return order;
-}
-
-/** The hints of stills taken in this order ("first of left/right" depends on it). */
-export function photoSlotHints(ordered: readonly PhotoStill[]): Map<number, CapturePhotoSlot | null> {
-  const hints = new Map<number, CapturePhotoSlot | null>();
-  let side = false;
-  for (const still of ordered) {
-    let slot: CapturePhotoSlot | null = null;
-    if (still.face === 'front') slot = 'FRONT';
-    else if (still.target === 'three_quarter') slot = diagonalSlot(still.azimuth);
-    else if (still.face === 'left' || still.face === 'right') { slot = side ? 'CLOSEUP' : 'SIDE'; side = true; }
-    else if (still.face === 'back') slot = 'BACK';
-    else if (still.face === 'top' || isCloseUp(still)) slot = 'CLOSEUP';
-    hints.set(still.index, slot);
-  }
-  return hints;
-}
-
 /**
  * The grid's first state: one choice per still, in the stills' order; at most 12 carry a slot (selected), every other is
- * "Kullanma". `minSharpness` is the counting floor the screen passes (guidance.ts MIN_SHARPNESS).
+ * "Kullanma". `minSharpness` is the counting floor the screen passes (guidance.ts `sharpnessFloor`).
  */
 export function initialPhotoChoices(stills: readonly PhotoStill[], minSharpness: number): PhotoChoice[] {
-  const hints = photoSlotHints(preselectionOrder(stills, minSharpness));
-  const chosen = new Set<number>();
-  for (const [index, slot] of hints) {
-    if (chosen.size >= PHOTO_UPLOAD_MAX) break;
-    if (slot) chosen.add(index);
-  }
-  return stills.map((still) => ({ index: still.index, slot: chosen.has(still.index) ? hints.get(still.index) ?? null : null }));
+  const candidates = stills.filter((still) => still.view && Number.isFinite(still.sharpness) && still.sharpness >= minSharpness)
+    .sort((a, b) => b.sharpness - a.sharpness || a.index - b.index);
+  const first = candidates.filter((still, i) => candidates.findIndex((other) => other.view === still.view) === i);
+  const chosen = new Set([...first, ...candidates.filter((still) => !first.includes(still))].slice(0, PHOTO_UPLOAD_MAX).map((still) => still.index));
+  return stills.map((still) => ({ index: still.index, slot: chosen.has(still.index) ? still.view ?? null : null }));
 }
 
 /** The vendor picked a chip for a tile: a slot selects it, null ("Kullanma") unselects it. Unknown slots read as null. */

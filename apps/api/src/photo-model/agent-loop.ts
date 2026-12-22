@@ -112,7 +112,7 @@ import {
   detailedAiFailureEffect, mayAgentCall, notAnsweredByModel, PHOTO_MODEL_BUSY_RETRY_MS_SC4F, PHOTO_MODEL_DETAILED_MAX_CUT_OFFS_SC5G, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_TRANSIENT_RETRY_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
 } from './run-state';
 import {
-  PHOTO_MODEL_GRAIN_WORD_VERSIONS, PHOTO_MODEL_PERCEPTION_VERSIONS, PHOTO_MODEL_RUN_CONTROL_VERSIONS, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_CLOSED_REVIEW_VERSIONS, PHOTO_MODEL_TICK_MS, promptVersionAtLeast, selectsMaterials,
+  PHOTO_MODEL_GRAIN_WORD_VERSIONS, PHOTO_MODEL_PERCEPTION_VERSIONS, PHOTO_MODEL_PHOTO_VIEW_VERSIONS, PHOTO_MODEL_RUN_CONTROL_VERSIONS, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_CLOSED_REVIEW_VERSIONS, PHOTO_MODEL_TICK_MS, promptVersionAtLeast, selectsMaterials,
 } from './runner-rules';
 import { waitMsOf, waitNonce, type ClaimedRun, type PhotoModelRunStore, type PhotoModelVersionFull, type WorkGuard } from './run-store';
 import {
@@ -801,6 +801,8 @@ const readingEntryOf = (compared: readonly Comparison[]): ReadingEntry => ({
 const materialSelection = (run: Pick<ClaimedRun, 'promptVersion'>, work: Pick<DetailedWork, 'finishVersion' | 'library'>): boolean => work.library !== undefined && selectsMaterials(run.promptVersion, work.finishVersion);
 /** OC-33: the versions with the run control for Claude 5.6, by name (`sc-5g`). Every rule of it asks this. */
 const controlled = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => PHOTO_MODEL_RUN_CONTROL_VERSIONS.includes(run.promptVersion);
+/** OC-40 (`sc-5h`): whether the photo list of the system prompt names every photo's view. */
+const photoViews = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => PHOTO_MODEL_PHOTO_VIEW_VERSIONS.includes(run.promptVersion);
 /** Whether the round's first real build is still to come (a calculator build of `sc-5g` is none). */
 const firstBuildDue = (work: Pick<DetailedWork, 'builds' | 'buildLog'>): boolean => work.builds === 0 || (work.buildLog.length > 0 && work.buildLog.every((entry) => entry.calculation === true));
 /** An overlay reference's camera ([yaw, pitch, roll, focal, x, y, z]) as the renderer takes it. */
@@ -1633,7 +1635,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     claim.agent!.paidCalls += 1;
     let result: AiConverseResult;
     try {
-      const system = agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : [], sc4b(run), sc4c(run), leanRules(run, work), materialSelection(run, work), controlled(run));
+      const system = agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : [], sc4b(run), sc4c(run), leanRules(run, work), materialSelection(run, work), controlled(run), photoViews(run));
       result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work, run), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run), leanRules(run, work), sc4d(run), sc4e(run), sc4f(run), materialSelection(run, work), PHOTO_MODEL_GRAIN_WORD_VERSIONS.includes(run.promptVersion), controlled(run)), resolved.messages,
         appendOnly ? AGENT_SC4C_MAX_PROMPT_TOKENS : undefined, undefined, work.dropThinking, imageLimits);
     } catch (error) {

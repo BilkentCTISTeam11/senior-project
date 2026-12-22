@@ -192,6 +192,17 @@ describe('the vendor projection of a run (D10, plan rules 12, 19, 21)', () => {
   });
 });
 
+describe('OC-37: a turned-down model is the reason only while no later version was made', () => {
+  it('v2 made after the accept of v1: no reason; v1 accepted though v2 stood already: the reason', () => {
+    const history = { corrections: [], answered: [], inReview: false, acceptedModelStatus: 'REJECTED', acceptedModelTurnedDownBy: 'TEAM' as const, acceptedAt: new Date(at.getTime() + 60_000) };
+    const after = version(2, { createdAt: new Date(at.getTime() + 120_000) });
+    expect(vendorRunOf(PRODUCT, run(), [version(1), after], [], history)).toMatchObject({ status: 'READY', reason: null });
+    expect(vendorRunOf(PRODUCT, run({ status: 'ACCEPTED' }), [version(1), version(2)], [], history)).toMatchObject({ status: 'READY', reason: 'MODEL_TURNED_DOWN_BY_TEAM' });
+    // An older caller that does not say when it was accepted keeps the reason.
+    expect(vendorRunOf(PRODUCT, run(), [version(1), after], [], { ...history, acceptedAt: undefined }).reason).toBe('MODEL_TURNED_DOWN_BY_TEAM');
+  });
+});
+
 describe('the band comes from the checks alone (rule 12, D5)', () => {
   const ok = [{ code: 'A', layer: 'x', level: 'OK' as const, question: false, reshoot: false }];
   it('GOOD, NEEDS_WORK for a FAIL or an open question, RESHOOT when a photo is asked for; unchecked and flags do not lower it', () => {

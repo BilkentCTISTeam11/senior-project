@@ -121,3 +121,10 @@ export const VENDOR_CREDIT_SENTENCES_RELEASED: boolean = true;
  * one ("Biraz daha uzun sürer; ...") and a refused start reads `startFailed` with its code.
  */
 export const PHOTO_MODEL_LATER_SENTENCES_RELEASED: boolean = true;
+
+/**
+ * OC-37 (docs/tasks/capture/OC-37-vendor-model-journey.md §10), a vendor's models outside the capture screen: every key under
+ * `objectCapture.models`. Not yet read by the owner. While this is false the vendor's home has no "Modellerim" card, the
+ * screens under `/vendor-models` lead back to the home, and the capture screen's result opens the panel page as before.
+ */
+export const VENDOR_MODEL_JOURNEY_SENTENCES_RELEASED: boolean = false;

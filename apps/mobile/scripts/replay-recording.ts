@@ -2,43 +2,40 @@
  * OC-12 P2.5 recording replay (docs/tasks/capture/OC-12-device-test-5-design.md §13 "Replay"): reads one recorder folder
  * (`ProductDepthRecordings/<ownerKey>/<captureId>/`, copied off the phone) and drives the phone's GuidedController with the
  * recorded signals AT THEIR RECORDED TIMES (not a still-level replay), the recorded AI answers keyed by still and the
- * recorded vendor actions (presses, choices, turn taps and chips).
+ * recorded vendor actions (presses and choices).
  *
  * Inputs (read only):
  * - `frames/NNNNN.json`: `{ t, transform, intrinsics, depthSize, box?, turn?, signals? }`; a frame's `signals` is the host's
  *   signals body as sent to JS (2 Hz).
  * - `events.jsonl`: `{ t, source, event, ...fields }`. Native events named `signals` (the Vision-rate body in `signals` or
  *   the line itself) are signals too. JS events (recording.ts): `action` (the vendor's inputs), `still` (each stored
- *   still's result), `ai_answer` (`kind`, `stills`, `ok`, `answer` | `code`), `turn_tap`, `turn_chip`, `shutter`.
+ *   still's result), `ai_answer` (`kind`, `stills`, `ok`, `answer` | `code`).
  *
  * Times: all `t` are put on one ms clock (a value below 1e11 is read as seconds). The controller's `now()` is the
  * recorded time of the input being replayed.
  *
- * The report: stills to done (the absolute 12-still bound), loops (a request asked again after another), shots per
- * request, the fallback share of the fired stills, and P1b: per "Çevirdim" tap, the expected yaw against the native
- * turn result's accepted yaw (the first accepted still turn after the tap). No network, no paid call; writes nothing
- * unless `--out` is given (then one `report.json` there).
+ * The report (OC-40, free capture): the photos and how each was taken, the views they show, how many photos it took until
+ * the server's required views were there, how often only an old view held the shutter, and every prompt shown. No network, no
+ * paid call; writes nothing unless `--out` is given (then one `report.json` there).
  */
 import type * as NodeFs from 'node:fs';
 import type * as NodePath from 'node:path';
+import { missingPhotoSlots } from '@keyif/scene-schema';
 import { CaptureAiError, type GuideAnswer, type RecogniseAnswer } from '../src/objectCapture/captureAi';
 import type { ProductCaptureTemplateId } from '../src/objectCapture/depthCapture';
 import type { GuidedAction, GuidedActionDetail } from '../src/objectCapture/guidedCapture';
 import { GuidedController, type GuidedControllerDeps, type GuidedStart } from '../src/objectCapture/guidedController';
+import type { ViewSlot } from '../src/objectCapture/views';
 
-// Node built-ins through `require` (the RN jest preset; the replay-capture.ts pattern).
+// Node built-ins through `require` (the RN jest preset).
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const fs = require('node:fs') as typeof NodeFs;
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const path = require('node:path') as typeof NodePath;
 
-export const STILLS_BOUND = 12;
-
 type Json = Record<string, unknown>;
 const isRecord = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 const ms = (t: unknown): number | null => (typeof t === 'number' && Number.isFinite(t) ? (t < 1e11 ? t * 1000 : t) : null);
-const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-const deg = (r: number) => (r * 180) / Math.PI;
 
 export type Recording = { frames: Json[]; events: Json[] };
 
@@ -83,10 +80,13 @@ export function timeline(rec: Recording): Input[] {
 }
 
 export type RecordingReport = {
-  stills: number; stillsToDone: number | null; withinBound: boolean; loops: number; shotsPerRequest: Record<string, number>;
-  fires: { auto: number; fallback: number; press: number }; fallbackShare: number; noveltyBlocks: number; drops: number;
-  taps: { expectedDeg: number; acceptedDeg: number | null; errorDeg: number | null }[];
-  ended: boolean;
+  stills: number; fires: { auto: number; press: number }; failed: number; noveltyBlocks: number;
+  /** Each photo's view, in order (null: nobody could tell). */
+  views: (ViewSlot | null)[];
+  /** The photos taken when the server's required views were first there; null when they never were. */
+  stillsToRequired: number | null;
+  /** The prompt keys shown, with how often. */
+  prompts: Record<string, number>;
 };
 
 const flush = async () => { for (let i = 0; i < 6; i += 1) await new Promise((r) => setImmediate(r)); };
@@ -106,44 +106,31 @@ export async function replayRecording(rec: Recording, start: Partial<GuidedStart
   };
   let now = 0;
   let stored = 0;
-  const shots: Record<string, number> = {};
-  const fires = { auto: 0, fallback: 0, press: 0 };
-  let noveltyBlocks = 0, drops = 0, loops = 0, stillsToDone: number | null = null;
-  const asked: string[] = [];
-  const taps: { expected: number; since: number }[] = [];
-  const stillTurns: { index: number; yaw: number | null }[] = [];
-  let ended = false;
+  const fires = { auto: 0, press: 0 };
+  let failed = 0, noveltyBlocks = 0, stillsToRequired: number | null = null;
+  const prompts: Record<string, number> = {};
   const record = (event: string, fields: Json) => {
     if (event === 'shutter') {
-      const d = fields.decision;
-      if (d === 'auto' || d === 'fallback' || d === 'press') {
-        fires[d] += 1;
-        const key = JSON.stringify(fields.request);
-        shots[key] = (shots[key] ?? 0) + 1;
-      } else if (d === 'novelty_block') noveltyBlocks += 1;
-      else if (d === 'drop') drops += 1;
-    } else if (event === 'turn_tap' && typeof fields.expected === 'number') taps.push({ expected: fields.expected, since: stored });
-    else if (event === 'turn_chip' && typeof fields.expected === 'number' && taps.length) taps[taps.length - 1]!.expected = fields.expected;
+      if (fields.decision === 'auto' || fields.decision === 'press') fires[fields.decision] += 1;
+      else if (fields.decision === 'novelty_block') noveltyBlocks += 1;
+      else if (fields.decision === 'failed') failed += 1;
+    } else if (event === 'prompt' && typeof fields.key === 'string') prompts[fields.key] = (prompts[fields.key] ?? 0) + 1;
   };
   const deps: GuidedControllerDeps = {
-    // Keys as lines (the replay measures decisions, not words); the locale for the capitalised lines.
-    t: (key) => (key === 'objectCapture.guided.why.locale' ? 'tr' : key), hints: {}, now: () => now,
-    setLine: () => undefined, setNotShot: async () => undefined,
+    // Keys as lines: the replay measures decisions, not words.
+    t: (key) => key, hints: {}, now: () => now, setLine: () => undefined,
     capture: async () => {
       // The recorded still's result, in order (the host's own transform, turn, mask); a missing one is a stored still without them.
       const e = stillEvents[stored] ?? {};
       const index = typeof e.index === 'number' ? e.index : stored;
       stored += 1;
       const turn = isRecord(e.turn) ? e.turn : null;
-      stillTurns.push({ index, yaw: turn && turn.accepted === true && typeof turn.yaw === 'number' ? turn.yaw : null });
       return { index, sharpness: typeof e.sharpness === 'number' ? e.sharpness : 300, mask: e.mask !== false,
         maskMargin: typeof e.maskMargin === 'number' ? e.maskMargin : 0.1, transform: Array.isArray(e.transform) ? e.transform : null,
         measuredSize: isRecord(e.measuredSize) ? e.measuredSize : null, turn } as never;
     },
     record,
-    end: async () => { ended = true; return true; },
-    setTemplate: async () => true, setUnseen: async () => true, setTurnMode: async () => true, setTurned: async () => true,
-    setDropped: async () => true, setFrameLabel: async () => true,
+    setTemplate: async () => true, setTurnMode: async () => true, setFrameLabel: async () => true,
     aiImage: async (index) => ({ uri: `still:${index}` }),
     recognise: (images) => reply<RecogniseAnswer>('recognise', images.map((i) => Number(i.uri.slice(6)))),
     guideAi: (image) => reply<GuideAnswer>('guide', [Number(image.uri.slice(6))]),
@@ -155,31 +142,9 @@ export async function replayRecording(rec: Recording, start: Partial<GuidedStart
     if (input.kind === 'signals') controller.onSignals(input.body);
     else controller.onAction(input.action, input.detail);
     await flush();
-    const key = JSON.stringify(controller.currentRequest);
-    if (asked[asked.length - 1] !== key) {
-      if (asked.includes(key)) loops += 1;
-      asked.push(key);
-    }
-    if (stillsToDone === null && stored > 0 && controller.template.decided && coverageDone(controller)) stillsToDone = stored;
-    if (ended) break;
+    if (stillsToRequired === null && missingPhotoSlots([...controller.taken]).length === 0) stillsToRequired = stored;
   }
-  if (stillsToDone === null && ended) stillsToDone = stored;
-  const fired = fires.auto + fires.fallback + fires.press;
-  return {
-    stills: stored, stillsToDone, withinBound: stillsToDone !== null && stillsToDone <= STILLS_BOUND, loops, shotsPerRequest: shots, fires,
-    fallbackShare: fired ? fires.fallback / fired : 0, noveltyBlocks, drops, ended,
-    taps: taps.map((tap) => {
-      const accepted = stillTurns.slice(tap.since).find((s) => s.yaw !== null)?.yaw ?? null;
-      return { expectedDeg: deg(tap.expected), acceptedDeg: accepted === null ? null : deg(accepted),
-        errorDeg: accepted === null ? null : Math.abs(deg(wrap(accepted - tap.expected))) };
-    }),
-  };
-}
-
-/** The coverage is done (the controller's own rules: no side or part missing). */
-function coverageDone(controller: GuidedController): boolean {
-  const c = controller.coverage;
-  return c.missingSides.length === 0 && c.missingParts.length === 0;
+  return { stills: stored, fires, failed, noveltyBlocks, views: [...controller.views.values()], stillsToRequired, prompts };
 }
 
 /** CLI through jest (`objectCaptureRecordingRun.test.ts`): `--recording <folder> [--template <id>] [--out <dir in the checkout>]`. */

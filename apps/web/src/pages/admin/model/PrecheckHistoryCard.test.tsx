@@ -81,7 +81,7 @@ describe('PrecheckHistoryCard', () => {
     expect(told.textContent).toContain(texts.blocker.CHROME);
     // The advice list is the shared component, in the order sent.
     expect([...told.querySelectorAll('ul.list-disc > li')].map((li) => li.textContent)).toEqual([texts.blocker.CHROME, texts.USE_PHOTO_ROUTE, texts.CHECK_SIZE, texts.MORE_LIGHT]);
-    expect(told.textContent).toContain('Not in the checked photos: Left diagonal / Right diagonal, Side');
+    expect(told.textContent).toContain('Not in the checked photos: Front left diagonal / Front right diagonal, Side');
     expect(told.textContent).toContain('Size verdict (against the size declared now):does not fit');
   });
 

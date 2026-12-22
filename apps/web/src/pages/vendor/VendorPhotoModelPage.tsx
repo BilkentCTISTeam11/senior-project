@@ -1,7 +1,7 @@
 import { ArrowLeft } from 'lucide-react';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { isApiError } from '../../api/client';
 import { useMe } from '../../auth/auth.api';
@@ -26,6 +26,16 @@ import { PhotoSlotsCard, type PhotoSetUse } from './photoModel/PhotoSlotsCard';
 import { ConfirmBox } from './photoModel/ConfirmBox';
 import { draftInProgress, dropPhotoMarks, dropRenderMarks, emptyRound, refillFrom, type RoundDraft } from './photoModel/roundDraft';
 import { useSentPhotos } from './photoModel/useSentPhotos';
+
+/** OC-37: where `?go=` leads. */
+const GO_SECTIONS = {
+  accept: '[data-testid="accept-actions"]',
+  correct: '[data-go="correct"]',
+  answer: '[data-go="answer"]',
+  start: '[data-go="start"]',
+} as const;
+
+const GO_ENDS = ['pointerdown', 'touchstart', 'wheel', 'keydown'] as const;
 
 const positive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
 
@@ -71,7 +81,9 @@ export function VendorPhotoModelPage() {
   const sizeAnswer = useSendSizeAnswer(id);
   // Parts 12 and 13: the version on screen (null: the newest) and the correction being written.
   const [shownId, setShownId] = useState<string | null>(null);
-  const [round, setRound] = useState<RoundDraft>(emptyRound);
+  const [search] = useSearchParams();
+  const go = search.get('go');
+  const [round, setRound] = useState<RoundDraft>(() => ({ ...emptyRound(), open: go === 'correct' }));
   const [pendingResend, setPendingResend] = useState<PhotoModelRound | null>(null);
   // OC-17 part A6: the revision box's sentence of a DETAILED run (one sentence, no marks), kept here like the round.
   const [revise, setRevise] = useState('');
@@ -104,6 +116,28 @@ export function VendorPhotoModelPage() {
     setPhotoMarksFor(pageSetId);
     setRound((current) => dropPhotoMarks(current, pageSetId));
   }
+
+  // OC-37 §4: the phone opens this page at one section (`?go=`), the correction form (FAST) already open. Only once everything
+  // above it has been read; what still grows there (thumbnails) moves the page along until the vendor touches it. An unknown
+  // word, or a section the run has not got, leaves the page at its top.
+  const settled = model.data !== undefined && !photoSet.isPending && !me.isPending && !product.isPending;
+  useEffect(() => {
+    if (!settled || !go || !Object.hasOwn(GO_SECTIONS, go)) return;
+    const section = document.querySelector<HTMLElement>(GO_SECTIONS[go as keyof typeof GO_SECTIONS]);
+    if (!section) return;
+    const hold = () => section.scrollIntoView?.({ block: 'start' });
+    hold();
+    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(hold);
+    sizes?.observe(document.body);
+    const stop = () => {
+      sizes?.disconnect();
+      clearTimeout(timer);
+      for (const event of GO_ENDS) window.removeEventListener(event, stop);
+    };
+    const timer = setTimeout(stop, 5_000);
+    for (const event of GO_ENDS) window.addEventListener(event, stop, { passive: true });
+    return stop;
+  }, [settled, go]);
 
   const refresh = useCallback(() => {
     if (!id) return;
@@ -310,7 +344,7 @@ export function VendorPhotoModelPage() {
       </section>
 
       {(available || run) && (
-        <PhotoModelRunCard
+        <div data-go="start" className="scroll-mt-4"><PhotoModelRunCard
           // What cannot be started is not offered: without the consent text there is no start, only the run that exists.
           state={available ? state : { ...state, canStart: false }}
           // What the run card may say about a turned-down model (review of f25b24c6, M1): only a set read that answered.
@@ -325,10 +359,10 @@ export function VendorPhotoModelPage() {
           // A cancel's refusals have their own sentences (the API's cancel answers 409 PHOTO_MODEL_RUN_ENDING and IN_REVIEW).
           cancelError={cancel.isError ? photoModelErrorText(text, i18n.language, cancel.error, 'cancel') : null}
           onCancel={() => cancel.mutate(undefined, { onSuccess: () => start.reset() })}
-        />
+        /></div>
       )}
 
-      {sizeQuestion && <PhotoModelSizeQuestion key={sizeQuestion.id} question={sizeQuestion} onSend={(input) => sizeAnswer.mutateAsync(input)} />}
+      {sizeQuestion && <div data-go="answer"><PhotoModelSizeQuestion key={sizeQuestion.id} question={sizeQuestion} onSend={(input) => sizeAnswer.mutateAsync(input)} /></div>}
 
       {run && state.limits && (run.canCancel || run.versions.length > 0) && <PhotoModelLimitsCard limits={state.limits} run={run} />}
 

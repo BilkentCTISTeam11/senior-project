@@ -80,6 +80,9 @@ const CALLS: Record<string, { audience: 'web' | 'partner' | 'admin' | 'none'; se
     { audience: 'web', send: (m) => m.sendInquiryNotification('u@x.test', 'Acme', 'Merhaba', 'th1', 'user') },
     { audience: 'partner', send: (m) => m.sendInquiryNotification('v@x.test', 'Ada', 'x'.repeat(301), 'th1', 'vendor') },
   ],
+  sendVendorPhotoModel: (['READY', 'ROUND_FAILED', 'FAILED'] as const).flatMap((kind) => (['tr', 'en'] as const).map((locale) => ({
+    audience: 'partner' as const, send: (m: MailService) => m.sendVendorPhotoModel('v@x.test', 'Ada', { kind, productId: 'p-1', productName: 'Meşe  sehpa' }, locale),
+  }))),
   sendAccountDeleted: [
     { audience: 'none', send: (m) => m.sendAccountDeleted('u@x.test', 'Ada', AT, 'tr') },
     { audience: 'none', send: (m) => m.sendAccountDeleted('u@x.test', ' ', AT, 'en') },
@@ -682,6 +685,102 @@ describe('MailService link bases (subdomains P2, docs/architecture/subdomains-pa
       Renoda · renoda.app
       Bir sorun varsa info@renoda.app adresine yazabilirsin.
       Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
+          "to": "v@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — Meşe sehpa için 3D model hazır</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Meşe sehpa ürününün 3D modeli hazır. Modele bak: doğruysa kabul et, değilse neyin değişmesi gerektiğini yaz.</p><p style="margin:0 0 16px"><a href="https://renoda.app/vendor/products/p-1/photo-model" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Modele bak</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/vendor/products/p-1/photo-model</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
+          "method": "sendVendorPhotoModel",
+          "subject": "Renoda — Meşe sehpa için 3D model hazır",
+          "text": "Merhaba Ada,
+
+      Meşe sehpa ürününün 3D modeli hazır. Modele bak: doğruysa kabul et, değilse neyin değişmesi gerektiğini yaz.
+
+      Modele bak: https://renoda.app/vendor/products/p-1/photo-model
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
+          "to": "v@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Renoda — the 3D model of Meşe sehpa is ready</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Hello Ada,</p><p style="margin:0 0 16px">The 3D model of Meşe sehpa is ready. Look at it: accept it if it is right, or write what should change.</p><p style="margin:0 0 16px"><a href="https://renoda.app/vendor/products/p-1/photo-model" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Look at the model</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">If the button does not work, open this address:<br>https://renoda.app/vendor/products/p-1/photo-model</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>If something is wrong, write to info@renoda.app.<br>This e-mail was sent automatically after an action on Renoda.</p></div></body></html>",
+          "method": "sendVendorPhotoModel",
+          "subject": "Renoda — the 3D model of Meşe sehpa is ready",
+          "text": "Hello Ada,
+
+      The 3D model of Meşe sehpa is ready. Look at it: accept it if it is right, or write what should change.
+
+      Look at the model: https://renoda.app/vendor/products/p-1/photo-model
+
+      —
+      Renoda · renoda.app
+      If something is wrong, write to info@renoda.app.
+      This e-mail was sent automatically after an action on Renoda.",
+          "to": "v@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — Meşe sehpa için düzeltme tamamlanamadı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Meşe sehpa modelinde istediğin düzeltme tamamlanamadı. Önceki model duruyor; onu kabul edebilir ya da yeniden deneyebilirsin.</p><p style="margin:0 0 16px"><a href="https://renoda.app/vendor/products/p-1/photo-model" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Modeli aç</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/vendor/products/p-1/photo-model</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
+          "method": "sendVendorPhotoModel",
+          "subject": "Renoda — Meşe sehpa için düzeltme tamamlanamadı",
+          "text": "Merhaba Ada,
+
+      Meşe sehpa modelinde istediğin düzeltme tamamlanamadı. Önceki model duruyor; onu kabul edebilir ya da yeniden deneyebilirsin.
+
+      Modeli aç: https://renoda.app/vendor/products/p-1/photo-model
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
+          "to": "v@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Renoda — the correction for Meşe sehpa could not be made</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Hello Ada,</p><p style="margin:0 0 16px">The correction you asked for on Meşe sehpa could not be made. The earlier model stands; you can accept it or try again.</p><p style="margin:0 0 16px"><a href="https://renoda.app/vendor/products/p-1/photo-model" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Open the model</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">If the button does not work, open this address:<br>https://renoda.app/vendor/products/p-1/photo-model</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>If something is wrong, write to info@renoda.app.<br>This e-mail was sent automatically after an action on Renoda.</p></div></body></html>",
+          "method": "sendVendorPhotoModel",
+          "subject": "Renoda — the correction for Meşe sehpa could not be made",
+          "text": "Hello Ada,
+
+      The correction you asked for on Meşe sehpa could not be made. The earlier model stands; you can accept it or try again.
+
+      Open the model: https://renoda.app/vendor/products/p-1/photo-model
+
+      —
+      Renoda · renoda.app
+      If something is wrong, write to info@renoda.app.
+      This e-mail was sent automatically after an action on Renoda.",
+          "to": "v@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — Meşe sehpa için 3D model hazırlanamadı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Meşe sehpa ürününün 3D modeli hazırlanamadı. Nedenini ve yeniden deneme yolunu ürünün model sayfasında bulabilirsin.</p><p style="margin:0 0 16px"><a href="https://renoda.app/vendor/products/p-1/photo-model" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Sayfayı aç</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/vendor/products/p-1/photo-model</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
+          "method": "sendVendorPhotoModel",
+          "subject": "Renoda — Meşe sehpa için 3D model hazırlanamadı",
+          "text": "Merhaba Ada,
+
+      Meşe sehpa ürününün 3D modeli hazırlanamadı. Nedenini ve yeniden deneme yolunu ürünün model sayfasında bulabilirsin.
+
+      Sayfayı aç: https://renoda.app/vendor/products/p-1/photo-model
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
+          "to": "v@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Renoda — the 3D model of Meşe sehpa could not be made</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Hello Ada,</p><p style="margin:0 0 16px">The 3D model of Meşe sehpa could not be made. The reason and the way to start again are on its page.</p><p style="margin:0 0 16px"><a href="https://renoda.app/vendor/products/p-1/photo-model" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Open the page</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">If the button does not work, open this address:<br>https://renoda.app/vendor/products/p-1/photo-model</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>If something is wrong, write to info@renoda.app.<br>This e-mail was sent automatically after an action on Renoda.</p></div></body></html>",
+          "method": "sendVendorPhotoModel",
+          "subject": "Renoda — the 3D model of Meşe sehpa could not be made",
+          "text": "Hello Ada,
+
+      The 3D model of Meşe sehpa could not be made. The reason and the way to start again are on its page.
+
+      Open the page: https://renoda.app/vendor/products/p-1/photo-model
+
+      —
+      Renoda · renoda.app
+      If something is wrong, write to info@renoda.app.
+      This e-mail was sent automatically after an action on Renoda.",
           "to": "v@x.test",
         },
         {

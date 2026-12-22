@@ -10,7 +10,7 @@ import i18n from '../i18n';
 import { parseProductCaptureDraft, parseProductCaptureManifest, productCaptureFileSource } from '../objectCapture/depthCapture';
 import * as GuidedControllerModule from '../objectCapture/guidedController';
 import { GuidedController, type GuidedControllerDeps, type GuidedStart } from '../objectCapture/guidedController';
-import { appendFailureMessage, confirmedManifest, draftRunning, failedAppendRunning, GuidedCaptureScreen, inferBottomVisible } from '../objectCapture/GuidedCaptureScreen';
+import { appendFailureMessage, confirmedManifest, draftRunning, GuidedCaptureScreen, inferBottomVisible } from '../objectCapture/GuidedCaptureScreen';
 import { noteCaptureAiRoute } from '../objectCapture/recording';
 import { requestSkeleton, requestSkeletonResult, skeletonFiles, SkeletonRequestError, submitCapture } from '../objectCapture/skeletonRequest';
 import { fakeXhr, type FakeAnswer, type FakeXhr, type FakeXhrRegistry } from '../test-utils/fakeXhr';
@@ -281,7 +281,7 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     const screen = await wrap();
     await startConfirmed(screen);
     await waitFor(() => expect(screen.getByTestId('skeleton-failed-reason').props.children)
-      .toBe('Kareler birleşmedi. Ürünü bırak, etrafında yürüyerek birkaç kare daha çek.'));
+      .toBe('Kareler birleşmedi. Birbirine yakın açılardan birkaç kare daha çek.'));
     expect(screen.queryByTestId('skeleton-error')).toBeNull();
     await fireEvent.press(screen.getByTestId('skeleton-failed-action'));
     await waitFor(() => expect(native.prepareProductDepthAppend).toHaveBeenCalledTimes(1));
@@ -396,7 +396,6 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     await fireEvent.press(screen.getByTestId('skeleton-request-action'));
     await waitFor(() => expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), { resumeCaptureId: CAPTURE_ID, diagnostics: true }));
     expect(started.at(-1)!.appendSide).toBe('right');
-    expect(started.at(-1)!.appendStills).toBeUndefined();
     spy.mockRestore();
   });
 
@@ -749,56 +748,18 @@ describe('OC-12 §12 P2.3 the confirm sheet, I4 the failed card\'s action', () =
     for (const key of ['title', 'wall', 'bottom', 'yes', 'no', 'fix', 'confirm']) expect(i18n.t(`objectCapture.guided.confirm.${key}`)).not.toMatch(/\d/);
   });
 
-  it('I4 the failed card\'s append runs for N = min(4, frames left) stills with the draft\'s dropped list; B2: in "both" for a turned capture, "walk" only for a walked one', () => {
-    const draftOf = (captureMode?: string) => parseProductCaptureDraft(JSON.stringify({ ...JSON.parse(MANIFEST), status: 'draft', segments: 1,
-      ...(captureMode ? { captureMode } : {}) }))!;
-    const draft = draftOf('turn');
-    const running = failedAppendRunning(draft, 4);
-    expect(running.start).toMatchObject({ captureMode: 'both', appendStills: 4, dropped: ['bottom', 'left'] });
-    expect(failedAppendRunning(draftOf('both'), 4).start.captureMode).toBe('both');
-    expect(failedAppendRunning(draftOf('walk'), 4).start.captureMode).toBe('walk');
-    const { captureMode: _m, ...older } = JSON.parse(MANIFEST) as Record<string, unknown>;
-    expect(failedAppendRunning(parseProductCaptureDraft(JSON.stringify({ ...older, status: 'draft', segments: 1 }))!, 4).start.captureMode).toBe('both');
-    expect(draftRunning(draft).start.captureMode).toBe('turn');
-    expect(draftRunning(draft).start).not.toHaveProperty('appendStills');
-  });
-
-  it('P2 review I3: a resume, a one-still append and a retry start with the draft\'s dropped sides (setDropped replaces the list)', () => {
-    const draft = parseProductCaptureDraft(JSON.stringify({ ...JSON.parse(MANIFEST), status: 'draft', segments: 1 }))!;
-    expect(draft.droppedRequests).toEqual(['bottom', 'left']);
-    const running = draftRunning(draft);
-    expect(running.start.dropped).toEqual(['bottom', 'left']);
-    // The resumed controller holds them (its next setDropped sends them, never a list without them).
-    const controller = new GuidedController(running.start, { t: (key) => key, hints: {}, now: () => 0, setLine: jest.fn(), setNotShot: async () => undefined,
-      capture: async () => null });
-    expect(controller.coverage.requiredSides).not.toContain('left');
-    // Without them the left would be asked again.
-    const { dropped: _x, ...bare } = running.start;
-    expect(new GuidedController(bare, { t: (key) => key, hints: {}, now: () => 0, setLine: jest.fn(), setNotShot: async () => undefined,
-      capture: async () => null }).coverage.requiredSides).toContain('left');
-    const { droppedRequests: _d, ...without } = JSON.parse(MANIFEST) as Record<string, unknown>;
-    expect(draftRunning(parseProductCaptureDraft(JSON.stringify({ ...without, status: 'draft', segments: 1 }))!).start.dropped).toEqual([]);
-  });
-
-  it('P2 review I3: "Devam et" on a draft row resumes with its dropped sides', async () => {
-    const native = nativeModule();
-    const draftJson = JSON.stringify({ ...JSON.parse(MANIFEST), status: 'draft', segments: 1 });
-    native.listProductDepthCaptures.mockResolvedValue([{ captureId: CAPTURE_ID, createdAt: '2026-11-20T10:00:00.000Z', status: 'draft', templateId: 'armchair', frameCount: 3 }] as never);
-    native.readProductDepthCaptureDraft.mockResolvedValue(draftJson);
-    native.startProductDepthCapture.mockResolvedValue({ status: 'paused', captureId: CAPTURE_ID, frameCount: 3, endReason: 'paused' } as never);
-    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
-    const started: GuidedStart[] = [];
-    const spy = jest.spyOn(GuidedControllerModule, 'GuidedController').mockImplementation(((start: GuidedStart, deps: GuidedControllerDeps) => {
-      started.push(start);
-      return new RealController(start, deps);
-    }) as never);
-    const screen = await wrap();
-    await waitFor(() => expect(screen.getByTestId(`guided-resume-${CAPTURE_ID}`)).toBeTruthy());
-    await fireEvent.press(screen.getByTestId(`guided-resume-${CAPTURE_ID}`));
-    await waitFor(() => expect(native.startProductDepthCapture).toHaveBeenCalledWith('vendor-user-1', expect.any(Object), { resumeCaptureId: CAPTURE_ID, diagnostics: true }));
-    expect(started).toHaveLength(1);
-    expect(started[0]!.dropped).toEqual(['bottom', 'left']);
-    spy.mockRestore();
+  it('OC-40: a resume and an append go on in the draft\'s own mode, with the views kept on the phone; an older draft\'s say only what is certain', () => {
+    const draftOf = (captureMode: string) => parseProductCaptureDraft(JSON.stringify({ ...JSON.parse(MANIFEST), status: 'draft', segments: 1, captureMode }))!;
+    for (const mode of ['walk', 'turn', 'both']) expect(draftRunning(draftOf(mode)).start.captureMode).toBe(mode);
+    const draft = draftOf('both');
+    const index = draft.frames[0]!.index;
+    const kept = draftRunning(draft, new Map([[index, 'BACK_DIAGONAL_LEFT' as const]]));
+    expect(kept.start.stills!.find((still) => still.index === index)!.view).toBe('BACK_DIAGONAL_LEFT');
+    // Nothing kept: the frame's own label stands, so that the grid and the ticks have it after the resume too.
+    const older = { ...draft, frames: draft.frames.map((frame) => ({ ...frame, target: 'manual' as const, role: 'view' as const, face: 'back' as const, faceConfidence: 0.9 })) };
+    expect(draftRunning(older).start.stills!.map((still) => still.view)).toEqual(older.frames.map(() => 'BACK'));
+    const controller = new GuidedController(kept.start, { t: (key) => key, hints: {}, now: () => 0, setLine: jest.fn(), capture: async () => null });
+    expect(controller.views.get(index)).toBe('BACK_DIAGONAL_LEFT');
   });
 
   it('I4 too few aligned: the action appends to the measured capture (a resume of its append draft)', async () => {

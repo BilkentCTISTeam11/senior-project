@@ -3041,6 +3041,56 @@
     }
   },
   "objectCapture": {
+    "models": {
+      "title": "Modellerim",
+      "seeAll": "Tümünü gör",
+      "more": "Daha fazla göster",
+      "empty": "Henüz fotoğraflardan hazırlanan bir modelin yok.",
+      "open": "{{product}}: {{state}}. Aç",
+      "state": {
+        "WORKING": "Hazırlanıyor",
+        "PAUSED": "Beklemede",
+        "QUESTION": "Cevabını bekliyor",
+        "READY": "Hazır, bakmanı bekliyor",
+        "IN_REVIEW": "Ekibimiz inceliyor",
+        "APPROVED": "Onaylandı",
+        "FAILED": "Hazırlanamadı",
+        "ENDED": "Sona erdi"
+      },
+      "elapsed": {
+        "now": "Yeni başladı",
+        "minutes": "{{n}} dakikadır sürüyor",
+        "hours": "{{n}} saatten uzun süredir sürüyor"
+      },
+      "lastRoundFailed": "Son düzeltme tamamlanamadı; önceki model duruyor.",
+      "expires": "Bu model en geç {{date}} tarihinde silinir. Ürününde kalması için ondan önce kabul et.",
+      "questions": "Bu modelle ilgili {{n}} soru var. Cevaplarsan model daha doğru olur.",
+      "answer": "Soruları cevapla",
+      "preview": {
+        "loading": "3D model yükleniyor…",
+        "hint": "Döndürmek için parmağını sürükle.",
+        "failed": "3D görünüm açılamadı; önden görüntüsü burada.",
+        "label": "{{product}}, 3D model"
+      },
+      "good": "Doğru görünüyor",
+      "wrong": "Bir şey yanlış",
+      "correction": {
+        "label": "Neyi değiştirelim?",
+        "placeholder": "Örnek: Tabla kenarları daha yuvarlak olmalı.",
+        "send": "Düzeltmeyi gönder",
+        "price": "Bu düzeltme {{price}} kredi. Bakiyen: {{balance}} kredi.",
+        "free": "Bu düzeltme kredi harcamaz.",
+        "consent": "Düzeltme göndermek için önce fotoğraf iznini vermelisin. Model sayfasını açıp izni ver, sonra buraya dön.",
+        "openPage": "Model sayfasını aç",
+        "noCredits": "Düzeltme için yeterli kredin yok.",
+        "tooLong": "En çok {{max}} karakter yazabilirsin.",
+        "unavailable": "Bu model için şu anda düzeltme gönderilemiyor.",
+        "failed": "Düzeltme gönderilemedi ({{code}}). Tekrar dene.",
+        "moved": "Modelin durumu değişti; ekran yenilendi."
+      },
+      "retry": "Yeniden dene",
+      "toProduct": "Ürünün 3D sayfasını aç"
+    },
     "pendingOpen": "Aç",
     "pendingRowNoName": "Çekim bitti, fotoğraflar yüklenmedi",
     "replaceAsk": {
@@ -3085,7 +3135,7 @@
       "tooMany": "En çok 12 fotoğraf seçebilirsin.",
       "needSlot": "Seçtiğin her fotoğrafın görünümünü işaretle.",
       "title": "Yüklenecek fotoğrafları seç",
-      "intro": "En çok 12 fotoğraf seç ve her birinin görünümünü işaretle. Ön, bir çapraz ve yan gerekli.",
+      "intro": "En çok 12 fotoğraf seç ve her birinin görünümünü işaretle. Ön, bir ön çapraz ve bir yan gerekli.",
       "sendNote": "“Yükle”ye dokunduğunda seçtiğin fotoğraflar 3B model için gönderilir.",
       "unused": "Kullanma",
       "more": "Bir fotoğraf daha çek",
@@ -3207,12 +3257,12 @@
       "submitNotOpen": "Onaya gönderme şimdilik yalnız test hesaplarına açık.",
       "submitFailed": "Onaya gönderilemedi. Bağlantını kontrol edip yeniden dene.",
       "failed": {
-        "too_few_aligned": "Kareler birleşmedi. Ürünü bırak, etrafında yürüyerek birkaç kare daha çek.",
-        "no_depth": "Derinlik okunamadı; ışığı artır, etrafında yürüyerek kare ekle.",
+        "too_few_aligned": "Kareler birleşmedi. Birbirine yakın açılardan birkaç kare daha çek.",
+        "no_depth": "Derinlik okunamadı; ışığı artırıp birkaç kare daha çek.",
         "template_mismatch": "Şablon bu ürüne uymadı; ekibimiz bakacak.",
         "other": "Ölçü bu kez çıkmadı; yeniden çekmeyi dene.",
         "teamSendClosed": "Ekibe gönderme bu yapıda açık değil; ekibimiz yine de bakacak.",
-        "action": { "more": "Etrafında yürüyerek kare ekle", "template_mismatch": "Ekibe gönder" }
+        "action": { "more": "Birkaç kare daha çek", "template_mismatch": "Ekibe gönder" }
       }
     },
     "guided": {
@@ -3221,7 +3271,7 @@
       "vendorEntryHint": "Ürününü telefonla çek; fotoğraflardan 3B modelini hazırlayalım.",
       "pickProduct": "Hangi ürünü çekiyorsun?",
       "sizeFromProduct": "Ölçüler üründen geldi. Yanlışsa düzelt; ürünün ölçüleri de güncellenir.",
-      "vendorFormNote": "Ürünün etrafında dolaşabilir ya da ürünü çevirebilirsin. Bitirince yüklenecek fotoğrafları sen seçersin.",
+      "vendorFormNote": "Ürünü istediğin sırayla çek. Telefon uygun anlarda kendisi çeker; Deklanşör'e basarak sen de çekebilirsin. Ürün dönüyorsa önünde çevir, dönmüyorsa önünden çekebildiğin yanlarını çek. Bitirince yüklenecek fotoğrafları sen seçersin.",
       "title": "Ölçülü çekim (test)",
       "entryHint": "LiDAR ile yönlendirmeli ürün çekimi. Yalnızca test ortamında.",
       "templates": {
@@ -3231,37 +3281,19 @@
         "armchair": "Koltuk / berjer"
       },
       "otherProduct": "Başka bir ürün (kanepe, masa…)",
-      "turn": {
-        "modes": { "both": "İkisi", "walk": "Etrafında dolaşacağım", "turn": "Ürünü çevireceğim" },
-        "actions": { "turn_left": "Ürünü çevir: önü senin soluna baksın", "turn_right": "Ürünü çevir: önü senin sağına baksın", "show_back": "Ürünü bize arkasını dönecek kadar çevir", "show_front": "Ürünü önü bize bakacak kadar çevir" },
-        "lower": { "turn_left": "ürünü çevir: önü senin soluna baksın", "turn_right": "ürünü çevir: önü senin sağına baksın", "show_back": "ürünü bize arkasını dönecek kadar çevir", "show_front": "ürünü önü bize bakacak kadar çevir" },
-        "missing": { "front": "önü henüz yok", "right": "sağ yanı henüz yok", "back": "arkası henüz yok", "left": "sol yanı henüz yok" },
-        "missingStart": { "front": "Önü henüz yok", "right": "Sağ yanı henüz yok", "back": "Arkası henüz yok", "left": "Sol yanı henüz yok" },
-        "turnLine": "{{action}} ({{reason}})",
-        "reasonLine": "{{reason}}; {{action}}",
-        "bothLine": "{{reason}}; etrafından dolaş ya da {{action}}",
-        "quarter": { "left": "Ürünü çeyrek tur sola çevir, sonra 'Çevirdim'e dokun.", "right": "Ürünü çeyrek tur sağa çevir, sonra 'Çevirdim'e dokun.", "half": "Ürünü yarım tur çevir, sonra 'Çevirdim'e dokun." },
-        "turned": "Çevirdim",
-        "settling": "Ürünü yeniden buluyorum: telefonu sabit tut.",
-        "question": "Ürün dönmüş görünüyor. Ne kadar çevirdin?",
-        "answers": { "quarter_left": "Çeyrek sola", "quarter_right": "Çeyrek sağa", "half": "Yarım tur", "none": "Çevirmedim" }
-      },
-      "ai": {
-        "looking": "Yapay zekâ bakıyor…",
-        "seen": "Gördüğüm: {{face}} · Sırada: {{next}}",
-        "unsure": "Gördüğüm: emin değilim · Sırada: {{next}}",
-        "faces": { "front": "ön", "back": "arka", "left": "sol yan", "right": "sağ yan", "top": "üst", "bottom": "alt" },
-        "next": { "front": "ön", "back": "arka", "left": "sol yan", "right": "sağ yan", "top": "üst", "bottom": "alt", "three_quarter": "sol ön çapraz", "part": "{{part}} yakın planı" },
-        "already": { "front": "Önü zaten var", "back": "Arkası zaten var", "left": "Sol yan zaten var", "right": "Sağ yan zaten var", "top": "Üstü zaten var" },
-        "repeat": "{{already}}; {{action}}",
-        "repeatBoth": "{{already}}; etrafından dolaş ya da {{action}}"
+      "turn": { "fixed": "Ürün yerinden oynamaz", "turnable": "Ürünü çevirebilirim" },
+      "views": {
+        "last": "Son çekilen: {{view}}",
+        "lastUnknown": "Son çekilen: tarafı belli değil",
+        "suggest": "İstersen sıradaki: {{view}}",
+        "enough": "Gerekli fotoğraflar tamam. İstediğin zaman Bitir'e basabilirsin.",
+        "question": "Son fotoğraf ürünün hangi tarafı? İstersen seç, istersen çekmeye devam et."
       },
       "dial": {
         "label": "Görülen yanlar: {{seen}}. Eksik: {{missing}}.",
         "none": "yok",
         "sides": { "front": "ön", "right": "sağ", "back": "arka", "left": "sol", "top": "üst" }
       },
-      "otherProductNote": "Ölçülü çekimin bu ürün için henüz bir şablonu yok. Bu ürünü şimdilik fotoğraflı yoldan, “Ürününü 3D tara” ile ekle.",
       "size": "Ölçü (cm, isteğe bağlı: AR çizgilerinin başlangıcı)",
       "width": "Genişlik",
       "depth": "Derinlik",
@@ -3290,61 +3322,19 @@
         "cancelled": "Çekim iptal edildi.",
         "notMeasured": "Ürün tipi onaylanmadan bitti; ölçüm yapılmadı. Ara verip devam edebilir ya da yeni çekime başlayabilirsin."
       },
-      "progress": "{{done}}/{{total}} çekildi, {{notShot}} çekilmedi",
-      "material": "{{part}} malzemesine yakından ({{hint}})",
-      "noHint": "ipucu yok",
-      "parts": {
-        "frame": "İskelet",
-        "seat": "Oturak",
-        "back": "Sırtlık",
-        "body": "Gövde",
-        "door": "Kapak",
-        "plinth": "Baza",
-        "leg": "Ayak",
-        "cushion": "Minder",
-        "arm": "Kolçak"
-      },
-      "steps": {
-        "front": "Önden",
-        "side": "Sağ yandan",
-        "three_quarter": "Sol ön çaprazdan",
-        "seat_top": "Oturağa yukarıdan",
-        "top": "Yukarıdan",
-        "closeup_joint": "Boru birleşimine yakından",
-        "closeup_foot": "Ayağa ya da kızağa yakından",
-        "closeup_detail": "Ayrıntıya yakından"
-      },
       "prompts": {
-        "tracking": "telefonu yavaşça gezdir",
-        "slow_down": "daha yavaş",
-        "more_light": "ışık yetersiz",
-        "find_floor": "zemini göster",
-        "pick_product": "ürüne dokun",
-        "find_product": "ürünü kadraja al",
-        "size_check": "ölçü yazdığından farklı; doğruysa Deklanşör'e bas",
-        "size_check_numbers": "ölçülen {{measured}} cm · yazdığın {{declared}} cm (fark {{difference}} cm); doğruysa Deklanşör'e bas",
-        "back": "biraz geri",
-        "closer": "biraz yaklaş",
-        "right": "sağa doğru yürü",
-        "left": "sola doğru yürü",
-        "higher": "telefonu yükselt",
-        "lower": "telefonu alçalt",
-        "tilt_up": "telefonu yukarı eğ",
-        "tilt_down": "telefonu aşağı eğ",
-        "pan_left": "telefonu sola çevir",
-        "pan_right": "telefonu sağa çevir",
-        "reframe": "ürünü kadrajda tut",
-        "steady": "sabit tut",
-        "hold": "kıpırdama",
-        "capturing": "çekiliyor",
-        "stored": "kaydedildi",
-        "complete": "Plan tamam: Bitir'e bas ya da ek kare çek",
-        "still_failed": "kare kaydedilemedi ({{code}}); Deklanşör'e basıp tekrar dene",
-        "press_shutter": "hazır; Deklanşör'e bas",
+        "tracking": "Telefon yerini bulamıyor. Yavaşça gezdir.",
+        "slow_down": "Telefon çok hızlı hareket ediyor. Yavaşla.",
+        "more_light": "Ortam karanlık. Işığı aç.",
+        "find_floor": "Önce zemini göster.",
+        "pick_product": "Ürünün önüne geç ve ürüne dokun.",
+        "find_product": "Ürün aranıyor. Ürünü kadraja al.",
+        "back": "Ürün kadraja sığmıyor. Biraz uzaklaş.",
+        "reframe": "Ürün kadrajda değil.",
+        "steady": "Görüntü bulanık. Telefonu sabit tut.",
+        "still_failed": "Fotoğraf kaydedilemedi ({{code}}). Deklanşör'e basıp tekrar dene.",
         "measure": "Çizgileri ürünün kenarlarıyla karşılaştır; gerekirse uçlarını sürükle, doğruysa Doğru'ya bas",
-        "blurred": "bulanık çıktı; biraz daha sabit tut",
-        "shoot_here": "buradan çek",
-        "dropped": "Bu açıyı alamadık, sorun değil: bu kısmı tahmin edeceğim."
+        "blurred": "Son fotoğraf bulanık çıktı. İstersen yeniden çek."
       },
       "native": {
         "shutter": "Deklanşör",
@@ -3381,14 +3371,6 @@
       },
       "formNote": "Ürün tipini sormuyoruz: çekimin başında ölçüyü AR çizgileriyle onaylarsın, ilk iki kareden sonra yapay zekâ ürünü adlandırır.",
       "hint": "Malzeme ipucu (isteğe bağlı, ör. kahve kumaş, ahşap ayak)",
-      "sides": {
-        "front": "Önden",
-        "right": "Sağ yandan",
-        "back": "Arkadan",
-        "left": "Sol yandan",
-        "top": "Yukarıdan",
-        "bottom": "Alttan (telefonu alçalt)"
-      },
       "roles": {
         "runner": "kızak",
         "bend": "büküm",
@@ -3402,33 +3384,12 @@
         "door": "kapak",
         "cushion": "minder"
       },
-      "partRequest": "Yakından: {{part}}",
-      "why": {
-        "locale": "tr",
-        "retake": "Son kare sayılmadı",
-        "more": "Ölçü için bir görünüm daha",
-        "part": "{{part}} yakın plan eksik",
-        "opening": { "front": "Önden başlıyoruz", "three_quarter": "Sol ön çapraz henüz yok" },
-        "missing": {
-          "front": "Ön henüz yok",
-          "right": "Sağ yan henüz yok",
-          "back": "Arka görünmedi",
-          "left": "Sol yan henüz yok",
-          "top": "Üst görünmedi",
-          "bottom": "Alt görünmedi"
-        }
-      },
-      "recognising": "Ürün tanınıyor…",
       "recognised": "{{product}}: {{parts}}",
       "chooseTemplate": "Ürün tipini seç",
       "aiUnreachable": "Yapay zekâya ulaşılamadı; ürün tipini sen seç",
-      "noTemplate": "Bu ürün ölçülü yoldan henüz modellenemiyor; başka kare gerekmez. Fotoğraflı yoldan (“Ürününü 3D tara”) ekleyebilirsin.",
-      "finishing": "Çekim tamam; kaydediliyor",
-      "photoRouteEnding": "Fotoğraflı yola geçiliyor; bu çekim taslak olarak saklandı",
       "choices": {
         "confirm": "Onayla",
-        "change": "Değiştir",
-        "photo": "Fotoğrafla tara"
+        "change": "Değiştir"
       }
     },
     "native": {
@@ -3461,14 +3422,14 @@
       "outOfView": "Kamerayı nesnenin tamamına doğrult.",
       "notFlippable": "Bu nesne başka bir tur için çevrilemiyor.",
       "overCapturing": "Bu açıdan yeterince fotoğraf çekildi.",
-      "notDetected": "Nesnenin etrafında yavaşça hareket et ve altındaki yüzeyi kadrajda tut.",
+      "notDetected": "Telefonu yavaşça gezdir ve nesnenin altındaki yüzeyi kadrajda tut.",
       "detectHint": "Nesneyi ortala, masa veya zeminin bir kısmını kadrajda tut, sonra algıla.",
       "warmup": "Kamera yüzeyi tanırken sabit dur.",
       "passComplete": "Tur tamamlandı. Bitir veya yeni tur başlat.",
-      "walkHint": "Ürünün etrafında ulaşabildiğin kadar yavaşça dolaş ve kadrajda tut.",
+      "walkHint": "Telefonu yavaşça gezdir, ürünü kadrajda tut.",
       "flipHint": "Tarama duraklatılmışken nesneyi çevir, sonra yeni turu başlat.",
       "finishLocked": "En az %min% fotoğraf sonra bitirebilirsin (şu an %n%).",
-      "finishAnytime": "Ulaşabildiğin kadar dolaş; çekmediğin taraflar modelde doğru çıkmayabilir. İstediğin zaman Bitir.",
+      "finishAnytime": "Ulaşabildiğin yanları çek; çekmediğin taraflar modelde doğru çıkmayabilir. İstediğin zaman Bitir.",
       "cancelConfirmTitle": "Taramayı silmek istediğine emin misin?",
       "cancelConfirmDelete": "Taramayı sil",
       "cancelConfirmKeep": "Taramaya devam et",
@@ -3575,7 +3536,7 @@
         "title": "Tarama ipuçları",
         "lighting": "Sabit ve dengeli ışık kullan.",
         "surface": "Nesneyi düz, mat ve nesneden farklı renkte bir zemine koy (desenli halı olmasın).",
-        "walk": "Ürünün etrafında ulaşabildiğin kadar yavaşça dolaş ve kadrajda tut; tam tur gerekmez.",
+        "walk": "Telefonu yavaşça gezdir, ürünü kadrajda tut; yalnız ulaşabildiğin yanları çek.",
         "server": "Ürünü çevirme. Ulaşamadığın taraflar modelde tahmin edilir ve doğru çıkmayabilir; ulaşabildiğin her tarafı çek."
       },
       "start": "Ürün taramasını başlat",

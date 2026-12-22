@@ -69,6 +69,7 @@
   "  reset-password",
   "  vendor-invite",
   "  admin-invite",
+  "/vendor/products/:id/photo-model/preview",
   "/vendor",
   "  (index)",
   "  products",

@@ -353,6 +353,8 @@ describe('OC-10a part 2b: constraints of photo_model_runs', () => {
       photo_model_runs_round_base_version_id_fkey: NO_ACTION,
       // OC-36: a vendor's failed rounds are counts of its day only; they go with the vendor.
       photo_model_round_failures_vendor_id_fkey: CASCADE,
+      photo_model_notices_run_id_fkey: CASCADE,
+      photo_model_notices_asked_by_id_fkey: NULLED,
       photo_model_versions_run_id_fkey: CASCADE, photo_model_versions_parent_version_id_fkey: NO_ACTION, photo_model_versions_asset_id_fkey: NULLED,
       photo_model_versions_accepted_by_id_fkey: NULLED,
       photo_model_corrections_run_id_fkey: CASCADE, photo_model_corrections_base_version_id_fkey: CASCADE, photo_model_corrections_created_by_id_fkey: NULLED,
