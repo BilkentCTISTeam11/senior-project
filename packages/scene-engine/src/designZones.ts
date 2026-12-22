@@ -11,6 +11,7 @@ import {
   CEILING_OPENING_LIMITS,
   DESIGN_ID_PREFIX,
   DESIGN_LIMITS,
+  LIGHT_LINE_LIMITS,
   WALL_OPENING_LIMITS,
   kindAllowed,
   designZoneFamilies,
@@ -36,6 +37,7 @@ import {
   type SceneDocument,
   type Vec2,
 } from '@keyif/scene-schema';
+import { resolveLightLines, type LightLineGeometry } from './lightLines';
 import { apertureRectanglesOverlap } from './openings';
 import { CEILING_MAX, RAISED_MAX, RAISED_MIN_AREA } from './areaLimits';
 import { boundaryDistance, ceilingOpeningCorners, openingMeetsNonFlatCeiling, type CeilingOpeningEnv, type ResolvedCeilingOpening } from './ceilingOpenings';
@@ -95,7 +97,23 @@ export type DesignIssueCode =
   | 'RECESS_OVERLAP'
   | 'RECESS_TOO_DEEP'
   | 'RECESS_OVER_OPENING'
-  | 'RECESS_NEEDS_LINING';
+  | 'RECESS_NEEDS_LINING'
+  // CV3-11 (spec §6): light lines (`lightLines.ts`), recess lighting extras (the recess applies; the extra is not drawn or priced) and
+  // stair lights (`STAIR_LIGHT_DUPLICATE` here, the stair rules in `lightLines.ts`).
+  | 'LIGHT_LINE_HOST_MISMATCH'
+  | 'LIGHT_LINE_HOST_MISSING'
+  | 'LIGHT_COVE_NEEDS_LIP'
+  | 'LIGHT_COVE_DUPLICATE'
+  | 'LIGHT_LINE_OVER_OPENING'
+  | 'LIGHT_LINE_UNDER_FRAME'
+  | 'LIGHT_LINE_AT_WALL'
+  | 'LIGHT_LINE_LENGTH'
+  | 'LIGHT_SLOT_CROSSES_PLANE'
+  | 'RECESS_SHELF_LED_NO_SHELVES'
+  | 'RECESS_BACKGLOW_WITH_FINISH'
+  | 'STAIR_LIGHT_STAIR_MISSING'
+  | 'STAIR_LIGHT_NO_WALL'
+  | 'STAIR_LIGHT_DUPLICATE';
 
 export interface DesignZoneIssue {
   code: DesignIssueCode;
@@ -226,9 +244,11 @@ export interface ResolvedDesign {
   ceilingOpenings: readonly ResolvedCeilingOpening[];
   /** LV-8f-4: the designed wall openings that applied, in array order (each is also appended to the merged room's `openings`). */
   wallOpenings: readonly ResolvedWallOpening[];
+  /** CV3-11: the light lines that applied, with their strips, profile and wash in the merged room (`lightLines.ts`). */
+  lightLines: readonly LightLineGeometry[];
   /** The effective finish of every synthetic structure a design added (`NEW_WALL`). */
   structureFinishes: readonly ResolvedStructureFinish[];
-  /** Dropped zones and why. NOT drops: `WALL_ZONE_NICHE_TOO_DEEP` keeps the zone (rendered clamped) and only reports; the `RECESS_*` codes keep the zone without that recess. */
+  /** Dropped zones and why. NOT drops: `WALL_ZONE_NICHE_TOO_DEEP` keeps the zone (rendered clamped) and only reports; the `RECESS_*` codes keep the zone without that recess (or, for the two lighting-extra codes, keep the recess). */
   conflicts: readonly DesignZoneIssue[];
 }
 
@@ -242,6 +262,7 @@ export const EMPTY_DESIGN: ResolvedDesign = Object.freeze({
   ceilingOpenings: Object.freeze([]) as readonly ResolvedCeilingOpening[],
   wallOpenings: Object.freeze([]) as readonly ResolvedWallOpening[],
   structureFinishes: Object.freeze([]) as readonly ResolvedStructureFinish[],
+  lightLines: Object.freeze([]) as readonly LightLineGeometry[],
   conflicts: Object.freeze([]) as readonly DesignZoneIssue[],
 });
 
@@ -364,6 +385,7 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
   const addedCeiling: CeilingArea[] = [];
   const addedStructures: RoomStructure[] = [];
   let frame: CeilingFrame | undefined;
+  let frameZoneId: string | undefined;
   const floorFinishes: ResolvedFloorFinish[] = [];
   const floorCandidates: { zoneId: string; outline: Vec2[]; holes: Vec2[][]; finish: MaterialRef; rise: number | null }[] = [];
   const ceilingCandidates: { zoneId: string; outline: Vec2[]; holes: Vec2[][]; finish: MaterialRef }[] = [];
@@ -474,7 +496,10 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
       // §3.1: the frame applies only if the room has none; the preset's areas still apply when it conflicts.
       if (zone.frame) {
         if (room.ceilingFrame || frame) drop('DESIGN_FRAME_CONFLICT', zone.id);
-        else frame = zone.frame;
+        else {
+          frame = zone.frame;
+          frameZoneId = zone.id;
+        }
       }
       const ids: string[] = [];
       zone.areas.forEach((area, n) => {
@@ -573,7 +598,12 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
             );
             if (hit) refuse('RECESS_OVER_OPENING', { openingId: hit.id });
             else if (other) refuse('RECESS_OVERLAP', { otherRecessId: other.id });
-            else recesses.push(recess);
+            else {
+              recesses.push(recess);
+              // CV3-11 §4.6: the recess stays; only the extra is refused (`ledRuns` and the price skip it).
+              if (recess.ledShelves === true && !recess.shelves) refuse('RECESS_SHELF_LED_NO_SHELVES');
+              if (recess.backGlow === true && recess.backFinish !== undefined) refuse('RECESS_BACKGLOW_WITH_FINISH');
+            }
           }
         }
       }
@@ -861,6 +891,18 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
     ceilingOpenings.push({ ...zone, polygon: corners });
   }
 
+  // ───── CV3-11: light lines, against the merged room (designed walls, openings, ceiling areas and a designed frame count) ─────
+  const light = resolveLightLines(zones, merged, { ceilingOpenings, ...(frame && frameZoneId !== undefined ? { presetFrame: { zoneId: frameZoneId, frame } } : {}) });
+  for (const refusal of light.refused) drop(refusal.code, refusal.zoneId, refusal.details);
+  // One step light per stair; whether the stair is there and has its wall needs the home (`resolveStairLights`).
+  const litStairs = new Map<string, string>();
+  for (const zone of zones) {
+    if (!isDesignZoneOfKind(zone, 'STAIR_LIGHT')) continue;
+    const first = litStairs.get(zone.connectionId);
+    if (first !== undefined && first !== zone.id) drop('STAIR_LIGHT_DUPLICATE', zone.id, { otherZoneId: first });
+    else litStairs.set(zone.connectionId, zone.id);
+  }
+
   // ───── LV-8e second pass: finish zones (A1 partition, A5 level, A2 plane, exact net areas) ─────
   const structures = merged.structures ?? [];
   const floorStructureShapes = structures.filter((st) => !isHangingWall(st)).map((st) => { const c = structureCorners(st); return { c, box: boxOf(c) }; });
@@ -980,7 +1022,7 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
   });
   return {
     room: merged,
-    design: { floorFinishes: settled, ceilingFinishes, ceilingZones, wallZones, joinery, obstacles: stood, ceilingOpenings, wallOpenings, structureFinishes, conflicts },
+    design: { floorFinishes: settled, ceilingFinishes, ceilingZones, wallZones, joinery, obstacles: stood, ceilingOpenings, wallOpenings, structureFinishes, lightLines: light.lines, conflicts },
   };
 }
 
@@ -1033,6 +1075,20 @@ const MESSAGES: Record<DesignIssueCode, string> = {
   RECESS_TOO_DEEP: 'A niche is deeper than the build-out allows (1.8 cm of board stays behind it).',
   RECESS_OVER_OPENING: 'A niche would cut into a door or window.',
   RECESS_NEEDS_LINING: 'A niche needs a build-out of at least 10 cm.',
+  LIGHT_LINE_HOST_MISMATCH: 'A light line does not fit its place (wrong kind of host).',
+  LIGHT_LINE_HOST_MISSING: 'A light line belongs to a wall, frame or ceiling preset that no longer exists.',
+  LIGHT_COVE_NEEDS_LIP: 'A cove light needs a ceiling frame with a lip.',
+  LIGHT_COVE_DUPLICATE: 'A ceiling frame can hold only one cove light.',
+  LIGHT_LINE_OVER_OPENING: 'A light line would run over a door or window.',
+  LIGHT_LINE_UNDER_FRAME: 'A shadow gap cannot run where a ceiling frame covers the wall; use a cove light.',
+  LIGHT_LINE_AT_WALL: 'A slot or washer line must keep at least 10 cm from the walls.',
+  LIGHT_LINE_LENGTH: 'A slot or washer line must be between 30 cm and 6 m long.',
+  LIGHT_SLOT_CROSSES_PLANE: 'A slot light must lie in one ceiling plane; split it at the step.',
+  RECESS_SHELF_LED_NO_SHELVES: 'Shelf LED needs a niche with at least one shelf.',
+  RECESS_BACKGLOW_WITH_FINISH: 'A back-lit niche cannot also have a back finish.',
+  STAIR_LIGHT_STAIR_MISSING: 'The stair of this step light no longer exists or is not in this room, so it is not drawn or priced.',
+  STAIR_LIGHT_NO_WALL: 'A wall step light needs a wall on the chosen side of the stair.',
+  STAIR_LIGHT_DUPLICATE: 'A stair can have only one step light.',
 };
 
 /**
@@ -1072,15 +1128,24 @@ export function designLayerIssues(
     ['JOINERY', 'joinery', DESIGN_LIMITS.joinery],
     ['CEILING_OPENING', 'ceilingOpenings', DESIGN_LIMITS.ceilingOpenings],
     ['WALL_OPENING', 'wallOpenings', DESIGN_LIMITS.wallOpenings],
+    ['LIGHT_LINE', 'lightLines', DESIGN_LIMITS.lightLines],
+    ['STAIR_LIGHT', 'stairLights', DESIGN_LIMITS.stairLights],
   ] as const)
     limit('DESIGN_ZONES_OVER_CAP', count(zones, kind), cap, count(previous, kind), { list: key });
+  const slots = (list: readonly DesignZone[] | undefined) => (list ?? []).filter((z) => isDesignZoneOfKind(z, 'LIGHT_LINE') && z.type === 'SLOT').length;
+  limit('DESIGN_ZONES_OVER_CAP', slots(zones), LIGHT_LINE_LIMITS.slotsPerDesign, slots(previous), { list: 'slots' });
   limit('DESIGN_VERTEX_LIMIT', designZoneVertexTotal(zones), DESIGN_LIMITS.vertices, designZoneVertexTotal(previous), {});
   limit('DESIGN_ZONES_TOO_LARGE', designZonesBytes(zones), DESIGN_LIMITS.bytes, designZonesBytes(previous), { bytes: designZonesBytes(zones) });
 
   for (const conflict of resolved.conflicts) {
     // A frame conflict, an over-cap drop or an orphan caused by a later room edit is stale when the zone itself is unchanged.
     // N2: a NEW or changed solid (lining, niche, joinery, new wall) that would cover a stored designed opening is a BLOCK too (the user sees why, instead of the window vanishing).
-    const other = conflict.code === 'WALL_OPENING_OVER_SOLID' && typeof conflict.details?.otherZoneId === 'string' ? conflict.details.otherZoneId : undefined;
+    // CV3-11: the same for a stored light line that another zone's change puts out (`otherZoneId`, or the preset of its frame in `frameZoneId`).
+    const cause =
+      conflict.code === 'WALL_OPENING_OVER_SOLID' ? conflict.details?.otherZoneId
+      : conflict.code.startsWith('LIGHT_') ? (conflict.details?.otherZoneId ?? conflict.details?.frameZoneId)
+      : undefined;
+    const other = typeof cause === 'string' ? cause : undefined;
     const severity = previous === undefined || changed(conflict.zoneId) || (other !== undefined && changed(other)) ? 'BLOCK' : 'WARNING';
     push(conflict.code, severity, other !== undefined ? [conflict.zoneId, other] : [conflict.zoneId], conflict.details);
   }
@@ -1151,6 +1216,25 @@ export function changedWallTreatments(
   const zones = (after.designZones ?? []).some((z) => hasWallTreatment(z) && was.get(z.id) !== JSON.stringify(z));
   const led = after.lighting?.builtInLedOn;
   return zones || (led !== undefined && led !== before.lighting?.builtInLedOn);
+}
+
+/**
+ * CV3-11 (spec §5): the feature-flag change test of `light-lines-v1`, same shape as `changedWallTreatments`: true when `after` holds a LIGHT_LINE or
+ * STAIR_LIGHT, or a wall zone with a recess lighting extra (`ledSides` / `ledShelves` / `backGlow`), that is new or whose content differs from the
+ * zone of the same id in `before`. Removing one never counts; a reorder is not a change.
+ */
+export function changedLightLines(before: Partial<Pick<SceneDocument, 'designZones'>>, after: Partial<Pick<SceneDocument, 'designZones'>>): boolean {
+  const was = new Map((before.designZones ?? []).map((z) => [z.id, JSON.stringify(z)] as const));
+  // A wall zone counts only through an extra that is switched on now and was not before (per recess id): removing one extra, or editing the
+  // rest of the zone, never needs the flag.
+  const extras = (z: DesignZone): Set<string> =>
+    new Set(isDesignZoneOfKind(z, 'WALL_ZONE') ? (z.recesses ?? []).flatMap((r) => (['ledSides', 'ledShelves', 'backGlow'] as const).filter((k) => r[k] === true).map((k) => `${r.id}:${k}`)) : []);
+  const wasExtras = new Map((before.designZones ?? []).map((z) => [z.id, extras(z)] as const));
+  return (after.designZones ?? []).some((z) =>
+    isDesignZoneOfKind(z, 'LIGHT_LINE') || isDesignZoneOfKind(z, 'STAIR_LIGHT')
+      ? was.get(z.id) !== JSON.stringify(z)
+      : [...extras(z)].some((k) => !wasExtras.get(z.id)?.has(k)),
+  );
 }
 
 // ───────────────────────────── re-anchoring (§6.1) ─────────────────────────────
@@ -1336,6 +1420,15 @@ export function snapDesignZones(
     } else if (isDesignZoneOfKind(zone, 'NEW_WALL') || isDesignZoneOfKind(zone, 'CEILING_OPENING')) {
       next = { ...zone, x: cm2(zone.x), z: cm2(zone.z), width: cm2(zone.width), depth: cm2(zone.depth), rotationY: (deg(zone.rotationY) * Math.PI) / 180 };
       if (isDesignZoneOfKind(zone, 'NEW_WALL') && zone.drop !== undefined) next = { ...next, drop: atLeast(zone.drop, 0.01) } as DesignZone;
+    } else if (isDesignZoneOfKind(zone, 'LIGHT_LINE')) {
+      // CV3-11: span, washer offset and slot ends to 1 cm; the slot width to 1 mm.
+      const host = zone.host;
+      let snapped = host;
+      if (host.kind === 'WALL') {
+        const sp = span(host);
+        if (sp) snapped = { ...host, ...sp, ...(host.offset !== undefined ? { offset: within(cm2(host.offset), LIGHT_LINE_LIMITS.washerOffset) } : {}) };
+      } else if (host.kind === 'CEILING') snapped = { ...host, a: roundPointInRoom(floorPolygon, host.a), b: roundPointInRoom(floorPolygon, host.b) };
+      next = { ...zone, host: snapped, ...(zone.width !== undefined ? { width: within(mm3(zone.width), LIGHT_LINE_LIMITS.slotWidth) } : {}) };
     }
     if (JSON.stringify(next) === JSON.stringify(zone)) return zone;
     changed = true;

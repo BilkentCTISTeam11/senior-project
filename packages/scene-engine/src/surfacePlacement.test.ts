@@ -9,11 +9,12 @@ import {
   carryGuests,
   clampSurfaceGuest,
   itemSurfaceSupport,
-  surfaceGuestBase,
+  guestBaseY,
   surfaceRayHit,
   surfaceSpot,
 } from './surfacePlacement';
 import { placedItemRotationY } from './geometry';
+import { recessGuestBase } from './recessPlacement';
 import type { ProductDims } from './validation';
 
 const room: RoomDocument = {
@@ -193,9 +194,9 @@ describe('recessed guests share the spot, clamp and base policy (CV2-09a2)', () 
   const root: ProductDims = { ...hd, width: 2, depth: 0.6, height: 0.9 };
   const flat = { ...host, rotationY: 0 };
   const sink = { ...guest, rotationY: 0, productId: 'guest-p' };
-  it('surfaceGuestBase rests on the top, or depth below it', () => {
-    expect(surfaceGuestBase(0.9)).toBe(0.9);
-    expect(surfaceGuestBase(0.9, 0.2)).toBeCloseTo(0.7, 12);
+  it('a plain guest rests on the top (guestBaseY), a recessed one depth below it (recessGuestBase)', () => {
+    expect(guestBaseY(0.9, gd, guest)).toBe(0.9);
+    expect(recessGuestBase(0.9, 0.2)).toBeCloseTo(0.7, 12);
   });
   it('a spot for a recessed guest sits at the derived base, never on the top', () => {
     const spot = surfaceSpot(flat, root, sink, recessed, room.floorPolygon);

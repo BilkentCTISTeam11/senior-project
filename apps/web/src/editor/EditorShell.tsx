@@ -3,6 +3,7 @@ import { CapturedObjectToolbar } from './CapturedObjectToolbar';
 import { catalogCategoryForCaptureKey, effectiveAnchor, toCaptureKey } from '@keyif/scene-schema';
 import { effectiveProduct } from '@keyif/scene-engine';
 import { PendingPlacementsTray } from './PendingPlacementsTray';
+import { PlacementChooser } from './PlacementChooser';
 import { PlacementNotice } from './PlacementNotice';
 import { SurfacePlacementUI } from './SurfacePlacementUI';
 import { ArrowRight, Redo2, Save, Undo2 } from 'lucide-react';
@@ -46,6 +47,7 @@ import { useOpeningRemovePersister } from './useOpeningsPersist';
 import { CostSheet, CostSummaryProvider, useShellCost } from './sheets/CostSheet';
 import { ModularSheet } from './sheets/ModularSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
+import { TableZoneLoader } from './TableZoneLoader';
 import { Viewport } from './three/Viewport';
 import { CatalogueModelDiagnostics } from './three/catalogueModelDiagnostics';
 import { designZonesEditEnabled } from './designZones/designZonesGate';
@@ -172,6 +174,7 @@ export function EditorShell({
     <CostSummaryProvider value={cost}>
     <div className="fixed inset-0 overflow-hidden bg-ink-100 outline-none" tabIndex={-1} data-testid="editor">
       <SurfacePlacementUI />
+      {!readOnly && <PlacementChooser />}
       <EditorAnnouncements />
       {/* Viewport fills the screen; everything else floats above it. */}
       <div className="absolute inset-0">
@@ -184,6 +187,7 @@ export function EditorShell({
       {!readOnly && <AiRuntime />}
       {!readOnly && <KitchenAnnouncer />}
       <StorageLifecycle />
+      <TableZoneLoader />
       {/* S1-02 (P2): the one control of presentation mode. */}
       {presenting && <PresentationExit />}
 

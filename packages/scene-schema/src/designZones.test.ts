@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   DESIGN_BODY_LIMIT,
+  DESIGN_ZONE_KINDS,
+  LIGHT_LINE_LIMITS,
+  LightLineSchema,
+  sceneUsesLightLines,
   DESIGN_LIMITS,
   DESIGN_ZONES_FUTURE,
   DESIGN_ZONES_MAX,
@@ -195,5 +199,65 @@ describe('LV-8e A2 CEILING_ZONE (finish-only ceiling zone)', () => {
     expect(DESIGN_LIMITS.ceilingZones).toBe(32);
     expect(designZoneVertexTotal(SceneDocumentSchema.parse(scene([{ ...ceilingZone, holes: [sq(0.1, 0.1, 0.1)] }])).designZones)).toBe(8);
     expect(designZoneProductIds(SceneDocumentSchema.parse(scene([{ ...ceilingZone, finish: { key: 'c', productId: UUID } }])).designZones)).toEqual([UUID]);
+  });
+});
+
+describe('CV3-11 LIGHT_LINE / STAIR_LIGHT (light-lines-v1 contracts)', () => {
+  const wallHost = { kind: 'WALL', wallId: 'w1', from: 0.5, to: 2.5, edge: 'CEILING' };
+  const cove = { id: 'll1', kind: 'LIGHT_LINE', type: 'COVE', host: { kind: 'FRAME' } };
+  const gap = { id: 'll2', kind: 'LIGHT_LINE', type: 'SHADOW_GAP', host: wallHost };
+  const slot = { id: 'll3', kind: 'LIGHT_LINE', type: 'SLOT', host: { kind: 'CEILING', a: [0.5, 0.5], b: [2, 0.5] }, width: 0.05 };
+  const washer = { id: 'll4', kind: 'LIGHT_LINE', type: 'WASHER', host: { ...wallHost, offset: 0.3 } };
+  const stair = { id: 'sl1', kind: 'STAIR_LIGHT', connectionId: 'conn-1', mode: 'NOSING', every: 2 };
+  const messages = (zone: unknown) => {
+    const r = LightLineSchema.safeParse(zone);
+    return r.success ? [] : r.error.issues.map((i) => i.message);
+  };
+
+  it('appends the kinds (old order kept) and the limits table', () => {
+    expect(DESIGN_ZONE_KINDS.slice(-2)).toEqual(['LIGHT_LINE', 'STAIR_LIGHT']);
+    expect(DESIGN_LIMITS.lightLines).toBe(24);
+    expect(DESIGN_LIMITS.stairLights).toBe(4);
+    expect(LIGHT_LINE_LIMITS.slotWidth).toEqual([0.03, 0.1, 0.05]);
+  });
+
+  it.each([['COVE', cove], ['SHADOW_GAP', gap], ['SLOT', slot], ['WASHER', washer], ['STAIR_LIGHT', stair]])('parses a %s as a known kind and round-trips', (_k, zone) => {
+    const once = SceneDocumentSchema.parse(scene([{ ...zone, future: 1 }]));
+    expect(hasUnknownDesignZone(once as SceneDocument)).toBe(false);
+    expect(JSON.stringify(SceneDocumentSchema.parse(JSON.parse(JSON.stringify(once))))).toBe(JSON.stringify(once));
+    expect((once.designZones![0] as unknown as { future: number }).future).toBe(1);
+  });
+
+  it('type and host kind must agree; offset is WASHER only; width is SLOT only; a washer is on the CEILING edge', () => {
+    expect(messages({ ...cove, host: wallHost })).toContain('LIGHT_LINE_HOST_MISMATCH');
+    expect(messages({ ...slot, host: { kind: 'FRAME' } })).toContain('LIGHT_LINE_HOST_MISMATCH');
+    expect(messages({ ...gap, host: { ...wallHost, offset: 0.3 } })).toContain('LIGHT_LINE_HOST_MISMATCH');
+    expect(messages({ ...washer, host: { ...wallHost, edge: 'FLOOR', offset: 0.3 } })).toContain('LIGHT_LINE_HOST_MISMATCH');
+    expect(messages({ ...gap, width: 0.05 })).toContain('LIGHT_LINE_HOST_MISMATCH');
+    expect(messages({ ...gap, host: { ...wallHost, edge: 'FLOOR' } })).toEqual([]);
+  });
+
+  it('a wall span needs from < to; ranges and shapes are bounded; a malformed known kind is never "unknown"', () => {
+    expect(messages({ ...gap, host: { ...wallHost, from: 2, to: 1 } })).toContain('DESIGN_ZONE_SPAN');
+    for (const bad of [{ ...slot, width: 0.2 }, { ...washer, host: { ...wallHost, offset: 0.1 } }, { ...gap, type: 'RGB' }, { ...stair, every: 4 }, { ...stair, mode: 'SPOT' }, { ...stair, connectionId: '' }, { ...stair, connectionId: 'x'.repeat(65) }, { ...stair, side: 'UP' }])
+      expect(parse([bad]).success, JSON.stringify(bad)).toBe(false);
+  });
+
+  it('vertex count is 2 per line; the layer needs light-lines-v1 only through sceneUsesLightLines', () => {
+    expect(designZoneVertexTotal(SceneDocumentSchema.parse(scene([cove, slot, stair])).designZones)).toBe(4);
+    expect(sceneUsesLightLines(SceneDocumentSchema.parse(scene([floor])))).toBe(false);
+    expect(sceneUsesLightLines(SceneDocumentSchema.parse(scene([cove])))).toBe(true);
+    expect(sceneUsesLightLines(SceneDocumentSchema.parse(scene([stair])))).toBe(true);
+  });
+
+  it('WallRecess extras round-trip, are booleans, and make the scene a light-lines scene (a plain recess does not)', () => {
+    const recess = { id: 'r1', from: 1, to: 1.6, bottom: 0.9, top: 1.8, depth: 0.12, shelves: 2, led: true };
+    const lining = { id: 'wz', kind: 'WALL_ZONE', wallId: 'w1', from: 0, to: 2.5, protrusion: 0.15 };
+    const extras = { ledSides: true, ledShelves: false, backGlow: true };
+    const parsed = SceneDocumentSchema.parse(scene([{ ...lining, recesses: [{ ...recess, ...extras }] }]));
+    expect((parsed.designZones![0] as unknown as { recesses: object[] }).recesses[0]).toMatchObject(extras);
+    expect(sceneUsesLightLines(parsed)).toBe(true);
+    expect(sceneUsesLightLines(SceneDocumentSchema.parse(scene([{ ...lining, recesses: [recess] }])))).toBe(false);
+    expect(parse([{ ...lining, recesses: [{ ...recess, ledSides: 'yes' }] }]).success).toBe(false);
   });
 });

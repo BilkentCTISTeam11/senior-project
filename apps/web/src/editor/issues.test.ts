@@ -122,6 +122,8 @@ const ISSUE_CODES = {
   WALL_OPENING_OVERLAPS_OPENING: true, WALL_OPENING_OVER_SOLID: true,
   // CV3-10: wall treatment recesses.
   RECESS_OUTSIDE_ZONE: true, RECESS_OVERLAP: true, RECESS_TOO_DEEP: true, RECESS_OVER_OPENING: true, RECESS_NEEDS_LINING: true,
+  // CV3-11: light lines, recess lighting extras, stair lights (stubs until S2 / S7).
+  LIGHT_LINE_HOST_MISMATCH: true, LIGHT_LINE_HOST_MISSING: true, LIGHT_COVE_NEEDS_LIP: true, LIGHT_COVE_DUPLICATE: true, LIGHT_LINE_OVER_OPENING: true, LIGHT_LINE_UNDER_FRAME: true, LIGHT_LINE_AT_WALL: true, LIGHT_LINE_LENGTH: true, LIGHT_SLOT_CROSSES_PLANE: true, RECESS_SHELF_LED_NO_SHELVES: true, RECESS_BACKGLOW_WITH_FINISH: true, STAIR_LIGHT_STAIR_MISSING: true, STAIR_LIGHT_NO_WALL: true, STAIR_LIGHT_DUPLICATE: true,
 } as const satisfies Record<IssueCode, true>;
 
 describe('issue texts (CV3-03c phone round 2)', () => {

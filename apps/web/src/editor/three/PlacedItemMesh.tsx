@@ -1,6 +1,7 @@
 import { GATED_GLOW_TAG, renderExclude, renderKeep, renderTag } from '../render/renderTags';
 import { useRenderTag } from '../render/useRenderTag';
 import { ModelErrorBoundary } from './ModelErrorBoundary';
+import { modelUrlOf } from '../modelUrl';
 import { pointerRay } from './pointerRay';
 import { Html, useGLTF } from '@react-three/drei';
 import { ItemOutline, itemOutlineState, SELECTED_OUTLINE_COLOR } from './ItemOutline';
@@ -152,7 +153,8 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
   // CV3-02 §9: the configured size is applied here, not in the scene loop, so the loop passes the store's own product
   // object and this memo holds; the copy changes only with the product or the config object.
   const config = listed.item.config;
-  const product = useMemo(() => effectiveProduct({ config }, listed.product), [config, listed.product]);
+  const { fold, assetVersion } = listed.item;
+  const product = useMemo(() => effectiveProduct({ config, fold, assetVersion }, listed.product), [config, fold, assetVersion, listed.product]);
   const props = { ...listed, product };
   const surfaceCandidate = useEditorStore(
     (s) => s.surfacePick?.hostIds.has(props.item.id) ?? false,
@@ -828,21 +830,6 @@ function modelGlass(root: Object3D, glassMeshes: readonly Object3D[]): ModelGlas
   for (const mesh of glassMeshes) box.expandByObject(mesh);
   if (box.isEmpty()) return { bounds: null };
   return { bounds: { minX: box.min.x, maxX: box.max.x, minY: box.min.y, maxY: box.max.y } };
-}
-
-/**
- * The model drawn for an item, or null for the proxy box: a recess participant's strict-current model, else the
- * placed asset version's. CV3-01a-2 (review C-F7): a configured module never draws the template's model; CV3-02 §9
- * `ConfiguredItemMesh` builds its carcass, or falls back to the proxy box at its configured size.
- */
-export function modelUrlOf(
-  item: Pick<PlacedItem, 'config' | 'assetVersion'>,
-  product: Pick<EditorProduct, 'currentValidatedAsset' | 'assetVersions' | 'asset'>,
-  recessParticipant: boolean,
-): string | null {
-  if (item.config) return null;
-  if (recessParticipant) return product.currentValidatedAsset?.glbUrl ?? null;
-  return product.assetVersions.find((a) => a.version === item.assetVersion)?.glbUrl ?? product.asset?.glbUrl ?? null;
 }
 
 export function Model({
@@ -2017,7 +2004,8 @@ export function Draggable({
       onPointerOver={onPointerOver}
       onPointerOut={onPointerOut}
       onClick={(event) => {
-        if (useEditorStore.getState().wallPick) event.stopPropagation();
+        const { wallPick, placementPick } = useEditorStore.getState();
+        if (wallPick || placementPick) event.stopPropagation();
       }}
     >
       {touch && (

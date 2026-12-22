@@ -6,7 +6,7 @@ import { PlacedItemMesh } from './PlacedItemMesh';
 import { useEditorStore } from '../editor.store';
 import { surfacePointerHandlers } from './surfacePointer';
 
-/** Pointerup selects a preview. Orbit/pinch pass through; the banner confirms placement. */
+/** A tap or click on a valid spot places the item; an invalid one explains why. Orbit/pinch pass through. */
 export function SurfacePicker() {
   const { camera, gl, invalidate } = useThree();
   const pick = useEditorStore((s) => s.surfacePick);
@@ -28,6 +28,11 @@ export function SurfacePicker() {
           camera,
         );
         useEditorStore.getState().previewSurface(ray.ray.origin, ray.ray.direction, options);
+        invalidate();
+      },
+      () => {
+        const state = useEditorStore.getState();
+        if (state.surfacePick?.preview && !state.surfacePick.reason) state.placeSurface();
         invalidate();
       },
     );

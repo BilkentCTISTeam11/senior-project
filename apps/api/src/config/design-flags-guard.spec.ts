@@ -28,6 +28,28 @@ describe.each(['.env.example', 'infra/.env.production.example'])('%s', (file) =>
   it('SAVED_CAMERAS_ENABLED is present and false', () => {
     expect(text.split('\n').find((l) => l.startsWith('SAVED_CAMERAS_ENABLED='))).toBe('SAVED_CAMERAS_ENABLED=false');
   });
+  // CV3-11: the light lines flag is off in every example until the owner round.
+  it('LIGHT_LINES_ENABLED is present and false', () => {
+    expect(text.split('\n').find((l) => l.startsWith('LIGHT_LINES_ENABLED='))).toBe('LIGHT_LINES_ENABLED=false');
+  });
+});
+
+/** A `VITE_*` line in the server's env file does nothing unless compose passes it to the web image and the Dockerfile takes it. */
+describe.each(['VITE_DECLARE_BEDDING_DRAPE', 'VITE_AREA_LISTS', 'VITE_FRAME_PROFILE'])('%s (web build flag)', (flag) => {
+  const lines = (file: string) => readFileSync(join(REPO, file), 'utf8').split('\n').map((l) => l.trim());
+  it('reaches the web build through compose and the Dockerfile, before the build step', () => {
+    expect(lines('infra/docker-compose.tunnel.yml')).toContain(`${flag}: $` + `{${flag}:-}`);
+    const docker = lines('infra/docker/web.Dockerfile');
+    const arg = docker.indexOf(`ARG ${flag}=`);
+    const env = docker.indexOf(`ENV ${flag}=$${flag}`);
+    const build = docker.findIndex((l) => l.includes('@keyif/web exec vite build'));
+    expect(arg).toBeGreaterThan(-1);
+    expect(env).toBeGreaterThan(arg);
+    expect(build).toBeGreaterThan(env);
+  });
+  it.each(['.env.example', 'infra/.env.production.example'])('is empty (off) in %s', (file) => {
+    expect(lines(file)).toContain(`${flag}=`);
+  });
 });
 
 /** CV3-09a: the storage flag is documented and off in every example until the storage editor ships. */

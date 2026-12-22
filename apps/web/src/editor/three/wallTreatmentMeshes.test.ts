@@ -131,3 +131,44 @@ describe('CV3-10-2 wall treatment meshes', () => {
     expect(dn.getY(0)).toBe(-1);
   });
 });
+
+describe('CV3-11 recess lighting extras', () => {
+  const recess = { id: 'r', from: 1, to: 2, bottom: 0.8, top: 1.8, depth: 0.12, shelves: 1 };
+  const flat = (over: object) => wallTreatmentGeometry(zone({ top: 2.6, protrusion: 0.15, panel: { style: 'FLAT' }, recesses: [{ ...recess, ...over }] }), wall, opts)!;
+
+  it('side strips stand at the sides, face into the niche and wash the back from both sides without meeting', () => {
+    const g = flat({ ledSides: true });
+    expect(g.runs.map((r) => r.kind)).toEqual(['RECESS_SIDE', 'RECESS_SIDE']);
+    const n = g.diffuser!.getAttribute('normal');
+    expect([n.getX(0), n.getX(4), n.getY(0)]).toEqual([1, -1, 0]);
+    // Only the back is washed (one depth), from the sides to the middle, over the strips' height.
+    expect(range(g.wash, 'z')).toEqual([expect.closeTo(0.03 + WALL_LED_SURFACE_LIFT, 5), expect.closeTo(0.03 + WALL_LED_SURFACE_LIFT, 5)]);
+    expect(range(g.wash, 'x')).toEqual([expect.closeTo(1, 5), expect.closeTo(2, 5)]);
+    const x = g.wash!.getAttribute('position');
+    for (let i = 0; i < x.count; i += 4) expect(x.getX(i) >= 1.5 - 1e-5 || x.getX(i + 1) <= 1.5 + 1e-5).toBe(true);
+    expect(wallTreatmentStats(g).calls).toBe(4);
+  });
+
+  it('a shelf strip faces down and washes the back below its shelf, not a top strip', () => {
+    const g = flat({ ledShelves: true });
+    expect(g.runs.map((r) => r.kind)).toEqual(['RECESS_SHELF']);
+    expect(g.diffuser!.getAttribute('normal').getY(0)).toBe(-1);
+    const [lo, hi] = range(g.wash, 'y');
+    expect(hi).toBeLessThan(1.3);
+    expect(lo).toBeCloseTo(Math.max(0.8, hi! - LED_WASH_REACH), 5);
+    expect(range(g.wash, 'z')[1]).toBeCloseTo(0.03 + WALL_LED_SURFACE_LIFT, 5);
+  });
+
+  it('back glow moves the back into the strips draw at half glow, with its own hidden emitter; no extra call', () => {
+    const plain = flat({ led: true });
+    const g = flat({ led: true, backGlow: true });
+    const colors = g.strips!.getAttribute('color');
+    expect([colors.getX(0), colors.getX(colors.count - 1)]).toEqual([1, 0.5]);
+    expect(g.backDiffuser!.index!.count).toBe(6);
+    expect(g.lining!.index!.count).toBe(plain.lining!.index!.count - 6);
+    expect(wallTreatmentStats(g).calls).toBe(wallTreatmentStats(plain).calls);
+    // A back with its own finish is never lit.
+    const finished = flat({ led: true, backGlow: true, backFinish: { key: 'paint.white' } });
+    expect(finished.backDiffuser).toBeNull();
+  });
+});

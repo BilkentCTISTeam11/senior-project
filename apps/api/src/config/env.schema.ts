@@ -165,6 +165,12 @@ export const envSchema = z.object({
    */
   SKIRTING_ENABLED: bool.default(false),
   /**
+   * 66-E draped bedding (`bedding-fold-v1`, `bedding-drape-v1`): while false the catalogue's drape and fold metadata is ignored (every bedding
+   * product stays flat) and a new or changed `fold` on a placed item is refused (422 FEATURE_DISABLED); unchanged stored `fold` stays saveable.
+   * A client that did not declare the keys is refused 409 SCENE_CAPABILITY_REQUIRED on a design that holds a folded or draped guest.
+   */
+  BEDDING_DRAPE_ENABLED: bool.default(false),
+  /**
    * LV-8 ADR-1 free colour (`material-color-v1`): while false, a new or changed `colorHex` on a floor, wall, ceiling,
    * structure finish or baseboard is refused (422 FEATURE_DISABLED); unchanged stored colours stay saveable and removal-only
    * edits are always allowed. A client that did not declare `material-color-v1` is refused 409 SCENE_CAPABILITY_REQUIRED on a
@@ -210,6 +216,12 @@ export const envSchema = z.object({
    * `profileId` values are refused (422 FEATURE_DISABLED) while existing ones remain saveable and removal is always allowed.
    */
   LIGHT_PROFILES_ENABLED: bool.default(true),
+  /**
+   * CV3-11 built-in lighting extras (`light-lines-v1`: LIGHT_LINE and STAIR_LIGHT design zones, a recess's `ledSides` / `ledShelves` / `backGlow`).
+   * While false a new or changed one is refused (422 FEATURE_DISABLED); stored ones stay saveable and removal is always allowed. A recess
+   * extra is also a WALL_ZONE write, so it needs DESIGN_WALLS_ENABLED and WALL_TREATMENTS_ENABLED too; the lines need this flag alone on the server. Off until the owner round.
+   */
+  LIGHT_LINES_ENABLED: bool.default(false),
   /**
    * S9 audit: S7-03 bake uploads kill switch. While false (the default), the POST /designs/:id/bakes endpoint returns
    * 422 FEATURE_DISABLED; GET (listing) and DELETE remain available. Turn on only after KVKK R2 purge is implemented

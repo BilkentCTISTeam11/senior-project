@@ -48,6 +48,7 @@ import {
   setTreatmentStyle,
   WALL_FINISHES,
 } from './wallToolActions';
+import { CmStepper } from './CmStepper';
 import { WallEstimateChip } from './WallEstimate';
 
 /** Phone: the sheet leaves the top 45 % to the 3D view, where the camera puts the treatment. */
@@ -82,36 +83,24 @@ function StyleGlyph({ style }: { style: WallPanelStyle }) {
   );
 }
 
-function CmStepper({
-  label,
-  value,
-  onStep,
-  testId,
-  step = 5,
-  count = false,
-}: {
-  label: string;
-  value: number;
-  onStep: (delta: number) => void;
-  testId: string;
-  step?: number;
-  /** A plain count (shelves), not centimetres. */
-  count?: boolean;
-}) {
+/** One on/off row of the open niche. */
+function RecessSwitch({ label, testId, on, onToggle, disabled = false, title }: { label: string; testId: string; on: boolean; onToggle: () => void; disabled?: boolean; title?: string | undefined }) {
   const { t } = useTranslation();
-  const less = count ? t('editor.wallTool.less', { label }) : t('editor.wallTool.minus', { label, cm: step });
-  const more = count ? t('editor.wallTool.more', { label }) : t('editor.wallTool.plus', { label, cm: step });
   return (
-    <div className="flex items-center justify-between gap-2" role="group" aria-label={label} data-testid={testId}>
-      <span className="min-w-0 flex-1 text-[13px] text-ink-700">{label}</span>
-      <button type="button" aria-label={less} onClick={() => onStep(-step)} className={cn('h-11 min-w-11 rounded-full border border-ink-200 px-2 text-[13px] font-medium', PRESS)}>
-        <span aria-hidden>{count ? '−' : `−${step}`}</span>
-      </button>
-      <span className="w-16 text-center text-sm font-semibold tabular-nums text-ink-950" aria-live="polite" data-testid={`${testId}-value`}>
-        {count ? value : t('editor.wallTool.cm', { cm: value })}
-      </span>
-      <button type="button" aria-label={more} onClick={() => onStep(step)} className={cn('h-11 min-w-11 rounded-full border border-ink-200 px-2 text-[13px] font-medium', PRESS)}>
-        <span aria-hidden>{count ? '+' : `+${step}`}</span>
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-[13px] text-ink-700">{label}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-label={label}
+        aria-checked={on}
+        disabled={disabled}
+        title={title}
+        data-testid={testId}
+        onClick={onToggle}
+        className={cn('min-h-11 min-w-11 rounded-full px-3 text-xs font-medium disabled:opacity-50', on ? 'bg-amber-400 text-ink-950' : 'bg-ink-200 text-ink-600', PRESS)}
+      >
+        {on ? t('editor.on') : t('editor.off')}
       </button>
     </div>
   );
@@ -122,6 +111,8 @@ function RecessEditor({ zone }: { zone: WallZone }) {
   const { t } = useTranslation();
   const ids = useId();
   const openId = useWallTool((s) => s.recessId);
+  // CV3-11 §10: the side, shelf and back lights need both flags (they write a WALL_ZONE).
+  const extras = useEditorStore((s) => s.lightLinesEnabled && s.wallTreatmentsEnabled);
   const recesses = zone.recesses ?? [];
   const open: WallRecess | undefined = recesses.find((r) => r.id === openId) ?? recesses[0];
   const full = recesses.length >= WALL_TREATMENT_LIMITS.recessesPerZone;
@@ -185,19 +176,18 @@ function RecessEditor({ zone }: { zone: WallZone }) {
                 onStep={(d) => patch({ depth: open.depth + d / 100 })}
               />
               <CmStepper label={t('editor.wallTool.recess.shelves')} value={open.shelves ?? 0} step={1} count testId="wall-recess-shelves" onStep={(d) => patch({ shelves: Math.min(WALL_TREATMENT_LIMITS.recessShelves, Math.max(0, (open.shelves ?? 0) + d)) })} />
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[13px] text-ink-700">{t('editor.wallTool.recess.led')}</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={open.led === true}
-                  data-testid="wall-recess-led"
-                  onClick={() => patch({ led: !open.led })}
-                  className={cn('min-h-11 min-w-11 rounded-full px-3 text-xs font-medium', open.led ? 'bg-amber-400 text-ink-950' : 'bg-ink-200 text-ink-600', PRESS)}
-                >
-                  {open.led ? t('editor.on') : t('editor.off')}
-                </button>
-              </div>
+              <RecessSwitch label={t('editor.wallTool.recess.led')} testId="wall-recess-led" on={open.led === true} onToggle={() => patch({ led: !open.led })} />
+              {/* Flag off: a stored light still shows, so it can be turned off (the engine refuses some stored combinations). */}
+              {(extras || open.ledSides) && (
+                <RecessSwitch label={t('editor.wallTool.recess.ledSides')} testId="wall-recess-led-sides" on={open.ledSides === true} onToggle={() => patch({ ledSides: !open.ledSides })} />
+              )}
+              {/* No shelf, no shelf light; a stored one can still be turned off. */}
+              {(extras || open.ledShelves) && (
+                <RecessSwitch label={t('editor.wallTool.recess.ledShelves')} testId="wall-recess-led-shelves" on={open.ledShelves === true} disabled={!open.shelves && !open.ledShelves} title={!open.shelves && !open.ledShelves ? t('editor.issues.RECESS_SHELF_LED_NO_SHELVES') : undefined} onToggle={() => patch({ ledShelves: !open.ledShelves })} />
+              )}
+              {(extras || open.backGlow) && (
+                <RecessSwitch label={t('editor.wallTool.recess.backGlow')} testId="wall-recess-back-glow" on={open.backGlow === true} onToggle={() => patch({ backGlow: !open.backGlow })} />
+              )}
               <button
                 type="button"
                 data-testid="wall-recess-remove"

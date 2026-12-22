@@ -477,7 +477,7 @@ export function stairWarnings(params: StairInput, lowerY: number, upperY: number
 
 // ---- mesh ----------------------------------------------------------------------------------------------------------
 
-const TREAD_THICKNESS = 0.04; // open-riser treads are slabs this thick
+export const TREAD_THICKNESS = 0.04; // open-riser treads are slabs this thick
 const LANDING_THICKNESS = 0.15;
 
 /**

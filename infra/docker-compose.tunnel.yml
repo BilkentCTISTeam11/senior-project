@@ -89,6 +89,11 @@ services:
         APP_URL: ${LANDING_APP_URL:-}
         PARTNER_URL: ${LANDING_PARTNER_URL:-}
         VITE_OBJECT_CAPTURE_SCAN: ${VITE_OBJECT_CAPTURE_SCAN:-}
+        # 66-E draped bedding: `1` only together with BEDDING_DRAPE_ENABLED=true (`web` starts after `api` is healthy, so one deploy keeps the order).
+        VITE_DECLARE_BEDDING_DRAPE: ${VITE_DECLARE_BEDDING_DRAPE:-}
+        # Ceiling area lists and the frame profile editor (the lip a CV3-11 cove needs); empty = off.
+        VITE_AREA_LISTS: ${VITE_AREA_LISTS:-}
+        VITE_FRAME_PROFILE: ${VITE_FRAME_PROFILE:-}
     environment:
       MOBILE_HOST: ${MOBILE_HOST:?set MOBILE_HOST}
       # Surface map and host rules in Caddyfile.tunnel (docs/architecture/subdomains-partner-admin.md 4.2, mobile-admin-vendor-access.md

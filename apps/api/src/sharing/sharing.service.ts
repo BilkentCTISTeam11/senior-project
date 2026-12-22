@@ -303,6 +303,14 @@ export class SharingService {
         uses: async () => needs.has('design-wall-openings-v1'),
         message: 'This design uses designed wall openings, which are not available yet.',
       },
+      // 66-E E1: a folded guest does not spread into other accounts while draped bedding is off; a draped guest copies like any bedding
+      // (it renders flat while the flag is off), so `bedding-drape-v1` is never refused (the capability only guards stale clients on write).
+      'bedding-fold-v1': {
+        flag: this.config.get('BEDDING_DRAPE_ENABLED'),
+        uses: async () => needs.has('bedding-fold-v1'),
+        message: 'This design uses folded bedding, which is not available yet.',
+      },
+      'bedding-drape-v1': { flag: this.config.get('BEDDING_DRAPE_ENABLED'), uses: async () => false, message: 'This design uses draped bedding, which is not available yet.' },
       // M9-4 P1c: items the scan-to-editor matcher placed do not spread into other accounts while the matcher is off.
       'match-origin-v1': {
         flag: this.config.get('ROOM_MATCH_ENABLED'),
@@ -333,6 +341,12 @@ export class SharingService {
         flag: this.config.get('LIGHT_PROFILES_ENABLED'),
         uses: async () => needs.has('light-profiles-v1'),
         message: 'This design uses light profiles, which are not available yet.',
+      },
+      // CV3-11: built-in light lines, stair lights and niche lighting extras do not spread into other accounts while the flag is off.
+      'light-lines-v1': {
+        flag: this.config.get('LIGHT_LINES_ENABLED'),
+        uses: async () => needs.has('light-lines-v1'),
+        message: 'This design uses built-in light lines, which are not available yet.',
       },
     };
     for (const feature of SCENE_CAPABILITIES) {

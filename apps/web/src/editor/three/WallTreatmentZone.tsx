@@ -9,7 +9,7 @@ import { cabinetLookOf, type CabinetLook } from '../materials';
 import type { Rect } from '../designWalls/wallFrame';
 import { createCabinetMaterial, useCabinetEnvIntensity, useCabinetEnvironment } from './cabinetMaterials';
 import type { WallFrameLike } from './designWallGeometry';
-import { builtInLedOn, createLedMaterial, createLedWashMaterial, ledWashOpacity, setLedOn, setLedWashScale } from './ledLook';
+import { builtInLedOn, createLedMaterial, createLedWashMaterial, ledWashOpacity, setLedOn, setLedWashScale, tintLedByVertex } from './ledLook';
 import { useLampGlowShown } from './lampGlowGate';
 import { useBakedOverlayScale } from './liveCamera';
 import { renderTag } from '../render/renderTags';
@@ -37,6 +37,7 @@ export function cabinetLookOfFinish(finish: MaterialRef | undefined): CabinetLoo
 
 /** The Render view's tags: the diffuser is hidden live but drawn (as the capped emitter) in the tracer; the wash is dropped there. */
 const DIFFUSER_USER_DATA = Object.freeze(renderTag('keep', { ledDiffuser: true }));
+const BACK_DIFFUSER_USER_DATA = Object.freeze(renderTag('keep', { ledDiffuser: true, ledGlowScale: 0.15 }));
 const STRIP_USER_DATA = Object.freeze({ ledStrip: true });
 const WASH_USER_DATA = Object.freeze({ ledWash: true });
 
@@ -93,11 +94,20 @@ export function WallTreatmentZone({
   useCabinetEnvIntensity(materials);
   useEffect(() => () => Object.values(materials).forEach((m) => m.dispose()), [materials]);
 
+  const tinted = !!geo?.strips?.getAttribute('color');
   const led = useMemo(() => {
     const m = createLedMaterial('wall-led');
     m.userData.base = 1;
+    if (tinted) tintLedByVertex(m);
+    return m;
+  }, [tinted]);
+  // The emitters never carry the vertex tint: their geometries have no colours.
+  const emitter = useMemo(() => {
+    const m = createLedMaterial('wall-led-emitter');
+    m.userData.base = 1;
     return m;
   }, []);
+  useEffect(() => () => emitter.dispose(), [emitter]);
   // S7-07d: the strip glow and its wash show only while a bake is applied (the diffuser face, L4, stays on the switch for the render).
   const glowShown = useLampGlowShown();
   useLayoutEffect(() => setLedOn(led, ledOn, glowShown), [led, ledOn, glowShown]);
@@ -140,7 +150,8 @@ export function WallTreatmentZone({
         );
       })}
       {geo.strips && <mesh name={`wall-led-strip:${id}`} geometry={geo.strips} material={led} userData={STRIP_USER_DATA} raycast={() => null} />}
-      {ledOn && geo.diffuser && <mesh name={`wall-led-diffuser:${id}`} geometry={geo.diffuser} material={led} visible={false} userData={DIFFUSER_USER_DATA} raycast={() => null} />}
+      {ledOn && geo.diffuser && <mesh name={`wall-led-diffuser:${id}`} geometry={geo.diffuser} material={emitter} visible={false} userData={DIFFUSER_USER_DATA} raycast={() => null} />}
+      {ledOn && geo.backDiffuser && <mesh name={`wall-led-back:${id}`} geometry={geo.backDiffuser} material={emitter} visible={false} userData={BACK_DIFFUSER_USER_DATA} raycast={() => null} />}
       {ledOn && geo.wash && <mesh name={`wall-led-wash:${id}`} geometry={geo.wash} material={wash} userData={WASH_USER_DATA} renderOrder={3} raycast={() => null} />}
     </group>
   );

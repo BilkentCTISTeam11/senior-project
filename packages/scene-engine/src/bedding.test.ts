@@ -40,7 +40,7 @@ const throwSmall = dims('throw-small', { width: 0.65, depth: 0.45, height: 0.05,
 
 describe('66-D bedding tables', () => {
   it('layers: bedspread and duvet 0, throw 1, pillow 2; other categories none', () => {
-    expect(BEDDING_LAYERS).toEqual({ 'yatak-ortusu': 0, 'yorgan-nevresim': 0, battaniye: 1, yastik: 2 });
+    expect(BEDDING_LAYERS).toEqual({ carsaf: 0, 'yatak-ortusu': 0, 'yorgan-nevresim': 0, battaniye: 1, yastik: 2 }); // carsaf: 66-E E6b
     expect(beddingLayerOf('kirlent')).toBeNull();
     expect(beddingLayerOf(undefined)).toBeNull();
     expect(beddingLayerOf('toString')).toBeNull();
