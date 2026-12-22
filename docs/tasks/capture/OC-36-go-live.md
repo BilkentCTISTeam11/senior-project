@@ -33,9 +33,9 @@ is refused at start. Empty stays nobody. Recommended live value: `all` for both;
 **D4 Forma text.** Mounted read-only from the checkout into `api`. It is not copied into the API image.
 
 **D5 Library pack.** `matlib-pack` (test stack only) writes a folder: `pack.json` (every row with its licence fields, sha256 and
-size of every map) and `maps/`. `matlib-load` runs from the API image through `infra/matlib-load.sh`: dry run by default;
+size of every map) and `objects/`. `library-load` runs from the API image through `infra/library-load.sh`: dry run by default;
 `--yes` and the database name to write; every file hashed before the first write; objects written with `If-None-Match: *`; an
-existing object must have the same hash; an existing row must be equal, else the load stops; nothing is updated or deleted; a
+existing object must have the same hash; an existing row must be equal, else the load stops; nothing is deleted, and only review fields change, with `--update-review`; a
 second run continues where the first stopped. Rows are written after their maps. Only `REVIEWED` rows of the pack may be pickable.
 
 **D6 Which rows.** v1: the 39 reviewed rows and `leather.pearl` are pickable; `leather.even` is loaded, not pickable. v2: loaded
@@ -57,12 +57,128 @@ once more without patterns. The build's own model stays the last resort.
 
 **D10 Money ceilings.** Credits limit a vendor, so the vendor ceiling must not stop one who has credits. See 3.
 
+**D11 Admin credits.** `POST /admin/vendors/:id/credits/grants` and `/take-backs`, `GET /admin/vendors/:id/credits`: the money
+admins only, a fresh proof of identity (`STEP_UP`), 1 to 1,000 a time, a reason, an idempotency key, the vendor lock, and an
+audit entry in the same transaction. Granted credits never expire and are spent after the plan's; a refund goes back to the
+grant it came from; only unspent granted credits can be taken back.
+
+**D12 What a vendor's own act gives back (both reviews).** Other photos, a deleted product, a withdrawn set or consent follow the
+cancel rule of 2026-12-14: credits come back only when no paid call was made. Failures of ours, an admin's end, a set that lived
+its 30 days and a round held by a money ceiling are always given back.
+
+**D13 No charge without room.** A start or a correction asks the money ceilings first and is refused with 503 `PHOTO_MODEL_PAUSED`
+before anything is charged when the next call would not fit. A ceiling reached inside a round makes it wait; a cancel is then refunded.
+
 ## 3. Settings
 
-Filled in with the measured numbers after the rehearsal.
+Names in `infra/.env.production`. "Now" was read on 2026-12-22.
+
+| Setting | Now | Proposed | Why |
+|---|---|---|---|
+| `AI_MONTHLY_BUDGET_USD` | 100 | 200 | holds the two below |
+| `AI_CHAT_MONTHLY_BUDGET_USD` | 60 | 60 | unchanged |
+| `AI_CAPTURE_MONTHLY_BUDGET_USD` | 50 | 120 | builds and the judge |
+| `AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD` | missing | 110 | about 60 detailed models at 1.8 USD |
+| `AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD` | 5 | 40 | about 22 detailed models: more than 440 credits a month |
+| `S3_REVIEW_BUCKET` | missing | a new private bucket | renders and drafts; never `S3_BUCKET` |
+| `MATERIAL_LIBRARY_VERSION` | missing | `v1` | the 40 reviewed rows |
+| `PHOTO_MODEL_ENABLED`, `PHOTO_MODEL_DETAILED_ENABLED` | missing | `true` | |
+| `PHOTO_MODEL_VENDOR_IDS`, `PHOTO_MODEL_DETAILED_VENDOR_IDS` | missing | `all` | one vendor id each in an emergency |
+| `PHOTO_MODEL_DETAILED_PROMPT_VERSION`, `PHOTO_MODEL_FINISH_VERSION` | missing | `sc-5g`, `f4` | the approved pipeline |
+| `STEP_UP` | set (value not read) | `enforce` | money actions of an admin need a sign-in or password of the last 5 minutes |
+
+Measured cost of one detailed model: 0.5 to 1.9 USD (armchair 1.81; test products 0.51, 0.57, 0.85), plus 0.25 to 0.30 with D8.
 
 ## 4. Rehearsal
 
+2026-12-22, on the ai-server, away from live: own containers, database, buckets and ports, a network without a way out, and a stub
+that answers with saved model replies. No paid call. Final image `654c33a7b`; the live images of the day for the sidecars and the old build.
+
+| Step | Result |
+|---|---|
+| Old build, then the new one with everything off | migration applied over the old schema, healthy in about 4 s, starts 503 |
+| Library | v1 and v2 dry run, write, second run writes nothing, wrong sha256 refused; v2 took 63 s to local storage at 200 a second |
+| Vendor with 0 credits on a plan without credits | start 403 `VENDOR_SCAN_CREDITS_EXHAUSTED`; vendor and moderator cannot give credits |
+| Admin gives 40, repeats the key, takes 50, takes 40 | given once; 409 with 40 available; taken |
+| Failed round | charged 20, given back 20 |
+| Two starts at once | one accepted |
+| Whole round | 9 photos, builds, reviewer's verdict with 6 differences, rebuild, `finish`, pick from the library, render: READY in 346 s with instant replies; the GLB (1.16 MB, 11 meshes, 2 textures) opened and its renders looked at: right shape, velvet and lacquer |
+| No room under a ceiling | start 503 `PHOTO_MODEL_PAUSED`, nothing charged, no run |
+| Off switch in the middle of a round | no AI call while off, credits kept, the round went on to READY after the switch came back |
+| Free correction | charged 0; it ended `DRAFT_UNUSABLE` because the saved replies do not fit a correction; the first version stayed. **A successful correction was not rehearsed** |
+| Rollback | old build with the new settings refuses to start and names them; without them it is healthy on the new schema and answers 503 |
+| Step 9 queries | no round in progress; no charge without a model |
+
+Not rehearsed: R2 itself, Cloudflare's upload limit with 12 photos, the web pages and the phone against this stack.
+
 ## 5. Runbook
 
+The owner runs every step. `c` is the compose helper of `docs/ops/deploy-ai-server.md`, from `/srv/renoda/app` with `IMAGE_TAG` exported.
+
+**Before**
+1. Approve the sentences. Then set `VENDOR_CREDIT_SENTENCES_RELEASED` to `true` in `apps/web/src/lib/unreadSentences.ts` and
+   `apps/mobile/src/objectCapture/unreadSentences.ts`. **Hard gate: without it vendors are charged and see no price.** Ship the new
+   phone build too; an older build shows neither the price nor a readable refusal.
+2. In Cloudflare make a private R2 bucket (no custom domain, no public access) for `S3_REVIEW_BUCKET`; the asset token must reach it.
+3. Bring the branch to GitHub from the Mac (the server's key is read-only):
+   ```bash
+   # server
+   cd /home/ulas/work/object-capture && git bundle create ~/oc36.bundle origin/main..feature/oc33-run56 && git bundle verify ~/oc36.bundle
+   # Mac, in a clone of the repository
+   scp ulas@ai-server:oc36.bundle . && git fetch origin && git fetch oc36.bundle feature/oc33-run56:feature/oc36-go-live
+   git push origin feature/oc36-go-live && gh pr create --base main --head feature/oc36-go-live
+   ```
+   Merge after CI is green.
+
+**Deploy, everything still off**
+
+4. Note the running tag for a rollback (2026-12-22: `93df150f650b`) and take the manual backup with a restore check:
+   `docs/tasks/catalog/CV2-05h-ops-runbook.md` 1.3 and 1.4.
+5. Leave the photo-model lines out of `infra/.env.production`, then `infra/deploy.sh origin/main`. It applies one additive
+   migration (`20261222120000_vendor_credit_grants`). The `migrate` step downloads Prisma's engine, so the server needs the internet.
+6. Load the library, a dry run before each write (v2 takes about 10 minutes; a stopped run is repeated):
+   ```bash
+   P=/home/ulas/work/oc27-tmp
+   infra/library-load.sh $P/library-pack-v1 79c6dc176ceb2107c21d3cd060a69464b087fa431d0b3859409c24bcb6b4545d         # then again with --yes
+   infra/library-load.sh $P/library-pack-v2 2b2f159ec59168affb1fee88750b6f75a3bbdb4687e48a9b99dd3f806998e55f         # then again with --yes
+   ```
+   Expected: v1 41 rows and 108 objects (6.3 MB); v2 2,872 rows and 11,540 objects (912 MB).
+
+**Switch on**
+
+7. Put the values of section 3 into `infra/.env.production` and run `infra/deploy.sh origin/main` again.
+8. Verify: `c logs api` has no `forma` warning and no `Photo model enabled but idle`; the admin page of a vendor shows Krediler; give 20
+   credits to one vendor; that vendor sees price and balance, uploads photos and starts; the balance drops by 20; the model is READY after
+   9 to 28 minutes and looks right; the AI use of the product stays between 0.5 and 2 USD.
+
+**Emergency off:** `PHOTO_MODEL_ENABLED=false` and `infra/deploy.sh origin/main`. No start is taken and no paid call is made; a round in
+progress waits with its credits and goes on when the switch is back.
+
+**Rollback to the old build**
+
+9. The old build does not know `sc-5g` or `all` and never gives credits back, so:
+   1. wait until no round is in progress (starts cannot be closed while rounds go on, so pick a quiet hour):
+      `SELECT id, status, step FROM photo_model_runs WHERE status IN ('PENDING','RUNNING','WAITING_WORKER','WAITING_BUDGET');`
+   2. remove the photo-model lines from `infra/.env.production`, or the old API refuses to start;
+   3. `infra/deploy.sh 93df150f650b`. The migration stays; the old build runs on it.
+   4. list charges whose round made nothing, and give those credits back by hand once the new build is back:
+      ```sql
+      SELECT s.vendor_id, s.kind, s.amount, r.id AS run_id, r.status, r.failure_code
+      FROM vendor_scan_spends s JOIN photo_model_runs r ON s.operation_key LIKE 'pm-' || r.id || '-%'
+      WHERE s.kind LIKE 'photo_model_%' AND s.status = 'SPENT' AND NOT EXISTS (
+        SELECT 1 FROM photo_model_versions v WHERE v.run_id = r.id AND v.status = 'READY' AND s.operation_key = 'pm-' || r.id || '-' || v.round_id);
+      ```
+      Rows ended by the vendor (`CANCELLED_BY_VENDOR`, `SET_REPLACED`, `PRODUCT_GONE`, `CONSENT_WITHDRAWN`) may be right as they are (D12).
+
 ## 6. Open points
+
+- **Vendor day cap in USD:** none; 3 starts a product and 10 a vendor a day are the limit. A few vendors can use up the shared month.
+- **Failed rounds are free without a limit,** and FAST rounds of added photos are free (up to 6). A pause after 3 failures a day is worth adding.
+- **Phone:** with too few credits the photo upload is blocked too, although uploading is free. A model still in work is lost from
+  view when the screen is left (the web panel shows it). Nobody is told by push or e-mail when a model is ready.
+- **Wait text:** several sentences say "birkaç dakika"; it takes 9 to 28 minutes.
+- **Two checkouts of one product** and a photo replacement at the same moment can deadlock; one then gets a 503 and must upload again.
+- **Loader:** its container holds the app's database user and asset token.
+- **Materials screen:** `GET /vendor/materials` is ready, the screen is not. v2 rows are not AI-pickable: the agent review and the
+  general `variantOf` rule are not done.
+- **Consent:** the AI disclosure (`ai/tr/v1` 3.6) and the seller annex (2.4, art. 6) speak of checking models, not of building them from photos.

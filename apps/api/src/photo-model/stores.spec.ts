@@ -540,7 +540,8 @@ describe('PhotoModelRunStore: ends and the purge', () => {
     const { runs, calls, tx } = fake(() => [{ id: RUN }]);
     expect(await runs.endAfterApproval(RUN, tx)).toBe(true);
     const text = calls[0]!.text;
-    expect(text).toContain(`WITH due AS (SELECT r.id, r.vendor_id, r.round_id, 'MODEL_APPROVED'::text AS reason FROM photo_model_runs r WHERE r.id = $1 AND r.status IN (${PHOTO_MODEL_LIVE_STATUSES.map((status) => `'${status}'`).join(', ')}) FOR UPDATE OF r)`);
+    expect(text).toContain("WITH due AS (SELECT r.id, r.vendor_id, r.round_id, 'MODEL_APPROVED'::text AS reason, ");
+    expect(text).toContain(`AS ran_out FROM photo_model_runs r WHERE r.id = $1 AND r.status IN (${PHOTO_MODEL_LIVE_STATUSES.map((status) => `'${status}'`).join(', ')}) FOR UPDATE OF r)`);
     expect(text).toContain("SET status = 'EXPIRED', failure_code = due.reason, finished_at = now()");
     expect(text).toContain("SET status = 'FAILED', failure_code = 'RUN_ENDED'");
     expect(text).toContain("UPDATE photo_model_questions q SET status = 'CLOSED'");

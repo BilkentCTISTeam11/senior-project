@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AiClient } from '../ai/ai.client';
 import { AiModule } from '../ai/ai.module';
 import { AuditService } from '../audit/audit.service';
+import { StepUpService } from '../auth/step-up/step-up.service';
 import { CaptureEvidenceModule } from '../capture-evidence/capture-evidence.module';
 import { PHOTO_SET_RUN_SEAM } from '../capture-evidence/photo-set-run.seam';
 import { ProductPhotoSetService } from '../capture-evidence/product-photo-set.service';
@@ -43,8 +44,10 @@ const config = {
     { provide: TenantService, useValue: {} }, { provide: AuditService, useValue: {} },
     // The per-account counter of `@ThrottlePerUser` (the application's RateLimitModule is global).
     { provide: PerUserRateCounter, useValue: new PerUserRateCounter() },
+    // `@StepUp` on the caps reset (the application's step-up module is global).
+    { provide: StepUpService, useValue: {} },
   ],
-  exports: [PrismaService, AppConfigService, StorageService, TenantService, AuditService, PerUserRateCounter],
+  exports: [PrismaService, AppConfigService, StorageService, TenantService, AuditService, PerUserRateCounter, StepUpService],
 })
 class AppGlobals {}
 @Module({ providers: [{ provide: AiClient, useValue: {} }], exports: [AiClient] })

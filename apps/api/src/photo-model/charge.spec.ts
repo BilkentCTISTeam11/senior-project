@@ -285,11 +285,12 @@ describe('OC-17 B4: a round that ends without a version is refunded, once', () =
     expect(memory.calls.map((call) => [call.op, call.key])).toEqual([['refund', `pm-${RUN}-round-1`], ['refund', `pm-${RUN}-round-1`], ['refund', `pm-${RUN}-round-1`]]);
     // The refund is decided in the statement: the round made no READY version.
     const cancel = store.calls[0]!.text;
-    expect(cancel).toContain('WITH prior AS ( SELECT r.id, r.vendor_id, r.round_id, (jsonb_array_length(r.round_tasks) = 0 AND r.round_calls = 0) AS unstarted FROM photo_model_runs r WHERE r.id = $1');
-    // A cancel by the system refunds whether or not the round started a paid call (owner 2026-12-14: only the vendor's own is held to it).
-    expect(cancel).toContain("((cancelled.round_id IS NOT NULL AND NOT EXISTS ( SELECT 1 FROM photo_model_versions fv WHERE fv.run_id = cancelled.id AND fv.round_id = cancelled.round_id AND fv.status = 'READY'))) AS refund");
+    expect(cancel).toContain('WITH prior AS ( SELECT r.id, r.vendor_id, r.round_id, ((jsonb_array_length(r.round_tasks) = 0 AND r.round_calls = 0) OR r.status = \'WAITING_BUDGET\') AS unstarted');
+    // A cancel by the system refunds whether or not the round started a paid call (owner 2026-12-14: only the vendor's own is
+    // held to it; OC-36: and the ends the vendor causes. The real rule is run in `photo-model-runs.db-check.ts`).
+    expect(cancel).toContain("(cancelled.round_id IS NOT NULL AND NOT EXISTS ( SELECT 1 FROM photo_model_versions fv WHERE fv.run_id = cancelled.id AND fv.round_id = cancelled.round_id AND fv.status = 'READY')) AND (unstarted OR NOT (");
     expect(store.calls[1]!.text).toContain('SELECT r.id, r.vendor_id, r.round_id, CASE');
-    expect(store.calls[1]!.text).toContain("(ended.round_id IS NOT NULL AND NOT EXISTS ( SELECT 1 FROM photo_model_versions fv WHERE fv.run_id = ended.id AND fv.round_id = ended.round_id AND fv.status = 'READY')) AS refund");
+    expect(store.calls[1]!.text).toContain("(ended.round_id IS NOT NULL AND NOT EXISTS ( SELECT 1 FROM photo_model_versions fv WHERE fv.run_id = ended.id AND fv.round_id = ended.round_id AND fv.status = 'READY')) AND (unstarted OR NOT (reason IN ('SET_REPLACED', 'PRODUCT_GONE', 'CONSENT_WITHDRAWN') OR (reason = 'EVIDENCE_GONE' AND NOT ran_out)))) AS refund");
   });
 
   it('owner 2026-12-14: the vendor\'s own cancel refunds only a round that started no paid call (no FAST task, no DETAILED agent call)', async () => {
@@ -298,7 +299,7 @@ describe('OC-17 B4: a round that ends without a version is refunded, once', () =
     expect(await store.runs.cancelForVendor('v1', RUN)).toBe(true);
     const cancel = store.calls.find((call) => call.text.startsWith('WITH prior AS'))!.text;
     expect(cancel).toContain('RETURNING r.id, prior.vendor_id, prior.round_id, prior.unstarted');
-    expect(cancel).toContain("AND fv.status = 'READY')) AND cancelled.unstarted) AS refund");
+    expect(cancel).toContain("AND fv.status = 'READY')) AND (unstarted OR NOT true)) AS refund");
     // The statement said "started": nothing is given back.
     expect(memory.calls).toEqual([]);
     const unstarted = fake(memory, (call) => (call.text.startsWith('WITH prior AS') ? [{ id: RUN, vendor_id: 'v1', round_id: 'round-2', refund: true }] : undefined));

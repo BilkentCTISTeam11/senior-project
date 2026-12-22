@@ -2,7 +2,8 @@
 -- automatically. Run it in ONE psql session, after a manual backup, on the target the owner named.
 --
 -- NOT NEEDED to roll the application back: the build before OC-36 runs on the migrated tables (it reads neither the new
--- columns nor the new kinds by name). Use this file only when the columns themselves must go.
+-- columns nor the new kinds by name), but it never refunds a round charged by OC-36: finish the rounds first, or give the
+-- credits back by hand (OC-36, runbook step 9). Use this file only when the columns themselves must go.
 --
 -- It refuses while a row of a new kind exists, because dropping such rows would change balances and lose who gave what.
 BEGIN;
