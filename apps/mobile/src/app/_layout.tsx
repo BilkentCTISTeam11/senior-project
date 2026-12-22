@@ -79,6 +79,8 @@ export default function RootLayout() {
             <Stack.Screen name="(vendor)" />
             <Stack.Screen name="vendor-scan/index" options={{ gestureEnabled: false }} />
             <Stack.Screen name="vendor-scan/status" />
+            <Stack.Screen name="vendor-models/index" />
+            <Stack.Screen name="vendor-models/[productId]" />
             {/* OC-12 S4R-5: the test-stack guided capture (EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1 only). */}
             <Stack.Screen name="vendor-scan/guided" options={{ gestureEnabled: false }} />
             <Stack.Screen name="vendor-panel" options={{ gestureEnabled: false, fullScreenGestureEnabled: false }} />

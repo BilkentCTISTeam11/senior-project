@@ -3041,6 +3041,54 @@
     }
   },
   "objectCapture": {
+    "models": {
+      "title": "Modellerim",
+      "seeAll": "Tümünü gör",
+      "more": "Daha fazla göster",
+      "empty": "Henüz fotoğraflardan hazırlanan bir modelin yok.",
+      "open": "{{product}}: {{state}}. Aç",
+      "state": {
+        "WORKING": "Hazırlanıyor",
+        "PAUSED": "Beklemede",
+        "QUESTION": "Cevabını bekliyor",
+        "READY": "Hazır, bakmanı bekliyor",
+        "IN_REVIEW": "Ekibimiz inceliyor",
+        "APPROVED": "Onaylandı",
+        "FAILED": "Hazırlanamadı",
+        "ENDED": "Sona erdi"
+      },
+      "elapsed": {
+        "now": "Yeni başladı",
+        "minutes": "{{n}} dakikadır sürüyor",
+        "hours": "{{n}} saatten uzun süredir sürüyor"
+      },
+      "lastRoundFailed": "Son düzeltme tamamlanamadı; önceki model duruyor.",
+      "expires": "Bu model en geç {{date}} tarihinde silinir. Ürününde kalması için ondan önce kabul et.",
+      "questions": "Bu modelle ilgili {{n}} soru var. Cevaplarsan model daha doğru olur.",
+      "answer": "Soruları cevapla",
+      "preview": {
+        "loading": "3D model yükleniyor…",
+        "hint": "Döndürmek için parmağını sürükle.",
+        "failed": "3D görünüm açılamadı; önden görüntüsü burada.",
+        "label": "{{product}}, 3D model"
+      },
+      "good": "Doğru görünüyor",
+      "wrong": "Bir şey yanlış",
+      "correction": {
+        "label": "Neyi değiştirelim?",
+        "placeholder": "Örnek: Tabla kenarları daha yuvarlak olmalı.",
+        "send": "Düzeltmeyi gönder",
+        "price": "Bu düzeltme {{price}} kredi. Bakiyen: {{balance}} kredi.",
+        "free": "Bu düzeltme kredi harcamaz.",
+        "noCredits": "Düzeltme için yeterli kredin yok.",
+        "tooLong": "En çok {{max}} karakter yazabilirsin.",
+        "unavailable": "Bu model için şu anda düzeltme gönderilemiyor.",
+        "failed": "Düzeltme gönderilemedi ({{code}}). Tekrar dene.",
+        "moved": "Modelin durumu değişti; ekran yenilendi."
+      },
+      "retry": "Yeniden dene",
+      "toProduct": "Ürünün 3D sayfasını aç"
+    },
     "pendingOpen": "Aç",
     "pendingRowNoName": "Çekim bitti, fotoğraflar yüklenmedi",
     "replaceAsk": {

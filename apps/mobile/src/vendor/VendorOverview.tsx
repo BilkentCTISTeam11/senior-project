@@ -7,6 +7,7 @@ import { colors, spacing, typography } from '../theme';
 import { AppBar, Button, Card, ListGroup, ListRow, Screen, Spinner } from '../ui';
 import { useVendorMe } from './vendor.api';
 import { getObjectCaptureSupport } from '../objectCapture/objectCapture';
+import { VendorModelsCard } from '../objectCapture/VendorModelsCard';
 import { canScanVendorProduct } from '../objectCapture/model';
 import { guidedCaptureBuild } from '../objectCapture/depthCapture';
 import { libraryEntryWording, libraryOnlyEntry, photoEntryShown } from '../objectCapture/libraryPhotos';
@@ -38,6 +39,8 @@ export function VendorOverview() {
           {v.memberRole === 'OWNER' && v.status === 'PENDING' && <Button testID="vendor-documents" variant="secondary" onPress={() => panel('/vendor')}>{t('vendorOverview.documents')}</Button>}
           {v.memberRole === 'OWNER' && (v.status === 'REJECTED' || v.status === 'SUSPENDED') && <Button testID="vendor-appeal" variant="secondary" onPress={() => panel('/vendor/appeal')}>{t('vendorOverview.banner.appeal')}</Button>}
         </Card>
+        {/* OC-37: running and recent models from photos, across all products (held until the owner reads its sentences). */}
+        <VendorModelsCard approved={v.status === 'APPROVED'} />
         {canScanVendorProduct(Platform.OS, Platform.OS === 'ios' ? getObjectCaptureSupport() : 'unsupported', v.status) && <Card style={{ gap: spacing[3] }}>
           <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} style={{ fontWeight: typography.weights.semibold }}>{t('objectCapture.flow.title')}</Text>
           <Text maxFontSizeMultiplier={1.6} style={{ color: colors.ink[700] }}>{t('objectCapture.flow.entryHint')}</Text>

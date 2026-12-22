@@ -5,8 +5,8 @@ Branch `feature/oc37-vendor-model-journey` from 212b7e38e, 2026-12-22. Nothing h
 ## Progress
 
 - [x] A spec, architect review (12 findings, 5 blockers; all taken)
-- [ ] B list endpoint, "Modellerim" on the phone
-- [ ] C model screen on the phone
+- [x] B list endpoint, "Modellerim" on the phone
+- [x] C model screen on the phone
 - [ ] D web panel
 - [ ] E e-mail
 - [ ] F capture overlay

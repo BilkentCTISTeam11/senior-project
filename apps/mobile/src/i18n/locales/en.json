@@ -3046,6 +3046,54 @@
     }
   },
   "objectCapture": {
+    "models": {
+      "title": "My models",
+      "seeAll": "See all",
+      "more": "Show more",
+      "empty": "You have no models made from photos yet.",
+      "open": "{{product}}: {{state}}. Open",
+      "state": {
+        "WORKING": "Being made",
+        "PAUSED": "On hold",
+        "QUESTION": "Waiting for your answer",
+        "READY": "Ready for you to look at",
+        "IN_REVIEW": "Our team is reviewing it",
+        "APPROVED": "Approved",
+        "FAILED": "Could not be made",
+        "ENDED": "Ended"
+      },
+      "elapsed": {
+        "now": "Just started",
+        "minutes": "Running for {{n}} min",
+        "hours": "Running for more than {{n}} h"
+      },
+      "lastRoundFailed": "The last correction could not be completed; the earlier model stands.",
+      "expires": "This model is deleted on {{date}} at the latest. Accept it before then to keep it on your product.",
+      "questions": "Questions about this model: {{n}}. Answering them makes it more accurate.",
+      "answer": "Answer the questions",
+      "preview": {
+        "loading": "Loading the 3D model…",
+        "hint": "Drag with your finger to turn it.",
+        "failed": "The 3D view could not open; here is the front view.",
+        "label": "{{product}}, 3D model"
+      },
+      "good": "Looks right",
+      "wrong": "Something is wrong",
+      "correction": {
+        "label": "What should we change?",
+        "placeholder": "Example: The edges of the top should be rounder.",
+        "send": "Send the correction",
+        "price": "This correction costs {{price}} credits. Your balance: {{balance}} credits.",
+        "free": "This correction costs no credits.",
+        "noCredits": "You do not have enough credits for a correction.",
+        "tooLong": "You can write at most {{max}} characters.",
+        "unavailable": "A correction cannot be sent for this model right now.",
+        "failed": "The correction could not be sent ({{code}}). Try again.",
+        "moved": "The model's state changed; the screen was refreshed."
+      },
+      "retry": "Try again",
+      "toProduct": "Open the product's 3D page"
+    },
     "pendingOpen": "Open",
     "pendingRowNoName": "Capture finished, photos not uploaded",
     "replaceAsk": {

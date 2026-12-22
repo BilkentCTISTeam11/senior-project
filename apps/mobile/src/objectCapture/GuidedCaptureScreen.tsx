@@ -34,7 +34,7 @@ import {
 } from './photoModel.api';
 import {
   DETAILED_ENGINE_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED, PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED,
-  PHOTO_MODEL_LATER_SENTENCES_RELEASED, VENDOR_CREDIT_SENTENCES_RELEASED,
+  PHOTO_MODEL_LATER_SENTENCES_RELEASED, VENDOR_CREDIT_SENTENCES_RELEASED, VENDOR_MODEL_JOURNEY_SENTENCES_RELEASED,
 } from './unreadSentences';
 import {
   cameraStillsShown, LIBRARY_PHOTO_MAX, libraryEntryShown, libraryEntryWording, librarySetMode, libraryPhotosAvailable, newLibraryId, photoEntryShown,
@@ -42,6 +42,7 @@ import {
 } from './libraryPhotos';
 import { PhotoCredits } from './PhotoCredits';
 import { PhotoModelResult, photoModelPanelPath, photoModelReasonLine, photoModelRunLines, photoModelWaitLine } from './PhotoModelResult';
+import { vendorModelHref } from './VendorModelRow';
 import { PhotoReviewSection } from './PhotoReviewSection';
 import {
   appendUploadRules, choosePhotoSlot, initialPhotoChoices, isLibraryIndex, LIBRARY_INDEX_BASE, PHOTO_UPLOAD_MAX, photoUploadState, selectedPhotos, SET_UPLOAD_RULES,
@@ -1774,7 +1775,9 @@ function GuidedCaptureFlow() {
       {modelFor && photoConsent && <PhotoModelResult run={modelRun} timedOut={pollTimedOut}
         onRetry={resultRetry ? () => { void retryFailed(resultRetry.captureId, resultRetry.run); } : undefined}
         onRefresh={() => setModelFor((current) => (current ? { ...current, poll: current.poll + 1 } : current))}
-        onOpen={() => router.push({ pathname: '/vendor-panel', params: { path: photoModelPanelPath(modelFor.productId) } })} />}
+        // OC-37: the model's own screen on the phone once its sentences are read; until then the panel page.
+        onOpen={() => (VENDOR_MODEL_JOURNEY_SENTENCES_RELEASED ? router.push(vendorModelHref(modelFor.productId))
+          : router.push({ pathname: '/vendor-panel', params: { path: photoModelPanelPath(modelFor.productId) } }))} />}
       {confirming && <ConfirmSheet key={confirming.captureId} size={confirming.size} inferred={confirming.inferred} onConfirm={(facts) => {
         confirmedFor.current.set(confirming.captureId, facts);
         // P2.5: the confirm sheet's answers into the capture's recording (its run's recorder; none when not recorded).
