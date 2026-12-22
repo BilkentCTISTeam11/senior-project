@@ -354,9 +354,9 @@ describe('CAPTURE_ADVICE_TEXTS', () => {
     }
     expect(texts.tr['captureAdvice.LEFT_SIDE_DARK']).toContain('sol');
     expect(texts.tr['captureAdvice.RIGHT_SIDE_DARK']).toContain('sağ');
-    // AGAINST_WALL_USE_FIXED_MODE: the phone has no control to "say so"; the vendor walks as far as possible, and the
-    // sentence promises nothing about the sides that are not seen.
-    expect(texts.tr['captureAdvice.AGAINST_WALL_USE_FIXED_MODE']).toMatch(/ulaşabildiğiniz kadar dolaşın\.$/);
+    // AGAINST_WALL_USE_FIXED_MODE: the phone has no control to "say so"; nobody is asked to walk
+    // round the product (OC-40), and the sentence promises nothing about the sides that are not seen.
+    expect(texts.tr['captureAdvice.AGAINST_WALL_USE_FIXED_MODE']).toMatch(/ulaşabildiğiniz yanlarını çekin\.$/);
     expect(texts.tr['captureAdvice.AGAINST_WALL_USE_FIXED_MODE']).not.toMatch(/belirtin|seçin|kapatıl|sonradan/);
     expect(texts.en['captureAdvice.AGAINST_WALL_USE_FIXED_MODE']).not.toMatch(/say so|select|choose|closed|afterwards/);
   });

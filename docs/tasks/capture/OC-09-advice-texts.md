@@ -26,17 +26,17 @@ one says when each sentence is given.
 | --- | --- | --- |
 | `RESHOOT_MORE_LIGHT` | Ürünü daha aydınlık bir ortamda yeniden çekin. | Shoot the product again with more light. |
 | `RESHOOT_SOFTER_LIGHT` | Sert ışık modelde parlama veya gölge bırakmış; daha yumuşak ışıkta yeniden çekin. | Hard light left glare or shadows on the model; shoot again in softer light. |
-| `RESHOOT_SIDE_PASS` | Ürünün bir yüzü eksik çıkmış; çevresinde daha fazla dolaşarak yeniden çekin. | A side of the product came out incomplete; shoot again going further around it. |
+| `RESHOOT_SIDE_PASS` | Ürünün bir yüzü eksik çıkmış; o yüzü de gösterecek şekilde yeniden çekin. | A side of the product came out incomplete; shoot again so that this side shows too. |
 | `RESHOOT_SLOWER` | Model bulanık çıkmış; telefonu daha yavaş hareket ettirerek yeniden çekin. | The model came out blurred; shoot again moving the phone more slowly. |
-| `RESHOOT_CLEAR_SURROUNDINGS` | Zemin, duvar veya yandaki eşyalar modele karışmış; ürünün çevresini boşaltıp yeniden çekin. | The floor, the wall or nearby items got into the model; clear the space around the product and shoot again. |
+| `RESHOOT_CLEAR_SURROUNDINGS` | Zemin, duvar veya yandaki eşyalar modele karışmış; kadraja yalnız ürünü almaya çalışarak yeniden çekin. | The floor, the wall or nearby items got into the model; shoot again with as little else in the frame as you can. |
 | `REMOVE_ITEMS_ON_PRODUCT` | Ürünün üstündeki, ürüne ait olmayan eşyaları kaldırın. | Remove the items on the product that are not part of it. |
 | `ADD_CLOSEUP` | Bir bölüm bulanık çıkmış; yeniden çekerken o bölüme yaklaşıp daha uzun çekin. | One part came out blurred; when you shoot again, move closer to that part and stay on it longer. |
 | `USE_PHOTO_ROUTE` | Bu ürünün modeli fotoğraflarından hazırlanabilir; bunun için ekibimize başvurun. | A model of this product can be made from its photos; ask our team for it. |
 | `MORE_LIGHT` | Ürün görüntüde karanlık görünüyor; ışığı artırın. | The product looks dark in the image; add light. |
 | `LEFT_SIDE_DARK` | Görüntüde ürünün sol tarafı karanlık; o tarafı aydınlatın. | In the image the left side of the product is dark; light that side. |
 | `RIGHT_SIDE_DARK` | Görüntüde ürünün sağ tarafı karanlık; o tarafı aydınlatın. | In the image the right side of the product is dark; light that side. |
-| `AGAINST_WALL_USE_FIXED_MODE` | Ürünün çevresinde tam dolaşılamıyor; ulaşabildiğiniz kadar dolaşın. | Nobody can walk all the way around the product; go around it as far as you can. |
-| `CLEAR_SURROUNDINGS` | Ürünün çevresini boşaltın. | Clear the space around the product. |
+| `AGAINST_WALL_USE_FIXED_MODE` | Ürünün her yanı çekilemiyor; ulaşabildiğiniz yanlarını çekin. | Not every side of the product can be shot; shoot the sides you can reach. |
+| `CLEAR_SURROUNDINGS` | Yandaki eşyaları kadraja olabildiğince az alın. | Keep nearby items out of the frame as far as you can. |
 | `CHECK_SIZE` | Girdiğiniz ölçüler görüntüdeki oranlara uymuyor; genişlik, derinlik ve yüksekliği kontrol edin. | The size you entered does not match the proportions in the image; check the width, depth and height. |
 | `PHOTO_NOT_FRONTAL` | İlk fotoğraftan ölçü karşılaştırılamadı; ilk fotoğrafta ön yüzün tamamını tam karşıdan çekin. | The size could not be compared from the first photo; in the first photo, shoot the whole front straight on. |
 | `SHOOT_BLURRED` | Bu çekimin fotoğraflarının çoğu bulanık; telefonu daha yavaş hareket ettirerek yeniden çekin. | Most photos of this shoot are blurred; shoot again moving the phone more slowly. |
