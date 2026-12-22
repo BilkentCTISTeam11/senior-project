@@ -8,13 +8,22 @@ import { useSession } from '../auth/session';
 import { colors, spacing } from '../theme';
 import { Button, Card } from '../ui';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
-import { newestRenderUrl, type PhotoModelRun } from './photoModel.api';
-import { BUILD_FAILURE_SENTENCE_RELEASED, CONFIGURATION_REASON_SENTENCE_RELEASED, DETAILED_ENGINE_SENTENCES_RELEASED } from './unreadSentences';
+import { isPollingStatus, newestRenderUrl, type PhotoModelRun } from './photoModel.api';
+import { BUILD_FAILURE_SENTENCE_RELEASED, CONFIGURATION_REASON_SENTENCE_RELEASED, DETAILED_ENGINE_SENTENCES_RELEASED, VENDOR_CREDIT_SENTENCES_RELEASED } from './unreadSentences';
 
 /** The panel page where the vendor reviews and accepts the model (web `router.tsx`; every accept needs the size tick). */
 export const photoModelPanelPath = (productId: string): string => `/vendor/products/${encodeURIComponent(productId)}/photo-model`;
 
 const RENDER_PX = 240;
+
+/**
+ * OC-36: under a run being made: it goes on without the app. A DETAILED run also says how long it usually takes, once the
+ * owner has read that sentence (`VENDOR_CREDIT_SENTENCES_RELEASED`). Null for a run that is not being made.
+ */
+export function photoModelWaitLine(run: PhotoModelRun | null, t: TFunction, released: boolean = VENDOR_CREDIT_SENTENCES_RELEASED): string | null {
+  if (!run || run.inReview || !isPollingStatus({ run })) return null;
+  return t(released && run.engine === 'DETAILED' && run.status === 'WORKING' ? 'objectCapture.photoModel.wait.running' : 'objectCapture.result.keepGoing');
+}
 
 /** The run's reason line: its own sentence when this build has one, else the unknown one; null without a reason. */
 export function photoModelReasonLine(run: PhotoModelRun, t: TFunction, released = {
@@ -55,8 +64,8 @@ export const photoModelHandOff = (run: PhotoModelRun | null): boolean =>
   !!run && !run.inReview && (run.status === 'READY' || run.status === 'WAITING_ANSWER');
 
 /**
- * OC-15 P2 §6.3-6.5: the result section. The run's lines; after 15 minutes of work (30 for a DETAILED run) the keep-going
- * line and "Yenile";
+ * OC-15 P2 §6.3-6.5: the result section. The run's lines; while it is being made the wait line (OC-36); after 15 minutes of
+ * work (30 for a DETAILED run) also "Yenile";
  * READY/WAITING_ANSWER: the newest version's front render (the API's route, with the session's token as an Authorization
  * header, kept in memory only) and "Modeli incele ve kabul et", which opens the panel page (the accept always happens
  * there: §1, SIZE_UNCHECKED). OC-16b §4.4: a FAILED run with `onRetry` gets "Tekrar dene".
@@ -66,6 +75,7 @@ export function PhotoModelResult({ run, timedOut, onRefresh, onOpen, onRetry }: 
 }) {
   const { t } = useTranslation();
   const handOff = photoModelHandOff(run);
+  const wait = photoModelWaitLine(run, t);
   const render = handOff ? newestRenderUrl(run) : null;
   const [token, setToken] = useState<string | null>(null);
   useEffect(() => {
@@ -76,8 +86,9 @@ export function PhotoModelResult({ run, timedOut, onRefresh, onOpen, onRetry }: 
   }, [render]);
   return <Card testID="photo-model-result" style={{ gap: spacing[3] }}>
     {photoModelRunLines(run, t).map((line) => <Text key={line} testID="photo-model-line" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}>{line}</Text>)}
+    {(wait || timedOut) && <Text testID="photo-model-keep-going" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>
+      {wait ?? t('objectCapture.result.keepGoing')}</Text>}
     {timedOut && <>
-      <Text testID="photo-model-keep-going" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.result.keepGoing')}</Text>
       <Button testID="photo-model-refresh" variant="secondary" accessibilityLabel={t('objectCapture.result.refresh')} onPress={onRefresh}>{t('objectCapture.result.refresh')}</Button>
     </>}
     {render && token && <Image testID="photo-model-render" source={{ uri: render, headers: { Authorization: `Bearer ${token}` } }} cachePolicy="memory"

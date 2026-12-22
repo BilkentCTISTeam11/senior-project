@@ -2,7 +2,7 @@
 
 exports[`§8.4 the keys reachable in the vendor build generates the list (key, tr, en) 1`] = `
 {
-  "count": 236,
+  "count": 238,
   "keys": [
     {
       "en": "Cancel",
@@ -1073,6 +1073,16 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "en": "The model could not be started ({{code}}). Try again.",
       "key": "objectCapture.photoModel.startFailed",
       "tr": "Model başlatılamadı ({{code}}). Tekrar dene.",
+    },
+    {
+      "en": "Takes 10–30 minutes; also draws carvings, curves and profiles.",
+      "key": "objectCapture.photoModel.wait.detailedHint",
+      "tr": "10–30 dakika sürer; oyma, kavis ve profilleri de çizer.",
+    },
+    {
+      "en": "It usually takes 10–30 minutes. You can leave the screen meanwhile.",
+      "key": "objectCapture.photoModel.wait.running",
+      "tr": "Hazırlık genellikle 10–30 dakika sürer. Bu sırada ekrandan çıkabilirsin.",
     },
     {
       "en": "The detailed model is being made. It will appear here when ready.",

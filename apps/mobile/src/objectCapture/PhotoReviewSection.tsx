@@ -5,6 +5,7 @@ import { Text, View } from 'react-native';
 import { colors, spacing, typography } from '../theme';
 import { Button, Card, Chip } from '../ui';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
+import { PHOTO_MODEL_LATER_SENTENCES_RELEASED } from './unreadSentences';
 import { PhotoCredits } from './PhotoCredits';
 import type { PhotoModelEngine, StartPrice } from './photoModel.api';
 import {
@@ -50,8 +51,8 @@ export function uploadBlockedReason(choices: readonly PhotoChoice[], state: Phot
  * OC-28: with `onLibrary` "Galeriden ekle" stands under the append with its note; a library photo's tile (index
  * `LIBRARY_INDEX_BASE` and up) has its caption and starts without a view, like any other tile. OC-28 §13: with `onCamera`
  * "Fotoğraf çek" (a plain camera still) stands next to it with its note; such a tile (target `camera`) has its own caption.
- * OC-36: "Yükle" also starts the model, so its price and the balance (`price`) stand above it, and it is disabled when the
- * balance is too low.
+ * OC-36: "Yükle" also starts the model, so its price and the balance (`price`) stand above it. With a balance that is too low
+ * it still uploads (the photos are kept); only the start waits.
  */
 export function PhotoReviewSection({ stills, choices, busy, onChoose, onUpload, onMore, onLibrary, onCamera, engine, price = null, onRefreshCredits, rules = SET_UPLOAD_RULES, setMode }: {
   stills: readonly PhotoStill[]; choices: readonly PhotoChoice[]; busy: boolean;
@@ -115,12 +116,12 @@ export function PhotoReviewSection({ stills, choices, busy, onChoose, onUpload, 
             <Chip testID={`photo-engine-${option}`} active={engine.chosen === option} disabled={busy}
               onPress={() => engine.onChoose(option)}>{t(`objectCapture.photoModel.engine.${key}`)}</Chip>
           </View>
-          <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t(`objectCapture.photoModel.engine.${key}Hint`)}</Text>
+          <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t(key === 'detailed' && PHOTO_MODEL_LATER_SENTENCES_RELEASED ? 'objectCapture.photoModel.wait.detailedHint' : `objectCapture.photoModel.engine.${key}Hint`)}</Text>
         </View>;
       })}
     </View>}
     <PhotoCredits testID="photo-credits" price={price} busy={busy} onRefresh={onRefreshCredits} />
-    <Button testID="photo-review-upload" accessibilityLabel={t('objectCapture.review.upload')} loading={busy} disabled={!state.canUpload || busy || !!price?.low}
+    <Button testID="photo-review-upload" accessibilityLabel={t('objectCapture.review.upload')} loading={busy} disabled={!state.canUpload || busy}
       onPress={onUpload}>{t('objectCapture.review.upload')}</Button>
     <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.review.sendNote')}</Text>
     {onMore && <Button testID="photo-review-more" variant="secondary" disabled={busy} accessibilityLabel={t('objectCapture.review.more')}

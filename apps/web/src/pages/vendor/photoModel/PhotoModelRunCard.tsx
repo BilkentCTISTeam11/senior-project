@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
-import { BUILD_FAILURE_SENTENCE_RELEASED, CONFIGURATION_REASON_SENTENCE_RELEASED, DETAILED_ENGINE_SENTENCES_RELEASED, VENDOR_CREDIT_SENTENCES_RELEASED } from '../../../lib/unreadSentences';
+import { BUILD_FAILURE_SENTENCE_RELEASED, CONFIGURATION_REASON_SENTENCE_RELEASED, DETAILED_ENGINE_SENTENCES_RELEASED, PHOTO_MODEL_LATER_SENTENCES_RELEASED, VENDOR_CREDIT_SENTENCES_RELEASED } from '../../../lib/unreadSentences';
 import { PHOTO_MODEL_HINT_MAX, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, startHintOf } from '../../../vendor/photoModel.api';
 import { ConfirmBox } from './ConfirmBox';
 import { cannotPay, CreditNote, describedBy, startPriceOf } from './PhotoModelCredits';
@@ -55,6 +55,9 @@ function ModelOutcome({ run, photos }: { run: PhotoModelRun; photos: RunPhotos }
   );
 }
 
+/** OC-36: a detailed model takes 10 to 30 minutes, not "a few"; said once the owner's sentences are released. */
+const saysDetailedWait = (engine: PhotoModelEngine | undefined) => VENDOR_CREDIT_SENTENCES_RELEASED && engine === 'DETAILED';
+
 function RunStatus({ run, photos }: { run: PhotoModelRun; photos: RunPhotos }) {
   const { i18n } = useTranslation();
   const text = usePhotoModelText();
@@ -68,7 +71,7 @@ function RunStatus({ run, photos }: { run: PhotoModelRun; photos: RunPhotos }) {
           <p className="text-sm font-semibold text-ink-950">{(run.engine === 'DETAILED' && DETAILED_ENGINE_SENTENCES_RELEASED ? text('working.detailed') : null) ?? text('run.working')}</p>
           {/* The step in the vendor's words; a step this build does not know shows the line above alone. */}
           {run.step && <p data-run-step={run.step} className="text-sm text-ink-900">{text(`run.step.${run.step}`)}</p>}
-          <p className="text-xs text-ink-500">{text('run.workingNote')}</p>
+          <p className="text-xs text-ink-500">{(saysDetailedWait(run.engine) ? text('wait.running') : null) ?? text('run.workingNote')}</p>
         </div>
       );
     case 'WAITING_BUDGET': {
@@ -120,7 +123,7 @@ function EngineChoice({ engines, value, disabled, onChange }: { engines: readonl
   const cards = engines.flatMap((engine) => {
     const key = engine === 'DETAILED' ? 'detailed' : 'fast';
     const title = text(`engine.${key}`);
-    const hint = text(`engine.${key}Hint`);
+    const hint = (key === 'detailed' && PHOTO_MODEL_LATER_SENTENCES_RELEASED ? text('wait.detailedHint') : null) ?? text(`engine.${key}Hint`);
     return title && hint ? [{ engine, title, hint }] : [];
   });
   if (cards.length < 2) return null;
@@ -253,7 +256,7 @@ export function PhotoModelRunCard({
           f25b24c6); a new run is not offered then. */}
       {state.canStart && !run?.inReview && (
         <div className="space-y-2" data-testid="photo-model-start">
-          {!run && <p className="text-sm text-ink-700">{text('start.intro')}</p>}
+          {!run && <p className="text-sm text-ink-700">{(saysDetailedWait(engine ?? state.engines[0]) ? text('wait.intro') : null) ?? text('start.intro')}</p>}
           {needs.length > 0 && (
             <div className="text-sm text-ink-700">
               <p id="photo-model-needs">{text('start.blocked')}</p>

@@ -136,6 +136,19 @@ const text = (key: 'start' | 'correction' | 'answers', price: number, balance: n
   EN.credits[key].replace('{{price}}', String(price)).replace('{{balance}}', String(balance));
 const none = (value: unknown) => ({ run: null, engines: ['DETAILED', 'FAST'], roundsLeft: 6, canStart: true, credits: value });
 
+it('a detailed model says how long it usually takes, before the start and while it is made; a fast one keeps the released line', async () => {
+  await mount();
+  expect(host.textContent).toContain(EN.wait.intro);
+  expect(host.textContent).not.toContain(EN.start.intro);
+  for (const [engine, line, other] of [['DETAILED', EN.wait.running, EN.run.workingNote], ['FAST', EN.run.workingNote, EN.wait.running]] as const) {
+    answers[MODEL] = { ...view(engine, { status: 'WORKING', step: 'DRAFTING', versions: [], questions: [] }) };
+    await act(async () => { await client.invalidateQueries(); });
+    await flush();
+    expect(q('[data-testid="photo-model-working"]')?.textContent).toContain(line);
+    expect(q('[data-testid="photo-model-working"]')?.textContent).not.toContain(other);
+  }
+});
+
 describe('the start', () => {
   it('0 credits: the price, the balance and what to do; the start is off and tied to the line', async () => {
     answers[MODEL] = none(credits(0));

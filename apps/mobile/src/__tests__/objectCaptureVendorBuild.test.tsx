@@ -63,7 +63,7 @@ let mockPhotoReleased = false;
 // Every constant the import tree reads, the vendor one through a getter (a spread would read it once, at mock time).
 jest.mock('../objectCapture/unreadSentences', () => ({
   CAPTURE_HOLD_SENTENCES_RELEASED: true, CAPTURE_REFINE_SENTENCES_RELEASED: true,
-  PRODUCT_DEPTH_CAPTURE_SENTENCES_RELEASED: false, SKELETON_RESULT_SENTENCES_RELEASED: false, DETAILED_ENGINE_SENTENCES_RELEASED: true, VENDOR_CREDIT_SENTENCES_RELEASED: true,
+  PRODUCT_DEPTH_CAPTURE_SENTENCES_RELEASED: false, SKELETON_RESULT_SENTENCES_RELEASED: false, DETAILED_ENGINE_SENTENCES_RELEASED: true, VENDOR_CREDIT_SENTENCES_RELEASED: true, PHOTO_MODEL_LATER_SENTENCES_RELEASED: true,
   get PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED() { return mockPhotoReleased; },
 }));
 

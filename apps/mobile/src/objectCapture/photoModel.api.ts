@@ -119,10 +119,6 @@ export function startPriceOf(credits: PhotoModelCredits | null | undefined, engi
   const price = credits.start[startEngine(engines, preferred) ?? engines?.[0] ?? 'FAST'];
   return { price, balance: credits.balance, low: price > credits.balance };
 }
-/** OC-36: no engine offered can be paid. False when the credits are not known. */
-export const cannotStartAny = (state: Pick<PhotoModelState, 'credits' | 'engines'>): boolean =>
-  !!state.credits && state.engines.every((engine) => state.credits!.start[engine] > state.credits!.balance);
-
 /**
  * `GET …/photo-model` (and the start's 201) as it came over the wire. OC-17: `engines` keeps the known engines in the
  * server's order, once each; a server before OC-17 (no list, or none known) offers FAST only.
@@ -445,7 +441,9 @@ const defaultPollDeps: PollDeps = {
 
 /** A read failure the next read may not have (no answer, a 5xx that is not the gate, 408, 429). */
 const transient = (status: number) => status === 0 || status === 408 || status === 429 || status >= 500;
-export const isPollingStatus = (state: PhotoModelState): boolean => !!state.run && PHOTO_MODEL_POLL_STATUSES.includes(state.run.status);
+/** OC-36: the run is being made or has a model to look at; an accepted model after its review is not (the run stays ACCEPTED). */
+export const isOpenRun = (run: PhotoModelRun): boolean => run.inReview || (run.status !== 'ACCEPTED' && PHOTO_MODEL_LIVE_STATUSES.includes(run.status));
+export const isPollingStatus = (state: Pick<PhotoModelState, 'run'>): boolean => !!state.run && PHOTO_MODEL_POLL_STATUSES.includes(state.run.status);
 
 /**
  * Reads the run at once and then every 2.5 s while it is WORKING or WAITING_BUDGET, giving each good read to `onState`,

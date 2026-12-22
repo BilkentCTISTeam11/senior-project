@@ -3,7 +3,7 @@ import type { CapturePhotoSlot } from '@keyif/scene-schema';
 import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { AppState, Text, View } from 'react-native';
 import { client } from '../api/client';
 import { queryClient } from '../api/queryClient';
 import i18n from '../i18n';
@@ -29,19 +29,19 @@ import { MIN_SHARPNESS } from './guidance';
 import { GuidedProductStep, scannableProducts } from './GuidedProductStep';
 import { isScanId, listedSizeCm, type ScanProduct } from './model';
 import {
-  cannotStartAny, failedReasonAction, failedRunAction, getPhotoModelRun, getPhotoSet, offersEngineChoice, pendingRowAction, PHOTO_MODEL_LIVE_STATUSES, pollPhotoModel, startEngine, startPriceOf,
+  failedReasonAction, failedRunAction, getPhotoModelRun, getPhotoSet, isOpenRun, isPollingStatus, offersEngineChoice, pendingRowAction, PHOTO_MODEL_LIVE_STATUSES, pollPhotoModel, startEngine, startPriceOf,
   appendPhotoSet, startHintOf, startPhotoModel, uploadPhotoSet, type FailedAction, type PhotoModelCredits, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type StartPrice, type StartResult,
 } from './photoModel.api';
 import {
   DETAILED_ENGINE_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED, PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED,
-  VENDOR_CREDIT_SENTENCES_RELEASED,
+  PHOTO_MODEL_LATER_SENTENCES_RELEASED, VENDOR_CREDIT_SENTENCES_RELEASED,
 } from './unreadSentences';
 import {
   cameraStillsShown, LIBRARY_PHOTO_MAX, libraryEntryShown, libraryEntryWording, librarySetMode, libraryPhotosAvailable, newLibraryId, photoEntryShown,
   pickLibraryPhotos, takeCameraPhoto, type LibrarySetMode,
 } from './libraryPhotos';
 import { PhotoCredits } from './PhotoCredits';
-import { PhotoModelResult, photoModelPanelPath, photoModelReasonLine } from './PhotoModelResult';
+import { PhotoModelResult, photoModelPanelPath, photoModelReasonLine, photoModelRunLines, photoModelWaitLine } from './PhotoModelResult';
 import { PhotoReviewSection } from './PhotoReviewSection';
 import {
   appendUploadRules, choosePhotoSlot, initialPhotoChoices, isLibraryIndex, LIBRARY_INDEX_BASE, PHOTO_UPLOAD_MAX, photoUploadState, selectedPhotos, SET_UPLOAD_RULES,
@@ -93,6 +93,9 @@ import type { GuidedControllerDeps } from './guidedController';
  * sets the real one during the capture (`setProductCaptureTemplate`). A capture finished before that is not measured.
  */
 export const PROVISIONAL_TEMPLATE_ID: ProductCaptureTemplateId = 'armchair';
+/** OC-36: how often the open runs listed on the form are read again while one is being made. */
+const OPEN_RUN_READ_MS = 15_000;
+type OpenRun = { name: string; captureId: string | null; run: PhotoModelRun };
 /** The form's one material hint (any part): its key in the manifest's `materialHints`. */
 export const GENERAL_HINT_KEY = 'product';
 
@@ -561,6 +564,12 @@ function GuidedCaptureFlow() {
     || libraryInFlight.current;
   /** OC-16b §4.2: started captures whose run FAILED and is theirs, with the run (for its lines); replaced by each read. */
   const [failed, setFailed] = useState<Record<string, { action: FailedAction; run: PhotoModelRun }>>({});
+  /**
+   * OC-36: the open runs the server knows (being made, or a model to look at), by product: a run goes on without the app, so
+   * a vendor who left the screen or closed the app finds it here. Its poll shows the product of `modelFor`, not this list.
+   */
+  const [openRuns, setOpenRuns] = useState<Record<string, OpenRun>>({});
+  const openRunsRef = useRef(openRuns);
   /** Bumped when a photo action begins (a retry, a start, an upload, a pending row): reads begun before it are dropped. */
   const failedGen = useRef(0);
   /** The latest `readFailedRuns` call: an older one answering later is dropped. */
@@ -628,9 +637,10 @@ function GuidedCaptureFlow() {
   /**
    * OC-16b §4.2: the run of each product with a started capture (the newest upload per product, at most 5 products), read in
    * parallel; a FAILED run that is the capture's gives it the failed row. A failed read gives no row. Applied only when no
-   * photo action began meanwhile (`failedGen`).
+   * photo action began meanwhile (`failedGen`). OC-36: the same reads give the open runs (`openRuns`), with the product on
+   * the form (its run may have been started on the web or before a reinstall); there a failed read keeps what was known.
    */
-  const readFailedRuns = useCallback(async (rows: readonly { captureId: string; binding: CaptureProductBinding | null }[]) => {
+  const readFailedRuns = useCallback(async (rows: readonly { captureId: string; binding: CaptureProductBinding | null }[], onForm: { id: string; name: string } | null) => {
     const gen = failedGen.current;
     // Two reads of the same generation may answer out of order: only the latest one is applied.
     const seq = ++failedSeq.current;
@@ -643,18 +653,40 @@ function GuidedCaptureFlow() {
       if (!have || at(binding.setUploadedAt) > at(have.binding.setUploadedAt)) newest.set(binding.productId, { captureId: row.captureId, binding });
     }
     const picked = [...newest.values()].sort((a, b) => at(b.binding.setUploadedAt) - at(a.binding.setUploadedAt)).slice(0, 5);
-    const reads = await Promise.all(picked.map((item) => getPhotoModelRun(item.binding.productId).catch(() => null)));
+    const extra = onForm && !picked.some((item) => item.binding.productId === onForm.id) ? onForm : null;
+    const [reads, extraRead] = await Promise.all([
+      Promise.all(picked.map((item) => getPhotoModelRun(item.binding.productId).catch(() => null))),
+      extra ? getPhotoModelRun(extra.id).catch(() => null) : null,
+    ]);
     if (!mounted.current || failedGen.current !== gen || failedSeq.current !== seq) return;
     const next: Record<string, { action: FailedAction; run: PhotoModelRun }> = {};
+    const open: Record<string, OpenRun> = {};
+    const noteOpen = (productId: string, name: string, captureId: string | null, read: Awaited<ReturnType<typeof getPhotoModelRun>> | null) => {
+      const before = openRunsRef.current[productId];
+      if (read?.kind !== 'ok') { if (before) open[productId] = before; return; }
+      const { run } = read.value;
+      // A run seen here that ended without its own failed row still says how it ended.
+      if (run && (isOpenRun(run) || (before?.run.id === run.id && !(captureId && next[captureId])))) open[productId] = { name, captureId, run };
+    };
     picked.forEach((item, index) => {
       const read = reads[index];
       if (read?.kind === 'ok') noteEngines(item.binding.productId, read.value);
-      if (read?.kind !== 'ok' || !read.value.run) return;
-      const action = failedRunAction(item.binding, read.value);
-      if (action) next[item.captureId] = { action, run: read.value.run };
+      if (read?.kind === 'ok' && read.value.run) {
+        const action = failedRunAction(item.binding, read.value);
+        if (action) next[item.captureId] = { action, run: read.value.run };
+      }
+      noteOpen(item.binding.productId, item.binding.productName || (productNames.current.get(item.binding.productId) ?? ''), item.captureId, read ?? null);
     });
+    if (extra) {
+      if (extraRead?.kind === 'ok') noteEngines(extra.id, extraRead.value);
+      noteOpen(extra.id, extra.name, null, extraRead);
+    }
     setFailed(next);
+    openRunsRef.current = open;
+    setOpenRuns(open);
   }, [noteEngines]);
+  const formProductId = product?.id ?? null;
+  const formProductName = product?.name ?? '';
   const finishedRef = useRef(finished);
   useEffect(() => { finishedRef.current = finished; }, [finished]);
   const startedKey = [...finished.map((row) => ({ captureId: row.entry.captureId, binding: row.binding })), ...libraryRows].flatMap((row) => (isStartedCaptureProduct(row.binding)
@@ -663,11 +695,28 @@ function GuidedCaptureFlow() {
   // the photos' consent holds.
   useFocusEffect(useCallback(() => {
     if (!ownerKey || consent.state !== 'granted') return undefined;
-    void readFailedRuns([...finishedRef.current.map((row) => ({ captureId: row.entry.captureId, binding: row.binding })), ...libraryRowsRef.current]);
+    void readFailedRuns([...finishedRef.current.map((row) => ({ captureId: row.entry.captureId, binding: row.binding })), ...libraryRowsRef.current],
+      formProductId ? { id: formProductId, name: formProductName } : null);
     return undefined;
     // `startedKey` and `failedReads` are the re-read triggers named above, not values the callback reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ownerKey, consent.state, startedKey, failedReads, readFailedRuns]));
+  }, [ownerKey, consent.state, startedKey, failedReads, formProductId, formProductName, readFailedRuns]));
+  // OC-36: while a listed run is being made it is read again now and then, only on the focused screen.
+  const openRunWorks = Object.entries(openRuns).some(([productId, item]) => productId !== modelFor?.productId && isPollingStatus({ run: item.run }));
+  useFocusEffect(useCallback(() => {
+    if (!openRunWorks) return undefined;
+    const timer = setInterval(() => setFailedReads((n) => n + 1), OPEN_RUN_READ_MS);
+    return () => clearInterval(timer);
+  }, [openRunWorks]));
+  // OC-36: back from the background (timers slept, the poll's time may be over): everything shown is read again.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next !== 'active') return;
+      setFailedReads((n) => n + 1);
+      setModelFor((current) => (current ? { ...current, poll: current.poll + 1 } : current));
+    });
+    return () => sub.remove();
+  }, []);
 
   // OC-28 §11: without the camera capture the library-only gate needs the vendor's status; a cold deep link waits for it.
   if (!enabled && !vendor.data && vendor.isLoading) return <Screen><Spinner /></Screen>;
@@ -884,8 +933,6 @@ function GuidedCaptureFlow() {
     if (read.kind === 'failed') { line('objectCapture.photoModel.run.reason.SERVICE_UNAVAILABLE'); return 'stop'; }
     noteEngines(productId, read.value);
     if (read.value.run?.inReview) { line('objectCapture.photoModel.run.inReview'); return 'stop'; }
-    // OC-36: said before the shoot, not after it, when no model of this product could be started.
-    if (VENDOR_CREDIT_SENTENCES_RELEASED && cannotStartAny(read.value)) { line('objectCapture.photoModel.credits.low'); return 'stop'; }
     return read.value.run?.canCancel ? 'warn' : 'go';
   };
 
@@ -1055,7 +1102,7 @@ function GuidedCaptureFlow() {
         }
         case 'generic': case 'failed': {
           const own = `objectCapture.photoModel.startError.${answer.code}`;
-          if (i18n.exists(own)) line(own); else line('objectCapture.photoModel.startFailed', { code: answer.code });
+          if (PHOTO_MODEL_LATER_SENTENCES_RELEASED && i18n.exists(own)) line(own); else line('objectCapture.photoModel.startFailed', { code: answer.code });
           // OC-17 B3: the engine is no longer offered (switched off meanwhile): the offers are read again, so the chips
           // show what the server offers now and "Yükle" does not ask for it again.
           if (answer.code === 'PHOTO_MODEL_ENGINE_UNAVAILABLE') {
@@ -1097,7 +1144,6 @@ function GuidedCaptureFlow() {
     if (stills.length > 0 && !source) return;
     // OC-17 B3: the engine as the chips showed it at the tap (none when they were not shown: the start has no body).
     const engine = engineChipsFor(bound.productId)?.chosen;
-    if (priceFor(bound.productId, engine)?.low) { line('objectCapture.photoModel.credits.low'); return; }
     uploadInFlight.current = true; setUploading(true); setConsentProblem(false); setRetryStart(null); setPrepareRetry(null);
     failedGen.current += 1;
     const append = appendActive(current) && current.library?.set.kind === 'existing' ? current.library.set.stored : null;
@@ -1153,6 +1199,8 @@ function GuidedCaptureFlow() {
       if (!mounted.current) return;
       switch (sent.kind) {
         case 'uploaded': {
+          // OC-36: too few credits stop only the start: the photos are kept, and the capture's row ("Aç") starts it later.
+          if (priceFor(bound.productId, engine)?.low) { setReview(null); line('objectCapture.photoModel.credits.low'); return; }
           line('objectCapture.photoModel.slots.uploaded');
           await startModel(bound.productId, captureId, engine);
           return;
@@ -1520,6 +1568,7 @@ function GuidedCaptureFlow() {
   // title and hint once they are released (held; the test build shows them).
   const libraryWording = libraryEntryWording(libraryOnlyScreen);
   const photoConsent = consent.state === 'granted';
+  const shownOpenRuns = Object.entries(openRuns).filter(([productId]) => productId !== modelFor?.productId);
   // OC-16b §4.3: a started capture whose run FAILED (pending wins over a stale failed entry); the result section's own
   // capture is not listed (its retry is there).
   const failureOf = (row: FinishedRow) => (isStartedCaptureProduct(row.binding) ? failed[row.entry.captureId] ?? null : null);
@@ -1590,6 +1639,15 @@ function GuidedCaptureFlow() {
               onPress={() => { void (replaceWarn === 'capture' ? start(true) : startLibrary(true, replaceWarn)); }}>{t('objectCapture.flow.continue')}</Button>
             <Button testID="guided-replace-keep" size="sm" variant="secondary" onPress={() => setReplaceWarn(false)}>{t('common.cancel')}</Button>
           </View>
+        </Card>}
+        {/* OC-36: runs that go on (or ended READY) without this screen; "Aç" shows the run as after a start. */}
+        {shownOpenRuns.length > 0 && <Card testID="guided-open-runs" style={{ gap: spacing[3] }}>
+          {shownOpenRuns.map(([productId, item]) => <View key={productId} testID={`guided-open-run-${productId}`} style={{ gap: spacing[2] }}>
+            {!!item.name && <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: typography.weights.semibold }}>{item.name}</Text>}
+            {[...photoModelRunLines(item.run, t), photoModelWaitLine(item.run, t)].map((text) => text && <Text key={text} maxFontSizeMultiplier={MAX_FONT_SCALE}>{text}</Text>)}
+            {isOpenRun(item.run) && <Button testID={`guided-open-run-show-${productId}`} size="sm" disabled={busy || pendingBusy || uploading || starting || startingModel}
+              onPress={() => { if (!photoBusy()) { closePhotoFlow(); showRun(productId, item.captureId, item.run); } }}>{t('objectCapture.pendingOpen')}</Button>}
+          </View>)}
         </Card>}
         {/* OC-15 P2 §2.4: finished, bound captures whose model did not start (the server is asked first); pre-P2 ones: "Sil".
             OC-16b §4.3: a started capture whose run FAILED: the product, the status, the reason and "Tekrar dene". */}

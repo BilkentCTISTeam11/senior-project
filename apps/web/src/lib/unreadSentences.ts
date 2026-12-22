@@ -88,9 +88,16 @@ export const CONFIGURATION_REASON_SENTENCE_RELEASED = true;
  * `vendorPhotoModel.credits` (the line beside the start, a correction and the answers, and "not enough credits") and
  * `vendorPlan.scan.granted`. NOT yet read by the owner: they need his approval before this ships. Set to true with that
  * approval, before the release: a vendor must see the price before being charged (OC-36 runbook). While this is false no
- * price or balance is shown and no button is disabled for want of credits (the server still refuses the send).
+ * price or balance is shown and no button is disabled for want of credits (the server still refuses the send). It also holds
+ * `vendorPhotoModel.wait.intro` and `.running` (how long a detailed model usually takes; "a few minutes" until then).
  */
 export const VENDOR_CREDIT_SENTENCES_RELEASED: boolean = false;
+
+/**
+ * OC-36: the detailed engine's hint with its time (`vendorPhotoModel.wait.detailedHint`). NOT yet read by the owner; while this
+ * is false the released hint ("Biraz daha uzun sürer; ...") is shown.
+ */
+export const PHOTO_MODEL_LATER_SENTENCES_RELEASED: boolean = false;
 
 /** The re-check's own refusal codes, whose sentences waited for the owner's reading (released 2026-11-16, plan rule 31). */
 export const RECHECK_REFUSAL_CODES: readonly string[] = ['ASSET_RECHECK_BUSY', 'ASSET_RECHECK_FILE_GONE', 'ASSET_RECHECK_NOT_ALLOWED', 'QUEUE_UNAVAILABLE'];

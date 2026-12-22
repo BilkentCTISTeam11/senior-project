@@ -11235,6 +11235,11 @@
       "placeholder": "Örnek: Tabla kenarları daha yuvarlak olmalı.",
       "send": "Düzeltmeyi gönder"
     },
+    "wait": {
+      "intro": "Fotoğraflar, izin ve ölçüler tamamlandığında modelinizi oluşturabilirsiniz. Hazırlık genellikle 10–30 dakika sürer. Bu sırada sayfadan çıkabilirsiniz.",
+      "running": "Hazırlık genellikle 10–30 dakika sürer. Bu sırada sayfadan çıkabilirsiniz.",
+      "detailedHint": "10–30 dakika sürer; oyma, kavis ve profilleri de çizer."
+    },
     "working": {
       "detailed": "Detaylı model hazırlanıyor. Bitince burada görünecek."
     },

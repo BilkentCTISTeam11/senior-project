@@ -11243,6 +11243,11 @@
       "placeholder": "Example: The top's edges should be rounder.",
       "send": "Send the change"
     },
+    "wait": {
+      "intro": "Once the photos, the consent and the size are there you can build your model. It usually takes 10–30 minutes. You can leave the page meanwhile.",
+      "running": "It usually takes 10–30 minutes. You can leave the page meanwhile.",
+      "detailedHint": "Takes 10–30 minutes; also draws carvings, curves and profiles."
+    },
     "working": {
       "detailed": "The detailed model is being made. It will appear here when ready."
     },

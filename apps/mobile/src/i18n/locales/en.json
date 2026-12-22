@@ -3110,6 +3110,10 @@
         "detailed": "Detailed",
         "detailedHint": "Takes a little longer; also draws carvings, curves and profiles."
       },
+      "wait": {
+        "running": "It usually takes 10–30 minutes. You can leave the screen meanwhile.",
+        "detailedHint": "Takes 10–30 minutes; also draws carvings, curves and profiles."
+      },
       "working": {
         "detailed": "The detailed model is being made. It will appear here when ready."
       },

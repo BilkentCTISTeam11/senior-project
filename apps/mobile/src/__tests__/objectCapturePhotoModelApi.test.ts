@@ -1,7 +1,7 @@
 import { client } from '../api/client';
 import {
   appendPhotoSet, getPhotoModelRun, getPhotoSet, failedRunAction, newestRenderUrl, offersEngineChoice, pendingRowAction, runIsOurs, photoModelRenderUrl, photoModelPollLimitMs,
-  cannotStartAny, photoModelStateOf, pollPhotoModel, startPriceOf, PHOTO_MODEL_DETAILED_POLL_LIMIT_MS, PHOTO_MODEL_POLL_LIMIT_MS, PHOTO_MODEL_POLL_MS, PHOTO_SET_UPLOAD_TIMEOUT_MS, startEngine,
+  photoModelStateOf, pollPhotoModel, startPriceOf, PHOTO_MODEL_DETAILED_POLL_LIMIT_MS, PHOTO_MODEL_POLL_LIMIT_MS, PHOTO_MODEL_POLL_MS, PHOTO_SET_UPLOAD_TIMEOUT_MS, startEngine,
   PHOTO_MODEL_HINT_MAX, startHintOf, startPhotoModel, uploadPhotoSet, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type PhotoSet, type ReadResult, type UploadDeps, type UploadPhoto,
 } from '../objectCapture/photoModel.api';
 
@@ -326,9 +326,6 @@ describe('reads', () => {
     // An engine that is not offered is not sent: the default's price.
     expect(startPriceOf(credits(19), ['FAST'], 'DETAILED')).toEqual({ price: 10, balance: 19, low: false });
     expect(startPriceOf(undefined, ['FAST'])).toBeNull();
-    expect(cannotStartAny({ engines: ['DETAILED', 'FAST'], credits: credits(9) })).toBe(true);
-    expect(cannotStartAny({ engines: ['DETAILED', 'FAST'], credits: credits(10) })).toBe(false);
-    expect(cannotStartAny({ engines: ['FAST'] })).toBe(false);
   });
 
   it('OC-17 B3: offersEngineChoice and startEngine (a start asks for an engine only when there is a choice that lists it)', () => {

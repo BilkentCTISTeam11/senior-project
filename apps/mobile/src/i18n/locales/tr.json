@@ -3105,6 +3105,10 @@
         "detailed": "Detaylı",
         "detailedHint": "Biraz daha uzun sürer; oyma, kavis ve profilleri de çizer."
       },
+      "wait": {
+        "running": "Hazırlık genellikle 10–30 dakika sürer. Bu sırada ekrandan çıkabilirsin.",
+        "detailedHint": "10–30 dakika sürer; oyma, kavis ve profilleri de çizer."
+      },
       "working": {
         "detailed": "Detaylı model hazırlanıyor. Bitince burada görünecek."
       },
