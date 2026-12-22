@@ -79,7 +79,7 @@ const TRIES = 80;
 const CALM_SHARE: Readonly<Record<PatternKind, number>> = { pile: 0.2, woven: 0.4, leather: 0.4 };
 /** How much of the pattern is colour, and the slope (rms) of the relief it makes. */
 const COLOUR_SHARE: Readonly<Record<PatternKind, number>> = { pile: 1, woven: 1.1, leather: 0.2 };
-const slopeOf = (kind: PatternKind, strength: number): number => (kind === 'pile' ? 0.12 : kind === 'leather' ? 0.1 : Math.min(0.25, Math.max(0.1, 2 * strength)));
+const slopeOf = (kind: PatternKind, strength: number): number => (kind === 'pile' ? 0.12 : kind === 'leather' ? 0.08 : Math.min(0.25, Math.max(0.1, 2 * strength)));
 const RELIEF_LOW_MM = 6;
 
 interface Plane { data: Float32Array; width: number; height: number }
@@ -397,10 +397,10 @@ export async function patternTile(photo: Uint8Array, at: Pick<PhotoPattern, 'x0'
 
 /** Millimetres a pixel of the even grain below. */
 export const EVEN_GRAIN_MM = 0.7;
-/** OC-35: the grain of a leather too even for its photos to show: fine pebbles of 1 to 3 mm, drawn and not measured. */
+/** OC-35: the grain of a leather too even for its photos to show: fine pebbles of 1 to 2 mm, drawn and not measured. */
 export function evenGrain(seed = 7): { tile: Plane; strength: number } {
   const pick = random(seed), n = PATTERN_EDGE, noise: Plane = { data: Float32Array.from({ length: n * n }, () => pick(65536) / 32768 - 1), width: n, height: n };
-  const d = map2(blur(noise, 0.9, true), blur(noise, 2.2, true), (a, b) => a - b), k = PATTERN_MIN / rms(d);
+  const d = map2(blur(noise, 0.6, true), blur(noise, 1.4, true), (a, b) => a - b), k = PATTERN_MIN / rms(d);
   return { tile: { ...d, data: d.data.map((v) => v * k) }, strength: PATTERN_MIN };
 }
 
