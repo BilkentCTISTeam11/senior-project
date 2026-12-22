@@ -97,8 +97,8 @@ func productCaptureLabel(_ instances: ProductCaptureInstances, at point: (u: Dou
   return productCaptureLabel(at: (x, y), labels: instances.labels, width: instances.width, height: instances.height, radius: radius)
 }
 
-/// The Laplacian sharpness of a camera image's luma plane (bi-planar YCbCr, as ARKit gives); nil for another format.
-func productCaptureSharpness(_ buffer: CVPixelBuffer) -> Double? {
+/// The small grey copy of a camera image's luma plane (bi-planar YCbCr, as ARKit gives); nil for another format.
+func productCaptureGreyCopy(_ buffer: CVPixelBuffer) -> (grey: [UInt8], width: Int, height: Int)? {
   let format = CVPixelBufferGetPixelFormatType(buffer)
   guard format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange || format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
     CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
@@ -107,8 +107,12 @@ func productCaptureSharpness(_ buffer: CVPixelBuffer) -> Double? {
   let row = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
   guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0)?.assumingMemoryBound(to: UInt8.self), height > 0 else { return nil }
   let plane = UnsafeBufferPointer(start: base, count: row * (height - 1) + width)
-  guard let grey = productCaptureGrey(plane, width: width, height: height, bytesPerRow: row, maxEdge: ProductCaptureCadence.sharpnessEdge)
-  else { return nil }
+  return productCaptureGrey(plane, width: width, height: height, bytesPerRow: row, maxEdge: ProductCaptureCadence.sharpnessEdge)
+}
+
+/// The Laplacian sharpness of a camera image (its small grey copy); nil for another format.
+func productCaptureSharpness(_ buffer: CVPixelBuffer) -> Double? {
+  guard let grey = productCaptureGreyCopy(buffer) else { return nil }
   return laplacianVariance(grey.grey, width: grey.width, height: grey.height)
 }
 
@@ -248,6 +252,8 @@ private struct ProductCaptureVisionResult {
   var lines: ProductCaptureBandHeights?
   /// OC-12 P2.3: this pass's wall verdict behind the locked box (nil: no locked box, or its back not in view enough).
   var wallBehind: Bool?
+  /// OC-40: how the product looks in this frame (`productCaptureLook`); JS compares two to tell that it was turned.
+  var look: [Double]?
 }
 
 /// What a requested still is: its target, role and part, and whether the auto-shutter asked for it.
@@ -506,6 +512,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   /// OC-37 §9: holds the instruction, the choices, the retry button and the dial.
   private let topScroll = UIScrollView()
   private var choices: [(id: String, label: String)] = []
+  /// OC-40: JS's last line (the host's own lines stand over it for a while).
+  private var jsLine = ""
   private var appliedButtonLayout: ProductCaptureButtonLayout?
   private var contentSizeObserver: NSObjectProtocol?
   private var deactivateObserver: NSObjectProtocol?
@@ -560,6 +568,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   private var placement: (coverage: Double, margin: Double)?
   private var placementAt: TimeInterval?
   private var sharpness: Double?
+  private var look: [Double]?
   private var visionBusy = false
   /// OC-12 §20.1: the measure lines while they are up: the frame they stand in, the box size they started from (the 3x
   /// limit), their lengths now, whether the vendor dragged one (then they no longer follow the live box) and the handle
@@ -683,6 +692,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     pauseButton.addTarget(self, action: #selector(pauseTapped), for: .touchUpInside)
     retryButton.addTarget(self, action: #selector(retryTapped), for: .touchUpInside)
     retryButton.isHidden = true
+    // OC-40: "Çekilmedi" is there only while JS asks for something that can be skipped (it no longer does).
+    notShotButton.isHidden = true
     measureConfirmButton.addTarget(self, action: #selector(measureConfirmTapped), for: .touchUpInside)
     measureAgainButton.addTarget(self, action: #selector(measureAgainTapped), for: .touchUpInside)
     for button in [measureAgainButton, measureConfirmButton] { measureRow.addArrangedSubview(button) }
@@ -724,6 +735,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     let guide = view.safeAreaLayoutGuide
     let hugTop = topScroll.heightAnchor.constraint(equalTo: top.heightAnchor)
     hugTop.priority = UILayoutPriority(749) // under the labels' own height (750): the limit scrolls them, it never squeezes them
+    // Just under required: a hidden label's own zero height in the stack wins without a conflict.
+    let guidanceHeight = guidance.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+    guidanceHeight.priority = UILayoutPriority(999)
     let margin = CGFloat(ProductCaptureControlLimits.sideMargin)
     NSLayoutConstraint.activate([
       sceneView.topAnchor.constraint(equalTo: view.topAnchor),
@@ -746,7 +760,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       top.topAnchor.constraint(equalTo: topScroll.contentLayoutGuide.topAnchor),
       top.bottomAnchor.constraint(equalTo: topScroll.contentLayoutGuide.bottomAnchor),
       top.widthAnchor.constraint(equalTo: topScroll.frameLayoutGuide.widthAnchor),
-      guidance.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+      guidanceHeight,
       buttons.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: margin),
       buttons.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -margin),
       buttons.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -12),
@@ -874,7 +888,16 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     interrupted = false
     log("interruptionEnded", ["frameCount": frames.count])
     record("interruptionEnded")
-    if failedCode == nil { showLine(captureLabel(labels, "resumed")) }
+    if failedCode == nil {
+      showLine(captureLabel(labels, "resumed"))
+      // OC-40: JS sends a line only when it changes, so its last one (often none) comes back by itself.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+        MainActor.assumeIsolated {
+          guard let self, !self.ended, !self.interrupted, self.failedCode == nil else { return }
+          self.showLine(self.jsLine)
+        }
+      }
+    }
     updateControls()
   }
 
@@ -900,7 +923,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     // draft's `segments`). A resumed capture relocalises to its saved map; a new one has no map, so its stills before
     // and after the retry are NOT in one world frame (§19.2; the server only reads `segment`, it does not align them).
     if !frames.isEmpty { segment += 1 }
-    floorY = nil; floorClassified = false; seed = nil; box = nil; boxSource = nil; placement = nil; placementAt = nil; sharpness = nil
+    floorY = nil; floorClassified = false; seed = nil; box = nil; boxSource = nil; placement = nil; placementAt = nil; sharpness = nil; look = nil
     visionMisses = 0; lastPose = nil; lastSignalAt = 0; lastVisionAt = 0; lastDepthSize = nil
     // Device test 2: a new world frame: the locked box goes; the first box found in it is locked with the confirmed size.
     boxLock.clear()
@@ -923,11 +946,13 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     DispatchQueue.main.async { [weak self] in self?.topScroll.flashScrollIndicators() }
   }
 
+  /// OC-40: an empty line hides the label: the screen says something only when there is something to say.
   private func showLine(_ line: String) {
-    guard !line.isEmpty, line != guidance.text else { return }
+    guard line != (guidance.text ?? "") else { return }
     guidance.text = line
+    guidance.isHidden = line.isEmpty
     showTopStart()
-    UIAccessibility.post(notification: .announcement, argument: line)
+    if !line.isEmpty { UIAccessibility.post(notification: .announcement, argument: line) }
   }
 
   override func viewDidDisappear(_ animated: Bool) {
@@ -941,9 +966,15 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   func setGuidance(_ state: [String: Any]) {
     guard !ended else { return }
     // While ARKit is stopped or failed, the host's own line (and its code) stays.
-    if let line = state["line"] as? String, !interrupted, failedCode == nil { showLine(line) }
+    if let line = state["line"] as? String {
+      jsLine = line
+      if !interrupted, failedCode == nil { showLine(line) }
+    }
     if let text = state["progress"] as? String { progress.text = text }
-    if let enabled = state["notShotEnabled"] as? Bool { notShotButton.isEnabled = enabled && !ended }
+    if let enabled = state["notShotEnabled"] as? Bool {
+      notShotButton.isEnabled = enabled && !ended
+      notShotButton.isHidden = !enabled
+    }
     if let list = state["choices"] as? [[String: Any]] { setChoices(list) }
     // §21.3: the five sides' dial from JS's coverage (`{front: "seen" | "missing" | "off", ..., label}`).
     if let states = state["dial"] as? [String: Any] {
@@ -1720,6 +1751,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     // OC-12 P2.3: the wall behind the locked box, once the same verdict came 3 passes running (absent: unknown).
     if header.sizeConfirmed, usedBox != nil, let wall = wallVote.stable { signals["wallBehind"] = wall }
     signals["turnMode"] = turnMode.rawValue
+    // OC-40: absent while the last pass did not see the product.
+    if let look { signals["look"] = look }
     signals["turnGeneration"] = turnGeneration
     if header.sizeConfirmed, turnMode.tracks, referenceBox != nil {
       signals["turn"] = ["yaw": turn.yaw, "shiftX": turn.shift.x, "shiftZ": turn.shift.y, "lost": turn.lost, "reference": turn.hasReference,
@@ -1794,7 +1827,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       // OC-12 P2.5: the recorded frame's product mask (the stills' 512 px mask of the instance under the target).
       var recordedMask: (mask: [UInt8], width: Int, height: Int)?
       let result = autoreleasepool { () -> ProductCaptureVisionResult in
-        let sharpness = productCaptureSharpness(input.image)
+        let grey = productCaptureGreyCopy(input.image)
+        let sharpness = grey.flatMap { laplacianVariance($0.grey, width: $0.width, height: $0.height) }
         guard let target = input.target, let instances = productCaptureInstances(input.image),
           let point = productCaptureProject(target, transform: input.transform, intrinsics: input.intrinsics) else {
           return ProductCaptureVisionResult(box: nil, placement: nil, sharpness: sharpness)
@@ -1814,6 +1848,11 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
         var result = ProductCaptureVisionResult(box: nil, placement: placement, sharpness: sharpness)
         result.instanceCount = instances.count
         result.label = Int(label)
+        let look = grey.flatMap {
+          productCaptureLook(grey: $0.grey, width: $0.width, height: $0.height, labels: instances.labels, labelsWidth: instances.width,
+                             labelsHeight: instances.height, label: label)
+        }
+        result.look = look
         if let depth = input.depth, let floorY = input.floorY {
           let points = productCaptureInstancePoints(depth, instances: instances, label: label, intrinsics: input.depthIntrinsics,
                                                     transform: input.transform)
@@ -1851,7 +1890,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
           }
           return ProductCaptureVisionResult(box: measured?.box, placement: placement, sharpness: sharpness, instanceCount: result.instanceCount,
             label: result.label, pointsBefore: result.pointsBefore, pointsAfter: result.pointsAfter, radius: result.radius, centre: result.centre,
-            turn: turned, turnTooFewPoints: tooFew, lines: measured?.lines, wallBehind: wall)
+            turn: turned, turnTooFewPoints: tooFew, lines: measured?.lines, wallBehind: wall, look: look)
         }
         return result
       }
@@ -1894,6 +1933,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       if diagnostics != nil, turnLiveLog.takePoints(at: timestamp) { log("turnLive", productCaptureTurnLivePointsFields(count)) }
     }
     sharpness = result.sharpness
+    look = result.look
     placement = result.placement
     placementAt = result.placement == nil ? nil : timestamp
     // OC-12 P2.3: the wall verdict only counts against a locked box (a "Yeniden ölç" starts it again).

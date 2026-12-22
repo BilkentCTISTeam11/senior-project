@@ -507,6 +507,38 @@ func productCaptureGrey(_ plane: UnsafeBufferPointer<UInt8>, width: Int, height:
   return (out, w, h)
 }
 
+/// OC-40: how the product looks in a frame: the mean grey (0-255, whole numbers) of each cell of an 8×8 grid laid over the
+/// rectangle its mask fills, row by row. The rectangle moves with the product in the frame, so moving the phone a little
+/// changes little; another side of the product (or hands on it) changes much. Nil without the label or for a tiny one.
+func productCaptureLook(grey: [UInt8], width: Int, height: Int, labels: [UInt8], labelsWidth: Int, labelsHeight: Int, label: UInt8,
+                        cells: Int = 8) -> [Double]? {
+  guard width > 0, height > 0, grey.count >= width * height, labelsWidth > 0, labelsHeight > 0, labels.count >= labelsWidth * labelsHeight,
+    cells > 0 else { return nil }
+  var minX = labelsWidth, minY = labelsHeight, maxX = -1, maxY = -1
+  for y in 0..<labelsHeight {
+    for x in 0..<labelsWidth where labels[y * labelsWidth + x] == label {
+      minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+    }
+  }
+  guard maxX >= minX, maxY >= minY else { return nil }
+  // The rectangle in the grey copy (both cover the whole image).
+  let left = minX * width / labelsWidth, right = min(width, (maxX + 1) * width / labelsWidth)
+  let top = minY * height / labelsHeight, bottom = min(height, (maxY + 1) * height / labelsHeight)
+  guard right - left >= cells, bottom - top >= cells else { return nil }
+  var out: [Double] = []
+  out.reserveCapacity(cells * cells)
+  for row in 0..<cells {
+    let y0 = top + (bottom - top) * row / cells, y1 = top + (bottom - top) * (row + 1) / cells
+    for column in 0..<cells {
+      let x0 = left + (right - left) * column / cells, x1 = left + (right - left) * (column + 1) / cells
+      var sum = 0
+      for y in y0..<y1 { for x in x0..<x1 { sum += Int(grey[y * width + x]) } }
+      out.append((Double(sum) / Double((y1 - y0) * (x1 - x0))).rounded())
+    }
+  }
+  return out
+}
+
 // MARK: - OC-12 P2.3: a wall behind the locked box, from depth
 
 enum ProductCaptureWallLimits {
