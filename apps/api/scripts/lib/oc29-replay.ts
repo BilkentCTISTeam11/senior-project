@@ -149,6 +149,11 @@ const isAgent = (call: RecordedCall): boolean => call.feature === 'capture-build
 /** A build tool result the worker wrote (a model, or the script's or forma's refusal), not a gate's or the turn rule's answer. */
 const WORKER_RESULT = /^(forma OK|python failed|forma [a-z]+ (check )?failed|the build failed)/;
 const promptOf = (call: RecordedCall): number => call.input + call.read + call.write;
+/** Whether two model ids are one family (`claude-opus-5-5`, `claude-opus-5-6`): a batch recorded on 5.5 is read against today's 5.6 rows (OC-31). */
+export const sameModelFamily = (a: string, b: string): boolean => {
+  const family = (model: string): string => /^claude-([a-z]+)-/.exec(model)?.[1] ?? model;
+  return family(a) === family(b);
+};
 const microOf = (call: RecordedCall): bigint => aiCostMicroUsd(call.model, { inputTokens: call.input, outputTokens: call.output, cacheReadTokens: call.read, cacheWriteTokens: call.write });
 export const usd = (micro: bigint): number => Math.round(Number(micro) / 1000) / 1000;
 
@@ -341,7 +346,7 @@ export function reprice(run: RecordedRun, decided: Decisions = decisions(run), o
   const tierModel = AGENT_TIERS[run.tier].model;
   if (before && (!now || now.atCall !== before.atCall)) {
     for (const call of calls) {
-      if (call.agentK === null || call.agentK < before.atCall || call.model === tierModel) continue;
+      if (call.agentK === null || call.agentK < before.atCall || sameModelFamily(call.model, tierModel)) continue;
       const cold = call.read === 0;
       call.model = tierModel;
       if (cold) {

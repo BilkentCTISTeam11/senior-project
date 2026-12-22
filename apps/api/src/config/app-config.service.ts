@@ -6,6 +6,7 @@ import { judgeBandLimitsOf, type JudgeBandLimits } from '../capture-ai/judge-ban
 import type { RefineSettings } from '../capture-ai/refine-plan';
 import type { ReviewGateSettings } from '../capture-ai/review-gate';
 import { type Env, photoModelVendorIdsOf, submitTestUserIdsOf } from './env.schema';
+import { detailedPromptVersionOf, type DetailedPromptVersionSetting, finishVersionOf, type FinishVersionSetting } from './photo-model-versions';
 import { type AdminArea, DEFAULT_APP_ADMIN_AREAS, parseAdminAreas } from '../admin/admin-areas';
 import { evidenceProbeUrlBases } from './evidence-storage';
 import { privateBucketCredentials, type PrivateS3Options } from './private-storage.config';
@@ -24,9 +25,6 @@ export type MailAudience = 'web' | 'partner' | 'admin';
 
 /** One worker per spare CPU, at most 2: the solver is the only heavy work, and the API process itself needs a core. */
 export const defaultSolverWorkers = (cpus: number = availableParallelism()): number => Math.max(1, Math.min(2, cpus - 1));
-
-/** OC-27: the DETAILED prompt version a deployment names (`sc-4a`, `sc-4b`, `sc-4c`); anything else is `sc-3` (the schema refuses other values). */
-const detailedPromptVersionOf = (value: unknown): 'sc-3' | 'sc-4a' | 'sc-4b' | 'sc-4c' => (value === 'sc-4a' || value === 'sc-4b' || value === 'sc-4c' ? value : 'sc-3');
 
 /** Typed façade over ConfigService; the only place raw env names appear. */
 @Injectable()
@@ -107,18 +105,27 @@ export class AppConfigService {
     /** OC-27: test stacks only (`PHOTO_MODEL_TEST_STACK_REASONS`): the vendor's run view names a configuration failure. Absent: off. */
     testStackReasons?: boolean;
     /** OC-27 step 1 (`PHOTO_MODEL_FINISH_VERSION`): the finish version a DETAILED first round is recorded with. Absent: `f1`. */
-    finishVersion?: 'f1' | 'f2';
+    finishVersion?: FinishVersionSetting;
     /** OC-27 D1 (`PHOTO_MODEL_COMPLEX_LONG_CALLS`): a COMPLEX round's calls may write 20 000 tokens in 300 s. Absent: off. */
     complexLongCalls?: boolean;
     /** OC-29 D and E (`PHOTO_MODEL_COST_MODE`): the cost rules a DETAILED `sc-4c` round is recorded with. Absent: `standard`. */
     costMode?: 'standard' | 'lean';
-    /** OC-27 §4.2a (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`): the prompt version a new DETAILED run is enrolled with. Absent: `sc-3`. */
-    detailedPromptVersion?: 'sc-3' | 'sc-4a' | 'sc-4b' | 'sc-4c';
+    /** OC-30 step 0 (`PHOTO_MODEL_MARKS_GATE`): an `sc-4f` round refuses its first build once without a front camera. Absent: off. */
+    marksGate?: boolean;
+    /** OC-30 step 2 (`MATERIAL_LIBRARY_VERSION`): the library release of new rounds with material selection (`sc-4h`, `sc-5e`). */
+    libraryVersion?: string;
+    /** OC-30 step 0 (`PHOTO_MODEL_DETAILED_ROUNDS_PER_VENDOR`): a vendor's DETAILED rounds in their agent steps at once; 0 or absent: no limit. */
+    detailedRoundsPerVendor?: number;
+    /** OC-27 §4.2a (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`): the prompt version a new DETAILED run is enrolled with. Absent: `sc-4f`. */
+    detailedPromptVersion?: DetailedPromptVersionSetting;
   } {
     return {
-      finishVersion: this.get('PHOTO_MODEL_FINISH_VERSION') === 'f2' ? 'f2' : 'f1',
+      finishVersion: finishVersionOf(this.get('PHOTO_MODEL_FINISH_VERSION')),
       detailedPromptVersion: detailedPromptVersionOf(this.get('PHOTO_MODEL_DETAILED_PROMPT_VERSION')),
       complexLongCalls: this.get('PHOTO_MODEL_COMPLEX_LONG_CALLS') === true,
+      marksGate: this.get('PHOTO_MODEL_MARKS_GATE') === true,
+      libraryVersion: this.get('MATERIAL_LIBRARY_VERSION') ?? 'v1',
+      detailedRoundsPerVendor: this.get('PHOTO_MODEL_DETAILED_ROUNDS_PER_VENDOR') ?? 0,
       costMode: this.get('PHOTO_MODEL_COST_MODE') === 'lean' ? 'lean' : 'standard',
       testStackReasons: this.get('PHOTO_MODEL_TEST_STACK_REASONS') === true,
       formaSpecPath: this.get('PHOTO_MODEL_FORMA_SPEC_PATH') ?? null,
@@ -138,6 +145,12 @@ export class AppConfigService {
   /** OC-08 08b-1: whether the capture judge's runner may enrol and claim (`CAPTURE_JUDGE_ENABLED`, default false). */
   get captureJudgeEnabled(): boolean {
     return this.get('CAPTURE_JUDGE_ENABLED');
+  }
+
+  /** OC-30 step 6: the product-mask service, or null when this deployment has none. */
+  get perception(): { url: string; key: string } | null {
+    const url = this.get('PERCEPTION_URL'), key = this.get('PERCEPTION_KEY');
+    return url && key ? { url, key } : null;
   }
 
   /** OC-08c: whether the pre-check route may call the model (`CAPTURE_PRECHECK_ENABLED`, default false). */

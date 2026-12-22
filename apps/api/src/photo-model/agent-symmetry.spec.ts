@@ -140,12 +140,12 @@ describe('OC-22: a revision sentence that asks for geometric precision runs on O
     expect(precise).toMatchObject({ model: AGENT_ESCALATED_TIER.model, effort: 'high', ...AGENT_REVISE_ESCALATED_CAPS });
     // The reviewer's reserve (0.30) and first call (0.20) leave room for a check until 1.10 USD of the 1.60.
     expect(precise.budgetMicroUsd - precise.finishReserveMicroUsd - precise.reviewStartMicroUsd).toBe(1_100_000n);
-    expect(precise.model).toBe('claude-opus-5-5');
-    expect(reviewerTierOf(precise)).toMatchObject({ model: 'claude-opus-5-5', effort: 'high' });
-    expect(effectiveTier({ tier: 'SIMPLE', revision: { precision: ['regular'] } })).toMatchObject({ model: 'claude-opus-5-5', ...AGENT_REVISE_ESCALATED_CAPS });
+    expect(precise.model).toBe('claude-opus-5-6');
+    expect(reviewerTierOf(precise)).toMatchObject({ model: 'claude-opus-5-6', effort: 'high' });
+    expect(effectiveTier({ tier: 'SIMPLE', revision: { precision: ['regular'] } })).toMatchObject({ model: 'claude-opus-5-6', ...AGENT_REVISE_ESCALATED_CAPS });
     expect(effectiveTier({ tier: 'MODERATE', revision: {} })).toMatchObject({ model: AGENT_TIERS.MODERATE.model, ...AGENT_REVISE_CAPS });
     // Only closed keys count.
-    expect(effectiveTier({ tier: 'MODERATE', revision: { precision: ['please'] } })!.model).toBe('claude-sonnet-5-5');
+    expect(effectiveTier({ tier: 'MODERATE', revision: { precision: ['please'] } })!.model).toBe('claude-sonnet-5-6');
     expect(precisionWordsOf(['simetrik', 'x', 'simetrik', 3])).toEqual(['simetrik']);
     expect(isPrecisionRevision(undefined)).toBe(false);
   });

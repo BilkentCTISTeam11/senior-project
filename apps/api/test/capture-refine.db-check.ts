@@ -199,7 +199,7 @@ describe('the API\'s turn and the worker\'s', () => {
     expect(facts).toMatchObject({ childStatus: 'CONVERTING', rootStatus: 'ADMIN_REVIEW', vendorId: ids.vendor, vendorStatus: 'APPROVED', lineageApproved: false });
     const inspectId = randomUUID();
     const answer = { score: 60, productKind: 'OTHER', findings: [], previous: [] };
-    expect(await store.recordInspect(claimed, { id: inspectId, n: 1, inSha256: claimed.baseSha256, answer: answer as never, model: 'claude-opus-5-5', costMicroUsd: 120_000n, spentMicroUsd: 120_000n, evidenceId: 'e', versions: { prompt: 'refine-inspect-v1', schema: 'refine-inspect-v1', plan: 'plan-v1' } }, null)).toBe(true);
+    expect(await store.recordInspect(claimed, { id: inspectId, n: 1, inSha256: claimed.baseSha256, answer: answer as never, model: 'claude-opus-5-6', costMicroUsd: 120_000n, spentMicroUsd: 120_000n, evidenceId: 'e', versions: { prompt: 'refine-inspect-v1', schema: 'refine-inspect-v1', plan: 'plan-v1' } }, null)).toBe(true);
     expect((await q(`SELECT result FROM capture_refine_steps WHERE id = $1`, [inspectId]))[0]!.result).toEqual({ evidenceId: 'e', prompt: 'refine-inspect-v1', schema: 'refine-inspect-v1', plan: 'plan-v1' });
     const plan = { version: 'plan-v1', tier: 'T1', ops: [{ id: 'o1', op: 'close_hole', findingId: 'f1', code: 'HOLE', part: 'BACK', action: 'CLOSE_OPENING', frames: [1], regions: [] }] };
     const nonce = randomUUID();
@@ -213,7 +213,7 @@ describe('the API\'s turn and the worker\'s', () => {
     const again = await claimRun(r.runId);
     expect(again.spentMicroUsd).toBe(120_000n);
     const secondId = randomUUID();
-    expect(await store.recordInspect(again, { id: secondId, n: 3, inSha256: sha('c1'), answer: answer as never, model: 'claude-opus-5-5', costMicroUsd: null, spentMicroUsd: 220_000n, evidenceId: 'e', versions: { prompt: 'refine-inspect-v1', schema: 'refine-inspect-v1', plan: 'plan-v1' } },
+    expect(await store.recordInspect(again, { id: secondId, n: 3, inSha256: sha('c1'), answer: answer as never, model: 'claude-opus-5-6', costMicroUsd: null, spentMicroUsd: 220_000n, evidenceId: 'e', versions: { prompt: 'refine-inspect-v1', schema: 'refine-inspect-v1', plan: 'plan-v1' } },
       { n: 2, accepted: true, code: null, outSha256: sha('c1') })).toBe(true);
     const [row] = await q('SELECT accepted_sha256, steps_applied, apply_steps, spent_micro_usd, step FROM capture_refine_runs WHERE id = $1', [r.runId]);
     expect(row).toMatchObject({ accepted_sha256: sha('c1'), steps_applied: 1, apply_steps: 1, spent_micro_usd: '220000', step: 3 });

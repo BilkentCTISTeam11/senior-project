@@ -16,6 +16,7 @@
  * prompt version with every change.
  */
 import type { PhotoModelSculptPrelude } from '@keyif/jobs/photo-model';
+import { FAMILY_WORDS_EN } from './material-families';
 import type { AiToolDefinition } from '../ai/ai.types';
 import { escapeData } from './prompts';
 
@@ -60,7 +61,7 @@ const zoomTool = (sc2: boolean, sc3 = false, lean = false): AiToolDefinition => 
  */
 const MEASURE_TURN_SC3 = 'Checked in code; one measure per turn (it may come with a build, which then sees it).';
 const MEASURE_TURN_SC4B = 'Checked in code; one measure per turn, never in the same turn as a build (that build is not run): build after you have read the table\'s answer.';
-const measureTool = (sc4b: boolean, sc4c = false): AiToolDefinition => (sc4c ? MEASURE_TOOL_SC4C : {
+const measureTool = (sc4b: boolean, sc4c = false, sc4d = false, sc4e = false, sc4f = false): AiToolDefinition => (sc4f ? MEASURE_TOOL_SC4F : sc4e ? MEASURE_TOOL_SC4E : sc4d ? MEASURE_TOOL_SC4D : sc4c ? MEASURE_TOOL_SC4C : {
   ...MEASURE_TOOL,
   description: sc4b ? MEASURE_TOOL.description.replace(MEASURE_TURN_SC3, MEASURE_TURN_SC4B) : MEASURE_TOOL.description,
 });
@@ -182,6 +183,86 @@ const MEASURE_TOOL_SC4C: AiToolDefinition = {
 };
 
 /**
+ * OC-27 §5.0g (`sc-4d`): `measure` also takes the joints the photos show (`agent-joints.ts`), product-neutral, each checked in
+ * code on every build. Its own object: sc-4c's measure is never changed.
+ */
+const MEASURE_JOINTS_SC4D = ' joints (up to 16), where two parts meet in the photos: rel mounted_on (a against b; face: the side of b a is on), '
+  + 'flush_with (face: the way both faces look, in one plane) or continues_into (a runs on from b\'s top, no step; face top). Faces: front -y, back, '
+  + 'left -x, right, top, bottom. Each is checked on every build.';
+const STRING = { type: 'string' } as const;
+const MEASURE_TOOL_SC4D: AiToolDefinition = {
+  name: 'measure',
+  description: MEASURE_TOOL_SC4C.description + MEASURE_JOINTS_SC4D,
+  input_schema: {
+    ...MEASURE_TOOL_SC4C.input_schema,
+    properties: {
+      ...(MEASURE_TOOL_SC4C.input_schema as { properties: Record<string, unknown> }).properties,
+      joints: {
+        type: 'array',
+        items: {
+          type: 'object',
+          // The values are in the description (the tools' bytes are at their cap); the code reads them leniently.
+          properties: { a: STRING, b: STRING, rel: STRING, face: STRING },
+          required: ['a', 'b', 'rel', 'face'],
+        },
+      },
+    },
+  },
+};
+
+/**
+ * OC-27 D (spec §5.0h, `sc-4e`): `measure` also takes marks, from which the code solves the front photo's camera
+ * (`agent-marks.ts`) and draws the build's outline over that photo. Its own object: sc-4d's measure is never changed.
+ */
+const MEASURE_MARKS_SC4E = ' marks (up to 24): sharp points (feet, joints, corners), each {point: name, kind foot|joint|point, twin: mirror point '
+  + '(itself if on the centre plane), touches: faces of the W x D x H box it lies on (left = yours facing the front), near: rough [x,y,z] mm, '
+  + 'build axes, at: [[photo, x, y], ...] ORIGINAL px}, in the front photo and each photo showing it clearly. They fit the front camera.';
+const MEASURE_TOOL_SC4E: AiToolDefinition = {
+  name: 'measure',
+  description: MEASURE_TOOL_SC4D.description + MEASURE_MARKS_SC4E,
+  input_schema: {
+    ...MEASURE_TOOL_SC4D.input_schema,
+    properties: {
+      ...(MEASURE_TOOL_SC4D.input_schema as { properties: Record<string, unknown> }).properties,
+      marks: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { point: STRING, kind: STRING, twin: STRING, touches: { type: 'array', items: STRING }, near: { type: 'array', items: NUMBER }, at: { type: 'array', items: { type: 'array', items: NUMBER } } },
+          required: ['point', 'at'],
+        },
+      },
+    },
+  },
+};
+
+/**
+ * OC-30 step 0 (`sc-4f`, S0.5): sc-4e's measure with the `trim` kind in the thickness enum (7 bytes; no description grows: the
+ * answer that refuses a row names the kinds and their ranges). Its own object: sc-4e's measure is never changed.
+ */
+const MEASURE_SCHEMA_SC4E = MEASURE_TOOL_SC4E.input_schema as { properties: Record<string, { items: { properties: Record<string, { enum?: string[] }> } }> };
+const MEASURE_TOOL_SC4F: AiToolDefinition = {
+  name: 'measure',
+  description: MEASURE_TOOL_SC4E.description,
+  input_schema: {
+    ...MEASURE_TOOL_SC4E.input_schema,
+    properties: {
+      ...MEASURE_SCHEMA_SC4E.properties,
+      thickness: {
+        ...MEASURE_SCHEMA_SC4E.properties.thickness!,
+        items: {
+          ...MEASURE_SCHEMA_SC4E.properties.thickness!.items,
+          properties: {
+            ...MEASURE_SCHEMA_SC4E.properties.thickness!.items.properties,
+            kind: { type: 'string', enum: [...MEASURE_SCHEMA_SC4E.properties.thickness!.items.properties.kind!.enum!, 'trim'] },
+          },
+        },
+      },
+    },
+  },
+};
+
+/**
  * OC-21c (`sc-3`): where a swatch comes from and how large it is (`agent-gates.ts`, `SWATCH_MIN_REGION_PX` and the rest;
  * written out here, as `agent-gates.ts` imports this file).
  */
@@ -214,6 +295,21 @@ const SWATCH_REPEAT_RULE_SC4C = ' width_mm is the real width the swatch region c
   + 'repeated finer than every 40 mm for wood or 20 mm for fabric: a smaller width is raised to that.';
 
 /**
+ * OC-30 step 2 (`sc-4h`, material selection): `finish`'s own text. Colour regions for every material, a swatch only for a print,
+ * and `plain` as the place to say what a material is without a rebuild. In place of the swatch texts above, and shorter.
+ */
+const FINISH_MATERIALS_SC4H = 'Finish with your last build. Each material gets a ready-made library material (wood grain, weave, stone, gloss) picked in code from its '
+  + 'name and its colour on the photos. In colour_regions, give 1 to 3 patches of every material a photo shows clearly, on overview photos (never a close-up '
+  + 'photo), on differently lit faces when it has them: only that material, evenly lit, with no shadow, highlight, reflection, floor or other part in it; on a '
+  + 'thin part a narrow box inside it. Coordinates are ORIGINAL photo pixels, as for zoom. Give a swatch only for a one-off print or pattern (a printed fabric, a '
+  + 'patterned rug): a flat patch of it and its real width; for everything else leave swatches empty. ';
+const FINISH_PLAIN_SC4H = ' If a material\'s name in the script does not say what it is, or leaves out a pattern the photos show, say it in plain as "name: material", for example "top: knotty oak".';
+
+/** OC-30 step 6b (`sc-5f`): the two sentences `finish` adds to sc-4h's: about the patches, and (first rounds) about the grain. */
+const FINISH_PATCHES_SC5F = 'Where a lamp shines on a surface, take one patch of that material away from its sheen. In part, name the part the patch is on. ';
+const FINISH_GRAIN_SC5F = ' When wood grain does not run along a board\'s longer side, say that too on the material\'s one line, as in "oak: knotty oak, vertical grain, front to back grain" (vertical: upright faces; front to back: tops).';
+
+/**
  * The agent's four tools (five with `sc-3`'s measure in a first round: `AI_CONVERSE_LIMITS.maxTools`). `checks` is the tier's number of reviews (spec §5.5). Part A5: in a revision round (`revision`)
  * `finish` also takes `changed`, the parts changed for the vendor's request; the tools never change within a round.
  * OC-27 `sc-4a` (`sc4a`, with `sc3`): `finish` also takes `colour_regions` (`COLOUR_REGION_RULE`), in first rounds and revisions.
@@ -221,7 +317,7 @@ const SWATCH_REPEAT_RULE_SC4C = ' width_mm is the real width the swatch region c
  * OC-27 `sc-4c` (`sc4c`, with `sc4b`): `measure` takes each part's shape and the update form (`MEASURE_TOOL_SC4C`), and `build`
  * names the helpers of the prelude its Python programs run with (`BUILD_HELPERS_SC4C`), in first rounds and revisions.
  */
-export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false, sc4c = false, lean = false): AiToolDefinition[] {
+export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false, sc4c = false, lean = false, sc4d = false, sc4e = false, sc4f = false, materials = false, grain = false): AiToolDefinition[] {
   const swatch = sc2
     ? 'Finish with your last build. For each material with a visible pattern (wood grain, fabric), give a swatch: a flat, evenly lit '
       + 'patch of it in one ORIGINAL photo, and how wide that patch is on the real product. The patch must show only that material, with no window '
@@ -232,7 +328,11 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
       + 'reflection-free patch of it in one ORIGINAL photo, and how wide that patch is on the real product. ';
   const finish: AiToolDefinition = {
     name: 'finish',
-    description: swatch + 'For every named part, give evidence: '
+    description: materials ? FINISH_MATERIALS_SC4H + (grain ? FINISH_PATCHES_SC5F : '') + 'For every named part, give evidence: at least two different photos that show it.'
+      + (revision ? ' In changed, list every part you changed, added or removed for the vendor\'s request; every other part must be as in the current model.'
+        + ' In symmetric, name each part whose shaped edge you built from one measured half mirrored in Python; it is checked for mirror symmetry.'
+        : ' Finish is refused until check has reviewed your last (or second-last) passing build, while checks are left. Evidence photos are photos you zoomed for that part.'
+          + FINISH_PLAIN_SC4H + (grain ? FINISH_GRAIN_SC5F : '')) : swatch + 'For every named part, give evidence: '
       + 'at least two different photos that show it.'
       + (sc3 && !revision ? ' Finish is refused until check has reviewed your last (or second-last) passing build, while checks are left. A material that looks like wood, '
         + 'fabric, leather or stone needs a swatch, or its name in plain to keep the flat colour on purpose. Evidence photos are photos you zoomed for that part. '
@@ -269,7 +369,7 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
             type: 'array',
             items: {
               type: 'object',
-              properties: { material: { type: 'string' }, photo: { type: 'integer' }, x0: { type: 'number' }, y0: { type: 'number' }, x1: { type: 'number' }, y1: { type: 'number' } },
+              properties: { material: { type: 'string' }, photo: { type: 'integer' }, x0: { type: 'number' }, y0: { type: 'number' }, x1: { type: 'number' }, y1: { type: 'number' }, ...(materials && grain ? { part: { type: 'string' } } : {}) },
               required: ['material', 'photo', 'x0', 'y0', 'x1', 'y1'],
             },
           },
@@ -305,7 +405,7 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
       input_schema: { type: 'object', properties: {} },
     },
     finish,
-    ...(sc3 && !revision ? [measureTool(sc4b, sc4c)] : []),
+    ...(sc3 && !revision ? [measureTool(sc4b, sc4c, sc4d && sc4c, sc4e && sc4d && sc4c, sc4f && sc4e && sc4d && sc4c)] : []),
   ];
 }
 
@@ -425,7 +525,7 @@ const SHAPE_RULE_SC4C = `- Shape: soft and curved parts are rarely boxes. Before
  * `sc4c`, `PHOTO_MODEL_COST_MODE=lean`): the zoom line asks for every nameable zoom in one turn (`LEAN_TEXT.zoomBatch`).
  */
 export function agentSystemPrompt(formaSpec: string, sizes: readonly { width: number; height: number }[], overviewEdge = 1024, sc2 = true, sc3 = false, revision = false, slots: readonly (string | null)[] = [],
-  sc4b = false, sc4c = false, lean = false): string {
+  sc4b = false, sc4c = false, lean = false, materials = false): string {
   // OC-20: a revision round (no measure tool, no first-build or check gate) keeps only the zoom, verify, size and symmetry lines.
   const first = sc3 && !revision;
   // OC-21c (`sc-3` only): a photo of the CLOSEUP slot is marked close-up in the list (the swatch rule points to it).
@@ -465,8 +565,8 @@ Work like a careful draughtsman:
    check is required: finish is refused until the reviewer has seen your last (or second-last) passing build, while checks
    are left.` : ''}${sc3 ? `
    After a review that lists differences, the next build is refused until you have zoomed to verify them.` : ''}
-4. finish, with swatches for patterned materials and, for every part, the photos that show it.${sc3 ? `
-   ${SWATCH_SIZE_RULE}` : ''}
+4. ${materials ? `finish, with colour regions for every material and, for every part, the photos that show it.` : `finish, with swatches for patterned materials and, for every part, the photos that show it.${sc3 ? `
+   ${SWATCH_SIZE_RULE}` : ''}`}
 
 Modelling rules
 - units("mm"); Z up; X = width (left-right seen from the front), Y = depth, the front faces -Y; origin = footprint centre on the
@@ -474,7 +574,8 @@ Modelling rules
   All lengths are millimetres, never metres.
 ${sc4c ? PARTS_RULE_SC4C : sc4b ? PARTS_RULE_SC4B : PARTS_RULE_SC3}
 - Materials with mat("name", color=(r,g,b), metallic=, roughness=): colours read from the photos (sRGB 0..1). Gloss lacquer or
-  varnish: roughness <= 0.1; satin about 0.4. Parts of one material share the material name.${forma}
+  varnish: roughness <= 0.1; satin about 0.4. Parts of one material share the material name.${materials ? `
+${MATERIAL_NAMES_SC4H}` : ''}${forma}
 - Only model what at least two photos show. Reflections, shadows and grain are not geometry: no invented grooves or lines.${sc3 ? `
 - A hidden counterpart of a visible symmetric part (back legs) is modelled by symmetry; say so in the summary. The model
   must stand: its centre lies over what touches the floor.
@@ -507,6 +608,11 @@ ${frame}
 Forma-Pipe reference
 ${formaSpec}`;
 }
+
+/** OC-30 step 2 (`sc-4h`): the one sentence of the system prompt that makes material names readable by code. */
+const MATERIAL_NAMES_SC4H = `- Name each material by what it is, in English or Turkish, with its finish (gloss, satin, matt, brushed, polished, smoked, frosted)
+  and any pattern the photos show on it (knotty, straight or cathedral grain, veined, fluted, ribbed, tufted), as in "knotty oak"
+  or "walnut-look melamine": ${FAMILY_WORDS_EN}. A material with a one-off print has "printed" or "patterned" in its name.`;
 
 export const REVIEWER_SYSTEM = 'You are a strict reviewer of 3D furniture models against product photos.';
 
@@ -642,6 +748,8 @@ export interface ReviewerParts {
   code?: string[];
   /** OC-23: each part's width at its top and at its bottom along x and y, measured through the build (parts of one solid). */
   widths?: { part: string; x: readonly [number, number]; y: readonly [number, number] }[];
+  /** OC-27 §5.0g (`sc-4d`): the declared joints the code reads as not met on the reviewed build (JOINT_UNMET), as lines. */
+  joints?: string[];
 }
 
 /**
@@ -675,7 +783,7 @@ const REVIEWER_SHAPE_SC4C = '\nJudge each part\'s SHAPE in a photo that shows it
   + 'fix. A part built in pieces (name_1, name_2, ...) shows a line where two pieces meet in the clay renders: that line is not a defect.';
 
 export function reviewerTaskText(product: Pick<AgentProduct, 'width' | 'depth' | 'height'>, onPurpose?: readonly string[], sc2 = true, sc3: ReviewerParts | null = null, sc4b = false,
-  sc4c = false): string {
+  sc4c = false, sc4f = false): string {
   const revision = onPurpose === undefined ? ''
     : onPurpose.length > 0
       ? ` This model is a revision of an earlier one. These parts were changed on purpose, on the product owner's request, and may differ from the photos: ${onPurpose.map((name) => unmark(name)).join(', ')}.`
@@ -691,7 +799,7 @@ export function reviewerTaskText(product: Pick<AgentProduct, 'width' | 'depth' |
     + (sc4b ? '' : 'colour, ') + 'and anything the model has that the photos do not show. Zoom into the original photos to verify each point before you '
     + (sc2 ? 'report it (zoom coordinates are ORIGINAL photo pixels, as the rulers on the photos show; never the photo image\'s own pixels); ' : 'report it; ')
     + 'report only what you verified. '
-    + (sc3 ? reviewerPartsText(sc3, sc4b, sc4c) : 'Final answer JSON only: {"differences":[{"part":"","photos":"","evidence":"photo N, '
+    + (sc3 ? reviewerPartsText(sc3, sc4b, sc4c, sc4f) : 'Final answer JSON only: {"differences":[{"part":"","photos":"","evidence":"photo N, '
     + 'region","model":"","fix":""}]}; an empty list if it matches.')
     + revision;
 }
@@ -700,7 +808,7 @@ export function reviewerTaskText(product: Pick<AgentProduct, 'width' | 'depth' |
  * OC-20 C7.2 (`sc-3`): the part-by-part answer, with the model's parts and the agent's table. OC-27 `sc-4b`: and the joint
  * questions; `sc-4c`: and the shape questions.
  */
-function reviewerPartsText(input: ReviewerParts, sc4b = false, sc4c = false): string {
+function reviewerPartsText(input: ReviewerParts, sc4b = false, sc4c = false, sc4f = false): string {
   const thick = (name: string) => {
     const found = input.thickness?.find((entry) => entry.part === name);
     return found ? `, material thickness ${mm(found.mm)} (along ${found.axis})` : '';
@@ -720,11 +828,21 @@ function reviewerPartsText(input: ReviewerParts, sc4b = false, sc4c = false): st
     + (input.table ? `\nThe builder's own measurements (check them; a part measured in one photo only is marked):\n${unmark(input.table)}` : '')
     + (input.code && input.code.length > 0 ? `\nDifferences measured in code through the model (thickness against the builder's table and plausible ranges; tapers and flares against the table's top and bottom widths; they are reported to the builder as differences; zoom to confirm or correct the measured value):\n- ${input.code.map(unmark).join('\n- ')}` : '')
     + (sc4b ? REVIEWER_JOINTS_SC4B : '')
+    + (input.joints && input.joints.length > 0 ? SC4D_TEXT.reviewer(input.joints) : '')
     + (sc4c ? REVIEWER_SHAPE_SC4C + reviewerZoomRuleSc4c(input.parts.length) : '')
+    + (sc4f ? REVIEWER_KIND_SC4F : '')
     + '\nFinal answer JSON only: {"parts":[{"part":"","verdict":"ok|differs","photos":"","evidence":"photo N, region"}],"missing":[],"invented":[],'
-    + '"differences":[{"part":"","photos":"","evidence":"photo N, region","model":"","fix":""}]}; every "differs" verdict also has its entry in differences; '
+    + `"differences":[{"part":"","photos":"","evidence":"photo N, region","model":"","fix":""${sc4f ? ',"kind":"structure|size|detail"' : ''}}]}; every "differs" verdict also has its entry in differences; `
     + 'empty lists if it matches.';
 }
+
+/**
+ * OC-30 step 0 (`sc-4f`, S0.3): each difference's kind, so a round escalates on a structural difference only, never on how many
+ * remarks a review lists (batch 1: M19's eight size remarks and M28's two details each sent a MODERATE round to Opus).
+ */
+const REVIEWER_KIND_SC4F = '\nGive each difference its kind: structure (a part missing or extra, or parts joined or placed in a different arrangement: what '
+  + 'stands on what, one piece or several), size (a dimension, a proportion or a position) or detail (a groove, slot, pattern or edge on a part that exists). '
+  + 'In missing, name a detail with the part it is on.';
 
 // ------------------------------------------------------------------------------------------------ tool result texts
 
@@ -840,6 +958,126 @@ export const SC4C_TEXT = {
   /** OC-27 §5.0f (with `f2`): a swatch whose texture would repeat finer than its material's least is shown at the least. */
   swatchRepeat: (material: string, repeatMm: number, minMm: number): string =>
     `Note: the swatch of ${material} would repeat every ${mm(repeatMm)} mm; it is shown at ${mm(minMm)} mm, the least for its kind. If that is wrong, give the real width the region covers.`,
+} as const;
+
+/**
+ * OC-27 §5.0g (`sc-4d`): the joints of the table read on a build (`agent-joints.ts`). Product-neutral: parts, relations and
+ * faces are the agent's own. `joints` on every build of a first round; lines only (architect review): never a refusal and
+ * never "must be fixed"; the reviewer is asked about the ones not met (JOINT_UNMET).
+ */
+export const SC4D_TEXT = {
+  joints: (lines: readonly string[], met: number, unread: number): string => `Joints of your table (read through the model, ${JOINT_TOLERANCE_TEXT}):`
+    + `${lines.length > 0 ? `\n  - ${lines.slice(0, 12).join('\n  - ')}` : ''}\n  ${met} met${unread > 0 ? `, ${unread} not read` : ''}.`,
+  missing: (joint: string, parts: readonly string[]): string => `${joint}: ${parts.join(' and ')} not in the build (name the part as in your table)`,
+  gap: (joint: string, a: string, b: string, mmOff: number, at: string): string => `${joint}: ${a} stands ${mm(mmOff)} mm off ${b} (at ${at})`,
+  inside: (joint: string, a: string, b: string, mmIn: number, at: string): string => `${joint}: ${a} is ${mm(mmIn)} mm inside ${b} (at ${at})`,
+  through: (joint: string, a: string, b: string, mmIn: number, at: string): string => `${joint}: ${a} runs ${mm(mmIn)} mm into ${b} and out of its far side (at ${at})`,
+  proud: (joint: string, a: string, b: string, mmOut: number, at: string): string => `${joint}: ${a}'s face stands ${mm(mmOut)} mm proud of ${b}'s (at ${at})`,
+  behind: (joint: string, a: string, b: string, mmIn: number, at: string): string => `${joint}: ${a}'s face lies ${mm(mmIn)} mm behind ${b}'s (at ${at})`,
+  step: (joint: string, a: string, b: string, mmStep: number, at: string): string => `${joint}: the surface steps ${mm(mmStep)} mm where ${a} meets ${b} (at ${at})`,
+  unreadable: 'The build could not be read for its joints: nothing was measured.',
+  /** The reviewer's: the joints the code read as not met on the reviewed build (JOINT_UNMET), as questions. */
+  reviewer: (lines: readonly string[]): string => '\nJoints the builder declared that the code reads as NOT met on this model (JOINT_UNMET; a joint, a relation and the side of '
+    + `the second part where the first is): zoom each in a photo that shows it and say whether the photos show the joint or the model's reading:\n- ${lines.slice(0, 12).join('\n- ')}`,
+} as const;
+const JOINT_TOLERANCE_TEXT = '5 mm allowed';
+
+/**
+ * OC-27 D (spec §5.0h, `sc-4e`): the line with the outline over the front photo (the agent's first build after the camera, and
+ * the reviewer's). The camera is solved from the builder's marks, so its error is said with it: an outline difference smaller
+ * than about twice that is not one.
+ */
+export const SC4E_TEXT = {
+  agent: (photo: number, rmsMm: number): string => `Your build's outline over photo ${photo} (the front photo), drawn from its camera, fitted from your marks (${mm(rmsMm)} mm off them `
+    + `on average): magenta is the build's outer outline, yellow the edges between its parts. Where the photo's product leaves the outline by clearly more than `
+    + `${mm(2 * rmsMm)} mm (a wider or narrower seat or body, a leg's splay, a missing bulge or curve), zoom that part and correct it; a smaller offset is the `
+    + 'camera. You get this view once; the reviewer gets it for the reviewed build.',
+  agentNone: (why: string): string => `No outline over the front photo for this build (${why}).`,
+  reviewer: (photo: number, rmsMm: number): string => `Model outline over photo ${photo} (the front photo), from a camera fitted to the builder's marks (${mm(rmsMm)} mm off them on average). `
+    + 'Magenta: the model\'s outer outline; yellow: edges between its parts. Use it to judge widths, heights, leg splay and the outline\'s curves against the '
+    + `photo; an offset under about ${mm(2 * rmsMm)} mm is the camera, not a difference.`,
+} as const;
+
+/**
+ * OC-27 §5.0i (`sc-4f`, paid batch 1): the finish lines of the overview size rule and plain on a patterned name, the marks gate
+ * on the first build and the review's reserved calls. Product-neutral, pinned in `AT_SC4F`.
+ */
+export const SC4F_TEXT = {
+  marks: (why: string): string => `Not built yet: the front camera is not fitted (${why}). Send measure with update: true and only marks: at least 5 sharp `
+    + 'points in the front photo that also show in another photo, one or more on the floor (feet) and some high (the top\'s corners or middle), each in '
+    + 'every photo that shows it clearly. Then build. If the photos cannot show such points, build again: this is asked once.',
+  reviewNone: (left: number): string => `Not checked: ${left} call${left === 1 ? '' : 's'} left, too few for a review and a rebuild. Finish with your best build.`,
+  /** OC-30 step 0 (S0.6): a joint naming a part no part of the build answers to: not read, never a joint not met. */
+  jointUnmatched: (joint: string, names: readonly string[]): string => `${joint}: not read, no part of the build is named ${names.join(' or ')} (name the part as in your table to have it read)`,
+} as const;
+
+/**
+ * OC-30 step 2 (`sc-4h`): what `finish` still wants to know about the materials (`materialQuestions`): once a round, in one answer
+ * with any other reason `finish` was refused for, and by itself only when no material has a usable region. Pinned in `AT_SC4H`.
+ */
+export const SC4H_TEXT = {
+  region: (materials: readonly string[], why: readonly string[]): string => `region: no usable colour region for ${materials.slice(0, 8).join(', ')}${why.length > 0 ? ` (${why.slice(0, 6).join('; ')})` : ''}: `
+    + 'give 1 to 3 patches of each in colour_regions, lit and only that material, on overview photos in ORIGINAL pixels; leave out one no photo shows clearly',
+  family: (materials: readonly string[]): string => `family: ${materials.slice(0, 8).join(', ')} do${materials.length === 1 ? 'es' : ''} not say what ${materials.length === 1 ? 'it is' : 'they are'}: `
+    + 'add to plain "name: material", for example "body: matt lacquer" (no rebuild is needed)',
+  /** A print's swatch under the least size, or a box over an overview photo's cap (§5.0i 1(b)). */
+  swatchBox: (material: string, small: boolean): string => `swatch of ${material}: the box is too ${small ? 'small to show the print' : 'large for an overview photo and takes in other things: draw it only on the print'}`,
+} as const;
+
+/** OC-30 step 6 (`sc-5f`): the line about colour regions off the product's mask, and the label of a product crop in the first message. */
+export const SC5F_TEXT = {
+  offProduct: (material: string, photos: readonly number[]): string => `region: the colour region of ${material} on photo ${photos.join(' and ')} looks to be off the product (the floor, the wall or another thing): `
+    + 'give a patch that is on the product, or the same one again if it is, with all the other colour regions as before',
+  crop: (zoom: string): string => `Enlarged: ${zoom}`,
+} as const;
+
+/**
+ * OC-30 step 4 (`sc-5a`, §3.6): the code-only checks V1 in a build's result, pinned in `AT_SC5A`. Product-neutral, lines only:
+ * nothing here holds finish. `SC4F_TEXT` and every older line set stay as they are.
+ */
+export const SC5A_TEXT = {
+  under: (part: string, over: string, depthMm: number, view: string): string => `${part}: hidden, ${mm(depthMm)} mm under ${over}'s surface (seen from the ${view}): `
+    + `no side of the model shows it. If the photos show it, build its face at least 1 mm out of ${over}'s, or cut a recess for it; if they do not, remove it`,
+  inside: (part: string, over: string): string => `${part}: hidden inside ${over}: no side of the model shows it. If the photos show it, build it out of ${over}'s `
+    + 'surface (or in a recess cut into it); if they do not, remove it',
+  became: (part: string, lastSeen: number): string => `${part}: hidden: no side of the model shows it, though build ${lastSeen} did. If the photos show it, build it where it shows`,
+  twins: (a: string, b: string, worstMm: number, at: string, toleranceMm: number): string => `${a} and ${b}: mirror twins that differ by up to ${mm(worstMm)} mm `
+    + `(at ${at} on ${a}; ${mm(toleranceMm)} mm allowed). If the photos show them alike, build one and mirror it (x to -x) for the other`,
+  offCentre: (xMm: number): string => `The model's box is centred at x = ${mm(xMm)} mm, not 0: mirror twins were not compared. Centre the model on x = 0`,
+  drift: (build: number, parts: { removed: string; hidden: string }): string => `Since the review (build ${build}), not asked by it: `
+    + [parts.removed && `removed ${parts.removed}`, parts.hidden && `hidden now ${parts.hidden}`].filter((each) => each).join('; ')
+    + '. If the photos show them, bring them back',
+  header: (dropped: number): string => `Checks of the build itself (code, no photo; lines only, finish is not held by them)${dropped > 0 ? `, ${dropped} more not shown` : ''}:`,
+  unread: 'The build could not be read for these checks: nothing was checked.',
+} as const;
+
+/**
+ * OC-30 step 5 (`sc-5b`): the closed-question review as the agent reads it, pinned in `AT_SC5B`. Product-neutral; a contradiction is
+ * a question to check by zoom, never "must be fixed".
+ */
+export const SC5B_TEXT = {
+  /** One contradiction: what the question is about, the photos' answer, the build's reading, the parts it was read on. */
+  contradiction: (subject: string, photos: readonly number[], answer: string, reading: string, parts: readonly string[]): string =>
+    `${subject}: ${photos.length > 0 ? `photo${photos.length === 1 ? '' : 's'} ${photos.join(', ')}` : 'the photos'}: ${answer}; ${reading}${parts.length > 0 ? ` (${parts.join(', ')})` : ''}`,
+  /** The check's result. `code`: the thickness, taper and joint differences the code found on the reviewed build. */
+  result: (j: number, input: { lines: readonly string[]; more: number; agree: number; unread: readonly string[]; cannotTell: readonly string[]; unanswered?: readonly string[]; code: readonly string[] }): string => [
+    `Independent reading #${j}: a reader saw only the photos, not your model or your table, and answered fixed questions; the code compared the answers with your build.`,
+    input.lines.length > 0
+      ? `The photos contradict the build here (zoom the photo named to verify each; where it is right, correct your table and rebuild; where it is wrong, say so in responses):\n- ${input.lines.join('\n- ')}${input.more > 0 ? `\n- and ${input.more} more` : ''}`
+      : 'No answer contradicts the build.',
+    ...(input.code.length > 0 ? [`Measured in code through the model:\n- ${input.code.join('\n- ')}`] : []),
+    `${input.agree} answer${input.agree === 1 ? '' : 's'} agree with the build.${input.cannotTell.length > 0 ? ` The photos do not show: ${input.cannotTell.join(', ')}.` : ''}${input.unread.length > 0 ? ` Not measured on the build: ${input.unread.join(', ')}.` : ''}${input.unanswered && input.unanswered.length > 0 ? ` Not answered: ${input.unanswered.join(', ')}.` : ''}`
+      + ' The questions cover shape and parts, not details, colour or texture: nothing here says those are right.',
+  ].join('\n'),
+  /** A later build of the round against the same answers: the new contradictions whole, the others by subject. */
+  later: (input: { fresh: readonly string[]; more?: number; still: readonly string[]; solved: readonly string[] }): string => [
+    'Against the independent reading of the photos (code; lines only, finish is not held by them):',
+    ...input.fresh.map((line) => `- new: ${line}`),
+    ...(input.more ? [`- and ${input.more} more new`] : []),
+    ...(input.still.length > 0 ? [`- still contradicted: ${input.still.join(', ')} (leave those you rejected)`] : []),
+    ...(input.solved.length > 0 ? [`- now agree: ${input.solved.join(', ')}`] : []),
+  ].join('\n'),
+  notCompared: (code: readonly string[]): string => `Independent reading: the photos were read, but the build could not be measured.${code.length > 0 ? `\nMeasured in code through the model:\n- ${code.join('\n- ')}` : ''}`,
 } as const;
 
 /**

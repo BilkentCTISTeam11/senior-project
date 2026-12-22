@@ -3,6 +3,7 @@
  * database applies the guards of the statements it is given (the statements themselves are compared with the API's in
  * `photo-model-contract.test.ts`); storage is a map that has no delete.
  */
+import { PHOTO_MODEL_F4_LIGHT, PHOTO_MODEL_LIGHT_CANDIDATES, photoModelLightOf } from './photo-model-render.js';
 import { createHash } from 'node:crypto';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -164,18 +165,27 @@ describe('photo-model-render', () => {
     // Asked again before every single upload.
     expect(w.statements.filter((text) => text === WORKER_MAY_WRITE_SQL)).toHaveLength(7);
     // Blender was given the normalised bytes, the declared size, and a signal.
-    expect(w.deps.render).toHaveBeenCalledWith(stored, declared, expect.any(AbortSignal), 'FAST');
+    expect(w.deps.render).toHaveBeenCalledWith(stored, declared, expect.any(AbortSignal), 'FAST', undefined);
+  });
+
+  it('OC-30: the finish of the version reaches the choice of the light; none is chosen yet, so f4 renders as every other', async () => {
+    expect(RENDER_TARGET_SQL).toContain("v.build_report->'finish'->>'version' AS finish_version");
+    // Null, or a light render.py knows: the owner's choice needs no other edit.
+    expect([null, ...PHOTO_MODEL_LIGHT_CANDIDATES.flatMap((name) => [name, `${name}+room`])]).toContain(PHOTO_MODEL_F4_LIGHT);
+    expect([['DETAILED', 'f4'], ['DETAILED', 'f3'], ['DETAILED', null], ['DETAILED', 'f5'], ['FAST', 'f4']].map(([engine, finish]) => photoModelLightOf(engine, finish, null))).toEqual([undefined, undefined, undefined, undefined, undefined]);
+    expect([['DETAILED', 'f4'], ['DETAILED', 'f3'], ['DETAILED', 'f2'], ['DETAILED', 'f1'], ['DETAILED', undefined], ['FAST', 'f4']].map(([engine, finish]) => photoModelLightOf(engine, finish, 'balanced')))
+      .toEqual(['balanced', undefined, undefined, undefined, undefined, undefined]);
   });
 
   it('OC-22: a DETAILED version is rendered in its own look; any other engine in the FAST one', async () => {
     const detailed = world();
     detailed.state.version.engine = 'DETAILED';
     expect(await detailed.render()).toMatchObject({ status: 'WRITTEN' });
-    expect(detailed.deps.render).toHaveBeenCalledWith(expect.any(Buffer), declared, expect.any(AbortSignal), 'DETAILED');
+    expect(detailed.deps.render).toHaveBeenCalledWith(expect.any(Buffer), declared, expect.any(AbortSignal), 'DETAILED', undefined);
     const other = world();
     other.state.version.engine = 'SOMETHING';
     await other.render();
-    expect(other.deps.render).toHaveBeenCalledWith(expect.any(Buffer), declared, expect.any(AbortSignal), 'FAST');
+    expect(other.deps.render).toHaveBeenCalledWith(expect.any(Buffer), declared, expect.any(AbortSignal), 'FAST', undefined);
   });
 
   it('a second delivery after the first has written does nothing', async () => {

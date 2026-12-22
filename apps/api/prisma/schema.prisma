@@ -4910,3 +4910,70 @@ model CommerceStockReservation {
   @@index([orderLineId])
   @@map("commerce_stock_reservations")
 }
+
+/// OC-30 step 1 (docs/tasks/capture/OC-30-general-architecture-plan.md §11.5, step 1 spec S2/A15): one material of the
+/// CC0 material library (Poly Haven, ambientCG, our generated maps, parametric rows). `slug` is stable; a changed asset
+/// or parameter makes a new `revision`; `libraryVersion` is the release tag the revision belongs to. Only rows an admin
+/// reviewed may be picked by the AI (`aiPickable` implies `level` REVIEWED, a check constraint in the migration).
+/// Runtime maps and thumbnails live in the bucket under `matlib/<libraryVersion>/<sha256>.<ext>`; the 2K masters are
+/// kept off the live bucket (`masterKeys`, relative to the masters root).
+model LibraryMaterial {
+  id                String    @id @default(uuid(7))
+  slug              String
+  revision          Int       @default(1)
+  libraryVersion    String    @map("library_version")
+  /// POLYHAVEN, AMBIENTCG, GENERATED, PARAMETRIC.
+  source            String
+  sourceAssetId     String?   @map("source_asset_id")
+  sourceUrl         String?   @map("source_url")
+  /// "CC0-1.0" for both sources; "OWN" for our generated and parametric rows. Field names as `CatalogSourceTexture`.
+  licenceId         String    @map("licence_id")
+  licenceUrl        String    @map("licence_url")
+  licencePageSha256 String?   @map("licence_page_sha256")
+  licenceFetchedAt  DateTime? @map("licence_fetched_at") @db.Timestamptz
+  author            String
+  changes           String
+  /// File name → sha256 of each downloaded master.
+  fileShas          Json      @map("file_shas")
+  derivedFrom       String?   @map("derived_from")
+  /// wood, laminate, lacquer, stone, ceramic, concrete, fabric, leather, weave, metal, glass, mirror, plastic, rug, other.
+  class             String
+  family            String
+  nameTr            String    @map("name_tr")
+  nameEn            String    @map("name_en")
+  tags              String[]
+  /// CIELAB (D65) of the colour map's mean.
+  colourLab         Float[]   @map("colour_lab")
+  contrast          Float?
+  anisotropy        Float?
+  grainAngleDeg     Float?    @map("grain_angle_deg")
+  features          Json
+  repeatWidthMm     Float     @map("repeat_width_mm")
+  repeatHeightMm    Float     @map("repeat_height_mm")
+  scaleEstimated    Boolean   @map("scale_estimated")
+  /// GAIN, TWO_POINT, FIXED, FACTOR.
+  tintMode          String    @map("tint_mode")
+  params            Json
+  /// { colour?, normal?, mr?, alpha? : { key, sha256, px, bytes, mime } }
+  maps              Json
+  masterKeys        Json      @map("master_keys")
+  thumbKey          String?   @map("thumb_key")
+  sphereKey         String?   @map("sphere_key")
+  /// INGESTED, REVIEWED.
+  level             String    @default("INGESTED")
+  visible           Boolean   @default(true)
+  hiddenReason      String?   @map("hidden_reason")
+  aiPickable        Boolean   @default(false) @map("ai_pickable")
+  duplicateOfId     String?   @map("duplicate_of_id")
+  variationGroup    String?   @map("variation_group")
+  reviewedById      String?   @map("reviewed_by_id")
+  reviewedAt        DateTime? @map("reviewed_at") @db.Timestamptz
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([slug, revision])
+  @@index([libraryVersion])
+  @@index([class, family])
+  @@index([source, sourceAssetId])
+  @@map("library_material")
+}

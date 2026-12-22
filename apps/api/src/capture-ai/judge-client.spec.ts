@@ -62,7 +62,7 @@ describe('OC-08 judge call through the production client', () => {
       usage: { input_tokens: 30_000, output_tokens: 1500, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
     });
     const ai = { key: 'test-only-never-network', model: 'claude-haiku-5-5', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 200_000_000n, leaseTtlSeconds: 120 };
-    const aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5', monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n };
+    const aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-6', judgeModel: 'claude-opus-5-6', monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n };
     const lease = { subject: `vendor:${VENDOR}`, renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) };
     client = new AiClient({ ai, aiCapture } as unknown as AppConfigService,
       { record: vi.fn().mockResolvedValue('call1'), monthlySpendMicroUsd: vi.fn().mockResolvedValue(0n), vendorMonthlySpendMicroUsd: vi.fn().mockResolvedValue(0n) } as unknown as AiUsageService,
@@ -76,7 +76,7 @@ describe('OC-08 judge call through the production client', () => {
     const result = await client.generate(request);
     expect(mock.stream).toHaveBeenCalledTimes(1);
     const body = mock.stream.mock.calls[0]![0] as { model: string; max_tokens: number; output_config: unknown; messages: { content: unknown[] }[] };
-    expect(body.model).toBe('claude-opus-5-5');
+    expect(body.model).toBe('claude-opus-5-6');
     expect(body.max_tokens).toBe(6000);
     expect(body.output_config).toEqual({ format: { type: 'json_schema', schema: JUDGE_SCHEMA }, effort: 'medium' });
     expect(body.messages[0]!.content).toHaveLength(kind === 'CHILD' ? 41 : 37);

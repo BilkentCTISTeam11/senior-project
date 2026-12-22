@@ -38,6 +38,14 @@ export class AiNotSentError extends AiError {
   readonly notSent = true as const;
   constructor() { super('AI_UNAVAILABLE'); }
 }
+/**
+ * OC-31: the provider's prefix check refused a conversation (HTTP 400, "The block is bound to a different conversation"):
+ * something before a thinking block differs from what the model saw when it wrote it. Nothing was generated or billed. The caller
+ * goes on by sending the conversation again, and from then on always, with `AiConverseRequest.dropBoundThinking`.
+ */
+export class AiPrefixMismatchError extends AiError {
+  constructor() { super('AI_PROVIDER_REQUEST'); }
+}
 export class AiInvalidOutputError extends AiError {
   /**
    * Privacy-safe parse diagnostics (`ai-parse-diagnostics.ts`: schema paths and issue codes only, never values) for internal

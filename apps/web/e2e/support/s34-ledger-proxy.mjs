@@ -27,6 +27,8 @@ export const PRICES = {
   'claude-haiku-5-5': { short: [100n, 500n, 125n, 10n], long: [500n, 2500n, 625n, 50n] },
   'claude-opus-5-5': { short: [4000n, 20000n, 5000n, 200n], long: [4000n, 20000n, 5000n, 200n] },
   'claude-sonnet-5-5': { short: [2000n, 10000n, 2500n, 200n], long: [2000n, 10000n, 2500n, 200n] }, // [input, output, cacheWrite, cacheRead]
+  'claude-opus-5-6': { short: [4000n, 20000n, 5000n, 200n], long: [4000n, 20000n, 5000n, 200n] },
+  'claude-sonnet-5-6': { short: [2000n, 10000n, 2500n, 100n], long: [2000n, 10000n, 2500n, 100n] },
 };
 export function costMicroUsd(model, u) {
   if (typeof model !== 'string' || !Object.hasOwn(PRICES, model)) throw new Error('S34 unpriced model');

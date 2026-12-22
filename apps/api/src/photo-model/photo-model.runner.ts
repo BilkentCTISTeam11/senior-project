@@ -46,6 +46,9 @@ import {
 } from './runner-rules';
 import { roundChangeRows, withCheckRows } from './round-checks';
 import { PHOTO_MODEL_BUILD_MAX_BYTES, PHOTO_MODEL_VIEWS, parseRenders, type PhotoModelView } from './storage-keys';
+import { MaterialLibraryService } from './material-library.service';
+import { httpPerceptionClient } from './perception';
+import { laterFinishOf } from './swatch-tile';
 
 export type PhotoModelRowOutcome = 'ready' | 'waiting-worker' | 'waiting-vendor' | 'waiting-budget' | 'delayed' | 'failed' | 'cancelled' | 'lost';
 
@@ -271,6 +274,7 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     private readonly config: AppConfigService,
     private readonly rounds: PhotoModelRoundStore,
     @Inject(PHOTO_MODEL_SCULPT_JOBS) private readonly sculptJobs: PhotoModelSculptJobs,
+    private readonly library: MaterialLibraryService,
   ) {}
 
   /**
@@ -298,9 +302,17 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       roundCorrections: (run) => this.rounds.correctionsOfRound(run.id, run.round.id),
       authorConsentHolds: (userId) => this.service.authorConsentHolds(userId),
       // OC-27 step 1 and D1: read when a round is recorded at PREPARE (a hand-built test config has neither: f1, off).
-      finishVersion: () => (this.config.photoModel.finishVersion === 'f2' ? 'f2' : 'f1'),
+      finishVersion: () => laterFinishOf(this.config.photoModel.finishVersion) ?? 'f1',
       longCalls: () => this.config.photoModel.complexLongCalls === true,
       leanCost: () => this.config.photoModel.costMode === 'lean',
+      marksGate: () => this.config.photoModel.marksGate === true,
+      // OC-30 step 2: the library a round with material selection picks from, and the pick in the builder's thread.
+      library: {
+        version: () => this.config.photoModel.libraryVersion ?? 'v1', pool: (version) => this.library.pool(version), material: (slug, revision) => this.library.material(slug, revision),
+        pick: (input) => this.builder.pick(input, this.abort.signal),
+      },
+      // OC-30 step 6: the product-mask service, when this deployment has one.
+      ...(this.config.perception ? { perception: httpPerceptionClient({ ...this.config.perception, signal: this.abort.signal }) } : {}),
     });
     return this.agentLoop;
   }
@@ -359,7 +371,9 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     // however long the run lasts; the next oldest row (a FAST run, say) is claimed instead.
     const givenBack: string[] = [];
     for (let i = 0; i < PHOTO_MODEL_ROWS_PER_RUN && !this.stopped && Date.now() >= this.pause.claimsPausedUntil; i++) {
-      const row = await this.store.claim(givenBack);
+      // OC-30 step 0 (S0.2.2): a vendor's DETAILED rounds past its share wait at PREPARE.
+      const perVendor = this.config.photoModel.detailedRoundsPerVendor ?? 0;
+      const row = await this.store.claim(givenBack, perVendor > 0 ? { detailedRoundsPerVendor: perVendor } : {});
       if (!row) break;
       result.claimed++;
       const outcome = await this.process(row);

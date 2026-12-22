@@ -335,6 +335,15 @@ export const PHOTO_MODEL_BLENDER_PAUSE_MS = 30 * 60_000;
 /** OC-17 (spec §5.7): an unavailable sculpt sandbox pauses DETAILED starts only (`PhotoModelPause.pauseDetailedStarts`); FAST goes on. */
 export const PHOTO_MODEL_SCULPT_PAUSE_MS = 30 * 60_000;
 export const PHOTO_MODEL_BUSY_RETRY_MS = 60_000;
+/**
+ * OC-30 step 0 (`sc-4f`, S0.2.1): a DETAILED call refused before the model answered (the vendor's call lease, `AI_BUSY`; the
+ * provider's 429, `AI_RATE_LIMITED`, never billed) is not a call: its count is given back and the row tried again after 15 s
+ * (the provider's retry-after when longer). Batch 1: the 60 s retry, counted each time, burned 2 to 14 round calls a run and
+ * held conversations idle past the 5-minute cache (M49's review cut, M60's finding never applied).
+ */
+export const PHOTO_MODEL_BUSY_RETRY_MS_SC4F = 15_000;
+/** OC-30 step 0: whether a failed call's code is one the model never answered (`PHOTO_MODEL_AI_FAILURES` row BUSY). */
+export const notAnsweredByModel = (code: AiErrorCode): boolean => PHOTO_MODEL_AI_FAILURES[code] === 'BUSY';
 export const PHOTO_MODEL_TRANSIENT_RETRY_MS = 15 * 60_000;
 export const PHOTO_MODEL_CONFIG_PAUSE_MS = 30 * 60_000;
 /** Claims of one step without an advance before the run is given up as INTERRUPTED (the database CHECK allows 0 to 3). */

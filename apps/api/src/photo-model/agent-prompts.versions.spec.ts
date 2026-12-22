@@ -4,9 +4,12 @@ import { AI_CONVERSE_LIMITS } from '../ai/ai.types';
 import { SWATCH_MIN_REPEAT_MM } from './agent-finish';
 import {
   AGENT_PRELUDE, PRELUDE_SIGNATURE_MAX_BYTES, agentOpeningText, agentSystemPrompt, agentTools, checksNowText, GATE_TEXT, REVIEWER_MAX_TURNS_SC4C, reviewerTaskText, reviewerTools, reviewResultText, revisionOpeningTexts,
-  SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, TEXT, zoomText,
+  SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, SC4H_TEXT, TEXT, zoomText,
+  SC5A_TEXT, SC5B_TEXT,
+  SC5F_TEXT,
 } from './agent-prompts';
-import { MEASURE_SC4C_TEXT, reviewerZoomsNeeded } from './agent-gates';
+import { AGENT_CLASSIFIER_BOXES_SCHEMA, AGENT_CLASSIFIER_BOXES_SYSTEM, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM } from './agent-tier';
+import { MEASURE_SC4C_TEXT, MEASURE_SC4D_TEXT, MEASURE_SC4E_TEXT, reviewerZoomsNeeded } from './agent-gates';
 
 /**
  * OC-20 (architect review): the texts of prompt versions `sc-1` and `sc-2` stay byte for byte what they were at 7be932578
@@ -509,5 +512,263 @@ describe('OC-27 §5.0f: sc-4c\'s construction rules after paid run 1', () => {
       expect(sc4b).toContain('- A swept edge goes about 15 mm into the soft part beneath it');
       expect(sc4b).not.toContain('Flat and straight-sided parts');
     }
+  });
+});
+
+/**
+ * OC-27 §5.0g: `sc-4d` is `sc-4c` with the joints in `measure` (its own tool object), the joint lines of a build and the
+ * reviewer's JOINT_UNMET questions; lines only (architect review). Pinned when introduced, before any sc-4d run; every sc-4c
+ * pin above holds with `sc4d` false.
+ */
+const AT_SC4D: Record<string, string> = {
+  tools: 'ed588b6d363e68718bfc5aabedb6ec796386bc0bdf6329afd552de10eb717e61',
+  // Re-pinned with measure's "no joints yet" line and the "through" line (reviews of §5.0g; sc-4d never enrolled).
+  text: 'd06efea16eaf013cef87c30c9582b1741da22aaf5c9ce629134cc948807614ed',
+  'reviewer task': '2800ea8fd8f9d66ba7955f8f7c16e5ce06cfd190ac52260f11821c0a06086a2d',
+};
+
+describe('OC-27 §5.0g: the sc-4d texts', () => {
+  const tools = (sc4d: boolean, lean: boolean) => [1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, true, true, true, lean, sc4d)));
+
+  it('sc-4c\'s tools are unchanged with sc4d false; sc-4d differs only in measure (the joints), within the tools\' byte cap', () => {
+    expect(sha(tools(false, false))).toBe(AT_SC4C.tools);
+    expect(sha([...tools(true, false), ...tools(true, true)])).toBe(AT_SC4D.tools);
+    for (const lean of [false, true]) for (const checks of [0, 1, 2, 3]) for (const revision of [false, true]) {
+      const d = agentTools(checks, revision, true, true, true, true, true, lean, true);
+      const c = agentTools(checks, revision, true, true, true, true, true, lean, false);
+      expect(Buffer.byteLength(JSON.stringify(d), 'utf8')).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
+      for (const tool of c.filter((each) => each.name !== 'measure')) expect(d.find((each) => each.name === tool.name)).toEqual(tool);
+    }
+    const measure = agentTools(3, false, true, true, true, true, true, false, true).find((tool) => tool.name === 'measure')!;
+    expect(Object.keys((measure.input_schema as { properties: object }).properties)).toContain('joints');
+    expect(measure.description).toContain('joints (up to 16)');
+    // A revision round has no measure: nothing changes there.
+    expect(agentTools(3, true, true, true, true, true, true, false, true)).toEqual(agentTools(3, true, true, true, true, true, true, false, false));
+  });
+
+  it('the joint lines and measure\'s joint answers are pinned; product-neutral', () => {
+    const text = {
+      joints: SC4D_TEXT.joints(['a', 'b'], 3, 1), none: SC4D_TEXT.joints([], 5, 0), missing: SC4D_TEXT.missing('x mounted_on y (front)', ['x']),
+      gap: SC4D_TEXT.gap('j', 'leg', 'body', 20, 'z300'), inside: SC4D_TEXT.inside('j', 'post', 'arm', 44.6, 'z500'), through: SC4D_TEXT.through('j', 'leg', 'top', 90, '0,0'), proud: SC4D_TEXT.proud('j', 'post', 'arm', 43.9, 'z400'),
+      behind: SC4D_TEXT.behind('j', 'seat', 'post', 24, 'z260'), step: SC4D_TEXT.step('j', 'roll', 'wall', 17.7, '0°'), unreadable: SC4D_TEXT.unreadable,
+      reviewer: SC4D_TEXT.reviewer(['a', 'b']), dropped: MEASURE_SC4D_TEXT.jointsDropped(['x']), accepted: MEASURE_SC4D_TEXT.joints(7), noJoints: MEASURE_SC4D_TEXT.none,
+    };
+    expect(sha(text)).toBe(AT_SC4D.text);
+    for (const line of Object.values(text)) for (const word of ['armchair', 'sofa', 'sehpa', 'Must be fixed', 'refuse']) expect(line).not.toContain(word);
+  });
+
+  it('the reviewer is asked about the joints not met only when there are some (sc-4c\'s task is unchanged without them)', () => {
+    const joints = ['front_post_left flush_with shell (front): front_post_left\'s face stands 43.9 mm proud of shell\'s (at z400)'];
+    expect(reviewerTaskText(product, undefined, true, { ...reviewerParts, joints: [] }, true, true)).toBe(reviewerTaskText(product, undefined, true, reviewerParts, true, true));
+    const asked = reviewerTaskText(product, undefined, true, { ...reviewerParts, joints }, true, true);
+    expect(asked).toContain('JOINT_UNMET');
+    expect(asked).toContain(joints[0]);
+    expect(sha(asked)).toBe(AT_SC4D['reviewer task']);
+  });
+});
+
+/**
+ * OC-27 D (spec §5.0h, owner option 1): `sc-4e` is `sc-4d` with marks in `measure` (its own tool object), the front photo's
+ * camera solved from them and the build's outline over the front photo once for the agent and for the reviewer. Pinned when
+ * introduced, before any sc-4e run; every sc-4d pin above holds with `sc4e` false.
+ */
+const AT_SC4E: Record<string, string> = {
+  // Re-pinned by §5.0i: measure's marks text trimmed from 4 095 to 3 988 characters (the envelope's 4 000; sc-4e was unreleased
+  // and could not start a round; batch 1 ran it on the test stack with a local cap patch). Was a411a757….
+  tools: '1b5b1f65fc779fc22bda0431d554d63c4ffde6e6658019fe7de968b30d66b880',
+  text: '149f14f934b117c8a3319885134d330ec9f4934f4ac3f2209d9dc7fc38a5d7b9',
+};
+
+describe('OC-27 §5.0h: the sc-4e texts', () => {
+  const tools = (sc4e: boolean, lean: boolean) => [1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, true, true, true, lean, true, sc4e)));
+
+  it('sc-4d\'s tools are unchanged with sc4e false; sc-4e differs only in measure (the marks), within the raised byte cap', () => {
+    expect(sha([...tools(false, false), ...tools(false, true)])).toBe(AT_SC4D.tools);
+    expect(sha([...tools(true, false), ...tools(true, true)])).toBe(AT_SC4E.tools);
+    let largest = 0;
+    for (const lean of [false, true]) for (const checks of [0, 1, 2, 3, 4]) for (const revision of [false, true]) {
+      const e = agentTools(checks, revision, true, true, true, true, true, lean, true, true);
+      const d = agentTools(checks, revision, true, true, true, true, true, lean, true, false);
+      largest = Math.max(largest, Buffer.byteLength(JSON.stringify(e), 'utf8'));
+      for (const tool of d.filter((each) => each.name !== 'measure')) expect(e.find((each) => each.name === tool.name)).toEqual(tool);
+    }
+    expect(largest).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
+    expect(largest).toBeGreaterThan(12_288);
+    const measure = agentTools(3, false, true, true, true, true, true, false, true, true).find((tool) => tool.name === 'measure')!;
+    expect(Object.keys((measure.input_schema as { properties: object }).properties)).toEqual(expect.arrayContaining(['joints', 'marks']));
+    expect(measure.description).toContain('marks (up to 24)');
+    // sc4e without sc4d (an impossible combination) keeps sc-4c's measure; a revision has no measure.
+    expect(agentTools(3, false, true, true, true, true, true, false, false, true)).toEqual(agentTools(3, false, true, true, true, true, true, false, false, false));
+    expect(agentTools(3, true, true, true, true, true, true, false, true, true)).toEqual(agentTools(3, true, true, true, true, true, true, false, true, false));
+  });
+
+  it('the outline lines and measure\'s mark answers are pinned; product-neutral, never a refusal', () => {
+    const text = {
+      agent: SC4E_TEXT.agent(0, 8.2), agentNone: SC4E_TEXT.agentNone('it could not be drawn'), reviewer: SC4E_TEXT.reviewer(0, 8.2),
+      fitted: MEASURE_SC4E_TEXT.fitted(0, 9, 8.2), notFitted: MEASURE_SC4E_TEXT.notFitted('why'), none: MEASURE_SC4E_TEXT.none, dropped: MEASURE_SC4E_TEXT.marksDropped(['x']),
+    };
+    expect(sha(text)).toBe(AT_SC4E.text);
+    for (const line of Object.values(text)) for (const word of ['armchair', 'sofa', 'sehpa', 'Must be fixed', 'refuse']) expect(line).not.toContain(word);
+  });
+});
+
+/**
+ * OC-27 §5.0i: every tool list the agent or the reviewer can be sent, in every version and flag combination (impossible ones
+ * too), fits the converse envelope: each description within `maxToolDescriptionChars` (sc-4e's measure was 4 095 and could not
+ * start a round) and the whole list within `maxToolsJsonBytes`. A new version flag of `agentTools` is added to `AGENT_TOOL_FLAGS`.
+ */
+const AGENT_TOOL_FLAGS = 10;
+describe('OC-27 §5.0i: every version\'s tools fit the converse envelope', () => {
+  it('each tool description is within the envelope\'s cap and each tool list within its byte cap', () => {
+    const lists: { label: string; tools: ReturnType<typeof agentTools> }[] = [];
+    for (let mask = 0; mask < 1 << AGENT_TOOL_FLAGS; mask++) {
+      const flags = Array.from({ length: AGENT_TOOL_FLAGS }, (_, bit) => (mask & (1 << bit)) !== 0);
+      const [revision, sc2, sc3, sc4a, sc4b, sc4c, lean, sc4d, sc4e, sc4f] = flags as [boolean, boolean, boolean, boolean, boolean, boolean, boolean, boolean, boolean, boolean];
+      for (const checks of [0, 1, 2, 3, 4]) lists.push({ label: `checks ${checks} flags ${flags.map(Number).join('')}`, tools: agentTools(checks, revision, sc2, sc3, sc4a, sc4b, sc4c, lean, sc4d, sc4e, sc4f) });
+    }
+    for (const sc2 of [false, true]) lists.push({ label: `reviewer ${sc2}`, tools: reviewerTools(sc2) });
+    for (const { label, tools } of lists) {
+      for (const tool of tools) expect(tool.description.length, `${label} ${tool.name}`).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolDescriptionChars);
+      expect(Buffer.byteLength(JSON.stringify(tools), 'utf8'), label).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
+    }
+  });
+});
+
+/**
+ * OC-27 §5.0i: `sc-4f` is `sc-4e` with the swatch size rule for overview photos in `finish` (first rounds); every sc-4e pin
+ * holds with `sc4f` false. Pinned when introduced, before any sc-4f run.
+ */
+const AT_SC4F: Record<string, string> = {
+  tools: '0d5a3991c872c27d7cd118d5f374a07dd055bb15932387d91cf35a36bbfabd68',
+  reviewer: '66dd75a768fc5f6bcb436ba4e3a3a5d52bf2c1cd261dfa32df450e0779868319',
+};
+
+describe('OC-30 step 0: the sc-4f tools and reviewer text', () => {
+  const tools = (sc4f: boolean, lean: boolean) => [1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, true, true, true, lean, true, true, sc4f)));
+
+  it('sc-4e\'s tools are unchanged with sc4f false; sc-4f differs only in a first round\'s measure (the trim kind)', () => {
+    expect(sha([...tools(false, false), ...tools(false, true)])).toBe(AT_SC4E.tools);
+    expect(sha([...tools(true, false), ...tools(true, true)])).toBe(AT_SC4F.tools);
+    for (const lean of [false, true]) for (const checks of [0, 1, 2, 3]) for (const revision of [false, true]) {
+      const f = agentTools(checks, revision, true, true, true, true, true, lean, true, true, true);
+      const e = agentTools(checks, revision, true, true, true, true, true, lean, true, true, false);
+      for (const tool of e.filter((each) => each.name !== 'measure' || revision)) expect(f.find((each) => each.name === tool.name)).toEqual(tool);
+      const measure = f.find((each) => each.name === 'measure');
+      if (!revision) {
+        expect(measure!.description).toBe(e.find((each) => each.name === 'measure')!.description);
+        expect(JSON.stringify(measure!.input_schema)).toContain('"cushion","other","trim"');
+      }
+    }
+  });
+
+  it('the sc-4f reviewer text asks each difference\'s kind; sc-4e\'s is unchanged', () => {
+    const text = (sc4f: boolean) => [undefined, [], ['top']].flatMap((onPurpose) => [reviewerParts, { parts: reviewerParts.parts, table: null }].map((parts) => reviewerTaskText(product, onPurpose, true, parts, true, true, sc4f)));
+    expect(text(false)).toEqual([undefined, [], ['top']].flatMap((onPurpose) => [reviewerParts, { parts: reviewerParts.parts, table: null }].map((parts) => reviewerTaskText(product, onPurpose, true, parts, true, true))));
+    expect(sha(text(true))).toBe(AT_SC4F.reviewer);
+    expect(text(true)[0]).toContain('"kind":"structure|size|detail"');
+    expect(text(false)[0]).not.toContain('kind');
+  });
+});
+
+/** OC-30 step 2: `sc-4h` is `sc-4f` with material selection: its own `finish` and two places of the system prompt. Pinned before any sc-4h run. */
+const AT_SC4H = { tools: '2615d7519266fd8e605190e7f0e97d603bee2a229cceee22f57b3f2ed9abc138', system: '493b0d1f7bf0e8b04b8428778ca79c4eeebb6588b4186269f223968a9119acf5', text: '213e6f4ce40b2768be6a623b97325c62d5ed34abe702a05cfed61aec06653756' };
+describe('OC-30 step 2: the sc-4h tools and texts', () => {
+  const tools = (materials: boolean) => [1, 2, 3].flatMap((checks) => [false, true].flatMap((revision) => [false, true].map((lean) => agentTools(checks, revision, true, true, true, true, true, lean, true, true, true, materials))));
+  const system = (materials: boolean) => [false, true].map((revision) => agentSystemPrompt('SPEC', sizes, 1024, true, true, revision, ['FRONT', 'CLOSEUP', null], true, true, false, materials));
+
+  it('sc-4f is unchanged without it; with it only finish\'s description differs, shorter, and every tool fits the envelope', () => {
+    expect(sha([1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, true, true, true, false, true, true, true))).concat([1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, true, true, true, true, true, true, true)))))).toBe(AT_SC4F.tools);
+    const before = tools(false), after = tools(true);
+    after.forEach((list, i) => {
+      for (const tool of list) {
+        const old = before[i]!.find((each) => each.name === tool.name)!;
+        expect(tool.input_schema).toEqual(old.input_schema);
+        if (tool.name === 'finish') expect(tool.description.length).toBeLessThan(old.description.length);
+        else expect(tool.description).toBe(old.description);
+        expect(tool.description.length).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolDescriptionChars);
+      }
+      expect(Buffer.byteLength(JSON.stringify(list), 'utf8')).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
+    });
+    expect(sha(after)).toBe(AT_SC4H.tools);
+  });
+  it('the system prompt names the family words and asks for regions, not swatches', () => {
+    for (const text of system(true)) {
+      expect(text).toContain('Name each material by what it is');
+      expect(text).toContain('finish, with colour regions for every material');
+      expect(text).not.toContain('with swatches for patterned materials');
+    }
+    for (const text of system(false)) expect(text).not.toContain('Name each material by what it is');
+    expect(sha(system(true))).toBe(AT_SC4H.system);
+    expect(sha([SC4H_TEXT.region(['oak'], ['x']), SC4H_TEXT.region(['oak', 'white'], []), SC4H_TEXT.family(['white']), SC4H_TEXT.family(['a', 'b']), SC4H_TEXT.swatchBox('rug', true), SC4H_TEXT.swatchBox('rug', false)])).toBe(AT_SC4H.text);
+  });
+});
+
+/**
+ * OC-30 integration: `sc-5e` has no text of its own: its tools and system prompt are sc-4h's (`AT_SC4H`), its build lines sc-5a's
+ * (`AT_SC5A`); the loop's test compares its requests with theirs. Here: the envelope it is sent in.
+ */
+describe('OC-30 integration: the sc-5e envelope', () => {
+  it('every tool description and the tools\' JSON are within the provider\'s limits, in every tier, first round and revision, lean or not', () => {
+    const lists = [0, 1, 2, 3].flatMap((checks) => [false, true].flatMap((revision) => [false, true].map((lean) => agentTools(checks, revision, true, true, true, true, true, lean, true, true, true, true))));
+    expect(Math.max(...lists.flatMap((list) => list.map((tool) => tool.description.length)))).toBeLessThanOrEqual(4000);
+    expect(AI_CONVERSE_LIMITS.maxToolDescriptionChars).toBeLessThanOrEqual(4000);
+    expect(Math.max(...lists.map((list) => Buffer.byteLength(JSON.stringify(list), 'utf8')))).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
+  });
+});
+
+/** OC-30 step 6: sc-5f's own texts (the classifier's boxes, the crop's label, the off-product line); and its own `finish` (step 6b); its system prompt is sc-5e's. */
+const AT_SC5F = { tools: 'c1069079cab695f5043b93ef9d2cf1dc5c712683a1cc1d601aab81cf617a0b2d',
+  text: '761a8e8dda58bee17ce11911f3be6410c4ed12a817b0f11d6000ee2fc27bf30a', classifier: '18b53ec55bd739b123fda8bc7ffcdf556756f79dfc527d38a43c439efb17da62' };
+
+describe('OC-30 step 6: the sc-5f texts', () => {
+  it('step 6b: only finish differs from sc-5e\'s tools: the patch out of the sheen, its part and the grain; within the limits', () => {
+    const tools = (grain: boolean) => [0, 1, 2, 3].flatMap((checks) => [false, true].flatMap((revision) => [false, true].map((lean) => agentTools(checks, revision, true, true, true, true, true, lean, true, true, true, true, grain))));
+    const before = tools(false), after = tools(true);
+    after.forEach((list, i) => {
+      for (const tool of list) {
+        if (tool.name !== 'finish') expect(tool).toEqual(before[i]!.find((each) => each.name === tool.name));
+        expect(tool.description.length).toBeLessThanOrEqual(4000);
+      }
+      const finish = list.find((tool) => tool.name === 'finish')!;
+      expect(finish.description).toContain('In part, name the part the patch is on.');
+      expect(finish.description.includes('vertical grain')).toBe(finish.description.includes('say it in plain'));
+      expect(JSON.stringify(finish.input_schema)).toContain('"part":{"type":"string"}');
+      expect(Buffer.byteLength(JSON.stringify(list), 'utf8')).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
+    });
+    expect(sha(after)).toBe(AT_SC5F.tools);
+  });
+  it('are pinned; the classifier without boxes is every earlier version\'s', () => {
+    expect(sha([SC5F_TEXT.offProduct('oak', [1]), SC5F_TEXT.offProduct('oak', [0, 2]), SC5F_TEXT.crop('x')])).toBe(AT_SC5F.text);
+    expect(sha([AGENT_CLASSIFIER_SYSTEM, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_BOXES_SYSTEM, AGENT_CLASSIFIER_BOXES_SCHEMA])).toBe(AT_SC5F.classifier);
+  });
+});
+
+/** OC-30 step 4: the sc-5a line texts (V1), product-neutral; sc-5a's tools and reviewer text are sc-4f's (the same flags). */
+const AT_SC5A = { text: 'aabc414de110091c505bee3299774422f64ea7233caa916b36f119ee019f6c94' };
+
+describe('OC-30 step 4: the sc-5a V1 texts', () => {
+  it('are pinned', () => {
+    const texts = [
+      SC5A_TEXT.header(0), SC5A_TEXT.header(2), SC5A_TEXT.unread, SC5A_TEXT.under('display', 'body', 0.5, 'front'), SC5A_TEXT.inside('core', 'body'), SC5A_TEXT.became('core', 2),
+      SC5A_TEXT.offCentre(30), SC5A_TEXT.twins('arm_left', 'arm_right', 15, '-400,0,300', 3.5), SC5A_TEXT.drift(2, { removed: 'rib', hidden: 'display' }),
+    ];
+    expect(sha(texts)).toBe(AT_SC5A.text);
+    expect(texts.join(' ')).not.toContain('Must be fixed');
+  });
+});
+
+/** OC-30 step 5: the sc-5b line texts (the closed-question review); the catalogue's own pin is in `review-questions.spec.ts`. */
+const AT_SC5B = { text: 'd47a33d376e60c22b4eab8f447369f79d0d7125e04544b1aa83284589304b9a6' };
+
+describe('OC-30 step 5: the sc-5b review texts', () => {
+  it('are pinned and never say "must be fixed"', () => {
+    const line = SC5B_TEXT.contradiction('back lean', [1, 2], 'clear (about 9 to 15)', "the build's back is upright", ['backrest']);
+    const texts = [
+      line, SC5B_TEXT.contradiction('leg count', [], '4', 'the build stands on 3 separate feet', []), SC5B_TEXT.notCompared([]), SC5B_TEXT.notCompared(['top: 30 mm']),
+      SC5B_TEXT.result(1, { lines: [line], more: 2, agree: 1, unread: ['leg count'], cannotTell: ['back plan'], unanswered: ['side lean'], code: ['top: 30 mm'] }), SC5B_TEXT.result(1, { lines: [], more: 0, agree: 12, unread: [], cannotTell: [], code: [] }),
+      SC5B_TEXT.later({ fresh: [line], more: 3, still: ['side lean'], solved: ['seat height'] }), SC5B_TEXT.later({ fresh: [], still: [], solved: ['seat height'] }),
+    ];
+    expect(sha(texts)).toBe(AT_SC5B.text);
+    expect(texts.join(' ')).not.toMatch(/must be fixed/i);
   });
 });

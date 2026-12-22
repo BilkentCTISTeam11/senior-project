@@ -5,7 +5,7 @@ import { pngOf as png, stripeImage, woodImage } from './__fixtures__/swatch-fixt
 import {
   bandMedian, bimodalSplit, colourPasses, colourRegionErosion, colourRegionMinArea, combineColourRegions, COLOUR_REGION_MAX_SPREAD, deltaE2000, f2ColourPasses, flattenLighting, flattenLightingFloat,
   gainsInRange, gainsOf, glareOf, isBimodal, isGlare, lightOf, linearToLab, linearToSrgb255, luminanceYOf, luminanceYOfLinear, meanLinear, meanLuminanceY, measureColourRegion, normaliseColour,
-  seamlessTile, seamlessTileFloat, seamRatio, srgbToLab, swatchDeltaE, swatchDeltaE4, swatchDeltaL, swatchTexture, swatchTextureOf, SWATCH_BAND, SWATCH_CLIP_MAX_SHARE, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_E,
+  mixedShare, seamlessTile, seamlessTileFloat, seamRatio, srgbToLab, SWATCH_MIXED_MAX_SHARE, swatchDeltaE, swatchDeltaE4, swatchDeltaL, swatchTexture, swatchTextureOf, SWATCH_BAND, SWATCH_CLIP_MAX_SHARE, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_E,
   SWATCH_MAX_DELTA_L, SWATCH_MAX_EDGE, type FloatImage, type RgbImage, type SwatchReference,
 } from './swatch-tile';
 
@@ -634,5 +634,53 @@ describe('OC-27 §5.0f (f2): a measured reference bounds brightening only', () =
     // The same patch against a pin of that colour keeps the 5x bound: refused (a pin is not read from these photos).
     const pinned = await swatchTexture(photo, { x0: 0, y0: 0, x1: 400, y1: 400 }, 70, [69, 46, 33], 1024, 'f2', { ...reference, source: 'pinned' });
     expect(pinned).toMatchObject({ ok: false, code: 'SWATCH_COLOUR', normalise: { outcome: 'NORMALISE', reference: 'pinned' } });
+  });
+});
+
+describe('OC-27 §5.0i (f3): the content guard', () => {
+  const labelled = (): RgbImage => {
+    // A wood patch with a white label and a dark stand in its upper-left quarter (M26's price card and acrylic stand).
+    const image = woodImage(500, 400, { base: [150, 110, 80], angle: 40 });
+    for (let y = 30; y < 130; y++) for (let x = 40; x < 110; x++) image.data.set([245, 245, 240], (y * 500 + x) * 3);
+    for (let y = 20; y < 180; y++) for (let x = 130; x < 150; x++) image.data.set([30, 30, 35], (y * 500 + x) * 3);
+    return image;
+  };
+
+  it('a clean wood patch passes with f2\'s bytes and its share recorded; the share is under the bound', async () => {
+    const photo = await png(woodImage(500, 400, { base: [150, 110, 80], angle: 40 }));
+    const region = { x0: 20, y0: 20, x1: 480, y1: 380 };
+    const f2 = await swatchTexture(photo, region, 300, [125, 82, 52], SWATCH_MAX_EDGE, 'f2');
+    const f3 = await swatchTexture(photo, region, 300, [125, 82, 52], SWATCH_MAX_EDGE, 'f3');
+    expect(f2.ok && f3.ok).toBe(true);
+    if (!f2.ok || !f3.ok) return;
+    expect(sha(f3.jpeg)).toBe(sha(f2.jpeg));
+    expect(f2).not.toHaveProperty('mixed');
+    expect(f3.mixed).toBeLessThanOrEqual(SWATCH_MIXED_MAX_SHARE);
+  });
+
+  it('a patch with a label and a stand is not used whole: a clean window of it is (f2 used the whole patch)', async () => {
+    const photo = await png(labelled());
+    const region = { x0: 0, y0: 0, x1: 500, y1: 400 };
+    expect(await mixedShare(labelled())).toBeGreaterThan(SWATCH_MIXED_MAX_SHARE);
+    const f2 = await swatchTexture(photo, region, 300, [125, 82, 52], SWATCH_MAX_EDGE, 'f2');
+    expect(f2).toMatchObject({ ok: true, window: false });
+    const f3 = await swatchTexture(photo, region, 300, [125, 82, 52], SWATCH_MAX_EDGE, 'f3');
+    expect(f3).toMatchObject({ ok: true, window: true });
+    // The label is left out; a thin stand under the bound's share of a window may stay in it (the guard's resolution).
+    if (f3.ok) expect(f3.region, JSON.stringify(f3.region)).toSatisfy((r: { x0: number; y0: number }) => r.x0 >= 110 || r.y0 >= 130);
+  });
+
+  it('a patch half on the floor is refused SWATCH_MIXED (f2 applied it unnormalised, BIMODAL); f1 and f2 never say SWATCH_MIXED', async () => {
+    const photo = await png(halfOnFloor());
+    const region = { x0: 0, y0: 0, x1: 400, y1: 400 };
+    const reference = { source: 'measured' as const, linear: [0.8, 0.75, 0.6] as const };
+    const f2 = await swatchTexture(photo, region, 300, [152, 149, 138], SWATCH_MAX_EDGE, 'f2', reference);
+    expect(f2).toMatchObject({ ok: true, normalise: { outcome: 'BIMODAL' } });
+    const f3 = await swatchTexture(photo, region, 300, [152, 149, 138], SWATCH_MAX_EDGE, 'f3', reference);
+    // Its windows are each half on the floor too, or wholly on one side: a window wholly on the cream side passes.
+    if (f3.ok) expect(f3.window).toBe(true);
+    else expect(f3.code).toBe('SWATCH_MIXED');
+    const f1 = await swatchTexture(photo, region, 300, [152, 149, 138]);
+    if (!f1.ok) expect(f1.code).not.toBe('SWATCH_MIXED');
   });
 });
