@@ -71,6 +71,23 @@ name or answer says pearl, sedef, metallic or shimmer; even when the photo's con
 **R12 Where the photos of a cloth disagree, the lightest reading counts.** The middle one was used, so the bed took its backlit front photo (L* 37) and not the even one (55). Cloth is matt: lighter is more light and no mirror image. Left aside: a reading 20 L* over the middle
 (direct sun), and one a white window has washed (under 0.75 of the middle C* / (L* + 16)); *the second was added after the sofa's first render came out lilac grey.* Not for gloss materials, whose lighter reading may be a reflection. Wood has R4.
 
+### Second pass (sofa, armchair, bed)
+
+**R13 A weave is matched at the distance it is looked at.** Contrast was matched at the finest scale, but it depends on the scale. At 3 to 4 mm a pixel (a room view) the bed's tweed has about 0.31 to 0.45 in its photos and
+the library's coarse weave 0.04 to 0.10; the sofa's weave (0.05 to 0.07) had been flattened by R7 below its photo. So for a cloth with a measured scale (`mmPerPx` of the round's table) both are read at 4 mm a pixel, without what is wider than 30 mm (folds, shade).
+The tile grows by the least step that reaches the photo's pattern, at most twice; contrast gamma, 0.35 to 1.6, makes up the rest. It replaces R7's ceiling where it applies. Not for velvet, whose pattern is pile and light. No scale: as before.
+Nothing is lost in the viewers' filtering: the thread was too fine for the pixel, in Blender and in the app alike.
+
+**R12, changed.** The lightness is halfway between the middle reading and the lightest (a camera also overexposes; the bed read 55 in one photo and about 50 over seven boxes). The hue is the median of a* and b* over (L* + 16), which replaces the washed-window guard: one coloured
+bounce, or one white window, no longer sets it.
+
+**R14 The vendor's colour words bound the measured colour.** Only a hex counted in code; "dark brown" reached the agent as text and the measured photo overruled him. A closed list of words (Turkish, English), read in the loop so that no vendor text reaches the finish thread, now gives a colour and a reach; the target moves to the nearest
+colour within it and no further. A said shade ("dark") narrows the reach. It counts for the class named with it, else for the largest material; a clause with a hex, a "not", a named part or two separate colours says nothing here. Words and reaches are our judgement, not measurements.
+
+**R4, added.** When most regions of a wood are veiled against one, the one is the odd one: nothing is taken off. M26's one shaded shelf in a warm bounce had declared both clear views of the table glare.
+
+R13's numbers and the other rules' first form were written before scoring. *Changed after it:* R12's hue (the sofa still read mauve), and R14's narrower hue for a said shade (hue 33 degrees is no brown).
+
 ## D4: no leg check
 
 On the 72 photos of batch 1: 48 cut the product, 5 show no legs, 19 can be measured. Leg length over product height differs between photos of

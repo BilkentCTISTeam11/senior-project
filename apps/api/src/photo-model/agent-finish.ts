@@ -393,7 +393,7 @@ async function libraryReferenceOf(name: string, entry: AgentFinishLibraryInput, 
   const own: [number, number, number] = [factor[0], factor[1], factor[2]];
   if (entry.reference) {
     // OC-30 step 2: the pick already read and guarded the regions; only a chosen colour goes before it.
-    const { photoContrast } = entry.reference, calm = entry.reference.calm ? { calm: true as const } : {};
+    const { photoContrast } = entry.reference, calm = { ...(entry.reference.calm ? { calm: true as const } : {}), ...(entry.reference.view ? { view: entry.reference.view } : {}) };
     if (pins.own.includes(name) || pins.split.includes(name)) return { origin: 'pinned', linear: own, photoContrast, ...calm };
     if ((input.revised ?? []).includes(entry.material)) return { origin: 'revised', linear: own, photoContrast, ...calm };
     return { ...entry.reference };

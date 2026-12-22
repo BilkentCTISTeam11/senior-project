@@ -104,6 +104,13 @@ export interface MeasureTable {
   camera?: FrontCamera;
 }
 
+/** OC-34 (R13): millimetres a pixel at the product, by photo: the mean of the scales the table holds for it. */
+export function photoScales(table: Pick<MeasureTable, 'scales'>): Record<number, number> {
+  const by = new Map<number, number[]>();
+  for (const scale of table.scales) by.set(scale.photo, [...(by.get(scale.photo) ?? []), scale.mmPerPx]);
+  return Object.fromEntries([...by].map(([photo, all]) => [photo, all.reduce((sum, v) => sum + v, 0) / all.length]));
+}
+
 export interface GateState {
   zooms: GateZooms;
   /** The accepted measurement table (C3); a later accepted table replaces it. */

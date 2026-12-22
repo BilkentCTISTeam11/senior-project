@@ -55,9 +55,10 @@ import {
 } from './agent-checks';
 import {
   agentReviewCopy, coverageGap, coverageNeeds, dropOverallSizeDifferences, sameFloorParts, emptyGates, evidenceUnseen, evidenceZoomGaps, formaErrorClass, gateRefuses, gateStateOf, measureDeltas, parseMeasureInput, patternedWithoutSwatch, plainOf, responsesOf,
-  closeUpPhotos, printSwatchFault, reviewCount, reviewerAnswerGaps, seedTableText, smallSwatchRegions, stabilityCheck, swatchMinimums, symmetricOf, tableSymmetricParts, tableText, withCodeDifferences, withZooms, zoomLabelOf, type AgentGateName,
+  closeUpPhotos, photoScales, printSwatchFault, reviewCount, reviewerAnswerGaps, seedTableText, smallSwatchRegions, stabilityCheck, swatchMinimums, symmetricOf, tableSymmetricParts, tableText, withCodeDifferences, withZooms, zoomLabelOf, type AgentGateName,
   type FormaErrorClass, type GateState, type MeasureTable, sameLoosely,
 } from './agent-gates';
+import { saidColours } from './colour-words';
 import { symmetryDeltas } from './agent-symmetry';
 import { pieceGroups, unitePieces } from './agent-pieces';
 import { embeddingProbe, partMaterialClasses, type EmbeddedPart, type EmbeddingProbe } from './agent-embedding';
@@ -3740,7 +3741,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const off = held.off ? { off: held.off } : {};
     try {
       const input: MaterialPickInput = {
-        glb, rows: await library.pool(work.library), answers, pins: pins.map((pin) => ({ material: pin.material, parts: [...pin.parts] })), chosen: [...new Set([...metals, ...revised])], ...(controlled(run) ? { boards: true } : {}),
+        glb, rows: await library.pool(work.library), answers, pins: pins.map((pin) => ({ material: pin.material, parts: [...pin.parts] })), chosen: [...new Set([...metals, ...revised])], ...(controlled(run) ? { boards: true, ...(run.materialHint ? { said: saidColours(run.materialHint) } : {}), ...(work.gates?.table ? { mmPerPx: photoScales(work.gates.table) } : {}) } : {}),
         kept: base.filter((pick) => !(work.revision?.held ?? []).includes(pick.material)),
         regions: said.regions.map((region) => ({
           material: region.material, photo: frames[region.photo] ?? null, index: region.photo, region: { x0: region.x0, y0: region.y0, x1: region.x1, y1: region.y1 },

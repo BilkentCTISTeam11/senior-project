@@ -18,7 +18,7 @@ import { frameExtents, grainTargets, partKindOf, type GrainDirection } from './g
 import type { AgentFinishLibraryInput, LibraryMaterialRow } from './library-material';
 import { LIBRARY_SCALE_MAX, LIBRARY_SCALE_MIN } from './library-material';
 import {
-  contrastGamma, decodeLinear, jpegOf, LIBRARY_COLOUR_QUALITY, LIBRARY_MR_QUALITY, LIBRARY_NORMAL_QUALITY, linearToLabExact, tintGain, tintTwoPoint, twoPointBase,
+  CONTRAST_GAMMA_MIN, contrastGamma, decodeLinear, jpegOf, LIBRARY_COLOUR_QUALITY, LIBRARY_MR_QUALITY, LIBRARY_NORMAL_QUALITY, linearToLabExact, tintGain, tintTwoPoint, twoPointBase, viewContrast,
 } from './material-tint';
 import { frameMatrix, partFrameOf, partOffsetMm, surfaceCovariance, type FrameKind, type PartFrame } from './part-frame';
 
@@ -35,7 +35,9 @@ export interface LibraryReference { origin: LibraryTargetOrigin; linear: readonl
   /** OC-34: the asset's own pattern is lowered to the photo's, whatever the row says; never raised. */
   calm?: true;
   /** OC-34: a pile's light tone, at least what the sheen shows. */
-  pile?: readonly [number, number, number]; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' }
+  pile?: readonly [number, number, number];
+  /** OC-34 (R13): the photo's pattern as seen from a room's distance: a cloth's threads and contrast are fitted to it. */
+  view?: number; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' }
 
 export interface LibraryMaterialReport {
   material: string;
@@ -88,11 +90,30 @@ const srgb1 = (linear: readonly number[]): [number, number, number] => linear.ma
 }) as [number, number, number];
 const clampScale = (s: number | undefined): number => (s === undefined || !Number.isFinite(s) ? 1 : Math.min(LIBRARY_SCALE_MAX, Math.max(LIBRARY_SCALE_MIN, s)));
 
+/** OC-34 (R13): how far a weave's contrast may be raised, and the steps its threads grow in. */
+export const WEAVE_GAMMA_MAX = 1.6;
+const WEAVE_STEPS = [1, 1.2, 1.4, 1.7, 2] as const;
+/**
+ * OC-34 (R13): a cloth is woven coarser or finer than the library's, and from across a room only threads wide enough are seen. The
+ * least growth of the tile (at most twice) whose pattern at that distance reaches the photo's, and the contrast that makes up the rest.
+ */
+async function fitWeave(map: Uint8Array, repeatMm: number, view: number): Promise<{ scale: number; gamma: number } | null> {
+  const { data, info } = await sharp(map).resize({ width: LIBRARY_COLOUR_EDGE, height: LIBRARY_COLOUR_EDGE, fit: 'inside', withoutEnlargement: true }).removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
+  let best: { scale: number; seen: number } | null = null;
+  for (const scale of WEAVE_STEPS) {
+    const seen = await viewContrast(data, info.width, info.height, (repeatMm * scale) / info.width);
+    if (seen !== null && seen > 0 && (best === null || seen > best.seen)) best = { scale, seen };
+    if (best !== null && best.seen >= view) break;
+  }
+  return best && { scale: best.scale, gamma: Math.min(WEAVE_GAMMA_MAX, Math.max(CONTRAST_GAMMA_MIN, view / best.seen)) };
+}
+
 /** The tint of one slot (see the file's comment). `reference`: the target and the photo's contrast (`libraryReference`). */
 export async function prepareLibrary(material: string, input: AgentFinishLibraryInput, reference: LibraryReference): Promise<PreparedLibrary> {
   const row = input.row;
   const p = row.params;
-  const scale = clampScale(input.scale);
+  const fit = reference.view && input.maps.colour && row.tintMode === 'GAIN' ? await fitWeave(input.maps.colour, row.repeatWidthMm, reference.view) : null;
+  const scale = clampScale(input.scale ?? fit?.scale);
   const report: LibraryMaterialReport = {
     material, slug: row.slug, revision: row.revision, source: row.source, sourceAssetId: row.sourceAssetId, tintMode: row.tintMode,
     origin: reference.origin, reference: srgb1(reference.linear), ...(reference.spread ? { spread: reference.spread } : {}),
@@ -106,7 +127,7 @@ export async function prepareLibrary(material: string, input: AgentFinishLibrary
   if (input.maps.colour && row.tintMode === 'GAIN') {
     const image = await decodeLinear(input.maps.colour, LIBRARY_COLOUR_EDGE);
     const matched = contrastGamma(reference.photoContrast, row.contrast);
-    const gamma = p.contrastMatch ? matched : reference.calm ? Math.min(1, matched) : 1;
+    const gamma = fit ? fit.gamma : p.contrastMatch ? matched : reference.calm ? Math.min(1, matched) : 1;
     const t = tintGain(image, reference.linear, p.chromaKeep, gamma);
     colour = { jpeg: await jpegOf(t.srgb, t.width, t.height, LIBRARY_COLOUR_QUALITY), width: t.width, height: t.height };
     sheenTarget = t.target;

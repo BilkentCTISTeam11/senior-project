@@ -187,6 +187,15 @@ describe('OC-30 step 1: finish f4 (the library)', () => {
     expect(await gamma(0.4, true)).toBe(1);
     expect(await gamma(null, true)).toBe(1);
   });
+  it('OC-34 (R13): a cloth\'s threads grow, at most twice, and its contrast makes up the rest, until it shows across a room as in the photo', async () => {
+    const threads = await jpeg((x, y) => { const v = 120 + 50 * (((x >> 3) + (y >> 3)) % 2 ? 1 : -1); return [v, v, v]; }, 256);
+    const cloth: AgentFinishLibraryInput = { material: 'tweed', row: row({ class: 'fabric', family: 'woven', repeatWidthMm: 150, repeatHeightMm: 150 }), maps: { ...maps, colour: threads } };
+    const at = async (view?: number) => (await prepareLibrary('tweed', cloth, { origin: 'measured', linear: [0.2, 0.2, 0.2], photoContrast: 0.4, ...(view ? { view } : {}) })).report;
+    const [plain, quiet, loud] = [await at(), await at(0.001), await at(5)];
+    expect(plain.scale).toBe(1);
+    expect(quiet).toMatchObject({ scale: 1, contrast: { gamma: 0.35 } });
+    expect(loud).toMatchObject({ scale: 2, repeatMm: [300, 300], contrast: { gamma: 1.6 } });
+  });
   it('applying a slot twice gives the same bytes as once; a re-apply replaces an f2 swatch on the slot (architect A4, A12)', async () => {
     const glb = await boxGlb([{ name: 'top', material: 'oak', colour: [lin(170), lin(130), lin(90), 1] }]);
     const prepared = await prepareLibrary('oak', entry('oak'), { origin: 'measured', linear: [0.3, 0.2, 0.1], photoContrast: 0.1 });
