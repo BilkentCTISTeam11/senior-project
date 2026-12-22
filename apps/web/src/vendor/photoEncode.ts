@@ -110,6 +110,40 @@ export function jpegHasExif(bytes: Uint8Array): boolean {
   return false;
 }
 
+/**
+ * The same JPEG without its EXIF, XMP, IPTC and comment segments; the image data is copied byte for byte. An iPhone's
+ * canvas (every browser there, and the app's own web panel) writes an EXIF block of its own into a fresh encoding, so a
+ * file is cleaned here and not refused for it. The canvas has already drawn the photo upright: no orientation is lost.
+ * Bytes that do not read as a JPEG come back as they are.
+ */
+export function stripJpegMetadata(bytes: Uint8Array): Uint8Array {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return bytes;
+  const kept: Uint8Array[] = [bytes.subarray(0, 2)];
+  let at = 2;
+  while (at + 3 < bytes.length) {
+    if (bytes[at] !== 0xff) return bytes;
+    const marker = bytes[at + 1]!;
+    if (marker === 0xff) { at += 1; continue; }
+    // The scan: everything from here on is image data.
+    if (marker === 0xda) {
+      kept.push(bytes.subarray(at));
+      const out = new Uint8Array(kept.reduce((sum, part) => sum + part.length, 0));
+      let to = 0;
+      for (const part of kept) {
+        out.set(part, to);
+        to += part.length;
+      }
+      return out;
+    }
+    const length = (bytes[at + 2]! << 8) | bytes[at + 3]!;
+    if (length < 2 || at + 2 + length > bytes.length) return bytes;
+    // APP1 (EXIF, XMP), APP13 (IPTC) and comments go; JFIF, the colour profile and the tables stay.
+    if (marker !== 0xe1 && marker !== 0xed && marker !== 0xfe) kept.push(bytes.subarray(at, at + 2 + length));
+    at += 2 + length;
+  }
+  return bytes;
+}
+
 type Drawable = { source: CanvasImageSource; width: number; height: number; close: () => void };
 
 /** The file as something a canvas can draw, turned the way its EXIF orientation says. */
@@ -164,11 +198,12 @@ export async function encodeProductPhoto(file: Blob): Promise<EncodedPhoto> {
       return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
     });
     if (encoded.blob.type !== 'image/jpeg') throw new PhotoEncodeError('NOT_JPEG');
-    const head = new Uint8Array(await encoded.blob.slice(0, 64 * 1024).arrayBuffer());
-    const kind = jpegKind(head);
+    const bytes = new Uint8Array(await encoded.blob.arrayBuffer());
+    const clean = stripJpegMetadata(bytes);
+    const kind = jpegKind(clean);
     if (kind === null) throw new PhotoEncodeError('NOT_JPEG');
-    if (kind !== 'baseline' || jpegHasExif(head)) throw new PhotoEncodeError('NOT_BASELINE');
-    return encoded;
+    if (kind !== 'baseline' || jpegHasExif(clean)) throw new PhotoEncodeError('NOT_BASELINE');
+    return clean.length === bytes.length ? encoded : { ...encoded, blob: new Blob([clean as BlobPart], { type: 'image/jpeg' }) };
   } finally {
     // Release the canvas's pixels now (up to 16 MB for one photo) instead of at the next garbage collection, also when
     // `encodeUnderLimit` throws (review minor).

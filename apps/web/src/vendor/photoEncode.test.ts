@@ -1,5 +1,7 @@
+// @vitest-environment jsdom
+import { Blob as NodeBlob } from 'node:buffer';
 import { describe, expect, it, vi } from 'vitest';
-import { encodeUnderLimit, jpegHasExif, jpegKind, PHOTO_LONG_EDGE, PHOTO_MAX_BYTES, PHOTO_MIN_EDGE, PHOTO_QUALITIES, PhotoEncodeError, planPhotoSize, type PhotoSize } from './photoEncode';
+import { encodeUnderLimit, jpegHasExif, jpegKind, PHOTO_LONG_EDGE, PHOTO_MAX_BYTES, PHOTO_MIN_EDGE, PHOTO_QUALITIES, PhotoEncodeError, planPhotoSize, type PhotoSize, encodeProductPhoto, stripJpegMetadata } from './photoEncode';
 
 /** OC-10a part 11 (spec D2): the pure part of the browser's re-encode: the size a photo is drawn at and the quality loop. */
 describe('planPhotoSize', () => {
@@ -116,5 +118,42 @@ describe('jpegKind and jpegHasExif', () => {
     expect(jpegHasExif(jpeg(app0, exif, tables, frame(0xc0)))).toBe(true);
     expect(jpegHasExif(jpeg(app0, tables, frame(0xc0)))).toBe(false);
     expect(jpegHasExif(new Uint8Array([0xff, 0xd8]))).toBe(false);
+  });
+
+  it('takes the metadata out and leaves every other byte: an iPhone canvas writes an EXIF block of its own', () => {
+    const colour = segment(0xe2, [0x49, 0x43, 0x43, 1, 2]);
+    const image = [...tables, ...frame(0xc0)];
+    const full = new Uint8Array([...jpeg(app0, exif, colour, segment(0xed, [1, 2]), segment(0xfe, [3]), image), 9, 0xff, 0, 7, 0xff, 0xd9]);
+    const clean = stripJpegMetadata(full);
+    expect(jpegHasExif(clean)).toBe(false);
+    expect(jpegKind(clean)).toBe('baseline');
+    expect([...clean]).toEqual([...jpeg(app0, colour, image), 9, 0xff, 0, 7, 0xff, 0xd9]);
+  });
+
+  it('gives back bytes it cannot read as they are', () => {
+    for (const bytes of [new Uint8Array([]), new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1]), new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0xff, 0xff, 1])]) expect(stripJpegMetadata(bytes)).toBe(bytes);
+  });
+
+  it('a photo the canvas encoded with an EXIF block is sent without it, not refused; a progressive one still is', async () => {
+    // jsdom's Blob has no arrayBuffer().
+    vi.stubGlobal('Blob', NodeBlob);
+    let out: Uint8Array = jpeg(app0, exif, tables, frame(0xc0));
+    const create = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
+      const element = create(tag);
+      if (tag === 'canvas') {
+        (element as HTMLCanvasElement).getContext = (() => ({ fillRect: vi.fn(), drawImage: vi.fn() })) as never;
+        (element as HTMLCanvasElement).toBlob = (done) => done(new Blob([out as BlobPart], { type: 'image/jpeg' }));
+      }
+      return element;
+    }) as typeof document.createElement);
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 1200, height: 900, close: vi.fn() })));
+    const sent = await encodeProductPhoto(new Blob(['x']));
+    expect(sent.blob.type).toBe('image/jpeg');
+    expect(sent.blob.size).toBe(jpeg(app0, tables, frame(0xc0)).length);
+    out = jpeg(app0, exif, tables, frame(0xc2));
+    await expect(encodeProductPhoto(new Blob(['x']))).rejects.toMatchObject({ reason: 'NOT_BASELINE' });
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 });
