@@ -231,7 +231,8 @@ empty) and the gap from the reviewed commit. See [release-record.md](release-rec
     quadruples without anyone setting it. Write the value you want into the file.
   - a file that **sets 5** keeps 5. Judge and pre-check are as before, but a vendor's photo-model builds stop once the
     vendor has spent about 3.96 USD in the month: every build call must fit its worst case of 1.04 USD under the
-    ceiling, and a product's own cap is 6 USD (`PHOTO_MODEL_PRODUCT_BUDGET_USD`). Set 20 when builds are to run.
+    ceiling, and a product's own cap is 6 USD (`PHOTO_MODEL_PRODUCT_BUDGET_USD`) and one vendor's
+    rounds of a UTC day 10 USD (`PHOTO_MODEL_VENDOR_DAILY_BUDGET_USD`, 0 = none). Set 20 when builds are to run.
 - New, off by default: `AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD` (0 = no build call is sent; it must not exceed
   `AI_CAPTURE_MONTHLY_BUDGET_USD` or the API refuses to start), `PHOTO_MODEL_ENABLED`, `PHOTO_MODEL_MAX_ROUNDS`,
   `PHOTO_MODEL_PRODUCT_BUDGET_USD`. The job that reads them is described below ("The photo model job").

@@ -69,6 +69,16 @@ its 30 days and a round held by a money ceiling are always given back.
 **D13 No charge without room.** A start or a correction asks the money ceilings first and is refused with 503 `PHOTO_MODEL_PAUSED`
 before anything is charged when the next call would not fit. A ceiling reached inside a round makes it wait; a cancel is then refunded.
 
+**D14 A vendor's day.** A new round waits for the next UTC day, with 503 `PHOTO_MODEL_PAUSED` and before any charge, when three of the
+vendor's rounds failed today after a paid call (`photo_model_round_failures`, kept a week), or when today's cost, the reserves of its
+rounds under way and this round's reserve (3.20 USD first, 1.60 correction) pass `PHOTO_MODEL_VENDOR_DAILY_BUDGET_USD`. A round under way
+is never stopped. At 10 USD: about 4 detailed models one after another at 1.8 USD, 3 at once. Rounds that wait (for an answer or for
+a monthly ceiling) hold their reserve too, over midnight as well.
+
+**D15 Phone.** A run goes on without the app: the form lists the runs of this phone's five newest uploads and of the picked product, reads
+them again every 15 s while one is being made and when the app comes back, and "Aç" follows one to the model. With too few credits
+the shoot and the upload go on and only the start waits, except when the photos would end a run that is still live.
+
 ## 3. Settings
 
 Names in `infra/.env.production`. "Now" was read on 2026-12-22.
@@ -80,12 +90,39 @@ Names in `infra/.env.production`. "Now" was read on 2026-12-22.
 | `AI_CAPTURE_MONTHLY_BUDGET_USD` | 50 | 120 | builds and the judge |
 | `AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD` | missing | 110 | about 60 detailed models at 1.8 USD |
 | `AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD` | 5 | 40 | about 22 detailed models: more than 440 credits a month |
-| `S3_REVIEW_BUCKET` | missing | a new private bucket | renders and drafts; never `S3_BUCKET` |
+| `PHOTO_MODEL_VENDOR_DAILY_BUDGET_USD` | missing | 10 | D14; proposed, not yet the owner's word; 0 = none, below 3.20 no detailed model starts |
+| `S3_REVIEW_BUCKET` | missing | `renoda-review` | renders and drafts; the live asset key lists, writes, reads and deletes there (coordinator's test, 2026-12-22) |
 | `MATERIAL_LIBRARY_VERSION` | missing | `v1` | the 40 reviewed rows |
 | `PHOTO_MODEL_ENABLED`, `PHOTO_MODEL_DETAILED_ENABLED` | missing | `true` | |
 | `PHOTO_MODEL_VENDOR_IDS`, `PHOTO_MODEL_DETAILED_VENDOR_IDS` | missing | `all` | one vendor id each in an emergency |
 | `PHOTO_MODEL_DETAILED_PROMPT_VERSION`, `PHOTO_MODEL_FINISH_VERSION` | missing | `sc-5g`, `f4` | the approved pipeline |
-| `STEP_UP` | set (value not read) | `enforce` | money actions of an admin need a sign-in or password of the last 5 minutes |
+| `STEP_UP` | `enforce` | `enforce` | money actions of an admin need a sign-in or password of the last 5 minutes |
+
+The monthly ceilings were approved on 2026-12-22. The exact lines for `infra/.env.production`; none is secret:
+
+```bash
+# change these four lines that are already there
+AI_MONTHLY_BUDGET_USD=200
+AI_CHAT_MONTHLY_BUDGET_USD=60
+AI_CAPTURE_MONTHLY_BUDGET_USD=120
+AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD=40
+# add these
+AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD=110
+S3_REVIEW_BUCKET=renoda-review
+MATERIAL_LIBRARY_VERSION=v1
+PHOTO_MODEL_ENABLED=true
+PHOTO_MODEL_VENDOR_IDS=all
+PHOTO_MODEL_DETAILED_ENABLED=true
+PHOTO_MODEL_DETAILED_VENDOR_IDS=all
+PHOTO_MODEL_DETAILED_PROMPT_VERSION=sc-5g
+PHOTO_MODEL_FINISH_VERSION=f4
+PHOTO_MODEL_VENDOR_DAILY_BUDGET_USD=10
+```
+
+Nothing else is missing. The forma spec needs no line: `infra/docker-compose.prod.yml` sets `PHOTO_MODEL_FORMA_SPEC_PATH` and mounts
+`infra/vendor/forma/spec-0.4.6.txt`, which comes with the repository at deploy. The photo bucket and its key are already in
+`infra/.env.evidence` (`S3_EVIDENCE_*`), and `ANTHROPIC_API_KEY`, `SCULPT_RUNNER_TOKEN` and `BLENDER_RUNNER_TOKEN` in `infra/.env.production`
+(names checked, values not read).
 
 Measured cost of one detailed model: 0.5 to 1.9 USD (armchair 1.81; test products 0.51, 0.57, 0.85), plus 0.25 to 0.30 with D8.
 
@@ -105,21 +142,33 @@ that answers with saved model replies. No paid call. Final image `654c33a7b`; th
 | Whole round | 9 photos, builds, reviewer's verdict with 6 differences, rebuild, `finish`, pick from the library, render: READY in 346 s with instant replies; the GLB (1.16 MB, 11 meshes, 2 textures) opened and its renders looked at: right shape, velvet and lacquer |
 | No room under a ceiling | start 503 `PHOTO_MODEL_PAUSED`, nothing charged, no run |
 | Off switch in the middle of a round | no AI call while off, credits kept, the round went on to READY after the switch came back |
-| Free correction | charged 0; it ended `DRAFT_UNUSABLE` because the saved replies do not fit a correction; the first version stayed. **A successful correction was not rehearsed** |
+| Free correction | charged 0; it ended `DRAFT_UNUSABLE` because the saved replies do not fit a correction; the first version stayed. A successful one: second rehearsal below |
 | Rollback | old build with the new settings refuses to start and names them; without them it is healthy on the new schema and answers 503 |
 | Step 9 queries | no round in progress; no charge without a model |
 
-Not rehearsed: R2 itself, Cloudflare's upload limit with 12 photos, the web pages and the phone against this stack.
+Second rehearsal, the same day, on a stack made the same way (images of `078e5b5f5` and `08cbab562`), with saved replies written for corrections:
+
+| Step | Result |
+|---|---|
+| 12 photos, 22.5 MB in one request, through Caddy with the live `infra/Caddyfile.tunnel` | 201 in about 0.4 s on the browser host and on the phone host |
+| Free correction with 0 credits | charged 0, version 2 READY in 178 s, with the thinner front feet that were asked for |
+| Second correction with 0 credits, then with 5 | 403 and nothing charged; then charged 5, balance 0, version 3 READY in 180 s |
+
+Not rehearsed: R2 itself, Cloudflare's own upload limit (the request is 22.5 MB, at most about 24 MB), the web pages and the phone against
+this stack. The pause of D14 was tested against a real PostgreSQL (73 checks), not in the stack.
+
+Known red on this machine, on `origin/main` too (`9614b57bf`, run in its own checkout): the same 7 API tests in `photo-model-builder.spec.ts` (1),
+`photo-model.runner.spec.ts` (1) and `photo-model.runner.frame.spec.ts` (5), all because a worker thread cannot load a `.ts` file here; and the lint error
+`no-useless-assignment` on `unfitted` in `apps/api/src/photo-model/agent-loop.ts` (line 1632 there, 1702 here).
 
 ## 5. Runbook
 
 The owner runs every step. `c` is the compose helper of `docs/ops/deploy-ai-server.md`, from `/srv/renoda/app` with `IMAGE_TAG` exported.
 
 **Before**
-1. Approve the sentences. Then set `VENDOR_CREDIT_SENTENCES_RELEASED` to `true` in `apps/web/src/lib/unreadSentences.ts` and
-   `apps/mobile/src/objectCapture/unreadSentences.ts`. **Hard gate: without it vendors are charged and see no price.** Ship the new
-   phone build too; an older build shows neither the price nor a readable refusal.
-2. In Cloudflare make a private R2 bucket (no custom domain, no public access) for `S3_REVIEW_BUCKET`; the asset token must reach it.
+1. The credit sentences and the waiting time are released (`VENDOR_CREDIT_SENTENCES_RELEASED`, approved 2026-12-22). Ship the new phone
+   build too; an older build shows neither the price nor a readable refusal.
+2. The bucket `renoda-review` exists. Check once in Cloudflare that it has no custom domain and that its r2.dev address is off.
 3. Bring the branch to GitHub from the Mac (the server's key is read-only):
    ```bash
    # server
@@ -134,8 +183,8 @@ The owner runs every step. `c` is the compose helper of `docs/ops/deploy-ai-serv
 
 4. Note the running tag for a rollback (2026-12-22: `93df150f650b`) and take the manual backup with a restore check:
    `docs/tasks/catalog/CV2-05h-ops-runbook.md` 1.3 and 1.4.
-5. Leave the photo-model lines out of `infra/.env.production`, then `infra/deploy.sh origin/main`. It applies one additive
-   migration (`20261222120000_vendor_credit_grants`). The `migrate` step downloads Prisma's engine, so the server needs the internet.
+5. Leave the photo-model lines out of `infra/.env.production`, then `infra/deploy.sh origin/main`. It applies two additive
+   migrations (`20261222120000_vendor_credit_grants`, `20261222150000_photo_model_round_failures`). The `migrate` step downloads Prisma's engine, so the server needs the internet.
 6. Load the library, a dry run before each write (v2 takes about 10 minutes; a stopped run is repeated):
    ```bash
    P=/home/ulas/work/oc27-tmp
@@ -146,7 +195,7 @@ The owner runs every step. `c` is the compose helper of `docs/ops/deploy-ai-serv
 
 **Switch on**
 
-7. Put the values of section 3 into `infra/.env.production` and run `infra/deploy.sh origin/main` again.
+7. Put the block of section 3 into `infra/.env.production` and run `infra/deploy.sh origin/main` again.
 8. Verify: `c logs api` has no `forma` warning and no `Photo model enabled but idle`; the admin page of a vendor shows Krediler; give 20
    credits to one vendor; that vendor sees price and balance, uploads photos and starts; the balance drops by 20; the model is READY after
    9 to 28 minutes and looks right; the AI use of the product stays between 0.5 and 2 USD.
@@ -160,7 +209,7 @@ progress waits with its credits and goes on when the switch is back.
    1. wait until no round is in progress (starts cannot be closed while rounds go on, so pick a quiet hour):
       `SELECT id, status, step FROM photo_model_runs WHERE status IN ('PENDING','RUNNING','WAITING_WORKER','WAITING_BUDGET');`
    2. remove the photo-model lines from `infra/.env.production`, or the old API refuses to start;
-   3. `infra/deploy.sh 93df150f650b`. The migration stays; the old build runs on it.
+   3. `infra/deploy.sh 93df150f650b`. The migrations stay; the old build runs on them.
    4. list charges whose round made nothing, and give those credits back by hand once the new build is back:
       ```sql
       SELECT s.vendor_id, s.kind, s.amount, r.id AS run_id, r.status, r.failure_code
@@ -172,11 +221,12 @@ progress waits with its credits and goes on when the switch is back.
 
 ## 6. Open points
 
-- **Vendor day cap in USD:** none; 3 starts a product and 10 a vendor a day are the limit. A few vendors can use up the shared month.
-- **Failed rounds are free without a limit,** and FAST rounds of added photos are free (up to 6). A pause after 3 failures a day is worth adding.
-- **Phone:** with too few credits the photo upload is blocked too, although uploading is free. A model still in work is lost from
-  view when the screen is left (the web panel shows it). Nobody is told by push or e-mail when a model is ready.
-- **Wait text:** several sentences say "birkaç dakika"; it takes 9 to 28 minutes.
+- **Sentences not yet approved** (`PHOTO_MODEL_LATER_SENTENCES_RELEASED`, false; the vendor reads the older line meanwhile). Phone, when a start is
+  refused: "Model hazırlama şu anda duraklatıldı. Daha sonra yeniden dene.", "Bu ürün için süren bir model çalışması var.",
+  "Fotoğraflar şu anda yükleniyor. Yükleme bitince yeniden dene."; until then a line with a code. Web and phone, under "Detaylı":
+  "10–30 dakika sürer; oyma, kavis ve profilleri de çizer."; until then "Biraz daha uzun sürer; …".
+- **FAST** keeps "birkaç dakika": its time was not measured. FAST rounds of added photos are free (up to 6).
+- **Phone:** nobody is told by push or e-mail when a model is ready. The phone was tested with unit tests only, not on a device.
 - **Two checkouts of one product** and a photo replacement at the same moment can deadlock; one then gets a 503 and must upload again.
 - **Loader:** its container holds the app's database user and asset token.
 - **Materials screen:** `GET /vendor/materials` is ready, the screen is not. v2 rows are not AI-pickable: the agent review and the
