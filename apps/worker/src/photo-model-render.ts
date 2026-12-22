@@ -49,7 +49,7 @@ export const PHOTO_MODEL_DETAILED_LOOK = 'look=detailed';
 export const PHOTO_MODEL_DETAILED_TOP_LIGHT = 'light=top';
 /**
  * OC-30 step 3: the candidate light balances of the DETAILED look (`render.py` `DETAILED_BALANCES`), for the owner's choice on
- * a sample sheet. The offline harness asks for one; the render job only what `PHOTO_MODEL_F4_LIGHT` says, which is none yet.
+ * a sample sheet. The offline harness asks for one; the render job only what `PHOTO_MODEL_F4_LIGHT` says.
  */
 export const PHOTO_MODEL_LIGHT_CANDIDATES = ['today', 'mild', 'strong', 'balanced'] as const;
 export type PhotoModelLightCandidate = `${(typeof PHOTO_MODEL_LIGHT_CANDIDATES)[number]}${'' | '+room'}`;
@@ -57,7 +57,8 @@ export type PhotoModelLightCandidate = `${(typeof PHOTO_MODEL_LIGHT_CANDIDATES)[
  * The light of a DETAILED version finished with `f4`: THE OWNER'S CHOICE IS THIS ONE LINE (for example `'balanced'`). Null: today's look, with
  * the arguments of every other version. No other finish reads it.
  */
-export const PHOTO_MODEL_F4_LIGHT: PhotoModelLightCandidate | null = null;
+// Owner, 2026-12-22: liked `mild` and `balanced`; `balanced` keeps the material's colour best (OC-30 step 3).
+export const PHOTO_MODEL_F4_LIGHT: PhotoModelLightCandidate | null = 'balanced';
 /** The light a version is rendered with: its engine and `build_report.finish.version`, both as stored. Anything but DETAILED with `f4`: none. */
 export const photoModelLightOf = (engine: unknown, finish: unknown, f4Light: PhotoModelLightCandidate | null = PHOTO_MODEL_F4_LIGHT): PhotoModelLightCandidate | undefined =>
   (engine === 'DETAILED' && finish === 'f4' ? f4Light ?? undefined : undefined);

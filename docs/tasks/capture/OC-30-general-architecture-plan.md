@@ -2115,3 +2115,9 @@ already measure the AI's use of the reviewed pool.
 The owner looked at the 17 photo / batch 1 / f4 sheets and the six QA boards and said the material looks right on all
 of them ("malzeme doğru görünüyor"). Stop/go for Step 1: **go** (17 of 17, lightness excluded as agreed). The 36 starter
 materials may be marked REVIEWED in the test database; `aiPickable` follows when Step 2's automatic pick is in.
+
+## Owner decisions (2026-12-22)
+
+- D2 light: the owner likes B (`mild`) and D (`balanced`). `PHOTO_MODEL_F4_LIGHT` is `balanced`, which keeps the texture's
+  colour best; it applies to DETAILED versions finished with f4 only. Changing to `mild` is that one line.
+- The owner asked for everything so far to go to `main` by pull request and to be deployed. DETAILED stays off in production.
