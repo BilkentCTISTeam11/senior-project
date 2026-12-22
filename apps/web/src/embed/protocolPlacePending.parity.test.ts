@@ -77,4 +77,12 @@ describe('embed protocol: placePending in the web and mobile copies', () => {
     expect(blocks(webSource)).toHaveLength(2);
     expect(blocks(mobileSource)).toEqual(blocks(webSource));
   });
+  it('OC-37: both copies read the model preview message the same way', () => {
+    for (const parse of [web.parseWebToHost, mobile.parseWebToHost]) {
+      expect(parse({ type: 'photoModelPreview', state: 'shown' })).toEqual({ type: 'photoModelPreview', state: 'shown' });
+      expect(parse({ type: 'photoModelPreview', state: 'failed' })).toEqual({ type: 'photoModelPreview', state: 'failed' });
+      expect(parse({ type: 'photoModelPreview', state: 'other' })).toBeNull();
+      expect(parse({ type: 'photoModelPreview' })).toBeNull();
+    }
+  });
 });

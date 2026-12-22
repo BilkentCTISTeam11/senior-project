@@ -109,6 +109,8 @@ export const WebToHostSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('placePendingAck'), handoffId: z.string().min(1).max(64) }),
   /** The vendor panel asks the app to start the iPhone 3D scan for this product (the app ignores it where scanning is unavailable). */
   z.object({ type: z.literal('scan'), productId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i) }),
+  /** OC-37: the model preview page (`…/photo-model/preview`): its model stands on screen, or it cannot be shown (the app keeps the render). */
+  z.object({ type: z.literal('photoModelPreview'), state: z.enum(['shown', 'failed']) }),
 ]);
 export type WebToHost = z.infer<typeof WebToHostSchema>;
 

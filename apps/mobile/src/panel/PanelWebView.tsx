@@ -46,11 +46,13 @@ export interface PanelWebViewProps {
   onPanelPath?: (path: string) => void;
   /** The page asked to start the 3D scan for a product (`scan` message). Absent = ignored. */
   onScanProduct?: (productId: string) => void;
+  /** OC-37: the model preview page shows its model, or cannot (`photoModelPreview` message). */
+  onModelPreview?: (state: 'shown' | 'failed') => void;
   /** Extra app bar actions, shown before Close. */
   headerActions?: ReactNode;
 }
 
-export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, onHomeRoomCleared, onBuildingUnitOpen, onDraftApplied, onCameraAzimuth, onStairDrag, onReady, onNotReady, handleRef, bare, onLoadFailed, onPanelPath, onScanProduct, headerActions }: PanelWebViewProps) {
+export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, onHomeRoomCleared, onBuildingUnitOpen, onDraftApplied, onCameraAzimuth, onStairDrag, onReady, onNotReady, handleRef, bare, onLoadFailed, onPanelPath, onScanProduct, onModelPreview, headerActions }: PanelWebViewProps) {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const webRef = useRef<WebView | null>(null);
@@ -92,7 +94,7 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, o
   const reload = useCallback(() => webRef.current?.reload(), []);
   // M4: the page's `auth/stepUp` is answered with a native prompt (the code is never typed into the WebView).
   const stepUpPrompt = useStepUpPrompt();
-  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected, homeRoomCleared: onHomeRoomCleared, buildingUnitOpen: onBuildingUnitOpen, onDraftApplied, onCameraAzimuth, onStairDrag, stepUp: stepUpPrompt.ask, onPanelPath, onScanProduct });
+  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected, homeRoomCleared: onHomeRoomCleared, buildingUnitOpen: onBuildingUnitOpen, onDraftApplied, onCameraAzimuth, onStairDrag, stepUp: stepUpPrompt.ask, onPanelPath, onScanProduct, onModelPreview });
   const followUrl = (url: string) => { if (onPanelPath && originOf(url) === origin) onPanelPath(url.slice(origin.length) || '/'); };
   const { ready, resetReady, onMessage, back } = bridge;
   const readyCallback = useRef(onReady);

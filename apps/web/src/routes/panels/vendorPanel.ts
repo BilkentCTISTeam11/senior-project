@@ -13,6 +13,7 @@ export { VendorInquiriesPage } from '../../pages/vendor/VendorInquiriesPage';
 export { VendorInquiryDetailPage } from '../../pages/vendor/VendorInquiryDetailPage';
 export { VendorModelPage } from '../../pages/vendor/VendorModelPage';
 export { VendorPhotoModelPage } from '../../pages/vendor/VendorPhotoModelPage';
+export { VendorPhotoModelPreviewPage } from '../../pages/vendor/VendorPhotoModelPreviewPage';
 export { VendorProductReviewsPage } from '../../pages/vendor/VendorProductReviewsPage';
 export { VendorProductsPage } from '../../pages/vendor/VendorProductsPage';
 export { VendorReviewAnalyticsPage } from '../../pages/vendor/VendorReviewAnalyticsPage';

@@ -198,6 +198,7 @@ export function PhotoModelWorkbench({
             onMarkPhoto={(index, rect) => setDraft({ photo: rect ? { index, rect, setId: photoSetId } : null })}
             onMarkRender={(view, rect) => setDraft({ render: rect ? { versionId: version.id, view, rect } : null })}
           />
+          <div data-go="correct" className="scroll-mt-4">
           {detailed ? (
             revisable ? (
               <PhotoModelReviseForm ref={formRef} base={version} value={revise} onChange={onRevise} credit={credit} onSend={(input) => correction.mutateAsync(input)} />
@@ -220,10 +221,12 @@ export function PhotoModelWorkbench({
           ) : (
             cannot && <p data-testid="round-unavailable" className="rounded-[10px] bg-ink-100 px-3 py-2 text-sm text-ink-700">{cannot}</p>
           )}
+          </div>
         </div>
       }
       answering={
         !detailed && open.length > 0 ? (
+          <div data-go="answer" className="scroll-mt-4">
           <PhotoModelAnswers
             key={version.id}
             questions={open}
@@ -233,6 +236,7 @@ export function PhotoModelWorkbench({
             credit={credit}
             onSend={(input) => answers.mutateAsync(input)}
           />
+          </div>
         ) : undefined
       }
     />

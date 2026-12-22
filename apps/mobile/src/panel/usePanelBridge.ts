@@ -23,6 +23,8 @@ export function usePanelBridge(prefix: PanelScope, send: (message: HostToWeb) =>
   onPanelPath?: (path: string) => void;
   /** The page asked to start the 3D scan for a product. Absent = ignored (only the vendor panel passes it, when scanning is available). */
   onScanProduct?: (productId: string) => void;
+  /** OC-37: the model preview page shows its model, or cannot. */
+  onModelPreview?: (state: 'shown' | 'failed') => void;
   /**
    * M4: the page's `auth/stepUp` (a risky action answered 403 STEP_UP_REQUIRED). Shows the native prompt and resolves true once
    * POST /auth/step-up passed. Without it the page is told `ok: false`.
@@ -64,6 +66,7 @@ export function usePanelBridge(prefix: PanelScope, send: (message: HostToWeb) =>
       void actions.current?.nav(message.path);
     }
     else if (message.type === 'scan') { if (prefix === '/vendor') callbacks.current.options.onScanProduct?.(message.productId); }
+    else if (message.type === 'photoModelPreview') callbacks.current.options.onModelPreview?.(message.state);
     else if (message.type === 'homeRoom/selected') callbacks.current.options.homeRoomSelected?.(message.spaceId, message.action ?? 'menu');
     else if (message.type === 'homeRoom/cleared') callbacks.current.options.homeRoomCleared?.();
     else if (message.type === 'buildingUnit/open') callbacks.current.options.buildingUnitOpen?.(message.homeId);

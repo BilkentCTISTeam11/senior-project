@@ -74,11 +74,11 @@ const type = (element: HTMLTextAreaElement | HTMLInputElement | null, value: str
   });
 const key = (element: Element | null, name: string, init: KeyboardEventInit = {}) => act(async () => { element!.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, ...init })); });
 
-const mount = async (instance?: I18n) => {
+const mount = async (instance?: I18n, search = '') => {
   await act(async () => root.render(
     <QueryClientProvider client={client}>
       <I18nextProvider i18n={instance ?? i18n}>
-        <MemoryRouter initialEntries={[`/vendor/products/${P}/photo-model`]}>
+        <MemoryRouter initialEntries={[`/vendor/products/${P}/photo-model${search}`]}>
           <Routes>
             <Route path="/vendor/products/:id/photo-model" element={<VendorPhotoModelPage />} />
           </Routes>
@@ -806,5 +806,35 @@ describe('OC-00 rules 12 and 19 for the new fields', () => {
     expect(host.innerHTML).not.toMatch(/vendorPhotoModel\.|captureAdvice\.|captureReview\./);
     // A layer without its sentence is not offered; a grid cell without its name cannot be pressed.
     expect([...round()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((input) => input.value)).toEqual(['PARTS', 'FRAME']);
+  });
+});
+
+describe('OC-37: the phone opens the page at one section (?go=)', () => {
+  const scrolled: Element[] = [];
+  beforeEach(() => {
+    scrolled.length = 0;
+    Element.prototype.scrollIntoView = function scroll(this: Element) { scrolled.push(this); };
+  });
+  afterEach(() => { delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView; });
+
+  it('goes to the accept step once, and stays where the vendor scrolls after that', async () => {
+    await mount(undefined, '?go=accept');
+    expect(scrolled.map((element) => element.getAttribute('data-testid'))).toEqual(['accept-actions']);
+    await openForm();
+    expect(scrolled).toHaveLength(1);
+  });
+
+  it('opens the correction form with its marking', async () => {
+    await mount(undefined, '?go=correct');
+    expect(scrolled.map((element) => element.getAttribute('data-go'))).toEqual(['correct']);
+    expect(round()?.getAttribute('data-round-open')).toBe('true');
+  });
+
+  it('leaves the page at its top for an unknown word, and for a section the run has not got', async () => {
+    await mount(undefined, '?go=constructor');
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount(undefined, '?go=answer');
+    expect(scrolled).toEqual([]);
   });
 });
