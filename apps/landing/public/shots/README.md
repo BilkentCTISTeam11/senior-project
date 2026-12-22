@@ -5,7 +5,8 @@ Drop `<ID>.(jpg|jpeg|png|webp|avif)` here (IDs and sizes: `docs/tasks/landing/LP
 width; the originals are not shipped. A missing file renders a labelled placeholder.
 
 Rules: red-tagged shots (renders, screenshots) must be real Renoda output, never generated. No brand names or logos, no
-prices, no "Renoda Açık Katalog" (ABO, CC BY-NC) items, no test data.
+prices, no test data. Furniture from the "Renoda Açık Katalog" (Amazon Berkeley Objects, CC BY 4.0) is allowed; credit
+ABO in the licence row.
 
 ## Licence record
 
