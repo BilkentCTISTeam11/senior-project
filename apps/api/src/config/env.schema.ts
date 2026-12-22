@@ -584,6 +584,7 @@ export const envSchema = z.object({
    * OC-30 integration: `sc-5e` is `sc-5a` with `sc-4h`'s material selection, without `sc-5b`'s review; it needs f4 on every stack.
    * OC-30 step 6: `sc-5f` is `sc-5e` with product masks (`PERCEPTION_URL`); f4 on every stack; not released, so production refuses it.
    * OC-33: `sc-5g` is `sc-5f` with the run control for Claude 5.6; f4 on every stack; released for production in OC-36.
+   * OC-40: `sc-5h` is `sc-5g` with each photo's view named to the agent; f4 on every stack.
    */
   PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(DETAILED_PROMPT_VERSION_SETTINGS).default(DETAILED_PROMPT_VERSION_DEFAULT),
   /**

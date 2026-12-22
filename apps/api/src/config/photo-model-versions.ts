@@ -5,11 +5,11 @@
  */
 
 /** `PHOTO_MODEL_DETAILED_PROMPT_VERSION`: every value that parses, in the order of the versions (`detailedPromptOrder`). */
-export const DETAILED_PROMPT_VERSION_SETTINGS = ['sc-3', 'sc-4a', 'sc-4b', 'sc-4c', 'sc-4d', 'sc-4e', 'sc-4f', 'sc-4h', 'sc-5a', 'sc-5b', 'sc-5e', 'sc-5f', 'sc-5g'] as const;
+export const DETAILED_PROMPT_VERSION_SETTINGS = ['sc-3', 'sc-4a', 'sc-4b', 'sc-4c', 'sc-4d', 'sc-4e', 'sc-4f', 'sc-4h', 'sc-5a', 'sc-5b', 'sc-5e', 'sc-5f', 'sc-5g', 'sc-5h'] as const;
 /** OC-31: those that prune: they refuse the start while DETAILED is on and are ignored (the default is read) while it is off. */
 export const DETAILED_PROMPT_VERSIONS_PRUNING = ['sc-3', 'sc-4a', 'sc-4b'] as const;
 /** The versions whose materials come from the library (OC-30 step 2): they need the finish `f4` on every stack. */
-export const DETAILED_PROMPT_VERSIONS_NEEDING_F4: readonly string[] = ['sc-4h', 'sc-5e', 'sc-5f', 'sc-5g'];
+export const DETAILED_PROMPT_VERSIONS_NEEDING_F4: readonly string[] = ['sc-4h', 'sc-5e', 'sc-5f', 'sc-5g', 'sc-5h'];
 /** The versions production pairs with the swatch content guard: `f3`, or `f4`, which has it too. */
 export const DETAILED_PROMPT_VERSIONS_NEEDING_F3: readonly string[] = ['sc-4f', 'sc-5a'];
 export const DETAILED_PROMPT_VERSION_DEFAULT = 'sc-4f';

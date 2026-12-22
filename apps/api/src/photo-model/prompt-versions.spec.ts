@@ -11,7 +11,7 @@ import {
 } from '../config/photo-model-versions';
 import { closedReview } from './agent-loop';
 import {
-  detailedPromptOrder, PHOTO_MODEL_CLOSED_REVIEW_VERSIONS, PHOTO_MODEL_DETAILED_PROMPT_VERSIONS, PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS, PHOTO_MODEL_PERCEPTION_VERSIONS, PHOTO_MODEL_PROMPT_VERSION_DETAILED, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_RUN_CONTROL_VERSIONS,
+  detailedPromptOrder, PHOTO_MODEL_CLOSED_REVIEW_VERSIONS, PHOTO_MODEL_DETAILED_PROMPT_VERSIONS, PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS, PHOTO_MODEL_PERCEPTION_VERSIONS, PHOTO_MODEL_PHOTO_VIEW_VERSIONS, PHOTO_MODEL_PROMPT_VERSION_DETAILED, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_RUN_CONTROL_VERSIONS,
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, promptVersionAtLeast, selectsMaterials,
 } from './runner-rules';
 import { FINISH_VERSIONS, finishFromF2, finishFromF3, laterFinishOf } from './swatch-tile';
@@ -22,7 +22,7 @@ const config = (values: Record<string, unknown>) =>
   new AppConfigService({ get: (name: string) => ({ PHOTO_MODEL_MAX_ROUNDS: 6, PHOTO_MODEL_PRODUCT_BUDGET_USD: 6, ...values })[name] } as never).photoModel;
 
 /** What each version has beyond the ones every version from `sc-4c` on has: sc-4f's run control, V1, the library's materials, the closed questions. */
-const RULES: Record<string, { sc4f: boolean; v1: boolean; materials: boolean; closed: boolean; masks?: true; control?: true }> = {
+const RULES: Record<string, { sc4f: boolean; v1: boolean; materials: boolean; closed: boolean; masks?: true; control?: true; views?: true }> = {
   'sc-4c': { sc4f: false, v1: false, materials: false, closed: false },
   'sc-4d': { sc4f: false, v1: false, materials: false, closed: false },
   'sc-4e': { sc4f: false, v1: false, materials: false, closed: false },
@@ -33,6 +33,7 @@ const RULES: Record<string, { sc4f: boolean; v1: boolean; materials: boolean; cl
   'sc-5e': { sc4f: true, v1: true, materials: true, closed: false },
   'sc-5f': { sc4f: true, v1: true, materials: true, closed: false, masks: true },
   'sc-5g': { sc4f: true, v1: true, materials: true, closed: false, masks: true, control: true },
+  'sc-5h': { sc4f: true, v1: true, materials: true, closed: false, masks: true, control: true, views: true },
 };
 
 describe('OC-30 integration: every configurable prompt version is known everywhere', () => {
@@ -47,7 +48,7 @@ describe('OC-30 integration: every configurable prompt version is known everywhe
     expect(PHOTO_MODEL_DETAILED_PROMPT_VERSIONS).toContain(version);
     expect({
       sc4f: promptVersionAtLeast(version, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F), v1: promptVersionAtLeast(version, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A),
-      materials: selectsMaterials(version, 'f4'), closed: closedReview({ promptVersion: version }, {}), ...(PHOTO_MODEL_PERCEPTION_VERSIONS.includes(version) ? { masks: true } : {}), ...(PHOTO_MODEL_RUN_CONTROL_VERSIONS.includes(version) ? { control: true } : {}),
+      materials: selectsMaterials(version, 'f4'), closed: closedReview({ promptVersion: version }, {}), ...(PHOTO_MODEL_PERCEPTION_VERSIONS.includes(version) ? { masks: true } : {}), ...(PHOTO_MODEL_RUN_CONTROL_VERSIONS.includes(version) ? { control: true } : {}), ...(PHOTO_MODEL_PHOTO_VIEW_VERSIONS.includes(version) ? { views: true } : {}),
     }).toEqual(RULES[version]);
     expect(selectsMaterials(version, 'f3')).toBe(false);
     // The finish each needs, from the schema itself.
@@ -72,7 +73,7 @@ describe('OC-30 integration: every configurable prompt version is known everywhe
     expect(PHOTO_MODEL_PROMPT_VERSION_DETAILED).toBe(DETAILED_PROMPT_VERSION_DEFAULT);
     expect(Object.keys(RULES)).toEqual([...PHOTO_MODEL_DETAILED_PROMPT_VERSIONS]);
     expect([...DETAILED_PROMPT_VERSIONS_NEEDING_F4]).toEqual([...PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS]);
-    for (const list of [DETAILED_PROMPT_VERSIONS_NEEDING_F3, DETAILED_PROMPT_VERSIONS_PRUNING, PHOTO_MODEL_CLOSED_REVIEW_VERSIONS, PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS, PHOTO_MODEL_PERCEPTION_VERSIONS, PHOTO_MODEL_RUN_CONTROL_VERSIONS]) for (const version of list) expect(settings).toContain(version);
+    for (const list of [DETAILED_PROMPT_VERSIONS_NEEDING_F3, DETAILED_PROMPT_VERSIONS_PRUNING, PHOTO_MODEL_CLOSED_REVIEW_VERSIONS, PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS, PHOTO_MODEL_PERCEPTION_VERSIONS, PHOTO_MODEL_RUN_CONTROL_VERSIONS, PHOTO_MODEL_PHOTO_VIEW_VERSIONS]) for (const version of list) expect(settings).toContain(version);
   });
 
   it('the mask service needs its key; without one there is no service', () => {

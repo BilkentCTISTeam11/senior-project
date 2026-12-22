@@ -397,6 +397,9 @@ describe('OC-10a part 5: the photo model settings', () => {
     const refusals = (extra: Record<string, string>): string => { try { validateEnv({ ...live, ...extra }); return ''; } catch (error) { return (error as Error).message; } };
     expect(refusals({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-5g', PHOTO_MODEL_FINISH_VERSION: 'f4' })).not.toContain('PHOTO_MODEL');
     expect(refusals({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-5g', PHOTO_MODEL_FINISH_VERSION: 'f3' })).toContain('needs PHOTO_MODEL_FINISH_VERSION=f4');
+    // OC-40: sc-5g with the photos' views named takes the same pairing.
+    expect(refusals({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-5h', PHOTO_MODEL_FINISH_VERSION: 'f4' })).not.toContain('PHOTO_MODEL');
+    expect(refusals({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-5h', PHOTO_MODEL_FINISH_VERSION: 'f3' })).toContain('needs PHOTO_MODEL_FINISH_VERSION=f4');
     for (const version of ['sc-5b', 'sc-5f']) expect(refusals({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: version, PHOTO_MODEL_FINISH_VERSION: 'f4' })).toContain(`${version} is not released`);
   });
 });
