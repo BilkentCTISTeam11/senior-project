@@ -153,6 +153,7 @@ describe('photoModelStartWarnings', () => {
     expect(photoModelStartWarnings({ ...quiet, vendorBudgetMicroUsd: 5_000_000n })).toHaveLength(1);
   });
   it('warns when nobody is on the list', () => {
+    expect(photoModelStartWarnings({ ...quiet, detailedWithoutForma: true })).toEqual([expect.stringContaining('DETAILED is offered to nobody')]);
     expect(photoModelStartWarnings({ ...quiet, allowedVendors: 0 })).toEqual([expect.stringContaining('PHOTO_MODEL_VENDOR_IDS is empty')]);
   });
 });

@@ -245,6 +245,8 @@ export function photoModelGate(input: PhotoModelGateInput): PhotoModelGate {
  */
 export function photoModelStartWarnings(input: {
   enabled: boolean; gate: PhotoModelGate; buildBudgetMicroUsd: bigint; vendorBudgetMicroUsd: bigint; productBudgetMicroUsd: bigint; allowedVendors: number;
+  /** OC-36: DETAILED is switched on but its forma reference cannot be read: every run would quietly be FAST. */
+  detailedWithoutForma?: boolean;
 }): string[] {
   if (!input.enabled) return [];
   const warnings: string[] = [];
@@ -254,6 +256,7 @@ export function photoModelStartWarnings(input: {
     warnings.push('AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD is below PHOTO_MODEL_PRODUCT_BUDGET_USD + 1.04: one product at its cap does not fit in a vendor\'s month, its run will wait for the next month.');
   }
   if (input.allowedVendors === 0) warnings.push('PHOTO_MODEL_VENDOR_IDS is empty: the photo-model routes are open for nobody.');
+  if (input.detailedWithoutForma) warnings.push('PHOTO_MODEL_DETAILED_ENABLED is on but PHOTO_MODEL_FORMA_SPEC_PATH cannot be read: DETAILED is offered to nobody.');
   return warnings;
 }
 

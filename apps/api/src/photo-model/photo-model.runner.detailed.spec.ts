@@ -2865,6 +2865,31 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(t.store.versions[0]!.input.draft).toMatchObject({ library: { picks: [] } });
     });
 
+    it('OC-36: a pick that fails with the photo boxes is made without them; a finish that fails with photo patterns is made without them', async () => {
+      // The agent is asked once for a box that can be used; the same answer again is taken.
+      const t = setup([...start(), [finish()], [finish()]], SC4H());
+      const pick = t.builder.pick.bind(t.builder);
+      const asked: number[] = [];
+      t.builder.pick = async (input) => {
+        asked.push(input.regions.length);
+        if (input.regions.length > 0) throw new Error('box');
+        const said = await pick(input);
+        return { ...said, picks: said.picks.map((each) => (each.material === 'walnut' ? { ...each, pattern: { v: 1, kind: 'leather', even: true } as const } : each)) };
+      };
+      const made = t.builder.finish.bind(t.builder);
+      const patterned: boolean[] = [];
+      t.builder.finish = async (input) => {
+        patterned.push(!!input.library?.some((entry) => entry.pattern));
+        if (patterned.at(-1)) throw Object.assign(new Error('pattern'), { code: 'MEMORY' });
+        return made(input);
+      };
+      await driveGlb(t, await realTableGlb());
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(asked.slice(-2)).toEqual([1, 0]);
+      expect(patterned.slice(-2)).toEqual([true, false]);
+      expect(t.store.versions[0]!.input.buildReport.finish).toMatchObject({ error: null, patternsDropped: true, library: { materials: [{ material: 'walnut', slug: 'wood.walnut.natural' }, { material: 'steel' }] } });
+    });
+
     it('a revision keeps its base\'s materials, though the pool would now pick another; a forced finish keeps them too', async () => {
       const options = SC4H();
       const t = setup([...start(), [finish()], [BUILD()]], options);

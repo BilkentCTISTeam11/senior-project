@@ -323,6 +323,7 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     const warnings = photoModelStartWarnings({
       enabled: true, gate, buildBudgetMicroUsd: this.config.aiCapture.buildMonthlyBudgetMicroUsd, vendorBudgetMicroUsd: this.config.aiCapture.vendorMonthlyBudgetMicroUsd,
       productBudgetMicroUsd: this.config.photoModel.productBudgetMicroUsd, allowedVendors: this.config.photoModel.allowedVendorIds.length,
+      detailedWithoutForma: this.config.photoModel.detailedEnabled && this.service.formaSpec() === null,
     });
     for (const warning of warnings) this.log.warn(warning);
     // OC-27 0.5 (2): whether the provider key is there and well formed (its shape only; no provider call, no part of it logged).

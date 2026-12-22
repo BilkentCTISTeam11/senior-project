@@ -3714,6 +3714,17 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       const raw = (error as { code?: unknown } | null)?.code;
       if (raw === 'ABORTED' || this.host.stopped()) return { outcome: await this.host.shutdown(run) };
       const code = finishErrorOf(raw);
+      // OC-36: a pattern cut from a photo never costs the materials: once more with the library rows' own look.
+      if (input.library?.some((entry) => entry.pattern)) {
+        this.host.log.warn(`Photo model: the finish of run ${run.id} failed with photo patterns (${code}); finished without them.`);
+        const bare = input.library.map(({ pattern: _pattern, ...entry }) => entry);
+        const { glb: plain, report } = await this.host.finishGlb({ ...input, library: bare }).catch((again: unknown) => {
+          if ((again as { code?: unknown } | null)?.code !== 'ABORTED') this.host.log.warn(`Photo model: the finish of run ${run.id} failed without them too (${finishErrorOf((again as { code?: unknown } | null)?.code)}).`);
+          return { glb: null, report: null };
+        });
+        if (plain && report) return { glb: plain, report: { ...report, patternsDropped: true } };
+        if (this.host.stopped()) return { outcome: await this.host.shutdown(run) };
+      }
       this.host.log.warn(`Photo model: the finish of run ${run.id} failed (${code}); its version keeps the build's own GLB.`);
       // OC-27: an f2 round's report says f2 even when its finish failed, so a revision of this version keeps f2.
       return { glb, report: { clearcoat: [], swatches: [], textureEdge: null, changed: false, error: code, ...(laterFinishOf(finish) ? { version: laterFinishOf(finish)! } : {}) } };
@@ -3774,13 +3785,15 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           ...(closeUps.includes(region.photo) ? { closeUp: true } : {}), ...(fronts.has(region.photo) ? { front: true } : {}), ...(region.part ? { part: region.part } : {}),
         })),
       };
-      const { picks } = held.masks.length === 0 ? await library.pick(input)
-        // A pick that fails with masks is made once more without them: a mask never costs the materials.
-        : await library.pick({ ...input, masks: held.masks, believed: work.perception?.told ?? [] }).catch((error: unknown) => {
-          if ((error as { code?: unknown } | null)?.code === 'ABORTED' || this.host.stopped()) throw error;
-          this.host.log.warn(`Photo model: run ${run.id}: the material pick with masks failed (${(error as Error)?.name ?? 'error'}); picked without them.`);
-          return library.pick(input);
-        });
+      // A pick that fails is made once more with less: without the masks, then (OC-36) without the photo regions, from what the
+      // agent said and the build declares. A wrong box never costs the materials.
+      const again = (what: string, next: () => Promise<MaterialPickOutput>) => (error: unknown) => {
+        if ((error as { code?: unknown } | null)?.code === 'ABORTED' || this.host.stopped()) throw error;
+        this.host.log.warn(`Photo model: run ${run.id}: the material pick with ${what} failed (${(error as Error)?.name ?? 'error'}); picked without them.`);
+        return next();
+      };
+      const plain = () => (input.regions.length === 0 ? library.pick(input) : library.pick(input).catch(again('photo regions', () => library.pick({ ...input, regions: [] }))));
+      const { picks } = held.masks.length === 0 ? await plain() : await library.pick({ ...input, masks: held.masks, believed: work.perception?.told ?? [] }).catch(again('masks', plain));
       return { picks: picks.filter((pick) => !swatches.some((swatch) => swatch.material === pick.material)), ...off };
     } catch (error) {
       if ((error as { code?: unknown } | null)?.code === 'ABORTED' || this.host.stopped()) return { outcome: await this.host.shutdown(run) };

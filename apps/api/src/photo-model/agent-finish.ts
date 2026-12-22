@@ -188,6 +188,8 @@ export interface AgentFinishReport {
   library?: { version: string | null; materials: LibraryMaterialReport[]; refused: { material: string; code: 'LIBRARY_NO_MATERIAL' | 'LIBRARY_PINNED_METAL' | 'LIBRARY_DUPLICATE' | 'LIBRARY_UNREADABLE' }[]; rung: number | null };
   /** OC-27 §5.0b (`f2` only): the matte fabrics given `KHR_materials_specular` at `FABRIC_SPECULAR_FACTOR`. Absent: none. */
   specular?: string[];
+  /** OC-36: the finish failed with the patterns cut from the photos and was made without them. */
+  patternsDropped?: true;
 }
 /**
  * Why a finish kept the build's own bytes: `GLB_UNREADABLE` (gltf-transform could not read or write it), `GLB_TOO_LARGE`
