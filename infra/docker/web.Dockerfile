@@ -37,6 +37,16 @@ ENV VITE_RENDER=$VITE_RENDER
 # OBJECT_CAPTURE_SCAN_ENABLED and the app build's EXPO_PUBLIC_OBJECT_CAPTURE_SCAN.
 ARG VITE_OBJECT_CAPTURE_SCAN=
 ENV VITE_OBJECT_CAPTURE_SCAN=$VITE_OBJECT_CAPTURE_SCAN
+# 66-E draped bedding (default off; `1` declares bedding-fold-v1 / bedding-drape-v1). Pairs with the API's BEDDING_DRAPE_ENABLED, which must be
+# on wherever this is on (docs/ops/deploy-ai-server.md, "Light lines and draped bedding").
+ARG VITE_DECLARE_BEDDING_DRAPE=
+ENV VITE_DECLARE_BEDDING_DRAPE=$VITE_DECLARE_BEDDING_DRAPE
+# LV-8a area lists and LV-8d frame profile (default off; `1` turns each on; the profile editor needs both). They are the only UI that gives a
+# ceiling frame the lip a CV3-11 cove light needs. Baked in: rebuild the web image to change them.
+ARG VITE_AREA_LISTS=
+ENV VITE_AREA_LISTS=$VITE_AREA_LISTS
+ARG VITE_FRAME_PROFILE=
+ENV VITE_FRAME_PROFILE=$VITE_FRAME_PROFILE
 RUN pnpm --filter './packages/*' --filter '!@keyif/photo-model' build && pnpm --filter @keyif/web exec vite build
 # LP-01 public landing pages (apps/landing/README.md), built after the web client so flag changes keep its layer cache.
 # Empty = the landing defaults. A landing build error (e.g. a mistyped LANDING_CTA_MODE) fails this image.

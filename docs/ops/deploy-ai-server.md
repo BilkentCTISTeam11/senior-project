@@ -413,6 +413,26 @@ cost measured, the product decision, then the owner's go). Until then a render-e
 
 Serving such a build on an Access-protected host is a later owner decision; this release adds no service or host for it.
 
+**Light lines and draped bedding (CV3-11, 66-E)**: both ship off; the switch is `infra/.env.production`, never the examples.
+One `deploy.sh` run is enough for either: it recreates `api`, waits for its health check, then starts the new `web`, which is the
+"API first, then web" order draped bedding asks for.
+
+| Setting | Read by | What it opens |
+| --- | --- | --- |
+| `LIGHT_LINES_ENABLED=true` | API | The light lines themselves; alone it shows only a note in the stair editor. |
+| `DESIGN_ZONES_ENABLED=true` | API | With the line above: cove, ceiling slots, stair lights. The zone editor stays hidden (its build flag is not wired). |
+| `DESIGN_WALLS_ENABLED=true`, `WALL_TREATMENTS_ENABLED=true` | API | With both lines above: shadow gaps, wall washers, niche lights. **Also** the CV3-10 wall panel and niche tool in the custom design hub. |
+| `VITE_AREA_LISTS=1`, `VITE_FRAME_PROFILE=1` | web build | The ceiling area lists and the frame profile editor, the only UI that adds the frame lip a cove needs. Without them the cove switch stays disabled in every room that has no lip yet. |
+| `BEDDING_DRAPE_ENABLED=true` **and** `VITE_DECLARE_BEDDING_DRAPE=1` | API and web build | Draped and folded bedding. No product changes on its own: only a bedding asset that carries drape metadata is drawn draped. |
+
+The light line and wall panel prices are placeholders (`TODO(owner)` in `packages/scene-engine/src/lightLines.ts` and
+`wallTreatments.ts`) and users see them in the cost summary.
+
+To switch one off, set it back to `false` (the `VITE_*` ones to empty) and run `deploy.sh` with the same commit. Stored light lines
+and folded bedding still load and save; only new or changed ones are refused. Change both bedding lines in the same edit: a web build
+that declares draping against an API with the flag off places duvets the API refuses (422). Once a design holds a light line, never
+deploy a commit older than the CV3-11 merge (`b0a13cdef`, #227): an older API strips it on the next save. Switch the flags off instead.
+
 **The sculpt sidecar (OC-17 part B2, from the release that carries it on)**: the DETAILED engine runs forma and the
 agent's model-written Python only in the `sculpt` service (`infra/docker/sculpt.Dockerfile`, `infra/docker/sculpt-runner.py`).
 
