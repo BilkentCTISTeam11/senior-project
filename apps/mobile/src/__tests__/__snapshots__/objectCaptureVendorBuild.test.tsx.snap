@@ -2,7 +2,7 @@
 
 exports[`§8.4 the keys reachable in the vendor build generates the list (key, tr, en) 1`] = `
 {
-  "count": 238,
+  "count": 190,
   "keys": [
     {
       "en": "Cancel",
@@ -225,11 +225,6 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "tr": "Bu telefon ölçülü çekimi desteklemiyor ({{code}}).",
     },
     {
-      "en": "Capture complete; saving",
-      "key": "objectCapture.guided.finishing",
-      "tr": "Çekim tamam; kaydediliyor",
-    },
-    {
       "en": "Height",
       "key": "objectCapture.guided.height",
       "tr": "Yükseklik",
@@ -335,69 +330,24 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "tr": "Hangi ürünü çekiyorsun?",
     },
     {
-      "en": "{{done}}/{{total}} shot, {{notShot}} not shot",
-      "key": "objectCapture.guided.progress",
-      "tr": "{{done}}/{{total}} çekildi, {{notShot}} çekilmedi",
-    },
-    {
-      "en": "step back a little",
+      "en": "The product does not fit the frame. Move back a little.",
       "key": "objectCapture.guided.prompts.back",
-      "tr": "biraz geri",
+      "tr": "Ürün kadraja sığmıyor. Biraz uzaklaş.",
     },
     {
-      "en": "blurred; hold a little steadier",
+      "en": "The last photo came out blurred. Take it again if you like.",
       "key": "objectCapture.guided.prompts.blurred",
-      "tr": "bulanık çıktı; biraz daha sabit tut",
+      "tr": "Son fotoğraf bulanık çıktı. İstersen yeniden çek.",
     },
     {
-      "en": "capturing",
-      "key": "objectCapture.guided.prompts.capturing",
-      "tr": "çekiliyor",
-    },
-    {
-      "en": "come a little closer",
-      "key": "objectCapture.guided.prompts.closer",
-      "tr": "biraz yaklaş",
-    },
-    {
-      "en": "Plan done: press Finish or take extra frames",
-      "key": "objectCapture.guided.prompts.complete",
-      "tr": "Plan tamam: Bitir'e bas ya da ek kare çek",
-    },
-    {
-      "en": "We could not get this angle, that is fine: I will estimate this part.",
-      "key": "objectCapture.guided.prompts.dropped",
-      "tr": "Bu açıyı alamadık, sorun değil: bu kısmı tahmin edeceğim.",
-    },
-    {
-      "en": "show the floor",
+      "en": "First show the floor.",
       "key": "objectCapture.guided.prompts.find_floor",
-      "tr": "zemini göster",
+      "tr": "Önce zemini göster.",
     },
     {
-      "en": "bring the product into view",
+      "en": "Looking for the product. Bring it into the frame.",
       "key": "objectCapture.guided.prompts.find_product",
-      "tr": "ürünü kadraja al",
-    },
-    {
-      "en": "raise the phone",
-      "key": "objectCapture.guided.prompts.higher",
-      "tr": "telefonu yükselt",
-    },
-    {
-      "en": "hold still",
-      "key": "objectCapture.guided.prompts.hold",
-      "tr": "kıpırdama",
-    },
-    {
-      "en": "walk to the left",
-      "key": "objectCapture.guided.prompts.left",
-      "tr": "sola doğru yürü",
-    },
-    {
-      "en": "lower the phone",
-      "key": "objectCapture.guided.prompts.lower",
-      "tr": "telefonu alçalt",
+      "tr": "Ürün aranıyor. Ürünü kadraja al.",
     },
     {
       "en": "Compare the lines with the product's edges; drag their ends if needed, then press Correct",
@@ -405,89 +355,39 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "tr": "Çizgileri ürünün kenarlarıyla karşılaştır; gerekirse uçlarını sürükle, doğruysa Doğru'ya bas",
     },
     {
-      "en": "not enough light",
+      "en": "It is dark here. Turn the light on.",
       "key": "objectCapture.guided.prompts.more_light",
-      "tr": "ışık yetersiz",
+      "tr": "Ortam karanlık. Işığı aç.",
     },
     {
-      "en": "turn the phone left",
-      "key": "objectCapture.guided.prompts.pan_left",
-      "tr": "telefonu sola çevir",
-    },
-    {
-      "en": "turn the phone right",
-      "key": "objectCapture.guided.prompts.pan_right",
-      "tr": "telefonu sağa çevir",
-    },
-    {
-      "en": "tap the product",
+      "en": "Stand in front of the product and tap it.",
       "key": "objectCapture.guided.prompts.pick_product",
-      "tr": "ürüne dokun",
+      "tr": "Ürünün önüne geç ve ürüne dokun.",
     },
     {
-      "en": "ready; press Shutter",
-      "key": "objectCapture.guided.prompts.press_shutter",
-      "tr": "hazır; Deklanşör'e bas",
-    },
-    {
-      "en": "keep the product in view",
+      "en": "The product is not in the frame.",
       "key": "objectCapture.guided.prompts.reframe",
-      "tr": "ürünü kadrajda tut",
+      "tr": "Ürün kadrajda değil.",
     },
     {
-      "en": "walk to the right",
-      "key": "objectCapture.guided.prompts.right",
-      "tr": "sağa doğru yürü",
-    },
-    {
-      "en": "shoot from here",
-      "key": "objectCapture.guided.prompts.shoot_here",
-      "tr": "buradan çek",
-    },
-    {
-      "en": "size differs from what you typed; if right, press Shutter",
-      "key": "objectCapture.guided.prompts.size_check",
-      "tr": "ölçü yazdığından farklı; doğruysa Deklanşör'e bas",
-    },
-    {
-      "en": "measured {{measured}} cm · typed {{declared}} cm (difference {{difference}} cm); if right, press Shutter",
-      "key": "objectCapture.guided.prompts.size_check_numbers",
-      "tr": "ölçülen {{measured}} cm · yazdığın {{declared}} cm (fark {{difference}} cm); doğruysa Deklanşör'e bas",
-    },
-    {
-      "en": "slower",
+      "en": "The phone is moving too fast. Slow down.",
       "key": "objectCapture.guided.prompts.slow_down",
-      "tr": "daha yavaş",
+      "tr": "Telefon çok hızlı hareket ediyor. Yavaşla.",
     },
     {
-      "en": "hold steady",
+      "en": "The picture is blurred. Hold the phone still.",
       "key": "objectCapture.guided.prompts.steady",
-      "tr": "sabit tut",
+      "tr": "Görüntü bulanık. Telefonu sabit tut.",
     },
     {
-      "en": "frame not stored ({{code}}); press Shutter to try again",
+      "en": "The photo was not stored ({{code}}). Press Shutter to try again.",
       "key": "objectCapture.guided.prompts.still_failed",
-      "tr": "kare kaydedilemedi ({{code}}); Deklanşör'e basıp tekrar dene",
+      "tr": "Fotoğraf kaydedilemedi ({{code}}). Deklanşör'e basıp tekrar dene.",
     },
     {
-      "en": "stored",
-      "key": "objectCapture.guided.prompts.stored",
-      "tr": "kaydedildi",
-    },
-    {
-      "en": "tilt the phone down",
-      "key": "objectCapture.guided.prompts.tilt_down",
-      "tr": "telefonu aşağı eğ",
-    },
-    {
-      "en": "tilt the phone up",
-      "key": "objectCapture.guided.prompts.tilt_up",
-      "tr": "telefonu yukarı eğ",
-    },
-    {
-      "en": "move the phone slowly",
+      "en": "The phone cannot find its place. Move it slowly.",
       "key": "objectCapture.guided.prompts.tracking",
-      "tr": "telefonu yavaşça gezdir",
+      "tr": "Telefon yerini bulamıyor. Yavaşça gezdir.",
     },
     {
       "en": "Capture cancelled.",
@@ -520,36 +420,6 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "tr": "Tekrar dene",
     },
     {
-      "en": "From the back",
-      "key": "objectCapture.guided.sides.back",
-      "tr": "Arkadan",
-    },
-    {
-      "en": "From below (lower the phone)",
-      "key": "objectCapture.guided.sides.bottom",
-      "tr": "Alttan (telefonu alçalt)",
-    },
-    {
-      "en": "From the front",
-      "key": "objectCapture.guided.sides.front",
-      "tr": "Önden",
-    },
-    {
-      "en": "From the left side",
-      "key": "objectCapture.guided.sides.left",
-      "tr": "Sol yandan",
-    },
-    {
-      "en": "From the right side",
-      "key": "objectCapture.guided.sides.right",
-      "tr": "Sağ yandan",
-    },
-    {
-      "en": "From above",
-      "key": "objectCapture.guided.sides.top",
-      "tr": "Yukarıdan",
-    },
-    {
       "en": "The size comes from your product. If it is wrong, fix it; the product's size is updated too.",
       "key": "objectCapture.guided.sizeFromProduct",
       "tr": "Ölçüler üründen geldi. Yanlışsa düzelt; ürünün ölçüleri de güncellenir.",
@@ -565,89 +435,14 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "tr": "Çekime başla",
     },
     {
-      "en": "Close to a detail",
-      "key": "objectCapture.guided.steps.closeup_detail",
-      "tr": "Ayrıntıya yakından",
+      "en": "It stays where it is",
+      "key": "objectCapture.guided.turn.fixed",
+      "tr": "Ürün yerinden oynamaz",
     },
     {
-      "en": "Close to a foot or runner",
-      "key": "objectCapture.guided.steps.closeup_foot",
-      "tr": "Ayağa ya da kızağa yakından",
-    },
-    {
-      "en": "Close to a tube joint",
-      "key": "objectCapture.guided.steps.closeup_joint",
-      "tr": "Boru birleşimine yakından",
-    },
-    {
-      "en": "From the front",
-      "key": "objectCapture.guided.steps.front",
-      "tr": "Önden",
-    },
-    {
-      "en": "Seat from above",
-      "key": "objectCapture.guided.steps.seat_top",
-      "tr": "Oturağa yukarıdan",
-    },
-    {
-      "en": "From the right side",
-      "key": "objectCapture.guided.steps.side",
-      "tr": "Sağ yandan",
-    },
-    {
-      "en": "From the front left",
-      "key": "objectCapture.guided.steps.three_quarter",
-      "tr": "Sol ön çaprazdan",
-    },
-    {
-      "en": "From above",
-      "key": "objectCapture.guided.steps.top",
-      "tr": "Yukarıdan",
-    },
-    {
-      "en": "{{reason}}; walk around it or {{action}}",
-      "key": "objectCapture.guided.turn.bothLine",
-      "tr": "{{reason}}; etrafından dolaş ya da {{action}}",
-    },
-    {
-      "en": "turn the product until its back faces us",
-      "key": "objectCapture.guided.turn.lower.show_back",
-      "tr": "ürünü bize arkasını dönecek kadar çevir",
-    },
-    {
-      "en": "turn the product until its front faces us",
-      "key": "objectCapture.guided.turn.lower.show_front",
-      "tr": "ürünü önü bize bakacak kadar çevir",
-    },
-    {
-      "en": "turn the product: front to your left",
-      "key": "objectCapture.guided.turn.lower.turn_left",
-      "tr": "ürünü çevir: önü senin soluna baksın",
-    },
-    {
-      "en": "turn the product: front to your right",
-      "key": "objectCapture.guided.turn.lower.turn_right",
-      "tr": "ürünü çevir: önü senin sağına baksın",
-    },
-    {
-      "en": "Back not in yet",
-      "key": "objectCapture.guided.turn.missingStart.back",
-      "tr": "Arkası henüz yok",
-    },
-    {
-      "en": "Front not in yet",
-      "key": "objectCapture.guided.turn.missingStart.front",
-      "tr": "Önü henüz yok",
-    },
-    {
-      "en": "Left side not in yet",
-      "key": "objectCapture.guided.turn.missingStart.left",
-      "tr": "Sol yanı henüz yok",
-    },
-    {
-      "en": "Right side not in yet",
-      "key": "objectCapture.guided.turn.missingStart.right",
-      "tr": "Sağ yanı henüz yok",
+      "en": "I can turn the product",
+      "key": "objectCapture.guided.turn.turnable",
+      "tr": "Ürünü çevirebilirim",
     },
     {
       "en": "Shoot your product with the phone; we build its 3D model from the photos.",
@@ -655,9 +450,9 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "tr": "Ürününü telefonla çek; fotoğraflardan 3B modelini hazırlayalım.",
     },
     {
-      "en": "You can walk around the product or turn it. When you finish, you choose the photos to upload.",
+      "en": "Shoot the product in any order. The phone takes photos by itself when it can; you can also press Shutter. If the product can be turned, turn it in front of you; if not, shoot the sides you can reach from the front. When you finish, you choose the photos to upload.",
       "key": "objectCapture.guided.vendorFormNote",
-      "tr": "Ürünün etrafında dolaşabilir ya da ürünü çevirebilirsin. Bitirince yüklenecek fotoğrafları sen seçersin.",
+      "tr": "Ürünü istediğin sırayla çek. Telefon uygun anlarda kendisi çeker; Deklanşör'e basarak sen de çekebilirsin. Ürün dönüyorsa önünde çevir, dönmüyorsa önünden çekebildiğin yanlarını çek. Bitirince yüklenecek fotoğrafları sen seçersin.",
     },
     {
       "en": "Shoot your product, get its 3D model",
@@ -665,64 +460,29 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "tr": "Ürünü çek, 3B modelini oluştur",
     },
     {
-      "en": "en",
-      "key": "objectCapture.guided.why.locale",
-      "tr": "tr",
+      "en": "The needed photos are in. You can press Finish whenever you like.",
+      "key": "objectCapture.guided.views.enough",
+      "tr": "Gerekli fotoğraflar tamam. İstediğin zaman Bitir'e basabilirsin.",
     },
     {
-      "en": "The back was not seen",
-      "key": "objectCapture.guided.why.missing.back",
-      "tr": "Arka görünmedi",
+      "en": "Last photo: {{view}}",
+      "key": "objectCapture.guided.views.last",
+      "tr": "Son çekilen: {{view}}",
     },
     {
-      "en": "The bottom was not seen",
-      "key": "objectCapture.guided.why.missing.bottom",
-      "tr": "Alt görünmedi",
+      "en": "Last photo: side not known",
+      "key": "objectCapture.guided.views.lastUnknown",
+      "tr": "Son çekilen: tarafı belli değil",
     },
     {
-      "en": "No front yet",
-      "key": "objectCapture.guided.why.missing.front",
-      "tr": "Ön henüz yok",
+      "en": "Which side does the last photo show? Choose it, or just go on shooting.",
+      "key": "objectCapture.guided.views.question",
+      "tr": "Son fotoğraf ürünün hangi tarafı? İstersen seç, istersen çekmeye devam et.",
     },
     {
-      "en": "No left side yet",
-      "key": "objectCapture.guided.why.missing.left",
-      "tr": "Sol yan henüz yok",
-    },
-    {
-      "en": "No right side yet",
-      "key": "objectCapture.guided.why.missing.right",
-      "tr": "Sağ yan henüz yok",
-    },
-    {
-      "en": "The top was not seen",
-      "key": "objectCapture.guided.why.missing.top",
-      "tr": "Üst görünmedi",
-    },
-    {
-      "en": "One more view for the size",
-      "key": "objectCapture.guided.why.more",
-      "tr": "Ölçü için bir görünüm daha",
-    },
-    {
-      "en": "Starting with the front",
-      "key": "objectCapture.guided.why.opening.front",
-      "tr": "Önden başlıyoruz",
-    },
-    {
-      "en": "No front-left view yet",
-      "key": "objectCapture.guided.why.opening.three_quarter",
-      "tr": "Sol ön çapraz henüz yok",
-    },
-    {
-      "en": "{{part}} close-up missing",
-      "key": "objectCapture.guided.why.part",
-      "tr": "{{part}} yakın plan eksik",
-    },
-    {
-      "en": "The last shot did not count",
-      "key": "objectCapture.guided.why.retake",
-      "tr": "Son kare sayılmadı",
+      "en": "Next, if you like: {{view}}",
+      "key": "objectCapture.guided.views.suggest",
+      "tr": "İstersen sıradaki: {{view}}",
     },
     {
       "en": "Width",
@@ -1115,9 +875,9 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "tr": "{{count}} / 12 fotoğraf seçildi",
     },
     {
-      "en": "Choose up to 12 photos and mark each one's view. A front, a diagonal and a side are required.",
+      "en": "Choose up to 12 photos and mark each one's view. A front, a front diagonal and a side are required.",
       "key": "objectCapture.review.intro",
-      "tr": "En çok 12 fotoğraf seç ve her birinin görünümünü işaretle. Ön, bir çapraz ve yan gerekli.",
+      "tr": "En çok 12 fotoğraf seç ve her birinin görünümünü işaretle. Ön, bir ön çapraz ve bir yan gerekli.",
     },
     {
       "en": "Take one more photo",

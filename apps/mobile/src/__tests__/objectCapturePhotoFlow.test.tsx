@@ -21,6 +21,8 @@ import {
 import { PhotoModelResult, photoModelReasonLine, photoModelRunLines } from '../objectCapture/PhotoModelResult';
 import { thumbRotation } from '../objectCapture/PhotoReviewSection';
 import { pickLibraryPhotos, takeCameraPhoto, type LibraryPhoto } from '../objectCapture/libraryPhotos';
+import { saveCaptureViews } from '../objectCapture/captureViews';
+import { GuidedController } from '../objectCapture/guidedController';
 import { fakeXhr } from '../test-utils/fakeXhr';
 
 /**
@@ -145,6 +147,8 @@ const pollWith = (states: PhotoModelState[], hold = false) => {
 
 beforeEach(async () => {
   jest.replaceProperty(Platform, 'OS', 'ios');
+  // OC-40: what the (mocked) capture decided for STILLS' photos.
+  jest.spyOn(GuidedController.prototype, 'views', 'get').mockReturnValue(new Map([[0, 'FRONT'], [1, 'DIAGONAL_LEFT'], [2, 'SIDE_LEFT'], [3, 'BACK']]));
   jest.mocked(requireOptionalNativeModule).mockReset();
   jest.mocked(router.push).mockClear();
   setFlags(false, true);
@@ -519,7 +523,7 @@ describe('C5 §5 the review grid', () => {
     const { screen } = await toGrid();
     expect(screen.getByText('Yüklenecek fotoğrafları seç')).toBeTruthy();
     expect(screen.getByText('“Yükle”ye dokunduğunda seçtiğin fotoğraflar 3B model için gönderilir.')).toBeTruthy();
-    for (const [index, slot] of [[0, 'FRONT'], [1, 'DIAGONAL_LEFT'], [2, 'SIDE'], [3, 'BACK']] as const) {
+    for (const [index, slot] of [[0, 'FRONT'], [1, 'DIAGONAL_LEFT'], [2, 'SIDE_LEFT'], [3, 'BACK']] as const) {
       expect(screen.getByTestId(`photo-slot-${index}-${slot}`).props.accessibilityState).toMatchObject({ selected: true });
     }
     const thumb = screen.getByTestId('photo-thumb-0', { includeHiddenElements: true });
@@ -541,14 +545,14 @@ describe('C5 §5 the review grid', () => {
     expect(screen.getByTestId('photo-review-reason').props.children).toBe('En az 3 fotoğraf seç.');
   });
 
-  it('reviewStills: faces from the labelled manifest, the azimuth from the camera about the box; choices kept across an append', () => {
+  it('reviewStills: the view kept from the capture, else only what the labelled manifest says for certain; choices kept across an append', () => {
     const manifest = parseProductCaptureManifest(FIXTURE)!;
     const rows = [0, 2].map((index) => ({ ...STILLS[index]!, face: undefined }) as unknown as ProductCaptureStill);
-    const out = reviewStills(rows, manifest);
-    expect(out[1]!.face).toBe('left');
-    expect(out[0]!.face).toBeUndefined();
-    expect(typeof out[0]!.azimuth).toBe('number');
-    expect(reviewStills(rows, { ...manifest, box: null })[0]!.azimuth).toBeNull();
+    const plain = { ...manifest, frames: manifest.frames.map((frame) => ({ ...frame, face: undefined, faceConfidence: undefined })) } as typeof manifest;
+    expect(reviewStills(rows, plain).map((still) => still.view)).toEqual([null, null]);
+    expect(reviewStills(STILLS as unknown as ProductCaptureStill[], null).map((still) => still.view)).toEqual(['FRONT', null, 'SIDE_LEFT', 'BACK']);
+    const kept = new Map([[0, 'BACK_DIAGONAL_RIGHT' as const], [2, null]]);
+    expect(reviewStills(STILLS as unknown as ProductCaptureStill[], null, kept).map((still) => still.view)).toEqual(['BACK_DIAGONAL_RIGHT', null, null, 'BACK']);
     expect(mergedChoices([{ index: 0, slot: 'BACK' }], [{ index: 0, slot: 'FRONT' }, { index: 5, slot: null }])).toEqual([{ index: 0, slot: 'BACK' }, { index: 5, slot: null }]);
   });
 
@@ -594,7 +598,7 @@ describe('C7 §6 upload, start, poll, result', () => {
     await waitFor(() => expect(screen.getByTestId('photo-model-open')).toBeTruthy());
     expect(mod.prepareProductDepthUploadStills).toHaveBeenCalledWith(OWNER, CAPTURE_ID, [0, 1, 2, 3]);
     expect(uploadPhotoSet).toHaveBeenCalledWith({ productId: PRODUCT.id, captureId: CAPTURE_ID, userId: OWNER, photos: [
-      { uri: uploadUri(0), slot: 'FRONT' }, { uri: uploadUri(1), slot: 'DIAGONAL_LEFT' }, { uri: uploadUri(2), slot: 'SIDE' }, { uri: uploadUri(3), slot: 'BACK' }] });
+      { uri: uploadUri(0), slot: 'FRONT' }, { uri: uploadUri(1), slot: 'DIAGONAL_LEFT' }, { uri: uploadUri(2), slot: 'SIDE_LEFT' }, { uri: uploadUri(3), slot: 'BACK' }] });
     expect(mod.clearProductDepthUploadStills).toHaveBeenCalledWith(OWNER, CAPTURE_ID);
     expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id);
     expect(pollPhotoModel).toHaveBeenCalledWith(PRODUCT.id, expect.any(Function));
@@ -653,7 +657,7 @@ describe('C7 §6 upload, start, poll, result', () => {
     ['dayLimit (R18)', { kind: 'dayLimit' }, 'Bugünlük model hakkı doldu; yarın yeniden dene.'],
     ['productLimit', { kind: 'productLimit' }, 'Bu ürün için model hazırlama sınırına ulaşıldı. Devam etmek için ekibimize başvur.'],
     ['inReview', { kind: 'inReview' }, 'Kabul ettiğin model işleniyor ya da ekibimizin incelemesinde. Bu sürede düzeltme, cevap ve fotoğraf değişikliği gönderilemez. Model onaylanırsa fotoğrafların silinir.'],
-    ['slotsMissing', { kind: 'slotsMissing', missing: [['DIAGONAL_LEFT', 'DIAGONAL_RIGHT']] }, 'Eksik görünüm: Sol çapraz / Sağ çapraz.'],
+    ['slotsMissing', { kind: 'slotsMissing', missing: [['DIAGONAL_LEFT', 'DIAGONAL_RIGHT']] }, 'Eksik görünüm: Sol ön çapraz / Sağ ön çapraz.'],
     ['closed', { kind: 'closed', code: 'PHOTO_MODEL_UNAVAILABLE' }, 'Bu özellik mağazan için henüz açık değil.'],
     ['paused', { kind: 'generic', code: 'PHOTO_MODEL_PAUSED' }, 'Model hazırlama şu anda duraklatıldı. Daha sonra yeniden dene.'],
     ['photos being uploaded', { kind: 'generic', code: 'PHOTO_SET_BUSY' }, 'Fotoğraflar şu anda yükleniyor. Yükleme bitince yeniden dene.'],
@@ -864,7 +868,7 @@ describe('code review fixes', () => {
     const { screen } = await toGrid(mod);
     // Only one front is preselected (the sharpest per face); select them all.
     for (let index = 1; index < 12; index += 1) await fireEvent.press(screen.getByTestId(`photo-slot-${index}-CLOSEUP`));
-    for (let index = 1; index < 3; index += 1) await fireEvent.press(screen.getByTestId(`photo-slot-${index}-${index === 1 ? 'DIAGONAL_LEFT' : 'SIDE'}`));
+    for (let index = 1; index < 3; index += 1) await fireEvent.press(screen.getByTestId(`photo-slot-${index}-${index === 1 ? 'DIAGONAL_LEFT' : 'SIDE_LEFT'}`));
     expect(screen.getByTestId('photo-review-count').props.children).toBe('12 / 12 fotoğraf seçildi');
     const thirteenth = { ...STILLS[1]!, index: 12, name: '012.jpg', uri: STILLS[1]!.uri.replace('001.jpg', '012.jpg') };
     mod.listProductDepthCaptureStills.mockResolvedValue([...many, thirteenth]);
@@ -1236,6 +1240,8 @@ describe('OC-16b §4 a failed run gets a row and "Tekrar dene"', () => {
 
   it('15 (§4.6): a "photos" retry uploads, the start is refused: a pending row, whose "Aç" starts on the new set', async () => {
     await bind();
+    // The views the capture kept (OC-40).
+    await saveCaptureViews(OWNER, CAPTURE_ID, new Map([[1, 'DIAGONAL_LEFT']]));
     jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ reason: 'PHOTOS_UNREADABLE', createdAt: '2020-01-01T00:00:00.000Z' })));
     jest.mocked(uploadPhotoSet).mockResolvedValue({ kind: 'uploaded', set: { id: 'set-2', createdAt: null, photoCount: 4, missing: [] } });
     jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'dayLimit' } as StartResult);
@@ -1601,7 +1607,7 @@ describe('OC-28 photos from the library on the review grid', () => {
     await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalled());
     expect(mod.prepareProductDepthUploadStills).toHaveBeenCalledWith(OWNER, CAPTURE_ID, [0, 1, 2]);
     expect(jest.mocked(uploadPhotoSet).mock.calls[0]![0].photos).toEqual([
-      { uri: uploadUri(0), slot: 'FRONT' }, { uri: uploadUri(1), slot: 'DIAGONAL_LEFT' }, { uri: uploadUri(2), slot: 'SIDE' },
+      { uri: uploadUri(0), slot: 'FRONT' }, { uri: uploadUri(1), slot: 'DIAGONAL_LEFT' }, { uri: uploadUri(2), slot: 'SIDE_LEFT' },
       { uri: libraryPhoto(1).uri, slot: 'DIAGONAL_RIGHT' }, { uri: libraryPhoto(2).uri, slot: 'CLOSEUP' },
     ]);
     expect(mod.clearProductDepthUploadStills).toHaveBeenCalledWith(OWNER, CAPTURE_ID);
@@ -1618,13 +1624,13 @@ describe('OC-28 photos from the library on the review grid', () => {
     await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
     expect(jest.mocked(pickLibraryPhotos).mock.calls[1]).toEqual([10, new Set(['asset-1', 'asset-2'])]);
     for (const index of [0, 1, 2, 3]) await fireEvent.press(screen.getByTestId(`photo-slot-${index}-none`));
-    for (const [index, slot] of [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']] as const) await fireEvent.press(screen.getByTestId(`photo-slot-${index}-${slot}`));
+    for (const [index, slot] of [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE_LEFT']] as const) await fireEvent.press(screen.getByTestId(`photo-slot-${index}-${slot}`));
     await fireEvent.press(screen.getByTestId('photo-review-upload'));
     await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalled());
     expect(mod.prepareProductDepthUploadStills).not.toHaveBeenCalled();
     expect(mod.clearProductDepthUploadStills).not.toHaveBeenCalled();
     expect(jest.mocked(uploadPhotoSet).mock.calls[0]![0].photos).toEqual([
-      { uri: libraryPhoto(1).uri, slot: 'FRONT' }, { uri: libraryPhoto(2).uri, slot: 'DIAGONAL_LEFT' }, { uri: libraryPhoto(3).uri, slot: 'SIDE' },
+      { uri: libraryPhoto(1).uri, slot: 'FRONT' }, { uri: libraryPhoto(2).uri, slot: 'DIAGONAL_LEFT' }, { uri: libraryPhoto(3).uri, slot: 'SIDE_LEFT' },
     ]);
   });
 
@@ -1719,11 +1725,11 @@ describe('OC-28 §8 the library-only path', () => {
     expect(screen.queryByTestId('photo-tile-0')).toBeNull();
     expect(screen.queryByTestId('photo-review-more')).toBeNull();
     expect(screen.queryByTestId('photo-set-mode')).toBeNull();
-    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_RIGHT'], [1002, 'SIDE']]);
+    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_RIGHT'], [1002, 'SIDE_LEFT']]);
     await fireEvent.press(screen.getByTestId('photo-review-upload'));
     await waitFor(() => expect(startPhotoModel).toHaveBeenCalled());
     const sent = jest.mocked(uploadPhotoSet).mock.calls[0]![0];
-    expect(sent.photos).toEqual([{ uri: libraryPhoto(1).uri, slot: 'FRONT' }, { uri: libraryPhoto(2).uri, slot: 'DIAGONAL_RIGHT' }, { uri: libraryPhoto(3).uri, slot: 'SIDE' }]);
+    expect(sent.photos).toEqual([{ uri: libraryPhoto(1).uri, slot: 'FRONT' }, { uri: libraryPhoto(2).uri, slot: 'DIAGONAL_RIGHT' }, { uri: libraryPhoto(3).uri, slot: 'SIDE_LEFT' }]);
     expect(sent.captureId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(appendPhotoSet).not.toHaveBeenCalled();
     expect(mod.startProductDepthCapture).not.toHaveBeenCalled();
@@ -1743,7 +1749,7 @@ describe('OC-28 §8 the library-only path', () => {
     await fireEvent.changeText(screen.getByTestId('guided-hint'), 'meşe');
     await fireEvent.press(screen.getByTestId('guided-library-start'));
     await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
-    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']]);
+    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE_LEFT']]);
     await fireEvent.press(screen.getByTestId('photo-review-upload'));
     await waitFor(() => expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id, undefined, 'meşe'));
   });
@@ -1752,7 +1758,7 @@ describe('OC-28 §8 the library-only path', () => {
     jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2), libraryPhoto(3)], failed: [] });
     const { screen } = await toLibraryGrid();
     await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
-    await choose(screen, [[1000, 'FRONT'], [1001, 'SIDE'], [1002, 'CLOSEUP']]);
+    await choose(screen, [[1000, 'FRONT'], [1001, 'SIDE_LEFT'], [1002, 'CLOSEUP']]);
     expect(screen.getByTestId('photo-review-upload').props.accessibilityState).toMatchObject({ disabled: true });
     const missing = `${tr('captureAdvice.slot.DIAGONAL_LEFT')} / ${tr('captureAdvice.slot.DIAGONAL_RIGHT')}`;
     expect(screen.getByTestId('photo-review-reason').props.children).toBe(tr('objectCapture.photoModel.slots.reason.missing', { slots: missing }));
@@ -1804,7 +1810,7 @@ describe('OC-28 §8 the library-only path', () => {
     const { screen } = await toLibraryGrid();
     await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
     await fireEvent.press(screen.getByTestId('photo-set-replace'));
-    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']]);
+    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE_LEFT']]);
     await fireEvent.press(screen.getByTestId('photo-review-upload'));
     await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalled());
     expect(appendPhotoSet).not.toHaveBeenCalled();
@@ -1838,7 +1844,7 @@ describe('OC-28 §8 the library-only path', () => {
     expect(screen.getByTestId('photo-set-append').props.accessibilityState).toMatchObject({ disabled: true });
     expect(screen.getByTestId('photo-set-replace').props.accessibilityState).toMatchObject({ selected: true });
     expect(screen.getByTestId('photo-set-append-blocked').props.children).toBe(tr('objectCapture.libraryOnly.appendBlocked'));
-    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']]);
+    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE_LEFT']]);
     await fireEvent.press(screen.getByTestId('photo-review-upload'));
     await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalled());
     expect(appendPhotoSet).not.toHaveBeenCalled();
@@ -1850,7 +1856,7 @@ describe('OC-28 §8 the library-only path', () => {
     const { screen } = await toLibraryGrid();
     await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
     expect(screen.queryByTestId('photo-set-mode')).toBeNull();
-    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']]);
+    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE_LEFT']]);
     await fireEvent.press(screen.getByTestId('photo-review-upload'));
     await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalled());
     expect(appendPhotoSet).not.toHaveBeenCalled();
@@ -1897,7 +1903,7 @@ describe('OC-28 §8 the library-only path', () => {
     expect(pickLibraryPhotos).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByTestId('photo-review-library'));
     await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
-    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']]);
+    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE_LEFT']]);
     await fireEvent.press(screen.getByTestId('photo-review-upload'));
     await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalled());
     expect(jest.mocked(uploadPhotoSet).mock.calls[0]![0].captureId).toBe(id);
@@ -1921,7 +1927,7 @@ describe('OC-28 §8 the library-only path', () => {
     jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'reupload' });
     const { screen } = await toLibraryGrid();
     await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
-    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']]);
+    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE_LEFT']]);
     await fireEvent.press(screen.getByTestId('photo-review-upload'));
     await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.photoModel.setGone')));
     // The grid is still there with its tiles; a new library start for the product keeps them (and their views).
@@ -1943,7 +1949,7 @@ describe('OC-28 §8 the library-only path', () => {
     await fireEvent.press(screen.getByTestId(`guided-product-${PRODUCT.id}`));
     await fireEvent.press(screen.getByTestId('guided-library-start'));
     await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
-    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']]);
+    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE_LEFT']]);
     await fireEvent.press(screen.getByTestId('photo-review-upload'));
     await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalled());
     expect(jest.mocked(uploadPhotoSet).mock.calls[0]![0].captureId).toBe(id);
@@ -1992,7 +1998,7 @@ describe('OC-28 §8 the library-only path', () => {
     const { screen } = await toLibraryGrid();
     await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
     await fireEvent.press(screen.getByTestId('photo-set-replace'));
-    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']]);
+    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE_LEFT']]);
     await fireEvent.press(screen.getByTestId('photo-review-upload'));
     await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.photoModel.setGone')));
@@ -2057,7 +2063,7 @@ describe('OC-28 §9 the question before a replace', () => {
     await fireEvent.press(screen.getByTestId(`guided-product-${PRODUCT.id}`));
     await fireEvent.press(screen.getByTestId('guided-library-start'));
     await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
-    for (const [index, slot] of [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']] as const) await fireEvent.press(screen.getByTestId(`photo-slot-${index}-${slot}`));
+    for (const [index, slot] of [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE_LEFT']] as const) await fireEvent.press(screen.getByTestId(`photo-slot-${index}-${slot}`));
     return screen;
   };
 
@@ -2143,7 +2149,7 @@ describe('OC-28 §11 an iPhone without LiDAR', () => {
     expect(screen.queryByTestId('guided-start')).toBeNull();
     await fireEvent.press(screen.getByTestId('guided-library-start'));
     await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
-    for (const [index, slot] of [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']] as const) await fireEvent.press(screen.getByTestId(`photo-slot-${index}-${slot}`));
+    for (const [index, slot] of [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE_LEFT']] as const) await fireEvent.press(screen.getByTestId(`photo-slot-${index}-${slot}`));
     await fireEvent.press(screen.getByTestId('photo-review-upload'));
     await waitFor(() => expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id));
     expect(mod.startProductDepthCapture).not.toHaveBeenCalled();
@@ -2214,11 +2220,11 @@ describe('OC-28 §13 plain camera photos', () => {
     expect(takeCameraPhoto).toHaveBeenCalledTimes(3);
     // Each starts without a view, like a library photo: nothing is selected, so "Yükle" waits.
     expect(screen.getByTestId('photo-review-count').props.children).toBe(tr('objectCapture.review.count', { count: 0 }));
-    for (const [index, slot] of [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']] as const) await fireEvent.press(screen.getByTestId(`photo-slot-${index}-${slot}`));
+    for (const [index, slot] of [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE_LEFT']] as const) await fireEvent.press(screen.getByTestId(`photo-slot-${index}-${slot}`));
     await fireEvent.press(screen.getByTestId('photo-review-upload'));
     await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalledTimes(1));
     expect(jest.mocked(uploadPhotoSet).mock.calls[0]![0].photos).toEqual([
-      { uri: cameraPhoto(1).uri, slot: 'FRONT' }, { uri: cameraPhoto(2).uri, slot: 'DIAGONAL_LEFT' }, { uri: cameraPhoto(3).uri, slot: 'SIDE' },
+      { uri: cameraPhoto(1).uri, slot: 'FRONT' }, { uri: cameraPhoto(2).uri, slot: 'DIAGONAL_LEFT' }, { uri: cameraPhoto(3).uri, slot: 'SIDE_LEFT' },
     ]);
     await waitFor(() => expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id));
     expect(mod.startProductDepthCapture).not.toHaveBeenCalled();

@@ -353,8 +353,7 @@ describe('C2 §3.3 the consent on the guided screen', () => {
 
 /**
  * §8.4: the keys the vendor build can show, for the owner to read before `PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED` turns
- * true. The spec's list, plus what the review found beyond it: the "both" mode's turn lines (`guidedController.ts`
- * turnLine), the dial, the finishing line, the screen's form and draft keys, and the consent keys the screen uses (the
+ * true. The spec's list, plus what the review found beyond it: the dial, the screen's form and draft keys, and the consent keys the screen uses (the
  * card's labels, R19 and "İzin ver"). OC-15 P2 C4/C5/C7: the vendor title, hint and form note (R1, R2, R5 replace the test
  * build's), the product step (R3, R4 and the reused picker keys), the review grid (R6-R11), the result (R12-R14), the
  * pending row (R15), the lines (R16-R18, R20), the copied web sentences (`photoModel.*`), the append's lines and the
@@ -362,10 +361,10 @@ describe('C2 §3.3 the consent on the guided screen', () => {
  */
 const VENDOR_KEY_PREFIXES = [
   // §8.4
-  ...['native', 'prompts', 'steps', 'why', 'sides', 'progress', 'result.finished', 'result.paused', 'result.cancelled',
+  ...['native', 'prompts', 'views', 'result.finished', 'result.paused', 'result.cancelled',
     'result.pausedStorage', 'errors', 'retry', 'drafts', 'resume', 'delete'],
-  // beyond §8.4 (code review): "both" mode, dial, finishing
-  ...['turn.bothLine', 'turn.missingStart', 'turn.lower', 'dial', 'finishing'],
+  // OC-40: the one choice about the product, and the dial
+  ...['turn', 'dial'],
   // the screen's form and draft rows
   ...['width', 'depth', 'height', 'sizeInvalid', 'hint', 'start', 'draftRow', 'otherProduct'],
   // OC-15 P2 §9 R1-R5

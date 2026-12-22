@@ -3262,12 +3262,12 @@
       "submitNotOpen": "Sending for approval is open to test accounts only for now.",
       "submitFailed": "It could not be sent for approval. Check your connection and try again.",
       "failed": {
-        "too_few_aligned": "The shots did not line up. Leave the product where it is and take a few more shots walking round it.",
-        "no_depth": "The depth could not be read; add more light and add shots walking round it.",
+        "too_few_aligned": "The shots did not line up. Take a few more from angles close to each other.",
+        "no_depth": "The depth could not be read; add more light and take a few more shots.",
         "template_mismatch": "The template did not fit this product; our team will look at it.",
         "other": "The measurement did not work this time; try shooting again.",
         "teamSendClosed": "Sending to the team is not open in this build; our team will still look at it.",
-        "action": { "more": "Add shots walking round it", "template_mismatch": "Send to the team" }
+        "action": { "more": "Take a few more shots", "template_mismatch": "Send to the team" }
       }
     },
     "guided": {
@@ -3276,8 +3276,7 @@
       "vendorEntryHint": "Shoot your product with the phone; we build its 3D model from the photos.",
       "pickProduct": "Which product are you shooting?",
       "sizeFromProduct": "The size comes from your product. If it is wrong, fix it; the product's size is updated too.",
-      "vendorFormNote": "You can walk around the product or turn it. When you finish, you choose the photos to upload.",
-      "vendorFormNoteTurn": "Keep the phone still and turn the product in front of it. If it cannot be moved, shoot what you can reach from the front. At the end you choose which photos are uploaded.",
+      "vendorFormNote": "Shoot the product in any order. The phone takes photos by itself when it can; you can also press Shutter. If the product can be turned, turn it in front of you; if not, shoot the sides you can reach from the front. When you finish, you choose the photos to upload.",
       "title": "Measured capture (test)",
       "entryHint": "Guided product capture with LiDAR. Test stack only.",
       "templates": {
@@ -3287,37 +3286,19 @@
         "armchair": "Armchair / bergère"
       },
       "otherProduct": "Another product (sofa, table…)",
-      "turn": {
-        "modes": { "both": "Both", "walk": "I'll walk around it", "fixed": "It stays where it is", "turn": "I'll turn the product" },
-        "actions": { "turn_left": "Turn the product: front to your left", "turn_right": "Turn the product: front to your right", "show_back": "Turn the product until its back faces us", "show_front": "Turn the product until its front faces us" },
-        "lower": { "turn_left": "turn the product: front to your left", "turn_right": "turn the product: front to your right", "show_back": "turn the product until its back faces us", "show_front": "turn the product until its front faces us" },
-        "missing": { "front": "its front is not in yet", "right": "its right side is not in yet", "back": "its back is not in yet", "left": "its left side is not in yet" },
-        "missingStart": { "front": "Front not in yet", "right": "Right side not in yet", "back": "Back not in yet", "left": "Left side not in yet" },
-        "turnLine": "{{action}} ({{reason}})",
-        "reasonLine": "{{reason}}; {{action}}",
-        "bothLine": "{{reason}}; walk around it or {{action}}",
-        "quarter": { "left": "Turn the product a quarter turn to the left, then tap 'Turned it'.", "right": "Turn the product a quarter turn to the right, then tap 'Turned it'.", "half": "Turn the product half a turn, then tap 'Turned it'." },
-        "turned": "Turned it",
-        "settling": "Finding the product again: hold the phone still.",
-        "question": "The product looks turned. How far did you turn it?",
-        "answers": { "quarter_left": "Quarter left", "quarter_right": "Quarter right", "half": "Half turn", "none": "Did not turn it" }
-      },
-      "ai": {
-        "looking": "The AI is looking…",
-        "seen": "I see: {{face}} · Next: {{next}}",
-        "unsure": "I see: not sure · Next: {{next}}",
-        "faces": { "front": "the front", "back": "the back", "left": "the left side", "right": "the right side", "top": "the top", "bottom": "the bottom" },
-        "next": { "front": "the front", "back": "the back", "left": "the left side", "right": "the right side", "top": "the top", "bottom": "the bottom", "three_quarter": "the front-left corner", "part": "a close-up of the {{part}}" },
-        "already": { "front": "Front already in", "back": "Back already in", "left": "Left side already in", "right": "Right side already in", "top": "Top already in" },
-        "repeat": "{{already}}; {{action}}",
-        "repeatBoth": "{{already}}; walk around it or {{action}}"
+      "turn": { "fixed": "It stays where it is", "turnable": "I can turn the product" },
+      "views": {
+        "last": "Last photo: {{view}}",
+        "lastUnknown": "Last photo: side not known",
+        "suggest": "Next, if you like: {{view}}",
+        "enough": "The needed photos are in. You can press Finish whenever you like.",
+        "question": "Which side does the last photo show? Choose it, or just go on shooting."
       },
       "dial": {
         "label": "Sides seen: {{seen}}. Missing: {{missing}}.",
         "none": "none",
         "sides": { "front": "front", "right": "right", "back": "back", "left": "left", "top": "top" }
       },
-      "otherProductNote": "The measured capture has no template for this product yet. Add it through the photo route, “Scan a product in 3D”, for now.",
       "size": "Size (cm, optional: where the AR lines start)",
       "width": "Width",
       "depth": "Depth",
@@ -3346,61 +3327,19 @@
         "cancelled": "Capture cancelled.",
         "notMeasured": "Ended before the product type was confirmed; nothing was measured. Pause and resume, or start a new capture."
       },
-      "progress": "{{done}}/{{total}} shot, {{notShot}} not shot",
-      "material": "Close to the {{part}} material ({{hint}})",
-      "noHint": "no hint",
-      "parts": {
-        "frame": "Frame",
-        "seat": "Seat",
-        "back": "Back",
-        "body": "Body",
-        "door": "Door",
-        "plinth": "Plinth",
-        "leg": "Leg",
-        "cushion": "Cushion",
-        "arm": "Arm"
-      },
-      "steps": {
-        "front": "From the front",
-        "side": "From the right side",
-        "three_quarter": "From the front left",
-        "seat_top": "Seat from above",
-        "top": "From above",
-        "closeup_joint": "Close to a tube joint",
-        "closeup_foot": "Close to a foot or runner",
-        "closeup_detail": "Close to a detail"
-      },
       "prompts": {
-        "tracking": "move the phone slowly",
-        "slow_down": "slower",
-        "more_light": "not enough light",
-        "find_floor": "show the floor",
-        "pick_product": "tap the product",
-        "find_product": "bring the product into view",
-        "size_check": "size differs from what you typed; if right, press Shutter",
-        "size_check_numbers": "measured {{measured}} cm · typed {{declared}} cm (difference {{difference}} cm); if right, press Shutter",
-        "back": "step back a little",
-        "closer": "come a little closer",
-        "right": "walk to the right",
-        "left": "walk to the left",
-        "higher": "raise the phone",
-        "lower": "lower the phone",
-        "tilt_up": "tilt the phone up",
-        "tilt_down": "tilt the phone down",
-        "pan_left": "turn the phone left",
-        "pan_right": "turn the phone right",
-        "reframe": "keep the product in view",
-        "steady": "hold steady",
-        "hold": "hold still",
-        "capturing": "capturing",
-        "stored": "stored",
-        "complete": "Plan done: press Finish or take extra frames",
-        "still_failed": "frame not stored ({{code}}); press Shutter to try again",
-        "press_shutter": "ready; press Shutter",
+        "tracking": "The phone cannot find its place. Move it slowly.",
+        "slow_down": "The phone is moving too fast. Slow down.",
+        "more_light": "It is dark here. Turn the light on.",
+        "find_floor": "First show the floor.",
+        "pick_product": "Stand in front of the product and tap it.",
+        "find_product": "Looking for the product. Bring it into the frame.",
+        "back": "The product does not fit the frame. Move back a little.",
+        "reframe": "The product is not in the frame.",
+        "steady": "The picture is blurred. Hold the phone still.",
+        "still_failed": "The photo was not stored ({{code}}). Press Shutter to try again.",
         "measure": "Compare the lines with the product's edges; drag their ends if needed, then press Correct",
-        "blurred": "blurred; hold a little steadier",
-        "shoot_here": "shoot from here",
-        "dropped": "We could not get this angle, that is fine: I will estimate this part."
+        "blurred": "The last photo came out blurred. Take it again if you like."
       },
       "native": {
         "shutter": "Shutter",
@@ -3437,14 +3376,6 @@
       },
       "formNote": "No product type is asked: at the start you confirm the size with AR lines, and after the first two shots the AI names the product.",
       "hint": "Material hint (optional, e.g. brown fabric, wooden legs)",
-      "sides": {
-        "front": "From the front",
-        "right": "From the right side",
-        "back": "From the back",
-        "left": "From the left side",
-        "top": "From above",
-        "bottom": "From below (lower the phone)"
-      },
       "roles": {
         "runner": "runner",
         "bend": "bend",
@@ -3458,33 +3389,12 @@
         "door": "door",
         "cushion": "cushion"
       },
-      "partRequest": "Close up: {{part}}",
-      "why": {
-        "locale": "en",
-        "retake": "The last shot did not count",
-        "more": "One more view for the size",
-        "part": "{{part}} close-up missing",
-        "opening": { "front": "Starting with the front", "three_quarter": "No front-left view yet" },
-        "missing": {
-          "front": "No front yet",
-          "right": "No right side yet",
-          "back": "The back was not seen",
-          "left": "No left side yet",
-          "top": "The top was not seen",
-          "bottom": "The bottom was not seen"
-        }
-      },
-      "recognising": "Recognising the product…",
       "recognised": "{{product}}: {{parts}}",
       "chooseTemplate": "Choose the product type",
       "aiUnreachable": "The AI could not be reached; choose the product type",
-      "noTemplate": "The measured route cannot model this product yet; no more shots are needed. Add it through the photo route (“Scan a product in 3D”).",
-      "finishing": "Capture complete; saving",
-      "photoRouteEnding": "Switching to the photo route; this capture is kept as a draft",
       "choices": {
         "confirm": "Confirm",
-        "change": "Change",
-        "photo": "Photo scan"
+        "change": "Change"
       }
     },
     "native": {
@@ -3517,14 +3427,14 @@
       "outOfView": "Point the camera fully at the object.",
       "notFlippable": "This object cannot be flipped for another pass.",
       "overCapturing": "Enough photos have been taken from this angle.",
-      "notDetected": "Move slowly around the object and keep its supporting surface visible.",
+      "notDetected": "Move the phone slowly and keep the surface under the object visible.",
       "detectHint": "Center the object and keep some table or floor visible, then detect it.",
       "warmup": "Hold steady while the camera understands the surface.",
       "passComplete": "Pass complete. Finish or make another pass.",
-      "walkHint": "Walk slowly as far round the product as you can and keep it in view.",
+      "walkHint": "Move the phone slowly and keep the product in view.",
       "flipHint": "Flip the object while capture is paused, then start the next pass.",
       "finishLocked": "You can finish after at least %min% photos (now %n%).",
-      "finishAnytime": "Walk as far round as you can; sides you did not shoot may not be right in the model. Finish whenever you like.",
+      "finishAnytime": "Shoot the sides you can reach; sides you did not shoot may not be right in the model. Finish whenever you like.",
       "cancelConfirmTitle": "Are you sure you want to delete this scan?",
       "cancelConfirmDelete": "Delete scan",
       "cancelConfirmKeep": "Keep scanning",
@@ -3631,7 +3541,7 @@
         "title": "Scanning tips",
         "lighting": "Use steady, even lighting.",
         "surface": "Place the object on a plain, matte surface that contrasts with it (not a patterned rug).",
-        "walk": "Walk slowly as far round the product as you can and keep it in view; a full circle is not needed.",
+        "walk": "Move the phone slowly and keep the product in view; shoot only the sides you can reach.",
         "server": "Do not flip the product. Sides you cannot reach are guessed in the model and may not be right; shoot every side you can reach."
       },
       "start": "Start product scan",
