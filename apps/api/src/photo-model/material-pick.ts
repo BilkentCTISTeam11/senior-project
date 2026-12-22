@@ -58,7 +58,9 @@ export type PickReason =
   | 'TEXTURE' | 'QUIET' | 'PLAIN_CLASS' | 'PLAIN_MEASURED' | 'PLAIN_UNNAMED' | 'METAL' | 'GLASS' | 'FAMILY_FALLBACK' | 'NO_LIBRARY_LOOK';
 /** `revised`: the build's own colour, because the vendor chose it. */
 export type PickOrigin = 'measured' | 'revised' | 'NO_REGION' | 'NO_REGION_DECLARED';
-export interface PickReference { origin: PickOrigin; linear: [number, number, number]; photoContrast: number | null; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' }
+export interface PickReference { origin: PickOrigin; linear: [number, number, number]; photoContrast: number | null;
+  /** OC-34 (R7), leather: its row's mottling is held to what the photo shows. */
+  calm?: true; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' }
 export interface MaterialPick {
   material: string;
   /** What it was read as, and from what. */
@@ -476,9 +478,11 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
     const variant = variantOf(family, finishes, { declaredL: declaredLab[0], roughness: material.getRoughnessFactor(), lab: linearToLabExact(seenColour), contrast, coated: said.coated === true, decor: said.decor === true, own: input.boards === true, chosen: free }, input.rows);
     const row = input.rows.find((candidate) => candidate.slug === variant.slug);
     const grain = wood && row?.params.grainRule === 'LONG_AXIS' ? grainOfMaterial(used, parts.get(name) ?? [], name, answer) : null;
+    // OC-34 (R7): both reviewed leathers are mottled hides; most furniture leather is even, and its photo says so.
+    const calm = input.boards === true && family?.class === 'leather' && tintContrast !== null ? { calm: true as const } : {};
     picks.push({
       material: name, family: family?.family ?? null, class: family?.class ?? null, named, finishes, slug: variant.slug, revision: row?.revision ?? null, reason: variant.reason,
-      reference: free ? { origin: 'revised', linear: declared, photoContrast: tintContrast } : referenceOfPick(colours, combined, declared, row, family?.class ?? 'other', tintContrast, family?.family ?? null, finishes.includes('dark')), declared: now, ...(answer ? { answer } : {}), ...settled, regions: reads.map((read) => read.report),
+      reference: { ...(free ? { origin: 'revised' as const, linear: declared, photoContrast: tintContrast } : referenceOfPick(colours, combined, declared, row, family?.class ?? 'other', tintContrast, family?.family ?? null, finishes.includes('dark'))), ...calm }, declared: now, ...(answer ? { answer } : {}), ...settled, regions: reads.map((read) => read.report),
       features: { lab: lab1(seenColour), contrast }, area: round(shares.get(name) ?? 0), ...(offProduct ? { offProduct: true as const } : {}), ...(grain ? { grain } : {}),
     });
   }
@@ -509,7 +513,7 @@ function repainted(kept: MaterialPick, now: MaterialPick['declared'], chosen: bo
   const recoloured = chosen || deltaE2000(linearToLabExact(kept.declared.linear), linearToLabExact(now.linear)) > REPAINT_DELTA_E;
   const reglossed = Math.abs(kept.declared.roughness - now.roughness) > REPAINT_ROUGHNESS;
   if (!recoloured && !reglossed) return kept;
-  const next: MaterialPick = { ...kept, declared: now, ...(recoloured ? { reference: { origin: 'revised', linear: now.linear, photoContrast: kept.reference.photoContrast } } : {}) };
+  const next: MaterialPick = { ...kept, declared: now, ...(recoloured ? { reference: { origin: 'revised', linear: now.linear, photoContrast: kept.reference.photoContrast, ...(kept.reference.calm ? { calm: true as const } : {}) } } : {}) };
   if (kept.class === 'wood' || kept.class === 'fabric' || kept.class === 'weave') return next;
   const named = namedMaterial(kept.material, kept.answer);
   const family = named.family ?? (kept.named === 'metallic' ? METAL_FAMILY : null);
@@ -555,7 +559,7 @@ export function materialPicksOf(value: unknown): MaterialPick[] {
       class: (LIBRARY_CLASSES as readonly unknown[]).includes(raw.class) ? raw.class as LibraryClass : null,
       named: raw.named === 'answer' || raw.named === 'name' || raw.named === 'metallic' ? raw.named : 'none', finishes: [], slug, revision: slug ? raw.revision as number : null,
       reason: typeof raw.reason === 'string' ? raw.reason as PickReason : 'NO_LIBRARY_LOOK',
-      reference: { origin, linear: raw.reference.linear, photoContrast: orNull(raw.reference.photoContrast), ...(spread === 'REGION_SPREAD_PAIR' || spread === 'REGION_SPREAD' ? { spread } : {}) },
+      reference: { origin, linear: raw.reference.linear, photoContrast: orNull(raw.reference.photoContrast), ...(raw.reference.calm === true ? { calm: true as const } : {}), ...(spread === 'REGION_SPREAD_PAIR' || spread === 'REGION_SPREAD' ? { spread } : {}) },
       declared: { linear: raw.declared.linear, roughness: raw.declared.roughness }, ...(typeof raw.answer === 'string' ? { answer: raw.answer.slice(0, ANSWER_MAX) } : {}),
       regions: Array.isArray(raw.regions) ? (raw.regions.filter(record).slice(0, 8) as unknown as PickRegionReport[]) : [], features, area: orNull(raw.area) ?? 0, ...(grain ? { grain } : {}), ...(raw.kept === true ? { kept: true as const } : {}),
     }];

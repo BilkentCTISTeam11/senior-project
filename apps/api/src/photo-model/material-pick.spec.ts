@@ -526,6 +526,13 @@ describe('OC-34: the rows that wait for a review, and the board around a box', (
     expect(picks[0]!.regions[0]!.board).toBeUndefined();
     expect(linearToLabExact(picks[0]!.reference.linear)[0]).toBeCloseTo(l(LIGHT), 0);
   });
+  it('R7: a leather carries its measured contrast as a ceiling, in sc-5g only, and through storage', async () => {
+    const of = async (boards?: boolean) => (await pickMaterials({ glb: await glbOf([{ name: 'leather', rgb: [150, 120, 95] }]), rows, ...(boards ? { boards } : {}), regions: [region('leather', await photoOf([150, 120, 95], 0.05))] })).picks;
+    const picks = await of(true);
+    expect(picks[0]!.reference).toMatchObject({ calm: true, photoContrast: expect.any(Number) });
+    expect(materialPicksOf(JSON.parse(JSON.stringify(picks)))[0]!.reference.calm).toBe(true);
+    expect((await of())[0]!.reference.calm).toBeUndefined();
+  });
   it('only wood is read on its board', async () => {
     const { picks } = await pickMaterials({ glb: await glbOf([{ name: 'linen', rgb: [190, 150, 100] }]), rows, boards: true, regions: [region('linen', await board(), 0, [482, 400, 538, 520])] });
     expect(picks[0]!.regions[0]!.board).toBeUndefined();

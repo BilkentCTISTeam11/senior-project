@@ -31,7 +31,9 @@ export const F4_RUNGS: readonly { colour: number; maps: number }[] = [
 
 /** Where a library slot's tint target came from. `NO_REGION`: the row's default colour (A7). */
 export type LibraryTargetOrigin = 'pinned' | 'revised' | 'measured' | 'NO_REGION' | 'NO_REGION_DECLARED';
-export interface LibraryReference { origin: LibraryTargetOrigin; linear: readonly [number, number, number]; photoContrast: number | null; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' }
+export interface LibraryReference { origin: LibraryTargetOrigin; linear: readonly [number, number, number]; photoContrast: number | null;
+  /** OC-34: the asset's own pattern is lowered to the photo's, whatever the row says; never raised. */
+  calm?: true; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' }
 
 export interface LibraryMaterialReport {
   material: string;
@@ -101,7 +103,8 @@ export async function prepareLibrary(material: string, input: AgentFinishLibrary
   let sheenTarget: readonly number[] = reference.linear;
   if (input.maps.colour && row.tintMode === 'GAIN') {
     const image = await decodeLinear(input.maps.colour, LIBRARY_COLOUR_EDGE);
-    const gamma = p.contrastMatch ? contrastGamma(reference.photoContrast, row.contrast) : 1;
+    const matched = contrastGamma(reference.photoContrast, row.contrast);
+    const gamma = p.contrastMatch ? matched : reference.calm ? Math.min(1, matched) : 1;
     const t = tintGain(image, reference.linear, p.chromaKeep, gamma);
     colour = { jpeg: await jpegOf(t.srgb, t.width, t.height, LIBRARY_COLOUR_QUALITY), width: t.width, height: t.height };
     sheenTarget = t.target;

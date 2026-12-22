@@ -179,6 +179,14 @@ describe('OC-30 step 1: finish f4 (the library)', () => {
     expect(oak.getBaseColorFactor()[0]).toBeCloseTo(0.3, 2);
   });
 
+  it('OC-34 (R7): a calm reference lowers a row that keeps its own contrast, and never raises it', async () => {
+    const own = entry('hide', { contrast: 0.2, params: { ...row().params, contrastMatch: false } });
+    const gamma = async (photoContrast: number | null, calm?: true) => (await prepareLibrary('hide', own, { origin: 'measured', linear: [0.3, 0.2, 0.1], photoContrast, ...(calm ? { calm } : {}) })).report.contrast!.gamma;
+    expect(await gamma(0.1)).toBe(1);
+    expect(await gamma(0.1, true)).toBeCloseTo(0.5, 3);
+    expect(await gamma(0.4, true)).toBe(1);
+    expect(await gamma(null, true)).toBe(1);
+  });
   it('applying a slot twice gives the same bytes as once; a re-apply replaces an f2 swatch on the slot (architect A4, A12)', async () => {
     const glb = await boxGlb([{ name: 'top', material: 'oak', colour: [lin(170), lin(130), lin(90), 1] }]);
     const prepared = await prepareLibrary('oak', entry('oak'), { origin: 'measured', linear: [0.3, 0.2, 0.1], photoContrast: 0.1 });

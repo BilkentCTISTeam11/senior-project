@@ -20,8 +20,8 @@ pins `sc-3` to `sc-5g` hold). The material rules are in `f4`'s pick but reach it
 ## Rules
 
 **R1 Frosted glass is a white body, not a clear pane.** Frosted or fluted-frosted glass scatters light, so what a photo shows of it is mostly
-its own colour, not what is behind it. New rows `glass.frosted` and `glass.fluted.frosted`: colour from the photo (`takesColour`), 35 % of the
-light passes (enough for a shelf behind to show as a shadow, as in the photo), roughness 0.3, thin-walled (thickness 0) and no tint of its own. The flute
+its own colour, not what is behind it. New rows `glass.frosted` and `glass.fluted.frosted`: colour from the photo (`takesColour`), 20 % of the
+light passes (first tried at 50 and 35 %: the box behind it still greyed the pane, 65 against 70 L* in Blender; the viewer is the same), roughness 0.3, thin-walled (thickness 0) and no tint of its own. The flute
 normals are at 0.6: a diffuse body is shaded by their full slope, clear glass only bends light with it. Picked when the agent or the name says
 frosted; without the row in the pool: as before.
 
@@ -50,6 +50,14 @@ any label. The refusal's text is unchanged. Older versions keep their gate.
 
 **R6 New rows wait for the owner.** They enter as `INGESTED`, not pickable. The finish code is ready for them and falls back without them.
 
+**R7 A leather is no more mottled than its photo.** Both reviewed leathers are mottled hides (contrast 0.15) and their rows keep it whatever the photo shows. In a
+local round a smooth pearly leather (photo 0.067) came out blotched. A leather's measured contrast is now a ceiling on the row's own; it never adds pattern. No reviewed
+leather is smooth, so faint patches stay; v2 has even ones (Leather004, 0.025, beige), for the owner to review. That chair's colour is not at fault: its backrest reads L* 57 C* 12
+in the model, 57/14 in the photo. The pearl sheen that lights the photographed seat to L* 70 has no row.
+
+**A velvet armchair of the same rounds, no rule.** It came out a flat saturated red (C* 21; the photo reads 13 to 18 at the same hue). The agent's round ended without its own `finish`, so no region
+was ever given and the colour is the one it declared. Nothing in the tint could know better. The light and dark brushed patches have no row either: the velvet's map is even (0.038). Its true colour is asked of the owner; nothing was tuned.
+
 ## D4: no leg check
 
 On the 72 photos of batch 1: 48 cut the product, 5 show no legs, 19 can be measured. Leg length over product height differs between photos of
@@ -65,7 +73,7 @@ height), so it compares a number with a photo and not two pictures; and let it s
 
 ## Scores
 
-21 products: the four of the repeat smoke with their recorded regions and answers, and 17 batch-1 builds with regions boxed by eye. 58 materials; 42 unchanged.
+21 products: the four of the repeat smoke with their recorded regions and answers, and 17 batch-1 builds with regions boxed by eye. 60 materials; 42 unchanged.
 Before = 576ee5076. L*/C* of the tint's target:
 
 | Material | Before | After | The board in the photo | |
