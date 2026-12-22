@@ -5,7 +5,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { MemoryCharge } from './__fixtures__/memory-charge';
 import {
-  NoCharge, PHOTO_MODEL_CHARGE, PHOTO_MODEL_CREDIT_COST, PHOTO_MODEL_DETAILED_TIER_CREDITS, photoModelChargeKey, photoModelRoundCost, PhotoModelCreditsExhausted, photoModelTierDifference, type PhotoModelCharge,
+  NoCharge, ScanCreditsCharge, PHOTO_MODEL_CHARGE, PHOTO_MODEL_CREDIT_COST, PHOTO_MODEL_DETAILED_TIER_CREDITS, photoModelChargeKey, photoModelRoundCost, PhotoModelCreditsExhausted, photoModelTierDifference, type PhotoModelCharge,
 } from './charge';
 import { PhotoModelModule } from './photo-model.module';
 import { PhotoModelRoundStore, type RoundRequest } from './round-store';
@@ -88,15 +88,15 @@ describe('OC-17 B4: the adapters', () => {
     expect(await none.charge('v1', { kind: 'photo_model_detailed', operationKey: 'pm-a-b', credits: 20 })).toBe('OK');
     await none.refund('v1', 'pm-a-b');
     expect(log.mock.calls.map((call) => String(call[0]))).toEqual([
-      'Photo model: would charge vendor v1 20 credits (photo_model_detailed, pm-a-b); no charge on this branch.',
-      'Photo model: would refund vendor v1 the charge pm-a-b, if any; no charge on this branch.',
+      'Photo model: would charge vendor v1 20 credits (photo_model_detailed, pm-a-b); no charge.',
+      'Photo model: would refund vendor v1 the charge pm-a-b, if any; no charge.',
     ]);
     log.mockRestore();
   });
 
-  it('the module binds the port to NoCharge and exports it', () => {
+  it('the module binds the port to the vendor\'s scan credits and exports it', () => {
     const providers = Reflect.getMetadata('providers', PhotoModelModule) as unknown[];
-    expect(providers).toContainEqual({ provide: PHOTO_MODEL_CHARGE, useClass: NoCharge });
+    expect(providers).toContainEqual({ provide: PHOTO_MODEL_CHARGE, useClass: ScanCreditsCharge });
     expect(Reflect.getMetadata('exports', PhotoModelModule) as unknown[]).toContain(PHOTO_MODEL_CHARGE);
   });
 

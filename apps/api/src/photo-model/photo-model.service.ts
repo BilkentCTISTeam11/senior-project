@@ -10,11 +10,13 @@ import { surfaceUpdateData } from '../catalog/surface-spec';
 import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
 import { PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_NOT_OPEN, PHOTO_MODEL_UNAVAILABLE, ProductPhotoSetService } from '../capture-evidence/product-photo-set.service';
 import { AppConfigService } from '../config/app-config.service';
+import { photoModelListAllows } from '../config/env.schema';
+import { VendorScanCreditsService } from '../billing/vendor-scan-credits.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { type PhotoModelObject, ReviewObjectError, StorageService } from '../storage/storage.service';
 import { CONSENT_POLICY, CONSENT_TEXTS, type ConsentPolicy, type ConsentTexts, isObjectCapturePurposeReleased, objectCaptureRequiredVersion } from '../users/consent';
 import { PHOTO_MODEL_LEASE_TTL_MS } from './call-limits';
-import { PhotoModelCreditsExhausted, PhotoModelCreditsExhaustedException } from './charge';
+import { PHOTO_MODEL_CREDIT_COST, PhotoModelCreditsExhausted, PhotoModelCreditsExhaustedException, photoModelRoundCost } from './charge';
 import { cleanSentence, onlyKeys, parseAnswer, parseCorrectionRound, QUESTIONS_PER_VERSION_MAX, SIZE_MISMATCH_OPTIONS, type CorrectionRefusal } from './correction';
 import { PhotoModelAcceptStore } from './accept-store';
 import { PhotoModelPause } from './photo-model.pause';
@@ -169,6 +171,8 @@ export class PhotoModelService {
     // Review of part 10 (minor 2): the newest accept's asset, for the vendor's view. Required by Nest DI; optional only for
     // TypeScript, so the hand-built services of the earlier checks keep their arguments.
     private readonly accepts?: PhotoModelAcceptStore,
+    // OC-36: the vendor's balance beside the prices, for the view. As `accepts`: required by Nest DI.
+    private readonly credits?: VendorScanCreditsService,
   ) {}
 
   /** ON only when switched on, every ceiling above 0, both private buckets set and the consent text for product photos grantable here. */
@@ -236,13 +240,13 @@ export class PhotoModelService {
   }
 
   isVendorAllowed(vendorId: string): boolean {
-    return this.config.photoModel.allowedVendorIds.includes(vendorId.toLowerCase());
+    return photoModelListAllows(this.config.photoModel.allowedVendorIds, vendorId);
   }
 
   /** OC-17 (spec §4): DETAILED is switched on and opened for this vendor (`PHOTO_MODEL_DETAILED_ENABLED`, `…_VENDOR_IDS`), whatever a pause says. */
   private isDetailedOpen(vendorId: string): boolean {
     const { detailedEnabled, detailedVendorIds } = this.config.photoModel;
-    return this.detailedRunnerReady() && detailedEnabled === true && (detailedVendorIds ?? []).includes(vendorId.toLowerCase());
+    return this.detailedRunnerReady() && detailedEnabled === true && photoModelListAllows(detailedVendorIds ?? [], vendorId);
   }
 
   /**
@@ -432,7 +436,10 @@ export class PhotoModelService {
     const left = roundsLeft(usage, this.caps, engine, revision);
     const spendUsedUp = usage.spentMicroUsd > this.caps.productBudgetMicroUsd - roundReserveMicroUsd(engine, revision);
     const start = mayStartRound('CORRECTION', usage, this.caps, engine, revision);
-    if (!run) return { run: null, engines, roundsLeft: left, canStart: true, limits: vendorLimitsOf({ roundsLeft: left, start, spendUsedUp, run: null, versions: [] }) };
+    // OC-36: what a round costs and what the vendor has, shown before anything is started.
+    const balance = (await this.credits?.balance(vendorId))?.balance ?? 0;
+    const startPrices = { FAST: PHOTO_MODEL_CREDIT_COST.FAST, DETAILED: PHOTO_MODEL_CREDIT_COST.DETAILED };
+    if (!run) return { run: null, engines, roundsLeft: left, canStart: true, credits: { balance, start: startPrices, correction: PHOTO_MODEL_CREDIT_COST.FIRST_REVISION }, limits: vendorLimitsOf({ roundsLeft: left, start, spendUsedUp, run: null, versions: [] }) };
     const [versions, questions, corrections, answered, inReview, accepted] = await Promise.all([
       this.runs.versionsForVendor(vendorId, run.id), this.rounds.questionsForVendor(vendorId, run.id, 'OPEN'),
       this.rounds.correctionsForVendor(vendorId, run.id), this.rounds.questionsForVendor(vendorId, run.id, 'ANSWERED'),
@@ -449,7 +456,10 @@ export class PhotoModelService {
     // Coordinator's item after f4e04259: "no live run", as the field says. It was `!canCancel`, which read true while a
     // model was on its way, in review or approved-and-ending (the run is live then, only its cancel is refused). The start
     // itself refuses a second live run under the product lock (`enrol`: the partial unique index, 409 PHOTO_MODEL_RUN_EXISTS).
-    return { run: view, engines, roundsLeft: left, canStart: !isLiveStatus(run.status), limits };
+    // The same count `queueRound` charges by. After an ended run the next correction is a new run's first.
+    const priorRevisions = revision ? versions.filter((version) => (version.origin === 'CORRECTION' || version.origin === 'ANSWER') && version.status === 'READY').length : 0;
+    const correction = photoModelRoundCost({ origin: 'CORRECTION', engine, priorRevisions })?.credits ?? 0;
+    return { run: view, engines, roundsLeft: left, canStart: !isLiveStatus(run.status), credits: { balance, start: startPrices, correction }, limits };
   }
 
   // ------------------------------------------------------------------------------------------- part 9: later rounds

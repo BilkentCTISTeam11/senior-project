@@ -60,7 +60,8 @@ describe('OC-30 integration: every configurable prompt version is known everywhe
     const materials = RULES[version]!.materials;
     expect(FINISH_VERSION_SETTINGS.map((finish) => starts({ PHOTO_MODEL_FINISH_VERSION: finish }))).toEqual(materials ? [false, false, false, true] : [true, true, true, true]);
     expect(FINISH_VERSION_SETTINGS.map((finish) => starts({ ...prod, PHOTO_MODEL_FINISH_VERSION: finish })))
-      .toEqual(RULES[version]!.masks || RULES[version]!.closed ? [false, false, false, false] : materials ? [false, false, false, true] : RULES[version]!.sc4f ? [false, false, true, true] : [false, true, true, true]);
+      // OC-36: sc-5g is released; sc-5b and sc-5f are not.
+      .toEqual((RULES[version]!.masks && !RULES[version]!.control) || RULES[version]!.closed ? [false, false, false, false] : materials ? [false, false, false, true] : RULES[version]!.sc4f ? [false, false, true, true] : [false, true, true, true]);
   });
 
   it('the lists hold the same versions, in the order of the versions, and name no other', () => {

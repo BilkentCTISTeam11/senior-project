@@ -13,7 +13,7 @@ describe('S6-5 vendor scan credits: pure rules', () => {
   const now = d('2026-12-15T10:00:00Z');
 
   it('prices: a product scan and (provisionally) an image-to-3D job cost 10 credits', () => {
-    expect(VENDOR_SCAN_COSTS).toEqual({ product_scan: 10, image_to_3d: 10 });
+    expect(VENDOR_SCAN_COSTS).toEqual({ product_scan: 10, image_to_3d: 10, photo_model_fast: 10, photo_model_detailed: 20, photo_model_revision: 5 });
   });
 
   it('grants the current month only when the plan started this month or the start is unknown', () => {
@@ -62,7 +62,7 @@ describe('S6-5 VendorScanCreditsService', () => {
   it('balance grants the month once under the vendor lock and reports the next expiry', async () => {
     const now = at('2026-12-15T10:00:00Z');
     const f = scanFixture({ planStartedAt: d('2026-12-01T00:00:00Z') });
-    expect(await f.service.balance('v1', now)).toEqual({ balance: 200, monthly: 200, nextExpiry: { at: d('2027-03-01T00:00:00Z'), amount: 200 } });
+    expect(await f.service.balance('v1', now)).toEqual({ balance: 200, monthly: 200, granted: 0, nextExpiry: { at: d('2027-03-01T00:00:00Z'), amount: 200 } });
     expect(await f.service.balance('v1', now)).toMatchObject({ balance: 200 });
     expect(f.grants()).toHaveLength(1);
     expect(f.locks).toEqual(['v1']); // the second read found nothing missing and took no lock
@@ -75,7 +75,7 @@ describe('S6-5 VendorScanCreditsService', () => {
     const balance = await f.service.balance('v1', now);
     // Sep expired on Dec 1; Oct, Nov, Dec were backfilled.
     expect(months(f.grants())).toEqual([['2026-09', 200, '2026-12'], ['2026-10', 200, '2027-01'], ['2026-11', 200, '2027-02'], ['2026-12', 200, '2027-03']]);
-    expect(balance).toEqual({ balance: 600, monthly: 200, nextExpiry: { at: d('2027-01-01T00:00:00Z'), amount: 200 } });
+    expect(balance).toEqual({ balance: 600, monthly: 200, granted: 0, nextExpiry: { at: d('2027-01-01T00:00:00Z'), amount: 200 } });
   });
 
   it('spends from the oldest-expiring grant first, records allocations, and is idempotent on the operation key', async () => {

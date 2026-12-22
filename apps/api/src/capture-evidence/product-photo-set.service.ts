@@ -13,6 +13,7 @@ import { type CapturePhotoSlot, missingPhotoSlots } from '@keyif/scene-schema';
 import { randomUUID } from 'node:crypto';
 import { lockObjectProduct } from '../assets/object-promotion';
 import { AppConfigService } from '../config/app-config.service';
+import { photoModelListAllows } from '../config/env.schema';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EVIDENCE_MAX_FRAMES, EvidenceStorage } from '../storage/evidence-storage.service';
@@ -132,7 +133,7 @@ export class ProductPhotoSetService {
    */
   assertAvailable(kind: 'read' | 'write', vendorId?: string): void {
     if (!this.config.photoModel.enabled) throw new ServiceUnavailableException(PHOTO_MODEL_UNAVAILABLE);
-    if (vendorId !== undefined && !this.config.photoModel.allowedVendorIds.includes(vendorId.toLowerCase())) {
+    if (vendorId !== undefined && !photoModelListAllows(this.config.photoModel.allowedVendorIds, vendorId)) {
       throw new ForbiddenException(PHOTO_MODEL_NOT_OPEN);
     }
     if (kind === 'write' && !isObjectCapturePurposeReleased(this.texts, this.policy, 'PRODUCT_PHOTOS', this.config.isProduction)) {

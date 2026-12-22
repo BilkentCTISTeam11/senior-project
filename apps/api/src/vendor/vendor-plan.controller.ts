@@ -47,7 +47,7 @@ export class VendorPlanController {
             orderBy: { sortOrder: 'asc' },
           }),
       quotaUsage(this.prisma, vendorId, vendor.plan),
-      application || planHidden ? Promise.resolve(null) : this.scanCredits.balance(vendorId),
+      planHidden ? Promise.resolve(null) : this.scanCredits.balance(vendorId),
     ]);
     return {
       currentPlanId: vendor.planId,
@@ -61,6 +61,7 @@ export class VendorPlanController {
       scanCredits: scan && {
         balance: scan.balance,
         monthly: scan.monthly,
+        granted: scan.granted,
         nextExpiry: scan.nextExpiry && { at: scan.nextExpiry.at.toISOString(), amount: scan.nextExpiry.amount },
       },
       plans: plans.map((p) => ({

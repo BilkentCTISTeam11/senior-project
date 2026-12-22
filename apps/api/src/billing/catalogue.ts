@@ -64,13 +64,17 @@ export const VENDOR_SCAN = { creditsPerProductScan: 10, carryMonths: 3 } as cons
 /**
  * S6-5: the work that draws scan credits (owner Q2: only work our own infrastructure does; uploading a ready 3D file is free,
  * Tier 1 model requests keep `modelQuota`). `image_to_3d` costs the same as a product scan for now: PROVISIONAL until the
- * owner prices it (the generation endpoint is not in this repo yet). Values are held by a CHECK in the migration.
+ * owner prices it (the generation endpoint is not in this repo yet). The `photo_model_*` kinds are the photo-model rounds (owner,
+ * 2026-12-13/14; the first correction of a run is free and never charged). Values are held by a CHECK in the migration.
  */
-export const VENDOR_SCAN_KINDS = ['product_scan', 'image_to_3d'] as const;
+export const VENDOR_SCAN_KINDS = ['product_scan', 'image_to_3d', 'photo_model_fast', 'photo_model_detailed', 'photo_model_revision'] as const;
 export type VendorScanKind = (typeof VENDOR_SCAN_KINDS)[number];
 export const VENDOR_SCAN_COSTS: Readonly<Record<VendorScanKind, number>> = {
   product_scan: VENDOR_SCAN.creditsPerProductScan,
   image_to_3d: VENDOR_SCAN.creditsPerProductScan,
+  photo_model_fast: 10,
+  photo_model_detailed: 20,
+  photo_model_revision: 5,
 };
 
 /** Paid checkout stays off until the owner opens it. */

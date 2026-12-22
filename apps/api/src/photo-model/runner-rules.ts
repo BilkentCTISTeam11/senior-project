@@ -140,8 +140,8 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F = 'sc-5f';
 /**
  * OC-33: `sc-5g` is `sc-5f` with the run control for Claude 5.6 (`agent-run-control.ts`): effort medium, a zoom budget that ends in a
  * `measure`, a review planned from the money left that always ends in a verdict, one calculator build a round, and a finish with the
- * last passing build where a round would have waited for a monthly ceiling. API only; the finish `f4`. NOT RELEASED: production
- * refuses it until a paid run has measured it. Its order is 4.07; its rules are asked by name (`PHOTO_MODEL_RUN_CONTROL_VERSIONS`).
+ * last passing build where a round would have waited for a monthly ceiling. API only; the finish `f4`. Released for production
+ * in OC-36 (the paid runs and the owner's approval of 2026-12-22). Its order is 4.07; its rules are asked by name (`PHOTO_MODEL_RUN_CONTROL_VERSIONS`).
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5G = 'sc-5g';
 export const PHOTO_MODEL_RUN_CONTROL_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5G];

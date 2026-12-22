@@ -360,8 +360,8 @@ export class PhotoModelRunStore {
     private readonly prisma: PrismaService,
     /**
      * OC-17 B4: the credits port (spec §4), required: a module that provides the store without binding
-     * `PHOTO_MODEL_CHARGE` fails at boot (Nest cannot resolve it), so nothing runs uncharged by accident. `NoCharge` on
-     * this branch (`PhotoModelModule`); tests pass one explicitly.
+     * `PHOTO_MODEL_CHARGE` fails at boot (Nest cannot resolve it), so nothing runs uncharged by accident. `ScanCreditsCharge`
+     * in `PhotoModelModule` (OC-36); tests pass one explicitly.
      */
     @Inject(PHOTO_MODEL_CHARGE) readonly charge: PhotoModelCharge,
   ) {}
@@ -1548,9 +1548,12 @@ interface EndedRound { id: string; vendor_id: string | null; round_id: string | 
 const UNFINISHED_ROUND = (alias: 'ended' | 'cancelled'): Prisma.Sql => Prisma.sql`(${Prisma.raw(alias)}.round_id IS NOT NULL AND NOT EXISTS (
       SELECT 1 FROM photo_model_versions fv WHERE fv.run_id = ${Prisma.raw(alias)}.id AND fv.round_id = ${Prisma.raw(alias)}.round_id AND fv.status = 'READY'))`;
 
-/** Refunds, in `db`, each ended round marked `refund` (a run without a vendor, or a run with no round, has nothing to give back). */
+/**
+ * Refunds, in `db`, each ended round marked `refund` (a run without a vendor, or a run with no round, has nothing to give back).
+ * In vendor order (OC-36): a refund locks the vendor's row, and two sweeps must not lock two vendors in opposite order.
+ */
 async function refundEnded(charge: PhotoModelCharge, db: PhotoModelDb, rows: readonly EndedRound[]): Promise<void> {
-  for (const row of rows) {
+  for (const row of [...rows].sort((a, b) => (a.vendor_id ?? '').localeCompare(b.vendor_id ?? ''))) {
     if (row.refund === true && row.vendor_id !== null && row.round_id !== null) await charge.refund(row.vendor_id, photoModelChargeKey(row.id, row.round_id), db);
   }
 }

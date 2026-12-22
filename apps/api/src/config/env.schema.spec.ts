@@ -6,7 +6,7 @@ import { actionPlanMode } from '../ai/propose/plan-proposal';
 import { toolRecoveryEnabled } from '../ai/propose/semantic-contract';
 import { targetedExecutorMode } from '../ai/propose/targeted-executor';
 import { AppConfigService, defaultSolverWorkers } from './app-config.service';
-import { AI_BUDGET_MAX_USD, envSchema, strictModeFlag, unpricedCaptureModelSettings, validateEnv } from './env.schema';
+import { AI_BUDGET_MAX_USD, envSchema, strictModeFlag, unpricedCaptureModelSettings, photoModelListAllows, photoModelVendorIdsOf, validateEnv } from './env.schema';
 
 const BASE = {
   DATABASE_URL: 'postgresql://u:p@localhost:5432/x',
@@ -381,7 +381,20 @@ describe('OC-10a part 5: the photo model settings', () => {
     expect(new AppConfigService({ get: (name: string) => numbers[name] } as never).photoModel.allowedVendorIds).toEqual([]);
     const listed = validateEnv({ ...base, PHOTO_MODEL_VENDOR_IDS: ` ${a.toUpperCase()}, ${b},${a},, ` }).PHOTO_MODEL_VENDOR_IDS;
     expect(new AppConfigService({ get: (name: string) => (name === 'PHOTO_MODEL_VENDOR_IDS' ? listed : numbers[name]) } as never).photoModel.allowedVendorIds).toEqual([a, b]);
-    for (const bad of ['*', 'all', `${a};${b}`, 'my-vendor']) expect(() => validateEnv({ ...base, PHOTO_MODEL_VENDOR_IDS: bad })).toThrow('PHOTO_MODEL_VENDOR_IDS');
+    for (const bad of ['*', `all,${a}`, `${a},all`, 'all,all', 'everyone', `${a};${b}`, 'my-vendor']) expect(() => validateEnv({ ...base, PHOTO_MODEL_VENDOR_IDS: bad })).toThrow('PHOTO_MODEL_VENDOR_IDS');
+  });
+  it('OC-36: the single word all opens a list to every vendor; an empty list opens it to nobody', () => {
+    const list = photoModelVendorIdsOf(validateEnv({ ...base, PHOTO_MODEL_VENDOR_IDS: ' ALL ', PHOTO_MODEL_DETAILED_VENDOR_IDS: 'all' }).PHOTO_MODEL_VENDOR_IDS)!;
+    expect(photoModelListAllows(list, '0192f3a4-5b6c-7d8e-9f01-23456789abcd')).toBe(true);
+    expect(photoModelListAllows(photoModelVendorIdsOf('')!, '0192f3a4-5b6c-7d8e-9f01-23456789abcd')).toBe(false);
+    expect(photoModelListAllows(['0192f3a4-5b6c-7d8e-9f01-23456789abcd'], 'all')).toBe(false);
+  });
+  it('OC-36: production takes sc-5g, only with f4; sc-5b and sc-5f stay refused', () => {
+    const live = { ...base, NODE_ENV: 'production', PHOTO_MODEL_DETAILED_ENABLED: 'true' };
+    const refusals = (extra: Record<string, string>): string => { try { validateEnv({ ...live, ...extra }); return ''; } catch (error) { return (error as Error).message; } };
+    expect(refusals({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-5g', PHOTO_MODEL_FINISH_VERSION: 'f4' })).not.toContain('PHOTO_MODEL');
+    expect(refusals({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-5g', PHOTO_MODEL_FINISH_VERSION: 'f3' })).toContain('needs PHOTO_MODEL_FINISH_VERSION=f4');
+    for (const version of ['sc-5b', 'sc-5f']) expect(refusals({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: version, PHOTO_MODEL_FINISH_VERSION: 'f4' })).toContain(`${version} is not released`);
   });
 });
 

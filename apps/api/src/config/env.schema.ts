@@ -48,17 +48,22 @@ const CAPTURE_MODEL_SETTINGS = ['AI_CAPTURE_PRECHECK_MODEL', 'AI_CAPTURE_BUILD_M
 
 
 const VENDOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** OC-10a part 7: `PHOTO_MODEL_VENDOR_IDS` as a list (lower case, no repeats); null when an entry is not a UUID. Empty = nobody. */
 /** OC-12: the test submit allow-list, or null when it is not a list of UUIDs (lower-cased, de-duplicated). */
 export function submitTestUserIdsOf(value: string): string[] | null {
   const ids = value.split(',').map((id) => id.trim().toLowerCase()).filter(Boolean);
   return ids.every((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) ? [...new Set(ids)] : null;
 }
 
+/** OC-36: the one word that opens a vendor list to every vendor; alone, never beside ids. */
+export const PHOTO_MODEL_ALL_VENDORS = 'all';
+/** OC-10a part 7: `PHOTO_MODEL_VENDOR_IDS` as a list (lower case, no repeats), or `['all']`; null when an entry is not a UUID. Empty = nobody. */
 export function photoModelVendorIdsOf(value: string | undefined): string[] | null {
   const ids = (value ?? '').split(',').map((id) => id.trim().toLowerCase()).filter((id) => id.length > 0);
+  if (ids.length === 1 && ids[0] === PHOTO_MODEL_ALL_VENDORS) return [PHOTO_MODEL_ALL_VENDORS];
   return ids.every((id) => VENDOR_ID.test(id)) ? [...new Set(ids)] : null;
 }
+/** Whether a list `photoModelVendorIdsOf` read opens the route for this vendor. */
+export const photoModelListAllows = (list: readonly string[], vendorId: string): boolean => list.includes(PHOTO_MODEL_ALL_VENDORS) || list.includes(vendorId.toLowerCase());
 
 /**
  * Phase 3 owner decision 5 (2026-12-02): a STRICT mode flag. Trimmed and lower-cased; unset or empty = `fallback`; any other value fails
@@ -491,10 +496,10 @@ export const envSchema = z.object({
   PHOTO_MODEL_ENABLED: bool.default(false),
   /**
    * OC-10a part 7 (owner, 2026-11-14: the first opening is the owner's own vendor only): the VendorProfile ids that may start
-   * and read a photo-model run, comma-separated. Empty (the default) = nobody, whatever PHOTO_MODEL_ENABLED says. A value that
-   * is not a list of UUIDs refuses the start.
+   * and read a photo-model run, comma-separated, or the single word `all` (OC-36: every vendor). Empty (the default) = nobody,
+   * whatever PHOTO_MODEL_ENABLED says. Any other value refuses the start.
    */
-  PHOTO_MODEL_VENDOR_IDS: z.string().optional().default('').refine((value) => photoModelVendorIdsOf(value) !== null, { message: 'a comma-separated list of vendor profile ids (UUIDs)' }),
+  PHOTO_MODEL_VENDOR_IDS: z.string().optional().default('').refine((value) => photoModelVendorIdsOf(value) !== null, { message: "a comma-separated list of vendor profile ids (UUIDs), or the single word 'all'" }),
   /**
    * OC-17 (spec §4): the DETAILED engine (the script agent) of the photo model job. While false (the default) every run is
    * FAST, whatever a start asks for. It needs PHOTO_MODEL_ENABLED and the worker's sculpt sandbox.
@@ -502,10 +507,10 @@ export const envSchema = z.object({
   PHOTO_MODEL_DETAILED_ENABLED: bool.default(false),
   /**
    * OC-17 (spec §4): the VendorProfile ids that may start a DETAILED run, comma-separated; for them a start that names no
-   * engine is DETAILED. Empty (the default) = nobody, whatever PHOTO_MODEL_DETAILED_ENABLED says. A vendor must also be in
-   * PHOTO_MODEL_VENDOR_IDS to reach the route at all. A value that is not a list of UUIDs refuses the start.
+   * engine is DETAILED; or the single word `all` (OC-36). Empty (the default) = nobody, whatever PHOTO_MODEL_DETAILED_ENABLED says. A vendor must also be in
+   * PHOTO_MODEL_VENDOR_IDS to reach the route at all. Any other value refuses the start.
    */
-  PHOTO_MODEL_DETAILED_VENDOR_IDS: z.string().optional().default('').refine((value) => photoModelVendorIdsOf(value) !== null, { message: 'a comma-separated list of vendor profile ids (UUIDs)' }),
+  PHOTO_MODEL_DETAILED_VENDOR_IDS: z.string().optional().default('').refine((value) => photoModelVendorIdsOf(value) !== null, { message: "a comma-separated list of vendor profile ids (UUIDs), or the single word 'all'" }),
   /**
    * OC-17 part A2 (spec §5.3): the absolute path of the forma language reference the DETAILED agent's system prompt ends
    * with: the output of the pinned binary's own `forma spec` (and its topics), as a UTF-8 text file. It is GPL text, so it
@@ -566,7 +571,7 @@ export const envSchema = z.object({
    * OC-30 step 2: `sc-4h` is `sc-4f` whose materials code picks from the library; it needs f4 on every stack.
    * OC-30 integration: `sc-5e` is `sc-5a` with `sc-4h`'s material selection, without `sc-5b`'s review; it needs f4 on every stack.
    * OC-30 step 6: `sc-5f` is `sc-5e` with product masks (`PERCEPTION_URL`); f4 on every stack; not released, so production refuses it.
-   * OC-33: `sc-5g` is `sc-5f` with the run control for Claude 5.6; f4 on every stack; not released, so production refuses it.
+   * OC-33: `sc-5g` is `sc-5f` with the run control for Claude 5.6; f4 on every stack; released for production in OC-36.
    */
   PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(DETAILED_PROMPT_VERSION_SETTINGS).default(DETAILED_PROMPT_VERSION_DEFAULT),
   /**
@@ -790,10 +795,6 @@ export const envSchema = z.object({
   // OC-30 step 6: no box of the classifier's has been measured yet: test stacks only.
   if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-5f') {
     ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-5f is not released for NODE_ENV=production (OC-30 step 6: the product boxes are not measured)' });
-  }
-  // OC-33: sc-5g has sc-5f's boxes, and effort `medium` on Claude 5.6 is not measured: test stacks only.
-  if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-5g') {
-    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-5g is not released for NODE_ENV=production (OC-33: its cost and quality on Claude 5.6 are not measured)' });
   }
   if (env.PERCEPTION_URL && !env.PERCEPTION_KEY) {
     ctx.addIssue({ code: 'custom', path: ['PERCEPTION_KEY'], message: 'is required with PERCEPTION_URL' });
