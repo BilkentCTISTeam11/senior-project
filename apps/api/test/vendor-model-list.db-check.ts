@@ -214,15 +214,15 @@ describe('OC-37: the state of a row', () => {
 describe('OC-37 §6: telling the vendor', () => {
   type Told = [to: string, name: string, model: { kind: string; productId: string; productName: string }, locale: string];
   let mails: Told[];
-  const config = (vendorMail: boolean) => ({ isTest: true, photoModel: { vendorMail } }) as unknown as AppConfigService;
+  const config = (vendorMail: boolean, allowedVendorIds: string[] = [vendorId]) => ({ isTest: true, photoModel: { vendorMail, enabled: true, allowedVendorIds } }) as unknown as AppConfigService;
   const charge = { refund: async () => undefined, take: async () => undefined } as never;
   const store = (vendorMail = true) => new PhotoModelRunStore(prisma, charge, config(vendorMail));
-  const sweep = () => new VendorNoticeSweep(prisma, { sendVendorPhotoModel: async (...mail: Told) => { mails.push(mail); } } as unknown as MailService, config(true));
+  const sweep = (open?: string[]) => new VendorNoticeSweep(prisma, { sendVendorPhotoModel: async (...mail: Told) => { mails.push(mail); } } as unknown as MailService, config(true, open));
   const notices = async (runId: string) => (await db.query('SELECT kind, status FROM photo_model_notices WHERE run_id = $1 ORDER BY created_at', [runId])).rows as { kind: string; status: string }[];
   const member = async (role: 'OWNER' | 'MEMBER', over: Row = {}, vendorOf = vendorId) => {
     const id = randomUUID();
     made.users.push(id);
-    await insert('users', { id, email: `oc37-${role.toLowerCase()}-${id}@example.test`, password_hash: 'x', role: 'VENDOR_USER', name: role, updated_at: new Date(), ...over });
+    await insert('users', { id, email: `oc37-${role.toLowerCase()}-${id}@example.test`, password_hash: 'x', role: 'VENDOR_USER', name: role, email_verified: true, updated_at: new Date(), ...over });
     await insert('vendor_members', { id: randomUUID(), vendor_id: vendorOf, user_id: id, role });
     return id;
   };
@@ -276,6 +276,28 @@ describe('OC-37 §6: telling the vendor', () => {
     await db.query(`UPDATE vendor_profiles SET status = 'SUSPENDED' WHERE id = $1`, [vendorId]);
     await sweep().runOnce();
     expect(mails).toEqual([]);
+    expect(await notices(id)).toEqual([{ kind: 'FAILED', status: 'SKIPPED' }]);
+  });
+
+  it('a failed answers round tells who answered, though the answers are taken back; an unverified address is passed over', async () => {
+    const [owner, starter, answerer] = [await member('OWNER'), await member('MEMBER', { email_verified: false }), await member('MEMBER')];
+    const productId = await product(vendorId, 'Answers');
+    const id = await run(vendorId, productId, { ...IDLE, started_by_id: starter });
+    const first = await version(id, 1);
+    const roundId = randomUUID();
+    await insert('photo_model_questions', { id: randomUUID(), run_id: id, version_id: first, position: 0, code: 'COUNT_DIFFERS', source: 'CHECK', kind: 'COUNT', status: 'ANSWERED', answer: '{}', answered_at: at(6), answered_by_id: answerer, answer_round_id: roundId });
+    await db.query(`UPDATE photo_model_runs SET status = 'PENDING', step = 'PREPARE', round_id = $2, round_origin = 'ANSWER', round_base_version_id = $3, attempts = 3 WHERE id = $1`, [id, roundId, first]);
+    await spent(await product(vendorId, 'Start'), { started_by_id: starter });
+    await store().failInterrupted();
+    await sweep().runOnce();
+    expect([mailed(answerer), mailed(starter), mailed(owner)]).toEqual([['ROUND_FAILED'], [], ['FAILED']]);
+  });
+
+  it('tells nobody of a vendor the feature is no longer open for', async () => {
+    await member('OWNER');
+    const id = await spent(await product(vendorId, 'Closed'));
+    await store().failInterrupted();
+    expect(await sweep([]).runOnce()).toEqual({ sent: 0, skipped: 1 });
     expect(await notices(id)).toEqual([{ kind: 'FAILED', status: 'SKIPPED' }]);
   });
 

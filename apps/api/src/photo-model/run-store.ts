@@ -1115,7 +1115,7 @@ export class PhotoModelRunStore {
     return this.prisma.$transaction(async (tx) => {
       const ended = await tx.$queryRaw<EndedRound[]>`
       WITH target AS (
-        SELECT r.id, r.round_id, NOT ${UNSTARTED} AS paid,
+        SELECT r.id, r.round_id, NOT ${UNSTARTED} AS paid, ${this.notices ? ROUND_AUTHOR(Prisma.sql`r`) : Prisma.sql`NULL::text`} AS asked_by_id,
           (SELECT v.id FROM photo_model_versions v WHERE v.run_id = r.id AND v.round_id = r.round_id AND v.status = 'READY') AS done_version,
           CASE
             WHEN EXISTS (SELECT 1 FROM photo_model_versions v JOIN assets_3d a ON a.id = v.asset_id
@@ -1146,13 +1146,13 @@ export class PhotoModelRunStore {
         purge_due_at = CASE WHEN target.status = 'FAILED' THEN LEAST(r.purge_due_at, ${NOW_MS}) ELSE r.purge_due_at END,
         ${CLEAR_LEASE}, ${CLEAR_WORKER}, ${CLEAR_ROUND}, ${CLEAR_WAITS}
       FROM target WHERE r.id = target.id
-      RETURNING r.id, r.vendor_id, target.round_id, (target.done_version IS NULL) AS refund, target.paid, r.status`;
+      RETURNING r.id, r.vendor_id, target.round_id, (target.done_version IS NULL) AS refund, target.paid, r.status, target.asked_by_id`;
       await refundEnded(this.charge, tx, ended);
       // OC-37 §6: the vendor is told, once a round; `ROUND_FAILED`: an earlier version stands.
       for (const row of this.notices ? ended : []) {
         if (row.round_id === null || row.vendor_id === null) continue;
         const kind = row.refund === false ? 'READY' : row.status === 'FAILED' ? 'FAILED' : 'ROUND_FAILED';
-        await tx.$executeRaw`INSERT INTO photo_model_notices (round_id, run_id, kind) VALUES (${row.round_id}, ${row.id}, ${kind}) ON CONFLICT (round_id) DO NOTHING`;
+        await tx.$executeRaw`INSERT INTO photo_model_notices (round_id, run_id, kind, asked_by_id) VALUES (${row.round_id}, ${row.id}, ${kind}, ${row.asked_by_id ?? null}) ON CONFLICT (round_id) DO NOTHING`;
       }
       // OC-36: counted for the vendor's day (`vendorDayPause`); a round that cost nothing is not.
       for (const row of ended) {
@@ -1604,11 +1604,15 @@ async function endRuns(db: PhotoModelDb, due: Prisma.Sql, charge: PhotoModelChar
 }
 
 /** OC-17 B4: a run that ended (or failed its round), with the round it was working on and whether that round is refunded. */
-interface EndedRound { id: string; vendor_id: string | null; round_id: string | null; refund: boolean | null; paid?: boolean | null; status?: string }
+interface EndedRound { id: string; vendor_id: string | null; round_id: string | null; refund: boolean | null; paid?: boolean | null; status?: string; asked_by_id?: string | null }
 
+/** Who asked for a round (`id`, `round_id` of `of`): the correction's author, else the answers'; read before a failed round's answers are taken back. */
+const ROUND_AUTHOR = (of: Prisma.Sql): Prisma.Sql => Prisma.sql`COALESCE(
+  (SELECT c.created_by_id FROM photo_model_corrections c WHERE c.run_id = ${of}.id AND c.round_id = ${of}.round_id ORDER BY c.position LIMIT 1),
+  (SELECT q.answered_by_id FROM photo_model_questions q WHERE q.run_id = ${of}.id AND q.answer_round_id = ${of}.round_id ORDER BY q.id LIMIT 1))`;
 /** OC-37 §6: `finishRound`'s own statement writes the notice, so a finished round and its notice are one. */
 const NOTICE_OF_DONE = Prisma.sql`noticed AS (
-        INSERT INTO photo_model_notices (round_id, run_id, kind) SELECT round_id, id, 'READY' FROM done ON CONFLICT (round_id) DO NOTHING RETURNING round_id),
+        INSERT INTO photo_model_notices (round_id, run_id, kind, asked_by_id) SELECT round_id, id, 'READY', ${ROUND_AUTHOR(Prisma.sql`done`)} FROM done ON CONFLICT (round_id) DO NOTHING RETURNING round_id),
       `;
 
 /** The run's round has started no paid call yet, or (OC-36) it is held by our own money ceiling: the vendor owes nothing for a round we stopped. */

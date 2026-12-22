@@ -63,6 +63,7 @@ model User {
   commerceOrders                CommerceOrder[]
   commerceClaimInspections      CommerceClaimInspection[]
   tokens                        UserToken[]
+  photoModelNotices             PhotoModelNotice[]
   refreshTokens                 RefreshToken[]
   /// M3: sign-in records (kept 90 days, MD6).
   authEvents                    AuthEvent[]
@@ -4117,20 +4118,24 @@ model PhotoModelRoundFailure {
 }
 
 /// OC-37: what a vendor is told of a round's end (`PHOTO_MODEL_VENDOR_MAIL`), written in the transaction that ends it. No
-/// person and no text: whom to tell is read when it is sent.
+/// text; whether its author may still be told is read when it is sent.
 model PhotoModelNotice {
   roundId   String    @id @map("round_id")
   runId     String    @map("run_id")
   /// READY, ROUND_FAILED (an earlier version stands), FAILED.
   kind      String
+  /// Who asked for the round (the correction's or the answers' author); null for a first round or added photos.
+  askedById String?   @map("asked_by_id")
   /// PENDING, SENT (handed to the mailer, at most once), SKIPPED (the run had moved on, or nobody to tell).
   status    String    @default("PENDING")
   createdAt DateTime  @default(now()) @map("created_at")
   handledAt DateTime? @map("handled_at")
 
-  run PhotoModelRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  run     PhotoModelRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  askedBy User?         @relation(fields: [askedById], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt])
+  @@index([askedById])
   @@index([runId])
   @@map("photo_model_notices")
 }

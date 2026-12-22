@@ -96,8 +96,8 @@ E-mail through `MailService`, behind `PHOTO_MODEL_VENDOR_MAIL` (default off).
 - New table `photo_model_notices`: one row per round, written **in the transaction that ends the round** (`finishRound`, `failRounds`),
   only while the switch is on: `READY`, `ROUND_FAILED` (an earlier version stands) or `FAILED`. A sweep each minute only sends.
 - Before sending, the state is read again: a run that has moved on (a newer round, accepted, cancelled) is skipped.
-- To the round's author, else who started the run, else the vendor's owner: an active user, still a member of the vendor, the vendor
-  approved. At most once: the row is claimed before the send (`SKIP LOCKED`); a crash in between loses one mail, never doubles it.
+- To the round's author, else who started the run, else the vendor's owner: an active user with a verified address, still a member of
+  the vendor, the vendor approved and the feature open for it. At most once: the row is claimed before the send (`SKIP LOCKED`); a crash in between loses one mail, never doubles it.
 - The mail names the product, says which of the three it is and links to the panel page. No image, no reason.
 - Not mailed: cancel, replaced photos, expiry, a pause. **Open gaps for the owner:** our review's result (approved or turned down) has no
   mail today, nor has "this model is deleted on <date>" for an untouched one.
