@@ -22,7 +22,7 @@ const run = KitchenRunSchema.parse({ id: 'r1', kind: 'BASE', wall: { wallId: 'w-
 
 describe('MOD-1a scene capabilities', () => {
   it('modular-v1 is appended after the CV3 keys', () => {
-    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'custom-furniture-v3', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'design-wall-openings-v1', 'match-origin-v1', 'storage-shelf-v1', 'wall-treatments-v1', 'saved-cameras-v1', 'light-profiles-v1', 'light-lines-v1']);
+    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'custom-furniture-v3', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'design-wall-openings-v1', 'match-origin-v1', 'storage-shelf-v1', 'wall-treatments-v1', 'saved-cameras-v1', 'light-profiles-v1', 'light-lines-v1', 'bedding-fold-v1', 'bedding-drape-v1']);
   });
 
   it('every capability has a flag', () => {
@@ -40,6 +40,8 @@ describe('MOD-1a scene capabilities', () => {
     expect(SCENE_CAPABILITY_FLAGS['saved-cameras-v1']).toBe('SAVED_CAMERAS_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['light-profiles-v1']).toBe('LIGHT_PROFILES_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['light-lines-v1']).toBe('LIGHT_LINES_ENABLED');
+    expect(SCENE_CAPABILITY_FLAGS['bedding-fold-v1']).toBe('BEDDING_DRAPE_ENABLED');
+    expect(SCENE_CAPABILITY_FLAGS['bedding-drape-v1']).toBe('BEDDING_DRAPE_ENABLED');
   });
 
   it('M9-4 P1c: an item with origin MATCH needs match-origin-v1 (after the design-layer keys); MANUAL and AI need nothing', () => {
@@ -91,6 +93,34 @@ describe('MOD-1a scene capabilities', () => {
   });
 });
 
+describe('66-E E1 bedding fold and drape', () => {
+  const scene = { ...emptyScene('room'), items: [{ ...item, id: 'duvet' }, { ...item, id: 'other' }] };
+
+  it('bedding-fold-v1 is required when any item has fold, true or false', () => {
+    expect(requiredSceneCapabilities(scene)).toEqual([]);
+    expect(requiredSceneCapabilities({ ...scene, items: [{ ...item, fold: true }] })).toEqual(['bedding-fold-v1']);
+    expect(requiredSceneCapabilities({ ...scene, items: [{ ...item, fold: false }] })).toEqual(['bedding-fold-v1']);
+  });
+
+  it('bedding-drape-v1 is required only for the item ids the caller passes (default empty keeps every caller unchanged)', () => {
+    expect(requiredSceneCapabilities(scene, new Set(), new Set())).toEqual([]);
+    expect(requiredSceneCapabilities(scene, new Set(), new Set(['absent']))).toEqual([]);
+    expect(requiredSceneCapabilities(scene, new Set(), new Set(['duvet']))).toEqual(['bedding-drape-v1']);
+    expect(requiredSceneCapabilities(scene, new Set(['other']), new Set(['duvet']))).toEqual(['recess-ceiling-v1', 'bedding-drape-v1']);
+  });
+
+  it('a folded draped guest needs both keys, in SCENE_CAPABILITIES order', () => {
+    const folded = { ...scene, items: [{ ...item, id: 'duvet', fold: true }] };
+    expect(requiredSceneCapabilities(folded, new Set(), new Set(['duvet']))).toEqual(['bedding-fold-v1', 'bedding-drape-v1']);
+  });
+
+  it('PlacedItemSchema keeps fold and an absent fold stays absent', () => {
+    expect(PlacedItemSchema.parse({ ...item, fold: true }).fold).toBe(true);
+    expect('fold' in PlacedItemSchema.parse(item)).toBe(false);
+    expect(PlacedItemSchema.safeParse({ ...item, fold: 'yes' }).success).toBe(false);
+  });
+});
+
 describe('CV2-16e0a item params and host', () => {
   const scene = emptyScene('room');
   const host = { kind: 'RAIL', railId: 'rail-1' } as const;
@@ -126,7 +156,7 @@ describe('CV2-25a1 skirting presets', () => {
   const wall = { wallIndex: 0, at: [0, 0] as [number, number], enabled: false };
 
   it('is gated by SKIRTING_ENABLED and precedes material-color-v1', () => {
-    expect(SCENE_CAPABILITIES.at(-12)).toBe('skirting-v1');
+    expect(SCENE_CAPABILITIES.at(-14)).toBe('skirting-v1');
     expect(SCENE_CAPABILITY_FLAGS['skirting-v1']).toBe('SKIRTING_ENABLED');
   });
 
@@ -159,7 +189,7 @@ describe('LV-8 ADR-1 1a material-color-v1', () => {
   const colour = { key: 'wall/paint-white', colorHex: '#aabbcc' };
 
   it('is gated by MATERIAL_COLOR_ENABLED and precedes the design-layer keys', () => {
-    expect(SCENE_CAPABILITIES.at(-11)).toBe('material-color-v1');
+    expect(SCENE_CAPABILITIES.at(-13)).toBe('material-color-v1');
     expect(SCENE_CAPABILITY_FLAGS['material-color-v1']).toBe('MATERIAL_COLOR_ENABLED');
   });
 
@@ -240,7 +270,7 @@ describe('CV3-10 wall-treatments-v1', () => {
   const withZones = (zones: unknown[]) => SceneDocumentSchema.parse({ ...scene, designZones: zones });
 
   it('precedes saved-cameras-v1, light-profiles-v1 and light-lines-v1 and is gated by WALL_TREATMENTS_ENABLED', () => {
-    expect(SCENE_CAPABILITIES.at(-4)).toBe('wall-treatments-v1');
+    expect(SCENE_CAPABILITIES.at(-6)).toBe('wall-treatments-v1');
     expect(SCENE_CAPABILITY_FLAGS['wall-treatments-v1']).toBe('WALL_TREATMENTS_ENABLED');
   });
 
@@ -257,7 +287,7 @@ describe('S7-02 light-profiles-v1', () => {
   const scene = emptyScene('room');
 
   it('precedes light-lines-v1 and is gated by LIGHT_PROFILES_ENABLED', () => {
-    expect(SCENE_CAPABILITIES.at(-2)).toBe('light-profiles-v1');
+    expect(SCENE_CAPABILITIES.at(-4)).toBe('light-profiles-v1');
     expect(SCENE_CAPABILITY_FLAGS['light-profiles-v1']).toBe('LIGHT_PROFILES_ENABLED');
   });
 
@@ -292,8 +322,8 @@ describe('CV3-11 light-lines-v1', () => {
   const lining = { id: 'w', kind: 'WALL_ZONE', wallId: 'w0', from: 0.5, to: 2.5, protrusion: 0.15 };
   const recess = { id: 'r1', from: 1, to: 1.6, bottom: 0.9, top: 1.8, depth: 0.12 };
 
-  it('is appended last and gated by LIGHT_LINES_ENABLED', () => {
-    expect(SCENE_CAPABILITIES.at(-1)).toBe('light-lines-v1');
+  it('precedes the bedding keys and is gated by LIGHT_LINES_ENABLED', () => {
+    expect(SCENE_CAPABILITIES.at(-3)).toBe('light-lines-v1');
     expect(SCENE_CAPABILITY_FLAGS['light-lines-v1']).toBe('LIGHT_LINES_ENABLED');
   });
 

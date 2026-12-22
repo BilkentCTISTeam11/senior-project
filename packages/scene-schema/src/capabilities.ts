@@ -22,7 +22,7 @@ export function sceneUsesColorHex(
   );
 }
 
-export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'custom-furniture-v3', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'design-wall-openings-v1', 'match-origin-v1', 'storage-shelf-v1', 'wall-treatments-v1', 'saved-cameras-v1', 'light-profiles-v1', 'light-lines-v1'] as const;
+export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'custom-furniture-v3', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'design-wall-openings-v1', 'match-origin-v1', 'storage-shelf-v1', 'wall-treatments-v1', 'saved-cameras-v1', 'light-profiles-v1', 'light-lines-v1', 'bedding-fold-v1', 'bedding-drape-v1'] as const;
 export type SceneCapability = (typeof SCENE_CAPABILITIES)[number];
 
 /**
@@ -35,7 +35,7 @@ export const undeclarableSceneCapabilities = (scene: Partial<Pick<SceneDocument,
   hasUnknownDesignZone(scene) ? [DESIGN_ZONES_FUTURE] : [];
 
 /** The server and web feature flags that gate new or changed scene content, one per feature (MOD-1a §2.3). */
-export type FeatureFlagKey = 'CUSTOM_FURNITURE_ENABLED' | 'CUSTOM_STORAGE_ENABLED' | 'MODULAR_ENABLED' | 'RECESS_ENABLED' | 'ITEM_PARAMS_ENABLED' | 'CURTAIN_LAYERS_ENABLED' | 'SKIRTING_ENABLED' | 'MATERIAL_COLOR_ENABLED' | 'DESIGN_ZONES_ENABLED' | 'DESIGN_WALLS_ENABLED' | 'DESIGN_OPENINGS_ENABLED' | 'DESIGN_WALL_OPENINGS_ENABLED' | 'ROOM_MATCH_ENABLED' | 'WALL_TREATMENTS_ENABLED' | 'SAVED_CAMERAS_ENABLED' | 'LIGHT_PROFILES_ENABLED' | 'LIGHT_LINES_ENABLED';
+export type FeatureFlagKey = 'CUSTOM_FURNITURE_ENABLED' | 'CUSTOM_STORAGE_ENABLED' | 'MODULAR_ENABLED' | 'RECESS_ENABLED' | 'ITEM_PARAMS_ENABLED' | 'CURTAIN_LAYERS_ENABLED' | 'SKIRTING_ENABLED' | 'MATERIAL_COLOR_ENABLED' | 'DESIGN_ZONES_ENABLED' | 'DESIGN_WALLS_ENABLED' | 'DESIGN_OPENINGS_ENABLED' | 'DESIGN_WALL_OPENINGS_ENABLED' | 'ROOM_MATCH_ENABLED' | 'WALL_TREATMENTS_ENABLED' | 'SAVED_CAMERAS_ENABLED' | 'LIGHT_PROFILES_ENABLED' | 'LIGHT_LINES_ENABLED' | 'BEDDING_DRAPE_ENABLED';
 
 /** The flag each capability's content is gated by; every capability has one (a test asserts it). */
 export const SCENE_CAPABILITY_FLAGS: Readonly<Record<SceneCapability, FeatureFlagKey>> = {
@@ -60,6 +60,8 @@ export const SCENE_CAPABILITY_FLAGS: Readonly<Record<SceneCapability, FeatureFla
   'saved-cameras-v1': 'SAVED_CAMERAS_ENABLED',
   'light-profiles-v1': 'LIGHT_PROFILES_ENABLED',
   'light-lines-v1': 'LIGHT_LINES_ENABLED',
+  'bedding-fold-v1': 'BEDDING_DRAPE_ENABLED',
+  'bedding-drape-v1': 'BEDDING_DRAPE_ENABLED',
 };
 
 /** Request header carrying the client's comma-separated capability keys. */
@@ -81,6 +83,9 @@ export const SCENE_CAPABILITIES_HEADER = 'X-Scene-Capabilities';
  * MOD-7 7b: `modular-v2` when a composition module has a `pose` (a free member such as an ottoman); such a scene needs both
  * modular keys.
  * M9-4 P1c: `match-origin-v1` when an item has `origin: 'MATCH'` (placed by the scan-to-editor matcher; an older client's schema refuses the value).
+ * 66-E E1: `bedding-fold-v1` when an item has `fold` (an older client would strip it and turn a folded duvet into a draped one);
+ * `bedding-drape-v1` when the scene holds a draped duvet or bedspread, which the scene alone cannot know: the caller passes the ids
+ * (`drapedBeddingItemIds`) as `drapedBeddingItemIds`, exactly like the recess ids. Both are gated by `BEDDING_DRAPE_ENABLED`.
  * LV-8 ADR-1 stage 1a: `material-color-v1` when any material-like value carries `colorHex` (`sceneUsesColorHex`): floor,
  * defaultWall, walls, ceiling, structureFinishes. The baseboard colour is stage 1a.2 (after CV2-25 sign-off).
  * LV-8 ADR-1 stage 1b: one key per content family of `designZones` (§5.1): `design-zones-v1` (FLOOR_ZONE, CEILING_PRESET),
@@ -99,6 +104,7 @@ export function requiredSceneCapabilities(
   scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'> &
     Partial<Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes' | 'designZones' | 'lighting' | 'cameras'>>,
   recessedCeilingItemIds: ReadonlySet<string> = new Set(),
+  drapedBeddingItemIds: ReadonlySet<string> = new Set(),
 ): SceneCapability[] {
   const custom =
     (scene.kitchenRuns?.length ?? 0) > 0 ||
@@ -122,6 +128,8 @@ export function requiredSceneCapabilities(
   const cameras = (scene.cameras?.length ?? 0) > 0;
   const lightProfiles = scene.lighting?.fixtures?.some((fixture) => fixture.profileId !== undefined) ?? false;
   const lightLines = sceneUsesLightLines(scene);
+  const fold = scene.items.some((item) => item.fold !== undefined);
+  const draped = scene.items.some((item) => drapedBeddingItemIds.has(item.id));
   const needed = new Set<SceneCapability>([
     ...(custom ? (['custom-furniture-v1'] as const) : []),
     ...(worktop ? (['custom-furniture-v2'] as const) : []),
@@ -144,6 +152,8 @@ export function requiredSceneCapabilities(
     ...(cameras ? (['saved-cameras-v1'] as const) : []),
     ...(lightProfiles ? (['light-profiles-v1'] as const) : []),
     ...(lightLines ? (['light-lines-v1'] as const) : []),
+    ...(fold ? (['bedding-fold-v1'] as const) : []),
+    ...(draped ? (['bedding-drape-v1'] as const) : []),
   ]);
   return SCENE_CAPABILITIES.filter((key) => needed.has(key));
 }

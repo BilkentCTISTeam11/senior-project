@@ -661,6 +661,8 @@ export const PlacedItemSchema = z.object({
   host: PlacedItemHostSchema.optional(),
   /** CV3-09s: the shelf cell of the SURFACE host (`parentItemId`) this guest stands in; absent = on the host's top. */
   shelf: PlacedItemShelfSchema.optional(),
+  /** 66-E E1 (capability `bedding-fold-v1`): a duvet or bedspread shown folded (the second model) instead of draped. Absent means draped. */
+  fold: z.boolean().optional(),
 });
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 

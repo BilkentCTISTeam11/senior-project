@@ -10,7 +10,7 @@ import { isRecessGuest } from './recessPlacement';
 import { floorElevationAt } from './raisedAreas';
 import { hostCarriesGuest } from './softHost';
 import { SURFACE_BASE_TOLERANCE, SURFACE_OVERHANG } from './surfaceSupport';
-import { clampSurfaceGuest, itemSurfaceSupport, surfaceGuestBase, surfaceSpot } from './surfacePlacement';
+import { clampSurfaceGuest, guestBaseY, itemSurfaceSupport, surfaceSpot } from './surfacePlacement';
 import { SHELF_SIDE_GAP, shelfCellKey, shelfFit, shelfHostLocal, type ShelfCellWorld, type ShelfHost } from './storage/cells';
 import { SHELF_HOSTING_POLICY, storageShelfHost, type ShelfHostingPolicy } from './storage/shelfHost';
 import type { TemplateCatalog } from './templateCatalog';
@@ -195,7 +195,7 @@ export function reseatShelfGuests(before: SceneDocument, after: SceneDocument, c
       const probe = { ...guest, shelf: undefined };
       const atTop = itemSurfaceSupport(host, hostDims, probe, guestDims, polygon).supported ? probe : clampSurfaceGuest(host, hostDims, probe, guestDims, polygon);
       const support = itemSurfaceSupport(host, hostDims, atTop, guestDims, polygon);
-      if (support.supported) return { ...atTop.position, y: surfaceGuestBase(support.topY) };
+      if (support.supported) return { ...atTop.position, y: guestBaseY(support.topY, guestDims, probe) };
       const spot = surfaceSpot(host, hostDims, probe, guestDims, polygon, guest.rotationY);
       return spot ? spot.position : null;
     };
@@ -214,7 +214,7 @@ export function reseatShelfGuests(before: SceneDocument, after: SceneDocument, c
     if (!guest.shelf) {
       // A top guest that still stands within tolerance is left alone.
       const support = itemSurfaceSupport(host, hostDims, guest, guestDims, polygon);
-      if (support.supported && Math.abs(guest.position.y - surfaceGuestBase(support.topY)) <= SURFACE_BASE_TOLERANCE && !recessed) {
+      if (support.supported && Math.abs(guest.position.y - guestBaseY(support.topY, guestDims, guest)) <= SURFACE_BASE_TOLERANCE && !recessed) {
         items.push(guest);
         continue;
       }

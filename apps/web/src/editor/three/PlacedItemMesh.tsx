@@ -153,7 +153,8 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
   // CV3-02 §9: the configured size is applied here, not in the scene loop, so the loop passes the store's own product
   // object and this memo holds; the copy changes only with the product or the config object.
   const config = listed.item.config;
-  const product = useMemo(() => effectiveProduct({ config }, listed.product), [config, listed.product]);
+  const { fold, assetVersion } = listed.item;
+  const product = useMemo(() => effectiveProduct({ config, fold, assetVersion }, listed.product), [config, fold, assetVersion, listed.product]);
   const props = { ...listed, product };
   const surfaceCandidate = useEditorStore(
     (s) => s.surfacePick?.hostIds.has(props.item.id) ?? false,

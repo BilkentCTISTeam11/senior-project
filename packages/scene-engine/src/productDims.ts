@@ -12,6 +12,7 @@ import type { RecessRootGeometry } from './recessPlacement';
 import type { OpeningFitSpec } from './openingProducts';
 import type { CurtainLayerRole } from './curtainLayers';
 import type { ProductDims } from './validation';
+import { drapeDescribesBounds, drapeRuleFor, type DrapeMeta } from './drape';
 
 /** The strict `isCurrent && VALIDATED` asset (09a1 `pickCurrentValidated`); null when there is none. */
 export interface CurrentValidatedSource {
@@ -23,6 +24,9 @@ export interface CurrentValidatedSource {
   boundsDepth?: number | null;
   boundsHeight?: number | null;
   heightMap?: unknown;
+  /** 66-E E0: the asset's drape metadata and folded model (the DTO shape of `catalog/drape.ts`); null/absent for an ordinary asset. */
+  drape?: DrapeMeta | null;
+  fold?: { boundsWidth?: number | null; boundsDepth?: number | null; boundsHeight?: number | null } | null;
 }
 
 export interface ProductDimsSource extends ProductWithBounds {
@@ -39,13 +43,18 @@ export interface ProductDimsSource extends ProductWithBounds {
   fixtureType?: string;
   categoryId?: string;
   /** Geometry and support map for ordinary use: the server's strict-current row, the editor's displayed model. */
-  asset?: (NonNullable<ProductWithBounds['asset']> & { heightMap?: unknown }) | null;
+  asset?: (NonNullable<ProductWithBounds['asset']> & { heightMap?: unknown; id?: string }) | null;
   /** Server-derived and gate-aware (0 / false / null while recess is off); never read from a raw asset. */
   acceptsRecessed?: boolean;
   resolvedRecessDepth?: number;
   recessEligible?: boolean;
   recessPlacementReason?: RecessPlacementReason | null;
   currentValidatedAsset?: CurrentValidatedSource | null;
+  /**
+   * 66-E E0: explicit opt-in for draped bedding (`BEDDING_DRAPE_ENABLED`). Only `true` lets `productDimsOf` set `drape` / `fold`; absent
+   * or false (the AI solver, every caller until E1) gives the flat dims of today.
+   */
+  drapeEnabled?: boolean;
   /** CV2-16e0b: the product's `product_param_specs` row (null/absent for an ordinary product). */
   paramSpec?: ProductParamSpec | null;
   /**
@@ -64,6 +73,27 @@ export interface ProductDimsSource extends ProductWithBounds {
 
 function slideModeOf(mode: string | null | undefined): 'SURFACE' | 'POCKET' | 'IN_FRAME' | null {
   return mode === 'SURFACE' || mode === 'POCKET' || mode === 'IN_FRAME' ? mode : null;
+}
+
+/**
+ * 66-E E0: `drape` / `fold` only for the strict-current validated asset (the displayed asset is that same row), a drape leaf with an
+ * accepted rule for the asset's version, measured bounds, and metadata that describes those bounds. Everything else is flat (no keys).
+ */
+function drapeDimsOf(source: ProductDimsSource, current: CurrentValidatedSource | null): Pick<ProductDims, 'drape' | 'fold'> {
+  if (source.drapeEnabled !== true || !current?.drape || source.asset?.id === undefined || source.asset.id !== current.id) return {};
+  const asset = source.asset;
+  const rule = drapeRuleFor(current.drape.version, source.categorySlug);
+  const num = (n: number | null | undefined) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null);
+  const bounds = { width: num(asset.boundsWidth), depth: num(asset.boundsDepth), height: num(asset.boundsHeight) };
+  if (!rule || asset.glbUrl == null || bounds.width === null || bounds.depth === null || bounds.height === null) return {};
+  const { version, side, foot, down, refW, refL } = current.drape;
+  const drape: DrapeMeta = { version, side, foot, down, refW, refL };
+  if (!drapeDescribesBounds(rule, { width: bounds.width, depth: bounds.depth, height: bounds.height }, drape)) return {};
+  const f = current.fold;
+  const fold = f && num(f.boundsWidth) !== null && num(f.boundsDepth) !== null && num(f.boundsHeight) !== null
+    ? { width: f.boundsWidth as number, depth: f.boundsDepth as number, height: f.boundsHeight as number }
+    : null;
+  return { drape, ...(fold ? { fold } : {}) };
 }
 
 /**
@@ -86,6 +116,7 @@ export function productDimsOf(source: ProductDimsSource): ProductDims {
   return {
     productId: source.id,
     ...geometricSize(source),
+    ...drapeDimsOf(source, current),
     anchorType: source.anchorType,
     allowedAnchors: source.allowedAnchors,
     carriesItems: source.carriesItems ?? false,

@@ -134,7 +134,7 @@ export interface CandidateRoles {
 }
 
 /** The item fields `capabilitiesOf` reads. `GraphEntity` and `PlacedItem` both satisfy it. */
-export type CapabilityItem = Pick<PlacedItem, 'productId' | 'config' | 'params' | 'anchor'>;
+export type CapabilityItem = Pick<PlacedItem, 'productId' | 'config' | 'params' | 'fold' | 'anchor'>;
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // 3.1 Provenance and evidence (needed by 1.4)

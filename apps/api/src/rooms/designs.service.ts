@@ -2,6 +2,7 @@ import { curtainSpecOf } from '../catalog/curtain-spec';
 import { publicContactPrefs } from '../catalog/contact-prefs';
 import { displayOnlyIds, isDisplayOnlyVendorSlug } from '../catalog/display-only';
 import { assembleRecess } from '../catalog/recess';
+import { drapeFieldsOf } from '../catalog/drape';
 import { AppConfigService } from '../config/app-config.service';
 import { loadCeilingExposure, loadStairCeilingRings } from './ceiling-exposure';
 import { paramSpecOf } from '../catalog/param-spec';
@@ -58,6 +59,7 @@ import {
   type RecessResolution,
   productDimsOf,
   recessedCeilingItemIds,
+  drapedBeddingItemIds,
   recessFieldsOf,
   previousAnchorsOf,
   itemParamsBaselineOf,
@@ -183,6 +185,10 @@ export const SCENE_FEATURE_CHECKS = {
   'light-profiles-v1': 'assertLightProfiles',
   // CV3-11: built-in light lines, stair lights and recess lighting extras (a new or changed one needs LIGHT_LINES_ENABLED; removal-only edits never do).
   'light-lines-v1': 'assertLightLines',
+  // 66-E E1: a new or changed `fold` needs the flag; `bedding-drape-v1` needs the catalogue (see `assertBeddingDrapeCapability`) and has no flag check
+  // (with the flag off no product resolves a drape, so no scene content is a draped guest).
+  'bedding-fold-v1': 'assertBeddingFold',
+  'bedding-drape-v1': 'assertBeddingDrape',
 } as const satisfies Record<SceneCapability, string>;
 
 export interface CatalogSnapshot {
@@ -527,6 +533,7 @@ export class DesignsService {
     // CONFIG_* and COMPOSITION_* checks and the validation below.
     const catalogue = shared.catalogue ?? (await this.catalogFor(submitted, undefined, { templates: true, stored: storedScene }));
     this.assertRecessCeilingCapability(storedScene, submitted, catalogue, capabilities);
+    this.assertBeddingDrapeCapability(storedScene, submitted, catalogue, capabilities);
     this.assertConfiguredItems(storedScene, submitted, catalogue);
     this.assertCompositions(storedScene, submitted, catalogue);
 
@@ -760,6 +767,7 @@ export class DesignsService {
     this.assertRunItems(stored, parsed);
     const catalogue = await this.catalogFor(parsed, undefined, { templates: true, stored });
     this.assertRecessCeilingCapability(stored, parsed, catalogue, capabilities);
+    this.assertBeddingDrapeCapability(stored, parsed, catalogue, capabilities);
     this.assertConfiguredItems(stored, parsed, catalogue);
     // MOD-1a review: check never throws on composition BLOCKs; it returns them in the validation, so the configurator can
     // list every issue. Save refuses them (`assertCompositions`).
@@ -1011,6 +1019,45 @@ export class DesignsService {
         code: 'SCENE_CAPABILITY_REQUIRED',
         message: 'This design uses features this version of the app cannot save. Reload to continue.',
         details: { missing: ['recess-ceiling-v1'] },
+      });
+  }
+
+  /** 66-E E1: nothing to refuse by flag here: with `BEDDING_DRAPE_ENABLED` off no product resolves a drape, so no scene content is a draped guest. */
+  private assertBeddingDrape(): void {}
+
+  /**
+   * 66-E E1: a client may write a scene holding a draped duvet or bedspread only when it declared `bedding-drape-v1`; an older tab would
+   * float it. 409, nothing written. Stored and submitted scenes both count. (`bedding-fold-v1` is derived from the scene alone and
+   * is covered by `assertSceneCapabilities`.)
+   */
+  private assertBeddingDrapeCapability(
+    stored: SceneDocument,
+    scene: SceneDocument,
+    { dims }: SceneCatalogue,
+    declared: ReadonlySet<string>,
+  ): void {
+    const needs = (s: SceneDocument) => requiredSceneCapabilities(s, new Set(), drapedBeddingItemIds(s, dims)).includes('bedding-drape-v1');
+    if ((needs(stored) || needs(scene)) && !declared.has('bedding-drape-v1'))
+      throw new ConflictException({
+        code: 'SCENE_CAPABILITY_REQUIRED',
+        message: 'This design uses features this version of the app cannot save. Reload to continue.',
+        details: { missing: ['bedding-drape-v1'] },
+      });
+  }
+
+  /**
+   * 66-E E1: a new or changed `fold` on an item (compared with the stored item of the same id) needs `BEDDING_DRAPE_ENABLED`; an unchanged
+   * stored value stays saveable with the flag off, and removing it is no change. A client that did not declare `bedding-fold-v1` is
+   * refused earlier with 409 (`assertSceneCapabilities`), so `fold` is never stored or stripped silently.
+   */
+  private assertBeddingFold(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('BEDDING_DRAPE_ENABLED')) return;
+    const before = new Map(stored.items.map((item) => [item.id, item.fold] as const));
+    if (scene.items.some((item) => item.fold !== undefined && item.fold !== before.get(item.id)))
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Folded bedding is not available yet.',
+        details: { feature: 'bedding-fold-v1', flag: 'BEDDING_DRAPE_ENABLED' },
       });
   }
 
@@ -1621,7 +1668,9 @@ export class DesignsService {
         resolvedRecessDepth: resolved.resolvedRecessDepth,
         recessEligible: resolved.recessEligible,
         recessPlacementReason: resolved.recessPlacementReason,
-        currentValidatedAsset: currentValidated,
+        // 66-E E0: the asset's drape/fold metadata rides along; `drapeEnabled` follows `BEDDING_DRAPE_ENABLED`, so dims stay flat while it is off.
+        currentValidatedAsset: currentValidated ? { ...currentValidated, ...drapeFieldsOf(currentValidated) } : null,
+        drapeEnabled: this.config.get('BEDDING_DRAPE_ENABLED'),
         paramSpec,
         // CV2-21 21a0: the curtain type, as on the web (`productDimsOf` uses it only in the perde leaf); no server rule depends on it.
         curtain: curtainSpecOf(p.curtain, p.category.slug),

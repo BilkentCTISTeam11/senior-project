@@ -19,7 +19,7 @@ export const CATALOGUE_PRODUCT_INCLUDE = {
   configTemplate: { select: TEMPLATE_REF_SELECT },
   assets: {
     where: { isCurrent: true, status: 'VALIDATED' },
-    select: { id: true, version: true, isCurrent: true, status: true, glbUrl: true, heightMap: true, boundsWidth: true, boundsDepth: true, boundsHeight: true, recessDepth: true, recessShape: true },
+    select: { id: true, version: true, isCurrent: true, status: true, glbUrl: true, heightMap: true, boundsWidth: true, boundsDepth: true, boundsHeight: true, recessDepth: true, recessShape: true, drapeVersion: true, drapeSide: true, drapeFoot: true, drapeDown: true, drapeRefW: true, drapeRefL: true, foldGlbUrl: true, foldMobileGlbUrl: true, foldBoundsWidth: true, foldBoundsDepth: true, foldBoundsHeight: true, foldTriangleCount: true, foldFileSize: true },
     orderBy: { version: 'desc' },
     take: 1,
   },

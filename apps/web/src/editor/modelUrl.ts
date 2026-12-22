@@ -1,3 +1,4 @@
+import { foldedAssetOf } from '@keyif/scene-engine';
 import { type PlacedItem } from '@keyif/scene-schema';
 import { type EditorProduct } from './editor.api';
 
@@ -7,11 +8,15 @@ import { type EditorProduct } from './editor.api';
  * `ConfiguredItemMesh` builds its carcass, or falls back to the proxy box at its configured size.
  */
 export function modelUrlOf(
-  item: Pick<PlacedItem, 'config' | 'assetVersion'>,
+  item: Pick<PlacedItem, 'config' | 'assetVersion'> & Partial<Pick<PlacedItem, 'fold'>>,
   product: Pick<EditorProduct, 'currentValidatedAsset' | 'assetVersions' | 'asset'>,
   recessParticipant: boolean,
 ): string | null {
   if (item.config) return null;
+  // 66-E E2b: a folded item draws the strict-current folded model (the tier-mapped URL, `mobileGlbUrl` on the mobile tier);
+  // a pinned older version has none and falls through to its own flat GLB.
+  const fold = foldedAssetOf(item, product);
+  if (fold) return fold.glbUrl ?? null;
   if (recessParticipant) return product.currentValidatedAsset?.glbUrl ?? null;
   return product.assetVersions.find((a) => a.version === item.assetVersion)?.glbUrl ?? product.asset?.glbUrl ?? null;
 }

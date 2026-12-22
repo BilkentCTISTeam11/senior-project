@@ -75,6 +75,7 @@ export * from './ceilingCheck';
 export * from './surfaceSupport';
 export * from './softHost';
 export * from './bedding';
+export * from './beddingState';
 export * from './wallItemChecks';
 export * from './surfaceBindings';
 
@@ -194,3 +195,4 @@ export * from './surroundings';
 export * from './buildingExterior';
 export * from './buildingSynthetic';
 export * from './bakeSignature';
+export * from './drape';
