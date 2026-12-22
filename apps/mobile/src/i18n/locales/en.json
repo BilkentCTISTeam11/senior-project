@@ -3085,6 +3085,8 @@
         "send": "Send the correction",
         "price": "This correction costs {{price}} credits. Your balance: {{balance}} credits.",
         "free": "This correction costs no credits.",
+        "consent": "You need to give the photo consent before sending a correction. Open the model page, give it, then come back here.",
+        "openPage": "Open the model page",
         "noCredits": "You do not have enough credits for a correction.",
         "tooLong": "You can write at most {{max}} characters.",
         "unavailable": "A correction cannot be sent for this model right now.",

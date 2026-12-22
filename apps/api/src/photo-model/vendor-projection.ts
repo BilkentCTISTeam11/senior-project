@@ -570,8 +570,8 @@ export function vendorRunOf(
     corrections: readonly CorrectionRow[]; answered: readonly QuestionRow[]; inReview?: boolean;
     /** Review minor 2: the status of the asset the run's newest accept made (null: none was accepted). */
     acceptedModelStatus?: string | null;
-    /** OC-37: the version that accept took. Its turn-down is no news about a newer version; left out: not known, as before. */
-    acceptedVersionId?: string | null;
+    /** OC-37: when that accept was. Its turn-down is no news about a version made after it; left out: not known, as before. */
+    acceptedAt?: Date | null;
     /** Rule 23 (a): who turned that asset down (`turnedDownCauseOf`); null or left out: not known. */
     acceptedModelTurnedDownBy?: TurnedDownCause | null;
     /** OC-27: `PHOTO_MODEL_TEST_STACK_REASONS` (test stacks only): name a configuration failure in `failureClass`. */
@@ -587,7 +587,7 @@ export function vendorRunOf(
   const ready = versions.filter((version) => version.status === 'READY').sort((a, b) => b.n - a.n);
   const newest = ready[0]?.id ?? null;
   const idle = live && !inReview && (run.status === 'READY' || run.status === 'ACCEPTED');
-  const superseded = Boolean(history.acceptedVersionId) && newest !== null && history.acceptedVersionId !== newest;
+  const superseded = Boolean(history.acceptedAt) && ready[0] !== undefined && ready[0].createdAt > history.acceptedAt!;
   const modelDown = idle && !superseded
     ? (history.acceptedModelStatus === 'REJECTED' ? turnedDownReasonOf(history.acceptedModelTurnedDownBy)
       : history.acceptedModelStatus === 'FAILED' ? 'MODEL_NOT_PROCESSED' : null)

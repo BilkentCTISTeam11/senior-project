@@ -240,6 +240,19 @@ describe('§21.3 the start choice and the prompts per mode', () => {
     expect(lastCall()[3]).toEqual([]);
   });
 
+  it('OC-37: after the opening a product that cannot be turned keeps its choice while a side round it is asked for', async () => {
+    const { controller, deps } = setup();
+    controller.onSignals(hostSignals(0, camera, 'both'));
+    controller.onAction('notShot');
+    controller.onSignals(hostSignals(0, camera, 'both'));
+    expect(controller.currentRequest).toEqual({ side: 'right' });
+    const choices = () => (jest.mocked(deps.setLine).mock.calls.at(-1)![3] as { id: string }[]).map((c) => c.id);
+    expect(choices()).toEqual(['mode:walk']);
+    controller.onAction('choice', { id: 'mode:walk' });
+    controller.onSignals(hostSignals(0, camera, 'walk'));
+    expect(choices()).toEqual([]);
+  });
+
   it('OC-37: "İkisi" with an ambiguous turn (a round or square footprint, whose turn the phone cannot see) keeps both ways', async () => {
     await i18n.changeLanguage('tr');
     const { controller, lines } = setup();

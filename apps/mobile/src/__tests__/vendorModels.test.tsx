@@ -142,7 +142,7 @@ it('says why a correction was not taken, and does not offer one the credits cann
   await waitFor(() => expect(screen.getByTestId('vendor-model-wrong')).toBeTruthy());
   await fireEvent.press(screen.getByTestId('vendor-model-wrong'));
   await fireEvent.changeText(screen.getByTestId('vendor-model-correction-text'), 'Kenarlar yuvarlak');
-  for (const [status, code, text] of [[409, 'PHOTO_MODEL_RUN_ENDING', tr.objectCapture.models.correction.moved], [403, 'VENDOR_SCAN_CREDITS_EXHAUSTED', tr.objectCapture.models.correction.noCredits],
+  for (const [status, code, text] of [[400, 'OBJECT_CAPTURE_CONSENT_REQUIRED', tr.objectCapture.models.correction.consent], [403, 'VENDOR_SCAN_CREDITS_EXHAUSTED', tr.objectCapture.models.correction.noCredits],
     [500, 'INTERNAL', 'Düzeltme gönderilemedi (INTERNAL). Tekrar dene.']] as const) {
     post.mockImplementation(() => refuse(status, code));
     await fireEvent.press(screen.getByTestId('vendor-model-correction-send'));
@@ -154,6 +154,32 @@ it('says why a correction was not taken, and does not offer one the credits cann
   await waitFor(() => expect(poor.getByTestId('vendor-model-wrong')).toBeTruthy());
   await fireEvent.press(poor.getByTestId('vendor-model-wrong'));
   expect(poor.getByText(tr.objectCapture.models.correction.noCredits)).toBeTruthy();
+});
+
+it('a correction the run has moved past: said on the screen, and the sentence is kept for the next version', async () => {
+  const screen = await render(wrap(<VendorModelScreen released />));
+  await waitFor(() => expect(screen.getByTestId('vendor-model-wrong')).toBeTruthy());
+  await fireEvent.press(screen.getByTestId('vendor-model-wrong'));
+  await fireEvent.changeText(screen.getByTestId('vendor-model-correction-text'), 'Kenarlar yuvarlak');
+  post.mockImplementation(() => refuse(409, 'PHOTO_MODEL_RUN_ENDING'));
+  const next = `${versionId.slice(0, -1)}b`;
+  runs = run({ versions: [{ ...run().run.versions[0], id: next, n: 2 }] });
+  await fireEvent.press(screen.getByTestId('vendor-model-correction-send'));
+  await waitFor(() => expect(mockPanel!.path).toContain(next));
+  expect(screen.getByTestId('vendor-model-moved')).toBeTruthy();
+  expect(screen.getByTestId('vendor-model-correction-text').props.value).toBe('Kenarlar yuvarlak');
+});
+
+it('a page that never answers ends in the picture; a pull loads it again', async () => {
+  const screen = await render(wrap(<VendorModelScreen released />));
+  await waitFor(() => expect(screen.getByTestId('panel-webview')).toBeTruthy());
+  jest.useFakeTimers();
+  try {
+    await act(async () => mockPanel!.onModelPreview!('shown'));
+    await act(async () => (mockPanel as unknown as { onNotReady: () => void }).onNotReady());
+    await act(async () => { jest.advanceTimersByTime(60_000); });
+  } finally { jest.useRealTimers(); }
+  expect(screen.getByText(tr.objectCapture.models.preview.failed)).toBeTruthy();
 });
 
 it.each([

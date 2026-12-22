@@ -684,12 +684,18 @@ export class GuidedController {
   /**
    * §21.3: the start choice, under the shooting line after "Doğru" until the vendor picks one or the opening ends (then
    * "İkisi" stands): "İkisi" first (the default), "Etrafında dolaşacağım", "Ürünü çevireceğim". The shutter does not wait
-   * for it.
+   * for it. OC-37: after the opening the choice for a product that stays put remains while a side round it is asked for.
    */
   private modeChoices(): GuidedChoice[] {
     // Only a host that tracks the turn (its signals carry `turnMode`) is offered the choice.
-    if (this.modeChosen || !this.sizeConfirmed || !this.signals?.turnMode || this.templateDecided || this.openingDone >= OPENING.length) return [];
+    if (this.modeChosen || !this.sizeConfirmed || !this.signals?.turnMode) return [];
     const { t } = this.deps;
+    if (this.templateDecided || this.openingDone >= OPENING.length) {
+      // OC-37 §9: under "İkisi" the words name only the turn, so while a side is asked for, a product that cannot be turned keeps its way out.
+      const side = 'side' in this.request ? this.request.side : null;
+      if (this.turnModeValue !== 'both' || !isHorizontal(side) || !this.coverage.missingSides.includes(side)) return [];
+      return [{ id: 'mode:walk', label: t(`objectCapture.guided.turn.modes.${FIXED_PRODUCT_SENTENCES_RELEASED ? 'fixed' : 'walk'}`) }];
+    }
     return (['both', 'walk', 'turn'] as const).map((mode) => ({ id: `mode:${mode}`, label: t(`objectCapture.guided.turn.modes.${mode === 'walk' && FIXED_PRODUCT_SENTENCES_RELEASED ? 'fixed' : mode}`) }));
   }
 

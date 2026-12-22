@@ -35,6 +35,8 @@ const GO_SECTIONS = {
   start: '[data-go="start"]',
 } as const;
 
+const GO_ENDS = ['pointerdown', 'touchstart', 'wheel', 'keydown'] as const;
+
 const positive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
 
 /**
@@ -113,16 +115,27 @@ export function VendorPhotoModelPage() {
     setRound((current) => dropPhotoMarks(current, pageSetId));
   }
 
-  // OC-37 §4: the phone opens this page at one section (`?go=`). Once per link, when that section is on the page; the
-  // correction form (FAST) starts open. An unknown word, or a section the run has not got, leaves the page at its top.
-  const gone = useRef<string | null>(null);
+  // OC-37 §4: the phone opens this page at one section (`?go=`), the correction form (FAST) already open. Only once everything
+  // above it has been read; what still grows there (thumbnails) moves the page along until the vendor touches it. An unknown
+  // word, or a section the run has not got, leaves the page at its top.
+  const settled = model.data !== undefined && !photoSet.isPending && !me.isPending && !product.isPending;
   useEffect(() => {
-    if (!go || !Object.hasOwn(GO_SECTIONS, go) || gone.current === go) return;
+    if (!settled || !go || !Object.hasOwn(GO_SECTIONS, go)) return;
     const section = document.querySelector<HTMLElement>(GO_SECTIONS[go as keyof typeof GO_SECTIONS]);
     if (!section) return;
-    gone.current = go;
-    section.scrollIntoView?.({ block: 'start' });
-  });
+    const hold = () => section.scrollIntoView?.({ block: 'start' });
+    hold();
+    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(hold);
+    sizes?.observe(document.body);
+    const stop = () => {
+      sizes?.disconnect();
+      clearTimeout(timer);
+      for (const event of GO_ENDS) window.removeEventListener(event, stop);
+    };
+    const timer = setTimeout(stop, 5_000);
+    for (const event of GO_ENDS) window.addEventListener(event, stop, { passive: true });
+    return stop;
+  }, [settled, go]);
 
   const refresh = useCallback(() => {
     if (!id) return;

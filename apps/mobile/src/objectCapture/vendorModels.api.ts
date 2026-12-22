@@ -3,7 +3,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { client } from '../api/client';
 import { useSession } from '../auth/session';
 import { useMessagingVisible } from '../messaging/messaging.api';
-import { failureOf, getPhotoModelRun, PHOTO_MODEL_STEPS, photoModelRenderUrl, type PhotoModelState, type PhotoModelStep } from './photoModel.api';
+import { failureOf, getPhotoModelRun, isPollingStatus, PHOTO_MODEL_STEPS, photoModelRenderUrl, type PhotoModelState, type PhotoModelStep } from './photoModel.api';
 
 /**
  * OC-37 §3, §4: a vendor's models across all products (`GET vendor/photo-models`), one product's run for its own screen, and
@@ -98,7 +98,11 @@ export function useVendorModel(productId: string, enabled: boolean) {
       return view;
     },
     enabled: enabled && visible && productId !== '', staleTime: 0, retry: 1,
-    refetchInterval: (query) => (query.state.data?.kind === 'ok' && query.state.data.item && works([query.state.data.item]) ? VENDOR_MODELS_POLL_MS : false),
+    refetchInterval: (query) => {
+      // Two reads: either may still show the round under way that the other has seen end.
+      const view = query.state.data;
+      return view?.kind === 'ok' && ((view.item && works([view.item])) || isPollingStatus(view.model)) ? VENDOR_MODELS_POLL_MS : false;
+    },
   });
 }
 
@@ -108,7 +112,7 @@ export function correctionTextOf(value: string): string {
   return value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 
-export type CorrectionResult = { kind: 'sent' } | { kind: 'credits' } | { kind: 'moved' } | { kind: 'failed'; code: string };
+export type CorrectionResult = { kind: 'sent' } | { kind: 'credits' } | { kind: 'consent' } | { kind: 'moved' } | { kind: 'failed'; code: string };
 
 /**
  * A detailed model's correction: exactly one sentence of layer PARTS on the version shown, with no mark and no count (the
@@ -123,6 +127,8 @@ export async function sendModelCorrection(productId: string, versionId: string, 
   } catch (error) {
     const failure = failureOf(error);
     if (failure.code === 'VENDOR_SCAN_CREDITS_EXHAUSTED') return { kind: 'credits' };
+    // The sender's own photo consent (another member, or a newer text): only the web page has the step for it.
+    if (failure.code === 'OBJECT_CAPTURE_CONSENT_REQUIRED' || failure.code === 'OBJECT_CAPTURE_CONSENT_OUTDATED') return { kind: 'consent' };
     if (failure.status === 409) return { kind: 'moved' };
     return { kind: 'failed', code: failure.code };
   }

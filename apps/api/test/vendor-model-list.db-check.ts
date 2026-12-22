@@ -58,7 +58,7 @@ async function version(runId: string, n: number, over: Row = {}): Promise<string
   return insert('photo_model_versions', {
     id: randomUUID(), run_id: runId, n, round_id: randomUUID(), origin: 'FIRST', draft: '{}', build_report: '{}', checks: '[]', frame_shas: JSON.stringify([SHA, SHA, SHA]), status: 'READY',
     glb_key: photoModelGlbKey(runId, n, SHA), renders: JSON.stringify(PHOTO_MODEL_VIEWS.map((view) => ({ view, key: photoModelRenderKey(runId, n, SHA, view), bytes: 10 }))),
-    validation: '{}', rendered_at: at(5), ...over,
+    validation: '{}', created_at: at(4), rendered_at: at(5), ...over,
   });
 }
 let assetVersion = 0;
@@ -197,7 +197,12 @@ describe('OC-37: the state of a row', () => {
     const first = await version(runId, 1);
     await accept({ runId, productId: p, versionId: first }, 'REJECTED', { reviewed_at: at(20) });
     expect(await only(p)).toMatchObject({ reason: 'MODEL_TURNED_DOWN_BY_TEAM', versionN: 1 });
-    await version(runId, 2, { origin: 'CORRECTION', layer: 'PARTS', parent_version_id: first });
+    const second = await version(runId, 2, { origin: 'CORRECTION', layer: 'PARTS', parent_version_id: first, created_at: at(5) });
+    // v1 was accepted though v2 stood already: the turn-down is the news.
+    expect(await only(p)).toMatchObject({ reason: 'MODEL_TURNED_DOWN_BY_TEAM', versionN: 2 });
+    await db.query('ALTER TABLE photo_model_versions DISABLE TRIGGER USER');
+    await db.query('UPDATE photo_model_versions SET created_at = $2 WHERE id = $1', [second, at(30)]);
+    await db.query('ALTER TABLE photo_model_versions ENABLE TRIGGER USER');
     expect(await only(p)).toMatchObject({ state: 'READY', reason: null, versionN: 2 });
   });
 

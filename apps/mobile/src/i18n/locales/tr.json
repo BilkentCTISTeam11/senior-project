@@ -3080,6 +3080,8 @@
         "send": "Düzeltmeyi gönder",
         "price": "Bu düzeltme {{price}} kredi. Bakiyen: {{balance}} kredi.",
         "free": "Bu düzeltme kredi harcamaz.",
+        "consent": "Düzeltme göndermek için önce fotoğraf iznini vermelisin. Model sayfasını açıp izni ver, sonra buraya dön.",
+        "openPage": "Model sayfasını aç",
         "noCredits": "Düzeltme için yeterli kredin yok.",
         "tooLong": "En çok {{max}} karakter yazabilirsin.",
         "unavailable": "Bu model için şu anda düzeltme gönderilemiyor.",

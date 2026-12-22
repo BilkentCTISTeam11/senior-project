@@ -11,7 +11,7 @@ Branch `feature/oc37-vendor-model-journey` from 212b7e38e, 2026-12-22. Nothing h
 - [x] E e-mail
 - [x] F capture overlay
 - [x] G small fixes
-- [ ] code review, API/security review
+- [x] code review (10 findings), API/security review (4 low); all fixed but one, in §9 (ambiguous footprints still read "walk or turn")
 
 ## 1. The gap (checked at 212b7e38e)
 
@@ -127,7 +127,7 @@ buttons and takes at most half of the height. Two-button rows of the screen befo
 **Contradiction (`guidedController.ts`).** The default choice "İkisi" said "walk around it or turn it" in one sentence, against the owner's
 rule. It now uses the turn-only lines already approved. One exception stays: with an ambiguous turn (round or square footprint) the
 phone cannot see a turn and takes the capture as walking, so naming only the turn would leave the vendor stuck; there the old
-line stands until a device test. **Held for the owner** (`FIXED_PRODUCT_SENTENCES_RELEASED`): "Ürün yerinden oynamaz" in place of "Etrafında
+line stands until a device test. After the opening, while a side is asked for, the choice for a product that stays put remains on screen. **Held for the owner** (`FIXED_PRODUCT_SENTENCES_RELEASED`): "Ürün yerinden oynamaz" in place of "Etrafında
 dolaşacağım", without asking for the back, and a form note without walking round. Left as it is: that mode's "sağa / sola doğru yürü".
 
 **Likely causes of "the instructions work badly", to ask the owner:** (1) the sentence covered the product or was cut (which text size,
@@ -177,6 +177,8 @@ Phone, `objectCapture.models` (`VENDOR_MODEL_JOURNEY_SENTENCES_RELEASED`, mobile
 - `correction.send`: Düzeltmeyi gönder
 - `correction.price`: Bu düzeltme {{price}} kredi. Bakiyen: {{balance}} kredi.
 - `correction.free`: Bu düzeltme kredi harcamaz.
+- `correction.consent`: Düzeltme göndermek için önce fotoğraf iznini vermelisin. Model sayfasını açıp izni ver, sonra buraya dön.
+- `correction.openPage`: Model sayfasını aç
 - `correction.noCredits`: Düzeltme için yeterli kredin yok.
 - `correction.tooLong`: En çok {{max}} karakter yazabilirsin.
 - `correction.unavailable`: Bu model için şu anda düzeltme gönderilemiyor.

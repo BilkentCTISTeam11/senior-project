@@ -50,8 +50,8 @@ export class VendorModelListStore {
         WHERE v.run_id = ANY(${runIds}::text[]) AND r.vendor_id = ${vendorId} AND v.status = 'READY' ORDER BY v.run_id, v.n DESC`,
       this.rounds.openQuestionsForVendor(vendorId, runIds),
       // As `PhotoModelAcceptStore.newestOfRun`, for the page's runs at once.
-      this.prisma.$queryRaw<{ run_id: string; version_id: string | null; status: string; reviewed_at: Date | null; reviewed_by_id: string | null; rejection_reason: string | null }[]>`
-        SELECT DISTINCT ON (x.run_id) x.run_id, x.version_id, a.status::text AS status, a.reviewed_at, a.reviewed_by_id, a.rejection_reason
+      this.prisma.$queryRaw<{ run_id: string; created_at: Date; status: string; reviewed_at: Date | null; reviewed_by_id: string | null; rejection_reason: string | null }[]>`
+        SELECT DISTINCT ON (x.run_id) x.run_id, x.created_at, a.status::text AS status, a.reviewed_at, a.reviewed_by_id, a.rejection_reason
         FROM photo_model_accepts x JOIN photo_model_runs r ON r.id = x.run_id AND r.vendor_id = ${vendorId} JOIN assets_3d a ON a.id = x.asset_id
         WHERE x.run_id = ANY(${runIds}::text[]) ORDER BY x.run_id, x.created_at DESC, x.id DESC`,
     ]);
@@ -65,7 +65,7 @@ export class VendorModelListStore {
           run: runOf(row), productId: row.product_id!, productName: row.product_name, roundStartedAt: row.round_started_at, inReview: row.in_review,
           version: versionOfRun.get(row.id) ?? null, questions: questions.filter((question) => question.runId === row.id),
           accepted: accept ? {
-            status: accept.status, versionId: accept.version_id,
+            status: accept.status, acceptedAt: accept.created_at,
             turnedDownBy: turnedDownCauseOf({ status: accept.status, reviewedAt: accept.reviewed_at, reviewedById: accept.reviewed_by_id, rejectionReason: accept.rejection_reason }),
           } : null,
         });

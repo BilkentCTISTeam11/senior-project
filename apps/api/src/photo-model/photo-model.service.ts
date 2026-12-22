@@ -470,7 +470,7 @@ export class PhotoModelService {
       this.runs.hasAssetInReview(run.id), this.accepts?.newestOfRun(run.id) ?? Promise.resolve(null),
     ]);
     const view = vendorRunOf(productId, run, versions, questions, {
-      corrections, answered, inReview, acceptedModelStatus: accepted?.status ?? null, acceptedVersionId: accepted?.versionId ?? null, acceptedModelTurnedDownBy: accepted?.turnedDownBy ?? null,
+      corrections, answered, inReview, acceptedModelStatus: accepted?.status ?? null, acceptedAt: accepted?.acceptedAt ?? null, acceptedModelTurnedDownBy: accepted?.turnedDownBy ?? null,
       // OC-27: test stacks only; off, the view has no `failureClass`.
       testStackReasons: this.config.photoModel.testStackReasons === true,
     });

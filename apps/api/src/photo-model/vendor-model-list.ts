@@ -27,8 +27,8 @@ export interface VendorModelRow {
   version: PhotoModelVersionRow | null;
   /** The run's OPEN questions. */
   questions: readonly QuestionRow[];
-  /** The asset of the run's newest accept, and the version it took. */
-  accepted: { status: string; versionId: string | null; turnedDownBy: TurnedDownCause | null } | null;
+  /** The asset of the run's newest accept, and when it was accepted. */
+  accepted: { status: string; acceptedAt: Date; turnedDownBy: TurnedDownCause | null } | null;
   inReview: boolean;
 }
 
@@ -72,7 +72,7 @@ export function vendorModelItemOf(row: VendorModelRow): VendorModelListItem {
   const { run, version } = row;
   const view = vendorRunOf(row.productId, run, version ? [version] : [], row.questions, {
     corrections: [], answered: [], inReview: row.inReview, acceptedModelStatus: row.accepted?.status ?? null,
-    acceptedVersionId: row.accepted?.versionId ?? null, acceptedModelTurnedDownBy: row.accepted?.turnedDownBy ?? null,
+    acceptedAt: row.accepted?.acceptedAt ?? null, acceptedModelTurnedDownBy: row.accepted?.turnedDownBy ?? null,
   });
   const shown = view.versions[0] ?? null;
   const front = shown?.renders.find((render) => render.view === 'front') ?? shown?.renders[0];

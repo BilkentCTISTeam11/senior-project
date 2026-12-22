@@ -503,6 +503,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   private let measureRow = UIStackView()
   private let measureOverlay = ProductCaptureMeasureOverlay()
   private let choiceStack = UIStackView()
+  /// OC-37 §9: holds the instruction, the choices, the retry button and the dial.
+  private let topScroll = UIScrollView()
   private var choices: [(id: String, label: String)] = []
   private var appliedButtonLayout: ProductCaptureButtonLayout?
   private var contentSizeObserver: NSObjectProtocol?
@@ -713,7 +715,6 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     buttons.translatesAutoresizingMaskIntoConstraints = false
     // OC-37 §9: the instruction and its choices never run under the buttons nor over more than half of the screen (a long
     // line, the largest text, a small phone, landscape): they stand in a scroll view as tall as they are, up to that limit.
-    let topScroll = UIScrollView()
     topScroll.translatesAutoresizingMaskIntoConstraints = false
     topScroll.alwaysBounceVertical = false
     topScroll.indicatorStyle = .white
@@ -916,9 +917,16 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     updateControls()
   }
 
+  /// OC-37 §9: a new instruction or new choices are read from their start; the scroll bar shows when there is more below.
+  private func showTopStart() {
+    topScroll.setContentOffset(.zero, animated: false)
+    DispatchQueue.main.async { [weak self] in self?.topScroll.flashScrollIndicators() }
+  }
+
   private func showLine(_ line: String) {
     guard !line.isEmpty, line != guidance.text else { return }
     guidance.text = line
+    showTopStart()
     UIAccessibility.post(notification: .announcement, argument: line)
   }
 
@@ -1042,6 +1050,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       choiceStack.addArrangedSubview(row)
     }
     choiceStack.isHidden = next.isEmpty
+    showTopStart()
     appliedButtonLayout = nil
     view.setNeedsLayout()
   }
