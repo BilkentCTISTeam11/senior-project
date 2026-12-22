@@ -1098,6 +1098,10 @@ export const SC5G_TEXT = {
   reviewNoMoney: 'Not checked: the round\'s budget does not hold a review. Compare the renders with the photos yourself, then finish with your best build.',
   /** In place of "budget nearly used" while a review's differences wait for their build. */
   applyThenFinish: 'Budget for one more build: verify the review\'s points together in one zoom call, apply those the photos confirm in one build, then finish.',
+  /** OC-38: after an answer that ran into the length limit (thinking counts); the second line from the second in a row on. */
+  cutOff: 'Your last answer reached the length limit before its tool call, and nothing of it was kept. Thinking counts towards that limit. Do not plan the whole product at once: decide the next step only and send its tool call. '
+    + 'If you were writing a build, send a short first one with the main bodies at their measured sizes, and add the other parts in later builds.',
+  cutOffAgain: 'Cut off again. Send one tool call now, with almost no thinking before it. If a build is next, give only the few largest parts as simple bodies; every later build may add a few more.',
   /** A reviewer's answer that was no verdict: asked once more, without tools. */
   verdictOnly: 'That was not the final JSON. No zoom is left: give the final JSON now, from what you have seen, with a verdict for every part.',
 } as const;

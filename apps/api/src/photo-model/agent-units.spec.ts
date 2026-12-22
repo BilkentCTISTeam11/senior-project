@@ -505,6 +505,8 @@ describe('OC-17 part A2: the failure table of a DETAILED call (run-state)', () =
     expect(effect('AI_INVALID_OUTPUT')).toEqual({ kind: 'CUT_OFF' });
     expect(effect('AI_MAX_TOKENS', { cutOffs: 1 })).toEqual({ kind: 'FINISH_OR_FAIL', code: 'DRAFT_UNUSABLE' });
     expect(effect('AI_INVALID_OUTPUT', { cutOffs: 1 })).toEqual({ kind: 'FINISH_OR_FAIL', code: 'DRAFT_UNUSABLE' });
+    expect(detailedAiFailureEffect('AI_MAX_TOKENS', { cutOffs: 2, transients: 0, maxCutOffs: 3 })).toEqual({ kind: 'CUT_OFF' });
+    expect(detailedAiFailureEffect('AI_MAX_TOKENS', { cutOffs: 3, transients: 0, maxCutOffs: 3 })).toEqual({ kind: 'FINISH_OR_FAIL', code: 'DRAFT_UNUSABLE' });
   });
 
   it('a refusal and too large an input end the round with their code; a transient fault is retried once after 15 minutes', () => {

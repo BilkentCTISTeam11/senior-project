@@ -3219,6 +3219,32 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
         /** A reviewer that asks for zooms as long as it has the tool, and gives its JSON when it has not. */
         const zoomer = (answer = OK_REVIEW): ConverseStep => (request) => (request.toolChoice === 'none' ? [say(answer)] : [zoomOf(0), zoomOf(1)]);
 
+        it('OC-38: cut-off answers do not end the round: each is followed by a line that asks for less, after two the call runs at low effort, and a kept answer starts the count again', async () => {
+          const cut = () => new AiError('AI_MAX_TOKENS');
+          const t = setup([cut(), cut(), look(), cut(), [toolUse('measure', TABLE)], [BUILD()]], SC5G());
+          await play(t, [], () => t.ai.converseCalls.length >= 6);
+          const calls = t.ai.converseCalls;
+          expect(calls.map((call) => call.effort)).toEqual(['medium', 'medium', 'low', 'medium', 'medium', 'medium']);
+          const last = (n: number) => (calls[n]!.messages.at(-1)!.content.at(-1) as { text?: string }).text;
+          expect(last(1)).toBe(SC5G_TEXT.cutOff);
+          expect(last(2)).toBe(SC5G_TEXT.cutOffAgain);
+          expect(last(4)).toBe(SC5G_TEXT.cutOff);
+          expect(t.store.status).not.toBe('FAILED');
+          for (const request of calls) expectToolResultsComplete(request);
+        });
+
+        it('OC-38: a fourth cut-off answer in a row ends the round; an older version ends at the second, as before', async () => {
+          const cut = () => new AiError('AI_MAX_TOKENS');
+          const t = setup([cut(), cut(), cut(), cut(), look()], SC5G());
+          await play(t);
+          expect(t.store).toMatchObject({ status: 'FAILED', failureCode: 'DRAFT_UNUSABLE' });
+          expect(t.ai.converseCalls).toHaveLength(4);
+          const older = setup([cut(), cut(), look()], { ...SC4H() });
+          await play(older);
+          expect(older.store.status).toBe('FAILED');
+          expect(older.ai.converseCalls).toHaveLength(2);
+        });
+
         it('OC-34 (R13, R14): the pick gets the table\'s scale a photo and the hint\'s colours, never its text; sc-4h gets neither', async () => {
           const given = async (options: Parameters<typeof setup>[1], steps: ConverseStep[]) => {
             const t = setup(steps, options);
