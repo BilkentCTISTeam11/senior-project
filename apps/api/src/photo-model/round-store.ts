@@ -7,7 +7,7 @@ import {
   CORRECTION_POINTS_MAX, parseAnswer, QUESTIONS_PER_VERSION_MAX, type CorrectionPoint, type QuestionKind, type QuestionSource, type QuestionStatus,
 } from './correction';
 import {
-  hasScoreKey, mayStartRound, PHOTO_MODEL_FIRST_STEP, PHOTO_MODEL_LAYERS,
+  hasScoreKey, mayStartRound, roundReserveMicroUsd, PHOTO_MODEL_FIRST_STEP, PHOTO_MODEL_LAYERS,
   type PhotoModelCaps, type PhotoModelLayer, type PhotoModelRunStatus,
 } from './run-state';
 import { DUE_RUN, PhotoModelRunStore, PhotoModelStoreError, type PhotoModelDb } from './run-store';
@@ -28,6 +28,8 @@ export type QueueRoundOutcome =
   | { kind: 'IN_REVIEW' }
   /** D11: the product is at its round or spend cap, over all of its runs. */
   | { kind: 'CAPPED'; reason: 'ROUNDS' | 'SPEND' }
+  /** OC-36 (`PhotoModelRunStore.vendorDayPause`): the vendor's failed rounds or cost of this UTC day; nothing was written. */
+  | { kind: 'DAY_PAUSED' }
   /** The base is not a rendered version of this run. */
   | { kind: 'BASE_INVALID' }
   /** A render mark names a version that is not a rendered version of this run. */
@@ -132,6 +134,8 @@ export class PhotoModelRoundStore {
       // OC-17: the reserve held back under the product cap is the run's engine's (0.82 USD for DETAILED).
       const start = mayStartRound(round.origin, await this.runs.productUsage(run.product_id, tx), input.caps, run.engine === 'DETAILED' ? 'DETAILED' : 'FAST');
       if (!start.ok) return { kind: 'CAPPED', reason: start.reason };
+      const pause = await this.runs.vendorDayPause(input.vendorId, input.caps, roundReserveMicroUsd(run.engine === 'DETAILED' ? 'DETAILED' : 'FAST', true), tx);
+      if (pause) return { kind: 'DAY_PAUSED' };
 
       const ready = async (ids: readonly string[]): Promise<boolean> => {
         const unique = [...new Set(ids)];

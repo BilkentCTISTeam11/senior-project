@@ -592,6 +592,10 @@ describe('OC-10a photo-model routes', () => {
         const res = await http().post(base);
         expect([res.status, res.body.code]).toEqual([409, code]);
       }
+      // OC-36: the vendor's day (three failed rounds, or its daily ceiling) reads as the pause.
+      state.enrol = { kind: 'DAY_PAUSED', reason: 'FAILURES' };
+      const paused = await http().post(base);
+      expect([paused.status, paused.body.code]).toEqual([503, 'PHOTO_MODEL_PAUSED']);
       state.enrol = { kind: 'NO_PRODUCT' };
       expect((await http().post(base)).status).toBe(404);
       state.enrol = { kind: 'INSERTED', id: RUN };
@@ -974,6 +978,10 @@ describe('OC-10a photo-model routes', () => {
         expect([res.status, res.body.code], code).toEqual([409, code]);
         if (details) expect(res.body.details).toEqual(details);
       }
+      // OC-36: the vendor's day (failed rounds or its daily ceiling) reads as the pause.
+      state.queued = { kind: 'DAY_PAUSED' };
+      const paused = await correct({ layer: 'PARTS', points: [{ text: 'x' }] });
+      expect([paused.status, paused.body.code]).toEqual([503, 'PHOTO_MODEL_PAUSED']);
       state.run = null;
       expect((await correct({ layer: 'PARTS', points: [{ text: 'x' }] })).body.code).toBe('PHOTO_MODEL_NO_RUN');
     });

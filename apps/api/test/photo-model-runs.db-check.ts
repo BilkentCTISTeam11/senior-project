@@ -351,6 +351,8 @@ describe('OC-10a part 2b: constraints of photo_model_runs', () => {
       photo_model_runs_started_by_id_fkey: NULLED, photo_model_runs_scan_asset_id_fkey: NULLED,
       // A round names the version it starts from; a run and its versions go together, so the rule never fires alone.
       photo_model_runs_round_base_version_id_fkey: NO_ACTION,
+      // OC-36: a vendor's failed rounds are counts of its day only; they go with the vendor.
+      photo_model_round_failures_vendor_id_fkey: CASCADE,
       photo_model_versions_run_id_fkey: CASCADE, photo_model_versions_parent_version_id_fkey: NO_ACTION, photo_model_versions_asset_id_fkey: NULLED,
       photo_model_versions_accepted_by_id_fkey: NULLED,
       photo_model_corrections_run_id_fkey: CASCADE, photo_model_corrections_base_version_id_fkey: CASCADE, photo_model_corrections_created_by_id_fkey: NULLED,
@@ -417,6 +419,67 @@ describe('OC-10a part 2b: enrolment', () => {
     const eleventh = await product(f.vendorId);
     expect(await runs.enrol(enrolInput({ ...f, productId: eleventh, evidenceId: await photoSet(f.vendorId, eleventh, f.userId) }))).toEqual({ kind: 'DAY_CAPPED' });
     await enrolled(await fixture());
+  });
+
+  describe('OC-36: a vendor\'s day', () => {
+    const daily = { ...caps, vendorDailyBudgetMicroUsd: 10_000_000n };
+    const another = async (f: Awaited<ReturnType<typeof fixture>>) => { const productId = await product(f.vendorId); return { ...f, productId, evidenceId: await photoSet(f.vendorId, productId, f.userId) }; };
+    const start = async (f: Awaited<ReturnType<typeof fixture>>, store = runs) => {
+      const outcome = await store.enrol({ ...enrolInput(f), caps: daily, engine: 'DETAILED' });
+      if (outcome.kind === 'INSERTED') ids.runs.push(outcome.id);
+      return outcome;
+    };
+    /** Takes the vendor's runs out of the claim queue before the check goes on with another vendor. */
+    const park = (owner: { vendorId: string }) => q('DELETE FROM photo_model_runs WHERE vendor_id = $1', [owner.vendorId]);
+    const spend = (vendorId: string, operationId: string, usd: number, day = 'now()') => q(
+      `INSERT INTO ai_calls(id, operation_id, feature, model, outcome, duration_ms, pricing_version, cost_micro_usd, vendor_id, created_at) VALUES ($1, $2, 'capture-build', $3, 'ok', 1, 'test', $4, $5, ${day})`,
+      [randomUUID(), operationId, LEDGER_MODEL, usd * 1_000_000, vendorId]);
+
+    it('three rounds that failed after a paid call pause new starts and corrections until the next UTC day; an unpaid failure is not counted', async () => {
+      const f = await fixture();
+      const idle = await fixture();
+      const failOne = async (calls: number) => {
+        const started = await start(await another(f));
+        if (started.kind !== 'INSERTED') throw new Error(started.kind);
+        const claimed = await claimOf(started.id);
+        await setRun(started.id, { round_calls: calls });
+        expect(await runs.failRound(claimed, 'AI_PROVIDER_REQUEST')).toBe(true);
+      };
+      await failOne(0);
+      for (let i = 0; i < 3; i++) await failOne(1);
+      expect(await count('photo_model_round_failures', 'vendor_id = $1', [f.vendorId])).toBe(3);
+      expect(await start(await another(f))).toEqual({ kind: 'DAY_PAUSED', reason: 'FAILURES' });
+      expect((await start(idle)).kind).toBe('INSERTED');
+      await q(`UPDATE photo_model_round_failures SET created_at = created_at - interval '1 day' WHERE vendor_id = $1`, [f.vendorId]);
+      expect((await start(await another(f))).kind).toBe('INSERTED');
+    });
+
+    it('the daily ceiling holds the reserves of rounds under way: three detailed starts at once fit under 10 USD, the fourth does not', async () => {
+      const f = await fixture();
+      const products = [f, await another(f), await another(f), await another(f)];
+      const outcomes = await Promise.all(products.map((item, index) => start(item, stores[index % stores.length]!.runs)));
+      expect(outcomes.map((outcome) => outcome.kind).sort()).toEqual(['DAY_PAUSED', 'INSERTED', 'INSERTED', 'INSERTED']);
+      // What a first round already cost comes off its reserve, and counts in the day.
+      const [run1] = ids.runs.slice(-3);
+      await spend(f.vendorId, `pm-${run1}`, 1.8);
+      expect(await start(await another(f))).toEqual({ kind: 'DAY_PAUSED', reason: 'SPEND' });
+    });
+
+    it('yesterday\'s cost is not today\'s; 0 is no ceiling; a correction is asked too', async () => {
+      const f = await fixture();
+      await spend(f.vendorId, 'pm-x', 9, `now() - interval '1 day'`);
+      expect((await start(f)).kind).toBe('INSERTED');
+      await park(f);
+      const g = await fixture();
+      await spend(g.vendorId, 'pm-y', 9);
+      expect(await start(g)).toEqual({ kind: 'DAY_PAUSED', reason: 'SPEND' });
+      const open = await runs.enrol({ ...enrolInput(g), caps: { ...caps, vendorDailyBudgetMicroUsd: 0n } });
+      if (open.kind !== 'INSERTED') throw new Error(open.kind);
+      ids.runs.push(open.id);
+      const v1 = await firstVersion(open.id);
+      expect(await rounds.queueRound({ vendorId: g.vendorId, runId: open.id, createdById: g.userId, caps: { ...daily, vendorDailyBudgetMicroUsd: 9_100_000n }, round: correction(v1, 1) })).toEqual({ kind: 'DAY_PAUSED' });
+      expect((await rounds.queueRound({ vendorId: g.vendorId, runId: open.id, createdById: g.userId, caps: { ...daily, vendorDailyBudgetMicroUsd: 20_000_000n }, round: correction(v1, 1) })).kind).toBe('QUEUED');
+    });
   });
 
   it('two enrolments of one product at once: exactly one run', async () => {

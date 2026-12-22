@@ -523,6 +523,13 @@ export const envSchema = z.object({
   /** OC-10a (owner answer 2): USD per product over all of its runs, read from the ledger (`operationId = pm-<runId>`). */
   PHOTO_MODEL_PRODUCT_BUDGET_USD: budgetUsd(6),
   /**
+   * OC-36: USD one vendor's photo-model rounds may cost in a UTC day, the reserves of its rounds under way included (3.20 for a
+   * detailed first round, 1.60 for its correction). At the ceiling a new round answers 503 PHOTO_MODEL_PAUSED before it is
+   * charged; a round under way goes on. 0 = no daily ceiling. The monthly ceilings hold beside it.
+   */
+  // An empty line is the default, never "no ceiling".
+  PHOTO_MODEL_VENDOR_DAILY_BUDGET_USD: z.preprocess((value) => (value === '' ? undefined : value), budgetUsd(10)),
+  /**
    * OC-10a part 8b (plan rule 35, 2026-11-16): the frame layer (legs, sleds, U bars, thin metal frames) traced in the product
    * photos and fitted to the declared size. While false (the default) a thin frame stays as drafted and every FRAME correction
    * runs as a parts correction (rule 32(f)); true sends the frame call and its fix (prompt version pm-6).

@@ -834,6 +834,7 @@ model VendorProfile {
   /// S6-5: scan-credit grants and charges (billing/vendor-scan-credits.service.ts).
   scanGrants          VendorScanGrant[]
   scanSpends          VendorScanSpend[]
+  photoModelRoundFailures PhotoModelRoundFailure[]
   commerceApprovals   CommerceApproval[]
   commerceOrders      CommerceOrder[]
 
@@ -4099,6 +4100,19 @@ model PhotoModelRun {
   @@index([startedById])
   @@index([roundBaseVersionId])
   @@map("photo_model_runs")
+}
+
+/// OC-36: a round that failed after a paid call (`PHOTO_MODEL_VENDOR_DAILY_FAILURES`); kept for a week.
+model PhotoModelRoundFailure {
+  roundId     String   @id @map("round_id")
+  vendorId    String   @map("vendor_id")
+  failureCode String   @map("failure_code")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, createdAt])
+  @@map("photo_model_round_failures")
 }
 
 /// One model of a run. Immutable: the API writes it once at creation, the worker writes its result once while it is

@@ -6,10 +6,12 @@ import { photoModelOperationId, type PhotoModelTask } from './call-limits';
 import {
   PHOTO_MODEL_CHARGE, photoModelChargeKey, photoModelRoundCost, PhotoModelCreditsExhausted, type PhotoModelCharge,
 } from './charge';
+import { AI_CAPTURE_BUILD_FEATURES } from '../ai/ai.types';
 import { parseQuestions, sizeMismatchQuestion, type QuestionInput } from './correction';
 import {
   budgetWaitOf, hasScoreKey, mayAgentCall, mayRetryUnderCap, mayStartRound, mayStep, mayWaitForVendor, PHOTO_MODEL_CODE_PATTERN, PHOTO_MODEL_UNBILLED_ROW_MICRO_USD,
-  PHOTO_MODEL_FIRST_STEP, PHOTO_MODEL_ROUND_CALLS_MAX, PHOTO_MODEL_ROUND_TASKS, PHOTO_MODEL_TASK_MAX_STARTS, PHOTO_MODEL_WORKER_MAX_TRIES, underDailyRunCaps, workerFailureEndsVersion,
+  PHOTO_MODEL_FIRST_STEP, PHOTO_MODEL_ROUND_CALLS_MAX, PHOTO_MODEL_ROUND_TASKS, PHOTO_MODEL_TASK_MAX_STARTS, PHOTO_MODEL_VENDOR_DAILY_FAILURES, PHOTO_MODEL_WORKER_MAX_TRIES,
+  roundReserveMicroUsd, underDailyRunCaps, workerFailureEndsVersion,
   type PhotoModelCaps, type PhotoModelEngine, type PhotoModelLayer, type PhotoModelProductUsage, type PhotoModelRound, type PhotoModelRoundKind, type PhotoModelRoundOrigin,
   type PhotoModelRunStatus, type PhotoModelStep, type PhotoModelVersionStatus, type PhotoModelWorkerStep,
 } from './run-state';
@@ -211,10 +213,15 @@ const workGuard = (expect: WorkGuard | undefined): Prisma.Sql => {
 /** OC-17: the largest forma script a version stores, in bytes of UTF-8 (the CHECK of `photo_model_versions.script`). */
 export const PHOTO_MODEL_SCRIPT_MAX_BYTES = 262_144;
 
+/** OC-36: why a vendor's new rounds wait until the next UTC day. */
+export type VendorDayPause = 'FAILURES' | 'SPEND';
+
 export type EnrolRunOutcome =
   | { kind: 'INSERTED'; id: string }
   /** The product or the vendor started its runs of this UTC day (3 and 10). */
   | { kind: 'DAY_CAPPED' }
+  /** OC-36 (`vendorDayPause`): the vendor's failed rounds or cost of this UTC day; nothing was charged. */
+  | { kind: 'DAY_PAUSED'; reason: VendorDayPause }
   /** The product's spend is at its cap (D11). */
   | { kind: 'PRODUCT_CAPPED' }
   /** The product already has a live run. */
@@ -463,6 +470,8 @@ export class PhotoModelRunStore {
       FROM photo_model_runs WHERE vendor_id = ${input.vendorId} AND created_at >= ${UTC_DAY_START}`;
     if (!underDailyRunCaps({ vendor: today?.vendor ?? 0, product: today?.product ?? 0 })) return { kind: 'DAY_CAPPED' } as const;
     if (!mayStartRound('FIRST', await this.productUsage(input.productId, tx), input.caps, engine).ok) return { kind: 'PRODUCT_CAPPED' } as const;
+    const pause = await this.vendorDayPause(input.vendorId, input.caps, roundReserveMicroUsd(engine), tx);
+    if (pause) return { kind: 'DAY_PAUSED', reason: pause } as const;
     if (input.scanAssetId !== null) {
       const scan = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM assets_3d WHERE id = ${input.scanAssetId} AND product_id = ${input.productId}`;
       if (scan.length === 0) return { kind: 'SCAN_INVALID' } as const;
@@ -488,6 +497,34 @@ export class PhotoModelRunStore {
     }
     const live = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM photo_model_runs WHERE product_id = ${input.productId} AND status IN ${LIVE_RUN} LIMIT 1`;
     return live.length > 0 ? ({ kind: 'CONFLICT' } as const) : ({ kind: 'NO_SET' } as const);
+  }
+
+  /**
+   * OC-36: whether a vendor's next round waits for the next UTC day: three of its rounds failed today after a paid call, or
+   * what its rounds cost today, what its rounds under way may still cost and this round's reserve do not fit its daily
+   * ceiling (so the ceiling holds without stopping a round half way). Asked before the charge, under a lock per vendor that
+   * the caller's transaction keeps, so two starts cannot both take the last room.
+   */
+  async vendorDayPause(vendorId: string, caps: PhotoModelCaps, reserveMicroUsd: bigint, tx: PhotoModelDb): Promise<VendorDayPause | null> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`photo-model-day:${vendorId}`}, 0))`;
+    const [failed] = await tx.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM photo_model_round_failures WHERE vendor_id = ${vendorId} AND created_at >= ${UTC_DAY_START}`;
+    if ((failed?.n ?? 0) >= PHOTO_MODEL_VENDOR_DAILY_FAILURES) return 'FAILURES';
+    const ceiling = caps.vendorDailyBudgetMicroUsd ?? 0n;
+    if (ceiling <= 0n) return null;
+    const [day] = await tx.$queryRaw<{ spent: bigint }[]>`
+      SELECT coalesce(sum(cost_micro_usd), 0)::bigint AS spent FROM ai_calls
+      WHERE vendor_id = ${vendorId} AND feature IN (${Prisma.join([...AI_CAPTURE_BUILD_FEATURES])}) AND created_at >= ${UTC_DAY_START}`;
+    // A first round's own cost so far comes off its reserve; a later round's cannot be told from its run's, so all of it is held.
+    const working = await tx.$queryRaw<{ engine: string | null; first: boolean; booked: bigint }[]>`
+      SELECT r.engine, r.round_origin = 'FIRST' AS first,
+        (SELECT coalesce(sum(c.cost_micro_usd), 0)::bigint FROM ai_calls c WHERE c.operation_id = r.operation_id) AS booked
+      FROM photo_model_runs r WHERE r.vendor_id = ${vendorId} AND r.round_id IS NOT NULL AND r.status IN ${LIVE_RUN}`;
+    const held = working.reduce((sum, run) => {
+      const left = roundReserveMicroUsd(engineOf(run.engine), !run.first) - (run.first ? BigInt(run.booked) : 0n);
+      return sum + (left > 0n ? left : 0n);
+    }, 0n);
+    return BigInt(day?.spent ?? 0) + held + reserveMicroUsd > ceiling ? 'SPEND' : null;
   }
 
   // -------------------------------------------------------------------------------------------------------------- claim
@@ -1069,7 +1106,7 @@ export class PhotoModelRunStore {
     return this.prisma.$transaction(async (tx) => {
       const ended = await tx.$queryRaw<EndedRound[]>`
       WITH target AS (
-        SELECT r.id, r.round_id,
+        SELECT r.id, r.round_id, NOT ${UNSTARTED} AS paid,
           (SELECT v.id FROM photo_model_versions v WHERE v.run_id = r.id AND v.round_id = r.round_id AND v.status = 'READY') AS done_version,
           CASE
             WHEN EXISTS (SELECT 1 FROM photo_model_versions v JOIN assets_3d a ON a.id = v.asset_id
@@ -1100,8 +1137,16 @@ export class PhotoModelRunStore {
         purge_due_at = CASE WHEN target.status = 'FAILED' THEN LEAST(r.purge_due_at, ${NOW_MS}) ELSE r.purge_due_at END,
         ${CLEAR_LEASE}, ${CLEAR_WORKER}, ${CLEAR_ROUND}, ${CLEAR_WAITS}
       FROM target WHERE r.id = target.id
-      RETURNING r.id, r.vendor_id, target.round_id, (target.done_version IS NULL) AS refund`;
+      RETURNING r.id, r.vendor_id, target.round_id, (target.done_version IS NULL) AS refund, target.paid`;
       await refundEnded(this.charge, tx, ended);
+      // OC-36: counted for the vendor's day (`vendorDayPause`); a round that cost nothing is not.
+      for (const row of ended) {
+        if (row.refund !== true || row.paid !== true || row.vendor_id === null || row.round_id === null) continue;
+        await tx.$executeRaw`DELETE FROM photo_model_round_failures WHERE vendor_id = ${row.vendor_id} AND created_at < now() - interval '7 days'`;
+        await tx.$executeRaw`
+          INSERT INTO photo_model_round_failures (round_id, vendor_id, failure_code, created_at) VALUES (${row.round_id}, ${row.vendor_id}, ${failureCode}, now())
+          ON CONFLICT (round_id) DO NOTHING`;
+      }
       return ended.length;
     });
   }
@@ -1544,7 +1589,7 @@ async function endRuns(db: PhotoModelDb, due: Prisma.Sql, charge: PhotoModelChar
 }
 
 /** OC-17 B4: a run that ended (or failed its round), with the round it was working on and whether that round is refunded. */
-interface EndedRound { id: string; vendor_id: string | null; round_id: string | null; refund: boolean | null }
+interface EndedRound { id: string; vendor_id: string | null; round_id: string | null; refund: boolean | null; paid?: boolean | null }
 
 /** The run's round has started no paid call yet, or (OC-36) it is held by our own money ceiling: the vendor owes nothing for a round we stopped. */
 const UNSTARTED = Prisma.sql`((jsonb_array_length(r.round_tasks) = 0 AND r.round_calls = 0) OR r.status = 'WAITING_BUDGET')`;

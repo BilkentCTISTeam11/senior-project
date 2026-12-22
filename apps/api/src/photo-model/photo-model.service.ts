@@ -249,7 +249,8 @@ export class PhotoModelService {
 
   /** D11: the product's caps over all of its runs. */
   get caps(): PhotoModelCaps {
-    return { maxRounds: this.config.photoModel.maxRounds, productBudgetMicroUsd: this.config.photoModel.productBudgetMicroUsd };
+    return { maxRounds: this.config.photoModel.maxRounds, productBudgetMicroUsd: this.config.photoModel.productBudgetMicroUsd,
+      vendorDailyBudgetMicroUsd: this.config.photoModel.vendorDailyBudgetMicroUsd };
   }
 
   /** The OBJECT_CAPTURE version a photo set's uploader must hold for the set to be built from (2). */
@@ -391,6 +392,9 @@ export class PhotoModelService {
     switch (outcome.kind) {
       case 'INSERTED': return this.view(input.vendorId, product.id);
       case 'DAY_CAPPED': throw conflict('PHOTO_MODEL_DAY_LIMIT', 'Today\'s number of new model runs is used up; try again tomorrow.');
+      case 'DAY_PAUSED':
+        this.log.warn(`Photo model: a start of vendor ${input.vendorId} was refused until tomorrow (${outcome.reason}).`);
+        throw new ServiceUnavailableException({ code: 'PHOTO_MODEL_PAUSED', message: 'Building a model from photos is paused for a while; try again later.' });
       case 'PRODUCT_CAPPED': throw conflict('PHOTO_MODEL_PRODUCT_LIMIT', 'This product has used what it may; accept a version or ask the team.');
       case 'CONFLICT': throw conflict('PHOTO_MODEL_RUN_EXISTS', 'This product already has a model run.');
       case 'NO_SET': throw conflict('PHOTO_SET_REQUIRED', 'Upload the product\'s photos first.');
@@ -531,6 +535,7 @@ export class PhotoModelService {
         if (outcome.status !== null && isWorkingStatus(outcome.status)) throw conflict('PHOTO_MODEL_WORKING', 'A round is being worked on; wait until its model is shown.');
         throw conflict('PHOTO_MODEL_NO_RUN', 'This product has no model run that takes a round.');
       case 'RUN_ENDING': throw conflict('PHOTO_MODEL_RUN_ENDING', 'The photos of this run have ended; its model files are about to be deleted.');
+      case 'DAY_PAUSED': throw new ServiceUnavailableException({ code: 'PHOTO_MODEL_PAUSED', message: 'Building a model from photos is paused for a while; try again later.' });
       case 'IN_REVIEW': throw conflict('PHOTO_MODEL_IN_REVIEW', 'A model of this run is being reviewed; it cannot be changed now.');
       case 'CAPPED':
         throw conflict('PHOTO_MODEL_CAP_REACHED', 'This product has used its rounds. Accept a version that exists, or ask the team.', { reason: outcome.reason, options: [...VENDOR_CAP_OPTIONS] });

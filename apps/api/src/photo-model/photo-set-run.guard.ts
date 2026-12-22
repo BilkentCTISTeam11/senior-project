@@ -54,7 +54,8 @@ export class PhotoSetRunGuard implements PhotoSetRunSeam {
   ) {}
 
   private get caps(): PhotoModelCaps {
-    return { maxRounds: this.config.photoModel.maxRounds, productBudgetMicroUsd: this.config.photoModel.productBudgetMicroUsd };
+    return { maxRounds: this.config.photoModel.maxRounds, productBudgetMicroUsd: this.config.photoModel.productBudgetMicroUsd,
+      vendorDailyBudgetMicroUsd: this.config.photoModel.vendorDailyBudgetMicroUsd };
   }
 
   async mayReplace(tx: Prisma.TransactionClient, set: { productId: string; evidenceId: string }): Promise<void> {
@@ -122,6 +123,7 @@ export class PhotoSetRunGuard implements PhotoSetRunSeam {
     switch (outcome.kind) {
       case 'QUEUED': return;
       case 'CAPPED': throw capped(outcome.reason);
+      case 'DAY_PAUSED': throw new ServiceUnavailableException({ code: 'PHOTO_MODEL_PAUSED', message: 'Building a model from photos is paused for a while; try again later.' });
       case 'RUN_ENDING': throw ending();
       case 'IN_REVIEW': throw changing();
       default: throw working();

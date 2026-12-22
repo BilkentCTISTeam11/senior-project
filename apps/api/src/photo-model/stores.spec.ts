@@ -665,7 +665,7 @@ describe('PhotoModelRoundStore.queueRound', () => {
     return undefined;
   };
   const input = { vendorId: 'v1', runId: RUN, createdById: 'u1', caps, round: correction };
-  const wrote = (calls: Call[]) => calls.some((call) => call.kind === 'execute');
+  const wrote = (calls: Call[]) => calls.some((call) => call.kind === 'execute' && !call.text.includes('pg_advisory_xact_lock'));
 
   it.each(['PENDING', 'RUNNING', 'WAITING_WORKER', 'WAITING_VENDOR', 'WAITING_BUDGET', 'FAILED', 'CANCELLED', 'EXPIRED', null])('a run that is %s is not idle: nothing is written', async (status) => {
     const { rounds, calls } = fake(answers({ status }));
@@ -697,7 +697,7 @@ describe('PhotoModelRoundStore.queueRound', () => {
     const marked = { ...correction, points: [{ ...point, render: { ...point.render, versionId: otherVersion } }] };
     expect(await marks.rounds.queueRound({ ...input, round: marked })).toEqual({ kind: 'MARK_INVALID' });
     expect(wrote(marks.calls)).toBe(false);
-    expect(marks.calls[3]!.text).toContain("WHERE run_id = $1 AND status = 'READY' AND id IN ($2)");
+    expect(marks.calls.find((call) => call.text.startsWith('SELECT id FROM photo_model_versions'))!.text).toContain("WHERE run_id = $1 AND status = 'READY' AND id IN ($2)");
   });
 
   it('review of part 9, M5: a run whose accepted model is in review takes no round, asked under the run\'s lock; nothing is written', async () => {
