@@ -47,10 +47,10 @@ const glass = (baseLinear: [number, number, number], over: Partial<LibraryParams
   extensions: { transmission: { factor: 1, ior: 1.5, thicknessMm: 4, ...over } },
 });
 
-/** OC-34 (R1): glass that scatters: a body of the photo's colour that lets a third of the light through. */
+/** OC-34 (R1): glass that scatters: a body of the photo's colour that lets a fifth of the light through. */
 const frosted = (over: Partial<LibraryParams> = {}): LibraryParams => ({
   roughness: 0.3, metallic: 0, normalScale: 1, chromaKeep: 0, contrastMatch: false, grainRule: null, defaultLinear: [0.66, 0.67, 0.64], takesColour: true,
-  extensions: { transmission: { factor: 0.35, ior: 1.5, thicknessMm: 0 } }, ...over,
+  extensions: { transmission: { factor: 0.2, ior: 1.5, thicknessMm: 0 } }, ...over,
 });
 
 export const STARTER_POOL: readonly CuratedEntry[] = [

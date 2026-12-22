@@ -78,8 +78,8 @@ export async function flutedNormal(): Promise<Buffer> {
 }
 /**
  * OC-34: a black marble with a few thin veins (the look of Marquina and of the decor papers made after it), 1024 px for 1200 mm, seamless.
- * Drawn, not photographed: every black CC0 marble of the two libraries is veined or blotched all over. Eleven long broken veins in two crossing
- * directions and nine faint hairlines on an even ground. Its row is `FIXED`: a two-point tint would raise
+ * Drawn, not photographed: every black CC0 marble of the two libraries is veined or blotched all over. Twenty long broken veins in two crossing
+ * directions and twelve faint hairlines on an even ground. Its row is `FIXED`: a two-point tint would raise
  * the hairlines to full white.
  */
 export async function blackFineMarble(seed = 11): Promise<Buffer> {
@@ -111,11 +111,11 @@ export async function blackFineMarble(seed = 11): Promise<Buffer> {
     }
   };
   // One in each cell of a jittered grid: no bare half and no tangle.
-  for (let i = 0; i < 11; i++) {
-    const x = ((i % 4) + between(0.1, 0.9)) / 4 * edge, y = (Math.floor(i / 4) + between(0.1, 0.9)) / 3 * edge;
+  for (let i = 0; i < 20; i++) {
+    const x = ((i % 5) + between(0.1, 0.9)) / 5 * edge, y = (Math.floor(i / 5) + between(0.1, 0.9)) / 4 * edge;
     vein(x, y, i % 3 === 0 ? between(1.1, 1.5) : between(-0.5, -0.15), between(180, 480), between(1.4, 3), between(0.75, 1), true);
   }
-  for (let i = 0; i < 9; i++) vein(random() * edge, random() * edge, between(-0.6, 0.1), between(80, 220), 1.2, between(0.2, 0.4), false);
+  for (let i = 0; i < 12; i++) vein(random() * edge, random() * edge, between(-0.6, 0.1), between(80, 220), 1.2, between(0.2, 0.4), false);
   const out = Buffer.alloc(edge * edge * 3);
   for (let p = 0; p < edge * edge; p++) out.fill(Math.round(30 + 195 * light[p]!), p * 3, p * 3 + 3);
   return sharp(out, { raw: { width: edge, height: edge, channels: 3 } }).png().toBuffer();
