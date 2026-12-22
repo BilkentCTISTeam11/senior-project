@@ -2,7 +2,7 @@
 
 exports[`§8.4 the keys reachable in the vendor build generates the list (key, tr, en) 1`] = `
 {
-  "count": 190,
+  "count": 194,
   "keys": [
     {
       "en": "Cancel",
@@ -330,9 +330,14 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "tr": "Hangi ürünü çekiyorsun?",
     },
     {
-      "en": "The product does not fit the frame. Move back a little.",
+      "en": "The photo is taken once the product rests. You can also press Shutter.",
+      "key": "objectCapture.guided.prompts.at_rest",
+      "tr": "Ürün durunca çekilir. İstersen Deklanşör'e bas.",
+    },
+    {
+      "en": "The product does not fit the frame. Move back a little, or press Shutter.",
       "key": "objectCapture.guided.prompts.back",
-      "tr": "Ürün kadraja sığmıyor. Biraz uzaklaş.",
+      "tr": "Ürün kadraja sığmıyor. Biraz uzaklaş ya da Deklanşör'e bas.",
     },
     {
       "en": "The last photo came out blurred. Take it again if you like.",
@@ -350,6 +355,11 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "tr": "Ürün aranıyor. Ürünü kadraja al.",
     },
     {
+      "en": "This capture is full ({{max}} photos). Press Finish.",
+      "key": "objectCapture.guided.prompts.full",
+      "tr": "Bu çekim doldu ({{max}} fotoğraf). Bitir'e bas.",
+    },
+    {
       "en": "Compare the lines with the product's edges; drag their ends if needed, then press Correct",
       "key": "objectCapture.guided.prompts.measure",
       "tr": "Çizgileri ürünün kenarlarıyla karşılaştır; gerekirse uçlarını sürükle, doğruysa Doğru'ya bas",
@@ -358,6 +368,11 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "en": "It is dark here. Turn the light on.",
       "key": "objectCapture.guided.prompts.more_light",
       "tr": "Ortam karanlık. Işığı aç.",
+    },
+    {
+      "en": "The phone is not taking photos by itself now. Press Shutter to take one.",
+      "key": "objectCapture.guided.prompts.only_press",
+      "tr": "Telefon şu an kendisi çekmiyor. Çekmek için Deklanşör'e bas.",
     },
     {
       "en": "Stand in front of the product and tap it.",
@@ -478,6 +493,11 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "en": "Which side does the last photo show? Choose it, or just go on shooting.",
       "key": "objectCapture.guided.views.question",
       "tr": "Son fotoğraf ürünün hangi tarafı? İstersen seç, istersen çekmeye devam et.",
+    },
+    {
+      "en": "Taken: {{taken}}. Missing: {{missing}}.",
+      "key": "objectCapture.guided.views.spoken",
+      "tr": "Çekildi: {{taken}}. Eksik: {{missing}}.",
     },
     {
       "en": "Next, if you like: {{view}}",

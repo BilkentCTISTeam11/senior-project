@@ -28,8 +28,16 @@ export async function readCaptureViews(ownerKey: string, captureId: string): Pro
   return views;
 }
 
-export async function saveCaptureViews(ownerKey: string, captureId: string, views: CaptureViews): Promise<void> {
-  await AsyncStorage.setItem(captureViewsKey(ownerKey, captureId), JSON.stringify(Object.fromEntries(views))).catch(() => undefined);
+/** How many AI calls the capture made so far (kept beside its views, so that a resume does not start the bound again). */
+export async function readCaptureAiCalls(ownerKey: string, captureId: string): Promise<number> {
+  try {
+    const parsed = JSON.parse((await AsyncStorage.getItem(captureViewsKey(ownerKey, captureId))) ?? '{}') as { aiCalls?: unknown } | null;
+    return Number.isInteger(parsed?.aiCalls) && (parsed!.aiCalls as number) > 0 ? parsed!.aiCalls as number : 0;
+  } catch { return 0; }
+}
+
+export async function saveCaptureViews(ownerKey: string, captureId: string, views: ReadonlyMap<number, ViewSlot | null>, aiCalls = 0): Promise<void> {
+  await AsyncStorage.setItem(captureViewsKey(ownerKey, captureId), JSON.stringify({ ...Object.fromEntries(views), ...(aiCalls > 0 ? { aiCalls } : {}) })).catch(() => undefined);
 }
 
 export async function removeCaptureViews(ownerKey: string, captureId: string): Promise<void> {

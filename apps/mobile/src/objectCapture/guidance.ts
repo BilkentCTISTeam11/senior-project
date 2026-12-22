@@ -1,4 +1,4 @@
-import { closeupDistance, CLOSEUP_DISTANCE_M } from './shotPlan';
+import { CLOSEUP_DISTANCE_M, surfaceDistance } from './shotPlan';
 import type { ProductCaptureSize } from './depthCapture';
 
 /**
@@ -141,11 +141,11 @@ const freshMask = (s: CaptureSignals) => isFiniteNumber(s.maskAgeS) && s.maskAge
 
 /** The camera is as near as for a close detail. */
 export function isNear(s: CaptureSignals): boolean {
-  return s.box !== null && s.pose !== null && closeupDistance(s.pose.distance, s.box.size) <= CLOSEUP_DISTANCE_M[1];
+  return s.box !== null && s.pose !== null && surfaceDistance(s.pose, s.box.size) <= CLOSEUP_DISTANCE_M[1];
 }
-/** Near, with the product not inside the frame: the vendor photographs a detail. */
-export function isDetail(s: CaptureSignals): boolean {
-  return isNear(s) && !(freshMask(s) && (s.maskMargin as number) >= MIN_MASK_MARGIN);
+/** The whole product is inside the frame. */
+export function isFramed(s: CaptureSignals): boolean {
+  return freshMask(s) && (s.maskMargin as number) >= MIN_MASK_MARGIN;
 }
 
 export function gatesOf(s: CaptureSignals, facts: LiveFacts): Gates {
@@ -154,7 +154,7 @@ export function gatesOf(s: CaptureSignals, facts: LiveFacts): Gates {
     motion: isFiniteNumber(s.angularRate) && s.angularRate <= MAX_ANGULAR_RATE_DEG_S && (facts.speed === null || facts.speed <= MAX_CAMERA_SPEED_M_S),
     light: enoughLight(s),
     box: s.box !== null && s.pose !== null && s.measure !== 'measuring',
-    framing: freshMask(s) && (s.maskMargin as number) >= MIN_MASK_MARGIN,
+    framing: isFramed(s),
     sharpness: isFiniteNumber(s.sharpness) && s.sharpness >= facts.floor,
   };
 }
@@ -184,25 +184,32 @@ export function problemOf(s: CaptureSignals, facts: LiveFacts): ProblemKey | nul
   if (s.tracking !== 'normal') return s.trackingReason === 'excessive_motion' ? 'slow_down' : 'tracking';
   if ((s.angularRate ?? 0) > TOO_FAST_DEG_S || (facts.speed ?? 0) > TOO_FAST_M_S) return 'slow_down';
   if (!enoughLight(s)) return 'more_light';
-  if (setupOf(s) !== null || isNear(s)) return null;
+  if (setupOf(s) !== null) return null;
   if (freshMask(s)) {
-    if ((s.maskMargin as number) < MIN_MASK_MARGIN) return 'back';
-  } else if (s.maskAgeS === null || s.maskAgeS > OUT_OF_FRAME_AGE_S) return 'reframe';
+    if (!isFramed(s)) return 'back';
+  } else if (s.maskAgeS === null || s.maskAgeS > OUT_OF_FRAME_AGE_S) return isNear(s) ? 'back' : 'reframe';
   const gates = gatesOf(s, facts);
   return gates.motion && !gates.sharpness && s.sharpness !== null ? 'steady' : null;
 }
 
+/**
+ * Why no photo comes by itself although nothing is wrong, each with what works: only "Deklanşör" does (the bound, the retries of
+ * a blurred view, or a product that looks the same from every side), the product must rest, or no photo fits any more.
+ */
+export type HoldKey = 'only_press' | 'at_rest' | 'full';
+
 /** A problem is shown once it has lasted this long (ms): a passing one never is. */
-export const PROBLEM_SHOW_MS: Readonly<Record<ProblemKey, number>> = { tracking: 1000, slow_down: 600, more_light: 1000, back: 1000, reframe: 1000, steady: 2000 };
+export const PROBLEM_SHOW_MS: Readonly<Record<ProblemKey | HoldKey, number>> = { tracking: 1000, slow_down: 600, more_light: 1000, back: 1000, reframe: 1000, steady: 2000,
+  only_press: 1500, at_rest: 500, full: 0 };
 /** A shown line stays at least this long, and goes once its problem has been gone for PROBLEM_CLEAR_MS. */
 export const PROBLEM_MIN_SHOWN_MS = 1500;
 export const PROBLEM_CLEAR_MS = 700;
 
-export type ProblemState = { shown: ProblemKey | null; shownAt: number; seenAt: number; next: ProblemKey | null; nextSince: number };
-export const NO_PROBLEM: ProblemState = { shown: null, shownAt: 0, seenAt: 0, next: null, nextSince: 0 };
+export type ProblemState<K extends ProblemKey | HoldKey = ProblemKey> = { shown: K | null; shownAt: number; seenAt: number; next: K | null; nextSince: number };
+export const NO_PROBLEM: ProblemState<never> = { shown: null, shownAt: 0, seenAt: 0, next: null, nextSince: 0 };
 
 /** One step of the line's hysteresis: `raw` is the problem now; `shown` in the result is what the line says. */
-export function settleProblem(state: ProblemState, raw: ProblemKey | null, now: number): ProblemState {
+export function settleProblem<K extends ProblemKey | HoldKey>(state: ProblemState<K>, raw: K | null, now: number): ProblemState<K> {
   const next = raw === state.next ? state : { ...state, next: raw, nextSince: now };
   const seen = raw !== null && raw === next.shown ? { ...next, seenAt: now } : next;
   const due = raw !== null && now - seen.nextSince >= PROBLEM_SHOW_MS[raw];

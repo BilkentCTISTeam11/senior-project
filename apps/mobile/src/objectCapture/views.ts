@@ -1,5 +1,5 @@
 import { missingPhotoSlots, type CapturePhotoSlot } from '@keyif/scene-schema';
-import { AI_FACE_MIN_CONFIDENCE, AI_FACE_SURE_CONFIDENCE, BOTTOM_MAX_ELEVATION_DEG, TOP_FACE_ELEVATION_DEG, type CoveragePose, type CoverageStill } from './coverage';
+import { AI_FACE_MIN_CONFIDENCE, AI_FACE_SURE_CONFIDENCE, BOTTOM_MAX_ELEVATION_DEG, topOf, type CoveragePose, type CoverageStill } from './coverage';
 import type { ProductCaptureFace, ProductCaptureTarget } from './depthCapture';
 import type { DialSide } from './guidedCapture';
 import { angleDelta } from './shotPlan';
@@ -19,18 +19,29 @@ export type ViewSlot = Exclude<CapturePhotoSlot, 'SIDE'>;
 /** Half of a view's sector: eight views round the product, 45 degrees each. */
 const HALF_SECTOR_DEG = 22.5;
 const ROUND: readonly ViewSlot[] = ['FRONT', 'DIAGONAL_RIGHT', 'SIDE_RIGHT', 'BACK_DIAGONAL_RIGHT', 'BACK', 'BACK_DIAGONAL_LEFT', 'SIDE_LEFT', 'DIAGONAL_LEFT'];
-/** The eight views round the product: the answers to "which side is this?" (the native host shows at most eight buttons). */
+/** The eight views round the product. */
 export const ROUND_VIEWS: readonly ViewSlot[] = ['FRONT', 'BACK', 'DIAGONAL_LEFT', 'DIAGONAL_RIGHT', 'SIDE_LEFT', 'SIDE_RIGHT', 'BACK_DIAGONAL_LEFT', 'BACK_DIAGONAL_RIGHT'];
 const BEHIND: ReadonlySet<ViewSlot> = new Set<ViewSlot>(['BACK', 'BACK_DIAGONAL_LEFT', 'BACK_DIAGONAL_RIGHT']);
 
-/** The view a camera pose shows; null for a horizontal view whose azimuth is not known. */
+/** The view round the product at an azimuth (degrees), and the azimuth of such a view (null for the others). */
+export function roundViewAt(azimuth: number): ViewSlot {
+  const turned = (angleDelta(azimuth, 0) + 360) % 360;
+  return ROUND[Math.floor((turned + HALF_SECTOR_DEG) / (2 * HALF_SECTOR_DEG)) % ROUND.length]!;
+}
+export function azimuthOfView(view: ViewSlot): number | null {
+  const at = ROUND.indexOf(view);
+  return at < 0 ? null : at * 2 * HALF_SECTOR_DEG;
+}
+
+/**
+ * The view a camera pose shows; null for a horizontal view whose azimuth is not known, and while it may be the top or a side.
+ * Never the bottom: a phone held low in front of a tall product shows its front.
+ */
 export function viewOfPose(pose: CoveragePose | null | undefined, azimuthKnown = true): ViewSlot | null {
   if (!pose || !Number.isFinite(pose.elevation)) return null;
-  if (pose.elevation >= TOP_FACE_ELEVATION_DEG) return 'TOP';
-  if (pose.elevation <= BOTTOM_MAX_ELEVATION_DEG) return 'BOTTOM';
-  if (!azimuthKnown || !Number.isFinite(pose.azimuth)) return null;
-  const turned = (angleDelta(pose.azimuth, 0) + 360) % 360;
-  return ROUND[Math.floor((turned + HALF_SECTOR_DEG) / (2 * HALF_SECTOR_DEG)) % ROUND.length]!;
+  const top = topOf(pose);
+  if (top !== 'no') return top === 'main' ? 'TOP' : null;
+  return azimuthKnown && Number.isFinite(pose.azimuth) ? roundViewAt(pose.azimuth) : null;
 }
 
 /** The phone's views an AI face fits: a diagonal shows its two sides, so either name fits it. */
@@ -47,7 +58,7 @@ const FITS: Readonly<Record<Exclude<ProductCaptureFace, 'unknown'>, readonly Vie
 const FACE_VIEW: Readonly<Partial<Record<ProductCaptureFace, ViewSlot>>> = { front: 'FRONT', back: 'BACK', top: 'TOP', bottom: 'BOTTOM' };
 
 /** What a view is read from: the still's pose and AI face, and what was decided for it before. */
-export type ViewEvidence = Pick<CoverageStill, 'role' | 'pose' | 'azimuthKnown' | 'aiFace'> & {
+export type ViewEvidence = Pick<CoverageStill, 'role' | 'pose' | 'azimuthKnown' | 'framed' | 'aiFace'> & {
   /** The vendor's answer; it stands over everything. */
   vendorView?: ViewSlot | null;
   /** A resumed still's view as an earlier session decided it (null: it could not tell); absent when nothing was kept. */
@@ -56,12 +67,14 @@ export type ViewEvidence = Pick<CoverageStill, 'role' | 'pose' | 'azimuthKnown' 
 
 export function viewOfStill(still: ViewEvidence): ViewSlot | null {
   if (still.vendorView) return still.vendorView;
-  if (still.role === 'closeup') return 'CLOSEUP';
+  // A kept view may be the vendor's own: it stands over the close detail too.
   if (still.keptView !== undefined) return still.keptView;
-  const phone = viewOfPose(still.pose, still.azimuthKnown !== false);
+  if (still.role === 'closeup') return 'CLOSEUP';
+  const phone = still.framed === false ? null : viewOfPose(still.pose, still.azimuthKnown !== false);
   const ai = still.aiFace && still.aiFace.face !== 'unknown' && still.aiFace.confidence >= AI_FACE_MIN_CONFIDENCE ? still.aiFace : null;
   if (!ai || ai.face === 'unknown') return phone;
   const sure = ai.confidence >= AI_FACE_SURE_CONFIDENCE;
+  if (sure && ai.face === 'bottom' && still.pose && still.pose.elevation <= BOTTOM_MAX_ELEVATION_DEG) return 'BOTTOM';
   if (phone) return !sure || FITS[ai.face].includes(phone) ? phone : null;
   return sure ? FACE_VIEW[ai.face] ?? null : null;
 }
@@ -75,16 +88,13 @@ export function viewOfFrame(frame: { role?: string; target: string; face?: strin
     const view = viewOfPose({ azimuth: frame.azimuth, elevation: 0, distance: 1 });
     return view === 'DIAGONAL_LEFT' || view === 'DIAGONAL_RIGHT' ? view : null;
   }
-  switch (frame.face) {
-    case 'front': return 'FRONT';
-    case 'back': return 'BACK';
-    case 'top': return 'TOP';
-    case 'bottom': return 'BOTTOM';
-    // The AI's own left and right are not trusted; the phone's are.
-    case 'left': return typeof frame.faceConfidence === 'number' ? null : 'SIDE_LEFT';
-    case 'right': return typeof frame.faceConfidence === 'number' ? null : 'SIDE_RIGHT';
-    default: return null;
-  }
+  if (!frame.face || frame.face === 'unknown') return null;
+  // The AI's face as in `viewOfStill`: a sure one, never its left or right.
+  if (typeof frame.faceConfidence === 'number') return frame.faceConfidence >= AI_FACE_SURE_CONFIDENCE ? FACE_VIEW[frame.face as ProductCaptureFace] ?? null : null;
+  // The phone's face is a quarter of the way round, so it says no more than the target the photo was taken for: `side` was
+  // also a back diagonal's, `manual` nobody's.
+  if (frame.face === 'front' && frame.target === 'front') return 'FRONT';
+  return frame.face === 'top' && frame.target === 'top' ? 'TOP' : null;
 }
 
 /** The manifest face of a view; null for a diagonal (the manifest has no name for it: the phone's estimate stays). */

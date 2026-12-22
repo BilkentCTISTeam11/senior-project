@@ -6,10 +6,10 @@ import type { GuideAnswer, RecogniseAnswer } from '../objectCapture/captureAi';
 import { poseFromPosition } from '../objectCapture/coverage';
 import {
   gatesOf, HOLD_MS, lookDifference, LOOK_NEW, LOOK_STILL, NO_PROBLEM, parseSignals, problemOf, PROBLEM_CLEAR_MS, PROBLEM_MIN_SHOWN_MS, PROBLEM_SHOW_MS, settleProblem,
-  sharpnessFloor, shutter, SHUTTER_START, STORED_PAUSE_MS, type CaptureSignals, type ProblemState, type SignalBox, type TurnMode,
+  sharpnessFloor, shutter, SHUTTER_START, STORED_PAUSE_MS, type CaptureSignals, type ProblemKey, type ProblemState, type SignalBox, type TurnMode,
 } from '../objectCapture/guidance';
 import {
-  BLURRED_LINE_MS, GuidedController, MAX_AUTO_FAILURES, MAX_AUTO_PER_VIEW, MAX_AUTO_STILLS, MAX_GUIDE_CALLS, PRODUCT_SETTLE_MS, STILL_FAILED_LINE_MS, turnedBox, UNKNOWN_TURN_GAP_MS,
+  BLURRED_LINE_MS, GuidedController, MAX_AUTO_FAILURES, MAX_AUTO_PER_VIEW, MAX_AUTO_STILLS, MAX_BLURRED_TRIES, MAX_GUIDE_CALLS, MAX_STILLS, PRODUCT_SETTLE_MS, STILL_FAILED_LINE_MS, turnedBox, UNKNOWN_TURN_GAP_MS,
   VIEW_ANSWER_MIN_MS, VIEW_QUESTION_MS, type GuidedControllerDeps, type GuidedStart,
 } from '../objectCapture/guidedController';
 
@@ -24,14 +24,18 @@ function cameraAt(azimuth: number, elevation = 12, distance = 1.4, box = LOCK): 
   const flat = distance * Math.cos(rad(elevation)), at = rad(azimuth) + box.yaw;
   return [box.centre[0] + flat * Math.sin(at), box.centre[1] + distance * Math.sin(rad(elevation)), box.centre[2] + flat * Math.cos(at)];
 }
-type Scene = { camera?: [number, number, number]; yaw?: number; mode?: TurnMode | null; lost?: boolean; ambiguous?: boolean; patch?: Partial<CaptureSignals> };
+type Scene = {
+  camera?: [number, number, number]; yaw?: number; mode?: TurnMode | null; lost?: boolean; ambiguous?: boolean; patch?: Partial<CaptureSignals>;
+  /** The host's lock (another tap turns its front to the phone); the host has no reference yet; the still could not be measured. */
+  lock?: SignalBox; reference?: boolean; unmeasured?: boolean;
+};
 /** What the phone sends for a scene: the product turned by `yaw` (degrees) in front of the camera. */
-function signals({ camera = cameraAt(0), yaw = 0, mode = 'both', lost = false, ambiguous = false, patch = {} }: Scene): CaptureSignals {
-  const box = turnedBox(LOCK, { yaw: rad(yaw), shiftX: 0, shiftZ: 0 });
+function signals({ camera = cameraAt(0), yaw = 0, mode = 'both', lost = false, ambiguous = false, patch = {}, lock = LOCK, reference = true }: Scene): CaptureSignals {
+  const box = turnedBox(lock, { yaw: rad(yaw), shiftX: 0, shiftZ: 0 });
   return { tracking: 'normal', trackingReason: null, angularRate: 4, ambientIntensity: 900, colorTemperature: 5000, exposureDurationS: 0.02, exposureOffsetEV: 0,
     floorFound: true, productPicked: true, capturing: false, frameCount: 0, box, camera, pose: poseFromPosition(camera, box), aim: { pitch: 3, yaw: 3 }, maskCoverage: 0.3,
     maskMargin: 0.08, maskAgeS: 0.2, sharpness: 400, declaredDifference: null, measure: 'confirmed', measuredSize: null, timestamp: 0, segment: 0, turnMode: mode,
-    turn: mode && mode !== 'walk' ? { yaw: rad(yaw), shiftX: 0, shiftZ: 0, lost, reference: true, ...(ambiguous ? { ambiguous: true } : {}) } : null, ...patch };
+    turn: mode && mode !== 'walk' ? { yaw: rad(yaw), shiftX: 0, shiftZ: 0, lost, reference, ...(ambiguous ? { ambiguous: true } : {}) } : null, ...patch };
 }
 const flush = async () => { for (let i = 0; i < 8; i += 1) await new Promise((r) => setImmediate(r)); };
 const STEP = 250;
@@ -41,17 +45,17 @@ function setup(start: Partial<GuidedStart> = {}, extra: Partial<GuidedController
   let scene: Scene = {};
   let sharpness = 400, fail: string | null = null;
   const requests: { target: string; role: string; auto: boolean }[] = [];
-  const lines: { line: string; progress: string; choices: string[]; notShot: boolean }[] = [];
+  const lines: { line: string; progress: string; choices: string[]; notShot: boolean; spoken?: string }[] = [];
   const recorded: { event: string; fields: Record<string, unknown> }[] = [];
   const deps: GuidedControllerDeps = {
     t: (key, options) => i18n.t(key, options), hints: {}, now: () => now,
-    setLine: (line, progress, notShot, choices) => { lines.push({ line, progress, choices: choices.map((c) => c.id), notShot }); },
+    setLine: (line, progress, notShot, choices, _dial, spoken) => { lines.push({ line, progress, choices: choices.map((c) => c.id), notShot, spoken }); },
     capture: async (request) => {
       requests.push(request);
       if (fail) throw Object.assign(new Error('x'), { code: fail });
       const at = scene.camera ?? cameraAt(0);
       return { index: index++, sharpness, mask: true, maskMargin: 0.08, depth: true, measuredSize: null, target: request.target, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...at, 1],
-        turn: (scene.mode ?? 'both') === 'walk' ? null : { yaw: rad(scene.yaw ?? 0), shiftX: 0, shiftZ: 0, rms: 0.008, inliers: 0.9, iterations: 9, accepted: !scene.lost, ...(scene.ambiguous ? { ambiguous: true } : {}) } };
+        turn: (scene.mode ?? 'both') === 'walk' || scene.unmeasured ? null : { yaw: rad(scene.yaw ?? 0), shiftX: 0, shiftZ: 0, rms: 0.008, inliers: 0.9, iterations: 9, accepted: !scene.lost, ...(scene.ambiguous ? { ambiguous: true } : {}) } };
     },
     record: (event, fields) => { recorded.push({ event, fields }); },
     setTemplate: async () => true, setNoTemplate: async () => true, setTurnMode: jest.fn(async () => true), setFrameLabel: jest.fn(async () => true), ...extra,
@@ -80,7 +84,7 @@ describe('free order', () => {
     const t = setup();
     await t.hold({ camera: cameraAt(180) }, ONE);
     await t.hold({ camera: cameraAt(-90) }, ONE);
-    await t.hold({ camera: cameraAt(-60, 60) }, ONE);
+    await t.hold({ camera: cameraAt(-60, 72) }, ONE);
     await t.hold({ camera: cameraAt(0) }, ONE);
     await t.hold({ camera: cameraAt(135) }, ONE);
     expect(t.views()).toEqual(['BACK', 'SIDE_LEFT', 'TOP', 'FRONT', 'BACK_DIAGONAL_RIGHT']);
@@ -128,7 +132,8 @@ describe('free order', () => {
     const t = setup();
     await t.hold({ camera: cameraAt(30, 10, 0.75), patch: { maskMargin: 0 } }, 3000);
     expect(t.requests).toEqual([]);
-    expect(t.last().line).toBe('');
+    // No photo comes by itself here: the line says what works.
+    expect(t.last().line).toBe("Ürün kadraja sığmıyor. Biraz uzaklaş ya da Deklanşör'e bas.");
     t.controller.onAction('shutter');
     await flush();
     expect(t.requests[0]).toMatchObject({ target: 'closeup_detail', role: 'closeup' });
@@ -184,7 +189,7 @@ describe('a turn that is never detected', () => {
     await t.hold({ patch: { look: look(0) } }, ONE);
     await t.hold({ lost: true, patch: { look: look(1) } }, ONE);
     expect(t.last().line).toBe('Son fotoğraf ürünün hangi tarafı? İstersen seç, istersen çekmeye devam et.');
-    expect(t.last().choices).toHaveLength(8);
+    expect(t.last().choices).toHaveLength(10);
     expect(t.last().choices[0]).toBe('view:1:front');
     t.controller.onAction('choice', { id: 'view:1:back_diagonal_left' });
     expect(t.views()).toEqual(['FRONT', 'BACK_DIAGONAL_LEFT']);
@@ -232,6 +237,208 @@ describe('a turn that is never detected', () => {
   });
 });
 
+/** The host's lock after another tap: the front of the box's four sides that faces the phone (`quarters` on from LOCK's). */
+const tapped = (quarters: number): SignalBox => ({ ...LOCK, yaw: rad(quarters * 90), size: quarters % 2 ? { ...LOCK.size, width: LOCK.size.depth, depth: LOCK.size.width } : LOCK.size });
+const ONLY_PRESS = "Telefon şu an kendisi çekmiyor. Çekmek için Deklanşör'e bas.";
+
+describe('independent review: a side only from evidence, and never a silent stop', () => {
+  const look = (seed: number) => Array.from({ length: 64 }, (_u, i) => 120 + 80 * Math.sin(i * (1 + seed) * 0.7));
+
+  it('1. a turn nobody can measure, 0/90/180/270: four photos, none called "Ön"', async () => {
+    // The host has no reference: its yaw stays 0 whatever the vendor does.
+    const t = setup();
+    for (const seed of [0, 1, 2, 3]) await t.hold({ reference: false, unmeasured: true, patch: { look: look(seed) } }, ONE + UNKNOWN_TURN_GAP_MS);
+    expect(t.views()).toEqual([null, null, null, null]);
+    expect(t.requests.every((r) => r.auto)).toBe(true);
+    expect(t.last().choices).toContain('view:3:back');
+    // It had one, and then too few points: the host says lost.
+    const lost = setup();
+    await lost.hold({ patch: { look: look(0) } }, ONE);
+    for (const seed of [1, 2, 3]) await lost.hold({ lost: true, unmeasured: true, patch: { look: look(seed) } }, ONE + UNKNOWN_TURN_GAP_MS);
+    expect(lost.views()).toEqual(['FRONT', null, null, null]);
+    // A live turn that looks known does not name a still that was not measured itself.
+    const stale = setup();
+    await stale.hold({ patch: { look: look(0) } }, ONE);
+    await stale.hold({ camera: cameraAt(90), unmeasured: true, patch: { look: look(1) } }, ONE);
+    expect(stale.views()).toEqual(['FRONT', null]);
+  });
+  it('1. the reference only starts at a later photo: what the product did before it is not known', async () => {
+    const t = setup();
+    await t.hold({ reference: false, unmeasured: true, patch: { look: look(0) } }, ONE);
+    await t.hold({ patch: { look: look(1) } }, ONE + UNKNOWN_TURN_GAP_MS);
+    expect(t.views()).toEqual([null, null]);
+    // The answer about the measured one names the lock's front; the other stays unknown.
+    t.controller.onAction('choice', { id: 'view:1:side_left' });
+    await t.hold({ camera: cameraAt(90), patch: { look: look(2) } }, ONE);
+    expect(t.views()).toEqual([null, 'SIDE_LEFT', 'FRONT']);
+  });
+  it('1. a product that looks the same from every side: no photo by itself, and the line says what works', async () => {
+    const t = setup();
+    await t.hold({ patch: { look: look(0) } }, ONE);
+    await t.hold({ lost: true, patch: { look: look(5) } }, STEP); // hands
+    await t.hold({ lost: true, patch: { look: look(0) } }, 8000);
+    expect(t.requests).toHaveLength(1);
+    expect(t.last().line).toBe(ONLY_PRESS);
+    t.controller.onAction('shutter');
+    await flush();
+    expect(t.views()).toEqual(['FRONT', null]);
+  });
+
+  it('2. another tap after two photos: no side until one answer, which then names all of them', async () => {
+    const t = setup();
+    for (const azimuth of [0, 90]) await t.hold({ camera: cameraAt(azimuth) }, ONE);
+    expect(t.views()).toEqual(['FRONT', 'SIDE_RIGHT']);
+    t.controller.onAction('productPicked');
+    await t.hold({ camera: cameraAt(90), reference: false, patch: { box: null, pose: null, turnGeneration: 1 } }, STEP);
+    const scene = { lock: tapped(1), patch: { turnGeneration: 1 } };
+    await t.hold({ ...scene, camera: cameraAt(180), patch: { ...scene.patch, maskCoverage: 0.2 } }, ONE);
+    await t.hold({ ...scene, camera: cameraAt(-135), patch: { ...scene.patch, maskCoverage: 0.2 } }, ONE);
+    // Before: "Sağ yan" and "Sağ arka çapraz", in the new lock's front.
+    expect(t.views().slice(2)).toEqual([null, null]);
+    t.controller.onAction('choice', { id: 'view:2:back' });
+    expect(t.views()).toEqual(['FRONT', 'SIDE_RIGHT', 'BACK', 'BACK_DIAGONAL_LEFT']);
+    expect(t.last().line).toBe('');
+    expect(t.deps.setFrameLabel).toHaveBeenCalledWith(2, 'back', null);
+    await t.hold({ ...scene, camera: cameraAt(-90) }, ONE);
+    expect(t.views().at(-1)).toBe('SIDE_LEFT');
+  });
+  it('2. an answer that fits no side of the box labels its own photo only', async () => {
+    const t = setup();
+    await t.hold({}, ONE);
+    t.controller.onAction('productPicked');
+    await t.hold({ camera: cameraAt(45), lock: tapped(1), patch: { turnGeneration: 1, maskCoverage: 0.2 } }, ONE);
+    t.advance(VIEW_ANSWER_MIN_MS);
+    t.controller.onAction('choice', { id: 'view:1:front' });
+    await t.hold({ camera: cameraAt(90), lock: tapped(1), patch: { turnGeneration: 1 } }, ONE);
+    expect(t.views()).toEqual(['FRONT', 'FRONT', null]);
+  });
+  it('2. "Tekrar dene" (a new world) is a new lock too', async () => {
+    const t = setup();
+    await t.hold({}, ONE);
+    await t.hold({ camera: cameraAt(90), lock: tapped(1), patch: { segment: 1, turnGeneration: 1, maskCoverage: 0.2 } }, ONE);
+    expect(t.views()).toEqual(['FRONT', null]);
+  });
+
+  it('3. "Ürün yerinden oynamaz" after a turn keeps the turn; back in the hands the front is asked', async () => {
+    const t = setup();
+    for (const yaw of [0, -90]) await t.hold({ yaw }, ONE);
+    expect(t.views()).toEqual(['FRONT', 'SIDE_RIGHT']);
+    t.controller.onAction('choice', { id: 'mode:walk' });
+    await t.hold({ yaw: -90, camera: cameraAt(-45) }, STEP); // the host still sends the old mode once
+    // The host starts again about the box as it was first locked, not turned.
+    await t.hold({ mode: 'walk', camera: cameraAt(-45), patch: { turnGeneration: 1 } }, ONE);
+    await t.hold({ mode: 'walk', camera: cameraAt(180), patch: { turnGeneration: 1 } }, ONE);
+    expect(t.views().slice(2)).toEqual(['DIAGONAL_RIGHT', 'SIDE_LEFT']);
+    t.controller.onAction('choice', { id: 'mode:both' });
+    await t.hold({ camera: cameraAt(90), patch: { turnGeneration: 2, maskCoverage: 0.2 } }, ONE);
+    expect(t.views().at(-1)).toBeNull();
+    t.advance(VIEW_ANSWER_MIN_MS);
+    t.controller.onAction('choice', { id: 'view:4:back' });
+    await t.hold({ camera: cameraAt(0), patch: { turnGeneration: 2, maskCoverage: 0.4 } }, ONE);
+    expect(t.views().slice(4)).toEqual(['BACK', 'SIDE_RIGHT']);
+  });
+  it('3. ... and with the turn lost at that moment the front is not known', async () => {
+    const t = setup();
+    await t.hold({}, ONE);
+    await t.hold({ lost: true }, STEP);
+    t.controller.onAction('choice', { id: 'mode:walk' });
+    await t.hold({ mode: 'walk', camera: cameraAt(40), patch: { turnGeneration: 1, maskCoverage: 0.2 } }, ONE);
+    expect(t.views()).toEqual(['FRONT', null]);
+  });
+
+  it('4. a press near the end of a wide product is a detail; one with the product cut off further away has no side', async () => {
+    const sofa: SignalBox = { ...LOCK, size: { width: 2.4, depth: 0.9, height: 0.8 } };
+    const t = setup();
+    // 0.4 m from the arm, 1.6 m from the middle.
+    await t.hold({ lock: sofa, camera: [LOCK.centre[0] + 1.6, 0.6, LOCK.centre[2]], patch: { maskMargin: 0 } }, STEP);
+    t.controller.onAction('shutter');
+    await flush();
+    expect(t.requests[0]).toMatchObject({ role: 'closeup', target: 'closeup_detail' });
+    await t.hold({ lock: sofa, camera: cameraAt(0, 10, 1.8), patch: { maskMargin: 0 } }, 1000);
+    t.controller.onAction('shutter');
+    await flush();
+    expect(t.requests[1]).toMatchObject({ role: 'view', target: 'manual' });
+    expect(t.views()).toEqual(['CLOSEUP', null]);
+    expect(t.deps.setFrameLabel).toHaveBeenLastCalledWith(1, 'unknown', null);
+  });
+
+  it('5. a low armchair is not all "Üst", a tall wardrobe not "Alt"; between a side and the top the vendor is asked', async () => {
+    const at = (lock: SignalBox, azimuth: number, height: number, flat: number): [number, number, number] =>
+      [lock.centre[0] + flat * Math.sin(rad(azimuth)), height, lock.centre[2] + flat * Math.cos(rad(azimuth))];
+    const low: SignalBox = { ...LOCK, centre: [0.2, 0.35, -1.3], size: { width: 0.8, depth: 0.8, height: 0.7 } };
+    const t = setup();
+    for (const azimuth of [0, 90, 180, -90]) await t.hold({ lock: low, camera: at(low, azimuth, 1.5, 0.95) }, ONE);
+    expect(t.views()).toEqual(['FRONT', 'SIDE_RIGHT', 'BACK', 'SIDE_LEFT']);
+    const above = setup();
+    await above.hold({ lock: low, camera: at(low, 0, 1.75, 0.8) }, ONE);
+    expect(above.views()).toEqual([null]);
+    expect(above.last().choices).toEqual(['view:0:top', 'view:0:front']);
+    const tall: SignalBox = { ...LOCK, centre: [0.2, 1.15, -1.3], size: { width: 1.2, depth: 0.6, height: 2.3 } };
+    const w = setup();
+    await w.hold({ lock: tall, camera: at(tall, 0, 0.5, 1.5) }, ONE);
+    expect(w.views()).toEqual(['FRONT']);
+  });
+
+  it('7. a slow turn is left alone until the product rests, however long; with the turn unknown too', async () => {
+    const t = setup();
+    // 8 degrees a second for 8 s: every signal differs little from the last one.
+    for (let i = 0; i < 32; i += 1) await t.hold({ yaw: i * 2 }, STEP);
+    expect(t.requests).toHaveLength(0);
+    expect(t.last().line).toBe("Ürün durunca çekilir. İstersen Deklanşör'e bas.");
+    await t.hold({ yaw: 62 }, ONE);
+    expect(t.requests).toHaveLength(1);
+    const drift = (step: number) => Array.from({ length: 64 }, (_u, i) => 120 + 80 * Math.sin(i * 0.7 + step * 0.07));
+    expect(lookDifference(drift(0), drift(1))!).toBeLessThan(LOOK_STILL);
+    const unknown = setup();
+    // The turn began while the measure lines were up.
+    for (let i = -6; i < 0; i += 1) await unknown.hold({ lost: true, patch: { look: drift(i), measure: 'measuring' } }, STEP);
+    for (let i = 0; i < 20; i += 1) await unknown.hold({ lost: true, patch: { look: drift(i) } }, STEP);
+    expect(unknown.requests).toHaveLength(0);
+  });
+
+  it('8. blurred photos: three tries of a view, then the line; they do not use up the automatic ones', async () => {
+    const t = setup();
+    t.setSharpness(3);
+    await t.hold({}, 40_000);
+    expect(t.requests).toHaveLength(MAX_BLURRED_TRIES);
+    expect(t.last().line).toBe(ONLY_PRESS);
+    t.setSharpness(400);
+    await t.hold({ camera: cameraAt(90) }, ONE);
+    expect(t.views().at(-1)).toBe('SIDE_RIGHT');
+    // A resumed draft: its blurred ones do not count, a full one says so.
+    const stills = (n: number, sharpness: (i: number) => number) => Array.from({ length: n }, (_u, i) => ({ index: i, role: 'view' as const, sharpness: sharpness(i), mask: true, transform: null, view: null }));
+    const resumed = setup({ stills: stills(MAX_AUTO_STILLS + 4, (i) => (i < 12 ? 2 : 300)) });
+    await resumed.hold({}, ONE);
+    expect(resumed.requests).toHaveLength(1);
+    const bound = setup({ stills: stills(MAX_AUTO_STILLS, () => 300) });
+    await bound.hold({}, 3000);
+    expect(bound.last().line).toBe(ONLY_PRESS);
+    const full = setup({ stills: stills(MAX_STILLS, () => 300) });
+    await full.hold({}, 3000);
+    expect(full.last().line).toBe("Bu çekim doldu (40 fotoğraf). Bitir'e bas.");
+  });
+
+  it('9. the app killed: every photo and answer was kept, and the resume starts from them', async () => {
+    let kept: [number, unknown][] = [];
+    const t = setup({}, { keep: (views) => { kept = [...views]; } });
+    await t.hold({ patch: { look: look(0) } }, ONE);
+    await t.hold({ lost: true, patch: { look: look(1) } }, ONE + UNKNOWN_TURN_GAP_MS);
+    expect(kept).toEqual([[0, 'FRONT'], [1, null]]);
+    t.controller.onAction('choice', { id: 'view:1:back_diagonal_right' });
+    expect(kept).toEqual([[0, 'FRONT'], [1, 'BACK_DIAGONAL_RIGHT']]);
+    const again = setup({ stills: kept.map(([index, view]) => ({ index, role: 'view' as const, sharpness: 300, mask: true, transform: null, turnEpoch: 1, face: 'right' as const, view: view as 'FRONT' })) });
+    await again.hold({}, STEP);
+    expect(again.views()).toEqual(['FRONT', 'BACK_DIAGONAL_RIGHT']);
+  });
+
+  it('12. the checklist in words for a screen reader', async () => {
+    const t = setup();
+    await t.hold({}, ONE);
+    expect(t.last().spoken).toMatch(/^Son çekilen: Ön\nÇekildi: Ön\. Eksik: Sol ön çapraz, .*Yakın detay\.\nİstersen sıradaki/);
+    expect(t.last().spoken).not.toMatch(/[✓○]/);
+  });
+});
+
 describe('no message without a real problem', () => {
   const facts = { speed: null, floor: 100 };
   it('an ordinary capture says nothing, however the phone wanders', async () => {
@@ -250,15 +457,15 @@ describe('no message without a real problem', () => {
     expect(tr.objectCapture.guided.prompts).toHaveProperty(key);
     expect(en.objectCapture.guided.prompts).toHaveProperty(key);
   });
-  it('ordinary light (1/30 s), a normal walk, a start and a near detail are none', () => {
+  it('ordinary light (1/30 s), a normal walk and a start are none; a product too near is one', () => {
     for (const patch of [{ exposureDurationS: 1 / 30 }, { angularRate: 35 }, { tracking: 'limited' as const, trackingReason: 'initializing' }, { maskAgeS: 2, maskMargin: null }]) {
       expect(problemOf(signals({ patch }), { speed: 0.5, floor: 100 })).toBeNull();
     }
-    expect(problemOf(signals({ camera: cameraAt(0, 10, 0.75), patch: { maskMargin: 0 } }), facts)).toBeNull();
+    expect(problemOf(signals({ camera: cameraAt(0, 10, 0.75), patch: { maskMargin: 0 } }), facts)).toBe('back');
   });
   it('a passing problem is never shown; a shown one stays readable and goes when it is over', () => {
     let state: ProblemState = NO_PROBLEM;
-    const step = (raw: Parameters<typeof settleProblem>[1], now: number) => { state = settleProblem(state, raw, now); return state.shown; };
+    const step = (raw: ProblemKey | null, now: number) => { state = settleProblem(state, raw, now); return state.shown; };
     expect(step('back', 0)).toBeNull();
     expect(step(null, 500)).toBeNull();
     expect(step('back', 700)).toBeNull();
@@ -322,7 +529,12 @@ describe('the checklist and the end', () => {
     expect(t.last().progress).toContain('İstersen sıradaki: Arka');
     expect([...t.controller.views]).toEqual([[0, 'FRONT'], [1, null]]);
     await t.hold({ camera: cameraAt(90) }, ONE);
-    expect([...t.controller.views].at(-1)).toEqual([2, 'SIDE_RIGHT']);
+    // This session's lock faces the phone, not the product's front: one answer names it.
+    expect([...t.controller.views].at(-1)).toEqual([2, null]);
+    t.advance(VIEW_ANSWER_MIN_MS);
+    t.controller.onAction('choice', { id: 'view:2:side_right' });
+    await t.hold({ camera: cameraAt(180) }, ONE);
+    expect([...t.controller.views].slice(-2)).toEqual([[2, 'SIDE_RIGHT'], [3, 'BACK']]);
   });
   it('no sentence asks to walk round the product, to move or clear anything', () => {
     const texts = (value: unknown): string[] => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(texts) : []);
@@ -351,6 +563,13 @@ describe('the AI (the test build only)', () => {
     for (let i = 0; i < 16; i += 1) await t.hold({ lost: true, camera: cameraAt(i * 20), patch: { maskCoverage: 0.3 } }, ONE + UNKNOWN_TURN_GAP_MS);
     expect(t.requests.length).toBeGreaterThan(MAX_GUIDE_CALLS);
     expect(guideAi.mock.calls.length).toBeLessThanOrEqual(MAX_GUIDE_CALLS);
+    // The bound is the capture's, not the session's.
+    guideAi.mockClear();
+    const recognise = jest.fn(async () => ({ answer: recognised, usd: 0, ms: 1 }));
+    const again = setup({ aiCalls: t.controller.aiCalls, templateConfirmed: false }, { aiImage: async (i) => ({ uri: `s:${i}` }), guideAi, recognise });
+    for (let i = 0; i < 4; i += 1) await again.hold({ lost: true, camera: cameraAt(i * 40) }, ONE + UNKNOWN_TURN_GAP_MS);
+    expect([guideAi.mock.calls.length, recognise.mock.calls.length]).toEqual([0, 0]);
+    expect(again.controller.aiCalls).toBe(t.controller.aiCalls);
   });
 });
 

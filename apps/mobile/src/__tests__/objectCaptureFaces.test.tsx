@@ -35,7 +35,10 @@ describe('§21.2 labels: the AI\'s face, else the phone\'s estimate, else unknow
     expect(stillLabel(still(0, null, { azimuthKnown: false }))).toEqual({ face: 'unknown', confidence: null, source: 'unknown' });
     expect(stillLabel(still(0, null, { pose: null }))).toEqual({ face: 'unknown', confidence: null, source: 'unknown' });
     expect([0, 44, 46, 134, 136, -100, -180].map((a) => phoneFace(still(a, null)))).toEqual(['front', 'front', 'right', 'right', 'back', 'left', 'back']);
-    expect(phoneFace(still(0, null, { pose: { azimuth: 0, elevation: 55, distance: 1.2 } }))).toBe('top');
+    expect(phoneFace(still(0, null, { pose: { azimuth: 0, elevation: 60, distance: 1.2 } }))).toBe('top');
+    // It may be the top or the front: neither is named.
+    expect(phoneFace(still(0, null, { pose: { azimuth: 0, elevation: 55, distance: 1.2 } }))).toBeNull();
+    expect(phoneFace(still(0, null, { framed: false }))).toBeNull();
   });
 
 });

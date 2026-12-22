@@ -550,9 +550,9 @@ describe('C5 §5 the review grid', () => {
     const rows = [0, 2].map((index) => ({ ...STILLS[index]!, face: undefined }) as unknown as ProductCaptureStill);
     const plain = { ...manifest, frames: manifest.frames.map((frame) => ({ ...frame, face: undefined, faceConfidence: undefined })) } as typeof manifest;
     expect(reviewStills(rows, plain).map((still) => still.view)).toEqual([null, null]);
-    expect(reviewStills(STILLS as unknown as ProductCaptureStill[], null).map((still) => still.view)).toEqual(['FRONT', null, 'SIDE_LEFT', 'BACK']);
+    expect(reviewStills(STILLS as unknown as ProductCaptureStill[], null).map((still) => still.view)).toEqual(['FRONT', null, null, null]);
     const kept = new Map([[0, 'BACK_DIAGONAL_RIGHT' as const], [2, null]]);
-    expect(reviewStills(STILLS as unknown as ProductCaptureStill[], null, kept).map((still) => still.view)).toEqual(['BACK_DIAGONAL_RIGHT', null, null, 'BACK']);
+    expect(reviewStills(STILLS as unknown as ProductCaptureStill[], null, kept).map((still) => still.view)).toEqual(['BACK_DIAGONAL_RIGHT', null, null, null]);
     expect(mergedChoices([{ index: 0, slot: 'BACK' }], [{ index: 0, slot: 'FRONT' }, { index: 5, slot: null }])).toEqual([{ index: 0, slot: 'BACK' }, { index: 5, slot: null }]);
   });
 
@@ -1241,7 +1241,7 @@ describe('OC-16b §4 a failed run gets a row and "Tekrar dene"', () => {
   it('15 (§4.6): a "photos" retry uploads, the start is refused: a pending row, whose "Aç" starts on the new set', async () => {
     await bind();
     // The views the capture kept (OC-40).
-    await saveCaptureViews(OWNER, CAPTURE_ID, new Map([[1, 'DIAGONAL_LEFT']]));
+    await saveCaptureViews(OWNER, CAPTURE_ID, new Map([[1, 'DIAGONAL_LEFT'], [2, 'SIDE_LEFT']]));
     jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ reason: 'PHOTOS_UNREADABLE', createdAt: '2020-01-01T00:00:00.000Z' })));
     jest.mocked(uploadPhotoSet).mockResolvedValue({ kind: 'uploaded', set: { id: 'set-2', createdAt: null, photoCount: 4, missing: [] } });
     jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'dayLimit' } as StartResult);

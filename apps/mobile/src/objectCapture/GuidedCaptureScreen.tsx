@@ -25,7 +25,7 @@ import {
   type CaptureProductBinding,
 } from './captureProduct';
 import { poseFromPosition } from './coverage';
-import { readCaptureViews, removeCaptureViews, saveCaptureViews, type CaptureViews } from './captureViews';
+import { readCaptureAiCalls, readCaptureViews, removeCaptureViews, saveCaptureViews, type CaptureViews } from './captureViews';
 import { sharpnessFloor } from './guidance';
 import { viewOfFrame, type ViewSlot } from './views';
 import { GuidedProductStep, scannableProducts } from './GuidedProductStep';
@@ -358,7 +358,7 @@ type Running = { start: GuidedStart; hints: Record<string, string> };
 type BoundProduct = { productId: string; productName: string };
 
 /** A resumed or appended draft's start: its template (confirmed or not), its form answers and its stored stills with the views kept for them (OC-40). */
-export function draftRunning(draft: ProductCaptureDraft, views: CaptureViews = new Map()): Running {
+export function draftRunning(draft: ProductCaptureDraft, views: CaptureViews = new Map(), aiCalls = 0): Running {
   // OC-40: the view kept on the phone; without one (an older build's draft) what its frame says for certain, or nothing.
   const viewOf = (f: ProductCaptureDraft['frames'][number]): { view?: ViewSlot | null } => {
     if (views.has(f.index)) return { view: views.get(f.index)! };
@@ -367,7 +367,7 @@ export function draftRunning(draft: ProductCaptureDraft, views: CaptureViews = n
   };
   return {
     start: { templateId: draft.templateId, templateConfirmed: draft.templateConfirmed, againstWall: draft.againstWall, bottomVisible: draft.bottomVisible,
-      sizeConfirmed: draft.sizeConfirmed,
+      sizeConfirmed: draft.sizeConfirmed, aiCalls,
       // OC-14 template optional: a draft going on without a template resumes so (no name call, no template's parts).
       ...(draft.templateNone ? { templateNone: true } : {}),
       // Flow v3 review (finding 7): the start choice the draft kept.
@@ -813,10 +813,20 @@ function GuidedCaptureFlow() {
     measurement.current += 1;
     // Pending AI answers can still decide labels after native capture ends. Only the active run can write to the host.
     let nativeActive = true;
+    // OC-40: the views (and the vendor's answers) are kept after every photo and answer, one write after the other: iOS may
+    // close the app at any time. The capture's id comes with the host's signals.
+    let liveId = knownId ?? appendOf ?? null;
+    let kept: Promise<void> = Promise.resolve();
+    const keepViews = (views: ReadonlyMap<number, ViewSlot | null>, aiCalls: number) => {
+      const id = liveId;
+      if (ownerKey && id) kept = kept.then(() => saveCaptureViews(ownerKey, id, views, aiCalls));
+      return kept;
+    };
     const controller = new GuidedController(guidedStartFor(build, running.start), {
       t: (key, options) => t(key, options), hints: running.hints, now: () => Date.now(),
-      setLine: (line, progress, notShotEnabled, choices, dial) => {
-        if (nativeActive) void setGuidedLine(line, progress, notShotEnabled, choices, dial ?? null).catch(() => undefined);
+      keep: (views, aiCalls) => { void keepViews(views, aiCalls); },
+      setLine: (line, progress, notShotEnabled, choices, dial, spoken) => {
+        if (nativeActive) void setGuidedLine(line, progress, notShotEnabled, choices, dial ?? null, spoken).catch(() => undefined);
       },
       capture: async (request) => { if (nativeActive) return captureGuidedStill(request); return null; },
       log: (fields) => appendGuidedDiagnostics(fields),
@@ -848,8 +858,8 @@ function GuidedCaptureFlow() {
     const unsubscribe = subscribeGuidedCapture((body) => {
       const raw = body && typeof body === 'object' ? body as { timestamp?: unknown; captureId?: unknown } : null;
       recorder.signal(raw?.timestamp);
-      // A recording host puts the capture's id in its signals: the buffered events go at once (else at the start's end).
-      if (typeof raw?.captureId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(raw.captureId)) recorder.setCaptureId(raw.captureId);
+      // The host puts the capture's id in its signals: the buffered events go at once (else at the start's end).
+      if (typeof raw?.captureId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(raw.captureId)) { liveId = raw.captureId; recorder.setCaptureId(raw.captureId); }
       controller.onSignals(body);
     }, (action, detail) => controller.onAction(action, detail));
     const detachNative = () => {
@@ -863,8 +873,15 @@ function GuidedCaptureFlow() {
       // OC-15 P2 §2.4: the binding is written when the start (or the resume) resolves; a failed write leaves the native
       // header's product, which `refresh` binds from.
       if (outcome.status !== 'cancelled' && bound && ownerKey) await setCaptureProduct(ownerKey, outcome.captureId, bound).catch(() => undefined);
-      // OC-40: the views the capture decided, for the grid and a resume (again below, once late AI answers are in).
-      if (outcome.status !== 'cancelled' && ownerKey) await saveCaptureViews(ownerKey, outcome.captureId, controller.views);
+      // OC-40: the views the capture decided, for the grid and a resume (again below, once late AI answers are in). A cancelled
+      // run leaves what was kept before it: its own photos are gone.
+      if (outcome.status !== 'cancelled') { liveId = outcome.captureId; await keepViews(controller.views, controller.aiCalls); }
+      else if (ownerKey && liveId) {
+        const before = new Map((running.start.stills ?? []).flatMap((still) => (still.view !== undefined ? [[still.index, still.view] as const] : [])));
+        if (before.size > 0) await keepViews(before, controller.aiCalls);
+        else { await kept; await removeCaptureViews(ownerKey, liveId); }
+        liveId = null;
+      }
       recorder.event('end', { status: outcome.status, ...(outcome.status !== 'cancelled' ? { frameCount: outcome.frameCount, endReason: outcome.endReason } : {}) });
       if (!mounted.current) return;
       // Wave 1 review: an append that ends paused or cancelled leaves the finished capture as it was. Its card comes back
@@ -887,7 +904,7 @@ function GuidedCaptureFlow() {
         noTemplateRun.current = none ? outcome.captureId : null;
         if (productCaptureFileSource() && !none) { setMeasured(outcome.captureId); setSkeleton(runningSkeleton()); setSkeletonError(null); }
         await controller.settled(GUIDE_WAIT_MS);
-        if (ownerKey) await saveCaptureViews(ownerKey, outcome.captureId, controller.views);
+        await keepViews(controller.views, controller.aiCalls);
         const previous = decidedLabels.current?.captureId === outcome.captureId ? decidedLabels.current.labels : new Map<number, ProductCaptureFrameLabel>();
         for (const label of controller.frameLabels) previous.set(label.index, label);
         decidedLabels.current = { captureId: outcome.captureId, labels: previous };
@@ -1393,7 +1410,7 @@ function GuidedCaptureFlow() {
       // OC-40: the capture goes on from what the grid says now, the vendor's changes in it included.
       const views = await readCaptureViews(ownerKey, current.captureId);
       for (const choice of current.choices) if (choice.slot && choice.slot !== 'SIDE' && !isLibraryIndex(choice.index)) views.set(choice.index, choice.slot);
-      void run(draftRunning(draft, views), (options) => resumeGuidedCapture(ownerKey, current.captureId, options), current.captureId);
+      void run(draftRunning(draft, views, await readCaptureAiCalls(ownerKey, current.captureId)), (options) => resumeGuidedCapture(ownerKey, current.captureId, options), current.captureId);
     } catch (failure) {
       if (mounted.current) setPhotoLine(appendFailureMessage(failure));
     } finally {
@@ -1519,7 +1536,7 @@ function GuidedCaptureFlow() {
       if (!draft) throw Object.assign(new Error('DRAFT_UNREADABLE'), { code: 'DRAFT_UNREADABLE' });
       // OC-14 §4: the side the card asks for is the capture's first suggestion.
       const asked = !failed && skeleton?.stage === 'done' ? singleRequest(skeleton) : null;
-      const single = draftRunning(draft, await readCaptureViews(ownerKey, captureId));
+      const single = draftRunning(draft, await readCaptureViews(ownerKey, captureId), await readCaptureAiCalls(ownerKey, captureId));
       const running = asked?.kind === 'photo' ? { ...single, start: { ...single.start, appendSide: asked.side } } : single;
       void run(running, (options) => resumeGuidedCapture(ownerKey, captureId, options), captureId);
     } catch (failure) {
@@ -1560,7 +1577,7 @@ function GuidedCaptureFlow() {
     runProduct.current = entry.productId
       ? { productId: entry.productId, productName: stored?.productId === entry.productId ? stored.productName : productNames.current.get(entry.productId) ?? '' } : null;
     if (entry.productId) closePhotoFlow();
-    void run(draftRunning(draft, await readCaptureViews(ownerKey, entry.captureId)), (options) => resumeGuidedCapture(ownerKey, entry.captureId, options), undefined, entry.captureId);
+    void run(draftRunning(draft, await readCaptureViews(ownerKey, entry.captureId), await readCaptureAiCalls(ownerKey, entry.captureId)), (options) => resumeGuidedCapture(ownerKey, entry.captureId, options), undefined, entry.captureId);
   };
   const retry = () => {
     const last = lastRun.current;

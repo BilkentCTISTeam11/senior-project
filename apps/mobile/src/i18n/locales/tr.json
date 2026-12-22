@@ -3286,6 +3286,7 @@
         "last": "Son çekilen: {{view}}",
         "lastUnknown": "Son çekilen: tarafı belli değil",
         "suggest": "İstersen sıradaki: {{view}}",
+        "spoken": "Çekildi: {{taken}}. Eksik: {{missing}}.",
         "enough": "Gerekli fotoğraflar tamam. İstediğin zaman Bitir'e basabilirsin.",
         "question": "Son fotoğraf ürünün hangi tarafı? İstersen seç, istersen çekmeye devam et."
       },
@@ -3329,12 +3330,15 @@
         "find_floor": "Önce zemini göster.",
         "pick_product": "Ürünün önüne geç ve ürüne dokun.",
         "find_product": "Ürün aranıyor. Ürünü kadraja al.",
-        "back": "Ürün kadraja sığmıyor. Biraz uzaklaş.",
+        "back": "Ürün kadraja sığmıyor. Biraz uzaklaş ya da Deklanşör'e bas.",
         "reframe": "Ürün kadrajda değil.",
         "steady": "Görüntü bulanık. Telefonu sabit tut.",
         "still_failed": "Fotoğraf kaydedilemedi ({{code}}). Deklanşör'e basıp tekrar dene.",
         "measure": "Çizgileri ürünün kenarlarıyla karşılaştır; gerekirse uçlarını sürükle, doğruysa Doğru'ya bas",
-        "blurred": "Son fotoğraf bulanık çıktı. İstersen yeniden çek."
+        "blurred": "Son fotoğraf bulanık çıktı. İstersen yeniden çek.",
+        "only_press": "Telefon şu an kendisi çekmiyor. Çekmek için Deklanşör'e bas.",
+        "at_rest": "Ürün durunca çekilir. İstersen Deklanşör'e bas.",
+        "full": "Bu çekim doldu ({{max}} fotoğraf). Bitir'e bas."
       },
       "native": {
         "shutter": "Deklanşör",

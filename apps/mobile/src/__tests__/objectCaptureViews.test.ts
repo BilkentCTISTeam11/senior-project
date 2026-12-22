@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CAPTURE_PHOTO_SLOT_CHOICES, missingPhotoSlots } from '@keyif/scene-schema';
-import { phoneFace, stillCounts, stillLabel } from '../objectCapture/coverage';
-import { captureViewsKey, readCaptureViews, removeCaptureViews, saveCaptureViews } from '../objectCapture/captureViews';
+import { phoneFace, poseFromPosition, stillCounts, stillLabel } from '../objectCapture/coverage';
+import { captureViewsKey, readCaptureAiCalls, readCaptureViews, removeCaptureViews, saveCaptureViews } from '../objectCapture/captureViews';
 import { MIN_SHARPNESS } from '../objectCapture/guidance';
 import { checklistViews, faceOfView, ROUND_VIEWS, suggestedView, targetOfView, viewOfFrame, viewOfPose, viewOfStill, type ViewSlot } from '../objectCapture/views';
 
@@ -14,11 +14,20 @@ describe('the view of a pose', () => {
     [-180, 'BACK'], [-135, 'BACK_DIAGONAL_LEFT'], [225, 'BACK_DIAGONAL_LEFT'], [-90, 'SIDE_LEFT'], [270, 'SIDE_LEFT'], [-45, 'DIAGONAL_LEFT']])('%d° is %s', (azimuth, view) => {
     expect(viewOfPose(pose(azimuth))).toBe(view);
   });
-  it('the top and the bottom need no azimuth; any other view does', () => {
-    expect(viewOfPose(pose(0, 50), false)).toBe('TOP');
-    expect(viewOfPose(pose(0, -15), false)).toBe('BOTTOM');
+  it('the top needs no azimuth; any other view does; from low down it is still the front, never the bottom', () => {
+    expect(viewOfPose(pose(0, 60), false)).toBe('TOP');
+    expect(viewOfPose(pose(0, 55))).toBeNull();
+    expect(viewOfPose(pose(0, -40))).toBe('FRONT');
+    expect(viewOfPose(pose(0, -40), false)).toBeNull();
     expect(viewOfPose(pose(0, 10), false)).toBeNull();
     expect(viewOfPose(null)).toBeNull();
+    const from = (camera: [number, number, number], size: { width: number; depth: number; height: number }) =>
+      viewOfPose(poseFromPosition(camera, { centre: [0, size.height / 2, 0], yaw: 0, size }));
+    // A phone at 1.5 m: a low armchair and a wardrobe from the front, a low table from right above it, a bar stool's side.
+    expect(from([0, 1.5, 1.1], { width: 0.8, depth: 0.8, height: 0.7 })).toBe('FRONT');
+    expect(from([0, 0.4, 1.2], { width: 1.2, depth: 0.6, height: 2.2 })).toBe('FRONT');
+    expect(from([0, 1.6, 0.4], { width: 1, depth: 0.6, height: 0.4 })).toBe('TOP');
+    expect(from([0, 1.9, 0.4], { width: 0.35, depth: 0.35, height: 1.1 })).toBeNull();
     expect(viewOfPose({ azimuth: Number.NaN, elevation: 10, distance: 1 })).toBeNull();
   });
 });
@@ -30,6 +39,9 @@ describe('the view of a photo: evidence, never a guess', () => {
     expect(viewOfStill(still(-45, { vendorView: 'BACK', ...ai('front', 1) }))).toBe('BACK');
     expect(viewOfStill(still(0, { role: 'closeup' }))).toBe('CLOSEUP');
     expect(viewOfStill(still(0, { keptView: null }))).toBeNull();
+    expect(viewOfStill(still(0, { role: 'closeup', keptView: 'TOP' }))).toBe('TOP');
+    expect(viewOfStill(still(0, { framed: false }))).toBeNull();
+    expect(viewOfStill({ ...still(0, ai('bottom', 0.9)), pose: pose(0, -20) })).toBe('BOTTOM');
     expect(viewOfStill(still(0, { keptView: 'TOP' }))).toBe('TOP');
   });
   it('phone and a sure AI in conflict: nobody is believed; an unsure AI changes nothing', () => {
@@ -48,7 +60,10 @@ describe('the view of a photo: evidence, never a guess', () => {
   });
   it('a frame of an older build: only what its label says for certain', () => {
     expect(viewOfFrame({ target: 'front', face: 'front' })).toBe('FRONT');
-    expect(viewOfFrame({ target: 'side', face: 'left' })).toBe('SIDE_LEFT');
+    expect(viewOfFrame({ target: 'side', face: 'left' })).toBeNull(); // it may be a back diagonal
+    expect(viewOfFrame({ target: 'side', face: 'back' })).toBeNull();
+    expect(viewOfFrame({ target: 'side', face: 'back', faceConfidence: 0.9 })).toBe('BACK');
+    expect(viewOfFrame({ target: 'manual', face: 'front' })).toBeNull();
     expect(viewOfFrame({ target: 'side', face: 'left', faceConfidence: 0.9 })).toBeNull();
     expect(viewOfFrame({ target: 'top', face: 'top' })).toBe('TOP');
     expect(viewOfFrame({ target: 'closeup_detail' })).toBe('CLOSEUP');
@@ -104,6 +119,8 @@ describe('the views kept on the phone', () => {
     await saveCaptureViews('u1', 'c1', new Map<number, ViewSlot | null>([[0, 'FRONT'], [1, null], [2, 'BACK_DIAGONAL_LEFT']]));
     expect([...(await readCaptureViews('u1', 'c1'))]).toEqual([[0, 'FRONT'], [1, null], [2, 'BACK_DIAGONAL_LEFT']]);
     expect((await readCaptureViews('u2', 'c1')).size).toBe(0);
+    await saveCaptureViews('u1', 'c1', new Map<number, ViewSlot | null>([[0, 'FRONT']]), 4);
+    expect([[...await readCaptureViews('u1', 'c1')], await readCaptureAiCalls('u1', 'c1'), await readCaptureAiCalls('u1', 'c2')]).toEqual([[[0, 'FRONT']], 4, 0]);
     await AsyncStorage.setItem(captureViewsKey('u1', 'c1'), '{"0":"NOPE","-1":"FRONT","x":"FRONT","3":"TOP"}');
     expect([...(await readCaptureViews('u1', 'c1'))]).toEqual([[3, 'TOP']]);
     await AsyncStorage.setItem(captureViewsKey('u1', 'c1'), 'broken');

@@ -1,5 +1,5 @@
 import type { AiFace } from './captureAi';
-import type { ProductCaptureFace } from './depthCapture';
+import type { ProductCaptureFace, ProductCaptureSize } from './depthCapture';
 import { MIN_SHARPNESS } from './guidance';
 import { angleDelta } from './shotPlan';
 
@@ -15,10 +15,12 @@ import { angleDelta } from './shotPlan';
  * else the phone's own estimate (`phoneFace`), else `unknown`.
  */
 
-/** The bottom is seen from at least this far below the box centre's height (degrees). */
+/** An AI "bottom" is believed over the phone's side only from this far below the box centre's height (degrees). */
 export const BOTTOM_MAX_ELEVATION_DEG = -15;
 
-export type CoveragePose = { azimuth: number; elevation: number; distance: number };
+/** `top`: how much of the product's top face the camera sees (`topSeen`); absent without the box's size. */
+export type CoveragePose = { azimuth: number; elevation: number; distance: number; top?: TopSeen };
+export type TopSeen = 'main' | 'partly' | 'no';
 
 export type CoverageStill = {
   index: number;
@@ -33,6 +35,8 @@ export type CoverageStill = {
    * azimuth then says nothing (its distance and elevation still do). Absent: known.
    */
   azimuthKnown?: boolean;
+  /** OC-40: false for a press whose product was not wholly inside the frame: the pose then says nothing of what it shows. */
+  framed?: boolean;
   /** §21.2: the AI's face for this still (from `recognise` or `guide`); null or absent without one. */
   aiFace?: { face: AiFace; confidence: number } | null;
   /**
@@ -46,8 +50,27 @@ export type CoverageStill = {
 /** §21.2: an AI face counts as the still's label from this confidence, and against the geometry from AI_FACE_SURE_CONFIDENCE. */
 export const AI_FACE_MIN_CONFIDENCE = 0.6;
 export const AI_FACE_SURE_CONFIDENCE = 0.8;
-/** OC-12 §23 P1.1: the top is seen from this elevation up. */
-export const TOP_FACE_ELEVATION_DEG = 50;
+/**
+ * OC-40: the photo shows the top from this elevation over the top face's own middle (a low armchair is under the phone in every
+ * photo: the box centre says nothing), and only when more of the top than of the sides shows. *Assumption* (D6).
+ */
+export const TOP_FACE_ELEVATION_DEG = 60;
+/** From here to there it may be either: nobody guesses. *Assumption* (D6). */
+export const TOP_PARTLY_ELEVATION_DEG = 50;
+
+/** What the camera sees of the top face, from its place in the box's frame (m, from the centre; y up). */
+function topSeen(x: number, y: number, z: number, size: ProductCaptureSize): TopSeen {
+  const flat = Math.hypot(x, z), rise = y - size.height / 2, e = Math.atan2(rise, flat);
+  if (e < (TOP_PARTLY_ELEVATION_DEG * Math.PI) / 180) return 'no';
+  const top = size.width * size.depth * Math.sin(e);
+  const sides = flat > 1e-6 ? (size.height * Math.cos(e) * (size.width * Math.abs(z) + size.depth * Math.abs(x))) / flat : 0;
+  return e >= (TOP_FACE_ELEVATION_DEG * Math.PI) / 180 && top >= sides ? 'main' : 'partly';
+}
+
+/** A pose's `top`; without the box's size, from the elevation alone. */
+export function topOf(pose: CoveragePose): TopSeen {
+  return pose.top ?? (pose.elevation >= TOP_FACE_ELEVATION_DEG ? 'main' : pose.elevation >= TOP_PARTLY_ELEVATION_DEG ? 'partly' : 'no');
+}
 
 export type LabelSource = 'ai' | 'phone' | 'unknown';
 /**
@@ -66,15 +89,16 @@ export function stillCounts(still: Pick<CoverageStill, 'sharpness' | 'ai'>, floo
 }
 
 /**
- * §21.2: the phone's own face for a still: the top from TOP_FACE_ELEVATION_DEG up (P1.2: whether or not the azimuth is
- * known), else the side whose quarter of the azimuth the camera stands in (front within ±45°, right 45-135°, ...). Null
+ * §21.2: the phone's own face for a still: the top when it is what the photo mostly shows (P1.2: whether or not the azimuth is
+ * known), none while it may be the top or a side, else the side whose quarter of the azimuth the camera stands in (front within ±45°, right 45-135°, ...). Null
  * without a pose, or for a horizontal side with its azimuth unknown. Never the bottom: only the
  * AI's label (or the vendor) names it.
  */
-export function phoneFace(still: Pick<CoverageStill, 'pose' | 'azimuthKnown'>): Exclude<ProductCaptureFace, 'unknown'> | null {
+export function phoneFace(still: Pick<CoverageStill, 'pose' | 'azimuthKnown' | 'framed'>): Exclude<ProductCaptureFace, 'unknown'> | null {
   const pose = still.pose;
-  if (!pose || !Number.isFinite(pose.elevation)) return null;
-  if (pose.elevation >= TOP_FACE_ELEVATION_DEG) return 'top';
+  if (!pose || !Number.isFinite(pose.elevation) || still.framed === false) return null;
+  const top = topOf(pose);
+  if (top !== 'no') return top === 'main' ? 'top' : null;
   if (still.azimuthKnown === false || !Number.isFinite(pose.azimuth)) return null;
   const a = angleDelta(pose.azimuth, 0);
   if (Math.abs(a) <= 45) return 'front';
@@ -86,7 +110,7 @@ export function phoneFace(still: Pick<CoverageStill, 'pose' | 'azimuthKnown'>): 
  * §21.2: the AI's face when it is sure enough (and names a side), else the phone's estimate, else unknown. OC-14 Finding A:
  * with `aiLeftRight: 'ignored'` an AI left/right is never the label (the phone's, else the stored one, else unknown).
  */
-export function stillLabel(still: Pick<CoverageStill, 'pose' | 'azimuthKnown' | 'aiFace' | 'storedFace'>, aiLeftRight: AiLeftRight = 'trusted'): StillLabel {
+export function stillLabel(still: Pick<CoverageStill, 'pose' | 'azimuthKnown' | 'framed' | 'aiFace' | 'storedFace'>, aiLeftRight: AiLeftRight = 'trusted'): StillLabel {
   const ai = still.aiFace;
   const ignored = aiLeftRight === 'ignored' && (ai?.face === 'left' || ai?.face === 'right');
   if (ai && ai.face !== 'unknown' && ai.confidence >= AI_FACE_MIN_CONFIDENCE && !ignored) return { face: ai.face, confidence: ai.confidence, source: 'ai' };
@@ -96,23 +120,26 @@ export function stillLabel(still: Pick<CoverageStill, 'pose' | 'azimuthKnown' | 
   return phone ? { face: phone, confidence: null, source: 'phone' } : { face: 'unknown', confidence: null, source: 'unknown' };
 }
 
+type PoseBox = { centre: readonly [number, number, number]; yaw: number; size?: ProductCaptureSize };
+
 /**
  * The camera relative to a box from a still's camera-to-world transform (16 numbers, column-major; the camera's position
  * is the last column), as `productCapturePose` in ProductCaptureMath.swift. Null for a malformed transform or a camera at
  * the centre.
  */
-export function poseFromTransform(transform: readonly number[], box: { centre: readonly [number, number, number]; yaw: number }): CoveragePose | null {
+export function poseFromTransform(transform: readonly number[], box: PoseBox): CoveragePose | null {
   if (transform.length !== 16 || !transform.every(Number.isFinite)) return null;
   return poseFromPosition([transform[12]!, transform[13]!, transform[14]!], box);
 }
 
 /** The camera relative to a box from its world position (as `productCapturePose`); null at the centre or for a bad position. */
-export function poseFromPosition(camera: readonly number[], box: { centre: readonly [number, number, number]; yaw: number }): CoveragePose | null {
+export function poseFromPosition(camera: readonly number[], box: PoseBox): CoveragePose | null {
   if (camera.length !== 3 || !camera.every(Number.isFinite)) return null;
   const dx = camera[0]! - box.centre[0], dy = camera[1]! - box.centre[1], dz = camera[2]! - box.centre[2];
   const x = dx * Math.cos(box.yaw) - dz * Math.sin(box.yaw);
   const z = dx * Math.sin(box.yaw) + dz * Math.cos(box.yaw);
   const distance = Math.hypot(dx, dy, dz);
   if (!(distance > 1e-6)) return null;
-  return { azimuth: (Math.atan2(x, z) * 180) / Math.PI, elevation: (Math.atan2(dy, Math.hypot(x, z)) * 180) / Math.PI, distance };
+  return { azimuth: (Math.atan2(x, z) * 180) / Math.PI, elevation: (Math.atan2(dy, Math.hypot(x, z)) * 180) / Math.PI, distance,
+    ...(box.size ? { top: topSeen(x, dy, z, box.size) } : {}) };
 }

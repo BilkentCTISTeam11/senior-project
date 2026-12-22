@@ -72,11 +72,11 @@ export type GuidedActionDetail = { id?: string; size?: ProductCaptureSize };
 /** OC-12 §20.1: a button JS shows under the line (the AI's "Onayla" / "Değiştir", the template chips, the photo route). */
 export type GuidedChoice = { id: string; label: string };
 export const GUIDED_CHOICE_ID = /^[a-z][a-z0-9_:]{0,40}$/;
-export const MAX_GUIDED_CHOICES = 8;
+export const MAX_GUIDED_CHOICES = 10;
 
 type GuidedModule = {
   startProductDepthCapture(ownerKey: string, labels: Record<string, string>, options: Record<string, unknown>): Promise<unknown>;
-  setProductCaptureGuidance(state: { line: string; progress: string; notShotEnabled: boolean; choices?: GuidedChoice[] }): Promise<void>;
+  setProductCaptureGuidance(state: { line: string; progress: string; notShotEnabled: boolean; choices?: GuidedChoice[]; progressLabel?: string }): Promise<void>;
   setProductCaptureNotShot(targets: string[]): Promise<void>;
   captureProductStill(request: { target: string; role: string; part: string | null; auto: boolean }): Promise<unknown>;
   addListener(event: 'onProductCaptureSignals' | 'onProductCaptureAction', listener: (body: unknown) => void): { remove(): void };
@@ -181,13 +181,13 @@ export function appendGuidedDiagnostics(fields: Record<string, DiagnosticsValue>
 
 /**
  * The line, the progress, whether "Çekilmedi" works, the choice buttons (none: an empty list clears them) and (§21.3) the
- * dial of the five sides.
+ * dial of the five sides. `progressLabel`: the progress in words, for a screen reader.
  */
 export async function setGuidedLine(line: string, progress: string, notShotEnabled: boolean, choices: readonly GuidedChoice[] = [],
-  dial: DialState | null = null): Promise<void> {
+  dial: DialState | null = null, progressLabel = ''): Promise<void> {
   const shown = choices.filter((c) => GUIDED_CHOICE_ID.test(c.id) && c.label.trim() !== '').slice(0, MAX_GUIDED_CHOICES);
   await native()?.setProductCaptureGuidance({ line, progress, notShotEnabled, choices: shown.map((c) => ({ id: c.id, label: c.label })),
-    ...(dial ? { dial: { ...dial } } : {}) });
+    ...(dial ? { dial: { ...dial } } : {}), ...(progressLabel ? { progressLabel } : {}) });
 }
 
 /** OC-12 §21.3: the start choice into the host (it tracks the product's turn unless walking); false without the function. */

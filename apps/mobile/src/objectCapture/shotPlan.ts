@@ -7,8 +7,7 @@ import type { ProductCaptureSize, ProductCaptureTemplateId } from './depthCaptur
  */
 
 /**
- * A close-up is taken between these distances from the product's surface (m), approximated as the distance to the box
- * centre less half the box's smaller footprint side (`closeupDistance`). *Assumption* (D6).
+ * A close-up is taken between these distances from the surface of the product's box (m; `surfaceDistance`). *Assumption* (D6).
  */
 export const CLOSEUP_DISTANCE_M: readonly [number, number] = [0.15, 0.5];
 
@@ -25,9 +24,12 @@ export function templateRoles(templateId: ProductCaptureTemplateId): string[] {
   return [...TEMPLATE_ROLES[templateId]];
 }
 
-/** The camera's approximate distance to the product's surface for a close-up (m), never below 0. */
-export function closeupDistance(centreDistance: number, size: ProductCaptureSize): number {
-  return Math.max(0, centreDistance - Math.min(size.width, size.depth) / 2);
+/** The camera's distance to the surface of the product's box (m), 0 inside it; the pose is in the box's own frame. */
+export function surfaceDistance(pose: { azimuth: number; elevation: number; distance: number }, size: ProductCaptureSize): number {
+  const r = Math.PI / 180, flat = pose.distance * Math.cos(pose.elevation * r);
+  const out = (at: number, extent: number) => Math.max(0, Math.abs(at) - extent / 2);
+  return Math.hypot(out(flat * Math.sin(pose.azimuth * r), size.width), out(pose.distance * Math.sin(pose.elevation * r), size.height),
+    out(flat * Math.cos(pose.azimuth * r), size.depth));
 }
 
 /** The signed difference a − b of two angles in degrees, in (−180, 180]. */
