@@ -421,17 +421,21 @@ One `deploy.sh` run is enough for either: it recreates `api`, waits for its heal
 | --- | --- | --- |
 | `LIGHT_LINES_ENABLED=true` | API | The light lines themselves; alone it shows only a note in the stair editor. |
 | `DESIGN_ZONES_ENABLED=true` | API | With the line above: cove, ceiling slots, stair lights. The zone editor stays hidden (its build flag is not wired). |
-| `DESIGN_WALLS_ENABLED=true`, `WALL_TREATMENTS_ENABLED=true` | API | With both lines above: shadow gaps, wall washers, niche lights. **Also** the CV3-10 wall panel and niche tool in the custom design hub. |
+| `DESIGN_WALLS_ENABLED=true`, `WALL_TREATMENTS_ENABLED=true` | API | With both lines above: shadow gaps, wall washers, niche lights. **Also** the CV3-10 wall panel and niche tool, in the custom design hub (niche lights and panels need `CUSTOM_FURNITURE_ENABLED=true` too). |
 | `VITE_AREA_LISTS=1`, `VITE_FRAME_PROFILE=1` | web build | The ceiling area lists and the frame profile editor, the only UI that adds the frame lip a cove needs. Without them the cove switch stays disabled in every room that has no lip yet. |
 | `BEDDING_DRAPE_ENABLED=true` **and** `VITE_DECLARE_BEDDING_DRAPE=1` | API and web build | Draped and folded bedding. No product changes on its own: only a bedding asset that carries drape metadata is drawn draped. |
 
 The light line and wall panel prices are placeholders (`TODO(owner)` in `packages/scene-engine/src/lightLines.ts` and
-`wallTreatments.ts`) and users see them in the cost summary.
+`wallTreatments.ts`). With `CUSTOM_FURNITURE_ENABLED=true` the design's owner sees them in the cost summary, marked as an estimate and
+left out of the grand total; with it off the cost summary shows no light line at all.
 
-To switch one off, set it back to `false` (the `VITE_*` ones to empty) and run `deploy.sh` with the same commit. Stored light lines
-and folded bedding still load and save; only new or changed ones are refused. Change both bedding lines in the same edit: a web build
-that declares draping against an API with the flag off places duvets the API refuses (422). Once a design holds a light line, never
-deploy a commit older than the CV3-11 merge (`b0a13cdef`, #227): an older API strips it on the next save. Switch the flags off instead.
+To switch one off, set it back to `false` (the `VITE_*` ones to empty) and run `deploy.sh` with the same commit. Stored light
+lines still load and save; only new or changed ones are refused. Draped bedding does not switch off as cleanly: a design with a
+folded duvet (`fold`) opens read-only in a web build without `VITE_DECLARE_BEDDING_DRAPE`, and one with a draped duvet that hangs
+over its bed cannot be saved until the duvet is removed (`ANCHOR_SURFACE`, reason `footprint`). Fix that before the first draped
+product goes live; until then no design can hold one. Change both bedding lines in the same edit: a web build that declares
+draping against an API with the flag off places duvets the API refuses (422). Once a design holds a light line, never deploy a
+commit older than the CV3-11 merge (`b0a13cdef`, #227): an older API strips it on the next save. Switch the flags off instead.
 
 **The sculpt sidecar (OC-17 part B2, from the release that carries it on)**: the DETAILED engine runs forma and the
 agent's model-written Python only in the `sculpt` service (`infra/docker/sculpt.Dockerfile`, `infra/docker/sculpt-runner.py`).
