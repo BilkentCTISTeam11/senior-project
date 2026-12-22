@@ -54,7 +54,7 @@ import {
   type DroppedColourRegion, type FinishColourRegion, type FinishEvidence, type FinishSwatch, type GeometryCheck, type GlbFacts, type RevisionDrift,
 } from './agent-checks';
 import {
-  agentReviewCopy, coverageGap, coverageNeeds, dropOverallSizeDifferences, sameFloorParts, emptyGates, evidenceZoomGaps, formaErrorClass, gateRefuses, gateStateOf, measureDeltas, parseMeasureInput, patternedWithoutSwatch, plainOf, responsesOf,
+  agentReviewCopy, coverageGap, coverageNeeds, dropOverallSizeDifferences, sameFloorParts, emptyGates, evidenceUnseen, evidenceZoomGaps, formaErrorClass, gateRefuses, gateStateOf, measureDeltas, parseMeasureInput, patternedWithoutSwatch, plainOf, responsesOf,
   closeUpPhotos, printSwatchFault, reviewCount, reviewerAnswerGaps, seedTableText, smallSwatchRegions, stabilityCheck, swatchMinimums, symmetricOf, tableSymmetricParts, tableText, withCodeDifferences, withZooms, zoomLabelOf, type AgentGateName,
   type FormaErrorClass, type GateState, type MeasureTable, sameLoosely,
 } from './agent-gates';
@@ -1790,7 +1790,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             const baseParts = work.revision?.drift.parts ?? null;
             const unstable = baseParts && sameFloorParts(baseParts, build.report) ? null : stabilityCheck(build.report);
             if (unstable && refuse('stability')) lines.push(unstable);
-            const thin = firstRound ? evidenceZoomGaps(parsed.finish.evidence, view.report, gates.zooms.parts) : [];
+            // OC-34 (`sc-5g`): any enlarged photo counts, whatever the zoom was called.
+            const thin = !firstRound ? [] : controlled(run) ? evidenceUnseen(parsed.finish.evidence, view.report, gates.zooms.photos) : evidenceZoomGaps(parsed.finish.evidence, view.report, gates.zooms.parts);
             if (thin.length > 0 && refuse('evidence')) lines.push(GATE_TEXT.evidence(thin));
             // A material whose swatches the guards already refused was told it may keep its flat colour: it counts as plain.
             const warnedPlain = (work.swatchWarned ?? []).map((key) => key.replace(/^frame:/, ''));
@@ -3739,7 +3740,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const off = held.off ? { off: held.off } : {};
     try {
       const input: MaterialPickInput = {
-        glb, rows: await library.pool(work.library), answers, pins: pins.map((pin) => ({ material: pin.material, parts: [...pin.parts] })), chosen: [...new Set([...metals, ...revised])],
+        glb, rows: await library.pool(work.library), answers, pins: pins.map((pin) => ({ material: pin.material, parts: [...pin.parts] })), chosen: [...new Set([...metals, ...revised])], ...(controlled(run) ? { boards: true } : {}),
         kept: base.filter((pick) => !(work.revision?.held ?? []).includes(pick.material)),
         regions: said.regions.map((region) => ({
           material: region.material, photo: frames[region.photo] ?? null, index: region.photo, region: { x0: region.x0, y0: region.y0, x1: region.x1, y1: region.y1 },

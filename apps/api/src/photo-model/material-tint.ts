@@ -35,7 +35,7 @@ export const TWO_POINT_LOW = 0.5;
 export const TWO_POINT_HIGH = 0.995;
 export const TWO_POINT_EXPONENT = 1.2;
 
-const SRGB_TO_LINEAR = Float64Array.from({ length: 256 }, (_, i) => {
+export const SRGB8_TO_LINEAR = Float64Array.from({ length: 256 }, (_, i) => {
   const c = i / 255;
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 });
@@ -55,7 +55,7 @@ export async function decodeLinear(bytes: Uint8Array, edge: number): Promise<Lin
   const { data, info } = await sharp(bytes).resize({ width: edge, height: edge, fit: 'inside', withoutEnlargement: true })
     .removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
   const out = new Float64Array(info.width * info.height * 3);
-  for (let i = 0; i < out.length; i++) out[i] = SRGB_TO_LINEAR[data[i]!]!;
+  for (let i = 0; i < out.length; i++) out[i] = SRGB8_TO_LINEAR[data[i]!]!;
   return { data: out, width: info.width, height: info.height };
 }
 
@@ -224,7 +224,7 @@ export async function logContrastOfRgb(data: Uint8Array, width: number, height: 
   const ly = new Float64Array(n);
   let lo = Infinity, hi = -Infinity;
   for (let p = 0; p < n; p++) {
-    const v = Math.log(Math.max(1e-3, yOf(SRGB_TO_LINEAR[data[p * 3]!]!, SRGB_TO_LINEAR[data[p * 3 + 1]!]!, SRGB_TO_LINEAR[data[p * 3 + 2]!]!)));
+    const v = Math.log(Math.max(1e-3, yOf(SRGB8_TO_LINEAR[data[p * 3]!]!, SRGB8_TO_LINEAR[data[p * 3 + 1]!]!, SRGB8_TO_LINEAR[data[p * 3 + 2]!]!)));
     ly[p] = v;
     if (!mask || mask[p]) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
   }
