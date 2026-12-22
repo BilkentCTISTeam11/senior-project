@@ -451,6 +451,10 @@ struct ProductCaptureTurnTracker {
     return result
   }
 
+  /// OC-40: a live pass that could not be aligned at all (too few floor points, or the product not seen): the yaw stays the
+  /// last accepted one, but the product may have turned since. Nothing to lose before a reference.
+  mutating func missed() { if hasReference { lost = true; ambiguous = false } }
+
   /// A live alignment (a Vision pass, against a reference that may be older): sets the turn when accepted.
   mutating func apply(_ result: ProductCaptureTurnResult) {
     if result.accepted && !result.ambiguous { acceptedSinceTap = true; yaw = result.yaw; shift = result.shift; lost = false; ambiguous = false } else { lost = true; ambiguous = result.ambiguous }

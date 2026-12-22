@@ -1510,6 +1510,17 @@ do {
   let jump = first.still(floor(150 * .pi / 180, SIMD2(0, 0), 10), centre: centre)
   check(jump != nil && !jump!.accepted, "a 150° step is refused: \(String(describing: jump))")
   check(first.yaw == 0 && first.lost, "a refused still leaves the yaw, lost")
+  // OC-40: a live pass that cannot be measured leaves the last yaw, unknown, until the next alignment; before a reference nothing.
+  var missed = ProductCaptureTurnTracker()
+  missed.missed()
+  check(!missed.lost, "nothing to lose before a reference")
+  _ = missed.still(floor(0, SIMD2(0, 0), 9), centre: centre)
+  _ = missed.still(floor(70 * .pi / 180, SIMD2(0, 0), 10), centre: centre)
+  let before = missed.yaw
+  missed.missed()
+  check(missed.lost && missed.yaw == before, "a pass without a measure: the yaw stays, lost")
+  _ = missed.still(floor(75 * .pi / 180, SIMD2(0, 0), 11), centre: centre)
+  check(!missed.lost, "the next alignment finds it again")
   // Another product (a low wide table, 75 cm high: no height of the armchair's) does not align with it.
   var other = ProductCaptureTurnTracker()
   _ = other.still(floor(0, SIMD2(0, 0), 11), centre: centre)

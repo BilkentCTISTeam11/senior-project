@@ -46,7 +46,7 @@ enum ProductDiagnosticsKind {
 
 enum ProductDiagnosticsVocabulary {
   static let events: Set<String> = ["start", "floor", "tap", "vision", "box", "prompt", "shutter", "still", "stillFailed",
-                                    "interruption", "interruptionEnded", "failure", "retry", "end",
+                                    "interruption", "interruptionEnded", "failure", "retry", "end", "stillTimeout",
                                     // OC-12 §20: the AR measure lines (native) and each AI call (JS).
                                     "measure", "ai", "template",
                                     // Device test 2: the skeleton and submit requests after the capture (JS).

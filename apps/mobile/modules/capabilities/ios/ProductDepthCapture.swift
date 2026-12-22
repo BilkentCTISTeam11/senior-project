@@ -522,6 +522,10 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   private var failedCode: String?
   private var frames: [[String: Any]]
   private var capturing = false
+  /// The still in flight, and whether ARKit (or the time limit) answered for it: only the first answer counts.
+  private var stillSerial = 0
+  private var stillAnswered = false
+  private static let stillTimeoutS: TimeInterval = 5
   private var trackingNormal = false
   private var started = false
   private var ended = false
@@ -970,7 +974,11 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       jsLine = line
       if !interrupted, failedCode == nil { showLine(line) }
     }
-    if let text = state["progress"] as? String { progress.text = text }
+    if let text = state["progress"] as? String {
+      progress.text = text
+      // OC-40: the ticks in words for VoiceOver (nil: the text itself).
+      progress.accessibilityLabel = state["progressLabel"] as? String
+    }
     if let enabled = state["notShotEnabled"] as? Bool {
       notShotButton.isEnabled = enabled && !ended
       notShotButton.isHidden = !enabled
@@ -1038,10 +1046,10 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
 
   // MARK: - OC-12 §20: JS's choice buttons, the template, the skipped sides, the end and the AI crops
 
-  /// The buttons under the line (at most eight, two to a row); each answers `{action: "choice", id}`. An id must be a
+  /// The buttons under the line (at most ten, two to a row); each answers `{action: "choice", id}`. An id must be a
   /// lower-case word (`template:armchair`), a label 1-60 characters; anything else is left out. The same list changes nothing.
   private func setChoices(_ list: [[String: Any]]) {
-    let next = list.prefix(8).compactMap { item -> (id: String, label: String)? in
+    let next = list.prefix(10).compactMap { item -> (id: String, label: String)? in
       guard let id = item["id"] as? String, id.range(of: "^[a-z][a-z0-9_:]{0,40}\\z", options: .regularExpression) != nil,
         let label = item["label"] as? String, !label.trimmingCharacters(in: .whitespaces).isEmpty, label.count <= 60 else { return nil }
       return (id, label)
@@ -1195,12 +1203,30 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     // §20.1: no still while the measure lines wait for "Doğru".
     guard !measuring else { completion(.failure(.notReady)); return }
     capturing = true
+    stillAnswered = false
     updateControls()
     record("stillRequested", ["target": request.target, "role": request.role, "part": request.part.map { $0 as Any } ?? NSNull(),
                               "auto": request.auto, "frameCount": frames.count])
+    stillSerial += 1
+    let serial = stillSerial
     sceneView.session.captureHighResolutionFrame { [weak self] still, _ in
       DispatchQueue.main.async {
-        MainActor.assumeIsolated { self?.stillArrived(still, request: request, completion: completion) }
+        MainActor.assumeIsolated {
+          guard let self, self.stillSerial == serial, !self.stillAnswered else { return }
+          self.stillAnswered = true
+          self.stillArrived(still, request: request, completion: completion)
+        }
+      }
+    }
+    // OC-40: ARKit may never answer (then only "Vazgeç" worked). After this long the still is the preview frame, as when ARKit
+    // refuses one; without a frame it fails, and the screen is usable again. A later answer is dropped.
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.stillTimeoutS) { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self, self.stillSerial == serial, !self.stillAnswered else { return }
+        self.stillAnswered = true
+        self.log("stillTimeout", ["frameCount": self.frames.count])
+        self.record("stillTimeout", ["frameCount": self.frames.count])
+        self.stillArrived(nil, request: request, completion: completion)
       }
     }
   }
@@ -1780,8 +1806,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       trackingNormal = tracking.state == "normal"
       updateControls()
     }
-    // OC-12 P2.5: JS's events go to the recording by this id (only while recording).
-    if recorder != nil { signals["captureId"] = captureId; lastSignals = signals }
+    // OC-40: JS keeps the views under this id while the capture runs; OC-12 P2.5: its events go to the recording by it.
+    signals["captureId"] = captureId
+    if recorder != nil { lastSignals = signals }
     onEvent("onProductCaptureSignals", signals)
   }
 
@@ -1930,9 +1957,12 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       record("turnAlignment", productCaptureTurnLiveFields(turned).merging(["frameT": timestamp]) { $1 })
       // §22.3 (W1.7): the live alignment, throttled (one a second, and at once on a change of accepted or ambiguous).
       if diagnostics != nil, turnLiveLog.take(turned, at: timestamp) { log("turnLive", productCaptureTurnLiveFields(turned)) }
-    } else if let count = result.turnTooFewPoints, generation == turnGeneration, turnMode.tracks, !capturing {
+    } else if result.turn == nil, generation == turnGeneration, turnMode.tracks, !capturing {
+      // OC-40: a pass that could not measure the turn (too few points, no product seen) says nothing of it: the last yaw is
+      // no longer taken as the product's, until a pass or a still is aligned again.
+      turn.missed()
       // Wave 1 Code Review (M7): a nil alignment for too few points, in the same throttle.
-      if diagnostics != nil, turnLiveLog.takePoints(at: timestamp) { log("turnLive", productCaptureTurnLivePointsFields(count)) }
+      if let count = result.turnTooFewPoints, diagnostics != nil, turnLiveLog.takePoints(at: timestamp) { log("turnLive", productCaptureTurnLivePointsFields(count)) }
     }
     sharpness = result.sharpness
     look = result.look
