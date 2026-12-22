@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { emptyGates, gateStateOf, MEASURE_SC4C_TEXT, parseMeasureInput, tableText, type MeasureTable } from './agent-gates';
+import { JOINT_DROPPED } from './agent-joints';
+import { emptyGates, gateStateOf, MEASURE_SC4C_TEXT, MEASURE_SC4D_TEXT, MEASURE_SC4E_TEXT, parseMeasureInput, tableText, type MeasureTable } from './agent-gates';
+import { MARK_PHOTOS, MARK_SLOTS, tableMarks } from './__fixtures__/marks-fixtures';
+import { MARKS_DROPPED } from './agent-marks';
+import { photoFrameViewsOf } from './frame-photos';
 import { axisForm, declaresForm, mergeByKey, replaceByKey, resamplePoints, SHAPE_DROPPED, shapeOfInput, type PartShape } from './agent-shape';
 
 /** OC-27 §5.0c (`sc-4c`, architect review of 5.0b/5.0c items 2-5, 10): each part's shape in the measurement table. */
@@ -241,5 +245,88 @@ describe('OC-27 sc-4c: the shape helpers', () => {
 
   it('shapeOfInput reads nothing from a row without shape fields', () => {
     expect(shapeOfInput({ part: 'top' }, 'top', { size: sc4c.size, row: { topMm: 640, bottomMm: 640, heightMm: 30 } })).toEqual({ shape: {}, dropped: [] });
+  });
+});
+
+describe('OC-27 §5.0g (sc-4d): joints in measure', () => {
+  const sc4d = { ...sc4c, joints: true };
+  const joints = [{ a: 'pedestal', b: 'top', rel: 'mounted_on', face: 'bottom' }, { a: 'plinth', b: 'pedestal', rel: 'flush_with', face: 'front' }, { a: 'lamp', b: 'top', rel: 'mounted_on', face: 'top' }];
+
+  it('sc-4c ignores joints (its table and answer are unchanged); sc-4d keeps the ones that read, drops the others with a line, and says how many', () => {
+    expect(parseMeasureInput(sehpa({ joints }), sc4c)).toEqual(parseMeasureInput(sehpa(), sc4c));
+    const read = parseMeasureInput(sehpa({ joints }), sc4d);
+    expect(read.table!.joints).toEqual([{ a: 'pedestal', b: 'top', relation: 'mounted_on', face: 'bottom' }, { a: 'plinth', b: 'pedestal', relation: 'flush_with', face: 'front' }]);
+    expect(read.text).toContain('Joints (2): every build is checked against them.');
+    expect(read.text).toContain(MEASURE_SC4D_TEXT.jointsDropped([JOINT_DROPPED.name(3, 'lamp')]));
+    // Without joints, an sc-4d table is sc-4c's; its answer asks for them once.
+    const none = parseMeasureInput(sehpa(), sc4d);
+    expect(none.table).toEqual(parseMeasureInput(sehpa(), sc4c).table);
+    expect(none.text).toBe(`${parseMeasureInput(sehpa(), sc4c).text}${MEASURE_SC4D_TEXT.none}`);
+  });
+
+  it('an update keeps the last joints unless it gives new ones; joints survive a reload and reach the reviewer\'s table', () => {
+    const first = parseMeasureInput(sehpa({ joints }), sc4d).table!;
+    const kept = parseMeasureInput({ update: true, parts: [{ ...sehpa().parts[0], height_mm: 31 }] }, { ...sc4d, previous: first }).table!;
+    expect(kept.joints).toEqual(first.joints);
+    const replacing = parseMeasureInput({ update: true, joints: [joints[1]] }, { ...sc4d, previous: first });
+    expect(replacing.table!.joints).toEqual([{ a: 'plinth', b: 'pedestal', relation: 'flush_with', face: 'front' }]);
+    expect(replacing.text.startsWith('Update merged (joints); the whole table was checked again.')).toBe(true);
+    // An update whose joints all fail to read keeps the last list (and says why each was left out).
+    const typo = parseMeasureInput({ update: true, joints: [{ a: 'pedestl', b: 'top', rel: 'mounted_on', face: 'bottom' }] }, { ...sc4d, previous: first });
+    expect(typo.table!.joints).toEqual(first.joints);
+    expect(typo.text).toContain(JOINT_DROPPED.name(1, 'pedestl'));
+    const back = gateStateOf(JSON.parse(JSON.stringify({ ...emptyGates(), table: first }))).table!;
+    expect(back.joints).toEqual(first.joints);
+    expect(tableText(first)).toContain('- joint: pedestal mounted_on top (bottom)');
+    // A refused table keeps its joints in the draft an update merges into.
+    const refused = parseMeasureInput(sehpa({ joints, thickness: [] }), sc4d);
+    expect(refused.table).toBeNull();
+    expect(refused.draft!.joints).toHaveLength(2);
+  });
+});
+
+describe('OC-27 D (§5.0h, sc-4e): marks in measure and the front camera', () => {
+  const sc4d = { ...sc4c, photos: MARK_PHOTOS, joints: true };
+  const views = photoFrameViewsOf({ slots: MARK_SLOTS, frames: MARK_PHOTOS }, [0, 1, 2]);
+  const sc4e = { ...sc4d, marks: { views } };
+  const { marks } = tableMarks({ W: 640, D: 640, H: 630 });
+
+  it('sc-4d ignores marks; sc-4e keeps them, solves the front camera from them and says so; without marks it asks once', () => {
+    expect(parseMeasureInput(sehpa({ marks }), sc4d)).toEqual(parseMeasureInput(sehpa(), sc4d));
+    const read = parseMeasureInput(sehpa({ marks }), sc4e);
+    expect(read.table!.marks).toHaveLength(8);
+    const camera = read.table!.camera!;
+    expect(camera.photo).toBe(0);
+    expect(read.text).toContain(MEASURE_SC4E_TEXT.fitted(0, camera.marks, camera.rmsMm));
+    const none = parseMeasureInput(sehpa(), sc4e);
+    expect(none.table).toEqual(parseMeasureInput(sehpa(), sc4d).table);
+    expect(none.text).toBe(`${parseMeasureInput(sehpa(), sc4d).text}${MEASURE_SC4E_TEXT.none}`);
+    // The same input reads the same (measure is answered twice a turn).
+    expect(parseMeasureInput(sehpa({ marks }), sc4e)).toEqual(read);
+  });
+
+  it('marks that cannot fit the front camera leave no camera and a line why; unreadable marks are dropped with a line', () => {
+    const noFront = marks.map((mark) => ({ ...mark, at: (mark.at as number[][]).filter(([photo]) => photo !== 0) }));
+    const read = parseMeasureInput(sehpa({ marks: [...noFront, { point: 'x', at: [[7, 1, 1]] }] }), sc4e);
+    expect(read.table!.camera).toBeUndefined();
+    expect(read.text).toContain(MEASURE_SC4E_TEXT.notFitted('no mark is in the front photo (photo 0)'));
+    expect(read.text).toContain(MEASURE_SC4E_TEXT.marksDropped([MARKS_DROPPED.outside('x', 7), MARKS_DROPPED.shape(9)]));
+  });
+
+  it('an update keeps the marks and camera unless it gives new marks; both survive a reload; the reviewer\'s table text is unchanged', () => {
+    const first = parseMeasureInput(sehpa({ marks }), sc4e).table!;
+    const kept = parseMeasureInput({ update: true, parts: [{ ...sehpa().parts[0], height_mm: 31 }] }, { ...sc4e, previous: first }).table!;
+    expect(kept.marks).toEqual(first.marks);
+    expect(kept.camera).toEqual(first.camera);
+    const replaced = parseMeasureInput({ update: true, marks: marks.slice(0, 2) }, { ...sc4e, previous: first });
+    expect(replaced.table!.marks).toHaveLength(2);
+    expect(replaced.table!.camera).toBeUndefined();
+    expect(replaced.text.startsWith('Update merged (marks); the whole table was checked again.')).toBe(true);
+    const back = gateStateOf(JSON.parse(JSON.stringify({ ...emptyGates(), table: first, overlaid: 3 })));
+    expect(back.table!.marks).toEqual(first.marks);
+    expect(back.table!.camera).toEqual(first.camera);
+    expect(back.overlaid).toBe(3);
+    const { marks: _m, camera: _c, ...plain } = first;
+    expect(tableText(first)).toBe(tableText(plain as MeasureTable));
   });
 });

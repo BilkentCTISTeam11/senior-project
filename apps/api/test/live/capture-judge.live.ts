@@ -40,7 +40,7 @@ import { appendLedger, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefu
  * through). Both are checked before a call is sent, with the call's worst case added.
  *
  * Knobs: CAPTURE_JUDGE_RUN (run id, default judge-1), CAPTURE_JUDGE_CASES (comma list), CAPTURE_JUDGE_SIZES (default
- * 256,512), CAPTURE_JUDGE_CALLS (1 to 5, default 3), CAPTURE_JUDGE_MODEL (default claude-opus-5-5).
+ * 256,512), CAPTURE_JUDGE_CALLS (1 to 5, default 3), CAPTURE_JUDGE_MODEL (default claude-opus-5-6).
  *
  * Resuming: each answer is stored as `<dir>/_runs/<run>/<case>/<size>/answer-<n>.json` as it arrives, with a hash of
  * everything it was made from, and read back on the next run: nothing is paid for twice. A stored answer made from
@@ -66,7 +66,7 @@ const list = (value: string | undefined) => (value ?? '').split(',').map((item) 
 const SIZES = list(env.CAPTURE_JUDGE_SIZES ?? '256,512').map(Number);
 const callsRaw = Number(env.CAPTURE_JUDGE_CALLS ?? '3');
 const CALLS = Number.isInteger(callsRaw) && callsRaw >= 1 && callsRaw <= 5 ? callsRaw : 3;
-const MODEL = env.CAPTURE_JUDGE_MODEL ?? 'claude-opus-5-5';
+const MODEL = env.CAPTURE_JUDGE_MODEL ?? 'claude-opus-5-6';
 const EFFORT = 'medium' as const;
 /** The production cap of `capture-judge`, read from the client's own table. */
 const MAX_TOKENS = AI_TOKEN_CAPS['capture-judge'];

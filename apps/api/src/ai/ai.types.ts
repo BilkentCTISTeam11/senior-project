@@ -293,7 +293,7 @@ export type AiConverseFeature = (typeof AI_CONVERSE_FEATURES)[number];
  * decision 2026-12-13: Sonnet for a simple product, Opus for a curved one). Without a name the call runs on the
  * feature's setting (`AI_CAPTURE_BUILD_MODEL`). Haiku is not here: it is the classifier's, through `generate`.
  */
-export const AI_CONVERSE_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5'] as const;
+export const AI_CONVERSE_MODELS = ['claude-opus-5-6', 'claude-sonnet-5-6'] as const;
 export type AiConverseModel = (typeof AI_CONVERSE_MODELS)[number];
 
 /** The limits of one `converse` request (spec §5.2). `generate` keeps its own, smaller ones. */
@@ -324,9 +324,15 @@ export const AI_CONVERSE_LIMITS = {
   maxTools: 5,
   /**
    * The tool definitions as JSON, in bytes. OC-27 §4.2a correction 5: 12 288 since `sc-4a`, whose first-round tools (finish
-   * with its colour regions) are 8 224 bytes; `sc-3`'s are 7 503. Was 8 192.
+   * with its colour regions) are 8 224 bytes; `sc-3`'s are 7 503. Was 8 192. OC-27 D (§5.0h): 13 312 since `sc-4e`, whose largest
+   * first-round tools (measure with joints and marks, lean) are 13 017 bytes since §5.0i's trim (13 124 before); `sc-4d`'s largest are 12 287. Was 12 288.
    */
-  maxToolsJsonBytes: 12_288,
+  maxToolsJsonBytes: 13_312,
+  /**
+   * One tool's description, in characters (as zod counts a string's length). OC-27 §5.0i: named here so the photo-model tests
+   * hold every version's tools to the same number the envelope enforces (sc-4e's measure was 4 095 and could not start a round).
+   */
+  maxToolDescriptionChars: 4000,
   /** The request as JSON with every image's `data` emptied, in bytes: scripts travel inside `tool_use` inputs. */
   maxRequestJsonBytes: 2 * 1_048_576,
 } as const;
@@ -409,6 +415,12 @@ export interface AiConverseRequest {
    * tools and system caches hold and the messages cache is written again). Left out, no `tool_choice` is sent.
    */
   toolChoice?: 'none';
+  /**
+   * OC-31: the provider drops the thinking blocks whose earlier turns have changed instead of refusing the request
+   * (`thinking.block_binding.prefix_mismatch_behavior: "drop_block"`, beta). Only for a conversation known to hold such a change,
+   * and then on every later request of it; left out, a change is refused (`AiPrefixMismatchError`) and so stays visible.
+   */
+  dropBoundThinking?: true;
 }
 
 export interface AiConverseResult {

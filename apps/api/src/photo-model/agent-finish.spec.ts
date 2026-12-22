@@ -10,7 +10,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { pngOf, woodImage } from './__fixtures__/swatch-fixtures';
 import { boxUv, dominantAxis, dominantFace, faceTarget, faceUv, finishAgentGlb, grainRuleOf, raisedRepeat, SWATCH_MIN_REPEAT_MM, turnTo, type AgentFinishInput } from './agent-finish';
 import { FABRIC_SPECULAR_FACTOR, takesFabricSpecular } from './material-class';
-import { runAgentFinish } from './photo-model-builder';
+import { runAgentFinish, runMaterialPick } from './photo-model-builder';
 
 const io = () => new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -352,7 +352,7 @@ describe('OC-17 A4: runAgentFinish (the thread)', () => {
     const out = join(__dirname, '..', '..', 'node_modules', '.cache', `oc17-finish-thread-${process.pid}`);
     mkdirSync(out, { recursive: true });
     try {
-      for (const name of ['finish-thread', 'agent-finish', 'swatch-tile', 'swatch-grain', 'material-class']) {
+      for (const name of ['finish-thread', 'agent-finish', 'swatch-tile', 'swatch-grain', 'material-class', 'library-apply', 'library-material', 'material-tint', 'part-frame', 'material-pick', 'photo-mask', 'material-families', 'grain-direction']) {
         const { code } = transformFileSync(join(__dirname, `${name}.ts`), {
           jsc: { parser: { syntax: 'typescript' }, target: 'es2022' }, module: { type: 'commonjs' }, swcrc: false,
         });
@@ -366,6 +366,9 @@ describe('OC-17 A4: runAgentFinish (the thread)', () => {
       // OC-27: the f2 path (B1, B2 and its own module) in the compiled thread as well.
       const f2 = await runAgentFinish({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2' }, { entry: join(out, 'finish-thread.js'), timeoutMs: 20_000 });
       expect(f2.report).toMatchObject({ version: 'f2', error: null, swatches: [{ code: 'APPLIED', grain: { rule: 'WOOD_LONG_AXIS' } }] });
+      // OC-30 step 2: the same compiled entry answers a pick.
+      const picked = await runMaterialPick({ glb, rows: [], regions: [] }, { entry: join(out, 'finish-thread.js'), timeoutMs: 20_000 });
+      expect(picked.picks).toMatchObject([{ material: 'walnut', family: 'walnut', slug: null }]);
     } finally {
       rmSync(out, { recursive: true, force: true });
     }

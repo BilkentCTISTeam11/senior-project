@@ -7,7 +7,8 @@ import {
 } from '@keyif/photo-model';
 import type { AgentFinishInput, AgentFinishOutput } from './agent-finish';
 import type { CheckThreadReply } from './check-thread';
-import type { FinishThreadReply } from './finish-thread';
+import type { FinishThreadReply, PickThreadReply, PickThreadRequest } from './finish-thread';
+import type { MaterialPickInput, MaterialPickOutput } from './material-pick';
 
 /** D1: a build, and the checks of one version, each get this long in their thread. */
 export const PHOTO_MODEL_BUILD_TIMEOUT_MS = 30_000;
@@ -26,6 +27,8 @@ export interface PhotoModelBuilder {
   check(input: VersionCheckInput, signal?: AbortSignal): Promise<CheckTable>;
   /** OC-17 A4: a DETAILED build's GLB finished for its version (`finishAgentGlb`). */
   finish(input: AgentFinishInput, signal?: AbortSignal): Promise<AgentFinishOutput>;
+  /** OC-30 step 2: the library material of each of a build's materials (`pickMaterials`), in the finish's thread. */
+  pick(input: MaterialPickInput, signal?: AbortSignal): Promise<MaterialPickOutput>;
 }
 export const PHOTO_MODEL_BUILDER = Symbol('PHOTO_MODEL_BUILDER');
 
@@ -87,14 +90,28 @@ export function runPhotoModelChecks(
  * and handed over, the thread is ended with its answer, at its time limit or on abort, and the promise settles only after
  * the thread is gone. Errors are `PhotoModelBuildError` (`TIMEOUT`, `MEMORY`, `ABORTED`, `FAILED`, `INPUT`).
  */
-export function runAgentFinish(
-  input: AgentFinishInput,
-  limits: { timeoutMs?: number; maxHeapMb?: number; signal?: AbortSignal; entry?: string } = {},
-): Promise<AgentFinishOutput> {
+export function runAgentFinish(input: AgentFinishInput, limits: FinishThreadLimits = {}): Promise<AgentFinishOutput> {
+  return runFinishThread<FinishThreadReply & { ok: true }, AgentFinishOutput>(() => {
+    // Copies (each its own buffer), handed over rather than cloned.
+    const glb = new Uint8Array(input.glb);
+    const swatches = input.swatches.map((swatch) => ({ ...swatch, photo: swatch.photo ? new Uint8Array(swatch.photo) : null }));
+    const buffers: ArrayBuffer[] = [glb.buffer, ...swatches.flatMap((swatch) => (swatch.photo ? [swatch.photo.buffer] : []))];
+    return { message: { ...input, glb, swatches } satisfies AgentFinishInput, buffers };
+  }, (reply) => ({ glb: new Uint8Array(reply.output.glb), report: reply.output.report }), limits);
+}
+
+/** OC-30 step 2: `pickMaterials` in the same kind of thread, under the same limits and errors. */
+export function runMaterialPick(input: MaterialPickInput, limits: FinishThreadLimits = {}): Promise<MaterialPickOutput> {
+  return runFinishThread<PickThreadReply & { ok: true }, MaterialPickOutput>(() => ({ message: { pick: { ...input, glb: new Uint8Array(input.glb) } } satisfies PickThreadRequest, buffers: [] }), (reply) => reply.picks, limits);
+}
+
+export interface FinishThreadLimits { timeoutMs?: number; maxHeapMb?: number; signal?: AbortSignal; entry?: string }
+
+function runFinishThread<Reply extends { ok: true }, Output>(request: () => { message: unknown; buffers: ArrayBuffer[] }, read: (reply: Reply) => Output, limits: FinishThreadLimits): Promise<Output> {
   const timeoutMs = limits.timeoutMs ?? PHOTO_MODEL_FINISH_TIMEOUT_MS;
   if (limits.signal?.aborted) return Promise.reject(new PhotoModelBuildError('ABORTED', 'The finish was aborted'));
   const entry = limits.entry ?? join(__dirname, `finish-thread${extname(__filename)}`);
-  return new Promise<AgentFinishOutput>((resolve, reject) => {
+  return new Promise<Output>((resolve, reject) => {
     let worker: Worker;
     try {
       worker = new Worker(entry, {
@@ -108,7 +125,7 @@ export function runAgentFinish(
       return;
     }
     let settled = false;
-    const finish = (error: PhotoModelBuildError | null, output?: AgentFinishOutput) => {
+    const finish = (error: PhotoModelBuildError | null, output?: Output) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -119,17 +136,14 @@ export function runAgentFinish(
     const onAbort = () => finish(new PhotoModelBuildError('ABORTED', 'The finish was aborted'));
     const timer = setTimeout(() => finish(new PhotoModelBuildError('TIMEOUT', `The finish did not end within ${timeoutMs} ms`)), timeoutMs);
     limits.signal?.addEventListener('abort', onAbort, { once: true });
-    worker.once('message', (reply: FinishThreadReply) => (reply.ok
-      ? finish(null, { glb: new Uint8Array(reply.output.glb), report: reply.output.report })
+    worker.once('message', (reply: Reply | { ok: false; message: string }) => (reply.ok
+      ? finish(null, read(reply))
       : finish(new PhotoModelBuildError('FAILED', reply.message))));
     worker.once('error', (error: Error & { code?: string }) => finish(new PhotoModelBuildError(error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'MEMORY' : 'FAILED', error.message)));
     worker.once('exit', (code) => finish(new PhotoModelBuildError('FAILED', `The finish thread ended without an answer (exit ${code})`)));
     try {
-      // Copies (each its own buffer), handed over rather than cloned.
-      const glb = new Uint8Array(input.glb);
-      const swatches = input.swatches.map((swatch) => ({ ...swatch, photo: swatch.photo ? new Uint8Array(swatch.photo) : null }));
-      const buffers: ArrayBuffer[] = [glb.buffer, ...swatches.flatMap((swatch) => (swatch.photo ? [swatch.photo.buffer] : []))];
-      worker.postMessage({ ...input, glb, swatches } satisfies AgentFinishInput, buffers);
+      const { message, buffers } = request();
+      worker.postMessage(message, buffers);
     } catch (error) {
       finish(new PhotoModelBuildError('INPUT', `The finish's input could not be handed to its thread: ${error instanceof Error ? error.message : String(error)}`));
     }
@@ -154,5 +168,9 @@ export class ThreadedPhotoModelBuilder implements PhotoModelBuilder {
 
   finish(input: AgentFinishInput, signal?: AbortSignal): Promise<AgentFinishOutput> {
     return runAgentFinish(input, signal ? { signal } : {});
+  }
+
+  pick(input: MaterialPickInput, signal?: AbortSignal): Promise<MaterialPickOutput> {
+    return runMaterialPick(input, signal ? { signal } : {});
   }
 }

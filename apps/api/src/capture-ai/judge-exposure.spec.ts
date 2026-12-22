@@ -33,7 +33,7 @@ function service(store: FakeJudgeStore, captureJudgeBandLimits: { reshootBelow: 
 async function storeWithDone(assetId: string) {
   const store = new FakeJudgeStore();
   await store.enrol({ assetId, rootAssetId: assetId, evidenceId: 'e', trigger: 'AUTO', promptVersion: 'judge-v1', vendorId: VENDOR, productId: 'p' });
-  Object.assign(store.rows[0]!, { status: 'DONE', answer: ANSWER, model: 'claude-opus-5-5', finishedAt: Date.now() });
+  Object.assign(store.rows[0]!, { status: 'DONE', answer: ANSWER, model: 'claude-opus-5-6', finishedAt: Date.now() });
   return store;
 }
 

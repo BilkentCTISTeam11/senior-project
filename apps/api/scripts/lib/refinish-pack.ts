@@ -33,7 +33,7 @@ import { finishAgentGlb, type AgentFinishInput, type AgentFinishReport } from '.
 import { finishColourRegionsOf } from '../../src/photo-model/agent-checks';
 import { swatchMinimums } from '../../src/photo-model/agent-gates';
 import { PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, promptVersionAtLeast } from '../../src/photo-model/runner-rules';
-import type { FinishVersion } from '../../src/photo-model/swatch-tile';
+import { finishFromF2, type FinishVersion } from '../../src/photo-model/swatch-tile';
 
 /** The env var the harness and its pack-backed tests read the pack's path from. */
 export const REFINISH_PACK_ENV = 'OC27_REFINISH_PACK';
@@ -123,6 +123,9 @@ export const packPhotoPath = (pack: RefinishPack, index: number): string => join
 /** OC-27 §4.2a: what the harness adds to a pack for B1: colour regions in place of the version's, and the close-up photos. */
 export interface RefinishOptions {
   colourRegions?: PackColourRegion[];
+  /** OC-30 step 1 (`f4` only): the library slots (resolved by a `LibraryResolver`) and the release they come from. */
+  library?: AgentFinishInput['library'];
+  libraryVersion?: string;
   /** Photo indices of the CLOSEUP slot (the pack does not record slots); a region on one is refused, as FINISH refuses it. */
   closeUps?: number[];
 }
@@ -136,7 +139,9 @@ export async function refinishInput(pack: RefinishPack, finish: FinishVersion = 
   const glb = new Uint8Array(readFileSync(join(pack.dir, pack.buildGlb)));
   const photos = new Map<number, Uint8Array | null>();
   const sizes = new Map<number, { width: number; height: number } | undefined>();
-  const regions = finish === 'f2' && pack.swatches.length > 0 ? options.colourRegions ?? pack.colourRegions : [];
+  // OC-30 step 1: under f4 the regions reach FINISH whether or not a swatch names their material (a library slot reads them).
+  const regions = finish === 'f4' ? options.colourRegions ?? pack.colourRegions
+    : finishFromF2(finish) && pack.swatches.length > 0 ? options.colourRegions ?? pack.colourRegions : [];
   for (const index of new Set([...pack.swatches.map((s) => s.photo), ...regions.map((r) => r.photo)])) {
     const path = packPhotoPath(pack, index);
     if (!existsSync(path)) { photos.set(index, null); sizes.set(index, undefined); continue; }
@@ -160,9 +165,11 @@ export async function refinishInput(pack: RefinishPack, finish: FinishVersion = 
   }
   const closeUps = options.closeUps ?? [];
   return {
-    glb, maxBytes: PHOTO_MODEL_GLB_MAX_BYTES, ...(finish === 'f2' ? { finish } : {}),
+    glb, maxBytes: PHOTO_MODEL_GLB_MAX_BYTES, ...(finishFromF2(finish) ? { finish } : {}),
+    ...(finish === 'f4' && options.library && options.library.length > 0 ? { library: options.library } : {}),
+    ...(finish === 'f4' && options.libraryVersion ? { libraryVersion: options.libraryVersion } : {}),
     ...(pins.length > 0 ? { pins } : {}), ...(metals.length > 0 ? { metals } : {}),
-    ...(finish === 'f2' && revised.length > 0 ? { revised } : {}),
+    ...(finishFromF2(finish) && revised.length > 0 ? { revised } : {}),
     ...(regions.length > 0 ? {
       colourRegions: regions.map((region) => ({
         material: region.material, photo: photos.get(region.photo) ?? null, index: region.photo, region: { x0: region.x0, y0: region.y0, x1: region.x1, y1: region.y1 },

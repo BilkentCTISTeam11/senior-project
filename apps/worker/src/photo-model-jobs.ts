@@ -41,7 +41,7 @@ import {
 } from '@keyif/jobs/photo-model';
 import { BlenderInfrastructureError, ConversionError, plumbingFailure } from './convert.js';
 import { inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb.js';
-import { photoModelRenderFailure } from './photo-model-render.js';
+import { photoModelLightOf, photoModelRenderFailure, type PhotoModelLightCandidate } from './photo-model-render.js';
 import type { RawScanMeasure } from './photo-model-scan.js';
 
 // ------------------------------------------------------------------------------------------------------------------ SQL
@@ -110,7 +110,7 @@ export const SCAN_TARGET_SQL = `
 
 /** What a render job reads: the version, its run, and the product's declared size. The input key follows from run id and n. */
 export const RENDER_TARGET_SQL = `
-  SELECT v.id AS version_id, v.run_id, v.n, v.status AS version_status, v.engine, (v.round_id = r.round_id) AS current_round,
+  SELECT v.id AS version_id, v.run_id, v.n, v.status AS version_status, v.engine, v.build_report->'finish'->>'version' AS finish_version, (v.round_id = r.round_id) AS current_round,
     r.status, r.step, r.worker_tries, (r.worker_result_at IS NOT NULL) AS done, ${DEADLINE_MS}, p.kind, p.width, p.depth, p.height
   FROM photo_model_versions v
   JOIN photo_model_runs r ON r.id = v.run_id
@@ -142,8 +142,8 @@ export interface PhotoModelJobDeps {
   putObject(key: string, body: Buffer, signal: AbortSignal): Promise<void>;
   /** `measureRawScan` (part 3a). `signal` reaches the converter, so a conversion leaves Blender's line when the job stops. */
   measure(raw: Buffer, format: ScanFormat, declared: Declared, options: { sliceHeights?: readonly number[]; signal?: AbortSignal }): Promise<RawScanMeasure>;
-  /** `renderPhotoModelViews` (part 3b). OC-22: `engine` is the version's (a DETAILED version has its own look). */
-  render(glb: Buffer, size: Declared, signal: AbortSignal, engine: 'FAST' | 'DETAILED'): Promise<Record<PhotoModelView, Buffer>>;
+  /** `renderPhotoModelViews` (part 3b). OC-22: `engine` is the version's (a DETAILED version has its own look). OC-30: `light`, the look of finish `f4` once chosen. */
+  render(glb: Buffer, size: Declared, signal: AbortSignal, engine: 'FAST' | 'DETAILED', light?: PhotoModelLightCandidate): Promise<Record<PhotoModelView, Buffer>>;
   /** The asset budget `process-asset` applies when the version is accepted. */
   budget: AssetBudget;
 }
@@ -429,7 +429,7 @@ async function renderJob(job: PhotoModelRenderJob, log: PhotoModelLog, deps: Pho
 
     let views: Record<PhotoModelView, Buffer>;
     try {
-      views = await abortable(deps.render(glb, declared, signal, row.engine === 'DETAILED' ? 'DETAILED' : 'FAST'), signal);
+      views = await abortable(deps.render(glb, declared, signal, row.engine === 'DETAILED' ? 'DETAILED' : 'FAST', photoModelLightOf(row.engine, row.finish_version)), signal);
     } catch (error) {
       if (signal.aborted) throw error;
       // Part 3c's decision: Blender's time limit is not a verdict and does not pause enrolment. It uses this try up:

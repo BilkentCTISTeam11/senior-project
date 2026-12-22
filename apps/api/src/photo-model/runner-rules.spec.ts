@@ -11,7 +11,7 @@ import { parseQuestions } from './correction';
 import {
   aiKeyShapeOf, aiKeyStartLine, ANTHROPIC_DEFAULT_BASE_URL, CHECK_ROW_QUESTIONS, detailedPromptOrder, PHOTO_MODEL_DETAILED_PROMPT_VERSIONS, PHOTO_MODEL_PROMPT_VERSION_DETAILED,
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B,
-  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, promptVersionAtLeast,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, promptVersionAtLeast, selectsMaterials,
 } from './runner-rules';
 
 describe('OC-27 0.5 (2): the AI key\'s shape at start', () => {
@@ -57,8 +57,8 @@ describe('OC-27 0.2: ordered DETAILED prompt versions', () => {
     expect(promptVersionAtLeast('sc-4a', 'sc-4')).toBe(false);
     expect(promptVersionAtLeast('sc-4', 'sc-4a')).toBe(true);
     expect(promptVersionAtLeast('sc-4b', 'sc-4a')).toBe(true);
-    expect(PHOTO_MODEL_DETAILED_PROMPT_VERSIONS).toEqual(['sc-3', 'sc-4a', 'sc-4b', 'sc-4c']);
-    expect(PHOTO_MODEL_PROMPT_VERSION_DETAILED).toBe('sc-3');
+    expect(PHOTO_MODEL_DETAILED_PROMPT_VERSIONS).toEqual(['sc-4c', 'sc-4d', 'sc-4e', 'sc-4f', 'sc-4h', 'sc-5a', 'sc-5b', 'sc-5e', 'sc-5f']);
+    expect(PHOTO_MODEL_PROMPT_VERSION_DETAILED).toBe('sc-4f');
     // OC-27 step 2: sc-4b keeps every gate of sc-4a and before; sc-4a and sc-3 do not get sc-4b's.
     expect(PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B).toBe('sc-4b');
     expect(promptVersionAtLeast('sc-4b', PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A)).toBe(true);
@@ -72,6 +72,30 @@ describe('OC-27 0.2: ordered DETAILED prompt versions', () => {
     expect(promptVersionAtLeast('sc-4b', PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C)).toBe(false);
     expect(promptVersionAtLeast('sc-3', PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C)).toBe(false);
     expect(promptVersionAtLeast('sc-4', PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C)).toBe(true);
+    // OC-27 §5.0g: sc-4d keeps every gate of sc-4c and before; sc-4c and earlier do not get its joints.
+    expect(PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D).toBe('sc-4d');
+    expect(detailedPromptOrder('sc-4d')).toBeCloseTo(3.04, 9);
+    expect(promptVersionAtLeast('sc-4d', PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C)).toBe(true);
+    expect(promptVersionAtLeast('sc-4c', PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D)).toBe(false);
+    expect(promptVersionAtLeast('sc-4', PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D)).toBe(true);
+    // OC-27 §5.0h: sc-4e (D, front overlay) keeps sc-4d's gates; sc-4d and earlier never get marks or overlays.
+    expect(PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E).toBe('sc-4e');
+    expect(promptVersionAtLeast('sc-4e', PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D)).toBe(true);
+    // OC-30 step 2: sc-4h keeps sc-4f's rules; material selection is by name, never by order, and only with f4.
+    expect(promptVersionAtLeast('sc-4h', 'sc-4f')).toBe(true);
+    expect(['sc-4f', 'sc-4g', 'sc-4h', 'sc-5a', 'sc-5b', 'sc-5c', 'sc-5e', 'sc-5f', 'sc-5'].filter((version) => selectsMaterials(version, 'f4'))).toEqual(['sc-4h', 'sc-5e', 'sc-5f']);
+    expect(selectsMaterials('sc-4h', 'f3')).toBe(false);
+    // OC-27 §5.0i: sc-4f keeps sc-4e's gates; sc-4e never gets sc-4f's.
+    expect(promptVersionAtLeast('sc-4f', 'sc-4e')).toBe(true);
+    expect(promptVersionAtLeast('sc-4e', 'sc-4f')).toBe(false);
+    // OC-30 step 4: sc-5a keeps sc-4f's gates (and every sc-4<letter>'s); sc-4f never gets sc-5a's.
+    expect(promptVersionAtLeast('sc-5a', 'sc-4f')).toBe(true);
+    expect(promptVersionAtLeast('sc-5a', 'sc-4h')).toBe(true);
+    expect(promptVersionAtLeast('sc-4f', 'sc-5a')).toBe(false);
+    // OC-30 step 5: sc-5b keeps sc-5a's gates; sc-5a never gets sc-5b's.
+    expect(promptVersionAtLeast('sc-5b', 'sc-5a')).toBe(true);
+    expect(promptVersionAtLeast('sc-5a', 'sc-5b')).toBe(false);
+    expect(promptVersionAtLeast('sc-4d', PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E)).toBe(false);
   });
 
   it('sc-1, sc-2 and sc-3 get exactly the gates they had; a later sc-4 gets every one; a FAST version none', () => {

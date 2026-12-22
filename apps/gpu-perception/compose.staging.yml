@@ -1,0 +1,58 @@
+# Renoda STAGING only (ai-server): the product-mask service on renoda-staging-net. No published port, no production network, own project
+# name. Production compose files are not changed by OC-30 step 6: a production deployment is the owner's decision.
+#
+#   export PERCEPTION_IMAGE_TAG=<git sha> PERCEPTION_MODEL_DIR=<directory for the 0.9 GB checkpoint>
+#   docker build -t renoda-staging/gpu-perception:$PERCEPTION_IMAGE_TAG apps/gpu-perception
+#   PERCEPTION_FETCH_USER=$(id -u):$(id -g) docker compose -p renoda-staging-perception -f apps/gpu-perception/compose.staging.yml --profile fetch run --rm fetch-weights
+#   PERCEPTION_SERVICE_KEY=... docker compose -p renoda-staging-perception -f apps/gpu-perception/compose.staging.yml up -d perception
+#   # the API then uses PERCEPTION_URL=http://gpu-perception:8000 and PERCEPTION_KEY=<the same key>
+# Rollback: `docker compose -p renoda-staging-perception -f apps/gpu-perception/compose.staging.yml down` (rounds then run without masks).
+name: renoda-staging-perception
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:size=256m"]
+
+services:
+  perception:
+    <<: *hardening
+    image: renoda-staging/gpu-perception:${PERCEPTION_IMAGE_TAG:?}
+    pull_policy: never
+    container_name: renoda-staging-perception
+    restart: unless-stopped
+    # Shared with Blender: a job starts on the GPU only when PERCEPTION_NEED_MB + PERCEPTION_RESERVE_MB are free, else on the CPU.
+    devices: ["nvidia.com/gpu=all"]
+    mem_limit: 6g
+    memswap_limit: 6g
+    cpus: 4
+    environment:
+      PERCEPTION_SERVICE_KEY: ${PERCEPTION_SERVICE_KEY:-}   # the service refuses to start without a key of >= 24 characters
+      PERCEPTION_NEED_MB: ${PERCEPTION_NEED_MB:-2560}
+      PERCEPTION_RESERVE_MB: ${PERCEPTION_RESERVE_MB:-2048}
+      PERCEPTION_CPU_FALLBACK: ${PERCEPTION_CPU_FALLBACK:-1}
+      PERCEPTION_CPU_THREADS: ${PERCEPTION_CPU_THREADS:-4}
+      HOME: /tmp
+    volumes:
+      - ${PERCEPTION_MODEL_DIR:?}:/models:ro
+    networks:
+      default:
+        aliases: [gpu-perception]
+
+  fetch-weights:
+    <<: *hardening
+    profiles: [fetch]
+    image: renoda-staging/gpu-perception:${PERCEPTION_IMAGE_TAG:?}
+    pull_policy: never
+    command: ["python", "-m", "perception_service.fetch_weights"]
+    user: ${PERCEPTION_FETCH_USER:-10004}
+    environment:
+      HOME: /tmp
+    volumes:
+      - ${PERCEPTION_MODEL_DIR:?}:/models
+
+networks:
+  default:
+    name: renoda-staging-net
+    external: true
