@@ -34,6 +34,7 @@ describe('findPattern (OC-35 P1, P2)', () => {
     const good = await photo(cloth);
     expect(await find(good, 'woven', { mm: null })).toEqual({ off: 'NO_SCALE' });
     expect(await find(good, 'woven', { mm: 2.5 })).toEqual({ off: 'COARSE' });
+    expect(await find(good, 'woven', { mm: 0.1 })).toEqual({ off: 'CLOSE' });
     expect(await find(await photo(() => 0.5))).toEqual({ off: 'WEAK' });
     expect(await find(await photo((x, y) => 0.1 * (1 + noise(x, y))))).toEqual({ off: 'DARK' });
     expect(await find(await photo(() => 1, () => [1, 1, 1]))).toEqual({ off: 'NO_WINDOW' });
@@ -57,6 +58,9 @@ describe('patternTile (OC-35 P3 to P5)', () => {
     expect(Buffer.from(one.tile.data.buffer).equals(Buffer.from(two.tile.data.buffer))).toBe(true);
     // Over the edge as between any two rows.
     expect(rows(one.tile, 0, PATTERN_EDGE - 1)).toBeLessThan(2 * rows(one.tile, 500, 501));
+    const column = (a: number, b: number): number => { let s = 0; for (let y = 0; y < PATTERN_EDGE; y++) s += (one.tile.data[y * PATTERN_EDGE + a]! - one.tile.data[y * PATTERN_EDGE + b]!) ** 2; return s / PATTERN_EDGE; };
+    const inner = [100, 301, 502, 703, 904].map((x) => column(x, x + 1)).sort((a, b) => a - b)[2]!;
+    expect(column(0, PATTERN_EDGE - 1)).toBeLessThan(2 * inner);
     // No wide light and dark: the means of 128 px squares are all near 0.
     for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) {
       let s = 0;

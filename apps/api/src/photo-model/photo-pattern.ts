@@ -16,7 +16,7 @@ export interface PatternBox { x0: number; y0: number; x1: number; y1: number }
 /** Where a material's pattern is: the photo, a box on it, millimetres a pixel there, and the pattern's strength (sd of ln Y). */
 export interface PhotoPattern extends PatternBox { v: 1; photo: number; mm: number; strength: number }
 /** Why a material keeps its row's pattern. */
-export const PATTERN_OFF = ['NO_BOX', 'NO_SCALE', 'COARSE', 'NO_WINDOW', 'WEAK', 'DARK', 'BLURRED', 'COLOURED', 'STROKED', 'FAILED'] as const;
+export const PATTERN_OFF = ['NO_BOX', 'NO_SCALE', 'COARSE', 'CLOSE', 'LIMIT', 'NO_WINDOW', 'WEAK', 'DARK', 'BLURRED', 'COLOURED', 'STROKED', 'FAILED'] as const;
 export type PatternOff = (typeof PATTERN_OFF)[number];
 export type PatternKind = 'pile' | 'woven' | 'leather';
 /** What a pick stores: a place on a photo, or a leather's drawn grain (`evenGrain`). */
@@ -35,7 +35,7 @@ export function pickPatternOf(value: unknown): PickPattern | null {
   const { photo, x0, y0, x1, y1, mm, strength } = p;
   if (!whole(photo, 0, 63) || !whole(x0, 0, 8192) || !whole(y0, 0, 8192) || !whole(x1, 0, 8192) || !whole(y1, 0, 8192)) return null;
   if (![x1 - x0, y1 - y0].every((side) => side >= PATTERN_WINDOW[0] && side <= PATTERN_WINDOW[1])) return null;
-  if (typeof mm !== 'number' || !(mm > 0) || mm > PATTERN_MAX_MM || typeof strength !== 'number' || !Number.isFinite(strength)) return null;
+  if (typeof mm !== 'number' || !(mm >= PATTERN_MIN_MM) || mm > PATTERN_MAX_MM || typeof strength !== 'number' || !Number.isFinite(strength)) return null;
   return { v: 1, kind: p.kind, photo, x0, y0, x1, y1, mm, strength };
 }
 
@@ -46,6 +46,8 @@ const PATTERN_NORMAL_QUALITY = 88;
 export const PATTERN_LOW_MM: Readonly<Record<PatternKind, number>> = { pile: 6.5, woven: 9, leather: 9 };
 /** A pixel wider than this shows no thread. */
 export const PATTERN_MAX_MM = 1.6;
+/** … and with a finer one the square would be no wider than a library's, its repeat as plain, and the reading slow. */
+export const PATTERN_MIN_MM = 0.3;
 /** Under this strength there is nothing to see. */
 export const PATTERN_MIN = 0.035;
 /** The finest detail of a photo over the next coarser one: sharp ones read 1.4 to 2, ones blurred by 1.5 px under 0.8. A cloth of wide
@@ -154,6 +156,7 @@ export async function findPattern(place: PatternPlace): Promise<{ at: PhotoPatte
   const { mm, on, box } = place;
   if (mm === null || !(mm > 0)) return { off: 'NO_SCALE' };
   if (mm > PATTERN_MAX_MM) return { off: 'COARSE' };
+  if (mm < PATTERN_MIN_MM) return { off: 'CLOSE' };
   const cut = await cutOf(place.photo, box);
   if (!cut) return { off: 'NO_WINDOW' };
   const { rgb, width: w, height: h } = cut, light = lightOfRgb(rgb, w, h);
@@ -264,10 +267,10 @@ const transpose = ({ data, width: w, height: h }: Plane): Plane => {
 };
 
 /** Clear streaks set on the nearer axis: the lean as a plane over the patch, traced from its middle row; twice, the second on what the first left. */
-export function straightened(given: Plane, mm: number): Plane {
+export function straightened(given: Plane, mm: number, turned = false): Plane {
   const first = streaks(given, mm);
   if (first.coherence < STREAK_COHERENCE) return given;
-  if (!first.upright) return transpose(straightened(transpose(given), mm));
+  if (!first.upright && !turned) return transpose(straightened(transpose(given), mm, true));
   const { width: w, height: h } = given, middle = h >> 1;
   let from: Float32Array | null = null, now = given;
   for (let pass = 0; pass < 2; pass++) {
@@ -428,8 +431,16 @@ export function patternNormal(tile: Plane, mm: number, kind: PatternKind, streng
   return out;
 }
 
+/** The maps of a pattern, made once for every slot that shares it (a pin's split copies). */
+const made = new WeakMap<FinishPattern, ReturnType<typeof mapsOf>>();
+export function patternMaps(pattern: FinishPattern): ReturnType<typeof mapsOf> {
+  const known = made.get(pattern) ?? mapsOf(pattern);
+  made.set(pattern, known);
+  return known;
+}
+
 /** The maps of a pattern for the finish: the grey image to tint, the relief (JPEG) and the millimetres of the square. */
-export async function patternMaps({ pick, photo }: FinishPattern): Promise<{ ratio: LinearImage; normal: Buffer; repeatMm: number }> {
+async function mapsOf({ pick, photo }: FinishPattern): Promise<{ ratio: LinearImage; normal: Buffer; repeatMm: number }> {
   if (!('even' in pick) && !photo) throw new Error('the pattern\'s photo is missing');
   const { tile, strength } = 'even' in pick ? evenGrain() : await patternTile(photo!, pick, pick.kind), mm = 'even' in pick ? EVEN_GRAIN_MM : pick.mm;
   return { ratio: patternRatio(tile, pick.kind), normal: await jpegOf(patternNormal(tile, mm, pick.kind, strength), tile.width, tile.height, PATTERN_NORMAL_QUALITY), repeatMm: PATTERN_EDGE * mm };

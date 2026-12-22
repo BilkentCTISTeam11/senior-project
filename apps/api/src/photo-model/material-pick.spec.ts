@@ -680,6 +680,10 @@ describe('OC-34: the rows that wait for a review, and the board around a box', (
       expect(seen.patternOff ?? seen.regions[0]!.code).toBe('ACCEPTED');
       expect(seen.pattern).toMatchObject({ v: 1, kind: 'woven', photo: 2, mm: 0.9 });
       expect((await sofa({ mmPerPx: {} })).patternOff).toBe('NO_SCALE');
+      const four = ['a', 'b', 'c', 'd'].map((id) => `woven fabric ${id}`);
+      const { picks } = await pickMaterials({ glb: await glbOf(four.map((name, i) => ({ name, rgb: [160, 140, 120], size: 0.2 + 0.1 * i }))), rows, boards: true, regions: [] });
+      expect(picks.map((pick) => pick.patternOff)).toEqual(['LIMIT', 'NO_BOX', 'NO_BOX', 'NO_BOX']);
+      expect(materialPicksOf(JSON.parse(JSON.stringify(picks)))[0]!.patternOff).toBe('LIMIT');
       expect((await sofa({ uneven: [2] })).patternOff).toBe('NO_SCALE');
       expect((await sofa({ regions: [] })).patternOff).toBe('NO_BOX');
       const old = await sofa({ boards: false });

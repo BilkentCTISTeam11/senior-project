@@ -12,7 +12,7 @@ import { LIBRARY_CLASSES, type LibraryClass, type LibraryMaterialRow } from './l
 import { ANSWER_MAX, looksGlassy, GRAIN_WORDS, METAL_FAMILY, isPearly, namedMaterial, NAMELESS_METALLIC, type FinishWord, type MaterialFamily } from './material-families';
 import { linearToLabExact, SRGB8_TO_LINEAR, logContrast, labToLinear, viewContrast, within, type SaidColour } from './material-tint';
 import { shareOnMask, type PhotoMask } from './photo-mask';
-import { findPattern, pickPatternOf, type PatternKind, type PatternOff, type PickPattern } from './photo-pattern';
+import { findPattern, PATTERN_OFF, pickPatternOf, type PatternKind, type PatternOff, type PickPattern } from './photo-pattern';
 import { readBoard, type Reach } from './region-reach';
 import { grainOf, type GrainReading } from './swatch-grain';
 import {
@@ -196,7 +196,7 @@ export const PICK_BLACK_DECLARED_L = 25;
 export const PICK_BLACK_L = 48;
 export const PICK_BLACK_CHROMA = 6;
 
-/** OC-35: a round takes this many patterns from its photos at most (the finish has 30 s). */
+/** OC-35: a round looks for this many patterns at most, the largest materials' (the finish has 30 s). */
 export const PICK_PATTERNS_MAX = 3;
 /** OC-35: the light tone of a pile, over its dark one (L*), at most: more reads as patches again. */
 export const PICK_PILE_LIGHT_L = 25;
@@ -471,6 +471,7 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
     return mask ? { on: (strip) => (shareOnMask(mask, strip) ?? 0) >= PICK_ON_MASK_MIN } : {};
   };
   const parts = woodPartsOf(doc, new Set(doc.getRoot().listMaterials().map((material) => material.getName()).filter((name) => name !== '')));
+  const patterned = input.boards === true ? patternedMaterials(doc, input, shares) : new Set<string>();
   for (const material of doc.getRoot().listMaterials()) {
     const name = material.getName();
     if (!name || seen.has(name)) continue;
@@ -544,8 +545,8 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
     const calm = input.boards === true && (family?.class === 'leather' || (family?.class === 'fabric' && (row?.contrast ?? 0) >= PICK_LOUD_CLOTH)) && tintContrast !== null ? { calm: true as const } : {};
     const area = round(shares.get(name) ?? 0);
     const kind: PatternKind | null = family?.class === 'leather' ? 'leather' : family?.class !== 'fabric' ? null : family.family === 'velvet' ? 'pile' : 'woven';
-    const pattern = input.boards === true && kind && row?.tintMode === 'GAIN' && area >= PICK_MIN_AREA && picks.filter((pick) => pick.pattern && !('even' in pick.pattern)).length < PICK_PATTERNS_MAX
-      ? await patternOfMaterial(used, kind, input, (photo) => boardOf(photo, name).on, row.slug === LEATHER_PEARL || (contrast !== null && contrast < PICK_EVEN_LEATHER)) : {};
+    const pattern = input.boards !== true || !kind || row?.tintMode !== 'GAIN' || area < PICK_MIN_AREA ? {} : !patterned.has(name) ? { patternOff: 'LIMIT' as const }
+      : await patternOfMaterial(used, kind, input, (photo) => boardOf(photo, name).on, row.slug === LEATHER_PEARL || (contrast !== null && contrast < PICK_EVEN_LEATHER));
     picks.push({
       material: name, family: family?.family ?? null, class: family?.class ?? null, named, finishes, slug: variant.slug, revision: row?.revision ?? null, reason: variant.reason,
       reference: { ...(free ? { origin: 'revised' as const, linear: declared, photoContrast: tintContrast } : referenceOfPick(colours, combined, declared, row, family?.class ?? 'other', tintContrast, family?.family ?? null, finishes.includes('dark'))), ...calm, ...view, ...(pile ? { pile: pile.light } : {}) }, declared: now, ...(answer ? { answer } : {}), ...settled, regions: reads.map((read) => read.report),
@@ -555,6 +556,16 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
   if (input.boards === true && input.said) heedWords(picks, input.said);
   for (const { kept, reference } of picks) if (!kept && reference.pile) reference.pile = evenPile(reference.linear, reference.pile);
   return { picks };
+}
+
+/** OC-35: the cloths and leathers whose pattern is looked for: the largest, as many as the ones a revision keeps leave room for. */
+function patternedMaterials(doc: Document, input: MaterialPickInput, shares: ReadonlyMap<string, number>): Set<string> {
+  const kept = new Set(input.kept?.map((pick) => pick.material)), room = PICK_PATTERNS_MAX - (input.kept ?? []).filter((pick) => pick.pattern && !('even' in pick.pattern)).length;
+  const names = [...new Set(doc.getRoot().listMaterials().filter((material) => {
+    const cls = namedMaterial(material.getName(), input.answers?.[material.getName()], looksGlassy(material.getBaseColorFactor()[3] ?? 1, material.getRoughnessFactor()), true).family?.class;
+    return (cls === 'fabric' || cls === 'leather') && !kept.has(material.getName());
+  }).map((material) => material.getName()))];
+  return new Set(names.sort((a, b) => (shares.get(b) ?? 0) - (shares.get(a) ?? 0) || (a < b ? -1 : 1)).slice(0, Math.max(0, room)));
 }
 
 /** OC-35: the light tone of a pile held to `PICK_PILE_LIGHT_L` over the dark one. */
@@ -719,7 +730,7 @@ export function materialPicksOf(value: unknown): MaterialPick[] {
       reason: typeof raw.reason === 'string' ? raw.reason as PickReason : 'NO_LIBRARY_LOOK',
       reference: { origin, linear: raw.reference.linear, photoContrast: orNull(raw.reference.photoContrast), ...(raw.reference.calm === true ? { calm: true as const } : {}), ...(orNull(raw.reference.view) !== null ? { view: raw.reference.view as number } : {}), ...(triple(raw.reference.pile) ? { pile: raw.reference.pile } : {}), ...(raw.reference.said === true ? { said: true as const } : {}), ...(spread === 'REGION_SPREAD_PAIR' || spread === 'REGION_SPREAD' ? { spread } : {}) },
       declared: { linear: raw.declared.linear, roughness: raw.declared.roughness }, ...(typeof raw.answer === 'string' ? { answer: raw.answer.slice(0, ANSWER_MAX) } : {}),
-      regions: Array.isArray(raw.regions) ? (raw.regions.filter(record).slice(0, 8) as unknown as PickRegionReport[]) : [], features, area: orNull(raw.area) ?? 0, ...(grain ? { grain } : {}), ...(pattern ? { pattern } : {}), ...(raw.kept === true ? { kept: true as const } : {}),
+      regions: Array.isArray(raw.regions) ? (raw.regions.filter(record).slice(0, 8) as unknown as PickRegionReport[]) : [], features, area: orNull(raw.area) ?? 0, ...(grain ? { grain } : {}), ...(pattern ? { pattern } : (PATTERN_OFF as readonly unknown[]).includes(raw.patternOff) ? { patternOff: raw.patternOff as PatternOff } : {}), ...(raw.kept === true ? { kept: true as const } : {}),
     }];
   });
 }

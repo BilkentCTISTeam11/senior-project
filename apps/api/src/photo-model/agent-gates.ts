@@ -113,8 +113,8 @@ export function photoScales(table: Pick<MeasureTable, 'scales'>): Record<number,
 
 /** OC-35: the photos whose scales lie more than 15 % apart: one of them was read on a slanted side. */
 export function unevenScales(table: Pick<MeasureTable, 'scales'>): number[] {
-  const mean = photoScales(table);
-  return [...new Set(table.scales.filter((scale) => Math.abs(scale.mmPerPx / mean[scale.photo]! - 1) > 0.075).map((scale) => scale.photo))].sort((a, b) => a - b);
+  const photos = [...new Set(table.scales.map((scale) => scale.photo))].sort((a, b) => a - b);
+  return photos.filter((photo) => { const all = table.scales.filter((scale) => scale.photo === photo).map((scale) => scale.mmPerPx); return Math.max(...all) > 1.15 * Math.min(...all); });
 }
 
 export interface GateState {
