@@ -64,7 +64,7 @@ describe('a pre-check that answers', () => {
     expect(view).toStrictEqual({
       id: 'row-1', createdAt: NOW.toISOString(), source: 'PHOTOS', route: 'PHOTO', scanWarning: true, blockers: ['THIN_PARTS', 'SEE_THROUGH'],
       size: 'UNKNOWN', advice: [{ code: 'USE_PHOTO_ROUTE', params: {} }, { code: 'CLEAR_SURROUNDINGS', params: {} }],
-      photos: { slots: ['FRONT', null], missingFromThese: [['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE']] },
+      photos: { slots: ['FRONT', null], missingFromThese: [['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE', 'SIDE_LEFT', 'SIDE_RIGHT']] },
     });
     // Complexity and reflectivity are kept for the build job (OC-10) and not sent to the vendor.
     expect(t.rows[0]!.answer).toMatchObject({ complexity: 'COMPLEX', reflective: 'NONE' });

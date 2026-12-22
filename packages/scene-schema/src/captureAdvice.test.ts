@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   CAPTURE_ADVICE_CODES, CAPTURE_ADVICE_PARTS, CAPTURE_COMPUTED_ADVICE_CODES, CAPTURE_FLAW_CODES, CAPTURE_FLAW_SEVERITIES, CAPTURE_JUDGE_ADVICE_CODES,
-  CAPTURE_LEAVE_CHECK_ADVICE_CODES, CAPTURE_CLOSED_SIDE_ADVICE_CODES, CAPTURE_COMPLEXITIES, CAPTURE_PHOTO_REQUIRED, CAPTURE_PHOTO_SLOTS, CAPTURE_PRECHECK_CONDITION_CODES, CAPTURE_REFLECTIVE, CAPTURE_REVIEW_BANDS, CAPTURE_REVIEW_VIEWS,
+  CAPTURE_LEAVE_CHECK_ADVICE_CODES, CAPTURE_CLOSED_SIDE_ADVICE_CODES, CAPTURE_COMPLEXITIES, CAPTURE_PHOTO_REQUIRED, CAPTURE_PHOTO_SLOT_CHOICES, CAPTURE_PHOTO_SLOTS, CAPTURE_PRECHECK_PHOTO_SLOTS, offeredPhotoSlots, CAPTURE_PRECHECK_CONDITION_CODES, CAPTURE_REFLECTIVE, CAPTURE_REVIEW_BANDS, CAPTURE_REVIEW_VIEWS,
   CAPTURE_ROUTES, CAPTURE_SCAN_BLOCKERS, CAPTURE_SIZE_VERDICTS, captureAdviceKeys, capturePhotoSlotsOf, captureRouteOf, captureScanBlockersOf, missingPhotoSlots, captureAdviceListOf, captureAdviceOf, captureAdviceParts, captureAdviceText, captureReviewBandOf,
   missingCaptureAdviceKeys,
 } from './captureAdvice';
@@ -164,21 +164,35 @@ describe('OC-08c pre-check lists', () => {
     for (const list of [CAPTURE_ROUTES, CAPTURE_COMPLEXITIES, CAPTURE_REFLECTIVE, CAPTURE_SCAN_BLOCKERS, CAPTURE_PHOTO_SLOTS]) expect(new Set<string>(list).size).toBe(list.length);
   });
 
-  it('the photo slots are OC-10a\'s, and it requires FRONT, one diagonal and SIDE', () => {
-    expect(CAPTURE_PHOTO_SLOTS).toEqual(['FRONT', 'DIAGONAL_LEFT', 'DIAGONAL_RIGHT', 'SIDE', 'BACK', 'CLOSEUP']);
-    expect(CAPTURE_PHOTO_REQUIRED).toEqual([['FRONT'], ['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE']]);
+  it('the photo slots, and a set requires the front, one front diagonal and one side', () => {
+    expect(CAPTURE_PHOTO_SLOTS).toEqual(['FRONT', 'DIAGONAL_LEFT', 'DIAGONAL_RIGHT', 'SIDE_LEFT', 'SIDE_RIGHT', 'BACK', 'BACK_DIAGONAL_LEFT', 'BACK_DIAGONAL_RIGHT', 'TOP', 'BOTTOM', 'CLOSEUP', 'SIDE']);
+    // OC-40: every value of the older list stays valid (stored sets, older phone builds); `SIDE` alone is no longer offered.
+    for (const slot of CAPTURE_PRECHECK_PHOTO_SLOTS) expect(CAPTURE_PHOTO_SLOTS).toContain(slot);
+    expect(CAPTURE_PHOTO_SLOTS.filter((slot) => !CAPTURE_PHOTO_SLOT_CHOICES.includes(slot))).toEqual(['SIDE']);
+    // The pre-check's prompt names these six: changing them needs a new prompt version.
+    expect(CAPTURE_PRECHECK_PHOTO_SLOTS).toEqual(['FRONT', 'DIAGONAL_LEFT', 'DIAGONAL_RIGHT', 'SIDE', 'BACK', 'CLOSEUP']);
+    expect(CAPTURE_PHOTO_REQUIRED).toEqual([['FRONT'], ['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE', 'SIDE_LEFT', 'SIDE_RIGHT']]);
     for (const slot of CAPTURE_PHOTO_REQUIRED.flat()) expect(CAPTURE_PHOTO_SLOTS).toContain(slot);
   });
 
   it('missingPhotoSlots names the groups not yet covered; either diagonal covers its group', () => {
-    expect(missingPhotoSlots([])).toEqual([['FRONT'], ['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE']]);
-    expect(missingPhotoSlots(['FRONT'])).toEqual([['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE']]);
-    expect(missingPhotoSlots(['FRONT', 'DIAGONAL_RIGHT'])).toEqual([['SIDE']]);
+    expect(missingPhotoSlots([])).toEqual([['FRONT'], ['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE', 'SIDE_LEFT', 'SIDE_RIGHT']]);
+    expect(missingPhotoSlots(['FRONT'])).toEqual([['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE', 'SIDE_LEFT', 'SIDE_RIGHT']]);
+    expect(missingPhotoSlots(['FRONT', 'DIAGONAL_RIGHT'])).toEqual([['SIDE', 'SIDE_LEFT', 'SIDE_RIGHT']]);
     expect(missingPhotoSlots(['SIDE', 'DIAGONAL_LEFT', 'FRONT', 'CLOSEUP'])).toEqual([]);
-    expect(missingPhotoSlots(['BACK', 'CLOSEUP', 'OTHER', null])).toEqual([['FRONT'], ['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE']]);
+    for (const side of ['SIDE_LEFT', 'SIDE_RIGHT']) expect(missingPhotoSlots(['FRONT', 'DIAGONAL_LEFT', side])).toEqual([]);
+    // OC-40: a back diagonal, a top or a bottom photo stands in for no required view.
+    expect(missingPhotoSlots(['FRONT', 'BACK_DIAGONAL_LEFT', 'TOP', 'BOTTOM'])).toEqual([['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE', 'SIDE_LEFT', 'SIDE_RIGHT']]);
+    expect(missingPhotoSlots(['BACK', 'CLOSEUP', 'OTHER', null])).toEqual([['FRONT'], ['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE', 'SIDE_LEFT', 'SIDE_RIGHT']]);
     // The result is a copy: changing it does not change the rule.
     missingPhotoSlots([])[0]!.push('BACK');
     expect(CAPTURE_PHOTO_REQUIRED[0]).toEqual(['FRONT']);
+  });
+
+  it('OC-40: a group is named by the views a client offers; one it cannot offer keeps its own', () => {
+    expect(offeredPhotoSlots(['SIDE', 'SIDE_LEFT', 'SIDE_RIGHT'])).toEqual(['SIDE_LEFT', 'SIDE_RIGHT']);
+    expect(offeredPhotoSlots(['FRONT'])).toEqual(['FRONT']);
+    expect(offeredPhotoSlots(['SIDE'])).toEqual(['SIDE']);
   });
 
   it('reads a route, blockers and slots from the wire, leaving out what it does not know', () => {

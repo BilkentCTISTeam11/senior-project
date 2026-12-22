@@ -330,3 +330,11 @@ describe('OC-27 D (§5.0h, sc-4e): marks in measure and the front camera', () =>
     expect(tableText(first)).toBe(tableText(plain as MeasureTable));
   });
 });
+
+describe('OC-40: the added photo views and the camera fit', () => {
+  it('a side said to be the left or the right one is fitted as a side; the other new views are evidence only', () => {
+    const slots = ['FRONT', 'SIDE_LEFT', 'SIDE_RIGHT', 'SIDE', 'BACK_DIAGONAL_LEFT', 'BACK_DIAGONAL_RIGHT', 'TOP', 'BOTTOM', 'CLOSEUP', null];
+    const views = photoFrameViewsOf({ slots, frames: slots.map(() => ({ width: 960, height: 1280 })) }, slots.map((_slot, index) => index));
+    expect(views.map(({ photo, slot }) => [photo, slot])).toEqual([[0, 'FRONT'], [1, 'SIDE'], [2, 'SIDE'], [3, 'SIDE']]);
+  });
+});

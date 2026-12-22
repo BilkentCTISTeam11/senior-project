@@ -221,7 +221,7 @@ describe('OC-10a product photo set: create', () => {
     const f = setup();
     expect((await rejection(f.create({ photos: photos.slice(0, 2), slots: 'FRONT,SIDE' }))).response.code).toBe('FRAMES_COUNT');
     expect((await rejection(f.create({ photos: Array.from({ length: 13 }, () => photos[0]!), slots: 'FRONT' }))).response.code).toBe('FRAMES_COUNT');
-    for (const slots of [undefined, '', 'FRONT,SIDE', 'FRONT,SIDE,TOP', 'FRONT,DIAGONAL_LEFT,SIDE,BACK', 'front,diagonal_left,side']) {
+    for (const slots of [undefined, '', 'FRONT,SIDE', 'FRONT,SIDE,LEFT', 'FRONT,DIAGONAL_LEFT,SIDE,BACK', 'front,diagonal_left,side']) {
       expect(await rejection(f.create({ slots }))).toMatchObject({ status: 400, response: { code: 'PHOTO_SLOTS_INVALID' } });
     }
     expect(await rejection(f.create({ slots: 'FRONT,BACK,SIDE' }))).toMatchObject({ status: 400, response: { code: 'PHOTO_SLOTS_MISSING', details: { missing: [['DIAGONAL_LEFT', 'DIAGONAL_RIGHT']] } } });
@@ -590,10 +590,10 @@ describe('OC-10a product photo set: read', () => {
     const f = setup();
     expect(await f.service.view(f.base.productId)).toBeNull();
     await f.create();
-    f.db.evidence[0]!.slots = ['FRONT', 'TOP', 'BACK'];
+    f.db.evidence[0]!.slots = ['FRONT', 'LEFT', 'BACK'];
     const view = (await f.service.view(f.base.productId))!;
     expect(view.photos.map(photo => photo.slot)).toEqual(['FRONT', null, 'BACK']);
-    expect(view.missing).toEqual([['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE']]);
+    expect(view.missing).toEqual([['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE', 'SIDE_LEFT', 'SIDE_RIGHT']]);
   });
 });
 

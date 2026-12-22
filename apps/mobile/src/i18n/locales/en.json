@@ -3140,7 +3140,7 @@
       "tooMany": "You can choose at most 12 photos.",
       "needSlot": "Mark the view of every photo you chose.",
       "title": "Choose the photos to upload",
-      "intro": "Choose up to 12 photos and mark each one's view. A front, a diagonal and a side are required.",
+      "intro": "Choose up to 12 photos and mark each one's view. A front, a front diagonal and a side are required.",
       "sendNote": "When you tap “Upload”, the photos you chose are sent to build the 3D model.",
       "unused": "Don't use",
       "more": "Take one more photo",

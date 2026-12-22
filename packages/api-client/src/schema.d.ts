@@ -9217,7 +9217,7 @@ export interface components {
         };
         CapturePrecheckPhotos: {
             /** @description Of these one or two photos only: the photo route's required views that none of them shows; each inner list is satisfied by any one of its slots. It says nothing about photos taken earlier (what a whole photo set lacks is the photo-set route's answer). */
-            missingFromThese: ("FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE" | "BACK" | "CLOSEUP")[][];
+            missingFromThese: ("FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE_LEFT" | "SIDE_RIGHT" | "BACK" | "BACK_DIAGONAL_LEFT" | "BACK_DIAGONAL_RIGHT" | "TOP" | "BOTTOM" | "CLOSEUP" | "SIDE")[][];
             /** @description One entry per photo sent, in order: the view it shows, or null */
             slots: ("FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE" | "BACK" | "CLOSEUP" | null)[];
         };
@@ -13494,7 +13494,7 @@ export interface components {
             /** @description The photo's number in the set, from 0; it never changes */
             index: number;
             /** @enum {string|null} */
-            slot: "FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE" | "BACK" | "CLOSEUP" | null;
+            slot: "FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE_LEFT" | "SIDE_RIGHT" | "BACK" | "BACK_DIAGONAL_LEFT" | "BACK_DIAGONAL_RIGHT" | "TOP" | "BOTTOM" | "CLOSEUP" | "SIDE" | null;
             /** @description Pixels as stored (at most 2048 on the long side) */
             width: number;
         };
@@ -13519,7 +13519,7 @@ export interface components {
             id: string;
             maxPhotos: number;
             /** @description The required views no photo of the set shows; each inner list is satisfied by any one of its slots. Empty for a complete set. */
-            missing: ("FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE" | "BACK" | "CLOSEUP")[][];
+            missing: ("FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE_LEFT" | "SIDE_RIGHT" | "BACK" | "BACK_DIAGONAL_LEFT" | "BACK_DIAGONAL_RIGHT" | "TOP" | "BOTTOM" | "CLOSEUP" | "SIDE")[][];
             photos: components["schemas"]["PhotoSetPhotoResponse"][];
         };
         PlacementPoseDto: {
@@ -30396,7 +30396,7 @@ export interface operations {
                      * @enum {string}
                      */
                     replace?: "true" | "false";
-                    /** @description The view of each photo, comma-separated, in the order of the files (for example "FRONT,DIAGONAL_LEFT,SIDE"). One of: FRONT, DIAGONAL_LEFT, DIAGONAL_RIGHT, SIDE, BACK, CLOSEUP */
+                    /** @description The view of each photo, comma-separated, in the order of the files (for example "FRONT,DIAGONAL_LEFT,SIDE"). One of: FRONT, DIAGONAL_LEFT, DIAGONAL_RIGHT, SIDE_LEFT, SIDE_RIGHT, BACK, BACK_DIAGONAL_LEFT, BACK_DIAGONAL_RIGHT, TOP, BOTTOM, CLOSEUP, SIDE */
                     slots: string;
                 };
             };
@@ -30425,7 +30425,7 @@ export interface operations {
             content: {
                 "multipart/form-data": {
                     photos: string[];
-                    /** @description The view of each photo, comma-separated, in the order of the files (for example "FRONT,DIAGONAL_LEFT,SIDE"). One of: FRONT, DIAGONAL_LEFT, DIAGONAL_RIGHT, SIDE, BACK, CLOSEUP */
+                    /** @description The view of each photo, comma-separated, in the order of the files (for example "FRONT,DIAGONAL_LEFT,SIDE"). One of: FRONT, DIAGONAL_LEFT, DIAGONAL_RIGHT, SIDE_LEFT, SIDE_RIGHT, BACK, BACK_DIAGONAL_LEFT, BACK_DIAGONAL_RIGHT, TOP, BOTTOM, CLOSEUP, SIDE */
                     slots: string;
                 };
             };

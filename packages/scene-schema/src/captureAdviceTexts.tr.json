@@ -45,18 +45,30 @@
   },
   "slot": {
     "FRONT": "Ön",
-    "DIAGONAL_LEFT": "Sol çapraz",
-    "DIAGONAL_RIGHT": "Sağ çapraz",
-    "SIDE": "Yan",
+    "DIAGONAL_LEFT": "Sol ön çapraz",
+    "DIAGONAL_RIGHT": "Sağ ön çapraz",
+    "SIDE_LEFT": "Sol yan",
+    "SIDE_RIGHT": "Sağ yan",
     "BACK": "Arka",
-    "CLOSEUP": "Yakın çekim"
+    "BACK_DIAGONAL_LEFT": "Sol arka çapraz",
+    "BACK_DIAGONAL_RIGHT": "Sağ arka çapraz",
+    "TOP": "Üst",
+    "BOTTOM": "Alt ve ayaklar",
+    "CLOSEUP": "Yakın detay",
+    "SIDE": "Yan"
   },
   "slotHint": {
     "FRONT": "Ürünün ön yüzünü tam karşıdan, tamamı görünecek şekilde çekin.",
     "DIAGONAL_LEFT": "Ürünü sol ön köşesinden, önü ve sol yanı birlikte görünecek şekilde çekin.",
     "DIAGONAL_RIGHT": "Ürünü sağ ön köşesinden, önü ve sağ yanı birlikte görünecek şekilde çekin.",
-    "SIDE": "Ürünün bir yanını tam karşıdan, tamamı görünecek şekilde çekin.",
+    "SIDE_LEFT": "Ürünün sol yanını tam karşıdan çekin. Sol, ürüne önden bakınca solda kalan taraftır.",
+    "SIDE_RIGHT": "Ürünün sağ yanını tam karşıdan çekin. Sağ, ürüne önden bakınca sağda kalan taraftır.",
     "BACK": "Ürünün arka yüzünü tam karşıdan çekin.",
-    "CLOSEUP": "Dokuyu, deseni ve kulp gibi küçük parçaları yakından çekin."
+    "BACK_DIAGONAL_LEFT": "Arkası ve sol yanı birlikte görünsün. Sol, ürüne önden bakınca solda kalan taraftır.",
+    "BACK_DIAGONAL_RIGHT": "Arkası ve sağ yanı birlikte görünsün. Sağ, ürüne önden bakınca sağda kalan taraftır.",
+    "TOP": "Ürünün üst yüzünü yukarıdan çekin.",
+    "BOTTOM": "Ayakları ya da ürünün altını çekin.",
+    "CLOSEUP": "Dokuyu, deseni ve kulp gibi küçük parçaları yakından çekin.",
+    "SIDE": "Ürünün bir yanını tam karşıdan, tamamı görünecek şekilde çekin."
   }
 }

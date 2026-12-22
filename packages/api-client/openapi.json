@@ -4153,9 +4153,15 @@
                   "FRONT",
                   "DIAGONAL_LEFT",
                   "DIAGONAL_RIGHT",
-                  "SIDE",
+                  "SIDE_LEFT",
+                  "SIDE_RIGHT",
                   "BACK",
-                  "CLOSEUP"
+                  "BACK_DIAGONAL_LEFT",
+                  "BACK_DIAGONAL_RIGHT",
+                  "TOP",
+                  "BOTTOM",
+                  "CLOSEUP",
+                  "SIDE"
                 ],
                 "type": "string"
               },
@@ -19155,9 +19161,15 @@
               "FRONT",
               "DIAGONAL_LEFT",
               "DIAGONAL_RIGHT",
-              "SIDE",
+              "SIDE_LEFT",
+              "SIDE_RIGHT",
               "BACK",
+              "BACK_DIAGONAL_LEFT",
+              "BACK_DIAGONAL_RIGHT",
+              "TOP",
+              "BOTTOM",
               "CLOSEUP",
+              "SIDE",
               null
             ],
             "type": [
@@ -19231,9 +19243,15 @@
                   "FRONT",
                   "DIAGONAL_LEFT",
                   "DIAGONAL_RIGHT",
-                  "SIDE",
+                  "SIDE_LEFT",
+                  "SIDE_RIGHT",
                   "BACK",
-                  "CLOSEUP"
+                  "BACK_DIAGONAL_LEFT",
+                  "BACK_DIAGONAL_RIGHT",
+                  "TOP",
+                  "BOTTOM",
+                  "CLOSEUP",
+                  "SIDE"
                 ],
                 "type": "string"
               },
@@ -53297,7 +53315,7 @@
                     "type": "string"
                   },
                   "slots": {
-                    "description": "The view of each photo, comma-separated, in the order of the files (for example \"FRONT,DIAGONAL_LEFT,SIDE\"). One of: FRONT, DIAGONAL_LEFT, DIAGONAL_RIGHT, SIDE, BACK, CLOSEUP",
+                    "description": "The view of each photo, comma-separated, in the order of the files (for example \"FRONT,DIAGONAL_LEFT,SIDE\"). One of: FRONT, DIAGONAL_LEFT, DIAGONAL_RIGHT, SIDE_LEFT, SIDE_RIGHT, BACK, BACK_DIAGONAL_LEFT, BACK_DIAGONAL_RIGHT, TOP, BOTTOM, CLOSEUP, SIDE",
                     "type": "string"
                   }
                 },
@@ -53362,7 +53380,7 @@
                     "type": "array"
                   },
                   "slots": {
-                    "description": "The view of each photo, comma-separated, in the order of the files (for example \"FRONT,DIAGONAL_LEFT,SIDE\"). One of: FRONT, DIAGONAL_LEFT, DIAGONAL_RIGHT, SIDE, BACK, CLOSEUP",
+                    "description": "The view of each photo, comma-separated, in the order of the files (for example \"FRONT,DIAGONAL_LEFT,SIDE\"). One of: FRONT, DIAGONAL_LEFT, DIAGONAL_RIGHT, SIDE_LEFT, SIDE_RIGHT, BACK, BACK_DIAGONAL_LEFT, BACK_DIAGONAL_RIGHT, TOP, BOTTOM, CLOSEUP, SIDE",
                     "type": "string"
                   }
                 },

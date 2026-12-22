@@ -1,4 +1,4 @@
-import { CAPTURE_PHOTO_SLOTS, capturePhotoSlotKey, type CapturePhotoSlot } from '@keyif/scene-schema';
+import { CAPTURE_PHOTO_SLOTS, capturePhotoSlotKey, offeredPhotoSlots, type CapturePhotoSlot } from '@keyif/scene-schema';
 import type { i18n as I18n, TOptions } from 'i18next';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -152,7 +152,7 @@ export function slotNames(text: PhotoModelText, slots: readonly CapturePhotoSlot
 /** Required groups (each satisfied by any one of its slots) as words: "Front; Left diagonal / Right diagonal". */
 export function missingGroupNames(text: PhotoModelText, groups: readonly (readonly CapturePhotoSlot[])[]): string {
   return groups
-    .map((group) => group.flatMap((slot) => text(capturePhotoSlotKey(slot)) ?? []).join(' / '))
+    .map((group) => offeredPhotoSlots(group).flatMap((slot) => text(capturePhotoSlotKey(slot)) ?? []).join(' / '))
     .filter((names) => names !== '')
     .join('; ');
 }

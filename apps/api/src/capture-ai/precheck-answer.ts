@@ -1,5 +1,5 @@
 import {
-  CAPTURE_COMPLEXITIES, CAPTURE_PHOTO_SLOTS, CAPTURE_PRECHECK_CONDITION_CODES, CAPTURE_REFLECTIVE, CAPTURE_ROUTES, CAPTURE_SCAN_BLOCKERS,
+  CAPTURE_COMPLEXITIES, CAPTURE_PRECHECK_PHOTO_SLOTS, CAPTURE_PRECHECK_CONDITION_CODES, CAPTURE_REFLECTIVE, CAPTURE_ROUTES, CAPTURE_SCAN_BLOCKERS,
   type CaptureComplexity, type CapturePhotoSlot, type CapturePrecheckConditionCode, type CaptureReflective, type CaptureRoute, type CaptureScanBlocker,
 } from '@keyif/scene-schema';
 
@@ -71,7 +71,7 @@ export function precheckAnswerOf(json: unknown, photoCount: number): StoredPrech
     if (!route) return null;
     const frontal = truth(answer.frontal);
     const given = Array.isArray(answer.photoSlots) ? answer.photoSlots : [];
-    const photoSlots = Array.from({ length: Math.max(0, photoCount) }, (_, index) => oneOf(CAPTURE_PHOTO_SLOTS, given[index]));
+    const photoSlots = Array.from({ length: Math.max(0, photoCount) }, (_, index) => oneOf(CAPTURE_PRECHECK_PHOTO_SLOTS, given[index]));
     return {
       route,
       complexity: oneOf(CAPTURE_COMPLEXITIES, answer.complexity),

@@ -136,11 +136,17 @@ product "cannot be scanned": the scan button stays and the proposal is "not reco
 | Key | tr | en |
 | --- | --- | --- |
 | `slot.FRONT` | Ön | Front |
-| `slot.DIAGONAL_LEFT` | Sol çapraz | Left diagonal |
-| `slot.DIAGONAL_RIGHT` | Sağ çapraz | Right diagonal |
-| `slot.SIDE` | Yan | Side |
+| `slot.DIAGONAL_LEFT` | Sol ön çapraz | Front left diagonal |
+| `slot.DIAGONAL_RIGHT` | Sağ ön çapraz | Front right diagonal |
+| `slot.SIDE_LEFT` | Sol yan | Left side |
+| `slot.SIDE_RIGHT` | Sağ yan | Right side |
 | `slot.BACK` | Arka | Back |
-| `slot.CLOSEUP` | Yakın çekim | Close-up |
+| `slot.BACK_DIAGONAL_LEFT` | Sol arka çapraz | Back left diagonal |
+| `slot.BACK_DIAGONAL_RIGHT` | Sağ arka çapraz | Back right diagonal |
+| `slot.TOP` | Üst | Top |
+| `slot.BOTTOM` | Alt ve ayaklar | Bottom and feet |
+| `slot.CLOSEUP` | Yakın detay | Close detail |
+| `slot.SIDE` | Yan | Side |
 
 ## What to shoot for each photo slot (OC-10a part 11)
 
@@ -151,9 +157,15 @@ One sentence under each slot of the vendor's "model from photos" page.
 | `slotHint.FRONT` | Ürünün ön yüzünü tam karşıdan, tamamı görünecek şekilde çekin. | Shoot the front of the product straight on, with all of it in the frame. |
 | `slotHint.DIAGONAL_LEFT` | Ürünü sol ön köşesinden, önü ve sol yanı birlikte görünecek şekilde çekin. | Shoot from the front left corner, so that the front and the left side both show. |
 | `slotHint.DIAGONAL_RIGHT` | Ürünü sağ ön köşesinden, önü ve sağ yanı birlikte görünecek şekilde çekin. | Shoot from the front right corner, so that the front and the right side both show. |
-| `slotHint.SIDE` | Ürünün bir yanını tam karşıdan, tamamı görünecek şekilde çekin. | Shoot one side of the product straight on, with all of it in the frame. |
+| `slotHint.SIDE_LEFT` | Ürünün sol yanını tam karşıdan çekin. Sol, ürüne önden bakınca solda kalan taraftır. | Shoot the left side straight on. Left is the side on your left when you face the front. |
+| `slotHint.SIDE_RIGHT` | Ürünün sağ yanını tam karşıdan çekin. Sağ, ürüne önden bakınca sağda kalan taraftır. | Shoot the right side straight on. Right is the side on your right when you face the front. |
 | `slotHint.BACK` | Ürünün arka yüzünü tam karşıdan çekin. | Shoot the back of the product straight on. |
+| `slotHint.BACK_DIAGONAL_LEFT` | Arkası ve sol yanı birlikte görünsün. Sol, ürüne önden bakınca solda kalan taraftır. | The back and the left side both show. Left is the side on your left when you face the front. |
+| `slotHint.BACK_DIAGONAL_RIGHT` | Arkası ve sağ yanı birlikte görünsün. Sağ, ürüne önden bakınca sağda kalan taraftır. | The back and the right side both show. Right is the side on your right when you face the front. |
+| `slotHint.TOP` | Ürünün üst yüzünü yukarıdan çekin. | Shoot the top of the product from above. |
+| `slotHint.BOTTOM` | Ayakları ya da ürünün altını çekin. | Shoot the feet or the underside of the product. |
 | `slotHint.CLOSEUP` | Dokuyu, deseni ve kulp gibi küçük parçaları yakından çekin. | Shoot the texture, the pattern and small parts such as a handle from close up. |
+| `slotHint.SIDE` | Ürünün bir yanını tam karşıdan, tamamı görünecek şekilde çekin. | Shoot one side of the product straight on, with all of it in the frame. |
 
 ## Points for the owner's reading
 

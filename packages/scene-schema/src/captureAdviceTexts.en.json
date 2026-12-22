@@ -45,18 +45,30 @@
   },
   "slot": {
     "FRONT": "Front",
-    "DIAGONAL_LEFT": "Left diagonal",
-    "DIAGONAL_RIGHT": "Right diagonal",
-    "SIDE": "Side",
+    "DIAGONAL_LEFT": "Front left diagonal",
+    "DIAGONAL_RIGHT": "Front right diagonal",
+    "SIDE_LEFT": "Left side",
+    "SIDE_RIGHT": "Right side",
     "BACK": "Back",
-    "CLOSEUP": "Close-up"
+    "BACK_DIAGONAL_LEFT": "Back left diagonal",
+    "BACK_DIAGONAL_RIGHT": "Back right diagonal",
+    "TOP": "Top",
+    "BOTTOM": "Bottom and feet",
+    "CLOSEUP": "Close detail",
+    "SIDE": "Side"
   },
   "slotHint": {
     "FRONT": "Shoot the front of the product straight on, with all of it in the frame.",
     "DIAGONAL_LEFT": "Shoot from the front left corner, so that the front and the left side both show.",
     "DIAGONAL_RIGHT": "Shoot from the front right corner, so that the front and the right side both show.",
-    "SIDE": "Shoot one side of the product straight on, with all of it in the frame.",
+    "SIDE_LEFT": "Shoot the left side straight on. Left is the side on your left when you face the front.",
+    "SIDE_RIGHT": "Shoot the right side straight on. Right is the side on your right when you face the front.",
     "BACK": "Shoot the back of the product straight on.",
-    "CLOSEUP": "Shoot the texture, the pattern and small parts such as a handle from close up."
+    "BACK_DIAGONAL_LEFT": "The back and the left side both show. Left is the side on your left when you face the front.",
+    "BACK_DIAGONAL_RIGHT": "The back and the right side both show. Right is the side on your right when you face the front.",
+    "TOP": "Shoot the top of the product from above.",
+    "BOTTOM": "Shoot the feet or the underside of the product.",
+    "CLOSEUP": "Shoot the texture, the pattern and small parts such as a handle from close up.",
+    "SIDE": "Shoot one side of the product straight on, with all of it in the frame."
   }
 }

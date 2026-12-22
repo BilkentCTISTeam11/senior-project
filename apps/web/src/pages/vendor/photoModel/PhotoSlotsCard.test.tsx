@@ -18,7 +18,7 @@ const P = '22222222-2222-4222-8222-222222222222';
 const EN = en.vendorPhotoModel;
 /** The shared texts of `@keyif/scene-schema` (its built dist), as the web's resources load them. */
 const ADVICE = (resources.en.translation as unknown as { captureAdvice: { slot: Record<string, string>; slotHint: Record<string, string> } }).captureAdvice;
-const SLOTS = ['FRONT', 'DIAGONAL_LEFT', 'DIAGONAL_RIGHT', 'SIDE', 'BACK', 'CLOSEUP'] as const;
+const SLOTS = ['FRONT', 'DIAGONAL_LEFT', 'DIAGONAL_RIGHT', 'SIDE_LEFT', 'SIDE_RIGHT', 'BACK', 'BACK_DIAGONAL_LEFT', 'BACK_DIAGONAL_RIGHT', 'TOP', 'BOTTOM', 'CLOSEUP'] as const;
 
 let i18n: I18n;
 let root: Root;
@@ -90,7 +90,7 @@ afterEach(() => {
 });
 
 describe('PhotoSlotsCard: the slots', () => {
-  it('six slots, each with its label and one sentence of what to shoot from the shared texts', async () => {
+  it('every view a vendor can choose, each with its label and one sentence of what to shoot from the shared texts', async () => {
     await show();
     expect([...host.querySelectorAll('[data-photo-slot]')].map((li) => li.getAttribute('data-photo-slot'))).toEqual([...SLOTS]);
     for (const name of SLOTS) {
@@ -102,21 +102,23 @@ describe('PhotoSlotsCard: the slots', () => {
   it('says which are required, which one of two, which optional, and which are still missing', async () => {
     await show();
     expect(slot('FRONT').textContent).toContain(EN.slots.required);
-    expect(slot('SIDE').textContent).toContain(EN.slots.required);
+    for (const side of ['SIDE_LEFT', 'SIDE_RIGHT']) expect(slot(side).textContent).toContain(EN.slots.oneOfSides);
     expect(slot('DIAGONAL_LEFT').textContent).toContain(EN.slots.oneOf);
     expect(slot('DIAGONAL_RIGHT').textContent).toContain(EN.slots.oneOf);
-    expect(slot('BACK').textContent).toContain(EN.slots.optional);
+    for (const name of ['BACK', 'BACK_DIAGONAL_LEFT', 'BACK_DIAGONAL_RIGHT', 'TOP', 'BOTTOM']) expect(slot(name).textContent).toContain(EN.slots.optional);
     expect(slot('CLOSEUP').textContent).toContain(EN.slots.optional);
     const missing = () => [...host.querySelectorAll('[data-missing]')].map((li) => li.getAttribute('data-photo-slot'));
-    expect(missing()).toEqual(['FRONT', 'DIAGONAL_LEFT', 'DIAGONAL_RIGHT', 'SIDE']);
+    expect(missing()).toEqual(['FRONT', 'DIAGONAL_LEFT', 'DIAGONAL_RIGHT', 'SIDE_LEFT', 'SIDE_RIGHT']);
     // A chosen photo fills its slot; one diagonal fills both.
     await choose('FRONT', [jpeg('a.jpg')]);
     await choose('DIAGONAL_RIGHT', [jpeg('b.jpg')]);
-    expect(missing()).toEqual(['SIDE']);
+    expect(missing()).toEqual(['SIDE_LEFT', 'SIDE_RIGHT']);
     // Fewer than three is said first; with three, the missing view.
     expect(body()).toContain('Choose at least 3 photos.');
     await choose('BACK', [jpeg('c.jpg')]);
-    expect(body()).toContain(EN.slots.reason.missing.replace('{{slots}}', ADVICE.slot.SIDE!));
+    expect(body()).toContain(EN.slots.reason.missing.replace('{{slots}}', `${ADVICE.slot.SIDE_LEFT} / ${ADVICE.slot.SIDE_RIGHT}`));
+    await choose('SIDE_RIGHT', [jpeg('d.jpg')]);
+    expect(missing()).toEqual([]);
   });
 
   it('a stored set: how many each slot holds, the total and the date the photos are deleted', async () => {
@@ -126,6 +128,14 @@ describe('PhotoSlotsCard: the slots', () => {
     expect(slot('BACK').textContent).not.toContain('Photos stored');
     expect(body()).toContain('Photos in total: 5 / 12');
     expect(body()).toMatch(/The photos are deleted on .*2026 at the latest\./);
+    expect(host.querySelectorAll('[data-missing]')).toHaveLength(0);
+  });
+
+  it('OC-40: a set stored with the older "side" keeps its row, which counts for the requirement and takes no new file', async () => {
+    await show({ photoSet: setWith(['FRONT', 'DIAGONAL_LEFT', 'SIDE']) });
+    expect(slot('SIDE').textContent).toContain('Photos stored: 1');
+    expect(slot('SIDE').querySelector('input, button')).toBeNull();
+    expect(slot('SIDE_LEFT').querySelector('input')).not.toBeNull();
     expect(host.querySelectorAll('[data-missing]')).toHaveLength(0);
   });
 
@@ -143,7 +153,7 @@ describe('PhotoSlotsCard: choosing and sending', () => {
   const chooseComplete = async () => {
     await choose('FRONT', [jpeg('front.jpg')]);
     await choose('DIAGONAL_LEFT', [jpeg('diag.jpg')]);
-    await choose('SIDE', [jpeg('side.jpg')]);
+    await choose('SIDE_LEFT', [jpeg('side.jpg')]);
   };
 
   it('OC-37: the browser asks before chosen photos are lost to a reload; nothing is asked without them, or after the upload', async () => {
@@ -186,7 +196,7 @@ describe('PhotoSlotsCard: choosing and sending', () => {
     expect(upload).toHaveBeenCalledTimes(1);
     const [id, mode, photos] = upload.mock.calls[0]!;
     expect([id, mode]).toEqual([P, 'create']);
-    expect(photos.map((photo) => photo.slot)).toEqual(['FRONT', 'DIAGONAL_LEFT', 'SIDE']);
+    expect(photos.map((photo) => photo.slot)).toEqual(['FRONT', 'DIAGONAL_LEFT', 'SIDE_LEFT']);
     await act(async () => progress(0.5));
     expect(host.querySelector('[data-testid="photo-progress"]')!.textContent).toContain('Uploading photos: 50%');
     expect(host.querySelector<HTMLProgressElement>('progress')!.value).toBe(50);
@@ -205,7 +215,7 @@ describe('PhotoSlotsCard: choosing and sending', () => {
     await show();
     await choose('CLOSEUP', [jpeg('1.jpg'), jpeg('2.jpg'), jpeg('3.jpg')]);
     expect(slot('CLOSEUP').querySelectorAll('img')).toHaveLength(3);
-    await click(button('Remove photo 2 of the Close-up view'));
+    await click(button('Remove photo 2 of the Close detail view'));
     expect(revoked).toEqual(['blob:pick/2']);
     expect(slot('CLOSEUP').querySelectorAll('img')).toHaveLength(2);
     act(() => root.unmount());
@@ -237,7 +247,7 @@ describe('PhotoSlotsCard: choosing and sending', () => {
     expect(host.querySelector('[role="alert"]')!.textContent).toBe(sentence);
     expect(upload).not.toHaveBeenCalled();
     // The choice stays, so the vendor can swap the one photo.
-    expect(slot('SIDE').querySelectorAll('img')).toHaveLength(1);
+    expect(slot('SIDE_LEFT').querySelectorAll('img')).toHaveLength(1);
   });
 
   it('a refused upload says why in its own sentence, and reads the set again when the server\'s picture differs', async () => {
@@ -332,7 +342,7 @@ describe('PhotoSlotsCard: append and replace', () => {
     expect(host.querySelector('[data-testid="replace-mode"]')!.textContent).toBe(`${EN.slots.replaceMode} ${EN.slots.replaceModeRun}`);
     await choose('FRONT', [jpeg('1.jpg')]);
     await choose('DIAGONAL_RIGHT', [jpeg('2.jpg')]);
-    await choose('SIDE', [jpeg('3.jpg')]);
+    await choose('SIDE_LEFT', [jpeg('3.jpg')]);
     await click(button(EN.slots.replaceUpload));
     const dialog = host.querySelector('[data-testid="replace-confirm"]')!;
     expect(dialog.getAttribute('role')).toBe('alertdialog');
@@ -352,7 +362,7 @@ describe('PhotoSlotsCard: append and replace', () => {
     await show({ photoSet: setWith(complete) });
     await click(button(EN.slots.replaceStart));
     expect(host.querySelector('[data-testid="replace-mode"]')!.textContent).toBe(EN.slots.replaceMode);
-    for (const name of complete) await choose(name, [jpeg(`${name}.jpg`)]);
+    for (const name of ['FRONT', 'DIAGONAL_LEFT', 'SIDE_LEFT']) await choose(name, [jpeg(`${name}.jpg`)]);
     await click(button(EN.slots.replaceUpload));
     expect(host.querySelector('[data-testid="replace-confirm"]')!.textContent).toContain(EN.slots.replaceWarn);
     // Back out of replacing: the stored set is shown again.

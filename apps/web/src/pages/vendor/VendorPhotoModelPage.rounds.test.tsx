@@ -136,7 +136,7 @@ describe('part 12: the compare view', () => {
     await mount();
     const compare = q('[data-testid="photo-model-compare"]')!;
     const select = compare.querySelector('select')!;
-    expect([...select.options].map((option) => option.textContent)).toEqual(['Photo 1 · Front', 'Photo 2 · Left diagonal', 'Photo 3 · Side']);
+    expect([...select.options].map((option) => option.textContent)).toEqual(['Photo 1 · Front', 'Photo 2 · Front left diagonal', 'Photo 3 · Side']);
     // The stored photo of the set, as a blob with the token: only the one shown (photo 1), never the others.
     const photoCalls = () => mocks.apiBlob.mock.calls.map(([path]) => path as string).filter((path) => path.includes('/photo-set/photos/'));
     expect(photoCalls()).toEqual([`/vendor/products/${P}/photo-set/photos/0`]);

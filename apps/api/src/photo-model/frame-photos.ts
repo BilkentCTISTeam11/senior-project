@@ -36,7 +36,15 @@ const tenth = (value: number): number => Math.round(value * 10) / 10;
 
 // ------------------------------------------------------------------------------------------------------- the photos
 
-const isFrameSlot = (value: unknown): value is PhotoFrameSlot => PHOTO_FRAME_SLOTS.includes(value as PhotoFrameSlot);
+/**
+ * A stored slot as the camera fit takes it, or null for a photo that is evidence only. OC-40: a side said to be the left or the
+ * right one is fitted as `SIDE` (either side, as before): the photo itself decides, so a side labelled the wrong way round
+ * cannot spoil the fit.
+ */
+const frameSlotOf = (value: unknown): PhotoFrameSlot | null => {
+  const slot = value === 'SIDE_LEFT' || value === 'SIDE_RIGHT' ? 'SIDE' : value;
+  return PHOTO_FRAME_SLOTS.find((known) => known === slot) ?? null;
+};
 
 /** One frame-view photo of the call: its number in the set, its slot, its aspect (width / height, as stored; the sent photo keeps it). */
 export interface PhotoFrameView { photo: number; slot: PhotoFrameSlot; aspect: number }
@@ -45,9 +53,9 @@ export interface PhotoFrameView { photo: number; slot: PhotoFrameSlot; aspect: n
 export function photoFrameViewsOf(set: { slots: readonly (string | null | undefined)[]; frames: readonly ({ width: number; height: number } | undefined)[] }, photos: readonly number[]): PhotoFrameView[] {
   const views: PhotoFrameView[] = [];
   for (const photo of photos) {
-    const slot = set.slots[photo];
+    const slot = frameSlotOf(set.slots[photo]);
     const size = set.frames[photo];
-    if (!isFrameSlot(slot) || !size || !(size.width > 0) || !(size.height > 0)) continue;
+    if (!slot || !size || !(size.width > 0) || !(size.height > 0)) continue;
     views.push({ photo, slot, aspect: size.width / size.height });
   }
   return views;

@@ -268,6 +268,8 @@ describe('OC-21c (sc-3): the swatch size rule and the close-up photos', () => {
   it('closeUpPhotos: the indices whose slot is CLOSEUP', () => {
     expect(closeUpPhotos(['FRONT', 'DIAGONAL_LEFT', 'SIDE', null, 'CLOSEUP', 'BACK', 'CLOSEUP'])).toEqual([4, 6]);
     expect(closeUpPhotos(['FRONT', 'SIDE'])).toEqual([]);
+    // OC-40: the views phones used to send as a close-up have names of their own; a colour may be read from them.
+    expect(closeUpPhotos(['TOP', 'BOTTOM', 'SIDE_LEFT', 'SIDE_RIGHT', 'BACK_DIAGONAL_LEFT', 'BACK_DIAGONAL_RIGHT'])).toEqual([]);
   });
 });
 

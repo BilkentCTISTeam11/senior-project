@@ -3135,7 +3135,7 @@
       "tooMany": "En çok 12 fotoğraf seçebilirsin.",
       "needSlot": "Seçtiğin her fotoğrafın görünümünü işaretle.",
       "title": "Yüklenecek fotoğrafları seç",
-      "intro": "En çok 12 fotoğraf seç ve her birinin görünümünü işaretle. Ön, bir çapraz ve yan gerekli.",
+      "intro": "En çok 12 fotoğraf seç ve her birinin görünümünü işaretle. Ön, bir ön çapraz ve bir yan gerekli.",
       "sendNote": "“Yükle”ye dokunduğunda seçtiğin fotoğraflar 3B model için gönderilir.",
       "unused": "Kullanma",
       "more": "Bir fotoğraf daha çek",

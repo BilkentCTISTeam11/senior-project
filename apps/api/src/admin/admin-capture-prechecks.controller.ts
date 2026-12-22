@@ -1,6 +1,6 @@
 import { Controller, Get, Header, NotFoundException, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { CAPTURE_COMPLEXITIES, CAPTURE_PHOTO_SLOTS, CAPTURE_PRECHECK_CONDITION_CODES, CAPTURE_REFLECTIVE, CAPTURE_ROUTES, CAPTURE_SCAN_BLOCKERS } from '@keyif/scene-schema';
+import { CAPTURE_COMPLEXITIES, CAPTURE_PRECHECK_PHOTO_SLOTS, CAPTURE_PRECHECK_CONDITION_CODES, CAPTURE_REFLECTIVE, CAPTURE_ROUTES, CAPTURE_SCAN_BLOCKERS } from '@keyif/scene-schema';
 import { IsInt, IsOptional, Max, Min } from 'class-validator';
 import { CapturePrecheckResponse } from '../capture-ai/capture-precheck.controller';
 import { CapturePrecheckService } from '../capture-ai/capture-precheck.service';
@@ -30,7 +30,7 @@ class AdminPrecheckRead implements StoredPrecheck {
   @ApiProperty({ type: 'boolean', nullable: true, description: 'Whether the first photo is a straight view of the front' }) frontal!: boolean | null;
   @ApiProperty({ type: 'number', nullable: true, description: 'Width over height of the front face as read from the first photo' }) frontRatio!: number | null;
   @ApiProperty({ type: 'array', items: { type: 'string', enum: [...CAPTURE_PRECHECK_CONDITION_CODES] } }) conditions!: StoredPrecheck['conditions'];
-  @ApiProperty({ type: 'array', items: { type: 'string', enum: [...CAPTURE_PHOTO_SLOTS], nullable: true } }) photoSlots!: StoredPrecheck['photoSlots'];
+  @ApiProperty({ type: 'array', items: { type: 'string', enum: [...CAPTURE_PRECHECK_PHOTO_SLOTS], nullable: true } }) photoSlots!: StoredPrecheck['photoSlots'];
 }
 
 class DeclaredRatios {

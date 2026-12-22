@@ -1,4 +1,4 @@
-import { CAPTURE_PHOTO_REQUIRED, CAPTURE_PHOTO_SLOTS, capturePhotoSlotHintKey, capturePhotoSlotKey, missingPhotoSlots, type CapturePhotoSlot } from '@keyif/scene-schema';
+import { CAPTURE_PHOTO_REQUIRED, CAPTURE_PHOTO_SLOT_CHOICES, capturePhotoSlotHintKey, capturePhotoSlotKey, missingPhotoSlots, type CapturePhotoSlot } from '@keyif/scene-schema';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isApiError } from '../../../api/client';
@@ -33,9 +33,9 @@ type Phase = { kind: 'encoding'; done: number; total: number } | { kind: 'upload
 export type PhotoSetUse = 'WORKING' | 'ROUND' | 'CLOSED' | 'IN_REVIEW' | null;
 
 /** How a slot counts towards the required views: alone, as one of a group, or not at all. */
-function requirementOf(slot: CapturePhotoSlot): 'required' | 'oneOf' | 'optional' {
+function requirementOf(slot: CapturePhotoSlot): 'required' | 'oneOf' | 'oneOfSides' | 'optional' {
   const group = CAPTURE_PHOTO_REQUIRED.find((slots) => slots.includes(slot));
-  return !group ? 'optional' : group.length === 1 ? 'required' : 'oneOf';
+  return !group ? 'optional' : group.length === 1 ? 'required' : group.includes('SIDE') ? 'oneOfSides' : 'oneOf';
 }
 
 /**
@@ -166,6 +166,8 @@ export function PhotoSlotsCard({
   // What is still missing once the chosen files are sent: the set's views (when adding to it) with the chosen ones.
   const missing = missingPhotoSlots([...stored.map((photo) => photo.slot), ...picks.map((pick) => pick.slot)]);
   const missingNames = missingGroupNames(text, missing);
+  // OC-40: a set stored with the older "side" (not said which) still shows how many it has; that view takes no new file.
+  const slots: readonly CapturePhotoSlot[] = stored.some((photo) => photo.slot === 'SIDE') ? [...CAPTURE_PHOTO_SLOT_CHOICES, 'SIDE'] : CAPTURE_PHOTO_SLOT_CHOICES;
 
   const add = (slot: CapturePhotoSlot, files: File[]) => {
     setError(null);
@@ -287,7 +289,7 @@ export function PhotoSlotsCard({
       </div>
 
       <ul className="space-y-3">
-        {CAPTURE_PHOTO_SLOTS.map((slot) => {
+        {slots.map((slot) => {
           const label = text(capturePhotoSlotKey(slot));
           // A slot without a label cannot be offered: the vendor would not know what it is.
           if (!label) return null;
@@ -332,7 +334,7 @@ export function PhotoSlotsCard({
                 </ul>
               )}
               {/* OC-17: a DETAILED run takes no added photos; no way to choose them is shown. */}
-              {!noAppend && (
+              {!noAppend && CAPTURE_PHOTO_SLOT_CHOICES.includes(slot) && (
               <div>
                 <button
                   type="button"
