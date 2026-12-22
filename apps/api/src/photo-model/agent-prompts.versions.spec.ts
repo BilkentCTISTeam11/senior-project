@@ -783,7 +783,7 @@ describe('OC-33: the sc-5g texts', () => {
 });
 
 /** OC-40: sc-5h is sc-5g with each photo's view in the photo list; its tools, lines and reviewer are sc-5g's (the same flags). */
-const AT_SC5H = { system: '06486013ef8c7ea77508edb793cdd4c0a69f2e57e0398d887d6575831e0f4408' };
+const AT_SC5H = { system: 'a198aee7b287ac30e1f332bf6938c565ae69082884bbc24ad303ad225b4c53d6' };
 
 describe('OC-40: the sc-5h system prompt', () => {
   const slots = ['FRONT', 'SIDE_LEFT', 'TOP', 'CLOSEUP', null];
