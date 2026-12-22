@@ -3197,7 +3197,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
         it('OC-34 (R13, R14): the pick gets the table\'s scale a photo and the hint\'s colours, never its text; sc-4h gets neither', async () => {
           const given = async (options: Parameters<typeof setup>[1], steps: ConverseStep[]) => {
             const t = setup(steps, options);
-            t.store.materialHint = 'ahşap, kadife koyu kahverengi';
+            t.store.materialHint = 'kadife koyu kahverengi, ahşap ayaklar';
             const inputs: Record<string, unknown>[] = [], pick = t.builder.pick!.bind(t.builder);
             t.builder.pick = (async (...args: Parameters<typeof pick>) => { inputs.push(args[0] as never); return pick(...args); }) as never;
             await play(t, [{ glb: await realTableGlb() }]);

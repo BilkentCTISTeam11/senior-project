@@ -277,11 +277,18 @@ function blurred(from: Float64Array, w: number, h: number, sigma: number): Float
 export const jpegOf = (srgb: Uint8Array, width: number, height: number, quality: number): Promise<Buffer> =>
   sharp(srgb, { raw: { width, height, channels: 3 } }).jpeg({ quality }).toBuffer();
 
-/** OC-34 (R14): a colour the vendor's hint says (`colour-words.ts`), how far the measured one may lie from it, and of which class; `class` null: the main material. */
-export interface SaidColour { class: LibraryClass | null; lab: [number, number, number]; reach: { readonly l: number; readonly ab: number } }
-/** The nearest colour to `linear` that the word still covers. */
+/** OC-34 (R14): a colour the vendor's hint says (`colour-words.ts`): its ranges of L*, hue (degrees, null: any) and C*, and of which class; `class` null: the main material. */
+export interface SaidColour { class: LibraryClass | null; l: [number, number]; hue: [number, number] | null; c: [number, number] }
+/** The nearest colour to `linear` that the word still covers: what is in range already does not move. */
 export function within(linear: readonly number[], said: SaidColour): [number, number, number] {
-  const [l, a, b] = linearToLabExact(linear), [sl, sa, sb] = said.lab;
-  const away = Math.hypot(a - sa, b - sb), k = away > said.reach.ab ? said.reach.ab / away : 1;
-  return labToLinear([Math.min(sl + said.reach.l, Math.max(sl - said.reach.l, l)), sa + (a - sa) * k, sb + (b - sb) * k]);
+  const [l, a, b] = linearToLabExact(linear), clamp = (v: number, [lo, hi]: readonly [number, number]): number => Math.min(hi, Math.max(lo, v));
+  const chroma = clamp(Math.hypot(a, b), said.c), measured = (Math.atan2(b, a) * 180) / Math.PI;
+  let hue = measured;
+  if (said.hue) {
+    // As the angle nearest to the range's middle, so that a range over 0 degrees reads as one.
+    const middle = (said.hue[0] + said.hue[1]) / 2;
+    // A grey has no hue of its own to go by.
+    hue = Math.hypot(a, b) < 3 ? middle : clamp(middle + ((((measured - middle + 180) % 360) + 360) % 360) - 180, said.hue);
+  }
+  return labToLinear([clamp(l, said.l), chroma * Math.cos((hue * Math.PI) / 180), chroma * Math.sin((hue * Math.PI) / 180)]);
 }

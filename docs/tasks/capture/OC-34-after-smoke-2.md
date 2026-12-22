@@ -80,16 +80,19 @@ twice; contrast gamma, 0.35 to 1.6, makes up the rest. It replaces R7's ceiling 
 **R12, changed.** The lightness is halfway between the middle reading and the lightest (a camera also overexposes; the bed read 55 in one photo and about 50 over seven boxes). The hue is the median of a* and b* over (L* + 16), which replaces the washed-window guard: one coloured
 bounce, or one white window, no longer sets it. A reading in direct sun counts for neither, also when there are only two.
 
-**R14 The vendor's colour words bound the measured colour.** Only a hex counted in code; "dark brown" reached the agent as text and the measured photo overruled him. A closed list of words (Turkish, English), read in the loop so that no vendor text reaches the finish thread, gives a colour and a
-reach; the target moves to the nearest colour within it and no further. A said shade ("dark") narrows the reach. It is about the largest material of the class named with it, else the largest of the model; when that one is kept, has a chosen colour, is no dyed thing, or is said twice, nothing happens.
-**A clause counts only when every word in it is known;** anything else ("siyah ayaklı masa", "black walnut", "kahverengi istemiyorum") is silence, which costs only the hint. Words and reaches are our judgement, not measurements.
+**R14 The vendor's colour words bound the measured colour.** Only a hex counted in code; "dark brown" reached the agent as text and the measured photo overruled him. A closed list of words (Turkish, English), read in the loop so that no vendor text reaches the finish thread, gives ranges of
+lightness, hue and chroma; what lies in range does not move, the rest moves to the edge and no further. "Dark" is the lower half of the lightness, "light" the upper. It is about the largest material of the class named with it, else the largest of the model; when that one is kept, has a chosen colour, is no dyed thing, or is said twice, nothing happens.
+**A clause counts only when every word in it is known;** anything else ("siyah ayaklı masa", "black walnut", "kahverengi istemiyorum") is silence, which costs only the hint. A piping, a cushion or a shade is no known kind; a clause
+counts only when all before it are understood ("yastıklar, sarı kadife"), one without a kind only when the whole hint is. The words' ranges are our judgement, not measurements.
 
 **R4, added.** When most regions of a wood are veiled against one, the one is the odd one: nothing is taken off. M26's one shaded shelf in a warm bounce had declared both clear views of the table glare.
 
 **R8, corrected.** Only a name that says the species or weave beats an answer that says several things; `sofa_fabric` and `metal_legs` do not.
 
-The rules' first form was written before scoring. *Changed after it:* R12's hue (the sofa still read mauve), R14's narrower hue for a said shade (hue 33 degrees is no brown). *Changed by the third review:* R13's low-pass (`logContrast`'s own reads a three-channel blur as one and lets shade through; it stays for
-the pinned versions, whose signatures stand on it), R14's strict clauses, R12's sun with two readings.
+The rules' first form was written before scoring. *Changed after it:* R12's hue (the sofa still read mauve), R14's brown begins at hue 40 degrees (33 was no brown). *Changed by the third review:* R13's low-pass (`logContrast`'s own reads a three-channel blur as one and lets shade through; it stays for
+the pinned versions, whose signatures stand on it), R14's strict clauses and its ranges (a circle around one colour had recoloured correct sage, pale blue and charcoal), R12's sun with two readings.
+
+Limit of R13: wrinkles 40 to 60 mm wide, or a seam in the box, still read as weave (0.10 to 0.15 at 15 % shade) and would raise a plain cloth's contrast; no low-pass separates them from a coarse weave.
 
 ## D4: no leg check
 
@@ -142,8 +145,8 @@ Second pass, L*/C* of the target, against the first pass; 49 of 60 materials unc
 | Sofa | 64/11, a* 4.3 | 67/11, a* 3.1 | seats and arms a* 1 to 4 | less pink, weave visible (gamma 0.35 to 0.56) |
 | Bed tweed | 55, no pattern | 47/7, threads twice as wide, gamma 1.6 | about 50 | threads visible across the room, in the app too |
 | Armchair, photos alone | 41/17 | 41/17 | | R14 needs the vendor's words; the photos themselves say wine red |
-| Armchair, hint "kadife koyu kahverengi" | 41/17 | 34/15, hue 40 degrees | | chestnut brown |
-| Chair, hint "deri altın ve bej arası" | 55/14 | 56/17 | | a little more golden |
+| Armchair, hint "kadife koyu kahverengi" | 41/17 | 35/17, hue 40 degrees | | chestnut brown |
+| Chair, hint "deri altın ve bej arası" | 55/14 | 56/14 | | the photo agrees with the words, so it hardly moves |
 | M05, M09 (two), M54 cloth | 91, 66, 62, 72 | 88, 63, 60, 80 | | R12; M54's cream back read 87 |
 | M20, M24 boucle | gamma 1 | 0.62, 0.51 | | R13; flatter, as their photos at this distance |
 | M47 canvas | tile x1 | x1.7 | | R13 |

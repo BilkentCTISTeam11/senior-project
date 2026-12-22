@@ -612,22 +612,24 @@ describe('OC-34: the rows that wait for a review, and the board around a box', (
     const [plain, said] = [await at(), await at('kadife koyu kahverengi')];
     const lab = (picks: Awaited<ReturnType<typeof at>>, i: number) => linearToLabExact(picks[i]!.reference.linear);
     expect(lab(plain, 0)[1]).toBeGreaterThan(18);
-    expect(lab(said, 0)[0]).toBeLessThan(35);
+    expect(lab(said, 0)[0]).toBeLessThan(35.1);
     expect(lab(said, 0)[2]).toBeGreaterThan(8);
     expect(said[1]!.reference).toEqual(plain[1]!.reference);
     expect(materialPicksOf(JSON.parse(JSON.stringify(said)))[0]!.reference.said).toBe(true);
     expect((await at('kadife koyu kahverengi', false))[0]!.reference).toEqual((await at(undefined, false))[0]!.reference);
   });
   it('R14: the word is about the largest material (of its class) or about none: not a kept, chosen, wooden or twice named one', async () => {
-    const glb = await glbOf([{ name: 'velvet', rgb: [170, 160, 150] }, { name: 'velvet_cushion', rgb: [220, 180, 40] }, { name: 'oak', rgb: [170, 130, 90] }]);
+    const glb = await glbOf([{ name: 'velvet_cushion', rgb: [220, 180, 40] }, { name: 'velvet', rgb: [170, 100, 100], size: 3 }, { name: 'oak', rgb: [170, 130, 90], size: 2 }]);
     const at = async (hint: string, over: Partial<MaterialPickInput> = {}) => {
       const run = async (said: MaterialPickInput['said']) => (await pickMaterials({ glb, rows, boards: true, regions: [], ...over, ...(said ? { said } : {}) })).picks;
       const [plain, held] = [await run(undefined), await run(saidColours(hint))];
       return held.filter((entry, i) => JSON.stringify(entry.reference) !== JSON.stringify(plain[i]!.reference)).map((entry) => entry.material);
     };
-    const largest = (await pickMaterials({ glb, rows, boards: true, regions: [] })).picks.sort((a, b) => b.area - a.area)[0]!.material;
-    expect(await at('koyu gri kadife')).toHaveLength(1);
-    expect(await at('koyu gri')).toEqual(largest === 'oak' ? [] : [largest]);
+    expect(await at('koyu gri kadife')).toEqual(['velvet']);
+    expect(await at('koyu gri')).toEqual(['velvet']);
+    expect(await at('koyu gri deri')).toEqual([]);
+    const wooden = await glbOf([{ name: 'velvet', rgb: [170, 100, 100] }, { name: 'oak', rgb: [170, 130, 90], size: 2 }]);
+    expect(await at('koyu gri', { glb: wooden })).toEqual([]);
     expect(await at('koyu gri kadife, kırmızı kadife')).toEqual([]);
     const settled = await at('koyu gri kadife', { chosen: ['velvet', 'velvet_cushion'] });
     expect(settled).toEqual([]);
