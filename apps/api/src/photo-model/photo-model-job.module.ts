@@ -1,3 +1,5 @@
+import { VendorModelListController } from './vendor-model-list.controller';
+import { VendorModelListStore } from './vendor-model-list.store';
 import { VendorMaterialsController } from './vendor-materials.controller';
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
@@ -29,12 +31,14 @@ import { PhotoModelPurgeSweep } from './photo-model.sweep';
  */
 @Module({
   imports: [AiModule, ConsentPolicyModule, PhotoModelModule, BullModule.registerQueue({ name: ASSET_QUEUE }, { name: PHOTO_MODEL_QUEUE }, { name: PHOTO_MODEL_SCULPT_QUEUE })],
-  controllers: [VendorPhotoModelController, VendorMaterialsController, AdminPhotoModelController, AdminAssetPhotoModelController],
+  controllers: [VendorPhotoModelController, VendorModelListController, VendorMaterialsController, AdminPhotoModelController, AdminAssetPhotoModelController],
   providers: [
     // PhotoModelPause comes from PhotoModelModule (one instance for the runner, the routes and the photo-set seam).
     PhotoModelService,
     // Part 10: the vendor's accept (the asset queue registered above carries its process-asset job).
     PhotoModelAcceptService,
+    // OC-37: a vendor's models across all products.
+    VendorModelListStore,
     PhotoModelRunner,
     PhotoModelPurgeSweep,
     // Review of part 10: the accepted models' outbox, automatic turn-downs and file deletes.

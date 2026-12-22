@@ -14472,6 +14472,116 @@
         ],
         "type": "object"
       },
+      "MaterialResponse": {
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "class": {
+            "enum": [
+              "wood",
+              "laminate",
+              "lacquer",
+              "stone",
+              "ceramic",
+              "concrete",
+              "fabric",
+              "leather",
+              "weave",
+              "metal",
+              "glass",
+              "mirror",
+              "plastic",
+              "rug",
+              "other"
+            ],
+            "type": "string"
+          },
+          "family": {
+            "type": "string"
+          },
+          "licence": {
+            "description": "CC0-1.0 or OWN",
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "nameTr": {
+            "type": "string"
+          },
+          "repeatHeightMm": {
+            "type": "number"
+          },
+          "repeatWidthMm": {
+            "type": "number"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "scaleEstimated": {
+            "description": "The size is our estimate, not the source's",
+            "type": "boolean"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "thumbUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "slug",
+          "revision",
+          "class",
+          "family",
+          "nameTr",
+          "nameEn",
+          "tags",
+          "repeatWidthMm",
+          "repeatHeightMm",
+          "scaleEstimated",
+          "thumbUrl",
+          "author",
+          "licence"
+        ],
+        "type": "object"
+      },
+      "MaterialsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MaterialResponse"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ],
+        "type": "object"
+      },
       "MeResponseDto": {
         "properties": {
           "consentRequirements": {
@@ -18112,6 +18222,32 @@
         ],
         "type": "object"
       },
+      "PhotoModelCreditsResponse": {
+        "properties": {
+          "balance": {
+            "description": "The credits the vendor can spend now",
+            "type": "integer"
+          },
+          "correction": {
+            "description": "What the next correction of this run costs; 0 = free",
+            "type": "integer"
+          },
+          "start": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PhotoModelStartPricesResponse"
+              }
+            ],
+            "description": "What a new model costs, per engine"
+          }
+        },
+        "required": [
+          "balance",
+          "start",
+          "correction"
+        ],
+        "type": "object"
+      },
       "PhotoModelLimitsResponse": {
         "properties": {
           "allowance": {
@@ -18359,6 +18495,14 @@
             "description": "The product has no live run (false also while its accepted model is on its way, in review or approved and the run is ending)",
             "type": "boolean"
           },
+          "credits": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PhotoModelCreditsResponse"
+              }
+            ],
+            "description": "OC-36: the vendor's credits and the prices"
+          },
           "engines": {
             "description": "OC-17: the engines this vendor may start a run with now, the default first (what a start without an engine gets)",
             "items": {
@@ -18399,6 +18543,7 @@
           "engines",
           "roundsLeft",
           "canStart",
+          "credits",
           "limits"
         ],
         "type": "object"
@@ -18863,6 +19008,21 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "PhotoModelStartPricesResponse": {
+        "properties": {
+          "DETAILED": {
+            "type": "integer"
+          },
+          "FAST": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "FAST",
+          "DETAILED"
+        ],
         "type": "object"
       },
       "PhotoModelVersionResponse": {
@@ -28398,6 +28558,131 @@
         ],
         "type": "object"
       },
+      "VendorCreditEntryResponse": {
+        "properties": {
+          "actorName": {
+            "description": "The admin, for an admin's entry",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "amount": {
+            "description": "Above 0: in. Below 0: out.",
+            "type": "integer"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "plan, refund, admin (credits in); a kind of work or admin_takeback (credits out)",
+            "type": "string"
+          },
+          "productId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "productName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "refunded": {
+            "description": "An outgoing entry that was given back",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "kind",
+          "amount",
+          "refunded",
+          "actorName",
+          "reason",
+          "productId",
+          "productName"
+        ],
+        "type": "object"
+      },
+      "VendorCreditsActionDto": {
+        "properties": {
+          "amount": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "key": {
+            "description": "Made once per opened form: the same key again changes nothing.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why; kept in the history and on the audit record.",
+            "maxLength": 200,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "reason",
+          "key"
+        ],
+        "type": "object"
+      },
+      "VendorCreditsResponse": {
+        "properties": {
+          "balance": {
+            "description": "What the vendor can spend now",
+            "type": "integer"
+          },
+          "granted": {
+            "description": "The part an admin gave (it does not expire); the most that can be taken back",
+            "type": "integer"
+          },
+          "history": {
+            "description": "The newest 200 entries, newest first",
+            "items": {
+              "$ref": "#/components/schemas/VendorCreditEntryResponse"
+            },
+            "type": "array"
+          },
+          "maxPerAction": {
+            "type": "integer"
+          },
+          "monthly": {
+            "description": "The plan's monthly credits",
+            "type": "integer"
+          },
+          "plan": {
+            "description": "The part that comes from the plan (it expires)",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "balance",
+          "plan",
+          "granted",
+          "monthly",
+          "maxPerAction",
+          "history"
+        ],
+        "type": "object"
+      },
       "VendorListingQuotaResponse": {
         "properties": {
           "limit": {
@@ -28625,6 +28910,177 @@
           "locations",
           "_count",
           "entitlements"
+        ],
+        "type": "object"
+      },
+      "VendorModelResponse": {
+        "properties": {
+          "engine": {
+            "enum": [
+              "FAST",
+              "DETAILED"
+            ],
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "When its files are deleted at the latest; null once it ended.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finishedAt": {
+            "description": "When the run ended (failed, cancelled, expired, approved).",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "openQuestions": {
+            "description": "Open questions a READY model comes with; answering is optional.",
+            "type": "integer"
+          },
+          "productId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it ended, or why its last round failed while a version stands.",
+            "enum": [
+              "CANCELLED_BY_VENDOR",
+              "PHOTOS_REPLACED",
+              "PHOTOS_GONE",
+              "CONSENT_WITHDRAWN",
+              "PRODUCT_GONE",
+              "ENDED_BY_TEAM",
+              "NOT_READY",
+              "PHOTOS_UNREADABLE",
+              "PHOTOS_CHANGED",
+              "COULD_NOT_BUILD",
+              "COULD_NOT_RENDER",
+              "PRODUCT_LIMIT",
+              "SERVICE_UNAVAILABLE",
+              "INTERNAL",
+              "MODEL_APPROVED",
+              "MODEL_TURNED_DOWN",
+              "MODEL_NOT_PROCESSED",
+              "MODEL_TURNED_DOWN_BY_TEAM",
+              "MODEL_TURNED_DOWN_BY_CHECKS",
+              "MODEL_TURNED_DOWN_CONSENT_GONE",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "renderPath": {
+            "description": "The route of that version's front render; private, to the product's vendor only. Null once the run ended.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resumeAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "roundStartedAt": {
+            "description": "When the round under way was sent; null when nothing is under way or no row says it.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "runId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "state": {
+            "description": "The one state a list shows; the vendor's next step follows from it.",
+            "enum": [
+              "WORKING",
+              "PAUSED",
+              "QUESTION",
+              "READY",
+              "IN_REVIEW",
+              "APPROVED",
+              "FAILED",
+              "ENDED"
+            ],
+            "type": "string"
+          },
+          "step": {
+            "enum": [
+              "PREPARING",
+              "DRAFTING",
+              "BUILDING",
+              "RENDERING",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "versionN": {
+            "description": "The newest rendered version.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "productId",
+          "productName",
+          "runId",
+          "engine",
+          "state",
+          "step",
+          "reason",
+          "openQuestions",
+          "roundStartedAt",
+          "resumeAt",
+          "finishedAt",
+          "expiresAt",
+          "versionN",
+          "renderPath"
+        ],
+        "type": "object"
+      },
+      "VendorModelsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VendorModelResponse"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
         ],
         "type": "object"
       },
@@ -34006,6 +34462,16 @@
               }
             },
             "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
           }
         },
         "security": [
@@ -36153,6 +36619,174 @@
           }
         ],
         "summary": "Tick or untick one review check (one atomic JSON update; concurrent ticks do not overwrite)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/credits": {
+      "get": {
+        "operationId": "AdminVendorCreditsController_read_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorCreditsResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A vendor's scan credits: balance, plan part, granted part and history",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/credits/grants": {
+      "post": {
+        "operationId": "AdminVendorCreditsController_grant_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VendorCreditsActionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorCreditsResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "VENDOR_NOT_APPROVED or SCAN_OPERATION_CONFLICT"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Give credits (SUPER_ADMIN, audited)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/credits/take-backs": {
+      "post": {
+        "operationId": "AdminVendorCreditsController_takeBack_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VendorCreditsActionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorCreditsResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "SCAN_TAKEBACK_TOO_MUCH or SCAN_OPERATION_CONFLICT"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Take unspent granted credits back (SUPER_ADMIN, audited)",
         "tags": [
           "admin"
         ]
@@ -50414,6 +51048,77 @@
         ]
       }
     },
+    "/api/v1/vendor/materials": {
+      "get": {
+        "operationId": "VendorMaterialsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "class",
+            "required": false,
+            "schema": {
+              "enum": [
+                "wood",
+                "laminate",
+                "lacquer",
+                "stone",
+                "ceramic",
+                "concrete",
+                "fabric",
+                "leather",
+                "weave",
+                "metal",
+                "glass",
+                "mirror",
+                "plastic",
+                "rug",
+                "other"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Part of a name, or a tag",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaterialsResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The material library, by class and name, a page at a time",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
     "/api/v1/vendor/me": {
       "get": {
         "operationId": "VendorMeController_me_v1",
@@ -50570,6 +51275,64 @@
           }
         ],
         "summary": "One request with its photos",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/photo-models": {
+      "get": {
+        "operationId": "VendorModelListController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Default 20",
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Comma-separated product ids (at most 50): only these, all on one page. An id that is not the vendor's gives no row.",
+            "in": "query",
+            "name": "productIds",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorModelsResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The vendor's models from photos, one row per product (its live run, else its newest): first the runs that work or wait for the vendor, then the newest start. Never a sentence of the model, a score, an amount or a person. 503 PHOTO_MODEL_UNAVAILABLE; 403 PHOTO_MODEL_NOT_OPEN",
         "tags": [
           "vendor"
         ]

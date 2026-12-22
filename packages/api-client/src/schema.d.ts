@@ -2638,6 +2638,57 @@ export interface paths {
         patch: operations["AdminVendorReviewController_checklist_v1"];
         trace?: never;
     };
+    "/api/v1/admin/vendors/{id}/credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A vendor's scan credits: balance, plan part, granted part and history */
+        get: operations["AdminVendorCreditsController_read_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/vendors/{id}/credits/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give credits (SUPER_ADMIN, audited) */
+        post: operations["AdminVendorCreditsController_grant_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/vendors/{id}/credits/take-backs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take unspent granted credits back (SUPER_ADMIN, audited) */
+        post: operations["AdminVendorCreditsController_takeBack_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/vendors/{id}/documents/{documentId}/link": {
         parameters: {
             query?: never;
@@ -6920,6 +6971,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/materials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The material library, by class and name, a page at a time */
+        get: operations["VendorMaterialsController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/me": {
         parameters: {
             query?: never;
@@ -6981,6 +7049,23 @@ export interface paths {
         };
         /** One request with its photos */
         get: operations["VendorModelRequestsController_one_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/photo-models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The vendor's models from photos, one row per product (its live run, else its newest): first the runs that work or wait for the vendor, then the newest start. Never a sentence of the model, a score, an amount or a person. 503 PHOTO_MODEL_UNAVAILABLE; 403 PHOTO_MODEL_NOT_OPEN */
+        get: operations["VendorModelListController_list_v1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -12039,6 +12124,30 @@ export interface components {
             /** Format: uuid */
             runId: string;
         };
+        MaterialResponse: {
+            author: string;
+            /** @enum {string} */
+            class: "wood" | "laminate" | "lacquer" | "stone" | "ceramic" | "concrete" | "fabric" | "leather" | "weave" | "metal" | "glass" | "mirror" | "plastic" | "rug" | "other";
+            family: string;
+            /** @description CC0-1.0 or OWN */
+            licence: string;
+            nameEn: string;
+            nameTr: string;
+            repeatHeightMm: number;
+            repeatWidthMm: number;
+            revision: number;
+            /** @description The size is our estimate, not the source's */
+            scaleEstimated: boolean;
+            slug: string;
+            tags: string[];
+            thumbUrl: string | null;
+        };
+        MaterialsResponse: {
+            items: components["schemas"]["MaterialResponse"][];
+            page: number;
+            pageSize: number;
+            total: number;
+        };
         MeResponseDto: {
             consentRequirements: components["schemas"]["ConsentRequirementsResponse"];
             consents: components["schemas"]["ConsentResponse"][];
@@ -13099,6 +13208,14 @@ export interface components {
             /** @description One sentence in the vendor's language, at most 300 characters after control and invisible characters are taken out */
             text: string;
         };
+        PhotoModelCreditsResponse: {
+            /** @description The credits the vendor can spend now */
+            balance: number;
+            /** @description What the next correction of this run costs; 0 = free */
+            correction: number;
+            /** @description What a new model costs, per engine */
+            start: components["schemas"]["PhotoModelStartPricesResponse"];
+        };
         PhotoModelLimitsResponse: {
             /**
              * @description What the product may still use, in words: USED_UP once no round may start for it. Never an amount
@@ -13176,6 +13293,8 @@ export interface components {
         PhotoModelResponse: {
             /** @description The product has no live run (false also while its accepted model is on its way, in review or approved and the run is ending) */
             canStart: boolean;
+            /** @description OC-36: the vendor's credits and the prices */
+            credits: components["schemas"]["PhotoModelCreditsResponse"];
             /** @description OC-17: the engines this vendor may start a run with now, the default first (what a start without an engine gets) */
             engines: ("FAST" | "DETAILED")[];
             /** @description Part 9: the product's caps in words, and what the vendor can do */
@@ -13325,6 +13444,10 @@ export interface components {
             engine?: "FAST" | "DETAILED";
             /** @description OC-21: an optional material hint, one line of at most 200 characters (a hex colour such as #CDB696 for a named part is used exactly by the DETAILED engine) */
             hint?: string;
+        };
+        PhotoModelStartPricesResponse: {
+            DETAILED: number;
+            FAST: number;
         };
         PhotoModelVersionResponse: {
             accepted: boolean;
@@ -15876,6 +15999,45 @@ export interface components {
              */
             value: string;
         };
+        VendorCreditEntryResponse: {
+            /** @description The admin, for an admin's entry */
+            actorName: string | null;
+            /** @description Above 0: in. Below 0: out. */
+            amount: number;
+            /** Format: date-time */
+            at: string;
+            id: string;
+            /** @description plan, refund, admin (credits in); a kind of work or admin_takeback (credits out) */
+            kind: string;
+            productId: string | null;
+            productName: string | null;
+            reason: string | null;
+            /** @description An outgoing entry that was given back */
+            refunded: boolean;
+        };
+        VendorCreditsActionDto: {
+            amount: number;
+            /**
+             * Format: uuid
+             * @description Made once per opened form: the same key again changes nothing.
+             */
+            key: string;
+            /** @description Why; kept in the history and on the audit record. */
+            reason: string;
+        };
+        VendorCreditsResponse: {
+            /** @description What the vendor can spend now */
+            balance: number;
+            /** @description The part an admin gave (it does not expire); the most that can be taken back */
+            granted: number;
+            /** @description The newest 200 entries, newest first */
+            history: components["schemas"]["VendorCreditEntryResponse"][];
+            maxPerAction: number;
+            /** @description The plan's monthly credits */
+            monthly: number;
+            /** @description The part that comes from the plan (it expires) */
+            plan: number;
+        };
         VendorListingQuotaResponse: {
             limit: number | null;
             used: number;
@@ -15927,6 +16089,56 @@ export interface components {
             slug: string;
             /** @enum {string} */
             status: "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
+        };
+        VendorModelResponse: {
+            /** @enum {string} */
+            engine: "FAST" | "DETAILED";
+            /**
+             * Format: date-time
+             * @description When its files are deleted at the latest; null once it ended.
+             */
+            expiresAt: string | null;
+            /**
+             * Format: date-time
+             * @description When the run ended (failed, cancelled, expired, approved).
+             */
+            finishedAt: string | null;
+            /** @description Open questions a READY model comes with; answering is optional. */
+            openQuestions: number;
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            /**
+             * @description Why it ended, or why its last round failed while a version stands.
+             * @enum {string|null}
+             */
+            reason: "CANCELLED_BY_VENDOR" | "PHOTOS_REPLACED" | "PHOTOS_GONE" | "CONSENT_WITHDRAWN" | "PRODUCT_GONE" | "ENDED_BY_TEAM" | "NOT_READY" | "PHOTOS_UNREADABLE" | "PHOTOS_CHANGED" | "COULD_NOT_BUILD" | "COULD_NOT_RENDER" | "PRODUCT_LIMIT" | "SERVICE_UNAVAILABLE" | "INTERNAL" | "MODEL_APPROVED" | "MODEL_TURNED_DOWN" | "MODEL_NOT_PROCESSED" | "MODEL_TURNED_DOWN_BY_TEAM" | "MODEL_TURNED_DOWN_BY_CHECKS" | "MODEL_TURNED_DOWN_CONSENT_GONE" | null;
+            /** @description The route of that version's front render; private, to the product's vendor only. Null once the run ended. */
+            renderPath: string | null;
+            /** Format: date-time */
+            resumeAt: string | null;
+            /**
+             * Format: date-time
+             * @description When the round under way was sent; null when nothing is under way or no row says it.
+             */
+            roundStartedAt: string | null;
+            /** Format: uuid */
+            runId: string;
+            /**
+             * @description The one state a list shows; the vendor's next step follows from it.
+             * @enum {string}
+             */
+            state: "WORKING" | "PAUSED" | "QUESTION" | "READY" | "IN_REVIEW" | "APPROVED" | "FAILED" | "ENDED";
+            /** @enum {string|null} */
+            step: "PREPARING" | "DRAFTING" | "BUILDING" | "RENDERING" | null;
+            /** @description The newest rendered version. */
+            versionN: number | null;
+        };
+        VendorModelsResponse: {
+            items: components["schemas"]["VendorModelResponse"][];
+            page: number;
+            pageSize: number;
+            total: number;
         };
         VendorOrderDetailResponse: {
             commissionMinor: string | null;
@@ -19013,6 +19225,15 @@ export interface operations {
                     "application/json": components["schemas"]["PhotoModelCapsResetResponse"];
                 };
             };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
         };
     };
     AdminProfessionalsController_list_v1: {
@@ -20136,6 +20357,113 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AdminVendorCreditsController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorCreditsResponse"];
+                };
+            };
+        };
+    };
+    AdminVendorCreditsController_grant_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorCreditsActionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorCreditsResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description VENDOR_NOT_APPROVED or SCAN_OPERATION_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AdminVendorCreditsController_takeBack_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorCreditsActionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorCreditsResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description SCAN_TAKEBACK_TOO_MUCH or SCAN_OPERATION_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -28927,6 +29255,30 @@ export interface operations {
             };
         };
     };
+    VendorMaterialsController_list_v1: {
+        parameters: {
+            query?: {
+                class?: "wood" | "laminate" | "lacquer" | "stone" | "ceramic" | "concrete" | "fabric" | "leather" | "weave" | "metal" | "glass" | "mirror" | "plastic" | "rug" | "other";
+                /** @description Part of a name, or a tag */
+                q?: string;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaterialsResponse"];
+                };
+            };
+        };
+    };
     VendorMeController_me_v1: {
         parameters: {
             query?: never;
@@ -29029,6 +29381,31 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    VendorModelListController_list_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+                /** @description Default 20 */
+                pageSize?: number;
+                /** @description Comma-separated product ids (at most 50): only these, all on one page. An id that is not the vendor's gives no row. */
+                productIds?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorModelsResponse"];
+                };
             };
         };
     };
