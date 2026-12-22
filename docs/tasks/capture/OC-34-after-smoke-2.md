@@ -56,8 +56,8 @@ measured contrast is now a ceiling on the row's own; it never adds pattern. The 
 ### Added after four local rounds (chair, armchair, sofa, bed; the owner's home photos, never in git)
 
 **R8 What is named keeps its own kind.** "matt beige chenille woven fabric" says two cloths, two specific words cancelled each other, and a material without a family is painted: the sofa became matt lacquer.
-"black powder coat steel" (the smoke's M49) fell the same way. For `sc-5g` a name with several families is one of them: a cloth or skin beats a coat or board, a coat
-beats what is under it, `woven` gives way to the other cloth, else the first named. When no reviewed row of its family exists it takes the nearest of its class, and without one the build's own material stays; never paint. Two exceptions stand, both older
+"black powder coat steel" (the smoke's M49) fell the same way. For `sc-5g` a name with several families is one of them, and a clear name beats an unclear answer: a cloth or skin first, then a coat of paint, then what a metal trims
+("brass trimmed walnut" is walnut), then the metal, plastic last; `woven` gives way to the other cloth, else the first named. When no reviewed row of its family exists it takes the nearest of its class, and without one the build's own material stays; never paint. Two exceptions stand, both older
 decisions: `wood` with no species whose photo shows no grain, and a lacquered wood. A material whose name says nothing at all is asked about by itself when it covers 15 % of the surface (it could only be asked beside another reason before).
 
 **R9 A velvet's colour is its dark tone, its light tone is sheen** (the owner's choice for the armchair). The target is the darkest fifth of the darkest region that is not in the shade (15 L* under the middle one); the lightest fifth is the least its sheen shows.
@@ -98,7 +98,8 @@ Before = 576ee5076. L*/C* of the tint's target:
 | M60 glass (smoke) | clear, green | white body | white | better |
 | M54 legs | 57/42 | 52/40 | | darker; not checked by hand |
 | **M26 table** | 62/14 | **58/14** | about 77/10 | **worse.** Already wrong before: the older glare rule takes its pale top for a lamp on the darker shelf |
-| M18, M19, M35, M47, M49b, M49d, M60 (by eye) | | within 5 L* | | contrast up on the oaks (gamma to 1.1) |
+| **M49, batch-1 build** | 67/25, gamma 0.70 | 65/23, gamma 1.1 | | **worse by eye:** the knots are now louder than the photo's |
+| M18, M19, M35, M47, M49b, M60 (by eye) | | within 5 L* | | contrast up on the oaks (gamma to 1.1) |
 
 Later rules, L*/C* of the target:
 

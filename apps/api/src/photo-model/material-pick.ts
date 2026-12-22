@@ -355,7 +355,7 @@ function nearestVariant(family: MaterialFamily | null, finishes: readonly Finish
   // OC-34 (R8): what is named keeps its own kind: the nearest reviewed row of its class, else the build's own material; never a coat of paint.
   const kin = (): { slug: string | null; reason: PickReason } => {
     const best = rows.filter((row) => row.class === family?.class && !STRONG_PATTERN.has(row.slug))
-      .map((row) => ({ slug: row.slug, d: signatureDistance(row.slug, facts.lab[0]!, chroma(facts.lab), facts.contrast) })).sort((a, b) => a.d - b.d || (a.slug < b.slug ? -1 : 1))[0];
+      .map((row) => ({ slug: row.slug, d: signatureDistance(row.slug, family?.class === 'stone' ? Math.min(facts.lab[0]!, facts.declaredL) : facts.lab[0]!, chroma(facts.lab), facts.contrast) })).sort((a, b) => a.d - b.d || (a.slug < b.slug ? -1 : 1))[0];
     return best ? { slug: best.slug, reason: 'FAMILY_FALLBACK' } : { slug: null, reason: 'NO_LIBRARY_LOOK' };
   };
   const plain = (reason: PickReason): { slug: string | null; reason: PickReason } => {
@@ -577,13 +577,15 @@ function grainOfMaterial(used: readonly Read[], parts: readonly WoodPart[], name
 function repainted(kept: MaterialPick, now: MaterialPick['declared'], chosen: boolean, rows: readonly LibraryMaterialRow[], own: boolean, pinned: boolean): MaterialPick {
   const recoloured = chosen || deltaE2000(linearToLabExact(kept.declared.linear), linearToLabExact(now.linear)) > REPAINT_DELTA_E;
   const reglossed = Math.abs(kept.declared.roughness - now.roughness) > REPAINT_ROUGHNESS;
-  if (!recoloured && !reglossed) return kept;
+  // Its colours are drawn: a colour pinned since then needs the row that takes one.
+  const stuck = own && pinned && kept.slug === BLACK_FINE;
+  if (!recoloured && !reglossed && !stuck) return kept;
   const next: MaterialPick = { ...kept, declared: now, ...(recoloured ? { reference: { origin: 'revised', linear: now.linear, photoContrast: kept.reference.photoContrast, ...(kept.reference.calm ? { calm: true as const } : {}) } } : {}) };
   if (kept.class === 'wood' || kept.class === 'fabric' || kept.class === 'weave') return next;
   const named = namedMaterial(kept.material, kept.answer, true, own);
   const family = named.family ?? (kept.named === 'metallic' ? METAL_FAMILY : null);
-  // OC-34: a new gloss is no new stone.
-  if (own && !recoloured && kept.class === 'stone' && rows.some((candidate) => candidate.slug === kept.slug)) return next;
+  // OC-34: a new gloss is no new stone and no new hide.
+  if (own && !recoloured && !stuck && (kept.class === 'stone' || kept.class === 'leather') && rows.some((candidate) => candidate.slug === kept.slug)) return next;
   const lab = linearToLabExact(next.reference.linear);
   const variant = variantOf(family, named.finishes, { declaredL: linearToLabExact(now.linear)[0], roughness: now.roughness, lab, contrast: kept.features.contrast, own, chosen: recoloured || pinned || kept.reference.origin === 'revised', pearl: isPearly(kept.material, kept.answer) }, rows);
   const row = rows.find((candidate) => candidate.slug === variant.slug);

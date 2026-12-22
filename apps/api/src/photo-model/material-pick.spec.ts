@@ -553,6 +553,11 @@ describe('OC-34: the rows that wait for a review, and the board around a box', (
       ['matt beige chenille woven fabric', 'chenille'], ['black powder coat steel', 'powder coat'], ['oak walnut', 'oak'], ['cotton velvet', 'velvet'], ['plastic rattan weave', 'rattan'], ['lacquered steel', 'lacquer'], ['walnut_brass', 'walnut'],
       ['woven cotton', 'woven'], ['white', null],
     ])('%s: %s', (name, family) => expect(settled(name)).toBe(family));
+    it.each([
+      ['walnut_top', 'brass trimmed walnut', 'walnut'], ['seat', 'brass-studded leather', 'leather'], ['seat', 'chrome framed velvet', 'velvet'], ['top', 'steel edged oak', 'oak'], ['top', 'brass rimmed marble', 'marble'],
+      ['brass_cap', 'brass cap on a walnut leg', 'brass'], ['handle', 'chrome plated plastic', 'chrome'],
+    ])('%s, answered %s: %s', (name, answer, family) => expect(namedMaterial(name, answer, true, true).family?.family).toBe(family));
+    it('black granite is dark, whatever its polish reflects', () => expect(['stone.marble.black-veined', 'stone.marble.black-fine']).toContain(look('black granite', { declaredL: 5, lab: [45, 0, 1], contrast: 0.1 }, rows)));
     it('older versions still read two families as none', () => expect(familyOfName('matt beige chenille woven fabric').family).toBeNull());
     it('no cloth, skin, wood, stone or metal ends as paint, whatever rows are missing', () => {
       for (const name of ['matt beige chenille woven fabric', 'grey fabric', 'velvet', 'leather', 'granite', 'oak', 'rattan', 'black powder coat steel', 'copper']) for (const from of [pool, rows, rows.filter((row) => row.class !== 'fabric'), rows.filter((row) => row.class !== 'leather')]) {
@@ -605,6 +610,10 @@ describe('OC-34: the rows that wait for a review, and the board around a box', (
       expect(kept[0]!.slug).toBe(slug);
       expect((await at(0.4, { kept }))[0]!.slug).toBe(slug);
     }
+    const kept = materialPicksOf(JSON.parse(JSON.stringify(await at(0.12, {}))));
+    expect((await at(0.12, { kept, pins: [{ material: 'black_marble', parts: ['another'] }] }))[0]!.slug).toBe('stone.marble.black-veined');
+    const hide = async (roughness: number, over: Partial<MaterialPickInput>) => (await pickMaterials({ glb: await glbOf([{ name: 'leather', rgb: [150, 120, 95], roughness }]), rows: pool, boards: true, regions: [region('leather', await photoOf([150, 120, 95], 0.02))], ...over })).picks;
+    expect((await hide(0.8, { kept: await hide(0.5, { rows }) }))[0]!.slug).toBe('leather.smooth.brown');
     expect((await at(0.12, { pins: [{ material: 'black_marble', parts: ['another'] }] }))[0]!.slug).toBe('stone.marble.black-veined');
   });
 });

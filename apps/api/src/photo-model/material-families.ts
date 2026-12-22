@@ -123,13 +123,14 @@ function finishesOf(words: readonly string[], stone: boolean): FinishWord[] {
   return [...out];
 }
 
-/** OC-34 (R8): a cloth or a skin beats what it is coated or mixed with; a coat beats the board or metal under it. */
-const SOFT_CLASSES: ReadonlySet<LibraryClass> = new Set<LibraryClass>(['fabric', 'leather', 'weave']);
-const COAT_CLASSES: ReadonlySet<LibraryClass> = new Set<LibraryClass>(['lacquer', 'laminate', 'plastic']);
-/** The one family of a name that says several. `woven` only says how another cloth is made; else the first named (a powder coat is found first). */
+/**
+ * OC-34 (R8): the one family of a name that says several, by what one sees of such a thing: a cloth, skin or weave; else its coat of
+ * paint; else what a metal trims (`brass trimmed walnut`); a metal over plastic (`chrome plated plastic`). Among equals the first named
+ * (a powder coat is found before the steel under it); `woven` only says how another cloth is made.
+ */
+const SEEN_FIRST: readonly ReadonlySet<LibraryClass>[] = [new Set<LibraryClass>(['fabric', 'leather', 'weave']), new Set<LibraryClass>(['lacquer', 'laminate']), new Set<LibraryClass>(['wood', 'stone', 'concrete', 'ceramic', 'glass', 'mirror']), new Set<LibraryClass>(['metal'])];
 function settled(pool: readonly MaterialFamily[]): MaterialFamily | null {
-  const soft = pool.filter((entry) => SOFT_CLASSES.has(entry.class)), coat = pool.filter((entry) => COAT_CLASSES.has(entry.class));
-  const of = coat.length === 0 ? pool : soft.length > 0 ? soft : coat;
+  const of = SEEN_FIRST.map((classes) => pool.filter((entry) => classes.has(entry.class))).find((entries) => entries.length > 0) ?? pool;
   return of.find((entry) => entry.family !== 'woven') ?? of[0] ?? null;
 }
 
@@ -203,8 +204,10 @@ export function familyOfName(name: string, glassy = true, settle = false): Named
  * name's grain kept when the answer says none (`knotty_oak`, answered `matt oak`, is still knotty).
  */
 export function namedMaterial(name: string, answer: string | undefined, glassy = true, settle = false): NamedMaterial & { by: 'answer' | 'name' | 'none' } {
-  const own = familyOfName(name, glassy, settle);
-  const said = answer ? familyOfName(answer, glassy, settle) : null;
+  let own = familyOfName(name, glassy);
+  let said = answer ? familyOfName(answer, glassy) : null;
+  // A clear name beats an answer that says several things (`walnut_top`, answered `brass trimmed walnut`).
+  if (settle && !own.family && !said?.family) { own = familyOfName(name, glassy, true); said = answer ? familyOfName(answer, glassy, true) : null; }
   if (!said) return { ...own, by: own.family ? 'name' : 'none' };
   const read = said.family ? said : own;
   const grain = said.finishes.some((finish) => GRAIN_WORDS.has(finish)) ? [] : own.finishes.filter((finish) => GRAIN_WORDS.has(finish));
