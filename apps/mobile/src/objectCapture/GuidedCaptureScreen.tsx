@@ -34,7 +34,7 @@ import {
 } from './photoModel.api';
 import {
   DETAILED_ENGINE_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED, PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED,
-  PHOTO_MODEL_LATER_SENTENCES_RELEASED, VENDOR_CREDIT_SENTENCES_RELEASED, VENDOR_MODEL_JOURNEY_SENTENCES_RELEASED,
+  FIXED_PRODUCT_SENTENCES_RELEASED, PHOTO_MODEL_LATER_SENTENCES_RELEASED, VENDOR_CREDIT_SENTENCES_RELEASED, VENDOR_MODEL_JOURNEY_SENTENCES_RELEASED,
 } from './unreadSentences';
 import {
   cameraStillsShown, LIBRARY_PHOTO_MAX, libraryEntryShown, libraryEntryWording, librarySetMode, libraryPhotosAvailable, newLibraryId, photoEntryShown,
@@ -305,7 +305,7 @@ export function ConfirmSheet({ size, inferred, onConfirm }: { size: ProductCaptu
     return <View key={key} testID={`guided-confirm-${key}`} style={{ gap: spacing[2] }}>
       <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t(textKey)}{value === null ? '' : ` ${t(value ? 'objectCapture.guided.confirm.yes' : 'objectCapture.guided.confirm.no')}`}</Text>
       {inferred[key] === null
-        ? <View style={{ flexDirection: 'row', gap: spacing[2] }}>
+        ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
           <Button testID={`guided-confirm-${key}-yes`} size="sm" variant={value === true ? 'primary' : 'secondary'} onPress={() => set(true)}>{t('objectCapture.guided.confirm.yes')}</Button>
           <Button testID={`guided-confirm-${key}-no`} size="sm" variant={value === false ? 'primary' : 'secondary'} onPress={() => set(false)}>{t('objectCapture.guided.confirm.no')}</Button>
         </View>
@@ -1643,7 +1643,7 @@ function GuidedCaptureFlow() {
         </Card> : <GuidedProductStep products={products} requestedId={requestUsed ? undefined : requestedProduct} onPick={pickProduct} />}
         {(!vendorBuild || product) && <Card style={{ gap: spacing[3] }}>
           {/* The form note speaks of walking round the product: only where the camera capture is offered. */}
-          {cameraCapture && <Text testID="guided-form-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t(vendorBuild ? 'objectCapture.guided.vendorFormNote' : 'objectCapture.guided.formNote')}</Text>}
+          {cameraCapture && <Text testID="guided-form-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t(vendorBuild ? (FIXED_PRODUCT_SENTENCES_RELEASED ? 'objectCapture.guided.vendorFormNoteTurn' : 'objectCapture.guided.vendorFormNote') : 'objectCapture.guided.formNote')}</Text>}
           {!vendorBuild && label('objectCapture.guided.size')}
           {(['width', 'depth', 'height'] as const).map((key) => <Field key={key} testID={`guided-size-${key}`} label={t(`objectCapture.guided.${key}`)}
             keyboardType="decimal-pad" value={input[key]} onChangeText={(text) => setInput({ ...input, [key]: text })} />)}
@@ -1663,7 +1663,7 @@ function GuidedCaptureFlow() {
         </Card>}
         {replaceWarn && <Card testID="guided-replace-warn" style={{ gap: spacing[3] }}>
           <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.photoModel.slots.replaceWarnRun')}</Text>
-          <View style={{ flexDirection: 'row', gap: spacing[2] }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
             <Button testID="guided-replace-go" size="sm" disabled={starting}
               onPress={() => { void (replaceWarn === 'capture' ? start(true) : startLibrary(true, replaceWarn)); }}>{t('objectCapture.flow.continue')}</Button>
             <Button testID="guided-replace-keep" size="sm" variant="secondary" onPress={() => setReplaceWarn(false)}>{t('common.cancel')}</Button>
@@ -1695,7 +1695,7 @@ function GuidedCaptureFlow() {
                 : row.binding.productName ? t('objectCapture.pendingRow', { product: row.binding.productName }) : t('objectCapture.pendingRowNoName')}</Text>}
               {failure && failure.action === 'again' && row.binding && <PhotoCredits testID={`guided-failed-credits-${row.entry.captureId}`} price={priceFor(row.binding.productId, failure.run.engine)} />}
               {!failure && pendingCredits(row.entry.captureId, row.binding)}
-              <View style={{ flexDirection: 'row', gap: spacing[2] }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
                 {failure ? failure.action !== 'none' && <Button testID={`guided-failed-retry-${row.entry.captureId}`} size="sm" loading={pendingBusy} disabled={disabled}
                   onPress={() => { void retryFailed(row.entry.captureId, failure.run); }}>{t('objectCapture.guided.retry')}</Button>
                   : row.binding && <Button testID={`guided-pending-${row.entry.captureId}`} size="sm" loading={pendingBusy} disabled={disabled}
@@ -1719,7 +1719,7 @@ function GuidedCaptureFlow() {
                 {t('objectCapture.libraryOnly.pendingRow', { product: row.binding.productName })}</Text>}
               {failure && failure.action === 'again' && <PhotoCredits testID={`guided-failed-credits-${row.captureId}`} price={priceFor(row.binding.productId, failure.run.engine)} />}
               {!failure && pendingCredits(row.captureId, row.binding)}
-              <View style={{ flexDirection: 'row', gap: spacing[2] }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
                 {failure ? failure.action !== 'none' && <Button testID={`guided-failed-retry-${row.captureId}`} size="sm" loading={pendingBusy} disabled={disabled}
                   onPress={() => { void retryFailed(row.captureId, failure.run); }}>{t('objectCapture.guided.retry')}</Button>
                   : <Button testID={`guided-pending-${row.captureId}`} size="sm" loading={pendingBusy} disabled={disabled}
@@ -1735,7 +1735,7 @@ function GuidedCaptureFlow() {
           {drafts.map((entry) => <View key={entry.captureId} style={{ gap: spacing[2] }}>
             <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.guided.draftRow', { template: entry.templateNone ? t('objectCapture.guided.otherProduct')
               : t(`objectCapture.guided.templates.${entry.templateId}`), frames: entry.frameCount })}</Text>
-            <View style={{ flexDirection: 'row', gap: spacing[2] }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
               <Button testID={`guided-resume-${entry.captureId}`} size="sm" disabled={busy} onPress={() => { void resume(entry); }}>{t('objectCapture.guided.resume')}</Button>
               <Button testID={`guided-delete-${entry.captureId}`} size="sm" variant="secondary" disabled={busy} onPress={() => { void remove(entry); }}>{t('objectCapture.guided.delete')}</Button>
             </View>
@@ -1758,7 +1758,7 @@ function GuidedCaptureFlow() {
         } : undefined} />}
       {replaceAsk && review && photoConsent && <Card testID="photo-replace-ask" style={{ gap: spacing[3] }}>
         <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.replaceAsk.warn')}</Text>
-        <View style={{ flexDirection: 'row', gap: spacing[2] }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
           <Button testID="photo-replace-go" size="sm" disabled={uploading} onPress={() => { void uploadReview(true); }}>{t('objectCapture.flow.continue')}</Button>
           <Button testID="photo-replace-keep" size="sm" variant="secondary" onPress={() => setReplaceAsk(false)}>{t('common.cancel')}</Button>
         </View>

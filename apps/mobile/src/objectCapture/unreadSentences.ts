@@ -128,3 +128,10 @@ export const PHOTO_MODEL_LATER_SENTENCES_RELEASED: boolean = true;
  * screens under `/vendor-models` lead back to the home, and the capture screen's result opens the panel page as before.
  */
 export const VENDOR_MODEL_JOURNEY_SENTENCES_RELEASED: boolean = false;
+
+/**
+ * OC-37 §9: the guided capture's choice for a product that stays put (`objectCapture.guided.turn.modes.fixed`, in place of
+ * "Etrafında dolaşacağım") and the form's note without walking round (`objectCapture.guided.vendorFormNoteTurn`). Not yet read by the
+ * owner. Once released, that choice also stops asking for the back: nobody is asked to walk behind a product.
+ */
+export const FIXED_PRODUCT_SENTENCES_RELEASED: boolean = false;

@@ -800,8 +800,6 @@ describe('OC-12 §12: the missing M3 and I6 tests, and I4 the failed card\'s app
     const calls = (h.deps.setTurnMode as jest.Mock).mock.calls.length;
     h.controller.onSignals(signals(cameraAt(LOCK, 90, 15, 1.2), { turnMode: 'both' }));
     expect((h.deps.setTurnMode as jest.Mock).mock.calls.length).toBe(calls);
-    // "İkisi" words for a side round the product say to walk round it ("etrafından dolaş", turn.bothLine).
-    expect(i18n.t('objectCapture.guided.turn.bothLine', { reason: 'r', action: 'a' })).toContain('etrafından dolaş');
   });
 
   it('P2 review minor: the append\'s mode is marked set only when the host took it (a refused call is asked again)', async () => {

@@ -3275,6 +3275,7 @@
       "pickProduct": "Which product are you shooting?",
       "sizeFromProduct": "The size comes from your product. If it is wrong, fix it; the product's size is updated too.",
       "vendorFormNote": "You can walk around the product or turn it. When you finish, you choose the photos to upload.",
+      "vendorFormNoteTurn": "Keep the phone still and turn the product in front of it. If it cannot be moved, shoot what you can reach from the front. At the end you choose which photos are uploaded.",
       "title": "Measured capture (test)",
       "entryHint": "Guided product capture with LiDAR. Test stack only.",
       "templates": {
@@ -3285,7 +3286,7 @@
       },
       "otherProduct": "Another product (sofa, table…)",
       "turn": {
-        "modes": { "both": "Both", "walk": "I'll walk around it", "turn": "I'll turn the product" },
+        "modes": { "both": "Both", "walk": "I'll walk around it", "fixed": "It stays where it is", "turn": "I'll turn the product" },
         "actions": { "turn_left": "Turn the product: front to your left", "turn_right": "Turn the product: front to your right", "show_back": "Turn the product until its back faces us", "show_front": "Turn the product until its front faces us" },
         "lower": { "turn_left": "turn the product: front to your left", "turn_right": "turn the product: front to your right", "show_back": "turn the product until its back faces us", "show_front": "turn the product until its front faces us" },
         "missing": { "front": "its front is not in yet", "right": "its right side is not in yet", "back": "its back is not in yet", "left": "its left side is not in yet" },

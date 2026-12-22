@@ -3270,6 +3270,7 @@
       "pickProduct": "Hangi ürünü çekiyorsun?",
       "sizeFromProduct": "Ölçüler üründen geldi. Yanlışsa düzelt; ürünün ölçüleri de güncellenir.",
       "vendorFormNote": "Ürünün etrafında dolaşabilir ya da ürünü çevirebilirsin. Bitirince yüklenecek fotoğrafları sen seçersin.",
+      "vendorFormNoteTurn": "Telefonu sabit tut, ürünü önünde çevir. Ürün yerinden oynamıyorsa önünden ulaşabildiğin kadarını çek. Bitirince yüklenecek fotoğrafları sen seçersin.",
       "title": "Ölçülü çekim (test)",
       "entryHint": "LiDAR ile yönlendirmeli ürün çekimi. Yalnızca test ortamında.",
       "templates": {
@@ -3280,7 +3281,7 @@
       },
       "otherProduct": "Başka bir ürün (kanepe, masa…)",
       "turn": {
-        "modes": { "both": "İkisi", "walk": "Etrafında dolaşacağım", "turn": "Ürünü çevireceğim" },
+        "modes": { "both": "İkisi", "walk": "Etrafında dolaşacağım", "fixed": "Ürün yerinden oynamaz", "turn": "Ürünü çevireceğim" },
         "actions": { "turn_left": "Ürünü çevir: önü senin soluna baksın", "turn_right": "Ürünü çevir: önü senin sağına baksın", "show_back": "Ürünü bize arkasını dönecek kadar çevir", "show_front": "Ürünü önü bize bakacak kadar çevir" },
         "lower": { "turn_left": "ürünü çevir: önü senin soluna baksın", "turn_right": "ürünü çevir: önü senin sağına baksın", "show_back": "ürünü bize arkasını dönecek kadar çevir", "show_front": "ürünü önü bize bakacak kadar çevir" },
         "missing": { "front": "önü henüz yok", "right": "sağ yanı henüz yok", "back": "arkası henüz yok", "left": "sol yanı henüz yok" },

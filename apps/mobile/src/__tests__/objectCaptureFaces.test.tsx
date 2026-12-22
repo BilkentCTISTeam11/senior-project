@@ -240,11 +240,22 @@ describe('§21.3 the start choice and the prompts per mode', () => {
     expect(lastCall()[3]).toEqual([]);
   });
 
+  it('OC-37: "İkisi" with an ambiguous turn (a round or square footprint, whose turn the phone cannot see) keeps both ways', async () => {
+    await i18n.changeLanguage('tr');
+    const { controller, lines } = setup();
+    controller.onAction('choice', { id: 'mode:both' });
+    const seen = { ...hostSignals(0, camera, 'both'), turn: { yaw: 0, shiftX: 0, shiftZ: 0, lost: true, reference: true, ambiguous: true } };
+    controller.onSignals(seen);
+    controller.onAction('notShot');
+    controller.onSignals(seen);
+    expect(lines().at(-1)).toBe('Sağ yanı henüz yok; etrafından dolaş ya da ürünü çevir: önü senin soluna baksın');
+  });
+
   it.each<[TurnMode, string, string]>([
     // OC-12 §22.5 W2.2: the words say where the front should point (whose left: the vendor's, behind the phone).
     // OC-12 §23 P1b: turn mode asks a quarter turn and "Çevirdim" (the right side from the front: a quarter turn to the left).
     ['turn', "Ürünü çeyrek tur sola çevir, sonra 'Çevirdim'e dokun.", "Turn the product a quarter turn to the left, then tap 'Turned it'."],
-    ['both', 'Sağ yanı henüz yok; etrafından dolaş ya da ürünü çevir: önü senin soluna baksın', 'Right side not in yet; walk around it or turn the product: front to your left'],
+    ['both', 'Ürünü çevir: önü senin soluna baksın (sağ yanı henüz yok)', 'Turn the product: front to your left (its right side is not in yet)'],
     ['walk', 'Sağ yan henüz yok: sağa doğru yürü', 'No right side yet: walk to the right'],
   ])('%s: the right side asked from the front', async (mode, line, english) => {
     for (const [language, expected] of [['tr', line], ['en', english]] as const) {
@@ -739,7 +750,7 @@ describe('OC-12 §22.5 wave 2 (phone): whose left, a mind at work, this face is 
       await shoot(sideSignals(0, 'both', setTurn));
       expect(controller.currentRequest).toEqual({ opening: 'three_quarter' });
       controller.onSignals(sideSignals(0, 'both', setTurn));
-      expect(lines().at(-1)).toBe('Sol ön çapraz henüz yok; etrafından dolaş ya da ürünü çevir: önü senin sağına baksın');
+      expect(lines().at(-1)).toBe('Sol ön çapraz henüz yok; ürünü çevir: önü senin sağına baksın');
     });
 
     it('the left side from the front, a retake and "İkisi" read well', async () => {
@@ -755,7 +766,7 @@ describe('OC-12 §22.5 wave 2 (phone): whose left, a mind at work, this face is 
       both.controller.onSignals(hostSignals(0, camera, 'both'));
       while (!('side' in both.controller.currentRequest && both.controller.currentRequest.side === 'left')) { both.controller.onAction('notShot'); both.controller.onSignals(hostSignals(0, camera, 'both')); }
       both.controller.onSignals(hostSignals(0, camera, 'both'));
-      expect(both.lines().at(-1)).toBe('Sol yanı henüz yok; etrafından dolaş ya da ürünü çevir: önü senin sağına baksın');
+      expect(both.lines().at(-1)).toBe('Ürünü çevir: önü senin sağına baksın (sol yanı henüz yok)');
       // A side not missing (one more view): the reason first, then the words, one colon only.
       expect(i18n.t('objectCapture.guided.turn.reasonLine', { reason: i18n.t('objectCapture.guided.why.more'), action: i18n.t('objectCapture.guided.turn.lower.turn_left') }))
         .toBe('Ölçü için bir görünüm daha; ürünü çevir: önü senin soluna baksın');
@@ -916,10 +927,10 @@ describe('OC-12 §22.5 wave 2 (phone): whose left, a mind at work, this face is 
       expect(lines()).toContain('Gördüğüm: üst · Sırada: sağ yan');
     });
 
-    it('"İkisi": walk round or turn', async () => {
+    it('"İkisi": the turn only (OC-37)', async () => {
       const { lines } = await run('both', [[0, 'front'], [0, 'front']]);
       // P1 follow-up 1: the right stays asked (the front shot for it was far from its target).
-      expect(lines()).toContain('Önü zaten var; etrafından dolaş ya da ürünü çevir: önü senin soluna baksın');
+      expect(lines()).toContain('Önü zaten var; ürünü çevir: önü senin soluna baksın');
     });
 
     it('wave 2 review (I3): walk mode has no repeat line (nor any AI line), in tr and en', async () => {
@@ -1087,7 +1098,7 @@ describe('OC-12 §22.5 wave 2 (phone): whose left, a mind at work, this face is 
       expect(controller.labels[1]!.label).toEqual({ face: 'left', confidence: 0.9, source: 'ai' });
     });
 
-    it('I3: "İkisi" names no walk direction: walk round or turn, from any pose', async () => {
+    it('I3: "İkisi" names no walk direction: the turn only, from any pose (OC-37)', async () => {
       // The front twice under "İkisi" (the AI sure), the second press from the front-right corner (live pose 45).
       const { guideAi, answer } = deferred();
       const ctx = setup({}, { aiImage: AI_IMAGE, guideAi } as Partial<GuidedControllerDeps>);
@@ -1099,7 +1110,7 @@ describe('OC-12 §22.5 wave 2 (phone): whose left, a mind at work, this face is 
       answer('front'); await flush();
       ctx.controller.onSignals(s);
       expect(ctx.controller.currentRequest).toEqual({ side: 'back' });
-      expect(ctx.lines().at(-1)).toBe('Önü zaten var; etrafından dolaş ya da ürünü bize arkasını dönecek kadar çevir');
+      expect(ctx.lines().at(-1)).toBe('Önü zaten var; ürünü bize arkasını dönecek kadar çevir');
       expect(ctx.lines().some((l) => /yürü/.test(l) && /zaten var/.test(l))).toBe(false);
     });
   });

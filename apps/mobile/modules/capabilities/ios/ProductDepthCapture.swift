@@ -639,10 +639,11 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     measureOverlay.isHidden = true
     view.addSubview(measureOverlay)
 
-    for (label, style) in [(guidance, UIFont.TextStyle.title3), (progress, UIFont.TextStyle.subheadline)] {
+    // OC-37 §9: the text grows with the user's size up to 1.6 times (as the app's own screens), so a line stays a line.
+    for (label, style, size) in [(guidance, UIFont.TextStyle.title3, CGFloat(20)), (progress, UIFont.TextStyle.subheadline, CGFloat(15))] {
       label.translatesAutoresizingMaskIntoConstraints = false
       label.textColor = .white
-      label.font = .preferredFont(forTextStyle: style)
+      label.font = UIFontMetrics(forTextStyle: style).scaledFont(for: .systemFont(ofSize: size), maximumPointSize: size * 1.6)
       label.adjustsFontForContentSizeCategory = true
       label.numberOfLines = 0
       label.textAlignment = .center
@@ -710,9 +711,18 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     buttons.axis = .vertical
     for stack in [measureRow, upper, lower, buttons] { stack.spacing = CGFloat(ProductCaptureControlLimits.spacing) }
     buttons.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(top)
+    // OC-37 §9: the instruction and its choices never run under the buttons nor over more than half of the screen (a long
+    // line, the largest text, a small phone, landscape): they stand in a scroll view as tall as they are, up to that limit.
+    let topScroll = UIScrollView()
+    topScroll.translatesAutoresizingMaskIntoConstraints = false
+    topScroll.alwaysBounceVertical = false
+    topScroll.indicatorStyle = .white
+    topScroll.addSubview(top)
+    view.addSubview(topScroll)
     view.addSubview(buttons)
     let guide = view.safeAreaLayoutGuide
+    let hugTop = topScroll.heightAnchor.constraint(equalTo: top.heightAnchor)
+    hugTop.priority = UILayoutPriority(749) // under the labels' own height (750): the limit scrolls them, it never squeezes them
     let margin = CGFloat(ProductCaptureControlLimits.sideMargin)
     NSLayoutConstraint.activate([
       sceneView.topAnchor.constraint(equalTo: view.topAnchor),
@@ -724,9 +734,17 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       measureOverlay.leadingAnchor.constraint(equalTo: sceneView.leadingAnchor),
       measureOverlay.trailingAnchor.constraint(equalTo: sceneView.trailingAnchor),
       measureRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
-      top.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 16),
-      top.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -16),
-      top.topAnchor.constraint(equalTo: guide.topAnchor, constant: 12),
+      topScroll.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 16),
+      topScroll.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -16),
+      topScroll.topAnchor.constraint(equalTo: guide.topAnchor, constant: 12),
+      topScroll.bottomAnchor.constraint(lessThanOrEqualTo: buttons.topAnchor, constant: -8),
+      topScroll.heightAnchor.constraint(lessThanOrEqualTo: guide.heightAnchor, multiplier: 0.5),
+      hugTop,
+      top.leadingAnchor.constraint(equalTo: topScroll.contentLayoutGuide.leadingAnchor),
+      top.trailingAnchor.constraint(equalTo: topScroll.contentLayoutGuide.trailingAnchor),
+      top.topAnchor.constraint(equalTo: topScroll.contentLayoutGuide.topAnchor),
+      top.bottomAnchor.constraint(equalTo: topScroll.contentLayoutGuide.bottomAnchor),
+      top.widthAnchor.constraint(equalTo: topScroll.frameLayoutGuide.widthAnchor),
       guidance.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
       buttons.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: margin),
       buttons.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -margin),

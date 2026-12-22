@@ -1,3 +1,4 @@
+import { FIXED_PRODUCT_SENTENCES_RELEASED } from './unreadSentences';
 import {
   aiReasonForLog, aiTurnedOff, captureAiErrorCode, type AiFace, type AiImage, type AiTemplate, type CaptureAiReply, type GuideAnswer, type RecogniseAnswer,
 } from './captureAi';
@@ -511,7 +512,7 @@ export class GuidedController {
   get coverage(): Coverage { return this.coverageOf(this.stills); }
 
   private coverageOf(stills: readonly Still[]): Coverage {
-    return coverage(stills, { againstWall: this.start.againstWall, bottomVisible: this.start.bottomVisible, sizeConfirmed: this.sizeConfirmed,
+    return coverage(stills, { againstWall: this.start.againstWall || (FIXED_PRODUCT_SENTENCES_RELEASED && this.turnModeValue === 'walk'), bottomVisible: this.start.bottomVisible, sizeConfirmed: this.sizeConfirmed,
       templateId: this.templateConfirmed ? this.templateId : null, parts: this.templateDecided ? this.parts : [],
       // §23 P1.4: a dropped request is no longer required (the server estimates it), but it is not labelled "not shot".
       skippedSides: [...this.skippedSides, ...this.droppedSides()], skippedParts: [...this.skippedParts, ...this.droppedParts()],
@@ -576,8 +577,18 @@ export class GuidedController {
   }
 
   /**
+   * OC-37 §9 (owner: a product that can be turned is turned in front of a still phone): the words name only the turn, also
+   * under "İkisi" (the default). Except there with an ambiguous alignment (a round or square footprint): a turn is then not
+   * seen and the host takes the capture as walking, so the line keeps both ways. A product that stays put has its own choice.
+   */
+  private turnWordsOnly(): boolean {
+    return this.turnModeValue === 'turn' || (this.turnModeValue === 'both' && this.liveTurn?.ambiguous !== true);
+  }
+
+  /**
    * §21.3: with the turn tracked, a direction round the product says which way to turn it ("Ürünü sola çevir: sağ yanı
-   * henüz yok"), or, for "İkisi", either ("Sağ yanı henüz yok: etrafından dolaş ya da ürünü sola çevir"). The back and the
+   * henüz yok"), or, for "İkisi" with an ambiguous turn (`turnWordsOnly`),
+   * either ("Sağ yanı henüz yok: etrafından dolaş ya da ürünü sola çevir"). The back and the
    * front name the turn by what faces the camera. Null for walking, a host that does not track the turn (no `turnMode` in
    * its signals), a close-up, the top or the bottom and other prompts.
    */
@@ -589,7 +600,7 @@ export class GuidedController {
     // §22.5 W2.2: the words say where the front should point, so the side asked chooses them (turnAction).
     const action = turnAction(side, prompt);
     const missing = horizontal !== null && this.coverage.missingSides.includes(horizontal) && !this.retake;
-    if (this.turnModeValue === 'turn') {
+    if (this.turnWordsOnly()) {
       // The action words hold a colon of their own: the reason goes in brackets, or first with a semicolon.
       return missing ? t('objectCapture.guided.turn.turnLine', { action: t(`objectCapture.guided.turn.actions.${action}`), reason: t(`objectCapture.guided.turn.missing.${horizontal}`) })
         : t('objectCapture.guided.turn.reasonLine', { reason: this.why(step).line, action: t(`objectCapture.guided.turn.lower.${action}`) });
@@ -679,7 +690,7 @@ export class GuidedController {
     // Only a host that tracks the turn (its signals carry `turnMode`) is offered the choice.
     if (this.modeChosen || !this.sizeConfirmed || !this.signals?.turnMode || this.templateDecided || this.openingDone >= OPENING.length) return [];
     const { t } = this.deps;
-    return (['both', 'walk', 'turn'] as const).map((mode) => ({ id: `mode:${mode}`, label: t(`objectCapture.guided.turn.modes.${mode}`) }));
+    return (['both', 'walk', 'turn'] as const).map((mode) => ({ id: `mode:${mode}`, label: t(`objectCapture.guided.turn.modes.${mode === 'walk' && FIXED_PRODUCT_SENTENCES_RELEASED ? 'fixed' : mode}`) }));
   }
 
   /**
@@ -1578,7 +1589,7 @@ export class GuidedController {
     if (!this.aiLinesOn() || !isHorizontal(side) || !this.coverage.missingSides.includes(side)) return null;
     const already = t(`objectCapture.guided.ai.already.${face}`);
     const action = t(`objectCapture.guided.turn.lower.${turnAction(side, 'right')}`);
-    return t(this.turnModeValue === 'turn' ? 'objectCapture.guided.ai.repeat' : 'objectCapture.guided.ai.repeatBoth', { already, action });
+    return t(this.turnWordsOnly() ? 'objectCapture.guided.ai.repeat' : 'objectCapture.guided.ai.repeatBoth', { already, action });
   }
 
   /** The guidance answer's time ran out: it no longer holds the shutter or the end, and the rules decide. */

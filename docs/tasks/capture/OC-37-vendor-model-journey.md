@@ -9,7 +9,7 @@ Branch `feature/oc37-vendor-model-journey` from 212b7e38e, 2026-12-22. Nothing h
 - [x] C model screen on the phone
 - [x] D web panel
 - [x] E e-mail
-- [ ] F capture overlay
+- [x] F capture overlay
 - [ ] G small fixes
 - [ ] code review, API/security review
 
