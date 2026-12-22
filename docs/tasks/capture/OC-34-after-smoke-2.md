@@ -73,20 +73,23 @@ name or answer says pearl, sedef, metallic or shimmer; even when the photo's con
 
 ### Second pass (sofa, armchair, bed)
 
-**R13 A weave is matched at the distance it is looked at.** Contrast was matched at the finest scale, but it depends on the scale. At 3 to 4 mm a pixel (a room view) the bed's tweed has about 0.31 to 0.45 in its photos and
-the library's coarse weave 0.04 to 0.10; the sofa's weave (0.05 to 0.07) had been flattened by R7 below its photo. So for a cloth with a measured scale (`mmPerPx` of the round's table) both are read at 4 mm a pixel, without what is wider than 30 mm (folds, shade).
-The tile grows by the least step that reaches the photo's pattern, at most twice; contrast gamma, 0.35 to 1.6, makes up the rest. It replaces R7's ceiling where it applies. Not for velvet, whose pattern is pile and light. No scale: as before.
-Nothing is lost in the viewers' filtering: the thread was too fine for the pixel, in Blender and in the app alike.
+**R13 A weave is matched at the distance it is looked at.** Contrast was matched at the finest scale, but it depends on the scale: across a room (3 to 4 mm a pixel) the library's fine threads average to an even tone, in Blender and in the app alike, while the bed's real threads
+are about 7 mm wide and stay. So for a cloth with a measured scale (`mmPerPx` of the round's table) photo and tile are both read at 4 mm a pixel, over a low-pass (sigma 10 mm) that takes out shade and wide folds. The tile grows by the least step that reaches the photo's pattern, at most
+twice; contrast gamma, 0.35 to 1.6, makes up the rest. It replaces R7's ceiling where it applies. Not for velvet (its pattern is pile and light), not from a veiled, sunlit or too dark region. No scale: as before.
 
 **R12, changed.** The lightness is halfway between the middle reading and the lightest (a camera also overexposes; the bed read 55 in one photo and about 50 over seven boxes). The hue is the median of a* and b* over (L* + 16), which replaces the washed-window guard: one coloured
-bounce, or one white window, no longer sets it.
+bounce, or one white window, no longer sets it. A reading in direct sun counts for neither, also when there are only two.
 
-**R14 The vendor's colour words bound the measured colour.** Only a hex counted in code; "dark brown" reached the agent as text and the measured photo overruled him. A closed list of words (Turkish, English), read in the loop so that no vendor text reaches the finish thread, now gives a colour and a reach; the target moves to the nearest
-colour within it and no further. A said shade ("dark") narrows the reach. It counts for the class named with it, else for the largest material; a clause with a hex, a "not", a named part or two separate colours says nothing here. Words and reaches are our judgement, not measurements.
+**R14 The vendor's colour words bound the measured colour.** Only a hex counted in code; "dark brown" reached the agent as text and the measured photo overruled him. A closed list of words (Turkish, English), read in the loop so that no vendor text reaches the finish thread, gives a colour and a
+reach; the target moves to the nearest colour within it and no further. A said shade ("dark") narrows the reach. It is about the largest material of the class named with it, else the largest of the model; when that one is kept, has a chosen colour, is no dyed thing, or is said twice, nothing happens.
+**A clause counts only when every word in it is known;** anything else ("siyah ayaklı masa", "black walnut", "kahverengi istemiyorum") is silence, which costs only the hint. Words and reaches are our judgement, not measurements.
 
 **R4, added.** When most regions of a wood are veiled against one, the one is the odd one: nothing is taken off. M26's one shaded shelf in a warm bounce had declared both clear views of the table glare.
 
-R13's numbers and the other rules' first form were written before scoring. *Changed after it:* R12's hue (the sofa still read mauve), and R14's narrower hue for a said shade (hue 33 degrees is no brown).
+**R8, corrected.** Only a name that says the species or weave beats an answer that says several things; `sofa_fabric` and `metal_legs` do not.
+
+The rules' first form was written before scoring. *Changed after it:* R12's hue (the sofa still read mauve), R14's narrower hue for a said shade (hue 33 degrees is no brown). *Changed by the third review:* R13's low-pass (`logContrast`'s own reads a three-channel blur as one and lets shade through; it stays for
+the pinned versions, whose signatures stand on it), R14's strict clauses, R12's sun with two readings.
 
 ## D4: no leg check
 
@@ -131,6 +134,20 @@ Later rules, L*/C* of the target:
 | M32 velvet | 88 | 82 | R9; nearer to the photo's cream |
 | M47 cushions | fine weave | coarse weave | R11 |
 
+Second pass, L*/C* of the target, against the first pass; 49 of 60 materials unchanged:
+
+| Material | First pass | Now | Photo | |
+|---|---|---|---|---|
+| M26 table | 58/15 | 74/11 | whole top 71 to 77, about 10 | repaired |
+| Sofa | 64/11, a* 4.3 | 67/11, a* 3.1 | seats and arms a* 1 to 4 | less pink, weave visible (gamma 0.35 to 0.56) |
+| Bed tweed | 55, no pattern | 47/7, threads twice as wide, gamma 1.6 | about 50 | threads visible across the room, in the app too |
+| Armchair, photos alone | 41/17 | 41/17 | | R14 needs the vendor's words; the photos themselves say wine red |
+| Armchair, hint "kadife koyu kahverengi" | 41/17 | 34/15, hue 40 degrees | | chestnut brown |
+| Chair, hint "deri altın ve bej arası" | 55/14 | 56/17 | | a little more golden |
+| M05, M09 (two), M54 cloth | 91, 66, 62, 72 | 88, 63, 60, 80 | | R12; M54's cream back read 87 |
+| M20, M24 boucle | gamma 1 | 0.62, 0.51 | | R13; flatter, as their photos at this distance |
+| M47 canvas | tile x1 | x1.7 | | R13 |
+
 Each constant of R3 moved by a quarter either way moves no wood by more than 5.3 ΔE (the walnut, when the colour limit is tightened to 0.45) and changes one variant
 once (at 0.75). The products scored are also those the causes were found on; the neighbours in the unit tests are not. A held-out product is what the next smoke can add.
 
@@ -141,7 +158,7 @@ Evidence gate: replayed on the seven recorded rounds, 0 first finishes refused (
 The review sees clay renders, so nobody compares the finished materials with the photos. Colour needs no check: a tinted texture's mean is its target. What can differ is the pattern: finished contrast against the photo's, per material. Over the 60 materials a
 limit of 2.5 times either way flags 3 before these rules (M47 canvas, M47 teak, M35 shade) and 2 after, and the bed's tweed (6 times): few, and each worth a look, but only one is a known defect, so it belongs in the report and not in a gate. `REGION_SPREAD`, already there, flags 12 and 8: too many for a gate as well.
 
-Recorded only: sets of nine photos reached the round's conversation limits after the review (the chair got no rebuild, the armchair's last build went unreviewed). The bed cover's print repeats like a tile because the agent's box is 430 mm of a 2 m cover; a print needs a larger box, which is a rule for the prompt.
+Recorded only: sets of nine photos reached the round's conversation limits after the review (the chair got no rebuild, the armchair's last build went unreviewed). The bed cover's print repeats like a tile because the agent's box is 430 mm of a 2 m cover; a print needs a larger box, which is a rule for the prompt (by hand, 632 mm of the same photo pass every guard whole: the repeat grows from 344 x 295 to 506 x 407 mm).
 
 Known limits: a cabinet's closed inside renders darker in Blender than in life (Cycles' four diffuse bounces; 24 lift it by about 10 L* at a cost in time). The dark knots of the
 oak are greyer than the photo's: at a large hue move the tint keeps no colour of the asset's own.

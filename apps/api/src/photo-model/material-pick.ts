@@ -223,7 +223,7 @@ async function readRegion(entry: PickRegionInput, declared: readonly number[], f
     const seen = wood && board && !far ? await readBoard(entry.photo, { x0: x0 + e, y0: y0 + e, x1: x1 - e, y1: y1 - e }, board.on) : null;
     return {
       report: { ...box, code: far ? 'REGION_COLOUR' : 'ACCEPTED', lab: lab1(reading.linear), contrast, ...(seen ? { board: { ...seen.reach, lab: lab1(seen.linear), contrast: seen.contrast } } : {}) },
-      linear: reading.linear, ...(seen ? { board: seen.linear } : {}), streaks, given: entry, ...(pile ? { tones: await tonesOf(image) } : {}), ...(mm === null ? {} : { view: await viewContrast(image.data, image.width, image.height, mm) }),
+      linear: reading.linear, ...(seen ? { board: seen.linear } : {}), streaks, given: entry, ...(pile ? { tones: await tonesOf(image) } : {}), ...(mm === null || !tells ? {} : { view: await viewContrast(image.data, image.width, image.height, mm) }),
     };
   } catch {
     return no('REGION_UNREADABLE');
@@ -525,7 +525,8 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
     const grain = wood && row?.params.grainRule === 'LONG_AXIS' ? grainOfMaterial(used, parts.get(name) ?? [], name, answer) : null;
     // OC-34 (R7): both reviewed leathers are mottled hides; most furniture leather is even, and its photo says so.
     // OC-34 (R13): what is left of a cloth's pattern across a room, the regions' mean.
-    const views = used.flatMap((one) => (one.view ? [Math.log(one.view)] : []));
+    const burnt = inSun(read);
+    const views = used.flatMap((one, i) => (one.view !== undefined && one.view !== null && one.report.veil === undefined && !burnt[i] ? [Math.log(Math.max(CONTRAST_LEAST, one.view))] : []));
     const view = views.length > 0 ? { view: round(Math.exp(views.reduce((sum, v) => sum + v, 0) / views.length)) } : {};
     const calm = input.boards === true && (family?.class === 'leather' || (family?.class === 'fabric' && (row?.contrast ?? 0) >= PICK_LOUD_CLOTH)) && tintContrast !== null ? { calm: true as const } : {};
     picks.push({
@@ -545,9 +546,9 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
  * or a floor's warm bounce colours one of them.
  */
 function lightestCloth(read: readonly [number, number, number][]): [number, number, number] {
-  const tones = read.map((linear) => ({ linear, l: linearToLabExact(linear)[0] })).sort((a, b) => a.l - b.l);
-  const low = tones[(tones.length - 1) >> 1]!, high = tones[tones.length >> 1]!;
-  const lit = tones.filter((tone) => tone.l <= (low.l + high.l) / 2 + PICK_SUN_L), lightest = lit.at(-1)!;
+  const sun = inSun(read);
+  const lit = read.filter((_linear, i) => !sun[i]).map((linear) => ({ linear, l: linearToLabExact(linear)[0] })).sort((a, b) => a.l - b.l);
+  const low = lit[(lit.length - 1) >> 1]!, high = lit[lit.length >> 1]!, lightest = lit.at(-1)!;
   const l = linearToLabExact([0, 1, 2].map((c) => (low.linear[c]! + high.linear[c]!) / 4 + lightest.linear[c]! / 2))[0];
   // a* and b* grow with the light, about as L* + 16 does.
   const hue = (c: 1 | 2): number => {
@@ -555,6 +556,13 @@ function lightestCloth(read: readonly [number, number, number][]): [number, numb
     return (all[(all.length - 1) >> 1]! + all[all.length >> 1]!) / 2 * (l + 16);
   };
   return labToLinear([l, hue(1), hue(2)]);
+}
+
+/** OC-34 (R12): which readings lie `PICK_SUN_L` over their middle: in direct sun. */
+function inSun(read: readonly (readonly number[])[]): boolean[] {
+  const ls = read.map((linear) => linearToLabExact(linear)[0]), sorted = [...ls].sort((a, b) => a - b);
+  const middle = (sorted[(sorted.length - 1) >> 1]! + sorted[sorted.length >> 1]!) / 2;
+  return ls.map((l) => l > middle + PICK_SUN_L);
 }
 
 /** The mean of the darkest and of the lightest fifth of a region, read small so that threads and noise are no tones. */
@@ -575,13 +583,17 @@ function pileOf(used: readonly Read[]): Tones | null {
   return { dark: (reads.find((read) => read.l >= middle - PICK_PILE_SHADE_L) ?? reads[0]!).tones.dark, light: reads.at(-1)!.tones.light };
 }
 
-/** Classes whose colour is a paint or a dye, or that the vendor names by it; a metal, a glass or a drawn stone has its own. */
-const WORDED: ReadonlySet<LibraryClass> = new Set<LibraryClass>(['fabric', 'leather', 'lacquer', 'laminate', 'plastic', 'wood', 'weave', 'rug']);
-/** OC-34 (R14): holds the tint's targets to the colour words of the vendor's hint: of the class he names, else of the largest material. Not over an exact colour. */
+/** Classes whose colour is a paint or a dye; a wood, a metal, a glass or a stone has its own. */
+const WORDED: ReadonlySet<LibraryClass> = new Set<LibraryClass>(['fabric', 'leather', 'lacquer', 'laminate', 'plastic', 'weave', 'rug']);
+/**
+ * OC-34 (R14): holds the tint's target to the colour words of the vendor's hint: the largest material of the class he names, else the largest
+ * of the model. Nothing when that one is kept, has a colour somebody chose, is no dyed thing, or is said two colours.
+ */
 function heedWords(picks: MaterialPick[], said: readonly SaidColour[]): void {
-  const open = picks.filter((pick) => !pick.kept && !pick.settled && pick.class !== null && WORDED.has(pick.class));
-  const main = [...open].sort((a, b) => b.area - a.area)[0];
-  for (const colour of said) for (const pick of colour.class === null ? (main ? [main] : []) : open.filter((one) => one.class === colour.class)) {
+  const bySize = [...picks].sort((a, b) => b.area - a.area);
+  const aims = said.map((colour) => ({ colour, pick: colour.class === null ? bySize[0] : bySize.find((one) => one.class === colour.class) }));
+  for (const { colour, pick } of aims) {
+    if (!pick || pick.kept || pick.settled || pick.class === null || !WORDED.has(pick.class) || aims.filter((aim) => aim.pick === pick).length > 1) continue;
     const was = pick.reference.linear, now = within(was, colour);
     // The light side of a pile keeps its distance from the dark one.
     if (pick.reference.pile) { const from = linearToLabExact(was), to = linearToLabExact(now), light = linearToLabExact(pick.reference.pile); pick.reference.pile = labToLinear(light.map((v, i) => v + to[i]! - from[i]!)); }

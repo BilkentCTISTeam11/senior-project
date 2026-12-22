@@ -79,7 +79,7 @@ export function fold(text: string): string {
  */
 const ENDINGS = new Set(['', 's', 'es', 'i', 'u', 'si', 'su', 'in', 'un', 'nin', 'nun', 'ni', 'nu', 'yi', 'yu', 'ini', 'unu', 'lar', 'ler', 'lari', 'leri', 'larin', 'lerin', 'larini', 'lerini']);
 const isWord = (word: string, stem: string): boolean => word.startsWith(stem) && ENDINGS.has(word.slice(stem.length));
-export const partOf = (word: string) => PART_WORDS.find((entry) => entry.stems.some((stem) => isWord(word, stem)));
+const partOf = (word: string) => PART_WORDS.find((entry) => entry.stems.some((stem) => isWord(word, stem)));
 const metalOf = (word: string) => METAL_WORDS.find((entry) => entry.stems.some((stem) => isWord(word, stem)))?.finish ?? null;
 
 /**

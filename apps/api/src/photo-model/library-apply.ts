@@ -112,8 +112,8 @@ async function fitWeave(map: Uint8Array, repeatMm: number, view: number): Promis
 export async function prepareLibrary(material: string, input: AgentFinishLibraryInput, reference: LibraryReference): Promise<PreparedLibrary> {
   const row = input.row;
   const p = row.params;
-  const fit = reference.view && input.maps.colour && row.tintMode === 'GAIN' ? await fitWeave(input.maps.colour, row.repeatWidthMm, reference.view) : null;
-  const scale = clampScale(input.scale ?? fit?.scale);
+  const fit = reference.view && input.scale === undefined && input.maps.colour && row.tintMode === 'GAIN' ? await fitWeave(input.maps.colour, row.repeatWidthMm, reference.view) : null;
+  const scale = clampScale(fit?.scale ?? input.scale);
   const report: LibraryMaterialReport = {
     material, slug: row.slug, revision: row.revision, source: row.source, sourceAssetId: row.sourceAssetId, tintMode: row.tintMode,
     origin: reference.origin, reference: srgb1(reference.linear), ...(reference.spread ? { spread: reference.spread } : {}),

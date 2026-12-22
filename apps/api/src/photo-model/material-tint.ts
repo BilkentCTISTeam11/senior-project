@@ -220,7 +220,7 @@ export async function logContrast(bytes: Uint8Array, box?: { x0: number; y0: num
 }
 
 /** `logContrast` of raw sRGB pixels (three channels); `mask` keeps only the pixels it marks (the low-pass still sees all). */
-export async function logContrastOfRgb(data: Uint8Array, width: number, height: number, mask?: Uint8Array, sigma = Math.max(2, Math.min(width, height) / 4)): Promise<number> {
+export async function logContrastOfRgb(data: Uint8Array, width: number, height: number, mask?: Uint8Array): Promise<number> {
   const n = width * height;
   const ly = new Float64Array(n);
   let lo = Infinity, hi = -Infinity;
@@ -232,7 +232,7 @@ export async function logContrastOfRgb(data: Uint8Array, width: number, height: 
   if (!(hi > lo)) return 0;
   const grey = Buffer.alloc(n);
   for (let p = 0; p < n; p++) grey[p] = Math.round((Math.min(hi, Math.max(lo, ly[p]!)) - lo) / (hi - lo) * 255);
-  const blur = await sharp(grey, { raw: { width, height, channels: 1 } }).blur(sigma).raw().toBuffer();
+  const blur = await sharp(grey, { raw: { width, height, channels: 1 } }).blur(Math.max(2, Math.min(width, height) / 4)).raw().toBuffer();
   let s = 0, s2 = 0, m = 0;
   for (let p = 0; p < n; p++) {
     if (mask && !mask[p]) continue;
@@ -244,17 +244,33 @@ export async function logContrastOfRgb(data: Uint8Array, width: number, height: 
 
 /** OC-34 (R13): a product is looked at from two or three metres: a pixel is then this many millimetres of it. */
 export const VIEW_MM = 4;
-/** What is wider than this is a fold or a shade and no weave. */
-const VIEW_WEAVE_MM = 30;
+/** What is much wider than a thread is a fold or a shade: this low-pass (sigma) keeps 9/10 of a 30 mm pattern and 1/5 of a 100 mm fold. */
+const VIEW_SIGMA_MM = 10;
 /**
- * The pattern that is left at `VIEW_MM`, of raw sRGB pixels that are `mm` millimetres each. Contrast hangs on the size it is read at: a
- * thread that is clear in a tile of 0.3 mm a pixel is an even tone from across the room. Null: too small a piece, or coarser than that already.
+ * The pattern that is left at `VIEW_MM`, of raw sRGB pixels that are `mm` millimetres each: the standard deviation of ln Y over its low-pass.
+ * Contrast hangs on the size it is read at: a thread that is clear in a tile of 0.3 mm a pixel is an even tone from across the room. Null: too
+ * small a piece, or coarser than that already. Not `logContrastOfRgb`, whose low-pass reads a blur of three channels as one: it lets shade
+ * through, and the pinned versions and the signatures stand on its numbers.
  */
 export async function viewContrast(data: Uint8Array, width: number, height: number, mm: number): Promise<number | null> {
   const w = Math.round((width * mm) / VIEW_MM), h = Math.round((height * mm) / VIEW_MM);
   if (!(mm > 0) || mm > VIEW_MM || Math.min(w, h) < 8) return null;
   const small = await sharp(data, { raw: { width, height, channels: 3 } }).resize({ width: w, height: h, fit: 'fill', kernel: 'linear' }).raw().toBuffer();
-  return logContrastOfRgb(small, w, h, undefined, VIEW_WEAVE_MM / VIEW_MM);
+  const ln = Float64Array.from({ length: w * h }, (_v, p) => Math.log(Math.max(1e-3, yOf(SRGB8_TO_LINEAR[small[p * 3]!]!, SRGB8_TO_LINEAR[small[p * 3 + 1]!]!, SRGB8_TO_LINEAR[small[p * 3 + 2]!]!))));
+  const low = blurred(blurred(ln, w, h, VIEW_SIGMA_MM / VIEW_MM), h, w, VIEW_SIGMA_MM / VIEW_MM);
+  let sum = 0, squares = 0;
+  for (let p = 0; p < ln.length; p++) { const d = ln[p]! - low[p]!; sum += d; squares += d * d; }
+  return round4(Math.sqrt(Math.max(0, squares / ln.length - (sum / ln.length) ** 2)));
+}
+/** A Gaussian along the rows, its weights renewed at the edges; returned turned, so that two of them blur both ways. */
+function blurred(from: Float64Array, w: number, h: number, sigma: number): Float64Array {
+  const reach = Math.ceil(sigma * 3), weight = Array.from({ length: reach + 1 }, (_v, i) => Math.exp(-(i * i) / (2 * sigma * sigma))), to = new Float64Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let sum = 0, all = 0;
+    for (let i = Math.max(0, x - reach); i <= Math.min(w - 1, x + reach); i++) { const k = weight[Math.abs(i - x)]!; sum += k * from[y * w + i]!; all += k; }
+    to[x * h + y] = sum / all;
+  }
+  return to;
 }
 
 /** sRGB bytes (three channels) to a JPEG. */

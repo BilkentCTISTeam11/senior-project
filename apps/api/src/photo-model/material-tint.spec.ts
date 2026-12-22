@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { viewContrast } from './material-tint';
 import {
   contrastGamma, CONTRAST_GAMMA_MAX, CONTRAST_GAMMA_MIN, hueMoveKeep, labToLinear, linearToLabExact, logContrastOfRgb, meanOf, tintGain, tintTwoPoint, twoPointBase, yOf, type LinearImage,
 } from './material-tint';
@@ -121,4 +122,15 @@ describe('OC-30 f4: colour helpers and contrast', () => {
     expect(meanOf(grain(16, 4, [0.2, 0.2, 0.2], 0))).toEqual([0.2, 0.2, 0.2].map((v) => expect.closeTo(v, 9)));
     expect(yOf(1, 1, 1)).toBeCloseTo(1, 6);
   });
+});
+
+describe('OC-34 (R13): the pattern seen from a room\'s distance', () => {
+  const at = (of: (x: number, y: number) => number, mm = 2) => { const n = 200, data = new Uint8Array(n * n * 3); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) data.fill(Math.round(of(x, y)), (y * n + x) * 3, (y * n + x) * 3 + 3); return viewContrast(data, n, n, mm); };
+  it('threads count; shade and wide folds do not', async () => {
+    const threads = (await at((x, y) => 120 + 30 * (((x >> 2) + (y >> 2)) % 2 ? 1 : -1)))!;
+    expect(threads).toBeGreaterThan(0.2);
+    expect(await at((_x, y) => 100 + 60 * (y / 200))).toBeLessThan(0.02);
+    expect(await at((x) => 130 * (1 + 0.15 * Math.sin((x * 2 * Math.PI) / 100)))).toBeLessThan(0.03);
+  });
+  it.each([NaN, 0, -1, 1e-300, 5, Infinity])('no scale to read at: %s', async (mm) => { expect(await at((x) => x, mm)).toBeNull(); });
 });

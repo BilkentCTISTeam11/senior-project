@@ -206,8 +206,8 @@ export function familyOfName(name: string, glassy = true, settle = false): Named
 export function namedMaterial(name: string, answer: string | undefined, glassy = true, settle = false): NamedMaterial & { by: 'answer' | 'name' | 'none' } {
   let own = familyOfName(name, glassy);
   let said = answer ? familyOfName(answer, glassy) : null;
-  // A clear name beats an answer that says several things (`walnut_top`, answered `brass trimmed walnut`).
-  if (settle && !own.family && !said?.family) { own = familyOfName(name, glassy, true); said = answer ? familyOfName(answer, glassy, true) : null; }
+  // A name that says the species or weave beats an answer that says several things (`walnut_top`, answered `brass trimmed walnut`); `sofa_fabric` does not.
+  if (settle && !own.family?.specific && !said?.family) { own = familyOfName(name, glassy, true); said = answer ? familyOfName(answer, glassy, true) : null; }
   if (!said) return { ...own, by: own.family ? 'name' : 'none' };
   const read = said.family ? said : own;
   const grain = said.finishes.some((finish) => GRAIN_WORDS.has(finish)) ? [] : own.finishes.filter((finish) => GRAIN_WORDS.has(finish));

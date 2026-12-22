@@ -590,6 +590,7 @@ describe('OC-34: the rows that wait for a review, and the board around a box', (
     const at = async (greys: number[], boards = true) => linearToLabExact((await cloth('grey fabric', greys.map((v) => [v, v, v]), boards)).reference.linear)[0];
     const [middle, lightest] = [lin(88), lin(132)];
     expect(await at([84, 88, 132])).toBeCloseTo(linearToLabExact([0, 1, 2].map(() => (middle + lightest) / 2))[0], 0);
+    expect(await at([90, 226])).toBeCloseTo(l([90, 90, 90]), 0);
     expect(await at([84, 88, 230])).toBeCloseTo(l([88, 88, 88]), 0);
     const washed = (await cloth('beige fabric', [[171, 153, 139], [173, 168, 166], [115, 103, 94]])).reference.linear;
     // The hue of the two in warm light, not the window's white one.
@@ -616,6 +617,24 @@ describe('OC-34: the rows that wait for a review, and the board around a box', (
     expect(said[1]!.reference).toEqual(plain[1]!.reference);
     expect(materialPicksOf(JSON.parse(JSON.stringify(said)))[0]!.reference.said).toBe(true);
     expect((await at('kadife koyu kahverengi', false))[0]!.reference).toEqual((await at(undefined, false))[0]!.reference);
+  });
+  it('R14: the word is about the largest material (of its class) or about none: not a kept, chosen, wooden or twice named one', async () => {
+    const glb = await glbOf([{ name: 'velvet', rgb: [170, 160, 150] }, { name: 'velvet_cushion', rgb: [220, 180, 40] }, { name: 'oak', rgb: [170, 130, 90] }]);
+    const at = async (hint: string, over: Partial<MaterialPickInput> = {}) => {
+      const run = async (said: MaterialPickInput['said']) => (await pickMaterials({ glb, rows, boards: true, regions: [], ...over, ...(said ? { said } : {}) })).picks;
+      const [plain, held] = [await run(undefined), await run(saidColours(hint))];
+      return held.filter((entry, i) => JSON.stringify(entry.reference) !== JSON.stringify(plain[i]!.reference)).map((entry) => entry.material);
+    };
+    const largest = (await pickMaterials({ glb, rows, boards: true, regions: [] })).picks.sort((a, b) => b.area - a.area)[0]!.material;
+    expect(await at('koyu gri kadife')).toHaveLength(1);
+    expect(await at('koyu gri')).toEqual(largest === 'oak' ? [] : [largest]);
+    expect(await at('koyu gri kadife, kırmızı kadife')).toEqual([]);
+    const settled = await at('koyu gri kadife', { chosen: ['velvet', 'velvet_cushion'] });
+    expect(settled).toEqual([]);
+  });
+  it('R8: a name that says only the class does not beat an answer that says several things', () => {
+    const at = (name: string, answer: string) => namedMaterial(name, answer, true, true).family?.family;
+    expect([at('sofa_fabric', 'matt beige chenille woven fabric'), at('metal_legs', 'white powder coat steel'), at('walnut_top', 'brass trimmed walnut')]).toEqual(['chenille', namedMaterial('x', 'powder coat', true, true).family?.family, 'walnut']);
   });
   it('R9: brushed velvet takes its dark strokes, its sheen the light ones, and storage keeps both', async () => {
     const w = 1080, h = 1440, data = Buffer.alloc(w * h * 3), tone = [[96, 60, 60], [150, 110, 110]] as const;

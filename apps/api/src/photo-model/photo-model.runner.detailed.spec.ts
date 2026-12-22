@@ -3194,6 +3194,22 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
         /** A reviewer that asks for zooms as long as it has the tool, and gives its JSON when it has not. */
         const zoomer = (answer = OK_REVIEW): ConverseStep => (request) => (request.toolChoice === 'none' ? [say(answer)] : [zoomOf(0), zoomOf(1)]);
 
+        it('OC-34 (R13, R14): the pick gets the table\'s scale a photo and the hint\'s colours, never its text; sc-4h gets neither', async () => {
+          const given = async (options: Parameters<typeof setup>[1], steps: ConverseStep[]) => {
+            const t = setup(steps, options);
+            t.store.materialHint = 'ahşap, kadife koyu kahverengi';
+            const inputs: Record<string, unknown>[] = [], pick = t.builder.pick!.bind(t.builder);
+            t.builder.pick = (async (...args: Parameters<typeof pick>) => { inputs.push(args[0] as never); return pick(...args); }) as never;
+            await play(t, [{ glb: await realTableGlb() }]);
+            return inputs[0]!;
+          };
+          const ours = await given(SC5G(), [...first(), [toolUse('check')], zoomer(), zoomer(), [finish()]]);
+          expect(ours).toMatchObject({ boards: true, mmPerPx: { 0: expect.any(Number), 1: expect.any(Number) }, said: [{ class: 'fabric' }] });
+          expect(JSON.stringify(ours.said)).not.toContain('kahverengi');
+          const older = await given(SC4H(), [...start(), [finish()]]);
+          for (const key of ['boards', 'mmPerPx', 'said']) expect(older).not.toHaveProperty(key);
+        });
+
         it('OC-34: a finish is not refused for what the zooms were called before the build had names (a photo never enlarged: agent-gates.spec)', async () => {
           const other: [number, string?][] = TEN.map(([photo], i) => [photo, i === 0 ? 'top' : 'side_frame']);
           const named = setup([[regions(other)], [toolUse('measure', TABLE)], [BUILD()], [toolUse('check')], zoomer(), zoomer(), [finish()]], SC5G());
