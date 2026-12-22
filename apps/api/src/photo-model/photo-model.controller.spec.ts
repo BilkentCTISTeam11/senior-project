@@ -27,6 +27,8 @@ import { ASSET_QUEUE } from '@keyif/jobs';
 import { ACCEPTS_PER_MINUTE, GLBS_PER_MINUTE, RENDERS_PER_MINUTE, ROUNDS_PER_MINUTE, STARTS_PER_MINUTE, VendorPhotoModelController } from './photo-model.controller';
 import { PhotoModelAcceptService } from './photo-model-accept.service';
 import { PhotoModelAcceptStore } from './accept-store';
+import { AiClient } from '../ai/ai.client';
+import { StepUpService } from '../auth/step-up/step-up.service';
 import { VendorScanCreditsService } from '../billing/vendor-scan-credits.service';
 import { FORMA_SPEC_RETRY_MS, PhotoModelPause, PhotoModelService } from './photo-model.service';
 import { PhotoModelRoundStore, type CorrectionRow, type QuestionRow, type QueueRoundOutcome } from './round-store';
@@ -178,6 +180,9 @@ describe('OC-10a photo-model routes', () => {
         PhotoModelAcceptService,
         { provide: PhotoModelAcceptStore, useValue: acceptStore },
         { provide: VendorScanCreditsService, useValue: { balance: async () => ({ balance: 45, monthly: 0, granted: 45, nextExpiry: null }) } },
+        // OC-36: every money ceiling has room; the refusal itself is checked on the service.
+        { provide: AiClient, useValue: { captureCeilings: async () => ({}) } },
+        { provide: StepUpService, useValue: { mode: 'off' } },
         { provide: TenantService, useValue: { assertOwned } },
         { provide: ProductPhotoSetService, useValue: { liveSetOfProduct: async () => state.set } },
         {
