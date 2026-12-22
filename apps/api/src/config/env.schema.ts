@@ -211,6 +211,12 @@ export const envSchema = z.object({
    */
   LIGHT_PROFILES_ENABLED: bool.default(true),
   /**
+   * CV3-11 built-in lighting extras (`light-lines-v1`: LIGHT_LINE and STAIR_LIGHT design zones, a recess's `ledSides` / `ledShelves` / `backGlow`).
+   * While false a new or changed one is refused (422 FEATURE_DISABLED); stored ones stay saveable and removal is always allowed. A recess
+   * extra is also a WALL_ZONE write, so it needs DESIGN_WALLS_ENABLED and WALL_TREATMENTS_ENABLED too; the lines need this flag alone on the server. Off until the owner round.
+   */
+  LIGHT_LINES_ENABLED: bool.default(false),
+  /**
    * S9 audit: S7-03 bake uploads kill switch. While false (the default), the POST /designs/:id/bakes endpoint returns
    * 422 FEATURE_DISABLED; GET (listing) and DELETE remain available. Turn on only after KVKK R2 purge is implemented
    * (should-fix S2). Once on, users may upload bakes to R2.

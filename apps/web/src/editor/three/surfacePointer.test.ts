@@ -56,4 +56,24 @@ describe('surface pointer gestures', () => {
     handlers.click(event);
     expect(event.preventDefault).toHaveBeenCalledOnce();
   });
+  it('commits on a tap, not on hover or drag, and keeps that tap\'s click from the scene', () => {
+    let picking = true;
+    const commit = vi.fn(() => {
+      picking = false;
+    });
+    const handlers = surfacePointerHandlers(() => picking, vi.fn(), commit);
+    handlers.move(point(1, 20, 'mouse'));
+    handlers.start(point());
+    handlers.move(point(1, 40));
+    handlers.end(point(1, 40));
+    expect(commit).not.toHaveBeenCalled();
+    handlers.start(point());
+    handlers.end(point());
+    expect(commit).toHaveBeenCalledOnce();
+    const event = { stopImmediatePropagation: vi.fn(), preventDefault: vi.fn() } as unknown as MouseEvent;
+    handlers.click(event);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    handlers.click(event);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+  });
 });

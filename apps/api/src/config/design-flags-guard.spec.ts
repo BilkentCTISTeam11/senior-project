@@ -28,6 +28,10 @@ describe.each(['.env.example', 'infra/.env.production.example'])('%s', (file) =>
   it('SAVED_CAMERAS_ENABLED is present and false', () => {
     expect(text.split('\n').find((l) => l.startsWith('SAVED_CAMERAS_ENABLED='))).toBe('SAVED_CAMERAS_ENABLED=false');
   });
+  // CV3-11: the light lines flag is off in every example until the owner round.
+  it('LIGHT_LINES_ENABLED is present and false', () => {
+    expect(text.split('\n').find((l) => l.startsWith('LIGHT_LINES_ENABLED='))).toBe('LIGHT_LINES_ENABLED=false');
+  });
 });
 
 /** CV3-09a: the storage flag is documented and off in every example until the storage editor ships. */

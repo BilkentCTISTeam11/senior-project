@@ -32,7 +32,7 @@ function load() {
   useEditorStore.setState({ cameraMode: 'ORBIT', sheet: null });
   s().load({
     designId: 'd', roomId: 'perf-room', name: 'D', version: 1, room: PERF_RUNS_ROOM, scene: emptyScene('perf-room'), products: storageProducts(), templates: storageCatalog(),
-    customFurnitureEnabled: true, customStorageEnabled: true, wallTreatmentsEnabled: true, designWallsEnabled: true,
+    customFurnitureEnabled: true, customStorageEnabled: true, wallTreatmentsEnabled: true, designWallsEnabled: true, lightLinesEnabled: true,
   });
   useEditorStore.setState({ storageCatalog: { status: 'ready', lineId: STORAGE_LINE_ID, seedKeys } });
 }
@@ -137,6 +137,76 @@ describe('niş and gömme raf', () => {
   });
 });
 
+describe('CV3-11 niche light extras', () => {
+  const open = () => zone().recesses![0]!;
+  const sw = (id: string) => q(`wall-recess-${id}`) as HTMLButtonElement;
+  /** One click, one undo step. */
+  async function toggle(id: string) {
+    const steps = s().past.length;
+    await click(sw(id));
+    expect(s().past.length).toBe(steps + 1);
+  }
+  async function niche() {
+    await lambriOnWall();
+    await click(q('wall-recess-add'));
+  }
+
+  it('each switch is one undo step; off drops the key', async () => {
+    await niche();
+    await click(plus('wall-recess-shelves'));
+    for (const [id, key] of [['led-sides', 'ledSides'], ['led-shelves', 'ledShelves'], ['back-glow', 'backGlow']] as const) {
+      await toggle(id);
+      expect(open()[key]).toBe(true);
+      expect(sw(id).getAttribute('aria-checked')).toBe('true');
+      await act(async () => s().undo());
+      expect(key in open()).toBe(false);
+      await act(async () => s().redo());
+      await toggle(id);
+      expect(key in open()).toBe(false);
+    }
+    expect(q('wall-tool-notice')).toBeNull();
+  });
+
+  it('the shelf light is disabled at 0 shelves, and taking the last shelf away drops it in the same step', async () => {
+    await niche();
+    expect(sw('led-shelves').disabled).toBe(true);
+    await click(plus('wall-recess-shelves'));
+    expect(sw('led-shelves').disabled).toBe(false);
+    await toggle('led-shelves');
+    const steps = s().past.length;
+    await click(minus('wall-recess-shelves'));
+    expect(s().past.length).toBe(steps + 1);
+    expect('shelves' in open()).toBe(false);
+    expect('ledShelves' in open()).toBe(false);
+    expect(sw('led-shelves').disabled).toBe(true);
+  });
+
+  it('the back light takes the back finish off; stored data with both shows the engine BLOCK text', async () => {
+    await niche();
+    const store = (extra: object) => {
+      const z = zone();
+      act(() => void commitLayer(zonesOf().map((x) => (x.id === z.id ? { ...z, recesses: [{ ...z.recesses![0]!, ...extra }] } : x))));
+    };
+    store({ backFinish: { key: 'paint.white' } });
+    await toggle('back-glow');
+    expect(open().backGlow).toBe(true);
+    expect('backFinish' in open()).toBe(false);
+    await act(async () => s().undo());
+    expect(open().backFinish).toEqual({ key: 'paint.white' });
+    store({ backGlow: true });
+    await toggle('led-sides');
+    expect(q('wall-tool-notice')!.dataset.code).toBe('RECESS_BACKGLOW_WITH_FINISH');
+    expect(q('wall-tool-notice')!.textContent).toContain('ayrıca kaplama seçilemez');
+  });
+
+  it('the three switches are hidden without features.lightLines; the top strip switch stays', async () => {
+    useEditorStore.setState({ lightLinesEnabled: false });
+    await niche();
+    expect(q('wall-recess-led')).not.toBeNull();
+    for (const id of ['led-sides', 'led-shelves', 'back-glow']) expect(q(`wall-recess-${id}`)).toBeNull();
+  });
+});
+
 describe('TV duvarı', () => {
   it('lays the TV unit, a SLAT centre band and two FLAT side panels with lit niches in ONE undo step; undo removes all of it', async () => {
     useWallTool.getState().start('lambri');
@@ -227,6 +297,19 @@ describe('TV duvarı', () => {
 });
 
 describe('"Gizli LED" switch', () => {
+  it('CV3-11: counts light lines and the recess side, shelf and back lights, so the switch shows for them alone', async () => {
+    const recess = { id: 'r', from: 0.4, to: 1, bottom: 0.8, top: 1.8, depth: 0.12, shelves: 3, ledSides: true, ledShelves: true, backGlow: true };
+    const line = { id: 'l', kind: 'LIGHT_LINE', type: 'SLOT', host: { kind: 'CEILING', a: [0, 0], b: [1, 0] } };
+    const zone = { id: 'z', kind: 'WALL_ZONE', wallId: 'w', from: 0, to: 2, top: 2.4, protrusion: 0.15, recesses: [recess] };
+    expect(builtInLedCount({ items: [], designZones: [line] as never })).toBe(1);
+    // 2 sides + 3 shelves + 1 back glow, plus the line.
+    expect(builtInLedCount({ items: [], designZones: [zone, line] as never })).toBe(7);
+    expect(builtInLedCount({ items: [], designZones: [{ ...zone, recesses: [{ ...recess, ledSides: false, ledShelves: false, backFinish: { key: 'paint.white' } }] }] as never })).toBe(0);
+    useEditorStore.setState((st) => ({ scene: { ...st.scene!, designZones: [line] as never } }));
+    await render(<BuiltInLedControls />);
+    expect(q('built-in-led')!.textContent).toContain('1 şerit');
+  });
+
   it('shows with a built-in strip; off writes builtInLedOn: false (wall and storage strips read it), on removes the key; one commit each', async () => {
     await render(<BuiltInLedControls />);
     expect(q('built-in-led')).toBeNull();

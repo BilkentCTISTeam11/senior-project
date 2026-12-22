@@ -202,7 +202,7 @@ export function CatalogSheet({
   });
   const kitchenEnabled = useEditorStore((s) => s.customFurnitureEnabled && !s.readOnly);
   const storageEnabled = useEditorStore((s) => s.customFurnitureEnabled && s.customStorageEnabled && !s.readOnly);
-  const addItem = useEditorStore((s) => s.addItem);
+  const requestPlacement = useEditorStore((s) => s.requestPlacement);
   const addCurtainToLayer = useEditorStore((s) => s.addCurtainToLayer);
   const layerCount = useEditorStore((s) => s.scene?.curtainRails?.find((r) => r.id === layer?.railId)?.layers?.length ?? 1);
   const addBundle = useEditorStore((s) => s.addBundle);
@@ -398,7 +398,9 @@ export function CatalogSheet({
         // CV2-04g (S2b): a recessed spot that does not fit at the drop point falls back to the largest smaller member of its
         // family; the siblings are read only for a recessed circle product (any other product is placed as before).
         const siblings = await recessSiblingsOf(full);
-        const result = siblings.length > 0 ? addItem(full, undefined, { fallbackMembers: siblings }) : addItem(full);
+        // CV2-12c-2: a product with several mounting modes is asked about first (`pending`: the store closed this panel).
+        const result = siblings.length > 0 ? requestPlacement(full, { fallbackMembers: siblings }) : requestPlacement(full);
+        if (result.ok && result.pending) return;
         if (result.ok) {
           // Closing the panel on a wide screen clears the placement notice; the "smaller size was placed" notice must outlive it.
           const { placementNotice, placementNoticeParams, placementNoticeSeq } = useEditorStore.getState();

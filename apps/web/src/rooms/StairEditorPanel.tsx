@@ -51,6 +51,7 @@ import { DollhouseBoundary } from './DollhouseBoundary';
 import { HomePlanSvg } from './HomePlanSvg';
 import { adj, cardOf, cm, entryOf, Radios, Stepper } from './stairEditor/controls';
 import { GozSection } from './stairEditor/GozSection';
+import { useEditorStore } from '../editor/editor.store';
 import { KorkulukSection } from './stairEditor/KorkulukSection';
 import { MerdivenSection } from './stairEditor/MerdivenSection';
 import { SpiralSection } from './stairEditor/SpiralSection';
@@ -112,6 +113,8 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   connectionId: string | null;
   onClose: (reason: StairEditorCloseReason) => void;
 }) {
+  // CV3-11 §4.7: step lights are set in the design editor; the pointer shows once a design of this session has them switched on.
+  const lightLines = useEditorStore((s) => s.lightLinesEnabled);
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const connection = connectionId ? home.connections.find((c) => c.id === connectionId) : undefined;
@@ -696,6 +699,11 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
               <MerdivenSection d={d} v={v2} request={request} disabled={!!readOnly} />
               <GozSection d={d} v={v2} request={request} disabled={!!readOnly} />
               <KorkulukSection d={d} v={v2} request={request} disabled={!!readOnly} />
+              {lightLines && (
+                <p data-testid="stair-light-note" className="text-sm text-ink-500">
+                  {t('editor.stairLight.designNote')}
+                </p>
+              )}
               <YonetmelikSection items={compliance} hasLift={hasLift} onHasLift={setHasLift} />
             </fieldset>
 

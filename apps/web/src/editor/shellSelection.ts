@@ -107,18 +107,20 @@ export interface ShellGateState {
   dragging: boolean;
   wallPick: boolean;
   surfacePick: unknown;
+  /** CV2-12c-2: a wall is being picked for a new item. */
+  placementPick?: unknown;
 }
 
 /** S4: hover is shown only while the editor is editable and nothing is turning, dragging or picking. */
 export function shellHoverAllowed(s: ShellGateState): boolean {
   return (
-    !s.readOnly && shellModeEditable(s.cameraMode) && !s.orbiting && !s.dragging && !s.wallPick && !s.surfacePick
+    !s.readOnly && shellModeEditable(s.cameraMode) && !s.orbiting && !s.dragging && !s.wallPick && !s.surfacePick && !s.placementPick
   );
 }
 
 /** A click selects a shell element under the same conditions, except the camera turn (a click never orbits). */
 export function shellClickAllowed(s: Omit<ShellGateState, 'orbiting'>): boolean {
-  return !s.readOnly && shellModeEditable(s.cameraMode) && !s.dragging && !s.wallPick && !s.surfacePick;
+  return !s.readOnly && shellModeEditable(s.cameraMode) && !s.dragging && !s.wallPick && !s.surfacePick && !s.placementPick;
 }
 
 /** S10: when a floating selection toolbar (item or shell) may show. */
