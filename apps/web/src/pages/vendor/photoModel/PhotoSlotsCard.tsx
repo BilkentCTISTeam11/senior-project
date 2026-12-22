@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { isApiError } from '../../../api/client';
 import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
+import { VENDOR_MODEL_JOURNEY_SENTENCES_RELEASED } from '../../../lib/unreadSentences';
 import { consentTextUnreleased } from '../../../vendor/photoConsent';
 import { encodeProductPhoto, PhotoEncodeError, photoThumbnail, type EncodedPhoto } from '../../../vendor/photoEncode';
 import { PHOTO_SET_MAX_PHOTOS, PHOTO_SET_MIN_PHOTOS, photoSetOf, type PhotoSet, type PhotoUpload, uploadPhotoSet } from '../../../vendor/photoModel.api';
@@ -108,6 +109,14 @@ export function PhotoSlotsCard({
     wasConfirming.current = confirming;
   }, [confirming]);
   const [phase, setPhase] = useState<Phase | null>(null);
+  // OC-37 §9: chosen files live only in this page; the browser asks (in its own words) before a reload or a close drops them.
+  const unsent = picks.length > 0;
+  useEffect(() => {
+    if (!unsent) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [unsent]);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const inputs = useRef(new Map<CapturePhotoSlot, HTMLInputElement>());
@@ -258,7 +267,10 @@ export function PhotoSlotsCard({
     <section aria-label={title ?? undefined} data-testid="photo-slots" data-photo-mode={mode} className="space-y-4 rounded-[14px] border border-ink-200 bg-white p-4 sm:p-5">
       <div className="space-y-1">
         {title && <h2 className="text-lg font-semibold text-ink-950">{title}</h2>}
-        <p className="text-sm text-ink-700">{text('slots.intro', { min: PHOTO_SET_MIN_PHOTOS, max })}</p>
+        <p className="text-sm text-ink-700">
+          {text('slots.intro', { min: PHOTO_SET_MIN_PHOTOS, max })}
+          {VENDOR_MODEL_JOURNEY_SENTENCES_RELEASED && ` ${text('journey.severalPhotos') ?? ''}`}
+        </p>
         {mode === 'replace' && (
           <p data-testid="replace-mode" className="text-sm font-semibold text-ink-950">
             {text('slots.replaceMode')}

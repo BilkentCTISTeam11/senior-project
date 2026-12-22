@@ -146,6 +146,17 @@ describe('PhotoSlotsCard: choosing and sending', () => {
     await choose('SIDE', [jpeg('side.jpg')]);
   };
 
+  it('OC-37: the browser asks before chosen photos are lost to a reload; nothing is asked without them, or after the upload', async () => {
+    const asked = () => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; };
+    await show();
+    expect(asked()).toBe(false);
+    await chooseComplete();
+    expect(asked()).toBe(true);
+    await act(async () => { (button(EN.slots.upload) as HTMLButtonElement).click(); });
+    await act(async () => { for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(asked()).toBe(false);
+  });
+
   it('the upload waits for three photos with every required view, and for the consent', async () => {
     await show({ consentGranted: false });
     const send = () => button(EN.slots.upload) as HTMLButtonElement;

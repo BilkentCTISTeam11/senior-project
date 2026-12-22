@@ -11063,6 +11063,7 @@
   },
   "vendorPhotoModel": {
     "journey": {
+      "severalPhotos": "You can add several photos to each view.",
       "open": "Open the model",
       "minutes": "Running for {{n}} min.",
       "hours": "Running for more than {{n}} h.",

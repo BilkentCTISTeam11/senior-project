@@ -10,7 +10,7 @@ Branch `feature/oc37-vendor-model-journey` from 212b7e38e, 2026-12-22. Nothing h
 - [x] D web panel
 - [x] E e-mail
 - [x] F capture overlay
-- [ ] G small fixes
+- [x] G small fixes
 - [ ] code review, API/security review
 
 ## 1. The gap (checked at 212b7e38e)
@@ -118,11 +118,104 @@ chips and lines are not shown and the guided screen opens the web page as today.
 
 ## 9. F and G, what was found
 
-(filled with the work)
+**Overlay (`ProductDepthCapture.swift`).** The instruction, its choices, the retry button and the dial stood in a stack without a lower
+limit, with uncapped text; no orientation is locked in `app.config.ts`, so the screen also turns to landscape, for which it has no
+layout. A long line at a large text size, eight product choices, a small phone or landscape ran the text under the buttons and
+over the product. Now: text up to 1.6 times (as the app's screens), and the block stands in a scroll view that ends 8 pt above the
+buttons and takes at most half of the height. Two-button rows of the screen before and after the capture wrap.
+
+**Contradiction (`guidedController.ts`).** The default choice "İkisi" said "walk around it or turn it" in one sentence, against the owner's
+rule. It now uses the turn-only lines already approved. One exception stays: with an ambiguous turn (round or square footprint) the
+phone cannot see a turn and takes the capture as walking, so naming only the turn would leave the vendor stuck; there the old
+line stands until a device test. **Held for the owner** (`FIXED_PRODUCT_SENTENCES_RELEASED`): "Ürün yerinden oynamaz" in place of "Etrafında
+dolaşacağım", without asking for the back, and a form note without walking round. Left as it is: that mode's "sağa / sola doğru yürü".
+
+**Likely causes of "the instructions work badly", to ask the owner:** (1) the sentence covered the product or was cut (which text size,
+which phone, was it held sideways?); (2) it said both walk and turn, and turning was not noticed (was the product round, square or
+symmetric?); (3) the sentence changed late or went back and forth while he moved (a line is held up to 1.5 s, an answer of the AI up to
+20 s): a screen recording would tell.
+
+**To check on a device (Swift was not compiled here):** iPhone SE and Pro Max, portrait and landscape, smallest and largest Dynamic Type:
+no text under a button or the notch; the eight product choices scroll and all can be tapped; a tap on the product below the block
+still picks it; the measure lines and the dial stand where they did; changing the text size while shooting.
+
+**G.** The slot sentence is held with the others. Keeping chosen photos over a reload is **not** built: it would store private photos in
+the browser of a possibly shared computer. Instead the browser asks before a reload or a close drops them. Owner's decision.
 
 ## 10. New Turkish sentences, for the owner
 
-(filled with the work)
+Phone, `objectCapture.models` (`VENDOR_MODEL_JOURNEY_SENTENCES_RELEASED`, mobile):
+
+- `title`: Modellerim
+- `seeAll`: Tümünü gör
+- `more`: Daha fazla göster
+- `empty`: Henüz fotoğraflardan hazırlanan bir modelin yok.
+- `open`: {{product}}: {{state}}. Aç
+- `state.WORKING`: Hazırlanıyor
+- `state.PAUSED`: Beklemede
+- `state.QUESTION`: Cevabını bekliyor
+- `state.READY`: Hazır, bakmanı bekliyor
+- `state.IN_REVIEW`: Ekibimiz inceliyor
+- `state.APPROVED`: Onaylandı
+- `state.FAILED`: Hazırlanamadı
+- `state.ENDED`: Sona erdi
+- `elapsed.now`: Yeni başladı
+- `elapsed.minutes`: {{n}} dakikadır sürüyor
+- `elapsed.hours`: {{n}} saatten uzun süredir sürüyor
+- `lastRoundFailed`: Son düzeltme tamamlanamadı; önceki model duruyor.
+- `expires`: Bu model en geç {{date}} tarihinde silinir. Ürününde kalması için ondan önce kabul et.
+- `questions`: Bu modelle ilgili {{n}} soru var. Cevaplarsan model daha doğru olur.
+- `answer`: Soruları cevapla
+- `preview.loading`: 3D model yükleniyor…
+- `preview.hint`: Döndürmek için parmağını sürükle.
+- `preview.failed`: 3D görünüm açılamadı; önden görüntüsü burada.
+- `preview.label`: {{product}}, 3D model
+- `good`: Doğru görünüyor
+- `wrong`: Bir şey yanlış
+- `correction.label`: Neyi değiştirelim?
+- `correction.placeholder`: Örnek: Tabla kenarları daha yuvarlak olmalı.
+- `correction.send`: Düzeltmeyi gönder
+- `correction.price`: Bu düzeltme {{price}} kredi. Bakiyen: {{balance}} kredi.
+- `correction.free`: Bu düzeltme kredi harcamaz.
+- `correction.noCredits`: Düzeltme için yeterli kredin yok.
+- `correction.tooLong`: En çok {{max}} karakter yazabilirsin.
+- `correction.unavailable`: Bu model için şu anda düzeltme gönderilemiyor.
+- `correction.failed`: Düzeltme gönderilemedi ({{code}}). Tekrar dene.
+- `correction.moved`: Modelin durumu değişti; ekran yenilendi.
+- `retry`: Yeniden dene
+- `toProduct`: Ürünün 3D sayfasını aç
+
+Phone, guided capture (`FIXED_PRODUCT_SENTENCES_RELEASED`):
+
+- `turn.modes.fixed`: Ürün yerinden oynamaz
+- `vendorFormNoteTurn`: Telefonu sabit tut, ürünü önünde çevir. Ürün yerinden oynamıyorsa önünden ulaşabildiğin kadarını çek. Bitirince yüklenecek fotoğrafları sen seçersin.
+
+Web, `vendorPhotoModel.journey` (`VENDOR_MODEL_JOURNEY_SENTENCES_RELEASED`, web):
+
+- `severalPhotos`: Her görünüme birden çok fotoğraf ekleyebilirsiniz.
+- `open`: Modeli aç
+- `minutes`: {{n}} dakikadır sürüyor.
+- `hours`: {{n}} saatten uzun süredir sürüyor.
+- `chip.WORKING`: Model hazırlanıyor
+- `chip.PAUSED`: Model beklemede
+- `chip.QUESTION`: Model cevabınızı bekliyor
+- `chip.READY`: Modele bakın
+- `chip.IN_REVIEW`: Model incelemede
+- `chip.FAILED`: Model hazırlanamadı
+- `line.WORKING`: Fotoğraflardan modeliniz hazırlanıyor.
+- `line.PAUSED`: Fotoğraflardan modeliniz beklemede; kendiliğinden devam edecek.
+- `line.QUESTION`: Fotoğraflardan modeliniz cevabınızı bekliyor.
+- `line.READY`: Fotoğraflardan modeliniz hazır; bakmanızı bekliyor.
+- `line.IN_REVIEW`: Fotoğraflardan modeliniz ekibimizin incelemesinde.
+- `line.APPROVED`: Fotoğraflardan modeliniz onaylandı.
+- `line.FAILED`: Fotoğraflardan modeliniz hazırlanamadı.
+- `line.ENDED`: Fotoğraflardan model çalışması sona erdi.
+
+E-mail (`PHOTO_MODEL_VENDOR_MAIL`; "Meşe sehpa" stands for the product):
+
+- Ready. Subject: "Renoda — Meşe sehpa için 3D model hazır". "Meşe sehpa ürününün 3D modeli hazır. Modele bak: doğruysa kabul et, değilse neyin değişmesi gerektiğini yaz." Button: "Modele bak".
+- Correction failed. Subject: "Renoda — Meşe sehpa için düzeltme tamamlanamadı". "Meşe sehpa modelinde istediğin düzeltme tamamlanamadı. Önceki model duruyor; onu kabul edebilir ya da yeniden deneyebilirsin." Button: "Modeli aç".
+- Failed. Subject: "Renoda — Meşe sehpa için 3D model hazırlanamadı". "Meşe sehpa ürününün 3D modeli hazırlanamadı. Nedenini ve yeniden deneme yolunu ürünün model sayfasında bulabilirsin." Button: "Sayfayı aç".
 
 ## 11. Tests
 

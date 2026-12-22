@@ -8,6 +8,8 @@ import { useSession, type Principal } from '../auth/session';
 import i18n from '../i18n';
 import { router } from 'expo-router';
 
+// OC-37: its own tests (vendorModels).
+jest.mock('../objectCapture/VendorModelsCard', () => ({ VendorModelsCard: () => null }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('../vendor/vendor.api', () => ({ useVendorMe: () => ({ data: { companyName: 'Test Store', slug: 'test-store', status: 'APPROVED', memberRole: 'OWNER', entitlements: { activeListings: { used: 1, limit: 10 }, plan: { name: 'Free' } }, _count: { inquiries: 0 } } }) }));
 jest.mock('../messaging/messaging.api', () => ({ useUnreadCount: () => ({ data: { unread: 0 } }) }));

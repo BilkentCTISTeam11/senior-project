@@ -11055,6 +11055,7 @@
   },
   "vendorPhotoModel": {
     "journey": {
+      "severalPhotos": "Her görünüme birden çok fotoğraf ekleyebilirsiniz.",
       "open": "Modeli aç",
       "minutes": "{{n}} dakikadır sürüyor.",
       "hours": "{{n}} saatten uzun süredir sürüyor.",
