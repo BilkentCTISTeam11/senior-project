@@ -15,6 +15,9 @@ Every file committed here gets a row (source, author, licence or written permiss
 | File | Source | Licence / permission | Added |
 | ---- | ------ | -------------------- | ----- |
 | H1.png | Renoda editor 3D view (eye level) of the demo room "Tanıtım salonu", 2026-12-21 | Own output; furniture models from Amazon Berkeley Objects (ABO), CC BY 4.0 — see PR note | 2026-12-21 |
-| V1.png | Renoda product 3D viewer, green velvet sofa from the catalog | Own output; model from ABO, CC BY 4.0 — see PR note | 2026-12-21 |
-| V2.png | Renoda editor 3D view of the same demo room with that sofa | Own output; furniture models from ABO, CC BY 4.0 — see PR note | 2026-12-21 |
-| V4.png | Renoda product 3D viewer, same sofa from the side | Own output; model from ABO, CC BY 4.0 — see PR note | 2026-12-21 |
+| H8-1.png | Renoda product 3D viewer, green velvet sofa from the catalog | Own output; model from Amazon Berkeley Objects (ABO), CC BY 4.0 | 2026-12-22 |
+| H8-2.png | Renoda product 3D viewer, cream wingback armchair from the catalog | Own output; model from Amazon Berkeley Objects (ABO), CC BY 4.0 | 2026-12-22 |
+| H8-3.png | Renoda product 3D viewer, marble coffee table with brass frame from the catalog | Own output; model from Amazon Berkeley Objects (ABO), CC BY 4.0 | 2026-12-22 |
+| H8-4.png | Renoda product 3D viewer, marble and brass floor lamp from the catalog | Own output; model from Amazon Berkeley Objects (ABO), CC BY 4.0 | 2026-12-22 |
+| H8-5.png | Renoda product 3D viewer, dining table from the catalog | Own output; model from Amazon Berkeley Objects (ABO), CC BY 4.0 | 2026-12-22 |
+| H8-6.png | Renoda product 3D viewer, rug from the catalog | Own output; model from Amazon Berkeley Objects (ABO), CC BY 4.0 | 2026-12-22 |
