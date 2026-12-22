@@ -22,7 +22,8 @@ import { providerSchema } from '../ai/provider-schema';
 export interface AgentTier {
   /** The agent's and the reviewer's model (always named: the tier table, not the feature's setting, decides). */
   model: AiConverseModel;
-  effort: 'medium' | 'high';
+  /** `low`: only the call after two cut-off answers in a row (OC-38, `cutOffTier`). */
+  effort: 'low' | 'medium' | 'high';
   /** Paid calls of the round: the classifier's, the agent's and the reviewer's (never above the row's backstop of 64). */
   callCap: number;
   checks: number;
@@ -208,6 +209,12 @@ export const AGENT_CONTROL_EFFORT = 'medium' as const;
 export const controlAgentTier = (tier: AgentTier, work: { escalation?: AgentEscalation | null; revision?: unknown }): AgentTier =>
   (work.escalation || isPrecisionRevision(work.revision) ? tier : { ...tier, effort: AGENT_CONTROL_EFFORT });
 /** `row`: the review's row as its cost mode chose it (`reviewerTierOf`, `sc4fLeanReviewerTier`). */
+/**
+ * OC-38 (`sc-5g`): the row of the agent's call after `cutOffs` cut-off answers in a row. After two, one more long think would be
+ * cut off again, so this call runs at low effort. It costs one cache write of the conversation, less than another lost answer.
+ */
+export const cutOffTier = (tier: AgentTier, cutOffs: number): AgentTier => (cutOffs >= 2 ? { ...tier, effort: 'low' } : tier);
+
 export const controlReviewerTier = (row: AgentTier, work: { revision?: unknown }): AgentTier => (isPrecisionRevision(work.revision) ? row : { ...row, effort: AGENT_CONTROL_EFFORT });
 
 // ------------------------------------------------------------------------------------------------- geometric precision

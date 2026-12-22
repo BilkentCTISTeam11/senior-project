@@ -512,7 +512,7 @@ export function aiFailureEffect(
  * (`capture-review`). One row per `AiErrorCode` through `PHOTO_MODEL_AI_FAILURES` (a new code fails to compile until it has
  * a row there). `cutOffs` and `transients` are what the round has already had of each (`work.cutOffs`, `work.transients`).
  *  - `CUT_OFF` (a truncated answer, or one with a bad block shape; billed): nothing is appended; the agent is told its
- *    answer was cut off and the next call follows. The second time the round ends as `FINISH_OR_FAIL`.
+ *    answer was cut off and the next call follows. The second time (`maxCutOffs`) the round ends as `FINISH_OR_FAIL`.
  *  - `FINISH_OR_FAIL`: the round finishes with its last passing build, or fails with `code` when it has none.
  *  - transient: the 15-minute retry once (the cache goes cold); the second ends the round as `FINISH_OR_FAIL`.
  *  - budget and busy: as a FAST call (wait, a 60 s uncounted release).
@@ -529,9 +529,16 @@ export type PhotoModelDetailedFailureEffect =
   | { kind: 'FAIL_ROUND'; code: string; pauseEnrolmentMs: number };
 
 export const PHOTO_MODEL_DETAILED_MAX_CUT_OFFS = 1;
+/**
+ * OC-38 (`sc-5g`): cut-off answers in a row before the round ends. The first live round (an office chair, 2026-12-22) ended
+ * after two 16 000-token answers with nothing built. Each one is followed by a line that asks for less at once, from the
+ * second on at low effort; an answer that is kept starts the count again. The round's call cap and budget still bound it.
+ */
+export const PHOTO_MODEL_DETAILED_MAX_CUT_OFFS_SC5G = 3;
 export const PHOTO_MODEL_DETAILED_MAX_TRANSIENTS = 1;
 
-export function detailedAiFailureEffect(code: AiErrorCode, round: { cutOffs: number; transients: number; retryAfterSeconds?: number }): PhotoModelDetailedFailureEffect {
+export function detailedAiFailureEffect(code: AiErrorCode, round: { cutOffs: number; transients: number; retryAfterSeconds?: number; maxCutOffs?: number }): PhotoModelDetailedFailureEffect {
+  const maxCutOffs = round.maxCutOffs ?? PHOTO_MODEL_DETAILED_MAX_CUT_OFFS;
   const row: AiRow = PHOTO_MODEL_AI_FAILURES[code];
   switch (row) {
     case 'BUDGET':
@@ -543,10 +550,10 @@ export function detailedAiFailureEffect(code: AiErrorCode, round: { cutOffs: num
         ? { kind: 'RELEASE', afterMs: PHOTO_MODEL_TRANSIENT_RETRY_MS, countAttempt: true, transient: true }
         : { kind: 'FINISH_OR_FAIL', code };
     case 'UNUSABLE':
-      return round.cutOffs < PHOTO_MODEL_DETAILED_MAX_CUT_OFFS ? { kind: 'CUT_OFF' } : { kind: 'FINISH_OR_FAIL', code: 'DRAFT_UNUSABLE' };
+      return round.cutOffs < maxCutOffs ? { kind: 'CUT_OFF' } : { kind: 'FINISH_OR_FAIL', code: 'DRAFT_UNUSABLE' };
     case 'FAIL':
       // A truncated answer is treated as an unusable one (spec §5.4); a refusal and too large an input end the round.
-      if (code === 'AI_MAX_TOKENS') return round.cutOffs < PHOTO_MODEL_DETAILED_MAX_CUT_OFFS ? { kind: 'CUT_OFF' } : { kind: 'FINISH_OR_FAIL', code: 'DRAFT_UNUSABLE' };
+      if (code === 'AI_MAX_TOKENS') return round.cutOffs < maxCutOffs ? { kind: 'CUT_OFF' } : { kind: 'FINISH_OR_FAIL', code: 'DRAFT_UNUSABLE' };
       return { kind: 'FINISH_OR_FAIL', code };
     case 'CONFIGURATION':
       if (code === 'AI_REQUEST_INVALID' || code === 'AI_PROVIDER_REQUEST') return { kind: 'FINISH_OR_FAIL', code };

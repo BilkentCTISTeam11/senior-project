@@ -117,6 +117,7 @@ PHOTO_MODEL_DETAILED_VENDOR_IDS=all
 PHOTO_MODEL_DETAILED_PROMPT_VERSION=sc-5g
 PHOTO_MODEL_FINISH_VERSION=f4
 PHOTO_MODEL_VENDOR_DAILY_BUDGET_USD=10
+PHOTO_MODEL_COMPLEX_LONG_CALLS=true
 ```
 
 Nothing else is missing. The forma spec needs no line: `infra/docker-compose.prod.yml` sets `PHOTO_MODEL_FORMA_SPEC_PATH` and mounts
@@ -232,3 +233,13 @@ progress waits with its credits and goes on when the switch is back.
 - **Materials screen:** `GET /vendor/materials` is ready, the screen is not. v2 rows are not AI-pickable: the agent review and the
   general `variantOf` rule are not done.
 - **Consent:** the AI disclosure (`ai/tr/v1` 3.6) and the seller annex (2.4, art. 6) speak of checking models, not of building them from photos.
+
+## 7. First live round (2026-12-22) and OC-38
+
+An office chair from the owner's phone (10 photos, tier COMPLEX) ended `DRAFT_UNUSABLE` after six minutes and 0.83 USD; the credits came
+back. Opus ran into the 16 000-token limit twice in a row before its first `measure`. The paid tests had `PHOTO_MODEL_COMPLEX_LONG_CALLS`
+on (20 000 tokens, 300 s); section 3 had left it out. It is set on the live server since that evening.
+
+OC-38 (`sc-5g` only): three cut-off answers in a row are allowed instead of one. After the first the agent is told to decide one step and
+start with the main bodies; after the second its next call runs at low effort; a kept answer starts the count again. Older versions are
+unchanged. Checked with scripted answers only, not yet with a paid round.

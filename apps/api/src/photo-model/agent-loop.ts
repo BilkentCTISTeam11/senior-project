@@ -71,7 +71,7 @@ import { glbPartMeshes, partThicknesses, stretchAgainstTable, stretchInSource, t
 import {
   AGENT_CLASSIFIER_EDGE, AGENT_CLASSIFIER_MAX_TOKENS, mayEscalate, reviewerTierOf, AGENT_CLASSIFIER_BOXES_SCHEMA, AGENT_CLASSIFIER_BOXES_SYSTEM, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM, AGENT_DEFAULT_TIER, AGENT_TIERS, classificationOf, classifierAnswerOf, classifierBoxesAnswerOf,
   classifierMessage, classifierPhotos, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, geometryPrecisionWords, isAgentTierName, isPrecisionRevision, nearlyUsedBudget, precisionWordsOf,
-  reviewDifferences, shortCallOf, tierFromClassifier, AGENT_ESCALATED_TIER, AGENT_LEAN_REREVIEW_DIFFERENCES, AGENT_LEAN_REVIEWER_MODEL, buildFailureKind, leanAgentTier, leanReviewerTier, reviewStructural, reviewStructuralSc4f, sc4fLeanReviewerTier, closedReviewerTier, controlAgentTier, controlReviewerTier, type AgentClassification, type GeometryPrecisionWord, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
+  reviewDifferences, shortCallOf, tierFromClassifier, cutOffTier, AGENT_ESCALATED_TIER, AGENT_LEAN_REREVIEW_DIFFERENCES, AGENT_LEAN_REVIEWER_MODEL, buildFailureKind, leanAgentTier, leanReviewerTier, reviewStructural, reviewStructuralSc4f, sc4fLeanReviewerTier, closedReviewerTier, controlAgentTier, controlReviewerTier, type AgentClassification, type GeometryPrecisionWord, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
 } from './agent-tier';
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
 import { buildPhaseSeed, conversationZooms, seedZooms } from './agent-lean';
@@ -108,7 +108,7 @@ import {
 import type { PhotoModelRowOutcome } from './photo-model.runner';
 import type { PhotoModelProduct } from './photo-model.service';
 import {
-  detailedAiFailureEffect, mayAgentCall, notAnsweredByModel, PHOTO_MODEL_BUSY_RETRY_MS_SC4F, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_TRANSIENT_RETRY_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
+  detailedAiFailureEffect, mayAgentCall, notAnsweredByModel, PHOTO_MODEL_BUSY_RETRY_MS_SC4F, PHOTO_MODEL_DETAILED_MAX_CUT_OFFS_SC5G, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_TRANSIENT_RETRY_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
 } from './run-state';
 import {
   PHOTO_MODEL_GRAIN_WORD_VERSIONS, PHOTO_MODEL_PERCEPTION_VERSIONS, PHOTO_MODEL_RUN_CONTROL_VERSIONS, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_CLOSED_REVIEW_VERSIONS, PHOTO_MODEL_TICK_MS, promptVersionAtLeast, selectsMaterials,
@@ -1551,7 +1551,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const loaded = await this.loadTranscript(run, work.seq, work.transcriptSha, work.after, null);
     if ('outcome' in loaded) return loaded.outcome;
     const uses = pendingToolUses(loaded.transcript);
-    return uses === null ? this.agentCall(run, claim, work, tier, loaded.transcript) : this.agentTools(run, claim, work, tier, size, loaded.transcript, uses);
+    return uses === null ? this.agentCall(run, claim, work, controlled(run) ? cutOffTier(tier, work.cutOffs) : tier, loaded.transcript) : this.agentTools(run, claim, work, tier, size, loaded.transcript, uses);
   }
 
   /** The conversation ends with a user message: one paid call, its answer committed before any tool runs. */
@@ -1651,6 +1651,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       ...work, seq: answered.seq, transcriptSha: written.sha256, after: written.after, calls: [...work.calls, entry].slice(-64),
       promptTokens: result.usage.inputTokens + result.usage.cacheReadTokens + result.usage.cacheWriteTokens,
       ...(appendOnly ? { imageChars: resolved.imageDataChars } : {}),
+      // OC-38 (`sc-5g`): cut-off answers are counted in a row.
+      ...(controlled(run) ? { cutOffs: 0 } : {}),
     };
     // The paid answer is kept by one statement; should the statement itself fail it is tried once more.
     if (!(await this.twice(() => this.host.store.saveWork(run, { ...next }, { freshAttempts: true, expect: guardOf(work) })))) return 'lost';
@@ -3473,7 +3475,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if (this.host.stopped() && error.code === 'AI_ABORTED') return (await this.host.store.release(run, { afterMs: 1000, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
     // OC-30 step 0 (`sc-4f`, S0.2.1): a call the model never answered is not counted.
     if (sc4f(run) && notAnsweredByModel(error.code)) return this.notAnswered(run, work, error);
-    const effect = detailedAiFailureEffect(error.code, { cutOffs: work.cutOffs, transients: work.transients, ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }) });
+    const effect = detailedAiFailureEffect(error.code, { cutOffs: work.cutOffs, transients: work.transients, ...(controlled(run) ? { maxCutOffs: PHOTO_MODEL_DETAILED_MAX_CUT_OFFS_SC5G } : {}), ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }) });
     switch (effect.kind) {
       case 'WAIT_BUDGET': {
         // OC-27 D1: priced at today's call (`shortCallOf`), so a refused 20k call never waits a month where a 16k call fits
@@ -3494,7 +3496,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       }
       case 'CUT_OFF': {
         // Not appended: the agent is told, in the last user message, and the next call follows.
-        const noted = withUserNote(transcript, TEXT.cutOff);
+        this.host.log.log(`Photo model: run ${run.id} round ${run.round.id}: an answer of the agent was cut off or misshaped (${error.code}, ${work.cutOffs + 1} in this round's count, max ${tier.maxTokens} tokens, effort ${tier.effort}).`);
+        const noted = withUserNote(transcript, !controlled(run) ? TEXT.cutOff : work.cutOffs === 0 ? SC5G_TEXT.cutOff : SC5G_TEXT.cutOffAgain);
         const written = await this.writeTranscript(run, null, noted, TRANSCRIPT_WORDS.cutOff, null);
         if ('outcome' in written) return written.outcome;
         const next: DetailedWork = { ...work, cutOffs: work.cutOffs + 1, seq: noted.seq, transcriptSha: written.sha256, after: written.after };
