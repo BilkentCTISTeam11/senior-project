@@ -25,8 +25,8 @@ export interface CuratedEntry {
   grainAngleDeg?: number | null;
   /** Leave the asset's colour map out (metals take a preset base). */
   noColour?: boolean;
-  /** A generated map (the fluted-glass normal). */
-  generated?: 'fluted-normal';
+  /** A generated map: the fluted-glass normal, or OC-34's black marble colour. */
+  generated?: 'fluted-normal' | 'black-fine-marble';
   params: LibraryParams;
 }
 
@@ -47,6 +47,12 @@ const glass = (baseLinear: [number, number, number], over: Partial<LibraryParams
   extensions: { transmission: { factor: 1, ior: 1.5, thicknessMm: 4, ...over } },
 });
 
+/** OC-34 (R1): glass that scatters: a body of the photo's colour that lets a third of the light through. */
+const frosted = (over: Partial<LibraryParams> = {}): LibraryParams => ({
+  roughness: 0.3, metallic: 0, normalScale: 1, chromaKeep: 0, contrastMatch: false, grainRule: null, defaultLinear: [0.66, 0.67, 0.64], takesColour: true,
+  extensions: { transmission: { factor: 0.35, ior: 1.5, thicknessMm: 0 } }, ...over,
+});
+
 export const STARTER_POOL: readonly CuratedEntry[] = [
   // Wood (9)
   { slug: 'wood.teak', source: 'POLYHAVEN', assetId: 'teak_veneer', class: 'wood', family: 'teak', nameTr: 'Tik', nameEn: 'Teak', tags: ['wood', 'teak', 'tik'], tintMode: 'GAIN', grainAngleDeg: 0, params: wood(0.5, 1, 0.6, [0.29, 0.16, 0.037]) },
@@ -61,6 +67,8 @@ export const STARTER_POOL: readonly CuratedEntry[] = [
   // Stone (4)
   { slug: 'stone.marble.black-veined', source: 'AMBIENTCG', assetId: 'Marble016', class: 'stone', family: 'marble', nameTr: 'Siyah damarlı mermer', nameEn: 'Black veined marble', tags: ['stone', 'marble', 'mermer', 'black'], tintMode: 'TWO_POINT', repeatMm: [1200, 1200], grainAngleDeg: null,
     params: { roughness: 0.12, metallic: 0, normalScale: 0.3, chromaKeep: 0, contrastMatch: false, grainRule: null, defaultLinear: [0.012, 0.012, 0.014], twoPoint: { baseBand: [3, 20], vein: [0.7, 0.7, 0.7], polarity: 'LIGHT' }, extensions: { clearcoat: { roughness: 0.03 } } } },
+  { slug: 'stone.marble.black-fine', source: 'GENERATED', class: 'stone', family: 'marble', nameTr: 'Siyah mermer (ince damarlı)', nameEn: 'Black marble, fine veins', tags: ['stone', 'marble', 'mermer', 'black', 'marquina'], tintMode: 'FIXED', repeatMm: [1200, 1200], grainAngleDeg: null, generated: 'black-fine-marble',
+    params: { roughness: 0.12, metallic: 0, normalScale: 1, chromaKeep: 0, contrastMatch: false, grainRule: null, defaultLinear: [0.013, 0.013, 0.013], extensions: { clearcoat: { roughness: 0.03 } }, generator: { name: 'black-fine-marble', version: 1, seed: 11 } } },
   { slug: 'stone.marble.white-grey', source: 'AMBIENTCG', assetId: 'Marble012', class: 'stone', family: 'marble', nameTr: 'Beyaz gri damarlı mermer', nameEn: 'White-grey marble', tags: ['stone', 'marble', 'mermer', 'white'], tintMode: 'TWO_POINT', repeatMm: [1200, 1200], grainAngleDeg: null,
     params: { roughness: 0.12, metallic: 0, normalScale: 0.3, chromaKeep: 0, contrastMatch: false, grainRule: null, defaultLinear: [0.72, 0.71, 0.69], twoPoint: { baseBand: [72, 94], vein: [0.22, 0.22, 0.23], polarity: 'DARK' }, extensions: { clearcoat: { roughness: 0.03 } } } },
   { slug: 'stone.marble.beige', source: 'AMBIENTCG', assetId: 'Marble014', class: 'stone', family: 'marble', nameTr: 'Bej mermer', nameEn: 'Beige marble', tags: ['stone', 'marble', 'mermer', 'beige'], tintMode: 'GAIN', repeatMm: [1200, 1200], grainAngleDeg: null,
@@ -97,6 +105,9 @@ export const STARTER_POOL: readonly CuratedEntry[] = [
   { slug: 'glass.smoked', source: 'PARAMETRIC', class: 'glass', family: 'glass', nameTr: 'Füme cam', nameEn: 'Smoked glass', tags: ['glass', 'cam', 'smoked', 'fume'], tintMode: 'FACTOR', repeatMm: [100, 100], params: glass([0.6, 0.6, 0.6], { attenuation: [0.35, 0.33, 0.3], attenuationDistanceM: 0.02 }) },
   { slug: 'glass.fluted', source: 'GENERATED', class: 'glass', family: 'fluted glass', nameTr: 'Oluklu cam', nameEn: 'Fluted glass', tags: ['glass', 'cam', 'fluted', 'reeded'], tintMode: 'FACTOR', repeatMm: [14, 14], grainAngleDeg: 90, generated: 'fluted-normal',
     params: { ...glass([0.9, 0.95, 0.93], { attenuation: [0.85, 0.95, 0.9], attenuationDistanceM: 1 }), roughness: 0.08, grainRule: 'VERTICAL', generator: { name: 'fluted-normal', version: 1, seed: 0 } } },
+  { slug: 'glass.frosted', source: 'PARAMETRIC', class: 'glass', family: 'frosted glass', nameTr: 'Buzlu cam', nameEn: 'Frosted glass', tags: ['glass', 'cam', 'frosted', 'buzlu'], tintMode: 'FACTOR', repeatMm: [100, 100], params: frosted() },
+  { slug: 'glass.fluted.frosted', source: 'GENERATED', class: 'glass', family: 'fluted glass', nameTr: 'Oluklu buzlu cam', nameEn: 'Fluted frosted glass', tags: ['glass', 'cam', 'fluted', 'reeded', 'frosted', 'buzlu'], tintMode: 'FACTOR', repeatMm: [14, 14], grainAngleDeg: 90, generated: 'fluted-normal',
+    params: frosted({ normalScale: 0.6, grainRule: 'VERTICAL', generator: { name: 'fluted-normal', version: 1, seed: 0 } }) },
   { slug: 'mirror.silver', source: 'PARAMETRIC', class: 'mirror', family: 'mirror', nameTr: 'Ayna', nameEn: 'Mirror', tags: ['mirror', 'ayna'], tintMode: 'FACTOR', repeatMm: [100, 100], params: metal(0.02, [0.95, 0.95, 0.95]) },
   { slug: 'lacquer.gloss', source: 'PARAMETRIC', class: 'lacquer', family: 'lacquer', nameTr: 'Parlak lake', nameEn: 'Gloss lacquer', tags: ['lacquer', 'lake', 'gloss'], tintMode: 'FACTOR', repeatMm: [100, 100], params: plain(0.18, [0.8, 0.8, 0.78], { extensions: { clearcoat: { roughness: 0.03 } } }) },
   { slug: 'lacquer.satin', source: 'PARAMETRIC', class: 'lacquer', family: 'lacquer', nameTr: 'Saten lake', nameEn: 'Satin lacquer', tags: ['lacquer', 'lake', 'satin'], tintMode: 'FACTOR', repeatMm: [100, 100], params: plain(0.3, [0.8, 0.8, 0.78]) },

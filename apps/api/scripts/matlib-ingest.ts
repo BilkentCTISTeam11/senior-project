@@ -22,7 +22,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Prisma } from '../src/generated/prisma/client';
 import { classifyAmbientCg, classifyPolyHaven } from './lib/matlib/classify';
 import { licenceText, LICENCE_PAGES, PacedFetcher } from './lib/matlib/net';
-import { flutedNormal, measureColour, runtimeColour, runtimeMr, runtimeNormal, thumbOf, unzipExpected, type Measured } from './lib/matlib/process';
+import { blackFineMarble, flutedNormal, measureColour, runtimeColour, runtimeMr, runtimeNormal, thumbOf, unzipExpected, type Measured } from './lib/matlib/process';
 import { STARTER_POOL, type CuratedEntry } from './lib/matlib/starter-pool';
 import { assertLibraryKey, assertTestBucket, assertTestDatabase, TEST_BUCKET } from './lib/matlib/test-stack-guard';
 
@@ -96,7 +96,7 @@ async function main(): Promise<number> {
       try {
         const masters = await mastersOf(entry, mastersDir, reuseDir, net);
         const read = (rel: string | undefined) => (rel ? readFileSync(join(mastersDir, rel)) : null);
-        const colourMaster = entry.noColour ? null : read(masters.colour);
+        const colourMaster = entry.noColour ? null : entry.generated === 'black-fine-marble' ? await blackFineMarble() : read(masters.colour);
         const normalMaster = entry.generated === 'fluted-normal' ? await flutedNormal() : read(masters.normal);
         const roughMaster = read(masters.rough);
         const maps: Record<string, MapRef> = {};

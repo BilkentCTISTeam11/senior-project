@@ -76,6 +76,50 @@ export async function flutedNormal(): Promise<Buffer> {
   }
   return sharp(out, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer();
 }
+/**
+ * OC-34: a black marble with a few thin veins (the look of Marquina and of the decor papers made after it), 1024 px for 1200 mm, seamless.
+ * Drawn, not photographed: every black CC0 marble of the two libraries is veined or blotched all over. Eleven long broken veins in two crossing
+ * directions and nine faint hairlines on an even ground. Its row is `FIXED`: a two-point tint would raise
+ * the hairlines to full white.
+ */
+export async function blackFineMarble(seed = 11): Promise<Buffer> {
+  const edge = 1024, mm = 1200 / edge, light = new Float32Array(edge * edge);
+  let state = seed >>> 0;
+  // mulberry32: the same tile for the same seed, on every machine.
+  const random = (): number => { state = (state + 0x6d2b79f5) >>> 0; let t = state; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const between = (a: number, b: number): number => a + (b - a) * random();
+  const dot = (x: number, y: number, radius: number, level: number): void => {
+    const reach = Math.ceil(radius + 1.5);
+    for (let v = Math.floor(y) - reach; v <= Math.floor(y) + reach + 1; v++) for (let u = Math.floor(x) - reach; u <= Math.floor(x) + reach + 1; u++) {
+      const cover = Math.min(1, Math.max(0, radius + 0.5 - Math.hypot(u - x, v - y))) * level;
+      const at = (((v % edge) + edge) % edge) * edge + (((u % edge) + edge) % edge);
+      if (cover > light[at]!) light[at] = cover;
+    }
+  };
+  /** A vein: a jagged walk around its direction, its width and strength changing along it, gone here and there. Lengths in mm. */
+  const vein = (x: number, y: number, direction: number, length: number, width: number, level: number, branches: boolean): void => {
+    let turn = 0, strength = 1, target = 1;
+    const steps = Math.round(length / mm * 2);
+    for (let i = 0; i < steps; i++) {
+      if (i % 22 === 0) turn = turn * 0.4 + between(-0.55, 0.55);
+      if (i % 40 === 0) target = random() < 0.22 ? 0.05 : between(0.45, 1);
+      strength += (target - strength) * 0.08;
+      x += Math.cos(direction + turn) * 0.5; y += Math.sin(direction + turn) * 0.5;
+      const taper = Math.min(1, i / 60, (steps - i) / 60);
+      dot(x, y, (width * (0.5 + 0.5 * strength) * taper) / mm / 2, level * strength * (0.4 + 0.6 * taper));
+      if (branches && random() < 0.0022) vein(x, y, direction + between(0.4, 0.9) * (random() < 0.5 ? -1 : 1), length * between(0.15, 0.3), width * 0.6, level * 0.7, false);
+    }
+  };
+  // One in each cell of a jittered grid: no bare half and no tangle.
+  for (let i = 0; i < 11; i++) {
+    const x = ((i % 4) + between(0.1, 0.9)) / 4 * edge, y = (Math.floor(i / 4) + between(0.1, 0.9)) / 3 * edge;
+    vein(x, y, i % 3 === 0 ? between(1.1, 1.5) : between(-0.5, -0.15), between(180, 480), between(1.4, 3), between(0.75, 1), true);
+  }
+  for (let i = 0; i < 9; i++) vein(random() * edge, random() * edge, between(-0.6, 0.1), between(80, 220), 1.2, between(0.2, 0.4), false);
+  const out = Buffer.alloc(edge * edge * 3);
+  for (let p = 0; p < edge * edge; p++) out.fill(Math.round(30 + 195 * light[p]!), p * 3, p * 3 + 3);
+  return sharp(out, { raw: { width: edge, height: edge, channels: 3 } }).png().toBuffer();
+}
 /** A flat thumbnail of a map, or of a colour (parametric rows). */
 export async function thumbOf(colour: Buffer | null, linear: readonly number[]): Promise<Buffer> {
   if (colour) return sharp(colour).resize({ width: THUMB_EDGE, height: THUMB_EDGE, fit: 'cover' }).jpeg({ quality: 82 }).toBuffer();
