@@ -118,6 +118,8 @@ chips and lines are not shown and the guided screen opens the web page as today.
 
 ## 9. F and G, what was found
 
+The turn lines below and `FIXED_PRODUCT_SENTENCES_RELEASED` are gone since OC-40 (`OC-40-free-capture.md`).
+
 **Overlay (`ProductDepthCapture.swift`).** The instruction, its choices, the retry button and the dial stood in a stack without a lower
 limit, with uncapped text; no orientation is locked in `app.config.ts`, so the screen also turns to landscape, for which it has no
 layout. A long line at a large text size, eight product choices, a small phone or landscape ran the text under the buttons and
