@@ -48,7 +48,7 @@ describe('direct legacy product interactions', () => {
     const priced = new Map(['product', 'other-product'].map((id, index) => [id, { productId: id, name: id, price: index ? 40 : 12, currency: 'TRY', variants: [], vendor: { id: index ? 'other-vendor' : 'vendor', slug: id, companyName: id } }]));
     const designs = { catalogFor: vi.fn().mockResolvedValue({ priced }) };
     const service = new MessagingService(prisma as unknown as PrismaService, mail as unknown as MailService, designs as unknown as DesignsService, professional as unknown as ProfessionalService);
-    vi.spyOn(service, 'threadDetail').mockResolvedValue({ thread: {} as never, messages: [] });
+    vi.spyOn(service, 'threadDetail').mockResolvedValue({ thread: {} as never, messages: [], sample: null });
     await service.openThread(user, { productId: 'product', body: 'Ask', designId: 'design' });
     expect(message.create).toHaveBeenCalledWith({ data: expect.objectContaining({ attachedSummary: expect.objectContaining({ total: 12, otherVendorCount: 1,
       lines: [expect.objectContaining({ productId: 'product', vendorId: 'vendor' })], vendors: [expect.objectContaining({ vendorId: 'vendor' })] }) }) });
@@ -85,7 +85,7 @@ describe('direct legacy product interactions', () => {
     };
     const mail = { sendInquiryNotification: vi.fn() };
     const service = new MessagingService(prisma as unknown as PrismaService, mail as unknown as MailService, { catalogFor: vi.fn() } as unknown as DesignsService, professional as unknown as ProfessionalService);
-    vi.spyOn(service, 'threadDetail').mockResolvedValue({ thread: {} as never, messages: [] });
+    vi.spyOn(service, 'threadDetail').mockResolvedValue({ thread: {} as never, messages: [], sample: null });
     await service.openThread(user, { productId: 'product', body: 'Ask' });
     expect(prisma.inquiryThread.create).toHaveBeenCalled();
   });
