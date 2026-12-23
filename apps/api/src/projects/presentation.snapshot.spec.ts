@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRooms, countFeedback, feedbackByItem, itemKey, type RoomCostInput, svgRefusal } from './presentation.snapshot';
+import { buildRooms, countFeedback, feedbackByItem, itemKey, MAX_PLAN_SVG_BYTES, type RoomCostInput, svgRefusal } from './presentation.snapshot';
 import { planSheetToSvg } from '@keyif/scene-engine';
 
 const names = {
@@ -74,28 +74,72 @@ describe('buildRooms (D3)', () => {
 });
 
 describe('svgRefusal (D5)', () => {
-  const ok = '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="420mm"><path d="M0 0L1 1"/><text>Salon <onay> = ok</text></svg>';
-  const bad: [string, string][] = [
-    ['<svg><script>alert(1)</script></svg>', 'script'],
-    ['<svg><rect onload="x()"/></svg>', 'eventHandler'],
-    ['<svg><foreignObject/></svg>', 'foreignObject'],
-    ['<svg><image href="https://evil/x.png"/></svg>', 'externalReference'],
-    ['<svg><rect style="fill:url(https://evil)"/></svg>', 'externalReference'],
-    ['<!DOCTYPE svg [<!ENTITY a "b">]><svg/>', 'notSvg'],
-    ['<html><svg/></html>', 'notSvg'],
-    ['', 'empty'],
+  const page = 'xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297" xml:space="preserve"';
+  const doc = (body: string, attrs = page) => `<svg ${attrs}>${body}</svg>`;
+  const refusal = (svg: string) => svgRefusal(Buffer.from(svg));
+
+  it.each([
+    ['a path', doc('<path d="M 0 0 L 1.5 -1 A 2 2 0 0 1 3 3 Z" fill="#e8e8e8" stroke="none"/>')],
+    ['an empty page', doc('\n')],
+    ['an XML declaration and a byte order mark', `\uFEFF<?xml version="1.0" encoding="UTF-8"?>\n${doc('')}\n`],
+    ['words of any kind in escaped text', doc('<text x="1" y="2" fill="#000">Salon &lt;script&gt; onload=&quot;x&quot; javascript: url(https://a) &amp; ok</text>')],
+  ])('accepts %s', (_name, svg) => {
+    expect(refusal(svg)).toBeNull();
+  });
+
+  const bad: [string, string, string][] = [
+    ['nothing', '', 'empty'],
+    ['another document', '<html><svg/></html>', 'notSvg'],
+    ['a document type', '<!DOCTYPE svg [<!ENTITY a "b">]><svg/>', 'notSvg'],
+    ['another encoding', `<?xml version="1.0" encoding="utf-16"?>${doc('')}`, 'notSvg'],
+    ['a style sheet instruction', `<?xml-stylesheet href="#a"?>${doc('')}`, 'notSvg'],
+    ['a script', doc('<script>1</script>'), 'element'],
+    ['a prefixed script', doc('<s:script>1</s:script>'), 'element'],
+    ['a style', doc('<style>path{fill:red}</style>'), 'element'],
+    ['foreign content', doc('<foreignObject/>'), 'element'],
+    ['an image', doc('<image href="https://example.com/x.png"/>'), 'element'],
+    ['a link', doc('<a href="#a"><path d="M 0 0"/></a>'), 'element'],
+    ['an animation', doc('<set attributeName="fill" to="red"/>'), 'element'],
+    ['a comment', doc('<!-- a -->'), 'element'],
+    ['a CDATA section', doc('<![CDATA[a]]>'), 'element'],
+    ['a nested page', doc(doc('')), 'element'],
+    ['text outside a text element', doc('a'), 'element'],
+    ['an element inside text', doc('<text x="1" y="2">a<tspan>b</tspan></text>'), 'element'],
+    ['content after the page', `${doc('')}<svg/>`, 'element'],
+    ['a page that is not closed', `<svg ${page}><path d="M 0 0"/>`, 'element'],
+    ['an event handler', doc('<path d="M 0 0" onclick="a"/>'), 'attribute'],
+    ['an event handler of the page', doc('', `${page} onload="a"`), 'attribute'],
+    ['an unknown attribute with any value', doc('<path data-a=">" d="M 0 0" onclick="a"/>'), 'attribute'],
+    ['a value out of its form', doc('<path d=">" onclick="a"/>'), 'attribute'],
+    ['a single-quoted value', doc("<path d='M 0 0'/>"), 'attribute'],
+    ['a slash between attributes', doc('<path/onclick="a"/>'), 'element'],
+    ['a style attribute', doc('<path d="M 0 0" style="fill:url(#a)"/>'), 'attribute'],
+    ['a paint reference', doc('<path d="M 0 0" fill="url(#a)"/>'), 'attribute'],
+    ['another namespace', doc('', 'xmlns="http://www.w3.org/1999/xhtml"'), 'attribute'],
+    ['a second namespace', doc('', `${page} xmlns:x="http://www.w3.org/1999/xhtml"`), 'attribute'],
+    ['a repeated attribute', doc('<path d="M 0 0" d="M 1 1"/>'), 'attribute'],
+    ['an unknown entity', doc('<text x="1" y="2">&a;</text>'), 'text'],
+    ['a bare ampersand', doc('<text x="1" y="2">a & b</text>'), 'text'],
+    ['a control character', doc('<text x="1" y="2">a\u0001</text>'), 'text'],
   ];
-
-  it('accepts a plain plan sheet, whatever its text says', () => {
-    expect(svgRefusal(Buffer.from(ok))).toBeNull();
+  it.each(bad)('refuses %s', (_name, svg, reason) => {
+    expect(refusal(svg)).toBe(reason);
   });
 
-  it.each(bad)('refuses %s', (svg, reason) => {
-    expect(svgRefusal(Buffer.from(svg))).toBe(reason);
+  it('refuses bytes that are not UTF-8, and a file over the limit', () => {
+    expect(svgRefusal(Buffer.concat([Buffer.from('<svg>'), Buffer.from([0xff])]))).toBe('notUtf8');
+    expect(svgRefusal(Buffer.alloc(MAX_PLAN_SVG_BYTES + 1, 32))).toBe('tooLarge');
   });
 
-  it('allows references inside the document only', () => {
-    expect(svgRefusal(Buffer.from('<svg><defs><pattern id="h"/></defs><rect fill="url(#h)"/></svg>'))).toBeNull();
+  it('reads the largest file quickly, accepted or not', () => {
+    const one = '<path d="M 0 0 L 1 1" fill="none"/>';
+    const body = one.repeat(Math.floor((MAX_PLAN_SVG_BYTES - 300) / one.length));
+    const started = performance.now();
+    expect(refusal(doc(body))).toBeNull();
+    expect(refusal(doc(`${body}<a/>`))).toBe('element');
+    expect(refusal(doc(`<path ${' '.repeat(MAX_PLAN_SVG_BYTES - 300)}`))).not.toBeNull();
+    expect(refusal(doc(`<path d="${'0 '.repeat(MAX_PLAN_SVG_BYTES / 2 - 300)}`))).not.toBeNull();
+    expect(performance.now() - started).toBeLessThan(5000);
   });
 });
 

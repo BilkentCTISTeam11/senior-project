@@ -216,7 +216,7 @@ describe('client presentations (PRO-V1-5)', () => {
     await publish(s.designer, s.project.id, otherSet.id).expect(404);
 
     const bad = await publish(s.designer, s.project.id, s.set.id, { svg: '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>' }).expect(400);
-    expect(bad.body).toMatchObject({ code: 'INVALID_PLAN', details: { reason: 'script' } });
+    expect(bad.body).toMatchObject({ code: 'INVALID_PLAN', details: { reason: 'element' } });
     await t.http().post(`${api}/projects/${s.project.id}/presentations`).set(as(s.designer))
       .field('meta', JSON.stringify({ homeDesignId: s.set.id, title: 'X' }))
       .attach('renders', Buffer.from('not an image'), { filename: 'r.png', contentType: 'image/png' })
