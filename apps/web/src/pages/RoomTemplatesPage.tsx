@@ -1,36 +1,30 @@
-import { quotaParams } from '@keyif/api-client';
 import { DoorOpen, LayoutTemplate, X } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { roomTemplateName } from '../lib/localNames';
-import { useNavigate, useSearchParams } from 'react-router';
-import { newRoomSearch } from '../editor/usePlaceProduct';
-import { isApiError } from '../api/client';
+import { SaveErrorAlert } from '../components/SaveErrorAlert';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { PageHeader } from '../components/ui/PageHeader';
 import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
-import { toErrorText } from '../lib/errorText';
 import {
   type RoomView,
-  useCreateDesign,
   useCreateFromTemplate,
   useTemplates,
 } from '../rooms/rooms.api';
+import { useNewRoomDesign } from '../rooms/useNewRoomDesign';
 
 /** Screen 09 — Room templates [FR-ROOM-05 · UC-15]: flat plan cards, name + area + openings. */
 export function RoomTemplatesPage() {
   const { t, i18n } = useTranslation();
-  const navigate = useNavigate();
-  const [search] = useSearchParams();
   const templates = useTemplates();
   const createRoom = useCreateFromTemplate();
-  const createDesign = useCreateDesign();
   const [selected, setSelected] = useState<RoomView | null>(null);
   const [name, setName] = useState('');
   const [error, setError] = useState<unknown>();
+  const roomDesign = useNewRoomDesign({ title: t('rooms.templates.title'), onRoomGone: setError });
 
   const choose = (template: RoomView) => {
     setSelected(template);
@@ -46,21 +40,18 @@ export function RoomTemplatesPage() {
         templateKey: selected.templateKey,
         name: name.trim(),
       });
-      const design = await createDesign.mutateAsync({ roomId: room.id, name: room.name });
-      // CV2-16c2: a room created here opens with its default ceiling spots (`newRoom=1`).
-      navigate(`/editor/${design.id}${newRoomSearch(search.get('place'), search.get('compose'))}`);
+      await roomDesign.openDesign(room);
     } catch (value) {
-      if (isApiError(value) && value.code === 'QUOTA_EXCEEDED') {
-        navigate('/plans', { state: quotaParams(value.details) });
-        return;
-      }
       setError(value);
     }
   };
 
+  if (roomDesign.retry) return roomDesign.retry;
+
   return (
     <section>
       <PageHeader title={t('rooms.templates.title')} back="/rooms/new" />
+      {Boolean(error) && !selected && <SaveErrorAlert error={error} className="mb-4" />}
       {templates.isPending && <p className="text-ink-500">{t('common.loading')}</p>}
       {templates.isError && <Alert tone="danger">{t('common.error')}</Alert>}
       {templates.data?.length === 0 && (
@@ -114,7 +105,10 @@ export function RoomTemplatesPage() {
               </h2>
               <button
                 type="button"
-                onClick={() => setSelected(null)}
+                onClick={() => {
+                  setSelected(null);
+                  setError(undefined);
+                }}
                 aria-label={t('common.cancel')}
                 className="flex size-9 items-center justify-center rounded-full text-ink-500 hover:bg-ink-100"
               >
@@ -132,15 +126,11 @@ export function RoomTemplatesPage() {
               maxLength={80}
               onChange={(event) => setName(event.target.value)}
             />
-            {Boolean(error) && (
-              <Alert tone="danger" className="mt-3">
-                {toErrorText(t, error)}
-              </Alert>
-            )}
+            {Boolean(error) && <SaveErrorAlert error={error} className="mt-3" />}
             <Button
               block
               className="mt-4"
-              loading={createRoom.isPending || createDesign.isPending}
+              loading={createRoom.isPending || roomDesign.pending}
               disabled={!name.trim()}
               onClick={() => void create()}
             >

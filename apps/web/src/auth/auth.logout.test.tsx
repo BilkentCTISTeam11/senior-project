@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { pendingStorageKey, readPendingEntries, writePendingEntries } from '../editor/pendingPlacements';
+import { readRoomDraft, writeRoomDraft } from '../rooms/roomDraft';
 import { useLogout } from './auth.api';
 
 vi.mock('../api/client', () => ({ api: vi.fn(async () => undefined) }));
@@ -31,5 +32,15 @@ it('M9-1f N5: logging out clears every per-design tray record (product ids of th
   expect(window.localStorage.getItem(pendingStorageKey('d1'))).toBeNull();
   expect(window.localStorage.getItem(pendingStorageKey('d2'))).toBeNull();
   expect(readPendingEntries('d1')).toEqual([]);
+  await act(async () => root.unmount());
+});
+
+it('GENEL-02: logging out removes the room drawing kept after a full quota', async () => {
+  writeRoomDraft('u1', { mode: 'quick', name: 'Salon', ceilingCm: '270', widthCm: '420', depthCm: '360', quickOpenings: [], points: [], closed: false, freeformOpenings: [], structures: null });
+  const element = document.createElement('div'); document.body.appendChild(element);
+  const root = createRoot(element);
+  await act(async () => { root.render(<QueryClientProvider client={new QueryClient()}><Harness /></QueryClientProvider>); });
+  await act(async () => { await held.logout!.mutateAsync(); });
+  expect(readRoomDraft('u1')).toBeNull();
   await act(async () => root.unmount());
 });
