@@ -53,6 +53,8 @@ export function ExternalProductsCard({ project }: { project: ProjectDetail }) {
   const list = useExternalProducts(project.id, project.features !== undefined);
   const upload = useUploadExternalPhoto(project.id);
   const removePhoto = useDeleteExternalPhoto(project.id);
+  // When the plan cannot be read the button stays: the server decides, and its refusal has a text.
+  const mayAdd = me.data ? me.data.entitlements.proTools === true : me.isError;
   /** The product in the form: 'new', an id, or none. */
   const [open, setOpen] = useState<string | null>(null);
   const [photos, setPhotos] = useState<Record<string, PhotoJob>>({});
@@ -94,7 +96,7 @@ export function ExternalProductsCard({ project }: { project: ProjectDetail }) {
 
   return (
     <Card className="p-4" data-testid="project-external-products">
-      <div ref={root}>
+      <div ref={root} role="group" aria-label={t(`${SCOPE}.title`)} tabIndex={-1} className="outline-none">
         <SectionLabel>{t(`${SCOPE}.title`)}</SectionLabel>
         <p className="mt-1 text-sm text-ink-500">{t(editable ? `${SCOPE}.hint` : `${SCOPE}.off`)}</p>
         {list.isPending && <p className="mt-3 text-sm text-ink-500">{t('common.loading')}</p>}
@@ -109,7 +111,7 @@ export function ExternalProductsCard({ project }: { project: ProjectDetail }) {
           <ul className="mt-3 divide-y divide-ink-200 rounded-xl border border-ink-200 bg-white">
             {list.data.map((p) => (
               <li key={p.id} className="p-3" data-testid={`external-product-${p.id}`}>
-                {open === p.id ? form(p) : <ProductRow projectId={project.id} product={p} onEdit={editable ? () => setOpen(p.id) : null} />}
+                {open === p.id ? form(p) : <ProductRow projectId={project.id} product={p} onEdit={editable ? () => setOpen(p.id) : null} onDeleted={() => root.current?.focus()} />}
                 {photos[p.id] && open !== p.id && (
                   <PhotoNotice job={photos[p.id]!} onRun={(file) => void runPhoto(p.id, file)} onClose={() => dropPhotoJob(p.id)} />
                 )}
@@ -118,7 +120,7 @@ export function ExternalProductsCard({ project }: { project: ProjectDetail }) {
           </ul>
         )}
         {editable && open === 'new' && <div className="mt-3 rounded-xl border border-ink-200 bg-white p-3">{form(null)}</div>}
-        {editable && open !== 'new' && !list.isPending && me.data?.entitlements.proTools === true && (
+        {editable && open !== 'new' && !list.isPending && mayAdd && (
           <Button variant="secondary" className="mt-3" data-opens="new" onClick={() => setOpen('new')}>
             <Plus className="size-4" aria-hidden />
             {t(`${SCOPE}.add`)}
@@ -166,10 +168,22 @@ function PhotoNotice({ job, onRun, onClose }: { job: PhotoJob; onRun: (file: Fil
   );
 }
 
-function ProductRow({ projectId, product: p, onEdit }: { projectId: string; product: ExternalProduct; onEdit: (() => void) | null }) {
+function ProductRow({ projectId, product: p, onEdit, onDeleted }: {
+  projectId: string;
+  product: ExternalProduct;
+  onEdit: (() => void) | null;
+  onDeleted: () => void;
+}) {
   const { t, i18n } = useTranslation();
   const remove = useDeleteExternalProduct(projectId);
   const [confirming, setConfirming] = useState(false);
+  const bin = useRef<HTMLButtonElement>(null);
+  // `mutateAsync`: the callbacks of `mutate` do not run once the row is gone.
+  const erase = () => void remove.mutateAsync(p.id).then(onDeleted, () => undefined);
+  const keep = () => {
+    setConfirming(false);
+    bin.current?.focus();
+  };
   const link = webLink(p.link);
   const cm = (v: number) => toCm(v).toLocaleString(i18n.language);
   return (
@@ -204,7 +218,7 @@ function ProductRow({ projectId, product: p, onEdit }: { projectId: string; prod
               <Pencil className="size-4" aria-hidden />
             </Button>
           )}
-          <Button size="sm" variant="ghost" aria-label={t(`${SCOPE}.deleteNamed`, { name: p.name })} onClick={() => setConfirming(true)}>
+          <Button size="sm" variant="ghost" ref={bin} aria-label={t(`${SCOPE}.deleteNamed`, { name: p.name })} onClick={() => setConfirming(true)}>
             <Trash2 className="size-4" aria-hidden />
           </Button>
         </div>
@@ -214,8 +228,8 @@ function ProductRow({ projectId, product: p, onEdit }: { projectId: string; prod
           <p>{t(`${SCOPE}.deleteConfirm`, { name: p.name })}</p>
           {remove.isError && <p className="mt-1 font-semibold">{toErrorText(t, remove.error, SCOPE)}</p>}
           <div className="mt-2 flex gap-2">
-            <Button size="sm" variant="danger" loading={remove.isPending} onClick={() => remove.mutate(p.id)}>{t('common.delete')}</Button>
-            <Button size="sm" variant="secondary" onClick={() => setConfirming(false)}>{t('common.cancel')}</Button>
+            <Button size="sm" variant="danger" loading={remove.isPending} onClick={erase}>{t('common.delete')}</Button>
+            <Button size="sm" variant="secondary" onClick={keep}>{t('common.cancel')}</Button>
           </div>
         </Alert>
       )}

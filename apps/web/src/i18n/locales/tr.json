@@ -13199,6 +13199,7 @@
         "SUPPLIER_NAME_INVALID": "Tedarikçi adında en az bir harf veya rakam olmalı.",
         "INVALID_IMAGE": "Fotoğraf okunamadı ya da çok büyük. JPEG, PNG veya WebP seç; en fazla 10 MB ve 40 megapiksel olabilir.",
         "PAYLOAD_TOO_LARGE": "Fotoğraf en fazla 10 MB olabilir.",
+        "PHOTO_TOO_COMPLEX": "16 bit ya da interlaced (geçişli) PNG en fazla 10 megapiksel olabilir. Fotoğrafı JPEG ya da normal PNG olarak kaydedip yeniden seç.",
         "PHOTO_BUSY": "Şu an çok fazla fotoğraf işleniyor. Biraz sonra tekrar dene.",
         "VALIDATION_FAILED": "Bazı alanlar kabul edilmedi. Adları, ölçüleri ve fiyatı kontrol et."
       }

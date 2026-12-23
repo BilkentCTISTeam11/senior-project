@@ -371,4 +371,42 @@ describe('external products card (PRO-V1-8)', () => {
     expect(text).not.toContain('control characters are not allowed');
     done();
   });
+
+  it('the plan could not be read: adding stays possible (the server decides), and the plans link is not shown', async () => {
+    const answer = state.handler;
+    state.handler = (path, method, body) => (path === '/users/me' ? apiError(500, 'INTERNAL') : answer(path, method, body));
+    const { element, done } = await card(on);
+    expect(buttonByText(element, 'Add product')).not.toBeNull();
+    expect(element.querySelector('a[href="/plans"]')).toBeNull();
+    done();
+  });
+
+  it('after a delete the keyboard is on the list, after a cancelled one back on the delete button', async () => {
+    rows = [sofa, { ...sofa, id: 'e9', name: 'Lamba' }];
+    const { element, done } = await card(on);
+    const bin = () => element.querySelector<HTMLElement>('[aria-label="Delete Kadife koltuk"]')!;
+    await click(bin());
+    await click(buttonByText(element, 'Cancel'));
+    expect(document.activeElement).toBe(bin());
+    await click(bin());
+    await click(buttonByText(element, 'Delete'));
+    await flush();
+    expect(element.textContent).not.toContain('Kadife koltuk');
+    expect(document.activeElement).toBe(element.querySelector('[role="group"][aria-label="Off-platform products"]'));
+    done();
+  });
+
+  it('a heavy PNG is refused with its own reason', async () => {
+    photoAnswer = () => apiError(400, 'PHOTO_TOO_COMPLEX');
+    const { element, done } = await card(on);
+    await click(buttonByText(element, 'Add product'));
+    await fill(element);
+    await pickFile(element, png());
+    await click(buttonByText(element, 'Save'));
+    await flush();
+    const text = element.querySelector('[data-testid="external-product-e2"]')!.textContent!;
+    expect(text).toContain('10 megapixels');
+    expect(text).toContain('interlaced');
+    done();
+  });
 });

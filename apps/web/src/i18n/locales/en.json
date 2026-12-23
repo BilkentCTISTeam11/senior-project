@@ -13207,6 +13207,7 @@
         "SUPPLIER_NAME_INVALID": "The supplier name needs at least one letter or digit.",
         "INVALID_IMAGE": "The photo could not be read or is too large. Choose a JPEG, PNG or WebP of at most 10 MB and 40 megapixels.",
         "PAYLOAD_TOO_LARGE": "The photo can be at most 10 MB.",
+        "PHOTO_TOO_COMPLEX": "A 16-bit or interlaced PNG can have at most 10 megapixels. Save the photo as a JPEG or an ordinary PNG and choose it again.",
         "PHOTO_BUSY": "Too many photos are being processed right now. Try again shortly.",
         "VALIDATION_FAILED": "Some fields could not be accepted. Check the names, the sizes and the price."
       }
