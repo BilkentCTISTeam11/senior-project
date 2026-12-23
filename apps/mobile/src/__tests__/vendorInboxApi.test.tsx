@@ -5,7 +5,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react-native
 import type { ReactNode } from 'react';
 import { client } from '../api/client';
 import { useSession } from '../auth/session';
-import { useInquiryAction, useInquiryContext, useInboxOverview, inboxKey, contextKey, type InquiryAction } from '../vendor/inbox.api';
+import { badgeOf, useInquiryAction, useInquiryContext, useInboxOverview, inboxKey, contextKey, type InquiryAction } from '../vendor/inbox.api';
 import { useDiscardReply, useReply, useThread } from '../messaging/messaging.api';
 import { transientReplyError, type LocalMessage } from '../messaging/model';
 import { vendorMeKey } from '../vendor/status';
@@ -169,4 +169,11 @@ it('discards only the selected outbox reply', async () => {
   const { result } = await renderHook(() => useDiscardReply('thread'), { wrapper });
   await act(() => result.current('discard'));
   expect(qc.getQueryData<LocalMessage[]>(['inquiry-outbox', 'thread'])?.map((message) => message.id)).toEqual(['keep']);
+});
+
+it('GENEL-03: an unread question shows as new in a conversation the vendor already handed over; a read one stays routed', () => {
+  const item = { status: 'OPEN', routedAt: '2026-12-01T10:00:00Z', awaitingReply: true, unreadCount: 1 } as const;
+  expect(badgeOf(item)).toBe('NEW');
+  expect(badgeOf({ ...item, unreadCount: 0 })).toBe('ROUTED');
+  expect(badgeOf({ ...item, status: 'CLOSED' })).toBe('CLOSED');
 });

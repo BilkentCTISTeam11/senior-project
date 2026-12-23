@@ -14,8 +14,9 @@ export const MAX_LIMIT = 200;
 export const requestNumber = (n: number) => `TLP-${String(n).padStart(5, '0')}`;
 export function badgeOf(item: Pick<InboxItem, 'status' | 'routedAt' | 'unreadCount' | 'awaitingReply'>) {
   if (item.status === 'CLOSED') return 'CLOSED';
-  if (item.routedAt) return 'ROUTED';
+  // Before ROUTED: a new question can join a conversation the vendor already handed over (GENEL-03).
   if (item.unreadCount > 0) return 'NEW';
+  if (item.routedAt) return 'ROUTED';
   return item.awaitingReply ? 'AWAITING' : 'ANSWERED';
 }
 export function useInboxOverview(filter: InboxFilter, q: string, limit = PAGE_SIZE) {

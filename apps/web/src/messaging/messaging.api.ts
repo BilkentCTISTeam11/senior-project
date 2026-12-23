@@ -103,7 +103,11 @@ export function useOpenThread() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: { productId?: string; vendorId?: string; body: string; designId?: string }) => api<ThreadDetail>('/inquiries', { method: 'POST', body }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['inquiries'] }),
+    onSuccess: (detail) => {
+      // GENEL-03: the question may have joined a conversation that is already cached; show it with the new message.
+      qc.setQueryData(['inquiry', detail.thread.id], detail);
+      void qc.invalidateQueries({ queryKey: ['inquiries'] });
+    },
   });
 }
 

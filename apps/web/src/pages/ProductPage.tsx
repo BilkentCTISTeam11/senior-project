@@ -111,7 +111,7 @@ export function ProductPage() {
       className={cn(configureHref ? 'pb-48' : 'pb-28', 'md:pb-8')}
       aria-busy={switching || undefined}
     >
-      <div className="grid gap-6 md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] md:gap-8">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] md:gap-8">
         <div>
           <div
             ref={setGallery}

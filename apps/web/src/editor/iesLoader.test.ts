@@ -29,7 +29,8 @@ describe('S7-02 three.js 0.186.1 IESLoader compatibility', () => {
       let maxVal = 0;
       for (let i = 0; i < data.length; i++) {
         const v = Number(data[i]);
-        expect(Number.isFinite(v), `${profile.id}[${i}]`).toBe(true);
+        // One `expect` per value (1.5 million calls) took the test close to its 5 s limit.
+        if (!Number.isFinite(v)) expect.fail(`${profile.id}[${i}] is ${v}`);
         if (v > maxVal) maxVal = v;
       }
       expect(maxVal, `${profile.id} peak`).toBeGreaterThan(0);
