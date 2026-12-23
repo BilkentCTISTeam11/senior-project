@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { Platform, Share } from 'react-native';
 import { IMAGE_SILENCE_MS } from '../editor/imageTransfer';
 import { IMAGE_CHUNK_BYTES, parseHostToWeb, parseWebToHost } from '../editor/protocol';
-import { canShareImage, shareImage } from '../editor/shareImage';
+import { canShareImage, clearSharedImages, shareImage, SHARING_LIMIT_MS } from '../editor/shareImage';
 import { useEditorBridge } from '../editor/useEditorBridge';
 import i18n from '../i18n';
 import { toast } from '../ui';
@@ -46,9 +46,12 @@ const image = (bytes: number) => {
   return data;
 };
 const begin = (data: Buffer, transferId = 't1') => JSON.stringify({ type: 'image/begin', transferId, filename: 'salon-2026-12-23.png', mimeType: 'image/png', totalBytes: data.length });
-const chunks = (data: Buffer, transferId = 't1') =>
+const end = (action: 'share' | 'cancel', transferId = 't1') => JSON.stringify({ type: 'image/end', transferId, action });
+const parts = (data: Buffer, transferId = 't1') =>
   Array.from({ length: Math.ceil(data.length / IMAGE_CHUNK_BYTES) }, (_, index) =>
     JSON.stringify({ type: 'image/chunk', transferId, index, data: data.subarray(index * IMAGE_CHUNK_BYTES, (index + 1) * IMAGE_CHUNK_BYTES).toString('base64') }));
+/** All parts and the page's go-ahead. */
+const chunks = (data: Buffer, transferId = 't1') => [...parts(data, transferId), end('share', transferId)];
 
 const setPlatform = (os: string) => jest.replaceProperty(Platform, 'OS', os as typeof Platform.OS);
 let share: jest.SpyInstance;
@@ -135,16 +138,16 @@ describe('Android', () => {
 
 describe('a broken transfer', () => {
   const data = image(3 * IMAGE_CHUNK_BYTES);
-  const [first, second, third] = chunks(data) as [string, string, string];
+  const [first, second, third] = parts(data) as [string, string, string];
   it.each([
     ['lost', [first, third]],
     ['repeated', [first, first]],
     ['swapped', [second, first]],
     ['too short', [first, JSON.stringify({ ...JSON.parse(second), data: 'AAAA' })]],
     ['not a PNG', [JSON.stringify({ ...JSON.parse(first), data: JSON.parse(second).data })]],
-  ])('a part that is %s ends it once, and nothing is shared', async (_name, parts) => {
+  ])('a part that is %s ends it once, and nothing is shared', async (_name, sent) => {
     const page = await bridge();
-    await page.post([begin(data), ...parts, third]);
+    await page.post([begin(data), ...sent, third, end('share')]);
     expect(page.states()).toEqual(['ready', 'failed']);
     expect(share).not.toHaveBeenCalled();
     await page.post([begin(data, 't2'), ...chunks(data, 't2')]);
@@ -157,16 +160,104 @@ describe('a broken transfer', () => {
     await page.post([begin(data), first]);
     await act(async () => { jest.advanceTimersByTime(IMAGE_SILENCE_MS); });
     expect(page.states()).toEqual(['ready', 'failed']);
-    await page.post([second, third]);
+    await page.post([second, third, end('share')]);
     expect(share).not.toHaveBeenCalled();
   });
   it('is forgotten when the page is reloaded', async () => {
     const page = await bridge();
     await page.post([begin(data), first]);
     await act(async () => { page.result.current.resetReady(); });
-    await page.post([second, third]);
+    await page.post([second, third, end('share')]);
     expect(page.states()).toEqual(['ready']);
     expect(share).not.toHaveBeenCalled();
+  });
+});
+
+describe('one picture at a time', () => {
+  it('a second one is refused while the share sheet is open, and the first file stays', async () => {
+    let close = () => {};
+    share.mockImplementationOnce(() => new Promise((resolve) => { close = () => resolve({ action: Share.sharedAction }); }));
+    const data = image(50_000);
+    const page = await bridge();
+    await page.post([begin(data), ...chunks(data)]);
+    await page.post([begin(data, 't2'), ...chunks(data, 't2')]);
+    expect(page.send.mock.calls.map(([m]) => [m.transferId, m.state])).toEqual([['t1', 'ready'], ['t1', 'received'], ['t2', 'busy']]);
+    expect(files.get(PATH)).toBe(`base64:${data.toString('base64')}`);
+    expect(share).toHaveBeenCalledTimes(1);
+    await act(async () => { close(); });
+    expect(files.size).toBe(0);
+    await page.post([begin(data, 't3'), ...chunks(data, 't3')]);
+    expect(share).toHaveBeenCalledTimes(2);
+  });
+  it('also when the second one comes from an editor opened anew', async () => {
+    share.mockImplementationOnce(() => new Promise(() => {}));
+    jest.spyOn(Date, 'now').mockReturnValue(1_000);
+    const first = await bridge();
+    await first.post([begin(image(100)), ...chunks(image(100))]);
+    await first.unmount();
+    const second = await bridge();
+    await second.post([begin(image(100), 't2')]);
+    expect(second.states()).toEqual(['busy']);
+    // iOS did not report the sheet closed: sharing is not blocked for ever, and the late report does not delete the new file.
+    jest.mocked(Date.now).mockReturnValue(1_000 + SHARING_LIMIT_MS);
+    await second.post([begin(image(100), 't3'), ...chunks(image(100), 't3')]);
+    expect(share).toHaveBeenCalledTimes(2);
+  });
+  it('a sheet that reports very late does not delete the next picture', async () => {
+    const closes: (() => void)[] = [];
+    share.mockImplementation(() => new Promise((resolve) => { closes.push(() => resolve({ action: Share.sharedAction })); }));
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000_000_000);
+    const one = shareImage({ filename: 'one.png', base64: 'AAAA' });
+    now.mockReturnValue(1_000_000_000_000 + SHARING_LIMIT_MS);
+    const two = shareImage({ filename: 'two.png', base64: 'BBBB' });
+    closes[0]!();
+    await one;
+    expect([...files.keys()]).toEqual([`${FOLDER}two.png`]);
+    closes[1]!();
+    await two;
+    expect(files.size).toBe(0);
+  });
+  it('a new transfer ends the unfinished one with an answer', async () => {
+    const data = image(3 * IMAGE_CHUNK_BYTES);
+    const page = await bridge();
+    await page.post([begin(data), parts(data)[0]!, begin(data, 't2'), ...chunks(data, 't2')]);
+    expect(page.send.mock.calls.map(([m]) => [m.transferId, m.state])).toEqual([['t1', 'ready'], ['t1', 'failed'], ['t2', 'ready'], ['t2', 'received']]);
+    expect(share).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the page has the last word', () => {
+  it('nothing is shared before it, or when the page gave up', async () => {
+    const data = image(50_000);
+    const page = await bridge();
+    await page.post([begin(data), ...parts(data)]);
+    expect(page.states()).toEqual(['ready', 'received']);
+    expect(share).not.toHaveBeenCalled();
+    await page.post([end('cancel'), end('share')]);
+    expect(share).not.toHaveBeenCalled();
+    expect(page.states()).toEqual(['ready', 'received']);
+  });
+  it('a go-ahead before the last part is not taken', async () => {
+    const data = image(3 * IMAGE_CHUNK_BYTES);
+    const page = await bridge();
+    await page.post([begin(data), parts(data)[0]!, end('share')]);
+    expect(page.states()).toEqual(['ready', 'failed']);
+    expect(share).not.toHaveBeenCalled();
+  });
+});
+
+describe('a picture left by an app that was closed with the sheet open', () => {
+  beforeEach(() => { folders.add(FOLDER); files.set(PATH, 'old'); });
+  it('goes when the app starts', () => {
+    clearSharedImages();
+    expect(files.size).toBe(0);
+    expect(folders.size).toBe(0);
+  });
+  it('never stops the start', () => {
+    jest.spyOn(FakeDirectory.prototype, 'delete').mockImplementation(() => { throw new Error('locked'); });
+    expect(() => clearSharedImages()).not.toThrow();
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(null);
+    expect(() => clearSharedImages()).not.toThrow();
   });
 });
 

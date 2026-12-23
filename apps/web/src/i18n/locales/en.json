@@ -10011,6 +10011,7 @@
     "shareImage": "Share as image",
     "appOutdated": "This version of the app cannot share images. Update the Renoda app and try again.",
     "imageTooLarge": "The image is too large to hand to the app. Choose a smaller size.",
+    "imageBusy": "The previous image is still being shared. Finish that first, then try again.",
     "imageFailed": "The image could not be handed to the app. Try again."
   },
   "quota": {

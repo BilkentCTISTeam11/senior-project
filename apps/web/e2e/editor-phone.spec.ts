@@ -184,7 +184,7 @@ test.describe('a picture inside the app', () => {
   /** The app's side, in this process. `lose` drops the message with that number. */
   async function app(page: Page, state: { lose?: number }) {
     const from = '../../mobile/src/editor/';
-    const { createImageTransfer } = (await import(`${from}imageTransfer.ts`)) as { createImageTransfer: (o: { send: (m: unknown) => void; deliver: (i: Image) => Promise<void> }) => Transfer };
+    const { createImageTransfer } = (await import(`${from}imageTransfer.ts`)) as { createImageTransfer: (o: { send: (m: unknown) => void; deliver: (i: Image) => Promise<void>; busy: () => boolean }) => Transfer };
     const { parseWebToHost } = (await import(`${from}protocol.ts`)) as { parseWebToHost: (raw: string) => { type: string } | null };
     const { hostMessageScript } = (await import('../../mobile/src/embed/bridge.ts' as string)) as { hostMessageScript: (m: unknown, origin: string) => string };
     const images: Image[] = [];
@@ -193,10 +193,11 @@ test.describe('a picture inside the app', () => {
     const transfer = createImageTransfer({
       send: (message) => void page.evaluate(hostMessageScript(message, origin)).catch(() => {}),
       deliver: async (image) => void images.push(image),
+      busy: () => false,
     });
     await page.exposeBinding('__toApp', (_source, text: string) => {
       const message = parseWebToHost(text);
-      if (message?.type !== 'image/begin' && message?.type !== 'image/chunk') return;
+      if (message?.type !== 'image/begin' && message?.type !== 'image/chunk' && message?.type !== 'image/end') return;
       sizes.push(text.length);
       if (sizes.length - 1 === state.lose) return;
       transfer.receive(message);

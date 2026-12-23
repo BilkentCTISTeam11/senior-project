@@ -28,17 +28,41 @@ function fileSystem(): FileSystemModule | null {
 /** Whether this build can take a picture from the editor page; the page is told through `shareImage` in `__KEYIF_HOST__`. */
 export const canShareImage = (): boolean => fileSystem() !== null;
 
+/** iOS does not promise to report a closed share sheet; after this long a picture no longer blocks the next one. */
+export const SHARING_LIMIT_MS = 5 * 60_000;
+/** The picture that is being shared or saved, in whichever editor it began: all of them use the same folder. */
+let current: { since: number } | null = null;
+export const sharingImage = (): boolean => current !== null && Date.now() - current.since < SHARING_LIMIT_MS;
+
+const sharedFolder = (fs: FileSystemModule) => `${fs.cacheDirectory.replace(/\/+$/, '')}/shared-image/`;
+
+/** At the start of the app: a picture left by an app that was closed while the share sheet was open. */
+export function clearSharedImages(): void {
+  try {
+    const fs = fileSystem();
+    const folder = fs && new fs.FileSystemDirectory(sharedFolder(fs));
+    if (folder?.exists) folder.delete();
+  } catch { /* the next picture tries again */ }
+}
+
 /** `saved`: Android wrote the file. `closed`: the share sheet was closed (it shows its own result), or no folder was chosen. */
 export async function shareImage({ filename, base64 }: ReceivedImage): Promise<'saved' | 'closed'> {
   const fs = fileSystem();
   if (!fs) throw new Error('FileSystem is missing');
-  return Platform.OS === 'ios' ? shareOnIos(fs, filename, base64) : saveOnAndroid(fs, filename, base64);
+  if (sharingImage()) throw new Error('a picture is already being shared');
+  const mine = { since: Date.now() };
+  current = mine;
+  try {
+    return await (Platform.OS === 'ios' ? shareOnIos(fs, filename, base64, () => current === mine) : saveOnAndroid(fs, filename, base64));
+  } finally {
+    if (current === mine) current = null;
+  }
 }
 
-async function shareOnIos(fs: FileSystemModule, filename: string, base64: string): Promise<'closed'> {
-  const folderUri = `${fs.cacheDirectory.replace(/\/+$/, '')}/shared-image/`;
+async function shareOnIos(fs: FileSystemModule, filename: string, base64: string, isCurrent: () => boolean): Promise<'closed'> {
+  const folderUri = sharedFolder(fs);
   const folder = new fs.FileSystemDirectory(folderUri);
-  if (folder.exists) folder.delete(); // left by an app that was closed while the sheet was open
+  if (folder.exists) folder.delete(); // left by a sheet that never reported that it was closed
   try {
     folder.create({ intermediates: true, idempotent: true });
     const file = new fs.FileSystemFile(`${folderUri}${filename}`);
@@ -46,7 +70,8 @@ async function shareOnIos(fs: FileSystemModule, filename: string, base64: string
     await Share.share({ url: file.uri });
     return 'closed';
   } finally {
-    if (folder.exists) folder.delete();
+    // A sheet that reports only after the limit must not take the next picture's file.
+    if (isCurrent() && folder.exists) folder.delete();
   }
 }
 

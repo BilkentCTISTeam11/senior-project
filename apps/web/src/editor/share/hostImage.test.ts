@@ -11,7 +11,7 @@ import { deliverImage } from './image';
  */
 interface Received { filename: string; base64: string }
 interface TransferModule {
-  createImageTransfer: (o: { send: (m: HostToWeb) => void; deliver: (i: Received) => Promise<void> }) => { reset: () => void; receive: (m: WebToHost) => void };
+  createImageTransfer: (o: { send: (m: HostToWeb) => void; deliver: (i: Received) => Promise<void>; busy: () => boolean }) => { reset: () => void; receive: (m: WebToHost) => void };
 }
 const mobile = <T,>(modules: Record<string, unknown>) => Object.values(modules)[0] as T;
 const { createImageTransfer } = mobile<TransferModule>(import.meta.glob('../../../../mobile/src/editor/imageTransfer.ts', { eager: true }));
@@ -33,10 +33,11 @@ const blobOf = (bytes: Uint8Array<ArrayBuffer>) => {
 
 let raw: string[];
 let delivered: Received[];
+let busy = false;
 /** `tamper` stands between page and app: null loses a message, an array repeats or reorders. */
 function host(tamper: (m: WebToHost, i: number) => (WebToHost | string | null)[] = (m) => [m], flag: { shareImage?: boolean } = { shareImage: true }) {
   const send = (message: HostToWeb) => queueMicrotask(() => window.__keyifHostReceive?.(JSON.parse(JSON.stringify(message))));
-  const transfer = createImageTransfer({ send, deliver: async (image) => void delivered.push(image) });
+  const transfer = createImageTransfer({ send, deliver: async (image) => void delivered.push(image), busy: () => busy });
   let count = 0;
   window.__KEYIF_HOST__ = { locale: 'tr', ...flag };
   window.ReactNativeWebView = {
@@ -44,7 +45,7 @@ function host(tamper: (m: WebToHost, i: number) => (WebToHost | string | null)[]
       raw.push(text);
       for (const message of tamper(JSON.parse(text) as WebToHost, count++)) {
         const parsed = message === null ? null : parseWebToHost(typeof message === 'string' ? message : JSON.stringify(message));
-        if (parsed?.type === 'image/begin' || parsed?.type === 'image/chunk') transfer.receive(parsed);
+        if (parsed?.type === 'image/begin' || parsed?.type === 'image/chunk' || parsed?.type === 'image/end') transfer.receive(parsed);
       }
     },
   };
@@ -52,7 +53,7 @@ function host(tamper: (m: WebToHost, i: number) => (WebToHost | string | null)[]
 }
 const codeOf = (work: Promise<void>) => work.then(() => 'OK', (e: unknown) => (e instanceof HostImageError ? e.code : String(e)));
 
-beforeEach(() => { raw = []; delivered = []; });
+beforeEach(() => { raw = []; delivered = []; busy = false; });
 afterEach(() => {
   resetEmbedForTests();
   delete window.ReactNativeWebView;
@@ -70,7 +71,7 @@ describe('a picture from the page to the app', () => {
     expect(delivered[0]!.filename).toMatch(/^salon-render-\d{4}-\d\d-\d\d\.png$/);
     expect(Buffer.from(delivered[0]!.base64, 'base64').equals(Buffer.from(bytes))).toBe(true);
     expect(Math.max(...raw.map((text) => text.length))).toBeLessThanOrEqual(MAX_WEB_MESSAGE_CHARS);
-    expect(raw).toHaveLength(1 + Math.ceil(bytes.length / IMAGE_CHUNK_BYTES));
+    expect(raw).toHaveLength(2 + Math.ceil(bytes.length / IMAGE_CHUNK_BYTES));
   });
 
   it.each([9, 10, 11, IMAGE_CHUNK_BYTES - 1, IMAGE_CHUNK_BYTES, IMAGE_CHUNK_BYTES + 1, 2 * IMAGE_CHUNK_BYTES])('arrives whole at %s bytes', async (size) => {
@@ -133,7 +134,38 @@ describe('a broken transfer', () => {
     const result = codeOf(sendImageToHost(blobOf(png(200_000)), 'a.png'));
     await vi.advanceTimersByTimeAsync(HOST_ANSWER_MS + 100);
     expect(await result).toBe('FAILED');
-    expect(raw).toHaveLength(1); // only the question
+    expect(raw.map((text) => (JSON.parse(text) as WebToHost).type)).toEqual(['image/begin', 'image/end']); // the question, and that it is over
+  });
+
+  it('an app that is slow: once the page has said "failed", the share sheet does not open', async () => {
+    vi.useFakeTimers();
+    const late: WebToHost[] = [];
+    const transfer = host((m) => (m.type === 'image/begin' ? [m] : (late.push(m), [null])));
+    const result = codeOf(sendImageToHost(blobOf(png(200_000)), 'a.png'));
+    await vi.advanceTimersByTimeAsync(HOST_ANSWER_MS + 100);
+    expect(await result).toBe('FAILED');
+    late.forEach((m) => transfer.receive(m));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(late.at(-1)).toMatchObject({ type: 'image/end', action: 'cancel' });
+    expect(delivered).toEqual([]);
+  });
+
+  it('a second picture while the first is still being shared: the page says so', async () => {
+    host();
+    busy = true;
+    expect(await codeOf(sendImageToHost(blobOf(png(100)), 'a.png'))).toBe('BUSY');
+    expect(delivered).toEqual([]);
+    busy = false;
+    expect(await codeOf(sendImageToHost(blobOf(png(100)), 'a.png'))).toBe('OK');
+  });
+
+  it('a picture that replaces an unfinished one ends the first with FAILED', async () => {
+    host((m) => (m.type === 'image/chunk' && m.index === 9 && delivered.length === 0 && raw.length < 12 ? [null] : [m]));
+    const first = codeOf(sendImageToHost(blobOf(png(200_000)), 'a.png'));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await codeOf(sendImageToHost(blobOf(png(100)), 'b.png'))).toBe('OK');
+    expect(await first).toBe('FAILED');
+    expect(delivered.map((image) => image.filename)).toEqual(['b.png']);
   });
 
   it('an answer to another transfer is not taken', async () => {
@@ -163,7 +195,7 @@ describe('versions that do not match', () => {
 it('every reason has a text in both languages', async () => {
   const locales = import.meta.glob('../../i18n/locales/{tr,en}.json', { eager: true, import: 'default' }) as Record<string, { share: Record<string, string> }>;
   expect(Object.keys(locales)).toHaveLength(2);
-  for (const code of ['APP_OUTDATED', 'TOO_LARGE', 'FAILED'] as const)
+  for (const code of ['APP_OUTDATED', 'TOO_LARGE', 'BUSY', 'FAILED'] as const)
     for (const texts of Object.values(locales)) expect(texts.share[imageErrorKey(new HostImageError(code), 'x').replace('share.', '')]).toBeTruthy();
   expect(imageErrorKey(new Error('other'), 'render.saveFailed')).toBe('render.saveFailed');
 });

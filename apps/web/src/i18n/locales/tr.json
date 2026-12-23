@@ -10003,6 +10003,7 @@
     "shareImage": "Görüntü olarak paylaş",
     "appOutdated": "Uygulamanın bu sürümü görüntü paylaşamıyor. Renoda uygulamasını güncelleyip tekrar deneyin.",
     "imageTooLarge": "Görüntü uygulamaya aktarılmak için çok büyük. Daha küçük bir boyut seçin.",
+    "imageBusy": "Önceki görüntü hâlâ paylaşılıyor. Onu bitirip tekrar deneyin.",
     "imageFailed": "Görüntü uygulamaya aktarılamadı. Tekrar deneyin."
   },
   "quota": {

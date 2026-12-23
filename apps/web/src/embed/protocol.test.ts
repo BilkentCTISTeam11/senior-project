@@ -124,7 +124,7 @@ describe('a picture in parts (GENEL-09)', () => {
   const begin = { type: 'image/begin', transferId: 'mh1-1', filename: 'room-2026-10-11.png', mimeType: 'image/png', totalBytes: 5_000_000 };
   const chunk = { type: 'image/chunk', transferId: 'mh1-1', index: 0, data: 'A'.repeat(IMAGE_CHUNK_CHARS) };
   it('accepts the messages and rejects malformed ones', () => {
-    for (const message of [begin, chunk]) {
+    for (const message of [begin, chunk, { type: 'image/end', transferId: 'mh1-1', action: 'share' }, { type: 'image/end', transferId: 'mh1-1', action: 'cancel' }]) {
       expect(parseWebToHost(message)).toEqual(message);
       expect(parseWebToHost(JSON.stringify(message))).toEqual(message);
       expect(parseHostToWeb(message)).toBeNull();
@@ -133,7 +133,8 @@ describe('a picture in parts (GENEL-09)', () => {
       expect(parseWebToHost({ ...begin, ...patch })).toBeNull();
     for (const patch of [{ data: 'data:image/png;base64,iVBORw==' }, { data: '' }, { data: '!invalid!' }, { data: 'A'.repeat(IMAGE_CHUNK_CHARS + 4) }, { index: -1 }])
       expect(parseWebToHost({ ...chunk, ...patch })).toBeNull();
-    for (const state of ['ready', 'received', 'failed']) expect(parseHostToWeb({ type: 'image/state', transferId: 'mh1-1', state })).not.toBeNull();
+    expect(parseWebToHost({ type: 'image/end', transferId: 'mh1-1', action: 'other' })).toBeNull();
+    for (const state of ['ready', 'received', 'failed', 'busy']) expect(parseHostToWeb({ type: 'image/state', transferId: 'mh1-1', state })).not.toBeNull();
     expect(parseHostToWeb({ type: 'image/state', transferId: 'mh1-1', state: 'other' })).toBeNull();
   });
   it('a full part stays under the message limit and joins without padding', () => {

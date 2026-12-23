@@ -3,7 +3,7 @@ import { IMAGE_CHUNK_BYTES, MAX_IMAGE_BYTES } from '../../embed/protocol';
 
 /** Why a picture did not reach the app. The user always sees one of these (`imageErrorKey`). */
 export class HostImageError extends Error {
-  constructor(readonly code: 'APP_OUTDATED' | 'TOO_LARGE' | 'FAILED') {
+  constructor(readonly code: 'APP_OUTDATED' | 'TOO_LARGE' | 'BUSY' | 'FAILED') {
     super(code);
   }
 }
@@ -11,7 +11,7 @@ export class HostImageError extends Error {
 /** The text for a failed share or save: the app's own reasons, else the caller's. */
 export function imageErrorKey(error: unknown, fallback: string): string {
   if (!(error instanceof HostImageError)) return fallback;
-  return { APP_OUTDATED: 'share.appOutdated', TOO_LARGE: 'share.imageTooLarge', FAILED: 'share.imageFailed' }[error.code];
+  return { APP_OUTDATED: 'share.appOutdated', TOO_LARGE: 'share.imageTooLarge', BUSY: 'share.imageBusy', FAILED: 'share.imageFailed' }[error.code];
 }
 
 /** The app answers `image/begin` and the last part at once; longer than this is no answer. */
@@ -23,7 +23,8 @@ let transfers = 0;
 
 /**
  * GENEL-09: hands a PNG to the mobile app in numbered parts, each under the bridge's message limit (see `image/begin` in protocol.ts).
- * Resolves when the app has the whole picture; from then on the app shows its share sheet, and its own message when that fails.
+ * Resolves when the app has the whole picture and the go-ahead; from then on the app shows its share sheet, and its own message when that
+ * fails. When it rejects, the app has been told to forget the picture, so no share sheet follows an error message.
  */
 export async function sendImageToHost(blob: Blob, filename: string): Promise<void> {
   // An older app ignores the message and would leave the user without an answer.
@@ -32,7 +33,7 @@ export async function sendImageToHost(blob: Blob, filename: string): Promise<voi
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const transferId = `${Date.now().toString(36)}-${++transfers}`;
 
-  let state: 'ready' | 'received' | 'failed' | null = null;
+  let state: 'ready' | 'received' | 'failed' | 'busy' | null = null;
   let changed = () => {};
   const stop = onHostMessage((message) => {
     if (message.type !== 'image/state' || message.transferId !== transferId) return;
@@ -43,10 +44,10 @@ export async function sendImageToHost(blob: Blob, filename: string): Promise<voi
     new Promise<void>((resolve, reject) => {
       const timer = window.setTimeout(() => reject(new HostImageError('FAILED')), HOST_ANSWER_MS);
       changed = () => {
-        if (state !== wanted && state !== 'failed') return;
+        if (state !== wanted && state !== 'failed' && state !== 'busy') return;
         window.clearTimeout(timer);
         if (state === wanted) resolve();
-        else reject(new HostImageError('FAILED'));
+        else reject(new HostImageError(state === 'busy' ? 'BUSY' : 'FAILED'));
       };
       changed();
     });
@@ -61,6 +62,10 @@ export async function sendImageToHost(blob: Blob, filename: string): Promise<voi
       if ((state as string | null) === 'failed') break;
     }
     await until('received');
+    postToHost({ type: 'image/end', transferId, action: 'share' });
+  } catch (error) {
+    postToHost({ type: 'image/end', transferId, action: 'cancel' });
+    throw error;
   } finally {
     stop();
   }

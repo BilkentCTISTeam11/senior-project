@@ -14,7 +14,7 @@ import {
 } from './bridge';
 import { createImageTransfer } from './imageTransfer';
 import { ackPendingPlacements, HANDOFF_ACK_TIMEOUT_MS, pendingPlacementsFor } from './pendingPlacements';
-import { canShareImage, shareImage } from './shareImage';
+import { canShareImage, shareImage, sharingImage } from './shareImage';
 
 export type PerfSample = Extract<WebToHost, { type: 'perf' }>;
 type EditorState = Omit<Extract<WebToHost, { type: 'editor/state' }>, 'type'>;
@@ -40,7 +40,7 @@ export function useEditorBridge(send: (message: HostToWeb) => void, options: {
   const { t } = useTranslation();
   const [perf, setPerf] = useState<PerfSample | null>(null);
   const editorState = useRef<EditorState | null>(null);
-  // GENEL-09: a rendered picture arrives in parts; from `received` on the app owns it and reports a failure itself.
+  // GENEL-09: a rendered picture arrives in parts; once the page has said `share`, the app owns it and reports a failure itself.
   const sendRef = useRef(send);
   useEffect(() => { sendRef.current = send; }, [send]);
   const images = useRef<ReturnType<typeof createImageTransfer> | null>(null);
@@ -54,6 +54,7 @@ export function useEditorBridge(send: (message: HostToWeb) => void, options: {
           toast.show(i18n.t('editor.image.failed'));
         }
       },
+      busy: sharingImage,
     });
     images.current = transfer;
     return () => { transfer.reset(); images.current = null; };
@@ -94,6 +95,7 @@ export function useEditorBridge(send: (message: HostToWeb) => void, options: {
         break;
       case 'image/begin':
       case 'image/chunk':
+      case 'image/end':
         // Only where `canShareImage` said so; else the page gets no answer and says it itself.
         if (canShareImage()) images.current?.receive(message);
         break;
