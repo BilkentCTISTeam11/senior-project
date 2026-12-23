@@ -241,6 +241,12 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     () => fitOrthoTop({ width: bounds.maxX - bounds.minX, depth: bounds.maxZ - bounds.minZ, span: bounds.span }, aspect, keepWindow, roomWindow),
     [bounds, aspect, keepWindow, roomWindow],
   );
+  // The farthest start pose of this view and room so far: an open sheet needs a farther one, and closing it must not pull the camera in.
+  const startDistance = startPose ? new Vector3(...startPose.position).distanceTo(new Vector3(...startPose.target)) : 0;
+  const [farthest, setFarthest] = useState({ mode, bounds, height: room.ceilingHeight, distance: startDistance });
+  const sameStart = farthest.mode === mode && farthest.bounds === bounds && farthest.height === room.ceilingHeight;
+  const startReach = sameStart ? Math.max(farthest.distance, startDistance) : startDistance;
+  if (!sameStart || !Object.is(farthest.distance, startReach)) setFarthest({ mode, bounds, height: room.ceilingHeight, distance: startReach });
   // FR-DSN-20/22/23/25 (see `orbitModeLimits`): this mode's distance and polar limits at this canvas size and sheet state.
   const modeLimits = orbitModeLimits({
     mode,
@@ -248,7 +254,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     lightingDistance: lightingMode ? lightingDistance : null,
     top3dDistance,
     elevationMinDistance: elevation.minDistance,
-    startDistance: startPose ? new Vector3(...startPose.position).distanceTo(new Vector3(...startPose.target)) : 0,
+    startDistance: startReach,
   });
   const maxDistance = modeLimits.maxDistance;
   // S1-01 §5: while a restored saved camera rests, the mode limits widened so its pose fits (it may have been saved with the lighting

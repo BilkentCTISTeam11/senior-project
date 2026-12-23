@@ -102,6 +102,20 @@ describe('reset on a phone shows the whole room in the free part', () => {
     expectInside(ROOMS[0]![1], reset(ROOMS[0]![1], 'ORBIT', size), size, 104 + 60);
   });
 
+  it.each(['ORBIT', 'DOLLHOUSE'] as const)('%s: closing a half-height sheet after a reset does not pull the camera in', (mode) => {
+    const room = makeRoom(rect(3, 3), 6);
+    useEditorStore.setState({ cameraMode: mode, sheet: 'catalog', sheetSnap: 'half' });
+    const camera = reset(room, mode, PHONES[1]!);
+    const distance = () => camera.position.distanceTo((mocks.controls as { target: Vector3 }).target);
+    const placed = distance();
+    act(() => useEditorStore.setState({ sheet: null }));
+    expect(distance()).toBeCloseTo(placed, 9);
+    expect(mocks.props.maxDistance as number).toBeGreaterThanOrEqual(placed);
+    // Another room starts from its own limit again.
+    act(() => root.render(<CameraRig room={makeRoom(rect(3, 3), 2.4)} mode={mode} />));
+    expect(mocks.props.maxDistance).toBeLessThan(placed);
+  });
+
   it('ends on the default lens without correction, whatever lens was on (PRO-V1-7A D7)', () => {
     const size = PHONES[1]!;
     const camera = reset(ROOMS[0]![1], 'ORBIT', size, 73.7);
