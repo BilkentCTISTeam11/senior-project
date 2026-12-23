@@ -825,6 +825,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/external-suppliers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Off-platform suppliers by number of projects, most used first */
+        get: operations["AdminExternalSuppliersController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/external-suppliers/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The whole list as CSV */
+        get: operations["AdminExternalSuppliersController_export_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/home-modules": {
         parameters: {
             query?: never;
@@ -5521,6 +5555,60 @@ export interface paths {
         patch: operations["ProjectsController_update_v1"];
         trace?: never;
     };
+    "/api/v1/projects/{id}/external-products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The project’s products from outside Renoda, newest first */
+        get: operations["ExternalProductsController_list_v1"];
+        put?: never;
+        /** Add an external product (Pro tools: 403 FEATURE_NOT_IN_PLAN; at most 200 per project: 409 EXTERNAL_PRODUCT_LIMIT) */
+        post: operations["ExternalProductsController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/external-products/{productId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an external product and its photo */
+        delete: operations["ExternalProductsController_remove_v1"];
+        options?: never;
+        head?: never;
+        /** Edit an external product (an empty optional field clears it) */
+        patch: operations["ExternalProductsController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/external-products/{productId}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set or replace the photo (JPEG, PNG or WebP by content, at most 10 MB and 40 megapixels; stored as WebP without metadata) */
+        put: operations["ExternalProductsController_setPhoto_v1"];
+        post?: never;
+        /** Remove the photo (idempotent) */
+        delete: operations["ExternalProductsController_removePhoto_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/homes/{homeId}": {
         parameters: {
             query?: never;
@@ -10194,6 +10282,29 @@ export interface components {
             name: string;
             roomId: string;
         };
+        CreateExternalProductDto: {
+            /**
+             * @description RUG, TABLE and CHAIR are FLOOR only
+             * @default FLOOR
+             * @enum {string}
+             */
+            anchor: "FLOOR" | "WALL" | "CEILING";
+            /** @description Metres */
+            depth: number;
+            /** @description Metres */
+            height: number;
+            /** @default GENERAL */
+            kind: components["schemas"]["ExternalProductKind"];
+            /** @description http or https; stored and shown, never fetched */
+            link?: string | null;
+            name: string;
+            /** @description TRY, at most 2 decimals */
+            price?: number | null;
+            /** @description A company name; e-mail addresses and phone numbers are refused */
+            supplierName?: string | null;
+            /** @description Metres */
+            width: number;
+        };
         CreateFromTemplateDto: {
             name?: string;
             /**
@@ -11167,6 +11278,52 @@ export interface components {
         };
         ExpectedRevisionDto: {
             revision: number;
+        };
+        /** @enum {string} */
+        ExternalProductKind: "GENERAL" | "RUG" | "TABLE" | "CHAIR";
+        ExternalProductResponse: {
+            /** @enum {string} */
+            anchor: "FLOOR" | "WALL" | "CEILING";
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Metres */
+            depth: number;
+            /** @description Metres */
+            height: number;
+            id: string;
+            kind: components["schemas"]["ExternalProductKind"];
+            /** @description http or https */
+            link: string | null;
+            /** @description The link’s site, without www. */
+            linkHost: string | null;
+            name: string;
+            photoUrl: string | null;
+            /** @description TRY */
+            price: number | null;
+            supplierName: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+            /** @description Metres */
+            width: number;
+        };
+        ExternalSupplierDto: {
+            /** @description The link site used in most of the supplier’s projects; null below `minProjects` projects or when it reads as a phone number */
+            host: string | null;
+            /** @description Projects with at least one product of this supplier */
+            projectCount: number;
+            /** @description The spelling used in most projects */
+            supplierName: string;
+        };
+        ExternalSuppliersResponse: {
+            hasMore: boolean;
+            /** @description Suppliers below that number (no names) */
+            hiddenSuppliers: number;
+            items: components["schemas"]["ExternalSupplierDto"][];
+            limit: number;
+            /** @description A supplier is listed from this many projects on */
+            minProjects: number;
+            offset: number;
+            total: number;
         };
         FacadeHomeLevelResponse: {
             /** @description The building level this home level is mapped to; null = unmapped */
@@ -14248,6 +14405,8 @@ export interface components {
             updatedAt: string;
         };
         ProjectFeaturesResponse: {
+            /** @description PRO-V1-8: off-platform products can be added and edited; while false they can only be read and deleted */
+            externalProducts: boolean;
             /** @description PRO-V1-25: samples can be asked for; while false stored requests can still be read and cancelled */
             sampleRequests: boolean;
         };
@@ -15659,6 +15818,21 @@ export interface components {
         UpdateDraftDto: {
             rules?: components["schemas"]["RuleDto"][];
             summary?: string;
+        };
+        UpdateExternalProductDto: {
+            /** @enum {string} */
+            anchor?: "FLOOR" | "WALL" | "CEILING";
+            depth?: number;
+            height?: number;
+            kind?: components["schemas"]["ExternalProductKind"];
+            /** @description http or https; stored and shown, never fetched */
+            link?: string | null;
+            name?: string;
+            /** @description TRY, at most 2 decimals */
+            price?: number | null;
+            /** @description A company name; e-mail addresses and phone numbers are refused */
+            supplierName?: string | null;
+            width?: number;
         };
         UpdateFamilyMemberDto: {
             /**
@@ -17826,6 +18000,45 @@ export interface operations {
             path: {
                 id: string;
             };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminExternalSuppliersController_list_v1: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalSuppliersResponse"];
+                };
+            };
+        };
+    };
+    AdminExternalSuppliersController_export_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -26645,6 +26858,330 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectDetailResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ExternalProductsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalProductResponse"][];
+                };
+            };
+            /** @description NOT_FOUND: unknown or another user’s project or product */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ExternalProductsController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateExternalProductDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalProductResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED, LINK_INVALID, SUPPLIER_NAME_PERSONAL, SUPPLIER_NAME_INVALID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description FEATURE_NOT_IN_PLAN */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description NOT_FOUND: unknown or another user’s project or product */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description EXTERNAL_PRODUCT_LIMIT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description FEATURE_DISABLED: EXTERNAL_PRODUCTS_ENABLED is off (reading and deleting still work) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ExternalProductsController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND: unknown or another user’s project or product */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ExternalProductsController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateExternalProductDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalProductResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED, LINK_INVALID, SUPPLIER_NAME_PERSONAL, SUPPLIER_NAME_INVALID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description NOT_FOUND: unknown or another user’s project or product */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description FEATURE_DISABLED: EXTERNAL_PRODUCTS_ENABLED is off (reading and deleting still work) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ExternalProductsController_setPhoto_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    photo: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalProductResponse"];
+                };
+            };
+            /** @description INVALID_IMAGE, or PHOTO_TOO_COMPLEX: a 16-bit or interlaced PNG above 10 megapixels */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description NOT_FOUND: unknown or another user’s project or product */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description FEATURE_DISABLED: EXTERNAL_PRODUCTS_ENABLED is off (reading and deleting still work) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description PHOTO_BUSY: too many photos in line; try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ExternalProductsController_removePhoto_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND: unknown or another user’s project or product */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
             default: {

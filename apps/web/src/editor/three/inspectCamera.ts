@@ -1,5 +1,5 @@
 import type { AnchorType } from '@keyif/scene-schema';
-import type { CameraPose } from './cameraTransition';
+import { type CameraPose, copyPose } from './cameraTransition';
 import { lightingVisibleWindow, type SheetSnap } from '../sheets/sheetSnap';
 import type { VisibleWindow } from './sunHandleFrame';
 
@@ -905,11 +905,7 @@ export function enterPose<Mode>(input: EnterInput<Mode>): InspectEnter<Mode> | n
           ? cameraOutsideRoom(position, input.walls, input.ceilingHeight)
           : false,
     },
-    returnPose: {
-      position: [...input.current.position],
-      target: [...input.current.target],
-      fov: input.current.fov,
-    },
+    returnPose: copyPose(input.current),
     returnMode: input.currentMode,
   };
 }
@@ -924,11 +920,7 @@ export function exitPose<Mode>(saved: { returnPose: CameraPose; returnMode: Mode
   clearViewOffset: true;
 } {
   return {
-    pose: {
-      position: [...saved.returnPose.position],
-      target: [...saved.returnPose.target],
-      fov: saved.returnPose.fov,
-    },
+    pose: copyPose(saved.returnPose),
     mode: saved.returnMode,
     clearViewOffset: true,
   };

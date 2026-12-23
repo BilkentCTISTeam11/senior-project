@@ -164,7 +164,7 @@ describe('S1-01: a design copy drops saved cameras (spec §3)', () => {
     ceilingHeight: 2.7, openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [],
     walls: [{ id: 'w0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }],
   };
-  const camera = { id: 'c1', name: 'H1', mode: 'ORBIT', position: [3, 1.6, 4], target: [2.5, 1, 2], fov: 50 };
+  const camera = { id: 'c1', name: 'H1', mode: 'ORBIT', position: [3, 1.6, 4], target: [2.5, 1.6, 2], fov: 50, verticalShift: 0.2 };
   const copyWith = async (savedCameras: boolean) => {
     const create = vi.fn(async (_args: { data: { scene: SceneDocument } }) => ({ id: 'd2' }));
     const db = {

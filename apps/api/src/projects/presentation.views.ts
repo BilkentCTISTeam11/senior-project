@@ -26,7 +26,8 @@ import type {
 /**
  * Stored files: `presentations/<user tag>/<project tag>/<folder>/…`, so a project or a whole account can be cleared by prefix.
  * The tags are one-way hashes of the ids: the file URLs are public (the client's link), and they must not reveal the account's
- * or the project's id.
+ * or the project's id. PRO-V1-8 keeps the photos of external products in the same project folder (`product-photos/`), so both purges
+ * cover them.
  */
 export const presentationTag = (id: string) => createHash('sha256').update(`presentation:${id}`).digest('base64url').slice(0, 22);
 export const presentationPrefix = (userId: string, projectId?: string) =>

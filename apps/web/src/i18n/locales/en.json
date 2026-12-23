@@ -936,7 +936,9 @@
       "costs": "Costs & infrastructure",
       "modularSystems": "Modular systems",
       "profile": "Profile settings",
-      "professionals": "Professionals"
+      "professionals": "Professionals",
+      "vendorList": "Applications and stores",
+      "externalSuppliers": "Off-platform suppliers"
     },
     "table": {
       "records": "{{count}} records",
@@ -3914,6 +3916,22 @@
       "reasonToUser": "Reason shown to the user",
       "emailUnverified": "E-mail not verified",
       "emailUnverifiedHint": "The applicant has not verified their e-mail; it cannot be approved until then. You can reject it."
+    },
+    "externalSuppliers": {
+      "title": "Off-platform suppliers",
+      "subtitle": "The suppliers outside Renoda that designers use most in their projects, for vendor invitations. No designer, client or project name is shown.",
+      "listTitle": "Suppliers",
+      "columns": {
+        "supplier": "Supplier",
+        "host": "Site",
+        "projects": "Projects"
+      },
+      "export": "Export CSV",
+      "empty": "No supplier is used in {{min}} or more projects yet.",
+      "emptyHint": "Suppliers used in a single project are not named.",
+      "hidden_one": "{{count}} more supplier is used in fewer than {{min}} projects and is not named.",
+      "hidden_other": "{{count}} more suppliers are used in fewer than {{min}} projects and are not named.",
+      "off": "Off-platform products are turned off. Below is only what was saved before."
     }
   },
   "common": {
@@ -5027,6 +5045,26 @@
       "missing": "This camera no longer exists.",
       "wallMissing": "This camera's wall no longer exists.",
       "invalid": "This view could not be saved."
+    },
+    "lens": {
+      "title": "Lens settings",
+      "open": "Lens settings",
+      "focal": "Focal length",
+      "focalValue": "{{mm}} mm",
+      "focalHint": "24–35 mm is recommended for interiors.",
+      "height": "Camera height",
+      "heightValue": "{{m}} m",
+      "aboveCeiling": "above the ceiling",
+      "outside": "The camera is outside the room. Render needs the camera inside the room.",
+      "correction": "Vertical correction",
+      "correctionHint": "Wall, door and cabinet edges stay upright.",
+      "shift": "Vertical shift",
+      "shiftValue": "{{sign}}{{n}}%",
+      "reset": "Back to default",
+      "saveHint": "To keep these settings, choose “Save this view” in the Camera menu.",
+      "wrongView": "Lens settings work in the 3D view only.",
+      "goTo3d": "Go to the 3D view",
+      "tooSteep": "The camera looks down too steeply. Tilt the view up a little and try again."
     },
     "presentation": {
       "enter": "Presentation mode",
@@ -13286,6 +13324,76 @@
         "FEATURE_NOT_IN_PLAN": "Requesting samples comes with the Pro plan.",
         "SAMPLE_REQUEST_CLOSED": "This request is already closed.",
         "VALIDATION_FAILED": "The address was not accepted. Check the fields and remove special characters."
+      }
+    },
+    "external": {
+      "title": "Off-platform products",
+      "hint": "Keep the products you buy outside Renoda with this project. They are not shown on the client link.",
+      "off": "This feature is turned off for now. You can see and delete the products you saved.",
+      "empty": "No products yet. Add furniture, a rug or a lamp from another shop with its size and price.",
+      "loadFailed": "The products could not be loaded.",
+      "add": "Add product",
+      "size": "{{width}} × {{depth}} × {{height}} cm",
+      "noPrice": "No price",
+      "editNamed": "Edit {{name}}",
+      "deleteNamed": "Delete {{name}}",
+      "deleteConfirm": "Delete \"{{name}}\"? The product and its photo will be deleted. This cannot be undone.",
+      "photoFailed": "The product is saved, but its photo could not be uploaded.",
+      "photoHint": "JPEG, PNG or WebP; at most 10 MB and 40 megapixels.",
+      "photoRemoveFailed": "The product is saved, but its photo could not be removed.",
+      "photoUploading": "Uploading the photo…",
+      "photoRemoving": "Removing the photo…",
+      "photoWillGo": "The photo will be removed when you save.",
+      "keepPhoto": "Undo",
+      "chooseAnother": "Choose another photo",
+      "closeNotice": "Close",
+      "removePhoto": "Remove photo",
+      "privacy": "Write the company’s name, not a person’s. The supplier name, the link’s site and the number of projects that use it are visible to Renoda administrators.",
+      "fields": {
+        "name": "Product name",
+        "kind": "Type",
+        "anchor": "Placement",
+        "width": "Width (cm)",
+        "depth": "Depth (cm)",
+        "height": "Height (cm)",
+        "price": "Price (TRY)",
+        "supplierName": "Supplier (company name)",
+        "link": "Link",
+        "photo": "Photo"
+      },
+      "kinds": {
+        "GENERAL": "General",
+        "RUG": "Rug",
+        "TABLE": "Table",
+        "CHAIR": "Chair"
+      },
+      "anchors": {
+        "FLOOR": "On the floor",
+        "WALL": "On the wall",
+        "CEILING": "On the ceiling"
+      },
+      "invalid": {
+        "name": "Write the product’s name.",
+        "width": "1-1000 cm",
+        "depth": "1-1000 cm",
+        "height": "1-600 cm",
+        "price": "Write an amount between 0 and 100,000,000.",
+        "supplierName": "Write at least 2 characters.",
+        "link": "Write a valid web address (http or https)."
+      },
+      "errors": {
+        "NOT_FOUND": "Product not found. It may have been deleted.",
+        "FEATURE_NOT_IN_PLAN": "Adding products comes with the Pro plan.",
+        "FEATURE_DISABLED": "This feature is turned off for now.",
+        "EXTERNAL_PRODUCT_LIMIT": "A project can have at most 200 products.",
+        "LINK_INVALID": "The link is not a valid web address.",
+        "SUPPLIER_NAME_PERSONAL": "Write the supplier’s company name, not an e-mail address or a phone number.",
+        "SUPPLIER_NAME_INVALID": "The supplier name needs at least one letter or digit.",
+        "INVALID_IMAGE": "The photo could not be read or is too large. Choose a JPEG, PNG or WebP of at most 10 MB and 40 megapixels.",
+        "PAYLOAD_TOO_LARGE": "The photo can be at most 10 MB.",
+        "PHOTO_TOO_COMPLEX": "A 16-bit or interlaced PNG can have at most 10 megapixels. Save the photo as a JPEG or an ordinary PNG and choose it again.",
+        "PHOTO_BUSY": "Too many photos are being processed right now. Try again shortly.",
+        "VALIDATION_FAILED": "Some fields could not be accepted. Check the names, the sizes and the price."
       }
     }
   }

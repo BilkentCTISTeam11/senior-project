@@ -60,8 +60,8 @@ export interface ProjectHome {
 }
 export interface ProjectDetail extends ProjectSummary {
   homes: ProjectHome[];
-  /** What this environment has switched on; optional for older API builds. PRO-V1-25: sample requests. */
-  features?: { sampleRequests?: boolean };
+  /** What this environment has switched on; absent from an older API. PRO-V1-8: external products; PRO-V1-25: sample requests. */
+  features?: { externalProducts?: boolean; sampleRequests?: boolean };
 }
 export interface ProjectShare {
   id: string;

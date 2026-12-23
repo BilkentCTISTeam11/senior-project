@@ -2,13 +2,16 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import { apiDownload } from '../../api/client';
+import { useAdminMe } from '../../admin/access.api';
 import { type ListParams, useAdminList } from '../../admin/api';
 import { AdminPage } from '../../admin/components/AdminPage';
 import { AdminTable, type Column } from '../../admin/components/AdminTable';
 import { EmptyState } from '../../admin/components/StateViews';
 import { type ChipTone, StatusChip } from '../../admin/components/StatusChip';
+import { SubNav } from '../../admin/components/SubNav';
 import { VendorDecisionModal } from '../../admin/components/VendorDecision';
 import { formatDate } from '../../admin/format';
+import { vendorsNav } from '../../admin/nav';
 import { adminButton, adminControl, adminLinkButton } from '../../admin/styles';
 import {
   type AdminVendorRow,
@@ -63,6 +66,7 @@ const filterChip = (active: boolean) =>
  */
 export function AdminVendorsPage() {
   const { t } = useTranslation();
+  const me = useAdminMe();
   const [params, setParams] = useSearchParams();
   const view = (['pending', 'approved', 'decided'] as const).find((v) => v === params.get('view')) ?? 'pending';
   const decidedKind = (params.get('kind') as DecidedKind | null) ?? 'all';
@@ -177,6 +181,7 @@ export function AdminVendorsPage() {
     <AdminPage
       title={t(`admin.vendors.views.${view}.title`)}
       description={t(`admin.vendors.views.${view}.subtitle`)}
+      subNav={me.data?.externalProductsEnabled ? <SubNav items={vendorsNav} label={t('admin.nav.vendors')} /> : undefined}
       actions={
         <Button variant="secondary" className={adminButton.secondary} onClick={exportCsv}>
           {t('admin.vendors.export')}

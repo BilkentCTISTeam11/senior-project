@@ -36,7 +36,7 @@ export interface AdminNavItem {
 
 export const adminTabs: AdminNavItem[] = [
   { to: '/admin', key: 'admin.nav.overview', end: true, ready: true, areas: ['audit'], Icon: LayoutDashboard, also: ['/admin/analytics'] },
-  { to: '/admin/vendors', key: 'admin.nav.vendors', ready: true, areas: ['vendors'], Icon: Store },
+  { to: '/admin/vendors', key: 'admin.nav.vendors', ready: true, areas: ['vendors'], Icon: Store, also: ['/admin/external-suppliers'] },
   { to: '/admin/products', key: 'admin.nav.products', ready: true, areas: ['catalog'], Icon: Package },
   {
     to: '/admin/moderation',
@@ -68,6 +68,12 @@ export const adminTabs: AdminNavItem[] = [
     alternatives: [{ to: '/admin/account', areas: ['audit'] }],
   },
   { to: '/admin/audit-log', key: 'admin.nav.auditLog', ready: true, areas: ['audit'], Icon: History },
+];
+
+/** Vendorlar: applications and stores (A01), the off-platform suppliers of client projects (PRO-V1-8; shown while the feature is on). */
+export const vendorsNav: AdminNavItem[] = [
+  { to: '/admin/vendors', key: 'admin.nav.vendorList', ready: true, areas: ['vendors'] },
+  { to: '/admin/external-suppliers', key: 'admin.nav.externalSuppliers', ready: true, areas: ['vendors'] },
 ];
 
 /**

@@ -210,6 +210,7 @@ export class ProjectHomeResponse {
 }
 
 export class ProjectFeaturesResponse {
+  @ApiProperty({ description: 'PRO-V1-8: off-platform products can be added and edited; while false they can only be read and deleted' }) externalProducts!: boolean;
   @ApiProperty({ description: 'PRO-V1-25: samples can be asked for; while false stored requests can still be read and cancelled' }) sampleRequests!: boolean;
 }
 

@@ -4,7 +4,7 @@ import { SAVED_CAMERA_MODES, type SavedCamera, type SavedCameraMode, type SceneD
  * S1-01 §4/§5: the live camera pose the store's `saveCamera` reads. The 3D rig registers the getter (like `registerKitchenCamera`); it
  * answers null while the camera is not at rest (a flight, a mode transition, an inspect session) or no 3D rig is mounted.
  */
-export type SavedCameraSourcePose = Pick<SavedCamera, 'mode' | 'position' | 'target' | 'fov' | 'elevationWall' | 'aspect'>;
+export type SavedCameraSourcePose = Pick<SavedCamera, 'mode' | 'position' | 'target' | 'fov' | 'elevationWall' | 'aspect' | 'verticalShift'>;
 
 let source: (() => SavedCameraSourcePose | null) | null = null;
 
@@ -18,6 +18,25 @@ export function registerSavedCameraSource(get: () => SavedCameraSourcePose | nul
 /** The live pose to save, or null (no rig, or the camera is moving). */
 export function readSavedCameraSource(): SavedCameraSourcePose | null {
   return source?.() ?? null;
+}
+
+/** A stored vertical shift counts on a camera that looks level within this, metres. */
+const LEVEL_TOLERANCE = 1e-6;
+
+/**
+ * v1-7a: the one rule for reading a stored pose. `verticalShift` counts only on an ORBIT camera that looks level (then exactly level);
+ * otherwise the camera is an uncorrected one. The restore, the render's pose check and `cameraFromSaved` all read through this.
+ */
+export function savedCameraPose(camera: Pick<SavedCamera, 'mode' | 'position' | 'target' | 'fov' | 'verticalShift'>): {
+  position: [number, number, number];
+  target: [number, number, number];
+  fov: number;
+  verticalShift?: number;
+} {
+  const { mode, position, target, fov, verticalShift } = camera;
+  if (verticalShift === undefined || mode !== 'ORBIT' || Math.abs(target[1] - position[1]) > LEVEL_TOLERANCE)
+    return { position: [...position], target: [...target], fov };
+  return { position: [...position], target: [target[0], position[1], target[2]], fov, verticalShift };
 }
 
 /** Whether a camera mode can be saved (spec D3: the four perspective orbit views). */

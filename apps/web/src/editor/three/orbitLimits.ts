@@ -43,21 +43,28 @@ export function orbitModeLimits(args: {
   return { minDistance: mode === 'ELEVATION' ? elevationMinDistance : MIN_DISTANCE, maxDistance, ...polar };
 }
 
+/** v1-7a: while vertical correction is on the camera stays level, whatever the mode's or a restored pose's limits are. */
+export const LEVEL_LOCK = { minPolar: Math.PI / 2, maxPolar: Math.PI / 2 } as const;
+
 /** Slack so a pose that sits exactly on a widened limit is not clamped by a last-bit difference of a later update. */
 const RESTORE_SLACK = 1e-9;
 
 /**
  * S1-01 §5: the mode limits widened so a saved pose fits (it may have been saved under other conditions: the lighting sheet open,
  * another aspect). Distance and polar are computed the way OrbitControls computes them (`Spherical` of position − target, camera
- * up = +Y), so its per-frame `update()` leaves the pose where it is.
+ * up = +Y), so its per-frame `update()` leaves the pose where it is. A corrected pose (v1-7a) is locked level: the lock wins.
  */
-export function restoreLimitsFor(pose: Pick<CameraPose, 'position' | 'target'>, mode: OrbitLimits): OrbitLimits {
+export function restoreLimitsFor(pose: Pick<CameraPose, 'position' | 'target' | 'verticalShift'>, mode: OrbitLimits): OrbitLimits {
   const offset = new Vector3(...pose.position).sub(new Vector3(...pose.target));
   const spherical = new Spherical().setFromVector3(offset);
   return {
     minDistance: Math.min(mode.minDistance, spherical.radius - RESTORE_SLACK),
     maxDistance: Math.max(mode.maxDistance, spherical.radius + RESTORE_SLACK),
-    minPolar: Math.max(0, Math.min(mode.minPolar, spherical.phi - RESTORE_SLACK)),
-    maxPolar: Math.min(Math.PI, Math.max(mode.maxPolar, spherical.phi + RESTORE_SLACK)),
+    ...(pose.verticalShift !== undefined
+      ? LEVEL_LOCK
+      : {
+          minPolar: Math.max(0, Math.min(mode.minPolar, spherical.phi - RESTORE_SLACK)),
+          maxPolar: Math.min(Math.PI, Math.max(mode.maxPolar, spherical.phi + RESTORE_SLACK)),
+        }),
   };
 }

@@ -46,6 +46,7 @@ export function adminPanelRoute(options: PanelOptions = {}): RouteObject {
       { path: 'vendors', lazy: page((p) => p.AdminVendorsPage) },
       { path: 'vendors/:id', lazy: page((p) => p.AdminVendorDetailPage) },
       { path: 'vendors/:id/review', lazy: page((p) => p.AdminVendorReviewPage) },
+      { path: 'external-suppliers', lazy: page((p) => p.AdminExternalSuppliersPage) },
       { path: 'moderation', lazy: page((p) => p.AdminModerationPage) },
       { path: 'moderation/reports/:id', lazy: page((p) => p.AdminReportDetailPage) },
       { path: 'moderation/replies', lazy: page((p) => p.AdminReplyQueuePage) },

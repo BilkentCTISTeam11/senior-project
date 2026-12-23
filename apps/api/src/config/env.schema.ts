@@ -235,6 +235,12 @@ export const envSchema = z.object({
    */
   LIGHT_LINES_ENABLED: bool.default(false),
   /**
+   * PRO-V1-8 off-platform products of a client project (docs/tasks/pro/PRO-V1-8-external-products.md). While false, adding, editing and
+   * photo uploads are refused (422 FEATURE_DISABLED) and the web hides the card and the admin tab; stored products stay readable and
+   * deletable. Off until both parts of the task (the project list, then the products inside designs) are live.
+   */
+  EXTERNAL_PRODUCTS_ENABLED: bool.default(false),
+  /**
    * S9 audit: S7-03 bake uploads kill switch. While false (the default), the POST /designs/:id/bakes endpoint returns
    * 422 FEATURE_DISABLED; GET (listing) and DELETE remain available. Turn on only after KVKK R2 purge is implemented
    * (should-fix S2). Once on, users may upload bakes to R2.

@@ -46,6 +46,7 @@ function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; 
       if ((name === 'design' && op === 'findMany') || (name === 'accountDeletion' && op === 'findMany' && args?.where && 'dataPurgedAt' in args.where)) {
         queries.push({ op: `${name}.${op}`, args });
       }
+      if (name === 'accountDeletion' && op === 'update') queries.push({ op: 'accountDeletion.update', args });
       // S9: the daily retry of open bake purges (anonymised, data purge still open, not yet due).
       if (name === 'accountDeletion' && op === 'findMany' && args?.where && 'dataPurgedAt' in args.where) {
         const fresh = (over.pendingBakes ?? []).filter((id) => !seen.has(`bakes:${id}`));
@@ -96,7 +97,7 @@ function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; 
     deleteStrict: vi.fn(async () => { calls.push('bakes.delete'); if (over.bakesFail) throw new Error('storage down'); }),
   };
   const service = new AccountDeletionService(prisma as never, config as never, crops as never, ev as never, reviews as never, mail as never, counter, training as never, professional as never, projects as never, storage as never);
-  return { service, calls, roomUpdates, raw, evidence, crops, reviews, mail, counter, training, storage, queries };
+  return { service, calls, roomUpdates, raw, evidence, crops, reviews, mail, counter, training, storage, projects, queries };
 }
 const idx = (calls: string[], name: string) => calls.indexOf(name);
 
@@ -227,6 +228,24 @@ describe('AccountDeletionService.request', () => {
     const resumed = harness({ marks: { contentRemovedAt: NOW } });
     await resumed.service.request(USER, 'pw', NOW);
     expect(resumed.calls.filter((c) => c === 'projects.purge')).toHaveLength(1); // the anonymisation's sweep only
+  });
+
+  it('clears the project files once more after the anonymisation: a photo of a request still in flight goes too (PRO-V1-8)', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness({ marks: { dataPurgedAt: NOW, contentRemovedAt: NOW } });
+    expect((await h.service.request(USER, 'pw', NOW)).purge).toBe('done');
+    expect(h.calls.filter((c) => c === 'projects.files')).toHaveLength(1);
+    expect(h.calls.lastIndexOf('projects.files')).toBeGreaterThan(h.calls.lastIndexOf('projects.purge'));
+    expect(h.evidence).not.toContain('purge_pending');
+  });
+
+  it('reopens the object-data step when those last files cannot be deleted (PRO-V1-8)', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness({ marks: { dataPurgedAt: NOW, contentRemovedAt: NOW } });
+    h.projects.purgePresentationFiles.mockResolvedValueOnce('pending');
+    expect((await h.service.request(USER, 'pw', NOW)).purge).toBe('pending');
+    expect(h.evidence.at(-1)).toBe('purge_pending');
+    expect(h.queries.filter((q) => q.op === 'accountDeletion.update').at(-1)!.args).toEqual({ where: { userId: USER }, data: { dataPurgedAt: null } });
   });
 
   it('asks the training-set hook for the person (account_deleted); a pending answer is a pending purge that keeps the marker open', async () => {
