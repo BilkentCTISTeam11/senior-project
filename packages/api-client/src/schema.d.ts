@@ -5626,6 +5626,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/sample-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The project's newest 50 sample requests with each vendor's state; never the address */
+        get: operations["SampleRequestsController_list_v1"];
+        put?: never;
+        /** Ask for samples: one inquiry thread per vendor, all or nothing. The address goes to the receiving vendors only. */
+        post: operations["SampleRequestsController_send_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/sample-requests/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Which vendors these samples would be asked from, and which samples cannot be asked for (changes nothing) */
+        post: operations["SampleRequestsController_preview_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/sample-requests/{partId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel one vendor's part; its copy of the address is deleted at once */
+        post: operations["SampleRequestsController_cancel_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/shares": {
         parameters: {
             query?: never;
@@ -6894,6 +6946,40 @@ export interface paths {
         put?: never;
         /** Record (or undo) that the customer was handed over to the vendor’s own store */
         post: operations["VendorInboxController_route_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/inquiries/{id}/sample/address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The delivery address of an open sample request; a call of its own, never part of the conversation */
+        get: operations["VendorSamplesController_address_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/inquiries/{id}/sample/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Samples sent, or cannot be sent: ends the request and deletes the address; the conversation stays open */
+        post: operations["VendorSamplesController_close_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9684,6 +9770,10 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        CloseSampleDto: {
+            /** @enum {string} */
+            outcome: "SENT" | "DECLINED";
+        };
         /** @enum {string} */
         CommerceClaimEvidenceSide: "BUYER" | "VENDOR";
         /** @enum {string} */
@@ -10466,6 +10556,11 @@ export interface components {
             materials?: string[];
             /** @example Nordic üçlü kanepe */
             name: string;
+            /**
+             * @description PRO-V1-25: the vendor sends samples of this product. Turning it on is refused (422 FEATURE_DISABLED) while samples are switched off; turning it off always works.
+             * @default false
+             */
+            offersSamples: boolean;
             opening?: components["schemas"]["OpeningSpecDto"] | null;
             /** @description CV2-16e0b: resize settings of a stretchable OBJECT; needs ITEM_PARAMS_ENABLED. Set or replace only (never cleared once placed designs may rely on it). */
             paramSpec?: components["schemas"]["ParamSpecDto"];
@@ -11786,6 +11881,8 @@ export interface components {
             professionalRequest?: boolean;
             /** Format: date-time */
             routedAt: string | null;
+            /** @description PRO-V1-25: carries a sample request */
+            sampleRequest?: boolean;
             /** @enum {string} */
             source: "DESIGN" | "PRODUCT" | "STORE" | "QUOTE";
             /** @enum {string} */
@@ -11836,6 +11933,8 @@ export interface components {
             professionalRequest?: boolean;
             /** Format: date-time */
             routedAt: string | null;
+            /** @description PRO-V1-25: carries a sample request (its `source` stays STORE) */
+            sampleRequest?: boolean;
             /** @enum {string} */
             source: "DESIGN" | "PRODUCT" | "STORE" | "QUOTE";
             /** @enum {string} */
@@ -11859,6 +11958,12 @@ export interface components {
             requestsThisMonthProfessional?: number;
             requestsTotal?: number;
             routed: number;
+            samplesLastMonth?: number;
+            /** @description PRO-V1-25: samples asked for this calendar month (Europe/Istanbul), whatever became of them. The four sample numbers are absent while samples are switched off and none was ever asked for. */
+            samplesThisMonth?: number;
+            /** @description PRO-V1-25: of those, cancelled by the customer */
+            samplesThisMonthCancelled?: number;
+            samplesTotal?: number;
             today: number;
             total: number;
             unread: number;
@@ -13716,6 +13821,9 @@ export interface components {
         PreviewDto: {
             limits: components["schemas"]["PlanLimitsDto"];
         };
+        PreviewSampleRequestDto: {
+            items: components["schemas"]["SampleLineDto"][];
+        };
         PriceBandDto: {
             /** @description TRY, hard ceiling for what the AI adds */
             max: number;
@@ -13961,6 +14069,8 @@ export interface components {
             modular: components["schemas"]["ProductModularResponse"] | null;
             mountable: boolean;
             name: string;
+            /** @description PRO-V1-25: a sample of this product can be asked for from a client project now; always false while SAMPLE_REQUESTS_ENABLED is off. */
+            offersSamples?: boolean;
             opening: components["schemas"]["OpeningSpecResponse"] | null;
             otherFromVendor: components["schemas"]["ProductCardResponse"][];
             /** @description CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product). */
@@ -14123,6 +14233,7 @@ export interface components {
             client: components["schemas"]["ProjectClientResponse"] | null;
             /** Format: date-time */
             createdAt: string;
+            features?: components["schemas"]["ProjectFeaturesResponse"];
             /** @description Linked live homes */
             homeCount: number;
             homes: components["schemas"]["ProjectHomeResponse"][];
@@ -14135,6 +14246,10 @@ export interface components {
             status: "ACTIVE" | "ON_HOLD" | "COMPLETED" | "ARCHIVED";
             /** Format: date-time */
             updatedAt: string;
+        };
+        ProjectFeaturesResponse: {
+            /** @description PRO-V1-25: samples can be asked for; while false stored requests can still be read and cancelled */
+            sampleRequests: boolean;
         };
         ProjectHomeResponse: {
             /** @description Live home design sets */
@@ -14444,6 +14559,15 @@ export interface components {
             refundMinor: number;
             unusedPlanCredits: number;
         };
+        RefusedSampleResponse: {
+            productId: string;
+            /** @description Null when the product is not public */
+            productName: string | null;
+            /** @enum {string} */
+            reason: "PRODUCT_UNAVAILABLE" | "NO_SAMPLES" | "VARIANT_UNAVAILABLE" | "INQUIRY_DISABLED" | "ALREADY_REQUESTED" | "VENDOR_LIMIT";
+            variantId: string | null;
+            vendorName: string | null;
+        };
         RegisterUserDto: {
             /** @example ayse@example.com */
             email: string;
@@ -14749,6 +14873,109 @@ export interface components {
             revision: number;
             vendorId: string | null;
         };
+        SampleAddressDto: {
+            addressLine: string;
+            city: string;
+            district: string;
+            phone?: string | null;
+            recipientName: string;
+        };
+        SampleAddressResponse: {
+            addressLine: string;
+            city: string;
+            district: string;
+            phone: string | null;
+            recipientName: string;
+        };
+        SampleItemResponse: {
+            /** @enum {string} */
+            kind: "OBJECT" | "SURFACE";
+            /** @description Null once the product is gone */
+            productId: string | null;
+            productName: string;
+            variantId: string | null;
+            variantName: string | null;
+        };
+        SampleLineDto: {
+            /** Format: uuid */
+            productId: string;
+            /**
+             * Format: uuid
+             * @description The chosen variant; without one the standard version
+             */
+            variantId?: string | null;
+        };
+        /**
+         * @description Null while open
+         * @enum {string}
+         */
+        SampleOutcome: "SENT" | "DECLINED" | "VENDOR_CLOSED" | "CANCELLED" | "RESTRICTED" | "EXPIRED";
+        SamplePartResponse: {
+            /** Format: date-time */
+            closedAt: string | null;
+            /**
+             * Format: date-time
+             * @description An open request ends then and its address is deleted
+             */
+            expiresAt: string;
+            id: string;
+            items: components["schemas"]["SampleItemResponse"][];
+            /** @description Null while open */
+            outcome: components["schemas"]["SampleOutcome"] | null;
+            threadId: string;
+            /** @description False while the store is suspended: it cannot read the address or answer */
+            vendorAvailable: boolean;
+            vendorName: string;
+            vendorSlug: string;
+        };
+        SamplePreviewResponse: {
+            /** @description The requests would carry the professional label */
+            professional: boolean;
+            /** @description While any is left, nothing can be sent */
+            refused: components["schemas"]["RefusedSampleResponse"][];
+            /** @description One request each */
+            vendors: components["schemas"]["SamplePreviewVendorResponse"][];
+        };
+        SamplePreviewVendorResponse: {
+            items: components["schemas"]["SampleItemResponse"][];
+            vendorName: string;
+            vendorSlug: string;
+        };
+        SampleRequestResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            /** @description One per vendor */
+            parts: components["schemas"]["SamplePartResponse"][];
+            requestKey: string;
+        };
+        SampleViewItemResponse: {
+            /** @enum {string} */
+            kind: "OBJECT" | "SURFACE";
+            /** @description Null once the product is gone */
+            productId: string | null;
+            /** @description As it was when the sample was asked for */
+            productName: string;
+            sku: string | null;
+            variantId: string | null;
+            variantName: string | null;
+        };
+        SampleViewResponse: {
+            /** Format: date-time */
+            closedAt: string | null;
+            /**
+             * Format: date-time
+             * @description The address is deleted then at the latest
+             */
+            expiresAt: string;
+            /** @description The vendor can read the address now (GET /vendor/inquiries/{id}/sample/address) */
+            hasAddress: boolean;
+            items: components["schemas"]["SampleViewItemResponse"][];
+            /** @description Null while open */
+            outcome: components["schemas"]["SampleOutcome"] | null;
+            /** Format: date-time */
+            requestedAt: string;
+        };
         SaveAppealDto: {
             message: string;
         };
@@ -14838,6 +15065,27 @@ export interface components {
             homeDesignId: string;
             /** @description Added to every vendor message */
             note?: Record<string, never> | null;
+        };
+        SendSampleRequestDto: {
+            address: components["schemas"]["SampleAddressDto"];
+            items: components["schemas"]["SampleLineDto"][];
+            /** @description Version of the text about the delivery address the form showed */
+            noticeVersion: number;
+            /**
+             * Format: uuid
+             * @description Made by the client. The same key returns the stored request instead of sending again; renew it whenever the list or the address changes.
+             */
+            requestKey: string;
+        };
+        SentSampleRequestResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            /** @description One per vendor */
+            parts: components["schemas"]["SamplePartResponse"][];
+            /** @description The key was used before: this is the stored request as it is now, and nothing was sent */
+            replayed: boolean;
+            requestKey: string;
         };
         SessionListResponse: {
             sessions: components["schemas"]["SessionViewResponse"][];
@@ -15122,6 +15370,8 @@ export interface components {
         TextureCreditSource: "ambientcg" | "polyhaven";
         ThreadDetailResponse: {
             messages: components["schemas"]["MessageResponse"][];
+            /** @description PRO-V1-25: the sample request in this conversation, without the address; null for an ordinary one */
+            sample?: components["schemas"]["SampleViewResponse"] | null;
             thread: components["schemas"]["ThreadSummaryResponse"];
         };
         ThreadSummaryResponse: {
@@ -15141,6 +15391,8 @@ export interface components {
             quoteRequest?: boolean;
             /** @description A28: the team restricted the conversation; it stays readable, nobody can write. */
             restricted: boolean;
+            /** @description PRO-V1-25: carries a sample request */
+            sampleRequest?: boolean;
             /** @enum {string} */
             status: "OPEN" | "CLOSED";
             unreadCount: number;
@@ -15635,6 +15887,11 @@ export interface components {
             materials?: string[];
             /** @example Nordic üçlü kanepe */
             name?: string;
+            /**
+             * @description PRO-V1-25: the vendor sends samples of this product. Turning it on is refused (422 FEATURE_DISABLED) while samples are switched off; turning it off always works.
+             * @default false
+             */
+            offersSamples: boolean;
             opening?: components["schemas"]["OpeningSpecDto"] | null;
             /** @description CV2-16e0b: resize settings of a stretchable OBJECT; needs ITEM_PARAMS_ENABLED. Set or replace only (never cleared once placed designs may rely on it). */
             paramSpec?: components["schemas"]["ParamSpecDto"];
@@ -26732,6 +26989,217 @@ export interface operations {
             };
         };
     };
+    SampleRequestsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SampleRequestResponse"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SampleRequestsController_send_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendSampleRequestDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SentSampleRequestResponse"];
+                };
+            };
+            /** @description FEATURE_NOT_IN_PLAN */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description SAMPLES_CHANGED (details.refused: each refused sample with its reason; nothing was sent), SAMPLE_DAILY_LIMIT, REQUEST_KEY_REUSED (the key belongs to other samples or another project) or NOTICE_OUTDATED (details.noticeVersion) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description FEATURE_DISABLED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SampleRequestsController_preview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewSampleRequestDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SamplePreviewResponse"];
+                };
+            };
+            /** @description FEATURE_NOT_IN_PLAN */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description FEATURE_DISABLED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SampleRequestsController_cancel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                partId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SampleRequestResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description SAMPLE_REQUEST_CLOSED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     ProjectsController_listShares_v1: {
         parameters: {
             query?: never;
@@ -29115,6 +29583,96 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    VendorSamplesController_address_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SampleAddressResponse"];
+                };
+            };
+            /** @description VENDOR_NOT_APPROVED */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description SAMPLE_ADDRESS_GONE once the request ended; NOT_FOUND for any other conversation */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    VendorSamplesController_close_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseSampleDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SampleViewResponse"];
+                };
+            };
+            /** @description VENDOR_NOT_APPROVED */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description SAMPLE_REQUEST_CLOSED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
