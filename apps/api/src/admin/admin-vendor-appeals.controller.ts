@@ -1,7 +1,7 @@
 import { Body, Controller, Get, NotFoundException, Param, ParseIntPipe, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { IsEnum, IsIn, IsOptional, IsString, IsUUID, Length } from 'class-validator';
-import { AdminAreas } from './admin-access';
+import { AdminAreas, assertDecidingRole } from './admin-access';
 import { AuditService } from '../audit/audit.service';
 import { REASON_CODES, type ReasonCode } from '../audit/reason-codes';
 import { type AuthUser } from '../auth/auth.types';
@@ -11,7 +11,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { PageQueryDto, pageArgs, paged } from '../common/pagination';
 import { AppealStatus, type Prisma, Role, VendorStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { StorageService } from '../storage/storage.service';
+import { VendorFilesService } from '../storage/vendor-files.service';
 import { type AppealDocument } from '../vendor/vendor-appeals.controller';
 
 class AppealDecisionDto {
@@ -41,6 +41,15 @@ class ListAppealsQuery extends PageQueryDto {
 const OPEN: AppealStatus[] = [AppealStatus.SUBMITTED, AppealStatus.IN_REVIEW];
 
 /**
+ * Documents are private: names and types only, a short-lived link is issued per request. The stored entries hold the key and, before
+ * GENEL-04, a public address, so every answer goes through here.
+ */
+const withoutKeys = <T extends { documents: unknown }>(row: T) => ({
+  ...row,
+  documents: (row.documents as AppealDocument[]).map(({ name, contentType, size }) => ({ name, contentType, size })),
+});
+
+/**
  * V30: the team's queue of account-decision appeals. Accepting an appeal reinstates the vendor (APPROVED);
  * rejecting keeps the decision. Every move claims the appeal atomically, so two admins cannot both decide.
  */
@@ -52,7 +61,7 @@ const OPEN: AppealStatus[] = [AppealStatus.SUBMITTED, AppealStatus.IN_REVIEW];
 export class AdminVendorAppealsController {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly storage: StorageService,
+    private readonly files: VendorFilesService,
     private readonly audit: AuditService,
   ) {}
 
@@ -72,22 +81,28 @@ export class AdminVendorAppealsController {
       }),
       this.prisma.vendorAppeal.count({ where }),
     ]);
-    // Documents are private: names and types only, a short-lived link is issued per request.
-    const items = rows.map((row) => ({
-      ...row,
-      documents: (row.documents as unknown as AppealDocument[]).map(({ name, contentType, size }) => ({ name, contentType, size })),
-    }));
-    return paged(items, total, query);
+    return paged(rows.map(withoutKeys), total, query);
   }
 
   @Get(':id/documents/:index')
   @ApiOperation({ summary: 'A short-lived link to one of the appeal documents' })
-  async documentLink(@Param('id', ParseUUIDPipe) id: string, @Param('index', ParseIntPipe) index: number) {
-    const appeal = await this.prisma.vendorAppeal.findUnique({ where: { id } });
+  async documentLink(@Param('id', ParseUUIDPipe) id: string, @Param('index', ParseIntPipe) index: number, @CurrentUser() admin: AuthUser) {
+    assertDecidingRole(admin.adminRole);
+    const appeal = await this.prisma.vendorAppeal.findUnique({ where: { id }, include: { vendor: { select: { companyName: true } } } });
     if (!appeal) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Appeal not found.' });
     const doc = (appeal.documents as unknown as AppealDocument[])[index];
     if (!doc) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Document not found.' });
-    return { url: await this.storage.presignGet(doc.key), name: doc.name };
+    // The link first: an opening that cannot happen leaves no record. The number is the one the queue shows (from 1).
+    const url = await this.files.link(doc.key);
+    await this.audit.record({
+      actorId: admin.id,
+      action: 'appeal.document_view',
+      targetType: 'vendor_appeal',
+      targetId: id,
+      targetLabel: appeal.vendor.companyName,
+      metadata: { vendorId: appeal.vendorId, document: index + 1 },
+    });
+    return { url, name: doc.name };
   }
 
   @Post(':id/review')
@@ -155,9 +170,11 @@ export class AdminVendorAppealsController {
         'Appeal not found.',
       );
     }
-    return tx.vendorAppeal.findUniqueOrThrow({
-      where: { id },
-      include: { vendor: { select: { companyName: true, status: true } } },
-    });
+    return withoutKeys(
+      await tx.vendorAppeal.findUniqueOrThrow({
+        where: { id },
+        include: { vendor: { select: { companyName: true, status: true } } },
+      }),
+    );
   }
 }

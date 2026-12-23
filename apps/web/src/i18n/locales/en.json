@@ -1409,6 +1409,7 @@
         "vendor_checklist": "Checklist",
         "vendor_request_documents": "Documents requested",
         "vendor_document_view": "Document viewed",
+        "appeal_document_view": "Appeal document viewed",
         "appeal_review": "Appeal picked up",
         "appeal_accept": "Appeal accepted",
         "appeal_reject": "Appeal rejected",
@@ -9784,6 +9785,7 @@
       "FILE_TYPE": "Only PDF, JPG or PNG files can be uploaded.",
       "FILE_TOO_LARGE": "The file cannot be larger than 5 MB.",
       "DOCUMENTS_LIMIT": "You reached the document limit; remove one to add another.",
+      "remove": "The document could not be removed. Try again.",
       "VENDOR_NOT_PENDING": "Your application is decided, so the documents cannot change.",
       "generic": "The document could not be uploaded. Try again."
     }

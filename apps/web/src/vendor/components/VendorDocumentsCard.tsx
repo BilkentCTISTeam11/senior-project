@@ -98,6 +98,11 @@ export function VendorDocumentsCard() {
         </div>
       )}
       {uploadError && <p className="text-xs text-danger-600">{uploadError}</p>}
+      {remove.isError && (
+        <p className="text-xs text-danger-600" role="alert">
+          {t('vendorDocuments.errors.remove')}
+        </p>
+      )}
 
       {data.documents.length === 0 ? (
         <p className="text-sm text-ink-500">{t('vendorDocuments.empty')}</p>

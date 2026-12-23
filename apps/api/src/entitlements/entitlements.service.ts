@@ -5,7 +5,7 @@ import { isPanelDemoVendorSlug } from '../common/demo-vendors';
 import { type AiMode, type CreditJob } from '../billing/catalogue';
 import { type CreditBalance, CreditsService, type RefundQuote, type ResolvedPlan } from '../billing/credits.service';
 import { assertSelfServePlan } from '../billing/plan-gate';
-import { ensureVendorScanGrants } from '../billing/vendor-scan-credits.service';
+import { ensureVendorScanGrants, withVendorLock } from '../billing/vendor-scan-credits.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { utcMonth, withUserLock } from './user-lock';
 
@@ -27,7 +27,6 @@ export interface PlacementHeadroom {
   total: number | null;
   others: number;
 }
-export type VendorAction = 'listing.activate';
 
 export interface AiProposalContext {
   requestKey: string;
@@ -483,15 +482,18 @@ export class EntitlementsService {
     };
   }
 
-  /** FR-SUB-03: quota checked at listing creation/activation; `additional` defaults to 1. */
-  async assertVendor(vendorId: string, action: VendorAction, additional = 1): Promise<void> {
-    const ent = await this.forVendor(vendorId);
-    if (action === 'listing.activate') {
-      this.check(action, {
-        used: ent.activeListings.used + additional,
-        limit: ent.activeListings.limit,
-      });
-    }
+  /**
+   * FR-SUB-03 + GENEL-06: the active listing check inside the caller's transaction, under the vendor row lock (held to commit, so two
+   * activations of one store cannot both pass, and a plan switch waits). The caller makes the listing ACTIVE in the same transaction.
+   * `productId` is left out of the count: a listing that a simultaneous request has just activated takes no second place.
+   * Lock order: this vendor row first, then the product (a store rename and the payment reservations take them in that order).
+   */
+  async assertListingActivate(vendorId: string, productId: string, tx: Prisma.TransactionClient): Promise<void> {
+    await withVendorLock(this.prisma, vendorId, tx, async (db) => {
+      const { plan } = await db.vendorProfile.findUniqueOrThrow({ where: { id: vendorId }, select: { plan: { select: { listingQuota: true } } } });
+      const others = await db.product.count({ where: { vendorId, status: 'ACTIVE', deletedAt: null, id: { not: productId } } });
+      this.check('listing.activate', { used: others + 1, limit: plan.listingQuota });
+    });
   }
 
   /**

@@ -1,4 +1,4 @@
-import { SetMetadata } from '@nestjs/common';
+import { ForbiddenException, SetMetadata } from '@nestjs/common';
 import { AdminRole } from '../generated/prisma/client';
 import { ADMIN_AREAS, type AdminArea } from './admin-areas';
 
@@ -74,4 +74,11 @@ export function adminMay(role: AdminRole, areas: readonly AdminArea[] | undefine
  */
 export function adminMayWrite(role: AdminRole | undefined, areas: readonly AdminArea[]): boolean {
   return role !== undefined && adminMay(role, areas, 'POST');
+}
+
+/** KVKK minimum: identity, tax and appeal files are for the people who decide, not for read-only roles (GENEL-04, as PRO-V1-1). */
+export function assertDecidingRole(role: AdminRole | undefined): void {
+  if (role && READ_ONLY_ROLES.includes(role)) {
+    throw new ForbiddenException({ code: 'ADMIN_AREA_FORBIDDEN', message: 'Your admin role does not cover this.' });
+  }
 }
