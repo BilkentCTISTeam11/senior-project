@@ -47,7 +47,7 @@ test('admin.localhost: `/` goes to the console, a guest gets the admin sign-in p
   await page.getByRole('button', { name: 'Giriş yap' }).click();
   await expect(page.getByTestId('mfa-code-step')).toBeVisible();
   await page.locator('input[autocomplete="one-time-code"]').fill('123456');
-  await page.getByTestId('mfa-code-step').getByRole('button', { name: /doğrula|devam|giriş/i }).click();
+  await page.getByTestId('mfa-code-step').getByRole('button', { name: 'Doğrula', exact: true }).click();
   await expect(page).toHaveURL(/\/admin$/);
   await expect(page.getByRole('navigation', { name: /Admin|Yönetim/i })).toBeVisible();
 
@@ -61,9 +61,70 @@ test('admin.localhost: `/` goes to the console, a guest gets the admin sign-in p
   await page.getByLabel('Şifre').fill('password-1');
   await page.getByRole('button', { name: 'Giriş yap' }).click();
   await page.locator('input[autocomplete="one-time-code"]').fill('123456');
-  await page.getByTestId('mfa-code-step').getByRole('button', { name: /doğrula|devam|giriş/i }).click();
+  await page.getByTestId('mfa-code-step').getByRole('button', { name: 'Doğrula', exact: true }).click();
   await expect(page.getByText('E-posta veya şifre yanlış.')).toBeVisible();
   await expect(page).toHaveURL(/\/login$/);
+});
+
+/** A ticket as the API makes it: the page reads its lifetime from it (`exp - iat`). */
+const ticketFor = (seconds: number) => `${part({ alg: 'HS256' })}.${part({ typ: 'mfa', iat: 1000, exp: 1000 + seconds })}.e2e`;
+
+test('admin.localhost: an accepted invite goes on to the code set-up, the recovery codes and the console (GENEL-01)', async ({ page }) => {
+  let accepts = 0;
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
+    if (path === '/auth/admin-invites/inv') return route.fulfill({ json: { email: 'new@e2e.local', name: 'Ada Admin', role: 'MODERATOR' } });
+    if (path === '/auth/admin-invites/accept') {
+      accepts++;
+      return route.fulfill({ status: 401, json: { statusCode: 401, code: 'MFA_ENROLL_REQUIRED', message: 'x', details: { ticket: ticketFor(300) } } });
+    }
+    if (path === '/auth/mfa/enroll/start')
+      return route.fulfill({ json: { secret: 'JBSWY3DPEHPK3PXP', otpauthUri: 'otpauth://totp/Renoda:new?secret=JBSWY3DPEHPK3PXP&issuer=Renoda' } });
+    if (path === '/auth/mfa/enroll/confirm')
+      return route.fulfill({ json: { accessToken: tokenFor('ADMIN'), refreshToken: 'r', expiresIn: 900, recoveryCodes: ['AAAAA-BBBBB', 'CCCCC-DDDDD'] } });
+    if (path === '/users/me') return route.fulfill({ json: { id: 'u-e2e', name: 'Ada Admin', email: 'new@e2e.local', role: 'ADMIN', locale: 'tr' } });
+    if (path === '/admin/me') return route.fulfill({ json: { id: 'u-e2e', name: 'Ada Admin', role: 'MODERATOR', areas: ALL_AREAS, readOnly: false } });
+    return route.fulfill({ status: 404, json: { statusCode: 404, code: 'NOT_FOUND', message: 'Not mocked.' } });
+  });
+
+  await page.goto(hostUrl('admin.localhost', '/admin-invite?token=inv'));
+  await page.getByLabel('Yeni şifre', { exact: true }).fill('password-1');
+  await page.getByLabel('Yeni şifre (tekrar)').fill('password-1');
+  await page.getByRole('button', { name: 'Hesabı oluştur' }).click();
+  await expect(page.getByTestId('mfa-setup-qr')).toBeVisible();
+  await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await page.locator('input[autocomplete="one-time-code"]').fill('123456');
+  await page.getByRole('button', { name: 'Kodu doğrula ve kurulumu bitir' }).click();
+  await expect(page.getByText('AAAAA-BBBBB')).toBeVisible();
+  await page.getByRole('button', { name: 'Kodları kaydettim, devam et' }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+  expect(accepts).toBe(1);
+});
+
+test('admin.localhost: the code step says when its time is up and leads back to the sign-in (GENEL-01)', async ({ page }) => {
+  await page.clock.install();
+  await page.route('**/api/v1/**', (route) =>
+    route.fulfill({ status: 401, json: { statusCode: 401, code: 'MFA_REQUIRED', message: 'x', details: { ticket: ticketFor(300) } } }),
+  );
+  await page.goto(hostUrl('admin.localhost', '/login'));
+  const signIn = async () => {
+    await page.getByLabel('E-posta').fill('admin@e2e.local');
+    await page.getByLabel('Şifre').fill('password-1');
+    await page.getByRole('button', { name: 'Giriş yap', exact: true }).click();
+    await expect(page.getByTestId('mfa-code-step')).toBeVisible();
+  };
+  await signIn();
+  await page.getByRole('button', { name: 'Farklı hesapla giriş yap' }).click();
+  await expect(page.getByLabel('E-posta')).toHaveValue('');
+  await signIn();
+  await page.clock.runFor(301_000);
+  await expect(page.getByRole('status')).toContainText('süresi doldu');
+  await expect(page.locator('input[autocomplete="one-time-code"]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Baştan giriş yap' }).click();
+  await expect(page.getByLabel('E-posta')).toHaveValue('admin@e2e.local');
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('admin.localhost: an expired Access session (API redirected to the Access login) reloads the page once, never again', async ({ page }) => {

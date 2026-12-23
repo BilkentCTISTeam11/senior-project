@@ -132,3 +132,15 @@ it('an admin without a code off the console is told to set it up there; nothing 
   expect(container.querySelector('[data-testid="mfa-code-step"]')).toBeNull();
   expect(useAuthStore.getState().principal).toBeNull();
 });
+
+it('the code step has a way back: "different account" empties the form, nothing is signed in', async () => {
+  const { container } = await mount([json(401, { statusCode: 401, code: 'MFA_REQUIRED', message: 'x', details: { ticket: 'T1' } })]);
+  await signIn(container);
+  const back = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('Farklı hesapla'))!;
+  await act(async () => back.click());
+  expect(container.querySelector('[data-testid="mfa-code-step"]')).toBeNull();
+  expect(container.querySelector<HTMLInputElement>('input[type="email"]')!.value).toBe('');
+  expect(container.querySelector<HTMLInputElement>('input[type="password"]')!.value).toBe('');
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(useAuthStore.getState().principal).toBeNull();
+});

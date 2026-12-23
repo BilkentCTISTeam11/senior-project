@@ -9182,8 +9182,9 @@
     "title": "{{company}} ekibine katıl",
     "intro": "Merhaba {{name}}, hesabını {{email}} adresiyle oluşturacaksın. Devam etmek için bir parola belirle.",
     "join": "Ekibe katıl",
+    "joined": "Ekibe katıldın. Devam etmek için giriş yap.",
     "invalid": "Bu davet bağlantısı geçersiz veya süresi dolmuş.",
-    "invalidHint": "Davetin hâlâ geçerli olması için hesap sahibinden yeni bir davet göndermesini isteyin.",
+    "invalidHint": "Daveti daha önce kabul ettiyseniz hesabınız hazır: giriş yapın. Etmediyseniz davetin hâlâ geçerli olması için hesap sahibinden yeni bir davet göndermesini isteyin.",
     "introExisting": "Merhaba {{name}}, {{email}} hesabın zaten var. Ekibe yeniden katılmak için mevcut parolanı gir.",
     "currentPassword": "Mevcut parolan"
   },
@@ -9191,8 +9192,9 @@
     "title": "Renoda yönetim paneline hoş geldin",
     "intro": "{{name}}, {{email}} adresiyle \"{{role}}\" rolüyle davet edildin. Hesabın için bir parola belirle.",
     "join": "Hesabı oluştur",
+    "created": "Hesabın oluşturuldu. Devam etmek için giriş yap.",
     "invalid": "Bu davet bağlantısı geçersiz veya süresi dolmuş.",
-    "invalidHint": "Daveti gönderen süper adminden yeni bir bağlantı isteyebilirsin.",
+    "invalidHint": "Hesabını daha önce oluşturduysan giriş yap. Oluşturmadıysan daveti gönderen süper adminden yeni bir bağlantı isteyebilirsin.",
     "emailTaken": "Bu e-posta adresinin zaten bir Renoda hesabı var; davet yalnızca yeni hesap açar."
   },
   "adminLogin": {
@@ -9711,7 +9713,7 @@
       "step1": "Başvuru formunu doldur: firma adı, vergi numarası, iletişim bilgilerin ve en az bir mağaza adresi.",
       "step2": "Ekibimiz her başvuruyu tek tek inceler ve sonucu e-postayla bildirir.",
       "step3": "Başvurun onaylanmadan ürün ekleyemezsin. Ürün listelemenin ne zaman ve hangi koşullarla açılacağını başvuru sahiplerine ayrıca yazacağız.",
-      "emailNote": "Satıcı hesabı için iş e-postanı kullan. Alıcı hesabında kullandığın adresle satıcı hesabı açılamaz.",
+      "emailNote": "Satıcı hesabı için ayrı bir e-posta kullan (Gmail de olur); alıcı hesabındaki adresle satıcı hesabı açılamaz.",
       "apply": "Başvur",
       "signIn": "Giriş yap",
       "toPanel": "Satıcı paneline git",
@@ -9726,16 +9728,16 @@
       "heading": "Satıcı başvurusu",
       "subtitle": "Firmanı ve mağazanı tanıt. Başvurunu inceleyip sonucu e-postayla bildireceğiz.",
       "intro": "Başvurun onaylanmadan ürün ekleyemezsin. Ürün listelemenin ne zaman ve hangi koşullarla açılacağını ayrıca yazacağız. Başvurunun durumunu satıcı panelinden görebilirsin.",
-      "emailHint": "İş e-postanı kullan. Alıcı hesabındaki adresin burada kullanılamaz.",
+      "emailHint": "Satıcı hesabı için ayrı bir e-posta kullan (Gmail de olur); alıcı hesabındaki adresin burada kullanılamaz.",
       "submittedBody": "Firma bilgilerini inceleyip sonucu e-postayla bildireceğiz. Ürün listelemenin ne zaman ve hangi koşullarla açılacağını da ayrıca yazacağız. Bu arada başvurunun durumunu satıcı panelinden görebilirsin.",
       "errors": {
-        "EMAIL_TAKEN": "Bu e-posta adresiyle zaten bir hesap var. Satıcı hesabı için ayrı bir iş e-postası kullan. Bu senin satıcı hesabınsa giriş yap."
+        "EMAIL_TAKEN": "Bu e-posta adresiyle zaten bir hesap var. Satıcı hesabı için ayrı bir e-posta kullan (Gmail de olur). Bu senin satıcı hesabınsa giriş yap."
       }
     },
     "wrongSurface": {
       "vendorAccount": "Bu bir satıcı hesabı. Satıcılar ayrı bir adresten giriş yapar.",
       "toVendorLogin": "Satıcı girişine git",
-      "buyerAccount": "Bu bir alıcı hesabı; satıcı paneline yalnızca satıcı hesabıyla girilir. Satıcı olmak istiyorsan iş e-postanla ayrı bir başvuru yap.",
+      "buyerAccount": "Bu bir alıcı hesabı; satıcı paneline yalnızca satıcı hesabıyla girilir. Satıcı olmak istiyorsan ayrı bir e-postayla başvuru yap.",
       "toBuyerLogin": "Alıcı girişine git"
     },
     "verifyBack": "Satıcı sayfasına dön"
@@ -12811,6 +12813,8 @@
   },
   "mfa": {
     "restart": "Baştan giriş yap",
+    "otherAccount": "Farklı hesapla giriş yap",
+    "slow": "Yanıt gecikti. Bekleyebilir ya da baştan giriş yapabilirsin.",
     "code": {
       "title": "Doğrulama kodu",
       "body": "Doğrulama uygulamandaki altı haneli kodu yaz.",
@@ -12826,7 +12830,10 @@
       "body": "Yönetim paneline girişte şifreden sonra bir kod da sorulur. Telefonundaki doğrulama uygulamasıyla (Google Authenticator, Microsoft Authenticator, 1Password gibi) bu kare kodu okut.",
       "qrLabel": "Doğrulama uygulaması için kare kod",
       "manual": "Okutamıyorsan bu anahtarı uygulamaya elle yaz:",
-      "submit": "Kodu doğrula ve kurulumu bitir"
+      "submit": "Kodu doğrula ve kurulumu bitir",
+      "slow": "Yanıt gecikti. Kurulum tamamlanmış olabilir: şimdi ayrılırsan kurtarma kodlarını göremeyebilirsin.",
+      "oldEntry": "Yeniden girişte yeni bir kare kod görürsen uygulamandaki eski Renoda kaydını sil. Görmezsen kaydı silme: girişte o kaydın kodunu kullanacaksın.",
+      "noCodes": "Kurulum tamamlandıysa ama kurtarma kodlarını görmediysen bir süper admin kurulumu sıfırlayabilir."
     },
     "recovery": {
       "title": "Kurtarma kodların",
@@ -12838,7 +12845,7 @@
       "MFA_TOO_MANY_ATTEMPTS": "Çok fazla yanlış kod denendi. Birkaç dakika bekleyip yeniden giriş yap.",
       "MFA_TICKET_INVALID": "Bu giriş adımının süresi doldu. Baştan giriş yap.",
       "MFA_ENROLL_ON_CONSOLE": "Önce yönetim panelinde (bilgisayarda) doğrulama kodunu kurman gerekiyor.",
-      "MFA_ALREADY_ENABLED": "Bu hesapta doğrulama kodu zaten kurulu.",
+      "MFA_ALREADY_ENABLED": "Bu hesapta doğrulama kodu zaten kurulu. Baştan giriş yap ve uygulamandaki Renoda kodunu kullan.",
       "MFA_ENROLL_NOT_STARTED": "Kurulum yarıda kaldı. Baştan giriş yap.",
       "MFA_DISABLED": "Doğrulama kodu bu hesap için açık değil."
     }

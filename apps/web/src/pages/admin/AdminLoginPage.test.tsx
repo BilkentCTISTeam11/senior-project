@@ -164,3 +164,28 @@ it('a wrong password shows the API reason', async () => {
   expect(container.textContent).toContain('E-posta veya şifre yanlış.');
   expect(useAuthStore.getState().principal).toBeNull();
 });
+
+const signInAgain = async (state: 'back' | 'restart') => {
+  const { container } = await mount([
+    json(401, { statusCode: 401, code: 'MFA_REQUIRED', message: 'x', details: { ticket: 'T1' } }),
+    json(401, { statusCode: 401, code: 'MFA_TICKET_INVALID', message: 'x' }),
+  ]);
+  await signIn(container);
+  if (state === 'restart') {
+    type(container.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')!, '123456');
+    await submit(container);
+  }
+  const text = state === 'back' ? 'Farklı hesapla' : 'Baştan giriş yap';
+  await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(text))!.click());
+  return container;
+};
+const valueOf = (c: HTMLElement, kind: string) => c.querySelector<HTMLInputElement>(`input[type="${kind}"]`)!.value;
+
+it('the way back empties the form; a restart after the time is up keeps the e-mail', async () => {
+  let container = await signInAgain('back');
+  expect([valueOf(container, 'email'), valueOf(container, 'password')]).toEqual(['', '']);
+  act(() => root?.unmount());
+  container = await signInAgain('restart');
+  expect([valueOf(container, 'email'), valueOf(container, 'password')]).toEqual(['a@b.c', '']);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});

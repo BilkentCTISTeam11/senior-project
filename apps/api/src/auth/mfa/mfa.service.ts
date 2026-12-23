@@ -43,12 +43,15 @@ const ACCOUNT_WINDOW_MS = 15 * 60_000;
 const ISSUER = 'Renoda';
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+/** The mark of an enrollment ticket that completed a set-up (GENEL-01). Its own key: clearing the attempt counters leaves it. */
+const spentKey = (attemptKey: string) => `mfa:spent:${attemptKey}`;
 /** Recovery codes are typed by hand: case, spaces and dashes do not matter. */
 export const normalizeRecoveryCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 const tooMany = () =>
   new HttpException({ code: 'MFA_TOO_MANY_ATTEMPTS', message: 'Too many wrong codes. Wait a few minutes and sign in again.' }, HttpStatus.TOO_MANY_REQUESTS);
 const wrongCode = () => new UnauthorizedException({ code: 'MFA_CODE_INVALID', message: 'That code is not right.' });
+const alreadyEnabled = () => new ConflictException({ code: 'MFA_ALREADY_ENABLED', message: 'A sign-in code is already set up for this account.' });
 const ticketInvalid = () => new UnauthorizedException({ code: 'MFA_TICKET_INVALID', message: 'This sign-in step expired. Sign in again.' });
 
 /**
@@ -127,14 +130,20 @@ export class MfaService {
     return this.jwt.signAsync(payload, { secret: this.config.jwt.accessSecret, expiresIn: MFA_TICKET_TTL_SECONDS });
   }
 
+  /**
+   * An enrollment ticket that already completed a set-up is spent. While that factor is on the answer is MFA_ALREADY_ENABLED (the
+   * answer to the confirm may have been lost, and the entry in the app is the right one); after a reset it is refused as expired.
+   */
   async readTicket(ticket: string, purpose: TicketPurpose): Promise<TicketPayload> {
+    let payload: TicketPayload;
     try {
-      const payload = await this.jwt.verifyAsync<TicketPayload>(ticket, { secret: this.config.jwt.accessSecret });
+      payload = await this.jwt.verifyAsync<TicketPayload>(ticket, { secret: this.config.jwt.accessSecret });
       if (payload.typ !== 'mfa' || payload.purpose !== purpose || !payload.jti) throw new Error('wrong ticket');
-      return payload;
     } catch {
       throw ticketInvalid();
     }
+    if (purpose === 'enroll' && this.counter.isBlocked(spentKey(payload.jti), 1)) throw (await this.enrolled(payload.sub)) ? alreadyEnabled() : ticketInvalid();
+    return payload;
   }
 
   /**
@@ -181,7 +190,7 @@ export class MfaService {
   async startEnrollment(user: { id: string; email: string; role: Role }, surface: Surface): Promise<{ secret: string; otpauthUri: string }> {
     this.assertMayEnroll(user.role, surface);
     const existing = await this.prisma.userMfa.findUnique({ where: { userId: user.id }, select: { enabledAt: true } });
-    if (existing?.enabledAt) throw new ConflictException({ code: 'MFA_ALREADY_ENABLED', message: 'A sign-in code is already set up for this account.' });
+    if (existing?.enabledAt) throw alreadyEnabled();
     const secret = newTotpSecret();
     const sealed = sealSecret(secret, user.id, this.currentKey());
     await this.prisma.userMfa.upsert({
@@ -203,7 +212,7 @@ export class MfaService {
     if (this.counter.isBlocked(ticketKey, TICKET_ATTEMPTS) || this.counter.isBlocked(accountKey, ACCOUNT_ATTEMPTS)) throw tooMany();
     const row = await this.prisma.userMfa.findUnique({ where: { userId: user.id } });
     if (!row) throw new ConflictException({ code: 'MFA_ENROLL_NOT_STARTED', message: 'Start the set-up again.' });
-    if (row.enabledAt) throw new ConflictException({ code: 'MFA_ALREADY_ENABLED', message: 'A sign-in code is already set up for this account.' });
+    if (row.enabledAt) throw alreadyEnabled();
     const step = matchTotp(this.open(row), code.trim(), Date.now());
     if (step === null) {
       const t = this.counter.hit(ticketKey, TICKET_ATTEMPTS, TICKET_WINDOW_MS);
@@ -225,6 +234,8 @@ export class MfaService {
         await this.audit.record({ actorId: user.id, action: 'admin.mfa_enroll', targetType: 'admin', targetId: user.id, targetLabel: user.name ?? null }, tx);
       }
     });
+    // Only now: a wrong code or a failed write leaves the ticket usable. In process, like the attempt counters (a session's key is never read back).
+    this.counter.hit(spentKey(attemptKey), 1, TICKET_WINDOW_MS);
     this.counter.clear(ticketKey);
     this.counter.clear(accountKey);
     return codes;
