@@ -4506,6 +4506,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/designs/{id}/external-products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** PRO-V1-8: the off-platform products this design can place and already holds (owner only) */
+        get: operations["DesignsController_externalProducts_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/designs/{id}/modular-catalogue": {
         parameters: {
             query?: never;
@@ -10061,6 +10078,10 @@ export interface components {
                 [key: string]: unknown;
             }[];
             currency: string;
+            /** @description PRO-V1-8: off-platform products of the design, for its owner only: {lines: [{productId, name|null, quantity, unitPrice|null, total|null}], subtotal, unpricedCount}. Never part of total, vendors, lines or itemCount; absent when the design has none. */
+            external?: {
+                [key: string]: unknown;
+            };
             itemCount: number;
             lines: {
                 [key: string]: unknown;
@@ -10969,6 +10990,18 @@ export interface components {
             validation: components["schemas"]["ValidationResponse"];
             version: number;
         };
+        DesignExternalProductsResponse: {
+            /** @description What may be placed: the products of that project, newest first */
+            placeable: components["schemas"]["ExternalProductResponse"][];
+            /** @description The products the saved design already holds, also of a project the home has left; a deleted product is missing */
+            placed: components["schemas"]["ExternalProductResponse"][];
+            /** @description The project the home of this design is in; null without one and while the feature is off */
+            project: components["schemas"]["DesignExternalProjectResponse"] | null;
+        };
+        DesignExternalProjectResponse: {
+            id: string;
+            name: string;
+        };
         DesignFeaturesResponse: {
             /** @description CV2-21 layered curtain rails are enabled in this environment (CURTAIN_LAYERS_ENABLED). */
             curtainLayers: boolean;
@@ -10984,6 +11017,8 @@ export interface components {
             designWalls: boolean;
             /** @description LV-8 design layer: floor zones and ceiling presets (design-zones-v1) are enabled in this environment (DESIGN_ZONES_ENABLED). */
             designZones: boolean;
+            /** @description PRO-V1-8: off-platform products (external-products-v1) can be placed in this environment (EXTERNAL_PRODUCTS_ENABLED); sent only when on. */
+            externalProducts?: boolean;
             /** @description CV2 stretchable products and host binding are enabled in this environment (ITEM_PARAMS_ENABLED). */
             itemParams: boolean;
             /** @description CV3-11: built-in light lines, stair lights and niche lighting extras (light-lines-v1) are enabled in this environment (LIGHT_LINES_ENABLED); niche lighting extras are also wall zone writes and need designWalls and wallTreatments; the server gates the other lines by this flag alone (the web adds the wall flags for wall-hosted ones). */
@@ -11559,6 +11594,10 @@ export interface components {
                 [key: string]: unknown;
             }[];
             currency: string;
+            /** @description PRO-V1-8: off-platform products merged over the rooms {lines: [{productId, name|null, quantity, unitPrice|null, total|null, roomIds}], subtotal, unpricedCount}. Never part of total, vendors, lines or itemCount; absent when no room has one. */
+            external?: {
+                [key: string]: unknown;
+            };
             /** Format: uuid */
             homeDesignId: string;
             /** @description Priced item and door/window lines over all rooms */
@@ -11588,12 +11627,17 @@ export interface components {
         HomeDesignFurnitureItemResponse: {
             /** @description Depth (local z), metres */
             d: number;
+            /**
+             * @description PRO-V1-8: an off-platform product: no vendor, and an empty name once the product is deleted. The client writes both labels.
+             * @enum {boolean}
+             */
+            external?: true;
             /** @description Height, metres */
             h: number;
             itemId: string;
             /** @description Product name as the cost sheet names it */
             name: string;
-            /** Format: uuid */
+            /** @description uuid, or `external:<uuid>` for an off-platform product (PRO-V1-8) */
             productId: string;
             /** @description Yaw about +Y, radians (a WALL item faces into the room); the model’s front is +Z */
             r: number;
@@ -13786,6 +13830,8 @@ export interface components {
             /** Format: date-time */
             lastResponseAt: string | null;
             note: string | null;
+            /** @description PRO-V1-8, publish only: photos of off-platform products that could not be copied and are missing from this version; only when there are some */
+            photosLeftOut?: number;
             plans: components["schemas"]["PresentationPlanResponse"][];
             /** Format: date-time */
             publishedAt: string;
@@ -13794,6 +13840,8 @@ export interface components {
             setName: string;
             title: string;
             total: number;
+            /** @description PRO-V1-8: pieces without a price, not in total; only when there are some */
+            unpricedCount?: number;
             /** @description An answer came after the designer last opened this version */
             unseen: boolean;
             version: number;
@@ -13812,12 +13860,22 @@ export interface components {
         };
         PresentationItemResponse: {
             comments: components["schemas"]["PresentationCommentResponse"][];
+            /**
+             * @description PRO-V1-8: an off-platform product: vendorName is empty; an empty name means the product was deleted (the client writes the label)
+             * @enum {boolean}
+             */
+            external?: true;
             imageUrl: string | null;
             /** @description Stable within the version; the client answers with it */
             key: string;
             /** @enum {string} */
             kind: "product" | "surface";
             name: string;
+            /**
+             * @description PRO-V1-8: no price was given (unitPrice and total are 0): the client asks the designer
+             * @enum {boolean}
+             */
+            priceMissing?: true;
             quantity: number;
             /** @enum {string|null} */
             status: "APPROVED" | "CHANGES_REQUESTED" | null;
@@ -14409,6 +14467,8 @@ export interface components {
             setName: string;
             title: string;
             total: number;
+            /** @description PRO-V1-8: pieces without a price, not in total; only when there are some */
+            unpricedCount?: number;
             version: number;
         };
         PublicProjectDesignResponse: {
@@ -23682,7 +23742,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; custom-furniture-v3 for a new or changed storage module (a storage template item or an interior) while CUSTOM_STORAGE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; material-color-v1 for a new or changed colorHex on a floor, wall, ceiling, structure finish or baseboard while MATERIAL_COLOR_ENABLED is off (removal-only edits are accepted), with details.flag; design-zones-v1 | design-walls-v1 | design-openings-v1 | design-wall-openings-v1 for a new or changed design-layer zone (floor zones, ceiling zones and ceiling presets | wall zones, new walls and joinery | ceiling openings and designed openings | designed wall openings) while DESIGN_ZONES_ENABLED | DESIGN_WALLS_ENABLED | DESIGN_OPENINGS_ENABLED | DESIGN_WALL_OPENINGS_ENABLED is off (unchanged stored zones, removal and reorder are accepted), with details.flag; wall-treatments-v1 for a new or changed wall panel or niches (WALL_ZONE panel / recesses) or a new built-in LED switch value while WALL_TREATMENTS_ENABLED is off (removal-only edits are accepted), with details.flag; saved-cameras-v1 for a new saved camera id or a changed saved camera entry while SAVED_CAMERAS_ENABLED is off (unchanged stored cameras, deletion and reorder are accepted), with details.flag; light-lines-v1 for a new or changed LIGHT_LINE or STAIR_LIGHT zone or a recess lighting extra (ledSides, ledShelves, backGlow) while LIGHT_LINES_ENABLED is off (removal-only edits are accepted), with details.flag; on save the layer is also refused 422 with its own code (DESIGN_ZONES_OVER_CAP, DESIGN_VERTEX_LIMIT, DESIGN_ZONES_TOO_LARGE, DESIGN_ZONE_ID_DUPLICATE, DESIGN_ZONE_GEOMETRY, DESIGN_ZONE_OUTSIDE_ROOM, DESIGN_ZONE_OVERLAPS_FACT with details.areaId, DESIGN_ZONE_OVERLAPS_ZONE, DESIGN_ZONE_SPANS_LEVELS with details.areaId, DESIGN_ZONE_SPANS_PLANES, DESIGN_ZONE_PRODUCT_UNSUPPORTED with details.kind, DESIGN_ZONE_ORPHAN, DESIGN_FRAME_CONFLICT, WALL_ZONE_BLOCKS_OPENING, WALL_ZONE_NICHE_OVER_OPENING, WALL_ZONE_NICHE_TOO_DEEP (details.niche, details.max), NEW_WALL_BLOCKS_OPENING, NEW_WALL_OVERLAPS_SOLID (details.otherZoneId), JOINERY_OVER_OPENING, JOINERY_OVERLAPS_JOINERY (details.otherZoneId), DESIGN_CEILING_CONCEPT_CONFLICT, and for a ceiling opening CEILING_OPENING_HOST_UNSUPPORTED, CEILING_OPENING_OVERLAPS_AREA, CEILING_OPENING_OVERLAPS_CUT (details.otherZoneId), CEILING_OPENING_CLEARANCE, CEILING_OPENING_NOT_TOP_STOREY, CEILING_OPENING_STAIRWELL, and for a designed wall opening WALL_OPENING_OVERLAPS_OPENING (details.otherId), WALL_OPENING_OVER_SOLID (details.otherZoneId), and for a wall treatment niche RECESS_OUTSIDE_ZONE, RECESS_OVERLAP, RECESS_TOO_DEEP, RECESS_OVER_OPENING, RECESS_NEEDS_LINING (details.recessId)) for a new or changed zone; a zone kept as stored only warns; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; custom-furniture-v3 for a new or changed storage module (a storage template item or an interior) while CUSTOM_STORAGE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; material-color-v1 for a new or changed colorHex on a floor, wall, ceiling, structure finish or baseboard while MATERIAL_COLOR_ENABLED is off (removal-only edits are accepted), with details.flag; design-zones-v1 | design-walls-v1 | design-openings-v1 | design-wall-openings-v1 for a new or changed design-layer zone (floor zones, ceiling zones and ceiling presets | wall zones, new walls and joinery | ceiling openings and designed openings | designed wall openings) while DESIGN_ZONES_ENABLED | DESIGN_WALLS_ENABLED | DESIGN_OPENINGS_ENABLED | DESIGN_WALL_OPENINGS_ENABLED is off (unchanged stored zones, removal and reorder are accepted), with details.flag; wall-treatments-v1 for a new or changed wall panel or niches (WALL_ZONE panel / recesses) or a new built-in LED switch value while WALL_TREATMENTS_ENABLED is off (removal-only edits are accepted), with details.flag; saved-cameras-v1 for a new saved camera id or a changed saved camera entry while SAVED_CAMERAS_ENABLED is off (unchanged stored cameras, deletion and reorder are accepted), with details.flag; external-products-v1 for a new off-platform item while EXTERNAL_PRODUCTS_ENABLED is off (stored ones are kept, moved and removed), with details.flag; light-lines-v1 for a new or changed LIGHT_LINE or STAIR_LIGHT zone or a recess lighting extra (ledSides, ledShelves, backGlow) while LIGHT_LINES_ENABLED is off (removal-only edits are accepted), with details.flag; on save the layer is also refused 422 with its own code (DESIGN_ZONES_OVER_CAP, DESIGN_VERTEX_LIMIT, DESIGN_ZONES_TOO_LARGE, DESIGN_ZONE_ID_DUPLICATE, DESIGN_ZONE_GEOMETRY, DESIGN_ZONE_OUTSIDE_ROOM, DESIGN_ZONE_OVERLAPS_FACT with details.areaId, DESIGN_ZONE_OVERLAPS_ZONE, DESIGN_ZONE_SPANS_LEVELS with details.areaId, DESIGN_ZONE_SPANS_PLANES, DESIGN_ZONE_PRODUCT_UNSUPPORTED with details.kind, DESIGN_ZONE_ORPHAN, DESIGN_FRAME_CONFLICT, WALL_ZONE_BLOCKS_OPENING, WALL_ZONE_NICHE_OVER_OPENING, WALL_ZONE_NICHE_TOO_DEEP (details.niche, details.max), NEW_WALL_BLOCKS_OPENING, NEW_WALL_OVERLAPS_SOLID (details.otherZoneId), JOINERY_OVER_OPENING, JOINERY_OVERLAPS_JOINERY (details.otherZoneId), DESIGN_CEILING_CONCEPT_CONFLICT, and for a ceiling opening CEILING_OPENING_HOST_UNSUPPORTED, CEILING_OPENING_OVERLAPS_AREA, CEILING_OPENING_OVERLAPS_CUT (details.otherZoneId), CEILING_OPENING_CLEARANCE, CEILING_OPENING_NOT_TOP_STOREY, CEILING_OPENING_STAIRWELL, and for a designed wall opening WALL_OPENING_OVERLAPS_OPENING (details.otherId), WALL_OPENING_OVER_SOLID (details.otherZoneId), and for a wall treatment niche RECESS_OUTSIDE_ZONE, RECESS_OVERLAP, RECESS_TOO_DEEP, RECESS_OVER_OPENING, RECESS_NEEDS_LINING (details.recessId)) for a new or changed zone; a zone kept as stored only warns; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID, EXTERNAL_PRODUCT_INVALID (details.itemIds: string[]; an off-platform product that is not one of the project this home is in; one answer for foreign, unknown, deleted and unlinked ones) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -23830,7 +23890,10 @@ export interface operations {
     LayoutAlternativesController_approve_v1: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Scene capabilities of the client; only external-products-v1 counts here */
+                "x-scene-capabilities"?: string;
+            };
             path: {
                 id: string;
                 proposalId: string;
@@ -23874,7 +23937,10 @@ export interface operations {
     LayoutAlternativesController_undo_v1: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Scene capabilities of the client; only external-products-v1 counts here */
+                "x-scene-capabilities"?: string;
+            };
             path: {
                 id: string;
                 proposalId: string;
@@ -24047,7 +24113,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; custom-furniture-v3 for a new or changed storage module (a storage template item or an interior) while CUSTOM_STORAGE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; material-color-v1 for a new or changed colorHex on a floor, wall, ceiling, structure finish or baseboard while MATERIAL_COLOR_ENABLED is off (removal-only edits are accepted), with details.flag; design-zones-v1 | design-walls-v1 | design-openings-v1 | design-wall-openings-v1 for a new or changed design-layer zone (floor zones, ceiling zones and ceiling presets | wall zones, new walls and joinery | ceiling openings and designed openings | designed wall openings) while DESIGN_ZONES_ENABLED | DESIGN_WALLS_ENABLED | DESIGN_OPENINGS_ENABLED | DESIGN_WALL_OPENINGS_ENABLED is off (unchanged stored zones, removal and reorder are accepted), with details.flag; wall-treatments-v1 for a new or changed wall panel or niches (WALL_ZONE panel / recesses) or a new built-in LED switch value while WALL_TREATMENTS_ENABLED is off (removal-only edits are accepted), with details.flag; saved-cameras-v1 for a new saved camera id or a changed saved camera entry while SAVED_CAMERAS_ENABLED is off (unchanged stored cameras, deletion and reorder are accepted), with details.flag; light-lines-v1 for a new or changed LIGHT_LINE or STAIR_LIGHT zone or a recess lighting extra (ledSides, ledShelves, backGlow) while LIGHT_LINES_ENABLED is off (removal-only edits are accepted), with details.flag; on save the layer is also refused 422 with its own code (DESIGN_ZONES_OVER_CAP, DESIGN_VERTEX_LIMIT, DESIGN_ZONES_TOO_LARGE, DESIGN_ZONE_ID_DUPLICATE, DESIGN_ZONE_GEOMETRY, DESIGN_ZONE_OUTSIDE_ROOM, DESIGN_ZONE_OVERLAPS_FACT with details.areaId, DESIGN_ZONE_OVERLAPS_ZONE, DESIGN_ZONE_SPANS_LEVELS with details.areaId, DESIGN_ZONE_SPANS_PLANES, DESIGN_ZONE_PRODUCT_UNSUPPORTED with details.kind, DESIGN_ZONE_ORPHAN, DESIGN_FRAME_CONFLICT, WALL_ZONE_BLOCKS_OPENING, WALL_ZONE_NICHE_OVER_OPENING, WALL_ZONE_NICHE_TOO_DEEP (details.niche, details.max), NEW_WALL_BLOCKS_OPENING, NEW_WALL_OVERLAPS_SOLID (details.otherZoneId), JOINERY_OVER_OPENING, JOINERY_OVERLAPS_JOINERY (details.otherZoneId), DESIGN_CEILING_CONCEPT_CONFLICT, and for a ceiling opening CEILING_OPENING_HOST_UNSUPPORTED, CEILING_OPENING_OVERLAPS_AREA, CEILING_OPENING_OVERLAPS_CUT (details.otherZoneId), CEILING_OPENING_CLEARANCE, CEILING_OPENING_NOT_TOP_STOREY, CEILING_OPENING_STAIRWELL, and for a designed wall opening WALL_OPENING_OVERLAPS_OPENING (details.otherId), WALL_OPENING_OVER_SOLID (details.otherZoneId), and for a wall treatment niche RECESS_OUTSIDE_ZONE, RECESS_OVERLAP, RECESS_TOO_DEEP, RECESS_OVER_OPENING, RECESS_NEEDS_LINING (details.recessId)) for a new or changed zone; a zone kept as stored only warns; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; custom-furniture-v3 for a new or changed storage module (a storage template item or an interior) while CUSTOM_STORAGE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; material-color-v1 for a new or changed colorHex on a floor, wall, ceiling, structure finish or baseboard while MATERIAL_COLOR_ENABLED is off (removal-only edits are accepted), with details.flag; design-zones-v1 | design-walls-v1 | design-openings-v1 | design-wall-openings-v1 for a new or changed design-layer zone (floor zones, ceiling zones and ceiling presets | wall zones, new walls and joinery | ceiling openings and designed openings | designed wall openings) while DESIGN_ZONES_ENABLED | DESIGN_WALLS_ENABLED | DESIGN_OPENINGS_ENABLED | DESIGN_WALL_OPENINGS_ENABLED is off (unchanged stored zones, removal and reorder are accepted), with details.flag; wall-treatments-v1 for a new or changed wall panel or niches (WALL_ZONE panel / recesses) or a new built-in LED switch value while WALL_TREATMENTS_ENABLED is off (removal-only edits are accepted), with details.flag; saved-cameras-v1 for a new saved camera id or a changed saved camera entry while SAVED_CAMERAS_ENABLED is off (unchanged stored cameras, deletion and reorder are accepted), with details.flag; external-products-v1 for a new off-platform item while EXTERNAL_PRODUCTS_ENABLED is off (stored ones are kept, moved and removed), with details.flag; light-lines-v1 for a new or changed LIGHT_LINE or STAIR_LIGHT zone or a recess lighting extra (ledSides, ledShelves, backGlow) while LIGHT_LINES_ENABLED is off (removal-only edits are accepted), with details.flag; on save the layer is also refused 422 with its own code (DESIGN_ZONES_OVER_CAP, DESIGN_VERTEX_LIMIT, DESIGN_ZONES_TOO_LARGE, DESIGN_ZONE_ID_DUPLICATE, DESIGN_ZONE_GEOMETRY, DESIGN_ZONE_OUTSIDE_ROOM, DESIGN_ZONE_OVERLAPS_FACT with details.areaId, DESIGN_ZONE_OVERLAPS_ZONE, DESIGN_ZONE_SPANS_LEVELS with details.areaId, DESIGN_ZONE_SPANS_PLANES, DESIGN_ZONE_PRODUCT_UNSUPPORTED with details.kind, DESIGN_ZONE_ORPHAN, DESIGN_FRAME_CONFLICT, WALL_ZONE_BLOCKS_OPENING, WALL_ZONE_NICHE_OVER_OPENING, WALL_ZONE_NICHE_TOO_DEEP (details.niche, details.max), NEW_WALL_BLOCKS_OPENING, NEW_WALL_OVERLAPS_SOLID (details.otherZoneId), JOINERY_OVER_OPENING, JOINERY_OVERLAPS_JOINERY (details.otherZoneId), DESIGN_CEILING_CONCEPT_CONFLICT, and for a ceiling opening CEILING_OPENING_HOST_UNSUPPORTED, CEILING_OPENING_OVERLAPS_AREA, CEILING_OPENING_OVERLAPS_CUT (details.otherZoneId), CEILING_OPENING_CLEARANCE, CEILING_OPENING_NOT_TOP_STOREY, CEILING_OPENING_STAIRWELL, and for a designed wall opening WALL_OPENING_OVERLAPS_OPENING (details.otherId), WALL_OPENING_OVER_SOLID (details.otherZoneId), and for a wall treatment niche RECESS_OUTSIDE_ZONE, RECESS_OVERLAP, RECESS_TOO_DEEP, RECESS_OVER_OPENING, RECESS_NEEDS_LINING (details.recessId)) for a new or changed zone; a zone kept as stored only warns; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID, EXTERNAL_PRODUCT_INVALID (details.itemIds: string[]; an off-platform product that is not one of the project this home is in; one answer for foreign, unknown, deleted and unlinked ones) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -24133,6 +24199,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DesignResponse"];
+                };
+            };
+        };
+    };
+    DesignsController_externalProducts_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DesignExternalProductsResponse"];
+                };
+            };
+            /** @description NOT_FOUND (unknown, or not your design) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
