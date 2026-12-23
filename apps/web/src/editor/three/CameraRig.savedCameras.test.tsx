@@ -507,6 +507,7 @@ describe('v1-7a: lens changes from the panel', () => {
     expect(readout()).toMatchObject({ focalMm: 29, shift: null, ready: true, outside: false, aboveCeiling: false });
     const eye = camera().position.clone();
     expect(lens({ kind: 'focal', mm: 24 })).toBe('OK');
+    expect(useCameraLens.getState().readout?.focalMm).toBe(24); // at once, not a frame later: the slider shows it
     expect(readout().focalMm).toBe(24);
     expect(camera().position.distanceTo(eye)).toBe(0);
   });
@@ -606,6 +607,13 @@ describe('v1-7a: lens changes from the panel', () => {
     expect(readout()).toMatchObject({ aboveCeiling: true, outside: true });
     lens({ kind: 'height', metres: 1.4 });
     expect(readout()).toMatchObject({ aboveCeiling: false, outside: true, heightM: 1.4 });
+  });
+
+  it('the readout is there when the panel opens and gone when it closes', () => {
+    act(() => void useEditorStore.setState({ sheet: null }));
+    expect(useCameraLens.getState().readout).toBeNull();
+    act(() => void useEditorStore.setState({ sheet: 'cameraLens' }));
+    expect(useCameraLens.getState().readout).not.toBeNull();
   });
 
   it('works in the 3D view only', () => {

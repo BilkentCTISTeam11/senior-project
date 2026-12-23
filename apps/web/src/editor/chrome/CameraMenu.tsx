@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { SAVED_CAMERA_NAME_MAX, SAVED_CAMERAS_MAX, type SavedCamera } from '@keyif/scene-schema';
 import { cn } from '../../lib/cn';
 import { type CameraMode, type NoticeParams, presentationBlockReason, useEditorStore } from '../editor.store';
+import { cameraLensEnabled } from '../cameraLens';
 import { isSavedCameraMode, nextCameraName } from '../savedCameraSource';
 import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
 import { Fab } from './Fab';
@@ -66,6 +67,7 @@ export function CameraMenu() {
               {t(labelKey)}
             </MenuItem>
           ))}
+          <LensItem close={close} />
           {/* LV-8i: Render (flag VITE_RENDER); refused with a plain text unless the camera is inside the room. */}
           {import.meta.env.VITE_RENDER === 'true' && (
             <MenuItem
@@ -82,6 +84,23 @@ export function CameraMenu() {
         </>
       )}
     </DropdownMenu>
+  );
+}
+
+/** v1-7a: "Lens ayarları" (build flag VITE_CAMERA_LENS): opens the lens panel. Not for a viewer, during an AI phase or in the walkthrough. */
+function LensItem({ close }: { close: () => void }) {
+  const { t } = useTranslation();
+  const available = useEditorStore((s) => !s.readOnly && s.aiPhase === 'idle' && s.cameraMode !== 'WALKTHROUGH');
+  if (!cameraLensEnabled() || !available) return null;
+  return (
+    <MenuItem
+      onClick={() => {
+        useEditorStore.getState().openSheet('cameraLens');
+        close();
+      }}
+    >
+      {t('editor.lens.open')}
+    </MenuItem>
   );
 }
 

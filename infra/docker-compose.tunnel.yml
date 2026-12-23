@@ -85,6 +85,8 @@ services:
         VITE_SURFACE_HOSTS: ${VITE_SURFACE_HOSTS:-}
         # LV-8i render (S1-04); empty = off. Leave it empty for renoda.app (owner decision, docs/ops/deploy-ai-server.md 3).
         VITE_RENDER: ${VITE_RENDER:-}
+        # v1-7a lens panel; empty = off.
+        VITE_CAMERA_LENS: ${VITE_CAMERA_LENS:-}
         # LP-01 landing build flags (apps/landing/README.md); empty = the landing defaults (no pricing, mailto CTAs, noindex).
         LANDING_SHOW_PRICING: ${LANDING_SHOW_PRICING:-}
         LANDING_CTA_MODE: ${LANDING_CTA_MODE:-}

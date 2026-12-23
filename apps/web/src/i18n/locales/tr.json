@@ -5013,6 +5013,26 @@
       "wallMissing": "Bu kameranın duvarı artık yok.",
       "invalid": "Bu görünüm kaydedilemedi."
     },
+    "lens": {
+      "title": "Lens ayarları",
+      "open": "Lens ayarları",
+      "focal": "Odak uzaklığı",
+      "focalValue": "{{mm}} mm",
+      "focalHint": "İç mekân için 24–35 mm önerilir.",
+      "height": "Kamera yüksekliği",
+      "heightValue": "{{m}} m",
+      "aboveCeiling": "tavanın üstünde",
+      "outside": "Kamera odanın dışında. Render için kameranın odanın içinde olması gerekir.",
+      "correction": "Düşey düzeltme",
+      "correctionHint": "Duvar, kapı ve dolap kenarları dik kalır.",
+      "shift": "Dikey kaydırma",
+      "shiftValue": "{{sign}}%{{n}}",
+      "reset": "Varsayılana dön",
+      "saveHint": "Bu ayarları saklamak için Kamera menüsünden “Bu görünümü kaydet”i seç.",
+      "wrongView": "Lens ayarları yalnızca 3D görünümde çalışır.",
+      "goTo3d": "3D görünüme geç",
+      "tooSteep": "Kamera çok dik bakıyor. Görünümü biraz yatay çevirip tekrar dene."
+    },
     "presentation": {
       "enter": "Sunum modu",
       "exit": "Sunumdan çık",

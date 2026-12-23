@@ -911,12 +911,34 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   // The lens and shift a run of focal changes started with, while nothing else has changed them (see `withFocal`).
   const focalRun = useRef<{ from: { fov: number; shift: number }; fov: number; shift: number } | null>(null);
   const lensAvailable = () => mode === 'ORBIT' && !session.current && (mutableCamera.current as PerspectiveCamera).isPerspectiveCamera;
+  /** The panel's readout, rounded to what it shows, so a frame that changes nothing visible writes nothing. */
+  const publishLensReadout = () => {
+    if (sheet !== 'cameraLens' || !lensAvailable()) {
+      publishLens(null);
+      return;
+    }
+    const cam = mutableCamera.current as PerspectiveCamera;
+    const { x, y, z } = cam.position;
+    const { floor, ceiling, min, max } = eyeRange(x, z);
+    const round = (value: number) => Math.round(value * 100) / 100;
+    publishLens({
+      focalMm: Math.round(focalOfFov(cam.fov, aspect)),
+      heightM: round(y - floor),
+      minHeightM: min,
+      maxHeightM: round(max),
+      aboveCeiling: y >= ceiling,
+      outside: !insidePolygon(x, z, lensRoom.floorPolygon),
+      shift: lensShift.current === undefined ? null : round(lensShift.current),
+      ready: transition.current === null && !transitioningRef.current,
+    });
+  };
   const changeLens = (change: LensChange): LensResult => {
     if (!controls.current || !lensAvailable() || transition.current || transitioningRef.current) return 'UNAVAILABLE';
     const pose = currentPose();
     const cut = (next: CameraPose): LensResult => {
       flyTo(next, true);
       userMovedSinceFrame.current = true;
+      publishLensReadout(); // now, not on the next frame: the slider that sent the change shows this value
       return 'OK';
     };
     const fly = (next: CameraPose): LensResult => {
@@ -956,28 +978,9 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     lensHandler.current = changeLens;
   });
   useEffect(() => registerLens((change) => lensHandler.current(change)), []);
+  // The panel opens with its values and leaves none behind (the frame loop keeps them current in between).
+  useEffect(publishLensReadout, [sheet, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** The panel's readout, rounded to what it shows, so a frame that changes nothing visible writes nothing. */
-  const publishLensReadout = () => {
-    if (sheet !== 'cameraLens' || !lensAvailable()) {
-      publishLens(null);
-      return;
-    }
-    const cam = mutableCamera.current as PerspectiveCamera;
-    const { x, y, z } = cam.position;
-    const { floor, ceiling, min, max } = eyeRange(x, z);
-    const round = (value: number) => Math.round(value * 100) / 100;
-    publishLens({
-      focalMm: Math.round(focalOfFov(cam.fov, aspect)),
-      heightM: round(y - floor),
-      minHeightM: min,
-      maxHeightM: round(max),
-      aboveCeiling: y >= ceiling,
-      outside: !insidePolygon(x, z, lensRoom.floorPolygon),
-      shift: lensShift.current === undefined ? null : round(lensShift.current),
-      ready: transition.current === null && !transitioningRef.current,
-    });
-  };
 
   const advanceFlight = () => {
     const active = transition.current;

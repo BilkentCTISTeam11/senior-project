@@ -24,6 +24,7 @@ import { KitchenEstimateChip } from './KitchenEstimateChip';
 import { useFrozenDuringRunDrag } from './useFrozenDuringRunDrag';
 import { IssuePills, IssuesStatusButton, useIssueNoticeClock } from './IssueNotices';
 import { IssuesSheet } from './sheets/IssuesSheet';
+import { CameraLensSheet } from './chrome/CameraLensSheet';
 import { GuestListSheet } from './sheets/GuestListSheet';
 import { MatchSheet } from './sheets/MatchSheet';
 import { MatchBanner } from './match/MatchBanner';
@@ -449,6 +450,7 @@ export function EditorShell({
       )}
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'issues' && <IssuesSheet onClose={closeSheet} />}
+      {!readOnly && !walking && store.sheet === 'cameraLens' && <CameraLensSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'guests' && <GuestListSheet onClose={closeSheet} />}
       {/* LV-8e-3: the zone panel (flag default off: nothing is mounted). */}
       {!walking && designZonesEditEnabled() && <DesignZonesPanel />}

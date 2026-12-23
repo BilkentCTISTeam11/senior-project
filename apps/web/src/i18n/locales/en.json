@@ -5014,6 +5014,26 @@
       "wallMissing": "This camera's wall no longer exists.",
       "invalid": "This view could not be saved."
     },
+    "lens": {
+      "title": "Lens settings",
+      "open": "Lens settings",
+      "focal": "Focal length",
+      "focalValue": "{{mm}} mm",
+      "focalHint": "24–35 mm is recommended for interiors.",
+      "height": "Camera height",
+      "heightValue": "{{m}} m",
+      "aboveCeiling": "above the ceiling",
+      "outside": "The camera is outside the room. Render needs the camera inside the room.",
+      "correction": "Vertical correction",
+      "correctionHint": "Wall, door and cabinet edges stay upright.",
+      "shift": "Vertical shift",
+      "shiftValue": "{{sign}}{{n}}%",
+      "reset": "Back to default",
+      "saveHint": "To keep these settings, choose “Save this view” in the Camera menu.",
+      "wrongView": "Lens settings work in the 3D view only.",
+      "goTo3d": "Go to the 3D view",
+      "tooSteep": "The camera looks down too steeply. Tilt the view up a little and try again."
+    },
     "presentation": {
       "enter": "Presentation mode",
       "exit": "Exit presentation",
