@@ -249,3 +249,48 @@ describe('nextCameraName', () => {
     expect(nextCameraName(named('Kamera 1', 'Kamera 3'), format)).toBe('Kamera 4');
   });
 });
+
+describe('v1-7a: the vertical shift of a saved camera', () => {
+  const LEVEL: SavedCameraSourcePose = { ...POSE, target: [1.5, 2.5 + 4e-16, 2.25], verticalShift: 0.35 };
+
+  it('is stored exactly level, needs saved-cameras-v2 and comes back in the restore request', () => {
+    live = LEVEL;
+    const id = savedId();
+    expect(cameras()[0]).toMatchObject({ position: POSE.position, target: [1.5, 2.5, 2.25], verticalShift: 0.35 });
+    expect(missingSceneCapabilities(state().scene!)).toEqual([]);
+    expect(state().restoreCamera(id).ok).toBe(true);
+    expect(state().cameraRestore?.pose).toEqual({ position: POSE.position, target: [1.5, 2.5, 2.25], fov: 50, verticalShift: 0.35 });
+  });
+
+  it('correction on with no shift (0) is kept apart from correction off', () => {
+    live = { ...LEVEL, verticalShift: 0 };
+    savedId();
+    expect(cameras()[0]?.verticalShift).toBe(0);
+    live = POSE;
+    savedId('H2');
+    expect('verticalShift' in cameras()[1]!).toBe(false);
+  });
+
+  it('the reading rule: a stored shift on a tilted or a non-ORBIT camera restores as an uncorrected one', () => {
+    const base = { id: 'x', name: 'x', position: [4, 2.5, 6] as [number, number, number], fov: 50, verticalShift: 0.3 };
+    write({
+      scene: {
+        ...state().scene!,
+        cameras: [
+          { ...base, mode: 'ORBIT', target: [1, 2.4999, 2] },
+          { ...base, id: 'wall', mode: 'ELEVATION', target: [1, 2.5, 2], elevationWall: 0 },
+        ],
+      },
+    });
+    for (const id of ['x', 'wall']) {
+      expect(state().restoreCamera(id).ok).toBe(true);
+      expect(state().cameraRestore?.pose.verticalShift).toBeUndefined();
+    }
+  });
+
+  it('a level entry within 1e-6 restores exactly level', () => {
+    write({ scene: { ...state().scene!, cameras: [{ id: 'x', name: 'x', mode: 'ORBIT', position: [4, 2.5, 6], target: [1, 2.5 + 9e-7, 2], fov: 50, verticalShift: 0.3 }] } });
+    expect(state().restoreCamera('x').ok).toBe(true);
+    expect(state().cameraRestore?.pose).toMatchObject({ target: [1, 2.5, 2], verticalShift: 0.3 });
+  });
+});

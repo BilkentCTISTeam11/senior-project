@@ -181,6 +181,8 @@ export const SCENE_FEATURE_CHECKS = {
   'wall-treatments-v1': 'assertWallTreatments',
   // S1-01: saved camera poses (a new id or a changed entry needs SAVED_CAMERAS_ENABLED; deletion and reordering never do).
   'saved-cameras-v1': 'assertSavedCameras',
+  // v1-7a: a camera's vertical shift is part of its entry, so the same check covers it.
+  'saved-cameras-v2': 'assertSavedCameras',
   // S7-02: light profile selection (a new or changed profileId needs LIGHT_PROFILES_ENABLED; removal never does).
   'light-profiles-v1': 'assertLightProfiles',
   // CV3-11: built-in light lines, stair lights and recess lighting extras (a new or changed one needs LIGHT_LINES_ENABLED; removal-only edits never do).

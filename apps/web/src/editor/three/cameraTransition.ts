@@ -2,6 +2,18 @@ export interface CameraPose {
   position: [number, number, number];
   target: [number, number, number];
   fov: number;
+  /** v1-7a: vertical correction is on; the pose is level and the frame moves by this fraction of its height (see lensMath.ts). */
+  verticalShift?: number;
+}
+
+/** A copy of every field of a pose. All pose copies go through this, so none can lose the shift. */
+export function copyPose(pose: CameraPose): CameraPose {
+  return {
+    position: [...pose.position],
+    target: [...pose.target],
+    fov: pose.fov,
+    ...(pose.verticalShift === undefined ? {} : { verticalShift: pose.verticalShift }),
+  };
 }
 
 /**
@@ -16,6 +28,7 @@ export interface OrbitPose {
   polar: number;
   distance: number;
   fov: number;
+  verticalShift?: number;
 }
 
 /**
@@ -56,6 +69,7 @@ export function orbitPoseOf(pose: CameraPose): OrbitPose {
     polar: distance > 0 ? Math.acos(Math.max(-1, Math.min(1, dy / distance))) : Math.PI / 2,
     distance,
     fov: pose.fov,
+    verticalShift: pose.verticalShift,
   };
 }
 
@@ -92,6 +106,9 @@ export function interpolateOrbit(
   out.position[1] = ty + distance * Math.cos(polar);
   out.position[2] = tz + flat * Math.cos(yaw);
   out.fov = lerp(from.fov, to.fov);
+  // Only when an end has a shift; the landing applies the exact pose, with or without one.
+  out.verticalShift =
+    from.verticalShift === undefined && to.verticalShift === undefined ? undefined : lerp(from.verticalShift ?? 0, to.verticalShift ?? 0);
   return out;
 }
 

@@ -43,3 +43,23 @@ describe('S1-01 saved cameras', () => {
     expect(SceneDocumentSchema.safeParse({ ...emptyScene('room'), cameras: many.slice(1) }).success).toBe(true);
   });
 });
+
+describe('v1-7a vertical shift (saved-cameras-v2)', () => {
+  const level = { ...camera, target: [2, 1.2, 0.5] as [number, number, number] };
+
+  it('round-trips the shift, and only a scene with one needs saved-cameras-v2', () => {
+    const scene = SceneDocumentSchema.parse({ ...emptyScene('room'), cameras: [camera, { ...level, id: 'cam-2', verticalShift: -0.35 }] });
+    expect(scene.cameras?.[1]?.verticalShift).toBe(-0.35);
+    expect(requiredSceneCapabilities(scene)).toEqual(['saved-cameras-v1', 'saved-cameras-v2']);
+    expect(requiredSceneCapabilities({ ...scene, cameras: [camera] })).toEqual(['saved-cameras-v1']);
+  });
+
+  it('the shift is a fraction of the frame height within ±1', () => {
+    for (const verticalShift of [-1, 0, 1]) expect(SavedCameraSchema.safeParse({ ...level, verticalShift }).success).toBe(true);
+    for (const verticalShift of [-1.01, 1.01, Number.NaN, '0.2']) expect(SavedCameraSchema.safeParse({ ...level, verticalShift }).success).toBe(false);
+  });
+
+  it('a tilted camera with a shift still parses (the reading rule ignores the shift), so a stored design always opens', () => {
+    expect(SavedCameraSchema.safeParse({ ...camera, verticalShift: 0.2 }).success).toBe(true);
+  });
+});

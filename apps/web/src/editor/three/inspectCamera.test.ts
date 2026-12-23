@@ -655,6 +655,9 @@ describe('enter and exit poses', () => {
     expect(entered.returnPose).toEqual(current);
     expect(entered.returnPose).not.toBe(current);
     expect(entered.returnPose.position).not.toBe(current.position);
+    // v1-7a: the lens of the view inspect came from is part of the way back.
+    expect(exitPose({ ...entered, returnPose: { ...entered.returnPose, verticalShift: 0.3 } }).pose.verticalShift).toBe(0.3);
+    expect('verticalShift' in exitPose(entered).pose).toBe(false);
     const exited = exitPose(entered);
     expect(exited.mode).toBe('DOLLHOUSE');
     expect(exited.clearViewOffset).toBe(true);

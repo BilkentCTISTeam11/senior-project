@@ -4,9 +4,9 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { frameDistance, registerCameraFramer, registerKitchenCamera, visibleFramePose, type FrameRequest } from '../kitchenCamera';
 import { registerViewCamera } from '../viewHeading';
-import { type OrthographicCamera, type PerspectiveCamera, Vector3 } from 'three';
+import { MathUtils, type OrthographicCamera, type PerspectiveCamera, Vector3 } from 'three';
 import { type RoomDocument } from '@keyif/scene-schema';
-import { elevationCamera } from '@keyif/scene-engine';
+import { ceilingElevationAt, effectiveRoom, elevationCamera, floorElevationAt } from '@keyif/scene-engine';
 import { type CameraMode, dimsOf, useEditorStore } from '../editor.store';
 import { compositionOfItem } from '../modularEditing';
 import { runFade } from '../runs';
@@ -22,6 +22,7 @@ import {
 import {
   type CameraPose,
   clampOrbitTarget,
+  copyPose,
   easeInOutCubic,
   interpolateOrbit,
   type OrbitPose,
@@ -41,8 +42,14 @@ import { areaEdit3dEnabled } from '../sheets/areaListGate';
 import { exitPose, type InspectLimits, polarLimits, type ViewOffset } from './inspectCamera';
 import { type InspectPlan, inspectSubject, inspectSubjectKey, planInspect } from './inspectRigPlan';
 import { registerCameraProbe, registerInspectRig } from './inspectEntry';
-import { type OrbitLimits, orbitModeLimits, restoreLimitsFor } from './orbitLimits';
+import { LEVEL_LOCK, type OrbitLimits, orbitModeLimits, restoreLimitsFor } from './orbitLimits';
 import { registerSavedCameraSource, type SavedCameraSourcePose } from '../savedCameraSource';
+import { type LensChange, type LensResult, publishLens, registerLens } from '../cameraLens';
+import { insidePolygon } from '../render/renderBounds';
+import {
+  correctPose, EYE_ABOVE_FLOOR, EYE_BELOW_CEILING, focalOfFov, fovOfFocal, LENS_SHIFT_MAX, samePose, uncorrectPose, withEyeHeight, withFocal,
+  withinOrbit,
+} from './lensMath';
 const DEFAULT_FOV = 50;
 const CAMERA_TRANSITION_MS = 600;
 
@@ -111,11 +118,28 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   // camera looks at stays centred in the part above the sheet.
   const kitchenSheetHeight = useEditorStore((s) => s.kitchenSheetHeight);
   const kitchenOffset = kitchenViewOffset(sheet, size.width, size.height, kitchenSheetHeight);
+  // v1-7a: the live vertical shift (undefined = correction off), and inspect's own offset. `composeViewOffset` is the only writer of the
+  // camera's view offset: the shift is added to the kitchen sheet's offset, or to inspect's while a flight blends the lens out or in.
+  const lensShift = useRef<number | undefined>(undefined);
+  const inspectOffset = useRef<ViewOffset | null>(null);
+  const composeViewOffset = (cam: PerspectiveCamera | OrthographicCamera) => {
+    const perspective = (cam as PerspectiveCamera).isPerspectiveCamera;
+    const shift = perspective ? (lensShift.current ?? 0) : 0;
+    const inspected = perspective ? inspectOffset.current : null;
+    if (inspected) {
+      const { fullWidth, fullHeight, x, y, width, height } = inspected;
+      cam.setViewOffset(fullWidth, fullHeight, x, y + shift * fullHeight, width, height);
+      return;
+    }
+    const y = kitchenOffset + shift * size.height;
+    if (y !== 0) cam.setViewOffset(size.width, size.height, 0, y, size.width, size.height);
+    else cam.clearViewOffset();
+  };
   useEffect(() => {
     const cam = camera as PerspectiveCamera | OrthographicCamera;
-    if (kitchenOffset > 0) cam.setViewOffset(size.width, size.height, 0, kitchenOffset, size.width, size.height);
-    else cam.clearViewOffset();
+    composeViewOffset(cam);
     return () => cam.clearViewOffset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera, kitchenOffset, size.width, size.height]);
   const lightingMode = sheet === 'lighting' && (mode === 'ORBIT' || mode === 'DOLLHOUSE')
     ? mode
@@ -199,6 +223,8 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const limitsBeforeInspect = useRef<OrbitLimits | null>(null);
   // S1-01 (review 5): a restore that landed in its next-frame retry; the mode effect's retry of the same commit then stands down.
   const restoreLandedLate = useRef(false);
+  // v1-7a: correction is on in the resting pose: the polar angle is locked level, in the props below and in every direct write.
+  const [levelLocked, setLevelLocked] = useState(false);
   // The wall view may come closer to its wall than the others (detail), and goes as far back as they do.
   // INS-00 INS-3: the inspect session (a ref, so every handler reads the live one) and the limits it hands OrbitControls.
   const session = useRef<InspectSession | null>(null);
@@ -338,12 +364,36 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       position: [cam.position.x, cam.position.y, cam.position.z],
       target: c ? [c.target.x, c.target.y, c.target.z] : [bounds.cx, 0, bounds.cz],
       fov: cam.isPerspectiveCamera ? cam.fov : DEFAULT_FOV,
+      ...(lensShift.current === undefined ? {} : { verticalShift: lensShift.current }),
     };
+  };
+
+  // v1-7a: what a run of focal or of height changes from the lens panel started with, and where it left the camera: every step is worked
+  // out from the start, so a limit on the way takes nothing for good. A run ends when anything else moves the camera.
+  const focalRun = useRef<{ from: { fov: number; shift: number }; fov: number; shift: number } | null>(null);
+  const heightRun = useRef<{ from: CameraPose; at: CameraPose } | null>(null);
+
+  const setLensShift = (shift: number | undefined) => {
+    if (lensShift.current === shift) return;
+    lensShift.current = shift;
+    composeViewOffset(mutableCamera.current as PerspectiveCamera | OrthographicCamera);
   };
 
   const applyPose = (pose: CameraPose) => {
     const c = controls.current;
     if (!c) return;
+    setLensShift(pose.verticalShift);
+    setLevelLocked(pose.verticalShift !== undefined);
+    // The limit props may not change value in the next render (the same or another corrected camera), so the controls get the lock here too.
+    if (pose.verticalShift !== undefined) {
+      c.minPolarAngle = LEVEL_LOCK.minPolar;
+      c.maxPolarAngle = LEVEL_LOCK.maxPolar;
+    } else if (c.minPolarAngle === c.maxPolarAngle) {
+      // Leaving a corrected view at once: the lock must not level this pose. The next render writes the same mode limits as props.
+      const free = restoreLimitsFor(pose, modeLimits);
+      c.minPolarAngle = free.minPolar;
+      c.maxPolarAngle = free.maxPolar;
+    }
     const cam = mutableCamera.current as PerspectiveCamera;
     cam.position.set(pose.position[0], pose.position[1], pose.position[2]);
     c.target.set(pose.target[0], pose.target[1], pose.target[2]);
@@ -380,6 +430,9 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const flyTo = (pose: CameraPose, cut = false, keepRestoreLimits = false) => {
     // S1-01: any flight but a restore (or the way back to a restored pose) ends the widened limits of a restored camera.
     if (!keepRestoreLimits) setRestoreLimits(null);
+    // v1-7a: any other pose ends a run of lens changes (the panel's own change starts or continues its run after this).
+    focalRun.current = null;
+    heightRun.current = null;
     const c = controls.current;
     if (!c) {
       setTransitioning(false);
@@ -480,12 +533,9 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
 
 
   // ───────────── INS-00 INS-3: product inspect mode ─────────────
-  const applyViewOffset = (offset: ViewOffset | null) => {
-    const cam = mutableCamera.current as PerspectiveCamera;
-    if (!cam.isPerspectiveCamera) return;
-    if (offset) cam.setViewOffset(offset.fullWidth, offset.fullHeight, offset.x, offset.y, offset.width, offset.height);
-    else cam.clearViewOffset();
-    cam.updateProjectionMatrix();
+  const applyInspectOffset = (offset: ViewOffset | null) => {
+    inspectOffset.current = offset;
+    composeViewOffset(mutableCamera.current as PerspectiveCamera | OrthographicCamera);
   };
 
   // CV3-09 §7.4: the interior editor frames a zone's front (orbit only; a flight like any other, instant under reduced motion).
@@ -493,8 +543,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   useEffect(() => {
     framer.current = (r) => {
       if (mode !== 'ORBIT') return false;
-      const cam = mutableCamera.current as PerspectiveCamera;
-      const visible = visibleFramePose(r, DEFAULT_FOV, aspect, maxDistance * 0.95, cam.view?.enabled ? cam.view.offsetY : 0, size.height);
+      const visible = visibleFramePose(r, DEFAULT_FOV, aspect, maxDistance * 0.95, kitchenOffset, size.height);
       if (visible) {
         flyTo({ position: visible.position, target: visible.target, fov: DEFAULT_FOV });
         return true;
@@ -555,6 +604,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         targetScreen: { x: ((screen.x + 1) / 2) * size.width, y: ((1 - screen.y) / 2) * size.height },
         canvas: { width: size.width, height: size.height },
         viewOffset: cam.view?.enabled === true,
+        verticalShift: lensShift.current ?? null,
       };
     });
   }, [size.width, size.height]);
@@ -586,6 +636,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       // Cannot be framed after all (the camera became orthographic, the item vanished): inspect ends, nothing flies.
       session.current = null;
       setInspectLimits(null);
+      applyInspectOffset(null); // a re-fit may fail after an earlier fit set it
       store.exitInspect();
       return;
     }
@@ -599,11 +650,11 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       fitKey: inspectSubjectKey(plan.subject),
       fitWindow: `${size.width}x${size.height}|${store.sheet !== null}|${store.sheetSnap}`,
     };
-    if (fresh || !previous) store.setInspectReturnPose({ position: [...returnPose.position], target: [...returnPose.target], fov: returnPose.fov });
+    if (fresh || !previous) store.setInspectReturnPose(copyPose(returnPose));
     userMovedSinceFrame.current = false;
     if (fresh || !previous) limitsBeforeInspect.current = restoreLimitsRef.current;
     setRestoreLimits(null); // S1-01: inspect has its own limits
-    applyViewOffset(plan.frame.viewOffset);
+    applyInspectOffset(plan.frame.viewOffset);
     const { limits } = plan.frame;
     setInspectLimits({
       minDistance: limits.minDistance,
@@ -623,7 +674,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     const ended = session.current;
     session.current = null;
     setInspectLimits(null);
-    applyViewOffset(null);
+    applyInspectOffset(null);
     const putAside = limitsBeforeInspect.current;
     limitsBeforeInspect.current = null;
     if (!ended || !flyBack) return;
@@ -652,6 +703,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         fov: pose.fov,
         ...(mode === 'ELEVATION' ? { elevationWall: Math.min(elevationWall, room.floorPolygon.length - 1) } : {}),
         aspect,
+        ...(pose.verticalShift === undefined ? {} : { verticalShift: pose.verticalShift }),
       };
     };
   });
@@ -669,8 +721,8 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       const c = controls.current;
       if (!c) return false;
       if (session.current) leaveInspect(false);
-      // §5 step 1. The phone kitchen sheet's own offset stays (its effect would not put it back); the pixel guarantee is without it.
-      else if (kitchenOffset === 0) applyViewOffset(null);
+      // §5 step 1: the landing writes the pose's own view offset (`composeViewOffset`). The phone kitchen sheet's offset stays; the pixel
+      // guarantee is without it.
       relaxControls();
       stopInertia();
       const limits = restoreLimitsFor(request.pose, modeLimits);
@@ -680,7 +732,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       setRestoreLimits(limits);
       // Always a flight (zero-length under reduced motion, on the first frame, or for an `instant` request, S1-04): a mode change already
       // set `transitioning`, and only a landing clears it. The landing is `applyPose(pose)`, exact.
-      flyTo({ position: [...request.pose.position], target: [...request.pose.target], fov: request.pose.fov }, request.instant === true, true);
+      flyTo(copyPose(request.pose), request.instant === true, true);
       if (!transition.current) {
         // Landed at once: the limit props may not change value in this render, so the controls get them here.
         c.minDistance = limits.minDistance;
@@ -747,7 +799,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     if (boxChanged || !userMovedSinceFrame.current) fitInspect(false);
     else {
       active.fitWindow = `${size.width}x${size.height}|${windowKey}`;
-      applyViewOffset(inspectPlanFor(active.itemId, currentPose(), active.plan.returnMode)?.frame.viewOffset ?? null);
+      applyInspectOffset(inspectPlanFor(active.itemId, currentPose(), active.plan.returnMode)?.frame.viewOffset ?? null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subjectKey, windowKey, size.width, size.height]);
@@ -768,8 +820,9 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         if (previous.inspect && useEditorStore.getState().pendingCameraPose) return;
         // The walkthrough's eye pose is not an orbit pose: never saved, so the orbit camera is framed afresh on return.
         if (state.cameraMode === 'WALKTHROUGH' || previous.cameraMode === 'WALKTHROUGH') return;
-        const pose = currentPose();
-        state.setPendingCameraPose({ position: pose.position, target: pose.target, fov: pose.fov });
+        // v1-7a: half-way through a flight with a shift the pose is neither level nor tilted: where it was heading is kept instead.
+        const heading = lensShift.current === undefined ? null : transition.current;
+        state.setPendingCameraPose(heading ? copyPose(heading.to) : currentPose());
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -789,14 +842,14 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     // R3: the pose inspect mode returns to, after it restored another mode: a flight there, not a reset frame.
     if (saved && !initialFrame.current) {
       store.setPendingCameraPose(null);
-      flyTo({ position: saved.position, target: saved.target, fov: saved.fov });
+      flyTo(copyPose(saved));
       return;
     }
     if (saved && initialFrame.current) {
       const restore = () => {
         initialFrame.current = false;
         useEditorStore.getState().setPendingCameraPose(null);
-        applyPose({ position: saved.position, target: saved.target, fov: saved.fov });
+        applyPose(copyPose(saved));
         publishZoomLimits();
       };
       if (controls.current) {
@@ -857,7 +910,98 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   }, [request]);
   useEffect(fitOrtho, [size]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useFrame(() => {
+  // ───────────── v1-7a: the lens panel (focal length, camera height, vertical correction), 3D view only ─────────────
+  const lensOpen = sheet === 'cameraLens';
+  /** Null while the panel is closed: nothing asks for a height then. */
+  const lensRoom = useMemo(
+    () => (lensOpen ? effectiveRoom(room, { designZones: scene?.designZones }) : null),
+    [lensOpen, room, scene?.designZones],
+  );
+  /** The floor and ceiling at the eye, and the heights the eye may have between them (a very low spot keeps the lower one). */
+  const eyeRange = (inRoom: RoomDocument, x: number, z: number) => {
+    const floor = floorElevationAt(inRoom, x, z);
+    const ceiling = ceilingElevationAt(inRoom, x, z);
+    return { floor, ceiling, min: EYE_ABOVE_FLOOR, max: Math.max(EYE_ABOVE_FLOOR, ceiling - floor - EYE_BELOW_CEILING) };
+  };
+  const lensAvailable = () => mode === 'ORBIT' && !session.current && (mutableCamera.current as PerspectiveCamera).isPerspectiveCamera;
+  /** The panel's readout, rounded to what it shows, so a frame that changes nothing visible writes nothing. */
+  const publishLensReadout = () => {
+    if (!lensRoom || !lensAvailable()) {
+      publishLens(null);
+      return;
+    }
+    const cam = mutableCamera.current as PerspectiveCamera;
+    const { x, y, z } = cam.position;
+    const { floor, ceiling, min, max } = eyeRange(lensRoom, x, z);
+    const round = (value: number) => Math.round(value * 100) / 100;
+    publishLens({
+      focalMm: Math.round(focalOfFov(cam.fov, aspect)),
+      heightM: round(y - floor),
+      minHeightM: min,
+      maxHeightM: round(max),
+      aboveCeiling: y >= ceiling,
+      outside: !insidePolygon(x, z, lensRoom.floorPolygon),
+      tiltDeg: Math.round(90 - MathUtils.radToDeg(controls.current?.getPolarAngle() ?? Math.PI / 2)),
+      shift: lensShift.current === undefined ? null : round(lensShift.current),
+      ready: transition.current === null && !transitioningRef.current,
+    });
+  };
+  const changeLens = (change: LensChange): LensResult => {
+    if (!controls.current || !lensRoom || !lensAvailable() || transition.current || transitioningRef.current) return 'UNAVAILABLE';
+    const pose = currentPose();
+    // Inside the mode's own limits: a restored camera's widened ones end here, and the user's next drag must not jump.
+    const cut = (next: CameraPose): LensResult => {
+      flyTo(withinOrbit(next, modeLimits), true);
+      userMovedSinceFrame.current = true;
+      publishLensReadout(); // now, not on the next frame: the slider that sent the change shows this value
+      return 'OK';
+    };
+    const fly = (next: CameraPose): LensResult => {
+      flyTo(withinOrbit(next, modeLimits));
+      userMovedSinceFrame.current = true;
+      return 'OK';
+    };
+    switch (change.kind) {
+      case 'focal': {
+        const run = focalRun.current;
+        const from =
+          run && run.fov === pose.fov && run.shift === pose.verticalShift
+            ? run.from
+            : { fov: pose.fov, shift: pose.verticalShift ?? 0 };
+        const next = withFocal(pose, fovOfFocal(change.mm, aspect), from);
+        const result = cut(next);
+        if (next.verticalShift !== undefined) focalRun.current = { from, fov: next.fov, shift: next.verticalShift };
+        return result;
+      }
+      case 'height': {
+        const { floor, min, max } = eyeRange(lensRoom, pose.position[0], pose.position[2]);
+        const run = heightRun.current;
+        const from = run && samePose(run.at, pose) ? run.from : pose;
+        const result = cut(withEyeHeight(from, floor + Math.min(max, Math.max(min, change.metres)), modeLimits));
+        heightRun.current = { from, at: currentPose() };
+        return result;
+      }
+      case 'shift':
+        if (pose.verticalShift === undefined) return 'UNAVAILABLE';
+        return cut({ ...pose, verticalShift: Math.min(LENS_SHIFT_MAX, Math.max(-LENS_SHIFT_MAX, change.shift)) });
+      case 'correction': {
+        if (change.on === (pose.verticalShift !== undefined)) return 'OK';
+        const next = change.on ? correctPose(pose, modeLimits) : uncorrectPose(pose, modeLimits);
+        return next ? fly(next) : 'TOO_STEEP';
+      }
+      case 'reset':
+        return fly({ ...(pose.verticalShift === undefined ? pose : uncorrectPose(pose, modeLimits)), fov: DEFAULT_FOV });
+    }
+  };
+  const lensHandler = useRef(changeLens);
+  useEffect(() => {
+    lensHandler.current = changeLens;
+  });
+  useEffect(() => registerLens((change) => lensHandler.current(change)), []);
+  // The panel opens with its values and leaves none behind (the frame loop keeps them current in between).
+  useEffect(publishLensReadout, [sheet, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const advanceFlight = () => {
     const active = transition.current;
     if (!active) return;
     if (active.startedAt === null) active.startedAt = performance.now();
@@ -873,6 +1017,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     rigTarget.current.copy(c.target);
     rigPlacedTarget.current = true;
     setPerspectiveFov(pose.fov);
+    setLensShift(pose.verticalShift);
     c.update();
     if (progress === 1) {
       applyPose(active.to); // exact target, rather than a floating-point approximation.
@@ -881,6 +1026,10 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       publishZoomLimits();
       if (session.current) useEditorStore.getState().markInspectSwitched();
     }
+  };
+  useFrame(() => {
+    advanceFlight();
+    publishLensReadout();
     // With the orbit controls (-1), before the shell fade (SHELL_FADE_PRIORITY): a flight's pose is the one the walls fade
     // for in the same frame (phone round 2, review N1).
   }, -1);
@@ -896,7 +1045,9 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     ? { minPolar: 0, maxPolar: Math.PI }
     : inspectLimits
       ? { minPolar: inspectLimits.minPolar, maxPolar: inspectLimits.maxPolar }
-      : orbitLimits;
+      : levelLocked
+        ? LEVEL_LOCK
+        : orbitLimits;
   // Wall items only: the azimuth stays within 80 degrees of the wall's inward normal (INS-1 gives it in OrbitControls' frame).
   const azimuthProps =
     !transitioning && inspectLimits?.azimuth
@@ -960,6 +1111,8 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
             targetBox,
             rigPlacedTarget.current ? rigTarget.current : null,
           );
+        // v1-7a: a pan stopped at the floor or the ceiling stops the level camera with it.
+        if (lensShift.current !== undefined && !transition.current) c.object.position.y = c.target.y;
         publishZoomLimits();
       }}
       mouseButtons={{ LEFT: rotate ? 0 : 2, MIDDLE: 1, RIGHT: 2 }}

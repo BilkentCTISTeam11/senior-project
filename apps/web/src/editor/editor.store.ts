@@ -37,7 +37,7 @@ import {
   type SavedCameraMode,
   SavedCameraSchema,
 } from '@keyif/scene-schema';
-import { isSavedCameraMode, readSavedCameraSource, sameCameraName, withCurrentCameras } from './savedCameraSource';
+import { isSavedCameraMode, readSavedCameraSource, savedCameraPose, sameCameraName, withCurrentCameras } from './savedCameraSource';
 import {
   capturedEditFor,
   effectiveCapturedObjects,
@@ -319,6 +319,8 @@ export type Sheet =
   | 'guests'
   /** M9-4 P1c: "Taranan eşyalar", the review of the scan-to-editor matcher's proposal. */
   | 'match'
+  /** v1-7a: "Lens ayarları" (focal length, camera height, vertical correction), opened from the Kamera menu. */
+  | 'cameraLens'
   | 'ai';
 
 const UNDO_DEPTH = 30; // FR-DSN-10
@@ -366,6 +368,8 @@ export interface PendingCameraPose {
   position: [number, number, number];
   target: [number, number, number];
   fov: number;
+  /** v1-7a: vertical correction (see `CameraPose`). */
+  verticalShift?: number;
 }
 
 /**
@@ -7942,8 +7946,10 @@ const state: EditorState = {
       name: name.trim(),
       mode: live.mode,
       position: live.position,
-      target: live.target,
+      // v1-7a: a corrected camera is stored exactly level, as the reading rule (`savedCameraPose`) expects it.
+      target: live.verticalShift === undefined ? live.target : [live.target[0], live.position[1], live.target[2]],
       fov: live.fov,
+      ...(live.verticalShift !== undefined ? { verticalShift: live.verticalShift } : {}),
       ...(live.mode === 'ELEVATION' && live.elevationWall !== undefined ? { elevationWall: live.elevationWall } : {}),
       ...(live.aspect !== undefined && live.aspect > 0 && live.aspect <= 10 ? { aspect: live.aspect } : {}),
     });
@@ -7976,7 +7982,7 @@ const state: EditorState = {
     if (!camera || !s.room) return { ok: false, reason: 'editor.cameras.missing' };
     const wall = camera.mode === 'ELEVATION' ? (camera.elevationWall ?? 0) : null;
     if (wall !== null && wall >= s.room.floorPolygon.length) return { ok: false, reason: 'editor.cameras.wallMissing' };
-    const pose: PendingCameraPose = { position: [...camera.position], target: [...camera.target], fov: camera.fov };
+    const pose: PendingCameraPose = savedCameraPose(camera);
     // One write: inspect ends (its return pose is dropped, a later mode switch must not fly there), the view (and wall) switch, and
     // the request the rig flies. Not `exitInspect`: that one is guarded and does nothing during an AI phase.
     set({
