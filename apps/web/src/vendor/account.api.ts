@@ -157,12 +157,15 @@ const appealKey = ['vendor', 'appeal'] as const;
 export const useAppeal = () =>
   useQuery({ queryKey: appealKey, queryFn: () => api<AppealOverview>('/vendor/appeal') });
 
-function useAppealMutation<T>(fn: (vars: T) => Promise<unknown>) {
+/** `untilListed`: stay pending until the new list is there. */
+function useAppealMutation<T>(fn: (vars: T) => Promise<unknown>, untilListed = false) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    // Returned: a mutation stays pending until the new list is there (files are removed by their position in it).
-    onSuccess: () => qc.invalidateQueries({ queryKey: appealKey }),
+    onSuccess: () => {
+      const listed = qc.invalidateQueries({ queryKey: appealKey });
+      return untilListed ? listed : undefined;
+    },
   });
 }
 
@@ -181,8 +184,10 @@ export const fetchAppealDocumentLink = (appealId: string, index: number) =>
   api<{ url: string; name: string }>(`/vendor/appeal/documents/${appealId}/${index}`);
 
 export const useRemoveAppealDocument = () =>
-  useAppealMutation((index: number) =>
-    api(`/vendor/appeal/documents/${index}`, { method: 'DELETE' }),
+  // Files are removed by their position in the list, so the old list must not be used again.
+  useAppealMutation(
+    (index: number) => api(`/vendor/appeal/documents/${index}`, { method: 'DELETE' }),
+    true,
   );
 export const useSubmitAppeal = () =>
   useAppealMutation(() => api('/vendor/appeal/submit', { method: 'POST' }));

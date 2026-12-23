@@ -591,8 +591,8 @@ c restart api
     c exec -T postgres psql -U keyif -d keyif -v ON_ERROR_STOP=1 --single-transaction
   c start api worker
   ```
-  Before `c start`, check that the restore filled the tables. The API deletes private vendor files that no row has pointed at for a
-  week, see [vendor-documents-private.md](vendor-documents-private.md).
+  Before `c start`, check that the restore filled the tables. A running API deletes private vendor files that have
+  had no row for 24 hours, so correct a wrong restore within that time or stop the API, see [vendor-documents-private.md](vendor-documents-private.md).
   Try it on a scratch database first.
 - **Manual backup and the catalogue importer**: before a deploy that migrates data, or a catalogue import, take a custom-format dump
   (`pg_dump -Fc`, checked with `pg_restore --list` and a restore into a scratch database) and run the one-off importer through

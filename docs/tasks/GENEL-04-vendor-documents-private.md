@@ -34,7 +34,8 @@ address, and a failed object deletion was swallowed and never retried.
 7. **Deletion.** Removing a document deletes the private object after the row. An old file's original is deleted inside the
    transaction: if that fails, the row stays, the vendor sees an error and can try again.
 8. **Retry.** `VendorFilesSweep` follows the repo's sweeps (in-process timer, hourly, `runOnce` in tests): it lists
-   `vendor-files/` and deletes every object no row points at, once it is a week old and never right after a start. This covers a failed deletion, a deleted appeal, vendor or account (rows go by cascade) and an upload that failed
+   `vendor-files/` and deletes every object no row points at, once it has had no row for a day (counted by the
+   running API; a restart starts the wait again). This covers a failed deletion, a deleted appeal, vendor or account (rows go by cascade) and an upload that failed
    half-way. More than 50 objects without a row, or more of them than objects with one, looks like a wrong, empty or restored
    database, so it then deletes nothing and logs an error; the command below clears them on purpose. It never touches the asset bucket: originals from before this change
    whose row is gone are the command's (`--delete-unreferenced`).

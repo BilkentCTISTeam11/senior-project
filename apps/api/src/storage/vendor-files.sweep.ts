@@ -5,8 +5,11 @@ import { PrivateStorageService } from './private-storage.service';
 import { findUnreferenced, parseVendorFileKey, referencedVendorFileKeys, VENDOR_FILES_PREFIX } from './vendor-files';
 
 export const VENDOR_FILES_SWEEP_INTERVAL_MS = 60 * 60_000;
-/** A failed deletion can wait; a wrong one cannot be undone. Time to notice a wrong or restored database. */
-export const SWEEP_AFTER_MS = 7 * 24 * 60 * 60_000;
+/**
+ * How long a file must have had no row, in every run, before it is deleted: a wrong deletion cannot be undone, so lost rows get this
+ * long to come back. Kept in memory: a restart starts the wait again, so it must stay shorter than the usual time between deploys.
+ */
+export const SWEEP_AFTER_MS = 24 * 60 * 60_000;
 /** More files without a row than this, or than files with one, is not a few failed deletions but a wrong, empty or restored database: delete nothing. */
 export const SWEEP_MAX_FILES = 50;
 
@@ -28,6 +31,8 @@ export class VendorFilesSweep implements OnApplicationBootstrap, OnModuleDestroy
   private readonly log = new Logger(VendorFilesSweep.name);
   private timer: NodeJS.Timeout | null = null;
   private running: Promise<VendorFilesSweepResult> | null = null;
+  /** Files without a row, and when this process first saw them so. */
+  private readonly since = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -59,13 +64,16 @@ export class VendorFilesSweep implements OnApplicationBootstrap, OnModuleDestroy
     if (!this.storage.enabled) return result;
     const objects = await this.storage.list(VENDOR_FILES_PREFIX);
     const rows = await referencedVendorFileKeys(this.prisma);
-    const unknown = findUnreferenced(objects, rows, now, 0).length; // of any age: an older database does not know the newest files
+    const withoutRow = new Set(findUnreferenced(objects, rows, now, 0)); // of any age: an older database does not know the newest files
+    for (const key of this.since.keys()) if (!withoutRow.has(key)) this.since.delete(key);
+    for (const key of withoutRow) if (!this.since.has(key)) this.since.set(key, now);
+    const unknown = withoutRow.size;
     const known = objects.filter((key) => parseVendorFileKey(key)).length - unknown;
     if (unknown > SWEEP_MAX_FILES || unknown > known) {
       this.log.error({ event: 'vendor_files.sweep_refused', files: unknown, known, hint: 'check the database, then docs/ops/vendor-documents-private.md' });
       return { ...result, refused: unknown };
     }
-    const due = findUnreferenced(objects, rows, now, SWEEP_AFTER_MS);
+    const due = [...withoutRow].filter((key) => now - this.since.get(key)! >= SWEEP_AFTER_MS);
     for (const key of due) {
       try {
         await this.storage.delete(key);

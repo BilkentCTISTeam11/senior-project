@@ -251,8 +251,8 @@ describe('vendor files are private (GENEL-04)', () => {
     expect(await inPrivate(v.id)).toHaveLength(2);
     const sweep = t.app.get(VendorFilesSweep);
     await sweep.runOnce();
-    expect(await inPrivate(v.id)).toHaveLength(2); // the sweep waits a week
-    expect(await sweep.runOnce(Date.now() + 8 * DAY)).toMatchObject({ failed: 0, refused: 0 });
+    expect(await inPrivate(v.id)).toHaveLength(2); // the sweep waits a day
+    expect(await sweep.runOnce(Date.now() + DAY)).toMatchObject({ failed: 0, refused: 0 });
     const kept = await t.prisma.vendorDocument.findUniqueOrThrow({ where: { id: keep.id } });
     expect(await inPrivate(v.id)).toEqual([kept.key]);
   });
@@ -268,7 +268,8 @@ describe('vendor files are private (GENEL-04)', () => {
     expect(await inPrivate(v.id)).toHaveLength(2);
     await t.prisma.user.delete({ where: { email: v.email } }); // the statement the account hard delete ends with
     expect(await t.prisma.vendorProfile.count({ where: { id: v.id } })).toBe(0);
-    await t.app.get(VendorFilesSweep).runOnce(Date.now() + 8 * DAY);
+    await t.app.get(VendorFilesSweep).runOnce();
+    await t.app.get(VendorFilesSweep).runOnce(Date.now() + DAY);
     expect(await inPrivate(v.id)).toEqual([]);
     expect(await inPrivate(other.id)).toHaveLength(3);
   });

@@ -52,9 +52,10 @@ No `.env` file is read. A storage address that is not this machine is refused wi
 
 ## Clean-up that runs by itself
 
-Every hour, but not at start, the API deletes objects under `vendor-files/` that no document or appeal points at and that are more
-than a week old (`vendor_files.swept`, counts only). This finishes deletions that failed and removes the files of a deleted vendor or account.
+Every hour the API looks for objects under `vendor-files/` that no document or appeal points at, and deletes one after it has been so
+for 24 hours without a restart (`vendor_files.swept`, counts only). This finishes deletions that failed and removes the files of a deleted vendor or account.
 It compares the bucket with the database it is connected to, so **two databases must never share one private bucket**, and after
 restoring an older dump the files uploaded since then count as leftovers. If more than 50 files have no row, or more than
 have one, it deletes nothing and logs `vendor_files.sweep_refused` as an error. Check the database first; only when it is the
-right and complete one, clear them with `--delete-unreferenced`.
+right and complete one, clear them with `--delete-unreferenced`. Look for this log line after each deploy: on a store with very few
+documents a single failed deletion also stops here, and a removed document must not stay.
