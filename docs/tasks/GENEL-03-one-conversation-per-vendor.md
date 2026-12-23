@@ -103,6 +103,12 @@ Known limits:
    one store counts as one.
 10. A handed-over conversation with an unread question shows "new" in the vendor's lists.
 
+## Found while testing: product page wider than the phone
+
+`e2e/messaging.spec.ts` could not press "Satıcıya sor" on a phone. The one-column grid of `ProductPage.tsx` had no
+`minmax(0, …)` track, so a long store name stretched the page past the screen and moved the fixed action bar off its
+visible place. The phone layout now uses `grid-cols-1`. The spec also assigns its new store a plan that may publish (S6).
+
 ## Not touched
 
 `quote-requests.service.ts`, replies, product conversations, the block and restrict rules, existing rows, sending and
