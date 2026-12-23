@@ -34,6 +34,7 @@ import { useEditorStore } from './editor.store';
 import { showToast } from '../components/ui/Toast';
 import { type OpeningSpec, type SurfaceSpec } from './surfaceProducts';
 import { type ProductLightSpec } from './lightProfiles.api';
+import type { ExternalProductInfo } from './external/externalItems';
 import { type FamilyAxis, type ProductFamilyDetail } from '../catalog/family';
 
 export interface EditorProduct {
@@ -122,6 +123,8 @@ export interface EditorProduct {
    * folded model only for a stamped product, the same acceptance `dimsOf` applies, so the scene never shows what the engine does not model.
    */
   drapeEnabled?: boolean;
+  /** PRO-V1-8: set only on an off-platform product (its id starts with `external:`), see `external/externalItems.ts`. */
+  external?: ExternalProductInfo;
   /** CV2-09a1: the strict isCurrent && VALIDATED asset (never the legacy fallback above); null when none. */
   currentValidatedAsset?: NonNullable<EditorProduct['asset']> | null;
   assetVersions: { version: number; glbUrl: string | null; mobileGlbUrl?: string | null }[];
@@ -155,7 +158,7 @@ export interface DesignWithEvaluation extends DesignView {
   /** LV-8g-2: whether the room's ceiling is open to the sky (recomputed per GET; absent from an older API). */
   ceilingExposure?: 'TOP' | 'COVERED' | 'UNKNOWN';
   /** CV3-01a: the gated features this environment offers (read and save; absent from an older API). */
-  features?: { customFurniture: boolean; customStorage?: boolean; modular: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; designWallOpenings?: boolean; wallThickness?: boolean; wallTreatments?: boolean; savedCameras?: boolean; lightProfiles?: boolean; lightLines?: boolean };
+  features?: { customFurniture: boolean; customStorage?: boolean; modular: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; designWallOpenings?: boolean; wallThickness?: boolean; wallTreatments?: boolean; savedCameras?: boolean; lightProfiles?: boolean; lightLines?: boolean; externalProducts?: boolean };
 }
 
 export interface RoomView {
@@ -389,6 +392,9 @@ export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = [
   // CV3-11: built-in light lines, stair lights and recess lighting extras round-trip through the schema (no editor yet), so a design holding one
   // opens editable; the server still gates a new or changed one by LIGHT_LINES_ENABLED.
   'light-lines-v1',
+  // PRO-V1-8: off-platform products (`PlacedItem.external`) round-trip and are drawn as boxes, so a design holding one opens editable; the
+  // server still gates a new one by EXTERNAL_PRODUCTS_ENABLED.
+  'external-products-v1',
 ];
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */

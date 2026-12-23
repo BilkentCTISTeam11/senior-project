@@ -22,6 +22,7 @@ import { usePendingPlacements } from './usePendingPlacements';
 import { DefaultSpotsNotice, useDefaultSpotCount } from './defaultSpotsUi';
 import { toErrorText } from '../lib/errorText';
 import { usePrefetchCategoryTrees } from '../catalog/categories.api';
+import { externalEditorProducts, holdsExternalItems, useDesignExternalProducts } from './external/externalItems';
 import { useMatchProposal } from './match/useMatchProposal';
 import { BakeProgressHud } from './bake/BakeProgressHud';
 import { listDesignBakes } from './bake/bake.api';
@@ -118,9 +119,24 @@ export function EditorPage() {
     autosaveOff.current = false;
   }, [designId]);
 
+  // PRO-V1-8: the owner's off-platform products: what the scene holds, and what the project of this home offers. A failed read never stops
+  // the design from opening: the boxes come from the items themselves, and the sheets say that names and prices are missing.
+  const wantsExternal = Boolean(design.data && (design.data.features?.externalProducts || holdsExternalItems(design.data.scene)));
+  const external = useDesignExternalProducts(designId, wantsExternal);
+  const externalReady = Boolean(design.data) && (!wantsExternal || external.data !== undefined || external.isError);
+  const externalData = external.data;
+  const externalFailed = external.isError;
+  useEffect(() => {
+    const { scene, addProducts } = useEditorStore.getState();
+    if (!loaded || !scene || !wantsExternal) return;
+    // Also after a later read: a product added, renamed or given a photo shows at once.
+    if (externalData) addProducts(externalEditorProducts(scene, [...externalData.placeable, ...externalData.placed], t('editor.external.nameless')));
+    useEditorStore.setState({ externalProject: externalData?.project ?? null, externalFailed: externalFailed && !externalData });
+  }, [loaded, wantsExternal, externalData, externalFailed, t]);
+
   // Load: design + room + catalog snapshot for every product in the scene.
   useEffect(() => {
-    if (!design.data || !room.data || loaded) return;
+    if (!design.data || !room.data || !externalReady || loaded) return;
     let active = true;
     // Items, plus the surface and door/window products the scene refers to (46b, 50-A).
     const ids = editorProductIds(design.data.scene, room.data.document);
@@ -141,7 +157,7 @@ export function EditorPage() {
           version: design.data!.version,
           room: room.data!.document,
           scene: design.data!.scene,
-          products,
+          products: [...products, ...externalEditorProducts(design.data!.scene, externalData ? [...externalData.placeable, ...externalData.placed] : [], t('editor.external.nameless'))],
           templates,
           customFurnitureEnabled: design.data!.features?.customFurniture ?? false,
           curtainLayersEnabled: design.data!.features?.curtainLayers ?? false,
@@ -173,7 +189,7 @@ export function EditorPage() {
     return () => {
       active = false;
     };
-  }, [design.data, room.data, loaded, outdatedScene, t]);
+  }, [design.data, room.data, loaded, outdatedScene, externalReady, externalData, t]);
 
   // Task 59 (owner test 2026-11-10): the save-failed banner fades like the other notices. The two banners that carry
   // the "reload" action (version conflict, outdated scene) stay, because the editor cannot recover without it.
@@ -258,6 +274,12 @@ export function EditorPage() {
             useEditorStore.getState().demoteMatchItems(ids.filter((id): id is string => typeof id === 'string'));
             continue;
           }
+        }
+        // PRO-V1-8: a new off-platform item whose product is gone from the project (an undo after it was deleted): the item goes, with a
+        // notice, and the save runs again. Never a loop: the next refusal can only name items that are still there.
+        if (isApiError(e) && e.code === 'EXTERNAL_PRODUCT_INVALID') {
+          const ids = (e.details as { itemIds?: unknown } | undefined)?.itemIds;
+          if (Array.isArray(ids) && useEditorStore.getState().dropRefusedExternal(ids.filter((id): id is string => typeof id === 'string'))) continue;
         }
         if (isApiError(e) && e.code === 'VERSION_CONFLICT') message = t('editor.conflict');
         else if (isApiError(e) && e.code === 'SCENE_CAPABILITY_REQUIRED') {

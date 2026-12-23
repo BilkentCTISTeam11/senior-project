@@ -2,6 +2,8 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { formatPrice } from '../catalog/catalog.api';
 import { Button } from '../components/ui/Button';
+import { withExternal } from '../editor/external/externalCost';
+import { ExternalCostGroup } from '../editor/sheets/ExternalCostGroup';
 import { formatSurfaceRate } from '../editor/sheets/SurfaceCostLines';
 import { buildCostCsv } from './homeDesignCostCsv';
 import type { HomeDesignCost } from './homeDesigns.api';
@@ -20,7 +22,9 @@ export function HomeDesignCostSheet({ cost, roomName, csvName }: { cost: HomeDes
     ...cost.configuredLines.map((l) => ({ ...l, group: 'configured' as const })),
     ...cost.runLines.map((l) => ({ ...l, group: 'runs' as const })),
   ];
-  const empty = cost.vendors.length === 0 && quoteOnly.length === 0;
+  // PRO-V1-8: the rooms' figures above stay what Renoda's vendors sell; the group below adds the rest.
+  const external = cost.external;
+  const empty = cost.vendors.length === 0 && quoteOnly.length === 0 && !external;
 
   return (
     <section data-testid="home-design-cost" aria-labelledby="home-design-cost-title" className="space-y-3 rounded-xl border border-ink-200 bg-white p-4">
@@ -121,9 +125,17 @@ export function HomeDesignCostSheet({ cost, roomName, csvName }: { cost: HomeDes
             </div>
           )}
 
-          <div className="flex items-baseline gap-2 border-t border-ink-200 pt-3">
-            <p className="flex-1 text-[15px] font-semibold">{t('homeDesigns.cost.total')}</p>
-            <p data-testid="home-design-cost-total" className="text-base font-semibold text-emerald-600">{formatPrice(cost.total, cost.currency)}</p>
+          {external && <ExternalCostGroup external={external} currency={cost.currency} note={(line) => t('homeDesigns.cost.inRooms', { rooms: rooms(line.roomIds) })} />}
+
+          {external && (
+            <p className="flex items-baseline gap-2 border-t border-ink-200 pt-3 text-sm">
+              <span className="flex-1">{t('editor.external.renodaTotal')}</span>
+              <span data-testid="home-design-cost-renoda" className="font-medium">{formatPrice(cost.total, cost.currency)}</span>
+            </p>
+          )}
+          <div className={external ? 'flex items-baseline gap-2' : 'flex items-baseline gap-2 border-t border-ink-200 pt-3'}>
+            <p className="flex-1 text-[15px] font-semibold">{t(external ? 'editor.grandTotal' : 'homeDesigns.cost.total')}</p>
+            <p data-testid="home-design-cost-total" className="text-base font-semibold text-emerald-600">{formatPrice(withExternal(cost.total, external), cost.currency)}</p>
           </div>
           {cost.unpriced.length > 0 && <p data-testid="home-design-cost-unpriced" className="text-xs text-warning-600">{t('homeDesigns.cost.unpriced', { count: cost.unpriced.length })}</p>}
           {cost.vendors.length > 0 && <p className="text-xs text-ink-500">{t('homeDesigns.cost.inquiryNote')}</p>}

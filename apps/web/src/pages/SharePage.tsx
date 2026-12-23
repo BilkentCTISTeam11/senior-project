@@ -9,6 +9,7 @@ import { Button } from '../components/ui/Button';
 import { EditorShell } from '../editor/EditorShell';
 import { mapEditorAssetUrls, type EditorProduct } from '../editor/editor.api';
 import { useEditorStore } from '../editor/editor.store';
+import { externalEditorProducts } from '../editor/external/externalItems';
 import { usePublicShare } from '../editor/share/share.api';
 import { useReferrerPolicy } from '../lib/useReferrerPolicy';
 
@@ -39,6 +40,7 @@ export function SharePage() {
     if (!share.data) return;
     const { design, room, products } = share.data;
     const editorProducts = mapEditorAssetUrls(products as EditorProduct[]);
+    const scene = SceneDocumentSchema.parse(design.scene);
     // Public geometry intentionally omits scan metadata; renderer defaults are synthetic, never owner data.
     useEditorStore
       .getState()
@@ -49,14 +51,15 @@ export function SharePage() {
         version: 0,
         readOnly: true,
         publicCost: design.cost as unknown as CostSummary,
-        scene: SceneDocumentSchema.parse(design.scene),
+        scene,
         room: RoomDocumentSchema.parse({
           ...room.document,
           source: 'CONFIGURATOR_POLYGON',
           originClass: 'C',
           capturedObjects: [],
         }),
-        products: editorProducts,
+        // PRO-V1-8: the boxes of off-platform products; the share carries their size only.
+        products: [...editorProducts, ...externalEditorProducts(scene, [], t('editor.external.nameless'))],
         // CV3-01b §5: the share carries the revisions and line catalogues its configured modules need (absent on an older API).
         templates: templateCatalogOf({
           products: editorProducts,
@@ -67,7 +70,7 @@ export function SharePage() {
         customFurnitureEnabled: share.data.features?.customFurniture ?? false,
         customStorageEnabled: share.data.features?.customStorage ?? false,
       });
-  }, [share.data]);
+  }, [share.data, t]);
   if (share.isError)
     return (
       <main className="mx-auto max-w-lg p-8">

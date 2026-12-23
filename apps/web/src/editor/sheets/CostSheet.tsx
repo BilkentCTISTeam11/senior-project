@@ -11,6 +11,9 @@ import { costOf } from '../costOf';
 import { TOTAL_STEP_TRY, displayTry, familyBand, inFamily, spokenNumber, type EstimateFamily } from '../kitchenPrice';
 import { selectRunParts, useEditorStore } from '../editor.store';
 import { useFrozenDuringRunDrag } from '../useFrozenDuringRunDrag';
+import { ExternalLoadFailed } from '../external/ExternalLoadFailed';
+import { withExternal } from '../external/externalCost';
+import { ExternalCostGroup } from './ExternalCostGroup';
 import { SurfaceCostLines } from './SurfaceCostLines';
 import { Sheet } from './Sheet';
 import { WallEstimateGroup } from '../wallTool/WallEstimate';
@@ -60,6 +63,7 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
   const dirty = useEditorStore((s) => s.dirty);
   const customFurniture = useEditorStore((s) => s.customFurnitureEnabled);
   const navigate = useNavigate();
+  const externalFailed = useEditorStore((s) => s.externalFailed);
   if (!cost) return null;
   // CV3-01b §7: configured modules are quoted, never priced; listed only while custom furniture is on.
   const configured = customFurniture ? (cost.configuredLines ?? []) : [];
@@ -69,11 +73,13 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
   const showStorage = customFurniture && !readOnly && !!cost.estimate && cost.estimate.lines.some((l) => inFamily(l, 'storage'));
   const showEstimate = showKitchen || showStorage;
   // CV3-10-3: the wall treatments' family ("Duvar (tahmini)"), same rules (owner-editor only, never in the grand total).
+  // PRO-V1-8: the owner's off-platform products (a shared view has no such group).
+  const external = cost.external;
   const walls = customFurniture && !readOnly && cost.estimate?.walls?.lines.length ? cost.estimate.walls : null;
   return (
     <Sheet title={t('editor.costTitle')} onClose={onClose}>
       {/* Review C1: a kitchen-only design is not "no products placed". */}
-      {cost.vendors.length === 0 && configured.length === 0 && runLines.length === 0 && !walls && <p className="text-sm text-ink-500">{t('editor.costEmpty')}</p>}
+      {cost.vendors.length === 0 && configured.length === 0 && runLines.length === 0 && !walls && !external && <p className="text-sm text-ink-500">{t('editor.costEmpty')}</p>}
       <div className="space-y-3">
         {cost.vendors.map((v) => (
           <section key={v.vendorId} className="rounded-xl bg-white p-3.5 ring-1 ring-ink-200">
@@ -153,10 +159,18 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
         runLines.length > 0 && <RunCostRows lines={runLines} />
       )}
       {walls && <WallEstimateGroup walls={walls} />}
-      <div className="mt-4 flex items-baseline gap-2 border-t border-ink-200 pt-3">
+      {external && externalFailed && <ExternalLoadFailed />}
+      {external && <ExternalCostGroup external={external} currency={cost.currency} />}
+      {external && (
+        <p className="mt-4 flex items-baseline gap-2 border-t border-ink-200 pt-3 text-sm">
+          <span className="flex-1">{t('editor.external.renodaTotal')}</span>
+          <span className="font-medium" data-testid="cost-renoda-total">{formatPrice(cost.total, cost.currency)}</span>
+        </p>
+      )}
+      <div className={external ? 'mt-1 flex items-baseline gap-2' : 'mt-4 flex items-baseline gap-2 border-t border-ink-200 pt-3'}>
         <p className="flex-1 text-[15px] font-semibold">{t('editor.grandTotal')}</p>
-        <p className="text-base font-semibold text-emerald-600">
-          {formatPrice(cost.total, cost.currency)}
+        <p className="text-base font-semibold text-emerald-600" data-testid="cost-grand-total">
+          {formatPrice(withExternal(cost.total, external), cost.currency)}
         </p>
       </div>
       {showKitchen && <p className="mt-1 text-xs text-ink-700" data-testid="cost-estimate-excluded">{t('editor.kitchen.estimate.excluded')}</p>}

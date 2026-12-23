@@ -28,6 +28,8 @@ vi.mock('./EditorShell', () => ({
 vi.mock('./useOpeningsPersist', () => ({ useApplyOpeningProduct: () => vi.fn() }));
 vi.mock('./useEditorDeepLink', () => ({ useEditorDeepLink: () => undefined }));
 vi.mock('./usePlaceProduct', () => ({ useEditorIntents: () => ({ spotsAdded: 0, dismissSpots: () => undefined }) }));
+// PRO-V1-8: the off-platform products are a react-query read of their own (EditorPage.external.test.tsx).
+vi.mock('./external/externalItems', async (importOriginal) => ({ ...(await importOriginal<object>()), useDesignExternalProducts: () => ({ data: undefined, isError: false }) }));
 vi.mock('./editor.api', async (importOriginal) => ({
   ...(await importOriginal<typeof EditorApi>()),
   fetchProductsBatch: vi.fn(async () => []),

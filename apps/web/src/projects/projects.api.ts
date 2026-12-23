@@ -117,6 +117,10 @@ export interface PresentationItem {
   unit: 'PIECE' | 'M2' | 'LITRE';
   unitPrice: number;
   total: number;
+  /** PRO-V1-8: an off-platform product; `vendorName` is "" and the page writes the label. */
+  external?: true;
+  /** PRO-V1-8: no price was typed; `unitPrice` and `total` are 0 and must not be shown as an amount. */
+  priceMissing?: true;
   status: 'APPROVED' | 'CHANGES_REQUESTED' | null;
   statusAt: string | null;
   comments: PresentationComment[];
@@ -147,6 +151,8 @@ export interface PresentationSummary {
 export interface PresentationDetail extends PresentationSummary {
   currency: string;
   total: number;
+  /** PRO-V1-8: pieces without a price, which `total` leaves out. */
+  unpricedCount?: number;
   renders: { url: string; width: number; height: number }[];
   plans: { level: string; url: string }[];
   rooms: PresentationRoom[];
@@ -160,6 +166,7 @@ export interface PublicPresentation {
   publishedAt: string;
   currency: string;
   total: number;
+  unpricedCount?: number;
   renders: { url: string; width: number; height: number }[];
   plans: { level: string; url: string }[];
   rooms: PresentationRoom[];

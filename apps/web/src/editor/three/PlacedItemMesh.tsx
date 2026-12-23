@@ -70,6 +70,7 @@ import { floorDragHit } from './floorDrag';
 import { loadProxyTexture } from './proxyTexture';
 import { MountSwitch } from './MountSwitch';
 import { GroupToolbar } from '../GroupToolbar';
+import { ExternalInfoButton } from '../external/ExternalInfo';
 import { GuestToolbarButtons } from '../GuestToolbarButtons';
 import { CurtainLayerChips } from './CurtainLayerChips';
 import { BeamAngleControl } from './BeamAngleControl';
@@ -515,6 +516,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
       <ToolbarButton label={t('editor.delete')} onClick={() => removeItem(item.id)} danger>
         <Trash2 className="size-4" />
       </ToolbarButton>
+      <ExternalInfoButton product={product} />
       {/* Task 66-A: "Üzerindekiler" on a host, "Taşıyıcı" on a guest. */}
       <GuestToolbarButtons item={item} product={product} locked={locked} />
       {/* Owner (test 58.2): the same X ("Seçimi bırak") as on the door/wall/floor toolbar. */}
@@ -1165,7 +1167,7 @@ function Proxy({
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [product.id, product.thumbnailUrl, tone]);
+  }, [product.id, product.name, product.thumbnailUrl, tone]);
 
   // A solid stand-in surrounds the inferred light positions. It cannot stand in for a real optical housing.
   const fixture = product.fixtureType !== 'NONE';

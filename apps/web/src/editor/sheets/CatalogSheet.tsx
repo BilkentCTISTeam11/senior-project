@@ -16,6 +16,7 @@ import { capturedReplaceRefusal, useEditorStore } from '../editor.store';
 import { cardAcceptedBy, hostCategoryScope, onTopReasonKey } from '../guests';
 import { type CatalogNav, catalogEntryKey, catalogQueryKey, readCatalogNav, writeCatalogNav } from '../catalogMemory';
 import { EQUIV_PAGE_SIZE, EQUIV_PAGES, type EquivalentReference, rankEquivalentPages } from '../equivalents';
+import { ExternalCatalogSwitch } from '../external/ExternalCatalogPanel';
 import { useFocusTrap } from '../../configurator/useFocusTrap';
 import { rememberModularSlug } from './ModularSheet';
 import { LoadMoreFooter, useLoadMore } from './LoadMoreFooter';
@@ -246,11 +247,12 @@ export function CatalogSheet({
   // The key includes the mode: an add list and a replace list without an anchor are different entry points.
   const scrollKey = catalogQueryKey({ mode, ...query });
   const [scrollBox, scrollRef] = useState<HTMLDivElement | null>(null);
+  const [externalOpen, setExternalOpen] = useState(false); // PRO-V1-8: the off-platform list instead of the catalogue
   useCatalogScrollMemory(
     scrollBox,
     scrollKey,
     products,
-    !showSimilar,
+    !showSimilar && !externalOpen,
     showSimilar ? `similar:${similarSearch}` : scrollKey,
   );
   // Owner decision 2026-11-03: the next page loads on scroll; "N ürün daha yüklendi" after a user-triggered load.
@@ -532,6 +534,7 @@ export function CatalogSheet({
       onClose={onClose}
       scrollRef={scrollRef}
     >
+      <ExternalCatalogSwitch offered={mode === 'add' && !addingOnTop && !layer} open={externalOpen} onOpenChange={setExternalOpen} count={itemCount} limit={limit} onPlaced={afterAdd}>
       {equivalentsAvailable && (
         <div
           role="tablist"
@@ -736,6 +739,7 @@ export function CatalogSheet({
           </>
         )}
       </div>
+      </ExternalCatalogSwitch>
     </Sheet>
     </>
   );

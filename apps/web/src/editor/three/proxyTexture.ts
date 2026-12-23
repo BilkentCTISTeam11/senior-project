@@ -106,10 +106,10 @@ function draw(product: EditorProduct, image: HTMLImageElement | null): Texture {
 
 /**
  * FR-DSN-14 proxy imagery: products without a validated 3D model show their photo (or a generic
- * silhouette) on the sides of the placeholder box instead of a blank block. Cached per product.
+ * silhouette) on the sides of the placeholder box instead of a blank block. Cached per product and name (the caption).
  */
 export function loadProxyTexture(product: EditorProduct): Promise<Texture> {
-  const key = `${product.id}:${product.thumbnailUrl ?? ''}`;
+  const key = `${product.id}:${product.thumbnailUrl ?? ''}:${product.name}`;
   let pending = cache.get(key);
   if (!pending) {
     pending = (product.thumbnailUrl ? loadImage(product.thumbnailUrl) : Promise.resolve(null)).then(

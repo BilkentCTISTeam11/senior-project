@@ -1,9 +1,11 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { HomeContents, PlanFurnitureInput, PlanFurnitureItem } from '@keyif/scene-engine';
+import type { TFunction } from 'i18next';
+import type { ExternalCostGroup, ExternalCostLine, HomeContents, PlanFurnitureInput, PlanFurnitureItem } from '@keyif/scene-engine';
 import { api, isApiError } from '../api/client';
 import { useServerCapability } from '../api/capabilities';
 import { meQueryKey } from '../auth/auth.api';
 import { sceneCapabilityHeaders } from '../editor/editor.api';
+import { labelExternalFurniture } from './externalFurniture';
 import { homeRetry } from './homes.api';
 
 /**
@@ -84,6 +86,8 @@ export interface HomeDesignCost {
   configuredLines: CostQuoteLine[];
   runLines: CostQuoteLine[];
   unpriced: string[];
+  /** PRO-V1-8: off-platform products, in no other sum of this answer; absent without any. */
+  external?: Omit<ExternalCostGroup, 'lines'> & { lines: (ExternalCostLine & { roomIds: string[] })[] };
 }
 
 /** A set write moves the sets, the standalone designs (adopt, delete) and the quota on `me`. */
@@ -192,9 +196,9 @@ export interface HomeDesignFurniture {
 }
 
 /** The set's placed products in the plan's input shape (always fresh: the plan is built from it at download time). */
-export const loadHomeDesignFurniture = async (setId: string): Promise<PlanFurnitureInput> => {
+export const loadHomeDesignFurniture = async (setId: string, t: TFunction): Promise<PlanFurnitureInput> => {
   const body = await api<HomeDesignFurniture>(`/home-designs/${setId}/furniture`);
-  return { items: body.items, unknownProducts: body.skipped.unknownProduct };
+  return { items: labelExternalFurniture(body.items, t), unknownProducts: body.skipped.unknownProduct };
 };
 
 export type HomeDesignApplyOp = 'SET_FLOOR' | 'SET_DEFAULT_WALL' | 'SET_CEILING' | 'SET_BASEBOARD';

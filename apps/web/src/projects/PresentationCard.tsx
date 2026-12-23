@@ -80,6 +80,7 @@ function PublishForm({ project, onPublished }: { project: ProjectDetail; onPubli
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<string[]>([]);
+  const [photosLeftOut, setPhotosLeftOut] = useState(0);
   const chosen = sets.find((s) => s.id === setId) ?? sets[0];
 
   if (sets.length === 0) return <p className="mt-3 text-sm text-ink-500">{t('projects.presentation.noSets')}</p>;
@@ -97,11 +98,12 @@ function PublishForm({ project, onPublished }: { project: ProjectDetail; onPubli
     if (!chosen || !title.trim()) return setError(t('projects.presentation.titleRequired'));
     setError(null);
     setSkipped([]);
+    setPhotosLeftOut(0);
     setBusy(true);
     try {
       let plans: { level: string; svg: string }[] = [];
       if (withPlan) {
-        const [home, furniture] = await Promise.all([api<HomeDetail>(`/homes/${chosen.homeId}`), loadHomeDesignFurniture(chosen.id)]);
+        const [home, furniture] = await Promise.all([api<HomeDetail>(`/homes/${chosen.homeId}`), loadHomeDesignFurniture(chosen.id, t)]);
         const built = buildPresentationPlans(home, furniture, {
           project: project.name,
           client: project.client?.name ?? '',
@@ -113,6 +115,7 @@ function PublishForm({ project, onPublished }: { project: ProjectDetail; onPubli
       }
       const done = await publish.mutateAsync({ homeDesignId: chosen.id, title: title.trim(), note: note.trim() || undefined, renders, plans });
       showToast(t('projects.presentation.published', { version: done.version }));
+      setPhotosLeftOut(done.photosLeftOut ?? 0);
       setTitle('');
       setNote('');
       setRenders([]);
@@ -140,6 +143,7 @@ function PublishForm({ project, onPublished }: { project: ProjectDetail; onPubli
       </label>
       <Checkbox checked={withPlan} onChange={(e) => setWithPlan(e.target.checked)}>{t('projects.presentation.withPlan')}</Checkbox>
       {skipped.length > 0 && <Alert tone="warning">{t('projects.presentation.planSkipped', { levels: skipped.join(', ') })}</Alert>}
+      {photosLeftOut > 0 && <Alert tone="warning">{t('projects.presentation.photosLeftOut', { count: photosLeftOut })}</Alert>}
       {error && <Alert tone="danger">{error}</Alert>}
       <Button onClick={() => void submit()} loading={busy} disabled={busy}>{t('projects.presentation.publish')}</Button>
     </div>
@@ -170,7 +174,7 @@ export function PresentationBody({
   presentation,
   renderItemActions,
 }: {
-  presentation: Pick<PresentationDetail, 'note' | 'currency' | 'total' | 'renders' | 'plans' | 'rooms'>;
+  presentation: Pick<PresentationDetail, 'note' | 'currency' | 'total' | 'unpricedCount' | 'renders' | 'plans' | 'rooms'>;
   renderItemActions?: (item: PresentationItem) => ReactNode;
 }) {
   const { t, i18n } = useTranslation();
@@ -212,18 +216,18 @@ export function PresentationBody({
                   )}
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold">
-                      {item.name}
+                      {item.name || t('editor.external.nameless')}
                       {item.variantName && <span className="font-normal text-ink-500"> · {item.variantName}</span>}
                     </p>
                     <p className="text-xs text-ink-500">
-                      {t('projects.presentation.itemMeta', {
-                        vendor: item.vendorName,
+                      {t(item.priceMissing ? 'projects.presentation.itemMetaNoPrice' : 'projects.presentation.itemMeta', {
+                        vendor: item.external ? t('editor.external.nameless') : item.vendorName,
                         quantity: item.quantity.toLocaleString(i18n.language, { maximumFractionDigits: 2 }),
                         unit: t(`projects.presentation.unit.${item.unit}`),
                         price: money(item.unitPrice),
                       })}
                     </p>
-                    <p className="text-sm font-semibold">{money(item.total)}</p>
+                    <p className="text-sm font-semibold">{item.priceMissing ? t('projects.presentation.priceMissing') : money(item.total)}</p>
                     {item.status && (
                       <p className={item.status === 'APPROVED' ? 'text-xs font-semibold text-emerald-700' : 'text-xs font-semibold text-amber-700'}>
                         {t(`projects.presentation.status.${item.status}`)}
@@ -253,6 +257,7 @@ export function PresentationBody({
         </section>
       ))}
       <p className="text-right font-semibold">{t('projects.presentation.total', { total: money(presentation.total) })}</p>
+      {presentation.unpricedCount ? <p className="text-right text-xs text-ink-500">{t('projects.presentation.unpriced', { count: presentation.unpricedCount })}</p> : null}
     </div>
   );
 }

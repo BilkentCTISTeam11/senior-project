@@ -26,6 +26,8 @@ import { IssuePills, IssuesStatusButton, useIssueNoticeClock } from './IssueNoti
 import { IssuesSheet } from './sheets/IssuesSheet';
 import { CameraLensSheet } from './chrome/CameraLensSheet';
 import { GuestListSheet } from './sheets/GuestListSheet';
+import { withExternal } from './external/externalCost';
+import { ExternalInfoSheet } from './external/ExternalInfo';
 import { MatchSheet } from './sheets/MatchSheet';
 import { MatchBanner } from './match/MatchBanner';
 import { MatchEntryChip } from './match/MatchEntryChip';
@@ -152,7 +154,8 @@ export function EditorShell({
       }
     : replacingProduct
       ? {
-          categorySlug: replacingProduct.categorySlug,
+          // PRO-V1-8: an off-platform product's category only picks its overlap rules; it opens on the whole catalogue, not on equivalents.
+          categorySlug: replacingProduct.external ? undefined : replacingProduct.categorySlug,
           width: replacingProduct.width,
           depth: replacingProduct.depth,
           height: replacingProduct.height,
@@ -298,11 +301,11 @@ export function EditorShell({
             data-testid="running-total"
             aria-label={
               cost
-                ? t('editor.grandTotalValue', { price: formatPrice(cost.total, cost.currency) })
+                ? t('editor.grandTotalValue', { price: formatPrice(withExternal(cost.total, cost.external), cost.currency) })
                 : t('editor.grandTotal')
             }
           >
-            <span className="truncate">{cost ? formatPrice(cost.total, cost.currency) : '—'}</span>
+            <span className="truncate">{cost ? formatPrice(withExternal(cost.total, cost.external), cost.currency) : '—'}</span>
           </button>
           {/* Task 59 (Q1): an icon on a phone, the "Özet" pill from md up. */}
           <button
@@ -449,6 +452,7 @@ export function EditorShell({
         </PickerBoundary>
       )}
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
+      {!readOnly && !walking && store.sheet === 'externalInfo' && <ExternalInfoSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'issues' && <IssuesSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'cameraLens' && <CameraLensSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'guests' && <GuestListSheet onClose={closeSheet} />}

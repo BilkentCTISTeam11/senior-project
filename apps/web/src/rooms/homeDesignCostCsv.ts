@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { withExternal } from '../editor/external/externalCost';
 import type { HomeDesignCost } from './homeDesigns.api';
 
 /** Excel reads UTF-8 (Turkish letters) only with a byte order mark. */
@@ -25,6 +26,12 @@ export function buildCostCsv(cost: HomeDesignCost, roomName: (roomId: string) =>
   for (const l of cost.surfaceLines) rows.push([sec.surfaces, l.variantName ? `${l.name} · ${l.variantName}` : l.name, vendorName(l.vendorId), names(l.roomIds), l.quantity, l.unitPrice, l.total]);
   for (const l of cost.configuredLines) rows.push([sec.configured, l.name ?? '', '', l.roomId ? roomName(l.roomId) : '', '', '', '']);
   for (const l of cost.runLines) rows.push([sec.runs, l.name ?? runLabel(l.kind), '', l.roomId ? roomName(l.roomId) : '', '', '', '']);
-  rows.push([t('homeDesigns.cost.total'), '', '', '', '', '', cost.total]);
+  if (cost.external) {
+    const section = t('editor.external.costTitle');
+    for (const l of cost.external.lines)
+      rows.push([section, l.name ?? t('editor.external.nameless'), t('editor.external.vendor'), names(l.roomIds), l.quantity, l.unitPrice ?? t('editor.external.noPrice'), l.total ?? '']);
+    rows.push([t('editor.external.renodaTotal'), '', '', '', '', '', cost.total]);
+    rows.push([t('editor.grandTotal'), '', '', '', '', '', withExternal(cost.total, cost.external)]);
+  } else rows.push([t('homeDesigns.cost.total'), '', '', '', '', '', cost.total]);
   return `${BOM}${rows.map((r) => r.map(cell).join(';')).join('\r\n')}\r\n`;
 }
