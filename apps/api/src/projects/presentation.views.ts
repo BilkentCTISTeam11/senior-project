@@ -27,11 +27,14 @@ import type {
  * Stored files: `presentations/<user tag>/<project tag>/<folder>/…`, so a project or a whole account can be cleared by prefix.
  * The tags are one-way hashes of the ids: the file URLs are public (the client's link), and they must not reveal the account's
  * or the project's id. PRO-V1-8 keeps the photos of external products in the same project folder (`product-photos/`), so both purges
- * cover them.
+ * cover them. An empty id is refused: it must never name the account's whole folder, or one shared by every empty id.
  */
-export const presentationTag = (id: string) => createHash('sha256').update(`presentation:${id}`).digest('base64url').slice(0, 22);
+export function presentationTag(id: string): string {
+  if (!id) throw new Error('presentation folder: empty id');
+  return createHash('sha256').update(`presentation:${id}`).digest('base64url').slice(0, 22);
+}
 export const presentationPrefix = (userId: string, projectId?: string) =>
-  projectId
+  projectId !== undefined
     ? `presentations/${presentationTag(userId)}/${presentationTag(projectId)}/`
     : `presentations/${presentationTag(userId)}/`;
 
@@ -141,7 +144,7 @@ export class PresentationViews {
 
   /**
    * D10: deletes every stored file under the prefix (best effort per object). 'pending' when listing or any delete failed, so an
-   * account purge can be retried; a project delete only logs it.
+   * account purge can be retried; a project delete only logs it. Never throws; safe to run again.
    */
   async deleteFiles(userId: string, projectId?: string): Promise<'done' | 'pending'> {
     try {

@@ -296,8 +296,10 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
 
   /**
    * S9 audit (KVKK): an anonymised account whose object data purge is still open (e.g. storage was down at the request) gets its
-   * bake objects retried daily, not only at the hard delete 30 days later: unlike crops (their own retention sweep) the bakes are
-   * public. Accounts already due are left to `hardDeleteDue`, which repeats the purge before erasing. Best effort, counts only.
+   * bake objects and project files (presentation files, product photos) retried daily, not only at the hard delete 30 days later:
+   * unlike crops (their own retention sweep) these are public. The marker stays open, because it also stands for the crops and the
+   * training hook. Accounts already due are left to `hardDeleteDue`, which repeats the purge before erasing. Neither purge throws,
+   * so one account never holds back the next. Best effort, counts only.
    */
   private async retryPendingBakes(now: Date): Promise<void> {
     let cursor: string | undefined;
@@ -310,7 +312,10 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
       });
       if (!open.length) return;
       cursor = open[open.length - 1]!.userId;
-      for (const { userId } of open) await this.purgeBakes(userId);
+      for (const { userId } of open) {
+        await this.purgeBakes(userId);
+        await this.projects.purgePresentationFiles(userId);
+      }
     }
   }
 
@@ -362,16 +367,18 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
       cursor = due[due.length - 1]!.userId;
       for (const { userId, hardDeleteAt, user } of due) {
         try {
+          // The project files first: they need no other step, and a failure in one of those must not leave them (they are public).
+          const projectFiles = await this.projects.purgePresentationFiles(userId);
           const purged = await this.objectCrops.purgeObjectData(userId);
           // The training hook is asked again too: its answer was `pending` if it blocked the first pass (the hash derives from the id).
           const trained = purged.purge === 'done' ? await this.training.purge(userId, 'account_deleted') : 'pending';
           // S9 audit: the bake objects too; the `design_bakes` rows would cascade with the user and the public objects stay forever.
           const baked = trained === 'done' ? await this.purgeBakes(userId) : 'pending';
-          if (purged.purge !== 'done' || trained !== 'done' || baked !== 'done') {
+          if (purged.purge !== 'done' || trained !== 'done' || baked !== 'done' || projectFiles !== 'done') {
             deferred++;
             // A purge that is still not done a week after the hard-delete date is an incident, not a retry: alert on this line.
             if (hardDeleteAt && now.getTime() - hardDeleteAt.getTime() > STUCK_AFTER_MS) {
-              this.log.error({ event: 'account_deletion.stuck', daysOverdue: Math.floor((now.getTime() - hardDeleteAt.getTime()) / DAY_MS), objectData: purged.purge, trainingSets: trained, bakes: baked });
+              this.log.error({ event: 'account_deletion.stuck', daysOverdue: Math.floor((now.getTime() - hardDeleteAt.getTime()) / DAY_MS), objectData: purged.purge, trainingSets: trained, bakes: baked, projectFiles });
             }
             continue;
           }

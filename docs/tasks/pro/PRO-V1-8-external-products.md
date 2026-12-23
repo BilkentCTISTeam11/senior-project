@@ -331,8 +331,8 @@ The owner's answers (23 December 2026):
 - A site with non-ASCII letters shows in its `xn--` form. Safe, only less readable.
 - The console offers the CSV button in the phone app too, where the API refuses it, as on the vendors page.
 - The report counts projects, not designers: one designer with two projects is enough to name a supplier.
-- Photo files are deleted best effort. When storage fails while an account is deleted, the step is marked open, but the daily retry
-  and the 30-day hard delete repeat only the bake purge, not this folder. The same holds for presentation files on `main`.
+- Photo files are deleted best effort when a product or a project is deleted. When storage fails while an account is deleted, the
+  daily job deletes the project files (photos and presentation files) again until they are gone, and the account is erased only then.
 
 Out of scope: publishing or inviting from the report, reading product data from a link, uploading a 3D model, light sources,
 items on top of external ones, reuse across projects, other currencies, the native mobile cost card.
