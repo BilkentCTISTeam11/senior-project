@@ -134,6 +134,12 @@ describe('withinOrbit', () => {
     expect(far.position).toEqual([30, 12, 0]);
     expect(distanceOf(far)).toBeCloseTo(15, 6);
   });
+  it('a corrected pose stays level: only its distance is limited', () => {
+    const far = withinOrbit({ position: [30, 1.4, 0], target: [0, 1.4, 0], fov: 50, verticalShift: 0.2 }, LIMITS);
+    expect(far).toMatchObject({ position: [30, 1.4, 0], verticalShift: 0.2 });
+    expect(far.target[1]).toBe(1.4);
+    expect(distanceOf(far)).toBeCloseTo(15, 6);
+  });
 });
 
 describe('cameraFromSaved (v1-7b rebuilds a camera from the stored fields alone)', () => {

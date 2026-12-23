@@ -26,8 +26,10 @@ const me = {
 };
 /** The door on the back wall (z = 0): its left jamb is the measured edge. */
 const DOOR = { id: 'door', wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1, swing: 'NONE' };
+/** Behind the camera's right shoulder: daylight for the traced picture. */
+const WINDOW = { id: 'window', wallIndex: 1, type: 'WINDOW', width: 2, height: 1.5, sillHeight: 0.8, offset: 1.2, swing: 'NONE' };
 const document = {
-  schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', ceilingHeight: 2.7, openings: [DOOR], capturedObjects: [],
+  schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', ceilingHeight: 2.7, openings: [DOOR, WINDOW], capturedObjects: [],
   raisedAreas: [], ceilingAreas: [], floorPolygon: [[0, 0], [5.2, 0], [5.2, 4.1], [0, 4.1]],
 };
 /** Inside the room, about 15 degrees down: verticals converge. */
@@ -198,6 +200,16 @@ async function jamb(page: Page, png: Buffer, camera: StoredCamera): Promise<numb
   }, rows);
 }
 const spread = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
+/** How far the edge leans over its length, in pixels: the mean of its top third against its bottom third (one row carries pixel noise). */
+const lean = (xs: number[]) => {
+  const third = Math.floor(xs.length / 3);
+  const mean = (part: number[]) => part.reduce((sum, x) => sum + x, 0) / part.length;
+  return Math.abs(mean(xs.slice(0, third)) - mean(xs.slice(-third)));
+};
+const expectStraight = (xs: number[]) => {
+  expect(spread(xs)).toBeLessThan(1);
+  expect(lean(xs)).toBeLessThan(0.5);
+};
 
 /** 28 mm, 1.40 m and correction on, through the panel. */
 async function setLens(page: Page) {
@@ -230,7 +242,7 @@ test('lens, height and correction: straight verticals, saved, restored to the sa
   expect(pose.verticalShift).toBeGreaterThan(0.05);
   const live: StoredCamera = { ...START, position: pose.position, target: pose.target, fov: pose.fov, verticalShift: pose.verticalShift! };
   const corrected = await frame(page, '2-corrected');
-  expect(spread(await jamb(page, corrected, live))).toBeLessThan(1);
+  expectStraight(await jamb(page, corrected, live));
 
   // Save, look away with a drag that also goes up (still level), restore: the same picture byte for byte.
   await menuButton(page).click();
@@ -265,7 +277,7 @@ test('lens, height and correction: straight verticals, saved, restored to the sa
   await load(page);
   await restoreCamera(page, 'Sunum');
   expect(await probe(page)).toEqual(restPose);
-  expect(spread(await jamb(page, await frame(page, '5-reloaded'), api.cameras().find((c) => c.name === 'Sunum')!))).toBeLessThan(1);
+  expectStraight(await jamb(page, await frame(page, '5-reloaded'), api.cameras().find((c) => c.name === 'Sunum')!));
 });
 
 test('the panel: entry, the default view, another view, a refused correction, reset and the keyboard', async ({ page }) => {
@@ -390,8 +402,8 @@ test('real GPU: the traced picture of a corrected saved camera has a straight ja
     const png = Buffer.from(data, 'base64');
     if (shots) writeFileSync(join(shots, `gpu-${camera.id}.png`), png);
     const xs = await jamb(page, png, camera);
-    console.log(`[camera-lens] traced ${camera.id}: jamb x ${Math.min(...xs).toFixed(2)} to ${Math.max(...xs).toFixed(2)} px over ${xs.length} rows`);
+    console.log(`[camera-lens] traced ${camera.id}: jamb x ${Math.min(...xs).toFixed(2)} to ${Math.max(...xs).toFixed(2)} px over ${xs.length} rows, lean ${lean(xs).toFixed(2)} px`);
     if (camera === TILT) expect(spread(xs)).toBeGreaterThan(5);
-    else expect(spread(xs)).toBeLessThan(1);
+    else expectStraight(xs);
   }
 });

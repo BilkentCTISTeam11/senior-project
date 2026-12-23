@@ -47,7 +47,7 @@ import { registerSavedCameraSource, type SavedCameraSourcePose } from '../savedC
 import { type LensChange, type LensResult, publishLens, registerLens } from '../cameraLens';
 import { insidePolygon } from '../render/renderBounds';
 import {
-  correctPose, EYE_ABOVE_FLOOR, EYE_BELOW_CEILING, focalOfFov, fovOfFocal, LENS_SHIFT_MAX, uncorrectPose, withEyeHeight, withFocal,
+  correctPose, EYE_ABOVE_FLOOR, EYE_BELOW_CEILING, focalOfFov, fovOfFocal, LENS_SHIFT_MAX, uncorrectPose, withEyeHeight, withFocal, withinOrbit,
 } from './lensMath';
 const DEFAULT_FOV = 50;
 const CAMERA_TRANSITION_MS = 600;
@@ -935,14 +935,15 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const changeLens = (change: LensChange): LensResult => {
     if (!controls.current || !lensAvailable() || transition.current || transitioningRef.current) return 'UNAVAILABLE';
     const pose = currentPose();
+    // Inside the mode's own limits: a restored camera's widened ones end here, and the user's next drag must not jump.
     const cut = (next: CameraPose): LensResult => {
-      flyTo(next, true);
+      flyTo(withinOrbit(next, modeLimits), true);
       userMovedSinceFrame.current = true;
       publishLensReadout(); // now, not on the next frame: the slider that sent the change shows this value
       return 'OK';
     };
     const fly = (next: CameraPose): LensResult => {
-      flyTo(next);
+      flyTo(withinOrbit(next, modeLimits));
       userMovedSinceFrame.current = true;
       return 'OK';
     };
@@ -980,7 +981,6 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   useEffect(() => registerLens((change) => lensHandler.current(change)), []);
   // The panel opens with its values and leaves none behind (the frame loop keeps them current in between).
   useEffect(publishLensReadout, [sheet, mode]); // eslint-disable-line react-hooks/exhaustive-deps
-
 
   const advanceFlight = () => {
     const active = transition.current;

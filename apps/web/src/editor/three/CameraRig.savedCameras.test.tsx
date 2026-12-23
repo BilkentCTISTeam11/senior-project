@@ -587,6 +587,20 @@ describe('v1-7a: lens changes from the panel', () => {
     expect(Math.abs(controls().getPolarAngle() - angle)).toBeLessThan(1e-6);
   });
 
+  it('a lens change on a restored camera beyond the mode limits keeps the eye, also when the user takes over', () => {
+    const farTilted = saved('far-tilted', 'ORBIT', at([2.5, 0.9, 2], 40, 60));
+    useCameras(FAR_LEVEL, farTilted);
+    for (const cam of [FAR_LEVEL, farTilted]) {
+      for (const change of [{ kind: 'focal', mm: 40 }, { kind: 'reset' }] as const) {
+        instant(cam.id);
+        lens(change);
+        act(() => void controls().dispatchEvent({ type: 'change' }));
+        frames();
+        camera().position.toArray().forEach((v, i) => expect(v).toBeCloseTo(cam.position[i]!, 6));
+      }
+    }
+  });
+
   it('M5: the height is above the floor and under the ceiling at the eye', () => {
     instant('near'); // eye at x 3.4, z 3.1
     setRoom({

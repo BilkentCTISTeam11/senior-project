@@ -51,10 +51,16 @@ function headingOf(pose: CameraPose) {
 
 /**
  * The same eye with its target inside the orbit limits. Too near or too far, the target slides along the view ray (the picture does not
- * change); too flat or too steep, it moves up or down until the view is at the limit. A pose inside the limits is returned as it is.
+ * change); too flat or too steep, it moves up or down until the view is at the limit. A corrected pose stays level, whatever the polar
+ * limits are. A pose inside the limits is returned as it is.
  */
 export function withinOrbit(pose: CameraPose, limits: OrbitLimits): CameraPose {
   const heading = headingOf(pose);
+  if (pose.verticalShift !== undefined) {
+    if (heading.flat >= limits.minDistance && heading.flat <= limits.maxDistance) return pose;
+    const level = clamp(heading.flat, limits.minDistance + INSIDE, limits.maxDistance - INSIDE);
+    return { ...pose, target: [pose.position[0] + heading.x * level, pose.position[1], pose.position[2] + heading.z * level] };
+  }
   const drop = pose.position[1] - pose.target[1];
   const polar = Math.atan2(heading.flat, drop);
   const distance = Math.hypot(heading.flat, drop);
@@ -73,13 +79,7 @@ export function correctPose(pose: CameraPose, limits: OrbitLimits): CameraPose |
   const heading = headingOf(pose);
   const shift = levelShift(pose.position[1] - pose.target[1], heading.flat, pose.fov);
   if (Math.abs(shift) > LENS_SHIFT_MAX) return null;
-  const flat = clamp(heading.flat, limits.minDistance + INSIDE, limits.maxDistance - INSIDE);
-  return {
-    position: [...pose.position],
-    target: [pose.position[0] + heading.x * flat, pose.position[1], pose.position[2] + heading.z * flat],
-    fov: pose.fov,
-    verticalShift: shift,
-  };
+  return withinOrbit({ ...pose, target: [pose.target[0], pose.position[1], pose.target[2]], verticalShift: shift }, limits);
 }
 
 /** Correction off: the same eye looks at the point that is in the middle of the shifted picture, as far as the orbit limits allow. */
