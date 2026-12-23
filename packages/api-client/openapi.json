@@ -10953,7 +10953,7 @@
       "ExternalSupplierDto": {
         "properties": {
           "host": {
-            "description": "The link site used in most projects",
+            "description": "The link site used in most of the supplier’s projects; null below `minProjects` projects or when it reads as a phone number",
             "type": [
               "string",
               "null"
@@ -47159,6 +47159,16 @@
             },
             "description": "FEATURE_DISABLED: EXTERNAL_PRODUCTS_ENABLED is off (reading and deleting still work)"
           },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "PHOTO_BUSY: too many photos in line; try again shortly"
+          },
           "default": {
             "content": {
               "application/json": {
@@ -47175,7 +47185,7 @@
             "bearer": []
           }
         ],
-        "summary": "Set or replace the photo (JPEG, PNG or WebP by content, at most 10 MB; stored as WebP without metadata)",
+        "summary": "Set or replace the photo (JPEG, PNG or WebP by content, at most 10 MB and 40 megapixels; stored as WebP without metadata)",
         "tags": [
           "projects"
         ]

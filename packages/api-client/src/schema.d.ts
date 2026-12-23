@@ -5599,7 +5599,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set or replace the photo (JPEG, PNG or WebP by content, at most 10 MB; stored as WebP without metadata) */
+        /** Set or replace the photo (JPEG, PNG or WebP by content, at most 10 MB and 40 megapixels; stored as WebP without metadata) */
         put: operations["ExternalProductsController_setPhoto_v1"];
         post?: never;
         /** Remove the photo (idempotent) */
@@ -11212,7 +11212,7 @@ export interface components {
             width: number;
         };
         ExternalSupplierDto: {
-            /** @description The link site used in most projects */
+            /** @description The link site used in most of the supplier’s projects; null below `minProjects` projects or when it reads as a phone number */
             host: string | null;
             /** @description Projects with at least one product of this supplier */
             projectCount: number;
@@ -26876,6 +26876,15 @@ export interface operations {
             };
             /** @description FEATURE_DISABLED: EXTERNAL_PRODUCTS_ENABLED is off (reading and deleting still work) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description PHOTO_BUSY: too many photos in line; try again shortly */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
