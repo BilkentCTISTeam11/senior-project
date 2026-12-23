@@ -264,7 +264,9 @@ describe('inquiry messaging', () => {
         'Two-vendor design',
       );
     expect(mine.body.find((row: { product: unknown }) => row.product).designName).toBeNull();
-    // The first attachment supplies the subject even when the opening message has no design.
+    // The first attachment supplies the subject even when the opening message has no design. The design conversation is closed
+    // first: an open one would take the general question (GENEL-03).
+    await t.prisma.inquiryThread.update({ where: { id: threads[0]!.id }, data: { status: 'CLOSED' } });
     const general = await t
       .http()
       .post('/api/v1/inquiries')
@@ -315,7 +317,7 @@ describe('inquiry messaging', () => {
       .set(bearer(snapshotUser.accessToken))
       .send({ vendorId, body: 'No products for this store', designId: design.body.id })
       .expect(201);
-    expect(empty.body.messages[0].attachedDesign.summary).toMatchObject({
+    expect(empty.body.messages.at(-1).attachedDesign.summary).toMatchObject({
       total: 0,
       vendors: [],
       lines: [],
@@ -350,7 +352,7 @@ describe('inquiry messaging', () => {
     // No recipient lines: retain the cost summary's currency and a zero subtotal.
     await t.http().put(`/api/v1/designs/${design.body.id}`).set(bearer(decimalUser.accessToken)).send({ baseVersion: 2, scene: { ...design.body.scene, items: [{ id: 'foreign-only', productId: products[2]!.id, variantId: null, assetVersion: 1, position: { x: 2, y: 0, z: 2 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' }] } }).expect(200);
     const empty = await t.http().post('/api/v1/inquiries').set(bearer(decimalUser.accessToken)).send({ vendorId, body: 'Empty decimal snapshot', designId: design.body.id }).expect(201);
-    expect(empty.body.messages[0].attachedDesign.summary).toMatchObject({ total: 0, currency: 'EUR', vendors: [], lines: [], otherVendorCount: 1 });
+    expect(empty.body.messages.at(-1).attachedDesign.summary).toMatchObject({ total: 0, currency: 'EUR', vendors: [], lines: [], otherVendorCount: 1 });
   });
 
   it('suspension keeps conversations readable, blocks both senders without mail, then reinstatement resumes them', async () => {
@@ -434,6 +436,165 @@ describe('inquiry messaging', () => {
     expect((await t.http().post(`/api/v1/inquiries/${id}/unblock`).set(bearer(user.accessToken)).expect(200)).body).toEqual({ blocked: false });
     await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(otherVendorToken)).send({ body: 'Store again' }).expect(201);
     await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(user.accessToken)).send({ body: 'Customer again' }).expect(201);
+  });
+
+  describe('GENEL-03: one product-less conversation per customer and vendor', () => {
+    type Customer = Awaited<ReturnType<typeof registerUser>>;
+    const ask = (u: Customer, body: Record<string, unknown>) => t.http().post('/api/v1/inquiries').set(bearer(u.accessToken)).send(body);
+    const asked = async (u: Customer, body: Record<string, unknown>) => (await ask(u, body).expect(201)).body;
+    const mine = async (u: Customer) => (await t.http().get('/api/v1/inquiries').set(bearer(u.accessToken)).expect(200)).body as { id: string }[];
+    const seenBy = async (token: string, id: string) => (await t.http().get(`/api/v1/inquiries/${id}`).set(bearer(token)).expect(200)).body;
+    const inboxOf = async (token: string, u: Customer) => {
+      const { id } = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
+      const all = (await t.http().get('/api/v1/vendor/inquiries/overview?limit=200').set(bearer(token)).expect(200)).body.items;
+      return all.filter((x: { customer: { id: string } }) => x.customer.id === id);
+    };
+    /** A saved design holding one product of each vendor. */
+    const designOf = async (u: Customer, name: string) => {
+      const as = bearer(u.accessToken);
+      const room = await t.http().post('/api/v1/rooms/rect').set(as).send({ name: 'Oda', ceilingHeight: 2.6, width: 4, depth: 4 }).expect(201);
+      const design = await t.http().post('/api/v1/designs').set(as).send({ roomId: room.body.id, name }).expect(201);
+      const items = [productId, otherProductId].map((id, i) => ({ id: `g-${i}`, productId: id, variantId: null, assetVersion: 1, position: { x: i + 1, y: 0, z: 2 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' }));
+      await t.http().put(`/api/v1/designs/${design.body.id}`).set(as).send({ baseVersion: 1, scene: { ...design.body.scene, items } }).expect(200);
+      return design.body.id as string;
+    };
+
+    it('asking two vendors about a design twice leaves one conversation each, with both messages and both snapshots', async () => {
+      const u = await registerUser(t);
+      const first = await designOf(u, 'Birinci tasarım');
+      const second = await designOf(u, 'İkinci tasarım');
+      for (const [vendor, token, subtotal] of [[vendorId, vendorToken, 5000], [otherVendorId, otherVendorToken, 2500]] as const) {
+        const a = await asked(u, { vendorId: vendor, body: 'Fiyat alabilir miyim?', designId: first });
+        const b = await asked(u, { vendorId: vendor, body: 'Bir de bu tasarım.', designId: second });
+        expect(b.thread.id).toBe(a.thread.id);
+        // The answer has the same shape as for a new conversation, and holds the whole conversation.
+        expect(Object.keys(b)).toEqual(Object.keys(a));
+        for (const view of [b, await seenBy(u.accessToken, a.thread.id), await seenBy(token, a.thread.id)]) {
+          expect(view.messages.map((m: { body: string }) => m.body)).toEqual(['Fiyat alabilir miyim?', 'Bir de bu tasarım.']);
+          expect(view.messages.map((m: { attachedDesign: { name: string } }) => m.attachedDesign.name)).toEqual(['Birinci tasarım', 'İkinci tasarım']);
+          for (const m of view.messages) expect(m.attachedDesign.summary).toMatchObject({ total: subtotal, otherVendorCount: 1 });
+        }
+        expect(await inboxOf(token, u)).toHaveLength(1);
+        const context = await t.http().get(`/api/v1/vendor/inquiries/${a.thread.id}/context`).set(bearer(token)).expect(200);
+        expect(context.body.design).toMatchObject({ name: 'İkinci tasarım', total: subtotal, itemCount: 1 });
+      }
+      expect(await mine(u)).toHaveLength(2);
+    });
+
+    it('general and design questions share it; products, other customers and other vendors stay separate', async () => {
+      const u = await registerUser(t);
+      const product = await asked(u, { productId, body: 'Ürün sorusu' });
+      const general = await asked(u, { vendorId, body: 'Genel soru' });
+      expect(general.thread.id).not.toBe(product.thread.id);
+      const design = await asked(u, { vendorId, body: 'Tasarım sorusu', designId: await designOf(u, 'Tasarım') });
+      expect(design.thread.id).toBe(general.thread.id);
+      // A second question about the same product still opens its own conversation (unchanged, not decided).
+      const again = await asked(u, { productId, body: 'Aynı ürün' });
+      expect([product.thread.id, general.thread.id]).not.toContain(again.thread.id);
+      // The product conversation is now the most recently active one and is still not joined.
+      expect((await asked(u, { vendorId, body: 'Bir genel soru daha' })).thread.id).toBe(general.thread.id);
+      expect((await asked(u, { vendorId: otherVendorId, body: 'Diğer mağaza' })).thread.id).not.toBe(general.thread.id);
+      const other = await registerUser(t);
+      expect((await asked(other, { vendorId, body: 'Başka müşteri' })).thread.id).not.toBe(general.thread.id);
+      expect(await mine(u)).toHaveLength(4);
+    });
+
+    it('a joined message updates unread, activity, mail and the interaction event, but not the meter, the label or the hand-over', async () => {
+      const u = await registerUser(t);
+      const row = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
+      const opened = await asked(u, { vendorId, body: 'İlk soru' });
+      const id = opened.thread.id as string;
+      await t.http().post(`/api/v1/inquiries/${id}/read`).set(bearer(vendorToken)).expect(204);
+      await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(vendorToken)).send({ body: 'Mağaza yanıtı' }).expect(201);
+      await t.http().post(`/api/v1/vendor/inquiries/${id}/route`).set(bearer(vendorToken)).send({ routed: true }).expect(200);
+      // The customer became a verified professional after the conversation started: the label a vendor is billed by stays.
+      await t.prisma.user.update({ where: { id: row.id }, data: { emailVerified: true } });
+      await t.prisma.professionalProfile.create({ data: { userId: row.id, title: 'INTERIOR_ARCHITECT', status: 'APPROVED', decidedAt: new Date() } });
+      const before = await t.prisma.inquiryThread.findUniqueOrThrow({ where: { id } });
+      const mails = t.mail.sent.length;
+
+      const joined = await asked(u, { vendorId, body: 'İkinci soru' });
+      expect(joined.thread).toMatchObject({ id, professionalRequest: false, unreadCount: 1, lastMessage: { body: 'İkinci soru', mine: true } });
+      const after = await t.prisma.inquiryThread.findUniqueOrThrow({ where: { id } });
+      expect(after.lastMessageAt.getTime()).toBeGreaterThan(before.lastMessageAt.getTime());
+      expect(after.lastMessageAt.toISOString()).toBe(joined.messages.at(-1).sentAt);
+      expect(after).toEqual({ ...before, lastMessageAt: after.lastMessageAt });
+      expect(after.routedAt).not.toBeNull();
+      const [item] = await inboxOf(vendorToken, u);
+      expect(item.customer.verifiedProfessional).toBe(true);
+      expect(item).toMatchObject({ id, unreadCount: 1, awaitingReply: true, professionalRequest: false, lastMessage: { body: 'İkinci soru', fromCustomer: true } });
+
+      const sent = t.mail.sent.slice(mails);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ to: vendorEmail, text: expect.stringContaining(`/vendor/inbox/${id}`) });
+      expect(sent[0]!.text).toContain('İkinci soru');
+      const events = await t.prisma.interactionEvent.findMany({ where: { userId: row.id, type: 'INQUIRY' } });
+      expect(events.map((e) => e.metadata)).toEqual([{ threadId: id, vendorId }, { threadId: id, vendorId }]);
+      expect(await t.prisma.vendorRequestEvent.count({ where: { threadId: id } })).toBe(1);
+    });
+
+    it.each([
+      ['closed', { status: 'CLOSED' as const }],
+      ['restricted', { restrictedAt: new Date() }],
+      ['blocked', { blockedByUserAt: new Date() }],
+    ])('a %s conversation is left alone; the next question opens a new one, which then collects the rest', async (_name, data) => {
+      const u = await registerUser(t);
+      const old = (await asked(u, { vendorId, body: 'Eski' })).thread.id as string;
+      const before = await t.prisma.inquiryThread.update({ where: { id: old }, data });
+      const fresh = await asked(u, { vendorId, body: 'Yeni' });
+      expect(fresh.thread).toMatchObject({ status: 'OPEN', restricted: false, blockedByUser: false });
+      expect(fresh.thread.id).not.toBe(old);
+      expect((await asked(u, { vendorId, body: 'Devam' })).thread.id).toBe(fresh.thread.id);
+      expect(await t.prisma.inquiryThread.findUniqueOrThrow({ where: { id: old } })).toEqual(before);
+      expect(await t.prisma.message.count({ where: { threadId: old } })).toBe(1);
+      expect(await t.prisma.vendorRequestEvent.count({ where: { threadId: fresh.thread.id } })).toBe(1);
+    });
+
+    it('existing duplicates stay; the most recently active open one is continued', async () => {
+      const u = await registerUser(t);
+      const { id: userId } = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
+      const at = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+      const make = (minutes: number, data = {}) => t.prisma.inquiryThread.create({ data: { userId, vendorId, lastMessageAt: at(minutes), ...data } });
+      await make(30);
+      const active = await make(20);
+      await make(40);
+      await make(10, { status: 'CLOSED' });
+      expect((await asked(u, { vendorId, body: 'Hangisi?' })).thread.id).toBe(active.id);
+      expect(await mine(u)).toHaveLength(4);
+    });
+
+    it('simultaneous questions end up in one conversation', async () => {
+      const u = await registerUser(t);
+      const bodies = Array.from({ length: 6 }, (_, i) => `Aynı anda ${i}`);
+      const answers = await Promise.all(bodies.map((body) => ask(u, { vendorId, body })));
+      expect(answers.map((r) => r.status)).toEqual(bodies.map(() => 201));
+      expect(new Set(answers.map((r) => r.body.thread.id)).size).toBe(1);
+      const id = answers[0]!.body.thread.id as string;
+      expect((await seenBy(u.accessToken, id)).messages.map((m: { body: string }) => m.body).sort()).toEqual(bodies);
+      expect(await t.prisma.vendorRequestEvent.count({ where: { threadId: id } })).toBe(1);
+    });
+
+    it('a block that is being saved while the customer asks wins: the message does not land behind it', async () => {
+      const u = await registerUser(t);
+      const old = (await asked(u, { vendorId, body: 'Eski' })).thread.id as string;
+      let question: Promise<{ id: string }> | undefined;
+      await t.prisma.$transaction(async (tx) => {
+        await tx.inquiryThread.update({ where: { id: old }, data: { blockedByUserAt: new Date() } });
+        question = asked(u, { vendorId, body: 'Yarış' }).then((r) => r.thread);
+        await new Promise((resolve) => setTimeout(resolve, 500)); // the question reaches the locked row before the commit
+      });
+      expect((await question!).id).not.toBe(old);
+      expect(await t.prisma.message.count({ where: { threadId: old } })).toBe(1);
+    });
+
+    it('a design of someone else is refused and nothing is written into the open conversation', async () => {
+      const owner = await registerUser(t);
+      const design = await designOf(owner, 'Yabancı');
+      const u = await registerUser(t);
+      const { id } = (await asked(u, { vendorId, body: 'Merhaba' })).thread;
+      await ask(u, { vendorId, body: 'x', designId: design }).expect(404);
+      expect(await t.prisma.message.count({ where: { threadId: id } })).toBe(1);
+    });
   });
 
   it('vendor unread and read receipts include only customer messages, never a teammate reply', async () => {
