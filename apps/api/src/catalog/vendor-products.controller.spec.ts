@@ -31,18 +31,21 @@ function fixture(rows: Row[], gateMode: 'off' | 'watch' | 'on' = 'off') {
     return [{ ...product, assets: sorted.map(({ id, status, tier, rejectionReason }) => ({ id, status, tier, rejectionReason })) }];
   });
   const count = vi.fn(async (args: { where: Where }) => rows.filter((r) => matches(r, args.where)).length);
-  const prisma = {
+  const double = {
     product: { findMany, count: vi.fn(async () => 1), groupBy: vi.fn(async () => []), findFirst: vi.fn(async () => product), update: vi.fn(async () => ({ ...product, status: 'ACTIVE' })) },
     productImage: { count: vi.fn(async () => 1) },
     asset3D: { count },
     // CV2-05v: the list loads each product's colour family; none of these products has one.
     productFamilyMember: { findMany: vi.fn(async () => []), groupBy: vi.fn(async () => []) },
-  } as unknown as PrismaService;
-  const entitlements = { forVendor: vi.fn(async () => ({})), assertVendor: vi.fn(async () => undefined) } as unknown as EntitlementsService;
+  };
+  // The transaction client is the same double under another identity, so a test can tell what ran inside the transaction.
+  const tx = { ...double };
+  const prisma = { ...double, $transaction: vi.fn(async (run: (client: typeof tx) => unknown) => run(tx)) } as unknown as PrismaService;
+  const entitlements = { forVendor: vi.fn(async () => ({})), assertListingActivate: vi.fn(async () => undefined) } as unknown as EntitlementsService;
   const tenant = { assertOwned: vi.fn((row: unknown) => row) } as unknown as TenantService;
   const config = { get: () => false, captureReviewGate: { mode: gateMode, scoreLine: 50, waitMinutes: 15 } } as unknown as AppConfigService;
   const controller = new VendorProductsController(prisma, tenant, {} as StorageService, entitlements, config);
-  return { controller, findMany, count, prisma, entitlements };
+  return { controller, findMany, count, prisma, tx, entitlements };
 }
 const user = { id: 'u' } as AuthUser;
 const req = { method: 'POST', originalUrl: '/vendor/products/p/activate' } as Request;
@@ -100,7 +103,7 @@ describe('AI-08: publish lock and repair children', () => {
     const f = fixture([source(), child()]);
     await expect(f.controller.activate('vendor', 'p', user, req)).resolves.toBeDefined();
     expect(f.count.mock.calls[0]![0].where).toMatchObject({ productId: 'p', status: 'ADMIN_REVIEW', repairSourceAssetId: null });
-    expect(f.entitlements.assertVendor).toHaveBeenCalledWith('vendor', 'listing.activate');
+    expect(f.entitlements.assertListingActivate).toHaveBeenCalledWith('vendor', 'p', f.tx);
   });
 
   it('a scan still in admin review keeps the listing a draft (V26 unchanged)', async () => {
@@ -118,5 +121,24 @@ describe('AI-08: publish lock and repair children', () => {
       await f.controller.activate('vendor', 'p', user, req);
       expect(f.count.mock.calls[0]![0].where).not.toHaveProperty('NOT');
     }
+  });
+});
+
+describe('GENEL-06: the listing limit and the activation share one transaction', () => {
+  it('a refused listing is not updated, and the refusal is passed on as it is', async () => {
+    const f = fixture([]);
+    const refusal = new Error('QUOTA_EXCEEDED');
+    vi.mocked(f.entitlements.assertListingActivate).mockRejectedValueOnce(refusal);
+    await expect(f.controller.activate('vendor', 'p', user, req)).rejects.toBe(refusal);
+    expect(f.prisma.product.update).not.toHaveBeenCalled();
+  });
+
+  it('a listing that is already active answers without a check, a transaction or a write', async () => {
+    const f = fixture([]);
+    f.tx.product.findFirst.mockImplementationOnce(async () => ({ ...(await f.tx.product.findFirst()), status: 'ACTIVE' }));
+    await expect(f.controller.activate('vendor', 'p', user, req)).resolves.toMatchObject({ status: 'ACTIVE' });
+    expect(f.entitlements.assertListingActivate).not.toHaveBeenCalled();
+    expect(f.prisma.$transaction).not.toHaveBeenCalled();
+    expect(f.prisma.product.update).not.toHaveBeenCalled();
   });
 });
