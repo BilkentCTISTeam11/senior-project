@@ -58,6 +58,9 @@ function useTicketTimeUp(ticket: string): boolean {
 /** Answers after which this ticket can never succeed. */
 const ENDS_STEP = new Set(['MFA_TICKET_INVALID', 'MFA_TOO_MANY_ATTEMPTS', 'MFA_ENROLL_NOT_STARTED', 'MFA_ALREADY_ENABLED']);
 
+/** The answer that ended the step. It stays the reason shown when the time runs out afterwards. */
+const endingOf = (error: unknown) => (ENDS_STEP.has(toErrorCode(error) ?? '') ? error : null);
+
 /** GENEL-01: every code screen has a way out. */
 function BackLink({ onBack }: { onBack: () => void }) {
   const { t } = useTranslation();
@@ -100,8 +103,9 @@ export function MfaCodeStep({ ticket, onDone, onRestart, onBack }: MfaStepProps)
     if (pair) onDone(pair);
   };
   // A code on its way when the time ends may still be accepted: wait for the answer.
-  if (!verify.isPending && (timeUp || ENDS_STEP.has(toErrorCode(verify.error) ?? '')))
-    return <StepOver title={t('mfa.code.title')} error={timeUp ? null : verify.error} onRestart={onRestart} onBack={onBack} />;
+  const ended = endingOf(verify.error);
+  if (!verify.isPending && (timeUp || ended))
+    return <StepOver title={t('mfa.code.title')} error={ended} onRestart={onRestart} onBack={onBack} />;
 
   return (
     <form onSubmit={onSubmit} className="space-y-4" data-testid="mfa-code-step">
@@ -184,12 +188,14 @@ export function MfaEnrollStep({ ticket, onDone, onRestart, onBack }: MfaStepProp
     await confirm.mutateAsync({ ticket, code: cleanCode(code) }).catch(() => null);
   };
   // Without a started set-up there is no code to enter, whatever stopped it.
-  if (!confirm.isPending && (timeUp || start.isError || ENDS_STEP.has(toErrorCode(confirm.error) ?? '')))
+  const ended = start.error ?? endingOf(confirm.error);
+  if (!confirm.isPending && (timeUp || ended))
     return (
       <StepOver
         title={t('mfa.enroll.title')}
-        error={timeUp ? null : (start.error ?? confirm.error)}
-        hint={start.data && toErrorCode(confirm.error) !== 'MFA_ALREADY_ENABLED' ? t('mfa.enroll.oldEntry') : undefined}
+        error={ended}
+        // Conditional text: the answer to a confirm may have been lost, and then the entry in the app is the right one.
+        hint={start.data && toErrorCode(ended) !== 'MFA_ALREADY_ENABLED' ? t('mfa.enroll.oldEntry') : undefined}
         onRestart={onRestart}
         onBack={onBack}
       />

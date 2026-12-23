@@ -12815,7 +12815,7 @@
       "qrLabel": "QR code for the authenticator app",
       "manual": "Can't scan it? Type this key into the app:",
       "submit": "Verify the code and finish",
-      "oldEntry": "If you already added the QR code to your app, delete that Renoda entry: you will get a new code when you sign in again."
+      "oldEntry": "If you see a new QR code when you sign in again, delete the old Renoda entry from your app. If you don't, keep it: you will sign in with its code."
     },
     "recovery": {
       "title": "Your recovery codes",
@@ -12827,7 +12827,7 @@
       "MFA_TOO_MANY_ATTEMPTS": "Too many wrong codes. Wait a few minutes and sign in again.",
       "MFA_TICKET_INVALID": "This sign-in step expired. Sign in again.",
       "MFA_ENROLL_ON_CONSOLE": "Set up your sign-in code on the admin console (on a computer) first.",
-      "MFA_ALREADY_ENABLED": "A sign-in code is already set up for this account.",
+      "MFA_ALREADY_ENABLED": "A sign-in code is already set up for this account. Sign in again and use the Renoda code in your authenticator app.",
       "MFA_ENROLL_NOT_STARTED": "The set-up was interrupted. Sign in again.",
       "MFA_DISABLED": "Sign-in codes are not turned on for this account."
     }

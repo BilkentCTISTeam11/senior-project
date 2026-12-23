@@ -85,10 +85,42 @@ it.each(STEPS)('%s step: when the time is up it says so and offers a restart, wi
   expect(fetcher).toHaveBeenCalledTimes(calls);
 });
 
-it('an expired set-up says that the entry already added to the app has to go: the next one has a new key', async () => {
+// The page cannot know whether the set-up went through when an answer got lost, so the text about the entry in the app is conditional.
+const OLD_ENTRY = 'yeni bir kare kod görürsen';
+
+it('an expired set-up: the entry in the app goes only if the next sign-in shows a new QR code', async () => {
   const { container } = await mount(MfaEnrollStep, ticketFor(300), [setup()]);
   await pass(301_000);
-  expect(container.textContent).toContain('uygulamana eklediysen');
+  expect(container.textContent).toContain(OLD_ENTRY);
+  expect(container.textContent).toContain('Görmezsen kaydı silme');
+});
+
+it('the confirm answer is lost, then the time runs out: the same conditional text', async () => {
+  const { container, fetcher } = await mount(MfaEnrollStep, ticketFor(300), [setup()]);
+  fetcher.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  await submitCode(container);
+  expect(codeField(container)).not.toBeNull(); // can be sent again
+  await pass(301_000);
+  expect(container.textContent).toContain('süresi doldu');
+  expect(container.textContent).toContain('Görmezsen kaydı silme');
+});
+
+it('the confirm answer is lost, then sent again: "already set up" leads to the sign-in and says nothing about deleting or recovery codes', async () => {
+  const { container, fetcher, onRestart } = await mount(MfaEnrollStep, ticketFor(300), [setup()]);
+  fetcher.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(refusal(409, 'MFA_ALREADY_ENABLED'));
+  await submitCode(container);
+  await submitCode(container);
+  const check = () => {
+    expect(container.textContent).toContain('zaten kurulu');
+    expect(container.textContent).toContain('uygulamandaki Renoda kodunu kullan');
+    expect(container.textContent).not.toContain(OLD_ENTRY);
+    expect(container.textContent).not.toContain('urtarma');
+  };
+  check();
+  await pass(301_000); // the ticket's end does not turn it into "expired"
+  check();
+  await act(async () => button(container, 'Baştan giriş yap')!.click());
+  expect(onRestart).toHaveBeenCalledTimes(1);
 });
 
 it('a ticket whose lifetime cannot be read: no guess, the answer of the API decides', async () => {

@@ -12807,7 +12807,7 @@
       "qrLabel": "Doğrulama uygulaması için kare kod",
       "manual": "Okutamıyorsan bu anahtarı uygulamaya elle yaz:",
       "submit": "Kodu doğrula ve kurulumu bitir",
-      "oldEntry": "Kare kodu uygulamana eklediysen o Renoda kaydını sil: yeniden girişte yeni bir kod göstereceğiz."
+      "oldEntry": "Yeniden girişte yeni bir kare kod görürsen uygulamandaki eski Renoda kaydını sil. Görmezsen kaydı silme: girişte o kaydın kodunu kullanacaksın."
     },
     "recovery": {
       "title": "Kurtarma kodların",
@@ -12819,7 +12819,7 @@
       "MFA_TOO_MANY_ATTEMPTS": "Çok fazla yanlış kod denendi. Birkaç dakika bekleyip yeniden giriş yap.",
       "MFA_TICKET_INVALID": "Bu giriş adımının süresi doldu. Baştan giriş yap.",
       "MFA_ENROLL_ON_CONSOLE": "Önce yönetim panelinde (bilgisayarda) doğrulama kodunu kurman gerekiyor.",
-      "MFA_ALREADY_ENABLED": "Bu hesapta doğrulama kodu zaten kurulu.",
+      "MFA_ALREADY_ENABLED": "Bu hesapta doğrulama kodu zaten kurulu. Baştan giriş yap ve uygulamandaki Renoda kodunu kullan.",
       "MFA_ENROLL_NOT_STARTED": "Kurulum yarıda kaldı. Baştan giriş yap.",
       "MFA_DISABLED": "Doğrulama kodu bu hesap için açık değil."
     }
