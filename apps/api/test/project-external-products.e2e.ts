@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
+import { Logger } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppConfigService } from '../src/config/app-config.service';
 import * as rules from '../src/projects/external-product.rules';
@@ -231,6 +232,8 @@ describe('external products of a project (PRO-V1-8)', () => {
       for (const file of [svg, await image(20, 20).gif().toBuffer(), bomb, Buffer.from('not an image')])
         expect((await upload(u, p.id, item.id, file).expect(400)).body).toMatchObject({ code: 'INVALID_IMAGE' });
       expect((await t.http().put(`${base(p.id)}/${item.id}/photo`).set(as(u)).expect(400)).body).toMatchObject({ code: 'INVALID_IMAGE' });
+      const interlaced = await image(4000, 2600).png({ progressive: true }).toBuffer();
+      expect((await upload(u, p.id, item.id, interlaced).expect(400)).body).toMatchObject({ code: 'PHOTO_TOO_COMPLEX' });
       const withField = t.http().put(`${base(p.id)}/${item.id}/photo`).set(as(u)).field('name', 'x').attach('photo', await image(20, 20).png().toBuffer(), { filename: 'p.png', contentType: 'image/png' });
       await withField.expect(400);
       await upload(u, p.id, item.id, Buffer.alloc(10 * 1024 * 1024 + 1)).expect(413);
@@ -278,13 +281,16 @@ describe('external products of a project (PRO-V1-8)', () => {
       }
     });
 
-    it('answers 503 PHOTO_BUSY when too many photos wait, and the product stays as it was', async () => {
+    it('answers 429 PHOTO_BUSY when too many photos wait, without an error in the log, and the product stays as it was', async () => {
       const u = await user();
       const p = await project(u);
       const item = (await create(u, p.id).expect(201)).body as Product;
+      const logged = vi.spyOn(Logger.prototype, 'error');
       const spy = vi.spyOn(rules.photoQueue, 'run').mockRejectedValueOnce(new rules.PhotoQueueFullError());
-      const res = await upload(u, p.id, item.id, await image(50, 50).png().toBuffer()).expect(503);
+      const res = await upload(u, p.id, item.id, await image(50, 50).png().toBuffer()).expect(429);
       spy.mockRestore();
+      expect(logged).not.toHaveBeenCalled();
+      logged.mockRestore();
       expect(res.body).toMatchObject({ code: 'PHOTO_BUSY' });
       expect(await list(u, p.id)).toMatchObject([{ photoUrl: null }]);
       await upload(u, p.id, item.id, await image(50, 50).png().toBuffer()).expect(200);
@@ -310,12 +316,14 @@ describe('external products of a project (PRO-V1-8)', () => {
       expect((await t.prisma.accountDeletion.findUniqueOrThrow({ where: { userId: u.id } })).dataPurgedAt).not.toBeNull();
     });
 
-    it('parallel uploads keep exactly the object the row points to', async () => {
+    it('parallel uploads: at most two of one user are in line, and exactly the object the row points to is kept', async () => {
       const u = await user();
       const p = await project(u);
       const item = (await create(u, p.id).expect(201)).body as Product;
       const photo = await image(50, 50).png().toBuffer();
-      await Promise.all([1, 2, 3, 4].map(() => upload(u, p.id, item.id, photo).expect(200)));
+      const answers = await Promise.all([1, 2, 3, 4].map(() => upload(u, p.id, item.id, photo)));
+      expect(answers.filter((r) => r.status === 200).length).toBeGreaterThanOrEqual(2);
+      for (const r of answers.filter((x) => x.status !== 200)) expect([r.status, (r.body as { code: string }).code]).toEqual([429, 'PHOTO_BUSY']);
       const [row] = await list(u, p.id);
       expect(await storage.listKeys(presentationPrefix(u.id, p.id))).toEqual([keyOf(row!.photoUrl!)]);
     });

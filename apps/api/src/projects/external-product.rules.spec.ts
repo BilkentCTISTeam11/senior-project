@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
 import { cleanText, parseLink, PhotoQueueFullError, preparePhoto, serialQueue } from './external-product.rules';
 
@@ -29,18 +29,24 @@ describe('parseLink (PRO-V1-8 D5)', () => {
 });
 
 describe('preparePhoto (PRO-V1-8 section 4)', () => {
+  /** The stored photo; fails the test when the photo is refused. */
+  const taken = async (source: Buffer): Promise<Buffer> => {
+    const result = await preparePhoto(source);
+    if (typeof result === 'string') throw new Error(`refused: ${result}`);
+    return result;
+  };
   const image = (width = 1600, height = 800) => sharp({ create: { width, height, channels: 3, background: '#a08060' } });
 
   it.each(['jpeg', 'png', 'webp'] as const)('turns a %s into a WebP of at most 1200 px', async (format) => {
-    const out = await preparePhoto(await image().toFormat(format).toBuffer());
-    const meta = await sharp(out!).metadata();
+    const out = await taken(await image().toFormat(format).toBuffer());
+    const meta = await sharp(out).metadata();
     expect([meta.format, meta.width, meta.height]).toEqual(['webp', 1200, 600]);
   });
 
   it('drops EXIF and applies its rotation', async () => {
     const source = await image(400, 200).withExif({ IFD0: { Artist: 'Ayşe Yılmaz' } }).withMetadata({ orientation: 6 }).jpeg().toBuffer();
     expect((await sharp(source).metadata()).exif).toBeDefined();
-    const meta = await sharp((await preparePhoto(source))!).metadata();
+    const meta = await sharp(await taken(source)).metadata();
     expect(meta.exif).toBeUndefined();
     expect([meta.width, meta.height]).toEqual([200, 400]);
   });
@@ -48,14 +54,14 @@ describe('preparePhoto (PRO-V1-8 section 4)', () => {
   it('refuses by content: SVG, GIF, TIFF, AVIF, text and an empty file', async () => {
     const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>');
     const others = [svg, await image(20, 20).gif().toBuffer(), await image(20, 20).tiff().toBuffer(), await image(20, 20).avif().toBuffer(), Buffer.from('not an image'), Buffer.alloc(0)];
-    for (const buffer of others) expect(await preparePhoto(buffer)).toBeNull();
+    for (const buffer of others) expect(await preparePhoto(buffer)).toBe('INVALID_IMAGE');
   });
 
   it('leaves no decoded photo behind in the libvips cache, and keeps the cache settings of the process', async () => {
     const limits = () => { const c = sharp.cache(); return [c.memory.max, c.files.max, c.items.max]; };
     const before = limits();
     const jpeg = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#a08060' } }).jpeg({ progressive: true }).toBuffer();
-    expect(await preparePhoto(jpeg)).not.toBeNull();
+    await taken(jpeg);
     expect(sharp.cache().items.current).toBe(0);
     expect(limits()).toEqual(before);
   });
@@ -63,12 +69,35 @@ describe('preparePhoto (PRO-V1-8 section 4)', () => {
   it('refuses a photo above 40 megapixels, however small the file', async () => {
     const bomb = await sharp({ create: { width: 7000, height: 6000, channels: 3, background: '#fff' }, limitInputPixels: false }).png({ compressionLevel: 9 }).toBuffer();
     expect(bomb.length).toBeLessThan(1024 * 1024);
-    expect(await preparePhoto(bomb)).toBeNull();
+    expect(await preparePhoto(bomb)).toBe('INVALID_IMAGE');
+  });
+
+  it('refuses a 16-bit or interlaced PNG above 10 megapixels before it is decoded, and takes smaller ones and ordinary large photos', async () => {
+    const big = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: '#a08060' } });
+    const forms = { 'interlaced': { progressive: true }, '16-bit': {}, 'interlaced 16-bit': { progressive: true } };
+    for (const [name, options] of Object.entries(forms)) {
+      const png = (w: number, h: number) => (name.includes('16') ? big(w, h).toColourspace('rgb16') : big(w, h)).png(options).toBuffer();
+      const large = await png(4000, 2600);
+      const resize = vi.spyOn(Object.getPrototypeOf(sharp(large)) as { resize: () => unknown }, 'resize');
+      expect(await preparePhoto(large), name).toBe('PHOTO_TOO_COMPLEX');
+      expect(resize).not.toHaveBeenCalled();
+      resize.mockRestore();
+      expect((await sharp(await taken(await png(1500, 1000))).metadata()).width, name).toBe(1200);
+    }
+    for (const file of [big(5000, 4000).png(), big(5000, 4000).jpeg({ progressive: true })]) await taken(await file.toBuffer());
+  }, 30_000);
+
+  it('gives a photo a limited processing time', async () => {
+    const source = await image(50, 50).png().toBuffer();
+    const timeout = vi.spyOn(Object.getPrototypeOf(sharp(source)) as { timeout: (o: { seconds: number }) => unknown }, 'timeout');
+    await taken(source);
+    expect(timeout).toHaveBeenCalledWith({ seconds: 10 });
+    timeout.mockRestore();
   });
 
   it('refuses a truncated photo', async () => {
     const whole = await image(800, 800).png({ compressionLevel: 0 }).toBuffer();
-    expect(await preparePhoto(whole.subarray(0, whole.length / 2))).toBeNull();
+    expect(await preparePhoto(whole.subarray(0, whole.length / 2))).toBe('INVALID_IMAGE');
   });
 });
 
@@ -88,11 +117,11 @@ describe('serialQueue (one photo in memory at a time)', () => {
   };
 
   it('runs one job at a time, in order, and goes on after a job that fails', async () => {
-    const run = serialQueue(10);
+    const run = serialQueue(10, 10);
     let active = 0;
     let most = 0;
     const order: number[] = [];
-    const job = (n: number) => run(async () => {
+    const job = (n: number) => run('u', async () => {
       most = Math.max(most, ++active);
       await new Promise((r) => setTimeout(r, 1));
       active -= 1;
@@ -107,13 +136,25 @@ describe('serialQueue (one photo in memory at a time)', () => {
   });
 
   it('refuses a job when the line is full, and takes jobs again once there is room', async () => {
-    const run = serialQueue(2);
+    const run = serialQueue(2, 2);
     const { wait, open } = gate();
-    const first = run(() => wait);
-    const second = run(async () => 'second');
-    await expect(run(async () => 'third')).rejects.toBeInstanceOf(PhotoQueueFullError);
+    const first = run('u', () => wait);
+    const second = run('v', async () => 'second');
+    await expect(run('w', async () => 'third')).rejects.toBeInstanceOf(PhotoQueueFullError);
     open();
     await Promise.all([first, second]);
-    await expect(run(async () => 'later')).resolves.toBe('later');
+    await expect(run('w', async () => 'later')).resolves.toBe('later');
+  });
+
+  it('gives one person at most their share of the line, so others still get in', async () => {
+    const run = serialQueue(8, 2);
+    const { wait, open } = gate();
+    const mine = [run('u', () => wait), run('u', () => wait)];
+    await expect(run('u', () => wait)).rejects.toBeInstanceOf(PhotoQueueFullError);
+    const other = run('v', async () => 'other');
+    open();
+    await Promise.all(mine);
+    await expect(other).resolves.toBe('other');
+    await expect(run('u', async () => 'again')).resolves.toBe('again');
   });
 });

@@ -13,7 +13,7 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
-  ApiServiceUnavailableResponse,
+  ApiTooManyRequestsResponse,
   ApiTags,
   ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
@@ -87,8 +87,8 @@ export class ExternalProductsController {
   @ApiBody({ schema: { type: 'object', required: ['photo'], properties: { photo: { type: 'string', format: 'binary' } } } })
   @ApiOperation({ summary: 'Set or replace the photo (JPEG, PNG or WebP by content, at most 10 MB and 40 megapixels; stored as WebP without metadata)' })
   @ApiOkResponse({ type: ExternalProductResponse })
-  @ApiBadRequestResponse({ type: ApiErrorDto, description: 'INVALID_IMAGE' })
-  @ApiServiceUnavailableResponse({ type: ApiErrorDto, description: 'PHOTO_BUSY: too many photos in line; try again shortly' })
+  @ApiBadRequestResponse({ type: ApiErrorDto, description: 'INVALID_IMAGE, or PHOTO_TOO_COMPLEX: a 16-bit or interlaced PNG above 10 megapixels' })
+  @ApiTooManyRequestsResponse({ type: ApiErrorDto, description: 'PHOTO_BUSY: too many photos in line; try again shortly' })
   @ApiUnprocessableEntityResponse({ type: ApiErrorDto, description: FLAG_OFF })
   setPhoto(
     @CurrentUser() user: AuthUser,

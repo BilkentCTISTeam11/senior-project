@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { AppConfigService } from '../config/app-config.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { AnchorType, type ExternalProduct, ExternalProductKind, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
-import { parseLink, PhotoQueueFullError, photoQueue, preparePhoto } from './external-product.rules';
+import { parseLink, PhotoQueueFullError, photoQueue, type PhotoRefusal, preparePhoto } from './external-product.rules';
 import type { CreateExternalProductDto, ExternalAnchor, ExternalProductResponse, UpdateExternalProductDto } from './external-products.dto';
 import { presentationPrefix } from './presentation.views';
 import { looksPersonal, supplierKey } from './supplier-name';
@@ -47,6 +47,11 @@ const view = (p: ExternalProduct): ExternalProductResponse => ({
  *
  * LOCK ORDER: project row FOR NO KEY UPDATE (create); product row FOR UPDATE (edit, photo). No storage call runs inside a transaction.
  */
+const PHOTO_REFUSALS: Record<PhotoRefusal, string> = {
+  INVALID_IMAGE: 'The photo must be a JPEG, PNG or WebP of at most 10 MB and 40 megapixels.',
+  PHOTO_TOO_COMPLEX: 'A 16-bit or interlaced PNG can have at most 10 megapixels. Save it as an ordinary PNG or a JPEG.',
+};
+
 @Injectable()
 export class ExternalProductsService {
   constructor(
@@ -129,11 +134,13 @@ export class ExternalProductsService {
     this.assertEnabled();
     // Before the image is decoded, so a foreign id costs nothing.
     if ((await this.prisma.externalProduct.count({ where: { id, projectId, project: { userId } } })) === 0) throw notFound('External product');
-    const photo = file && (await photoQueue.run(() => preparePhoto(file.buffer)).catch((error: unknown) => {
-      if (error instanceof PhotoQueueFullError) throw new ServiceUnavailableException({ code: 'PHOTO_BUSY', message: 'Too many photos are being processed. Try again shortly.' });
+    if (!file) throw refuse('INVALID_IMAGE', 'photo', PHOTO_REFUSALS.INVALID_IMAGE);
+    const photo = await photoQueue.run(userId, () => preparePhoto(file.buffer)).catch((error: unknown) => {
+      // 429, not 503: a full line is ordinary back-pressure, and the exception filter logs every 5xx as an error.
+      if (error instanceof PhotoQueueFullError) throw new HttpException({ code: 'PHOTO_BUSY', message: 'Too many photos are being processed. Try again shortly.' }, HttpStatus.TOO_MANY_REQUESTS);
       throw error;
-    }));
-    if (!photo) throw refuse('INVALID_IMAGE', 'photo', 'The photo must be a JPEG, PNG or WebP of at most 10 MB and 40 megapixels.');
+    });
+    if (typeof photo === 'string') throw refuse(photo, 'photo', PHOTO_REFUSALS[photo]);
     const key = `${presentationPrefix(userId, projectId)}product-photos/${randomUUID()}.webp`;
     let stale: string | null = key;
     try {

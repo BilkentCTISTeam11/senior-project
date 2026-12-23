@@ -8,8 +8,16 @@ const MAX_HOST_LENGTH = 253;
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 /** The same as the other image inputs (ai/chat/visual-images.ts). */
 const MAX_PHOTO_PIXELS = 40_000_000;
+/**
+ * For a 16-bit image or an interlaced PNG: decoded whole, at up to 8 bytes a pixel and more than once. Phones and shops do not
+ * make them at this size.
+ */
+const MAX_COMPLEX_PIXELS = 10_000_000;
+/** An ordinary photo takes well under one second; the line behind a stuck one has to move on. */
+const PHOTO_SECONDS = 10;
 /** Photos in line, the running one included; each holds its upload (at most 10 MB) in memory. */
 const MAX_PHOTOS_IN_LINE = 8;
+const MAX_PHOTOS_PER_USER = 2;
 const PHOTO_MAX_SIDE = 1200;
 const PHOTO_FORMATS: ReadonlySet<string> = new Set(['jpeg', 'png', 'webp']);
 
@@ -35,22 +43,27 @@ export function parseLink(value: string): { link: string; host: string } | null 
   return { link: url.href, host: name.replace(/^www\.(?=.+\.)/, '') };
 }
 
+export type PhotoRefusal = 'INVALID_IMAGE' | 'PHOTO_TOO_COMPLEX';
+
 /**
- * The photo as a WebP without metadata, or null when it is refused. The decoded format decides, never the client's MIME type, and it
+ * The photo as a WebP without metadata, or the reason it is refused. The decoded format decides, never the client's MIME type, and it
  * is read before any pixel is processed, so an SVG or another format never reaches the pipeline.
  */
-export async function preparePhoto(source: Buffer): Promise<Buffer | null> {
+export async function preparePhoto(source: Buffer): Promise<Buffer | PhotoRefusal> {
   try {
     const options = { limitInputPixels: MAX_PHOTO_PIXELS };
-    const { format } = await sharp(source, options).metadata();
-    if (!format || !PHOTO_FORMATS.has(format)) return null;
+    const { format, depth, isProgressive, width, height } = await sharp(source, options).metadata();
+    if (!format || !PHOTO_FORMATS.has(format)) return 'INVALID_IMAGE';
+    const complex = depth !== 'uchar' || (format === 'png' && isProgressive);
+    if (complex && width * height > MAX_COMPLEX_PIXELS) return 'PHOTO_TOO_COMPLEX';
     return await sharp(source, options)
       .rotate()
       .resize({ width: PHOTO_MAX_SIDE, height: PHOTO_MAX_SIDE, fit: 'inside', withoutEnlargement: true })
       .webp({ quality: 85 })
+      .timeout({ seconds: PHOTO_SECONDS })
       .toBuffer();
   } catch {
-    return null;
+    return 'INVALID_IMAGE';
   } finally {
     forgetDecodedImages();
   }
@@ -68,22 +81,22 @@ function forgetDecodedImages(): void {
 
 export class PhotoQueueFullError extends Error {}
 
-/** Runs jobs one after the other. A failed job does not stop the line; a job that finds `max` jobs in line is refused at once. */
-export function serialQueue(max: number): <T>(job: () => Promise<T>) => Promise<T> {
+/** Runs jobs one after the other. A failed job does not stop the line; a job is refused at once when `max` jobs, or `perOwner` of the same owner, are in line. */
+export function serialQueue(max: number, perOwner: number): <T>(owner: string, job: () => Promise<T>) => Promise<T> {
   let last: Promise<unknown> = Promise.resolve();
-  let inLine = 0;
-  return async (job) => {
-    if (inLine >= max) throw new PhotoQueueFullError();
-    inLine += 1;
+  const owners: string[] = [];
+  return async (owner, job) => {
+    if (owners.length >= max || owners.filter((o) => o === owner).length >= perOwner) throw new PhotoQueueFullError();
+    owners.push(owner);
     const mine = last.then(job);
     last = mine.catch(() => undefined);
     try {
       return await mine;
     } finally {
-      inLine -= 1;
+      owners.splice(owners.indexOf(owner), 1);
     }
   };
 }
 
 /** One per process: decoding a photo near the pixel limit takes a few hundred MB, and the API container has 1 GB. */
-export const photoQueue = { run: serialQueue(MAX_PHOTOS_IN_LINE) };
+export const photoQueue = { run: serialQueue(MAX_PHOTOS_IN_LINE, MAX_PHOTOS_PER_USER) };
