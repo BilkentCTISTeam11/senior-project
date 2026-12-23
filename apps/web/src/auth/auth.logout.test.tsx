@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { pendingStorageKey, readPendingEntries, writePendingEntries } from '../editor/pendingPlacements';
+import { addToSampleList, readSampleList } from '../projects/sampleList.store';
 import { readRoomDraft, writeRoomDraft } from '../rooms/roomDraft';
 import { useLogout } from './auth.api';
 
@@ -42,5 +43,15 @@ it('GENEL-02: logging out removes the room drawing kept after a full quota', asy
   await act(async () => { root.render(<QueryClientProvider client={new QueryClient()}><Harness /></QueryClientProvider>); });
   await act(async () => { await held.logout!.mutateAsync(); });
   expect(readRoomDraft('u1')).toBeNull();
+  await act(async () => root.unmount());
+});
+
+it('PRO-V1-25: logging out removes the sample lists', async () => {
+  addToSampleList('u1', 'p1', [{ productId: product, variantId: null, productName: 'Kumaş', variantName: null }]);
+  const element = document.createElement('div'); document.body.appendChild(element);
+  const root = createRoot(element);
+  await act(async () => { root.render(<QueryClientProvider client={new QueryClient()}><Harness /></QueryClientProvider>); });
+  await act(async () => { await held.logout!.mutateAsync(); });
+  expect(readSampleList('u1', 'p1')).toEqual([]);
   await act(async () => root.unmount());
 });

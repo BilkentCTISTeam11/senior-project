@@ -29,6 +29,7 @@ import {
 } from '../projects/projects.api';
 import { PresentationCard } from '../projects/PresentationCard';
 import { QuoteRequestCard } from '../projects/QuoteRequestCard';
+import { SampleRequestCard } from '../projects/SampleRequestCard';
 import { useHomes } from '../rooms/homes.api';
 
 /** PRO-V1-2: one client project — its details, client, linked homes with their designs, and the client's read-only links. */
@@ -60,6 +61,7 @@ function ProjectBody({ project }: { project: ProjectDetail }) {
       <SharesCard projectId={project.id} />
       <PresentationCard project={project} />
       <QuoteRequestCard project={project} />
+      <SampleRequestCard project={project} />
       <DeleteCard project={project} />
     </div>
   );

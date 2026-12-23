@@ -3,6 +3,7 @@ import { act } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type * as Client from '../api/client';
 import { buttonByText, byLabel, click, flush, mount, type } from '../buildings/testkit';
+import { addToSampleList, readSampleList } from '../projects/sampleList.store';
 import { ProjectPage } from './ProjectPage';
 import { ProjectSharePage } from './ProjectSharePage';
 import { ProjectsPage } from './ProjectsPage';
@@ -422,5 +423,28 @@ it('project page: quote request previews the sellers, sends one click for the ch
   );
   expect(statuses).toEqual(['Answered', 'Sent']);
   expect(card.querySelector('a[href="/messages/t1"]')).not.toBeNull();
+  done();
+});
+
+it('PRO-V1-25: the project page has the sample card; deleting the project drops its sample list', async () => {
+  const sample = { productId: 'x1', variantId: null, productName: 'Kumaş', variantName: null };
+  addToSampleList('u1', 'p1', [sample]);
+  addToSampleList('u1', 'p2', [sample]);
+  detail = { ...detail, features: { sampleRequests: true } };
+  state.handler = (path, method, body) => {
+    if (path.endsWith('/sample-requests')) return [];
+    if (path.endsWith('/sample-requests/preview')) return { professional: false, vendors: [], refused: [] };
+    return path === '/projects/p1' && method === 'DELETE' ? null : baseHandler(path, method, body);
+  };
+  const { element, router, done } = await mount(routes, '/projects/p1');
+  await flush();
+  await flush();
+  expect(element.querySelector('[data-testid="project-samples"]')).not.toBeNull();
+  await click(buttonByText(element, 'Delete project'));
+  await click(buttonByText(element, 'Yes, delete'));
+  await flush();
+  expect(router.state.location.pathname).toBe('/projects');
+  expect(readSampleList('u1', 'p1')).toEqual([]);
+  expect(readSampleList('u1', 'p2')).toEqual([sample]);
   done();
 });

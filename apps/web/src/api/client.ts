@@ -11,6 +11,7 @@ import { hostSupportsStepUp, requestHostRefresh } from '../embed/bootstrap';
 import { purgeAllResume } from '../editor/ai/aiResume';
 import { clearAllPendingTrays } from '../editor/pendingPlacements';
 import { isEmbedded } from '../embed/host';
+import { clearSampleLists } from '../projects/sampleList.store';
 import { clearRoomDraft } from '../rooms/roomDraft';
 import { methodOf, requestStepUp } from '../auth/stepUp';
 import { ACCESS_EXPIRED, accessAwareFetch } from './accessExpiry';
@@ -36,6 +37,7 @@ const endSessionIfRevoked = (code: string | undefined) => {
     purgeAllResume(); // AI-06: a stored AI request must not outlive a revoked session
     clearAllPendingTrays(); // M9-1f N5
     clearRoomDraft(); // GENEL-02
+    clearSampleLists(); // PRO-V1-25
     useAuthStore.getState().clear();
   }
 };

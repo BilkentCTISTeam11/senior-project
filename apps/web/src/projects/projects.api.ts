@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
+import { clearSampleLists } from './sampleList.store';
 
 /**
  * PRO-V1-2 client projects API (hand-written, as the rest of the web; shapes follow `ProjectSummaryResponse`,
@@ -59,6 +60,8 @@ export interface ProjectHome {
 }
 export interface ProjectDetail extends ProjectSummary {
   homes: ProjectHome[];
+  /** What this environment has switched on; optional for older API builds. PRO-V1-25: sample requests. */
+  features?: { sampleRequests?: boolean };
 }
 export interface ProjectShare {
   id: string;
@@ -260,6 +263,7 @@ export const useDeleteProject = (id: string) => {
     onSuccess: () => {
       void qc.cancelQueries({ queryKey: projectKey(id) });
       qc.removeQueries({ queryKey: projectKey(id) });
+      clearSampleLists(id); // PRO-V1-25
       void qc.invalidateQueries({ queryKey: [...projectsKey, 'list'] });
       void qc.invalidateQueries({ queryKey: clientsKey });
     },

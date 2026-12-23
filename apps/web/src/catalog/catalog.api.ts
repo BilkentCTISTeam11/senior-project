@@ -138,6 +138,8 @@ export interface ProductDetail {
   priceIndicative?: boolean;
   /** S5: a display product (Renoda Açık Katalog / ABO, CC BY-NC): shown, never sold, quoted or inquired about. */
   displayOnly: boolean;
+  /** PRO-V1-25: a sample can be requested from a client project now; absent on an older API. */
+  offersSamples?: boolean;
   width: number;
   depth: number;
   height: number;

@@ -6,6 +6,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../../auth/auth.store';
 import i18n from '../../i18n';
+import { addToSampleList, readSampleList } from '../../projects/sampleList.store';
 import { readRoomDraft, writeRoomDraft } from '../../rooms/roomDraft';
 import { AccountDeletedPage, DeleteAccountPage } from './DeleteAccountPage';
 
@@ -80,6 +81,7 @@ it('is accessible: a named form, a labelled password field, a labelled checkbox,
 });
 
 it('sends the password, ends the session and lands on the confirmation page', async () => {
+  addToSampleList('u1', 'p1', [{ productId: 'a', variantId: null, productName: 'Kumaş', variantName: null }]);
   writeRoomDraft('u1', { mode: 'quick', name: 'Salon', ceilingCm: '270', widthCm: '420', depthCm: '360', quickOpenings: [], points: [], closed: false, freeformOpenings: [], structures: null });
   const { container, fetcher, router } = await mount([new Response(JSON.stringify({ status: 'scheduled', hardDeleteAt: '2026-12-10T00:00:00.000Z', purge: 'done' }), { status: 202 })]);
   type(container.querySelector<HTMLInputElement>('input[type="password"]')!, 'secret-pass');
@@ -89,6 +91,7 @@ it('sends the password, ends the session and lands on the confirmation page', as
   });
   await vi.waitFor(() => expect(router.state.location.pathname).toBe('/account-deleted'));
   expect(readRoomDraft('u1')).toBeNull(); // GENEL-02
+  expect(readSampleList('u1', 'p1')).toEqual([]); // PRO-V1-25
   const [url, init] = fetcher.mock.calls[0] as [string, RequestInit];
   expect(url).toBe('/api/v1/users/me/delete');
   expect(init.method).toBe('POST');
