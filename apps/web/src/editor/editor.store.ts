@@ -319,6 +319,8 @@ export type Sheet =
   | 'guests'
   /** M9-4 P1c: "Taranan eşyalar", the review of the scan-to-editor matcher's proposal. */
   | 'match'
+  /** v1-7a: "Lens ayarları" (focal length, camera height, vertical correction), opened from the Kamera menu. */
+  | 'cameraLens'
   | 'ai';
 
 const UNDO_DEPTH = 30; // FR-DSN-10

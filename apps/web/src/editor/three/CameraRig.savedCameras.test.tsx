@@ -1,15 +1,20 @@
 // @vitest-environment jsdom
 import { act, useImperativeHandle, useLayoutEffect, useMemo, useRef, type Ref } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MathUtils, PerspectiveCamera, Spherical, Vector3 } from 'three';
+import { Group, MathUtils, OrthographicCamera, PerspectiveCamera, Spherical, Vector3 } from 'three';
 import { OrbitControls as RealOrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PlacedItem, SavedCamera } from '@keyif/scene-schema';
+import { effectiveRoom, renderLighting } from '@keyif/scene-engine';
+import { emptyScene, type PlacedItem, type RoomDocument, type SavedCamera } from '@keyif/scene-schema';
+import { applyLens, useCameraLens, type LensChange } from '../cameraLens';
 import { useEditorStore } from '../editor.store';
 import { loadGroup, storedGroup } from '../modularStore.fixtures';
 import { readSavedCameraSource } from '../savedCameraSource';
+import { buildRenderScene } from '../render/buildRenderScene';
+import { poseMatches } from '../render/renderCamera';
 import { CameraRig } from './CameraRig';
 import { requestInspect } from './inspectEntry';
+import { cameraFromSaved } from './lensMath';
 
 /**
  * S1-01 §5/§7: the restore effect of the real CameraRig, its order against the inspect and mode effects, with real OrbitControls
@@ -317,5 +322,413 @@ describe('v1-7a: an uncorrected camera is unchanged', () => {
     act(() => void useEditorStore.setState({ sheet: 'kitchen', kitchenSheetHeight: 400 }));
     frames();
     expectMatrices('kitchen');
+  });
+});
+
+const level = (id: string, position: [number, number, number], target: [number, number], verticalShift: number, extra: Partial<SavedCamera> = {}) =>
+  saved(id, 'ORBIT', { position, target: [target[0], position[1], target[1]] }, { verticalShift, ...extra });
+/** Two corrected cameras inside the 6 x 6 x 3 m room, and one whose target is farther than ORBIT allows. */
+const A = level('a', [4.5, 1.4, 5], [2, 1.5], 0.3);
+const B = level('b', [1.2, 1.8, 4.6], [4, 1], -0.15, { fov: 62 });
+const FAR_LEVEL = level('far-level', [5, 1.5, 5.5], [-20, -20], 0.25);
+const instant = (id: string) => act(() => void expect(store().restoreCamera(id, { instant: true }).ok).toBe(true));
+const lens = (change: LensChange) => {
+  let result = '';
+  act(() => void (result = applyLens(change)));
+  return result;
+};
+const shiftOf = () => (camera().view?.enabled ? camera().view!.offsetY / camera().view!.fullHeight : 0);
+/** A pointer drag as OrbitControls books it (rotate up and sideways, damped), then the frames it glides over. */
+const drag = (up = 0.5, sideways = 0.3) => {
+  const c = controls() as unknown as { _rotateUp(angle: number): void; _rotateLeft(angle: number): void };
+  c._rotateUp(up);
+  c._rotateLeft(sideways);
+  frames(60);
+};
+const pan = (dx: number, dy: number) => {
+  (controls() as unknown as { _panUp(d: number, m: unknown): void; _panLeft(d: number, m: unknown): void })._panLeft(dx, camera().matrix);
+  (controls() as unknown as { _panUp(d: number, m: unknown): void })._panUp(dy, camera().matrix);
+  frames(60);
+};
+/** The widest horizontal gap (NDC) between the floor and ceiling ends of the room's vertical edges in front of `cam`. */
+const verticalGap = (cam: PerspectiveCamera) => {
+  cam.updateMatrixWorld(true);
+  const forward = cam.getWorldDirection(new Vector3());
+  let gap = 0;
+  let edges = 0;
+  for (const [x, z] of [[0, 0], [6, 0], [6, 6], [0, 6], [2, 0], [2.9, 0], [0, 3], [6, 3.9]] as const) {
+    if (new Vector3(x, 1.4, z).sub(cam.position).normalize().dot(forward) < 0.3) continue;
+    edges += 1;
+    gap = Math.max(gap, Math.abs(new Vector3(x, 0, z).project(cam).x - new Vector3(x, 3, z).project(cam).x));
+  }
+  expect(edges).toBeGreaterThan(1);
+  return gap;
+};
+const expectLevel = (shift: number) => {
+  expect(Math.abs(camera().position.y - controls().target.y)).toBeLessThan(1e-9);
+  expect(shiftOf()).toBeCloseTo(shift, 9);
+  expect(verticalGap(camera())).toBeLessThan(1e-9);
+};
+const expectLocked = () => {
+  expect(controls().minPolarAngle).toBe(Math.PI / 2);
+  expect(controls().maxPolarAngle).toBe(Math.PI / 2);
+};
+const setRoom = (patch: Partial<RoomDocument>) => act(() => void useEditorStore.setState({ room: { ...store().room!, ...patch } }));
+
+describe('v1-7a: a corrected camera stays level (M1, M2)', () => {
+  beforeEach(() => {
+    mount();
+    useCameras(A, B, NEAR, FAR_LEVEL);
+  });
+
+  it('restores exactly: pose, shift, straight verticals, and the same projection as the stored fields alone give', () => {
+    restore('a');
+    frames();
+    expectAt(A);
+    expectLevel(0.3);
+    const rebuilt = cameraFromSaved({ ...A, aspect: 800 / 600 });
+    matricesOf().projection.forEach((v, i) => expect(v).toBeCloseTo(rebuilt.projectionMatrix.elements[i]!, 12));
+    matricesOf().world.forEach((v, i) => expect(v).toBeCloseTo(rebuilt.matrixWorld.elements[i]!, 12));
+    expect(readSavedCameraSource()).toMatchObject({ mode: 'ORBIT', verticalShift: 0.3 });
+    expect(poseMatches(readSavedCameraSource(), A)).toBe(true);
+  });
+
+  it('a vertical drag after an instant restore from one corrected camera to another', () => {
+    instant('a');
+    instant('b');
+    expectAt(B);
+    expectLocked();
+    drag();
+    expectLevel(-0.15);
+    drag(-1, 0);
+    expectLevel(-0.15);
+    expect(camera().position.y).toBeCloseTo(1.8, 9);
+  });
+
+  it('a vertical drag after the same camera was restored twice (a render at another size)', () => {
+    instant('a');
+    instant('a');
+    expectLocked();
+    drag();
+    expectLevel(0.3);
+  });
+
+  it('a vertical drag after each lens change', () => {
+    instant('a');
+    for (const change of [{ kind: 'shift', shift: 0.1 }, { kind: 'height', metres: 1.1 }, { kind: 'focal', mm: 35 }] as const) {
+      expect(lens(change)).toBe('OK');
+      expectLocked();
+      const shift = shiftOf();
+      drag(0.4, 0.1);
+      expectLevel(shift);
+    }
+  });
+
+  it('a vertical drag after an inspect session, flown and cut', () => {
+    for (const reduced of [true, false]) {
+      reduceMotion(reduced);
+      instant('a');
+      act(() => void expect(requestInspect('c0')).toBe(true));
+      land();
+      expect(shiftOf()).toBeCloseTo(camera().view!.offsetY / 600, 12);
+      expect(store().inspect?.returnPose?.verticalShift).toBe(0.3);
+      act(() => void store().exitInspect());
+      land();
+      frames();
+      expectAt(A);
+      drag();
+      expectLevel(0.3);
+    }
+  });
+
+  it('a user move that clears the widened restore limits keeps the lock', () => {
+    instant('far-level');
+    expectAt(FAR_LEVEL);
+    expect(controls().maxDistance).toBeGreaterThan(30);
+    drag();
+    expect(controls().maxDistance).toBeLessThan(30);
+    expectLocked();
+    drag();
+    expect(Math.abs(camera().position.y - controls().target.y)).toBeLessThan(1e-9);
+    expect(shiftOf()).toBe(0.25);
+  });
+
+  it('a pan stopped at the ceiling stays level', () => {
+    instant('a');
+    pan(0.2, 4);
+    frames();
+    expect(controls().target.y).toBeLessThanOrEqual(3);
+    expectLevel(0.3);
+  });
+
+  it('an uncorrected camera after a corrected one is free again and has no offset', () => {
+    instant('a');
+    instant('near');
+    frames();
+    expectAt(NEAR);
+    expect(camera().view?.enabled ?? false).toBe(false);
+    expect(controls().maxPolarAngle).toBeCloseTo(MathUtils.degToRad(88), 9);
+    drag(0.3, 0);
+    expect(camera().position.y - controls().target.y).toBeGreaterThan(0.1);
+  });
+
+  it('the camera Render gets has straight verticals and the same vertical framing at another aspect', () => {
+    instant('a');
+    const room = effectiveRoom(store().room!, store().scene!);
+    const lighting = renderLighting({ room: { ...room, openings: [] }, scene: emptyScene('r'), fixtures: new Map() });
+    const live = new Group();
+    for (const aspect of [800 / 600, 16 / 9]) {
+      const built = buildRenderScene(live, { camera: camera(), cameraMode: 'ORBIT', room, lighting, aspect });
+      if (!built.ok) throw new Error(built.message);
+      expect(verticalGap(built.camera)).toBeLessThan(1e-9);
+      expect(built.camera.projectionMatrix.elements[5]).toBeCloseTo(camera().projectionMatrix.elements[5]!, 12);
+      expect(built.camera.projectionMatrix.elements[9]).toBeCloseTo(camera().projectionMatrix.elements[9]!, 12);
+      built.dispose();
+    }
+    // The control: the same eye tilted fails the same measure.
+    instant('near');
+    expect(verticalGap(camera())).toBeGreaterThan(0.01);
+  });
+});
+
+describe('v1-7a: lens changes from the panel', () => {
+  beforeEach(() => {
+    act(() => void useEditorStore.setState({ sheet: 'cameraLens' }));
+    mount();
+    useCameras(A, B, NEAR);
+  });
+  const readout = () => {
+    act(() => mocks.frame?.());
+    return useCameraLens.getState().readout!;
+  };
+
+  it('publishes the live lens; focal length changes the field of view only', () => {
+    instant('near');
+    expect(readout()).toMatchObject({ focalMm: 29, shift: null, ready: true, outside: false, aboveCeiling: false });
+    const eye = camera().position.clone();
+    expect(lens({ kind: 'focal', mm: 24 })).toBe('OK');
+    expect(readout().focalMm).toBe(24);
+    expect(camera().position.distanceTo(eye)).toBe(0);
+  });
+
+  it('correction on keeps the aimed point in the middle and the eye in place; off gives the view back', () => {
+    instant('near');
+    const aim = controls().target.clone();
+    expect(lens({ kind: 'correction', on: true })).toBe('OK');
+    expectLevel(shiftOf());
+    expect(shiftOf()).toBeGreaterThan(0.1);
+    expect(Math.abs(aim.clone().project(camera()).y)).toBeLessThan(1e-9);
+    camera().position.toArray().forEach((v, i) => expect(v).toBeCloseTo(NEAR.position[i]!, 9));
+    expect(lens({ kind: 'correction', on: false })).toBe('OK');
+    frames();
+    controls().target.toArray().forEach((v, i) => expect(v).toBeCloseTo(aim.getComponent(i), 6));
+    camera().position.toArray().forEach((v, i) => expect(v).toBeCloseTo(NEAR.position[i]!, 9));
+    expect(controls().maxPolarAngle).toBeCloseTo(MathUtils.degToRad(88), 9);
+    expect(camera().view?.enabled ?? false).toBe(false);
+  });
+
+  it('the switch flies and lands exactly; the panel is not ready while it does', () => {
+    instant('near');
+    reduceMotion(false);
+    lens({ kind: 'correction', on: true });
+    expect(lens({ kind: 'focal', mm: 30 })).toBe('UNAVAILABLE');
+    expect(readout().ready).toBe(false);
+    land();
+    expect(readout()).toMatchObject({ ready: true });
+    expectLevel(shiftOf());
+    expect(readout().shift).toBeCloseTo(shiftOf(), 2);
+    drag();
+    expectLevel(shiftOf());
+  });
+
+  it('a view too steep to correct is refused and nothing changes', () => {
+    const steep = saved('steep', 'ORBIT', at([3, 0.4, 3], 2.4, 14));
+    useCameras(steep);
+    instant('steep');
+    expect(lens({ kind: 'correction', on: true })).toBe('TOO_STEEP');
+    expectAt(steep);
+  });
+
+  it('N1: a shift that was clamped on the way to a long lens comes back whole', () => {
+    instant('a');
+    lens({ kind: 'shift', shift: 0.8 });
+    const mm = readout().focalMm;
+    for (const step of [mm + 10, mm + 20, mm + 30]) lens({ kind: 'focal', mm: step });
+    expect(shiftOf()).toBe(1);
+    lens({ kind: 'focal', mm });
+    expect(shiftOf()).toBeCloseTo(0.8, 1);
+  });
+
+  it('reset: 50 degrees, correction off, the eye stays', () => {
+    instant('b');
+    expect(lens({ kind: 'reset' })).toBe('OK');
+    expect(camera().fov).toBe(50);
+    expect(camera().view?.enabled ?? false).toBe(false);
+    camera().position.toArray().forEach((v, i) => expect(v).toBeCloseTo(B.position[i]!, 9));
+    expect(controls().maxPolarAngle).toBeCloseTo(MathUtils.degToRad(88), 9);
+  });
+
+  it.each([
+    ['low', NEAR, 0.4],
+    ['steep', saved('s', 'ORBIT', at([3, 0.4, 3], 1.3, 30)), 2.6],
+    ['close', saved('c', 'ORBIT', at([3, 1, 3], 1.25, 50)), 1.3],
+  ] as const)('M4: no jump on the drag after a height change (%s)', (_name, cam, metres) => {
+    useCameras(cam);
+    instant(cam.id);
+    expect(lens({ kind: 'height', metres })).toBe('OK');
+    expect(camera().position.y).toBeCloseTo(metres, 9);
+    expect(camera().position.distanceTo(controls().target)).toBeGreaterThanOrEqual(1.2);
+    const before = camera().position.clone();
+    const angle = controls().getPolarAngle();
+    act(() => void controls().dispatchEvent({ type: 'change' })); // the user takes over: the mode's own limits apply
+    frames();
+    expect(camera().position.distanceTo(before)).toBeLessThan(1e-6);
+    expect(Math.abs(controls().getPolarAngle() - angle)).toBeLessThan(1e-6);
+  });
+
+  it('M5: the height is above the floor and under the ceiling at the eye', () => {
+    instant('near'); // eye at x 3.4, z 3.1
+    setRoom({
+      raisedAreas: [{ id: 'podium', x: 1, z: 1, width: 4, depth: 4, elevation: 0.4 }] as unknown as RoomDocument['raisedAreas'],
+      ceilingAreas: [{ id: 'drop', x: 1, z: 1, width: 4, depth: 4, elevation: 0.5 }] as unknown as RoomDocument['ceilingAreas'],
+    });
+    instant('near');
+    lens({ kind: 'height', metres: 1 });
+    expect(camera().position.y).toBeCloseTo(1.4, 9);
+    expect(readout()).toMatchObject({ heightM: 1, minHeightM: 0.3, maxHeightM: 2 });
+    lens({ kind: 'height', metres: 9 });
+    expect(camera().position.y).toBeCloseTo(2.4, 9);
+    lens({ kind: 'height', metres: 0 });
+    expect(camera().position.y).toBeCloseTo(0.7, 9);
+  });
+
+  it('M5: the default 3D view is above the ceiling and outside; a height step only brings it under the ceiling', () => {
+    expect(readout()).toMatchObject({ aboveCeiling: true, outside: true });
+    lens({ kind: 'height', metres: 1.4 });
+    expect(readout()).toMatchObject({ aboveCeiling: false, outside: true, heightM: 1.4 });
+  });
+
+  it('works in the 3D view only', () => {
+    act(() => store().setCameraMode('DOLLHOUSE'));
+    expect(readout()).toBeNull();
+    expect(lens({ kind: 'focal', mm: 24 })).toBe('UNAVAILABLE');
+  });
+});
+
+describe('v1-7a: the shift shares the view offset (S5, S6)', () => {
+  const phone = () => {
+    mocks.size = { width: 390, height: 844 };
+    mocks.camera = new PerspectiveCamera(50, 390 / 844, 0.05, 200);
+  };
+  const sheet = (open: boolean) => act(() => void useEditorStore.setState(open ? { sheet: 'kitchen', kitchenSheetHeight: 400 } : { sheet: null }));
+
+  it('the phone kitchen sheet adds its offset; closing it leaves the shift', () => {
+    phone();
+    mount();
+    useCameras(A);
+    restore('a');
+    sheet(true);
+    expect(camera().view).toMatchObject({ enabled: true, fullWidth: 390, fullHeight: 844 });
+    expect(camera().view!.offsetY).toBeCloseTo(0.3 * 844 + 190, 9);
+    sheet(false);
+    expectLevel(0.3);
+  });
+
+  it('TOP_DOWN with the phone kitchen sheet keeps the sheet offset and never gets the shift', () => {
+    phone();
+    mount();
+    useCameras(A);
+    restore('a');
+    sheet(true);
+    const perspective = camera();
+    mocks.camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
+    act(() => store().setCameraMode('TOP_DOWN'));
+    const ortho = mocks.camera as unknown as OrthographicCamera;
+    expect(ortho.view).toMatchObject({ enabled: true, offsetY: 190 });
+    expect(perspective.view?.enabled ?? false).toBe(false);
+    sheet(false);
+    expect(ortho.view?.enabled).toBe(false);
+  });
+
+  it('the walkthrough gets a clean camera (the rig unmounts)', () => {
+    mount();
+    useCameras(A);
+    restore('a');
+    act(() => root.render(null));
+    expect(camera().view?.enabled ?? false).toBe(false);
+  });
+
+  it('a resize keeps the shift as a share of the height', () => {
+    mount();
+    useCameras(A);
+    restore('a');
+    mocks.size = { width: 1000, height: 500 };
+    camera().aspect = 2;
+    camera().updateProjectionMatrix();
+    useCameras(A); // renders the rig with the new canvas size
+    expect(camera().view).toMatchObject({ fullWidth: 1000, fullHeight: 500 });
+    expectLevel(0.3);
+  });
+
+  it('the configurator round trip brings the corrected view back, still locked', () => {
+    mount();
+    useCameras(A);
+    restore('a');
+    act(() => void useEditorStore.setState({ modularSheet: {} as never }));
+    expect(store().pendingCameraPose?.verticalShift).toBe(0.3);
+    act(() => root.render(null));
+    act(() => void useEditorStore.setState({ modularSheet: null }));
+    mount();
+    expectAt(A);
+    drag();
+    expectLevel(0.3);
+  });
+
+  it('a pending pose the mode effect flies to keeps the shift', () => {
+    mount();
+    act(() => store().setCameraMode('DOLLHOUSE'));
+    act(() => void useEditorStore.setState({ pendingCameraPose: { position: A.position, target: A.target, fov: 50, verticalShift: 0.3 }, cameraMode: 'ORBIT' }));
+    land();
+    expectAt(A);
+    drag();
+    expectLevel(0.3);
+  });
+
+  it('a flight blends the shift and lands exactly; a zoom step on the way lands it first', () => {
+    reduceMotion(false);
+    mount();
+    land();
+    useCameras(A, NEAR);
+    restore('a');
+    act(() => mocks.frame?.());
+    now += 300;
+    act(() => mocks.frame?.());
+    expect(shiftOf()).toBeGreaterThan(0.05);
+    expect(shiftOf()).toBeLessThan(0.25);
+    act(() => void store().requestCamera('zoomIn'));
+    expectLevel(0.3);
+    drag();
+    expectLevel(0.3);
+    restore('a');
+    land();
+    expectAt(A);
+    drag();
+    expectLevel(0.3);
+  });
+
+  it.each([
+    ['reset', () => store().requestCamera('reset')],
+    ['focus', () => store().requestCamera('focus')],
+    ['another view', () => store().setCameraMode('DOLLHOUSE')],
+  ] as const)('%s drops the lens', (_name, leave) => {
+    mount();
+    useCameras(A);
+    restore('a');
+    act(() => void leave());
+    land();
+    expect(camera().view?.enabled ?? false).toBe(false);
+    expect(camera().fov).toBe(50);
+    expect(controls().maxPolarAngle).not.toBeCloseTo(Math.PI / 2, 3);
+    expect(readSavedCameraSource()?.verticalShift).toBeUndefined();
   });
 });
