@@ -37,7 +37,8 @@ address, and a failed object deletion was swallowed and never retried.
    `vendor-files/` and deletes every object no row points at, once it is an hour old (an upload writes the object before the
    row). This covers a failed deletion, a deleted appeal, vendor or account (rows go by cascade) and an upload that failed
    half-way. More than 50 such objects in one run looks like a wrong or restored database, so it then deletes nothing and
-   logs an error; the command below clears them on purpose.
+   logs an error; the command below clears them on purpose. It never touches the asset bucket: originals from before this change
+   whose row is gone are the command's (`--delete-unreferenced`).
 9. **The move** is a command, `vendor-files-move`, with the guards of `purge-user`: no `.env` is read, the database and both
    buckets are named and compared, a remote store needs `--allow-remote`, dry run without `--yes`, counts only.
    Files no row points at (documents the vendor already deleted) are reported and deleted only with `--delete-unreferenced`.
