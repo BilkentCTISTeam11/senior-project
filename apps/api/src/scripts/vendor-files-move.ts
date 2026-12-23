@@ -140,7 +140,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2), env:
     const before = await survey(opened);
     out(`rows: ${count(before.rows, 'document or appeal file', 'documents and appeal files')}; ${count(before.withoutFile, 'row')} without a file; ${count(before.unknownKey, 'row')} with an unknown key`);
     out(`asset bucket: ${count(before.toMove.length, 'old file')} to move; ${count(before.oldUnreferenced.length, 'old file')} no row points at`);
-    out(`private bucket: ${count(before.privateFiles, 'file')}; ${before.privateUnreferenced.length} of them no row points at`);
+    out(`private bucket: ${count(before.privateFiles, 'file')}; ${before.privateUnreferenced.length} of them no row points at (files of the last hour are not judged)`);
     if (!args.yes) {
       out('dry run: nothing copied or deleted; run again with --yes to apply');
       return 0;
