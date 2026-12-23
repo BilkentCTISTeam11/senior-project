@@ -33,11 +33,24 @@ not asked again.
 | Completes one set-up (new in this change) | `MfaService` remembers the ticket's `jti` after a confirmed set-up and refuses it afterwards            |
 
 Before this change a ticket that had completed a set-up worked again if the factor was reset within its 300 seconds. A spent
-ticket is now refused by `enroll/start` and `enroll/confirm` with `MFA_TICKET_INVALID`. A repeated `enroll/start` before the
+ticket is now refused by `enroll/start` and `enroll/confirm`: with `MFA_ALREADY_ENABLED` while its factor is on, with
+`MFA_TICKET_INVALID` after a reset. A repeated `enroll/start` before the
 set-up is done stays allowed (page reload), and a wrong code does not spend the ticket.
 
 Known remainder: the memory is per API process, like the attempt counters. An API restart and a reset within the same five
 minutes would still allow a second use. That fits the single API copy we run. Sign-in tickets are not changed.
+Only the ticket that completed the set-up is spent: another ticket issued in the same 300 seconds would still work after a reset.
+
+### When the answer to the confirm is lost
+
+The factor can be on although the page never got the answer (network drop, or an error after the write).
+
+- Sending the code again answers `MFA_ALREADY_ENABLED`; the page leads to the sign-in, where the entry in the app works.
+- The page cannot tell a lost answer from a set-up that did not happen. So the text about the entry in the app is conditional on
+  every path, also when the time runs out: delete it only if the next sign-in shows a new QR code.
+- The recovery codes of that set-up are gone: they are shown once and there is no way for a signed-in admin to create new ones.
+  The person can sign in with the app. New codes come only from a new set-up after a reset by another super admin (or the
+  bootstrap CLI). Self-service renewal would be a new endpoint: open, for Ulaş to decide.
 
 ## 2. Code screens (z8tj1j5qz5)
 
@@ -48,6 +61,12 @@ a submit had failed with `MFA_TICKET_INVALID`. A blocked ticket or a failed set-
 - When the ticket's time is up the step says so and offers "Baştan giriş yap" (the e-mail stays filled in). The code field goes.
 - The lifetime is read from the ticket the API already returns (`exp - iat`), counted from when the page received it, so a wrong
   computer clock does not matter. If it cannot be read, the step waits for the API's answer, as before.
+- While a code is being checked the ways out are off: the answer would arrive after the person left. The API client has no timeout,
+  so after 20 seconds without an answer they come back with a note (in the set-up: the recovery codes may be missed). Leaving
+  aborts the request, because its answer also carries the session cookie. An answer already received by the browser at that
+  moment cannot be taken back.
+- The set-up and the recovery codes take the focus on their heading; when a step ends, the button is described by the reason.
+- A used invitation (page reload) says to sign in if it was accepted before, on both invite pages.
 - A restart is also offered when the ticket can no longer succeed: too many wrong codes, set-up interrupted, start failed.
 - There is no "Kodu tekrar gönder": these codes come from an authenticator app, nothing is sent.
 
@@ -83,7 +102,9 @@ a Turkish text can get there is a key missing in `en.json` (`fallbackLng` is Tur
    give one session.
 5. Every code step has a way back; an expired one says so and offers a restart without a submit.
 6. No vendor text asks for a business e-mail; none mentions price, plan, "ücretsiz" or "deneme".
-7. `<html lang>` equals the active language on load and after a change; English headings show "ACTIONS".
+7. A lost confirm answer never leads to deleting the entry that protects the account: not on a retry, not when the time runs out.
+8. A code check without an answer is not a dead end, and an answer after leaving signs nobody in.
+9. `<html lang>` equals the active language on load and after a change; English headings show "ACTIONS".
 
 ## Not touched
 
