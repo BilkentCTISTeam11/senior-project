@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type AdminArea, adminTabs, navTarget, settingsNav } from './nav';
+import { type AdminArea, adminTabs, navTarget, settingsNav, vendorsNav } from './nav';
 
 /** Mirrors ROLE_AREAS in apps/api/src/admin/admin-access.ts. */
 const ALL: AdminArea[] = ['vendors', 'catalog', 'moderation', 'content', 'users', 'settings', 'admins', 'audit'];
@@ -41,5 +41,18 @@ describe('admin Ayarlar navigation (profile settings)', () => {
     expect(visible(ROLES.SUPER_ADMIN!)).toEqual(['/admin/settings', '/admin/settings/policies', '/admin/settings/plans', '/admin/settings/costs', '/admin/account']);
     expect(visible(ROLES.CONTENT_EDITOR!)).toEqual(['/admin/account']);
     expect(visible(ROLES.MODERATOR!)).toEqual(['/admin/settings/costs', '/admin/account']);
+  });
+});
+
+describe('admin Vendorlar navigation (PRO-V1-8)', () => {
+  const links = (areas: AdminArea[]) => vendorsNav.map((item) => navTarget(item, areas));
+
+  it('leads the vendor roles to the applications and the supplier report, and nobody else', () => {
+    expect(links(ROLES.VENDOR_OPS!)).toEqual(['/admin/vendors', '/admin/external-suppliers']);
+    expect(links(ROLES.MODERATOR!)).toEqual([null, null]);
+  });
+
+  it('keeps the tab highlighted on the report', () => {
+    expect(adminTabs.find((tab) => tab.key === 'admin.nav.vendors')!.also).toContain('/admin/external-suppliers');
   });
 });

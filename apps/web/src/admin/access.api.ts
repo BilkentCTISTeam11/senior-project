@@ -12,6 +12,8 @@ export interface AdminMe {
   areas: AdminArea[];
   readOnly: boolean;
   commerceAvailable?: boolean;
+  /** PRO-V1-8: present only while off-platform products are on. */
+  externalProductsEnabled?: boolean;
 }
 
 /** A14: the signed-in admin's role and the console areas it covers (read live by the API on every request). */
