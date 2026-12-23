@@ -89,6 +89,16 @@ describe('VendorFilesSweep', () => {
     expect(error).toHaveBeenCalledTimes(4);
   });
 
+  it('time spent refusing does not count: the day starts when the database looks right again', async () => {
+    const [a, b, c] = [old(), old(), old()];
+    const rows: string[] = [];
+    const h = harness([a, b, c], rows);
+    for (const at of [T0, T0 + 2 * DAY]) expect((await h.sweep.runOnce(at)).refused).toBe(3);
+    rows.push(a, b); // an older dump that does not know c
+    expect(await h.sweep.runOnce(T0 + 2 * DAY + HOUR)).toEqual(NOTHING);
+    expect(await h.sweep.runOnce(T0 + 3 * DAY + HOUR)).toEqual({ deleted: 1, failed: 0, refused: 0 });
+  });
+
   it('does not run when the API starts, only an interval later', () => {
     vi.useFakeTimers();
     try {

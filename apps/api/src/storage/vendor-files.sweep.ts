@@ -70,6 +70,7 @@ export class VendorFilesSweep implements OnApplicationBootstrap, OnModuleDestroy
     const unknown = withoutRow.size;
     const known = objects.filter((key) => parseVendorFileKey(key)).length - unknown;
     if (unknown > SWEEP_MAX_FILES || unknown > known) {
+      this.since.clear(); // the wait starts when the database looks right again
       this.log.error({ event: 'vendor_files.sweep_refused', files: unknown, known, hint: 'check the database, then docs/ops/vendor-documents-private.md' });
       return { ...result, refused: unknown };
     }

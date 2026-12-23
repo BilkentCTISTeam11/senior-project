@@ -57,5 +57,6 @@ for 24 hours without a restart (`vendor_files.swept`, counts only). This finishe
 It compares the bucket with the database it is connected to, so **two databases must never share one private bucket**, and after
 restoring an older dump the files uploaded since then count as leftovers. If more than 50 files have no row, or more than
 have one, it deletes nothing and logs `vendor_files.sweep_refused` as an error. Check the database first; only when it is the
-right and complete one, clear them with `--delete-unreferenced`. Look for this log line after each deploy: on a store with very few
+right and complete one, clear them with `--delete-unreferenced`. Look for this log line an hour or more after each deploy
+(the first run is one hour after the start): on a store with very few
 documents a single failed deletion also stops here, and a removed document must not stay.
