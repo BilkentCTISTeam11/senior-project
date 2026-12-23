@@ -250,13 +250,15 @@ export function MfaEnrollStep({ ticket, onDone, onRestart, onBack }: MfaStepProp
   };
   // Without a started set-up there is no code to enter, whatever stopped it.
   const ended = start.error ?? endingOf(confirm.error);
+  // The answer to a confirm may have been lost: then the entry in the app is the right one and the recovery codes were never shown.
+  const alreadyOn = toErrorCode(ended) === 'MFA_ALREADY_ENABLED';
+  const hint = alreadyOn ? t('mfa.enroll.noCodes') : start.data ? `${t('mfa.enroll.oldEntry')} ${t('mfa.enroll.noCodes')}` : undefined;
   if (!confirm.isPending && (timeUp || ended))
     return (
       <StepOver
         title={t('mfa.enroll.title')}
         error={ended}
-        // Conditional text: the answer to a confirm may have been lost, and then the entry in the app is the right one.
-        hint={start.data && toErrorCode(ended) !== 'MFA_ALREADY_ENABLED' ? t('mfa.enroll.oldEntry') : undefined}
+        hint={hint}
         onRestart={onRestart}
         onBack={onBack}
       />

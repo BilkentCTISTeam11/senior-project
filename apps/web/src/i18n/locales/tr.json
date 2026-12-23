@@ -9184,7 +9184,7 @@
     "title": "Renoda yönetim paneline hoş geldin",
     "intro": "{{name}}, {{email}} adresiyle \"{{role}}\" rolüyle davet edildin. Hesabın için bir parola belirle.",
     "join": "Hesabı oluştur",
-    "created": "Hesabın oluşturuldu. Devam etmek için giriş yap; doğrulama kodunu kurman istenecek.",
+    "created": "Hesabın oluşturuldu. Devam etmek için giriş yap.",
     "invalid": "Bu davet bağlantısı geçersiz veya süresi dolmuş.",
     "invalidHint": "Hesabını daha önce oluşturduysan giriş yap. Oluşturmadıysan daveti gönderen süper adminden yeni bir bağlantı isteyebilirsin.",
     "emailTaken": "Bu e-posta adresinin zaten bir Renoda hesabı var; davet yalnızca yeni hesap açar."
@@ -12809,7 +12809,8 @@
       "manual": "Okutamıyorsan bu anahtarı uygulamaya elle yaz:",
       "submit": "Kodu doğrula ve kurulumu bitir",
       "slow": "Yanıt gecikti. Kurulum tamamlanmış olabilir: şimdi ayrılırsan kurtarma kodlarını göremeyebilirsin.",
-      "oldEntry": "Yeniden girişte yeni bir kare kod görürsen uygulamandaki eski Renoda kaydını sil. Görmezsen kaydı silme: girişte o kaydın kodunu kullanacaksın."
+      "oldEntry": "Yeniden girişte yeni bir kare kod görürsen uygulamandaki eski Renoda kaydını sil. Görmezsen kaydı silme: girişte o kaydın kodunu kullanacaksın.",
+      "noCodes": "Kurulum tamamlandıysa ama kurtarma kodlarını görmediysen bir süper admin kurulumu sıfırlayabilir."
     },
     "recovery": {
       "title": "Kurtarma kodların",

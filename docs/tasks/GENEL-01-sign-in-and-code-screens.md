@@ -18,7 +18,7 @@ not asked again.
 
 - The answer replaces the form with `MfaEnrollStep`; the password fields are emptied and the invitation cannot be sent twice.
 - Nothing is shown in error style. If the step expires, the person goes to the sign-in page with the e-mail filled in and a
-  neutral "Hesabın oluşturuldu" text.
+  neutral "Hesabın oluşturuldu. Devam etmek için giriş yap." It does not promise a set-up: that may already be done.
 - Accepted off the console (`403 MFA_ENROLL_ON_CONSOLE`): the account exists too, so the page says so and links to the sign-in.
 - `/vendor-invite` has the same dead end for a returning colleague who has a sign-in code (`MFA_REQUIRED`): the code step is
   shown there. A new vendor account never gets one (vendors are `off` or `optional`), and neither registration page does.
@@ -49,8 +49,9 @@ The factor can be on although the page never got the answer (network drop, or an
 - The page cannot tell a lost answer from a set-up that did not happen. So the text about the entry in the app is conditional on
   every path, also when the time runs out: delete it only if the next sign-in shows a new QR code.
 - The recovery codes of that set-up are gone: they are shown once and there is no way for a signed-in admin to create new ones.
-  The person can sign in with the app. New codes come only from a new set-up after a reset by another super admin (or the
-  bootstrap CLI). Self-service renewal would be a new endpoint: open, for Ulaş to decide.
+  The person can sign in with the app, and the ended set-up step says that a super admin can reset the set-up.
+  New codes come only from a new set-up after a reset by another super admin (or the bootstrap CLI). Self-service renewal would
+  be a new endpoint: open, for Ulaş to decide.
 
 ## 2. Code screens (z8tj1j5qz5)
 

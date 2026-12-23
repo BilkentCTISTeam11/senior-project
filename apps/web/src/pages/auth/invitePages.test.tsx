@@ -169,7 +169,7 @@ describe('/admin-invite', () => {
     await submit(container);
     await press(container, 'Baştan giriş yap');
     expect(router.state.location.pathname).toBe('/login');
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('Hesabın oluşturuldu');
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('Hesabın oluşturuldu. Devam etmek için giriş yap.'); // true with and without a finished set-up
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(container.querySelector<HTMLInputElement>('input[type="email"]')!.value).toBe('new@b.c');
     expect(passwords(container)[0]!.value).toBe('');

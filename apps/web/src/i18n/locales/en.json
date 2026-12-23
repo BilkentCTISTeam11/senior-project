@@ -9192,7 +9192,7 @@
     "title": "Welcome to the Renoda console",
     "intro": "{{name}}, you were invited as \"{{role}}\" with {{email}}. Choose a password for your account.",
     "join": "Create account",
-    "created": "Your account has been created. Sign in to continue; you will be asked to set up a sign-in code.",
+    "created": "Your account has been created. Sign in to continue.",
     "invalid": "This invitation link is invalid or has expired.",
     "invalidHint": "If you already created your account, sign in. If not, ask the super admin who invited you for a new link.",
     "emailTaken": "This e-mail already has a Renoda account; an invitation only creates new accounts."
@@ -12817,7 +12817,8 @@
       "manual": "Can't scan it? Type this key into the app:",
       "submit": "Verify the code and finish",
       "slow": "The answer is taking long. The set-up may already be done: if you leave now, you may miss your recovery codes.",
-      "oldEntry": "If you see a new QR code when you sign in again, delete the old Renoda entry from your app. If you don't, keep it: you will sign in with its code."
+      "oldEntry": "If you see a new QR code when you sign in again, delete the old Renoda entry from your app. If you don't, keep it: you will sign in with its code.",
+      "noCodes": "If the set-up went through but you did not see your recovery codes, a super admin can reset it."
     },
     "recovery": {
       "title": "Your recovery codes",

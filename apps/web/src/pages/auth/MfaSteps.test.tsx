@@ -87,6 +87,7 @@ it.each(STEPS)('%s step: when the time is up it says so and offers a restart, wi
   expect(codeField(container)).toBeNull();
   expect(container.textContent).toContain('süresi doldu');
   expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.textContent?.includes(NO_CODES)).toBe(Step === MfaEnrollStep); // never on the sign-in code step
   expect(button(container, 'Farklı hesapla giriş yap')).toBeDefined();
   await act(async () => button(container, 'Baştan giriş yap')!.click());
   expect(onRestart).toHaveBeenCalledTimes(1);
@@ -95,6 +96,7 @@ it.each(STEPS)('%s step: when the time is up it says so and offers a restart, wi
 
 // The page cannot know whether the set-up went through when an answer got lost, so the text about the entry in the app is conditional.
 const OLD_ENTRY = 'yeni bir kare kod görürsen';
+const NO_CODES = 'Kurulum tamamlandıysa ama kurtarma kodlarını görmediysen bir süper admin kurulumu sıfırlayabilir.';
 
 it('an expired set-up: the entry in the app goes only if the next sign-in shows a new QR code', async () => {
   const { container } = await mount(MfaEnrollStep, ticketFor(300), [setup()]);
@@ -111,9 +113,10 @@ it('the confirm answer is lost, then the time runs out: the same conditional tex
   await pass(301_000);
   expect(container.textContent).toContain('süresi doldu');
   expect(container.textContent).toContain('Görmezsen kaydı silme');
+  expect(container.textContent).toContain(NO_CODES);
 });
 
-it('the confirm answer is lost, then sent again: "already set up" leads to the sign-in and says nothing about deleting or recovery codes', async () => {
+it('the confirm answer is lost, then sent again: "already set up" leads to the sign-in, says how to get recovery codes and nothing about deleting', async () => {
   const { container, fetcher, onRestart } = await mount(MfaEnrollStep, ticketFor(300), [setup()]);
   fetcher.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(refusal(409, 'MFA_ALREADY_ENABLED'));
   await submitCode(container);
@@ -122,7 +125,8 @@ it('the confirm answer is lost, then sent again: "already set up" leads to the s
     expect(container.textContent).toContain('zaten kurulu');
     expect(container.textContent).toContain('uygulamandaki Renoda kodunu kullan');
     expect(container.textContent).not.toContain(OLD_ENTRY);
-    expect(container.textContent).not.toContain('urtarma');
+    expect(container.textContent).not.toMatch(/\bsil/);
+    expect(container.textContent).toContain(NO_CODES);
   };
   check();
   await pass(301_000); // the ticket's end does not turn it into "expired"
