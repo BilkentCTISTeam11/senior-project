@@ -2,9 +2,9 @@ import { focusEditorMenu } from '../capturedAccessibility';
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { useTranslation } from 'react-i18next';
-import { countedPlacements } from '@keyif/scene-engine';
+import { countedPlacements, effectiveProduct } from '@keyif/scene-engine';
 import { BrickWall, ChefHat, ChevronLeft, Shirt } from 'lucide-react';
-import { formatPrice, type ProductCard, useInfiniteProducts } from '../../catalog/catalog.api';
+import { formatPrice, type ProductCard, type ProductQuery, useInfiniteProducts, useProducts } from '../../catalog/catalog.api';
 import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { useMe } from '../../auth/auth.api';
@@ -14,11 +14,28 @@ import { type EditorProduct, fetchFamily, fetchProductsBatch } from '../editor.a
 import { prefetchBeddingFamily, prefetchGuestFamilies } from '../beddingPrefetch';
 import { capturedReplaceRefusal, useEditorStore } from '../editor.store';
 import { cardAcceptedBy, hostCategoryScope, onTopReasonKey } from '../guests';
-import { type CatalogNav, catalogEntryKey, catalogQueryKey, readCatalogNav, writeCatalogNav } from '../catalogMemory';
+import {
+  acceptedCategories,
+  type CatalogFilters,
+  type CatalogSpace,
+  filterChips,
+  filterQuery,
+  useProductTotals,
+} from '../catalogFilters';
+import {
+  type CatalogNav,
+  catalogEntryKey,
+  catalogQueryKey,
+  readCatalogFilters,
+  readCatalogNav,
+  writeCatalogFilters,
+  writeCatalogNav,
+} from '../catalogMemory';
 import { EQUIV_PAGE_SIZE, EQUIV_PAGES, type EquivalentReference, rankEquivalentPages } from '../equivalents';
 import { ExternalCatalogSwitch } from '../external/ExternalCatalogPanel';
 import { useFocusTrap } from '../../configurator/useFocusTrap';
 import { rememberModularSlug } from './ModularSheet';
+import { CatalogFilterBar, CatalogFilterEmpty, type CatalogFilterState } from './CatalogFilterBar';
 import { LoadMoreFooter, useLoadMore } from './LoadMoreFooter';
 import { Sheet } from './Sheet';
 import { useCatalogScrollMemory } from './useCatalogScrollMemory';
@@ -55,12 +72,12 @@ interface Props {
 /** 60-D: the editor catalogue keeps its pages for a while, so a reopen restores them without a refetch burst. */
 const CATALOG_CACHE = { staleTime: 5 * 60_000, gcTime: 30 * 60_000 } as const;
 
-type NavState = CatalogNav & { key: string };
+type NavState = CatalogNav & { key: string; filterKey: string; filters: CatalogFilters };
 
-/** The remembered navigation of an entry point, or a fresh one at its branch. */
-function navigationFor(key: string, branch: string | undefined): NavState {
-  const remembered = readCatalogNav(key);
-  return remembered ? { ...remembered, key } : { key, slug: branch, q: '', mountableOnly: false };
+/** The remembered navigation and filters of an entry point, or fresh ones at its branch. */
+function navigationFor(key: string, filterKey: string, branch: string | undefined): NavState {
+  const remembered = readCatalogNav(key) ?? { slug: branch, q: '', mountableOnly: false };
+  return { ...remembered, key, filterKey, filters: readCatalogFilters(filterKey) };
 }
 
 function uniqueById<T extends { id: string }>(items: readonly T[]): T[] {
@@ -144,12 +161,18 @@ export function CatalogSheet({
   const entryKey = addingOnTop
     ? `add-on-top${hostKey}`
     : catalogEntryKey(mode, branch, mode === 'replace' ? allowsAnchor : undefined) + hostKey;
-  const [navigationState, setNavigation] = useState<NavState>(() => navigationFor(entryKey, branch));
+  // GENEL-05: filters are remembered like the navigation, but per replaced object: a width set for a sofa says nothing about a table.
+  const filterKey = mode === 'replace' ? `${entryKey}:for:${replaceTarget?.id ?? '*'}` : entryKey;
+  const [navigationState, setNavigation] = useState<NavState>(() => navigationFor(entryKey, filterKey, branch));
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterToggle = useRef<HTMLButtonElement>(null);
   let navigation = navigationState;
-  if (navigationState.key !== entryKey) {
-    navigation = navigationFor(entryKey, branch);
+  if (navigationState.key !== entryKey || navigationState.filterKey !== filterKey) {
+    navigation = navigationFor(entryKey, filterKey, branch);
     setNavigation(navigation);
+    setFiltersOpen(false);
   }
+  const { filters } = navigation;
   const rawCategory = navigation.slug;
   const q = navigation.q;
   // Adding only; a replacement is already filtered by its anchor.
@@ -165,60 +188,45 @@ export function CatalogSheet({
   useEffect(() => {
     writeCatalogNav(entryKey, { slug: rawCategory, q, mountableOnly });
   }, [entryKey, rawCategory, q, mountableOnly]);
+  useEffect(() => {
+    writeCatalogFilters(filterKey, filters);
+  }, [filterKey, filters]);
   const categories = useCategoryTree();
   // S8: chips and Geri follow the public tree; the breadcrumb is display-only and also resolves thin CV2-16a categories.
   const sparseCategories = useCategoryTree({ sparse: true });
   // CV2-22: a thin new category falls back to its nearest public ancestor; the list waits for the trees that decide it.
-  const category = nearestPublicSlug(rawCategory, categories.data, sparseCategories.data);
+  const publicCategory = nearestPublicSlug(rawCategory, categories.data, sparseCategories.data);
   const branchPending =
     Boolean(rawCategory) &&
     (categories.isPending ||
       (sparseCategories.isPending && !collectSlugs(categories.data ?? []).has(rawCategory!)));
-  const path = category ? (findPath(categories.data ?? [], category) ?? []) : [];
-  // Unknown/removed branches retain their query scope, but All/Back and fresh roots remain usable.
-  const chipNodes = (path.at(-1)?.children ?? categories.data ?? [])
-    .filter((node) => node.productCount !== 0 || node.slug === branch);
-  const navigate = (slug?: string) => setNavigation({ ...navigation, slug });
-  const crumbSlug = showSimilar ? reference?.categorySlug : category;
-  const crumbPath = crumbSlug
-    ? (findPath(sparseCategories.data ?? [], crumbSlug) ?? findPath(categories.data ?? [], crumbSlug) ?? [])
-    : [];
-  const publicSlugs = collectSlugs(categories.data ?? []);
-  const query = {
-    q: q || undefined,
-    category: hostScope ? hostScope.join(',') : category,
-    kind: 'OBJECT' as const, // the object sheet lists placeable objects; surface finishes have their own material panels
-    has3d: true, // only products with a 3D model can be placed in the editor
-    allowsAnchor: mode === 'replace' ? allowsAnchor : addingOnTop ? ('SURFACE' as const) : undefined,
-    mountable: mountable || undefined,
-    pageSize: 40,
+  // GENEL-05: what the chips may offer. With an anchor (a replacement, "Üstüne ekle") most of the tree has nothing for it, so each
+  // chip's own result count decides; a host that carries items also refuses bedding, which its scope leaves out on the server.
+  const anchor = mode === 'replace' ? allowsAnchor : addingOnTop ? ('SURFACE' as const) : undefined;
+  const refusesSome = hostFilter !== undefined && !hostScope && hostProduct !== undefined;
+  const scopePending = refusesSome && sparseCategories.isPending;
+  const accepts = (slug: string) => cardAcceptedBy(hostProduct, { category: { slug } }, ownCategory);
+  /** The `category` parameter of one branch (`undefined`: the whole tree); null when the host takes nothing from it. */
+  const scopeOf = (slug: string | undefined): string | undefined | null => {
+    if (!refusesSome || !sparseCategories.data) return slug;
+    const branchNode = slug ? findPath(sparseCategories.data, slug)?.at(-1) : undefined;
+    if (slug && !branchNode) return slug;
+    const { slugs, narrowed } = acceptedCategories(branchNode ? [branchNode] : sparseCategories.data, accepts);
+    return !narrowed ? slug : slugs.length > 0 ? slugs.join(',') : null;
   };
-  // MOD-8: the add list (where MOD-4 offers the configurator) shows one card per modular series; replace, add-on-top and the
-  // "similar" view keep single modules.
-  const collapseSeries = mode === 'add' && !addingOnTop;
-  const products = useInfiniteProducts(query, {
-    ...CATALOG_CACHE,
-    enabled: !showSimilar && !branchPending,
-    collapseSeries,
-  });
-  const kitchenEnabled = useEditorStore((s) => s.customFurnitureEnabled && !s.readOnly);
-  const storageEnabled = useEditorStore((s) => s.customFurnitureEnabled && s.customStorageEnabled && !s.readOnly);
-  const requestPlacement = useEditorStore((s) => s.requestPlacement);
-  const addCurtainToLayer = useEditorStore((s) => s.addCurtainToLayer);
-  const layerCount = useEditorStore((s) => s.scene?.curtainRails?.find((r) => r.id === layer?.railId)?.layers?.length ?? 1);
-  const addBundle = useEditorStore((s) => s.addBundle);
-  const collapseSheetAfterPick = useEditorStore((s) => s.collapseSheetAfterPick);
-  const replaceCaptured = useEditorStore((s) => s.replaceCaptured);
-  const replaceItem = useEditorStore((s) => s.replaceItem);
-  const addOnTop = useEditorStore((s) => s.addOnTop);
+  const hostNodes = (hostScope ?? []).flatMap((slug) => findPath(sparseCategories.data ?? [], slug)?.at(-1) ?? []);
+  const path = !hostScope && publicCategory ? (findPath(categories.data ?? [], publicCategory) ?? []) : [];
+  const stocked = (node: CategoryNode) => node.productCount !== 0 || node.slug === branch;
+  // Unknown/removed branches retain their query scope, but All/Back and fresh roots remain usable.
+  const rootNodes = hostScope ? (hostNodes.length > 1 ? hostNodes : []) : (categories.data ?? []).filter(stocked);
+  // One level below the choice; a category without children keeps showing its siblings.
+  const chosen = path.at(-1);
+  const subNodes = (chosen?.children.some(stocked) ? chosen.children : path.length > 1 ? path.at(-2)!.children : []).filter(stocked);
   const currentProductId = useEditorStore((s) =>
     mode === 'replace' && replaceTarget?.kind === 'item'
       ? s.scene?.items.find((i) => i.id === replaceTarget.id)?.productId
       : undefined,
   );
-  const allItems = products.isPlaceholderData
-    ? []
-    : (products.data?.pages.flatMap((page) => page.items) ?? []);
   // A bundle (task 19) adds several items at once — there is no single item to swap it into, so it
   // never appears while replacing one.
   // CV2-05v-3b: replacing hides the placed product's own family (its siblings are reached through the variant sheet).
@@ -231,8 +239,106 @@ export function CatalogSheet({
     (mode !== 'replace' || !p.isBundle) &&
     !(currentFamilyId && p.family?.id === currentFamilyId) &&
     (hostFilter === undefined || (!p.isBundle && cardAcceptedBy(hostProduct, p, ownCategory)));
+  const chipNodes = [...rootNodes, ...subNodes];
+  const chipTotals = useProductTotals(
+    showSimilar || scopePending || (!anchor && !hostScope)
+      ? []
+      : chipNodes.map((node) => {
+          const scope = scopeOf(node.slug);
+          // A few products say whether the list would show any; the replaced product and its family may be all there is of their own category.
+          const own = ownCategory !== undefined && collectSlugs([node]).has(ownCategory);
+          return scope ? { category: scope, kind: 'OBJECT', has3d: true, allowsAnchor: anchor, pageSize: own ? 24 : 6 } : null;
+        }),
+    { listable },
+  );
+  /** Each chip waits for its own count only, then stays unless the count says it is empty; a failed count keeps it. */
+  const offered = (node: CategoryNode): boolean => {
+    if (!anchor && !hostScope) return true;
+    if (path.some((parent) => parent.slug === node.slug)) return true;
+    const index = chipNodes.indexOf(node);
+    if (scopePending || chipTotals.pending[index] || scopeOf(node.slug) === null) return false;
+    return chipTotals.totals[index] !== 0;
+  };
+  const rootChips = rootNodes.filter(offered);
+  const subChips = subNodes.filter(offered);
+  // A bed or sofa lists one or a few categories: they are a choice only when more than one has products.
+  const hostChoice = hostScope !== null && (chipTotals.pending.some(Boolean) || rootChips.length > 1);
+  const category = hostScope
+    ? hostChoice && rawCategory && hostScope.includes(rawCategory)
+      ? rawCategory
+      : undefined
+    : publicCategory;
+  const navigate = (slug?: string) => setNavigation({ ...navigation, slug });
+  const crumbSlug = showSimilar ? reference?.categorySlug : hostScope ? undefined : category;
+  const fullPath = crumbSlug
+    ? (findPath(sparseCategories.data ?? [], crumbSlug) ?? findPath(categories.data ?? [], crumbSlug) ?? [])
+    : [];
+  // The two category rows already say where the list is; the path is written out only for what they cannot show: the "similar" view,
+  // a level between them, and a category that is not in the public tree.
+  const inRows = fullPath.every((node) => node.slug === path[0]?.slug || subNodes.some((sub) => sub.slug === node.slug));
+  const crumbPath = showSimilar || !inRows ? fullPath : [];
+  const publicSlugs = collectSlugs(categories.data ?? []);
+  // The space the editor knows: what is being replaced, or the top of a host that carries items (bedding hangs over a bed).
+  const host = useEditorStore((st) => (addingOnTop ? st.scene?.items.find((i) => i.id === hostFilter) : undefined));
+  const hostSize = host && hostProduct?.carriesItems ? effectiveProduct(host, hostProduct) : undefined;
+  const space: CatalogSpace | undefined =
+    mode === 'replace' && reference && Math.min(reference.width, reference.depth, reference.height) > 0
+      ? { kind: 'replace', width: reference.width, depth: reference.depth, height: reference.height }
+      : hostSize
+        ? { kind: 'host', width: hostSize.width, depth: hostSize.depth }
+        : undefined;
+  const query = {
+    q: q || undefined,
+    category: hostScope ? (category ?? hostScope.join(',')) : (scopeOf(category) ?? category),
+    kind: 'OBJECT' as const, // the object sheet lists placeable objects; surface finishes have their own material panels
+    has3d: true, // only products with a 3D model can be placed in the editor
+    allowsAnchor: anchor,
+    mountable: mountable || undefined,
+    pageSize: 40,
+    ...filterQuery(filters, space),
+  } satisfies ProductQuery;
+  // MOD-8: the add list (where MOD-4 offers the configurator) shows one card per modular series; replace, add-on-top and the
+  // "similar" view keep single modules.
+  const collapseSeries = mode === 'add' && !addingOnTop;
+  const products = useInfiniteProducts(query, {
+    ...CATALOG_CACHE,
+    enabled: !showSimilar && !branchPending && !scopePending,
+    collapseSeries,
+  });
+  // The colour options come from the list without the colour choice, so picking one never hides the others. Asked for only while the
+  // form is open, and not on every letter of a search.
+  const optionSearch = useDebouncedValue(q, 250);
+  const options = useProducts(
+    { ...query, q: optionSearch || undefined, colour: undefined, pageSize: 1 },
+    { enabled: filtersOpen && !showSimilar && !branchPending && !scopePending },
+  );
+  const kitchenEnabled = useEditorStore((s) => s.customFurnitureEnabled && !s.readOnly);
+  const storageEnabled = useEditorStore((s) => s.customFurnitureEnabled && s.customStorageEnabled && !s.readOnly);
+  const requestPlacement = useEditorStore((s) => s.requestPlacement);
+  const addCurtainToLayer = useEditorStore((s) => s.addCurtainToLayer);
+  const layerCount = useEditorStore((s) => s.scene?.curtainRails?.find((r) => r.id === layer?.railId)?.layers?.length ?? 1);
+  const addBundle = useEditorStore((s) => s.addBundle);
+  const collapseSheetAfterPick = useEditorStore((s) => s.collapseSheetAfterPick);
+  const replaceCaptured = useEditorStore((s) => s.replaceCaptured);
+  const replaceItem = useEditorStore((s) => s.replaceItem);
+  const addOnTop = useEditorStore((s) => s.addOnTop);
+  const allItems = products.isPlaceholderData
+    ? []
+    : (products.data?.pages.flatMap((page) => page.items) ?? []);
   // Offset pagination can repeat a card when the catalogue changes between page requests: the first one wins.
-  const items = uniqueById(allItems.filter(listable));
+  const loaded = uniqueById(allItems);
+  const items = loaded.filter(listable);
+  // The server's count; what this list hides itself (the replaced product and its family) is known once its page is loaded.
+  const firstPage = products.isPlaceholderData ? undefined : products.data?.pages[0];
+  const count = !firstPage || showSimilar ? undefined : products.hasNextPage ? firstPage.total - (loaded.length - items.length) : items.length;
+  const narrowed = mountable || filterChips(filters, space, t).length > 0;
+  const setNarrowing = (next: CatalogFilterState) => setNavigation({ ...navigation, ...next });
+  const [clears, setClears] = useState(0);
+  const clearFilters = () => {
+    setNarrowing({ filters: {}, mountableOnly: false });
+    setClears(clears + 1);
+    filterToggle.current?.focus();
+  };
   // CV2-16c2 + CV3 §9: the counted placements (default spots up to the room's cap, run modules and slotted appliances
   // are free), as the server counts them.
   const itemCount = useEditorStore((s) => (s.scene ? countedPlacements(s.scene, s.room) : 0));
@@ -246,6 +352,8 @@ export function CatalogSheet({
   // 60-D: the full list's scroll memory; any view or query change inside one mount starts at the top.
   // The key includes the mode: an add list and a replace list without an anchor are different entry points.
   const scrollKey = catalogQueryKey({ mode, ...query });
+  // A filter change leaves the scroll box where the filter was used (GENEL-05); a new category or search starts at the top.
+  const placeKey = catalogQueryKey({ mode, q: query.q, category: query.category });
   const [scrollBox, scrollRef] = useState<HTMLDivElement | null>(null);
   const [externalOpen, setExternalOpen] = useState(false); // PRO-V1-8: the off-platform list instead of the catalogue
   useCatalogScrollMemory(
@@ -253,7 +361,7 @@ export function CatalogSheet({
     scrollKey,
     products,
     !showSimilar && !externalOpen,
-    showSimilar ? `similar:${similarSearch}` : scrollKey,
+    showSimilar ? `similar:${similarSearch}` : placeKey,
   );
   // Owner decision 2026-11-03: the next page loads on scroll; "N ürün daha yüklendi" after a user-triggered load.
   const loadMore = useLoadMore(
@@ -433,21 +541,17 @@ export function CatalogSheet({
           onClick={() => void add(p.id, false, p.modular ?? null)}
           className="flex flex-col text-left disabled:opacity-50"
         >
-          <div className="relative aspect-[4/3] bg-ink-100">
+          {/* GENEL-05: the whole product on one light mat, so photos with a dark, a white or no background compare alike. */}
+          <div className="relative aspect-square bg-ink-50 p-2">
             {p.thumbnailUrl && (
               <img
                 src={p.thumbnailUrl}
                 alt=""
-                className="size-full object-cover"
+                className="size-full object-contain"
                 loading="lazy"
               />
             )}
             <div className="absolute right-1.5 top-1.5 flex flex-col items-end gap-1">
-              {p.has3d && (
-                <span className="rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-50">
-                  3D
-                </span>
-              )}
               {p.anchorType === 'SURFACE' && (
                 <span className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px]">
                   {t('catalog.surfaceBadge')}
@@ -511,6 +615,23 @@ export function CatalogSheet({
     );
   };
 
+  const onlyMountable = mountable && filterChips(filters, space, t).length === 0;
+  // A search with no hit names the term and offers a way back; the 3D/mountable texts mislead here.
+  const searchEmpty = (
+    <div data-testid="catalog-search-empty" className="text-ink-500">
+      <p>{t(onlyMountable ? 'catalog.noResultsForMountable' : 'catalog.noResultsFor', { q: q.trim() })}</p>
+      <button
+        type="button"
+        onClick={() => {
+          setNavigation({ ...navigation, q: '' });
+          searchInput.current?.focus();
+        }}
+        className="mt-2 min-h-11 rounded-lg px-2 text-sm font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+      >
+        {t('catalog.clearSearch')}
+      </button>
+    </div>
+  );
   const views = ['similar', 'all'] as const;
   const choice = modularChoice && (
     <ModularChoice
@@ -533,6 +654,7 @@ export function CatalogSheet({
       }
       onClose={onClose}
       scrollRef={scrollRef}
+      coversTop
     >
       <ExternalCatalogSwitch offered={mode === 'add' && !addingOnTop && !layer} open={externalOpen} onOpenChange={setExternalOpen} count={itemCount} limit={limit} onPlaced={afterAdd}>
       {equivalentsAvailable && (
@@ -615,34 +737,50 @@ export function CatalogSheet({
           </ol>
         </nav>
       )}
-      {!showSimilar && !hostScope && (
-        <ChipRow className="mb-3 -mx-5 px-5">
+      {!showSimilar && (!hostScope || rootChips.length > 1) && (
+        <ChipGroup label={t('search.f.category')}>
           <Chip active={!category} onClick={() => navigate()}>
             {t('catalog.all')}
           </Chip>
-          {category && (
-            <Chip onClick={() => navigate(path.at(-2)?.slug)}>
-              <ChevronLeft className="-ml-1 size-4" aria-hidden />
-              {t('catalog.back')}
-            </Chip>
-          )}
-          {chipNodes.map((c) => (
-            <Chip key={c.id} onClick={() => navigate(c.slug)}>
+          {rootChips.map((c) => (
+            <Chip key={c.id} active={c.slug === (hostScope ? category : path[0]?.slug)} onClick={() => navigate(c.slug)}>
               {c.name}
             </Chip>
           ))}
-        </ChipRow>
+        </ChipGroup>
       )}
-      {mode === 'add' && !addingOnTop && (
-        <div className="mb-3 flex">
-          <Chip
-            active={mountableOnly}
-            onClick={() => setNavigation({ ...navigation, mountableOnly: !mountableOnly })}
-          >
-            <BrickWall className="-ml-1 mr-1.5 size-4" aria-hidden />
-            {t('catalog.mountable')}
+      {!showSimilar && !hostScope && category && (subNodes.length > 0 || path.length !== 1) && (
+        <ChipGroup label={t('catalog.subcategory')}>
+          <Chip onClick={() => navigate(path.at(-2)?.slug)} className="bg-transparent">
+            <ChevronLeft className="-ml-1 size-4" aria-hidden />
+            {t('catalog.back')}
           </Chip>
-        </div>
+          {subChips.map((c) => (
+            <Chip
+              key={c.id}
+              active={c.slug === category}
+              onClick={() => navigate(c.slug)}
+              className={c.slug === category ? 'bg-emerald-100 text-emerald-700' : 'bg-white'}
+            >
+              {c.name}
+            </Chip>
+          ))}
+        </ChipGroup>
+      )}
+      {!showSimilar && (
+        <CatalogFilterBar
+          filters={filters}
+          mountableOnly={mountable}
+          onChange={setNarrowing}
+          onClear={clearFilters}
+          clears={clears}
+          showMountable={mode === 'add' && !addingOnTop}
+          space={space}
+          colours={options.data?.facets?.colours}
+          open={filtersOpen}
+          onOpenChange={setFiltersOpen}
+          toggle={filterToggle}
+        />
       )}
       {mode === 'add' && kitchenEnabled && path[0]?.slug === KITCHEN_BRANCH && (
         // CV3-05a OD1: "Mutfak tasarla" at the top of the Mutfak branch opens the Mutfak tool.
@@ -677,7 +815,7 @@ export function CatalogSheet({
       <p className="mb-3 text-xs text-ink-500">
         {limit === null
           ? t('editor.placements', { count: itemCount })
-          : t('editor.placementsOf', { count: itemCount, limit })}
+          : t('catalog.placedOf', { count: itemCount, limit })}
         {atLimit && <span className="ml-1 text-warning-600">{t('editor.placementLimit')}</span>}
       </p>
       {replaceTarget?.kind === 'captured' && (
@@ -689,7 +827,14 @@ export function CatalogSheet({
           {notice}
         </p>
       )}
+      {!showSimilar && (
+        <p role="status" data-testid="catalog-count" className="mb-2 min-h-5 text-sm font-semibold text-ink-950">
+          {count !== undefined ? t('search.results', { count }) : products.isError ? '' : t('common.loading')}
+        </p>
+      )}
       <div
+        // Results come and go while the form above is used: the room below it stays, so the form never moves under the finger.
+        className={filtersOpen && !showSimilar ? 'min-h-screen' : undefined}
         {...(equivalentsAvailable
           ? { role: 'tabpanel', id: `${tabsId}-panel`, 'aria-labelledby': `${tabsId}-${view}` }
           : {})}
@@ -706,30 +851,29 @@ export function CatalogSheet({
           />
         ) : (
           <>
-            {(products.isPending || products.isPlaceholderData) && (
-              <p className="text-ink-500">{t('common.loading')}</p>
-            )}
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{items.map(renderCard)}</div>
+            <div className="grid grid-cols-2 gap-3">{items.map(renderCard)}</div>
             {products.data && !products.isPlaceholderData && items.length === 0 && (
-              q.trim() ? (
-                // A search with no hit names the term and offers a way back; the 3D/mountable texts mislead here.
-                <div data-testid="catalog-search-empty" className="text-ink-500">
-                  <p>{t(mountable ? 'catalog.noResultsForMountable' : 'catalog.noResultsFor', { q: q.trim() })}</p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNavigation({ ...navigation, q: '' });
-                      searchInput.current?.focus();
-                    }}
-                    className="mt-2 min-h-11 rounded-lg px-2 text-sm font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
-                  >
-                    {t('catalog.clearSearch')}
-                  </button>
-                </div>
+              narrowed ? (
+                <CatalogFilterEmpty
+                  filters={filters}
+                  mountableOnly={mountable}
+                  onChange={(next) => {
+                    setNarrowing(next);
+                    filterToggle.current?.focus();
+                  }}
+                  onClear={clearFilters}
+                  space={space}
+                  query={query}
+                  settled={optionSearch === q}
+                  listable={listable}
+                  collapseSeries={collapseSeries}
+                >
+                  {q.trim() ? searchEmpty : onlyMountable ? <p>{t('catalog.emptyMountable')}</p> : undefined}
+                </CatalogFilterEmpty>
+              ) : q.trim() ? (
+                searchEmpty
               ) : (
-                <p className="text-ink-500">
-                  {mountable ? t('catalog.emptyMountable') : t('catalog.emptyNo3d')}
-                </p>
+                <p className="text-ink-500">{t('catalog.emptyNo3d')}</p>
               )
             )}
             <p role="status" className="sr-only">
@@ -742,6 +886,18 @@ export function CatalogSheet({
       </ExternalCatalogSwitch>
     </Sheet>
     </>
+  );
+}
+
+/** One named row of category choices ("Kategori", "Alt kategori"). */
+function ChipGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div role="group" aria-label={label} className="mb-3">
+      <p className="mb-1.5 text-xs font-semibold text-ink-500" aria-hidden="true">
+        {label}
+      </p>
+      <ChipRow className="-mx-5 px-5">{children}</ChipRow>
+    </div>
   );
 }
 
@@ -874,7 +1030,7 @@ function EquivalentsList({
           <p className="mb-3 text-ink-500" aria-hidden="true">
             {t('common.loading')}
           </p>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3" aria-hidden="true">
+          <div className="grid grid-cols-2 gap-3" aria-hidden="true">
             {Array.from({ length: 4 }, (_, index) => (
               <div key={index} className="aspect-[4/5] animate-pulse rounded-xl bg-ink-100 motion-reduce:animate-none" />
             ))}
@@ -896,7 +1052,7 @@ function EquivalentsList({
               <h3 id={`${headingId}-similar`} className="mb-2 text-xs font-semibold text-ink-700">
                 {t('catalog.equivalents.similarSize')}
               </h3>
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{ranked.similar.map(renderCard)}</div>
+              <div className="grid grid-cols-2 gap-3">{ranked.similar.map(renderCard)}</div>
             </section>
           )}
           {ranked.rest.length > 0 && (
@@ -904,7 +1060,7 @@ function EquivalentsList({
               <h3 id={`${headingId}-rest`} className="mb-2 text-xs font-semibold text-ink-700">
                 {t('catalog.equivalents.sameCategory')}
               </h3>
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{ranked.rest.map(renderCard)}</div>
+              <div className="grid grid-cols-2 gap-3">{ranked.rest.map(renderCard)}</div>
             </section>
           )}
           {ranked.more.length > 0 && (
@@ -913,7 +1069,7 @@ function EquivalentsList({
               <h3 id={`${headingId}-more`} className="mb-2 text-xs font-semibold text-ink-700">
                 {t('catalog.equivalents.more')}
               </h3>
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{ranked.more.map(renderCard)}</div>
+              <div className="grid grid-cols-2 gap-3">{ranked.more.map(renderCard)}</div>
             </section>
           )}
           <LoadMoreFooter {...loadMore} />

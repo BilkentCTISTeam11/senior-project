@@ -54,8 +54,8 @@ function assertKey(key: string): void {
 
 /**
  * M9-1a §4: the private bucket (detector models; M9-1b adds user crops and generated GLBs). Unlike StorageService it has no
- * public-URL method, writes no public cache header, never applies CORS or a bucket policy, and only reads through short
- * presigned links. It creates its bucket only outside production; in production the owner provisions it (no custom domain,
+ * public-URL method, writes no public cache header, never applies CORS or a bucket policy, and hands objects
+ * out only through short presigned links. It creates its bucket only outside production; in production the owner provisions it (no custom domain,
  * r2.dev off, its own Object Read & Write token). When `S3_PRIVATE_BUCKET` is unset it is disabled: `enabled` is false and
  * every operation throws PrivateStorageDisabledError, so callers check `enabled` first.
  */
@@ -170,6 +170,20 @@ export class PrivateStorageService implements OnModuleInit {
     try {
       const res = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
       return { bytes: res.ContentLength ?? 0, contentType: res.ContentType, metadata: res.Metadata ?? {} };
+    } catch (error) {
+      if (isMissing(error)) return null;
+      throw error;
+    }
+  }
+
+  /** GENEL-04: a whole object of at most `maxBytes`, or null when it does not exist (the move compares a copy with its original). */
+  async read(key: string, maxBytes: number): Promise<Buffer | null> {
+    assertKey(key);
+    const { client, bucket } = this.target();
+    try {
+      const res = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+      if ((res.ContentLength ?? 0) > maxBytes) throw new Error(`private object larger than ${maxBytes} bytes`);
+      return Buffer.from(await res.Body!.transformToByteArray());
     } catch (error) {
       if (isMissing(error)) return null;
       throw error;

@@ -226,7 +226,17 @@ export class StorageService implements OnModuleInit {
     }
   }
 
-  /** Short-lived link to a private object (e.g. an appeal document); the bucket itself stays closed. */
+  /** GENEL-04: one small object of this bucket, or null when there is none. Bounded in size and time; errors name no key. */
+  async readObject(key: string, maxBytes: number, timeoutMs = PHOTO_MODEL_READ_TIMEOUT_MS): Promise<Buffer | null> {
+    try {
+      return await this.readBounded(this.bucket, key, maxBytes, timeoutMs);
+    } catch (error) {
+      if (error instanceof ReviewObjectError && error.code === 'REVIEW_OBJECT_MISSING') return null;
+      throw error;
+    }
+  }
+
+  /** Short-lived link to an object of this bucket. This bucket is public on live: private files belong in PrivateStorageService. */
   async presignGet(key: string, expiresInSeconds = 300): Promise<string> {
     return getSignedUrl(this.client, new GetObjectCommand({ Bucket: this.bucket, Key: key }), {
       expiresIn: expiresInSeconds,

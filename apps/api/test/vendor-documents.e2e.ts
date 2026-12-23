@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { StorageService } from '../src/storage/storage.service';
+import { PrivateStorageService } from '../src/storage/private-storage.service';
 import { adminToken, bearer, createTestApp, loginAs, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
 
 // Registers more vendors than the registration throttle (5/min) allows; the config is read at import time.
@@ -35,7 +35,7 @@ describe('vendor verification documents (V02)', () => {
 
   afterAll(async () => {
     // Uploaded files live in the bucket, not in the rows the user cascade removes.
-    const storage = t.app.get(StorageService);
+    const storage = t.app.get(PrivateStorageService);
     const docs = await t.prisma.vendorDocument.findMany({ where: { vendorId: { in: vendorIds } }, select: { key: true } });
     await Promise.all(docs.map((d) => storage.delete(d.key).catch(() => undefined)));
     await t.prisma.$transaction([

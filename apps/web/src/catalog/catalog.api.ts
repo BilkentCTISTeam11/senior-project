@@ -86,6 +86,10 @@ export interface ProductQuery {
   category?: string;
   priceMin?: number;
   priceMax?: number;
+  /** Largest product size in centimetres, compared with the product's own width, depth and height. */
+  maxWidthCm?: number;
+  maxDepthCm?: number;
+  maxHeightCm?: number;
   colour?: string[];
   material?: string[];
   style?: string[];
@@ -297,13 +301,14 @@ export function productsPath(query: ProductQuery, collapseSeries = false): strin
   return `/products?${params}`;
 }
 
-export const useProducts = (query: ProductQuery, options: { collapseSeries?: boolean } = {}) => {
+export const useProducts = (query: ProductQuery, options: { collapseSeries?: boolean; enabled?: boolean } = {}) => {
   const collapseSeries = options.collapseSeries === true;
   return useQuery({
     // MOD-8: the key carries the opt-in, so a collapsed and a per-module page never share a cache entry.
     queryKey: collapseSeries ? ['products', query, { collapseSeries }] : ['products', query],
     queryFn: () => api<ProductPage>(productsPath(query, collapseSeries)),
     placeholderData: keepPreviousData,
+    enabled: options.enabled,
   });
 };
 

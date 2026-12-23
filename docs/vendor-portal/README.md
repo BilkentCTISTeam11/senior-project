@@ -173,7 +173,7 @@ Görüntüleme, favori, yerleştirme ve talepler; önceki döneme göre değişi
 - **Gelen kutusu ölçeği:** bayraklar (yanıt bekleyen, öncelikli, okunmamış), filtre, arama ve sayfalama SQL'de hesaplanır; metrikler her zaman tüm konuşmaları kapsar, `items` istenen `limit` kadardır (`hasMore`, "Daha fazla göster").
 - **SKU benzersizliği:** uygulama kontrolü (`SKU_TAKEN`) yanında veritabanında kısmi benzersiz indeks vardır; yarışan yazmalar da aynı hatayı alır. CSV içe aktarma `commit` adımı kaydı atomik olarak sahiplenir (`IMPORTING`), çift tıklama ikinci kez uygulanmaz.
 - **Ekipten çıkarılan üye:** hesabı durur, aynı e-posta yeniden davet edilebilir; kabulde hesabın **kendi parolası** gerekir (davet tek başına hesabı açmaz).
-- **Gizlilik:** müşteri iletişim bilgisi satıcıya gösterilmez; davet token'ı yalnızca e-postada, veritabanında sadece hash; itiraz belgeleri özel depoda.
+- **Gizlilik:** müşteri iletişim bilgisi satıcıya gösterilmez; davet token'ı yalnızca e-postada, veritabanında sadece hash; başvuru ve itiraz belgeleri özel depoda (GENEL-04).
 - **Hız sınırları:** davet, belge yükleme, model talebi ve davet kabulünde.
 - **Web:** `VendorAccessProvider` / `useVendorAccess` (canWrite, canPublish, readOnly, isOwner) ve `VendorRoute` guard; her ekranda yükleniyor / boş / hata / yetkisiz durumları.
 

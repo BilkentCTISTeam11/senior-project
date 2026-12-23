@@ -1404,6 +1404,7 @@
         "vendor_checklist": "Checklist",
         "vendor_request_documents": "Documents requested",
         "vendor_document_view": "Document viewed",
+        "appeal_document_view": "Appeal document viewed",
         "appeal_review": "Appeal picked up",
         "appeal_accept": "Appeal accepted",
         "appeal_reject": "Appeal rejected",
@@ -4000,9 +4001,9 @@
       "clearAll": "Clear filters",
       "remove": "Remove the {{label}} filter",
       "done": "Show results",
-      "price": "{{min}} – {{max}} TRY",
-      "priceFrom": "{{min}} TRY and up",
-      "priceTo": "Up to {{max}} TRY"
+      "price": "{{min, number}} – {{max, number}} TRY",
+      "priceFrom": "{{min, number}} TRY and up",
+      "priceTo": "Up to {{max, number}} TRY"
     }
   },
   "catalog": {
@@ -4025,6 +4026,24 @@
     "bundleContents": "This set includes {{count}} pieces",
     "mountable": "Wall-mountable",
     "breadcrumb": "Category path",
+    "subcategory": "Subcategory",
+    "placedOf": "{{count}} / {{limit}} items in the design",
+    "filters": {
+      "maxSize": "Largest size (cm)",
+      "width": "Width",
+      "depth": "Depth",
+      "height": "Height",
+      "maxWidthCm": "Up to {{cm, number}} cm wide",
+      "maxDepthCm": "Up to {{cm, number}} cm deep",
+      "maxHeightCm": "Up to {{cm, number}} cm high",
+      "fitsPlace": "Fits this spot ({{size}} cm)",
+      "fitsOn": "Fits on top ({{size}} cm)",
+      "empty": "No products match these filters.",
+      "loosenHint": "Loosen a filter:",
+      "loosen_one": "{{count}} product without “{{label}}”",
+      "loosen_other": "{{count}} products without “{{label}}”",
+      "loosenNone": "Removing a single filter is not enough."
+    },
     "categoryMenu": {
       "open": "Categories",
       "seeAll": "All {{name}}"
@@ -4141,6 +4160,7 @@
       "newest": "Newest"
     },
     "results": "{{count}} results",
+    "results_one": "{{count}} result",
     "next": "Next",
     "filters": "Filters",
     "clear": "Clear all",
@@ -9764,6 +9784,7 @@
       "FILE_TYPE": "Only PDF, JPG or PNG files can be uploaded.",
       "FILE_TOO_LARGE": "The file cannot be larger than 5 MB.",
       "DOCUMENTS_LIMIT": "You reached the document limit; remove one to add another.",
+      "remove": "The document could not be removed. Try again.",
       "VENDOR_NOT_PENDING": "Your application is decided, so the documents cannot change.",
       "generic": "The document could not be uploaded. Try again."
     }

@@ -28,6 +28,7 @@
     "detector:register": "tsx src/scripts/detector-register.ts",
     "crops:purge": "tsx src/scripts/crops-purge.ts",
     "purge:user": "tsx src/scripts/purge-user.ts",
+    "vendor-files:move": "tsx src/scripts/vendor-files-move.ts",
     "consent:audit": "tsx src/scripts/consent-audit.ts",
     "placement-count:backfill": "tsx src/scripts/placement-count-backfill.ts",
     "config-line:seed": "nest build && node dist/config-lines/seed/cli.js",
