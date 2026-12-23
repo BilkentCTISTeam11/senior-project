@@ -1,9 +1,12 @@
+import type { CatalogFilters } from './catalogFilters';
+
 /**
  * Task 60-D: the editor catalogue remembers, for this browser tab until reload, where the user was. Plain module-level
  * maps (no store, no sessionStorage): a reload starts fresh, which is the "session" the owner chose (§7 Q3).
  *
  * - `nav`: per entry point (a rail branch in add mode, the "Tüm katalog" list per anchor in replace mode) the last
  *   sub-category, search and "Montelenebilir" chip. The equivalents view is not remembered (reference-specific).
+ * - `filters` (GENEL-05): per entry point, and for a replacement per replaced object, the colour, price and size filters.
  * - `scroll`: per exact listing query (category + filters + search) the first visible card, its offset in the scroll
  *   box, the raw `scrollTop` (fallback) and how many pages were loaded.
  */
@@ -28,6 +31,7 @@ export interface CatalogScroll {
 export const MAX_RESTORE_PAGES = 10;
 
 const nav = new Map<string, CatalogNav>();
+const filters = new Map<string, CatalogFilters>();
 const scroll = new Map<string, CatalogScroll>();
 
 /**
@@ -65,6 +69,11 @@ export const writeCatalogNav = (key: string, value: CatalogNav): void => {
   nav.set(key, value);
 };
 
+export const readCatalogFilters = (key: string): CatalogFilters => filters.get(key) ?? {};
+export const writeCatalogFilters = (key: string, value: CatalogFilters): void => {
+  filters.set(key, value);
+};
+
 export const readCatalogScroll = (key: string): CatalogScroll | undefined => scroll.get(key);
 export const writeCatalogScroll = (key: string, value: CatalogScroll): void => {
   scroll.set(key, value);
@@ -86,6 +95,7 @@ export const writeSurfaceLibraryScroll = (key: string, scrollTop: number): void 
 /** Tests only. */
 export function resetCatalogMemory(): void {
   nav.clear();
+  filters.clear();
   scroll.clear();
   surfaceNav.clear();
   surfaceLibraryScroll.clear();

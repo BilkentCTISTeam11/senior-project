@@ -446,7 +446,8 @@ test('60-E: Değiştir opens on similar products with a category path; Tüm kata
   await replace.getByRole('tab', { name: 'Benzer ürünler' }).click();
   await crumbs.getByRole('button', { name: 'Oturma' }).click();
   await expect(replace.getByRole('tab', { name: 'Tüm katalog' })).toHaveAttribute('aria-selected', 'true');
-  await expect(crumbs.locator('[aria-current="page"]')).toHaveText('Oturma');
+  // GENEL-05: in the full list the category rows show where it is, not a written path.
+  await expect(replace.getByRole('group', { name: 'Kategori', exact: true }).getByRole('button', { name: 'Oturma', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(replace.getByRole('button', { name: 'Kanepe', exact: true })).toBeVisible();
 
   // Picking an equivalent swaps the product in place.

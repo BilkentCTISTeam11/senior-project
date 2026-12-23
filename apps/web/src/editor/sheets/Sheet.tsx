@@ -53,6 +53,11 @@ interface Props {
    * (no natural-height cap), and the content decides nothing about the sheet's size, so there is no layout feedback loop.
    */
   fillHeight?: boolean;
+  /**
+   * GENEL-05: at full on a phone the panel covers the whole editor, the buttons at the top included, and keeps that height while its
+   * content changes (no natural-height cap). Its header starts below the status bar, so the handle, title and X stay reachable.
+   */
+  coversTop?: boolean;
   /** S1-UX phase A: a visible expand / collapse button (half <-> full) in the title row on phones, beside the drag handle. */
   expandable?: boolean;
   /** Decorative mark (e.g. the Renoda AI avatar) shown before the title; the title text stays the accessible name. */
@@ -118,7 +123,7 @@ function useKeyboardInset(enabled: boolean, rootOf: () => HTMLElement | null) {
  * non-modal bottom sheet with three heights (small / half / full, `sheetSnap` in the store): the handle
  * and title row drag it, the handle is also a keyboard slider, and the canvas around it stays live.
  */
-export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true, testId, stacked = false, id, focusTitle = false, halfRatio, surfaceClassName, fillHeight = false, expandable = false, back, titleIcon }: Props) {
+export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true, testId, stacked = false, id, focusTitle = false, halfRatio, surfaceClassName, fillHeight = false, coversTop = false, expandable = false, back, titleIcon }: Props) {
   const { t } = useTranslation();
   const phone = !useMediaQuery('(min-width: 768px)');
   const storeSnap = useEditorStore((s) => s.sheetSnap);
@@ -265,8 +270,8 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
   }, [phone, measureNatural]);
 
   // Heights in px. A panel shorter than half has one open stop at its natural height (S5).
-  const nominal = snapHeights(vh, halfRatio);
-  const cap = natural > 0 && !fillHeight ? natural : Infinity;
+  const nominal = snapHeights(vh, halfRatio, coversTop ? 0 : undefined);
+  const cap = natural > 0 && !fillHeight && !coversTop ? natural : Infinity;
   const single = cap <= nominal.half;
   const fullPx = Math.max(smallPx, Math.min(nominal.full, cap));
   const halfPx = single ? fullPx : Math.max(smallPx, Math.min(nominal.half, cap));
@@ -278,7 +283,8 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
   const atSmall = phone && current === 'small';
   // With the keyboard up the sheet rides on it and is never taller than what is left above it.
   const keyboardUp = phone && keyboard.inset > 0;
-  const shownPx = keyboardUp ? Math.min(heights[current], Math.max(smallPx, keyboard.visible - 8)) : heights[current];
+  const shownPx = keyboardUp ? Math.min(heights[current], Math.max(smallPx, keyboard.visible - (coversTop ? 0 : 8))) : heights[current];
+  const atTop = phone && coversTop && current === 'full';
   const valueText = t(`editor.sheetHeight.${current}`);
 
   // B2: the settled height, for the bottom row and the placement hints that lift above a small sheet.
@@ -462,6 +468,7 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
         style={phone ? { height: keyboardUp ? `${shownPx}px` : heightCss(current), ...(modal ? {} : { WebkitTouchCallout: 'none' }) } : modal ? undefined : { WebkitTouchCallout: 'none' }}
         className={cn(
           'pointer-events-auto relative flex w-full flex-col overflow-hidden rounded-t-[20px] bg-ink-50 shadow-xl transition-[height] duration-[220ms] ease-out motion-reduce:transition-none md:max-h-[calc(100vh-200px)] md:overflow-visible md:rounded-[20px] md:transition-none',
+          atTop && 'rounded-none pt-[env(safe-area-inset-top)]',
           !modal && 'touch-pan-y select-none',
           FLOAT_SHADOW,
           surfaceClassName,

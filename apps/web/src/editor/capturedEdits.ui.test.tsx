@@ -8,6 +8,7 @@ import { CapturedObjectToolbar, HiddenCapturedList } from './CapturedObjectToolb
 import { FloorPlanView } from './FloorPlanView';
 import { CatalogSheet } from './sheets/CatalogSheet';
 import { resetCatalogMemory } from './catalogMemory';
+import type * as CatalogFiltersModule from './catalogFilters';
 import { useEditorStore } from './editor.store';
 import { handleCapturedKey } from './capturedKeyboard';
 
@@ -19,7 +20,13 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('../catalog/catalog.api', () => ({
   useInfiniteProducts: mocks.products,
+  useProducts: () => ({ data: undefined }),
   formatPrice: () => '1 TRY',
+}));
+// The category chips' result counts are not this file's subject (CatalogSheet.filters.test.tsx): an unknown count keeps a chip.
+vi.mock('./catalogFilters', async (importOriginal) => ({
+  ...(await importOriginal<typeof CatalogFiltersModule>()),
+  useProductTotals: () => ({ totals: [], pending: false }),
 }));
 vi.mock('../catalog/categories.api', () => ({ useCategoryTree: mocks.categories }));
 vi.mock('../auth/auth.api', () => ({ useMe: mocks.me }));
