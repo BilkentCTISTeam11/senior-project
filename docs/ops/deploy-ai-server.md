@@ -55,14 +55,15 @@ The domain `renoda.app` is registered with Cloudflare Registrar, so its DNS is a
    `infra/.env.backup.example`, `chmod 640`, group `renoda-team`); only the `backup` service loads that
    file. `renoda-demo` is public through `assets.renoda.app`, so a dump there could be downloaded
    by anyone who guesses its name; the `backup` service refuses to use it or its token.
-   Create a third bucket `renoda-private` for the on-device detector models (M9-1a; user crops later): no custom domain,
+   Create a third bucket `renoda-private` for the on-device detector models (M9-1a), user crops, proof documents of professionals and vendor documents (GENEL-04): no custom domain,
    public access (r2.dev) left disabled, **no** CORS rule and no lifecycle rule. Create its own _Object Read & Write_ token
    for that bucket only and put it in `infra/.env.production` as `S3_PRIVATE_BUCKET`, `S3_PRIVATE_ACCESS_KEY_ID` and
    `S3_PRIVATE_SECRET_ACCESS_KEY` (see the example file). The API refuses to start in production with the asset token
    there, never creates or opens up this bucket itself, and serves its objects only as 300 s presigned links. Compose blanks
    the three values for the `worker`, `migrate` and `backup` services; that is defence in depth, **not** a boundary (the
    worker mounts the Docker socket and could read the api container's environment). Without them the API still starts,
-   `GET /api/v1/health` reports `privateStorage: off` and the detector download answers `DETECTOR_NONE`.
+   `GET /api/v1/health` reports `privateStorage: off`, the detector download answers `DETECTOR_NONE` and vendor documents
+   and appeal files answer 503 `PRIVATE_STORAGE_OFF`.
    **Mandatory before `renoda-private` holds anything:** the asset token must be _Object Read & Write_ scoped to
    `renoda-demo` only, never an _Admin_ token (an Admin token reads and writes every bucket of the account, and the api,
    worker, importer, migrate and backup containers all hold it). With that token the API cannot apply the CORS rule, so add
@@ -653,9 +654,10 @@ why both hostnames are in `CORS_ORIGINS`.
   image is x86-64 only.
 - **One machine.** A power cut, a reboot for updates or a home internet outage takes the demo down;
   Cloudflare then shows a 502/1033 page.
-- **Assets are public by URL.** Everything in the bucket, including private documents that the
-  API normally hands out as presigned links, can be fetched from `assets.renoda.app` by anyone who
-  knows its random key. Use only demo data.
+- **Assets are public by URL.** Everything in the asset bucket, including raw model uploads and reference photos, can be
+  fetched from `assets.renoda.app` by anyone who knows its random key. Use only demo data. Vendor documents and appeal files
+  are in the private bucket (GENEL-04); those uploaded before it stay public until they are moved
+  ([vendor-documents-private.md](vendor-documents-private.md)).
 
 ## Troubleshooting
 
