@@ -4005,6 +4005,23 @@
     "bundleContents": "Bu takımda {{count}} parça var",
     "mountable": "Montelenebilir",
     "breadcrumb": "Kategori yolu",
+    "subcategory": "Alt kategori",
+    "filters": {
+      "maxSize": "En fazla ölçü (cm)",
+      "width": "Genişlik",
+      "depth": "Derinlik",
+      "height": "Yükseklik",
+      "maxWidthCm": "Genişlik en fazla {{cm}} cm",
+      "maxDepthCm": "Derinlik en fazla {{cm}} cm",
+      "maxHeightCm": "Yükseklik en fazla {{cm}} cm",
+      "fitsPlace": "Bu yere sığanlar ({{size}} cm)",
+      "fitsOn": "Üstüne sığanlar ({{size}} cm)",
+      "empty": "Bu filtrelerle eşleşen ürün yok.",
+      "loosenHint": "Bir filtreyi gevşetin:",
+      "loosen_one": "“{{label}}” olmadan {{count}} ürün",
+      "loosen_other": "“{{label}}” olmadan {{count}} ürün",
+      "loosenNone": "Tek bir filtreyi kaldırmak yetmiyor."
+    },
     "categoryMenu": {
       "open": "Kategoriler",
       "seeAll": "Tüm {{name}} ürünleri"

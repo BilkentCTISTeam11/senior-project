@@ -4006,6 +4006,23 @@
     "bundleContents": "This set includes {{count}} pieces",
     "mountable": "Wall-mountable",
     "breadcrumb": "Category path",
+    "subcategory": "Subcategory",
+    "filters": {
+      "maxSize": "Largest size (cm)",
+      "width": "Width",
+      "depth": "Depth",
+      "height": "Height",
+      "maxWidthCm": "Up to {{cm}} cm wide",
+      "maxDepthCm": "Up to {{cm}} cm deep",
+      "maxHeightCm": "Up to {{cm}} cm high",
+      "fitsPlace": "Fits this spot ({{size}} cm)",
+      "fitsOn": "Fits on top ({{size}} cm)",
+      "empty": "No products match these filters.",
+      "loosenHint": "Loosen a filter:",
+      "loosen_one": "{{count}} product without “{{label}}”",
+      "loosen_other": "{{count}} products without “{{label}}”",
+      "loosenNone": "Removing a single filter is not enough."
+    },
     "categoryMenu": {
       "open": "Categories",
       "seeAll": "All {{name}}"

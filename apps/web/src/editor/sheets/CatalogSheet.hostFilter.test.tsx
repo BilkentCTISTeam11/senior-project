@@ -25,7 +25,9 @@ const card = (id: string, category: string, extra: Partial<ProductCard> = {}): P
   reviewCount: 0, vendor: { id: 'v', slug: 'v', companyName: 'Vendor' }, category: { id: category, slug: category, name: category }, family: null, ...extra,
 });
 const CARDS = [card('c1', 'kirlent'), card('v1', 'vazo-obje'), card('b1', 'vazo-obje', { isBundle: true })];
-const urls = () => vi.mocked(api).mock.calls.map(([url]) => new URL(String(url), 'http://x').searchParams);
+/** The list's own requests; a category chip's count (GENEL-05) asks for one product only. */
+const urls = () =>
+  vi.mocked(api).mock.calls.map(([url]) => new URL(String(url), 'http://x').searchParams).filter((params) => params.get('pageSize') !== '1');
 
 let root: Root;
 let host: HTMLDivElement;

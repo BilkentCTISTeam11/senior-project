@@ -35,10 +35,14 @@ interface FilterSidebarProps {
   className?: string;
 }
 
-const toggleIn = (list: string[] | undefined, value: string) => {
+export const toggleIn = (list: string[] | undefined, value: string) => {
   const next = list?.includes(value) ? list.filter((v) => v !== value) : [...(list ?? []), value];
   return next.length ? next : undefined;
 };
+
+/** Picked values stay listed even when the option list no longer carries them. */
+export const listOptions = (available: string[] | undefined, picked: string[] | undefined) =>
+  [...new Set([...(picked ?? []), ...(available ?? [])])].sort((a, b) => a.localeCompare(b, 'tr'));
 
 /**
  * Trendyol-style left filter column for Discover: collapsible groups for category, price range, colour, material,
@@ -62,11 +66,6 @@ export function FilterSidebar({
     : categories.filter((c) => c.productCount > 0);
   // Category counts are for the whole catalogue, so a text search (fewer results) shows none rather than wrong ones.
   const catalogCount = (count: number) => (filters.q ? undefined : count);
-  // Picked values stay listed even when the option list no longer carries them.
-  const options = (available: string[] | undefined, picked: string[] | undefined) =>
-    [...new Set([...(picked ?? []), ...(available ?? [])])].sort((a, b) =>
-      a.localeCompare(b, 'tr'),
-    );
 
   return (
     <div className={cn('divide-y divide-ink-200', className)} data-filter-sidebar>
@@ -130,21 +129,21 @@ export function FilterSidebar({
       <CheckList
         title={t('search.f.colour')}
         name="colour"
-        options={options(facets?.colours, filters.colour)}
+        options={listOptions(facets?.colours, filters.colour)}
         picked={filters.colour}
         onToggle={(value) => onChange({ ...filters, colour: toggleIn(filters.colour, value) })}
       />
       <CheckList
         title={t('search.f.material')}
         name="material"
-        options={options(facets?.materials, filters.material)}
+        options={listOptions(facets?.materials, filters.material)}
         picked={filters.material}
         onToggle={(value) => onChange({ ...filters, material: toggleIn(filters.material, value) })}
       />
       <CheckList
         title={t('search.f.style')}
         name="style"
-        options={options(facets?.styles, filters.style)}
+        options={listOptions(facets?.styles, filters.style)}
         picked={filters.style}
         onToggle={(value) => onChange({ ...filters, style: toggleIn(filters.style, value) })}
       />
@@ -212,17 +211,24 @@ function OptionButton({
   );
 }
 
-function CheckRow({
+export function CheckRow({
   checked,
   label,
   onChange,
+  className,
 }: {
   checked: boolean;
   label: string;
   onChange: () => void;
+  className?: string;
 }) {
   return (
-    <label className="flex cursor-pointer items-center gap-2.5 py-1 text-sm text-ink-700 hover:text-ink-950">
+    <label
+      className={cn(
+        'flex cursor-pointer items-center gap-2.5 py-1 text-sm text-ink-700 hover:text-ink-950',
+        className,
+      )}
+    >
       <input type="checkbox" checked={checked} onChange={onChange} className="peer sr-only" />
       <span
         className={cn(
@@ -238,18 +244,22 @@ function CheckRow({
   );
 }
 
-function CheckList({
+export function CheckList({
   title,
   name,
   options,
   picked,
   onToggle,
+  listClassName,
+  rowClassName,
 }: {
   title: string;
   name: string;
   options: string[];
   picked: string[] | undefined;
   onToggle: (value: string) => void;
+  listClassName?: string;
+  rowClassName?: string;
 }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
@@ -257,13 +267,14 @@ function CheckList({
   const shown = expanded ? options : options.slice(0, VISIBLE_OPTIONS);
   return (
     <FilterSection title={title}>
-      <ul data-filter-list={name}>
+      <ul data-filter-list={name} className={listClassName}>
         {shown.map((value) => (
           <li key={value}>
             <CheckRow
               checked={!!picked?.includes(value)}
               label={value}
               onChange={() => onToggle(value)}
+              className={rowClassName}
             />
           </li>
         ))}
