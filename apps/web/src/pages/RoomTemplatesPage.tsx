@@ -51,6 +51,7 @@ export function RoomTemplatesPage() {
   return (
     <section>
       <PageHeader title={t('rooms.templates.title')} back="/rooms/new" />
+      {Boolean(error) && !selected && <SaveErrorAlert error={error} className="mb-4" />}
       {templates.isPending && <p className="text-ink-500">{t('common.loading')}</p>}
       {templates.isError && <Alert tone="danger">{t('common.error')}</Alert>}
       {templates.data?.length === 0 && (
@@ -104,7 +105,10 @@ export function RoomTemplatesPage() {
               </h2>
               <button
                 type="button"
-                onClick={() => setSelected(null)}
+                onClick={() => {
+                  setSelected(null);
+                  setError(undefined);
+                }}
                 aria-label={t('common.cancel')}
                 className="flex size-9 items-center justify-center rounded-full text-ink-500 hover:bg-ink-100"
               >

@@ -76,3 +76,12 @@ it('comes into view: the button that failed can be far below it on a phone', asy
   expect(seen[0]!.contains(host.querySelector('[role="alert"]'))).toBe(true);
   delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
 });
+
+it('carries only the product being placed into My Rooms', async () => {
+  await show(quota({ action: 'room.create', used: 4, limit: 3 }), { at: '/rooms/new/configurator?place=p1&compose=c1&ai=1' });
+  expect(hrefs()).toEqual(['/rooms?place=p1&compose=c1', '/plans']);
+});
+
+it('says that a home design counts as one design', async () => {
+  expect((await show(quota({ action: 'design.create', used: 4, limit: 3 }))).textContent).toContain('ev tasarımı tek tasarım sayılır');
+});

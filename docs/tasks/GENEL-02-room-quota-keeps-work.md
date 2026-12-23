@@ -41,32 +41,46 @@ Four places answer `QUOTA_EXCEEDED` with `navigate('/plans')`, which unmounts th
 - **The drawing survives.** No draft store existed for the configurator. `rooms/roomDraft.ts` keeps one in
   `sessionStorage`, written when the room is refused for quota and kept up to date with later edits. The configurator
   restores it on mount (back button, back link, reload, or "New room" after deleting one) and says so, with a "start
-  over" button. The entry carries the user id: another account never sees it and removes it. It is deleted when the room
-  is created, on "start over" and on sign-out.
+  over" button. The entry carries the user id: another account never sees it and removes it. An entry with the wrong
+  shape is removed too; a drawing that is only not valid yet is kept.
+- **When the drawing is deleted.** The room is created; "start over"; sign-out; account deletion; a session the server
+  ended (suspended account, session closed from another device or by an admin, a removed team member). An expired
+  sign-in keeps it: the same person continues after signing in again. A password reset clears only the sign-in, so in the
+  tab where it was done the drawing stays for the same account, and another account that opens the configurator there
+  removes it. A refusal that arrives after sign-out writes nothing.
 - **Room saved, design refused.** The configurator and the templates page then replace their form with
   `rooms/useNewRoomDesign.tsx`: the room is saved, its design is not, and the button creates only the design. The saved
   room is remembered in the history entry's state, so the back button returns to the same choice instead of a form that
   would create a second room; a successful retry replaces that entry. This holds for every failure of the design call, not only the quota. If the room was
-  deleted meanwhile (404) the form comes back.
+  deleted meanwhile (404) the form comes back with the error: with its content if the person never left the page, empty
+  after plans and back (the drawing was deleted when the room was saved). Focus moves to the heading of this screen.
 - **Invitation.** The API already refuses the copy in one transaction and leaves the invitation unused.
-  `InvitePage` shows the shared message, says the invitation is still valid, and keeps its button.
+  `InvitePage` shows the shared message, says the invitation was not used, and keeps its button. It says that the same
+  link works after making space, except for a design with more products than the plan allows in one room.
+- **What counts as a design.** The API counts standalone designs plus home designs (`countDesignUnits`); deleting one
+  room's design inside a home design frees nothing, and the message says so.
+- **Placing a product.** The "Odalarım" link carries `place` and `compose`, which `/rooms` already reads.
+- **Save bar on phones.** Below `md` the configurator's pinned save bar sits above the fixed bottom navigation, which
+  used to cover part of it.
 
 ## Files
 
 `apps/web/src`: `components/SaveErrorAlert.tsx`, `rooms/roomDraft.ts`, `rooms/useNewRoomDesign.tsx` (new);
 `pages/RoomConfiguratorPage.tsx`, `pages/RoomTemplatesPage.tsx`, `pages/RoomsPage.tsx`, `pages/InvitePage.tsx`,
-`pages/PlansPage.tsx`, `rooms/useOpenRoom.tsx`, `auth/auth.api.ts` (sign-out), `i18n/locales/{tr,en}.json`; tests next to
+`pages/PlansPage.tsx`, `rooms/useOpenRoom.tsx`; `auth/auth.api.ts`, `api/client.ts`, `assistant/chat.api.ts` and
+`pages/auth/DeleteAccountPage.tsx` (session ends); `i18n/locales/{tr,en}.json`; tests next to
 them; `apps/web/e2e/room-quota.spec.ts` (new) and `apps/web/e2e/rooms.spec.ts` (it asserted the redirect).
 
 ## Acceptance criteria
 
 1. Room quota full in the configurator: the address and every field stay, the alert shows "3 / 3" and both links.
 2. Plans and back (page button, browser back, reload): the drawing is there, in quick and freeform mode.
-3. The draft is gone after the room is created and after sign-out, and is not shown to another account.
+3. The draft is gone after the room is created and after the session ends listed above, and is not shown to another
+   account.
 4. Room created, design refused: the page says so; retrying and coming back never create a second room.
 5. Templates, the design dialog and duplicate on `/rooms`, and the dialog on a home page stay open with their input.
 6. A refused invitation explains the full quota, stays unused, and works from the same page once there is space.
-7. No text overflows at 390 px.
+7. At 390 px no text overflows and the save button is not under the bottom navigation.
 
 ## Not touched
 

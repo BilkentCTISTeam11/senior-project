@@ -9970,7 +9970,7 @@
     },
     "next": {
       "rooms": "Yeni bir oda için kullanmadığın bir odanı sil ya da mevcut odalarından birini açıp devam et.",
-      "designs": "Yeni bir tasarım için kullanmadığın bir tasarımını sil ya da mevcut tasarımlarından birini açıp devam et.",
+      "designs": "Yeni bir tasarım için kullanmadığın bir tasarımını sil ya da mevcut tasarımlarından birini açıp devam et. Bir ev tasarımı tek tasarım sayılır; içindeki tek bir odanın tasarımını silmek yer açmaz.",
       "placementsPerRoom": "Daha az ürünlü bir tasarımla tekrar dene.",
       "placementsTotal": "Yer açmak için kullanmadığın bir tasarımını sil ya da tasarımlarından ürün çıkar.",
       "other": "Sınırları planlar sayfasında görebilirsin."
@@ -9986,7 +9986,8 @@
     "accept": "Hesabıma kopyala",
     "invalid": "Davet geçersiz, kullanılmış ya da süresi dolmuş",
     "ownDesign": "Bu tasarım zaten sizin",
-    "stillValid": "Davet kullanılmadı. Yer açtıktan sonra süresi dolmadan aynı bağlantıyla kopyalayabilirsin.",
+    "notUsed": "Davet kullanılmadı.",
+    "stillValid": "Yer açtıktan sonra süresi dolmadan aynı bağlantıyla kopyalayabilirsin.",
     "accepted": "Tasarım hesabınıza kopyalandı"
   },
   "homes": {

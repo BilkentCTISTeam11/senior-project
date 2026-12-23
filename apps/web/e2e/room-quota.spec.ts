@@ -50,7 +50,7 @@ async function shot(page: Page, name: string) {
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${page.viewportSize()!.width}.png` });
 }
 
-test('a drawn room survives the full room quota, the plans page and deleting a room, then is saved', async ({ page }) => {
+test('a drawn room survives the full room quota, the plans page and deleting a room, then is saved', async ({ page, isMobile }) => {
   const user = await freeUser(page, 3);
   await signIn(page, user.accessToken);
   await page.goto('/rooms/new/configurator');
@@ -71,6 +71,11 @@ test('a drawn room survives the full room quota, the plans page and deleting a r
   await page.getByRole('button', { name: SAVE }).click();
   await expect(page.getByRole('alert')).toContainText('Oda hakkın dolu (3 / 3).');
   await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 });
+  if (isMobile) {
+    const save = (await page.getByRole('button', { name: SAVE }).boundingBox())!;
+    const nav = (await page.locator('nav.fixed').boundingBox())!;
+    expect(save.y + save.height).toBeLessThanOrEqual(nav.y);
+  }
   await intact();
   await shot(page, '01-duzenleyici-kota-dolu');
 
@@ -131,6 +136,8 @@ test('a room saved with a full design quota is told and never made twice', async
   await page.getByRole('button', { name: SAVE }).click();
   await expect(page.getByRole('heading', { name: /“Tek oda” kaydedildi/ })).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('Tasarım hakkın dolu (3 / 3).');
+  await expect(page.getByRole('heading', { name: /“Tek oda” kaydedildi/ })).toBeFocused();
+  await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 });
   await shot(page, '04-oda-kaydedildi-tasarim-dolu');
   await page.getByRole('button', { name: 'Tasarımı oluştur' }).click();
   await expect(page.getByRole('alert')).toContainText('Tasarım hakkın dolu (3 / 3).');

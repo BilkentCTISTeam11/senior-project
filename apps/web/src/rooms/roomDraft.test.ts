@@ -32,3 +32,18 @@ it('reports a blocked storage and reads an unreadable entry as none', () => {
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
   expect(writeRoomDraft('u1', draft)).toBe(false);
 });
+
+it.each([
+  ['no draft', undefined], ['a missing list', { ...draft, points: undefined }], ['a bad point', { ...draft, points: [[0, null]] }],
+  ['a bad opening', { ...draft, quickOpenings: [null] }], ['a wrong mode', { ...draft, mode: 'x' }], ['bad structures', { ...draft, structures: {} }],
+])('drops an entry with the wrong shape (%s) instead of handing it to the page', (_name, value) => {
+  sessionStorage.setItem('keyif.rooms.draft.v1', JSON.stringify({ userId: 'u1', draft: value }));
+  expect(readRoomDraft('u1')).toBeNull();
+  expect(sessionStorage).toHaveLength(0);
+});
+
+it('keeps a drawing that is not valid yet: an opening being typed, an unfinished outline', () => {
+  const unfinished: RoomDraft = { ...draft, points: [[1, 1]], closed: false, widthCm: '', quickOpenings: [{ id: 'a', wallIndex: 0, type: 'DOOR', width: 0, height: 2.1, sillHeight: 0, offset: -1, swing: 'NONE' }] };
+  writeRoomDraft('u1', unfinished);
+  expect(readRoomDraft('u1')).toEqual(unfinished);
+});

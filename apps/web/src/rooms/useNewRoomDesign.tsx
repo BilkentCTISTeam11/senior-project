@@ -39,6 +39,11 @@ export function useNewRoomDesign({ title, onRoomGone }: { title: string; onRoomG
     return () => { mounted.current = false; };
   }, []);
 
+  // The form has gone: focus lands on what happened. The alert below scrolls by itself, so the focus must not.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shown = saved !== null;
+  useEffect(() => { if (shown) heading.current?.focus({ preventScroll: true }); }, [shown]);
+
   const keep = (room: SavedRoom | null) => {
     if (!mounted.current) return; // the person has left; their new page's history entry is not ours to write
     setSaved(room);
@@ -71,7 +76,7 @@ export function useNewRoomDesign({ title, onRoomGone }: { title: string; onRoomG
     <section className="mx-auto max-w-4xl pb-4">
       <PageHeader title={title} back="/rooms/new" />
       <Card className="p-5">
-        <h2 className="text-[17px] font-semibold">{t('rooms.saved.title', { name: saved.name })}</h2>
+        <h2 ref={heading} tabIndex={-1} className="text-[17px] font-semibold outline-none">{t('rooms.saved.title', { name: saved.name })}</h2>
         <p className="mt-2 text-sm text-ink-700">{t('rooms.saved.body')}</p>
         {Boolean(error) && <SaveErrorAlert error={error} className="mt-4" />}
         <Button className="mt-5" loading={createDesign.isPending} onClick={() => void openDesign(saved)}>{t('rooms.saved.createDesign')}</Button>

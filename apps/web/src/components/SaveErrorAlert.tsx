@@ -31,6 +31,9 @@ export function SaveErrorAlert({ error, className, children }: { error: unknown;
 
   const params = quotaParams(error.details);
   const usage = quotaUsage(params);
+  // My Rooms continues with the product (or the module group) the person was placing; it validates both itself.
+  const intent = new URLSearchParams();
+  for (const [key, value] of new URLSearchParams(search)) if (key === 'place' || key === 'compose') intent.set(key, value);
   const full = fullQuota(error.details as { action?: unknown; scope?: unknown } | undefined, Boolean(usage));
   return (
     <div ref={box} className={className}><Alert tone="danger">
@@ -42,7 +45,7 @@ export function SaveErrorAlert({ error, className, children }: { error: unknown;
       </p>
       {children}
       <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-        {pathname !== '/rooms' && <Link to="/rooms" className="underline">{t('quota.myRooms')}</Link>}
+        {pathname !== '/rooms' && <Link to={{ pathname: '/rooms', search: intent.toString() }} className="underline">{t('quota.myRooms')}</Link>}
         <Link to="/plans" state={{ ...params, returnTo: pathname + search }} className="underline">{t('quota.plans')}</Link>
       </p>
     </Alert></div>

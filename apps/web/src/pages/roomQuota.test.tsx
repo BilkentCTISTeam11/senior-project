@@ -17,7 +17,7 @@ import { RoomTemplatesPage } from './RoomTemplatesPage';
 
 let root: Root | undefined;
 let host: HTMLElement;
-let routes: Record<string, () => Response>;
+let routes: Record<string, () => Response | Promise<Response>>;
 let sent: { key: string; body: unknown }[];
 
 const json = (payload: unknown, status = 200) =>
@@ -157,6 +157,7 @@ it.each([
   await click(named('button', SAVE));
   expect(host.textContent).toContain('“Salon” kaydedildi');
   expect(alertText()).toContain(text);
+  expect(document.activeElement).toBe(host.querySelector('h2'));
   // Away and back: still the saved room, not a form that would create another one.
   await act(async () => { await router.navigate('/plans'); });
   await act(async () => { await router.navigate(-1); });
@@ -182,6 +183,60 @@ it('configurator: when the saved room was deleted meanwhile the form comes back'
   await click(named('button', 'Tasarımı oluştur'));
   expect(field('Oda adı').value).toBe('Emek');
   expect(alertText()).toContain('Bulunamadı');
+});
+
+/** A refusal that arrives only when `answer` is called. */
+function pendingRefusal() {
+  let answer!: () => void;
+  const waiting = new Promise<void>((resolve) => { answer = resolve; });
+  routes['POST /rooms/rect'] = async () => { await waiting; return quota('room.create')(); };
+  return async () => { answer(); await flush(); };
+}
+
+it('configurator: an edit made while a second save runs is not overwritten in the kept drawing', async () => {
+  await refusedRoom();
+  const answer = pendingRefusal();
+  await click(named('button', SAVE));
+  await type('Oda adı', 'Daha yeni');
+  await answer();
+  unmount();
+  await mount('/rooms/new/configurator');
+  expect(field('Oda adı').value).toBe('Daha yeni');
+});
+
+it('configurator: a refusal that arrives after sign-out writes nothing', async () => {
+  const answer = pendingRefusal();
+  await mount('/rooms/new/configurator');
+  await click(named('button', SAVE));
+  unmount();
+  useAuthStore.setState({ accessToken: null, principal: null });
+  await answer();
+  expect(sessionStorage).toHaveLength(0);
+});
+
+it('templates: a saved room deleted meanwhile is told on the page when no dialog is open', async () => {
+  routes['POST /rooms/from-template'] = () => json(room, 201);
+  routes['POST /designs'] = quota('design.create');
+  const router = await mount('/rooms/new/templates');
+  await click(host.querySelector('button.group')!);
+  await click(named('button', 'Şablonu kullan'));
+  await act(async () => { await router.navigate('/plans'); });
+  await act(async () => { await router.navigate(-1); });
+  await flush();
+  routes['POST /designs'] = () => json({ statusCode: 404, code: 'NOT_FOUND', message: 'x' }, 404);
+  await click(named('button', 'Tasarımı oluştur'));
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  expect(alertText()).toContain('Bulunamadı');
+  expect(host.querySelector('button.group')).not.toBeNull();
+});
+
+it('templates: closing the dialog takes its error along', async () => {
+  routes['POST /rooms/from-template'] = quota('room.create');
+  await mount('/rooms/new/templates');
+  await click(host.querySelector('button.group')!);
+  await click(named('button', 'Şablonu kullan'));
+  await click(named('button', 'Vazgeç'));
+  expect(host.querySelector('[role="alert"]')).toBeNull();
 });
 
 it('templates: a full room quota keeps the dialog and the name', async () => {
@@ -258,6 +313,16 @@ it('invitation: a full quota is explained, the invitation stays usable and works
   routes['POST /copy-invites/abc/accept'] = () => json({ roomId: 'r9', designId: 'd9' }, 201);
   await click(named('button', 'Hesabıma kopyala'));
   expect(router.state.location.pathname).toBe('/editor/d9');
+});
+
+it('invitation: a room with too many products for the plan is not promised to work later', async () => {
+  routes['GET /copy-invites/abc'] = () => json({ designName: 'Ortak salon', roomName: 'Salon', itemCount: 12, expiresAt: '2027-01-01T00:00:00Z' });
+  routes['POST /copy-invites/abc/accept'] = () =>
+    json({ statusCode: 403, code: 'QUOTA_EXCEEDED', message: 'x', details: { action: 'design.place', used: 12, limit: 10, scope: 'perRoom' } }, 403);
+  await mount('/invite/abc');
+  await click(named('button', 'Hesabıma kopyala'));
+  expect(alertText()).toContain('Davet kullanılmadı.');
+  expect(alertText()).not.toContain('Yer açtıktan sonra');
 });
 
 it('plans: no way back is offered when the page was opened on its own', async () => {

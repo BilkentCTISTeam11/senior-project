@@ -9978,7 +9978,7 @@
     },
     "next": {
       "rooms": "To add a room, delete one you no longer use, or open one of your rooms and continue there.",
-      "designs": "To add a design, delete one you no longer use, or open one of your designs and continue there.",
+      "designs": "To add a design, delete one you no longer use, or open one of your designs and continue there. A home design counts as one design; deleting the design of a single room in it makes no space.",
       "placementsPerRoom": "Try again with a design that has fewer products.",
       "placementsTotal": "To make space, delete a design you no longer use or remove products from your designs.",
       "other": "You can see the limits on the plans page."
@@ -9994,7 +9994,8 @@
     "accept": "Copy to my account",
     "invalid": "This invite is invalid, used or expired",
     "ownDesign": "You already own this design",
-    "stillValid": "The invite was not used. Once you have space, you can copy the design with the same link until it expires.",
+    "notUsed": "The invite was not used.",
+    "stillValid": "Once you have space, you can copy the design with the same link until it expires.",
     "accepted": "Design copied to your account"
   },
   "homes": {

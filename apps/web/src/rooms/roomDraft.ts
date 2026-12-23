@@ -1,4 +1,4 @@
-import { type RoomOpening, type Vec2 } from '@keyif/scene-schema';
+import { Vec2Schema, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
 import { type DraftStructures } from './aiDraft';
 
 /** Everything the person entered in the room configurator. */
@@ -16,6 +16,19 @@ export interface RoomDraft {
 }
 
 const KEY = 'keyif.rooms.draft.v1';
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+const isPoints = (value: unknown) => Array.isArray(value) && value.every((point) => Vec2Schema.safeParse(point).success);
+const isOpenings = (value: unknown) => Array.isArray(value) && value.every((opening) => isRecord(opening) && typeof opening.id === 'string' &&
+  ['wallIndex', 'width', 'height', 'sillHeight', 'offset'].every((key) => typeof opening[key] === 'number'));
+
+/** Only what the page needs to render: a drawing that is not valid yet is still the person's work. */
+function isRoomDraft(value: unknown): value is RoomDraft {
+  return isRecord(value) && (value.mode === 'quick' || value.mode === 'freeform') && typeof value.closed === 'boolean' &&
+    [value.name, value.ceilingCm, value.widthCm, value.depthCm].every((text) => typeof text === 'string') &&
+    isPoints(value.points) && isOpenings(value.quickOpenings) && isOpenings(value.freeformOpenings) &&
+    (value.structures === null || (isRecord(value.structures) && Array.isArray(value.structures.items) && value.structures.items.every(isRecord) && isPoints(value.structures.polygon)));
+}
 
 /**
  * GENEL-02: a drawing the API refused because the room quota is full, so that looking at the plans or deleting a room does
@@ -35,11 +48,11 @@ export function writeRoomDraft(userId: string | null, draft: RoomDraft): boolean
 export function readRoomDraft(userId: string | null): RoomDraft | null {
   if (!userId) return null;
   try {
-    const entry = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as { userId: string; draft: RoomDraft } | null;
+    const entry = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as { userId?: unknown; draft?: unknown } | null;
     if (!entry) return null;
-    if (entry.userId === userId) return entry.draft;
+    if (entry.userId === userId && isRoomDraft(entry.draft)) return entry.draft;
   } catch {
-    /* unreadable: removed below */
+    /* not JSON: removed below, like a wrong shape or another account's entry */
   }
   clearRoomDraft();
   return null;

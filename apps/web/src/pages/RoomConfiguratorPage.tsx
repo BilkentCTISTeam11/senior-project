@@ -1,5 +1,5 @@
 import { RotateCcw, Trash2, Undo2 } from 'lucide-react';
-import { type MouseEvent, type PointerEvent, useEffect, useMemo, useState } from 'react';
+import { type MouseEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import {
@@ -20,7 +20,7 @@ import {
 } from '@keyif/scene-schema';
 import { isApiError } from '../api/client';
 import { useMe } from '../auth/auth.api';
-import { usePrincipal } from '../auth/auth.store';
+import { useAuthStore, usePrincipal } from '../auth/auth.store';
 import { SaveErrorAlert } from '../components/SaveErrorAlert';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -43,7 +43,7 @@ import {
   useCreatePolygonRoom,
   useCreateRectRoom,
 } from '../rooms/rooms.api';
-import { clearRoomDraft, readRoomDraft, writeRoomDraft } from '../rooms/roomDraft';
+import { clearRoomDraft, readRoomDraft, writeRoomDraft, type RoomDraft } from '../rooms/roomDraft';
 import { useNewRoomDesign } from '../rooms/useNewRoomDesign';
 
 type Mode = 'quick' | 'freeform';
@@ -148,11 +148,11 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
   ]);
   // What the form looked like when it was last filled (start, or the last AI draft); any difference is a user edit.
   const [filledSignature, setFilledSignature] = useState(restored ? '' : formSignature);
-  const keepDraft = () => writeRoomDraft(userId, {
-    mode, name, ceilingCm, widthCm, depthCm, quickOpenings, points, closed, freeformOpenings, structures: draftStructures,
-  });
+  // The form as it is now: a refused save must not write the values of the moment it was clicked over newer edits.
+  const current = useRef<RoomDraft | null>(null);
   useEffect(() => {
-    if (draftKept) keepDraft();
+    current.current = { mode, name, ceilingCm, widthCm, depthCm, quickOpenings, points, closed, freeformOpenings, structures: draftStructures };
+    if (draftKept) writeRoomDraft(userId, current.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `formSignature` stands for the form fields
   }, [draftKept, formSignature, draftStructures]);
   const roomDesign = useNewRoomDesign({ title: t('rooms.configurator.title'), onRoomGone: setError });
@@ -452,7 +452,9 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
       clearRoomDraft();
       await roomDesign.openDesign(room);
     } catch (value) {
-      if (isApiError(value) && value.code === 'QUOTA_EXCEEDED') setDraftKept(keepDraft());
+      // The answer can arrive after a sign-out, which has already deleted the drawing.
+      const signedIn = useAuthStore.getState().principal?.id === userId;
+      if (isApiError(value) && value.code === 'QUOTA_EXCEEDED' && signedIn && current.current) setDraftKept(writeRoomDraft(userId, current.current));
       setError(value);
       mapPolygonError(value);
     }
@@ -721,7 +723,8 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
       </div>
       </fieldset>
 
-      <div className="sticky bottom-3 z-20 mt-5 rounded-2xl bg-ink-50/95 p-3 shadow-[0_6px_18px_rgba(26,23,20,0.16)] backdrop-blur md:bottom-6">
+      {/* Below md the bar stays above the fixed bottom navigation (AppLayout: 3.5rem plus the safe area). */}
+      <div className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-20 mt-5 rounded-2xl bg-ink-50/95 p-3 shadow-[0_6px_18px_rgba(26,23,20,0.16)] backdrop-blur md:bottom-6">
         <Button block loading={busy} disabled={aiPending} onClick={() => void save()}>
           {t('rooms.configurator.save')}
         </Button>

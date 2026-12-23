@@ -17,6 +17,8 @@ export function InvitePage() {
   const error = accept.error ?? preview.error;
   const apiError = isApiError(error) ? error : null;
   const quota = apiError?.code === 'QUOTA_EXCEEDED';
+  // This design has more products than the plan allows in one room: no space the person makes changes that.
+  const tooManyProducts = (apiError?.details as { scope?: unknown } | undefined)?.scope === 'perRoom';
   const invalid = apiError?.statusCode === 404;
   return (
     <main className="mx-auto my-8 max-w-lg rounded-2xl bg-white p-6 ring-1 ring-ink-200">
@@ -36,7 +38,7 @@ export function InvitePage() {
       )}
       {quota && (
         <SaveErrorAlert error={error} className="my-4">
-          <p className="mt-1">{t('invite.stillValid')}</p>
+          <p className="mt-1">{t('invite.notUsed')}{!tooManyProducts && ` ${t('invite.stillValid')}`}</p>
         </SaveErrorAlert>
       )}
       {error && !quota && (
