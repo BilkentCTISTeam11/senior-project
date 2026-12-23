@@ -39,7 +39,7 @@ The batch command, and saving renders to a project, are v1-7b.
 
 | #  | Decision | Why |
 | -- | -------- | --- |
-| D1 | **Correction = level camera + vertical view offset.** Target at the eye's height, offset `s` as a fraction of the frame height (three's sign: `s > 0` moves the picture up, the frame looks lower). For an eye `h` above the old target at horizontal distance `d`: `s = (h / d) / (2·tan(fov/2))`, which keeps the old target at the same screen point. Off is the exact inverse: `target.y = eye.y − 2·s·tan(fov/2)·d`. | A level camera has the vertical axis parallel to the image plane, so depth and lateral position are constant along a vertical edge; the offset only slides the window. It fits OrbitControls (the level pose *is* "look at the target") and is the one route the tracer supports. |
+| D1 | **Correction = level camera + vertical view offset.** Target at the eye's height, offset `s` as a fraction of the frame height (three's sign: `s > 0` moves the picture up, the frame looks lower). For an eye `h` above the old target at horizontal distance `d`: `s = (h / d) / (2·tan(fov/2))`, which keeps the old target at the same screen point. Off is the inverse, `target.y = eye.y − 2·s·tan(fov/2)·d`, exact while the resulting view is within the orbit limits; a view shifted to the horizon or above lands on the 88° limit. | A level camera has the vertical axis parallel to the image plane, so depth and lateral position are constant along a vertical edge; the offset only slides the window. It fits OrbitControls (the level pose *is* "look at the target") and is the one route the tracer supports. |
 | D2 | **Sensor: full frame 36 × 24 mm, 36 mm on the longer side of the picture** (three's `filmGauge = 36`, Blender's "Auto"). `fov = 2·atan(18 / (mm · max(aspect, 1)))`. **The stored truth stays the vertical `fov`.** A canvas resize keeps `fov` (as today) and the mm readout follows. A saved camera's mm is the one at its saved `aspect`, which Render uses. | Matches what interior designers type into V-Ray, Corona or Blender. Storing mm as well would create two truths and could break the exact restore. Today's 50° is 24 mm at 1440×900, 22 mm at 16:9 and 39 mm on a 390×844 phone. |
 | D3 | Focal length 16–70 mm, step 1, quick buttons **24 / 28 / 35**, hint "İç mekân için 24–35 mm önerilir". `fov` is clamped to the schema's 10–120°. A live value outside 16–70 is shown as it is. The camera does not move. With correction on, `s` is rescaled by `tan(old/2) / tan(new/2)` so the aimed point stays put, always from the shift and lens before the first focal change, so passing through a clamped value loses nothing. | Changing a lens does not move the tripod. |
 | D4 | Camera height = eye above **the floor under the eye** (`floorElevationAt`, as the walkthrough), from 0.30 m to 0.10 m under **the ceiling above the eye** (`ceilingElevationAt`, which is exact for dropped areas, frames and slopes), on the designed room, step 0.05. **Correction off:** the eye moves vertically and keeps looking at the same target. The target then follows where OrbitControls would refuse the pose: past 88° it goes down with the eye; under 10° from straight down it goes up until the view is 10°; nearer than 1.2 m it is pushed out along the view ray (the picture does not change). **Correction on:** eye and target move together, `s` is kept. An eye above the ceiling is shown as "tavanın üstünde", and the first slider step brings it below the ceiling. The default 3D eye is **also outside the walls**, so Render still refuses it (CAMERA_OUTSIDE); the panel says when the eye is outside and promises nothing. | Moving eye and target together from the default view would put the target metres under the floor. A pose inside the mode's limits does not jump on the next drag. |
@@ -49,8 +49,8 @@ The batch command, and saving renders to a project, are v1-7b.
 | D8 | Controls work in **ORBIT ("3D") only**. | Render accepts ORBIT only; the wall view is already level and fitted; top views cannot be corrected. |
 | D9 | **No Pro gate**, the same as saved cameras and Render. | Neither checks `proTools` today; adding a gate is a product decision. |
 | D10 | New optional field `verticalShift` on a saved camera, and a new capability **`saved-cameras-v2`**, gated by the **existing** `SAVED_CAMERAS_ENABLED` and `assertSavedCameras`. No new server flag, no `features` field. | The API check already compares the whole camera entry. A new `features.cameraLens` would change the OpenAPI document and the api-client. The web already hides "save" when saved cameras are off, so the two switches cannot disagree. |
-| D12 | **Reading rule:** a stored `verticalShift` counts only on an ORBIT camera with `abs(target.y − position.y) ≤ 1e-6`; otherwise the camera is an uncorrected one. One function, `savedCameraPose`, is used by restore, by `poseMatches` and by `cameraFromSaved` (the rebuild-from-fields helper for v1-7b). `saveCamera` writes `target.y = position.y` exactly. | A forged or damaged entry must not lock the view onto a tilted pose. |
 | D11 | The controls sit behind a web build flag **`VITE_CAMERA_LENS`** (`1` = on, empty = off), like `VITE_AREA_LISTS`. Off: no menu item. A stored `verticalShift` still restores, renders and round-trips, and the key is always declared. | New behaviour ships off; a corrected camera is never shown wrong by a build that has the code. |
+| D12 | **Reading rule:** a stored `verticalShift` counts only on an ORBIT camera with `abs(target.y − position.y) ≤ 1e-6`; otherwise the camera is an uncorrected one. One function, `savedCameraPose`, is used by restore, by `poseMatches` and by `cameraFromSaved` (the rebuild-from-fields helper for v1-7b). `saveCamera` writes `target.y = position.y` exactly. | A forged or damaged entry must not lock the view onto a tilted pose. |
 
 ## 4. Model (`packages/scene-schema`)
 
@@ -73,17 +73,17 @@ entry (never refuses, because `cameras` is stripped from copies). No Prisma chan
 
 - **`three/lensMath.ts`** (pure): `focalOfFov`, `fovOfFocal`, `correctPose`, `uncorrectPose`, `withFocal`, `withEyeHeight`, `cameraFromSaved`. The pivot is kept
   within the mode's distance and polar limits by moving it along the view ray, which does not change the picture.
-- **`CameraPose` and `PendingCameraPose`** get `verticalShift?: number`. Every field-by-field copy passes it on: `exitPose`, `planInspect`'s return pose,
+- **`CameraPose` and `PendingCameraPose`** get `verticalShift?: number`. Every pose copy goes through one helper, `copyPose`: `exitPose`, `planInspect`'s return pose,
   `setInspectReturnPose`, the configurator snapshot, the pending-pose flight and mount restore, the restore flight and a zoom that interrupts a flight.
 - **`CameraRig.tsx`**:
-  - One function composes the offset: lens shift × height + the kitchen offset or inspect's own offset (the lens is aside while inspecting). With no shift and no sheet it
+  - One function composes the offset: lens shift × height + the kitchen offset or inspect's own offset (the lens is aside while inspecting; the flights in and out blend it). With no shift and no sheet it
     calls `clearViewOffset()` exactly as today. It replaces the three separate set/clear sites; the orthographic top view keeps its kitchen offset and
     unmounting still clears the offset (the walkthrough shares the camera). The framer reads the kitchen offset, not `cam.view`.
   - `applyPose` sets the shift; a flight blends it with the polar angle and lands on the exact value.
   - The D5 lock. The other limits are widened for the applied pose with the existing `restoreLimitsFor` mechanism.
   - The pose source returns `verticalShift`. Sliders cut (`applyPose`); the correction switch flies (a cut under reduced motion).
-- **`cameraLens.ts`** (beside `savedCameraSource.ts`): the rig registers `apply(change)` and publishes a rounded readout
-  `{ focalMm, heightM, shift, ready }`, written only when a rounded value changes.
+- **`cameraLens.ts`** (beside `savedCameraSource.ts`): the rig registers how a change is applied and publishes a rounded readout (focal length, height
+  and its range, above the ceiling, outside, shift, ready) while the panel is open, written only when a value changes.
 - **Store**: `saveCamera` writes `verticalShift` (ORBIT only); `Sheet` gets `'cameraLens'`. View state: never dirty, never in undo.
 - **Render**: `poseMatches` also compares `verticalShift` (absent and 0 differ), so a render never starts on the wrong framing. The tracer and
   `buildRenderScene` need no change.
@@ -91,19 +91,22 @@ entry (never refuses, because `cameras` is stripped from copies). No Prisma chan
 
 ### UI
 
+`chrome/CameraLensSheet.tsx`, mounted in `EditorShell.tsx` with the other sheets.
+
 - **Entry:** Kamera menu → "Lens ayarları", under the views. It opens the shared `Sheet` (420 px card on desktop, bottom sheet at 390 px). Sliders
   cannot live in the menu: it is an ARIA menu that owns the arrow keys.
 - **Controls** (existing range style, chip and `role="switch"`): Odak uzaklığı (24 / 28 / 35 chips + slider), Kamera yüksekliği, Düşey düzeltme,
-  Dikey kaydırma (only while correction is on), "Varsayılana dön" (50°, correction off; the eye stays).
+  Dikey kaydırma (only while correction is on), "Varsayılana dön" (50°, correction off; the eye stays). Opening the panel ends a product inspection, as every such sheet does.
 - **Save:** a line points to "Bu görünümü kaydet" in the Kamera menu; there is no second save form. Hidden while saved cameras are off.
-- **States:** another view → controls disabled, reason text and a "3D görünüme geç" button. Camera moving → disabled, last values kept. Too steep →
+- **States:** another view → controls disabled, reason text and a "3D görünüme geç" button. Camera moving → sliders disabled with their last values; the
+  switch that started the flight keeps the keyboard focus. Too steep →
   reason under the switch (`role="alert"`). Not offered in read-only, during an AI proposal (`openSheet` already refuses) or in the walkthrough.
   Where it is not offered, a restored corrected view stays level and locked until a reset or another view; that is intended.
 - **Phone:** the sheet covers the lower part of the canvas and the view is **not** shifted for it, so the canvas always shows the frame that will be
   saved; dragging the sheet to its small stop shows all of it.
 - **Keyboard:** native range keys, the sheet's focus return and Escape. Each slider has `aria-valuetext` with its unit.
-- **i18n:** `editor.lens.*` in `tr.json` and `en.json`: `title, open, focal, focalValue, focalHint, preset, height, heightValue, aboveCeiling,
-  outside, correction, correctionHint, shift, shiftValue, reset, saveHint, wrongView, goTo3d, moving, tooSteep`.
+- **i18n:** `editor.lens.*` in `tr.json` and `en.json`: `title, open, focal, focalValue, focalHint, height, heightValue, aboveCeiling,
+  outside, correction, correctionHint, shift, shiftValue, reset, saveHint, wrongView, goTo3d, tooSteep`.
 
 ### Flag files
 

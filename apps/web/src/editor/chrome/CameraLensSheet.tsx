@@ -132,7 +132,7 @@ export function CameraLensSheet({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Sheet title={t('editor.lens.title')} onClose={onClose} modal={false} testId="camera-lens-sheet">
+    <Sheet title={t('editor.lens.title')} onClose={onClose} testId="camera-lens-sheet">
       {body()}
     </Sheet>
   );
