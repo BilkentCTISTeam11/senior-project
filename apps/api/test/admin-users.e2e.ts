@@ -3,10 +3,12 @@ import { hashPassword } from '../src/auth/password';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type AdminRole } from '../src/generated/prisma/client';
 import { adminToken, bearer, createTestApp, loginAs, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
+import { SampleWorld } from './helpers/samples';
 
 // Registers several vendors and users; the registration throttle (5/min) is not what this suite tests.
 vi.hoisted(() => {
   process.env.RATE_LIMIT_ENABLED = 'false';
+  process.env.SAMPLE_REQUESTS_ENABLED = 'true';
 });
 
 const PASSWORD = 'password123';
@@ -279,6 +281,30 @@ describe('admin users and reports', () => {
       await askAll();
       expect(await t.prisma.inquiryThread.count({ where: { userId: u.id } })).toBe(5);
       expect(await risk()).toEqual({ risk: 'MEDIUM', vendors: 5 });
+    });
+
+    it('PRO-V1-25: a cancelled sample request is not a repeated message; the same words typed by the person are', async () => {
+      const w = new SampleWorld(t);
+      try {
+        await w.start(4);
+        const d = await w.designer();
+        const projectId = await w.project(d);
+        const threads: string[] = [];
+        for (const v of w.vendors) {
+          const { parts } = await w.send(d, projectId, [{ productId: await w.product(v, `Kumaş ${v.name}`) }]);
+          await w.cancel(d, projectId, parts[0]!.id).expect(200);
+          threads.push(parts[0]!.threadId);
+        }
+        const signal = async () =>
+          (await t.http().get('/api/v1/admin/users').query({ q: d.email }).set(bearer(admin)).expect(200)).body.items[0];
+        expect(await signal()).toMatchObject({ risk: 'LOW', signals: { repeatedMessage: 1, vendorsTargeted: 4 } });
+        // Neither the text nor the conversation hides a message the person wrote.
+        for (const id of threads.slice(0, 3))
+          await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(d.token)).send({ body: 'Numune talebini iptal ettim.' }).expect(201);
+        expect(await signal()).toMatchObject({ risk: 'MEDIUM', signals: { repeatedMessage: 3 } });
+      } finally {
+        await w.stop();
+      }
     });
 
     it('shows risk signals with a masked e-mail; warns, suspends at once, lifts', async () => {
