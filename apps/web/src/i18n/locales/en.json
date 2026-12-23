@@ -10008,7 +10008,10 @@
     "productLink": "View product",
     "imageInfo": "The image includes the current 3D view and unsaved changes.",
     "image3dOnly": "Image sharing works only in 3D views.",
-    "shareImage": "Share as image"
+    "shareImage": "Share as image",
+    "appOutdated": "This version of the app cannot share images. Update the Renoda app and try again.",
+    "imageTooLarge": "The image is too large to hand to the app. Choose a smaller size.",
+    "imageFailed": "The image could not be handed to the app. Try again."
   },
   "quota": {
     "full": {

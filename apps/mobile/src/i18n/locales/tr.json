@@ -1935,6 +1935,10 @@
     "leaveBody": "Kaydedilmemiş değişiklikleriniz var. Şimdi çıkarsanız kaybolacak.",
     "leave": "Çık",
     "stay": "Kal",
+    "image": {
+      "saved": "Görüntü kaydedildi.",
+      "failed": "Görüntü paylaşılamadı. Tekrar deneyin."
+    },
     "planned": {
       "plans": "Sonraki adım: sınırlarınızı artırmak için bir plan seçin.",
       "product": "Sonraki adım: “{{param}}” ürününü açın.",

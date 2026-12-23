@@ -20,7 +20,7 @@ const HOME_PATH = /^\/homes\/([A-Za-z0-9_-]{1,64})\/?$/;
 /**
  * P3-8a Rev 3 R3-8: the 3D building view in the native app's WebView (`/embed/building/:id`), read-only. It is the web view of R3-6
  * (`BuildingView3D`: levels, picking, the unit card) with the host bridge of `EmbedHomeView` around it and nothing else: no tabs, plan,
- * schedule, CSV, layout, deed or `bbNo` field, no `useHome`, no `share/image`. "Evi aç" on the unit card is a navigation to `/homes/:id`
+ * schedule, CSV, layout, deed or `bbNo` field, no `useHome`, no `image/begin`. "Evi aç" on the unit card is a navigation to `/homes/:id`
  * inside that view; here it is turned into `buildingUnit/open { homeId }` for the host, because the WebView must not leave the building
  * and the plain `nav` message cannot open a home (the host closes the screen for a path outside its scope).
  * `?perf=1` reaches the view's own gate instrumentation (continuous rendering, the fps meter) untouched.

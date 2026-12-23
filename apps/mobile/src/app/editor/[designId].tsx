@@ -14,6 +14,7 @@ import i18next from '../../i18n';
 import { WEB_URL } from '../../config';
 import { createWebViewTrust, editorLinkQuery, isNewRoomFlag, isValidEditorPanel, type EditorLinkOptions, editorUrl, hostMessageScript, injectedBootstrap, isValidDesignId, validCompose, placementAmp, originOf, type HostToWeb } from '../../editor/bridge';
 import { EditorStatus, PerfBadge } from '../../editor/EditorStatus';
+import { canShareImage } from '../../editor/shareImage';
 import { useEditorBridge } from '../../editor/useEditorBridge';
 import { useOneShotPlace } from '../../editor/useOneShotPlace';
 import { colors } from '../../theme';
@@ -124,7 +125,7 @@ function EditorWebView({ designId, booting, place, compose, newRoom, panel, focu
       // Merge: M9's one-shot place (no replay on remount, hand-off fallback) + main's MOD-4 compose, which only rides with the
       // original `place` (a fallback product from the hand-off carries no configured draft).
       source={{ uri: editorUrl(WEB_URL, designId, { perf: __DEV__, place: sourcePlace, compose: sourcePlace && sourcePlace === place ? compose : undefined, newRoom, panel, focus }) }}
-      injectedJavaScriptBeforeContentLoaded={injectedBootstrap({ accessToken: token, locale: i18n.language === 'en' ? 'en' : 'tr' }, webOrigin)}
+      injectedJavaScriptBeforeContentLoaded={injectedBootstrap({ accessToken: token, locale: i18n.language === 'en' ? 'en' : 'tr', ...(canShareImage() ? { shareImage: true } : {}) }, webOrigin)}
       injectedJavaScriptBeforeContentLoadedForMainFrameOnly
       onMessage={onMessage}
       originWhitelist={[webOrigin]}

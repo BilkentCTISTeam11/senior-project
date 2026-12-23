@@ -10,7 +10,8 @@ declare global {
     ReactNativeWebView?: { postMessage: (message: string) => void };
     /** Injected by the app before any page script runs (native only). */
     /** `stepUp`: M4, this app build answers `auth/stepUp` with its own prompt (older builds do not set it). */
-    __KEYIF_HOST__?: { accessToken?: string | null; locale?: string; stepUp?: boolean };
+    /** `shareImage`: GENEL-09, this app build takes a picture in parts (`image/begin`); older builds do not set it. */
+    __KEYIF_HOST__?: { accessToken?: string | null; locale?: string; stepUp?: boolean; shareImage?: boolean };
     /** The native host delivers messages by calling this through injectJavaScript. */
     __keyifHostReceive?: (raw: unknown) => void;
   }

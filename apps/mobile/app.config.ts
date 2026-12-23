@@ -30,6 +30,8 @@ const config: ExpoConfig = {
       NSCameraUsageDescription: cameraEnglish.NSCameraUsageDescription,
       // M5: the admin and vendor lock screen (expo-local-authentication).
       NSFaceIDUsageDescription: cameraEnglish.NSFaceIDUsageDescription,
+      // GENEL-09: "Save Image" in the share sheet of a rendered picture; iOS closes the app without this text.
+      NSPhotoLibraryAddUsageDescription: cameraEnglish.NSPhotoLibraryAddUsageDescription,
       CFBundleAllowMixedLocalizations: true,
       // Only HTTPS and the system keychain: exempt from export compliance, so App Store Connect stops asking per build.
       ITSAppUsesNonExemptEncryption: false,

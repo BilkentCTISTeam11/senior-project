@@ -5,6 +5,12 @@
  */
 import { z } from 'zod';
 
+/** GENEL-09: the largest picture the page hands to the app, and the size of one part (a multiple of 3 bytes, so the base64 parts simply join up). */
+export const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
+export const IMAGE_CHUNK_BYTES = 21 * 1024;
+export const IMAGE_CHUNK_CHARS = (IMAGE_CHUNK_BYTES / 3) * 4;
+const ImageTransferIdSchema = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
+
 /** Host → web. `auth/token` with `accessToken: null` means the host could not refresh (signed out). */
 export const HostToWebSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('auth/token'), accessToken: z.string().min(1).nullable() }),
@@ -47,6 +53,9 @@ export const HostToWebSchema = z.discriminatedUnion('type', [
     items: z.array(z.object({ productId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i), key: z.string().regex(/^s-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).optional() })).min(1).max(8).optional(),
     source: z.enum(['capture', 'home', 'b1']).optional(),
   }).refine((m) => !m.items || m.items.every((item) => m.productIds.some((id) => id.toLowerCase() === item.productId.toLowerCase())), 'items must use the listed productIds'),
+  // GENEL-09: the app's answers to `image/begin` and `image/chunk`: `ready` = send the parts, `received` = the whole picture arrived (the app now shows
+  // its own share sheet), `failed` = the transfer is over; the page says so.
+  z.object({ type: z.literal('image/state'), transferId: ImageTransferIdSchema, state: z.enum(['ready', 'received', 'failed']) }),
 ]);
 export type HostToWeb = z.infer<typeof HostToWebSchema>;
 
@@ -111,6 +120,12 @@ export const WebToHostSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('scan'), productId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i) }),
   /** OC-37: the model preview page (`…/photo-model/preview`): its model stands on screen, or it cannot be shown (the app keeps the render). */
   z.object({ type: z.literal('photoModelPreview'), state: z.enum(['shown', 'failed']) }),
+  /**
+   * GENEL-09: a rendered PNG for the app's share sheet. `image/begin`, then after the app's `image/state` `ready` the bytes in order as `image/chunk`
+   * (index 0, 1, ...): every part is exactly IMAGE_CHUNK_BYTES, only the last may be shorter. Only to an app that set `shareImage` in `__KEYIF_HOST__`.
+   */
+  z.object({ type: z.literal('image/begin'), transferId: ImageTransferIdSchema, filename: z.string().regex(/^[a-z0-9-]{1,100}\.png$/), mimeType: z.literal('image/png'), totalBytes: z.number().int().min(1).max(MAX_IMAGE_BYTES) }),
+  z.object({ type: z.literal('image/chunk'), transferId: ImageTransferIdSchema, index: z.number().int().nonnegative(), data: z.string().max(IMAGE_CHUNK_CHARS).regex(/^[A-Za-z0-9+/]+={0,2}$/) }),
 ]);
 export type WebToHost = z.infer<typeof WebToHostSchema>;
 
