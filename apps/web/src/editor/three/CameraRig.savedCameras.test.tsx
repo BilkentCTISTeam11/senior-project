@@ -266,3 +266,56 @@ describe('restore: during inspect', () => {
     expect(controls().maxDistance).toBeLessThan(40);
   });
 });
+
+/** v1-7a: every camera without a vertical shift is the camera it was before the lens work (literals recorded on that code). */
+const matricesOf = () => {
+  camera().updateMatrixWorld(true);
+  return { projection: camera().projectionMatrix.toArray(), world: camera().matrixWorld.toArray() };
+};
+const OLD_CAMERAS: Record<'frame' | 'near' | 'wall' | 'kitchen', { projection: number[]; world: number[] }> = {
+  frame: {
+    projection: [1.608380190382169, 0, 0, 0, 0, 2.1445069205095586, 0, 0, 0, 0, -1.000500125031258, -1, 0, 0, -0.1000250062515629, 0],
+    world: [0.8395701571521512, -2.7755575615628914e-17, -0.5432512781572743, 0, -0.260671339079518, 0.8773583835847566, -0.4028557058501642, 0, 0.4766260632844191, 0.4798356664041796, 0.7366039159850114, 0, 7.455000000000001, 5.535000000000001, 9.885000000000002, 1],
+  },
+  near: {
+    projection: [1.608380190382169, 0, 0, 0, 0, 2.1445069205095586, 0, 0, 0, 0, -1.000500125031258, -1, 0, 0, -0.1000250062515629, 0],
+    world: [0.7660444431189779, -1.3877787807814457e-17, -0.6427876096865394, 0, -0.19863229516679126, 0.9510565162951535, -0.2367207513702569, 0, 0.611327344786169, 0.3090169943749474, 0.728551559399996, 0, 3.37548652576888, 1.2952882373436316, 3.139241008649991, 1],
+  },
+  wall: {
+    projection: [1.8563151400622222, 0, 0, 0, 0, 2.475086853416296, 0, 0, 0, 0, -1.000500125031258, -1, 0, 0, -0.1000250062515629, 0],
+    world: [-1, 0, -1.4802973661668753e-16, 0, -1.0956401461402941e-32, 1, 7.401486830834377e-17, 0, 1.4802973661668753e-16, 7.401486830834377e-17, -1, 0, 2.0000000000000004, 1.2000000000000002, -3, 1],
+  },
+  kitchen: {
+    projection: [4.6409329254104295, 0, 0, 0, 0, 2.1445069205095586, 0, 0, 0, -0.45023696682464454, -1.000500125031258, -1, 0, 0, -0.1000250062515629, 0],
+    world: [0.7660444431189779, -1.3877787807814457e-17, -0.6427876096865394, 0, -0.19863229516679126, 0.9510565162951535, -0.2367207513702569, 0, 0.611327344786169, 0.3090169943749474, 0.728551559399996, 0, 3.37548652576888, 1.2952882373436316, 3.139241008649991, 1],
+  },
+};
+const expectMatrices = (key: keyof typeof OLD_CAMERAS) => {
+  const got = matricesOf();
+  got.projection.forEach((v, i) => expect(v).toBeCloseTo(OLD_CAMERAS[key].projection[i]!, 12));
+  got.world.forEach((v, i) => expect(v).toBeCloseTo(OLD_CAMERAS[key].world[i]!, 12));
+};
+
+describe('v1-7a: an uncorrected camera is unchanged', () => {
+  it('the default 3D frame', () => {
+    mount();
+    expectMatrices('frame');
+  });
+  it.each([['near', NEAR], ['wall', WALL]] as const)('the restored saved camera %s', (key, cam) => {
+    mount();
+    useCameras(cam);
+    restore(cam.id);
+    frames();
+    expectMatrices(key);
+  });
+  it('the kitchen sheet offset of a phone', () => {
+    mocks.size = { width: 390, height: 844 };
+    mocks.camera = new PerspectiveCamera(50, 390 / 844, 0.05, 200);
+    mount();
+    useCameras(NEAR);
+    restore('near');
+    act(() => void useEditorStore.setState({ sheet: 'kitchen', kitchenSheetHeight: 400 }));
+    frames();
+    expectMatrices('kitchen');
+  });
+});
