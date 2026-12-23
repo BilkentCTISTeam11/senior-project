@@ -376,11 +376,14 @@ export class VendorProductsController {
     if (inReview > 0) {
       throw new ConflictException({ code: 'ASSET_IN_REVIEW', message: 'The 3D model is waiting for admin approval; the listing stays a draft until then.' });
     }
-    await this.entitlements.assertVendor(vendorId, 'listing.activate');
-    const updated = await this.prisma.product.update({
-      where: { id: product.id },
-      data: { status: ProductStatus.ACTIVE },
-      include: { surface: true, opening: true, ...CURTAIN_INCLUDE, lightSpec: true, assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { isCurrent: true, status: true, recessShape: true }, take: 1 }, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
+    // The limit check and the change run under one lock per store, so simultaneous requests cannot share the last place.
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await this.entitlements.assertListingActivate(vendorId, product.id, tx);
+      return tx.product.update({
+        where: { id: product.id },
+        data: { status: ProductStatus.ACTIVE },
+        include: { surface: true, opening: true, ...CURTAIN_INCLUDE, lightSpec: true, assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { isCurrent: true, status: true, recessShape: true }, take: 1 }, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
+      });
     });
     return this.serialize(this.shapeBundleMembers(updated));
   }
