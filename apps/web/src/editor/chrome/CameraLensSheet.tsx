@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactNode, useId, useState } from 'react';
+import { type KeyboardEvent, type MouseEvent, type ReactNode, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/ui/Button';
 import { Chip } from '../../components/ui/Chip';
@@ -29,6 +29,14 @@ export function CameraLensSheet({ onClose }: { onClose: () => void }) {
     const dialog = event.currentTarget.closest<HTMLElement>('[role="dialog"]');
     useEditorStore.getState().setCameraMode('ORBIT');
     dialog?.focus();
+  };
+  // The page's shortcuts leave every key of an input alone, so a focused slider closes the sheet here. Only that case: from anywhere else in
+  // the sheet the page closes it, and a drag in the view keeps its Escape. Stopped, so no second handler acts on the same press.
+  const closeFromSlider = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || !(event.target instanceof HTMLInputElement) || useEditorStore.getState().dragging) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onClose();
   };
 
   const body = (): ReactNode => {
@@ -140,8 +148,10 @@ export function CameraLensSheet({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Sheet title={t('editor.lens.title')} onClose={onClose} testId="camera-lens-sheet">
-      {body()}
-    </Sheet>
+    <div className="contents" onKeyDown={closeFromSlider}>
+      <Sheet title={t('editor.lens.title')} onClose={onClose} testId="camera-lens-sheet">
+        {body()}
+      </Sheet>
+    </div>
   );
 }

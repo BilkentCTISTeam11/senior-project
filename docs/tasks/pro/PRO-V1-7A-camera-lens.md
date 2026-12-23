@@ -106,7 +106,7 @@ entry (never refuses, because `cameras` is stripped from copies). No Prisma chan
   Where it is not offered, a restored corrected view stays level and locked until a reset or another view; that is intended.
 - **Phone:** the sheet covers the lower part of the canvas and the view is **not** shifted for it, so the canvas always shows the frame that will be
   saved; dragging the sheet to its small stop shows all of it.
-- **Keyboard:** native range keys, the sheet's focus return and Escape. Each slider has `aria-valuetext` with its unit.
+- **Keyboard:** native range keys, the sheet's focus return and Escape (from a focused slider the sheet closes itself, because the page's shortcuts skip inputs). Each slider has `aria-valuetext` with its unit.
 - **i18n:** `editor.lens.*` in `tr.json` and `en.json`: `title, open, focal, focalValue, focalHint, height, heightValue, aboveCeiling,
   outside, correction, correctionHint, shift, shiftValue, reset, saveHint, wrongView, goTo3d, tooSteep`.
 
@@ -204,3 +204,6 @@ An independent reviewer approved the spec with changes. All are folded in above.
 | L5 | The stated pixel tolerance was not what the test measures. | Section 1 states the measure. |
 | L6 | The rig tests use three's own OrbitControls, production uses three-stdlib. | A browser test drags after two instant restores. |
 | L7 | The designed room was computed on every room change with the panel closed. | Computed only while the panel is open. |
+
+The second review found all of these closed, and one more low finding: Escape did not close the panel while a slider had focus. Fixed inside the sheet; the page's
+shortcut rule is unchanged.

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { testI18n } from '../../test-i18n';
 import { cameraLensEnabled, type LensChange, type LensReadout, type LensResult, publishLens, registerLens } from '../cameraLens';
 import { useEditorStore } from '../editor.store';
+import { editorKeydown } from '../editorShortcuts';
 import { counter, hostItem, loadScene, sceneOf } from '../recessTestKit';
 import { CameraLensSheet } from './CameraLensSheet';
 import { CameraMenu } from './CameraMenu';
@@ -118,6 +119,61 @@ describe('CameraLensSheet', () => {
     live();
     expect(slider('Odak uzaklığı')).not.toBeNull();
     expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  describe('Escape, with the shortcuts of the editor page', () => {
+    const seen = vi.fn();
+    const page = (event: KeyboardEvent) => {
+      seen(event.key);
+      editorKeydown(event, vi.fn());
+    };
+    const closed = vi.fn(() => store().openSheet(null));
+    const press = (el: HTMLElement, key: string) => {
+      el.focus();
+      expect(document.activeElement).toBe(el);
+      act(() => void el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
+    };
+    beforeEach(async () => {
+      seen.mockClear();
+      closed.mockClear();
+      window.addEventListener('keydown', page);
+      act(() => store().select(store().scene!.items[0]!.id));
+      write({ sheet: 'cameraLens' });
+      await render(<CameraLensSheet onClose={closed} />);
+    });
+    afterEach(() => window.removeEventListener('keydown', page));
+
+    it.each(['Odak uzaklığı', 'Kamera yüksekliği', 'Dikey kaydırma'])('closes this sheet only, from the slider %s', (name) => {
+      live({ shift: 0.1 });
+      const selected = store().selectedId;
+      expect(selected).not.toBeNull();
+      press(slider(name)!, 'Escape');
+      expect(closed).toHaveBeenCalledTimes(1);
+      expect(store().sheet).toBeNull();
+      expect(seen).not.toHaveBeenCalled(); // no second Escape handler: the selection stays
+      expect(store().selectedId).toBe(selected);
+    });
+
+    it('leaves the other keys of a slider, and Escape from a button, to the page', () => {
+      press(slider('Odak uzaklığı')!, 'ArrowRight');
+      expect(seen.mock.calls).toEqual([['ArrowRight']]);
+      expect(store().sheet).toBe('cameraLens');
+      press(button('Düşey düzeltme')!, 'Escape');
+      expect(seen).toHaveBeenCalledTimes(2);
+      expect(closed).not.toHaveBeenCalled(); // the page closed it, once
+      expect(store().sheet).toBeNull();
+      expect(store().selectedId).not.toBeNull();
+    });
+
+    it('a drag in the view still gets the Escape first', () => {
+      const { cancelDrag: original } = store();
+      const cancelDrag = vi.fn();
+      write({ dragging: true, dragPointerId: 1, cancelDrag });
+      press(slider('Odak uzaklığı')!, 'Escape');
+      expect(cancelDrag).toHaveBeenCalledTimes(1);
+      expect(store().sheet).toBe('cameraLens');
+      write({ dragging: false, dragPointerId: null, cancelDrag: original });
+    });
   });
 
   it('while the camera flies the sliders wait with the last values; the focused switch keeps its focus', async () => {
