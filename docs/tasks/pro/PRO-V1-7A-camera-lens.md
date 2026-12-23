@@ -4,7 +4,7 @@ ClickUp: [v1-7](https://app.clickup.com/t/z8tj1j61xb), parent "İç mimar Pro pa
 `feat/pro-v1-7a-camera-lens`, from `main` 858bc075f. Saved cameras (`docs/tasks/S1-01-saved-cameras.md`) and Render
 (`S1-04`) are the base.
 
-Status: spec independently reviewed (approved with changes, section 10, folded in below); in implementation. D2, D3, D8 and D9 await the owner's
+Status: spec independently reviewed (approved with changes, section 10, folded in below) and implemented; the diff awaits its independent review. D2, D3, D8 and D9 await the owner's
 sign-off (section 9).
 
 ## 1. Goal and acceptance
@@ -149,6 +149,10 @@ entry (never refuses, because `cameras` is stripped from copies). No Prisma chan
   unshifted. Turn `VITE_CAMERA_LENS` on only after the API that knows the field is confirmed live; to roll back, turn the web flag off first.
 - **Web rollback:** an older web build opens a design holding a corrected camera read-only (missing `saved-cameras-v2`) until that camera is deleted
   in the newer one.
+
+- **Known limits:** from the default 3D view a height step brings the eye under the ceiling but not inside the walls, so Render still needs the user to
+  zoom or pan in. A pan or pinch in a corrected view can still change the eye height (it stops at the floor and the ceiling). The panel's own height
+  range does not know about furniture in the way.
 
 ## 8. Out of scope
 
