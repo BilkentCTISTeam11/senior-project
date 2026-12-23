@@ -1400,6 +1400,7 @@
         "vendor_checklist": "Kontrol listesi",
         "vendor_request_documents": "Belge istendi",
         "vendor_document_view": "Belge görüntülendi",
+        "appeal_document_view": "İtiraz belgesi görüntülendi",
         "appeal_review": "İtiraz incelemeye alındı",
         "appeal_accept": "İtiraz kabul edildi",
         "appeal_reject": "İtiraz reddedildi",
@@ -9696,6 +9697,7 @@
       "FILE_TYPE": "Yalnızca PDF, JPG veya PNG yükleyebilirsin.",
       "FILE_TOO_LARGE": "Dosya 5 MB’tan büyük olamaz.",
       "DOCUMENTS_LIMIT": "Belge sınırına ulaştın; yenisini eklemek için birini kaldır.",
+      "remove": "Belge kaldırılamadı. Tekrar dene.",
       "VENDOR_NOT_PENDING": "Başvurun karara bağlandığı için belgeler değiştirilemez.",
       "generic": "Belge yüklenemedi. Tekrar dene."
     }

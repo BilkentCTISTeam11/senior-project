@@ -285,6 +285,11 @@ export function VendorAppealPage() {
                 {upload.isError && (
                   <p className="mt-2 text-xs text-danger-600">{errorOf(upload.error)}</p>
                 )}
+                {removeDoc.isError && (
+                  <p className="mt-2 text-xs text-danger-600" role="alert">
+                    {t('vendorDocuments.errors.remove')}
+                  </p>
+                )}
                 <ul className="mt-2 space-y-1.5">
                   {appeal?.documents.map((doc, index) => (
                     <li
