@@ -222,7 +222,7 @@ address for up to 30 more days, as the privacy text already says for all data.
 - `ProjectsService.remove` (`projects.service.ts:271-275`) becomes one transaction: `lockProject`, close the open
   parts, delete the project. The send takes the same project lock, so it either commits first and is closed, or finds no project and answers 404. The
   files are still deleted after the commit.
-- `purgeForAccount` closes the person's open parts and deletes their `sample_requests`, before the projects. Both existing calls of that
+- `purgeForAccount` locks the person's projects, closes the person's open parts and deletes their `sample_requests`, before the projects. Both existing calls of that
   function cover it, so `apps/api/src/users` does not change.
 
 **What the vendor sees afterwards:** the items, the dates, the outcome and "Adres silindi". After an account deletion the structured items
@@ -260,7 +260,7 @@ the reload, the address does not. A guard test keeps the version in the API and 
 
 Additions to existing responses, all optional for clients:
 
-- Thread summary and vendor inbox item: `sampleRequest: boolean`. Thread detail: `sample` with the vendor's own items, dates, outcome and
+- Thread summary, vendor inbox item and the thread of the inbox context: `sampleRequest: boolean`. Thread detail: `sample` with the vendor's own items, dates, outcome and
   `hasAddress`, or null. Neither holds the request id or the number of vendors asked.
 - Inbox metrics: section 8. `GET /projects/:id`: `features.sampleRequests` (v1-8 introduces `features`).
 - Product detail: `offersSamples`, true only when the flag is on and the product passes the same rules as at send.
@@ -353,14 +353,15 @@ already imports what is needed; `projects/projects.{service,dto}.ts`; `messaging
 
 ## 11. Tests, rollback, limits
 
-**API e2e** (`test/project-sample-requests.e2e.ts`)
+**API e2e** (`test/project-sample-requests.e2e.ts`: sending, isolation, limits, counter; `…-closing.e2e.ts`: closing, messages, job, deletions,
+races; `…-logs.e2e.ts`: the output of a real API process and the mail sink)
 
 - **Acceptance:** one designer, one project, 4 samples (one of them a SURFACE) of 3 vendors, one POST: 3 threads, 4 items, 3 mails, 4
   counter rows. Each vendor's overview, thread, context, address and metrics show only its own items; no response holds another vendor's
   product, name or number of vendors. A vendor asking for another vendor's thread, address or close gets 404.
 - **Address:** a marker string in every address field is absent from the messages, mails, the process's stdout and stderr, thread detail, inbox, context,
-  metrics, the designer's list, the admin report view and interaction events, also after a forced database error and a forced Prisma
-  validation error. A MEMBER reads it; a
+  metrics, the designer's list, the admin report view and interaction events, also after a forced database error (every table is searched for
+  it). A unit test does the same for a Prisma validation error, and a source guard allows one reader and one writer of the table. A MEMBER reads it; a
   removed member, a suspended vendor, another vendor, the designer and an admin do not.
 - **Closing:** every row of the table in section 6 deletes that vendor's address only, and sets the outcome on the part and the counter;
   reopen and unblock restore nothing; two explicit closes at once (one 409); closing and blocking a conversation after the part is
