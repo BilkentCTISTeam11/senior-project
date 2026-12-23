@@ -383,6 +383,35 @@ describe('project quote requests (PRO-V1-6)', () => {
     await send(owner, s.project.id, { homeDesignId: s.set.id, note: 'x'.repeat(1001) }).expect(400);
   });
 
+  it('GENEL-03: an ordinary question never lands in a quote request conversation, not even after the project is deleted', async () => {
+    const designer = await user('Ayrı Kanal');
+    const v = vendors[0]!;
+    const s = await setup(designer, { vendorCount: 1 });
+    const quote = (await send(designer, s.project.id, { homeDesignId: s.set.id }).expect(201)).body
+      .threads[0].threadId as string;
+    const ask = async (body: string) =>
+      (
+        await t
+          .http()
+          .post(`${api}/inquiries`)
+          .set(as(designer))
+          .send({ vendorId: v.id, body })
+          .expect(201)
+      ).body.thread as { id: string; quoteRequest: boolean };
+    const first = await ask('Genel soru');
+    expect(first.id).not.toBe(quote);
+    expect(first.quoteRequest).toBe(false);
+    // Deleting the project only clears the link on the conversation; it is still a quote conversation. Closing the general
+    // one leaves the quote conversation as the only open one without a product.
+    await t.http().delete(`${api}/projects/${s.project.id}`).set(as(designer)).expect(204);
+    expect(
+      (await t.prisma.inquiryThread.findUniqueOrThrow({ where: { id: quote } })).quoteRequestId,
+    ).toBeNull();
+    await t.prisma.inquiryThread.update({ where: { id: first.id }, data: { status: 'CLOSED' } });
+    expect([quote, first.id]).not.toContain((await ask('Yeni genel soru')).id);
+    expect(await t.prisma.message.count({ where: { threadId: quote } })).toBe(1);
+  });
+
   it('an ordinary inquiry also counts in the meter and freezes the label', async () => {
     const shopper = await user('Alıcı');
     const v = vendors[3]!;

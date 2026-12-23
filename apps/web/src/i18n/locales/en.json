@@ -8328,7 +8328,7 @@
     "openDesign": "Open design",
     "newTitle": "Ask the vendor",
     "aboutDesign": "About the design “{{name}}”",
-    "designAttachedNote": "The product list and prices will be attached; a separate conversation opens with each vendor.",
+    "designAttachedNote": "The product list and prices will be attached; each vendor gets the message in its own conversation.",
     "to": "Your message to {{name}}",
     "selectThread": "Pick a conversation or message a vendor from a product page.",
     "total": "Total",

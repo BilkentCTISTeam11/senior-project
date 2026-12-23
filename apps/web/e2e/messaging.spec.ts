@@ -46,6 +46,12 @@ test.describe('inquiry messaging', () => {
       headers: { Authorization: `Bearer ${admin}` },
       data: {},
     });
+    // S6: a new store has no plan that may publish a listing, and only an admin assigns a paid one.
+    const planned = await page.request.post(`/api/v1/admin/vendors/${vendorRow.id}/plan`, {
+      headers: { Authorization: `Bearer ${admin}` },
+      data: { planCode: 'vendor_pro_monthly' },
+    });
+    expect(planned.ok(), await planned.text()).toBeTruthy();
     const vendorToken = (
       (await (
         await page.request.post('/api/v1/auth/login', {

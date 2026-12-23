@@ -252,6 +252,35 @@ describe('admin users and reports', () => {
       expect(repeated.body.refundQuote).toBeNull();
     });
 
+    it('GENEL-03: stores written to again count in the 7-day signal, although their conversations are older', async () => {
+      const u = await customer();
+      const vendors = await Promise.all(['w1', 'w2', 'w3', 'w4', 'w5'].map((l) => approvedVendor(l)));
+      let n = 0;
+      const askAll = async () => {
+        for (const v of vendors) await t.http().post('/api/v1/inquiries').set(bearer(u.token)).send({ vendorId: v.id, body: `Soru ${(n += 1)}` }).expect(201);
+      };
+      const risk = async () => {
+        const { items } = (await t.http().get('/api/v1/admin/users').query({ q: u.email }).set(bearer(admin)).expect(200)).body;
+        return { risk: items[0].risk, vendors: items[0].signals.vendorsTargeted };
+      };
+      await askAll();
+      expect(await risk()).toEqual({ risk: 'MEDIUM', vendors: 5 });
+      // Ten days later: nothing written this week. A store's answer is not the customer's message.
+      const old = new Date(Date.now() - 10 * 86_400_000);
+      await t.prisma.inquiryThread.updateMany({ where: { userId: u.id }, data: { createdAt: old, lastMessageAt: old } });
+      await t.prisma.message.updateMany({ where: { senderId: u.id }, data: { sentAt: old } });
+      const first = await t.prisma.inquiryThread.findFirstOrThrow({ where: { userId: u.id, vendorId: vendors[0]!.id } });
+      await t.http().post(`/api/v1/inquiries/${first.id}/messages`).set(bearer(vendors[0]!.token)).send({ body: 'Yanıt' }).expect(201);
+      expect(await risk()).toEqual({ risk: 'LOW', vendors: 0 });
+      // A back-and-forth with one store is one store, however many messages it takes.
+      for (const body of ['Bir', 'İki', 'Üç', 'Dört', 'Beş', 'Altı']) await t.http().post(`/api/v1/inquiries/${first.id}/messages`).set(bearer(u.token)).send({ body }).expect(201);
+      expect(await risk()).toEqual({ risk: 'LOW', vendors: 1 });
+      // The same five stores again: the questions join the old conversations and still count.
+      await askAll();
+      expect(await t.prisma.inquiryThread.count({ where: { userId: u.id } })).toBe(5);
+      expect(await risk()).toEqual({ risk: 'MEDIUM', vendors: 5 });
+    });
+
     it('shows risk signals with a masked e-mail; warns, suspends at once, lifts', async () => {
       const u = await customer();
       const vendors = await Promise.all(['r1', 'r2', 'r3'].map((l) => approvedVendor(l)));

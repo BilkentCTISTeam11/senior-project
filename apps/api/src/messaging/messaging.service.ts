@@ -114,15 +114,24 @@ export class MessagingService {
       : null;
 
     const thread = await this.prisma.$transaction(async (tx) => {
-      // PRO-V1-6 D8: the label is decided once, here, by the same rule as the badge.
-      const professional = await this.professional.isVerified(user.id, tx);
-      const t = await tx.inquiryThread.create({
-        data: { userId: user.id, vendorId, productId, professional, lastMessageAt: new Date() },
-      });
-      // PRO-V1-6 D9: every new inquiry thread counts in the vendor's request meter.
-      await tx.vendorRequestEvent.create({
-        data: { vendorId, threadId: t.id, source: VendorRequestSource.INQUIRY, professional },
-      });
+      // GENEL-03: a product question has its own conversation; anything else continues the pair's product-less one.
+      const joined = productId ? null : await this.lockGeneralThread(tx, user.id, vendorId);
+      const now = new Date();
+      let t: { id: string };
+      if (joined) {
+        t = joined;
+        await tx.inquiryThread.update({ where: { id: t.id }, data: { lastMessageAt: now } });
+      } else {
+        // PRO-V1-6 D8: the label is decided once, here, by the same rule as the badge.
+        const professional = await this.professional.isVerified(user.id, tx);
+        t = await tx.inquiryThread.create({
+          data: { userId: user.id, vendorId, productId, professional, lastMessageAt: now },
+        });
+        // PRO-V1-6 D9: every new inquiry thread counts in the vendor's request meter; a joined message is not one.
+        await tx.vendorRequestEvent.create({
+          data: { vendorId, threadId: t.id, source: VendorRequestSource.INQUIRY, professional },
+        });
+      }
       await tx.message.create({
         data: {
           threadId: t.id,
@@ -130,6 +139,7 @@ export class MessagingService {
           body: input.body,
           attachedDesignId: attachment?.designId ?? null,
           attachedSummary: attachment?.summary ?? undefined,
+          sentAt: now,
         },
       });
       // FR-REC-06 / CON-14: an inquiry is a review-eligibility basis.
@@ -375,6 +385,29 @@ export class MessagingService {
   }
 
   // ───────────────────────── internals ─────────────────────────
+
+  /**
+   * GENEL-03: the open conversation a question without a product continues, the most recently active one, or null when a new
+   * one must be opened. Never a closed, restricted or blocked one (nobody can write there), and never one a project quote
+   * request opened: the request event still says so after the project is deleted and `quote_request_id` is cleared.
+   *
+   * The advisory lock makes simultaneous questions of one customer to one vendor wait for each other, so the second finds
+   * what the first opened. The row lock does the same against a close, restriction or block of the found conversation.
+   */
+  private async lockGeneralThread(tx: Prisma.TransactionClient, userId: string, vendorId: string): Promise<{ id: string } | null> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`inquiry:${userId}:${vendorId}`}))`;
+    const [thread] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT th.id FROM inquiry_threads th
+      WHERE th.user_id = ${userId} AND th.vendor_id = ${vendorId} AND th.product_id IS NULL
+        AND th.status = 'OPEN' AND th.restricted_at IS NULL AND th.blocked_by_user_at IS NULL
+        AND th.quote_request_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM vendor_request_events e WHERE e.thread_id = th.id AND e.source = 'PROJECT_QUOTE')
+      ORDER BY th.last_message_at DESC, th.id DESC
+      LIMIT 1
+      FOR NO KEY UPDATE OF th
+    `;
+    return thread ?? null;
+  }
 
   /** The vendor a vendor-side caller acts for, read live so removed members and status decisions apply at once. */
   private async actingVendor(

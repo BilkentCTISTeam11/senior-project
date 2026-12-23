@@ -176,8 +176,9 @@ export class AdminUsersController {
           COALESCE((SELECT max(c) FROM (SELECT count(*) AS c FROM messages m
                      WHERE m.sender_id = b.id AND m.sent_at > ${utc(new Date(now.getTime() - 30 * 86_400_000))}
                      GROUP BY lower(btrim(m.body))) x), 0)::int AS repeated,
-          (SELECT count(DISTINCT t.vendor_id) FROM inquiry_threads t
-             WHERE t.user_id = b.id AND t.created_at > ${utc(new Date(now.getTime() - 7 * 86_400_000))})::int AS vendors_targeted,
+          -- By message, not by new conversation: a question can continue an older conversation (GENEL-03).
+          (SELECT count(DISTINCT t.vendor_id) FROM messages m JOIN inquiry_threads t ON t.id = m.thread_id
+             WHERE m.sender_id = b.id AND m.sent_at > ${utc(new Date(now.getTime() - 7 * 86_400_000))})::int AS vendors_targeted,
           (SELECT count(*) FROM message_reports r JOIN inquiry_threads t ON t.id = r.thread_id
              WHERE t.user_id = b.id AND r.reporter_side = 'VENDOR' AND r.status <> 'NO_VIOLATION')::int AS reports,
           GREATEST(b.created_at,
