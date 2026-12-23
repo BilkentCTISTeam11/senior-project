@@ -1718,7 +1718,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         else code = made.code;
       }
       let refusal: string | null = null;
-      let unfitted: string | null = null;
+      let unfitted: string | null;
       // OC-27 `sc-4b`: a build never comes with measure: the table is read (answered below), the build is not run. Review of step 2:
       // counted under its own bounded gate (`measureBuild`), and let through (the build runs with the table, as before `sc-4b`)
       // near the round's end, or past half the round's calls without a passing build.
