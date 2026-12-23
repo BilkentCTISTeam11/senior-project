@@ -36,7 +36,14 @@ const SETUP: Answers = {
   '/auth/mfa/enroll/start': () => json(200, { secret: 'JBSWY3DPEHPK3PXP', otpauthUri: 'otpauth://totp/Renoda:a?secret=JBSWY3DPEHPK3PXP&issuer=Renoda' }),
   '/auth/mfa/enroll/confirm': () => json(200, { ...pairFor('ADMIN'), recoveryCodes: ['AAAAA-BBBBB'] }),
 };
-const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)));
+let client: QueryClient;
+const turn = () => act(async () => new Promise((r) => setTimeout(r, 0)));
+/** Until no request is running (reading an answer takes a varying number of turns), then once more for the render. A hanging one is left after 20. */
+async function flush() {
+  await turn();
+  for (let i = 0; i < 20 && client.isMutating() + client.isFetching() > 0; i++) await turn();
+  await turn();
+}
 
 async function open(path: '/admin-invite' | '/vendor-invite', answers: Answers) {
   await i18n.changeLanguage('tr');
@@ -59,6 +66,7 @@ async function open(path: '/admin-invite' | '/vendor-invite', answers: Answers) 
   const container = document.createElement('div');
   document.body.append(container);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  client = qc;
   await act(async () => {
     root = createRoot(container);
     root.render(

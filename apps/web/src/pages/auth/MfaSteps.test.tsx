@@ -25,7 +25,14 @@ const ticketFor = (seconds: number) => `${b64({ alg: 'HS256' })}.${b64({ sub: 'u
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const refusal = (status: number, code: string) => json(status, { statusCode: status, code, message: 'x' });
 const setup = () => json(200, { secret: 'JBSWY3DPEHPK3PXP', otpauthUri: 'otpauth://totp/Renoda:a?secret=JBSWY3DPEHPK3PXP&issuer=Renoda' });
-const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)));
+let client: QueryClient;
+const turn = () => act(async () => new Promise((r) => setTimeout(r, 0)));
+/** Until no request is running (reading an answer takes a varying number of turns), then once more for the render. A hanging one is left after 20. */
+async function flush() {
+  await turn();
+  for (let i = 0; i < 20 && client.isMutating() + client.isFetching() > 0; i++) await turn();
+  await turn();
+}
 
 async function mount(Step: typeof MfaCodeStep, ticket: string, responses: Response[] = []) {
   await i18n.changeLanguage('tr');
@@ -34,12 +41,13 @@ async function mount(Step: typeof MfaCodeStep, ticket: string, responses: Respon
   for (const r of responses) fetcher.mockResolvedValueOnce(r);
   vi.stubGlobal('fetch', fetcher);
   const on = { onDone: vi.fn(), onRestart: vi.fn(), onBack: vi.fn() };
+  client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   const container = document.createElement('div');
   document.body.append(container);
   await act(async () => {
     root = createRoot(container);
     root.render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>
+      <QueryClientProvider client={client}>
         <Step ticket={ticket} {...on} />
       </QueryClientProvider>,
     );
@@ -235,6 +243,7 @@ it('set-up step: the second code sent after a slow first one gets its own waitin
   await pass(25_000);
   held.answer!(refusal(401, 'MFA_CODE_INVALID'));
   await flush();
+  expect(container.textContent).toContain('Kod doğru değil');
   expect(button(container, 'Farklı hesapla giriş yap')!.disabled).toBe(false);
   hang(fetcher);
   await submitCode(container);
