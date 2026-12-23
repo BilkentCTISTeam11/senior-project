@@ -33,8 +33,8 @@ export function ticketLifetimeMs(ticket: string): number | null {
 
 export const useMfaVerify = () =>
   useMutation({
-    mutationFn: (vars: { ticket: string; code?: string; recoveryCode?: string }) =>
-      api<TokenPair>('/auth/mfa/verify', { method: 'POST', body: vars, anonymous: true }),
+    mutationFn: ({ signal, ...body }: { ticket: string; code?: string; recoveryCode?: string; signal?: AbortSignal }) =>
+      api<TokenPair>('/auth/mfa/verify', { method: 'POST', body, anonymous: true, signal }),
   });
 
 export const useMfaEnrollStart = () =>
@@ -45,8 +45,8 @@ export const useMfaEnrollStart = () =>
 
 export const useMfaEnrollConfirm = () =>
   useMutation({
-    mutationFn: (vars: { ticket: string; code: string }) =>
-      api<TokenPair & { recoveryCodes: string[] }>('/auth/mfa/enroll/confirm', { method: 'POST', body: vars, anonymous: true }),
+    mutationFn: ({ signal, ...body }: { ticket: string; code: string; signal?: AbortSignal }) =>
+      api<TokenPair & { recoveryCodes: string[] }>('/auth/mfa/enroll/confirm', { method: 'POST', body, anonymous: true, signal }),
   });
 
 /** Six digits as typed: spaces dropped. */

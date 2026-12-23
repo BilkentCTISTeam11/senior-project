@@ -12799,6 +12799,7 @@
   "mfa": {
     "restart": "Sign in again",
     "otherAccount": "Sign in with a different account",
+    "slow": "The answer is taking long. You can wait or sign in again.",
     "code": {
       "title": "Verification code",
       "body": "Enter the six-digit code from your authenticator app.",
@@ -12815,6 +12816,7 @@
       "qrLabel": "QR code for the authenticator app",
       "manual": "Can't scan it? Type this key into the app:",
       "submit": "Verify the code and finish",
+      "slow": "The answer is taking long. The set-up may already be done: if you leave now, you may miss your recovery codes.",
       "oldEntry": "If you see a new QR code when you sign in again, delete the old Renoda entry from your app. If you don't, keep it: you will sign in with its code."
     },
     "recovery": {

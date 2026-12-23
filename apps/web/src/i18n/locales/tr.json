@@ -12791,6 +12791,7 @@
   "mfa": {
     "restart": "Baştan giriş yap",
     "otherAccount": "Farklı hesapla giriş yap",
+    "slow": "Yanıt gecikti. Bekleyebilir ya da baştan giriş yapabilirsin.",
     "code": {
       "title": "Doğrulama kodu",
       "body": "Doğrulama uygulamandaki altı haneli kodu yaz.",
@@ -12807,6 +12808,7 @@
       "qrLabel": "Doğrulama uygulaması için kare kod",
       "manual": "Okutamıyorsan bu anahtarı uygulamaya elle yaz:",
       "submit": "Kodu doğrula ve kurulumu bitir",
+      "slow": "Yanıt gecikti. Kurulum tamamlanmış olabilir: şimdi ayrılırsan kurtarma kodlarını göremeyebilirsin.",
       "oldEntry": "Yeniden girişte yeni bir kare kod görürsen uygulamandaki eski Renoda kaydını sil. Görmezsen kaydı silme: girişte o kaydın kodunu kullanacaksın."
     },
     "recovery": {

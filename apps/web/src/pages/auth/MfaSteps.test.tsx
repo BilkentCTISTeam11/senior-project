@@ -166,3 +166,78 @@ it('ticketLifetimeMs: the ticket\'s own duration, null for anything unreadable',
   expect(ticketLifetimeMs(ticketFor(300))).toBe(300_000);
   for (const bad of ['', 'T1', 'a.b.c', `x.${b64({ exp: 5 })}.y`, `x.${b64({ iat: 9, exp: 5 })}.y`]) expect(ticketLifetimeMs(bad), bad).toBeNull();
 });
+
+/** A request without an answer; `answer` sends one later, even though the page gave the request up. */
+function hang(fetcher: ReturnType<typeof vi.fn>) {
+  const held: { answer?: (r: Response) => void; signal?: AbortSignal | null } = {};
+  fetcher.mockImplementationOnce((_url: string, init: RequestInit) => {
+    held.signal = init.signal;
+    return new Promise<Response>((resolve) => (held.answer = resolve));
+  });
+  return held;
+}
+const TOKENS = { accessToken: 'a', refreshToken: 'r', expiresIn: 900 };
+const DONE = { ...TOKENS, recoveryCodes: ['AAAAA-BBBBB'] };
+
+it.each(STEPS)('%s step: no way out while the code is being checked; usable again, with a reason, when no answer comes', async (_name, Step, first) => {
+  const { container, fetcher, onBack, onRestart } = await mount(Step, ticketFor(300), first());
+  hang(fetcher);
+  await submitCode(container);
+  await act(async () => button(container, 'Farklı hesapla giriş yap')!.click());
+  expect(onBack).not.toHaveBeenCalled();
+  await pass(18_000);
+  expect(button(container, 'Farklı hesapla giriş yap')!.disabled).toBe(true);
+  expect(container.textContent).not.toContain('Yanıt gecikti');
+  await pass(4_000);
+  expect(container.textContent).toContain('Yanıt gecikti');
+  await act(async () => button(container, 'Baştan giriş yap')!.click());
+  await act(async () => button(container, 'Farklı hesapla giriş yap')!.click());
+  expect(onRestart).toHaveBeenCalledTimes(1);
+  expect(onBack).toHaveBeenCalledTimes(1);
+});
+
+it('code step: the other kind of code cannot be chosen while one is being checked', async () => {
+  const { container, fetcher } = await mount(MfaCodeStep, ticketFor(300));
+  hang(fetcher);
+  await submitCode(container);
+  expect(button(container, 'kurtarma kodu kullan')!.disabled).toBe(true);
+});
+
+it('code step: an answer after the person left signs nobody in, and the request is given up so its cookie is not kept', async () => {
+  const { container, fetcher, onDone } = await mount(MfaCodeStep, ticketFor(300));
+  const held = hang(fetcher);
+  await submitCode(container);
+  expect(held.signal?.aborted).toBe(false);
+  act(() => root?.unmount());
+  root = undefined;
+  expect(held.signal?.aborted).toBe(true);
+  held.answer!(json(200, TOKENS));
+  await flush();
+  expect(onDone).not.toHaveBeenCalled();
+});
+
+it('set-up step: a late answer still shows the recovery codes; before leaving the page says that they may be missed', async () => {
+  const { container, fetcher } = await mount(MfaEnrollStep, ticketFor(300), [setup()]);
+  const held = hang(fetcher);
+  await submitCode(container);
+  await pass(400_000); // past the ticket's end too
+  expect(container.textContent).toContain('kurtarma kodlarını göremeyebilirsin');
+  expect(container.textContent).toContain('Görmezsen kaydı silme');
+  held.answer!(json(200, DONE));
+  await flush();
+  expect(container.textContent).toContain('AAAAA-BBBBB');
+});
+
+it('set-up step: the second code sent after a slow first one gets its own waiting time', async () => {
+  const { container, fetcher } = await mount(MfaEnrollStep, ticketFor(300), [setup()]);
+  const held = hang(fetcher);
+  await submitCode(container);
+  await pass(25_000);
+  held.answer!(refusal(401, 'MFA_CODE_INVALID'));
+  await flush();
+  expect(button(container, 'Farklı hesapla giriş yap')!.disabled).toBe(false);
+  hang(fetcher);
+  await submitCode(container);
+  await pass(5_000);
+  expect(button(container, 'Farklı hesapla giriş yap')!.disabled).toBe(true);
+});

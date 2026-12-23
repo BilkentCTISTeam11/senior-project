@@ -31,7 +31,7 @@ const tokenFor = (role: string) => `${b64({ alg: 'none' })}.${b64({ sub: 'u1', e
 const pairFor = (role: string) => ({ accessToken: tokenFor(role), refreshToken: 'r', expiresIn: 900 });
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const refusal = (status: number, code: string, details?: unknown) => () => json(status, { statusCode: status, code, message: 'x', details });
-type Answers = Record<string, () => Response>;
+type Answers = Record<string, () => Response | Promise<Response>>;
 const SETUP: Answers = {
   '/auth/mfa/enroll/start': () => json(200, { secret: 'JBSWY3DPEHPK3PXP', otpauthUri: 'otpauth://totp/Renoda:a?secret=JBSWY3DPEHPK3PXP&issuer=Renoda' }),
   '/auth/mfa/enroll/confirm': () => json(200, { ...pairFor('ADMIN'), recoveryCodes: ['AAAAA-BBBBB'] }),
@@ -210,6 +210,22 @@ describe('/vendor-invite', () => {
     });
     await flush();
     expect(sent(calls, '/auth/vendor-invites/accept')).toHaveLength(1);
+  });
+
+  it('leaves a code check that never answers; the late answer does not sign the first account in', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    let answer!: (r: Response) => void;
+    const { container, router } = await open('/vendor-invite', { ...answers, '/auth/mfa/verify': () => new Promise((resolve) => (answer = resolve)) });
+    await choosePassword(container);
+    type(container.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')!, '123456');
+    await submit(container);
+    await act(async () => void vi.advanceTimersByTime(22_000));
+    await press(container, 'Farklı hesapla giriş yap');
+    expect(router.state.location.pathname).toBe('/login');
+    answer(json(200, pairFor('VENDOR_USER')));
+    await flush();
+    expect(useAuthStore.getState().principal).toBeNull();
+    expect(router.state.location.pathname).toBe('/login');
   });
 
   it('when the step expires: the sign-in with the e-mail and "you joined"', async () => {

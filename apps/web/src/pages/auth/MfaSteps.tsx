@@ -38,21 +38,42 @@ export interface MfaStepProps {
   onBack: () => void;
 }
 
-/** True once the ticket's time is up, counted from when this step received it. Compared with the clock every second, so a computer that slept is right at once. */
-function useTicketTimeUp(ticket: string): boolean {
+/** True once `ms` have passed since it (or `since`) was set; null: not counting. Compared with the clock every second, so a computer that slept is right at once. */
+function useTimeUp(ms: number | null, since?: string): boolean {
   const [timeUp, setTimeUp] = useState(false);
   useEffect(() => {
-    const lifetime = ticketLifetimeMs(ticket);
-    if (lifetime === null) return;
-    const until = Date.now() + lifetime;
+    if (ms === null) return;
+    const until = Date.now() + ms;
     const timer = setInterval(() => {
       if (Date.now() < until) return;
       setTimeUp(true);
       clearInterval(timer);
     }, 1000);
-    return () => clearInterval(timer);
-  }, [ticket]);
+    return () => {
+      clearInterval(timer);
+      setTimeUp(false);
+    };
+  }, [ms, since]);
   return timeUp;
+}
+
+/** True once the ticket's time is up, counted from when this step received it. */
+const useTicketTimeUp = (ticket: string) => useTimeUp(useMemo(() => ticketLifetimeMs(ticket), [ticket]), ticket);
+
+/** The API client has no timeout: after this long without an answer the ways out come back. */
+const SLOW_ANSWER_MS = 20_000;
+
+/**
+ * One signal per request, aborted when the step goes away. The answer carries the session cookie, so a late one must not only be
+ * ignored: it would sign the first account in after the person left for another one.
+ */
+function useStepSignal(): () => AbortSignal {
+  const current = useRef<AbortController | null>(null);
+  useEffect(() => () => current.current?.abort(), []);
+  return () => {
+    current.current = new AbortController();
+    return current.current.signal;
+  };
 }
 
 /** Answers after which this ticket can never succeed. */
@@ -61,13 +82,32 @@ const ENDS_STEP = new Set(['MFA_TICKET_INVALID', 'MFA_TOO_MANY_ATTEMPTS', 'MFA_E
 /** The answer that ended the step. It stays the reason shown when the time runs out afterwards. */
 const endingOf = (error: unknown) => (ENDS_STEP.has(toErrorCode(error) ?? '') ? error : null);
 
-/** GENEL-01: every code screen has a way out. */
-function BackLink({ onBack }: { onBack: () => void }) {
+/** GENEL-01: every code screen has a way out. Not while a code is being checked: the answer would arrive after the person left. */
+function BackLink({ onBack, disabled }: { onBack: () => void; disabled?: boolean }) {
   const { t } = useTranslation();
   return (
-    <button type="button" className="block text-sm text-ink-700 underline-offset-2 hover:underline" onClick={onBack}>
+    <button
+      type="button"
+      className="block text-sm text-ink-700 underline-offset-2 enabled:hover:underline disabled:cursor-not-allowed disabled:text-ink-300"
+      disabled={disabled}
+      onClick={onBack}
+    >
       {t('mfa.otherAccount')}
     </button>
+  );
+}
+
+/** No answer for a long time: what that may mean, and the way to start again without waiting. */
+function SlowAnswer({ text, hint, onRestart }: { text: string; hint?: string; onRestart: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <Alert>{text}</Alert>
+      {hint && <p className="text-sm text-ink-700">{hint}</p>}
+      <Button type="button" variant="secondary" block onClick={onRestart}>
+        {t('mfa.restart')}
+      </Button>
+    </>
   );
 }
 
@@ -95,12 +135,15 @@ export function MfaCodeStep({ ticket, onDone, onRestart, onBack }: MfaStepProps)
   const [useRecovery, setUseRecovery] = useState(false);
   const [value, setValue] = useState('');
   const timeUp = useTicketTimeUp(ticket);
+  const slow = useTimeUp(verify.isPending ? SLOW_ANSWER_MS : null);
+  const newSignal = useStepSignal();
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    const signal = newSignal();
     const body = useRecovery ? { ticket, recoveryCode: value.trim() } : { ticket, code: cleanCode(value) };
-    const pair = await verify.mutateAsync(body).catch(() => null);
-    if (pair) onDone(pair);
+    const pair = await verify.mutateAsync({ ...body, signal }).catch(() => null);
+    if (pair && !signal.aborted) onDone(pair);
   };
   // A code on its way when the time ends may still be accepted: wait for the answer.
   const ended = endingOf(verify.error);
@@ -127,9 +170,11 @@ export function MfaCodeStep({ ticket, onDone, onRestart, onBack }: MfaStepProps)
       <Button type="submit" block loading={verify.isPending}>
         {t('mfa.code.submit')}
       </Button>
+      {slow && <SlowAnswer text={t('mfa.slow')} onRestart={onRestart} />}
       <button
         type="button"
-        className="text-left text-sm text-emerald-600 underline-offset-2 hover:underline"
+        className="text-left text-sm text-emerald-600 underline-offset-2 enabled:hover:underline disabled:cursor-not-allowed disabled:text-ink-300"
+        disabled={verify.isPending}
         onClick={() => {
           setUseRecovery((v) => !v);
           setValue('');
@@ -138,7 +183,7 @@ export function MfaCodeStep({ ticket, onDone, onRestart, onBack }: MfaStepProps)
       >
         {useRecovery ? t('mfa.code.useApp') : t('mfa.code.useRecovery')}
       </button>
-      <BackLink onBack={onBack} />
+      <BackLink onBack={onBack} disabled={verify.isPending && !slow} />
     </form>
   );
 }
@@ -153,6 +198,8 @@ export function MfaEnrollStep({ ticket, onDone, onRestart, onBack }: MfaStepProp
   const confirm = useMfaEnrollConfirm();
   const [code, setCode] = useState('');
   const timeUp = useTicketTimeUp(ticket);
+  const slow = useTimeUp(confirm.isPending ? SLOW_ANSWER_MS : null);
+  const newSignal = useStepSignal();
   const { mutate: begin } = start;
   // Once per ticket: every start makes a new secret, so a second one (StrictMode, re-render) would replace the shown one.
   const started = useRef<string | null>(null);
@@ -185,7 +232,7 @@ export function MfaEnrollStep({ ticket, onDone, onRestart, onBack }: MfaStepProp
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    await confirm.mutateAsync({ ticket, code: cleanCode(code) }).catch(() => null);
+    await confirm.mutateAsync({ ticket, code: cleanCode(code), signal: newSignal() }).catch(() => null);
   };
   // Without a started set-up there is no code to enter, whatever stopped it.
   const ended = start.error ?? endingOf(confirm.error);
@@ -229,7 +276,8 @@ export function MfaEnrollStep({ ticket, onDone, onRestart, onBack }: MfaStepProp
       <Button type="submit" block loading={start.isPending || confirm.isPending} disabled={!start.data}>
         {t('mfa.enroll.submit')}
       </Button>
-      <BackLink onBack={onBack} />
+      {slow && <SlowAnswer text={t('mfa.enroll.slow')} hint={t('mfa.enroll.oldEntry')} onRestart={onRestart} />}
+      <BackLink onBack={onBack} disabled={confirm.isPending && !slow} />
     </form>
   );
 }
