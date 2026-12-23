@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { Group, MathUtils, OrthographicCamera, PerspectiveCamera, Spherical, Vector3 } from 'three';
 import { OrbitControls as RealOrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as SceneEngine from '@keyif/scene-engine';
 import { effectiveRoom, renderLighting } from '@keyif/scene-engine';
 import { emptyScene, type PlacedItem, type RoomDocument, type SavedCamera } from '@keyif/scene-schema';
 import { applyLens, useCameraLens, type LensChange } from '../cameraLens';
@@ -28,7 +29,7 @@ const mocks = vi.hoisted(() => ({
   effectiveRooms: 0,
 }));
 vi.mock('@keyif/scene-engine', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@keyif/scene-engine')>();
+  const actual = await importOriginal<typeof SceneEngine>();
   const counted: typeof actual.effectiveRoom = (...args) => {
     mocks.effectiveRooms += 1;
     return actual.effectiveRoom(...args);
