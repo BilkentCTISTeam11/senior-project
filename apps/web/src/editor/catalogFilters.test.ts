@@ -98,6 +98,7 @@ describe('GENEL-05 review', () => {
     expect(read('15,000', '62.5')).toEqual([15000, 62.5]);
     expect(read('1.250.000,50')).toEqual([1250000.5, undefined]);
     expect(read('15 000')).toEqual([15000, undefined]);
+    expect(read('0,125')).toEqual([0.13, undefined]);
     expect(read('abc', ',')).toEqual([undefined, undefined]);
   });
 });

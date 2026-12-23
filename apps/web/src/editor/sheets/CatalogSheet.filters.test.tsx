@@ -321,7 +321,7 @@ describe('GENEL-05 review', () => {
     expect(names('search.f.category')).toEqual(['catalog.all', 'aydinlatma', 'dekor']);
   });
 
-  it('keeps the categories it already counted while another count is on its way or being retried', async () => {
+  it('keeps the categories it already counted while another count is on its way', async () => {
     const serve = vi.mocked(api).getMockImplementation()!;
     vi.mocked(api).mockImplementation(((url: string) => (String(url).includes('category=koltuk&') ? new Promise(() => {}) : serve(url))) as typeof api);
     await replaceOwn();
@@ -329,6 +329,29 @@ describe('GENEL-05 review', () => {
     await click('oturma');
     expect(names('search.f.category')).toEqual(['catalog.all', 'oturma', 'aydinlatma', 'dekor']);
     expect(names('catalog.subcategory')).toEqual(['catalog.back', 'kanepe']);
+  });
+
+  it('shows a category whose count failed before the retry answers', async () => {
+    client.setDefaultOptions({ queries: { retry: 1, retryDelay: 60_000 } });
+    const serve = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation(((url: string) => (String(url).includes('category=dekor&') ? Promise.reject(new Error('down')) : serve(url))) as typeof api);
+    await replaceOwn();
+    expect(names('search.f.category')).toContain('dekor');
+  });
+
+  it('does not claim that no filter helps when the counts failed', async () => {
+    await mount();
+    await openFilters();
+    type('search.f.priceMax', '100');
+    type('catalog.filters.width', '20');
+    total = () => 0;
+    const serve = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation(((url: string) => (new URL(url, 'http://x').searchParams.has('page') ? serve(url) : Promise.reject(new Error('down')))) as typeof api);
+    await apply();
+    const empty = host.querySelector('[data-testid="catalog-filter-empty"]')!;
+    expect(empty.textContent).toContain('catalog.filters.empty');
+    expect(empty.textContent).not.toContain('catalog.filters.loosen');
+    expect([...empty.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['discover.filters.clearAll']);
   });
 
   it('counts the ways out of an empty result once the search rests, not on every letter', async () => {

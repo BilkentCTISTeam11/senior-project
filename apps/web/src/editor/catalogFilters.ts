@@ -128,7 +128,8 @@ export function loosenedFilters(
 
 /** A number as people write it: a dot or a comma, three digits after it are thousands ("15.000"), fewer are decimals ("62,5"). */
 const readNumber = (value: string): number => {
-  const plain = value.replace(/\s/g, '').replace(/[.,](?=\d{3}(?!\d))/g, '').replace(',', '.');
+  const compact = value.replace(/\s/g, '');
+  const plain = (/^0[.,]/.test(compact) ? compact : compact.replace(/[.,](?=\d{3}(?!\d))/g, '')).replace(',', '.');
   return plain === '' ? NaN : Number(plain);
 };
 

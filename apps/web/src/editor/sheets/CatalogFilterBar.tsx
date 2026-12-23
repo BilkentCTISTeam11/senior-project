@@ -281,7 +281,7 @@ export function CatalogFilterEmpty({
       query: { ...query, mountable: undefined },
     });
   const { totals, pending } = useProductTotals(
-    options.map((option) => (settled ? { ...option.query, pageSize: 24 } : null)),
+    settled ? options.map((option) => ({ ...option.query, pageSize: 24 })) : [],
     { collapseSeries, listable },
   );
   const helpful = options.flatMap((option, index) => (totals[index] ? [{ ...option, count: totals[index] }] : []));
@@ -294,7 +294,12 @@ export function CatalogFilterEmpty({
         <p className="text-ink-500">{t('common.loading')}</p>
       ) : (
         <>
-          <p>{t(helpful.length > 0 ? 'catalog.filters.loosenHint' : 'catalog.filters.loosenNone')}</p>
+          {helpful.length > 0 ? (
+            <p>{t('catalog.filters.loosenHint')}</p>
+          ) : (
+            // Said only when every count is known: after a failed one it could be wrong.
+            totals.every((total) => total === 0) && <p>{t('catalog.filters.loosenNone')}</p>
+          )}
           {helpful.map((option) => (
             <button key={option.key} type="button" onClick={() => onChange(option.next)} className={action}>
               {t('catalog.filters.loosen', { label: option.label, count: option.count })}

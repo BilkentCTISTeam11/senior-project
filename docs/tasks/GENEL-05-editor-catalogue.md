@@ -59,8 +59,8 @@ colour, price and size, see the whole product, and never land in a list that was
 
 `apps/web/src`: `editor/catalogFilters.ts`, `editor/sheets/CatalogFilterBar.tsx` (new); `editor/catalogMemory.ts`,
 `editor/sheets/CatalogSheet.tsx`, `editor/sheets/Sheet.tsx`, `editor/sheets/sheetSnap.ts`; `catalog/catalog.api.ts` (web query type);
-`components/catalog/FilterSidebar.tsx`, `components/catalog/FilteredListing.tsx` (parts exported for reuse, no change in
-look); `i18n/locales/{tr,en}.json`; tests next to them. `apps/web/e2e/editor-catalogue.spec.ts` (new) and one assertion of
+`components/catalog/FilterSidebar.tsx`, `components/catalog/FilteredListing.tsx` (parts exported for reuse; its
+price chips now show the thousands separator); `i18n/locales/{tr,en}.json`; tests next to them. `apps/web/e2e/editor-catalogue.spec.ts` (new) and one assertion of
 `e2e/mobile-editor-ux.spec.ts` (60-E: the full list shows its category in the rows, not as a path).
 
 ## Not touched
@@ -86,4 +86,5 @@ api-client, Prisma. The door/window picker and the surface material lists have t
 - The API stores a `SEARCH` event for every signed-in request with a search term, so the counts of an empty search result add
   events of their own. Nothing reads these events yet; whoever starts to must count one event per search (they already come
   once per letter and per page today).
+- `GET /products` allows 120 requests a minute per client, shared by the list and these counts.
 - A category facet in `GET /products` would replace the count request per chip. It needs an API and OpenAPI change.
