@@ -161,7 +161,8 @@ function useAppealMutation<T>(fn: (vars: T) => Promise<unknown>) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    onSuccess: () => void qc.invalidateQueries({ queryKey: appealKey }),
+    // Returned: a mutation stays pending until the new list is there (files are removed by their position in it).
+    onSuccess: () => qc.invalidateQueries({ queryKey: appealKey }),
   });
 }
 

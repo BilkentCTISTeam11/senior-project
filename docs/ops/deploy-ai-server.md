@@ -214,7 +214,9 @@ The script refuses a checkout with local edits, checks out the ref, builds the i
 builds. Release tags go on `main` after the PR is merged: `git tag v0.2.0 && git push origin v0.2.0`.
 
 **Rollback**: `infra/deploy.sh <previous tag>`. Migrations only move forward; rolling back across
-a migration that dropped or renamed something needs a database restore (section 5).
+a migration that dropped or renamed something needs a database restore (section 5). Do not roll back past the
+release that contains GENEL-04: older code cannot open vendor documents that were moved or uploaded since
+([vendor-documents-private.md](vendor-documents-private.md)).
 
 **Release record (R-001)**: after every deploy run `infra/release-inventory.sh --reviewed <last reviewed commit>` and
 keep its output with the release: running revision of each service, migration state, settings (secrets only as set or
@@ -589,6 +591,8 @@ c restart api
     c exec -T postgres psql -U keyif -d keyif -v ON_ERROR_STOP=1 --single-transaction
   c start api worker
   ```
+  Before `c start`, check that the restore filled the tables. The API deletes private vendor files that no row has pointed at for a
+  week, see [vendor-documents-private.md](vendor-documents-private.md).
   Try it on a scratch database first.
 - **Manual backup and the catalogue importer**: before a deploy that migrates data, or a catalogue import, take a custom-format dump
   (`pg_dump -Fc`, checked with `pg_restore --list` and a restore into a scratch database) and run the one-off importer through

@@ -159,7 +159,10 @@ export async function main(argv: readonly string[] = process.argv.slice(2), env:
       }
     }
     out(`${moved} moved, ${kept} kept because the copy differs, ${failed} failed`);
-    if (args.deleteUnreferenced) {
+    // A row this code cannot read may mean one of these files.
+    const unsure = args.deleteUnreferenced && before.unknownKey > 0;
+    if (unsure) out(`files without a row were not deleted: ${count(before.unknownKey, 'row')} with an unknown key`);
+    else if (args.deleteUnreferenced) {
       let deleted = 0;
       const remove = async (keys: string[], fn: (key: string) => Promise<void>) => {
         for (const key of keys) await fn(key).then(() => deleted++, () => failed++);
@@ -171,7 +174,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2), env:
 
     const after = await survey(opened);
     out(`checked again: ${count(after.oldLeft, 'old file')} left in the asset bucket (${after.toMove.length} to move, ${after.oldUnreferenced.length} no row points at)`);
-    return kept || failed || after.toMove.length ? 1 : 0;
+    return kept || failed || unsure || after.toMove.length ? 1 : 0;
   } catch (error) {
     err(`vendor-files-move: failed: ${(error as Error)?.name ?? 'error'}`);
     return 1;

@@ -90,6 +90,13 @@ describe('vendor-files-move', () => {
     expect(x.p.size).toBe(0);
   });
 
+  it('with a row it cannot read, --delete-unreferenced deletes nothing and exits 1', async () => {
+    const x = deps([orphan, logo], ['x-1']);
+    expect(await main(args('--yes', '--delete-unreferenced'), ENV, x.d)).toBe(1);
+    expect(x.a.size).toBe(2);
+    expect(x.text()).toContain('unknown key');
+  });
+
   it('a copy that differs, or a failure, keeps the original, goes on and exits 1', async () => {
     const x = deps([doc, appeal], [doc, appeal]);
     x.p.set(parseVendorFileKey(doc)!.privateKey, Buffer.from('%PDF other'));

@@ -81,10 +81,10 @@ export async function referencedVendorFileKeys(prisma: Pick<PrismaService, 'vend
 }
 
 /** The vendor files among `objects` (keys of one bucket) that no row points at. List the objects before reading the rows. */
-export function findUnreferenced(objects: readonly string[], references: readonly string[], now = Date.now()): string[] {
+export function findUnreferenced(objects: readonly string[], references: readonly string[], now = Date.now(), olderThan = UNREFERENCED_AFTER_MS): string[] {
   const kept = new Set(references.flatMap((key) => [key, parseVendorFileKey(key)?.privateKey ?? key]));
   return objects.filter((key) => {
     const parsed = parseVendorFileKey(key);
-    return parsed !== null && !kept.has(key) && (parsed.createdAt === null || now - parsed.createdAt >= UNREFERENCED_AFTER_MS);
+    return parsed !== null && !kept.has(key) && (parsed.createdAt === null || now - parsed.createdAt >= olderThan);
   });
 }

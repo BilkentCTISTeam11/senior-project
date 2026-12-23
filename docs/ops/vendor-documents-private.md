@@ -22,9 +22,11 @@ does not change the database, and it deletes an original only after its copy was
 ```bash
 cd /srv/renoda/app
 c() { docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.tunnel.yml --env-file infra/.env.production "$@"; }
-MOVE() { c run --rm --no-deps -T api node /app/api/dist/scripts/vendor-files-move.js \
+MOVE() { c exec -T api node /app/api/dist/scripts/vendor-files-move.js \
   --expect-database keyif --expect-bucket renoda-demo --expect-private-bucket renoda-private --allow-remote "$@"; }
 ```
+
+It runs inside the running `api` container, so with the deployed release. Do not use `c run`: it builds a new image from the checkout.
 
 1. **Dry run:** `MOVE`. It prints counts only and changes nothing. A refusal, or rows "with an unknown key", means stop and ask.
 2. **Move:** `MOVE --yes`. Exit code 0 means every old file that belongs to a document was moved. Otherwise run it again; files
@@ -50,8 +52,9 @@ No `.env` file is read. A storage address that is not this machine is refused wi
 
 ## Clean-up that runs by itself
 
-Every hour the API deletes objects under `vendor-files/` that no document or appeal points at and that are more than an hour old
-(`vendor_files.swept`, counts only). This finishes deletions that failed and removes the files of a deleted vendor or account.
+Every hour, but not at start, the API deletes objects under `vendor-files/` that no document or appeal points at and that are more
+than a week old (`vendor_files.swept`, counts only). This finishes deletions that failed and removes the files of a deleted vendor or account.
 It compares the bucket with the database it is connected to, so **two databases must never share one private bucket**, and after
-restoring an older dump the files uploaded since then count as leftovers. If more than 50 files have no row it deletes nothing and
-logs `vendor_files.sweep_refused` as an error: check the database first, then clear them with `--delete-unreferenced`.
+restoring an older dump the files uploaded since then count as leftovers. If more than 50 files have no row, or more than
+have one, it deletes nothing and logs `vendor_files.sweep_refused` as an error. Check the database first; only when it is the
+right and complete one, clear them with `--delete-unreferenced`.

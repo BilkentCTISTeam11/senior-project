@@ -251,13 +251,16 @@ describe('vendor files are private (GENEL-04)', () => {
     expect(await inPrivate(v.id)).toHaveLength(2);
     const sweep = t.app.get(VendorFilesSweep);
     await sweep.runOnce();
-    expect(await inPrivate(v.id)).toHaveLength(2); // not yet an hour old: its row could still be on the way
-    expect(await sweep.runOnce(Date.now() + 2 * 3_600_000)).toMatchObject({ failed: 0, refused: 0 });
+    expect(await inPrivate(v.id)).toHaveLength(2); // the sweep waits a week
+    expect(await sweep.runOnce(Date.now() + 8 * DAY)).toMatchObject({ failed: 0, refused: 0 });
     const kept = await t.prisma.vendorDocument.findUniqueOrThrow({ where: { id: keep.id } });
     expect(await inPrivate(v.id)).toEqual([kept.key]);
   });
 
   it('deleting the vendor, as deleting its account does, leaves no file after the sweep', async () => {
+    // The sweep deletes nothing when more files lack a row than have one, so somebody else has documents too.
+    const other = await vendor('stays');
+    for (let i = 0; i < 3; i++) await uploadDocument(other.token).expect(201);
     const v = await vendor('gone');
     await uploadDocument(v.token).expect(201);
     await t.prisma.vendorProfile.update({ where: { id: v.id }, data: { status: VendorStatus.SUSPENDED, decidedAt: new Date() } });
@@ -265,8 +268,9 @@ describe('vendor files are private (GENEL-04)', () => {
     expect(await inPrivate(v.id)).toHaveLength(2);
     await t.prisma.user.delete({ where: { email: v.email } }); // the statement the account hard delete ends with
     expect(await t.prisma.vendorProfile.count({ where: { id: v.id } })).toBe(0);
-    await t.app.get(VendorFilesSweep).runOnce(Date.now() + 2 * 3_600_000);
+    await t.app.get(VendorFilesSweep).runOnce(Date.now() + 8 * DAY);
     expect(await inPrivate(v.id)).toEqual([]);
+    expect(await inPrivate(other.id)).toHaveLength(3);
   });
 
   it('the move: a dry run changes nothing, a run moves, a second run finds nothing, and the files still open', async () => {
