@@ -1,5 +1,5 @@
 import qrcode from 'qrcode-generator';
-import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type TokenPair } from '../../api/client';
 import { cleanCode, ticketLifetimeMs, useMfaEnrollConfirm, useMfaEnrollStart, useMfaVerify } from '../../auth/mfa.api';
@@ -82,6 +82,17 @@ const ENDS_STEP = new Set(['MFA_TICKET_INVALID', 'MFA_TOO_MANY_ATTEMPTS', 'MFA_E
 /** The answer that ended the step. It stays the reason shown when the time runs out afterwards. */
 const endingOf = (error: unknown) => (ENDS_STEP.has(toErrorCode(error) ?? '') ? error : null);
 
+/** The heading of a view that replaces a form. It takes the focus, which would otherwise be lost with the form's button. */
+function FocusedHeading({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLHeadingElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <h1 ref={ref} tabIndex={-1} className="text-xl font-semibold tracking-tight outline-none">
+      {children}
+    </h1>
+  );
+}
+
 /** GENEL-01: every code screen has a way out. Not while a code is being checked: the answer would arrive after the person left. */
 function BackLink({ onBack, disabled }: { onBack: () => void; disabled?: boolean }) {
   const { t } = useTranslation();
@@ -114,13 +125,16 @@ function SlowAnswer({ text, hint, onRestart }: { text: string; hint?: string; on
 /** The step is over: why, and the way to start again. Time running out is nobody's mistake, so it is not shown as an error. */
 function StepOver({ title, error, hint, onRestart, onBack }: { title: string; error: unknown; hint?: string } & Pick<MfaStepProps, 'onRestart' | 'onBack'>) {
   const { t } = useTranslation();
+  const reason = useId();
   const expired = !error || toErrorCode(error) === 'MFA_TICKET_INVALID';
   return (
     <div className="space-y-4" data-testid="mfa-step-over">
       <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-      <Alert tone={expired ? 'info' : 'danger'}>{expired ? t('mfa.errors.MFA_TICKET_INVALID') : toErrorText(t, error, 'mfa')}</Alert>
-      {hint && <p className="text-sm text-ink-700">{hint}</p>}
-      <Button type="button" block autoFocus onClick={onRestart}>
+      <div id={reason} className="space-y-4">
+        <Alert tone={expired ? 'info' : 'danger'}>{expired ? t('mfa.errors.MFA_TICKET_INVALID') : toErrorText(t, error, 'mfa')}</Alert>
+        {hint && <p className="text-sm text-ink-700">{hint}</p>}
+      </div>
+      <Button type="button" block autoFocus aria-describedby={reason} onClick={onRestart}>
         {t('mfa.restart')}
       </Button>
       <BackLink onBack={onBack} />
@@ -215,7 +229,7 @@ export function MfaEnrollStep({ ticket, onDone, onRestart, onBack }: MfaStepProp
     return (
       <div className="space-y-4" data-testid="mfa-recovery-codes">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('mfa.recovery.title')}</h1>
+          <FocusedHeading>{t('mfa.recovery.title')}</FocusedHeading>
           <p className="mt-1 text-sm text-ink-500">{t('mfa.recovery.body')}</p>
         </div>
         <ol className="grid grid-cols-2 gap-2 rounded-xl bg-ink-50 p-4 font-mono text-sm">
@@ -251,7 +265,7 @@ export function MfaEnrollStep({ ticket, onDone, onRestart, onBack }: MfaStepProp
   return (
     <form onSubmit={onSubmit} className="space-y-4" data-testid="mfa-enroll-step">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t('mfa.enroll.title')}</h1>
+        <FocusedHeading>{t('mfa.enroll.title')}</FocusedHeading>
         <p className="mt-1 text-sm text-ink-500">{t('mfa.enroll.body')}</p>
       </div>
       {confirm.isError && <Alert tone="danger">{toErrorText(t, confirm.error, 'mfa')}</Alert>}

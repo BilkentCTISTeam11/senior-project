@@ -241,3 +241,20 @@ it('set-up step: the second code sent after a slow first one gets its own waitin
   await pass(5_000);
   expect(button(container, 'Farklı hesapla giriş yap')!.disabled).toBe(true);
 });
+
+it('the set-up and the recovery codes start with the focus on their heading: they replace a form', async () => {
+  const { container } = await mount(MfaEnrollStep, ticketFor(300), [setup(), json(200, DONE)]);
+  expect(document.activeElement).toBe(container.querySelector('h1'));
+  await submitCode(container);
+  expect(document.activeElement?.textContent).toBe('Kurtarma kodların');
+});
+
+it('when the time is up the focused button is described by the reason', async () => {
+  const { container } = await mount(MfaEnrollStep, ticketFor(300), [setup()]);
+  await pass(301_000);
+  const restart = button(container, 'Baştan giriş yap')!;
+  expect(document.activeElement).toBe(restart);
+  const reason = document.getElementById(restart.getAttribute('aria-describedby')!);
+  expect(reason?.textContent).toContain('süresi doldu');
+  expect(reason?.textContent).toContain(OLD_ENTRY);
+});
