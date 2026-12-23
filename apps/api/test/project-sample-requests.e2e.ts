@@ -671,6 +671,31 @@ describe('sample requests (PRO-V1-25)', () => {
     await w.address(a.token, sent.parts[0]!.threadId).expect(200);
   });
 
+  it('a question to the store never continues a sample conversation, open or finished', async () => {
+    const d = await w.designer();
+    const projectId = await w.project(d);
+    const { threadId } = partOf(await w.send(d, projectId, [{ productId: rug }]), c);
+    const ask = async (body: string): Promise<string> =>
+      (
+        await t
+          .http()
+          .post(`${API}/inquiries`)
+          .set(bearer(d.token))
+          .send({ vendorId: c.id, body })
+          .expect(201)
+      ).body.thread.id;
+    const leads = () => t.prisma.vendorRequestEvent.count({ where: { vendorId: c.id } });
+    const before = await leads();
+    const question = await ask('Mağazanız pazar günü açık mı?');
+    expect(question).not.toBe(threadId);
+    expect(await leads()).toBe(before + 1);
+
+    // The sample conversation is now the most recently active one, and finished.
+    await w.close(c.token, threadId, 'SENT').expect(200);
+    expect(await ask('Teşekkürler')).toBe(question);
+    expect((await w.thread(d.token, threadId)).messages).toHaveLength(2);
+  });
+
   describe('plan and flag', () => {
     it('without Pro tools nothing can be asked for: FEATURE_NOT_IN_PLAN', async () => {
       const d = await w.designer();

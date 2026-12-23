@@ -138,6 +138,8 @@ mail.
 
 - The message is built by the server: "Merhaba, aşağıdaki ürünlerden numune rica ediyorum:", the item list, and "Teslimat adresi, Renoda
   satıcı panelinde bu talebin içinde görünür." A list over 4000 characters is cut as in v1-6. It has no `attached_summary`.
+- The conversation is always a new one, and it stays the request's own: a general question to the same store (GENEL-03 joins those into one
+  conversation) never continues it, open or finished, as with quote requests.
 - **Changes in between.** The check runs again inside the transaction. A marker switched off in the same instant can still slip
   through; the vendor then declines. After sending, a product that stops offering samples or is deleted changes nothing. A vendor
   that is suspended can no longer read the address; the designer can cancel.
