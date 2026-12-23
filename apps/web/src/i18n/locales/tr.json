@@ -9705,7 +9705,7 @@
       "step1": "Başvuru formunu doldur: firma adı, vergi numarası, iletişim bilgilerin ve en az bir mağaza adresi.",
       "step2": "Ekibimiz her başvuruyu tek tek inceler ve sonucu e-postayla bildirir.",
       "step3": "Başvurun onaylanmadan ürün ekleyemezsin. Ürün listelemenin ne zaman ve hangi koşullarla açılacağını başvuru sahiplerine ayrıca yazacağız.",
-      "emailNote": "Satıcı hesabı için iş e-postanı kullan. Alıcı hesabında kullandığın adresle satıcı hesabı açılamaz.",
+      "emailNote": "Satıcı hesabı için ayrı bir e-posta kullan (Gmail de olur); alıcı hesabındaki adresle satıcı hesabı açılamaz.",
       "apply": "Başvur",
       "signIn": "Giriş yap",
       "toPanel": "Satıcı paneline git",
@@ -9720,16 +9720,16 @@
       "heading": "Satıcı başvurusu",
       "subtitle": "Firmanı ve mağazanı tanıt. Başvurunu inceleyip sonucu e-postayla bildireceğiz.",
       "intro": "Başvurun onaylanmadan ürün ekleyemezsin. Ürün listelemenin ne zaman ve hangi koşullarla açılacağını ayrıca yazacağız. Başvurunun durumunu satıcı panelinden görebilirsin.",
-      "emailHint": "İş e-postanı kullan. Alıcı hesabındaki adresin burada kullanılamaz.",
+      "emailHint": "Satıcı hesabı için ayrı bir e-posta kullan (Gmail de olur); alıcı hesabındaki adresin burada kullanılamaz.",
       "submittedBody": "Firma bilgilerini inceleyip sonucu e-postayla bildireceğiz. Ürün listelemenin ne zaman ve hangi koşullarla açılacağını da ayrıca yazacağız. Bu arada başvurunun durumunu satıcı panelinden görebilirsin.",
       "errors": {
-        "EMAIL_TAKEN": "Bu e-posta adresiyle zaten bir hesap var. Satıcı hesabı için ayrı bir iş e-postası kullan. Bu senin satıcı hesabınsa giriş yap."
+        "EMAIL_TAKEN": "Bu e-posta adresiyle zaten bir hesap var. Satıcı hesabı için ayrı bir e-posta kullan (Gmail de olur). Bu senin satıcı hesabınsa giriş yap."
       }
     },
     "wrongSurface": {
       "vendorAccount": "Bu bir satıcı hesabı. Satıcılar ayrı bir adresten giriş yapar.",
       "toVendorLogin": "Satıcı girişine git",
-      "buyerAccount": "Bu bir alıcı hesabı; satıcı paneline yalnızca satıcı hesabıyla girilir. Satıcı olmak istiyorsan iş e-postanla ayrı bir başvuru yap.",
+      "buyerAccount": "Bu bir alıcı hesabı; satıcı paneline yalnızca satıcı hesabıyla girilir. Satıcı olmak istiyorsan ayrı bir e-postayla başvuru yap.",
       "toBuyerLogin": "Alıcı girişine git"
     },
     "verifyBack": "Satıcı sayfasına dön"
