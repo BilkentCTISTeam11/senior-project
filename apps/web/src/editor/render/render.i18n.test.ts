@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import en from '../../i18n/locales/en.json';
 import tr from '../../i18n/locales/tr.json';
@@ -36,6 +38,16 @@ describe('render locale parity', () => {
     for (const refusal of [...RENDER_REFUSALS, 'NO_SOURCE', 'NO_ROOM', 'TOO_LARGE', 'CAMERA_NOT_READY']) expect(keys.has(`refusals.${refusal}`), refusal).toBe(true);
     for (const failure of ['DEVICE_LOST', 'GPU_ERROR', 'LOAD_FAILED', 'BUILD_FAILED', 'READBACK_FAILED', 'PREPARE_FAILED']) expect(keys.has(`failures.${failure}`), failure).toBe(true);
     for (const phase of ['preparing', 'building', 'accumulating', 'denoising', 'done', 'cancelled', 'failed']) expect(keys.has(`phase.${phase}`), phase).toBe(true);
+  });
+
+  // Parity alone passes when a key is missing in both files, so the keys written in this folder's code are looked up too.
+  it('has a text in both languages for every literal key this folder uses', () => {
+    const files = readdirSync(__dirname).filter((name) => /\.tsx?$/.test(name) && !/\.(test|testkit)\./.test(name));
+    const used = new Set(files.flatMap((name) => [...readFileSync(join(__dirname, name), 'utf8').matchAll(/'((?:render|editor|common)(?:\.\w+)+)'/g)].map((m) => m[1]!)));
+    expect(used).toContain('render.title');
+    const textAt = (tree: unknown, key: string) => key.split('.').reduce<unknown>((node, part) => (node as Tree | undefined)?.[part], tree);
+    const missing = (tree: unknown) => [...used].filter((key) => typeof textAt(tree, key) !== 'string');
+    expect({ tr: missing(tr), en: missing(en) }).toEqual({ tr: [], en: [] });
   });
 
   it('says the texts the owner asked for, word for word', () => {

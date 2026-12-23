@@ -56,7 +56,7 @@ describe('planSheetToSvg', () => {
     const vertical = sheet.items.find((i) => i.kind === 'text' && i.rotation)!;
     expect(vertical.kind === 'text' && vertical.rotation).toBeCloseTo(-Math.PI / 2, 9);
     expect(svg).toMatch(/transform="rotate\(-90 [\d.]+ [\d.]+\)"/);
-    expect(planSheetToSvg({ width: 10, height: 10, items: [{ kind: 'text', at: [1, 1], size: 2.5, text: 'a\u0001b\tc', anchor: 'start' }] })).toContain('>ab c</text>');
+    expect(planSheetToSvg({ width: 10, height: 10, items: [{ kind: 'text', at: [1, 1], size: 2.5, text: 'a\u0001\uFFFE\uFFFFb\tc', anchor: 'start' }] })).toContain('>ab c</text>');
     const dashed = planSheetToSvg({ width: 10, height: 10, items: [{ kind: 'path', d: 'M 0 0 L 5 5', stroke: { width: 0.18, dash: [2, 1] } }] });
     expect(dashed).toContain('stroke-dasharray="2 1"');
   });

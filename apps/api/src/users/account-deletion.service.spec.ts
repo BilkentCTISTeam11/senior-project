@@ -89,7 +89,7 @@ function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; 
   };
   const projects = {
     purgeForAccount: vi.fn(async () => { calls.push('projects.purge'); }),
-    purgePresentationFiles: vi.fn(async (): Promise<'done' | 'pending'> => { calls.push('projects.files'); return 'done'; }),
+    purgePresentationFiles: vi.fn(async (_userId: string): Promise<'done' | 'pending'> => { calls.push('projects.files'); return 'done'; }),
   };
   // S9: the public bake objects under `bakes/<designId>/`.
   const storage = {
@@ -406,5 +406,44 @@ describe('AccountDeletionService.sweepHardDeletes S9 bakes', () => {
     const h = harness({ due: [USER], pendingBakes: [OTHER] });
     vi.spyOn(h.service as unknown as { retryPendingBakes: () => Promise<void> }, 'retryPendingBakes').mockRejectedValueOnce(new Error('db down'));
     expect(await h.service.sweepHardDeletes(NOW)).toMatchObject({ deleted: 1 });
+  });
+});
+
+describe('AccountDeletionService.sweepHardDeletes project files', () => {
+  it('retries the project files daily for every account whose data purge is still open, also after one that fails again', async () => {
+    const h = harness({ pendingBakes: [USER, OTHER] });
+    h.projects.purgePresentationFiles.mockResolvedValueOnce('pending');
+    await h.service.sweepHardDeletes(NOW);
+    expect(h.projects.purgePresentationFiles.mock.calls).toEqual([[USER], [OTHER]]);
+    expect(h.calls.filter((c) => c === 'designBake.deleteMany')).toHaveLength(2); // the bakes are retried for both as before
+    expect(h.queries.filter((q) => q.op === 'accountDeletion.update')).toEqual([]); // the marker also stands for the crops and the training hook
+  });
+
+  it('keeps a due shell while its project files cannot be deleted; its other data and the next account are still handled', async () => {
+    const h = harness({ due: [USER, OTHER] });
+    h.projects.purgePresentationFiles.mockResolvedValueOnce('pending');
+    expect(await h.service.sweepHardDeletes(NOW)).toMatchObject({ deleted: 1, deferred: 1, failed: 0 });
+    expect(h.crops.purgeObjectData.mock.calls).toEqual([[USER], [OTHER]]);
+    expect(h.calls.filter((c) => c === 'designBake.deleteMany')).toHaveLength(2);
+    expect(h.evidence).toEqual(['purge_done']);
+    expect(h.calls.filter((c) => c === 'user.delete')).toHaveLength(1);
+  });
+
+  it('tries the project files of a due shell even when its other object data is not gone yet', async () => {
+    for (const blocked of [{ purge: 'pending' as const }, { purgeThrowsFor: USER }]) {
+      const h = harness({ due: [USER], ...blocked });
+      expect(await h.service.sweepHardDeletes(NOW)).toMatchObject({ deleted: 0 });
+      expect(h.projects.purgePresentationFiles.mock.calls).toEqual([[USER]]);
+    }
+  });
+
+  it('names the project files in the stuck line, without an id', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    error.mockClear();
+    const h = harness({ due: [USER], overdueDays: 9 });
+    h.projects.purgePresentationFiles.mockResolvedValueOnce('pending');
+    await h.service.sweepHardDeletes(NOW);
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({ event: 'account_deletion.stuck', objectData: 'done', bakes: 'done', projectFiles: 'pending' }));
+    expect(JSON.stringify(error.mock.calls)).not.toContain(USER);
   });
 });

@@ -4,6 +4,7 @@ import { type RoomDocument } from '@keyif/scene-schema';
 import { grantConsents } from './helpers/consents';
 import { tinyJpeg } from '../src/capture/object-crops.fixtures';
 import { ObjectCropsService } from '../src/capture/object-crops.service';
+import { presentationPrefix } from '../src/projects/presentation.views';
 import { PrivateStorageService } from '../src/storage/private-storage.service';
 import { StorageService } from '../src/storage/storage.service';
 import { AccountDeletionService } from '../src/users/account-deletion.service';
@@ -221,6 +222,71 @@ describe('account deletion', () => {
     await deletion.sweepHardDeletes();
     expect(await assets.exists(glb)).toBe(false);
     expect(await t.prisma.user.count({ where: { id: a.id } })).toBe(0);
+  });
+
+  describe('project files', () => {
+    /** A project with a presentation file and a product photo, as the project pages store them. */
+    async function projectFiles(userId: string) {
+      const project = await t.prisma.project.create({ data: { userId, name: 'Silinecek proje' } });
+      const folder = presentationPrefix(userId, project.id);
+      const keys = [`${folder}${randomUUID()}/render-1.webp`, `${folder}product-photos/${randomUUID()}.webp`].sort();
+      for (const key of keys) await assets.put(key, Buffer.from('webp-test'), 'image/webp');
+      return keys;
+    }
+    const left = async (userId: string) => (await assets.listKeys(presentationPrefix(userId))).sort();
+    /** Storage refuses to delete the project files of one account; everything else works. */
+    function failFor(userId: string) {
+      const real = assets.deleteStrict.bind(assets);
+      return vi.spyOn(assets, 'deleteStrict').mockImplementation(async (key) => {
+        if (key.startsWith(presentationPrefix(userId))) throw new Error('asset bucket down');
+        await real(key);
+      });
+    }
+
+    it('that could not be deleted at the request are retried by the daily job until they are gone, long before the hard delete', async () => {
+      const [a, neighbour] = [await account(0), await account(0)];
+      const keys = await projectFiles(a.id);
+      const kept = await projectFiles(neighbour.id);
+      const failing = failFor(a.id);
+      try {
+        expect((await del(a.token, a.password).expect(202)).body.purge).toBe('pending');
+        await deletion.sweepHardDeletes();
+        expect(await left(a.id)).toEqual(keys);
+      } finally {
+        failing.mockRestore();
+      }
+      await deletion.sweepHardDeletes();
+      expect(await left(a.id)).toEqual([]);
+      await deletion.sweepHardDeletes(); // running it again changes nothing
+      expect(await t.prisma.accountDeletion.count({ where: { userId: a.id } })).toBe(1);
+      expect(await left(neighbour.id)).toEqual(kept);
+      expect(await t.prisma.project.count({ where: { userId: neighbour.id } })).toBe(1);
+      for (const key of kept) await assets.deleteStrict(key);
+    });
+
+    it('that are still there keep the shell at the hard delete, without holding back its other data or another account', async () => {
+      const [a, b] = [await account(1), await account(0)];
+      const keys = await projectFiles(a.id);
+      const failing = failFor(a.id);
+      try {
+        await del(a.token, a.password).expect(202);
+        await del(b.token, b.password).expect(202);
+        await t.prisma.accountDeletion.updateMany({ where: { userId: { in: [a.id, b.id] } }, data: { hardDeleteAt: new Date(Date.now() - 1000) } });
+        expect((await deletion.sweepHardDeletes())?.deferred).toBeGreaterThanOrEqual(1);
+        expect(await t.prisma.user.count({ where: { id: a.id } })).toBe(1);
+        expect((await evidenceOf(a.id)).map((r) => r.event)).not.toContain('purge_done');
+        expect(await left(a.id)).toEqual(keys);
+        expect(await assets.exists(a.rooms[0]!.glb)).toBe(false);
+        expect(await cropState(a.id)).toEqual({ rows: 0, objects: 0 });
+        expect(await t.prisma.user.count({ where: { id: b.id } })).toBe(0);
+      } finally {
+        failing.mockRestore();
+      }
+      await deletion.sweepHardDeletes();
+      expect(await left(a.id)).toEqual([]);
+      expect(await t.prisma.user.count({ where: { id: a.id } })).toBe(0);
+      expect((await evidenceOf(a.id)).at(-1)!.event).toBe('purge_done');
+    });
   });
 
   it('a request that stopped half-way is finished by sending it again, or by the daily job once it is an hour old', async () => {
