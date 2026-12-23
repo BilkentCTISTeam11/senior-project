@@ -1,7 +1,7 @@
 import { Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsIn, IsOptional, IsString, Length } from 'class-validator';
-import { AdminAreas } from './admin-access';
+import { AdminAreas, assertDecidingRole } from './admin-access';
 import { AuditService } from '../audit/audit.service';
 import { REASON_CODES, type ReasonCode } from '../audit/reason-codes';
 import { type AuthUser } from '../auth/auth.types';
@@ -11,7 +11,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { Role, VendorStatus } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { StorageService } from '../storage/storage.service';
+import { VendorFilesService } from '../storage/vendor-files.service';
 import { AdminVendorInsightsService } from './admin-vendor-insights.service';
 
 /** A02 "İnceleme Kontrolü": the four checks the team ticks before deciding. */
@@ -58,7 +58,7 @@ export class AdminVendorReviewController {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly mail: MailService,
-    private readonly storage: StorageService,
+    private readonly files: VendorFilesService,
     private readonly insights: AdminVendorInsightsService,
   ) {}
 
@@ -107,11 +107,14 @@ export class AdminVendorReviewController {
     @Param('documentId', ParseUUIDPipe) documentId: string,
     @CurrentUser() admin: AuthUser,
   ) {
+    assertDecidingRole(admin.adminRole);
     const doc = await this.prisma.vendorDocument.findFirst({
       where: { id: documentId, vendorId: id },
       include: { vendor: { select: { companyName: true } } },
     });
     if (!doc) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Document not found.' });
+    // The link first: an opening that cannot happen leaves no record.
+    const url = await this.files.link(doc.key);
     await this.audit.record({
       actorId: admin.id,
       action: 'vendor.document_view',
@@ -120,7 +123,7 @@ export class AdminVendorReviewController {
       targetLabel: doc.vendor.companyName,
       metadata: { documentId, kind: doc.kind },
     });
-    return { url: await this.storage.presignGet(doc.key), name: doc.name, contentType: doc.contentType };
+    return { url, name: doc.name, contentType: doc.contentType };
   }
 
   @Post(':id/request-documents')
