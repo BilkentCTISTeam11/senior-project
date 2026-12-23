@@ -929,7 +929,9 @@
       "costs": "Maliyet ve altyapı",
       "modularSystems": "Modüler sistemler",
       "profile": "Profil ayarları",
-      "professionals": "Profesyoneller"
+      "professionals": "Profesyoneller",
+      "vendorList": "Başvurular ve mağazalar",
+      "externalSuppliers": "Platform dışı tedarikçiler"
     },
     "table": {
       "records": "{{count}} kayıt",
@@ -1400,6 +1402,7 @@
         "vendor_checklist": "Kontrol listesi",
         "vendor_request_documents": "Belge istendi",
         "vendor_document_view": "Belge görüntülendi",
+        "appeal_document_view": "İtiraz belgesi görüntülendi",
         "appeal_review": "İtiraz incelemeye alındı",
         "appeal_accept": "İtiraz kabul edildi",
         "appeal_reject": "İtiraz reddedildi",
@@ -3907,6 +3910,22 @@
       "reasonToUser": "Kullanıcıya gösterilecek gerekçe",
       "emailUnverified": "E-posta doğrulanmadı",
       "emailUnverifiedHint": "Başvuranın e-postası doğrulanmadı; doğrulanana kadar onaylanamaz. Reddedebilirsin."
+    },
+    "externalSuppliers": {
+      "title": "Platform dışı tedarikçiler",
+      "subtitle": "İç mimarların projelerinde en çok kullandığı, Renoda'da olmayan tedarikçiler. Vendor daveti için kullanılır; tasarımcı, müşteri ve proje adı gösterilmez.",
+      "listTitle": "Tedarikçiler",
+      "columns": {
+        "supplier": "Tedarikçi",
+        "host": "Site",
+        "projects": "Proje sayısı"
+      },
+      "export": "CSV indir",
+      "empty": "Henüz {{min}} veya daha fazla projede kullanılan tedarikçi yok.",
+      "emptyHint": "Tek projede kullanılan tedarikçilerin adı gösterilmez.",
+      "hidden_one": "{{min}} projeden az kullanılan {{count}} tedarikçi daha var; adı gösterilmez.",
+      "hidden_other": "{{min}} projeden az kullanılan {{count}} tedarikçi daha var; adları gösterilmez.",
+      "off": "Platform dışı ürünler özelliği kapalı. Aşağıda yalnız daha önce kaydedilen veriler var."
     }
   },
   "common": {
@@ -5039,6 +5058,26 @@
       "missing": "Bu kamera artık yok.",
       "wallMissing": "Bu kameranın duvarı artık yok.",
       "invalid": "Bu görünüm kaydedilemedi."
+    },
+    "lens": {
+      "title": "Lens ayarları",
+      "open": "Lens ayarları",
+      "focal": "Odak uzaklığı",
+      "focalValue": "{{mm}} mm",
+      "focalHint": "İç mekân için 24–35 mm önerilir.",
+      "height": "Kamera yüksekliği",
+      "heightValue": "{{m}} m",
+      "aboveCeiling": "tavanın üstünde",
+      "outside": "Kamera odanın dışında. Render için kameranın odanın içinde olması gerekir.",
+      "correction": "Düşey düzeltme",
+      "correctionHint": "Duvar, kapı ve dolap kenarları dik kalır.",
+      "shift": "Dikey kaydırma",
+      "shiftValue": "{{sign}}%{{n}}",
+      "reset": "Varsayılana dön",
+      "saveHint": "Bu ayarları saklamak için Kamera menüsünden “Bu görünümü kaydet”i seç.",
+      "wrongView": "Lens ayarları yalnızca 3D görünümde çalışır.",
+      "goTo3d": "3D görünüme geç",
+      "tooSteep": "Kamera çok dik bakıyor. Görünümü biraz yatay çevirip tekrar dene."
     },
     "presentation": {
       "enter": "Sunum modu",
@@ -9715,6 +9754,7 @@
       "FILE_TYPE": "Yalnızca PDF, JPG veya PNG yükleyebilirsin.",
       "FILE_TOO_LARGE": "Dosya 5 MB’tan büyük olamaz.",
       "DOCUMENTS_LIMIT": "Belge sınırına ulaştın; yenisini eklemek için birini kaldır.",
+      "remove": "Belge kaldırılamadı. Tekrar dene.",
       "VENDOR_NOT_PENDING": "Başvurun karara bağlandığı için belgeler değiştirilemez.",
       "generic": "Belge yüklenemedi. Tekrar dene."
     }
@@ -13163,6 +13203,76 @@
         "PRESENTATION_SUPERSEDED": "Tasarımcı yeni bir sürüm yayınladı.",
         "RESPONSE_LIMIT": "Bu sürüme daha fazla yanıt eklenemiyor.",
         "FEATURE_NOT_IN_PLAN": "Müşteri sunumu Pro paketinde."
+      }
+    },
+    "external": {
+      "title": "Platform dışı ürünler",
+      "hint": "Renoda dışından alacağın ürünleri bu projede bir arada tut. Müşteri linkinde görünmezler.",
+      "off": "Bu özellik şu an kapalı. Kayıtlı ürünlerini görebilir ve silebilirsin.",
+      "empty": "Henüz ürün yok. Başka bir mağazadan aldığın mobilya, halı ya da lambayı ölçüsü ve fiyatıyla buraya ekle.",
+      "loadFailed": "Ürünler yüklenemedi.",
+      "add": "Ürün ekle",
+      "size": "{{width}} × {{depth}} × {{height}} cm",
+      "noPrice": "Fiyat yok",
+      "editNamed": "Düzenle: {{name}}",
+      "deleteNamed": "Sil: {{name}}",
+      "deleteConfirm": "\"{{name}}\" silinsin mi? Ürün ve fotoğrafı silinir, geri alınamaz.",
+      "photoFailed": "Ürün kaydedildi ama fotoğrafı yüklenemedi.",
+      "photoHint": "JPEG, PNG veya WebP; en fazla 10 MB ve 40 megapiksel.",
+      "photoRemoveFailed": "Ürün kaydedildi ama fotoğrafı kaldırılamadı.",
+      "photoUploading": "Fotoğraf yükleniyor…",
+      "photoRemoving": "Fotoğraf kaldırılıyor…",
+      "photoWillGo": "Fotoğraf, kaydedince kaldırılacak.",
+      "keepPhoto": "Geri al",
+      "chooseAnother": "Başka fotoğraf seç",
+      "closeNotice": "Kapat",
+      "removePhoto": "Fotoğrafı kaldır",
+      "privacy": "Şirket adını yaz, kişi adı yazma. Tedarikçi adını, bağlantının sitesini ve kaç projede kullanıldığını Renoda yöneticileri görebilir.",
+      "fields": {
+        "name": "Ürün adı",
+        "kind": "Tür",
+        "anchor": "Yerleşim",
+        "width": "En (cm)",
+        "depth": "Derinlik (cm)",
+        "height": "Yükseklik (cm)",
+        "price": "Fiyat (TL)",
+        "supplierName": "Tedarikçi (şirket adı)",
+        "link": "Bağlantı",
+        "photo": "Fotoğraf"
+      },
+      "kinds": {
+        "GENERAL": "Genel",
+        "RUG": "Halı",
+        "TABLE": "Masa",
+        "CHAIR": "Sandalye"
+      },
+      "anchors": {
+        "FLOOR": "Yerde",
+        "WALL": "Duvarda",
+        "CEILING": "Tavanda"
+      },
+      "invalid": {
+        "name": "Ürün adını yaz.",
+        "width": "1-1000 cm",
+        "depth": "1-1000 cm",
+        "height": "1-600 cm",
+        "price": "0 ile 100.000.000 arasında bir tutar yaz.",
+        "supplierName": "En az 2 karakter yaz.",
+        "link": "Geçerli bir web adresi yaz (http veya https)."
+      },
+      "errors": {
+        "NOT_FOUND": "Ürün bulunamadı. Silinmiş olabilir.",
+        "FEATURE_NOT_IN_PLAN": "Ürün eklemek Pro planla açılır.",
+        "FEATURE_DISABLED": "Bu özellik şu an kapalı.",
+        "EXTERNAL_PRODUCT_LIMIT": "Bir projede en fazla 200 ürün olabilir.",
+        "LINK_INVALID": "Bağlantı geçerli bir web adresi değil.",
+        "SUPPLIER_NAME_PERSONAL": "Tedarikçi alanına şirket adını yaz; e-posta adresi veya telefon numarası yazma.",
+        "SUPPLIER_NAME_INVALID": "Tedarikçi adında en az bir harf veya rakam olmalı.",
+        "INVALID_IMAGE": "Fotoğraf okunamadı ya da çok büyük. JPEG, PNG veya WebP seç; en fazla 10 MB ve 40 megapiksel olabilir.",
+        "PAYLOAD_TOO_LARGE": "Fotoğraf en fazla 10 MB olabilir.",
+        "PHOTO_TOO_COMPLEX": "16 bit ya da interlaced (geçişli) PNG en fazla 10 megapiksel olabilir. Fotoğrafı JPEG ya da normal PNG olarak kaydedip yeniden seç.",
+        "PHOTO_BUSY": "Şu an çok fazla fotoğraf işleniyor. Biraz sonra tekrar dene.",
+        "VALIDATION_FAILED": "Bazı alanlar kabul edilmedi. Adları, ölçüleri ve fiyatı kontrol et."
       }
     }
   }

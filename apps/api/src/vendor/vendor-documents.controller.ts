@@ -25,7 +25,7 @@ import { MAX_DOCUMENT_BYTES, sniffDocument } from '../common/document-file';
 import { uploadFileName } from '../common/upload-name';
 import { type Prisma, Role, VendorDocumentKind, VendorStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { StorageService } from '../storage/storage.service';
+import { VendorFilesService } from '../storage/vendor-files.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 
 export const MAX_VENDOR_DOCUMENTS = 5;
@@ -38,8 +38,8 @@ class UploadDocumentDto {
 
 /**
  * V02 Başvuru belgeleri [FR-ADM-01 / A27]: while the application is PENDING the owner uploads the documents the
- * team verifies (tax certificate, signature circular, authorised person's ID). Files are private: lists carry no
- * URL, a 5-minute presigned link is issued on request. Once decided, the documents stay readable but frozen.
+ * team verifies (tax certificate, signature circular, authorised person's ID). Files are in the private bucket
+ * (GENEL-04): lists carry no URL, a 5-minute presigned link is issued on request. Once decided, the documents stay readable but frozen.
  */
 @ApiTags('vendor')
 @ApiBearerAuth()
@@ -49,7 +49,7 @@ class UploadDocumentDto {
 export class VendorDocumentsController {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly storage: StorageService,
+    private readonly files: VendorFilesService,
   ) {}
 
   @Get()
@@ -98,8 +98,7 @@ export class VendorDocumentsController {
     const type = sniffDocument(file.buffer);
     if (!type) throw new BadRequestException({ code: 'FILE_TYPE', message: 'Only PDF, JPG or PNG files are accepted.' });
 
-    const key = this.storage.newKey(`vendors/${vendorId}/documents`, type.ext);
-    await this.storage.put(key, file.buffer, type.contentType, 'private, no-store');
+    const key = await this.files.store(vendorId, 'documents', type, file.buffer);
     try {
       return await this.prisma.$transaction(async (tx) => {
         await this.lockPending(tx, vendorId);
@@ -121,7 +120,7 @@ export class VendorDocumentsController {
         });
       });
     } catch (err) {
-      await this.storage.delete(key).catch(() => undefined);
+      await this.files.removePrivate(key);
       throw err;
     }
   }
@@ -135,9 +134,10 @@ export class VendorDocumentsController {
       const doc = await tx.vendorDocument.findFirst({ where: { id, vendorId } });
       if (!doc) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Document not found.' });
       await tx.vendorDocument.delete({ where: { id } });
+      await this.files.removeOriginal(doc.key);
       return doc;
     });
-    await this.storage.delete(removed.key).catch(() => undefined);
+    await this.files.removePrivate(removed.key);
   }
 
   @Get(':id/link')
@@ -145,7 +145,7 @@ export class VendorDocumentsController {
   async link(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string) {
     const doc = await this.prisma.vendorDocument.findFirst({ where: { id, vendorId } });
     if (!doc) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Document not found.' });
-    return { url: await this.storage.presignGet(doc.key), name: doc.name };
+    return { url: await this.files.link(doc.key), name: doc.name };
   }
 
   /**

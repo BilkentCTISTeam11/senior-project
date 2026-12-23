@@ -382,6 +382,8 @@ export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = [
   // S1-01: saved cameras (`scene.cameras`) round-trip and are restored from the Kamera menu, so a design holding one opens editable;
   // the server still gates a new or changed camera by SAVED_CAMERAS_ENABLED (`features.savedCameras` hides the save item while off).
   'saved-cameras-v1',
+  // v1-7a: a saved camera's `verticalShift` round-trips and is restored whether or not the lens panel is built in (`VITE_CAMERA_LENS`).
+  'saved-cameras-v2',
   // S7-02 (Işık-2): per-fixture light profile selection (`FixtureLight.profileId`).
   'light-profiles-v1',
   // CV3-11: built-in light lines, stair lights and recess lighting extras round-trip through the schema (no editor yet), so a design holding one

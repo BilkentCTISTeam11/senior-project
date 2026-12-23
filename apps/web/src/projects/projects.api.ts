@@ -59,6 +59,8 @@ export interface ProjectHome {
 }
 export interface ProjectDetail extends ProjectSummary {
   homes: ProjectHome[];
+  /** PRO-V1-8: absent from an API that does not know external products. */
+  features?: { externalProducts: boolean };
 }
 export interface ProjectShare {
   id: string;

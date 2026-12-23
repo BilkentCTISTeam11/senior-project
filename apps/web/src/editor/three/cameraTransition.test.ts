@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   clampOrbitTarget,
+  copyPose,
   type CameraPose,
   easeInOutCubic,
   interpolateOrbit,
@@ -108,5 +109,25 @@ describe('clampOrbitTarget', () => {
     // The widened range still stops a pan that goes farther than the rig's point.
     expect(clampOrbitTarget({ x: 2, y: -2, z: 1.5 }, room, rig).y).toBe(-0.9);
     expect(clampOrbitTarget({ x: 2, y: 3, z: 1.5 }, room, rig).y).toBe(2.7);
+  });
+});
+
+describe('v1-7a: the vertical shift in a flight', () => {
+  const pose = (verticalShift?: number): CameraPose => ({ position: [3, 1, 0], target: [0, 1, 0], fov: 50, ...(verticalShift === undefined ? {} : { verticalShift }) });
+  const out = (): CameraPose => ({ position: [0, 0, 0], target: [0, 0, 0], fov: 0 });
+  it('blends, and an absent shift counts as none', () => {
+    expect(interpolateOrbit(orbitPoseOf(pose(0.2)), orbitPoseOf(pose(0.6)), 0.5, out()).verticalShift).toBeCloseTo(0.4, 12);
+    expect(interpolateOrbit(orbitPoseOf(pose()), orbitPoseOf(pose(0.6)), 0.5, out()).verticalShift).toBeCloseTo(0.3, 12);
+    expect(interpolateOrbit(orbitPoseOf(pose(0.6)), orbitPoseOf(pose()), 0.5, out()).verticalShift).toBeCloseTo(0.3, 12);
+  });
+  it('copyPose carries every field and shares no array', () => {
+    const source = pose(0);
+    expect(copyPose(source)).toEqual(source);
+    expect(copyPose(source).position).not.toBe(source.position);
+    expect('verticalShift' in copyPose(pose())).toBe(false);
+  });
+  it('two plain poses never get one, also in a reused output', () => {
+    const reused: CameraPose = { ...out(), verticalShift: 0.5 };
+    expect(interpolateOrbit(orbitPoseOf(pose()), orbitPoseOf(pose()), 0.5, reused).verticalShift).toBeUndefined();
   });
 });

@@ -51,7 +51,7 @@ describe('S6-5 vendor scan credits', () => {
 
   it('an approved vendor on vendor_free has no scan credits and cannot spend', async () => {
     const plan = await t.http().get('/api/v1/vendor/plan').set(bearer(token)).expect(200);
-    expect(plan.body.scanCredits).toEqual({ balance: 0, monthly: 0, nextExpiry: null });
+    expect(plan.body.scanCredits).toEqual({ balance: 0, monthly: 0, granted: 0, nextExpiry: null });
     await expect(scan.spend(vendorId, { kind: 'product_scan', operationKey: 'e2e:free' }))
       .rejects.toMatchObject({ response: { code: 'VENDOR_SCAN_CREDITS_EXHAUSTED', needed: 10, balance: 0 } });
   });

@@ -34,6 +34,8 @@ export interface CameraProbe {
   targetScreen: { x: number; y: number };
   canvas: { width: number; height: number };
   viewOffset: boolean;
+  /** v1-7a: the vertical shift, null while correction is off. */
+  verticalShift: number | null;
 }
 let probe: (() => CameraProbe | null) | null = null;
 export function registerCameraProbe(read: () => CameraProbe | null): () => void {

@@ -79,6 +79,8 @@ aws --endpoint-url "$S3_ENDPOINT" s3 cp s3://$BACKUP_S3_BUCKET/backups/<file> - 
   c exec -T postgres psql -U keyif -d keyif -v ON_ERROR_STOP=1 --single-transaction
 c start api worker
 ```
+Before `c start`, check that the restore filled the tables. A running API deletes private vendor files that have
+had no row for 24 hours, so correct a wrong restore within that time or stop the API, see [vendor-documents-private.md](vendor-documents-private.md).
 
 Test the restore on a scratch database before relying on it.
 

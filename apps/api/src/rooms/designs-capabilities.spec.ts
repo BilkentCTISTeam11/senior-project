@@ -1769,6 +1769,34 @@ describe('saved cameras (S1-01: saved-cameras-v1, SAVED_CAMERAS_ENABLED)', () =>
   });
 });
 
+describe('vertical shift of a saved camera (v1-7a: saved-cameras-v2, SAVED_CAMERAS_ENABLED)', () => {
+  const KEYS = new Set(['saved-cameras-v1', 'saved-cameras-v2']);
+  const cam = (extra: object = {}) => ({ id: 'a', name: 'A', mode: 'ORBIT', position: [3, 1.6, 4], target: [2.5, 1.6, 2], fov: 50, ...extra });
+  const withCamera = (camera: object): SceneDocument => ({ ...emptyScene('room'), cameras: [camera] } as SceneDocument);
+
+  it('shares the saved camera check', () => {
+    expect(SCENE_FEATURE_CHECKS['saved-cameras-v2']).toBe('assertSavedCameras');
+  });
+
+  it('a client that knows only saved-cameras-v1 cannot save over a shifted camera (it would strip the shift)', async () => {
+    const { service, update } = setup(withCamera(cam({ verticalShift: 0.2 })), { savedCameras: true });
+    await expect(save(service, withCamera(cam()), new Set(['saved-cameras-v1']))).rejects.toMatchObject({
+      response: { code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['saved-cameras-v2'] } },
+    });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('flag on: the shift is written back; flag off: adding or changing one is refused, the stored one stays saveable', async () => {
+    const shifted = withCamera(cam({ verticalShift: 0.2 }));
+    const on = setup(withCamera(cam()), { savedCameras: true });
+    expect(await codeOf(save(on.service, shifted, KEYS))).toBe('OK');
+    expect((on.update.mock.calls[0]![0].data.scene as SceneDocument).cameras?.[0]?.verticalShift).toBe(0.2);
+    expect(await codeOf(save(setup(withCamera(cam())).service, shifted, KEYS))).toBe('422 FEATURE_DISABLED');
+    expect(await codeOf(save(setup(shifted).service, withCamera(cam({ verticalShift: 0.3 })), KEYS))).toBe('422 FEATURE_DISABLED');
+    expect(await codeOf(save(setup(shifted).service, shifted, KEYS))).toBe('OK');
+  });
+});
+
 describe('light profiles (S7-02: light-profiles-v1, LIGHT_PROFILES_ENABLED)', () => {
   const KEYS = new Set(['light-profiles-v1']);
   const plain = emptyScene('room');

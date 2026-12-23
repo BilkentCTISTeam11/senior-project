@@ -290,7 +290,7 @@ export function step0Replay(run: Step0Run, options: { lean: boolean } = { lean: 
       for (const tool of toolsOf(run.messages[i])) {
         const result = resultText(run.messages[i + 1], tool.id);
         if (tool.name === 'build' && result.startsWith('forma OK')) {
-          lastParts = [...result.matchAll(/\n- ([^ \[]+) \[/g)].map((match) => match[1]!);
+          lastParts = [...result.matchAll(/\n- ([^ []+) \[/g)].map((match) => match[1]!);
         } else if (tool.name === 'check' && ++checks === j) return lastParts;
       }
     }

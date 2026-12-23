@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { newVendorFileKey } from '../src/storage/vendor-files';
 import { adminToken, bearer, createTestApp, loginAs, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
 
 // Registers more vendors than the registration throttle (5/min) allows; the config is read at import time.
@@ -156,8 +157,9 @@ describe('admin vendor management', () => {
     it('document links are issued per request, scoped to the vendor and logged', async () => {
       const v = await vendor('doc-link');
       const other = await vendor('doc-link-other');
+      const key = newVendorFileKey(v.id, 'documents', 'pdf');
       const doc = await t.prisma.vendorDocument.create({
-        data: { vendorId: v.id, kind: 'TAX_CERTIFICATE', key: `vendors/${v.id}/documents/${stamp}.pdf`, name: 'vergi_levhası.pdf', size: pdf.length, contentType: 'application/pdf', uploadedById: v.id },
+        data: { vendorId: v.id, kind: 'TAX_CERTIFICATE', key, name: 'vergi_levhası.pdf', size: pdf.length, contentType: 'application/pdf', uploadedById: v.id },
       });
       const detail = await t.http().get(`/api/v1/admin/vendors/${v.id}`).set(bearer(admin)).expect(200);
       expect(detail.body.planAssignmentAllowed).toBe(true);

@@ -36,6 +36,13 @@ export function VendorAppealPage() {
   const save = useSaveAppeal();
   const upload = useUploadAppealDocument();
   const removeDoc = useRemoveAppealDocument();
+  // Files are removed by position: a second click before the new list is there would remove the next file.
+  const removing = useRef(false);
+  const removeAt = (index: number) => {
+    if (removing.current) return;
+    removing.current = true;
+    removeDoc.mutate(index, { onSettled: () => (removing.current = false) });
+  };
   const submit = useSubmitAppeal();
   const picker = useRef<HTMLInputElement>(null);
   const data = query.data;
@@ -285,6 +292,11 @@ export function VendorAppealPage() {
                 {upload.isError && (
                   <p className="mt-2 text-xs text-danger-600">{errorOf(upload.error)}</p>
                 )}
+                {removeDoc.isError && (
+                  <p className="mt-2 text-xs text-danger-600" role="alert">
+                    {t('vendorDocuments.errors.remove')}
+                  </p>
+                )}
                 <ul className="mt-2 space-y-1.5">
                   {appeal?.documents.map((doc, index) => (
                     <li
@@ -303,8 +315,9 @@ export function VendorAppealPage() {
                         {editable && (
                           <button
                             type="button"
-                            className="font-semibold text-danger-600 hover:underline"
-                            onClick={() => removeDoc.mutate(index)}
+                            className="font-semibold text-danger-600 hover:underline disabled:opacity-50"
+                            disabled={removeDoc.isPending}
+                            onClick={() => removeAt(index)}
                             aria-label={t('vendorAppeal.removeDoc', { name: doc.name })}
                           >
                             {t('vendorAppeal.remove')}

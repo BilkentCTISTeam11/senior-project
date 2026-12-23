@@ -108,6 +108,7 @@
   "  vendors",
   "  vendors/:id",
   "  vendors/:id/review",
+  "  external-suppliers",
   "  moderation",
   "  moderation/reports/:id",
   "  moderation/replies",

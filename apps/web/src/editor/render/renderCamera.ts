@@ -1,7 +1,7 @@
 import type { RoomDocument, SavedCamera, SceneDocument } from '@keyif/scene-schema';
 import { effectiveRoom } from '@keyif/scene-engine';
 import { useEditorStore } from '../editor.store';
-import { readSavedCameraSource, type SavedCameraSourcePose } from '../savedCameraSource';
+import { readSavedCameraSource, savedCameraPose, type SavedCameraSourcePose } from '../savedCameraSource';
 import { insidePolygon } from './renderBounds';
 
 /**
@@ -35,7 +35,11 @@ const near = (a: readonly number[], b: readonly number[]) => a.length === b.leng
 
 /** The live pose is the saved camera's, at rest (the source answers null while the camera moves). */
 export function poseMatches(live: SavedCameraSourcePose | null, camera: SavedCamera): boolean {
-  return !!live && live.mode === camera.mode && near(live.position, camera.position) && near(live.target, camera.target) && Math.abs(live.fov - camera.fov) <= POSE_TOLERANCE;
+  if (!live || live.mode !== camera.mode) return false;
+  const pose = savedCameraPose(camera);
+  const shifts = [live.verticalShift, pose.verticalShift];
+  const sameShift = shifts.includes(undefined) ? shifts[0] === shifts[1] : near([shifts[0]!], [shifts[1]!]);
+  return sameShift && near(live.position, pose.position) && near(live.target, pose.target) && Math.abs(live.fov - pose.fov) <= POSE_TOLERANCE;
 }
 
 export type RestoreForRenderResult = { ok: true; aspect?: number } | { ok: false; reason?: 'STALE' };

@@ -22,13 +22,13 @@ import { Throttle } from '@nestjs/throttler';
 import { IsString, MaxLength } from 'class-validator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
-import { AppealStatus, Role, type VendorAppeal, VendorStatus } from '../generated/prisma/client';
+import { AppealStatus, type Prisma, Role, type VendorAppeal, VendorStatus } from '../generated/prisma/client';
 import { MAX_DOCUMENT_BYTES, sniffDocument } from '../common/document-file';
 import { uploadFileName } from '../common/upload-name';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
-import { StorageService } from '../storage/storage.service';
+import { VendorFilesService } from '../storage/vendor-files.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 
 export const APPEAL_WINDOW_DAYS = 30;
@@ -38,7 +38,6 @@ const OPEN: AppealStatus[] = [AppealStatus.DRAFT, AppealStatus.SUBMITTED, Appeal
 
 export interface AppealDocument {
   key: string;
-  url: string;
   name: string;
   size: number;
   contentType: string;
@@ -63,7 +62,7 @@ class SaveAppealDto {
 export class VendorAppealsController {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly storage: StorageService,
+    private readonly files: VendorFilesService,
     private readonly mail: MailService,
     private readonly settings: SettingsService,
   ) {}
@@ -125,29 +124,34 @@ export class VendorAppealsController {
     const kind = sniffDocument(file.buffer);
     if (!kind) throw new BadRequestException({ code: 'FILE_TYPE', message: 'Only PDF, JPG or PNG files are accepted.' });
     const appeal = await this.draft(vendorId);
-    const documents = appeal.documents as unknown as AppealDocument[];
-    if (documents.length >= APPEAL_MAX_DOCUMENTS) {
-      throw new BadRequestException({ code: 'DOCUMENTS_LIMIT', message: `At most ${APPEAL_MAX_DOCUMENTS} documents.` });
+    const key = await this.files.store(vendorId, 'appeals', kind, file.buffer);
+    try {
+      const updated = await this.changeDocuments(appeal.id, (documents) => {
+        if (documents.length >= APPEAL_MAX_DOCUMENTS) {
+          throw new BadRequestException({ code: 'DOCUMENTS_LIMIT', message: `At most ${APPEAL_MAX_DOCUMENTS} documents.` });
+        }
+        return [...documents, { key, name: uploadFileName(file.originalname).slice(0, 120), size: file.size, contentType: kind.contentType }];
+      });
+      return this.present(updated);
+    } catch (err) {
+      await this.files.removePrivate(key);
+      throw err;
     }
-    const key = this.storage.newKey(`vendors/${vendorId}/appeals`, kind.ext);
-    const url = await this.storage.put(key, file.buffer, kind.contentType);
-    const next: AppealDocument[] = [...documents, { key, url, name: uploadFileName(file.originalname).slice(0, 120), size: file.size, contentType: kind.contentType }];
-    const updated = await this.prisma.vendorAppeal.update({ where: { id: appeal.id }, data: { documents: next as unknown as object } });
-    return this.present(updated);
   }
 
   @Delete('documents/:index')
   @ApiOperation({ summary: 'Remove an attached document from the draft' })
   async removeDocument(@VendorId() vendorId: string, @Param('index', ParseIntPipe) index: number) {
     const appeal = await this.draft(vendorId);
-    const documents = appeal.documents as unknown as AppealDocument[];
-    const removed = documents[index];
-    if (!removed) throw new BadRequestException({ code: 'DOCUMENT_UNKNOWN', message: 'No such document.' });
-    const updated = await this.prisma.vendorAppeal.update({
-      where: { id: appeal.id },
-      data: { documents: documents.filter((_, i) => i !== index) as unknown as object },
+    let removedKey = '';
+    const updated = await this.changeDocuments(appeal.id, async (documents) => {
+      const removed = documents[index];
+      if (!removed) throw new BadRequestException({ code: 'DOCUMENT_UNKNOWN', message: 'No such document.' });
+      await this.files.removeOriginal(removed.key);
+      removedKey = removed.key;
+      return documents.filter((_, i) => i !== index);
     });
-    await this.storage.delete(removed.key).catch(() => undefined);
+    await this.files.removePrivate(removedKey);
     return this.present(updated);
   }
 
@@ -161,7 +165,7 @@ export class VendorAppealsController {
     const appeal = await this.prisma.vendorAppeal.findFirst({ where: { id: appealId, vendorId } });
     const doc = (appeal?.documents as unknown as AppealDocument[] | undefined)?.[index];
     if (!doc) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Document not found.' });
-    return { url: await this.storage.presignGet(doc.key), name: doc.name };
+    return { url: await this.files.link(doc.key), name: doc.name };
   }
 
   @Post('submit')
@@ -186,6 +190,21 @@ export class VendorAppealsController {
     if ((await this.settings.get('notify.newAppeal')) === 'email') void this.mail.sendAppealToAdmin(updated.vendor.companyName);
     const { vendor: _vendor, ...row } = updated;
     return this.present(row);
+  }
+
+  /**
+   * Changes the file list of a draft with its row locked: two uploads at once would otherwise both write the list they read, and the
+   * file that lost its entry could never be seen or deleted. An appeal sent meanwhile is refused.
+   */
+  private changeDocuments(id: string, change: (documents: AppealDocument[]) => AppealDocument[] | Promise<AppealDocument[]>): Promise<VendorAppeal> {
+    return this.prisma.$transaction(async (tx) => {
+      const [row] = await tx.$queryRaw<{ status: AppealStatus; documents: AppealDocument[] }[]>`
+        SELECT status, documents FROM vendor_appeals WHERE id = ${id} FOR UPDATE`;
+      if (row?.status !== AppealStatus.DRAFT) {
+        throw new ConflictException({ code: 'APPEAL_OPEN', message: 'Your appeal is already with the Renoda team.' });
+      }
+      return tx.vendorAppeal.update({ where: { id }, data: { documents: (await change(row.documents)) as unknown as Prisma.InputJsonValue } });
+    });
   }
 
   /** The appeal being written: reuses the open draft, or opens one when the decision still allows an appeal. */

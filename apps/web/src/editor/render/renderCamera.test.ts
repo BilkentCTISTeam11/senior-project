@@ -59,6 +59,19 @@ describe('renderable cameras', () => {
     expect(poseMatches(pose(INSIDE, { mode: 'DOLLHOUSE' }), INSIDE)).toBe(false);
     expect(poseMatches(null, INSIDE)).toBe(false);
   });
+
+  it('v1-7a: the vertical shift is part of the pose, read by the same rule as a restore', () => {
+    const level = cam('level', { target: [3, 1.5, 2], verticalShift: 0.2 });
+    expect(poseMatches(pose(level, { verticalShift: 0.2 }), level)).toBe(true);
+    expect(poseMatches(pose(level, { verticalShift: 0.2 + 5e-7 }), level)).toBe(true);
+    expect(poseMatches(pose(level, { verticalShift: 0.21 }), level)).toBe(false);
+    expect(poseMatches(pose(level), level)).toBe(false);
+    expect(poseMatches(pose(level, { verticalShift: 0 }), { ...level, verticalShift: undefined })).toBe(false);
+    // A tilted entry with a shift is restored uncorrected, and that is what matches it.
+    const tilted = cam('tilted', { verticalShift: 0.2 });
+    expect(poseMatches(pose(tilted), tilted)).toBe(true);
+    expect(poseMatches(pose(tilted, { verticalShift: 0.2 }), tilted)).toBe(false);
+  });
 });
 
 describe('restore for render', () => {

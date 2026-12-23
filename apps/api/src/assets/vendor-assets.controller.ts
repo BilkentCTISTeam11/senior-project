@@ -222,7 +222,7 @@ export class VendorAssetsController {
       });
     }
 
-    const rawKey = await putRawModel(this.storage, product.id, format, file.buffer, file.mimetype);
+    const rawKey = await putRawModel(this.storage, product.id, format, file.buffer);
 
     const asset = await this.allocateVersion(product.id, {
       data: {

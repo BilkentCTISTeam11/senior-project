@@ -173,7 +173,7 @@ Müşteri ve vendor görüşme ekranında bayrak simgesi raporlama penceresini a
 - **Atomik kararlar:** tüm karar uçları `UPDATE … WHERE status = beklenen` kullanır. Etkilenen satır yoksa `409`. Her karar türü için yarış testi `[201, 409]` döner.
 - **Sayfalama:** tüm admin listeleri SQL'de sayfalanır (`limit` varsayılan 50, en fazla 200; `{ items, total, hasMore }`). Filtre, arama ve sayaçlar da SQL'dedir.
 - **Veri bütünlüğü (DB düzeyinde):** son Süper Admin trigger'ı; tek aktif / tek taslak politika sürümü; e-posta başına tek açık admin daveti; görüşme ve raporlayan başına tek açık mesaj raporu; belge türü ve boyutu için CHECK kısıtları; `deliveredAssetId` benzersiz.
-- **Dosyalar:** vendor belgeleri, Tier 1 GLB ve proxy mesh yüklemeleri özel depoda. İçerik magic byte ile doğrulanır. Liste yanıtlarında URL yoktur; açarken 5 dakikalık imzalı bağlantı üretilir.
+- **Dosyalar:** vendor ve itiraz belgeleri özel depoda (GENEL-04; her açılış audit'e yazılır). Tier 1 GLB ve proxy mesh yüklemeleri genel depoda. İçerik magic byte ile doğrulanır. Liste yanıtlarında URL yoktur; açarken 5 dakikalık imzalı bağlantı üretilir.
 - **Gizlilik:** müşteri e-postası ve telefonu admin ekranlarında maskelenir. Adminler görüşmeleri artık `/inquiries/:id` ile okuyamaz; yalnızca A28'de bir rapor üzerinden açabilir ve her açılış audit'e yazılır.
 - **Zaman karşılaştırmaları:** Docker DB saati ile API saati arasındaki farktan etkilenmemek için "incelemeden sonra değişti" bilgisi zaman damgası yerine `content_version` sayacıyla tutulur. UTC tarih sınırları SQL'de hesaplanır.
 - **Web:** her ekranda yükleniyor / boş / hata / yetkisiz durumları; `AdminTable`, `DecisionModal`, `ConfirmModal`, `useAdminList` (sonsuz sayfalama). Tüm metinler tr + en.
