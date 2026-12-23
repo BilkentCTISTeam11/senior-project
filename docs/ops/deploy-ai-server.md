@@ -586,9 +586,18 @@ c restart api
   c exec -T postgres psql -U keyif -d postgres -c 'DROP DATABASE keyif WITH (FORCE)' -c 'CREATE DATABASE keyif'
   aws --endpoint-url "$S3_ENDPOINT" s3 cp s3://renoda-backups/backups/<file> - | gunzip | \
     c exec -T postgres psql -U keyif -d keyif -v ON_ERROR_STOP=1 --single-transaction
+  # PRO-V1-25, before the API starts (skip it when the restored dump is older than that table)
+  c exec -T postgres psql -U keyif -d keyif -c 'DELETE FROM sample_request_addresses'
   c start api worker
   ```
-  Try it on a scratch database first.
+  Try it on a scratch database first. The `DELETE` is part of the restore: a dump brings back the delivery addresses of sample
+  requests that were closed after it was taken, and nothing in it says which ones. An open request then shows the vendor that the
+  address is gone; the designer can cancel it and send it again.
+- **Sample requests (PRO-V1-25)**: `SAMPLE_REQUESTS_ENABLED` stays `false` until the conditions of section 9 of
+  [PRO-V1-25-sample-requests.md](../tasks/pro/PRO-V1-25-sample-requests.md) are met. The API deletes delivery addresses itself, also
+  with the flag off. **Rollback:** flag off first. An API from before migration `20261224110000_pro_v1_25_sample_requests` does not
+  delete addresses, so right after going back to one run
+  `apps/api/prisma/rollbacks/20261224110000_pro_v1_25_sample_requests.sql`, or at least `DELETE FROM sample_request_addresses`.
 - **Manual backup and the catalogue importer**: before a deploy that migrates data, or a catalogue import, take a custom-format dump
   (`pg_dump -Fc`, checked with `pg_restore --list` and a restore into a scratch database) and run the one-off importer through
   `infra/catalog-import.sh`, never by typing `docker compose run` by hand. The exact commands, the surface-integrity precheck SQL and the
