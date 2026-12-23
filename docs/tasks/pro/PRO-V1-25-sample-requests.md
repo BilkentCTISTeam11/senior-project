@@ -3,8 +3,8 @@
 ClickUp: v1-25, parent "İç mimar Pro paketi" (z8tj1j61x2). Branch `feat/pro-v1-25-sample-requests`, from `main` 858bc075f. File and line
 references are to that commit. PRO-V1-8 (`feat/pro-v1-8-external-products`) merges first; this branch is then updated from `main`.
 
-Status: **spec reviewed independently (approve with changes, all written in below); first half (API, database, privacy) written, waits for its
-review; web half not started**. Decisions marked **[plan]**
+Status: **spec reviewed independently (approve with changes, all written in below); first half (API, database, privacy) written
+and reviewed, web half written**. Decisions marked **[plan]**
 come from the approved plan. They are not quotes from the owner. The answers in section 12 are the lead's defaults under the owner's
 delegation; the owner has been told and may change them.
 
@@ -118,7 +118,8 @@ request; the button on such a product page asks for the listed product.
 **Limits:** 1–20 samples per request, no duplicates in the body (400); 40 samples per person in 24 hours, cancelled ones included (409
 `SAMPLE_DAILY_LIMIT`); 10 sends per minute. These guard against abuse; they are not plan quotas.
 
-**Idempotency.** The form creates a UUID `requestKey`. It makes a new one whenever the list **or the address** changes, and after a success.
+**Idempotency.** The form creates a UUID `requestKey`. The key belongs to one content: the same samples to the same
+address go out with the same key, a changed list **or address** with a new one, and after a success the key is gone.
 
 - A repeated key returns the stored request in its present state with `replayed: true`: no new rows, no second mail, no second count.
 - The server compares the products and variants of the body with the stored items. If they differ, or the project does, the answer is
@@ -159,8 +160,8 @@ the parcel. A removed member loses access at once.
 - **A suspension only hides.** While the designer or the store is suspended the address cannot be read. When the suspension ends and the
   request is still open, it can be read again. The vendor is not told why.
 - It is a separate endpoint so that the thread, which clients poll every 8 seconds, never carries it. The response is `no-store`, and
-  the web asks for it with `gcTime: 0`. In the send form the mutation also has `gcTime: 0` and is reset after success
-  and on leaving the page, because its variables hold the address. The send is bound to the signed-in account (`principalScope`).
+  the web asks for it with `gcTime: 0`. In the send form the mutation also has `gcTime: 0`, so it leaves the memory with the page, and it is
+  reset after a success, because its variables hold the address. The send is bound to the signed-in account (`principalScope`).
 - The designer sees it while typing and in the check before sending, not afterwards. A wrong address is fixed by cancelling and
   sending again.
 
@@ -337,9 +338,9 @@ seller agreement 15.1 is over (PRO-V1-25 section 9)."
 
 | Screen | What | States |
 | ------ | ---- | ------ |
-| Product page, both kinds | "Numune iste" under the main actions, only for Pro users when `offersSamples` is true. After adding: a toast with "Listeyi aç". | Already on the list; list full (20); no project; several projects. |
+| Product page, both kinds | "Numune iste" under the main actions, only for Pro users when `offersSamples` is true. After adding: a short toast, and "Listeyi aç" stays next to the button (a toast is gone after two seconds, too short for a link). With several projects the chosen one is named there and can be changed. | Already on the list; list full (20); no project; several projects. |
 | Project page, card "Numune talepleri" | The list grouped by vendor with "Çıkar", the address form, notice, check, "3 satıcıdan 4 numune iste". Below it the sent requests per vendor with state, "İptal et" (asks first) and the conversation link. | Empty: how to add samples. Refused lines marked with the reason. Load error with "Tekrar dene". A failed send keeps the list and the typed address. Replay of a cancelled request. Notice outdated. Store unavailable. Flag off. |
-| Vendor inbox and conversation | Label "Numune talebi"; a panel above the messages with the items, "Adresi göster", the deletion date, "Numune gönderildi" and "Gönderemiyoruz". Closing a conversation with an open request asks first and says the address will be deleted. | Address loading, gone, or not allowed (account not approved); closed with outcome. |
+| Vendor inbox and conversation | Label "Numune talebi"; a panel above the messages with the items, "Adresi göster", the deletion date, "Numune gönderildi" and "Gönderemiyoruz". Both ask first, because they delete the address. Closing a conversation with an open request asks first and says the address will be deleted. The usual line "contact details are not shared" names the panel instead. | Address loading, gone, or not allowed (account not approved); closed with outcome. |
 | Vendor request list and detail | Source column, detail page and CSV say "Numune talebi". The CSV gets no new column. | – |
 | Vendor product form | Checkbox "Bu ürün için numune gönderiyoruz" with a one-line hint. Hidden for bundles and with the flag off. | – |
 
@@ -354,12 +355,12 @@ seller agreement 15.1 is over (PRO-V1-25 section 9)."
 already imports what is needed; `projects/projects.{service,dto}.ts`; `messaging/*` (vendor endpoints, thread fields, meter, block and close);
 `catalog/{products.service,vendor-products.controller}.ts` and their DTOs; `config/env.schema.ts`; both env examples; the flag guard spec. Web:
 `projects/{SampleRequestCard,SampleButton}.tsx`, `projects/{sampleList.store,sampleRequests.api}.ts`, `vendor/components/SampleRequestPanel.tsx`,
-`vendor/{inbox,products}.api.ts`, `vendor/components/VendorConversation.tsx`, `messaging/messaging.api.ts`, `catalog/catalog.api.ts`.
+`projects/SampleStatePill.tsx`, `vendor/{inbox,products}.api.ts`, `vendor/components/{VendorConversation,InquiryContextPanel}.tsx`, `messaging/messaging.api.ts`, `catalog/catalog.api.ts`.
 
 **Outside the folders of the brief**, because the screen or the hook lives there: `apps/web/src/catalog/catalog.api.ts` (type of the product detail),
-`apps/web/src/pages/ProjectPage.tsx`, `pages/messages/ThreadPage.tsx`, `pages/vendor/{VendorProductEditPage,VendorInboxPage,VendorInquiriesPage,VendorInquiryDetailPage}.tsx`,
+`apps/web/src/pages/{ProjectPage,ProductPage}.tsx`, `pages/messages/ThreadPage.tsx`, `pages/vendor/{VendorProductEditPage,VendorInboxPage,VendorInquiriesPage,VendorInquiryDetailPage}.tsx`,
 `auth/auth.api.ts`, `api/client.ts` and `pages/auth/DeleteAccountPage.tsx` (one line each: clear the list), `apps/api/test` for the e2e suite, and
-`docs/ops/deploy-ai-server.md` (restore and rollback steps, section 11). Not needed: `apps/api/src/{users,admin,entitlements,mail}`, `app.module.ts`, `apps/mobile`, `packages/legal`.
+`docs/ops/deploy-ai-server.md` (restore and rollback steps, section 11). `apps/api/src/admin/admin-users.controller.ts` (the "repeated message" query, section 6). Not needed: `apps/api/src/{users,entitlements,mail}`, the rest of `admin`, `app.module.ts`, `apps/mobile`, `packages/legal`.
 
 ## 11. Tests, rollback, limits
 
