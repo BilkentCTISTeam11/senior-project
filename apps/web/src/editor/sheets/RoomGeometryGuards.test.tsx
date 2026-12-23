@@ -157,7 +157,7 @@ it.each(['kept', 'shrunk', 'overlap', 'removed'] as const)('draft Confirm 409: %
   expect(after.draftOpeningId).toBe(kept ? id : null);
   expect(after.room!.openings.some((opening) => opening.id === id)).toBe(kept);
   expect(host.textContent).toContain('apiErrors.ROOM_CHANGED');
-  expect(host.textContent!.includes('editor.draftOpeningCancelled')).toBe(!kept);
+  expect(after.shellActionError !== null).toBe(!kept); // GENEL-08: said by the editor's own alert
   if (kept) expect(after.scene!.openings.some((finish) => finish.openingId === id)).toBe(true);
   else for (const scene of [after.scene!, ...after.past, ...after.future]) expect(scene.openings.some((finish) => finish.openingId === id)).toBe(false);
 });

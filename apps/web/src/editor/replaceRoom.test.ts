@@ -1,0 +1,102 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { RoomDocumentSchema, emptyScene, type RoomDocument } from '@keyif/scene-schema';
+import { useEditorStore } from './editor.store';
+import { hasOpeningDraft, replaceRoom } from './replaceRoom';
+
+const wall = { id: 'iw', kind: 'WALL', shape: 'RECT', x: 2, z: 2, width: 3, depth: 0.1, rotationY: 0 } as const;
+const column = { id: 'col', kind: 'COLUMN', shape: 'RECT', x: 0.5, z: 3.5, width: 0.3, depth: 0.3, rotationY: 0 } as const;
+const square = [[0, 0], [4, 0], [4, 4], [0, 4]];
+const roomOf = (over: object = {}): RoomDocument =>
+  RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CAPTURE', originClass: 'A', ceilingHeight: 3, floorPolygon: square, structures: [wall], ...over });
+const state = () => useEditorStore.getState();
+const all = () => [...state().room!.openings, ...(state().room!.structureOpenings ?? [])];
+
+beforeEach(() => {
+  state().load({ designId: 'd', roomId: 'r', name: 'R', version: 1, room: roomOf(), scene: emptyScene('r'), products: [] });
+  useEditorStore.setState({ shellActionError: null, draftOpeningId: null });
+});
+
+/** Adds the draft and gives it two looks, one of them undone, so both history directions name it. */
+function addDraft(host: 'outer' | 'interior'): string {
+  const id = (host === 'outer' ? state().addOpeningDraft(2, 'DOOR') : state().addStructureOpeningDraft('iw', 'DOOR'))!;
+  state().setOpeningFinish(id, { color: 'charcoal' });
+  state().setOpeningFinish(id, { color: 'white' });
+  state().undo();
+  return id;
+}
+const looks = (id: string) => [state().scene!, ...state().past, ...state().future].filter((s) => s.openings.some((o) => o.openingId === id)).length;
+
+describe.each(['outer', 'interior'] as const)('replaceRoom with a draft in an %s wall', (host) => {
+  it('keeps the draft, its position and its look, and says nothing', () => {
+    const id = addDraft(host);
+    state().moveOpeningDraft(0.3);
+    const before = looks(id);
+    expect(before).toBeGreaterThan(1);
+    replaceRoom(roomOf({ structures: [wall, column] }));
+    expect(state().draftOpeningId).toBe(id);
+    expect(all()).toMatchObject([{ id, offset: 0.3 }]);
+    expect(state().room!.structures).toHaveLength(2);
+    expect(looks(id)).toBe(before);
+    expect(state().shellActionError).toBeNull();
+    state().redo();
+    expect(state().scene!.openings.find((o) => o.openingId === id)?.color).toBe('white');
+  });
+
+  it('removes a draft whose wall is gone everywhere, says so, and a new one can be added', () => {
+    const id = addDraft(host);
+    replaceRoom(host === 'outer' ? roomOf({ structures: [], floorPolygon: [[0, 0], [4, 0], [0, 4]] }) : roomOf({ structures: [] }));
+    expect(state().draftOpeningId).toBeNull();
+    expect(all()).toEqual([]);
+    expect(looks(id)).toBe(0);
+    expect(state().shellActionError).toBeTruthy();
+    expect(hasOpeningDraft(state())).toBe(false);
+    expect(state().addOpeningDraft(0, 'DOOR')).not.toBeNull();
+  });
+
+  it('removes a draft where the new room has another opening', () => {
+    const id = addDraft(host);
+    const taken = { ...all().find((o) => o.id === id)!, id: 'other' };
+    replaceRoom(roomOf(host === 'outer' ? { openings: [taken] } : { structureOpenings: [taken] }));
+    expect(state().draftOpeningId).toBeNull();
+    expect(all().map((o) => o.id)).toEqual(['other']);
+    expect(state().shellActionError).toBeTruthy();
+  });
+
+  it('removes a draft that is now taller than the ceiling', () => {
+    addDraft(host);
+    replaceRoom(roomOf({ ceilingHeight: 1.9 }));
+    expect(state().draftOpeningId).toBeNull();
+    expect(state().shellActionError).toBeTruthy();
+  });
+});
+
+it('removes an interior-wall draft where a new wall joins its wall', () => {
+  addDraft('interior');
+  replaceRoom(roomOf({ structures: [wall, { ...wall, id: 'cross', width: 1, rotationY: Math.PI / 2 }] }));
+  expect(state().draftOpeningId).toBeNull();
+  expect(state().shellActionError).toBeTruthy();
+});
+
+it('keeps a draft that has a column in front of it: it can be dragged away', () => {
+  const id = addDraft('outer');
+  replaceRoom(roomOf({ structures: [wall, { ...column, x: 2, z: 3.8 }] }));
+  expect(state().draftOpeningId).toBe(id);
+});
+
+it('moves an outer draft with a rectangle resize, and keeps wall numbers when told the corners are the same', () => {
+  addDraft('outer'); // wall 2 runs from (4, 4) to (0, 4)
+  state().moveOpeningDraft(1);
+  const wider = [[0, 0], [5, 0], [5, 4], [0, 4]] as [number, number][];
+  replaceRoom(roomOf({ floorPolygon: wider }), { sameCorners: true, wallSpanRemap: { from: state().room!.floorPolygon, to: wider } });
+  expect(all()).toMatchObject([{ wallIndex: 2, offset: 2 }]);
+  replaceRoom(roomOf({ floorPolygon: [[0, 0], [5, 0], [5, 3.8], [0, 4]] }), { sameCorners: true });
+  expect(all()).toMatchObject([{ wallIndex: 2, offset: 2 }]);
+});
+
+it('without a draft it only replaces the room, and forgets an id that names nothing', () => {
+  useEditorStore.setState({ draftOpeningId: 'gone' });
+  expect(hasOpeningDraft(state())).toBe(false);
+  replaceRoom(roomOf({ ceilingHeight: 2.6 }));
+  expect(state()).toMatchObject({ draftOpeningId: null, shellActionError: null });
+  expect(state().room!.ceilingHeight).toBe(2.6);
+});

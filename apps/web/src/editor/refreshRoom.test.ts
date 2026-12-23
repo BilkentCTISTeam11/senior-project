@@ -50,7 +50,8 @@ it.each([true, false])(
     };
     vi.mocked(api).mockResolvedValue(fresh);
     const qc = new QueryClient();
-    expect(await refreshRoom(qc, 'r')).toBe(!survives);
+    await refreshRoom(qc, 'r');
+    expect(useEditorStore.getState().shellActionError !== null).toBe(!survives); // GENEL-08: it says so itself
     expect(qc.getQueryData(['room', 'r'])).toBe(fresh);
     expect(useEditorStore.getState().room!.ceilingHeight).toBe(2.8);
     expect(useEditorStore.getState().draftOpeningId).toBe(survives ? id : null);

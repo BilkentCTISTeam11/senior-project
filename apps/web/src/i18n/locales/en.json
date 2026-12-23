@@ -5827,7 +5827,7 @@
     "share": "Share",
     "roomFieldsReset": "The room changed; the fields were reset.",
     "conflictReloadHint": "Reload the page to get the latest room.",
-    "draftOpeningCancelled": "The wall was removed, so the unsaved door or window was cancelled.",
+    "draftOpeningCancelled": "The wall changed, so the unconfirmed door or window was removed. You can add it again.",
     "scanned": "Scanned",
     "selectedScanned": "Selected: {{name}}, scanned",
     "hideCaptured": "Hide",

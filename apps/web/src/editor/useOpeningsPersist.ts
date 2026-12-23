@@ -11,6 +11,7 @@ import { useEditorStore } from './editor.store';
 import { openingAboveCeilingText } from './issues';
 import { toOpeningInput, toStructureOpeningInput } from './openingInput';
 import { refreshRoom } from './refreshRoom';
+import { openingDraftOf, replaceRoom } from './replaceRoom';
 import { focusEditorMenu } from './capturedAccessibility';
 import { shellLabel } from './shellSelection';
 
@@ -18,16 +19,6 @@ import { shellLabel } from './shellSelection';
 export type AnyOpening = RoomOpening | StructureOpening;
 export const inInteriorWall = (o: AnyOpening): o is StructureOpening => 'structureId' in o;
 export const inOuterWall = (o: AnyOpening): o is RoomOpening => !inInteriorWall(o);
-
-/** The saved room with the unconfirmed draft put back, so it stays a draft (not saved, still draggable). */
-function withLocalDraft<R extends { openings: RoomOpening[]; structureOpenings?: StructureOpening[] }>(
-  room: R,
-  draft: AnyOpening,
-): R {
-  return inInteriorWall(draft)
-    ? { ...room, structureOpenings: [...(room.structureOpenings ?? []), draft] }
-    : { ...room, openings: [...room.openings, draft] };
-}
 
 /**
  * CV2-16d0b: a PATCH that moved a window also rewrote the room's designs on the server (rails and curtains followed it, and the
@@ -71,8 +62,7 @@ export function useOpeningsPersist() {
     try {
       // A drag can update the Zustand room before this panel's render catches up. The current
       // draft is authoritative, including its last offset and any locally edited dimensions.
-      const current = useEditorStore.getState();
-      const draft = allOpeningsOf(current.room).find((o) => o.id === current.draftOpeningId);
+      const draft = openingDraftOf(useEditorStore.getState());
       const keep = options.draft === 'keep';
       const latestOpenings = keep
         ? openings.filter((o) => o.id !== draft?.id)
@@ -88,21 +78,21 @@ export function useOpeningsPersist() {
       qc.setQueryData(['room', roomId], result);
       const now = useEditorStore.getState();
       const canAdopt = !started.dirty && now.scene === started.scene && now.version === started.version && now.designId === started.designId;
-      if (draft && !keep) useEditorStore.getState().confirmOpeningDraft(result.document);
-      else useEditorStore.getState().setRoom(keep && draft ? withLocalDraft(result.document, draft) : result.document);
+      // `now`: the draft can be gone by the time it is saved (another room save took its wall); the saved room is taken then.
+      if (draft && !keep && openingDraftOf(now)?.id === draft.id) now.confirmOpeningDraft(result.document);
+      else replaceRoom(result.document);
       adoptReturnedVersion(result, canAdopt);
       return true;
     } catch (e) {
       // ROOM_DESIGNS_CHANGED is a routine race (the room itself did not change): no reload, so the user's draft door survives.
       if (isApiError(e) && e.statusCode === 409 && e.code !== 'ROOM_DESIGNS_CHANGED') {
-        let cancelled: boolean;
         try {
-          cancelled = await refreshRoom(qc, roomId);
+          await refreshRoom(qc, roomId);
         } catch {
           onError(`${t('apiErrors.CONFLICT')} ${t('editor.conflictReloadHint')}`);
           return false;
         }
-        onError(`${toErrorText(t, e)}${cancelled ? ` ${t('editor.draftOpeningCancelled')}` : ''}`);
+        onError(toErrorText(t, e));
         return false;
       }
       onError(
@@ -145,7 +135,8 @@ export function useOpeningRemovePersister() {
       },
       { draft: 'keep' },
     ).then((ok) => {
-      finishRemoveOpening(failure);
+      // A draft cancelled by this save already said so in the same alert (cleared when the request started): keep that.
+      finishRemoveOpening(failure ?? useEditorStore.getState().shellActionError);
       if (!ok) return;
       // The toolbar (and its focused button) went with the opening: focus a stable control and say what happened.
       useEditorStore.getState().announceShell('editor.shell.removed', name);
@@ -216,8 +207,7 @@ export function useApplyOpeningProduct() {
     // CV2-19 C: the editor moved to another design or room (unmount, switch) while the call ran: the cache above is updated, the store is not.
     if (store.designId !== designId || store.roomId !== roomId) return;
     // The same room and product change, locally. A door/window still being placed stays a draft.
-    const draft = allOpeningsOf(store.room).find((o) => o.id === store.draftOpeningId);
-    store.setRoom(draft ? withLocalDraft(result.room.document, draft) : result.room.document);
+    replaceRoom(result.room.document);
     if (input.product) useEditorStore.getState().addProducts([input.product]);
     const fitted = input.product ? { productId: input.product.id } : null;
     if (input.history === false) useEditorStore.getState().setOpeningProductQuiet(input.openingId, fitted);

@@ -382,7 +382,26 @@ describe('the unconfirmed draft opening (addOpeningDraft)', () => {
     expect(state.draftOpeningId).toBe('draft');
     expect(state.room!.openings.find((o) => o.id === 'draft')).toMatchObject({ wallIndex: 2, offset: 2 });
     expect(state.room!.openings.find((o) => o.id === 'door')).toMatchObject({ wallIndex: 2, offset: 3.5 });
-    expect(container.textContent).not.toContain('editor.draftOpeningCancelled');
+    expect(state.shellActionError).toBeNull();
+  });
+
+  it('keeps a draft in an interior wall too (GENEL-08)', async () => {
+    mountRoom(rectangle, []);
+    const wall = { id: 'iw', kind: 'WALL' as const, shape: 'RECT' as const, x: 2, z: 1.5, width: 2, depth: 0.1, rotationY: 0 };
+    vi.mocked(api).mockImplementation(async (_path, options) => ({
+      ...saved, updatedAt: 'next', document: { ...saved.document, floorPolygon: (options?.body as Body).floorPolygon, structures: [wall] },
+    }));
+    act(() => {
+      const room = useEditorStore.getState().room!;
+      const { wallIndex: _wall, ...rest } = draft;
+      useEditorStore.setState({ room: { ...room, structures: [wall], structureOpenings: [{ ...rest, structureId: 'iw', offset: 0.5 }] }, draftOpeningId: 'draft' });
+    });
+    setInput(numberInputs()[0]!, '500');
+    await save();
+    const state = useEditorStore.getState();
+    expect(state.draftOpeningId).toBe('draft');
+    expect(state.room!.floorPolygon[1]).toEqual([5, 0]);
+    expect(state.room!.structureOpenings!.map((o) => o.id)).toEqual(['draft']);
   });
 
   it('is cancelled with a message when it no longer fits its wall', async () => {
@@ -394,7 +413,7 @@ describe('the unconfirmed draft opening (addOpeningDraft)', () => {
     const state = useEditorStore.getState();
     expect(state.draftOpeningId).toBeNull();
     expect(state.room!.openings).toEqual([]);
-    expect(container.textContent).toContain('editor.draftOpeningCancelled');
+    expect(state.shellActionError).toBeTruthy(); // GENEL-08: said by the editor's own alert
   });
 });
 

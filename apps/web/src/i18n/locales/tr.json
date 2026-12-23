@@ -5824,7 +5824,7 @@
     "share": "Paylaş",
     "roomFieldsReset": "Oda değişti; alanlar yenilendi.",
     "conflictReloadHint": "Güncel odayı görmek için sayfayı yenile.",
-    "draftOpeningCancelled": "Duvar kaldırıldığı için kaydedilmemiş kapı veya pencere iptal edildi.",
+    "draftOpeningCancelled": "Duvar değiştiği için onaylanmamış kapı veya pencere kaldırıldı. Yeniden ekleyebilirsiniz.",
     "scanned": "Taranan",
     "selectedScanned": "Seçildi: {{name}}, taranan",
     "hideCaptured": "Gizle",
