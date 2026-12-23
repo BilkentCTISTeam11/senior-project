@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, isApiError, type TokenPair } from '../../api/client';
 import { meQueryKey } from '../../auth/auth.api';
 import { useAuthStore } from '../../auth/auth.store';
+import { LOGIN_NOTICE, loginStateOf } from '../../auth/loginState';
 import { type MfaChallenge, mfaChallengeOf } from '../../auth/mfa.api';
 import { Alert } from '../../components/ui/Alert';
 import { RenodaLogo } from '../../components/brand/RenodaLogo';
@@ -54,10 +55,12 @@ export function AdminLoginPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
-  const target = consoleTarget((location.state as { returnTo?: unknown } | null)?.returnTo);
+  const handed = loginStateOf(location.state);
+  const target = consoleTarget(handed.returnTo);
+  const [notice, setNotice] = useState(handed.notice);
   const setTokens = useAuthStore((s) => s.setTokens);
   const qc = useQueryClient();
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(handed.email ?? '');
   const [password, setPassword] = useState('');
   const [challenge, setChallenge] = useState<MfaChallenge | null>(null);
   const [rejected, setRejected] = useState(false);
@@ -82,6 +85,7 @@ export function AdminLoginPage() {
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setRejected(false);
+    setNotice(undefined);
     const pair = await login.mutateAsync({ email, password }).catch((error: unknown) => {
       setChallenge(mfaChallengeOf(error));
       return null;
@@ -123,6 +127,7 @@ export function AdminLoginPage() {
         <h1 className="text-xl font-semibold tracking-tight">{t('adminLogin.title')}</h1>
         <p className="mt-1 text-sm text-ink-500">{t('adminLogin.subtitle')}</p>
       </div>
+      {notice && <Alert>{t(LOGIN_NOTICE[notice])}</Alert>}
       {error && <Alert tone="danger">{loginError(error, t)}</Alert>}
       <Field
         label={t('fields.email')}

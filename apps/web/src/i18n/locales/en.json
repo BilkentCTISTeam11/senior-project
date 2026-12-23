@@ -9182,6 +9182,7 @@
     "title": "Join the {{company}} team",
     "intro": "Hi {{name}}, your account will be created with {{email}}. Choose a password to continue.",
     "join": "Join the team",
+    "joined": "You have joined the team. Sign in to continue.",
     "invalid": "This invitation link is invalid or has expired.",
     "invalidHint": "Ask the account owner to send you a new invitation.",
     "introExisting": "Hi {{name}}, you already have an account with {{email}}. Enter your current password to join the team again.",
@@ -9191,6 +9192,7 @@
     "title": "Welcome to the Renoda console",
     "intro": "{{name}}, you were invited as \"{{role}}\" with {{email}}. Choose a password for your account.",
     "join": "Create account",
+    "created": "Your account has been created. Sign in to continue; you will be asked to set up a sign-in code.",
     "invalid": "This invitation link is invalid or has expired.",
     "invalidHint": "Ask the super admin who invited you for a new link.",
     "emailTaken": "This e-mail already has a Renoda account; an invitation only creates new accounts."

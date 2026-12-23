@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { isApiError, type TokenPair } from '../../api/client';
 import { meQueryKey, useLogin, useLogout } from '../../auth/auth.api';
 import { useAuthStore } from '../../auth/auth.store';
+import { LOGIN_NOTICE, loginStateOf } from '../../auth/loginState';
 import { type MfaChallenge, mfaChallengeOf } from '../../auth/mfa.api';
 import { isWrongSurface, WrongSurfaceNotice, wrongSurfaceTarget } from '../../auth/WrongSurfaceNotice';
 import { Alert } from '../../components/ui/Alert';
@@ -39,14 +40,16 @@ export function LoginPage() {
   const partner = surface === 'partner';
   const navigate = useNavigate();
   const location = useLocation();
-  const returnTo = (location.state as { returnTo?: string } | null)?.returnTo ?? '/';
+  const handed = loginStateOf(location.state);
+  const returnTo = handed.returnTo ?? '/';
+  const [notice, setNotice] = useState(handed.notice);
   const login = useLogin();
   const logout = useLogout();
   // An account that belongs on another host signed in anyway (the API enforces this only once P3a is switched on).
   const [refused, setRefused] = useState<'wrong-surface' | 'invalid' | null>(null);
   const setTokens = useAuthStore((s) => s.setTokens);
   const qc = useQueryClient();
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(handed.email ?? '');
   const [password, setPassword] = useState('');
   // M2: after the password, an account with a sign-in code (or an admin who must set one up) continues here.
   const [challenge, setChallenge] = useState<MfaChallenge | null>(null);
@@ -69,6 +72,7 @@ export function LoginPage() {
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setRefused(null);
+    setNotice(undefined);
     const pair = await login.mutateAsync({ email, password }).catch((error: unknown) => {
       setChallenge(mfaChallengeOf(error));
       return null;
@@ -108,6 +112,7 @@ export function LoginPage() {
         <h1 className="text-xl font-semibold tracking-tight">{partner ? t('partner.login.title') : t('login.title')}</h1>
         <p className="mt-1 text-sm text-ink-500">{partner ? t('partner.login.subtitle') : t('login.subtitle')}</p>
       </div>
+      {notice && <Alert>{t(LOGIN_NOTICE[notice])}</Alert>}
       {refused === 'wrong-surface' ? (
         <WrongSurfaceNotice target={wrongSurfaceTarget(null, surface)} />
       ) : refused === 'invalid' ? (

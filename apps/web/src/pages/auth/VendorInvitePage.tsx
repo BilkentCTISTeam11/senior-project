@@ -1,12 +1,14 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useAcceptVendorInvite, useVendorInviteInfo } from '../../auth/auth.api';
+import { type MfaChallenge, mfaChallengeOf } from '../../auth/mfa.api';
 import { Alert } from '../../components/ui/Alert';
 import { RenodaLogo } from '../../components/brand/RenodaLogo';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
 import { toErrorText } from '../../lib/errorText';
+import { InviteMfaStep } from './InviteMfaStep';
 
 /** V19: a colleague follows the invitation e-mail, chooses a password and lands in the vendor portal. */
 export function VendorInvitePage() {
@@ -16,17 +18,38 @@ export function VendorInvitePage() {
   const token = params.get('token');
   const info = useVendorInviteInfo(token);
   const accept = useAcceptVendorInvite();
+  // A ref: a double click comes before the next render, and the second request would find the invitation used up.
+  const sending = useRef(false);
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
+  // The invitation is accepted and the account asks for its sign-in code (GENEL-01).
+  const [challenge, setChallenge] = useState<MfaChallenge | null>(null);
   const existing = info.data?.existingAccount ?? false;
   // A returning colleague only types the password they already have.
   const mismatch = !existing && repeat.length > 0 && password !== repeat;
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (!token || (!existing && password !== repeat)) return;
-    accept.mutate({ token, password }, { onSuccess: () => navigate('/vendor', { replace: true }) });
+    if (!token || (!existing && password !== repeat) || sending.current) return;
+    sending.current = true;
+    accept.mutate(
+      { token, password },
+      {
+        onSuccess: () => navigate('/vendor', { replace: true }),
+        onError: (error) => {
+          sending.current = false;
+          const next = mfaChallengeOf(error);
+          if (!next) return;
+          setChallenge(next);
+          setPassword('');
+          setRepeat('');
+        },
+      },
+    );
   };
+
+  // Before the invitation's own state: it is used up now, so reading it again would answer "invalid".
+  if (challenge) return <InviteMfaStep challenge={challenge} email={info.data?.email ?? ''} notice="teamJoined" home="/vendor" />;
 
   if (!token || info.isError)
     return (
