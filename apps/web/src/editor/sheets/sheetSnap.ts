@@ -10,7 +10,10 @@ export const SNAP_ORDER: readonly SheetSnap[] = ['small', 'half', 'full'];
 
 /** Handle (20) + 44 px header row + 16 px breathing room; the safe-area inset is added in CSS (N4). */
 export const SMALL_SHEET_PX = 104;
-/** A full sheet stops this far below the top so the save pill and the running total stay visible. */
+/**
+ * A full sheet stops this far below the top so the save pill and the running total stay visible (task 60). The product catalogue is
+ * the exception (GENEL-05, `coversTop` of `Sheet`): a list under those buttons reads as if they belonged to it.
+ */
 export const FULL_SHEET_TOP_GAP_PX = 72;
 /** The phone bottom row (camera menu, undo/redo: a 48 px FAB + its 12 px offset) lifted above a small sheet (B2). */
 export const LIFTED_BOTTOM_ROW_PX = 60;
@@ -40,12 +43,12 @@ export const SHEET_HALF_RATIO: Readonly<Partial<Record<NonNullable<Sheet>, numbe
 export const halfRatioOf = (sheet: Sheet): number => (sheet ? (SHEET_HALF_RATIO[sheet] ?? 0.5) : 0.5);
 
 /** Snap heights in px for an editor of layout height `vh` (the editor root, not the visual viewport: B1). */
-export function snapHeights(vh: number, halfRatio = 0.5): Record<SheetSnap, number> {
+export function snapHeights(vh: number, halfRatio = 0.5, topGap = FULL_SHEET_TOP_GAP_PX): Record<SheetSnap, number> {
   const height = Math.max(vh, 0);
   return {
     small: SMALL_SHEET_PX,
     half: Math.round(height * halfRatio),
-    full: Math.max(SMALL_SHEET_PX, height - FULL_SHEET_TOP_GAP_PX),
+    full: Math.max(SMALL_SHEET_PX, height - topGap),
   };
 }
 

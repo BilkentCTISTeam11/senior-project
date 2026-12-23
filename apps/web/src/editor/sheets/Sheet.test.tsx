@@ -190,6 +190,27 @@ describe('phone', () => {
     height.mockRestore();
   });
 
+  it('GENEL-05: a sheet that covers the top is as tall as the editor at full, whatever its content; the header stays above it', () => {
+    const height = vi
+      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return this.dataset.sheetContent !== undefined ? 200 : 0;
+      });
+    act(() => useEditorStore.getState().openSheet('catalog'));
+    const close = vi.fn();
+    render(<Sheet title="Katalog" onClose={close} coversTop><p>Short</p></Sheet>);
+    expect(panel().style.height).toBe(`${window.innerHeight}px`);
+    expect(panel().className).toContain('pt-[env(safe-area-inset-top)]');
+    // The way out: the X in the title row, or the handle.
+    act(() => editor.querySelector<HTMLButtonElement>('button[aria-label="Kapat"]')!.click());
+    expect(close).toHaveBeenCalledOnce();
+    key(slider()!, 'ArrowDown');
+    expect(panel().dataset.snap).toBe('half');
+    expect(panel().style.height).toBe(`${Math.round(window.innerHeight / 2)}px`);
+    expect(panel().className).not.toContain('safe-area-inset-top');
+    height.mockRestore();
+  });
+
   it('a text field taking focus raises the sheet to full (B1, soft keyboard)', () => {
     act(() => useEditorStore.getState().openSheet('catalog'));
     act(() => useEditorStore.getState().setSheetSnap('half'));
