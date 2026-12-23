@@ -138,6 +138,26 @@ describe('M2 second factor at sign-in', () => {
     await t.http().post('/api/v1/auth/mfa/enroll/start').set(CONSOLE).send({ ticket: next }).expect(200);
   });
 
+  // The answer to a confirm can get lost (network, or an error after the write). The factor is on then: the retry must say so, not "expired",
+  // or the person would throw away the authenticator entry that now protects the account.
+  it('a retry after a lost confirm answer says that the code is already set up; the entry in the app signs in', async () => {
+    const email = await admin();
+    const ticket = (await login(email, CONSOLE).expect(401)).body.details.ticket as string;
+    const start = () => t.http().post('/api/v1/auth/mfa/enroll/start').set(CONSOLE).send({ ticket });
+    const secret = (await start().expect(200)).body.secret as string;
+    const step = totpStep(Date.now());
+    const confirm = () => t.http().post('/api/v1/auth/mfa/enroll/confirm').set(CONSOLE).send({ ticket, code: codeOf(secret, step) });
+    await confirm().expect(200); // this answer never reaches the page
+    for (const again of [await confirm().expect(409), await start().expect(409)]) {
+      expect(again.body.code).toBe('MFA_ALREADY_ENABLED');
+      expect(again.body.accessToken).toBeUndefined();
+      expect(again.headers['set-cookie']).toBeUndefined();
+    }
+    const next = (await login(email, CONSOLE).expect(401)).body;
+    expect(next.code).toBe('MFA_REQUIRED');
+    await t.http().post('/api/v1/auth/mfa/verify').set(CONSOLE).send({ ticket: next.details.ticket, code: codeOf(secret, step + 1) }).expect(200);
+  });
+
   it('two confirms at once give one session', async () => {
     const email = await admin();
     const ticket = (await login(email, CONSOLE).expect(401)).body.details.ticket as string;
