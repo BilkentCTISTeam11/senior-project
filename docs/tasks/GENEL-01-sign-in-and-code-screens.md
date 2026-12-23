@@ -65,7 +65,14 @@ Any address works, Gmail too; the rule is one account per address. `partner.land
 Cause of "ACTİONS": `index.html` has a fixed `lang="tr"`, and CSS `uppercase` follows the page language. `src/i18n/index.ts` now
 sets `<html lang>` to the active language on load and on every change.
 
-Turkish messages on English screens: see "Findings".
+Turkish messages on English screens could not be reproduced on `main` 858bc075f. With English chosen, 51 admin and vendor pages
+were read in a browser, once with real answers and once with every list and detail answering 404: every interface and error text
+was English ("Not found. It may have been deleted…"); only stored data (product, category, policy names) is Turkish. The one way
+a Turkish text can get there is a key missing in `en.json` (`fallbackLng` is Turkish); none is missing, and
+`src/i18n/englishComplete.test.ts` now keeps it so. Left as they are, for a separate decision:
+
+- Admin dates and numbers are always formatted in Turkish (`src/admin/format.ts` and direct `toLocaleString('tr-TR')` calls).
+- The account's language is applied after a plain sign-in but not after a code step or on the admin sign-in page.
 
 ## Acceptance criteria
 
