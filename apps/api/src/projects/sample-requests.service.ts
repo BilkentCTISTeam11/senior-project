@@ -34,6 +34,7 @@ import type {
   SentSampleRequestResponse,
 } from './sample-requests.dto';
 import {
+  errorCode,
   LIMIT_WINDOW_MS,
   lineKey,
   linesByVendor,
@@ -50,7 +51,7 @@ import {
 
 type Tx = Prisma.TransactionClient;
 
-/** Requests shown on the project page. */
+/** Newest requests shown on the project page; an older one with an open part is added. */
 const LISTED = 50;
 
 const PRODUCT_SELECT = {
@@ -380,13 +381,31 @@ export class SampleRequestsService {
   }
 
   private async views(where: Prisma.SampleRequestWhereInput): Promise<SampleRequestResponse[]> {
+    const orderBy: Prisma.SampleRequestOrderByWithRelationInput[] = [
+      { createdAt: 'desc' },
+      { id: 'desc' },
+    ];
     const rows = await this.prisma.sampleRequest.findMany({
       where,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      orderBy,
       take: LISTED,
       include: VIEW_INCLUDE,
     });
-    return rows.map(requestView);
+    // Older ones that are still open: they can be cancelled, and an address is stored for them.
+    const open =
+      rows.length < LISTED
+        ? []
+        : await this.prisma.sampleRequest.findMany({
+            where: {
+              AND: [
+                where,
+                { id: { notIn: rows.map((r) => r.id) }, parts: { some: { closedAt: null } } },
+              ],
+            },
+            orderBy,
+            include: VIEW_INCLUDE,
+          });
+    return [...rows, ...open].map(requestView);
   }
 
   private async assertProject(userId: string, projectId: string): Promise<void> {
@@ -403,11 +422,7 @@ export class SampleRequestsService {
       return await run();
     } catch (error) {
       if (error instanceof HttpException) throw error;
-      const code = (error as { code?: unknown } | null)?.code;
-      this.log.error({
-        event: 'sample_requests.send_failed',
-        code: typeof code === 'string' && /^[A-Z0-9_]{1,40}$/.test(code) ? code : 'unknown',
-      });
+      this.log.error({ event: 'sample_requests.send_failed', code: errorCode(error) });
       // eslint-disable-next-line preserve-caught-error -- on purpose: the original may quote the address, and a `cause` is logged too
       throw new Error('The sample request could not be stored.');
     }

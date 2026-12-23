@@ -64,15 +64,16 @@ const startOfToday = (): Date => {
 
 /**
  * The customer wrote last in an open conversation. PRO-V1-25: a finished sample request waits only for what the customer wrote after it
- * ended (the message about the close itself carries exactly `closedAt`). The overview's SQL holds the same rule.
+ * ended (the message about the close itself carries exactly `closedAt`), and for nothing once the team restricted the conversation.
+ * The overview's SQL holds the same rule.
  */
 const awaitsVendor = (
-  t: { status: InquiryStatus; lastMessageAt: Date; samplePart: { closedAt: Date | null } | null },
+  t: { status: InquiryStatus; restrictedAt: Date | null; lastMessageAt: Date; samplePart: { closedAt: Date | null } | null },
   fromCustomer: boolean,
 ): boolean =>
   t.status === InquiryStatus.OPEN &&
   fromCustomer &&
-  (!t.samplePart?.closedAt || t.lastMessageAt > t.samplePart.closedAt);
+  (!t.samplePart || (!t.restrictedAt && (!t.samplePart.closedAt || t.lastMessageAt > t.samplePart.closedAt)));
 
 /** V08/V09/V12/V13/V24 [FR-VND-12, FR-MSG-04]: the vendor's view of its inquiry threads. */
 @Injectable()
@@ -108,7 +109,8 @@ export class VendorInboxService {
 
     const flags = Prisma.sql`
       select th.id, th.number, th.status::text as status, th.routed_at, th.created_at, th.last_message_at,
-             lower(u.name) as customer_name, lower(p.name) as product_name, sp.closed_at as sample_closed_at,
+             lower(u.name) as customer_name, lower(p.name) as product_name, 
+             sp.closed_at as sample_closed_at, (sp.id is not null and th.restricted_at is not null) as sample_restricted,
              coalesce((select m.sender_id = th.user_id from messages m where m.thread_id = th.id order by m.sent_at desc limit 1), true) as from_customer,
              (select count(*)::int from messages m where m.thread_id = th.id and m.read_at is null and m.sender_id = th.user_id) as unread
       from inquiry_threads th
@@ -118,7 +120,7 @@ export class VendorInboxService {
       where th.vendor_id = ${vendorId}`;
 
     const awaiting = Prisma.sql`(f.status = 'OPEN' and f.from_customer
-      and (f.sample_closed_at is null or f.last_message_at > f.sample_closed_at))`; // as `awaitsVendor`
+      and not f.sample_restricted and (f.sample_closed_at is null or f.last_message_at > f.sample_closed_at))`; // as `awaitsVendor`
     const filterSql = (() => {
       switch (filter) {
         case 'unread':

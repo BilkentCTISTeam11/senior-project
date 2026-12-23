@@ -139,3 +139,13 @@ export const SAMPLE_MESSAGES = {
   DECLINED: 'Bu numuneleri gönderemiyoruz.',
   CANCELLED: 'Numune talebini iptal ettim.',
 } as const;
+
+/** What a log line may say about an error: its code or its kind, never its text, which can quote what it was about. */
+export function errorCode(error: unknown): string {
+  const { code, name } = (error ?? {}) as { code?: unknown; name?: unknown };
+  return (
+    [code, name].find(
+      (v): v is string => typeof v === 'string' && /^[A-Za-z0-9_]{1,60}$/.test(v),
+    ) ?? 'unknown'
+  );
+}

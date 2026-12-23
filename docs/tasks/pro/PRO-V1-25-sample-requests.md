@@ -147,14 +147,17 @@ mail.
 ## 6. The address
 
 **Fields:** recipient name (≤ 120), address line (≤ 300), district (≤ 80), city (≤ 80), all required; phone (≤ 20) optional. Control
-characters are refused. No postcode, e-mail, country, delivery note or company. The address is typed for each request; it is not saved
+characters are refused, and each given field needs at least one letter or digit. No postcode, e-mail, country, delivery note or company. The address is typed for each request; it is not saved
 on the account or on the client record (PRO-V1-2 A5 keeps no client address).
 
 **Who can read it.** Only `GET /vendor/inquiries/:id/sample/address`. It requires a member of the vendor of that part, with vendor status
 APPROVED (`VendorScoped` `approved` also stops reads, `tenancy/tenant.guard.ts`), an open part, a conversation that is neither restricted
-by the team nor blocked by the customer, and `expires_at` in the future. Every current team member can read it, because staff pack
+by the team nor blocked by the customer, `expires_at` in the future, and a designer whose account is not suspended. Every current team member can read it, because staff pack
 the parcel. A removed member loses access at once.
 
+- `hasAddress` in the conversation follows the same rule, from one shared function, so the panel never offers an address the endpoint refuses.
+- **A suspension only hides.** While the designer or the store is suspended the address cannot be read. When the suspension ends and the
+  request is still open, it can be read again. The vendor is not told why.
 - It is a separate endpoint so that the thread, which clients poll every 8 seconds, never carries it. The response is `no-store`, and
   the web asks for it with `gcTime: 0`. In the send form the mutation also has `gcTime: 0` and is reset after success
   and on leaving the page, because its variables hold the address. The send is bound to the signed-in account (`principalScope`).
@@ -181,7 +184,7 @@ the outcome on the part and on its counter rows. The other vendors' parts stay a
 - **One transaction.** The change of the conversation and the closing of the part commit together. `setStatus` and `setBlocked`
   (`vendor-inbox.service.ts:407`, `messaging.service.ts:340-347`) get a transaction for it.
 - A restricted conversation hides the address at once through the read rule. The job closes the part within the hour, so
-  `apps/api/src/admin` stays unchanged.
+  the restriction itself is not changed.
 - **A suspended vendor** cannot read the address. The request stays open, because the suspension may end. The designer's card says "Mağaza
   şu anda kullanılamıyor" and offers "İptal et".
 
@@ -193,14 +196,18 @@ is not approved, because nobody may write there (`messaging.service.ts:240-247`)
 **A closed request no longer waits for the vendor.** The inbox marks a thread as awaiting when the customer wrote last. Without a change,
 a cancel message, or the request itself after an expiry, would keep a finished request "awaiting" and then "priority" for ever. New
 rule: a thread whose part is closed counts as awaiting only when its last message is from the customer **and later than `closed_at`**.
-The server's message has exactly `closed_at` as its time. The rule goes into the shared SQL (`vendor-inbox.service.ts:86-96`, used by the
+The server's message has exactly `closed_at` as its time. A sample conversation the team restricted never counts as awaiting, and an account
+deletion closes its sample conversations. Other conversations keep today's rule. The rule goes into the shared SQL (`vendor-inbox.service.ts:86-96`, used by the
 filters and metrics), the list item (`:188-195`) and the context (`:344-353`). `fromCustomer` of the last message and the unread count stay as
 they are, so the vendor still notices a cancel.
 
+**Admin risk score.** The server's cancel message has the designer as its sender. It is left out of the "repeated message" signal
+(`admin/admin-users.controller.ts`), recognised by the closed part and the exact time of the close, not by its text.
+
 **Effect on the vendor's response time** (`admin/admin-vendor-insights.service.ts:173-184`, and "slow replies" above 48 hours, `:17,124`): a vendor's
 "sent" or "declined" is a message and therefore counts as the first reply when the vendor wrote nothing before. A vendor who packs for
-three days without a word raises its average. A request that ends without a vendor message is not counted, as today. The admin code is
-not changed; this is a known limit.
+three days without a word raises its average. A request that ends without a vendor message is not counted, as today. This
+statistic is not changed; it is a known limit.
 
 **Lock order:** user, project, conversation, part, address, counter. One existing path differs; see below the table.
 
@@ -256,7 +263,7 @@ the reload, the address does not. A guard test keeps the version in the API and 
 | ------ | ---- | ----- |
 | POST | `/projects/:id/sample-requests/preview` `{ items }` | Vendors with their items, refused lines with reasons, professional label. Changes nothing; takes no address. |
 | POST | `/projects/:id/sample-requests` `{ requestKey, items, address, noticeVersion }` | 201 with the request and `replayed`; 404 foreign project; 409 `SAMPLES_CHANGED`, `SAMPLE_DAILY_LIMIT`, `REQUEST_KEY_REUSED`, `NOTICE_OUTDATED`; 422 `FEATURE_DISABLED`; 403 `FEATURE_NOT_IN_PLAN`. |
-| GET | `/projects/:id/sample-requests` | The newest 50: `requestKey`; per vendor the name, items, thread id, dates, outcome, `expiresAt` and `vendorAvailable`. Never the address. |
+| GET | `/projects/:id/sample-requests` | The newest 50 and every older one with an open part: `requestKey`; per vendor the name, items, thread id, dates, outcome, `expiresAt` and `vendorAvailable`. Never the address. |
 | POST | `/projects/:id/sample-requests/:partId/cancel` | 409 `SAMPLE_REQUEST_CLOSED` when closed. Works with the flag off and after a downgrade. |
 | GET | `/vendor/inquiries/:id/sample/address` | Section 6. 404 `SAMPLE_ADDRESS_GONE` once closed or deleted. |
 | POST | `/vendor/inquiries/:id/sample/close` `{ outcome: SENT or DECLINED }` | Vendor access `approved`. 409 `SAMPLE_REQUEST_CLOSED` when closed. |
@@ -264,7 +271,7 @@ the reload, the address does not. A guard test keeps the version in the API and 
 Additions to existing responses, all optional for clients:
 
 - Thread summary, vendor inbox item and the thread of the inbox context: `sampleRequest: boolean`. Thread detail: `sample` with the vendor's own items, dates, outcome and
-  `hasAddress`, or null. Neither holds the request id or the number of vendors asked.
+  `hasAddress`, or null; the stock code only for the vendor. Neither holds the request id or the number of vendors asked.
 - Inbox metrics: section 8. `GET /projects/:id`: `features.sampleRequests` (v1-8 introduces `features`).
 - Product detail: `offersSamples`, true only when the flag is on and the product passes the same rules as at send.
 - Vendor product create and update accept `offersSamples`; `GET /vendor/products` gains `features.sampleRequests`, which the form already loads

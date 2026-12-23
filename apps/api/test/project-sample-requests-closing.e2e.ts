@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { SampleRequestsSweep } from '../src/projects/sample-requests.sweep';
 import { AccountDeletionService } from '../src/users/account-deletion.service';
 import { AppConfigService } from '../src/config/app-config.service';
+import { MailService } from '../src/mail/mail.service';
 import { bearer, createTestApp, type TestApp } from './helpers/app';
 import {
   API,
@@ -347,6 +348,18 @@ describe('sample requests: how they end (PRO-V1-25)', () => {
       expect(await messages(mine.threadId)).toHaveLength(1);
     });
 
+    it('a restricted sample conversation waits for no answer, before and after it closes', async () => {
+      expect((await inboxItem(a, mine.threadId)).item[0]).toBe(true);
+      await t.prisma.inquiryThread.update({
+        where: { id: mine.threadId },
+        data: { restrictedAt: new Date(), lastMessageAt: new Date(Date.now() - 3 * DAY) },
+      });
+      const quiet = { item: [false, false], filters: [false, false], context: false };
+      expect(await inboxItem(a, mine.threadId)).toMatchObject(quiet);
+      await sweep().runOnce(new Date());
+      expect(await inboxItem(a, mine.threadId)).toMatchObject(quiet);
+    });
+
     it('a part without its address row still ends, and an address left on a closed part goes', async () => {
       await t.prisma.sampleRequestAddress.delete({ where: { partId: mine.id } });
       expect((await w.thread(a.token, mine.threadId)).sample).toMatchObject({
@@ -433,6 +446,46 @@ describe('sample requests: how they end (PRO-V1-25)', () => {
       }
       expect(t.mail.sent.slice(mails).filter((m) => [a.email, b.email].includes(m.to))).toEqual([]);
       expect((await w.thread(a.token, mine.threadId)).sample).toBeNull();
+    });
+
+    it('the account: its sample conversations wait for no answer, finished or not', async () => {
+      await w.close(a.token, mine.threadId, 'SENT').expect(200);
+      await post(designer.token, `inquiries/${mine.threadId}/messages`, { body: 'Teşekkürler' });
+      const before = await inboxItem(a, mine.threadId);
+      expect(before.item[0]).toBe(true);
+      await post(designer.token, 'users/me/delete', { password: designer.password }).expect(202);
+      const old = new Date(Date.now() - 3 * DAY);
+      await t.prisma.inquiryThread.updateMany({
+        where: { id: { in: [mine.threadId, theirs.threadId] } },
+        data: { lastMessageAt: old },
+      });
+      for (const [v, id] of [
+        [a, mine.threadId],
+        [b, theirs.threadId],
+      ] as const)
+        expect(await inboxItem(v, id)).toMatchObject({
+          item: [false, false],
+          filters: [false, false],
+          context: false,
+        });
+    });
+
+    it('the account: a request sent while it is being deleted leaves no text either', async () => {
+      const mail = t.app.get(MailService);
+      let late!: { status: number; body: { parts: { threadId: string }[] } };
+      // The farewell mail goes out between the two steps that clear the account.
+      vi.spyOn(mail, 'sendAccountDeleted').mockImplementationOnce(async () => {
+        const p = await w.project(designer);
+        late = await w.post(designer, p, w.body([{ productId: await w.product(a, 'Son dakika') }]));
+      });
+      await post(designer.token, 'users/me/delete', { password: designer.password }).expect(202);
+      expect(late.status).toBe(201);
+      const { threadId } = late.body.parts[0]!;
+      expect((await messages(threadId)).map((m) => m.body)).toEqual(['']);
+      expect(
+        await t.prisma.inquiryThread.findUniqueOrThrow({ where: { id: threadId } }),
+      ).toMatchObject({ restrictedAt: expect.any(Date) });
+      expect(await t.prisma.sampleRequest.count({ where: { createdById: designer.id } })).toBe(0);
     });
   });
 
@@ -565,6 +618,48 @@ describe('sample requests: how they end (PRO-V1-25)', () => {
       });
       return [await one, await two] as const;
     };
+    it('two sends from two projects of one person: the second sees the first', async () => {
+      const d = await w.designer();
+      const [p, q] = [await w.project(d), await w.project(d)];
+      const send = (project: string) => () =>
+        w.post(d, project, w.body([{ productId: cloth }])).then((r) => r);
+      // The vendor's row holds the first send back AFTER its check, at the new conversation. Only the lock on the person makes the second wait.
+      const [one, two] = await collide('vendor_profiles', a.id, send(p), send(q));
+      expect([one.status, two.status]).toEqual([201, 409]);
+      expect(two.body.details.refused[0].reason).toBe('ALREADY_REQUESTED');
+      expect(await t.prisma.sampleRequest.count({ where: { createdById: d.id } })).toBe(1);
+    });
+
+    it('a message being written while the request closes: the close comes after it', async () => {
+      let closing!: Promise<{ status: number }>;
+      let writtenAt!: Date;
+      await t.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM inquiry_threads WHERE id = ${mine.threadId} FOR NO KEY UPDATE`;
+        closing = Promise.resolve(w.close(a.token, mine.threadId, 'SENT').then((r) => r));
+        await new Promise((r) => setTimeout(r, 200));
+        writtenAt = new Date();
+        await tx.message.create({
+          data: {
+            threadId: mine.threadId,
+            senderId: designer.id,
+            body: 'Bekliyorum',
+            sentAt: writtenAt,
+          },
+        });
+        await tx.inquiryThread.update({
+          where: { id: mine.threadId },
+          data: { lastMessageAt: writtenAt },
+        });
+      });
+      expect((await closing).status).toBe(200);
+      const { closedAt } = await w.stored(mine.threadId);
+      expect(closedAt!.getTime()).toBeGreaterThanOrEqual(writtenAt.getTime());
+      const thread = await t.prisma.inquiryThread.findUniqueOrThrow({
+        where: { id: mine.threadId },
+      });
+      expect(thread.lastMessageAt).toEqual(closedAt);
+    });
+
     const openWithoutProject = (userId: string) =>
       t.prisma.sampleRequestPart.count({
         where: { closedAt: null, request: { createdById: userId, projectId: null } },

@@ -29,6 +29,8 @@ const blankToNull = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() || null : value;
 /** No control characters and no line or paragraph separators. */
 const PLAIN = /^[^\p{Cc}\u2028\u2029]*$/u;
+/** At least one letter or digit: a parcel label of blanks or invisible characters helps nobody. */
+const LEGIBLE = /[\p{L}\p{N}]/u;
 
 export class SampleLineDto {
   @ApiProperty({ format: 'uuid' }) @IsUUID() productId!: string;
@@ -68,6 +70,7 @@ export class SampleAddressDto {
   @IsString()
   @Length(1, 120)
   @Matches(PLAIN)
+  @Matches(LEGIBLE)
   recipientName!: string;
   @ApiPropertyOptional({ type: String, nullable: true, maxLength: 20 })
   @IsOptional()
@@ -75,24 +78,28 @@ export class SampleAddressDto {
   @IsString()
   @Length(1, 20)
   @Matches(PLAIN)
+  @Matches(LEGIBLE)
   phone?: string | null;
   @ApiProperty({ maxLength: 300 })
   @Transform(trim)
   @IsString()
   @Length(1, 300)
   @Matches(PLAIN)
+  @Matches(LEGIBLE)
   addressLine!: string;
   @ApiProperty({ maxLength: 80 })
   @Transform(trim)
   @IsString()
   @Length(1, 80)
   @Matches(PLAIN)
+  @Matches(LEGIBLE)
   district!: string;
   @ApiProperty({ maxLength: 80 })
   @Transform(trim)
   @IsString()
   @Length(1, 80)
   @Matches(PLAIN)
+  @Matches(LEGIBLE)
   city!: string;
 }
 

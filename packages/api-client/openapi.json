@@ -24692,6 +24692,7 @@
             "type": "string"
           },
           "sku": {
+            "description": "The vendor’s stock code; always null for the customer",
             "type": [
               "string",
               "null"
@@ -47486,7 +47487,7 @@
             "bearer": []
           }
         ],
-        "summary": "The project's newest 50 sample requests with each vendor's state; never the address",
+        "summary": "The project's newest 50 sample requests and every older one that is still open, with each vendor's state; never the address",
         "tags": [
           "projects"
         ]

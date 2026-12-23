@@ -232,7 +232,7 @@ export class MessagingService {
     return {
       thread: await this.summarize(thread, user.id, designName),
       // PRO-V1-25: this vendor's items and the state; the address has its own endpoint and is never in here.
-      sample: thread.samplePart ? await sampleView(this.prisma, threadId) : null,
+      sample: thread.samplePart ? await sampleView(this.prisma, threadId, thread.userId === user.id ? 'customer' : 'vendor') : null,
       messages: messages.map((m) => ({
         id: m.id,
         body: m.body,

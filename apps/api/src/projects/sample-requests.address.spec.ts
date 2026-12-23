@@ -54,7 +54,7 @@ describe('the delivery address of a sample request', () => {
       [
         'validation',
         new Prisma.PrismaClientValidationError(`Invalid value: ${MARK}`, { clientVersion: 'test' }),
-        'unknown',
+        'PrismaClientValidationError',
       ],
       [
         'database',
@@ -65,7 +65,7 @@ describe('the delivery address of a sample request', () => {
         }),
         'P2010',
       ],
-      ['driver', Object.assign(new Error(MARK), { code: `${MARK} text`, detail: MARK }), 'unknown'],
+      ['driver', Object.assign(new Error(MARK), { code: `${MARK} text`, detail: MARK }), 'Error'],
     ])('(%s) is replaced, and only its code is logged', async (_name, failure, code) => {
       const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
       const service = new SampleRequestsService(

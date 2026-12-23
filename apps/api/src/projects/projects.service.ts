@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '../config/app-config.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
-import { type Prisma, ProjectStatus, SampleOutcome } from '../generated/prisma/client';
+import { InquiryStatus, type Prisma, ProjectStatus, SampleOutcome } from '../generated/prisma/client';
 import { LIVE_SPACE } from '../homes/homes.service';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -445,6 +445,11 @@ export class ProjectsService {
     // first, as a send does, so a send in flight is waited for and then found here.
     await tx.$queryRaw`SELECT id FROM projects WHERE user_id = ${userId} ORDER BY id FOR NO KEY UPDATE`;
     await closeSampleParts(tx, { request: { createdById: userId } }, SampleOutcome.CANCELLED);
+    // Their conversations get what every conversation of the account gets, and are closed: nothing in them waits for the vendor.
+    const ofSamples = { userId, samplePart: { isNot: null } };
+    await tx.message.updateMany({ where: { senderId: userId, thread: ofSamples }, data: { body: '' } });
+    await tx.inquiryThread.updateMany({ where: { ...ofSamples, restrictedAt: null }, data: { restrictedAt: new Date() } });
+    await tx.inquiryThread.updateMany({ where: ofSamples, data: { status: InquiryStatus.CLOSED } });
     await tx.sampleRequest.deleteMany({ where: { createdById: userId } });
     // PRO-V1-5: presentations and their answers cascade with the projects; their files go through `purgePresentationFiles`.
     await tx.projectShare.deleteMany({ where: { OR: [{ createdById: userId }, { project: { userId } }] } });

@@ -76,7 +76,8 @@ export class SampleRequestsController {
 
   @Get()
   @ApiOperation({
-    summary: "The project's newest 50 sample requests with each vendor's state; never the address",
+    summary:
+      "The project's newest 50 sample requests and every older one that is still open, with each vendor's state; never the address",
   })
   @ApiOkResponse({ type: SampleRequestResponse, isArray: true })
   @ApiNotFoundResponse({ type: ApiErrorDto })

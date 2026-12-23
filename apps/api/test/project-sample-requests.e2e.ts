@@ -179,6 +179,8 @@ describe('sample requests (PRO-V1-25)', () => {
       expect(list.find((x: { id: string }) => x.id === threadId)).toMatchObject({
         sampleRequest: true,
       });
+      if (v === a)
+        expect(detail.sample.items.map((x: { sku: string | null }) => x.sku)).toContain('KK-1');
       expect(context.thread).toMatchObject({ source: 'STORE', sampleRequest: true });
       expect(address).toMatchObject(markedAddress(mark));
       // Counted per sample; the meter of ordinary inquiries does not move.
@@ -230,6 +232,10 @@ describe('sample requests (PRO-V1-25)', () => {
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ id: sent.id, requestKey: sent.requestKey });
     expect(JSON.stringify([list, sent])).not.toContain(mark);
+    // The vendor's stock code is the vendor's: the designer gets it nowhere.
+    const own1 = await w.thread(d.token, partOf(sent, a).threadId);
+    expect(own1.sample.items.map((x: { sku: string | null }) => x.sku)).toEqual([null, null]);
+    expect(JSON.stringify([own1, list, sent, seen])).not.toContain('KK-1');
 
     // One place in the whole database holds the address.
     expect(await tablesHolding(t, mark)).toEqual(['sample_request_addresses']);
@@ -294,6 +300,11 @@ describe('sample requests (PRO-V1-25)', () => {
       .send({ reason: 'Deneme' })
       .expect(201);
     try {
+      for (const token of [c.token, d.token])
+        expect((await w.thread(token, threadId)).sample).toMatchObject({
+          outcome: null,
+          hasAddress: false,
+        });
       expect((await w.address(c.token, threadId).expect(403)).body.code).toBe(
         'VENDOR_NOT_APPROVED',
       );
@@ -313,6 +324,51 @@ describe('sample requests (PRO-V1-25)', () => {
         .expect(201);
     }
     await w.address(c.token, threadId).expect(200);
+  });
+
+  it('the address rests while the designer is suspended, and comes back when that ends', async () => {
+    const d = await w.designer();
+    const { threadId } = (await w.send(d, await w.project(d), [{ productId: rug }])).parts[0]!;
+    const readable = async () => {
+      const res = await w.address(c.token, threadId);
+      const { sample } = await w.thread(c.token, threadId);
+      expect(sample).toMatchObject({ outcome: null, hasAddress: res.status === 200 });
+      return res.status === 200 ? true : res.body.code;
+    };
+    const set = (data: { status: 'ACTIVE' | 'SUSPENDED'; suspendedUntil: Date | null }) =>
+      t.prisma.user.update({ where: { id: d.id }, data });
+    expect(await readable()).toBe(true);
+    await set({ status: 'SUSPENDED', suspendedUntil: null });
+    expect(await readable()).toBe('SAMPLE_ADDRESS_GONE');
+    await set({ status: 'SUSPENDED', suspendedUntil: new Date(Date.now() + 60_000) });
+    expect(await readable()).toBe('SAMPLE_ADDRESS_GONE');
+    // A suspension whose end has passed is over by itself.
+    await set({ status: 'SUSPENDED', suspendedUntil: new Date(Date.now() - 60_000) });
+    expect(await readable()).toBe(true);
+    await set({ status: 'ACTIVE', suspendedUntil: null });
+    expect(await readable()).toBe(true);
+  });
+
+  it('the list keeps every request with an open part, however many are newer', async () => {
+    const d = await w.designer();
+    const projectId = await w.project(d);
+    const open = await w.send(d, projectId, [{ productId: rug }]);
+    const closed = await w.send(d, projectId, [{ productId: floor }]);
+    await w.cancel(d, projectId, closed.parts[0]!.id).expect(200);
+    await w.age(d, 5);
+    // Fifty newer, finished ones.
+    await t.prisma.sampleRequest.createMany({
+      data: Array.from({ length: 50 }, () => ({
+        projectId,
+        createdById: d.id,
+        requestKey: randomUUID(),
+        noticeVersion: 1,
+      })),
+    });
+    const list = await w.list(d, projectId);
+    expect(list).toHaveLength(51);
+    expect(list.at(-1)!.id).toBe(open.id);
+    expect(list.map((r) => r.id)).not.toContain(closed.id);
   });
 
   describe('the check: one bad line sends nothing', () => {
@@ -490,6 +546,17 @@ describe('sample requests (PRO-V1-25)', () => {
         'a line break in the address',
         (b) => (b.address = { ...markedAddress('1'), addressLine: 'Sokak\n5' }),
       ],
+      [
+        'a name of invisible characters',
+        (b) => (b.address = { ...markedAddress('1'), recipientName: '\u200b\u2060\u00ad' }),
+      ],
+      [
+        'an address line of marks',
+        (b) => (b.address = { ...markedAddress('1'), addressLine: '- . -' }),
+      ],
+      ['an invisible district', (b) => (b.address = { ...markedAddress('1'), district: '\u200e' })],
+      ['an invisible city', (b) => (b.address = { ...markedAddress('1'), city: '\u2800' })],
+      ['a phone without a digit', (b) => (b.address = { ...markedAddress('1'), phone: '\u200b+' })],
       ['a NUL in the address', (b) => (b.address = { ...markedAddress('1'), city: 'İz\u0000mir' })],
       ['a key that is no UUID', (b) => (b.requestKey = 'abc')],
       ['no notice version', (b) => delete b.noticeVersion],

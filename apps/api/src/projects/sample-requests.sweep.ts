@@ -8,6 +8,7 @@ import { AppConfigService } from '../config/app-config.service';
 import { type Prisma, SampleOutcome } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { closeSampleParts } from './sample-requests.close';
+import { errorCode } from './sample-requests.rules';
 
 export const SAMPLE_REQUESTS_SWEEP_INTERVAL_MS = 60 * 60_000;
 const BATCH = 200;
@@ -98,8 +99,9 @@ export class SampleRequestsSweep implements OnApplicationBootstrap, OnModuleDest
             closeSampleParts(tx, { id }, outcome, now),
           );
           closed += r.parts.length;
-        } catch {
+        } catch (error) {
           failed += 1;
+          this.log.warn({ event: 'sample_requests.close_failed', code: errorCode(error) });
         }
       }
       if (parts.length < BATCH) return { closed, failed };
@@ -114,7 +116,7 @@ export class SampleRequestsSweep implements OnApplicationBootstrap, OnModuleDest
       else if (r.expired || r.restricted || r.leftovers)
         this.log.log({ event: 'sample_requests.swept', ...r });
     } catch (error) {
-      this.log.error(`Sample requests sweep failed: ${(error as Error)?.name ?? 'error'}`);
+      this.log.error({ event: 'sample_requests.sweep_failed', code: errorCode(error) });
     }
   }
 }

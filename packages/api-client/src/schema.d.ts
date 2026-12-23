@@ -5633,7 +5633,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The project's newest 50 sample requests with each vendor's state; never the address */
+        /** The project's newest 50 sample requests and every older one that is still open, with each vendor's state; never the address */
         get: operations["SampleRequestsController_list_v1"];
         put?: never;
         /** Ask for samples: one inquiry thread per vendor, all or nothing. The address goes to the receiving vendors only. */
@@ -14956,6 +14956,7 @@ export interface components {
             productId: string | null;
             /** @description As it was when the sample was asked for */
             productName: string;
+            /** @description The vendor’s stock code; always null for the customer */
             sku: string | null;
             variantId: string | null;
             variantName: string | null;

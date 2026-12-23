@@ -103,14 +103,35 @@ describe('linesByVendor', () => {
       {
         vendorId: 'v1',
         items: [
-          { productId: 'p1', variantId: 'a', productName: 'Keten kumaş', variantName: 'Ekru', sku: 'KT-1-E', kind: 'OBJECT' },
-          { productId: 'p1', variantId: null, productName: 'Keten kumaş', variantName: null, sku: 'KT-1', kind: 'OBJECT' },
+          {
+            productId: 'p1',
+            variantId: 'a',
+            productName: 'Keten kumaş',
+            variantName: 'Ekru',
+            sku: 'KT-1-E',
+            kind: 'OBJECT',
+          },
+          {
+            productId: 'p1',
+            variantId: null,
+            productName: 'Keten kumaş',
+            variantName: null,
+            sku: 'KT-1',
+            kind: 'OBJECT',
+          },
         ],
       },
       {
         vendorId: 'v2',
         items: [
-          { productId: 'p2', variantId: null, productName: 'Meşe', variantName: null, sku: null, kind: 'OBJECT' },
+          {
+            productId: 'p2',
+            variantId: null,
+            productName: 'Meşe',
+            variantName: null,
+            sku: null,
+            kind: 'OBJECT',
+          },
         ],
       },
     ]);
@@ -160,7 +181,9 @@ describe('sampleBody', () => {
     const shown = body.split('\n').filter((l) => l.startsWith('- ')).length;
     expect(shown).toBeGreaterThan(5);
     expect(body).toContain(`+${20 - shown} ürün daha bu talebin listesinde.`);
-    expect(body.endsWith('Teslimat adresi, Renoda satıcı panelinde bu talebin içinde görünür.')).toBe(true);
+    expect(
+      body.endsWith('Teslimat adresi, Renoda satıcı panelinde bu talebin içinde görünür.'),
+    ).toBe(true);
   });
 });
 

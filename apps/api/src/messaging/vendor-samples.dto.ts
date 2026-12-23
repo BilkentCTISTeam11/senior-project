@@ -16,7 +16,12 @@ export class SampleViewItemResponse {
   @ApiProperty({ type: String, nullable: true }) variantId!: string | null;
   @ApiProperty({ description: 'As it was when the sample was asked for' }) productName!: string;
   @ApiProperty({ type: String, nullable: true }) variantName!: string | null;
-  @ApiProperty({ type: String, nullable: true }) sku!: string | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'The vendor’s stock code; always null for the customer',
+  })
+  sku!: string | null;
   @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
 }
 
