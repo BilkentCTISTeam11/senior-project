@@ -13304,7 +13304,7 @@
       },
       "vendorUnavailable": "Mağaza şu anda kullanılamıyor",
       "cancel": "İptal et",
-      "cancelPart": "{{vendor}} satıcısına giden talebi iptal et",
+      "cancelPart": "İptal et: {{vendor}}",
       "cancelAsk": "{{vendor}} satıcısına giden numune talebi iptal edilsin mi? Adres silinir; satıcı bu numuneleri artık göndermez.",
       "cancelYes": "Evet, iptal et",
       "cancelled": "Numune talebi iptal edildi.",

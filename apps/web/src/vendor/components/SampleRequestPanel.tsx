@@ -32,7 +32,7 @@ export function SampleRequestPanel({ threadId, sample }: { threadId: string; sam
   return (
     <section
       aria-label={t('vendorInbox.sample.title')}
-      className="max-h-[60%] shrink-0 space-y-2.5 overflow-y-auto border-b border-ink-200 bg-ink-50 px-4 py-3 text-[13px]"
+      className="max-h-[60%] space-y-2.5 overflow-y-auto border-b border-ink-200 bg-ink-50 px-4 py-3 text-[13px]"
       data-testid="sample-panel"
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -41,7 +41,7 @@ export function SampleRequestPanel({ threadId, sample }: { threadId: string; sam
           className={cn(
             'rounded-full px-2 py-0.5 text-[11px] font-semibold',
             open
-              ? 'bg-copper-100 text-copper-600'
+              ? 'bg-copper-100 text-ink-900'
               : sample.outcome === 'SENT'
                 ? 'bg-emerald-100 text-emerald-700'
                 : 'bg-ink-100 text-ink-700',

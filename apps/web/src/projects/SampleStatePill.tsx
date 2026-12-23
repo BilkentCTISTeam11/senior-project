@@ -23,7 +23,7 @@ export function SampleStatePill({
         part.outcome === 'SENT'
           ? 'bg-emerald-100 text-emerald-700'
           : unavailable
-            ? 'bg-copper-100 text-copper-600'
+            ? 'bg-copper-100 text-ink-900'
             : 'bg-ink-100 text-ink-700',
       )}
       data-testid="sample-state"

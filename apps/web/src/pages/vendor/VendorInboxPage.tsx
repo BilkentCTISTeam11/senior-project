@@ -85,7 +85,7 @@ export function VendorInboxPage() {
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)] xl:grid-cols-[minmax(300px,400px)_minmax(0,1fr)_minmax(320px,420px)]">
         <aside
           className={cn(
-            'rounded-xl border border-ink-200 bg-white p-4 lg:block',
+            'min-w-0 rounded-xl border border-ink-200 bg-white p-4 lg:block',
             id ? 'hidden' : 'block',
           )}
         >

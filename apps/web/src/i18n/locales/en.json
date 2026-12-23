@@ -13312,7 +13312,7 @@
       },
       "vendorUnavailable": "The store is not available right now",
       "cancel": "Cancel request",
-      "cancelPart": "Cancel request to {{vendor}}",
+      "cancelPart": "Cancel request: {{vendor}}",
       "cancelAsk": "Cancel the sample request to {{vendor}}? The address is deleted and the seller will no longer send these samples.",
       "cancelYes": "Yes, cancel it",
       "cancelled": "The sample request was cancelled.",
