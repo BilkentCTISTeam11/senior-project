@@ -7495,6 +7495,84 @@
         ],
         "type": "object"
       },
+      "CreateExternalProductDto": {
+        "properties": {
+          "anchor": {
+            "default": "FLOOR",
+            "description": "RUG, TABLE and CHAIR are FLOOR only",
+            "enum": [
+              "FLOOR",
+              "WALL",
+              "CEILING"
+            ],
+            "type": "string"
+          },
+          "depth": {
+            "description": "Metres",
+            "maximum": 10,
+            "minimum": 0.01,
+            "type": "number"
+          },
+          "height": {
+            "description": "Metres",
+            "maximum": 6,
+            "minimum": 0.01,
+            "type": "number"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExternalProductKind"
+              }
+            ],
+            "default": "GENERAL"
+          },
+          "link": {
+            "description": "http or https; stored and shown, never fetched",
+            "maxLength": 2000,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          },
+          "price": {
+            "description": "TRY, at most 2 decimals",
+            "maximum": 100000000,
+            "minimum": 0,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "supplierName": {
+            "description": "A company name; e-mail addresses and phone numbers are refused",
+            "maxLength": 120,
+            "minLength": 2,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "description": "Metres",
+            "maximum": 10,
+            "minimum": 0.01,
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "width",
+          "depth",
+          "height"
+        ],
+        "type": "object"
+      },
       "CreateFromTemplateDto": {
         "properties": {
           "name": {
@@ -10765,6 +10843,175 @@
         },
         "required": [
           "revision"
+        ],
+        "type": "object"
+      },
+      "ExternalProductKind": {
+        "enum": [
+          "GENERAL",
+          "RUG",
+          "TABLE",
+          "CHAIR"
+        ],
+        "type": "string"
+      },
+      "ExternalProductResponse": {
+        "properties": {
+          "anchor": {
+            "enum": [
+              "FLOOR",
+              "WALL",
+              "CEILING"
+            ],
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "depth": {
+            "description": "Metres",
+            "type": "number"
+          },
+          "height": {
+            "description": "Metres",
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExternalProductKind"
+              }
+            ]
+          },
+          "link": {
+            "description": "http or https",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "linkHost": {
+            "description": "The link’s site, without www.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "photoUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price": {
+            "description": "TRY",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "supplierName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "width": {
+            "description": "Metres",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "anchor",
+          "width",
+          "depth",
+          "height",
+          "price",
+          "supplierName",
+          "link",
+          "linkHost",
+          "photoUrl",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "ExternalSupplierDto": {
+        "properties": {
+          "host": {
+            "description": "The link site used in most projects",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "projectCount": {
+            "description": "Projects with at least one product of this supplier",
+            "type": "number"
+          },
+          "supplierName": {
+            "description": "The spelling used in most projects",
+            "type": "string"
+          }
+        },
+        "required": [
+          "supplierName",
+          "host",
+          "projectCount"
+        ],
+        "type": "object"
+      },
+      "ExternalSuppliersResponse": {
+        "properties": {
+          "hasMore": {
+            "type": "boolean"
+          },
+          "hiddenSuppliers": {
+            "description": "Suppliers below that number (no names)",
+            "type": "number"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExternalSupplierDto"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "minProjects": {
+            "description": "A supplier is listed from this many projects on",
+            "type": "number"
+          },
+          "offset": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "total",
+          "limit",
+          "offset",
+          "hasMore",
+          "items",
+          "minProjects",
+          "hiddenSuppliers"
         ],
         "type": "object"
       },
@@ -21828,6 +22075,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "features": {
+            "$ref": "#/components/schemas/ProjectFeaturesResponse"
+          },
           "homeCount": {
             "description": "Linked live homes",
             "type": "number"
@@ -21879,6 +22129,18 @@
           "createdAt",
           "updatedAt",
           "homes"
+        ],
+        "type": "object"
+      },
+      "ProjectFeaturesResponse": {
+        "properties": {
+          "externalProducts": {
+            "description": "PRO-V1-8: off-platform products can be added and edited; while false they can only be read and deleted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "externalProducts"
         ],
         "type": "object"
       },
@@ -26526,6 +26788,72 @@
             "maxLength": 400,
             "minLength": 3,
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateExternalProductDto": {
+        "properties": {
+          "anchor": {
+            "enum": [
+              "FLOOR",
+              "WALL",
+              "CEILING"
+            ],
+            "type": "string"
+          },
+          "depth": {
+            "maximum": 10,
+            "minimum": 0.01,
+            "type": "number"
+          },
+          "height": {
+            "maximum": 6,
+            "minimum": 0.01,
+            "type": "number"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExternalProductKind"
+              }
+            ]
+          },
+          "link": {
+            "description": "http or https; stored and shown, never fetched",
+            "maxLength": 2000,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          },
+          "price": {
+            "description": "TRY, at most 2 decimals",
+            "maximum": 100000000,
+            "minimum": 0,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "supplierName": {
+            "description": "A company name; e-mail addresses and phone numbers are refused",
+            "maxLength": 120,
+            "minLength": 2,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "maximum": 10,
+            "minimum": 0.01,
+            "type": "number"
           }
         },
         "type": "object"
@@ -31790,6 +32118,75 @@
           }
         ],
         "summary": "\"Yeniden dene\": a failed 3D job goes back to the queue (same version, same source file)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/external-suppliers": {
+      "get": {
+        "operationId": "AdminExternalSuppliersController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalSuppliersResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Off-platform suppliers by number of projects, most used first",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/external-suppliers/export.csv": {
+      "get": {
+        "operationId": "AdminExternalSuppliersController_export_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The whole list as CSV",
         "tags": [
           "admin"
         ]
@@ -46309,6 +46706,476 @@
           }
         ],
         "summary": "Rename, set status or note, or change the client (null unlinks it)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/external-products": {
+      "get": {
+        "operationId": "ExternalProductsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ExternalProductResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND: unknown or another user’s project or product"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The project’s products from outside Renoda, newest first",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "operationId": "ExternalProductsController_create_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateExternalProductDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalProductResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED, LINK_INVALID, SUPPLIER_NAME_PERSONAL, SUPPLIER_NAME_INVALID"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "FEATURE_NOT_IN_PLAN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND: unknown or another user’s project or product"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "EXTERNAL_PRODUCT_LIMIT"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "FEATURE_DISABLED: EXTERNAL_PRODUCTS_ENABLED is off (reading and deleting still work)"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add an external product (Pro tools: 403 FEATURE_NOT_IN_PLAN; at most 200 per project: 409 EXTERNAL_PRODUCT_LIMIT)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/external-products/{productId}": {
+      "delete": {
+        "operationId": "ExternalProductsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND: unknown or another user’s project or product"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete an external product and its photo",
+        "tags": [
+          "projects"
+        ]
+      },
+      "patch": {
+        "operationId": "ExternalProductsController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExternalProductDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalProductResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED, LINK_INVALID, SUPPLIER_NAME_PERSONAL, SUPPLIER_NAME_INVALID"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND: unknown or another user’s project or product"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "FEATURE_DISABLED: EXTERNAL_PRODUCTS_ENABLED is off (reading and deleting still work)"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit an external product (an empty optional field clears it)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/external-products/{productId}/photo": {
+      "delete": {
+        "operationId": "ExternalProductsController_removePhoto_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND: unknown or another user’s project or product"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove the photo (idempotent)",
+        "tags": [
+          "projects"
+        ]
+      },
+      "put": {
+        "operationId": "ExternalProductsController_setPhoto_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "photo": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "photo"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalProductResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "INVALID_IMAGE"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND: unknown or another user’s project or product"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "FEATURE_DISABLED: EXTERNAL_PRODUCTS_ENABLED is off (reading and deleting still work)"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set or replace the photo (JPEG, PNG or WebP by content, at most 10 MB; stored as WebP without metadata)",
         "tags": [
           "projects"
         ]
