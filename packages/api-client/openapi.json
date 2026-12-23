@@ -47137,7 +47137,7 @@
                 }
               }
             },
-            "description": "INVALID_IMAGE"
+            "description": "INVALID_IMAGE, or PHOTO_TOO_COMPLEX: a 16-bit or interlaced PNG above 10 megapixels"
           },
           "404": {
             "content": {
@@ -47159,7 +47159,7 @@
             },
             "description": "FEATURE_DISABLED: EXTERNAL_PRODUCTS_ENABLED is off (reading and deleting still work)"
           },
-          "503": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {

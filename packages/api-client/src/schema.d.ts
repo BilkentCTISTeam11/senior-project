@@ -26856,7 +26856,7 @@ export interface operations {
                     "application/json": components["schemas"]["ExternalProductResponse"];
                 };
             };
-            /** @description INVALID_IMAGE */
+            /** @description INVALID_IMAGE, or PHOTO_TOO_COMPLEX: a 16-bit or interlaced PNG above 10 megapixels */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -26884,7 +26884,7 @@ export interface operations {
                 };
             };
             /** @description PHOTO_BUSY: too many photos in line; try again shortly */
-            503: {
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
