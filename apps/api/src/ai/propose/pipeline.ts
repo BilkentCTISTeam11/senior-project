@@ -596,7 +596,7 @@ function sofaWidthOf(working: SceneDocument, dims: ReadonlyMap<string, ProductDi
 }
 
 /** PRO-V1-8: an off-platform item stands in the room with the size it was saved with (no name or price is ever read here). */
-const withExternalSizes = (catalog: CatalogSnapshot, scene: Pick<SceneDocument, 'items'>): CatalogSnapshot => ({ ...catalog, dims: withExternalDims(catalog.dims, scene.items) });
+const withExternalSizes = (catalog: CatalogSnapshot, scene: { items: SceneDocument['items'] }): CatalogSnapshot => ({ ...catalog, dims: withExternalDims(catalog.dims, scene.items) });
 
 /** The orchestrator: stages and deterministic steps, no entitlement, lease-acquisition, limit or receipt logic (AI-07 reuses it). */
 export class ProposalPipeline {

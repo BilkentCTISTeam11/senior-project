@@ -70,7 +70,7 @@ import { floorDragHit } from './floorDrag';
 import { loadProxyTexture } from './proxyTexture';
 import { MountSwitch } from './MountSwitch';
 import { GroupToolbar } from '../GroupToolbar';
-import { ExternalInfoButton } from '../external/ExternalInfo';
+import { ExternalInfoButton } from '../external/ExternalInfoButton';
 import { GuestToolbarButtons } from '../GuestToolbarButtons';
 import { CurtainLayerChips } from './CurtainLayerChips';
 import { BeamAngleControl } from './BeamAngleControl';

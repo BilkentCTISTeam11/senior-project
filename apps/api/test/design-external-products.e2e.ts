@@ -318,7 +318,7 @@ describe('off-platform products in a design (PRO-V1-8)', () => {
     expect(shown).toMatchObject({ external: true, vendorName: '', total: 12500.5 });
     expect(items.find((i) => i.name === `Fiyatsız ${stamp}`)).toMatchObject({ external: true, priceMissing: true, imageUrl: null });
     expect(shown.imageUrl).not.toBe(source);
-    expect(keyOf(shown.imageUrl!).startsWith(presentationPrefix(s.projectId))).toBe(true);
+    expect(keyOf(shown.imageUrl!).startsWith(presentationPrefix(s.u.id, s.projectId))).toBe(true);
 
     const share = (await t.http().post(`${api}/projects/${s.projectId}/shares`).set(as(s.u)).send({}).expect(201)).body as { token: string };
     const client = JSON.stringify((await t.http().get(`${api}/public/project-shares/${share.token}`).expect(200)).body);

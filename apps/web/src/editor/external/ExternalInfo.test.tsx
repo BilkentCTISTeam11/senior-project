@@ -9,7 +9,8 @@ import i18n from '../../i18n';
 import { useEditorStore } from '../editor.store';
 import { CostSheet } from '../sheets/CostSheet';
 import { catalogueSofa, EXT_ID, externalItem, externalRoom, externalRow, GONE_ID, placedItem, sceneWith } from './external.fixtures';
-import { ExternalInfoButton, ExternalInfoSheet } from './ExternalInfo';
+import { ExternalInfoSheet } from './ExternalInfo';
+import { ExternalInfoButton } from './ExternalInfoButton';
 import { externalEditorProducts } from './externalItems';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
