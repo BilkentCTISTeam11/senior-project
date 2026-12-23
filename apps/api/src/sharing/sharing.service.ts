@@ -336,6 +336,11 @@ export class SharingService {
         uses: async () => false,
         message: 'This design uses saved cameras, which are not available yet.',
       },
+      'saved-cameras-v2': {
+        flag: this.config.get('SAVED_CAMERAS_ENABLED'),
+        uses: async () => false,
+        message: 'This design uses saved cameras, which are not available yet.',
+      },
       // S7-02 (Işık-2): light profile selection.
       'light-profiles-v1': {
         flag: this.config.get('LIGHT_PROFILES_ENABLED'),

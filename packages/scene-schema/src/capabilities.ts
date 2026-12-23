@@ -22,7 +22,7 @@ export function sceneUsesColorHex(
   );
 }
 
-export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'custom-furniture-v3', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'design-wall-openings-v1', 'match-origin-v1', 'storage-shelf-v1', 'wall-treatments-v1', 'saved-cameras-v1', 'light-profiles-v1', 'light-lines-v1', 'bedding-fold-v1', 'bedding-drape-v1'] as const;
+export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'custom-furniture-v3', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'design-wall-openings-v1', 'match-origin-v1', 'storage-shelf-v1', 'wall-treatments-v1', 'saved-cameras-v1', 'light-profiles-v1', 'light-lines-v1', 'bedding-fold-v1', 'bedding-drape-v1', 'saved-cameras-v2'] as const;
 export type SceneCapability = (typeof SCENE_CAPABILITIES)[number];
 
 /**
@@ -62,6 +62,7 @@ export const SCENE_CAPABILITY_FLAGS: Readonly<Record<SceneCapability, FeatureFla
   'light-lines-v1': 'LIGHT_LINES_ENABLED',
   'bedding-fold-v1': 'BEDDING_DRAPE_ENABLED',
   'bedding-drape-v1': 'BEDDING_DRAPE_ENABLED',
+  'saved-cameras-v2': 'SAVED_CAMERAS_ENABLED',
 };
 
 /** Request header carrying the client's comma-separated capability keys. */
@@ -96,7 +97,8 @@ export const SCENE_CAPABILITIES_HEADER = 'X-Scene-Capabilities';
  * guest would fail `base-height`).
  * CV3-10: `wall-treatments-v1` when a wall zone has `panel` or `recesses`, or `lighting.builtInLedOn` is set (an older client strips them). Such a
  * zone is a WALL_ZONE, so it needs `design-walls-v1` too.
- * S1-01: `saved-cameras-v1` when `cameras` is non-empty (an older client strips the key on save).
+ * S1-01: `saved-cameras-v1` when `cameras` is non-empty (an older client strips the key on save). v1-7a: `saved-cameras-v2` too when one of
+ * them has `verticalShift` (an older client would keep the camera and strip its shift).
  * CV3-11: `light-lines-v1` when the layer holds a LIGHT_LINE or STAIR_LIGHT, or a recess with `ledSides` / `ledShelves` / `backGlow` (`sceneUsesLightLines`);
  * a recess extra also needs `design-walls-v1` and `wall-treatments-v1` (it is a WALL_ZONE recess). A light line alone needs only this key.
  */
@@ -126,6 +128,7 @@ export function requiredSceneCapabilities(
   const shelf = scene.items.some((item) => item.shelf !== undefined);
   const wallTreatments = sceneUsesWallTreatments(scene);
   const cameras = (scene.cameras?.length ?? 0) > 0;
+  const shiftedCamera = scene.cameras?.some((camera) => camera.verticalShift !== undefined) ?? false;
   const lightProfiles = scene.lighting?.fixtures?.some((fixture) => fixture.profileId !== undefined) ?? false;
   const lightLines = sceneUsesLightLines(scene);
   const fold = scene.items.some((item) => item.fold !== undefined);
@@ -150,6 +153,7 @@ export function requiredSceneCapabilities(
     ...(shelf ? (['storage-shelf-v1'] as const) : []),
     ...(wallTreatments ? (['wall-treatments-v1'] as const) : []),
     ...(cameras ? (['saved-cameras-v1'] as const) : []),
+    ...(shiftedCamera ? (['saved-cameras-v2'] as const) : []),
     ...(lightProfiles ? (['light-profiles-v1'] as const) : []),
     ...(lightLines ? (['light-lines-v1'] as const) : []),
     ...(fold ? (['bedding-fold-v1'] as const) : []),

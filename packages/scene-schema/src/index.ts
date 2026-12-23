@@ -1366,6 +1366,11 @@ export const SavedCameraSchema = z.object({
   elevationWall: z.number().int().min(0).optional(),
   /** Canvas width / height when saved; informational (render export, a size hint). */
   aspect: z.number().positive().max(10).optional(),
+  /**
+   * v1-7a (capability `saved-cameras-v2`): vertical (2-point perspective) correction. The camera looks level (`target.y = position.y`) and
+   * the frame moves by this fraction of its height; positive = down (three.js `setViewOffset` y). Ignored on a camera that is not level.
+   */
+  verticalShift: z.number().min(-1).max(1).optional(),
 });
 export type SavedCamera = z.infer<typeof SavedCameraSchema>;
 
