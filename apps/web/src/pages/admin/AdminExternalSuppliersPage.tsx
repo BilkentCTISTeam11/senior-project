@@ -28,14 +28,15 @@ export function AdminExternalSuppliersPage() {
   const list = useAdminList<SupplierRow>(['external-suppliers'], '/admin/external-suppliers');
   const first = list.query.data?.pages[0] as SupplierPage | undefined;
   const minProjects = first?.minProjects ?? 2;
+  // Narrow first columns on phones: the count, the point of the list, stays in view in the wide shared table.
   const columns: Column<SupplierRow>[] = [
     {
       key: 'supplier',
       header: t('admin.externalSuppliers.columns.supplier'),
-      className: 'w-[420px]',
+      className: 'w-[130px] md:w-[420px]',
       render: (r) => <span className="break-words font-semibold text-ink-950">{r.supplierName}</span>,
     },
-    { key: 'host', header: t('admin.externalSuppliers.columns.host'), className: 'w-[320px]', render: (r) => <span className="break-all">{r.host ?? '—'}</span> },
+    { key: 'host', header: t('admin.externalSuppliers.columns.host'), className: 'w-[110px] md:w-[320px]', render: (r) => <span className="break-all">{r.host ?? '—'}</span> },
     { key: 'projects', header: t('admin.externalSuppliers.columns.projects'), render: (r) => r.projectCount },
   ];
   return (

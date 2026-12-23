@@ -208,7 +208,7 @@ function ProductForm({ projectId, product, onSaved, onCancel }: {
           {EXTERNAL_ANCHORS.map((a) => <option key={a} value={a}>{t(`${SCOPE}.anchors.${a}`)}</option>)}
         </Select>
       </div>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-3 items-end gap-3">
         <Field {...input('width')} inputMode="decimal" />
         <Field {...input('depth')} inputMode="decimal" />
         <Field {...input('height')} inputMode="decimal" />

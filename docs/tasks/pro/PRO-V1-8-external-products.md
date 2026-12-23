@@ -2,7 +2,8 @@
 
 ClickUp: v1-8, parent "İç mimar Pro paketi" (z8tj1j61x2). Branch `feat/pro-v1-8-external-products`, from `main` 858bc075f.
 
-Status: **spec reviewed independently (approved with changes, all written in below); part 1 in progress, part 2 not started**.
+Status: **spec reviewed independently (approved with changes, all written in below); part 1 implemented, awaiting its independent
+review; part 2 not started**.
 D7 (what the report shows) is approved by the owner. The other decisions are defaults; Q1–Q4 in section 12 are the owner's.
 
 The task has two parts. **Part 1**: the products of a project and the admin report. **Part 2**: the products inside a design.
