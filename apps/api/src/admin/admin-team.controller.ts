@@ -110,6 +110,8 @@ export class AdminTeamController {
     return {
       ...user, role, areas: admin.adminAreas ?? ROLE_AREAS[role], readOnly: READ_ONLY_ROLES.includes(role),
       ...(role === AdminRole.SUPER_ADMIN && requestSurface(request) !== 'app' && this.config.get('COMMERCE_ENABLED') === 'on' && { commerceAvailable: true }),
+      // PRO-V1-8: sent only while the feature is on, so the console shows the supplier report's tab only then.
+      ...(this.config.get('EXTERNAL_PRODUCTS_ENABLED') && { externalProductsEnabled: true }),
     };
   }
 

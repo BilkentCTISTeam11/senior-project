@@ -17,6 +17,7 @@ import { RoomMatchCalibrationController } from './match-calibration/room-match-c
 import { RoomMatchCalibrationGuard } from './match-calibration/room-match-calibration.guard';
 import { RoomMatchCalibrationService } from './match-calibration/room-match-calibration.service';
 import { ConsentPolicyModule } from '../users/consent-policy.module';
+import { AdminExternalSuppliersController } from './admin-external-suppliers.controller';
 import { AdminHomeController } from './admin-home.controller';
 import { AdminInsightsController } from './admin-insights.controller';
 import { AdminMessageReportsController } from './admin-message-reports.controller';
@@ -49,6 +50,7 @@ import { AdminAccountSessionsController } from './admin-account-sessions.control
   controllers: [
     AdminVendorCreditsController, AdminVendorsController,
     AdminProfessionalsController,
+    AdminExternalSuppliersController,
     AdminAssetsController,
     // OC-09 A2 / A3: shoot photos for the reviewing admin; a product's pre-check history.
     AdminAssetEvidenceController,

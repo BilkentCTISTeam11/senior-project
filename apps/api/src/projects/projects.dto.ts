@@ -209,8 +209,13 @@ export class ProjectHomeResponse {
   @ApiProperty({ type: ProjectDesignResponse, isArray: true, description: 'Live standalone designs (not in a set)' }) designs!: ProjectDesignResponse[];
 }
 
+export class ProjectFeaturesResponse {
+  @ApiProperty({ description: 'PRO-V1-8: off-platform products can be added and edited; while false they can only be read and deleted' }) externalProducts!: boolean;
+}
+
 export class ProjectDetailResponse extends ProjectSummaryResponse {
   @ApiProperty({ type: ProjectHomeResponse, isArray: true }) homes!: ProjectHomeResponse[];
+  @ApiPropertyOptional({ type: ProjectFeaturesResponse }) features?: ProjectFeaturesResponse;
 }
 
 // ───────────────────────── share links ─────────────────────────
