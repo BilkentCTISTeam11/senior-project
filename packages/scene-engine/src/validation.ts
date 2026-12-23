@@ -72,6 +72,7 @@ import { curtainLayerIssues, type CurtainLayerRole } from './curtainLayers';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 import { HEADROOM_BOTTOM, isHangingItem, tallerThanRoom, verticalFit } from './ceilingFit';
 import { itemDims, itemRootGeometry } from './itemDims';
+import { externalItemIssues } from './externalItems';
 import { paramSpecIssues, type ItemParamsBaseline } from './paramValidation';
 import type { ParamDims } from './paramQuant';
 import { customFurnitureIssues, issueKey, templateIssues, type CustomFurnitureBaseline } from './customFurniture';
@@ -449,6 +450,8 @@ export type IssueCode =
   | 'COMPOSITION_UNEVEN_FLOOR'
   // CV2-16e0a item params and host (itemParamIssues)
   | 'PARAM_EXCLUSIVE'
+  // PRO-V1-8 off-platform items (externalItemIssues)
+  | 'EXTERNAL_ITEM_INVALID'
   // CV2-16e0b catalogue-dependent param rules (paramSpecIssues)
   | 'PARAM_NOT_ALLOWED'
   | 'PARAM_OUT_OF_RANGE'
@@ -1873,7 +1876,7 @@ export function validateScene(
     (a, b) => overlapExempt(a, b) || (layout.memberOf.has(a.id) && layout.memberOf.has(b.id)),
     overlapTracker.guard));
 
-  issues.push(...itemParamIssues(scene));
+  issues.push(...itemParamIssues(scene), ...externalItemIssues(scene));
   // CV2-21: layered curtain rails (nothing to check, and no cost, without `layers`).
   if (scene.curtainRails?.some((rail) => rail.layers))
     issues.push(

@@ -11,6 +11,7 @@ import { wallPriceOf, wallTreatmentPrice } from './wallTreatments';
 import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea, wallZoneCoverage, zoneCoverage } from './surfaces';
 import type { TemplateCatalog } from './templateCatalog';
 import type { ProductDims } from './validation';
+import { isExternalItem, type PricedExternalProduct } from './externalItems';
 import { effectiveWastePct, wasteSource, type PricedSurface } from './surfaceWaste';
 import { runCostLines, type RunCostLine } from './runs/runCost';
 import { referencePrice, type ReferencePrice } from './runs/referencePrice';
@@ -103,6 +104,23 @@ export interface ConfiguredCostLine {
   runId?: string;
 }
 
+/** PRO-V1-8: one off-platform product of the scene. `name` and prices are null once the product is deleted; prices also when none was typed. */
+export interface ExternalCostLine {
+  productId: string;
+  name: string | null;
+  quantity: number;
+  unitPrice: number | null;
+  total: number | null;
+}
+
+/** PRO-V1-8: what the design holds from outside Renoda. Never part of `total`, `vendors`, `lines`, `itemCount`, `unpriced` or an inquiry. */
+export interface ExternalCostGroup {
+  lines: ExternalCostLine[];
+  subtotal: number;
+  /** Pieces without a price; they are not in `subtotal`. */
+  unpricedCount: number;
+}
+
 export interface CostSummary {
   surfaceLines: SurfaceCostLine[];
   currency: string;
@@ -127,6 +145,8 @@ export interface CostSummary {
    *  a `config` (CV3-01b §6.2: refused on save, never priced if a stored scene holds one), and configured items whose
    *  product is not a template of the snapshot (CV3-01b §7). */
   unpriced: string[];
+  /** PRO-V1-8: only when the caller passed the owner's rows (`options.external`) and the scene has such items. */
+  external?: ExternalCostGroup;
 }
 
 
@@ -168,6 +188,8 @@ export function summarizeCost(
     estimateStorage?: StorageRateCardV1;
     /** CV3-11: with `estimate`, the stairs the room shows, so their step lights are priced (the room document holds no stairs). */
     stairs?: readonly LightStair[];
+    /** PRO-V1-8: the owner's off-platform products by `external:` id. Omitted: their items are left out without a trace. */
+    external?: ReadonlyMap<string, PricedExternalProduct>;
   } = {},
 ): CostSummary {
   // LV-8 ADR-1 §3.4: the surface areas are those of the room as designed (a new wall or lining takes floor and ceiling area). With no
@@ -178,7 +200,9 @@ export function summarizeCost(
   const grouped = new Map<string, SurfaceCostLine>();
   const unpriced: string[] = [];
   let currency = 'TRY';
+  const external = options.external ? externalCostOf(scene, options.external) : null;
   for (const item of scene.items) {
+    if (isExternalItem(item)) continue;
     // CV3-01a/01b §7: a configured module is never priced by its product's list price or vendor; it is listed for a
     // quote when both the snapshot and the template catalogue have its product, otherwise it is unpriced.
     if (item.config) {
@@ -350,6 +374,23 @@ export function summarizeCost(
     total: round2(vendors.reduce((s, v) => s + v.subtotal, 0)),
     itemCount: lines.length,
     unpriced,
+    ...(external ? { external } : {}),
+  };
+}
+
+function externalCostOf(scene: SceneDocument, products: ReadonlyMap<string, PricedExternalProduct>): ExternalCostGroup | null {
+  const counts = new Map<string, number>();
+  for (const item of scene.items) if (isExternalItem(item)) counts.set(item.productId, (counts.get(item.productId) ?? 0) + 1);
+  if (!counts.size) return null;
+  const lines = [...counts].map(([productId, quantity]): ExternalCostLine => {
+    const row = products.get(productId);
+    const price = row?.price ?? null;
+    return { productId, name: row?.name ?? null, quantity, unitPrice: price, total: price === null ? null : round2(price * quantity) };
+  });
+  return {
+    lines,
+    subtotal: round2(lines.reduce((s, l) => s + (l.total ?? 0), 0)),
+    unpricedCount: lines.reduce((n, l) => n + (l.total === null ? l.quantity : 0), 0),
   };
 }
 
