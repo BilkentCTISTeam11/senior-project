@@ -64,9 +64,9 @@ describe('vendor files are private (GENEL-04)', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('private, no-store');
     expect(Buffer.from(await res.arrayBuffer()).equals(pdf)).toBe(true);
-    // The same address without the signature, and the same key in the public bucket.
-    expect((await fetch(`${u.origin}${u.pathname}`)).status).toBeGreaterThanOrEqual(400);
-    expect((await fetch(asset.publicUrlFor(u.pathname.split('/').slice(2).join('/')))).status).toBeGreaterThanOrEqual(400);
+    expect((await fetch(`${u.origin}${u.pathname}`)).status).toBeGreaterThanOrEqual(400); // no signature
+    // Not in the asset bucket at all. Its public address proves nothing here: the local policy opens a few prefixes, live opens all.
+    expect(await asset.readObject(u.pathname.split('/').slice(2).join('/'), 10_000_000)).toBeNull();
     return res;
   }
 
@@ -289,7 +289,6 @@ describe('vendor files are private (GENEL-04)', () => {
     expect(await run('--yes'), lines.join('\n')).toBe(0);
     expect((await inAsset(v.id)).sort()).toEqual([orphan, logo].sort());
     expect(await inPrivate(v.id)).toHaveLength(2);
-    expect((await fetch(asset.publicUrlFor(v.appealKey))).status).toBeGreaterThanOrEqual(400);
     await expectPrivateLink((await t.http().get(`/api/v1/vendor/documents/${v.documentId}/link`).set(bearer(v.token)).expect(200)).body.url, v.documentKey);
     await expectPrivateLink((await t.http().get(`/api/v1/admin/vendor-appeals/${v.appealId}/documents/0`).set(bearer(admin)).expect(200)).body.url, v.appealKey);
 
