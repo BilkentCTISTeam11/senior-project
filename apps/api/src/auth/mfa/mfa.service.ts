@@ -43,6 +43,8 @@ const ACCOUNT_WINDOW_MS = 15 * 60_000;
 const ISSUER = 'Renoda';
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+/** The mark of an enrollment ticket that completed a set-up (GENEL-01). Its own key: clearing the attempt counters leaves it. */
+const spentKey = (attemptKey: string) => `mfa:spent:${attemptKey}`;
 /** Recovery codes are typed by hand: case, spaces and dashes do not matter. */
 export const normalizeRecoveryCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
@@ -127,10 +129,12 @@ export class MfaService {
     return this.jwt.signAsync(payload, { secret: this.config.jwt.accessSecret, expiresIn: MFA_TICKET_TTL_SECONDS });
   }
 
+  /** An enrollment ticket that already completed a set-up is refused like an expired one, even if the factor was reset since. */
   async readTicket(ticket: string, purpose: TicketPurpose): Promise<TicketPayload> {
     try {
       const payload = await this.jwt.verifyAsync<TicketPayload>(ticket, { secret: this.config.jwt.accessSecret });
       if (payload.typ !== 'mfa' || payload.purpose !== purpose || !payload.jti) throw new Error('wrong ticket');
+      if (purpose === 'enroll' && this.counter.isBlocked(spentKey(payload.jti), 1)) throw new Error('spent ticket');
       return payload;
     } catch {
       throw ticketInvalid();
@@ -225,6 +229,8 @@ export class MfaService {
         await this.audit.record({ actorId: user.id, action: 'admin.mfa_enroll', targetType: 'admin', targetId: user.id, targetLabel: user.name ?? null }, tx);
       }
     });
+    // Only now: a wrong code or a failed write leaves the ticket usable. In process, like the attempt counters (a session's key is never read back).
+    this.counter.hit(spentKey(attemptKey), 1, TICKET_WINDOW_MS);
     this.counter.clear(ticketKey);
     this.counter.clear(accountKey);
     return codes;

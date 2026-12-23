@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { JwtService } from '@nestjs/jwt';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AuthService } from '../src/auth/auth.service';
+import { resetMfa } from '../src/auth/mfa/mfa-reset';
 import { base32Decode, hotp, totpStep } from '../src/auth/mfa/totp';
 import { hashPassword } from '../src/auth/password';
 import { resetMfaCli } from '../src/bootstrap/cli';
@@ -114,6 +115,41 @@ describe('M2 second factor at sign-in', () => {
     // Set-up happens once; a second start is refused.
     const again = await t.http().post('/api/v1/auth/mfa/enroll/start').set(CONSOLE).set(bearer(done.body.accessToken)).send({ password: PASSWORD }).expect(409);
     expect(again.body.code).toBe('MFA_ALREADY_ENABLED');
+  });
+
+  it('an enrollment ticket completes one set-up: spent, it is refused even after a reset; before that a reload and a wrong code do not spend it', async () => {
+    const email = await admin();
+    const ticket = (await login(email, CONSOLE).expect(401)).body.details.ticket as string;
+    const start = () => t.http().post('/api/v1/auth/mfa/enroll/start').set(CONSOLE).send({ ticket });
+    const confirm = (code: string) => t.http().post('/api/v1/auth/mfa/enroll/confirm').set(CONSOLE).send({ ticket, code });
+    await start().expect(200);
+    const secret = (await start().expect(200)).body.secret as string; // a page reload starts again
+    const wrong = codeAt(secret) === '000000' ? '111111' : '000000';
+    expect((await confirm(wrong).expect(401)).body.code).toBe('MFA_CODE_INVALID');
+    await confirm(codeAt(secret)).expect(200);
+
+    // Without the factor only the ticket itself can refuse a second set-up.
+    const user = await t.prisma.user.findUniqueOrThrow({ where: { email } });
+    await t.prisma.$transaction((tx) => resetMfa(tx, user.id));
+    expect((await start().expect(401)).body.code).toBe('MFA_TICKET_INVALID');
+    expect((await confirm(codeAt(secret)).expect(401)).body.code).toBe('MFA_TICKET_INVALID');
+    // The account is not locked: signing in again gives a new ticket that works.
+    const next = (await login(email, CONSOLE).expect(401)).body.details.ticket as string;
+    await t.http().post('/api/v1/auth/mfa/enroll/start').set(CONSOLE).send({ ticket: next }).expect(200);
+  });
+
+  it('two confirms at once give one session', async () => {
+    const email = await admin();
+    const ticket = (await login(email, CONSOLE).expect(401)).body.details.ticket as string;
+    const secret = (await t.http().post('/api/v1/auth/mfa/enroll/start').set(CONSOLE).send({ ticket }).expect(200)).body.secret as string;
+    const code = codeAt(secret);
+    const answers = await Promise.all(
+      Array.from({ length: 6 }, () => t.http().post('/api/v1/auth/mfa/enroll/confirm').set(CONSOLE).send({ ticket, code })),
+    );
+    expect(answers.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(answers.filter((r) => r.body.accessToken || r.headers['set-cookie'])).toHaveLength(1);
+    const user = await t.prisma.user.findUniqueOrThrow({ where: { email } });
+    expect(await t.prisma.refreshToken.count({ where: { userId: user.id, revokedAt: null } })).toBe(1);
   });
 
   it('afterwards every sign-in, the phone included, asks for the code; a code is never accepted twice', async () => {
