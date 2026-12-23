@@ -30,9 +30,11 @@ import {
   overheadPose,
 } from './cameraTransition';
 import { sunHandleFrame, type VisibleWindow } from './sunHandleFrame';
-import { halfRatioOf, lightingVisibleWindow } from '../sheets/sheetSnap';
+import { halfRatioOf, LIFTED_BOTTOM_ROW_PX, lightingVisibleWindow, snapHeights } from '../sheets/sheetSnap';
 import { selectEffectiveCapturedObjects } from '../capturedSelectors';
 import { shiftPoseIntoWindow } from './focusFrame';
+import { fitOrthoTop, fitPose, freeWindow, posePointsFit, roomPoints, WHOLE_CANVAS } from './roomFit';
+import { SIDE_SHEET_INSET_PX } from '../FloatingSelectionToolbar';
 import { applyPinchZoom, pinchCentreNdc, type PinchState, pinchStateOf } from './pinchZoom';
 import { touchCount, watchTouchPositions } from './touchPositions';
 import { onSecondFinger } from './touchGesture';
@@ -199,6 +201,46 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       elevationCamera(room, Math.min(elevationWall, room.floorPolygon.length - 1), aspect),
     [room, elevationWall, aspect],
   );
+  // GENEL-09: the canvas no control or panel covers. The kitchen sheet already shifts the picture (`kitchenOffset`), so its window does too.
+  const roomWindow = useMemo((): VisibleWindow => {
+    const phone = size.width < 768;
+    const covered = !sheet
+      ? 0
+      : !phone
+        ? SIDE_SHEET_INSET_PX
+        : sheet === 'kitchen'
+          ? kitchenSheetHeight
+          : snapHeights(size.height, halfRatioOf(sheet))[sheetSnap] + (sheetSnap === 'small' ? LIFTED_BOTTOM_ROW_PX : 0);
+    const free = freeWindow(size.width, size.height, covered);
+    const shift = kitchenOffset / Math.max(size.height, 1);
+    return { ...free, top: free.top + shift, bottom: free.bottom + shift };
+  }, [size.width, size.height, sheet, sheetSnap, kitchenSheetHeight, kitchenOffset]);
+  // A desktop keeps the usual view as long as the room is on the canvas at all; on a phone the controls take too much of it.
+  const keepWindow = size.width < 768 ? roomWindow : WHOLE_CANVAS;
+  /** The start pose (first frame, view change, reset) of the 3D views: the usual one, or moved back until the whole room is visible. */
+  const startPose = useMemo((): CameraPose | null => {
+    const { cx, cz, maxX, maxZ, span } = bounds;
+    const height = room.ceilingHeight;
+    const dist = span * 1.35;
+    const target: CameraPose['target'] = [cx, height * 0.35, cz];
+    const usual: CameraPose | null =
+      mode === 'ORBIT'
+        ? { position: [cx + dist * 0.55, height * 0.9 + dist * 0.35, cz + dist * 0.85], target, fov: DEFAULT_FOV }
+        : mode === 'DOLLHOUSE'
+          ? { position: [maxX + dist * 0.6, height + dist * 0.55, maxZ + dist * 0.6], target, fov: DEFAULT_FOV }
+          : // Straight down (0°) from the middle of the room, no side view. Wall tops are ceilingHeight closer to the camera than the floor
+            // and look correspondingly bigger: the distance fits the span at that height.
+            mode === 'TOP_3D' ? overheadPose([cx, cz], top3dDistance, DEFAULT_FOV) : null;
+    if (!usual) return null;
+    const points = roomPoints(room.floorPolygon, height);
+    return posePointsFit(usual, points, aspect, keepWindow) ? usual : fitPose(usual, points, aspect, roomWindow);
+    // `bounds` follows the polygon's values (see above), so an equal document does not make a new pose.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, bounds, room.ceilingHeight, top3dDistance, aspect, keepWindow, roomWindow]);
+  const orthoFrame = useMemo(
+    () => fitOrthoTop({ width: bounds.maxX - bounds.minX, depth: bounds.maxZ - bounds.minZ, span: bounds.span }, aspect, keepWindow, roomWindow),
+    [bounds, aspect, keepWindow, roomWindow],
+  );
   // FR-DSN-20/22/23/25 (see `orbitModeLimits`): this mode's distance and polar limits at this canvas size and sheet state.
   const modeLimits = orbitModeLimits({
     mode,
@@ -206,6 +248,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     lightingDistance: lightingMode ? lightingDistance : null,
     top3dDistance,
     elevationMinDistance: elevation.minDistance,
+    startDistance: startPose ? new Vector3(...startPose.position).distanceTo(new Vector3(...startPose.target)) : 0,
   });
   const maxDistance = modeLimits.maxDistance;
   // S1-01 §5: while a restored saved camera rests, the mode limits widened so its pose fits (it may have been saved with the lighting
@@ -310,6 +353,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         ...sunHandleFrame(bounds, room.ceilingHeight, lightingMode, aspect, DEFAULT_FOV, lightingWindow),
         fov: DEFAULT_FOV,
       };
+    if (!focusing && startPose) return copyPose(startPose);
     if (focusing) {
       const item = selectedId ? scene?.items.find((i) => i.id === selectedId) : undefined;
       if (item) target.set(item.position.x, item.position.y + 0.4, item.position.z);
@@ -319,10 +363,11 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         if (box) target.set(box.position.x, box.position.y + box.height / 2, box.position.z);
       }
     }
-    const dist = focusing ? Math.max(2.5, bounds.span * 0.6) : bounds.span * 1.35;
+    const dist = focusing ? Math.max(2.5, bounds.span * 0.6) : bounds.span * 1.35; // the latter: only the 2D top view gets here
     const position = new Vector3();
     let fov = DEFAULT_FOV;
     if (mode === 'TOP_DOWN') {
+      if (!focusing) target.set(target.x + orthoFrame.x, target.y, target.z + orthoFrame.z);
       position.set(target.x, dist * 2, target.z + 0.001);
     } else if (mode === 'DOLLHOUSE') {
       position.set(
@@ -330,13 +375,6 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         room.ceilingHeight + dist * 0.55,
         bounds.maxZ + dist * 0.6,
       );
-    } else if (mode === 'TOP_3D') {
-      // Straight down (0°) from the middle of the room, no side view. Wall tops are ceilingHeight
-      // closer to the camera than the floor and look correspondingly bigger: the distance fits the
-      // span at that height.
-      const overhead = overheadPose([bounds.cx, bounds.cz], top3dDistance, DEFAULT_FOV);
-      target.fromArray(overhead.target);
-      position.fromArray(overhead.position);
     } else if (mode === 'ELEVATION') {
       target.fromArray(elevation.target);
       position.fromArray(elevation.position);
@@ -484,7 +522,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     if ((cam as OrthographicCamera).isOrthographicCamera) {
       const o = cam as OrthographicCamera;
       const aspect = size.width / size.height;
-      const half = bounds.span * 0.62;
+      const { half } = orthoFrame;
       o.left = -half * aspect;
       o.right = half * aspect;
       o.top = half;
