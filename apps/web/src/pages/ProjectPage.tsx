@@ -27,6 +27,7 @@ import {
   type ProjectDetail,
   type ProjectStatus,
 } from '../projects/projects.api';
+import { ExternalProductsCard } from '../projects/ExternalProductsCard';
 import { PresentationCard } from '../projects/PresentationCard';
 import { QuoteRequestCard } from '../projects/QuoteRequestCard';
 import { useHomes } from '../rooms/homes.api';
@@ -57,6 +58,7 @@ function ProjectBody({ project }: { project: ProjectDetail }) {
       {/* Remount on a client change: the form's fields start from the new client. */}
       <ClientCard key={project.client?.id ?? 'none'} project={project} />
       <HomesCard project={project} />
+      <ExternalProductsCard project={project} />
       <SharesCard projectId={project.id} />
       <PresentationCard project={project} />
       <QuoteRequestCard project={project} />
