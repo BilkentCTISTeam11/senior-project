@@ -40,6 +40,11 @@ const view = (p: ExternalProduct): ExternalProductResponse => ({
   updatedAt: p.updatedAt.toISOString(),
 });
 
+const PHOTO_REFUSALS: Record<PhotoRefusal, string> = {
+  INVALID_IMAGE: 'The photo must be a JPEG, PNG or WebP of at most 10 MB and 40 megapixels.',
+  PHOTO_TOO_COMPLEX: 'A 16-bit or interlaced PNG can have at most 10 megapixels. Save it as an ordinary PNG or a JPEG.',
+};
+
 /**
  * PRO-V1-8 (docs/tasks/pro/PRO-V1-8-external-products.md): the products a designer buys outside Renoda, kept in one project. Owner
  * only: every read and write is scoped by the project's owner, and a foreign or unknown project or product answers 404 alike.
@@ -47,11 +52,6 @@ const view = (p: ExternalProduct): ExternalProductResponse => ({
  *
  * LOCK ORDER: project row FOR NO KEY UPDATE (create); product row FOR UPDATE (edit, photo). No storage call runs inside a transaction.
  */
-const PHOTO_REFUSALS: Record<PhotoRefusal, string> = {
-  INVALID_IMAGE: 'The photo must be a JPEG, PNG or WebP of at most 10 MB and 40 megapixels.',
-  PHOTO_TOO_COMPLEX: 'A 16-bit or interlaced PNG can have at most 10 megapixels. Save it as an ordinary PNG or a JPEG.',
-};
-
 @Injectable()
 export class ExternalProductsService {
   constructor(
