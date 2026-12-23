@@ -2878,10 +2878,50 @@ model Project {
   shares        ProjectShare[]
   presentations ProjectPresentation[]
   quoteRequests ProjectQuoteRequest[]
+  externalProducts ExternalProduct[]
 
   @@index([userId, updatedAt])
   @@index([clientId])
   @@map("projects")
+}
+
+/// PRO-V1-8: which overlap rules an off-platform product follows once it is placed in a design (part 2).
+enum ExternalProductKind {
+  GENERAL
+  RUG
+  TABLE
+  CHAIR
+}
+
+/// PRO-V1-8 (docs/tasks/pro/PRO-V1-8-external-products.md): a product the designer buys outside Renoda, in one project. Never in the
+/// catalogue. Its owner is the project's owner (no user column, so the two cannot differ). Sizes in metres, price in TRY.
+model ExternalProduct {
+  id           String              @id @default(uuid(7))
+  projectId    String              @map("project_id")
+  name         String
+  kind         ExternalProductKind @default(GENERAL)
+  /// Never SURFACE (CHECK).
+  anchor       AnchorType          @default(FLOOR)
+  width        Float
+  depth        Float
+  height       Float
+  price        Decimal?            @db.Decimal(12, 2)
+  supplierName String?             @map("supplier_name")
+  /// The grouping key of the admin report (`supplierKey`); set exactly when there is a name.
+  supplierKey  String?             @map("supplier_key")
+  /// Shown only, never fetched by the server.
+  link         String?
+  linkHost     String?             @map("link_host")
+  photoKey     String?             @map("photo_key")
+  photoUrl     String?             @map("photo_url")
+  createdAt    DateTime            @default(now()) @map("created_at")
+  updatedAt    DateTime            @updatedAt @map("updated_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@index([supplierKey])
+  @@map("external_products")
 }
 
 /// PRO-V1-2: a home linked to a project; a home is in at most one project. The service checks the home's owner.

@@ -213,10 +213,7 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
       const bakesLeft = (await this.purgeBakes(userId)) === 'pending';
       const presentationsLeft = (await this.projects.purgePresentationFiles(userId)) === 'pending';
       if (bakesLeft || presentationsLeft) {
-        await this.prisma.$transaction(async (tx) => {
-          await this.evidence.record({ userId, event: 'purge_pending', locale: user.locale }, tx);
-          await tx.accountDeletion.update({ where: { userId }, data: { dataPurgedAt: null } });
-        });
+        await this.reopenObjectData(userId, user.locale);
         purge = 'pending';
       }
     }
@@ -251,7 +248,21 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
       await this.evidence.record({ userId, event: 'account_deleted', locale: user.locale }, tx);
       await this.evidence.record({ userId, event: 'purge_request', locale: user.locale }, tx);
     });
+    // PRO-V1-8: the project rows a late request wrote went with the step above; so do the files it had already stored (they are
+    // public). An upload that commits after this point finds no row and removes its own object.
+    if ((await this.projects.purgePresentationFiles(userId)) === 'pending') {
+      await this.reopenObjectData(userId, user.locale);
+      purge = 'pending';
+    }
     return purge;
+  }
+
+  /** Files written after the object-data step could not be deleted: the step is open again, with its evidence. */
+  private async reopenObjectData(userId: string, locale: string): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await this.evidence.record({ userId, event: 'purge_pending', locale }, tx);
+      await tx.accountDeletion.update({ where: { userId }, data: { dataPurgedAt: null } });
+    });
   }
 
   /**

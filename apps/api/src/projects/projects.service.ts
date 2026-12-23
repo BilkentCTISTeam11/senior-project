@@ -224,6 +224,7 @@ export class ProjectsService {
       homeCount: homes.length,
       presentationUnseen: unseen.has(id),
       homes,
+      features: { externalProducts: this.config.get('EXTERNAL_PRODUCTS_ENABLED') },
       createdAt: p.createdAt.toISOString(),
       updatedAt: p.updatedAt.toISOString(),
     };
@@ -267,7 +268,7 @@ export class ProjectsService {
     });
   }
 
-  /** A10: the project, its home links and share links; homes and designs are not touched. PRO-V1-5 D10: presentations cascade, their files go best effort. */
+  /** A10: the project, its home links and share links; homes and designs are not touched. PRO-V1-5 D10: presentations (and PRO-V1-8 external products) cascade, their files go best effort. */
   async remove(userId: string, id: string): Promise<void> {
     const { count } = await this.prisma.project.deleteMany({ where: { id, userId } });
     if (count === 0) throw notFound('Project');
@@ -432,7 +433,7 @@ export class ProjectsService {
     await tx.client.deleteMany({ where: { userId } });
   }
 
-  /** PRO-V1-5 D10: the account's stored presentation files (outside any transaction: it talks to storage). */
+  /** PRO-V1-5 D10: the account's stored presentation files and PRO-V1-8 product photos, which share the folder (outside any transaction: it talks to storage). */
   purgePresentationFiles(userId: string): Promise<'done' | 'pending'> {
     return this.presentations.deleteFiles(userId);
   }
