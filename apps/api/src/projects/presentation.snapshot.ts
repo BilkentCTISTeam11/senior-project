@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
@@ -147,34 +148,103 @@ export function buildRooms(costs: readonly RoomCostInput[], names: SnapshotNames
 
 export const MAX_PLAN_SVG_BYTES = 2 * 1024 * 1024;
 
+/** XML white space only; JavaScript's `\s` also takes characters XML does not treat as space. */
+const WS = '[ \\t\\r\\n]';
+const NUM = '-?\\d+(?:\\.\\d+)?';
+const PAINT = /^(?:none|#[0-9a-f]{3,8})$/i;
+const NUMBER = new RegExp(`^${NUM}$`);
+
+/** Every element `planSheetToSvg` writes, its attributes, and the form of each value. Extend this together with that writer. */
+const PLAN_SVG: Readonly<Record<string, Readonly<Record<string, RegExp>>>> = {
+  svg: {
+    xmlns: /^http:\/\/www\.w3\.org\/2000\/svg$/,
+    width: /^\d+(?:\.\d+)?(?:mm)?$/,
+    height: /^\d+(?:\.\d+)?(?:mm)?$/,
+    viewBox: new RegExp(`^${NUM}(?: ${NUM}){3}$`),
+    'xml:space': /^(?:preserve|default)$/,
+  },
+  path: {
+    d: /^[MLHVCSQTAZ\d.,+\-E \t\r\n]*$/i,
+    fill: PAINT,
+    stroke: PAINT,
+    'stroke-width': NUMBER,
+    'stroke-linecap': /^(?:butt|round|square)$/,
+    'stroke-linejoin': /^(?:miter|round|bevel)$/,
+    'stroke-dasharray': new RegExp(`^${NUM}(?: ${NUM})*$`),
+  },
+  text: {
+    x: NUMBER,
+    y: NUMBER,
+    'font-family': /^[\w ,-]+$/,
+    'font-size': NUMBER,
+    'text-anchor': /^(?:start|middle|end)$/,
+    fill: PAINT,
+    transform: new RegExp(`^rotate\\(${NUM} ${NUM} ${NUM}\\)$`),
+  },
+};
+
 /**
- * D5: an uploaded plan must be a plain SVG document: it starts with an XML declaration or `<svg`, and holds no script, event
- * handler, foreignObject, external reference, `javascript:` or `data:` URL, entity declaration or CSS import. The public page
- * shows it only through `<img>` (where scripts never run); this keeps the stored object harmless when opened directly too.
- * Returns the reason for a refusal, or null.
+ * D5: an uploaded plan must be a sheet as `planSheetToSvg` writes it: one page of paths and texts, with the attributes and value forms
+ * of `PLAN_SVG`. The file is read tag by tag and anything else is refused, so the stored object only draws, also when it is opened
+ * directly. Returns the reason for a refusal, or null.
  */
 export function svgRefusal(bytes: Buffer): string | null {
   if (bytes.length === 0) return 'empty';
   if (bytes.length > MAX_PLAN_SVG_BYTES) return 'tooLarge';
-  const text = bytes.toString('utf8');
-  if (text.includes('�')) return 'notUtf8';
-  const head = text.replace(/^\uFEFF/, '').trimStart();
-  if (!/^(<\?xml[^>]*\?>\s*)?<svg[\s>]/i.test(head)) return 'notSvg';
-  // Markup only: the drawing's text (room and product names) may hold any words; attributes and elements are what can act.
-  const lower = text.toLowerCase().replace(/>[^<]*</g, '><');
-  const banned: [RegExp, string][] = [
-    [/<script/, 'script'],
-    [/<foreignobject/, 'foreignObject'],
-    [/<!doctype|<!entity|<!\[cdata\[/, 'doctype'],
-    [/\son[a-z]+\s*=/, 'eventHandler'],
-    [/javascript:/, 'javascriptUrl'],
-    [/(?:href|src)\s*=\s*["']?\s*(?!#)/, 'externalReference'],
-    [/url\(\s*["']?\s*(?!#)/, 'externalReference'],
-    [/@import/, 'cssImport'],
-    [/<iframe|<embed|<object|<image|<use|<a[\s>]/, 'element'],
-  ];
-  for (const [re, reason] of banned) if (re.test(lower)) return reason;
-  return null;
+  if (!isUtf8(bytes)) return 'notUtf8';
+  const text = bytes.toString('utf8').replace(/^\uFEFF/, '');
+
+  let at = 0;
+  /** Match at the current position and move past it. */
+  const take = (re: RegExp): RegExpExecArray | null => {
+    re.lastIndex = at;
+    const m = re.exec(text);
+    if (m) at = re.lastIndex;
+    return m;
+  };
+  const space = new RegExp(`${WS}*`, 'y');
+  const name = /<([A-Za-z][\w:.-]*)/y;
+  const attribute = new RegExp(`${WS}+([A-Za-z][\\w:.-]*)="([^"<]*)"`, 'y');
+  const end = new RegExp(`${WS}*(/?)>`, 'y');
+  const words = /[^<]*/y;
+
+  /** One opening tag: its name and whether it closes itself, or the reason for a refusal. */
+  const tag = (): { name: string; closed: boolean } | string => {
+    const element = take(name)?.[1];
+    const allowed = element !== undefined && Object.hasOwn(PLAN_SVG, element) ? PLAN_SVG[element]! : null;
+    if (!allowed) return 'element';
+    const seen = new Set<string>();
+    for (let a = take(attribute); a; a = take(attribute)) {
+      const key = a[1]!;
+      if (seen.has(key) || !Object.hasOwn(allowed, key) || !allowed[key]!.test(a[2]!)) return 'attribute';
+      seen.add(key);
+    }
+    const close = take(end);
+    if (!close) return new RegExp(WS, 'y').test(text.charAt(at)) ? 'attribute' : 'element';
+    return { name: element!, closed: close[1] === '/' };
+  };
+
+  take(space);
+  take(new RegExp(`<\\?xml version="1\\.0"(?: encoding="utf-8")?${WS}*\\?>${WS}*`, 'iy'));
+  if (!new RegExp(`<svg(?:${WS}|>)`, 'y').test(text.slice(at, at + 5))) return 'notSvg';
+  const page = tag();
+  if (typeof page === 'string') return page;
+  if (page.closed) return 'element';
+
+  for (;;) {
+    take(space);
+    if (take(/<\/svg>/y)) break;
+    const child = tag();
+    if (typeof child === 'string') return child;
+    if (child.name === 'svg' || child.closed !== (child.name === 'path')) return 'element';
+    if (child.name === 'text') {
+      const body = take(words)![0];
+      if (/&(?!(?:amp|lt|gt|quot|apos);)/.test(body) || /[^\P{Cc}\t\r\n]/u.test(body)) return 'text';
+      if (!take(/<\/text>/y)) return 'element';
+    }
+  }
+  take(space);
+  return at === text.length ? null : 'element';
 }
 
 // ───────────────────────── item status (D7) ─────────────────────────
