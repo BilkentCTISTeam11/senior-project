@@ -1,5 +1,6 @@
 import { remapWallSpans, validateOpeningResize, validateStructureOpenings, wallsOf, type WallSpanRemap } from '@keyif/scene-engine';
 import type { RoomDocument, RoomOpening, StructureOpening } from '@keyif/scene-schema';
+import { showToast } from '../components/ui/Toast';
 import i18n from '../i18n';
 import { useEditorStore } from './editor.store';
 
@@ -60,7 +61,7 @@ function withDraft(previous: RoomDocument, next: RoomDocument, draft: RoomOpenin
 /**
  * GENEL-08: the one way a room from the server gets into the editor. The server does not know an unconfirmed door/window, so
  * a bare `setRoom` would drop it and leave its id behind, which locked "+ Ekle". Here it stays, still unconfirmed, while its
- * wall can take it; otherwise it is cancelled and the editor's alert says so.
+ * wall can take it; otherwise it is cancelled and a toast (above every panel) says so.
  */
 export function replaceRoom(document: RoomDocument, options: ReplaceRoomOptions = {}): void {
   const store = useEditorStore.getState();
@@ -68,5 +69,5 @@ export function replaceRoom(document: RoomDocument, options: ReplaceRoomOptions 
   const kept = draft && store.room ? withDraft(store.room, document, draft, options) : null;
   if (!kept && store.draftOpeningId !== null) store.cancelOpeningDraft();
   store.setRoom(kept ?? document, options.wallSpanRemap ? { wallSpanRemap: options.wallSpanRemap } : undefined);
-  if (draft && !kept) useEditorStore.setState({ shellActionError: i18n.t('editor.draftOpeningCancelled') });
+  if (draft && !kept) showToast(i18n.t('editor.draftOpeningCancelled'), 6000);
 }

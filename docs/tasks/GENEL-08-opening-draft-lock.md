@@ -26,8 +26,8 @@ Found next to it: saving, swinging or removing another door from its card sent t
 - The draft is kept when its wall is still there and it fits it by the engine's own rules: `validateOpeningResize` for an
   outer wall, `validateStructureOpenings` for an interior wall. A column in front of it does not remove it: it can be dragged
   away, and confirming it there already gives a clear error.
-- The message is shown in one place, the editor's alert at the top (`shellActionError`), so no caller can forget it. The two
-  panels that had their own copy of the text no longer show it.
+- `replaceRoom` itself shows the message, as a toast for 6 seconds, so no caller can forget it. The panels that had their own
+  copy of the text no longer show it. (The editor's alert at the top was tried first: on a desktop the open panel covers it.)
 - "+ Ekle" is disabled only while the draft is really in the room.
 - The door/window cards save with `draft: 'keep'`. Only "Onayla" sends the draft.
 
@@ -41,13 +41,13 @@ reason `useRetypeCapturedObject` moves to its own file, and its old copy in `edi
 `apps/web/src/editor/`: `replaceRoom.ts` (new), `useRetypeCapturedObject.ts` (new), `refreshRoom.ts`, `useOpeningsPersist.ts`,
 `useStructureMovePersister.ts`, `useThickenInteriorWall.ts`, `designWalls/useWallThickness.ts`, `designWalls/DesignWallsPanel.tsx`,
 `ai/useOpeningResize.ts`, `CapturedRetypeSheet.tsx`, `sheets/StructuresTab.tsx`, `sheets/DimensionsTab.tsx`,
-`sheets/StyleSheets.tsx`; one text in both locale files; tests; `apps/web/e2e/opening-draft-lock.spec.ts`.
+`sheets/StyleSheets.tsx`; `components/ui/Toast.tsx` (a time per message, side margin on a phone); one text in both locale files; tests; `apps/web/e2e/opening-draft-lock.spec.ts`.
 
 ## Acceptance criteria
 
 1. With a draft on an outer or interior wall, saving a column or wall, or a 409 on that save, keeps the draft; it can still be
    confirmed or cancelled.
-2. When the draft no longer fits (its wall was removed or shortened, or another opening is there now) it is removed, the alert
+2. When the draft no longer fits (its wall was removed or shortened, or another opening is there now) it is removed, a toast
    says so, and "+ Ekle" is enabled.
 3. The same holds for the other places listed under "Cause".
 4. Until "Onayla" the server never receives the draft, whatever else is saved.

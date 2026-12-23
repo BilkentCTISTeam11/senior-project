@@ -135,8 +135,7 @@ export function useOpeningRemovePersister() {
       },
       { draft: 'keep' },
     ).then((ok) => {
-      // A draft cancelled by this save already said so in the same alert (cleared when the request started): keep that.
-      finishRemoveOpening(failure ?? useEditorStore.getState().shellActionError);
+      finishRemoveOpening(failure);
       if (!ok) return;
       // The toolbar (and its focused button) went with the opening: focus a stable control and say what happened.
       useEditorStore.getState().announceShell('editor.shell.removed', name);

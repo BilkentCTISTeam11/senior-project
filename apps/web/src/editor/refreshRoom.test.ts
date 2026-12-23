@@ -3,6 +3,7 @@ import { RoomDocumentSchema, emptyScene } from '@keyif/scene-schema';
 import { expect, it, vi } from 'vitest';
 import { api } from '../api/client';
 import { refreshRoom } from './refreshRoom';
+import { useToastStore } from '../components/ui/Toast';
 import { useEditorStore } from './editor.store';
 vi.mock('../api/client', () => ({ api: vi.fn() }));
 it.each([true, false])(
@@ -50,8 +51,9 @@ it.each([true, false])(
     };
     vi.mocked(api).mockResolvedValue(fresh);
     const qc = new QueryClient();
+    useToastStore.setState({ toasts: [] });
     await refreshRoom(qc, 'r');
-    expect(useEditorStore.getState().shellActionError !== null).toBe(!survives); // GENEL-08: it says so itself
+    expect(useToastStore.getState().toasts.length > 0).toBe(!survives); // GENEL-08: it says so itself
     expect(qc.getQueryData(['room', 'r'])).toBe(fresh);
     expect(useEditorStore.getState().room!.ceilingHeight).toBe(2.8);
     expect(useEditorStore.getState().draftOpeningId).toBe(survives ? id : null);

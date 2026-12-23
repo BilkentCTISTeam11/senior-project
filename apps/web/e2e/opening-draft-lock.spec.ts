@@ -12,7 +12,8 @@ test.beforeEach(async ({ page, isMobile }) => {
 test.setTimeout(120_000);
 
 const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-const wall = { id: 'iw', kind: 'WALL', shape: 'RECT', x: 2.1, z: 1.8, width: 2, depth: 0.1, rotationY: 0 };
+/** Away from the middle of the room, where a new column goes: a column built into it would take the draft's place. */
+const wall = { id: 'iw', kind: 'WALL', shape: 'RECT', x: 2.1, z: 0.8, width: 2, depth: 0.1, rotationY: 0 };
 
 async function setup(page: Page, room: object) {
   const registration = await page.request.post('/api/v1/auth/register', {
@@ -47,7 +48,7 @@ async function openTab(page: Page, name: 'Kapı & pencere' | 'Kolon & duvar') {
 const close = (page: Page) => page.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 const add = (page: Page) => page.getByRole('button', { name: '+ Ekle' });
 const hint = (page: Page) => page.getByText('Duvarda sürükleyerek konumlandırın, sonra onaylayın.');
-const removed = (page: Page) => page.getByRole('alert').filter({ hasText: 'Duvar değiştiği için' });
+const removed = (page: Page) => page.getByRole('status').filter({ hasText: 'Duvar değiştiği için onaylanmamış kapı veya pencere kaldırıldı.' });
 const shot = async (page: Page, name: string) => {
   if (process.env.KAPI_SHOTS) await page.screenshot({ path: `${process.env.KAPI_SHOTS}-${page.viewportSize()!.width}-${name}.png` });
 };
@@ -62,7 +63,8 @@ async function draftDoor(page: Page, isMobile: boolean, where: 'outer' | 'interi
       await page.evaluate(async () => {
         const path = performance.getEntriesByType('resource').map((e) => e.name).find((n) => n.includes('/src/editor/editor.store.ts'));
         const { useEditorStore } = await import(/* @vite-ignore */ path!);
-        useEditorStore.getState().finishStructurePick('iw', 1);
+        const s = useEditorStore.getState();
+        s.finishStructurePick(s.room.structures[0].id, 1);
       });
     } else if (isMobile) await page.touchscreen.tap(195, 250);
     else await page.mouse.click(735, 250);
@@ -80,7 +82,7 @@ async function addColumn(page: Page) {
 
 for (const where of ['outer', 'interior'] as const) {
   test(`a door draft in an ${where} wall survives a new column and a 409, then a new door can be added`, async ({ page, isMobile }) => {
-    const { saved, otherDevice } = await setup(page, { structures: [wall] });
+    const { saved, otherDevice } = await setup(page, where === 'interior' ? { structures: [wall] } : {});
     await draftDoor(page, isMobile, where);
     let panel = await addColumn(page);
     await expect(panel.getByText('Kaydedildi.')).toBeVisible();
@@ -124,7 +126,7 @@ test('removing the wall under a door draft removes it with a message and unlocks
   await panel.getByRole('button', { name: 'Kaldır', exact: true }).click();
   await expect(panel.getByText('Kaldırıldı.')).toBeVisible();
   await shot(page, 'wall-removed');
-  await expect(removed(page)).toBeVisible();
+  await expect.soft(removed(page)).toBeVisible();
   await close(page);
   await openTab(page, 'Kapı & pencere');
   await shot(page, 'wall-removed-openings');

@@ -12,10 +12,12 @@ import { RoomDocumentSchema, emptyScene, type CapturedObject, type RoomDocument 
 import type * as ReactI18next from 'react-i18next';
 import type * as ApiClient from '../api/client';
 import { ApiError, api } from '../api/client';
+import i18n from '../i18n';
 import { CapturedRetypeSheet } from './CapturedRetypeSheet';
 import { DesignWallsPanel } from './designWalls/DesignWallsPanel';
 import { resetDesignWallEditForTests, useDesignWallEdit } from './designWalls/designWalls.store';
 import { useSetWallThickness } from './designWalls/useWallThickness';
+import { useToastStore } from '../components/ui/Toast';
 import { useEditorStore } from './editor.store';
 import { RoomSheet } from './sheets/StyleSheets';
 import { useStructureMovePersister } from './useStructureMovePersister';
@@ -41,6 +43,7 @@ const roomOf = (over: object = {}): RoomDocument => ({
   ...over,
 });
 const state = () => useEditorStore.getState();
+const said = () => useToastStore.getState().toasts.some((toast) => toast.message === i18n.t('editor.draftOpeningCancelled'));
 const all = (room = state().room!) => [...room.openings, ...(room.structureOpenings ?? [])];
 
 let root: Root;
@@ -71,7 +74,8 @@ function open(room: RoomDocument) {
     return { id: 'r', designCount: 1, updatedAt: 'new', document: serverRoom } as never;
   });
   state().load({ designId: 'd', roomId: 'r', name: 'R', version: 1, room, scene: emptyScene('r'), products: [], designZonesEnabled: true, designWallsEnabled: true });
-  useEditorStore.setState({ sheet: null, shellActionError: null, draftOpeningId: null });
+  useEditorStore.setState({ sheet: null });
+  useToastStore.setState({ toasts: [] });
   qc.setQueryData(['room', 'r'], { id: 'r', designCount: 1, document: room, updatedAt: 'old' });
 }
 
@@ -151,7 +155,8 @@ describe.each(callers)('$name', ({ act: run, room, conflict }) => {
     expect(roomWrites()).toHaveLength(1);
     expect(state().room).not.toBe(before); // the server's room did arrive
     expect(all().map((o) => o.id)).toEqual(['door', id]);
-    expect(state()).toMatchObject({ draftOpeningId: id, shellActionError: null });
+    expect(state().draftOpeningId).toBe(id);
+    expect(said()).toBe(false);
     expect(all(serverRoom).map((o) => o.id)).toEqual(['door']); // never saved
   });
 
@@ -165,7 +170,7 @@ describe.each(callers)('$name', ({ act: run, room, conflict }) => {
     await flush();
     expect(all().map((o) => o.id)).toEqual(['door']);
     expect(state().draftOpeningId).toBeNull();
-    expect(state().shellActionError).toBeTruthy();
+    expect(said()).toBe(true);
     await render(<RoomSheet tab="openings" onClose={() => {}} />);
     expect(buttons('editor.addOpening')[0]!.disabled).toBe(false);
   });
@@ -179,7 +184,7 @@ it('removing the interior wall that holds the draft removes the draft with a mes
   await flush();
   expect(state().room!.structures!.map((s) => s.id)).toEqual(['col']);
   expect(state()).toMatchObject({ draftOpeningId: null });
-  expect(state().shellActionError).toBeTruthy();
+  expect(said()).toBe(true);
 });
 
 describe('the door/window cards never save the draft with another door', () => {

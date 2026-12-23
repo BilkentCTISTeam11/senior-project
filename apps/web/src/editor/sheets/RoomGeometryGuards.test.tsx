@@ -7,6 +7,7 @@ import type * as ReactI18next from 'react-i18next';
 import type * as ApiClient from '../../api/client';
 import { RoomDocumentSchema, emptyScene } from '@keyif/scene-schema';
 import { ApiError, api } from '../../api/client';
+import { useToastStore } from '../../components/ui/Toast';
 import { useEditorStore } from '../editor.store';
 import { RoomSheet } from './StyleSheets';
 vi.mock('../../api/client', async (original) => ({
@@ -62,6 +63,7 @@ const flush = () =>
   });
 beforeEach(() => {
   vi.mocked(api).mockReset();
+  useToastStore.setState({ toasts: [] });
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal(
     'ResizeObserver',
@@ -157,7 +159,7 @@ it.each(['kept', 'shrunk', 'overlap', 'removed'] as const)('draft Confirm 409: %
   expect(after.draftOpeningId).toBe(kept ? id : null);
   expect(after.room!.openings.some((opening) => opening.id === id)).toBe(kept);
   expect(host.textContent).toContain('apiErrors.ROOM_CHANGED');
-  expect(after.shellActionError !== null).toBe(!kept); // GENEL-08: said by the editor's own alert
+  expect(useToastStore.getState().toasts.length > 0).toBe(!kept); // GENEL-08: said in a toast
   if (kept) expect(after.scene!.openings.some((finish) => finish.openingId === id)).toBe(true);
   else for (const scene of [after.scene!, ...after.past, ...after.future]) expect(scene.openings.some((finish) => finish.openingId === id)).toBe(false);
 });

@@ -7,6 +7,7 @@ import type * as ApiClient from '../../api/client';
 import type * as ReactI18next from 'react-i18next';
 import { ApiError, api } from '../../api/client';
 import { type RoomView } from '../editor.api';
+import { useToastStore } from '../../components/ui/Toast';
 import { useEditorStore } from '../editor.store';
 import { DimensionsTab } from './DimensionsTab';
 import { interiorWallFromAttachment, reanchorStructures, wallAttachmentOf, wallsOf } from '@keyif/scene-engine';
@@ -39,6 +40,7 @@ const save = async () => {
   await flush();
 };
 beforeEach(() => {
+  useToastStore.setState({ toasts: [] });
   vi.mocked(api).mockReset().mockResolvedValue({ ...saved, name: 'External name' });
   useEditorStore.setState({ roomId: saved.id, room: saved.document, dirty: false });
   qc = new QueryClient();
@@ -382,7 +384,7 @@ describe('the unconfirmed draft opening (addOpeningDraft)', () => {
     expect(state.draftOpeningId).toBe('draft');
     expect(state.room!.openings.find((o) => o.id === 'draft')).toMatchObject({ wallIndex: 2, offset: 2 });
     expect(state.room!.openings.find((o) => o.id === 'door')).toMatchObject({ wallIndex: 2, offset: 3.5 });
-    expect(state.shellActionError).toBeNull();
+    expect(useToastStore.getState().toasts).toEqual([]);
   });
 
   it('keeps a draft in an interior wall too (GENEL-08)', async () => {
@@ -413,7 +415,7 @@ describe('the unconfirmed draft opening (addOpeningDraft)', () => {
     const state = useEditorStore.getState();
     expect(state.draftOpeningId).toBeNull();
     expect(state.room!.openings).toEqual([]);
-    expect(state.shellActionError).toBeTruthy(); // GENEL-08: said by the editor's own alert
+    expect(useToastStore.getState().toasts).toHaveLength(1); // GENEL-08: said in a toast
   });
 });
 
