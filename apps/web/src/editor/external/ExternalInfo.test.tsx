@@ -8,6 +8,7 @@ import type { ExternalProduct } from '../../projects/externalProducts.api';
 import i18n from '../../i18n';
 import { useEditorStore } from '../editor.store';
 import { CostSheet } from '../sheets/CostSheet';
+import { selectionToolbarVisible } from '../shellSelection';
 import { catalogueSofa, EXT_ID, externalItem, externalRoom, externalRow, GONE_ID, placedItem, sceneWith } from './external.fixtures';
 import { ExternalInfoSheet } from './ExternalInfo';
 import { ExternalInfoButton } from './ExternalInfoButton';
@@ -19,15 +20,16 @@ let root: Root;
 let host: HTMLDivElement;
 const load = (rows: ExternalProduct[], readOnly = false) => {
   const scene = sceneWith(externalItem('a', 1.5, 1.5), externalItem('g', 4.5, 1.5, GONE_ID), placedItem('s', 'sofa', 3, 4));
+  useEditorStore.setState({ sheet: null });
   state().load({ designId: 'd', roomId: 'r', name: 'D', version: 1, room: externalRoom, scene, readOnly, products: [catalogueSofa, ...externalEditorProducts(scene, rows, 'Platform dışı ürün')] });
 };
-/** The button of the toolbar and the sheet, as the editor mounts them. */
+/** The button of the toolbar and the sheet, as the editor mounts them: the toolbar is gone while a sheet is open (`selectionToolbarVisible`). */
 function Editor() {
   const sheet = useEditorStore((s) => s.sheet);
   const product = useEditorStore((s) => s.products[s.scene?.items.find((i) => i.id === s.selectedId)?.productId ?? '']);
   return (
     <div data-testid="editor">
-      {product && <ExternalInfoButton product={product} />}
+      {product && selectionToolbarVisible({ sheet, wallPick: false, surfacePick: null, cameraMode: 'ORBIT' }) && <ExternalInfoButton product={product} />}
       {sheet === 'externalInfo' && <ExternalInfoSheet onClose={() => state().openSheet(null)} />}
     </div>
   );
@@ -73,6 +75,15 @@ describe('"Ürün bilgisi" of an off-platform product (PRO-V1-8)', () => {
     act(() => state().openSheet(null));
     expect(sheet()).toBeNull();
     expect(document.activeElement).toBe(button());
+    // Only the sheet it opened gives the focus back: another sheet, or another item picked meanwhile, does not.
+    act(() => button()!.blur());
+    act(() => state().openSheet('cost'));
+    act(() => state().openSheet(null));
+    expect(document.activeElement).toBe(document.body);
+    act(() => button()!.click());
+    act(() => state().select('g'));
+    act(() => state().openSheet(null));
+    expect(document.activeElement).toBe(document.body);
   });
   it('never renders a link the browser would run', async () => {
     load([externalRow({ link: 'javascript:alert(1)', price: null, supplierName: null })]);

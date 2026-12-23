@@ -157,6 +157,10 @@ export interface PresentationDetail extends PresentationSummary {
   plans: { level: string; url: string }[];
   rooms: PresentationRoom[];
 }
+/** The answer of publishing (PRO-V1-8): how many off-platform product photos could not be copied into this version, when there are some. */
+export interface PublishedPresentation extends PresentationDetail {
+  photosLeftOut?: number;
+}
 export interface PublicPresentation {
   version: number;
   title: string;
@@ -343,7 +347,7 @@ export const usePublishPresentation = (id: string) => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: PublishPresentationInput) =>
-      api<PresentationDetail>(`/projects/${id}/presentations`, { method: 'POST', body: presentationForm(input) }),
+      api<PublishedPresentation>(`/projects/${id}/presentations`, { method: 'POST', body: presentationForm(input) }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: presentationsKey(id) });
       void qc.invalidateQueries({ queryKey: [...projectsKey, 'list'] });

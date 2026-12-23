@@ -14,9 +14,13 @@ const load = (scene: SceneDocument = sceneWith(), rows = [externalRow()]) => {
 beforeEach(() => load());
 
 describe('the EditorProduct of an off-platform product (PRO-V1-8)', () => {
+  it('asks for the photo of the box under an address of its own, never the one the card already put in the browser cache', () => {
+    expect(externalEditorProduct(externalRow({ photoUrl: 'https://cdn.test/p.webp' })).thumbnailUrl).toBe('https://cdn.test/p.webp?texture');
+    expect(externalEditorProduct(externalRow({ photoUrl: null })).thumbnailUrl).toBeNull();
+  });
   it('takes the row where there is one: size, anchor, overlap rules and photo, without a model or a page', () => {
     const product = externalEditorProduct(externalRow({ photoUrl: 'https://cdn.test/p.webp' }));
-    expect(product).toMatchObject({ id: EXT_ID, name: 'Mermer sehpa', width: 1.2, anchorType: 'FLOOR', allowedAnchors: ['FLOOR'], categorySlug: 'masa', thumbnailUrl: 'https://cdn.test/p.webp', asset: null, slug: '' });
+    expect(product).toMatchObject({ id: EXT_ID, name: 'Mermer sehpa', width: 1.2, anchorType: 'FLOOR', allowedAnchors: ['FLOOR'], categorySlug: 'masa', thumbnailUrl: 'https://cdn.test/p.webp?texture', asset: null, slug: '' });
     expect(dimsOf({ [EXT_ID]: product }).get(EXT_ID)).toMatchObject({ width: 1.2, depth: 0.6, height: 0.4, categorySlug: 'masa' });
   });
   it('falls back to the block of the item for a deleted product, and skips an item with neither', () => {

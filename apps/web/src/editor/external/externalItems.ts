@@ -52,7 +52,9 @@ export function externalEditorProduct(row: ExternalProduct): EditorProduct {
     anchorType: row.anchor,
     allowedAnchors: [row.anchor],
     categorySlug: EXTERNAL_KIND_CATEGORY[row.kind],
-    thumbnailUrl: row.photoUrl,
+    // The box texture needs a CORS answer. The card shows the same photo as a plain image first, and the browser would answer the texture from
+    // that cached copy without CORS headers, so the box would never show the photo: the query keeps the two apart.
+    thumbnailUrl: row.photoUrl && `${row.photoUrl}?texture`,
     external: { row },
   };
 }
