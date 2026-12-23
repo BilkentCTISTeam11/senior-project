@@ -159,9 +159,10 @@ documented in `env.schema.ts`, `.env.example` and `infra/.env.production.example
 
 **Loaders.** `SceneCatalogue` gets a separate map `external` (id → name and price). Sizes go into `dims` under the `external:` id (the
 row's size, else the item's block). External rows never enter `priced`, so they cannot reach `lines`, `vendors`, `itemCount` or
-`unpriced` by accident. With `'none'` the map is absent, and so is `cost.external`. The choice of owner is **required**, not optional, so a new caller cannot
-forget it: `external: { ownerId } | 'none'`. The owner is always the authenticated user, never derived from `scene.roomId` (which
-`check` does not compare with the design). `'none'` reads no row; the boxes then have only a size.
+`unpriced` by accident. With `'none'` the map is absent, and so is `cost.external`. The choice is `external: { ownerId } | 'none'` and
+**defaults to `'none'`**: a caller that forgets it shows a box without a name and price, never another person's data, and the AI and
+messaging callers stay untouched. The owner is always the authenticated user, never derived from `scene.roomId` (which `check` does not
+compare with the design). `'none'` reads no row; the boxes then have only a size.
 
 | Caller                                                                                                  | Choice | Why                                            |
 | ------------------------------------------------------------------------------------------------------- | ------ | ---------------------------------------------- |
@@ -182,12 +183,14 @@ forget it: `external: { ownerId } | 'none'`. The owner is always the authenticat
 
 - `home-designs.service.ts:474` (home boxes) and `:539` (furniture plan). `buildFurniture` keeps only items with
   `dims.has(productId)`, so without this the plan would silently drop every external item as `unknownProduct`.
-- `ai/propose/pipeline.ts:720, 940, 1269, 1277` and `ai/layout-alternatives/layout-alternatives.service.ts:423`.
+- `ai/propose/pipeline.ts:720, 940, 1269, 1277` and `ai/layout-alternatives/layout-alternatives.service.ts:423`. Of the four in the
+  pipeline only the first two needed the call: `:1269` reads `fixtures` alone and `:1277` asks for catalogue candidates.
 
 **Dependency of part 2: `apps/api/src/ai`.** The five calls above, the two writers in `existing-suggestions.ts`, a neutral label in
 the AI chat ("Platform dışı ürün": it lists items by name and would otherwise say nothing or show the raw id), and the
-layout-alternatives apply, which calls `prepareSave` without the client's capabilities and therefore answers 409 on a design with
-external items until it forwards them. All of these are approved (Q4), only as far as needed so that the AI code neither breaks on nor
+layout-alternatives apply and undo, which call `prepareSave` without the client's capabilities and therefore would answer 409 on a
+design with external items: they forward `external-products-v1` from the client's header and no other capability. The solver's candidate
+scenes keep the block too (`scene-engine/src/layout/candidates.ts` rebuilt items without it). All of these are approved (Q4), only as far as needed so that the AI code neither breaks on nor
 leaks an off-platform product.
 
 ## 6. Engine, plan, cost (part 2)
@@ -196,7 +199,7 @@ leaks an off-platform product.
   unchanged and shows the size of the last save.
 - **A larger size can block a design.** When a product grows on the project page, its boxes grow with it and may overlap something or
   leave the room; the design is then BLOCKED at its next save, like a catalogue product whose size changed. The edit form warns
-  about this once the product is placed somewhere. Recovery is moving or deleting the item, or making the product smaller; each has a
+  about this whenever a side gets larger than the stored one (the project page does not know whether the product is placed). Recovery is moving or deleting the item, or making the product smaller; each has a
   test.
 - **Plan (V1-3) and PDF (V1-4):** drawn and numbered like other furniture. `GET /home-designs/:id/furniture` sends `external: true` and
   `vendorName: null` on such an item; **the web writes the localised "Platform dışı"** in the vendor column, and "Platform dışı ürün" as
@@ -206,7 +209,8 @@ leaks an off-platform product.
   cost sheet or CSV can hand the supplier's name to the client. Built from the separate map only; `lines`, `vendors`, `itemCount`, `total` and `unpriced` keep their
   values whether or not the scene has external items (tested on both). An unpriced line reads "Fiyat girilmedi" and is not
   counted as 0. `mergeCosts` merges the group over rooms; the CSV gets a "Platform dışı" section through the existing formula-safe
-  `cell`.
+  `cell`. The totals per room stay Renoda sums. The guard on `estimateCost` callers (`cost-estimate.guard.spec.ts`) accepts the new
+  `external` option.
 - **Quote requests and design inquiries** read `lines` and `surfaceLines` only (`quote-request.snapshot.ts` `splitByVendor`,
   `messaging/design-snapshot.ts`), so external items never reach a vendor. Tests pin this.
 
@@ -267,10 +271,15 @@ with `common/csv-write.ts` `csvLine`, which defuses formulas.
 
 - **Editor:** a "Platform dışı" chip in the add mode of `CatalogSheet`, shown when the flag is on and the design's home is in a
   project. It lists the project's products and has the same form, so a designer can add one without leaving. Empty state links to
-  the project. Quota and too-tall rules apply; only the "no 3D model" refusal is skipped, in a new store action
+  the project. In the file the edit is one wrapper, `ExternalCatalogSwitch` (`editor/external/`): two chips above the sheet's content,
+  and with "Platform dışı" chosen the catalogue with its filters is not rendered. Quota and too-tall rules apply; only the "no 3D model" refusal is skipped, in a new store action
   `addExternalItem` (`addItem` and `placeDecision` stay as they are).
 - **Inspect sheet** for an external item: name, size, price, supplier, link; move, turn, duplicate and delete. No variant,
-  colour, "similar" or favourite actions.
+  colour, "similar" or favourite actions. Replace stays: it opens the whole catalogue (no equivalents list) and turns the box into a
+  catalogue product, without the block.
+- **When the rows cannot be read** the design still opens: the boxes have their stored size and a neutral name, and the cost and
+  inspect sheets say so with a retry. A save refused with `EXTERNAL_PRODUCT_INVALID` takes the named items out, says why and saves
+  the rest.
 - **Two small edits in `editor/three`** (reported first, approved): the toolbar of a selected item gets one more button, for an external
   item only, that opens the inspect sheet (its component lives in `editor/`); and the texture of the placeholder box is cached by name
   too, and drawn again when only the name changes, so a renamed product does not keep its old caption.
