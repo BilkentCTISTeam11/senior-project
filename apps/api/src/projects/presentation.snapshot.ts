@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
@@ -190,8 +191,8 @@ const PLAN_SVG: Readonly<Record<string, Readonly<Record<string, RegExp>>>> = {
 export function svgRefusal(bytes: Buffer): string | null {
   if (bytes.length === 0) return 'empty';
   if (bytes.length > MAX_PLAN_SVG_BYTES) return 'tooLarge';
+  if (!isUtf8(bytes)) return 'notUtf8';
   const text = bytes.toString('utf8').replace(/^\uFEFF/, '');
-  if (text.includes('\uFFFD')) return 'notUtf8';
 
   let at = 0;
   /** Match at the current position and move past it. */

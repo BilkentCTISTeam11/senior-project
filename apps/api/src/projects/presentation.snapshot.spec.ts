@@ -82,6 +82,7 @@ describe('svgRefusal (D5)', () => {
     ['a path', doc('<path d="M 0 0 L 1.5 -1 A 2 2 0 0 1 3 3 Z" fill="#e8e8e8" stroke="none"/>')],
     ['an empty page', doc('\n')],
     ['an XML declaration and a byte order mark', `\uFEFF<?xml version="1.0" encoding="UTF-8"?>\n${doc('')}\n`],
+    ['a name with a replacement character, an emoji and a zero-width space', doc('<text x="1" y="2">Kar\uFFFDyola 🛋️\u200B</text>')],
     ['words of any kind in escaped text', doc('<text x="1" y="2" fill="#000">Salon &lt;script&gt; onload=&quot;x&quot; javascript: url(https://a) &amp; ok</text>')],
   ])('accepts %s', (_name, svg) => {
     expect(refusal(svg)).toBeNull();
@@ -94,7 +95,7 @@ describe('svgRefusal (D5)', () => {
     ['another encoding', `<?xml version="1.0" encoding="utf-16"?>${doc('')}`, 'notSvg'],
     ['a style sheet instruction', `<?xml-stylesheet href="#a"?>${doc('')}`, 'notSvg'],
     ['a script', doc('<script>1</script>'), 'element'],
-    ['a prefixed script', doc('<s:script>1</s:script>'), 'element'],
+    ['a prefixed element', doc('<s:script>1</s:script>'), 'element'],
     ['a style', doc('<style>path{fill:red}</style>'), 'element'],
     ['foreign content', doc('<foreignObject/>'), 'element'],
     ['an image', doc('<image href="https://example.com/x.png"/>'), 'element'],
@@ -109,10 +110,10 @@ describe('svgRefusal (D5)', () => {
     ['a page that is not closed', `<svg ${page}><path d="M 0 0"/>`, 'element'],
     ['an event handler', doc('<path d="M 0 0" onclick="a"/>'), 'attribute'],
     ['an event handler of the page', doc('', `${page} onload="a"`), 'attribute'],
-    ['an unknown attribute with any value', doc('<path data-a=">" d="M 0 0" onclick="a"/>'), 'attribute'],
-    ['a value out of its form', doc('<path d=">" onclick="a"/>'), 'attribute'],
+    ['two unknown attributes', doc('<path data-a=">" d="M 0 0" onclick="a"/>'), 'attribute'],
+    ['an unknown attribute after a wrong value', doc('<path d=">" onclick="a"/>'), 'attribute'],
     ['a single-quoted value', doc("<path d='M 0 0'/>"), 'attribute'],
-    ['a slash between attributes', doc('<path/onclick="a"/>'), 'element'],
+    ['a slash after the name', doc('<path/onclick="a"/>'), 'element'],
     ['a style attribute', doc('<path d="M 0 0" style="fill:url(#a)"/>'), 'attribute'],
     ['a paint reference', doc('<path d="M 0 0" fill="url(#a)"/>'), 'attribute'],
     ['another namespace', doc('', 'xmlns="http://www.w3.org/1999/xhtml"'), 'attribute'],
@@ -128,6 +129,7 @@ describe('svgRefusal (D5)', () => {
 
   it('refuses bytes that are not UTF-8, and a file over the limit', () => {
     expect(svgRefusal(Buffer.concat([Buffer.from('<svg>'), Buffer.from([0xff])]))).toBe('notUtf8');
+    expect(svgRefusal(Buffer.concat([Buffer.from('<svg>'), Buffer.from([0xc0, 0xbc])]))).toBe('notUtf8');
     expect(svgRefusal(Buffer.alloc(MAX_PLAN_SVG_BYTES + 1, 32))).toBe('tooLarge');
   });
 

@@ -8,12 +8,15 @@ import { PLAN_FONT_CAP_RATIO } from './planTextMetrics';
  * butt caps and miter joins, the PDF defaults, so a line is exactly as long as its path (an 80 mm wall is 80 mm, not 80 + a cap).
  * Text is Liberation Sans (Arial-metric, the font the PDF embeds and the legend clipping measures), with `font-size` the em: the
  * item's cap height / PLAN_FONT_CAP_RATIO. Rotation turns about the anchor (radians, y down, written in degrees).
+ *
+ * The API accepts a presentation's plan only in the elements, attributes and value forms written here (`PLAN_SVG` in
+ * apps/api/src/projects/presentation.snapshot.ts), so a new one goes into both.
  */
 
 const fmt = (v: number): string => { const r = Math.round(v * 100) / 100; return String(r === 0 ? 0 : r); };
 const ENTITY: Readonly<Record<string, string>> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' };
-/** XML text: the five specials as entities; control characters out (XML 1.0 forbids most of them even escaped), tab and newline as spaces. */
-const esc = (s: string): string => s.replace(/\p{Cc}/gu, (c) => (c === '\t' || c === '\n' || c === '\r' ? ' ' : '')).replace(/[&<>"']/g, (c) => ENTITY[c]!);
+/** XML text: the five specials as entities; control characters, U+FFFE and U+FFFF out (XML 1.0 forbids most of them even escaped), tab and newline as spaces. */
+const esc = (s: string): string => s.replace(/[\p{Cc}\uFFFE\uFFFF]/gu, (c) => (c === '\t' || c === '\n' || c === '\r' ? ' ' : '')).replace(/[&<>"']/g, (c) => ENTITY[c]!);
 
 function item(it: SheetItem): string {
   if (it.kind === 'path') {
