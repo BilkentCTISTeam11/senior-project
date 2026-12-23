@@ -139,7 +139,7 @@ export class PhotoModelAcceptService {
     const acceptId = await this.accepts.beginCopy({ productId: product.id, runId: run.id, versionId: version.id, rawKey, acceptedById: input.userId });
     let asset: { id: string };
     try {
-      await putRawModelAt(this.storage, rawKey, file.data, file.contentType);
+      await putRawModelAt(this.storage, rawKey, file.data, format);
       // Minor 6: once more on a deadlock (account deletion can cross the run's row and a user's).
       asset = await retryOnDeadlock(() => this.prisma.$transaction(async (tx) => {
         if (!(await lockObjectProduct(tx, product.id))) throw new AcceptRefused(notFound());

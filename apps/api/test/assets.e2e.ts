@@ -1,10 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { HeadObjectCommand } from '@aws-sdk/client-s3';
 import sharp from 'sharp';
 import { Queue } from 'bullmq';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { adminToken, bearer, createTestApp, loginAs, registerVendor, type TestApp, unique } from './helpers/app';
 import { perfBudget } from '../src/testing/perfBudget';
+import { StorageService } from '../src/storage/storage.service';
 
 // A complete stored ZIP with one entry; the USD payload is only a sniffing/queue fixture.
 function storedZip(name: string): Buffer {
@@ -89,6 +91,22 @@ describe('3D asset pipeline (vendor upload → worker → admin review → valid
       .attach('file', Buffer.from('hello world'), 'model.txt')
       .expect(400);
     expect(res.body.code).toBe('ASSET_FORMAT');
+  });
+
+  it('refuses markup with a model name and stores a model with the type of its format, whatever the client declares (GENEL-07)', async () => {
+    const upload = (body: string) => t.http().post(`/api/v1/vendor/products/${productId}/assets/upload`).set(bearer(token))
+      .attach('file', Buffer.from(body), { filename: 'chair.obj', contentType: 'text/html' });
+    const refused = await upload('<!doctype html>\n<title>page</title>\n# note\n').expect(400);
+    expect(refused.body.code).toBe('ASSET_FORMAT');
+
+    // Refused by the queue, so no worker job is left behind; the raw file is stored before that.
+    const add = vi.spyOn(Queue.prototype, 'add').mockRejectedValueOnce(new Error('queue down'));
+    await upload('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n').expect(503);
+    add.mockRestore();
+    const { rawObjectKey } = await t.prisma.asset3D.findFirstOrThrow({ where: { productId }, orderBy: { version: 'desc' } });
+    const storage = t.app.get(StorageService);
+    const head = await storage.client.send(new HeadObjectCommand({ Bucket: storage.bucket, Key: rawObjectKey! }));
+    expect(head.ContentType).toBe('model/obj');
   });
 
   it('accepts a stored USD-first ZIP as a Tier 3 USDZ source and queues its processing job', async () => {
