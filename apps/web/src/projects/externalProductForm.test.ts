@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyForm, formOf, parseMoney, readForm, webLink } from './externalProductForm';
+import { emptyForm, formOf, parseAmount, readForm, webLink } from './externalProductForm';
 import type { ExternalProduct } from './externalProducts.api';
 
 const filled = { ...emptyForm, name: ' Kadife koltuk ', width: '210', depth: '95,5', height: '80' };
@@ -18,12 +18,23 @@ describe('external product form (PRO-V1-8)', () => {
     ['45999,90', 45999.9],
     ['45999.90', 45999.9],
     ['0', 0],
+    ['0.500', null],
     ['1,234.50', null],
     ['12.34.56', null],
     ['12,345', null],
     ['-5', null],
     ['beş', null],
-  ])('price %s → %s', (text, value) => expect(parseMoney(text)).toBe(value));
+  ])('price %s → %s', (text, value) => expect(parseAmount(text)).toBe(value));
+
+  it.each([
+    ['1.000', 10],
+    ['1000', 10],
+    ['95.5', 0.955],
+    ['210,25', 2.103],
+    ['0.955', null], // metres typed by mistake
+    ['1,000', null],
+    ['1.250', null], // above the limit, not 1.25 cm
+  ])('width %s cm → %s m', (text, value) => expect(readForm({ ...filled, width: text }).body?.width ?? null).toBe(value));
 
   it('names every field that cannot be saved', () => {
     const { body, errors } = readForm({ ...filled, name: ' ', width: '0', depth: '1001', height: '601', price: 'x', supplierName: 'a', link: 'javascript:alert(1)' });

@@ -1,4 +1,3 @@
-import { parseNumber } from '../buildings/parseNumber';
 import type { ExternalAnchor, ExternalKind, ExternalProduct, ExternalProductBody } from './externalProducts.api';
 
 /** PRO-V1-8: the text form of an external product (sizes in centimetres) and its limits, the same as the API's. */
@@ -22,10 +21,13 @@ const MAX_SIDE_CM = 1000;
 const MAX_HEIGHT_CM = 600;
 const MAX_PRICE = 100_000_000;
 
-/** "45.999", "1.250,50", "1250.5"; null for anything else, more than two decimals or a negative number. */
-export function parseMoney(raw: string): number | null {
+/**
+ * A typed amount or size: "45.999" and "1.250,50" (dots group thousands), "1250.5". Null for anything else, more than two decimals or a
+ * negative number, so "0.955" is an error and never 955.
+ */
+export function parseAmount(raw: string): number | null {
   const text = raw.trim();
-  const plain = /^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(text) ? text.replaceAll('.', '').replace(',', '.') : text.replace(',', '.');
+  const plain = /^[1-9]\d{0,2}(\.\d{3})+(,\d{1,2})?$/.test(text) ? text.replaceAll('.', '').replace(',', '.') : text.replace(',', '.');
   return /^\d+(\.\d{1,2})?$/.test(plain) ? Number(plain) : null;
 }
 
@@ -41,7 +43,7 @@ export function webLink(link: string | null): string | null {
 
 /** Metres from typed centimetres, or null outside 1 cm … max. */
 function metres(text: string, maxCm: number): number | null {
-  const cm = parseNumber(text);
+  const cm = parseAmount(text);
   return cm === null || cm < 1 || cm > maxCm ? null : Math.round(cm * 10) / 1000;
 }
 
@@ -55,10 +57,10 @@ export function readForm(form: ExternalProductForm): { body: ExternalProductBody
   if (width === null) errors.width = true;
   if (depth === null) errors.depth = true;
   if (height === null) errors.height = true;
-  const price = form.price.trim() ? parseMoney(form.price) : null;
+  const price = form.price.trim() ? parseAmount(form.price) : null;
   if (form.price.trim() && (price === null || price > MAX_PRICE)) errors.price = true;
   const supplierName = form.supplierName.trim() || null;
-  if (supplierName && supplierName.length < 2) errors.supplierName = true;
+  if (supplierName && [...supplierName].length < 2) errors.supplierName = true;
   const typed = form.link.trim();
   const link = typed && !/^[a-z][a-z\d+.-]*:(?!\d)/i.test(typed) ? `https://${typed}` : typed || null;
   if (link && (!webLink(link) || link.length > LINK_MAX)) errors.link = true;

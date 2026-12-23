@@ -13155,7 +13155,14 @@
       "deleteNamed": "Delete {{name}}",
       "deleteConfirm": "Delete \"{{name}}\"? The product and its photo will be deleted. This cannot be undone.",
       "photoFailed": "The product is saved, but its photo could not be uploaded.",
-      "photoHint": "JPEG, PNG or WebP, at most 10 MB.",
+      "photoHint": "JPEG, PNG or WebP; at most 10 MB and 40 megapixels.",
+      "photoRemoveFailed": "The product is saved, but its photo could not be removed.",
+      "photoUploading": "Uploading the photo…",
+      "photoRemoving": "Removing the photo…",
+      "photoWillGo": "The photo will be removed when you save.",
+      "keepPhoto": "Undo",
+      "chooseAnother": "Choose another photo",
+      "closeNotice": "Close",
       "removePhoto": "Remove photo",
       "privacy": "Write the company’s name, not a person’s. The supplier name, the link’s site and the number of projects that use it are visible to Renoda administrators.",
       "fields": {
@@ -13198,7 +13205,10 @@
         "LINK_INVALID": "The link is not a valid web address.",
         "SUPPLIER_NAME_PERSONAL": "Write the supplier’s company name, not an e-mail address or a phone number.",
         "SUPPLIER_NAME_INVALID": "The supplier name needs at least one letter or digit.",
-        "INVALID_IMAGE": "The photo could not be read. Choose a JPEG, PNG or WebP."
+        "INVALID_IMAGE": "The photo could not be read or is too large. Choose a JPEG, PNG or WebP of at most 10 MB and 40 megapixels.",
+        "PAYLOAD_TOO_LARGE": "The photo can be at most 10 MB.",
+        "PHOTO_BUSY": "Too many photos are being processed right now. Try again shortly.",
+        "VALIDATION_FAILED": "Some fields could not be accepted. Check the names, the sizes and the price."
       }
     }
   }

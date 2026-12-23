@@ -13147,7 +13147,14 @@
       "deleteNamed": "Sil: {{name}}",
       "deleteConfirm": "\"{{name}}\" silinsin mi? Ürün ve fotoğrafı silinir, geri alınamaz.",
       "photoFailed": "Ürün kaydedildi ama fotoğrafı yüklenemedi.",
-      "photoHint": "JPEG, PNG veya WebP, en fazla 10 MB.",
+      "photoHint": "JPEG, PNG veya WebP; en fazla 10 MB ve 40 megapiksel.",
+      "photoRemoveFailed": "Ürün kaydedildi ama fotoğrafı kaldırılamadı.",
+      "photoUploading": "Fotoğraf yükleniyor…",
+      "photoRemoving": "Fotoğraf kaldırılıyor…",
+      "photoWillGo": "Fotoğraf, kaydedince kaldırılacak.",
+      "keepPhoto": "Geri al",
+      "chooseAnother": "Başka fotoğraf seç",
+      "closeNotice": "Kapat",
       "removePhoto": "Fotoğrafı kaldır",
       "privacy": "Şirket adını yaz, kişi adı yazma. Tedarikçi adını, bağlantının sitesini ve kaç projede kullanıldığını Renoda yöneticileri görebilir.",
       "fields": {
@@ -13190,7 +13197,10 @@
         "LINK_INVALID": "Bağlantı geçerli bir web adresi değil.",
         "SUPPLIER_NAME_PERSONAL": "Tedarikçi alanına şirket adını yaz; e-posta adresi veya telefon numarası yazma.",
         "SUPPLIER_NAME_INVALID": "Tedarikçi adında en az bir harf veya rakam olmalı.",
-        "INVALID_IMAGE": "Fotoğraf okunamadı. JPEG, PNG veya WebP seç."
+        "INVALID_IMAGE": "Fotoğraf okunamadı ya da çok büyük. JPEG, PNG veya WebP seç; en fazla 10 MB ve 40 megapiksel olabilir.",
+        "PAYLOAD_TOO_LARGE": "Fotoğraf en fazla 10 MB olabilir.",
+        "PHOTO_BUSY": "Şu an çok fazla fotoğraf işleniyor. Biraz sonra tekrar dene.",
+        "VALIDATION_FAILED": "Bazı alanlar kabul edilmedi. Adları, ölçüleri ve fiyatı kontrol et."
       }
     }
   }
