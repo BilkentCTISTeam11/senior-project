@@ -3,7 +3,8 @@
 ClickUp: v1-25, parent "İç mimar Pro paketi" (z8tj1j61x2). Branch `feat/pro-v1-25-sample-requests`, from `main` 858bc075f. File and line
 references are to that commit. PRO-V1-8 (`feat/pro-v1-8-external-products`) merges first; this branch is then updated from `main`.
 
-Status: **spec reviewed independently (approve with changes, all written in below); first half (API, database, privacy) in progress**. Decisions marked **[plan]**
+Status: **spec reviewed independently (approve with changes, all written in below); first half (API, database, privacy) written, waits for its
+review; web half not started**. Decisions marked **[plan]**
 come from the approved plan. They are not quotes from the owner. The answers in section 12 are the lead's defaults under the owner's
 delegation; the owner has been told and may change them.
 
