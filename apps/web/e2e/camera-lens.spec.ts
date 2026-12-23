@@ -280,6 +280,56 @@ test('lens, height and correction: straight verticals, saved, restored to the sa
   expectStraight(await jamb(page, await frame(page, '5-reloaded'), api.cameras().find((c) => c.name === 'Sunum')!));
 });
 
+test('default view, correction on, height 1.40 m: the room stays in the picture, and down and back gives the same view', async ({ page }) => {
+  await open(page);
+  const aim = (await probe(page))!.target;
+  const panel = await openLens(page);
+  await panel.getByRole('switch', { name: 'Düşey düzeltme' }).click();
+  await settle(page);
+  const high = (await probe(page))!;
+  expect(high.verticalShift).toBeGreaterThan(0.4);
+  await frame(page, 'default-corrected');
+  const height = panel.getByRole('slider', { name: 'Kamera yüksekliği' });
+  await height.fill('1.4');
+  await settle(page);
+  const low = (await probe(page))!;
+  expect(low.position[1]).toBeCloseTo(1.4, 9);
+  expect(low.verticalShift).toBeLessThan(high.verticalShift!);
+  const camera: StoredCamera = { ...START, position: low.position, target: low.target, fov: low.fov, aspect: low.canvas.width / low.canvas.height, verticalShift: low.verticalShift! };
+  expect(Math.abs(new Vector3(...aim).project(cameraFromSaved(camera)).y)).toBeLessThan(1e-6);
+  await shot(page, 'default-corrected-140');
+  await frame(page, 'default-corrected-140');
+  for (const metres of ['0.3', '2.2', '1.4']) await height.fill(metres);
+  await settle(page);
+  const back = (await probe(page))!;
+  [...back.position, ...back.target, back.verticalShift!].forEach((v, i) => expect(v).toBeCloseTo([...low.position, ...low.target, low.verticalShift!][i]!, 9));
+});
+
+test('the production controls keep the lock: a vertical drag after two instant restores stays level', async ({ page }) => {
+  await open(page);
+  const A: StoredCamera = { id: 'a', name: 'A', mode: 'ORBIT', position: [2.6, 1.4, 3.6], target: [1.5, 1.4, 0.4], fov: 50, verticalShift: 0.2 };
+  const B: StoredCamera = { id: 'b', name: 'B', mode: 'ORBIT', position: [4, 1.8, 3.4], target: [1.2, 1.8, 0.8], fov: 60, verticalShift: -0.15 };
+  await inStore(page, 'const s = store.getState(); store.setState({ scene: { ...s.scene, cameras: [...s.scene.cameras, ...arg] } });', [A, B]);
+  const box = (await page.locator('canvas').first().boundingBox())!;
+  // Another camera, then the same one twice: the lock's props do not change on the second restore of either pair.
+  for (const [first, second] of [[A, B], [B, B]] as const) {
+    for (const camera of [first, second]) {
+      expect(await inStore(page, 'return store.getState().restoreCamera(arg, { instant: true }).ok;', camera.id)).toBe(true);
+      await expect.poll(async () => (await probe(page))?.verticalShift).toBe(camera.verticalShift);
+    }
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.5, { steps: 12 });
+    await page.mouse.up();
+    await settle(page);
+    const dragged = (await probe(page))!;
+    expect(Math.hypot(dragged.position[0] - second.position[0], dragged.position[2] - second.position[2])).toBeGreaterThan(0.05); // the drag arrived
+    expect(Math.abs(dragged.target[1] - dragged.position[1])).toBeLessThan(1e-9);
+    expect(dragged.position[1]).toBeCloseTo(second.position[1], 9);
+    expect(dragged.verticalShift).toBe(second.verticalShift);
+  }
+});
+
 test('the panel: entry, the default view, another view, a refused correction, reset and the keyboard', async ({ page }) => {
   await open(page);
   await menuButton(page).click();
@@ -320,13 +370,22 @@ test('the panel: entry, the default view, another view, a refused correction, re
   await correction.click();
   await expect(panel.getByRole('alert')).toBeVisible();
   await shot(page, 'panel-too-steep');
+  // Tilting the view by hand takes the message away.
+  const canvas = (await page.locator('canvas').first().boundingBox())!;
+  await page.mouse.move(canvas.x + canvas.width * 0.4, canvas.y + canvas.height * 0.45);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + canvas.width * 0.4, canvas.y + canvas.height * 0.25, { steps: 8 });
+  await page.mouse.up();
+  await expect(panel.getByRole('alert')).toBeHidden();
 
   await inStore(page, `store.getState().setCameraMode('DOLLHOUSE');`);
   await expect(panel.getByText('Lens ayarları yalnızca 3D görünümde çalışır.')).toBeVisible();
   await settle(page);
   await shot(page, 'panel-other-view');
-  await panel.getByRole('button', { name: '3D görünüme geç' }).click();
+  await panel.getByRole('button', { name: '3D görünüme geç' }).focus();
+  await page.keyboard.press('Enter');
   await expect(focal).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Lens ayarları' })).toBeFocused();
 });
 
 test('Render gets the corrected camera, from the current view and from a saved one', async ({ page }, info) => {

@@ -4,8 +4,8 @@ ClickUp: [v1-7](https://app.clickup.com/t/z8tj1j61xb), parent "İç mimar Pro pa
 `feat/pro-v1-7a-camera-lens`, from `main` 858bc075f. Saved cameras (`docs/tasks/S1-01-saved-cameras.md`) and Render
 (`S1-04`) are the base.
 
-Status: spec independently reviewed (approved with changes, section 10, folded in below) and implemented; the diff awaits its independent review. D2, D3, D8 and D9 await the owner's
-sign-off (section 9).
+Status: spec independently reviewed (approved with changes, section 10, folded in below) and implemented; the diff was
+independently reviewed (no critical or high finding) and its findings are fixed (section 11). D2, D3, D8 and D9 are decided (section 9).
 
 ## 1. Goal and acceptance
 
@@ -15,7 +15,9 @@ edges vertical (2-point perspective), in the live view, in a saved camera and in
 ClickUp acceptance for all of v1-7: "a room with 4 cameras produces 4 renders with one command; verticals are parallel". This part delivers:
 
 - **Verticals are parallel:** with "Düşey düzeltme" on, the floor and ceiling ends of every vertical edge have the same screen x
-  (1e-9 NDC for the camera matrices, at most 0.5 px in a traced picture), in the live view, after restoring a saved camera, and in Render.
+  (1e-9 NDC for the camera matrices). In pictures (the live canvas and a traced render) it is measured on the pixels of a door jamb, one edge position per row over
+  up to 25 rows: the mean of the top third and of the bottom third differ by less than 0.5 px, and all rows lie within 1 px of each other (a single row carries
+  pixel noise). This holds in the live view, after restoring a saved camera, and in Render.
 - Focal length and camera height change the live view at once and are kept by a saved camera.
 - A camera saved before this change parses, restores and renders exactly as today.
 - With the build flag off the editor looks and behaves as today.
@@ -41,8 +43,8 @@ The batch command, and saving renders to a project, are v1-7b.
 | -- | -------- | --- |
 | D1 | **Correction = level camera + vertical view offset.** Target at the eye's height, offset `s` as a fraction of the frame height (three's sign: `s > 0` moves the picture up, the frame looks lower). For an eye `h` above the old target at horizontal distance `d`: `s = (h / d) / (2·tan(fov/2))`, which keeps the old target at the same screen point. Off is the inverse, `target.y = eye.y − 2·s·tan(fov/2)·d`, exact while the resulting view is within the orbit limits; a view shifted to the horizon or above lands on the 88° limit. | A level camera has the vertical axis parallel to the image plane, so depth and lateral position are constant along a vertical edge; the offset only slides the window. It fits OrbitControls (the level pose *is* "look at the target") and is the one route the tracer supports. |
 | D2 | **Sensor: full frame 36 × 24 mm, 36 mm on the longer side of the picture** (three's `filmGauge = 36`, Blender's "Auto"). `fov = 2·atan(18 / (mm · max(aspect, 1)))`. **The stored truth stays the vertical `fov`.** A canvas resize keeps `fov` (as today) and the mm readout follows. A saved camera's mm is the one at its saved `aspect`, which Render uses. | Matches what interior designers type into V-Ray, Corona or Blender. Storing mm as well would create two truths and could break the exact restore. Today's 50° is 24 mm at 1440×900, 22 mm at 16:9 and 39 mm on a 390×844 phone. |
-| D3 | Focal length 16–70 mm, step 1, quick buttons **24 / 28 / 35**, hint "İç mekân için 24–35 mm önerilir". `fov` is clamped to the schema's 10–120°. A live value outside 16–70 is shown as it is. The camera does not move. With correction on, `s` is rescaled by `tan(old/2) / tan(new/2)` so the aimed point stays put, always from the shift and lens before the first focal change, so passing through a clamped value loses nothing. | Changing a lens does not move the tripod. |
-| D4 | Camera height = eye above **the floor under the eye** (`floorElevationAt`, as the walkthrough), from 0.30 m to 0.10 m under **the ceiling above the eye** (`ceilingElevationAt`, which is exact for dropped areas, frames and slopes), on the designed room, step 0.05. **Correction off:** the eye moves vertically and keeps looking at the same target. The target then follows where OrbitControls would refuse the pose: past 88° it goes down with the eye; under 10° from straight down it goes up until the view is 10°; nearer than 1.2 m it is pushed out along the view ray (the picture does not change). **Correction on:** eye and target move together, `s` is kept. An eye above the ceiling is shown as "tavanın üstünde", and the first slider step brings it below the ceiling. The default 3D eye is **also outside the walls**, so Render still refuses it (CAMERA_OUTSIDE); the panel says when the eye is outside and promises nothing. | Moving eye and target together from the default view would put the target metres under the floor. A pose inside the mode's limits does not jump on the next drag. |
+| D3 | Focal length 16–70 mm, step 1, quick buttons **24 / 28 / 35**, hint "İç mekân için 24–35 mm önerilir". `fov` is clamped to the schema's 10–120°. A live value outside 16–70 is shown as it is. The camera does not move. With correction on, `s` is rescaled by `tan(old/2) / tan(new/2)` so the aimed point stays put, from the shift and lens before the first focal change, so passing through a clamped value loses nothing. | Changing a lens does not move the tripod. |
+| D4 | Camera height = eye above **the floor under the eye** (`floorElevationAt`, as the walkthrough), from 0.30 m to 0.10 m under **the ceiling above the eye** (`ceilingElevationAt`, which is exact for dropped areas, frames and slopes), on the designed room, step 0.05. **Correction off:** the eye moves vertically and keeps looking at the same target. The target then follows where OrbitControls would refuse the pose: past 88° it goes down with the eye; under 10° from straight down it goes up until the view is 10°; nearer than 1.2 m it is pushed out along the view ray (the picture does not change). **Correction on:** eye and target move together and stay level, and `s` is recomputed so the aimed point (the middle of the picture at the target's distance) stays where it is, clamped to ±1. **Both ways, a run of height changes is computed from the pose it started with**, so down and back gives the same view although a limit was hit on the way. A run ends when anything else changes the camera: an orbit, pan or zoom, another lens control, a restore, reset, focus, a view change or inspect. An eye above the ceiling is shown as "tavanın üstünde", and the first slider step brings it below the ceiling. The default 3D eye is **also outside the walls**, so Render still refuses it (CAMERA_OUTSIDE); the panel says when the eye is outside and promises nothing. | Moving eye and target together from the default view would put the target metres under the floor. A pose inside the mode's limits does not jump on the next drag. |
 | D5 | While correction is on and nothing flies the polar angle is locked to 90°: `minPolar = maxPolar = π/2` in the props **and in every direct write to the controls** (restore landing, slider, inspect exit). `restoreLimitsFor` knows the shift and the lock wins over any other limit. A drag turns around the target, pan and zoom work, and "Dikey kaydırma" (±100 % of the frame height, shown as up = positive) changes the framing. | Any tilt would make verticals converge again. It also keeps the camera height constant while turning, which is what a tripod does. |
 | D6 | Correction is refused when it needs `abs(s) > 1` (a steep look down), with a reason; nothing changes. A focal change that would exceed 1 clamps `s`. | Beyond one frame height the picture is extreme stretch. The default 3D view needs about 0.6–0.8 and is accepted. |
 | D7 | **The lens belongs to the pose.** Reset, focus, a view change and the interior framer return to 50° with no correction, as today. Inspect puts the lens aside and its fly-back restores it. The configurator round trip (`pendingCameraPose`) keeps it. | One rule, no lens that survives from an unrelated view. |
@@ -122,7 +124,7 @@ entry (never refuses, because `cameras` is stripped from copies). No Prisma chan
   pitched camera from the same eye fails it.
 - **Rig (the mounted `CameraRig` with r3f-like prop diffing and real OrbitControls, the `CameraRig.savedCameras.test.tsx` harness):** a vertical drag
   after each of: instant restore A → B, the same camera twice, a slider change, inspect exit, a user move that clears the restore limits: still level,
-  same shift. A pan clamped at the ceiling stays level; no jump on the drag after a height change.
+  same shift. Height runs down and back and up and back, both with correction on and off. A pan clamped at the ceiling stays level; no jump on the drag after a height change.
 - **Old camera:** position, target, fov, `projectionMatrix` and `matrixWorld` equal literals recorded on `main` before the change.
 - **Rig, offsets:** kitchen offset + shift add up; closing the sheet keeps the shift; the walkthrough gets a clean camera; TOP_DOWN keeps the kitchen
   offset; inspect, configurator, reset, view change, zoom during a flight.
@@ -133,7 +135,7 @@ entry (never refuses, because `cameras` is stripped from copies). No Prisma chan
 - **UI (RTL):** flag off = no item, each state above, keyboard, tr/en parity.
 - **Playwright** (`e2e/camera-lens.spec.ts`, own config, mocked API, loopback port), at 1440×900 and 390×844: set 28 mm, 1.40 m, correction → measure a
   door jamb's verticality in the canvas pixels → save → move → restore → frames identical byte for byte → reload → restore. Also Render from the
-  saved camera with the existing stub, and the unchanged saved-cameras, inspect, render and presentation suites.
+  saved camera with the existing stub, a drag after two instant restores (the production controls), the default view corrected and lowered to 1.40 m, and the unchanged saved-cameras, inspect, render and presentation suites.
 - **Real WebGPU:** works here in the headless shell with `--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan
   --ignore-gpu-blocklist` (adapter `nvidia / lovelace`); without the flags there is no adapter. One opt-in Playwright project renders a corrected
   saved camera through the real tracer and measures the jamb. It is skipped where there is no adapter and is not part of CI. On the shared server it runs through the
@@ -153,6 +155,11 @@ entry (never refuses, because `cameras` is stripped from copies). No Prisma chan
 - **Known limits:** from the default 3D view a height step brings the eye under the ceiling but not inside the walls, so Render still needs the user to
   zoom or pan in. A pan or pinch in a corrected view can still change the eye height (it stops at the floor and the ceiling). The panel's own height
   range does not know about furniture in the way.
+- **Known limit, mm across screens:** the stored truth is the vertical field of view (D2). A camera saved at 24 mm on a 1440×900 desktop reads about 39 mm when it is
+  restored on a portrait phone, because the phone shows a narrower part of the same picture; Render uses the saved `aspect` and still gives 24 mm.
+- **Behaviour change also with the flag off:** when the phone kitchen sheet is opened from product inspection, the view now gets the sheet's own offset. Before this
+  branch, ending inspect cleared the whole view offset, the sheet's included, and the kitchen stayed half hidden behind the sheet. It follows from the single writer of the
+  offset (section 5) and is kept; a rig test pins it.
 
 ## 8. Out of scope
 
@@ -160,7 +167,9 @@ Batch render, saving renders to a project (v1-7b). Horizontal shift, 1-point per
 top, dollhouse and wall views. Updating a saved camera in place (save a new one). No native mobile change: the mobile app opens this editor in a WebView, so with the web flag on the
 panel appears there too.
 
-## 9. Owner sign-off (defaults above are used unless he says otherwise)
+## 9. Decisions signed off (2026-12-23)
+
+The owner delegated these to the lead, who decided that they stand as written:
 
 - D2: 36 mm on the longer side as the meaning of "mm".
 - D3: 16–70 mm range with 24 / 28 / 35 buttons, and 50° (about 24 mm at 1440×900) staying the default view.
@@ -180,3 +189,18 @@ An independent reviewer approved the spec with changes. All are folded in above.
 | M5 | "Height" ignored raised floors and dropped ceilings, and the text promised that a slider step enters the room. | D4: local floor and ceiling; the outside state is shown. |
 | S1–S7 | Tolerances; save hint; behaviour where the panel is not offered; API rollback; orthographic and unmount cleanup; all pose copies; mobile WebView. | Sections 1, 5, 6, 7 and 8. |
 | N1, N3, N4 | Shift rescaled from the start of a focal change; literal matrices; WebGPU through the lock. | D3, section 6. |
+| N2 | A camera's mm reads differently on a portrait phone. | Known limit in section 7. |
+
+## 11. Code review (2026-12-23)
+
+| #  | Finding | Change |
+| -- | ------- | ------ |
+| M1 | With correction on, a height change kept the shift and pushed the room out of the picture. | D4: the shift follows the height. |
+| M2 | With correction off, 1.60 → 0.30 → 1.60 m left the target lower than before. | D4: a run is computed from its start. A restore also ends a run of focal changes. |
+| L1 | The phone kitchen sheet opened from inspect keeps its offset now. | Kept, named in section 7, rig test. |
+| L2 | A re-fit that fails ended inspect but left its view offset on the camera. | Cleared there; the test failed before. |
+| L3 | "Too steep" stayed after the user tilted the view or changed it. | The message goes with another tilt (whole degrees), another view or the next change. |
+| L4 | "3D görünüme geç" dropped the keyboard focus. | The sheet takes it (the sliders are disabled while the camera flies). |
+| L5 | The stated pixel tolerance was not what the test measures. | Section 1 states the measure. |
+| L6 | The rig tests use three's own OrbitControls, production uses three-stdlib. | A browser test drags after two instant restores. |
+| L7 | The designed room was computed on every room change with the panel closed. | Computed only while the panel is open. |
