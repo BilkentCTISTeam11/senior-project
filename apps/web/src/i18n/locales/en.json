@@ -3981,9 +3981,9 @@
       "clearAll": "Clear filters",
       "remove": "Remove the {{label}} filter",
       "done": "Show results",
-      "price": "{{min}} – {{max}} TRY",
-      "priceFrom": "{{min}} TRY and up",
-      "priceTo": "Up to {{max}} TRY"
+      "price": "{{min, number}} – {{max, number}} TRY",
+      "priceFrom": "{{min, number}} TRY and up",
+      "priceTo": "Up to {{max, number}} TRY"
     }
   },
   "catalog": {
@@ -4007,6 +4007,7 @@
     "mountable": "Wall-mountable",
     "breadcrumb": "Category path",
     "subcategory": "Subcategory",
+    "placedOf": "{{count}} / {{limit}} items in the design",
     "filters": {
       "maxSize": "Largest size (cm)",
       "width": "Width",
@@ -4139,6 +4140,7 @@
       "newest": "Newest"
     },
     "results": "{{count}} results",
+    "results_one": "{{count}} result",
     "next": "Next",
     "filters": "Filters",
     "clear": "Clear all",

@@ -3980,9 +3980,9 @@
       "clearAll": "Filtreleri temizle",
       "remove": "{{label}} filtresini kaldır",
       "done": "Sonuçları gör",
-      "price": "{{min}} – {{max}} TL",
-      "priceFrom": "{{min}} TL ve üzeri",
-      "priceTo": "{{max}} TL ve altı"
+      "price": "{{min, number}} – {{max, number}} TL",
+      "priceFrom": "{{min, number}} TL ve üzeri",
+      "priceTo": "{{max, number}} TL ve altı"
     }
   },
   "catalog": {
@@ -4006,6 +4006,7 @@
     "mountable": "Montelenebilir",
     "breadcrumb": "Kategori yolu",
     "subcategory": "Alt kategori",
+    "placedOf": "Tasarımda {{count}} / {{limit}} ürün",
     "filters": {
       "maxSize": "En fazla ölçü (cm)",
       "width": "Genişlik",
@@ -4138,6 +4139,7 @@
       "newest": "En yeni"
     },
     "results": "{{count}} sonuç",
+    "results_one": "{{count}} sonuç",
     "next": "Sonraki",
     "filters": "Filtreler",
     "clear": "Temizle",

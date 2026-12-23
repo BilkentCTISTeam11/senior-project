@@ -73,3 +73,31 @@ describe('acceptedCategories', () => {
     expect(acceptedCategories([node('dekor', [node('vazo'), node('yastik')], 5)], accepts)).toEqual({ slugs: ['dekor'], narrowed: false });
   });
 });
+
+describe('GENEL-05 review', () => {
+  it('lets the space\'s own size through for every millimetre size (the API divides by 100)', () => {
+    for (let mm = 1; mm <= 6000; mm++) {
+      const size = mm / 1000;
+      const { maxWidthCm } = filterQuery({ fits: true }, { kind: 'replace', width: size, depth: size, height: size });
+      expect(maxWidthCm! / 100, `${mm} mm`).toBeGreaterThanOrEqual(size);
+      expect(maxWidthCm! / 100).toBeLessThan(size + 0.0005);
+    }
+  });
+
+  it('allows on a host what the placement rule allows: 2 cm over each edge', () => {
+    const sent = filterQuery({ fits: true }, { kind: 'host', width: 0.4, depth: 0.35 });
+    expect([sent.maxWidthCm, sent.maxDepthCm, sent.maxHeightCm]).toEqual([44, 39, undefined]);
+  });
+
+  it('reads numbers as they are written in Turkish and in English', () => {
+    const read = (priceMax: string, maxWidthCm = '') => {
+      const numbers = numbersFromDraft({ priceMin: '', priceMax, maxWidthCm, maxDepthCm: '', maxHeightCm: '' });
+      return [numbers.priceMax, numbers.maxWidthCm];
+    };
+    expect(read('15.000', '62,5')).toEqual([15000, 62.5]);
+    expect(read('15,000', '62.5')).toEqual([15000, 62.5]);
+    expect(read('1.250.000,50')).toEqual([1250000.5, undefined]);
+    expect(read('15 000')).toEqual([15000, undefined]);
+    expect(read('abc', ',')).toEqual([undefined, undefined]);
+  });
+});

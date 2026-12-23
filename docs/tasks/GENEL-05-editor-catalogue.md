@@ -32,17 +32,22 @@ colour, price and size, see the whole product, and never land in a list that was
 - **Filters:** colour (options from the API's facets, asked without the colour choice), price range, maximum width, depth
   and height in cm. Typed values are sent when the form is submitted (Enter, "Sonuçları gör", or closing the panel with
   "Filtrele"), so typing causes no request. Colour applies at once.
+  Numbers are read as people write them ("15.000" is fifteen thousand, "62,5" has a decimal). Removing a chip empties only
+  its own field; "Filtreleri temizle" empties the whole form. Leaving the sheet with the form open drops unsent values.
 - **"Fits this space"** is offered only where the editor knows the space: the product or scanned object being replaced
-  (its three measures) and a host that carries items (its width and depth). Not for a bed or a sofa: bedding hangs over.
+  (its three measures) and a host that carries items (its width and depth, plus the 2 cm per edge the placement rule
+  allows). Not for a bed or a sofa: bedding hangs over. It compares sizes only: what already stands on the host and a
+  product that would fit after a turn are not considered.
 - **Memory:** filters belong to the entry point, like the category (task 60-D), until a reload. A host has its own per
   product, a replacement its own per replaced object, so a width set for a sofa never filters the table replaced next.
   "Benzer ürünler" has no filters (it ranks one category by size) and is not affected by them.
 - **Count:** the server's `total`. In a replacement the replaced product is hidden on the client; it is subtracted once
   its page is loaded.
 - **Nothing found with filters on:** each active filter is tried without it (one count request each, only then) and offered
-  with the number of products it would bring back. If no single one helps, the text says so and offers to clear them all.
+  with the number of products the list would then show (never the replaced product). Counted once the search rests. If no
+  single one helps, the text says so and offers to clear them all.
 - **Host and replacement categories:** a chip is shown when its category has a product for that anchor and host. One count
-  request per chip, kept for five minutes; a failed count keeps the chip. A table's list and counts leave bedding out on the
+  request per chip, kept for five minutes; each chip waits only for its own count and a failed count keeps it. A table's list and counts leave bedding out on the
   server (`category` with the accepted branches). A bed or sofa shows its own categories only when more than one has
   products.
 - **Card:** the whole product (`object-contain`) in a square on the light `ink-50` mat, two columns at every width. No "3D"
@@ -78,4 +83,7 @@ api-client, Prisma. The door/window picker and the surface material lists have t
 
 - Material and style: the API and the consumer listing have them; not asked for here.
 - Filters in "Benzer ürünler".
+- The API stores a `SEARCH` event for every signed-in request with a search term, so the counts of an empty search result add
+  events of their own. Nothing reads these events yet; whoever starts to must count one event per search (they already come
+  once per letter and per page today).
 - A category facet in `GET /products` would replace the count request per chip. It needs an API and OpenAPI change.

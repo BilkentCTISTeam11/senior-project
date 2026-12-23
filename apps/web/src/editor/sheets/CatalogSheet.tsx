@@ -221,26 +221,47 @@ export function CatalogSheet({
   // One level below the choice; a category without children keeps showing its siblings.
   const chosen = path.at(-1);
   const subNodes = (chosen?.children.some(stocked) ? chosen.children : path.length > 1 ? path.at(-2)!.children : []).filter(stocked);
+  const currentProductId = useEditorStore((s) =>
+    mode === 'replace' && replaceTarget?.kind === 'item'
+      ? s.scene?.items.find((i) => i.id === replaceTarget.id)?.productId
+      : undefined,
+  );
+  // A bundle (task 19) adds several items at once — there is no single item to swap it into, so it
+  // never appears while replacing one.
+  // CV2-05v-3b: replacing hides the placed product's own family (its siblings are reached through the variant sheet).
+  const currentFamilyId = useEditorStore((s) =>
+    currentProductId ? s.products[currentProductId]?.familyId : undefined,
+  );
+  // Task 66-A: only what the host can carry (also in the equivalents view); a bundle never goes on top of something.
+  const listable = (p: ProductCard) =>
+    p.id !== currentProductId &&
+    (mode !== 'replace' || !p.isBundle) &&
+    !(currentFamilyId && p.family?.id === currentFamilyId) &&
+    (hostFilter === undefined || (!p.isBundle && cardAcceptedBy(hostProduct, p, ownCategory)));
   const chipNodes = [...rootNodes, ...subNodes];
   const chipTotals = useProductTotals(
     showSimilar || scopePending || (!anchor && !hostScope)
       ? []
       : chipNodes.map((node) => {
           const scope = scopeOf(node.slug);
-          return scope ? { category: scope, kind: 'OBJECT', has3d: true, allowsAnchor: anchor } : null;
+          // A few products say whether the list would show any; the replaced product and its family may be all there is of their own category.
+          const own = ownCategory !== undefined && collectSlugs([node]).has(ownCategory);
+          return scope ? { category: scope, kind: 'OBJECT', has3d: true, allowsAnchor: anchor, pageSize: own ? 24 : 6 } : null;
         }),
+    { listable },
   );
-  /** Known to be empty for this anchor or host, or not known yet; a failed count keeps the chip. */
+  /** Each chip waits for its own count only, then stays unless the count says it is empty; a failed count keeps it. */
   const offered = (node: CategoryNode): boolean => {
     if (!anchor && !hostScope) return true;
     if (path.some((parent) => parent.slug === node.slug)) return true;
-    if (chipTotals.pending || scopePending || scopeOf(node.slug) === null) return false;
-    return chipTotals.totals[chipNodes.indexOf(node)] !== 0;
+    const index = chipNodes.indexOf(node);
+    if (scopePending || chipTotals.pending[index] || scopeOf(node.slug) === null) return false;
+    return chipTotals.totals[index] !== 0;
   };
   const rootChips = rootNodes.filter(offered);
   const subChips = subNodes.filter(offered);
   // A bed or sofa lists one or a few categories: they are a choice only when more than one has products.
-  const hostChoice = hostScope !== null && (chipTotals.pending || rootChips.length > 1);
+  const hostChoice = hostScope !== null && (chipTotals.pending.some(Boolean) || rootChips.length > 1);
   const category = hostScope
     ? hostChoice && rawCategory && hostScope.includes(rawCategory)
       ? rawCategory
@@ -300,26 +321,9 @@ export function CatalogSheet({
   const replaceCaptured = useEditorStore((s) => s.replaceCaptured);
   const replaceItem = useEditorStore((s) => s.replaceItem);
   const addOnTop = useEditorStore((s) => s.addOnTop);
-  const currentProductId = useEditorStore((s) =>
-    mode === 'replace' && replaceTarget?.kind === 'item'
-      ? s.scene?.items.find((i) => i.id === replaceTarget.id)?.productId
-      : undefined,
-  );
   const allItems = products.isPlaceholderData
     ? []
     : (products.data?.pages.flatMap((page) => page.items) ?? []);
-  // A bundle (task 19) adds several items at once — there is no single item to swap it into, so it
-  // never appears while replacing one.
-  // CV2-05v-3b: replacing hides the placed product's own family (its siblings are reached through the variant sheet).
-  const currentFamilyId = useEditorStore((s) =>
-    currentProductId ? s.products[currentProductId]?.familyId : undefined,
-  );
-  // Task 66-A: only what the host can carry (also in the equivalents view); a bundle never goes on top of something.
-  const listable = (p: ProductCard) =>
-    p.id !== currentProductId &&
-    (mode !== 'replace' || !p.isBundle) &&
-    !(currentFamilyId && p.family?.id === currentFamilyId) &&
-    (hostFilter === undefined || (!p.isBundle && cardAcceptedBy(hostProduct, p, ownCategory)));
   // Offset pagination can repeat a card when the catalogue changes between page requests: the first one wins.
   const loaded = uniqueById(allItems);
   const items = loaded.filter(listable);
@@ -328,6 +332,12 @@ export function CatalogSheet({
   const count = !firstPage || showSimilar ? undefined : products.hasNextPage ? firstPage.total - (loaded.length - items.length) : items.length;
   const narrowed = mountable || filterChips(filters, space, t).length > 0;
   const setNarrowing = (next: CatalogFilterState) => setNavigation({ ...navigation, ...next });
+  const [clears, setClears] = useState(0);
+  const clearFilters = () => {
+    setNarrowing({ filters: {}, mountableOnly: false });
+    setClears(clears + 1);
+    filterToggle.current?.focus();
+  };
   // CV2-16c2 + CV3 §9: the counted placements (default spots up to the room's cap, run modules and slotted appliances
   // are free), as the server counts them.
   const itemCount = useEditorStore((s) => (s.scene ? countedPlacements(s.scene, s.room) : 0));
@@ -759,6 +769,8 @@ export function CatalogSheet({
           filters={filters}
           mountableOnly={mountable}
           onChange={setNarrowing}
+          onClear={clearFilters}
+          clears={clears}
           showMountable={mode === 'add' && !addingOnTop}
           space={space}
           colours={options.data?.facets?.colours}
@@ -800,7 +812,7 @@ export function CatalogSheet({
       <p className="mb-3 text-xs text-ink-500">
         {limit === null
           ? t('editor.placements', { count: itemCount })
-          : t('editor.placementsOf', { count: itemCount, limit })}
+          : t('catalog.placedOf', { count: itemCount, limit })}
         {atLimit && <span className="ml-1 text-warning-600">{t('editor.placementLimit')}</span>}
       </p>
       {replaceTarget?.kind === 'captured' && (
@@ -846,8 +858,11 @@ export function CatalogSheet({
                     setNarrowing(next);
                     filterToggle.current?.focus();
                   }}
+                  onClear={clearFilters}
                   space={space}
                   query={query}
+                  settled={optionSearch === q}
+                  listable={listable}
                   collapseSeries={collapseSeries}
                 >
                   {q.trim() ? searchEmpty : onlyMountable ? <p>{t('catalog.emptyMountable')}</p> : undefined}

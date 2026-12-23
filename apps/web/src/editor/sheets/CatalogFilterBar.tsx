@@ -1,7 +1,7 @@
 import { type RefObject, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BrickWall, ChevronDown, SlidersHorizontal, X } from 'lucide-react';
-import type { ProductQuery } from '../../catalog/catalog.api';
+import type { ProductCard, ProductQuery } from '../../catalog/catalog.api';
 import { ActiveFilterChips } from '../../components/catalog/FilteredListing';
 import { CheckList, CheckRow, listOptions, toggleIn } from '../../components/catalog/FilterSidebar';
 import { Button } from '../../components/ui/Button';
@@ -14,6 +14,7 @@ import {
   filterQuery,
   fitsLabel,
   loosenedFilters,
+  NUMBER_FIELDS,
   type NumberField,
   numbersFromDraft,
   SIZE_FIELDS,
@@ -33,6 +34,9 @@ export interface CatalogFilterState {
 
 interface BarProps extends CatalogFilterState {
   onChange: (next: CatalogFilterState) => void;
+  onClear: () => void;
+  /** Changes when everything was cleared: the open form then drops what was typed but not sent, too. */
+  clears: number;
   /** Adding only: a replacement or an "on top" pick is already filtered by its anchor. */
   showMountable: boolean;
   space: CatalogSpace | undefined;
@@ -46,13 +50,15 @@ interface BarProps extends CatalogFilterState {
 
 /**
  * GENEL-05: the filter line of the editor catalogue ("Filtrele", "Montelenebilir"), its form and the active filters as
- * removable chips. Typed values are drafts inside the form until it is submitted; every way out of the form (Enter,
- * "Sonuçları gör", "Filtrele" again) submits it, so nothing typed is lost and typing never causes a request.
+ * removable chips. Typed values are drafts inside the form until it is submitted (Enter, "Sonuçları gör", "Filtrele" again), so
+ * typing never causes a request. Leaving the list with the form open (X, Escape, "Benzer ürünler") drops the drafts.
  */
 export function CatalogFilterBar({
   filters,
   mountableOnly,
   onChange,
+  onClear,
+  clears,
   showMountable,
   space,
   colours,
@@ -97,8 +103,7 @@ export function CatalogFilterBar({
       </div>
       {open && (
         <FilterForm
-          // A number removed as a chip while the form is open empties its field too.
-          key={JSON.stringify(numbersOf(filters))}
+          key={clears}
           id={formId}
           formRef={form}
           filters={filters}
@@ -119,10 +124,7 @@ export function CatalogFilterBar({
             setFilters(chip.remove(filters));
             toggle.current?.focus();
           }}
-          onClear={() => {
-            onChange({ filters: {}, mountableOnly: false });
-            toggle.current?.focus();
-          }}
+          onClear={onClear}
           className="mt-3 pointer-coarse:[&_button]:min-h-11"
         />
       )}
@@ -130,13 +132,9 @@ export function CatalogFilterBar({
   );
 }
 
-const numbersOf = ({ priceMin, priceMax, maxWidthCm, maxDepthCm, maxHeightCm }: CatalogFilters) => ({
-  priceMin,
-  priceMax,
-  maxWidthCm,
-  maxDepthCm,
-  maxHeightCm,
-});
+/** The applied numbers as the fields show them. */
+const fieldTexts = (filters: CatalogFilters) =>
+  Object.fromEntries(NUMBER_FIELDS.map((field) => [field, filters[field]?.toString() ?? ''])) as Record<NumberField, string>;
 
 const SIZE_LABEL = {
   maxWidthCm: 'catalog.filters.width',
@@ -162,25 +160,29 @@ function FilterForm({
   onDone: (next: CatalogFilters) => void;
 }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState<Record<NumberField, string>>(() => ({
-    priceMin: filters.priceMin?.toString() ?? '',
-    priceMax: filters.priceMax?.toString() ?? '',
-    maxWidthCm: filters.maxWidthCm?.toString() ?? '',
-    maxDepthCm: filters.maxDepthCm?.toString() ?? '',
-    maxHeightCm: filters.maxHeightCm?.toString() ?? '',
-  }));
+  const applied = fieldTexts(filters);
+  const [shown, setShown] = useState(applied);
+  const [draft, setDraft] = useState(applied);
+  // A number removed as a chip while the form is open empties its own field; what is typed in the others stays.
+  const changed = NUMBER_FIELDS.filter((field) => applied[field] !== shown[field]);
+  if (changed.length > 0) {
+    setShown(applied);
+    setDraft({ ...draft, ...Object.fromEntries(changed.map((field) => [field, applied[field]])) });
+  }
   const input = (field: NumberField, label: string) => (
-    <input
-      type="number"
-      inputMode="numeric"
-      min={0}
-      step="any"
-      value={draft[field]}
-      onChange={(event) => setDraft({ ...draft, [field]: event.target.value })}
-      placeholder={label}
-      aria-label={label}
-      className={FIELD}
-    />
+    <label key={field} className="block min-w-0">
+      <span className="mb-1 block text-xs text-ink-700">{label}</span>
+      <input
+        // Text, not number: a browser reads "15.000" as 15 and drops "62,5" (see `numbersFromDraft`).
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        value={draft[field]}
+        onChange={(event) => setDraft({ ...draft, [field]: event.target.value.replace(/[^\d.,\s]/g, '') })}
+        aria-label={label}
+        className={FIELD}
+      />
+    </label>
   );
   const title = 'mb-2 text-sm font-semibold text-ink-950';
   return (
@@ -205,9 +207,7 @@ function FilterForm({
       <fieldset>
         <legend className={title}>{t('catalog.filters.maxSize')}</legend>
         <div className="grid grid-cols-3 gap-2">
-          {SIZE_FIELDS.map((field) => (
-            <div key={field}>{input(field, t(SIZE_LABEL[field]))}</div>
-          ))}
+          {SIZE_FIELDS.map((field) => input(field, t(SIZE_LABEL[field])))}
         </div>
       </fieldset>
       <fieldset>
@@ -241,15 +241,23 @@ export function CatalogFilterEmpty({
   filters,
   mountableOnly,
   onChange,
+  onClear,
   space,
   query,
+  settled,
+  listable,
   collapseSeries,
   children,
 }: CatalogFilterState & {
   onChange: (next: CatalogFilterState) => void;
+  onClear: () => void;
   space: CatalogSpace | undefined;
   /** The list's query, filters included. */
   query: ProductQuery;
+  /** The search term rests; while it is being typed nothing is counted. */
+  settled: boolean;
+  /** What the list shows of an answer (it hides the replaced product), so an offer counts only that. */
+  listable: (card: ProductCard) => boolean;
   collapseSeries: boolean;
   /** What else is true about this result (the search term and its own way back). */
   children?: React.ReactNode;
@@ -272,14 +280,17 @@ export function CatalogFilterEmpty({
       next: { filters, mountableOnly: false },
       query: { ...query, mountable: undefined },
     });
-  const { totals, pending } = useProductTotals(options.map((option) => option.query), collapseSeries);
+  const { totals, pending } = useProductTotals(
+    options.map((option) => (settled ? { ...option.query, pageSize: 24 } : null)),
+    { collapseSeries, listable },
+  );
   const helpful = options.flatMap((option, index) => (totals[index] ? [{ ...option, count: totals[index] }] : []));
   const action =
     'flex min-h-11 w-full items-center rounded-lg border border-ink-200 bg-white px-3 py-2 text-left text-sm font-medium text-ink-950 hover:bg-ink-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40';
   return (
     <div data-testid="catalog-filter-empty" className="space-y-2 text-sm text-ink-700">
       {children ?? <p className="font-medium text-ink-950">{t('catalog.filters.empty')}</p>}
-      {pending ? (
+      {!settled || pending.some(Boolean) ? (
         <p className="text-ink-500">{t('common.loading')}</p>
       ) : (
         <>
@@ -291,7 +302,7 @@ export function CatalogFilterEmpty({
           ))}
           <button
             type="button"
-            onClick={() => onChange({ filters: {}, mountableOnly: false })}
+            onClick={onClear}
             className="min-h-11 rounded-lg px-2 text-sm font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
           >
             {t('discover.filters.clearAll')}

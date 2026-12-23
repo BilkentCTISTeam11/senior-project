@@ -39,9 +39,9 @@ const card = (id: string, extra: Partial<ProductCard> = {}): ProductCard => ({
 /** Answers `/products` with `total(params)` results (at most one page of them as cards). */
 let total: (params: URLSearchParams) => number;
 const requests = () => vi.mocked(api).mock.calls.map(([url]) => new URL(String(url), 'http://x').searchParams);
-/** The product list's own requests (40 per page); the count and option requests ask for one product. */
-const lists = () => requests().filter((params) => params.get('pageSize') === '40');
-const counts = () => requests().filter((params) => params.get('pageSize') === '1');
+/** The product list's own requests carry a page; the count and option requests do not. */
+const lists = () => requests().filter((params) => params.has('page'));
+const counts = () => requests().filter((params) => !params.has('page'));
 
 let root: Root;
 let host: HTMLDivElement;
@@ -57,8 +57,9 @@ beforeEach(() => {
     const params = new URL(String(url), 'http://x').searchParams;
     const pageSize = Number(params.get('pageSize'));
     const count = total(params);
+    const slug = params.get('category')?.split(',')[0] ?? 'kanepe';
     return Promise.resolve({
-      items: Array.from({ length: Math.min(count, pageSize) }, (_, i) => card(`p${params.get('page') ?? 1}-${i}`)),
+      items: Array.from({ length: Math.min(count, pageSize) }, (_, i) => card(`p${params.get('page') ?? 1}-${i}`, { category: { id: 'c', slug, name: slug } })),
       page: Number(params.get('page') ?? 1), pageSize, total: count,
       facets: { colours: ['bej', 'yeşil'], materials: [], styles: [], cities: [] },
     } satisfies ProductPage);
@@ -289,6 +290,88 @@ describe('nothing found', () => {
     total = () => 0;
     await apply();
     expect(host.querySelector('[data-testid="catalog-filter-empty"]')!.textContent).toContain('catalog.filters.loosenNone');
+  });
+});
+
+describe('GENEL-05 review', () => {
+  /** A replacement of `p1-0`, which every answer of the fake server starts with and the list hides. */
+  const replaceOwn = async (reference?: Parameters<typeof CatalogSheet>[0]['reference']) => {
+    useEditorStore.getState().load({
+      designId: 'd', roomId: 'room', name: 't', version: 1, room: guestRoom,
+      products: [...guestProducts, { ...sofaProduct, id: 'p1-0', categorySlug: 'kanepe' } as EditorProduct], scene: guestScene([placed('old', 'p1-0')]),
+    });
+    await mount({ mode: 'replace', replaceTarget: { kind: 'item', id: 'old' }, allowsAnchor: 'FLOOR', reference });
+  };
+
+  it('never offers to loosen a filter when only the replaced product would come back', async () => {
+    await replaceOwn();
+    await openFilters();
+    type('search.f.priceMax', '100');
+    type('catalog.filters.width', '20');
+    // Without the width only the replaced product itself matches; without the price it and two others.
+    total = (params) => (!params.get('maxWidthCm') ? 1 : !params.get('priceMax') ? 3 : 0);
+    await apply();
+    const offers = [...host.querySelectorAll('[data-testid="catalog-filter-empty"] button')].map((b) => b.textContent);
+    expect(offers).toEqual(['catalog.filters.loosen{"label":"discover.filters.priceTo{\\"max\\":100}","count":2}', 'discover.filters.clearAll']);
+  });
+
+  it('offers no category that holds only the replaced product', async () => {
+    total = (params) => (params.get('category') === 'oturma' ? 1 : 5);
+    await replaceOwn();
+    expect(names('search.f.category')).toEqual(['catalog.all', 'aydinlatma', 'dekor']);
+  });
+
+  it('keeps the categories it already counted while another count is on its way or being retried', async () => {
+    const serve = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation(((url: string) => (String(url).includes('category=koltuk&') ? new Promise(() => {}) : serve(url))) as typeof api);
+    await replaceOwn();
+    expect(names('search.f.category')).toEqual(['catalog.all', 'oturma', 'aydinlatma', 'dekor']);
+    await click('oturma');
+    expect(names('search.f.category')).toEqual(['catalog.all', 'oturma', 'aydinlatma', 'dekor']);
+    expect(names('catalog.subcategory')).toEqual(['catalog.back', 'kanepe']);
+  });
+
+  it('counts the ways out of an empty result once the search rests, not on every letter', async () => {
+    await mount();
+    await openFilters();
+    type('search.f.priceMax', '100');
+    type('catalog.filters.width', '20');
+    total = () => 0;
+    await apply();
+    const before = counts().length;
+    for (const text of ['k', 'ka', 'kan']) {
+      type('nav.search', text);
+      await settle();
+    }
+    expect(counts()).toHaveLength(before);
+    await act(async () => { await new Promise((done) => setTimeout(done, 300)); });
+    await settle();
+    expect(counts().slice(before).map((params) => params.get('q'))).toEqual(['kan', 'kan']);
+  });
+
+  it('keeps what is typed when another filter is removed, and empties it with "Filtreleri temizle"', async () => {
+    await mount();
+    await openFilters();
+    type('search.f.priceMax', '5000');
+    await apply();
+    await openFilters();
+    type('catalog.filters.width', '80');
+    act(() => host.querySelector<HTMLButtonElement>('[data-active-filters] button')!.click());
+    await settle();
+    const value = (label: string) => host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!.value;
+    expect([value('search.f.priceMax'), value('catalog.filters.width')]).toEqual(['', '80']);
+    await colour('bej');
+    await click('discover.filters.clearAll');
+    expect(value('catalog.filters.width')).toBe('');
+    await apply();
+    expect(lists().at(-1)!.get('maxWidthCm')).toBeNull();
+  });
+
+  it('names every filled field on the screen', async () => {
+    await mount();
+    await openFilters();
+    for (const label of ['catalog.filters.width', 'catalog.filters.depth', 'catalog.filters.height', 'search.f.priceMin', 'search.f.priceMax'])
+      expect(host.querySelector(`input[aria-label="${label}"]`)!.closest('label')?.textContent).toBe(label);
   });
 });
 

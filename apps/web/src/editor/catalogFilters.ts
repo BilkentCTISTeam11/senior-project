@@ -1,7 +1,8 @@
 import { useQueries } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
+import { SURFACE_OVERHANG } from '@keyif/scene-engine';
 import { api } from '../api/client';
-import { type ProductPage, type ProductQuery, productsPath } from '../catalog/catalog.api';
+import { type ProductCard, type ProductPage, type ProductQuery, productsPath } from '../catalog/catalog.api';
 import type { CategoryNode } from '../catalog/categories.api';
 import { activeFilterChips } from '../components/catalog/FilteredListing';
 
@@ -30,10 +31,20 @@ export interface CatalogSpace {
 
 export const SIZE_FIELDS = ['maxWidthCm', 'maxDepthCm', 'maxHeightCm'] as const;
 /** The filters that are typed as a number. */
-export type NumberField = 'priceMin' | 'priceMax' | (typeof SIZE_FIELDS)[number];
+export const NUMBER_FIELDS = ['priceMin', 'priceMax', ...SIZE_FIELDS] as const;
+export type NumberField = (typeof NUMBER_FIELDS)[number];
 
-/** Centimetres to one decimal, rounded up so the space's own size always passes. */
+/** Centimetres to one decimal, rounded up. */
 const cm = (metres: number): number => Math.ceil(metres * 1000 - 1e-6) / 10;
+
+/**
+ * The limit for `metres`, so the space's own size always passes: the API divides by 100, and for some sizes (0.7 cm) the result
+ * is a hair below the stored one.
+ */
+const limitCm = (metres: number): number => {
+  const value = cm(metres);
+  return value / 100 < metres ? value + 0.01 : value;
+};
 
 export const spaceSizeCm = (space: CatalogSpace) => ({
   width: cm(space.width),
@@ -49,14 +60,16 @@ export function filterQuery(
   filters: CatalogFilters,
   space?: CatalogSpace,
 ): Pick<ProductQuery, 'priceMin' | 'priceMax' | 'colour' | 'maxWidthCm' | 'maxDepthCm' | 'maxHeightCm'> {
-  const limit = filters.fits && space ? spaceSizeCm(space) : undefined;
+  // The placement rule lets something stand 2 cm over each edge of its host.
+  const over = space?.kind === 'host' ? 2 * SURFACE_OVERHANG : 0;
+  const limit = filters.fits ? space : undefined;
   return {
     priceMin: filters.priceMin,
     priceMax: filters.priceMax,
     colour: filters.colour,
-    maxWidthCm: smaller(filters.maxWidthCm, limit?.width),
-    maxDepthCm: smaller(filters.maxDepthCm, limit?.depth),
-    maxHeightCm: smaller(filters.maxHeightCm, limit?.height),
+    maxWidthCm: smaller(filters.maxWidthCm, limit && limitCm(limit.width + over)),
+    maxDepthCm: smaller(filters.maxDepthCm, limit && limitCm(limit.depth + over)),
+    maxHeightCm: smaller(filters.maxHeightCm, limit?.height === undefined ? undefined : limitCm(limit.height)),
   };
 }
 
@@ -113,10 +126,17 @@ export function loosenedFilters(
     : single;
 }
 
+/** A number as people write it: a dot or a comma, three digits after it are thousands ("15.000"), fewer are decimals ("62,5"). */
+const readNumber = (value: string): number => {
+  const plain = value.replace(/\s/g, '').replace(/[.,](?=\d{3}(?!\d))/g, '').replace(',', '.');
+  return plain === '' ? NaN : Number(plain);
+};
+
 /** The typed fields of the filter form as numbers (an empty, invalid or non-positive size is no limit). */
 export function numbersFromDraft(draft: Record<NumberField, string>): Record<NumberField, number | undefined> {
   const parse = (value: string, min: number) => {
-    const number = value.trim() === '' ? NaN : Number(value);
+    // Two decimals at most: a third would read as thousands when the form shows the number again.
+    const number = Math.round(readNumber(value) * 100) / 100;
     return Number.isFinite(number) && number >= min ? number : undefined;
   };
   let priceMin = parse(draft.priceMin, 0);
@@ -162,22 +182,29 @@ export function acceptedCategories(
 export interface ProductTotals {
   /** Result count per query; `undefined` while loading, when it failed, or for a `null` query. */
   totals: (number | undefined)[];
-  pending: boolean;
+  /** Per query: no answer yet. A count that failed once is not waited for (its retry may still correct it). */
+  pending: boolean[];
 }
 
-/** Result counts only (one product per request, kept like the catalogue's own pages). Pass `null` to skip one. */
-export function useProductTotals(queries: readonly (ProductQuery | null)[], collapseSeries = false): ProductTotals {
+/**
+ * Result counts only (one product per request, kept like the catalogue's own pages). Pass `null` to skip one. With `listable` the
+ * products the list hides itself are left out of the count, as far as the query's own `pageSize` shows them.
+ */
+export function useProductTotals(
+  queries: readonly (ProductQuery | null)[],
+  { collapseSeries = false, listable }: { collapseSeries?: boolean; listable?: (card: ProductCard) => boolean } = {},
+): ProductTotals {
   return useQueries({
     queries: queries.map((query) => ({
       queryKey: ['products', 'total', query, { collapseSeries }],
-      queryFn: () => api<ProductPage>(productsPath({ ...query, pageSize: 1 }, collapseSeries)),
-      select: (page: ProductPage) => page.total,
+      queryFn: () => api<ProductPage>(productsPath({ pageSize: 1, ...query }, collapseSeries)),
+      select: (page: ProductPage) => page.total - (listable ? page.items.filter((card) => !listable(card)).length : 0),
       enabled: query !== null,
       staleTime: 5 * 60_000,
     })),
     combine: (results) => ({
       totals: results.map((result) => result.data),
-      pending: results.some((result, index) => queries[index] !== null && result.isPending),
+      pending: results.map((result, index) => queries[index] !== null && result.isPending && result.failureCount === 0),
     }),
   });
 }
