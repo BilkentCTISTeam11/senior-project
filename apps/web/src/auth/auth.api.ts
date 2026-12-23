@@ -5,6 +5,7 @@ import { isEmbedded } from '../embed/host';
 import { purgeAllResume } from '../editor/ai/aiResume';
 import { clearAllPendingTrays } from '../editor/pendingPlacements';
 import i18n from '../i18n';
+import { clearRoomDraft } from '../rooms/roomDraft';
 import { useAuthStore } from './auth.store';
 
 export interface QuotaLine {
@@ -244,6 +245,7 @@ export function useLogout() {
       // AI-06: a stored AI request belongs to the signed-in user and must not outlive the session.
       purgeAllResume();
       clearAllPendingTrays(); // M9-1f N5: the per-design tray records of the previous user
+      clearRoomDraft(); // GENEL-02: the drawing kept after a full room quota
       clear();
       qc.clear();
     },

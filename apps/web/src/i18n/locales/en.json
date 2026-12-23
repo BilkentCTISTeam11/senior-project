@@ -4282,8 +4282,16 @@
       "ceiling": "Ceiling height (cm)",
       "edgeLength": "Wall {{number}} length (cm)"
     },
+    "saved": {
+      "title": "“{{name}}” is saved, but its design could not be created",
+      "body": "The room is in My Rooms, so you do not need to draw it again. Create its design here, or later from My Rooms.",
+      "createDesign": "Create the design"
+    },
     "configurator": {
       "title": "Room configurator",
+      "draftKept": "Your drawing is kept in this tab; make space and come back to continue where you left off.",
+      "draftRestored": "Your unsaved drawing was restored.",
+      "startOver": "Start over",
       "modesLabel": "Drawing mode",
       "quick": "Rectangular (quick)",
       "freeform": "Freeform",
@@ -9182,8 +9190,9 @@
     "title": "Join the {{company}} team",
     "intro": "Hi {{name}}, your account will be created with {{email}}. Choose a password to continue.",
     "join": "Join the team",
+    "joined": "You have joined the team. Sign in to continue.",
     "invalid": "This invitation link is invalid or has expired.",
-    "invalidHint": "Ask the account owner to send you a new invitation.",
+    "invalidHint": "If you already accepted the invitation, your account is ready: sign in. If not, ask the account owner to send you a new invitation.",
     "introExisting": "Hi {{name}}, you already have an account with {{email}}. Enter your current password to join the team again.",
     "currentPassword": "Your current password"
   },
@@ -9191,8 +9200,9 @@
     "title": "Welcome to the Renoda console",
     "intro": "{{name}}, you were invited as \"{{role}}\" with {{email}}. Choose a password for your account.",
     "join": "Create account",
+    "created": "Your account has been created. Sign in to continue.",
     "invalid": "This invitation link is invalid or has expired.",
-    "invalidHint": "Ask the super admin who invited you for a new link.",
+    "invalidHint": "If you already created your account, sign in. If not, ask the super admin who invited you for a new link.",
     "emailTaken": "This e-mail already has a Renoda account; an invitation only creates new accounts."
   },
   "adminLogin": {
@@ -9711,7 +9721,7 @@
       "step1": "Fill in the application: company name, tax number, your contact details and at least one store address.",
       "step2": "Our team reviews every application one by one and e-mails you the outcome.",
       "step3": "You cannot add products before your application is approved. We will write to applicants separately about when, and on what terms, listing opens.",
-      "emailNote": "Use your business e-mail for the vendor account. An address you already use for a buyer account cannot open a vendor account.",
+      "emailNote": "Use a separate e-mail for the vendor account (Gmail is fine); the address of your buyer account cannot open a vendor account.",
       "apply": "Apply",
       "signIn": "Sign in",
       "toPanel": "Go to the vendor portal",
@@ -9726,16 +9736,16 @@
       "heading": "Vendor application",
       "subtitle": "Tell us about your company and store. We will review your application and e-mail you the outcome.",
       "intro": "You cannot add products before your application is approved. We will write to you separately about when, and on what terms, listing opens. You can see the status of your application in the vendor portal.",
-      "emailHint": "Use your business e-mail. The address of your buyer account cannot be used here.",
+      "emailHint": "Use a separate e-mail for the vendor account (Gmail is fine); the address of your buyer account cannot be used here.",
       "submittedBody": "We will review your company details and e-mail you the outcome. We will also write to you separately about when, and on what terms, listing opens. Meanwhile you can see the status of your application in the vendor portal.",
       "errors": {
-        "EMAIL_TAKEN": "An account with this e-mail already exists. Use a separate business e-mail for the vendor account. If this is your vendor account, sign in."
+        "EMAIL_TAKEN": "An account with this e-mail already exists. Use a separate e-mail for the vendor account (Gmail is fine). If this is your vendor account, sign in."
       }
     },
     "wrongSurface": {
       "vendorAccount": "This is a vendor account. Vendors sign in at a separate address.",
       "toVendorLogin": "Go to vendor sign-in",
-      "buyerAccount": "This is a buyer account; only vendor accounts can open the vendor portal. To become a vendor, apply separately with your business e-mail.",
+      "buyerAccount": "This is a buyer account; only vendor accounts can open the vendor portal. To become a vendor, apply with a separate e-mail.",
       "toBuyerLogin": "Go to buyer sign-in"
     },
     "verifyBack": "Back to the vendor page"
@@ -9960,6 +9970,24 @@
     "image3dOnly": "Image sharing works only in 3D views.",
     "shareImage": "Share as image"
   },
+  "quota": {
+    "full": {
+      "rooms": "Your room limit is full{{usage}}.",
+      "designs": "Your design limit is full{{usage}}.",
+      "placementsPerRoom": "Your plan allows up to {{limit}} products in one room; this design has {{used}}.",
+      "placementsTotal": "Your plan allows up to {{limit}} placed products in total; this would make {{used}}.",
+      "other": "You have reached a limit of your plan."
+    },
+    "next": {
+      "rooms": "To add a room, delete one you no longer use, or open one of your rooms and continue there.",
+      "designs": "To add a design, delete one you no longer use, or open one of your designs and continue there. A home design counts as one design; deleting the design of a single room in it makes no space.",
+      "placementsPerRoom": "Try again with a design that has fewer products.",
+      "placementsTotal": "To make space, delete a design you no longer use or remove products from your designs.",
+      "other": "You can see the limits on the plans page."
+    },
+    "myRooms": "My Rooms",
+    "plans": "See the plans"
+  },
   "invite": {
     "title": "Copy this design to your account",
     "room": "Room: {{name}}",
@@ -9968,11 +9996,8 @@
     "accept": "Copy to my account",
     "invalid": "This invite is invalid, used or expired",
     "ownDesign": "You already own this design",
-    "quota": "Your current plan allows up to {{limit}} {{action}}. This action would use {{used}}.",
-    "rooms": "rooms",
-    "designs": "designs",
-    "placements": "placed products",
-    "plans": "Compare plans",
+    "notUsed": "The invite was not used.",
+    "stillValid": "Once you have space, you can copy the design with the same link until it expires.",
     "accepted": "Design copied to your account"
   },
   "homes": {
@@ -12796,6 +12821,8 @@
   },
   "mfa": {
     "restart": "Sign in again",
+    "otherAccount": "Sign in with a different account",
+    "slow": "The answer is taking long. You can wait or sign in again.",
     "code": {
       "title": "Verification code",
       "body": "Enter the six-digit code from your authenticator app.",
@@ -12811,7 +12838,10 @@
       "body": "The admin console asks for a code after the password. Scan this QR code with an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password and the like).",
       "qrLabel": "QR code for the authenticator app",
       "manual": "Can't scan it? Type this key into the app:",
-      "submit": "Verify the code and finish"
+      "submit": "Verify the code and finish",
+      "slow": "The answer is taking long. The set-up may already be done: if you leave now, you may miss your recovery codes.",
+      "oldEntry": "If you see a new QR code when you sign in again, delete the old Renoda entry from your app. If you don't, keep it: you will sign in with its code.",
+      "noCodes": "If the set-up went through but you did not see your recovery codes, a super admin can reset it."
     },
     "recovery": {
       "title": "Your recovery codes",
@@ -12823,7 +12853,7 @@
       "MFA_TOO_MANY_ATTEMPTS": "Too many wrong codes. Wait a few minutes and sign in again.",
       "MFA_TICKET_INVALID": "This sign-in step expired. Sign in again.",
       "MFA_ENROLL_ON_CONSOLE": "Set up your sign-in code on the admin console (on a computer) first.",
-      "MFA_ALREADY_ENABLED": "A sign-in code is already set up for this account.",
+      "MFA_ALREADY_ENABLED": "A sign-in code is already set up for this account. Sign in again and use the Renoda code in your authenticator app.",
       "MFA_ENROLL_NOT_STARTED": "The set-up was interrupted. Sign in again.",
       "MFA_DISABLED": "Sign-in codes are not turned on for this account."
     }

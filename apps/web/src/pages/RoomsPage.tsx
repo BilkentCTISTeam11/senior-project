@@ -1,4 +1,3 @@
-import { quotaParams } from '@keyif/api-client';
 import {
   ChevronDown,
   Copy,
@@ -16,8 +15,8 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { COMPOSE_PARAM_MAX, decodeComposeDraft } from '@keyif/scene-schema';
 import { fetchProductsBatch } from '../editor/editor.api';
 import { placementSearch } from '../editor/usePlaceProduct';
-import { isApiError } from '../api/client';
 import { useMe } from '../auth/auth.api';
+import { SaveErrorAlert } from '../components/SaveErrorAlert';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card, SectionLabel } from '../components/ui/Card';
@@ -30,7 +29,6 @@ import { composeSearch, useOpenRoom } from '../rooms/useOpenRoom';
 import { groupRoomsByHome } from '../rooms/savedHomes';
 import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
 import { ONBOARDING_DISMISSED_KEY, RoomsOnboarding } from '../rooms/RoomsOnboarding';
-import { toErrorText } from '../lib/errorText';
 import {
   type DesignView,
   type RoomView,
@@ -129,12 +127,10 @@ export function RoomsPage() {
     return <RoomsOnboarding onComplete={() => navigate(`/rooms/new${editorSearch}`)} />;
   }
 
-  const failOrQuota = (error: unknown) => {
-    if (isApiError(error) && error.code === 'QUOTA_EXCEEDED') {
-      navigate('/plans', { state: quotaParams(error.details) });
-      return;
-    }
-    setActionError(error);
+  /** Opens or closes a dialog; an earlier action's error does not follow into it. */
+  const showDialog = (next: DialogState) => {
+    setActionError(undefined);
+    setDialog(next);
   };
 
   const submitDialog = async () => {
@@ -157,7 +153,7 @@ export function RoomsPage() {
       if (dialog.kind === 'deleteDesign') await deleteDesign.mutateAsync(dialog.design.id);
       setDialog(null);
     } catch (error) {
-      failOrQuota(error);
+      setActionError(error);
     }
   };
 
@@ -166,7 +162,7 @@ export function RoomsPage() {
     try {
       await duplicateDesign.mutateAsync(design.id);
     } catch (error) {
-      failOrQuota(error);
+      setActionError(error);
     }
   };
 
@@ -240,7 +236,7 @@ export function RoomsPage() {
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => setDialog({ kind: 'newDesign', room, name: room.name })}
+              onClick={() => showDialog({ kind: 'newDesign', room, name: room.name })}
             >
               <FolderPlus className="size-4" aria-hidden />
               {t('rooms.actions.newDesign')}
@@ -248,7 +244,7 @@ export function RoomsPage() {
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => setDialog({ kind: 'renameRoom', room, name: room.name })}
+              onClick={() => showDialog({ kind: 'renameRoom', room, name: room.name })}
             >
               <Edit3 className="size-4" aria-hidden />
               {t('rooms.actions.renameRoom')}
@@ -257,7 +253,7 @@ export function RoomsPage() {
               size="sm"
               variant="ghost"
               className="text-danger-600"
-              onClick={() => setDialog({ kind: 'deleteRoom', room })}
+              onClick={() => showDialog({ kind: 'deleteRoom', room })}
             >
               <Trash2 className="size-4" aria-hidden />
               {t('rooms.actions.deleteRoom')}
@@ -305,7 +301,7 @@ export function RoomsPage() {
                       variant="ghost"
                       aria-label={t('rooms.actions.renameDesign')}
                       onClick={() =>
-                        setDialog({ kind: 'renameDesign', design, name: design.name })
+                        showDialog({ kind: 'renameDesign', design, name: design.name })
                       }
                     >
                       <Edit3 className="size-4" aria-hidden />
@@ -325,7 +321,7 @@ export function RoomsPage() {
                       variant="ghost"
                       className="text-danger-600"
                       aria-label={t('rooms.actions.deleteDesign')}
-                      onClick={() => setDialog({ kind: 'deleteDesign', design })}
+                      onClick={() => showDialog({ kind: 'deleteDesign', design })}
                     >
                       <Trash2 className="size-4" aria-hidden />
                     </Button>
@@ -381,11 +377,7 @@ export function RoomsPage() {
           </Link>
         </div>
       </div>
-      {Boolean(actionError) && (
-        <Alert tone="danger">
-          {toErrorText(t, actionError)}
-        </Alert>
-      )}
+      {Boolean(actionError) && !dialog && <SaveErrorAlert error={actionError} />}
       {(rooms.isPending || designs.isPending) && (
         <p className="text-ink-500">{t('common.loading')}</p>
       )}
@@ -460,8 +452,9 @@ export function RoomsPage() {
                 })}
               </p>
             )}
+            {Boolean(actionError) && <SaveErrorAlert error={actionError} className="mt-3" />}
             <div className="mt-5 flex justify-end gap-2">
-              <Button size="sm" variant="secondary" onClick={() => setDialog(null)}>
+              <Button size="sm" variant="secondary" onClick={() => showDialog(null)}>
                 {t('common.cancel')}
               </Button>
               <Button

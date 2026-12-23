@@ -67,7 +67,7 @@ test.describe('room creation and My Rooms', () => {
     await expect(page).toHaveURL(/\/editor\/[0-9a-f-]+$/);
   });
 
-  test('freeform closes a four-corner room and the fourth room redirects to the quota plan prompt', async ({
+  test('freeform closes a four-corner room and the fourth room stays on the page with the quota message', async ({
     page, isMobile,
   }) => {
     const { accessToken } = await freshUser(page, 'e2e-room-freeform');
@@ -97,9 +97,9 @@ test.describe('room creation and My Rooms', () => {
     await page.goto('/rooms/new/configurator');
     await page.getByLabel('Oda adı').fill('Kota Aşan Oda');
     await page.getByRole('button', { name: 'Kaydet ve düzenleyiciyi aç' }).click();
-    await expect(page).toHaveURL('/plans');
-    await expect(page.getByRole('heading', { name: 'Plan limitine ulaştın' })).toBeVisible();
-    await expect(page.getByText('Kullanım: 3 / 3')).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText('Oda hakkın dolu (3 / 3).');
+    await expect(page).toHaveURL('/rooms/new/configurator');
+    await expect(page.getByLabel('Oda adı')).toHaveValue('Kota Aşan Oda');
   });
 });
 

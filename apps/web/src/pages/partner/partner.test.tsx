@@ -121,7 +121,7 @@ describe('partner `/register` is the vendor application', () => {
 });
 
 describe('vendor application copy', () => {
-  it('partner host: application wording and the business e-mail hint', async () => {
+  it('partner host: application wording and the e-mail hint', async () => {
     const { container } = await open([{ path: '/register/vendor', element: <RegisterVendorPage /> }], '/register/vendor', PARTNER);
     expect(container.querySelector('h1')?.textContent).toBe(tr.partner.apply.heading);
     expect(container.textContent).toContain(tr.partner.apply.emailHint);
@@ -156,6 +156,17 @@ describe('the partner copy promises no plan, price, free tier or trial (D3) and 
   ] as const)('%s', (_lang, locale) => {
     const all = [...texts(locale.partner), locale.apiErrors.WRONG_SURFACE];
     for (const text of all) for (const word of banned) expect(text, text).not.toMatch(word);
+  });
+
+  // GENEL-01 (z8tj1j5zub): any address works, Gmail too; the only rule is one account per address.
+  it.each([
+    ['tr', tr, /iş e-?posta/i, /ayrı bir e-posta/],
+    ['en', en, /(business|work|company) e-?mail/i, /separate e-mail/],
+  ] as const)('%s: asks for a separate e-mail, not a business one', (_lang, locale, business, separate) => {
+    for (const text of texts(locale.partner)) expect(text, text).not.toMatch(business);
+    const { landing, apply, wrongSurface } = locale.partner;
+    for (const text of [landing.emailNote, apply.emailHint, apply.errors.EMAIL_TAKEN, wrongSurface.buyerAccount]) expect(text, text).toMatch(separate);
+    for (const text of [landing.emailNote, apply.emailHint, apply.errors.EMAIL_TAKEN]) expect(text, text).toContain('Gmail');
   });
 
   it('both languages have the same keys', () => {

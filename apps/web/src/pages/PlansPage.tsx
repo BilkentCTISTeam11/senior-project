@@ -6,6 +6,7 @@ import { useMe, usePlanCatalogue, useSwitchPlan } from '../auth/auth.api';
 import { usePrincipal } from '../auth/auth.store';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { PageHeader } from '../components/ui/PageHeader';
 import { planName } from '../lib/localNames';
 
 export function PlansPage() {
@@ -20,6 +21,9 @@ export function PlansPage() {
   const usage = quotaUsage(location.state);
   const hitLimit = (location.state as { reason?: string } | null)?.reason === 'quota' ||
     new URLSearchParams(location.search).get('reason') === 'quota';
+  // GENEL-02: opened from a full-quota message; that page is one step back in the history.
+  const returnTo = (location.state as { returnTo?: string } | null)?.returnTo;
+  const title = t(hitLimit ? 'plans.limitTitle' : 'plans.title');
   const currentCode = me.data?.entitlements.plan.code;
   const money = (amount: number, currency: string) => amount.toLocaleString(i18n.language, { style: 'currency', currency });
   const number = (value: number | null) => value === null ? t('plans.unlimited') : value.toLocaleString(i18n.language);
@@ -28,7 +32,7 @@ export function PlansPage() {
 
   return (
     <div className="mx-auto max-w-[1120px] md:pt-10">
-      <h1 className="text-xl font-semibold tracking-tight">{hitLimit ? t('plans.limitTitle') : t('plans.title')}</h1>
+      {returnTo ? <PageHeader title={title} back={returnTo} backLabel={t('common.back')} /> : <h1 className="text-xl font-semibold tracking-tight">{title}</h1>}
       {usage && <p role="status">{t('plans.limitUsage', usage)}</p>}
       <p className="mt-1 text-sm text-ink-500">{t('plans.noPayment')}</p>
       {switchPlan.isSuccess && <Alert tone="success" className="mt-4">{t('plans.switched')}</Alert>}

@@ -17,10 +17,24 @@ export function mfaChallengeOf(error: unknown): MfaChallenge | null {
   return null;
 }
 
+/**
+ * How long a ticket lives, read from the ticket itself (`exp - iat`; the API sends no separate field). A duration, so a wrong
+ * clock on this computer does not matter. Null when it cannot be read: then only the API's answer says that it expired.
+ */
+export function ticketLifetimeMs(ticket: string): number | null {
+  try {
+    const part = ticket.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/');
+    const { iat, exp } = JSON.parse(atob(part)) as { iat?: unknown; exp?: unknown };
+    return typeof iat === 'number' && typeof exp === 'number' && exp > iat ? (exp - iat) * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
 export const useMfaVerify = () =>
   useMutation({
-    mutationFn: (vars: { ticket: string; code?: string; recoveryCode?: string }) =>
-      api<TokenPair>('/auth/mfa/verify', { method: 'POST', body: vars, anonymous: true }),
+    mutationFn: ({ signal, ...body }: { ticket: string; code?: string; recoveryCode?: string; signal?: AbortSignal }) =>
+      api<TokenPair>('/auth/mfa/verify', { method: 'POST', body, anonymous: true, signal }),
   });
 
 export const useMfaEnrollStart = () =>
@@ -31,8 +45,8 @@ export const useMfaEnrollStart = () =>
 
 export const useMfaEnrollConfirm = () =>
   useMutation({
-    mutationFn: (vars: { ticket: string; code: string }) =>
-      api<TokenPair & { recoveryCodes: string[] }>('/auth/mfa/enroll/confirm', { method: 'POST', body: vars, anonymous: true }),
+    mutationFn: ({ signal, ...body }: { ticket: string; code: string; signal?: AbortSignal }) =>
+      api<TokenPair & { recoveryCodes: string[] }>('/auth/mfa/enroll/confirm', { method: 'POST', body, anonymous: true, signal }),
   });
 
 /** Six digits as typed: spaces dropped. */

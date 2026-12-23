@@ -1,15 +1,12 @@
-import { quotaParams } from '@keyif/api-client';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
-import { isApiError } from '../api/client';
-import { Alert } from '../components/ui/Alert';
+import { SaveErrorAlert } from '../components/SaveErrorAlert';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { COMPOSE_PARAM_MAX } from '@keyif/scene-schema';
 import { placementSearch } from '../editor/usePlaceProduct';
-import { toErrorText } from '../lib/errorText';
 import { useCreateDesign, useDesigns } from './rooms.api';
 
 /** MOD-3a §2.3: the `compose` draft of a configurator hand-off, kept only when it is within the length cap (the editor validates it in 3b). */
@@ -21,7 +18,7 @@ export function composeSearch(value: unknown, place: string): string {
 /**
  * Opens a room in the editor: its latest design (carrying the `place` intent), or, when it has none, asks for a
  * design name, creates it and goes there. `ready` is false until the designs have loaded: an unloaded or failed list
- * must never be read as "no designs", so `open` does nothing until then (disable the trigger with `aria-disabled`). QUOTA_EXCEEDED sends the user to /plans. Render `dialog` once.
+ * must never be read as "no designs", so `open` does nothing until then (disable the trigger with `aria-disabled`). A refused create (a full design quota too) keeps the dialog open. Render `dialog` once.
  */
 export function useOpenRoom(): { open: (room: { id: string; name: string }) => void; dialog: ReactNode; ready: boolean } {
   const { t } = useTranslation();
@@ -63,8 +60,7 @@ export function useOpenRoom(): { open: (room: { id: string; name: string }) => v
       const created = await createDesign.mutateAsync({ roomId: pending.roomId, name: pending.name.trim() });
       navigate(`/editor/${created.id}${editorSearch}`);
     } catch (e) {
-      if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') navigate('/plans', { state: quotaParams(e.details) });
-      else setError(e);
+      setError(e);
     }
   };
 
@@ -93,7 +89,7 @@ export function useOpenRoom(): { open: (room: { id: string; name: string }) => v
           maxLength={80}
           onChange={(event) => setPending({ ...pending, name: event.target.value })}
         />
-        {Boolean(error) && <Alert tone="danger" className="mt-3">{toErrorText(t, error)}</Alert>}
+        {Boolean(error) && <SaveErrorAlert error={error} className="mt-3" />}
         <div className="mt-5 flex justify-end gap-2">
           <Button size="sm" variant="secondary" onClick={() => setPending(null)}>
             {t('common.cancel')}

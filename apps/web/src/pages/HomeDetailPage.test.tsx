@@ -215,13 +215,16 @@ it('Editörde aç asks for a design name when the room has none, creates it and 
   done();
 });
 
-it('sends QUOTA_EXCEEDED to the plans page', async () => {
+it('keeps the page and the design dialog when the design quota is full', async () => {
   state.createDesign = vi.fn().mockRejectedValue(new ApiError({ statusCode: 402, code: 'QUOTA_EXCEEDED', message: 'x' }));
   const { element, router, done } = await render();
   await click(room(element, 's-a'));
   await click(button(element, 'homes.openInEditor'));
+  await type(element.querySelector<HTMLInputElement>('[role="dialog"] input')!, 'My design');
   await click(button(element.querySelector('[role="dialog"]')!, 'common.save'));
-  expect(router.state.location.pathname).toBe('/plans');
+  expect(router.state.location.pathname).toBe('/homes/h1');
+  expect(element.querySelector<HTMLInputElement>('[role="dialog"] input')!.value).toBe('My design');
+  expect(element.querySelector('[role="dialog"] [role="alert"] a[href="/plans"]')).not.toBeNull();
   done();
 });
 
@@ -671,7 +674,7 @@ it('the room card shows the room, its latest design or "no design yet", and Tasa
   view.done();
 });
 
-it('Tasarla on a room without a design asks for the design name first, then creates it (and QUOTA_EXCEEDED goes to the plans page)', async () => {
+it('Tasarla on a room without a design asks for the design name first, then creates it (and a full quota keeps the dialog)', async () => {
   const view = await render('?stage=room&room=s-a', { overview: true });
   expect(view.element.querySelector('[data-testid="overview-room-design"]')?.textContent).toBe('homes.overview.noDesign');
   await click(view.element.querySelector('[data-testid="overview-design"]'));
@@ -685,7 +688,8 @@ it('Tasarla on a room without a design asks for the design name first, then crea
   const second = await render('?stage=room&room=s-a', { overview: true });
   await click(second.element.querySelector('[data-testid="overview-design"]'));
   await click(button(second.element.querySelector('[role="dialog"]')!, 'common.save'));
-  expect(second.router.state.location.pathname).toBe('/plans');
+  expect(second.router.state.location.pathname).toBe('/homes/h1');
+  expect(second.element.querySelector('[role="dialog"] [role="alert"] a[href="/plans"]')).not.toBeNull();
   second.done();
 });
 

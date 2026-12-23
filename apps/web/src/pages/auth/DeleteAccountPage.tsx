@@ -12,6 +12,7 @@ import { Button } from '../../components/ui/Button';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { Field } from '../../components/ui/Field';
 import { toErrorText } from '../../lib/errorText';
+import { clearRoomDraft } from '../../rooms/roomDraft';
 
 /** M9-3D: the customer's account deletion. The password is the re-authentication; a checkbox makes the irreversible step deliberate. */
 export function DeleteAccountPage() {
@@ -33,6 +34,7 @@ export function DeleteAccountPage() {
           navigate('/account-deleted', { replace: true });
           purgeAllResume();
           clearAllPendingTrays(); // M9-1f N5
+          clearRoomDraft(); // GENEL-02
           useAuthStore.getState().clear();
           qc.clear();
         },

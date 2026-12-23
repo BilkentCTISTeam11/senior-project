@@ -99,6 +99,11 @@ export function ForgotPasswordSentPage() {
           {t('forgot.requestNew')}
         </Link>
       )}
+      <p>
+        <Link to="/login" className="text-sm text-ink-700 underline-offset-2 hover:underline">
+          {t('common.back')}
+        </Link>
+      </p>
     </div>
   );
 }
