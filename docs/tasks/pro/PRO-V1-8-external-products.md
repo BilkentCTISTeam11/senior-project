@@ -101,11 +101,11 @@ rotation applied, metadata dropped, re-encoded to WebP with the longest side ≤
 
 - **Memory:** photos are decoded one at a time per API process, because one near the pixel limit takes a few hundred MB and the
   container has 1 GB. The libvips cache is emptied after each photo; without that the last six or so decoded photos stay in memory
-  and the queue alone changes nothing. At most 8 are in line; the next gets 503 `PHOTO_BUSY` and the form offers a retry.
+  and the queue alone changes nothing. A 16-bit image or an interlaced PNG has a limit of 10 megapixels, checked on the header before
+  any pixel is decoded: 400 `PHOTO_TOO_COMPLEX`.
+- **Line:** at most 8 photos, 2 of one user; the next gets 429 `PHOTO_BUSY` and the form offers a retry. Processing stops after 10
+  seconds, so a stuck photo does not hold the line.
 
-- **Order of an upload:** store the new object; lock the row, scoped by id, project and owner, and point it to the new object;
-  then delete the old object. When the row is gone (deleted meanwhile) the new object is deleted instead and the answer is 404. So
-  neither a delete nor a second upload can leave a row pointing to a missing file.
 - **Place:** `presentations/<user tag>/<project tag>/product-photos/<uuid>.webp`, inside the project's existing folder
   (`presentationPrefix`). The project and account purges already clear that folder, and local storage already serves it, so
   `apps/api/src/storage` does not change. The URL is unguessable but public, like presentation renders, and is cached for one day, not
