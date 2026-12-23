@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   refetchPlan: vi.fn(),
   treeOptions: [] as unknown[],
   product: null as null | { data: unknown },
+  features: undefined as undefined | { sampleRequests: boolean },
 }));
 vi.mock('../../api/client', async (importOriginal) => ({
   ...await importOriginal<typeof ApiClient>(),
@@ -44,7 +45,7 @@ vi.mock('../../vendor/products.api', async (importOriginal) => {
   return {
     ...(await importOriginal<typeof ProductsApi>()),
     useVendorProduct: () => mocks.product ?? {},
-    useVendorProducts: () => ({ data: { items: [] } }),
+    useVendorProducts: () => ({ data: { items: [], features: mocks.features } }),
     useVendorAssets: () => ({}),
     useCreateProduct: () => ({ isPending: false, mutateAsync: mocks.create }),
     useUpdateProduct: () => ({ isPending: false, mutateAsync: mocks.update }),
@@ -78,6 +79,7 @@ beforeEach(() => {
   mocks.refetchPlan.mockReset();
   mocks.treeOptions = [];
   mocks.product = null;
+  mocks.features = undefined;
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -370,5 +372,52 @@ describe('AI-22 listing assistant', () => {
     await act(async () => button('vendorProducts.ai.generate').click());
     expect(host.textContent).toContain('vendorProducts.ai.errors.invalidOutput');
     expect(mocks.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('PRO-V1-25 "Bu ürün için numune gönderiyoruz"', () => {
+  function edit(extra: Record<string, unknown> = {}) {
+    act(() => root.unmount());
+    mocks.product = { data: {
+      id: 'p1', slug: 'p1', currency: 'TRY', status: 'DRAFT', kind: 'OBJECT', name: 'Kumaş', description: '',
+      categoryId: 'leaf', price: 1200, width: 1.2, depth: 0.8, height: 0.75, anchorType: 'FLOOR', fixtureType: 'NONE',
+      materials: [], colours: [], styleTags: [], externalUrl: '', brand: '', sku: '', images: [], variants: [],
+      isBundle: false, bundleMembers: [], createdAt: '', updatedAt: '', takenDownAt: null, takedownReason: null, ...extra,
+    } };
+    mocks.update.mockResolvedValue(mocks.product.data);
+    root = createRoot(host);
+    act(() => root.render(
+      <MemoryRouter initialEntries={['/vendor/products/p1']}>
+        <Routes><Route path="/vendor/products/:id" element={<VendorProductEditPage />} /></Routes>
+      </MemoryRouter>,
+    ));
+  }
+  const box = () =>
+    [...host.querySelectorAll('label')].find((l) => l.textContent === 'vendorProducts.samples.offers')?.querySelector('input') ?? null;
+  const saved = async () => {
+    await act(async () => save());
+    return (mocks.update.mock.calls.at(-1)![0] as { input: Record<string, unknown> }).input;
+  };
+
+  it('shows the stored mark and saves the change', async () => {
+    mocks.features = { sampleRequests: true };
+    edit({ offersSamples: true });
+    expect(box()!.checked).toBe(true);
+    expect(document.getElementById(box()!.getAttribute('aria-describedby')!)!.textContent).toBe('vendorProducts.samples.hint');
+    act(() => box()!.click());
+    expect((await saved()).offersSamples).toBe(false);
+  });
+
+  it.each([
+    ['the feature is off', { sampleRequests: false }, {}],
+    ['an older API says nothing about it', undefined, {}],
+    ['the product is a bundle', { sampleRequests: true }, { isBundle: true, bundleMembers: [
+      { product: { id: 'm1', slug: 'm1', name: 'Üye', thumbnailUrl: null }, productId: 'm1', offsetX: 0, offsetY: 0, offsetZ: 0, rotationDelta: 0 },
+    ] }],
+  ])('is not there, and nothing about it is sent, when %s', async (_name, features, extra) => {
+    mocks.features = features;
+    edit({ offersSamples: true, ...extra });
+    expect(box()).toBeNull();
+    expect(await saved()).not.toHaveProperty('offersSamples');
   });
 });
