@@ -12788,6 +12788,7 @@
   },
   "mfa": {
     "restart": "Baştan giriş yap",
+    "otherAccount": "Farklı hesapla giriş yap",
     "code": {
       "title": "Doğrulama kodu",
       "body": "Doğrulama uygulamandaki altı haneli kodu yaz.",
@@ -12803,7 +12804,8 @@
       "body": "Yönetim paneline girişte şifreden sonra bir kod da sorulur. Telefonundaki doğrulama uygulamasıyla (Google Authenticator, Microsoft Authenticator, 1Password gibi) bu kare kodu okut.",
       "qrLabel": "Doğrulama uygulaması için kare kod",
       "manual": "Okutamıyorsan bu anahtarı uygulamaya elle yaz:",
-      "submit": "Kodu doğrula ve kurulumu bitir"
+      "submit": "Kodu doğrula ve kurulumu bitir",
+      "oldEntry": "Kare kodu uygulamana eklediysen o Renoda kaydını sil: yeniden girişte yeni bir kod göstereceğiz."
     },
     "recovery": {
       "title": "Kurtarma kodların",

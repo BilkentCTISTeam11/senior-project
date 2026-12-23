@@ -47,7 +47,7 @@ test('admin.localhost: `/` goes to the console, a guest gets the admin sign-in p
   await page.getByRole('button', { name: 'Giriş yap' }).click();
   await expect(page.getByTestId('mfa-code-step')).toBeVisible();
   await page.locator('input[autocomplete="one-time-code"]').fill('123456');
-  await page.getByTestId('mfa-code-step').getByRole('button', { name: /doğrula|devam|giriş/i }).click();
+  await page.getByTestId('mfa-code-step').getByRole('button', { name: 'Doğrula', exact: true }).click();
   await expect(page).toHaveURL(/\/admin$/);
   await expect(page.getByRole('navigation', { name: /Admin|Yönetim/i })).toBeVisible();
 
@@ -61,7 +61,7 @@ test('admin.localhost: `/` goes to the console, a guest gets the admin sign-in p
   await page.getByLabel('Şifre').fill('password-1');
   await page.getByRole('button', { name: 'Giriş yap' }).click();
   await page.locator('input[autocomplete="one-time-code"]').fill('123456');
-  await page.getByTestId('mfa-code-step').getByRole('button', { name: /doğrula|devam|giriş/i }).click();
+  await page.getByTestId('mfa-code-step').getByRole('button', { name: 'Doğrula', exact: true }).click();
   await expect(page.getByText('E-posta veya şifre yanlış.')).toBeVisible();
   await expect(page).toHaveURL(/\/login$/);
 });

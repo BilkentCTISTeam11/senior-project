@@ -12796,6 +12796,7 @@
   },
   "mfa": {
     "restart": "Sign in again",
+    "otherAccount": "Sign in with a different account",
     "code": {
       "title": "Verification code",
       "body": "Enter the six-digit code from your authenticator app.",
@@ -12811,7 +12812,8 @@
       "body": "The admin console asks for a code after the password. Scan this QR code with an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password and the like).",
       "qrLabel": "QR code for the authenticator app",
       "manual": "Can't scan it? Type this key into the app:",
-      "submit": "Verify the code and finish"
+      "submit": "Verify the code and finish",
+      "oldEntry": "If you already added the QR code to your app, delete that Renoda entry: you will get a new code when you sign in again."
     },
     "recovery": {
       "title": "Your recovery codes",

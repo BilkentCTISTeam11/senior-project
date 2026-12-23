@@ -94,6 +94,10 @@ export function AdminLoginPage() {
     setPassword('');
     login.reset();
   };
+  const otherAccount = () => {
+    setEmail('');
+    restart();
+  };
   const finishMfa = (pair: TokenPair) => {
     if (accept(pair)) return;
     restart();
@@ -105,7 +109,7 @@ export function AdminLoginPage() {
     return (
       <div className="space-y-4" data-testid="admin-login">
         <RenodaLogo size="lg" className="mb-6 text-ink-950" />
-        <Step key={challenge.ticket} ticket={challenge.ticket} onDone={finishMfa} onRestart={restart} />
+        <Step key={challenge.ticket} ticket={challenge.ticket} onDone={finishMfa} onRestart={restart} onBack={otherAccount} />
       </div>
     );
   }

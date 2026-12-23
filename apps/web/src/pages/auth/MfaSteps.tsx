@@ -2,7 +2,7 @@ import qrcode from 'qrcode-generator';
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type TokenPair } from '../../api/client';
-import { cleanCode, useMfaEnrollConfirm, useMfaEnrollStart, useMfaVerify } from '../../auth/mfa.api';
+import { cleanCode, ticketLifetimeMs, useMfaEnrollConfirm, useMfaEnrollStart, useMfaVerify } from '../../auth/mfa.api';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
@@ -29,12 +29,69 @@ function SetupQr({ value, label }: { value: string; label: string }) {
   );
 }
 
+export interface MfaStepProps {
+  ticket: string;
+  onDone: (pair: TokenPair) => void;
+  /** The step cannot go on (its time is up, too many wrong codes): the same person signs in again. */
+  onRestart: () => void;
+  /** Leave the step for another account. */
+  onBack: () => void;
+}
+
+/** True once the ticket's time is up, counted from when this step received it. Compared with the clock every second, so a computer that slept is right at once. */
+function useTicketTimeUp(ticket: string): boolean {
+  const [timeUp, setTimeUp] = useState(false);
+  useEffect(() => {
+    const lifetime = ticketLifetimeMs(ticket);
+    if (lifetime === null) return;
+    const until = Date.now() + lifetime;
+    const timer = setInterval(() => {
+      if (Date.now() < until) return;
+      setTimeUp(true);
+      clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [ticket]);
+  return timeUp;
+}
+
+/** Answers after which this ticket can never succeed. */
+const ENDS_STEP = new Set(['MFA_TICKET_INVALID', 'MFA_TOO_MANY_ATTEMPTS', 'MFA_ENROLL_NOT_STARTED', 'MFA_ALREADY_ENABLED']);
+
+/** GENEL-01: every code screen has a way out. */
+function BackLink({ onBack }: { onBack: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <button type="button" className="block text-sm text-ink-700 underline-offset-2 hover:underline" onClick={onBack}>
+      {t('mfa.otherAccount')}
+    </button>
+  );
+}
+
+/** The step is over: why, and the way to start again. Time running out is nobody's mistake, so it is not shown as an error. */
+function StepOver({ title, error, hint, onRestart, onBack }: { title: string; error: unknown; hint?: string } & Pick<MfaStepProps, 'onRestart' | 'onBack'>) {
+  const { t } = useTranslation();
+  const expired = !error || toErrorCode(error) === 'MFA_TICKET_INVALID';
+  return (
+    <div className="space-y-4" data-testid="mfa-step-over">
+      <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+      <Alert tone={expired ? 'info' : 'danger'}>{expired ? t('mfa.errors.MFA_TICKET_INVALID') : toErrorText(t, error, 'mfa')}</Alert>
+      {hint && <p className="text-sm text-ink-700">{hint}</p>}
+      <Button type="button" block autoFocus onClick={onRestart}>
+        {t('mfa.restart')}
+      </Button>
+      <BackLink onBack={onBack} />
+    </div>
+  );
+}
+
 /** M2: the code step after the password. A recovery code can be used instead. */
-export function MfaCodeStep({ ticket, onDone, onRestart }: { ticket: string; onDone: (pair: TokenPair) => void; onRestart: () => void }) {
+export function MfaCodeStep({ ticket, onDone, onRestart, onBack }: MfaStepProps) {
   const { t } = useTranslation();
   const verify = useMfaVerify();
   const [useRecovery, setUseRecovery] = useState(false);
   const [value, setValue] = useState('');
+  const timeUp = useTicketTimeUp(ticket);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -42,7 +99,9 @@ export function MfaCodeStep({ ticket, onDone, onRestart }: { ticket: string; onD
     const pair = await verify.mutateAsync(body).catch(() => null);
     if (pair) onDone(pair);
   };
-  const expired = verify.error && toErrorCode(verify.error) === 'MFA_TICKET_INVALID';
+  // A code on its way when the time ends may still be accepted: wait for the answer.
+  if (!verify.isPending && (timeUp || ENDS_STEP.has(toErrorCode(verify.error) ?? '')))
+    return <StepOver title={t('mfa.code.title')} error={timeUp ? null : verify.error} onRestart={onRestart} onBack={onBack} />;
 
   return (
     <form onSubmit={onSubmit} className="space-y-4" data-testid="mfa-code-step">
@@ -61,18 +120,12 @@ export function MfaCodeStep({ ticket, onDone, onRestart }: { ticket: string; onD
         value={value}
         onChange={(e) => setValue(e.target.value)}
       />
-      {expired ? (
-        <Button type="button" block onClick={onRestart}>
-          {t('mfa.restart')}
-        </Button>
-      ) : (
-        <Button type="submit" block loading={verify.isPending}>
-          {t('mfa.code.submit')}
-        </Button>
-      )}
+      <Button type="submit" block loading={verify.isPending}>
+        {t('mfa.code.submit')}
+      </Button>
       <button
         type="button"
-        className="text-sm text-emerald-600 underline-offset-2 hover:underline"
+        className="text-left text-sm text-emerald-600 underline-offset-2 hover:underline"
         onClick={() => {
           setUseRecovery((v) => !v);
           setValue('');
@@ -81,6 +134,7 @@ export function MfaCodeStep({ ticket, onDone, onRestart }: { ticket: string; onD
       >
         {useRecovery ? t('mfa.code.useApp') : t('mfa.code.useRecovery')}
       </button>
+      <BackLink onBack={onBack} />
     </form>
   );
 }
@@ -89,11 +143,12 @@ export function MfaCodeStep({ ticket, onDone, onRestart }: { ticket: string; onD
  * M2: first sign-in of an admin on the console: scan the QR code (or type the key) into an authenticator app, enter the first
  * code, then write the recovery codes down. Tokens are kept until "I saved them" so the codes are seen before the page moves on.
  */
-export function MfaEnrollStep({ ticket, onDone, onRestart }: { ticket: string; onDone: (pair: TokenPair) => void; onRestart: () => void }) {
+export function MfaEnrollStep({ ticket, onDone, onRestart, onBack }: MfaStepProps) {
   const { t } = useTranslation();
   const start = useMfaEnrollStart();
   const confirm = useMfaEnrollConfirm();
   const [code, setCode] = useState('');
+  const timeUp = useTicketTimeUp(ticket);
   const { mutate: begin } = start;
   // Once per ticket: every start makes a new secret, so a second one (StrictMode, re-render) would replace the shown one.
   const started = useRef<string | null>(null);
@@ -128,8 +183,17 @@ export function MfaEnrollStep({ ticket, onDone, onRestart }: { ticket: string; o
     e.preventDefault();
     await confirm.mutateAsync({ ticket, code: cleanCode(code) }).catch(() => null);
   };
-  const failed = start.error ?? confirm.error;
-  const expired = failed && toErrorCode(failed) === 'MFA_TICKET_INVALID';
+  // Without a started set-up there is no code to enter, whatever stopped it.
+  if (!confirm.isPending && (timeUp || start.isError || ENDS_STEP.has(toErrorCode(confirm.error) ?? '')))
+    return (
+      <StepOver
+        title={t('mfa.enroll.title')}
+        error={timeUp ? null : (start.error ?? confirm.error)}
+        hint={start.data && toErrorCode(confirm.error) !== 'MFA_ALREADY_ENABLED' ? t('mfa.enroll.oldEntry') : undefined}
+        onRestart={onRestart}
+        onBack={onBack}
+      />
+    );
 
   return (
     <form onSubmit={onSubmit} className="space-y-4" data-testid="mfa-enroll-step">
@@ -137,7 +201,7 @@ export function MfaEnrollStep({ ticket, onDone, onRestart }: { ticket: string; o
         <h1 className="text-xl font-semibold tracking-tight">{t('mfa.enroll.title')}</h1>
         <p className="mt-1 text-sm text-ink-500">{t('mfa.enroll.body')}</p>
       </div>
-      {failed && <Alert tone="danger">{toErrorText(t, failed, 'mfa')}</Alert>}
+      {confirm.isError && <Alert tone="danger">{toErrorText(t, confirm.error, 'mfa')}</Alert>}
       {start.data && (
         <>
           <SetupQr value={start.data.otpauthUri} label={t('mfa.enroll.qrLabel')} />
@@ -156,15 +220,10 @@ export function MfaEnrollStep({ ticket, onDone, onRestart }: { ticket: string; o
           />
         </>
       )}
-      {expired ? (
-        <Button type="button" block onClick={onRestart}>
-          {t('mfa.restart')}
-        </Button>
-      ) : (
-        <Button type="submit" block loading={start.isPending || confirm.isPending} disabled={!start.data}>
-          {t('mfa.enroll.submit')}
-        </Button>
-      )}
+      <Button type="submit" block loading={start.isPending || confirm.isPending} disabled={!start.data}>
+        {t('mfa.enroll.submit')}
+      </Button>
+      <BackLink onBack={onBack} />
     </form>
   );
 }

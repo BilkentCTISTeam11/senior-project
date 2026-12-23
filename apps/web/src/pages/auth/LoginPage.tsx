@@ -86,13 +86,17 @@ export function LoginPage() {
     setPassword('');
     login.reset();
   };
+  const otherAccount = () => {
+    setEmail('');
+    restart();
+  };
 
   if (challenge) {
     const Step = challenge.kind === 'code' ? MfaCodeStep : MfaEnrollStep;
     return (
       <div className="space-y-4">
         <RenodaLogo size="lg" className="mb-6 text-ink-950" />
-        <Step key={challenge.ticket} ticket={challenge.ticket} onDone={finishMfa} onRestart={restart} />
+        <Step key={challenge.ticket} ticket={challenge.ticket} onDone={finishMfa} onRestart={restart} onBack={otherAccount} />
       </div>
     );
   }
