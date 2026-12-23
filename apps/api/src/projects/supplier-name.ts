@@ -12,6 +12,7 @@ const COMPANY_FORM = new Set(['as', 'ltd', 'sti', 'limited', 'sirketi', 'anonim'
 /** The fixed order of the spec: the same name always gives the same key. Null when no letter or digit is left. */
 export function supplierKey(name: string): string | null {
   const folded = name
+    .replace(/[™℠]/g, '') // before NFKC, which would write them out as the letters TM and SM
     .normalize('NFKC')
     .replace(/[İI]/g, 'i')
     .toLowerCase()
@@ -35,8 +36,16 @@ export function supplierKey(name: string): string | null {
   return [...key].slice(0, SUPPLIER_KEY_MAX).join('').trim();
 }
 
-/** An e-mail address, or 7 or more digits with only phone separators between them. */
+/**
+ * An e-mail address (also written with spaces around the @), or 7 or more digits with no letter between them, whatever separates
+ * them. "7/24" and one or two years ("1923-2023") are ordinary parts of a company name and do not count.
+ */
 export function looksPersonal(name: string): boolean {
   const text = name.normalize('NFKC');
-  return /[^\s@]@[^\s@]/.test(text) || /(?:\d[\s().\-/]*){7}/.test(text);
+  if (/[^\s@]@[^\s@]/.test(text) || /[^\s@]\s*@\s*[\p{L}\p{N}-]+\s*\.\s*\p{L}{2}/u.test(text)) return true;
+  return text.split(/\p{L}+/u).some((part) => {
+    const numbers = part.replace(/(?<!\d)(?:7\s*\/\s*24|24\s*\/\s*7)(?!\d)/, ' ').match(/\p{Nd}+/gu) ?? [];
+    if (numbers.length <= 2 && numbers.every((n) => /^(?:19|20)\d\d$/.test(n))) return false;
+    return numbers.join('').length >= 7;
+  });
 }

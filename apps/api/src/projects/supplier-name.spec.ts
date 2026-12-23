@@ -19,6 +19,8 @@ describe('supplierKey', () => {
     ['H&M Home', 'h m home'],
     ['Stüdyo 34', 'studyo 34'],
     ['家具屋', '家具屋'],
+    ['IKEA™', 'ikea'],
+    ['Örnek℠ Mobilya®', 'ornek mobilya'],
   ])('%s → %s', (name, key) => expect(supplierKey(name)).toBe(key));
 
   it('a name made only of company forms keeps the key from before they are dropped', () => {
@@ -44,9 +46,10 @@ describe('supplierKey', () => {
 });
 
 describe('looksPersonal', () => {
-  it.each(['ayse@example.test', 'Ayşe (ayse@example.test)', '0555 000 00 01', '+90 (555) 000-00-01', 'Ali Usta 05550000001', '０５５５ ０００ ００ ０１', '444 0 555'])(
+  it.each(['ayse@example.test', 'Ayşe (ayse@example.test)', '0555 000 00 01', '+90 (555) 000-00-01', 'Ali Usta 05550000001', '０５５５ ０００ ００ ０１', '444 0 555', '0555*000*00*01', '0555_000_00_01', '0555 – 000 – 00 – 01', '0555•000•0001', '٠٥٥٥ ٠٠٠ ٠٠ ٠١',
+    'ayse @ example.test', 'ayse＠example.test', 'ayse @ example . test', '7/24 0555 000 00 01', '1923-2023-1950'])(
     'refuses %s',
     (name) => expect(looksPersonal(name)).toBe(true),
   );
-  it.each(['IKEA', 'Mobilya @ Home', 'Studio 1984', 'Depo 24/7', '1001 Halı 2026'])('accepts %s', (name) => expect(looksPersonal(name)).toBe(false));
+  it.each(['IKEA', 'Mobilya @ Home', 'Studio 1984', 'Depo 24/7', '1001 Halı 2026', '1923-2023', 'Kuruluş 1923 – 2023', '7/24 1001 Ev'])('accepts %s', (name) => expect(looksPersonal(name)).toBe(false));
 });

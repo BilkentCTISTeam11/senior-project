@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 import { AppConfigService } from '../config/app-config.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { AnchorType, type ExternalProduct, ExternalProductKind, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
-import { parseLink, preparePhoto } from './external-product.rules';
+import { parseLink, PhotoQueueFullError, photoQueue, preparePhoto } from './external-product.rules';
 import type { CreateExternalProductDto, ExternalAnchor, ExternalProductResponse, UpdateExternalProductDto } from './external-products.dto';
 import { presentationPrefix } from './presentation.views';
 import { looksPersonal, supplierKey } from './supplier-name';
@@ -129,8 +129,11 @@ export class ExternalProductsService {
     this.assertEnabled();
     // Before the image is decoded, so a foreign id costs nothing.
     if ((await this.prisma.externalProduct.count({ where: { id, projectId, project: { userId } } })) === 0) throw notFound('External product');
-    const photo = file && (await preparePhoto(file.buffer));
-    if (!photo) throw refuse('INVALID_IMAGE', 'photo', 'The photo must be a JPEG, PNG or WebP of at most 10 MB.');
+    const photo = file && (await photoQueue.run(() => preparePhoto(file.buffer)).catch((error: unknown) => {
+      if (error instanceof PhotoQueueFullError) throw new ServiceUnavailableException({ code: 'PHOTO_BUSY', message: 'Too many photos are being processed. Try again shortly.' });
+      throw error;
+    }));
+    if (!photo) throw refuse('INVALID_IMAGE', 'photo', 'The photo must be a JPEG, PNG or WebP of at most 10 MB and 40 megapixels.');
     const key = `${presentationPrefix(userId, projectId)}product-photos/${randomUUID()}.webp`;
     let stale: string | null = key;
     try {

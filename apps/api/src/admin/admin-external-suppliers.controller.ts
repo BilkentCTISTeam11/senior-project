@@ -6,14 +6,15 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { PageMetaDto, PageQueryDto, pageArgs, paged } from '../common/pagination';
 import { Prisma, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { looksPersonal } from '../projects/supplier-name';
 import { AdminAreas, NotOnPhone } from './admin-access';
 
-/** PRO-V1-8 D7: a supplier used in fewer projects is only counted, never named. */
+/** PRO-V1-8 D7: a supplier used in fewer projects is only counted, never named. The same holds for its link site. */
 export const MIN_REPORT_PROJECTS = 2;
 
 class ExternalSupplierDto {
   @ApiProperty({ description: 'The spelling used in most projects' }) supplierName!: string;
-  @ApiProperty({ type: String, nullable: true, description: 'The link site used in most projects' }) host!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'The link site used in most of the supplier’s projects; null below `minProjects` projects or when it reads as a phone number' }) host!: string | null;
   @ApiProperty({ description: 'Projects with at least one product of this supplier' }) projectCount!: number;
 }
 
@@ -56,8 +57,8 @@ export class AdminExternalSuppliersController {
   }
 
   /** Spelling and site: most projects first, then code-point order, so the same data always gives the same row. */
-  private suppliers(page: Prisma.Sql = Prisma.empty): Promise<ExternalSupplierDto[]> {
-    return this.prisma.$queryRaw<ExternalSupplierDto[]>`
+  private async suppliers(page: Prisma.Sql = Prisma.empty): Promise<ExternalSupplierDto[]> {
+    const rows = await this.prisma.$queryRaw<ExternalSupplierDto[]>`
       WITH listed AS (
         SELECT supplier_key, count(DISTINCT project_id)::int AS projects
           FROM external_products WHERE supplier_key IS NOT NULL
@@ -71,12 +72,13 @@ export class AdminExternalSuppliersController {
       ), hosts AS (
         SELECT DISTINCT ON (supplier_key) supplier_key, link_host
           FROM external_products WHERE link_host IS NOT NULL AND supplier_key IN (SELECT supplier_key FROM listed)
-         GROUP BY supplier_key, link_host
+         GROUP BY supplier_key, link_host HAVING count(DISTINCT project_id) >= ${MIN_REPORT_PROJECTS}
          ORDER BY supplier_key, count(DISTINCT project_id) DESC, link_host COLLATE "C"
       )
       SELECT s.supplier_name AS "supplierName", h.link_host AS host, l.projects AS "projectCount"
         FROM listed l JOIN spellings s USING (supplier_key) LEFT JOIN hosts h USING (supplier_key)
        ORDER BY l.projects DESC, l.supplier_key COLLATE "C"`;
+    return rows.map((r) => ({ ...r, host: r.host !== null && looksPersonal(r.host) ? null : r.host }));
   }
 
   private async counts(): Promise<{ listed: number; hidden: number }> {

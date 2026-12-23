@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import sharp from 'sharp';
-import { parseLink, preparePhoto } from './external-product.rules';
+import { cleanText, parseLink, PhotoQueueFullError, preparePhoto, serialQueue } from './external-product.rules';
 
 describe('parseLink (PRO-V1-8 D5)', () => {
   it('keeps an http(s) address and its site name', () => {
     expect(parseLink('https://www.Example.com.tr/koltuk?a=1#x')).toEqual({ link: 'https://www.example.com.tr/koltuk?a=1#x', host: 'example.com.tr' });
     expect(parseLink(' http://magaza.example:8080/p ')).toEqual({ link: 'http://magaza.example:8080/p', host: 'magaza.example' });
+    expect(parseLink('https://example.com./x')).toEqual({ link: 'https://example.com./x', host: 'example.com' });
+    expect(parseLink('https://www.com/')).toMatchObject({ host: 'www.com' });
   });
   it.each([
     'javascript:alert(1)',
@@ -17,6 +19,10 @@ describe('parseLink (PRO-V1-8 D5)', () => {
     'https://user@example.com/',
     'http://localhost/x',
     'https://',
+    'https://www./x',
+    'https://./x',
+    'https://a..b.example/x',
+    `https://${'a.'.repeat(140)}example/`, // longer than a host name can be
     `https://example.com/${'a'.repeat(2000)}`,
     `https://example.com/${'ş'.repeat(400)}`, // longer than the limit once it is percent-encoded
   ])('refuses %s', (value) => expect(parseLink(value)).toBeNull());
@@ -45,8 +51,17 @@ describe('preparePhoto (PRO-V1-8 section 4)', () => {
     for (const buffer of others) expect(await preparePhoto(buffer)).toBeNull();
   });
 
-  it('refuses a pixel bomb (a small file that decodes to too many pixels)', async () => {
-    const bomb = await sharp({ create: { width: 12_000, height: 12_000, channels: 3, background: '#fff' }, limitInputPixels: false }).png({ compressionLevel: 9 }).toBuffer();
+  it('leaves no decoded photo behind in the libvips cache, and keeps the cache settings of the process', async () => {
+    const limits = () => { const c = sharp.cache(); return [c.memory.max, c.files.max, c.items.max]; };
+    const before = limits();
+    const jpeg = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#a08060' } }).jpeg({ progressive: true }).toBuffer();
+    expect(await preparePhoto(jpeg)).not.toBeNull();
+    expect(sharp.cache().items.current).toBe(0);
+    expect(limits()).toEqual(before);
+  });
+
+  it('refuses a photo above 40 megapixels, however small the file', async () => {
+    const bomb = await sharp({ create: { width: 7000, height: 6000, channels: 3, background: '#fff' }, limitInputPixels: false }).png({ compressionLevel: 9 }).toBuffer();
     expect(bomb.length).toBeLessThan(1024 * 1024);
     expect(await preparePhoto(bomb)).toBeNull();
   });
@@ -54,5 +69,51 @@ describe('preparePhoto (PRO-V1-8 section 4)', () => {
   it('refuses a truncated photo', async () => {
     const whole = await image(800, 800).png({ compressionLevel: 0 }).toBuffer();
     expect(await preparePhoto(whole.subarray(0, whole.length / 2))).toBeNull();
+  });
+});
+
+describe('cleanText (names pasted from web shops)', () => {
+  it('drops invisible format characters and collapses spaces, and keeps other control characters for the refusal', () => {
+    expect(cleanText('  Kadi\u00ADfe\u200B  kol\u200Dtuk\uFEFF ')).toBe('Kadife koltuk');
+    expect(cleanText('a\u0000b')).toBe('a\u0000b');
+    expect(cleanText(5)).toBe(5);
+  });
+});
+
+describe('serialQueue (one photo in memory at a time)', () => {
+  const gate = () => {
+    let open!: () => void;
+    const wait = new Promise<void>((r) => { open = r; });
+    return { wait, open };
+  };
+
+  it('runs one job at a time, in order, and goes on after a job that fails', async () => {
+    const run = serialQueue(10);
+    let active = 0;
+    let most = 0;
+    const order: number[] = [];
+    const job = (n: number) => run(async () => {
+      most = Math.max(most, ++active);
+      await new Promise((r) => setTimeout(r, 1));
+      active -= 1;
+      order.push(n);
+      if (n === 1) throw new Error('bad photo');
+      return n;
+    });
+    const results = await Promise.allSettled([0, 1, 2, 3].map(job));
+    expect(most).toBe(1);
+    expect(order).toEqual([0, 1, 2, 3]);
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'rejected', 'fulfilled', 'fulfilled']);
+  });
+
+  it('refuses a job when the line is full, and takes jobs again once there is room', async () => {
+    const run = serialQueue(2);
+    const { wait, open } = gate();
+    const first = run(() => wait);
+    const second = run(async () => 'second');
+    await expect(run(async () => 'third')).rejects.toBeInstanceOf(PhotoQueueFullError);
+    open();
+    await Promise.all([first, second]);
+    await expect(run(async () => 'later')).resolves.toBe('later');
   });
 });

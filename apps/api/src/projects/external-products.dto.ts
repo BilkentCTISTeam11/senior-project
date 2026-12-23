@@ -1,8 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsEnum, IsIn, IsNumber, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { IsEnum, IsIn, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateBy, ValidateIf } from 'class-validator';
 import { AnchorType, ExternalProductKind } from '../generated/prisma/client';
-import { MAX_LINK_LENGTH } from './external-product.rules';
+import { cleanText, MAX_LINK_LENGTH } from './external-product.rules';
 
 /** PRO-V1-8 (docs/tasks/pro/PRO-V1-8-external-products.md section 4). */
 export const EXTERNAL_ANCHORS = [AnchorType.FLOOR, AnchorType.WALL, AnchorType.CEILING] as const;
@@ -12,14 +12,33 @@ const MIN_SIDE = 0.01;
 const MAX_SIDE = 10;
 const MAX_HEIGHT = 6;
 const MAX_PRICE = 100_000_000;
-/** No control, format (direction marks) or unassigned characters: the text is shown to administrators and written to CSV. */
+/** No control, private-use or unassigned characters: the text is shown to administrators and written to CSV. */
 const PLAIN = /^\P{C}*$/u;
 
-const collapse = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : value);
+const collapse = ({ value }: { value: unknown }) => cleanText(value);
 /** An empty optional field clears it (null); `undefined` leaves it as it is. */
 const collapseOrNull = ({ value }: { value: unknown }) => collapse({ value }) || (typeof value === 'string' ? null : value);
 const given = (_o: unknown, v: unknown) => v !== undefined;
 const notNull = (_o: unknown, v: unknown) => v !== null;
+
+/** Characters as the database counts them (code points); `@Length` leaves some out, and the CHECK would then answer 500. */
+const Characters = (min: number, max: number) =>
+  ValidateBy({
+    name: 'characters',
+    validator: {
+      validate: (v: unknown) => typeof v === 'string' && [...v].length >= min && [...v].length <= max,
+      defaultMessage: (args) => `${args?.property}: ${min} to ${max} characters`,
+    },
+  });
+/** Two decimals at most. Not `maxDecimalPlaces`: class-validator throws on a number written with an exponent (1e-7). */
+const Money = () =>
+  ValidateBy({
+    name: 'money',
+    validator: {
+      validate: (v: unknown) => typeof v === 'number' && Math.round(v * 100) / 100 === v,
+      defaultMessage: (args) => `${args?.property}: at most 2 decimals`,
+    },
+  });
 
 const Side = (max: number): PropertyDecorator => (target, key) => {
   IsNumber()(target, key);
@@ -31,7 +50,8 @@ class OptionalFields {
   @ApiPropertyOptional({ type: Number, nullable: true, minimum: 0, maximum: MAX_PRICE, description: 'TRY, at most 2 decimals' })
   @IsOptional()
   @ValidateIf(notNull)
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsNumber()
+  @Money()
   @Min(0)
   @Max(MAX_PRICE)
   price?: number | null;
@@ -41,7 +61,7 @@ class OptionalFields {
   @Transform(collapseOrNull)
   @ValidateIf(notNull)
   @IsString()
-  @Length(2, 120)
+  @Characters(2, 120)
   @Matches(PLAIN, { message: 'supplierName: control characters are not allowed' })
   supplierName?: string | null;
 
@@ -58,7 +78,7 @@ export class CreateExternalProductDto extends OptionalFields {
   @ApiProperty({ minLength: 1, maxLength: 160 })
   @Transform(collapse)
   @IsString()
-  @Length(1, 160)
+  @Characters(1, 160)
   @Matches(PLAIN, { message: 'name: control characters are not allowed' })
   name!: string;
 
@@ -90,7 +110,7 @@ export class UpdateExternalProductDto extends OptionalFields {
   @ValidateIf(given)
   @Transform(collapse)
   @IsString()
-  @Length(1, 160)
+  @Characters(1, 160)
   @Matches(PLAIN, { message: 'name: control characters are not allowed' })
   name?: string;
 
