@@ -209,8 +209,13 @@ export class ProjectHomeResponse {
   @ApiProperty({ type: ProjectDesignResponse, isArray: true, description: 'Live standalone designs (not in a set)' }) designs!: ProjectDesignResponse[];
 }
 
+export class ProjectFeaturesResponse {
+  @ApiProperty({ description: 'PRO-V1-25: samples can be asked for; while false stored requests can still be read and cancelled' }) sampleRequests!: boolean;
+}
+
 export class ProjectDetailResponse extends ProjectSummaryResponse {
   @ApiProperty({ type: ProjectHomeResponse, isArray: true }) homes!: ProjectHomeResponse[];
+  @ApiPropertyOptional({ type: ProjectFeaturesResponse }) features?: ProjectFeaturesResponse;
 }
 
 // ───────────────────────── share links ─────────────────────────

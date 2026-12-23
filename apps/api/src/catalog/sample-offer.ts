@@ -1,3 +1,5 @@
+import { UnprocessableEntityException } from '@nestjs/common';
+import type { AppConfigService } from '../config/app-config.service';
 import { type DisplayOnlyInput, isDisplayOnly } from './display-only';
 
 /**
@@ -7,3 +9,13 @@ import { type DisplayOnlyInput, isDisplayOnly } from './display-only';
 export const canOfferSamples = (
   product: DisplayOnlyInput & { offersSamples: boolean; isBundle: boolean },
 ): boolean => product.offersSamples && !product.isBundle && !isDisplayOnly(product);
+
+/** 422 while `SAMPLE_REQUESTS_ENABLED` is off: for sending a request and for turning the mark on. */
+export function assertSamplesEnabled(config: Pick<AppConfigService, 'get'>): void {
+  if (!config.get('SAMPLE_REQUESTS_ENABLED'))
+    throw new UnprocessableEntityException({
+      code: 'FEATURE_DISABLED',
+      message: 'Sample requests are not available yet.',
+      flag: 'SAMPLE_REQUESTS_ENABLED',
+    });
+}

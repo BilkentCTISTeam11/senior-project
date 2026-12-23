@@ -1,11 +1,13 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '../config/app-config.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
-import { type Prisma, ProjectStatus } from '../generated/prisma/client';
+import { type Prisma, ProjectStatus, SampleOutcome } from '../generated/prisma/client';
 import { LIVE_SPACE } from '../homes/homes.service';
+import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { hashToken, newToken } from '../sharing/sharing.views';
 import { PresentationViews } from './presentation.views';
+import { announceSampleClose, closeSampleParts, sendSampleNotices } from './sample-requests.close';
 import type {
   ClientInputDto,
   ClientResponse,
@@ -118,6 +120,7 @@ export class ProjectsService {
     private readonly entitlements: EntitlementsService,
     private readonly config: AppConfigService,
     private readonly presentations: PresentationViews,
+    private readonly mail: MailService,
   ) {}
 
   // ───────────────────────── clients ─────────────────────────
@@ -224,6 +227,7 @@ export class ProjectsService {
       homeCount: homes.length,
       presentationUnseen: unseen.has(id),
       homes,
+      features: { sampleRequests: this.config.get('SAMPLE_REQUESTS_ENABLED') },
       createdAt: p.createdAt.toISOString(),
       updatedAt: p.updatedAt.toISOString(),
     };
@@ -267,10 +271,21 @@ export class ProjectsService {
     });
   }
 
-  /** A10: the project, its home links and share links; homes and designs are not touched. PRO-V1-5 D10: presentations cascade, their files go best effort. */
+  /** A10: the project, its home links and share links; homes and designs are not touched. PRO-V1-5 D10: presentations cascade, their files go best effort.
+   * PRO-V1-25: its open sample requests are cancelled first, in the same transaction and under the same project lock a send takes, so no
+   * open request (and no delivery address) is left without a project. The request rows stay without one. */
   async remove(userId: string, id: string): Promise<void> {
-    const { count } = await this.prisma.project.deleteMany({ where: { id, userId } });
-    if (count === 0) throw notFound('Project');
+    const notices = await this.prisma.$transaction(
+      async (tx) => {
+        await this.lockProject(tx, userId, id);
+        const closed = await closeSampleParts(tx, { request: { projectId: id } }, SampleOutcome.CANCELLED);
+        const told = await announceSampleClose(tx, closed, SampleOutcome.CANCELLED, userId);
+        await tx.project.delete({ where: { id } });
+        return told;
+      },
+      { timeout: 30_000 },
+    );
+    void sendSampleNotices(this.mail, notices);
     await this.presentations.deleteFiles(userId, id);
   }
 
@@ -426,6 +441,11 @@ export class ProjectsService {
 
   /** A5: client records and projects are hard-deleted in the content step (the User cascade only fires at the hard delete). */
   async purgeForAccount(tx: Tx, userId: string): Promise<void> {
+    // PRO-V1-25: sample requests end without a message, and their rows go; the vendors' counter keeps its rows. The projects are locked
+    // first, as a send does, so a send in flight is waited for and then found here.
+    await tx.$queryRaw`SELECT id FROM projects WHERE user_id = ${userId} ORDER BY id FOR NO KEY UPDATE`;
+    await closeSampleParts(tx, { request: { createdById: userId } }, SampleOutcome.CANCELLED);
+    await tx.sampleRequest.deleteMany({ where: { createdById: userId } });
     // PRO-V1-5: presentations and their answers cascade with the projects; their files go through `purgePresentationFiles`.
     await tx.projectShare.deleteMany({ where: { OR: [{ createdById: userId }, { project: { userId } }] } });
     await tx.project.deleteMany({ where: { userId } }); // cascades project_homes
