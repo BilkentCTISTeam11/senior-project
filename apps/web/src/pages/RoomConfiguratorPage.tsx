@@ -1,8 +1,7 @@
-import { quotaParams } from '@keyif/api-client';
 import { RotateCcw, Trash2, Undo2 } from 'lucide-react';
 import { type MouseEvent, type PointerEvent, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
 import {
   ensureCounterClockwise,
   findFreeOffsetOnWall,
@@ -19,9 +18,10 @@ import {
   type SwingDirection,
   type Vec2,
 } from '@keyif/scene-schema';
-import { newRoomSearch } from '../editor/usePlaceProduct';
 import { isApiError } from '../api/client';
 import { useMe } from '../auth/auth.api';
+import { usePrincipal } from '../auth/auth.store';
+import { SaveErrorAlert } from '../components/SaveErrorAlert';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card, SectionLabel } from '../components/ui/Card';
@@ -30,7 +30,6 @@ import { Field, Select } from '../components/ui/Field';
 import { PageHeader } from '../components/ui/PageHeader';
 import { cn } from '../lib/cn';
 import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
-import { toErrorText } from '../lib/errorText';
 import { AiRoomDraftCard } from '../rooms/AiRoomDraftCard';
 import {
   aiOpeningId,
@@ -41,10 +40,11 @@ import {
 import {
   type AiRoomDraftResponse,
   type OpeningInput,
-  useCreateDesign,
   useCreatePolygonRoom,
   useCreateRectRoom,
 } from '../rooms/rooms.api';
+import { clearRoomDraft, readRoomDraft, writeRoomDraft } from '../rooms/roomDraft';
+import { useNewRoomDesign } from '../rooms/useNewRoomDesign';
 
 type Mode = 'quick' | 'freeform';
 const SWINGS: SwingDirection[] = ['INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT', 'OUTWARD_RIGHT'];
@@ -78,20 +78,29 @@ function openingInput(opening: RoomOpening): OpeningInput {
 }
 
 export function RoomConfiguratorPage() {
+  // "Start over" mounts a fresh form.
+  const [round, setRound] = useState(0);
+  return <RoomConfigurator key={round} onStartOver={() => { clearRoomDraft(); setRound(round + 1); }} />;
+}
+
+function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
   const { t, i18n } = useTranslation();
-  const navigate = useNavigate();
+  const userId = usePrincipal()?.id ?? null;
   const [search] = useSearchParams();
   const createRect = useCreateRectRoom();
   const createPolygon = useCreatePolygonRoom();
-  const createDesign = useCreateDesign();
   const me = useMe();
   const aiEnabled = me.data?.entitlements?.aiEnabled === true;
-  const [mode, setMode] = useState<Mode>('quick');
-  const [name, setName] = useState(t('rooms.configurator.defaultName'));
-  const [ceilingCm, setCeilingCm] = useState('270');
-  const [widthCm, setWidthCm] = useState('420');
-  const [depthCm, setDepthCm] = useState('360');
-  const [quickOpenings, setQuickOpenings] = useState<RoomOpening[]>([
+  // GENEL-02: the drawing of an earlier visit that the full room quota refused.
+  const [restored] = useState(() => readRoomDraft(userId));
+  // The refused drawing is kept in the tab: every later edit is written too, until the room is created.
+  const [draftKept, setDraftKept] = useState(restored !== null);
+  const [mode, setMode] = useState<Mode>(restored?.mode ?? 'quick');
+  const [name, setName] = useState(restored?.name ?? t('rooms.configurator.defaultName'));
+  const [ceilingCm, setCeilingCm] = useState(restored?.ceilingCm ?? '270');
+  const [widthCm, setWidthCm] = useState(restored?.widthCm ?? '420');
+  const [depthCm, setDepthCm] = useState(restored?.depthCm ?? '360');
+  const [quickOpenings, setQuickOpenings] = useState<RoomOpening[]>(restored?.quickOpenings ?? [
     {
       id: 'quick-door',
       wallIndex: 0,
@@ -103,9 +112,9 @@ export function RoomConfiguratorPage() {
       swing: 'INWARD_LEFT',
     },
   ]);
-  const [points, setPoints] = useState<Vec2[]>([]);
-  const [closed, setClosed] = useState(false);
-  const [freeformOpenings, setFreeformOpenings] = useState<RoomOpening[]>([]);
+  const [points, setPoints] = useState<Vec2[]>(restored?.points ?? []);
+  const [closed, setClosed] = useState(restored?.closed ?? false);
+  const [freeformOpenings, setFreeformOpenings] = useState<RoomOpening[]>(restored?.freeformOpenings ?? []);
   const [openingTool, setOpeningTool] = useState<OpeningType>('DOOR');
   // The door/window whose card is hovered or being edited; the plan emphasises the same opening (and the reverse).
   const [activeOpening, setActiveOpening] = useState<string | null>(null);
@@ -123,7 +132,7 @@ export function RoomConfiguratorPage() {
   const [fieldError, setFieldError] = useState('');
   // AI-05: columns and interior walls of the last draft. They have no editor here; they are carried along
   // while the geometry changes and sent on save (see `currentStructures`).
-  const [draftStructures, setDraftStructures] = useState<DraftStructures | null>(null);
+  const [draftStructures, setDraftStructures] = useState<DraftStructures | null>(restored?.structures ?? null);
   // A draft request is running: the form is locked so its answer can never overwrite edits made meanwhile.
   const [aiPending, setAiPending] = useState(false);
   const formSignature = JSON.stringify([
@@ -138,7 +147,15 @@ export function RoomConfiguratorPage() {
     freeformOpenings,
   ]);
   // What the form looked like when it was last filled (start, or the last AI draft); any difference is a user edit.
-  const [filledSignature, setFilledSignature] = useState(formSignature);
+  const [filledSignature, setFilledSignature] = useState(restored ? '' : formSignature);
+  const keepDraft = () => writeRoomDraft(userId, {
+    mode, name, ceilingCm, widthCm, depthCm, quickOpenings, points, closed, freeformOpenings, structures: draftStructures,
+  });
+  useEffect(() => {
+    if (draftKept) keepDraft();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `formSignature` stands for the form fields
+  }, [draftKept, formSignature, draftStructures]);
+  const roomDesign = useNewRoomDesign({ title: t('rooms.configurator.title'), onRoomGone: setError });
 
   const width = Number(widthCm) / 100;
   const depth = Number(depthCm) / 100;
@@ -175,7 +192,7 @@ export function RoomConfiguratorPage() {
   );
   // The opening cards exist (and the plan must stay visible beside them) in quick mode and once a freeform room is closed.
   const hasOpeningEditor = mode === 'quick' || (closed && freeformDoc !== null);
-  const busy = createRect.isPending || createPolygon.isPending || createDesign.isPending;
+  const busy = createRect.isPending || createPolygon.isPending || roomDesign.pending;
 
   const setActiveMode = (next: Mode) => {
     setMode(next);
@@ -431,22 +448,27 @@ export function RoomConfiguratorPage() {
               openings: freeformOpenings.map(openingInput),
               ...(structureState.items.length > 0 ? { structures: structureState.items } : {}),
             });
-      const design = await createDesign.mutateAsync({ roomId: room.id, name: room.name });
-      // CV2-16c2: a room created here opens with its default ceiling spots (`newRoom=1`).
-      navigate(`/editor/${design.id}${newRoomSearch(search.get('place'), search.get('compose'))}`);
+      setDraftKept(false);
+      clearRoomDraft();
+      await roomDesign.openDesign(room);
     } catch (value) {
-      if (isApiError(value) && value.code === 'QUOTA_EXCEEDED') {
-        navigate('/plans', { state: quotaParams(value.details) });
-        return;
-      }
+      if (isApiError(value) && value.code === 'QUOTA_EXCEEDED') setDraftKept(keepDraft());
       setError(value);
       mapPolygonError(value);
     }
   };
 
+  if (roomDesign.retry) return roomDesign.retry;
+
   return (
     <section className="mx-auto max-w-4xl pb-4">
       <PageHeader title={t('rooms.configurator.title')} back="/rooms/new" />
+      {restored && !error && (
+        <Alert className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <span>{t('rooms.configurator.draftRestored')}</span>
+          <Button size="sm" variant="secondary" disabled={busy || aiPending} onClick={onStartOver}>{t('rooms.configurator.startOver')}</Button>
+        </Alert>
+      )}
       {aiEnabled && (
         <AiRoomDraftCard
           autoFocus={search.get('ai') === '1'}
@@ -488,10 +510,11 @@ export function RoomConfiguratorPage() {
         </Chip>
       </div>
 
-      {(Boolean(error) || fieldError) && (
-        <Alert tone="danger" className="mb-4">
-          {fieldError || (toErrorText(t, error))}
-        </Alert>
+      {fieldError && <Alert tone="danger" className="mb-4">{fieldError}</Alert>}
+      {!fieldError && Boolean(error) && (
+        <SaveErrorAlert error={error} className="mb-4">
+          {draftKept && <p className="mt-1">{t('rooms.configurator.draftKept')}</p>}
+        </SaveErrorAlert>
       )}
       {/* Single column below lg is a flex column (not a grid) so the plan can stay pinned while the opening cards scroll. */}
       <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.8fr)]">

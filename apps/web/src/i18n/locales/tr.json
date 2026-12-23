@@ -4281,8 +4281,16 @@
       "ceiling": "Tavan yüksekliği (cm)",
       "edgeLength": "{{number}}. duvar uzunluğu (cm)"
     },
+    "saved": {
+      "title": "“{{name}}” kaydedildi, ama tasarımı oluşturulamadı",
+      "body": "Odan Odalarım'da duruyor; yeniden çizmen gerekmez. Tasarımı buradan ya da daha sonra Odalarım'dan oluşturabilirsin.",
+      "createDesign": "Tasarımı oluştur"
+    },
     "configurator": {
       "title": "Oda düzenleyici",
+      "draftKept": "Çizimin bu sekmede saklanıyor; yer açıp geri döndüğünde kaldığın yerden devam edebilirsin.",
+      "draftRestored": "Kaydedilemeyen çizimin geri yüklendi.",
+      "startOver": "Baştan başla",
       "modesLabel": "Çizim modu",
       "quick": "Dikdörtgen (hızlı)",
       "freeform": "Serbest çizim",
@@ -9952,6 +9960,24 @@
     "image3dOnly": "Görüntü paylaşımı yalnızca 3D görünümlerde çalışır.",
     "shareImage": "Görüntü olarak paylaş"
   },
+  "quota": {
+    "full": {
+      "rooms": "Oda hakkın dolu{{usage}}.",
+      "designs": "Tasarım hakkın dolu{{usage}}.",
+      "placementsPerRoom": "Planında bir odaya en fazla {{limit}} ürün yerleştirilebilir; bu tasarımda {{used}} ürün var.",
+      "placementsTotal": "Planında toplamda en fazla {{limit}} ürün yerleştirilebilir; bu işlemle {{used}} olur.",
+      "other": "Planındaki bir sınıra ulaştın."
+    },
+    "next": {
+      "rooms": "Yeni bir oda için kullanmadığın bir odanı sil ya da mevcut odalarından birini açıp devam et.",
+      "designs": "Yeni bir tasarım için kullanmadığın bir tasarımını sil ya da mevcut tasarımlarından birini açıp devam et.",
+      "placementsPerRoom": "Daha az ürünlü bir tasarımla tekrar dene.",
+      "placementsTotal": "Yer açmak için kullanmadığın bir tasarımını sil ya da tasarımlarından ürün çıkar.",
+      "other": "Sınırları planlar sayfasında görebilirsin."
+    },
+    "myRooms": "Odalarım",
+    "plans": "Planlara bak"
+  },
   "invite": {
     "title": "Tasarımı hesabınıza kopyalayın",
     "room": "Oda: {{name}}",
@@ -9960,11 +9986,7 @@
     "accept": "Hesabıma kopyala",
     "invalid": "Davet geçersiz, kullanılmış ya da süresi dolmuş",
     "ownDesign": "Bu tasarım zaten sizin",
-    "quota": "Mevcut planda en fazla {{limit}} {{action}} kullanılabilir. Bu işlemle {{used}} olur.",
-    "rooms": "oda",
-    "designs": "tasarım",
-    "placements": "yerleştirilmiş ürün",
-    "plans": "Planları karşılaştır",
+    "stillValid": "Davet kullanılmadı. Yer açtıktan sonra süresi dolmadan aynı bağlantıyla kopyalayabilirsin.",
     "accepted": "Tasarım hesabınıza kopyalandı"
   },
   "homes": {
