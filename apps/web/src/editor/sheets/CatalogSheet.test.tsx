@@ -24,6 +24,7 @@ vi.mock('../../api/client', () => ({ api: vi.fn() }));
 vi.mock('../../catalog/catalog.api', async (importOriginal) => {
   const actual = await importOriginal<typeof CatalogApi>();
   return ({
+  ...actual,
   formatPrice: () => '',
   useInfiniteProducts: (query: Omit<ProductQuery, 'page'>, options?: Parameters<typeof actual.useInfiniteProducts>[1]) => {
     mocks.products(query);
@@ -66,7 +67,8 @@ it('sets a full branch path after asynchronous tree arrival, and Tümü leaves i
   render('leaf');
   mocks.tree = [node('root', 2, [node('leaf')]), node('other')];
   render('leaf');
-  expect(host.textContent).toContain('root › leaf');
+  // GENEL-05: the category and subcategory rows show the path (written out only where they cannot).
+  expect([...host.querySelectorAll('[role="group"] [aria-pressed="true"]')].map((chip) => chip.textContent)).toEqual(['root', 'leaf']);
   expect(queryCategory()).toBe('leaf');
   click('catalog.all');
   expect(queryCategory()).toBeUndefined();
@@ -156,7 +158,7 @@ it('queries the shortcut immediately and preserves early All through delayed tre
   mocks.tree = [node('root', 1, [node('leaf')])];
   render('leaf');
   expect(queryCategory()).toBeUndefined();
-  expect(host.textContent).not.toContain('root › leaf');
+  expect(host.querySelectorAll('[role="group"]')).toHaveLength(1); // no subcategory row: the late tree did not bring the branch back
 });
 
 it('resolves a branch missing from stale cache and refreshes names, children and counts', () => {
@@ -214,7 +216,8 @@ it('the Montelenebilir chip sends mountable=true with the other filters, in add 
   click('catalog.mountable');
   expect(mocks.products.mock.lastCall?.[0]).toMatchObject({ mountable: true, has3d: true });
   await act(async () => { await new Promise(done => setTimeout(done, 10)); });
-  const url = String(vi.mocked(api).mock.lastCall?.[0]);
+  // The list's request; an empty result then counts the list without the filter (GENEL-05).
+  const url = String(vi.mocked(api).mock.calls.map(([path]) => path).filter((path) => String(path).includes('pageSize=40')).at(-1));
   expect(url).toContain('mountable=true');
   expect(url).toContain('has3d=true');
   expect(host.textContent).toContain('catalog.emptyMountable');

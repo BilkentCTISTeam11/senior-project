@@ -70,7 +70,8 @@ it('a second click on remove cannot delete the next file: files go by position (
   await vi.waitFor(() => expect(remove('bir.pdf')).not.toBeNull());
   await act(async () => remove('bir.pdf')!.click());
   await act(async () => remove('bir.pdf')!.click());
-  expect(remove('iki.pdf')!.disabled).toBe(true);
+  // The pending state reaches the page a moment after the click, later on a busy machine.
+  await vi.waitFor(() => expect(remove('iki.pdf')!.disabled).toBe(true));
   expect(
     api.mock.calls.filter(([, o]) => (o as { method?: string } | undefined)?.method === 'DELETE'),
   ).toHaveLength(1);

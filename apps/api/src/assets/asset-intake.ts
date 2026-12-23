@@ -27,15 +27,26 @@ export function rawModelKey(storage: Pick<StorageService, 'newKey'>, productId: 
   return storage.newKey(`products/${productId}/raw`, format.toLowerCase());
 }
 
-/** Stores the raw file under `key` (from `rawModelKey`), private. */
-export async function putRawModelAt(storage: Pick<StorageService, 'put'>, key: string, body: Buffer, contentType: string): Promise<void> {
-  await storage.put(key, body, contentType || 'application/octet-stream', 'private, max-age=0');
+/**
+ * GENEL-07: the stored type of a raw model, by its detected format. The bucket is public on live and serves an object with its
+ * stored type, so the type is never the client's and never one a browser renders. FBX has no registered type.
+ */
+const RAW_MODEL_CONTENT_TYPES: ReadonlyMap<AssetSourceFormat, string> = new Map([
+  [AssetSourceFormat.GLB, 'model/gltf-binary'],
+  [AssetSourceFormat.GLTF, 'model/gltf+json'],
+  [AssetSourceFormat.OBJ, 'model/obj'],
+  [AssetSourceFormat.USDZ, 'model/vnd.usdz+zip'],
+]);
+
+/** Stores the raw file under `key` (from `rawModelKey`), private, with the type of its format. */
+export async function putRawModelAt(storage: Pick<StorageService, 'put'>, key: string, body: Buffer, format: AssetSourceFormat): Promise<void> {
+  await storage.put(key, body, RAW_MODEL_CONTENT_TYPES.get(format) ?? 'application/octet-stream', 'private, max-age=0');
 }
 
 /** Stores the raw file where every product's raw uploads live, private. Returns the key. */
-export async function putRawModel(storage: Pick<StorageService, 'newKey' | 'put'>, productId: string, format: AssetSourceFormat, body: Buffer, contentType: string): Promise<string> {
+export async function putRawModel(storage: Pick<StorageService, 'newKey' | 'put'>, productId: string, format: AssetSourceFormat, body: Buffer): Promise<string> {
   const key = rawModelKey(storage, productId, format);
-  await putRawModelAt(storage, key, body, contentType);
+  await putRawModelAt(storage, key, body, format);
   return key;
 }
 
