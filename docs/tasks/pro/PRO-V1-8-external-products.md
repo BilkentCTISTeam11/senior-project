@@ -2,9 +2,10 @@
 
 ClickUp: v1-8, parent "İç mimar Pro paketi" (z8tj1j61x2). Branch `feat/pro-v1-8-external-products`, from `main` 858bc075f.
 
-Status: **spec reviewed independently (approved with changes, all written in below); part 1 implemented, awaiting its independent
-review; part 2 not started**.
-D7 (what the report shows) is approved by the owner. The other decisions are defaults; Q1–Q4 in section 12 are the owner's.
+Status: **spec reviewed independently (approved with changes, all written in below); part 1 implemented and its
+independent review worked in; part 2 not started**.
+D7 (what the report shows) is approved by the owner. The owner's decisions on the open questions are recorded in
+section 12.
 
 The task has two parts. **Part 1**: the products of a project and the admin report. **Part 2**: the products inside a design.
 Each section says which part it belongs to when it is not obvious.
@@ -47,21 +48,21 @@ re-stamps the block from the row.
 
 ## 3. Decisions
 
-| #   | Decision                                                                                                                                                                                                                                                                                                                                         | Why                                                                                                                                                                                          |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1  | **An external product belongs to one project** and is placeable only in designs whose home is linked to that project (`designs.home_id` → `project_homes`).                                                                                                                                                                                      | ClickUp: "specific to the project".                                                                                                                                                          |
-| D2  | **Fields:** name, kind, anchor, width/depth/height; optional price (TRY), supplier name, link, one photo.                                                                                                                                                                                                                                        | A designer often has the size before the price.                                                                                                                                              |
-| D3  | **Kind** is one of `GENERAL`, `RUG`, `TABLE`, `CHAIR`; it only picks the overlap rules (`validation.ts:243-245` works on category slugs: none, `hali`, `masa`, `sandalye`). `RUG`, `TABLE` and `CHAIR` are FLOOR only. No SURFACE items, no items on top of an external one, no light sources.                                                   | The existing collision rules need nothing more; the rest needs a real model.                                                                                                                 |
-| D4  | **Placeholder is the client-side box** the editor already draws for a product without a GLB, with the photo on its sides (`editor/three/PlacedItemMesh.tsx` `Proxy`, `proxyTexture.ts`). The worker's `generate-parametric` job is not used.                                                                                                     | That job writes catalogue assets. The box needs no job, no waiting and no storage, and the render keeps it (`render/buildRenderScene.ts:298-305` skips only `loading` and `failed-fixture`). |
-| D5  | **The link is stored and shown, never fetched by the server.** `http`/`https` only, no user info in the URL, at most 2000 characters, rendered with `rel="noopener noreferrer nofollow" target="_blank"`.                                                                                                                                        | No SSRF surface, no scraping.                                                                                                                                                                |
-| D6  | **Cost: a separate `external` group.** `CostSummary.total` keeps meaning "Renoda vendors". The screens show both sums and an explicit grand total.                                                                                                                                                                                               | `total` feeds inquiries, the AI budget, quote requests and older clients; silently adding other shops' prices would change them.                                                             |
-| D7  | **Admin report** shows supplier name, site host and number of projects only, and only for suppliers used in **at least 2 projects** (`MIN_REPORT_PROJECTS`), plus how many single-project suppliers are hidden. Never the designer, client, project, product or full link.                                                                       | Contents approved by the owner. The threshold keeps one designer's private source, or a person's name typed by mistake, out of the list; see Q3.                                             |
-| D8  | **Client presentation:** ordinary approvable items labelled "Platform dışı ürün", with name, photo, quantity and price, counted in the client's total. Supplier name and link are not shown to the client.                                                                                                                                       | The client approves a home, not a vendor list; the source is the designer's trade knowledge. See Q1.                                                                                         |
-| D9  | **Public design share:** the box stays, labelled "Platform dışı ürün". No typed name, price, supplier, link or photo, and no external cost group.                                                                                                                                                                                                | Anyone with the link can open a share; the presentation is the channel for telling the client more.                                                                                          |
-| D10 | **Copy to another account:** the item becomes a box with a new, non-resolving `external:` id and its kind and size. No row or photo is copied.                                                                                                                                                                                                   | Same direction as cameras and matcher origin, which a copy also drops (`sharing.service.ts:466-470`).                                                                                        |
-| D11 | **Home leaves the project:** placed items keep name and price for the owner; no new ones can be placed. **Product, project or account deleted:** rows and photos go, placed items stay as nameless, priceless boxes.                                                                                                                             | A design must never become unsavable or lose furniture because of an action on another page.                                                                                                 |
-| D12 | **Pro gate on create only**, with the existing action `project.create`. After a downgrade everything stays readable, editable and deletable.                                                                                                                                                                                                     | Same rule as projects (V1-2).                                                                                                                                                                |
-| D13 | **Flag `EXTERNAL_PRODUCTS_ENABLED`, default false.** Off: existing rows stay readable and deletable (a photo too); create, edit and photo upload are refused (422 `FEATURE_DISABLED`). The project card shows only when there are rows, and offers only delete. In part 2 new placements are refused and stored items still load, draw and save. | Repo flag rule. Switching a feature off must not lock a person's data in.                                                                                                                    |
+| #   | Decision                                                                                                                                                                                                                                                                                                                                                                                  | Why                                                                                                                                                                                          |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | **An external product belongs to one project** and is placeable only in designs whose home is linked to that project (`designs.home_id` → `project_homes`).                                                                                                                                                                                                                               | ClickUp: "specific to the project".                                                                                                                                                          |
+| D2  | **Fields:** name, kind, anchor, width/depth/height; optional price (TRY), supplier name, link, one photo.                                                                                                                                                                                                                                                                                 | A designer often has the size before the price.                                                                                                                                              |
+| D3  | **Kind** is one of `GENERAL`, `RUG`, `TABLE`, `CHAIR`; it only picks the overlap rules (`validation.ts:243-245` works on category slugs: none, `hali`, `masa`, `sandalye`). `RUG`, `TABLE` and `CHAIR` are FLOOR only. No SURFACE items, no items on top of an external one, no light sources.                                                                                            | The existing collision rules need nothing more; the rest needs a real model.                                                                                                                 |
+| D4  | **Placeholder is the client-side box** the editor already draws for a product without a GLB, with the photo on its sides (`editor/three/PlacedItemMesh.tsx` `Proxy`, `proxyTexture.ts`). The worker's `generate-parametric` job is not used.                                                                                                                                              | That job writes catalogue assets. The box needs no job, no waiting and no storage, and the render keeps it (`render/buildRenderScene.ts:298-305` skips only `loading` and `failed-fixture`). |
+| D5  | **The link is stored and shown, never fetched by the server.** `http`/`https` only, no user info in the URL, at most 2000 characters, rendered with `rel="noopener noreferrer nofollow" target="_blank"`.                                                                                                                                                                                 | No SSRF surface, no scraping.                                                                                                                                                                |
+| D6  | **Cost: a separate `external` group.** `CostSummary.total` keeps meaning "Renoda vendors". The screens show both sums and an explicit grand total.                                                                                                                                                                                                                                        | `total` feeds inquiries, the AI budget, quote requests and older clients; silently adding other shops' prices would change them.                                                             |
+| D7  | **Admin report** shows supplier name, site host and number of projects only, and only for suppliers used in **at least 2 projects** (`MIN_REPORT_PROJECTS`), plus how many single-project suppliers are hidden. The site host follows the same threshold: it is named only when at least 2 of the supplier's projects used it. Never the designer, client, project, product or full link. | Contents approved by the owner. The threshold keeps one designer's private source, or a person's name typed by mistake, out of the list. Threshold confirmed by the owner.                   |
+| D8  | **Client presentation:** ordinary approvable items labelled "Platform dışı ürün", with name, photo, quantity and price, counted in the client's total. Supplier name and link are not shown to the client.                                                                                                                                                                                | The client approves a home, not a vendor list; the source is the designer's trade knowledge. Confirmed by the owner.                                                                         |
+| D9  | **Public design share:** the box stays, labelled "Platform dışı ürün". No typed name, price, supplier, link or photo, and no external cost group.                                                                                                                                                                                                                                         | Anyone with the link can open a share; the presentation is the channel for telling the client more.                                                                                          |
+| D10 | **Copy to another account:** the item becomes a box with a new, non-resolving `external:` id and its kind and size. No row or photo is copied.                                                                                                                                                                                                                                            | Same direction as cameras and matcher origin, which a copy also drops (`sharing.service.ts:466-470`).                                                                                        |
+| D11 | **Home leaves the project:** placed items keep name and price for the owner; no new ones can be placed. **Product, project or account deleted:** rows and photos go, placed items stay as nameless, priceless boxes.                                                                                                                                                                      | A design must never become unsavable or lose furniture because of an action on another page.                                                                                                 |
+| D12 | **Pro gate on create only**, with the existing action `project.create`. After a downgrade everything stays readable, editable and deletable.                                                                                                                                                                                                                                              | Same rule as projects (V1-2).                                                                                                                                                                |
+| D13 | **Flag `EXTERNAL_PRODUCTS_ENABLED`, default false.** Off: existing rows stay readable and deletable (a photo too); create, edit and photo upload are refused (422 `FEATURE_DISABLED`). The project card shows only when there are rows, and offers only delete. In part 2 new placements are refused and stored items still load, draw and save.                                          | Repo flag rule. Switching a feature off must not lock a person's data in.                                                                                                                    |
 
 ## 4. Data model (part 1)
 
@@ -78,12 +79,14 @@ and key, link and host, photo key and URL). No price history, no currency column
 `project: { userId }`, so a row and its project can never have two owners.
 
 **Limits:** 200 products per project (409 `EXTERNAL_PRODUCT_LIMIT`, counted under the project row lock); name 1–160, supplier
-2–120 characters after spaces are collapsed, control characters refused; each side 0.01–10 m (height ≤ 6 m, stored to the
+2–120 characters (code points, as the CHECKs count them) after clean-up: spaces collapsed, invisible format characters such as a soft
+hyphen or a zero-width space dropped; other control characters refused; each side 0.01–10 m (height ≤ 6 m, stored to the
 millimetre); price 0–100,000,000 with 2 decimals; link ≤ 2000, `http`/`https`, no user info, a host with a dot. Writes 30/min, photo
 uploads 10/min.
 
-**Supplier name** (`supplier-name.ts`, pure). The server refuses names that look like an e-mail address or hold 7 or more digits
-that read as a phone number (400 `SUPPLIER_NAME_PERSONAL`). The key has a fixed order:
+**Supplier name** (`supplier-name.ts`, pure). The server refuses names that look like an e-mail address (also with spaces around
+the `@`) or hold 7 or more digits, of any script, with no letter between them (400 `SUPPLIER_NAME_PERSONAL`). "7/24" and one or two
+years ("1923-2023") do not count. ™ and ℠ are dropped before step 1, which would spell them out. The key has a fixed order:
 
 1. NFKC. 2. Lower case with `İ` and `I` both to `i`, `ı` to `i`. 3. Diacritics off. 4. Apostrophes removed; every other character that is
    not a letter or digit becomes a space. 5. Spaces collapsed. 6. Company forms dropped from the end, repeatedly (`a.ş.`, `ltd. şti.`,
@@ -93,16 +96,23 @@ If step 6 leaves nothing, the key is the result of step 5 ("Ticaret Ltd." is a n
 refused (400 `SUPPLIER_NAME_INVALID`). "İKEA", "Ikea" and "ikea A.Ş." are one supplier.
 
 **Photo:** one file, ≤ 10 MB. The **decoded** format must be JPEG, PNG or WebP (`sharp` metadata, before any processing); the
-client's MIME type and file name are not trusted, so an SVG or GIF sent as `image/png` is refused. Input pixel limit 50 million, EXIF
+client's MIME type and file name are not trusted, so an SVG or GIF sent as `image/png` is refused. Input pixel limit 40 million, EXIF
 rotation applied, metadata dropped, re-encoded to WebP with the longest side ≤ 1200 px. Anything else: 400 `INVALID_IMAGE`.
+
+- **Memory:** photos are decoded one at a time per API process, because one near the pixel limit takes a few hundred MB and the
+  container has 1 GB. The libvips cache is emptied after each photo; without that the last six or so decoded photos stay in memory
+  and the queue alone changes nothing. At most 8 are in line; the next gets 503 `PHOTO_BUSY` and the form offers a retry.
 
 - **Order of an upload:** store the new object; lock the row, scoped by id, project and owner, and point it to the new object;
   then delete the old object. When the row is gone (deleted meanwhile) the new object is deleted instead and the answer is 404. So
   neither a delete nor a second upload can leave a row pointing to a missing file.
 - **Place:** `presentations/<user tag>/<project tag>/product-photos/<uuid>.webp`, inside the project's existing folder
-  (`presentationPrefix`). The project and account purges already clear that folder, and local storage already serves it, so neither
-  `apps/api/src/users` nor `apps/api/src/storage` changes. The URL is unguessable but public, like presentation renders, and is cached
-  for one day, not for a year, so a deleted photo leaves the edge caches soon.
+  (`presentationPrefix`). The project and account purges already clear that folder, and local storage already serves it, so
+  `apps/api/src/storage` does not change. The URL is unguessable but public, like presentation renders, and is cached for one day, not
+  for a year, so a deleted photo leaves the edge caches soon.
+- **Account deletion** (`users/account-deletion.service.ts`) clears the folder once more after its last step: an upload still in
+  flight after the content step can store a photo whose row the last step then removes. If that fails, the object-data step is
+  reopened (`purge_pending`).
 - Part 2 copies the photo when a presentation is published (section 7), so a product photo can always be deleted.
 
 ## 5. API
@@ -172,7 +182,7 @@ forget it: `external: { ownerId } | 'none'`. The owner is always the authenticat
 **Dependency of part 2: `apps/api/src/ai`.** The five calls above, the two writers in `existing-suggestions.ts`, a neutral label in
 the AI chat ("Platform dışı ürün": it lists items by name and would otherwise say nothing or show the raw id), and the
 layout-alternatives apply, which calls `prepareSave` without the client's capabilities and therefore answers 409 on a design with
-external items until it forwards them. These edits are outside this task's folders and are proposed to the owner (Q4). Part 2 does
+external items until it forwards them. These edits are outside this task's folders and are partly approved (Q4). Part 2 does
 not turn the flag on without them.
 
 ## 6. Engine, plan, cost (part 2)
@@ -218,8 +228,8 @@ not turn the flag on without them.
 with `common/csv-write.ts` `csvLine`, which defuses formulas.
 
 - `MIN_REPORT_PROJECTS = 2` is one constant. `hiddenSuppliers` is the number of suppliers below it, without names.
-- **Spelling:** the one used in most projects; on a tie the first in code-point order. **Host:** the same two rules, `null` when no
-  product of the supplier has a link. The answer is therefore stable between requests.
+- **Spelling:** the one used in most projects; on a tie the first in code-point order. **Host:** the same two rules among
+  the hosts that at least `MIN_REPORT_PROJECTS` of the supplier's projects used; `null` when there is none, or when it reads as a phone number. The answer is therefore stable between requests.
 - Grouping is by name, not host: a marketplace host would merge many sellers. Products without a supplier name are not in the
   report.
 - `projectCount` is the number of distinct projects that hold at least one product of the supplier, placed or not. Deleting a project
@@ -306,12 +316,23 @@ Too large for one reviewable PR. Proposed split, one after the other:
 2. **PR 2: in the design.** Everything marked part 2. Starts after PR 1 is merged. The flag stays off until PR 2 is live, so no
    published presentation can miss external items.
 
-Questions for the owner:
+The owner's answers (23 December 2026):
 
-- **Q1.** In the client presentation, should the client see the supplier name of an off-platform product? Default: no (D8).
-- **Q2.** Two PRs for this task (AGENTS.md: one per task unless he says otherwise)?
-- **Q3.** Is "at least 2 projects" the right threshold for the report (D7)?
-- **Q4.** May part 2 edit `apps/api/src/ai` as listed in section 5?
+- **Q1.** The client does not see the supplier name of an off-platform product (D8).
+- **Q2.** Two PRs for this task.
+- **Q3.** The report names a supplier from 2 projects on (D7).
+- **Q4.** Part 2 may edit the five `catalogForProductIds` call sites in `apps/api/src/ai`. The other edits section 5 lists in that folder (the two
+  writers in `existing-suggestions.ts`, the neutral label in the chat, the capabilities in the layout-alternatives apply) are not
+  part of that answer and are asked again before part 2 starts.
+
+**Known limits of part 1**
+
+- Prices show in whole lira on the list, as elsewhere on the site; the form shows and stores the exact amount.
+- A site with non-ASCII letters shows in its `xn--` form. Safe, only less readable.
+- The console offers the CSV button in the phone app too, where the API refuses it, as on the vendors page.
+- The report counts projects, not designers: one designer with two projects is enough to name a supplier.
+- Photo files are deleted best effort. When storage fails while an account is deleted, the step is marked open, but the daily retry
+  and the 30-day hard delete repeat only the bake purge, not this folder. The same holds for presentation files on `main`.
 
 Out of scope: publishing or inviting from the report, reading product data from a link, uploading a 3D model, light sources,
 items on top of external ones, reuse across projects, other currencies, the native mobile cost card.
