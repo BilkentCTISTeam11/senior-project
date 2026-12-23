@@ -1,7 +1,7 @@
 import { remapWallSpans, validateOpeningResize, validateStructureOpenings, wallsOf, type WallSpanRemap } from '@keyif/scene-engine';
 import type { RoomDocument, RoomOpening, StructureOpening } from '@keyif/scene-schema';
+import i18n from 'i18next'; // the instance `src/i18n` sets up; importing that module would set it up again in tests
 import { showToast } from '../components/ui/Toast';
-import i18n from '../i18n';
 import { useEditorStore } from './editor.store';
 
 interface ReplaceRoomOptions {

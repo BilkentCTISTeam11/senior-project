@@ -1,6 +1,6 @@
 # GENEL-08: An unconfirmed door never locks "+ Ekle"
 
-ClickUp: z8tj1htfk9. Branch `fix/genel-kapi-ekle`, from `main` 1009d16f7. Status: in progress.
+ClickUp: z8tj1htfk9. Branch `fix/genel-kapi-ekle`, from `main` 1009d16f7. Status: implemented, waiting for review.
 
 ## Goal
 
