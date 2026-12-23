@@ -24,6 +24,8 @@ export interface LensReadout {
   aboveCeiling: boolean;
   /** The eye is outside the walls, where Render refuses it. */
   outside: boolean;
+  /** How far the view looks down (up: negative), whole degrees. */
+  tiltDeg: number;
   /** Null: correction is off. */
   shift: number | null;
   /** False while the camera flies; the other values are then the last ones. */

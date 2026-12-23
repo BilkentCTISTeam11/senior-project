@@ -99,11 +99,31 @@ export function withFocal(pose: CameraPose, fov: number, from?: { fov: number; s
   return { ...pose, fov, verticalShift: clamp((start.shift * tanHalf(start.fov)) / tanHalf(fov), -LENS_SHIFT_MAX, LENS_SHIFT_MAX) };
 }
 
-/** The eye at world height `y`. Corrected: the level view moves with it. Else it keeps looking at its target where the orbit limits allow. */
+/**
+ * The eye at world height `y`, still aimed at what is in the middle of the picture. Corrected: the view stays level and the shift does it, up
+ * to one frame height. Else the view tilts, as far as the orbit limits allow. A run of changes passes the pose it started with, so nothing
+ * a limit took on the way is lost.
+ */
 export function withEyeHeight(pose: CameraPose, y: number, limits: OrbitLimits): CameraPose {
   const position: CameraPose['position'] = [pose.position[0], y, pose.position[2]];
-  if (pose.verticalShift !== undefined) return { ...pose, position, target: [pose.target[0], y, pose.target[2]] };
+  if (pose.verticalShift !== undefined) {
+    const { flat } = headingOf(pose);
+    const below = y - pose.position[1] + 2 * pose.verticalShift * tanHalf(pose.fov) * flat;
+    const verticalShift = clamp(levelShift(below, flat, pose.fov), -LENS_SHIFT_MAX, LENS_SHIFT_MAX);
+    return { ...pose, position, target: [pose.target[0], y, pose.target[2]], verticalShift };
+  }
   return withinOrbit({ ...pose, position }, limits);
+}
+
+/** The camera has not moved from `a` to `b`: a micrometre (or its angle) is the rounding of OrbitControls, not a move. */
+export function samePose(a: CameraPose, b: CameraPose): boolean {
+  const near = (x: number, y: number) => Math.abs(x - y) < 1e-6;
+  return (
+    a.position.every((v, i) => near(v, b.position[i]!)) &&
+    a.target.every((v, i) => near(v, b.target[i]!)) &&
+    near(a.fov, b.fov) &&
+    a.verticalShift === b.verticalShift
+  );
 }
 
 /** v1-7b: the camera of a saved entry, from its stored fields alone. `aspect` falls back to `fallbackAspect` on an entry without one. */

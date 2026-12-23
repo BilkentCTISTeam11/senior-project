@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useState } from 'react';
+import { type MouseEvent, type ReactNode, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/ui/Button';
 import { Chip } from '../../components/ui/Chip';
@@ -20,15 +20,23 @@ export function CameraLensSheet({ onClose }: { onClose: () => void }) {
   const lens = useCameraLens((s) => s.readout);
   const mode = useEditorStore((s) => s.cameraMode);
   const canSave = useEditorStore((s) => s.savedCamerasEnabled);
-  const [tooSteep, setTooSteep] = useState(false);
-  const send = (change: LensChange) => setTooSteep(applyLens(change) === 'TOO_STEEP');
+  // The tilt a correction was refused at. The message goes with the next change, another tilt or another view (which has no readout).
+  const [refusedAt, setRefusedAt] = useState<number | null>(null);
+  if (refusedAt !== null && lens?.tiltDeg !== refusedAt) setRefusedAt(null);
+  const send = (change: LensChange) => setRefusedAt(applyLens(change) === 'TOO_STEEP' ? (lens?.tiltDeg ?? null) : null);
+  const goTo3d = (event: MouseEvent<HTMLElement>) => {
+    // The button goes with the switch and the sliders wait for the flight: the sheet keeps the keyboard focus.
+    const dialog = event.currentTarget.closest<HTMLElement>('[role="dialog"]');
+    useEditorStore.getState().setCameraMode('ORBIT');
+    dialog?.focus();
+  };
 
   const body = (): ReactNode => {
     if (mode !== 'ORBIT')
       return (
         <>
           <p className="text-sm text-ink-700">{t('editor.lens.wrongView')}</p>
-          <Button className="mt-3" variant="secondary" onClick={() => useEditorStore.getState().setCameraMode('ORBIT')}>
+          <Button className="mt-3" variant="secondary" onClick={goTo3d}>
             {t('editor.lens.goTo3d')}
           </Button>
         </>
@@ -104,7 +112,7 @@ export function CameraLensSheet({ onClose }: { onClose: () => void }) {
           </button>
         </div>
         <p id={`${ids}-correction`} className="mt-1 text-xs text-ink-500">{t('editor.lens.correctionHint')}</p>
-        {tooSteep && <p role="alert" className="mt-2 text-xs text-danger-600">{t('editor.lens.tooSteep')}</p>}
+        {refusedAt !== null && <p role="alert" className="mt-2 text-xs text-danger-600">{t('editor.lens.tooSteep')}</p>}
         {corrected && (
           <label className="mt-3 block text-xs font-medium text-ink-700">
             {t('editor.lens.shift')} · {shift}

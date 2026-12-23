@@ -100,10 +100,20 @@ describe('vertical correction', () => {
 });
 
 describe('camera height', () => {
-  it('correction on: eye and target move together, level, same shift', () => {
+  it('M1: correction on: the view stays level and the aimed point stays where it was on screen', () => {
     const level = correctPose(TILTED, LIMITS)!;
-    const high = withEyeHeight(level, 2.2, LIMITS);
-    expect(high).toEqual({ ...level, position: [4, 2.2, 3.4], target: [level.target[0], 2.2, level.target[2]] });
+    for (const y of [2.2, 1.2, 0.5]) {
+      const moved = withEyeHeight(level, y, LIMITS);
+      expect(moved).toMatchObject({ position: [4, y, 3.4], target: [level.target[0], y, level.target[2]], fov: level.fov });
+      expect(ndc(moved, TILTED.target).y).toBeCloseTo(0, 9);
+    }
+    expect(withEyeHeight(level, 1.6, LIMITS).verticalShift).toBeCloseTo(level.verticalShift!, 12);
+  });
+
+  it('M1: the shift stops at one frame height', () => {
+    const near: CameraPose = { position: [2, 1.2, 2], target: [2, 1.2, 0.8], fov: 30, verticalShift: 0.6 };
+    expect(withEyeHeight(near, 2.6, LIMITS).verticalShift).toBe(1);
+    expect(withEyeHeight({ ...near, verticalShift: -0.9 }, 0.3, LIMITS).verticalShift).toBe(-1);
   });
 
   it('correction off: the eye moves, the target stays while the orbit limits allow it', () => {

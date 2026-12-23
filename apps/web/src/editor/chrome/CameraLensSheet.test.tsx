@@ -14,7 +14,7 @@ import { CameraMenu } from './CameraMenu';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const LIVE: LensReadout = {
-  focalMm: 24, heightM: 1.4, minHeightM: 0.3, maxHeightM: 2.6, aboveCeiling: false, outside: false, shift: null, ready: true,
+  focalMm: 24, heightM: 1.4, minHeightM: 0.3, maxHeightM: 2.6, aboveCeiling: false, outside: false, tiltDeg: 60, shift: null, ready: true,
 };
 let root: Root;
 let container: HTMLDivElement;
@@ -100,6 +100,26 @@ describe('CameraLensSheet', () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it.each([
+    ['the view is tilted', async () => live({ tiltDeg: 45 })],
+    ['another view is chosen', async () => {
+      live(null);
+      write({ cameraMode: 'DOLLHOUSE' });
+    }],
+  ])('L3: the refusal goes when %s, and does not come back with the old tilt', async (_name, move) => {
+    await sheet();
+    answer = 'TOO_STEEP';
+    act(() => button('Düşey düzeltme')!.click());
+    live({ heightM: 1.45 }); // a move that leaves the tilt keeps it
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    await move();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    write({ cameraMode: 'ORBIT' });
+    live();
+    expect(slider('Odak uzaklığı')).not.toBeNull();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it('while the camera flies the sliders wait with the last values; the focused switch keeps its focus', async () => {
     await sheet();
     button('Düşey düzeltme')!.focus();
@@ -123,8 +143,12 @@ describe('CameraLensSheet', () => {
     write({ cameraMode: 'DOLLHOUSE' });
     await sheet();
     expect(slider('Odak uzaklığı')).toBeNull();
+    button('3D görünüme geç')!.focus();
     act(() => button('3D görünüme geç')!.click());
     expect(store().cameraMode).toBe('ORBIT');
+    // L4: the button is gone; the sliders wait for the flight, so the sheet itself takes the focus.
+    expect(button('3D görünüme geç')).toBeUndefined();
+    expect(document.activeElement).toBe(container.querySelector('[role="dialog"]'));
     live();
     expect(slider('Odak uzaklığı')).not.toBeNull();
   });

@@ -4,7 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { frameDistance, registerCameraFramer, registerKitchenCamera, visibleFramePose, type FrameRequest } from '../kitchenCamera';
 import { registerViewCamera } from '../viewHeading';
-import { type OrthographicCamera, type PerspectiveCamera, Vector3 } from 'three';
+import { MathUtils, type OrthographicCamera, type PerspectiveCamera, Vector3 } from 'three';
 import { type RoomDocument } from '@keyif/scene-schema';
 import { ceilingElevationAt, effectiveRoom, elevationCamera, floorElevationAt } from '@keyif/scene-engine';
 import { type CameraMode, dimsOf, useEditorStore } from '../editor.store';
@@ -47,7 +47,8 @@ import { registerSavedCameraSource, type SavedCameraSourcePose } from '../savedC
 import { type LensChange, type LensResult, publishLens, registerLens } from '../cameraLens';
 import { insidePolygon } from '../render/renderBounds';
 import {
-  correctPose, EYE_ABOVE_FLOOR, EYE_BELOW_CEILING, focalOfFov, fovOfFocal, LENS_SHIFT_MAX, uncorrectPose, withEyeHeight, withFocal, withinOrbit,
+  correctPose, EYE_ABOVE_FLOOR, EYE_BELOW_CEILING, focalOfFov, fovOfFocal, LENS_SHIFT_MAX, samePose, uncorrectPose, withEyeHeight, withFocal,
+  withinOrbit,
 } from './lensMath';
 const DEFAULT_FOV = 50;
 const CAMERA_TRANSITION_MS = 600;
@@ -367,6 +368,11 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     };
   };
 
+  // v1-7a: what a run of focal or of height changes from the lens panel started with, and where it left the camera: every step is worked
+  // out from the start, so a limit on the way takes nothing for good. A run ends when anything else moves the camera.
+  const focalRun = useRef<{ from: { fov: number; shift: number }; fov: number; shift: number } | null>(null);
+  const heightRun = useRef<{ from: CameraPose; at: CameraPose } | null>(null);
+
   const setLensShift = (shift: number | undefined) => {
     if (lensShift.current === shift) return;
     lensShift.current = shift;
@@ -424,6 +430,9 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const flyTo = (pose: CameraPose, cut = false, keepRestoreLimits = false) => {
     // S1-01: any flight but a restore (or the way back to a restored pose) ends the widened limits of a restored camera.
     if (!keepRestoreLimits) setRestoreLimits(null);
+    // v1-7a: any other pose ends a run of lens changes (the panel's own change starts or continues its run after this).
+    focalRun.current = null;
+    heightRun.current = null;
     const c = controls.current;
     if (!c) {
       setTransitioning(false);
@@ -627,6 +636,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       // Cannot be framed after all (the camera became orthographic, the item vanished): inspect ends, nothing flies.
       session.current = null;
       setInspectLimits(null);
+      applyInspectOffset(null); // a re-fit may fail after an earlier fit set it
       store.exitInspect();
       return;
     }
@@ -901,25 +911,28 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   useEffect(fitOrtho, [size]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ───────────── v1-7a: the lens panel (focal length, camera height, vertical correction), 3D view only ─────────────
-  const lensRoom = useMemo(() => effectiveRoom(room, { designZones: scene?.designZones }), [room, scene?.designZones]);
+  const lensOpen = sheet === 'cameraLens';
+  /** Null while the panel is closed: nothing asks for a height then. */
+  const lensRoom = useMemo(
+    () => (lensOpen ? effectiveRoom(room, { designZones: scene?.designZones }) : null),
+    [lensOpen, room, scene?.designZones],
+  );
   /** The floor and ceiling at the eye, and the heights the eye may have between them (a very low spot keeps the lower one). */
-  const eyeRange = (x: number, z: number) => {
-    const floor = floorElevationAt(lensRoom, x, z);
-    const ceiling = ceilingElevationAt(lensRoom, x, z);
+  const eyeRange = (inRoom: RoomDocument, x: number, z: number) => {
+    const floor = floorElevationAt(inRoom, x, z);
+    const ceiling = ceilingElevationAt(inRoom, x, z);
     return { floor, ceiling, min: EYE_ABOVE_FLOOR, max: Math.max(EYE_ABOVE_FLOOR, ceiling - floor - EYE_BELOW_CEILING) };
   };
-  // The lens and shift a run of focal changes started with, while nothing else has changed them (see `withFocal`).
-  const focalRun = useRef<{ from: { fov: number; shift: number }; fov: number; shift: number } | null>(null);
   const lensAvailable = () => mode === 'ORBIT' && !session.current && (mutableCamera.current as PerspectiveCamera).isPerspectiveCamera;
   /** The panel's readout, rounded to what it shows, so a frame that changes nothing visible writes nothing. */
   const publishLensReadout = () => {
-    if (sheet !== 'cameraLens' || !lensAvailable()) {
+    if (!lensRoom || !lensAvailable()) {
       publishLens(null);
       return;
     }
     const cam = mutableCamera.current as PerspectiveCamera;
     const { x, y, z } = cam.position;
-    const { floor, ceiling, min, max } = eyeRange(x, z);
+    const { floor, ceiling, min, max } = eyeRange(lensRoom, x, z);
     const round = (value: number) => Math.round(value * 100) / 100;
     publishLens({
       focalMm: Math.round(focalOfFov(cam.fov, aspect)),
@@ -928,12 +941,13 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       maxHeightM: round(max),
       aboveCeiling: y >= ceiling,
       outside: !insidePolygon(x, z, lensRoom.floorPolygon),
+      tiltDeg: Math.round(90 - MathUtils.radToDeg(controls.current?.getPolarAngle() ?? Math.PI / 2)),
       shift: lensShift.current === undefined ? null : round(lensShift.current),
       ready: transition.current === null && !transitioningRef.current,
     });
   };
   const changeLens = (change: LensChange): LensResult => {
-    if (!controls.current || !lensAvailable() || transition.current || transitioningRef.current) return 'UNAVAILABLE';
+    if (!controls.current || !lensRoom || !lensAvailable() || transition.current || transitioningRef.current) return 'UNAVAILABLE';
     const pose = currentPose();
     // Inside the mode's own limits: a restored camera's widened ones end here, and the user's next drag must not jump.
     const cut = (next: CameraPose): LensResult => {
@@ -955,12 +969,17 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
             ? run.from
             : { fov: pose.fov, shift: pose.verticalShift ?? 0 };
         const next = withFocal(pose, fovOfFocal(change.mm, aspect), from);
-        focalRun.current = next.verticalShift === undefined ? null : { from, fov: next.fov, shift: next.verticalShift };
-        return cut(next);
+        const result = cut(next);
+        if (next.verticalShift !== undefined) focalRun.current = { from, fov: next.fov, shift: next.verticalShift };
+        return result;
       }
       case 'height': {
-        const { floor, min, max } = eyeRange(pose.position[0], pose.position[2]);
-        return cut(withEyeHeight(pose, floor + Math.min(max, Math.max(min, change.metres)), modeLimits));
+        const { floor, min, max } = eyeRange(lensRoom, pose.position[0], pose.position[2]);
+        const run = heightRun.current;
+        const from = run && samePose(run.at, pose) ? run.from : pose;
+        const result = cut(withEyeHeight(from, floor + Math.min(max, Math.max(min, change.metres)), modeLimits));
+        heightRun.current = { from, at: currentPose() };
+        return result;
       }
       case 'shift':
         if (pose.verticalShift === undefined) return 'UNAVAILABLE';
