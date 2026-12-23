@@ -130,3 +130,16 @@ describe('remove-items helpers', () => {
     expect(resolveRemoval(ctx, { itemIds: ['ac'], targets: [{ category: 'klima', selector: 'only' }, { category: 'lambader', selector: 'only' }] })).toEqual({ ok: true, itemIds: ['ac', 'lamp'] });
   });
 });
+
+describe('PRO-V1-8: an off-platform item in the chat', () => {
+  it('has a neutral name in the design, on the card and everywhere else, never the typed one', async () => {
+    const box = item('box', 'external:0a8f3f0e-6a0b-7c1d-8e2f-000000000001', 1, 1, { external: { kind: 'GENERAL', width: 1, depth: 0.5, height: 0.5 } });
+    const { tools, designs } = setup([box, item('gone', 'p-gone', 2, 2)]);
+    const read = decode((await tools.execute('get_my_design', { designId }, 'owner')).content) as { items: { itemId: string; name: string }[] };
+    expect(read.items.map((i) => i.name)).toEqual(['Platform dışı ürün', 'Unavailable product']);
+    const card = await tools.execute('propose_remove', { designId, itemIds: ['box'] }, 'owner');
+    expect(card.placement).toMatchObject({ kind: 'remove', items: [{ itemId: 'box', name: 'Platform dışı ürün' }] });
+    // The catalogue is always read without an owner: no name or price of the designer's row can reach the provider.
+    for (const call of designs.catalogFor.mock.calls) expect(call[2]).toBeUndefined();
+  });
+});

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { ExternalCostGroup } from '@keyif/scene-engine';
 import { z } from 'zod';
 
 /**
@@ -19,6 +20,10 @@ export const PresentationItemSchema = z.object({
   unit: z.enum(['PIECE', 'M2', 'LITRE']),
   unitPrice: z.number(),
   total: z.number(),
+  /** PRO-V1-8: an off-platform product: `vendorName` is "", and `name` is "" when the product was deleted (the page writes the label). */
+  external: z.literal(true).optional(),
+  /** PRO-V1-8: no price was given: `unitPrice` and `total` are 0 and the page says to ask the designer. */
+  priceMissing: z.literal(true).optional(),
 });
 export type PresentationItem = z.infer<typeof PresentationItemSchema>;
 
@@ -41,6 +46,8 @@ export const PresentationSnapshotSchema = z.object({
   renders: z.array(z.object({ url: z.string(), width: z.number(), height: z.number() })),
   plans: z.array(z.object({ level: z.string(), url: z.string() })),
   rooms: z.array(PresentationRoomSchema),
+  /** PRO-V1-8: pieces without a price, which `total` does not hold; only when there are some. */
+  unpricedCount: z.number().optional(),
 });
 export type PresentationSnapshot = z.infer<typeof PresentationSnapshotSchema>;
 
@@ -63,6 +70,7 @@ export interface RoomCostInput {
     }[];
     configuredLines: { name?: string | null }[];
     runLines?: { name?: string | null; kind?: string }[];
+    external?: ExternalCostGroup;
   };
 }
 
@@ -70,6 +78,8 @@ export interface SnapshotNames {
   roomName: (roomId: string) => string;
   vendorName: (vendorId: string) => string;
   imageUrl: (productId: string) => string | null;
+  /** PRO-V1-8: the version's own copy of an off-platform product's photo. */
+  externalImageUrl?: (productId: string) => string | null;
   /** A run line without a name (worktop, plinth, cornice). */
   runLabel: (kind: string | undefined) => string;
 }
@@ -112,6 +122,22 @@ export function buildRooms(costs: readonly RoomCostInput[], names: SnapshotNames
       byKey.set(key, item);
       items.push(item);
     }
+    // PRO-V1-8: the client sees name, photo, quantity and price; never the supplier, the link or the id of the row.
+    for (const l of c.cost.external?.lines ?? [])
+      items.push({
+        key: itemKey([c.roomId, 'e', l.productId]),
+        kind: 'product',
+        name: l.name ?? '',
+        variantName: null,
+        vendorName: '',
+        imageUrl: names.externalImageUrl?.(l.productId) ?? null,
+        quantity: l.quantity,
+        unit: 'PIECE',
+        unitPrice: l.unitPrice ?? 0,
+        total: l.total ?? 0,
+        external: true,
+        ...(l.total === null ? { priceMissing: true as const } : {}),
+      });
     for (const l of c.cost.surfaceLines) {
       let key = itemKey([c.roomId, 's', l.productId, l.variantName, l.target]);
       // Two lines of one product on one target (a zone and its base kept apart) stay two items.
@@ -139,7 +165,7 @@ export function buildRooms(costs: readonly RoomCostInput[], names: SnapshotNames
     ])
       if (n !== '') counts.set(n, (counts.get(n) ?? 0) + 1);
     const quoteOnly = [...counts].map(([n, k]) => (k > 1 ? `${n} × ${k}` : n));
-    return { roomId: c.roomId, name: names.roomName(c.roomId), total: c.total, items, quoteOnly };
+    return { roomId: c.roomId, name: names.roomName(c.roomId), total: round2(c.total + (c.cost.external?.subtotal ?? 0)), items, quoteOnly };
   });
 }
 

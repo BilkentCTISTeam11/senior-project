@@ -73,6 +73,9 @@ function content(p: PresentationRow) {
   return { snap, feedback, rooms };
 }
 
+/** PRO-V1-8: only when the version holds products without a price. */
+const unpriced = (snap: { unpricedCount?: number }) => (snap.unpricedCount ? { unpricedCount: snap.unpricedCount } : {});
+
 export function summaryView(p: PresentationRow): PresentationSummaryResponse {
   const { snap, feedback } = content(p);
   return {
@@ -91,7 +94,7 @@ export function summaryView(p: PresentationRow): PresentationSummaryResponse {
 
 export function detailView(p: PresentationRow): PresentationDetailResponse {
   const { snap, rooms } = content(p);
-  return { ...summaryView(p), currency: snap.currency, total: snap.total, renders: snap.renders, plans: snap.plans, rooms };
+  return { ...summaryView(p), currency: snap.currency, total: snap.total, ...unpriced(snap), renders: snap.renders, plans: snap.plans, rooms };
 }
 
 export function publicView(p: PresentationRow): PublicPresentationResponse {
@@ -105,6 +108,7 @@ export function publicView(p: PresentationRow): PublicPresentationResponse {
     publishedAt: p.publishedAt.toISOString(),
     currency: snap.currency,
     total: snap.total,
+    ...unpriced(snap),
     renders: snap.renders,
     plans: snap.plans,
     rooms,

@@ -5,6 +5,7 @@ import {
   compareLayoutQuality, createRuleCaches, designRulesMode, evaluateRules, qualityGateMode, ruleModes,
   convexPolygonsOverlap, footprintCorners, footprintOf, itemDims, openingHoleOf, orphanRoomTypeOk, placeAccents, placeOrphanCoffee, polygonDistance, previousAnchorsOf, previousSurfaceBindingsOf, roomOpenings, solveLayout, validateScene,
   candidateIdOf, optimizeLayout, type CanonicalDestination, type SpatialDestination, type OptimizationRequest, type OptimizationResult, type CostSummary, type LayoutContext, type LayoutInput, type LayoutQualityReport, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
+  withExternalDims,
 } from '@keyif/scene-engine';
 import { Logger } from '@nestjs/common';
 import { explainFit, explainNoSpace, fitArgument, type FitCode, type FitExplanation } from './fit-argument';
@@ -594,6 +595,9 @@ function sofaWidthOf(working: SceneDocument, dims: ReadonlyMap<string, ProductDi
   return widths.length ? Math.max(...widths) : undefined;
 }
 
+/** PRO-V1-8: an off-platform item stands in the room with the size it was saved with (no name or price is ever read here). */
+const withExternalSizes = (catalog: CatalogSnapshot, scene: Pick<SceneDocument, 'items'>): CatalogSnapshot => ({ ...catalog, dims: withExternalDims(catalog.dims, scene.items) });
+
 /** The orchestrator: stages and deterministic steps, no entitlement, lease-acquisition, limit or receipt logic (AI-07 reuses it). */
 export class ProposalPipeline {
   /** S1.3: what the old compatibility fallback WOULD have suggested for an item without a clause (diagnostic only, never applied; trace `suggestedIntent`). */
@@ -717,7 +721,7 @@ export class ProposalPipeline {
     const moved = mode === 'PLACE_ONLY' && input.allowMoveManual ? (targeted ? working.items.filter((i) => targeted.has(i.id)) : working.items) : [];
     const movedIds = new Set(moved.map((i) => i.id));
 
-    const baseCatalog = await this.ports.catalog.catalogForProductIds(working.items.map((i) => i.productId));
+    const baseCatalog = withExternalSizes(await this.ports.catalog.catalogForProductIds(working.items.map((i) => i.productId)), working);
     const existing = existingAliases(working, new Set<string>());
     // AI-07 E10e-b/c (spec 4.6.2, R2-5): one capacity number (frozen `CAPACITY_RULE`) for the brief guide, the warning and the
     // tight-room trigger. Room-only: the existing furniture is subtracted, the brief never enters it.
@@ -937,7 +941,7 @@ export class ProposalPipeline {
       scene = composeFinishes({ scene: working, picks: surfaceAndOpening, brief: briefFinish, fixtures: baseCatalog.fixtures });
     } else {
       // ── A5 relations + A6 solve ─────────────────────────────────────────────────────────────────────────────────
-      const catalog = await this.ports.catalog.catalogForProductIds([...working.items.map((i) => i.productId), ...objectPicks.map((p) => candidateOf(p).id)]);
+      const catalog = withExternalSizes(await this.ports.catalog.catalogForProductIds([...working.items.map((i) => i.productId), ...objectPicks.map((p) => candidateOf(p).id)]), working);
       const nonce = input.operationId.replace(/^prop-/, '').replace(/-/g, '').slice(0, 10);
       const instances = this.buildInstances(objectPicks, moved, catalog, nonce);
       for (const inst of instances) instanceOf.set(inst.alias, inst);

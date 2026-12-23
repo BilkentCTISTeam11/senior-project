@@ -51,6 +51,10 @@ export class PresentationItemResponse {
   @ApiProperty({ enum: ['PIECE', 'M2', 'LITRE'] }) unit!: 'PIECE' | 'M2' | 'LITRE';
   @ApiProperty() unitPrice!: number;
   @ApiProperty() total!: number;
+  @ApiPropertyOptional({ enum: [true], description: 'PRO-V1-8: an off-platform product: vendorName is empty; an empty name means the product was deleted (the client writes the label)' })
+  external?: true;
+  @ApiPropertyOptional({ enum: [true], description: 'PRO-V1-8: no price was given (unitPrice and total are 0): the client asks the designer' })
+  priceMissing?: true;
   @ApiProperty({ type: String, nullable: true, enum: ['APPROVED', 'CHANGES_REQUESTED'] }) status!: 'APPROVED' | 'CHANGES_REQUESTED' | null;
   @ApiProperty({ type: String, nullable: true, format: 'date-time' }) statusAt!: string | null;
   @ApiProperty({ type: PresentationCommentResponse, isArray: true }) comments!: PresentationCommentResponse[];
@@ -96,9 +100,12 @@ export class PresentationSummaryResponse {
 export class PresentationDetailResponse extends PresentationSummaryResponse {
   @ApiProperty() currency!: string;
   @ApiProperty() total!: number;
+  @ApiPropertyOptional({ description: 'PRO-V1-8: pieces without a price, not in total; only when there are some' }) unpricedCount?: number;
   @ApiProperty({ type: PresentationRenderResponse, isArray: true }) renders!: PresentationRenderResponse[];
   @ApiProperty({ type: PresentationPlanResponse, isArray: true }) plans!: PresentationPlanResponse[];
   @ApiProperty({ type: PresentationRoomResponse, isArray: true }) rooms!: PresentationRoomResponse[];
+  @ApiPropertyOptional({ description: 'PRO-V1-8, publish only: photos of off-platform products that could not be copied and are missing from this version; only when there are some' })
+  photosLeftOut?: number;
 }
 
 /** D6: what the client sees: the latest version, without the designer's seen marks. */
@@ -111,6 +118,7 @@ export class PublicPresentationResponse {
   @ApiProperty({ format: 'date-time' }) publishedAt!: string;
   @ApiProperty() currency!: string;
   @ApiProperty() total!: number;
+  @ApiPropertyOptional({ description: 'PRO-V1-8: pieces without a price, not in total; only when there are some' }) unpricedCount?: number;
   @ApiProperty({ type: PresentationRenderResponse, isArray: true }) renders!: PresentationRenderResponse[];
   @ApiProperty({ type: PresentationPlanResponse, isArray: true }) plans!: PresentationPlanResponse[];
   @ApiProperty({ type: PresentationRoomResponse, isArray: true }) rooms!: PresentationRoomResponse[];

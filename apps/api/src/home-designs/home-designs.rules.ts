@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { ConfiguredCostLine, CostSummary, RunCostLine, VendorSubtotal } from '@keyif/scene-engine';
+import type { ConfiguredCostLine, CostSummary, ExternalCostLine, RunCostLine, VendorSubtotal } from '@keyif/scene-engine';
 
 /** P3-7 Rev 4 (docs/tasks/mobile/P3-7-home-wide-design.md): at most this many live sets per home. */
 export const HOME_DESIGN_LIMITS = { setsPerHome: 5 } as const;
@@ -98,6 +98,8 @@ export interface HomeCostMerged {
   configuredLines: (ConfiguredCostLine & { roomId: string })[];
   runLines: (RunCostLine & { roomId: string })[];
   unpriced: string[];
+  /** PRO-V1-8: off-platform products merged by product; only when a room has some. Never in the figures above. */
+  external?: { lines: (ExternalCostLine & { roomIds: string[] })[]; subtotal: number; unpricedCount: number };
 }
 
 /**
@@ -112,6 +114,7 @@ export function mergeCosts(rooms: readonly RoomCostInput[]): HomeCostMerged {
   const configuredLines: HomeCostMerged['configuredLines'] = [];
   const runLines: HomeCostMerged['runLines'] = [];
   const unpriced: string[] = [];
+  const outside = new Map<string, ExternalCostLine & { roomIds: string[] }>();
   let total = 0;
   let itemCount = 0;
   let currency: string | undefined;
@@ -148,7 +151,15 @@ export function mergeCosts(rooms: readonly RoomCostInput[]): HomeCostMerged {
     for (const l of cost.configuredLines) configuredLines.push({ ...l, roomId });
     for (const l of cost.runLines ?? []) runLines.push({ ...l, roomId });
     unpriced.push(...cost.unpriced);
+    for (const l of cost.external?.lines ?? []) {
+      const m = outside.get(l.productId) ?? { ...l, quantity: 0, total: l.unitPrice === null ? null : 0, roomIds: [] };
+      m.quantity += l.quantity;
+      if (l.total !== null) m.total = round2((m.total ?? 0) + l.total);
+      if (!m.roomIds.includes(roomId)) m.roomIds.push(roomId);
+      outside.set(l.productId, m);
+    }
   }
+  const externalLines = [...outside.values()];
   return {
     currency: currency ?? rooms[0]?.cost.currency ?? 'TRY',
     total: round2(total),
@@ -159,6 +170,15 @@ export function mergeCosts(rooms: readonly RoomCostInput[]): HomeCostMerged {
     configuredLines,
     runLines,
     unpriced,
+    ...(externalLines.length
+      ? {
+          external: {
+            lines: externalLines,
+            subtotal: round2(externalLines.reduce((s, l) => s + (l.total ?? 0), 0)),
+            unpricedCount: externalLines.reduce((n, l) => n + (l.total === null ? l.quantity : 0), 0),
+          },
+        }
+      : {}),
   };
 }
 

@@ -1,5 +1,5 @@
 import { PlacedItemSchema, Vec2Schema, type PlacedItem, type Vec2 } from '@keyif/scene-schema';
-import { homeItemBoxesOf, itemDims, type HomeItemDims, type PlanFurnitureItem, type PricedProduct } from '@keyif/scene-engine';
+import { type ExternalProductFacts, homeItemBoxesOf, isExternalItem, itemDims, withExternalDims, type HomeItemDims, type PlanFurnitureItem, type PricedProduct } from '@keyif/scene-engine';
 
 /**
  * PRO-V1-3 (docs/tasks/pro/PRO-V1-3-furniture-plan.md §4): the pure half of `GET /home-designs/:id/furniture`. The service reads each placed
@@ -9,7 +9,8 @@ import { homeItemBoxesOf, itemDims, type HomeItemDims, type PlanFurnitureItem, t
  * and listed is the product's CATALOGUE size (`listing`: the listed width/depth/height, e.g. Ege Kanepe 228×98), not the measured 3D
  * model bounds the engine uses, axis by axis falling back to the 3D size where the listing has none; a configured or stretched item keeps
  * its own size (`itemDims`). No ceiling clamp. Surface guests (`parentItemId`) are left out; an item whose product is not in the catalogue
- * any more (deleted) is counted as `unknownProduct`.
+ * any more (deleted) is counted as `unknownProduct`. An off-platform item (PRO-V1-8) is always drawn: with the row's size and name, or with the
+ * size it was saved with and no name when its product is deleted.
  */
 
 export interface FurnitureRoomInput {
@@ -40,10 +41,13 @@ function parseItems(raw: unknown): PlacedItem[] {
 
 export function buildFurniture(
   rooms: readonly FurnitureRoomInput[],
-  dims: ReadonlyMap<string, HomeItemDims>,
+  catalogueDims: ReadonlyMap<string, HomeItemDims>,
   priced: ReadonlyMap<string, PricedProduct>,
   listing: ReadonlyMap<string, ListingSize>,
+  external: ReadonlyMap<string, ExternalProductFacts> = new Map(),
 ): FurnitureResult {
+  const itemsOf = new Map(rooms.map((r) => [r, parseItems(r.items)]));
+  const dims = withExternalDims(catalogueDims, [...itemsOf.values()].flat(), external);
   // The engine dims with the listed size where there is one, so `itemDims` then applies a config or a stretch on top as usual.
   const sized = new Map<string, HomeItemDims>();
   for (const [id, d] of dims) {
@@ -56,7 +60,7 @@ export function buildFurniture(
     const polygon = Vec2Schema.array().min(3).safeParse(room.floorPolygon);
     if (!polygon.success || !Number.isFinite(room.ceilingHeight) || room.ceilingHeight <= 0) continue;
     const geometry = { floorPolygon: polygon.data as Vec2[], ceilingHeight: room.ceilingHeight };
-    const own = parseItems(room.items).filter((i) => i.parentItemId === undefined);
+    const own = (itemsOf.get(room) ?? []).filter((i) => i.parentItemId === undefined);
     const known = own.filter((i) => dims.has(i.productId));
     unknownProduct += own.length - known.length;
     const byId = new Map(known.map((i) => [i.id, i]));
@@ -70,7 +74,7 @@ export function buildFurniture(
         itemId: item.id,
         productId: item.productId,
         variantId: item.variantId ?? null,
-        name: p?.name ?? '',
+        name: p?.name ?? external.get(item.productId)?.name ?? '',
         variantName: (item.variantId && p?.variants.find((v) => v.id === item.variantId)?.name) || null,
         vendorName: p && !p.configTemplate ? p.vendor.companyName : null,
         x: box.x,
@@ -80,6 +84,7 @@ export function buildFurniture(
         d: round3(size.depth),
         h: round3(size.height),
         r: box.r,
+        ...(isExternalItem(item) ? { external: true as const } : {}),
       });
     }
   }

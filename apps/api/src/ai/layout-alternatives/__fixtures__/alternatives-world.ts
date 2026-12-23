@@ -3,7 +3,7 @@
  * with the same compare-and-set rule as `DesignsService.commitPrepared`, and an in-memory `aiLayoutProposal` table with a rolling-back
  * `$transaction`.
  */
-import { validateScene, type ProductDims } from '@keyif/scene-engine';
+import { validateScene, withExternalDims, type ProductDims } from '@keyif/scene-engine';
 import { emptyScene, RoomDocumentSchema, SceneDocumentSchema, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { PooledLayoutRunner } from '../../propose/solver-runner';
@@ -47,7 +47,7 @@ export class FakeDesigns {
   };
   roomDocument = async () => ROOM;
   catalogForProductIds = async () => ({ dims: PRODUCTS }) as never;
-  evaluate = async (_roomId: string, scene: SceneDocument) => ({ validation: validateScene(ROOM, scene, PRODUCTS), dims: new Map(PRODUCTS), cost: {} }) as never;
+  evaluate = async (_roomId: string, scene: SceneDocument) => ({ validation: validateScene(ROOM, scene, PRODUCTS), dims: withExternalDims(PRODUCTS, scene.items), cost: {} }) as never;
   assertProductRules = async () => undefined;
   prepareSave = async (_user: string, design: { version: number }, input: { scene: unknown; baseVersion: number }) => {
     if (design.version !== input.baseVersion) throw new ConflictException({ code: 'VERSION_CONFLICT', message: 'changed' });

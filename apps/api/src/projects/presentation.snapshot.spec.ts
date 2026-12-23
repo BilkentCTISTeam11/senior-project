@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRooms, countFeedback, feedbackByItem, itemKey, type RoomCostInput, svgRefusal } from './presentation.snapshot';
+import { buildRooms, countFeedback, feedbackByItem, itemKey, PresentationSnapshotSchema, type RoomCostInput, svgRefusal } from './presentation.snapshot';
 import { planSheetToSvg } from '@keyif/scene-engine';
 
 const names = {
@@ -129,5 +129,38 @@ describe('svgRefusal on a real v1-4 sheet (PRO-V1-5 D5)', () => {
       ],
     } as Parameters<typeof planSheetToSvg>[0]);
     expect(svgRefusal(Buffer.from(svg))).toBeNull();
+  });
+});
+
+describe('off-platform products in a snapshot (PRO-V1-8)', () => {
+  const external = {
+    lines: [
+      { productId: 'external:a', name: 'Mermer sehpa', quantity: 2, unitPrice: 1500.5, total: 3001 },
+      { productId: 'external:b', name: 'Antika ayna', quantity: 3, unitPrice: null, total: null },
+      { productId: 'external:c', name: null, quantity: 1, unitPrice: null, total: null },
+    ],
+    subtotal: 3001, unpricedCount: 4,
+  };
+  const cost: RoomCostInput = { roomId: 'r1', total: 100, cost: { lines: [line('p1', 100)], surfaceLines: [], configuredLines: [], external } };
+  const [room] = buildRooms([cost], { ...names, externalImageUrl: (id) => (id === 'external:a' ? 'https://cdn/copy.webp' : null) });
+
+  it('adds them as items of their own, without a vendor or a row id, and adds their sum to the room', () => {
+    expect(room!.total).toBe(3101);
+    expect(room!.items.map((i) => [i.name, i.vendorName, i.external, i.quantity, i.unitPrice, i.total, i.priceMissing, i.imageUrl])).toEqual([
+      ['Product p1', 'Vendor v1', undefined, 1, 100, 100, undefined, 'https://cdn/p1.webp'],
+      ['Mermer sehpa', '', true, 2, 1500.5, 3001, undefined, 'https://cdn/copy.webp'],
+      ['Antika ayna', '', true, 3, 0, 0, true, null],
+      ['', '', true, 1, 0, 0, true, null],
+    ]);
+    expect(JSON.stringify(room)).not.toContain('external:');
+    expect(new Set(room!.items.map((i) => i.key)).size).toBe(4);
+  });
+
+  it('parses with and without the new fields, and a room without them is built as before', () => {
+    const base = { v: 1, currency: 'TRY', total: 3101, homeName: 'E', setName: 'S', renders: [], plans: [], rooms: [room] };
+    expect(PresentationSnapshotSchema.parse({ ...base, unpricedCount: 4 })).toMatchObject({ unpricedCount: 4, rooms: [{ items: [{}, { external: true }, { priceMissing: true }, {}] }] });
+    const [plain] = buildRooms([{ roomId: 'r1', total: 100, cost: { lines: [line('p1', 100)], surfaceLines: [], configuredLines: [] } }], names);
+    expect(Object.keys(plain!.items[0]!)).not.toContain('external');
+    expect(PresentationSnapshotSchema.parse({ ...base, rooms: [plain] })).not.toHaveProperty('unpricedCount');
   });
 });

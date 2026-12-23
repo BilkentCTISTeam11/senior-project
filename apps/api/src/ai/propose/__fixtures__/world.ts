@@ -1,6 +1,6 @@
 import {
   productFitsOpening, roomOpenings, summarizeCost, validateScene, previousAnchorsOf, previousSurfaceBindingsOf,
-  type FixtureDims, type FixtureType, type PricedProduct, type ProductDims, pricedSurface,
+  type FixtureDims, type FixtureType, type PricedProduct, type ProductDims, pricedSurface, withExternalDims,
 } from '@keyif/scene-engine';
 import { RoomDocumentSchema, type AnchorType, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { readFileSync } from 'node:fs';
@@ -194,7 +194,7 @@ export class World {
         ...ids, ...this.products.filter((p) => p.kind === 'SURFACE' || p.opening).map((p) => p.id),
       ]);
       const validation = validateScene(this.room, scene, dims, { previousAnchors: previousAnchorsOf(stored), previousSurfaceBindings: previousSurfaceBindingsOf(stored) });
-      return { validation, cost: summarizeCost(scene, priced, this.room), dims };
+      return { validation, cost: summarizeCost(scene, priced, this.room), dims: withExternalDims(dims, scene.items) };
     },
   };
 }
