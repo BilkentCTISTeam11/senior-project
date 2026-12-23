@@ -2,10 +2,12 @@ import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppConfigService } from '../src/config/app-config.service';
+import * as rules from '../src/projects/external-product.rules';
 import { MAX_EXTERNAL_PRODUCTS } from '../src/projects/external-products.service';
 import { presentationPrefix } from '../src/projects/presentation.views';
 import { StorageService } from '../src/storage/storage.service';
-import { adminToken, assignPlan, bearer, createTestApp, registerUser, registerVendor, type TestApp } from './helpers/app';
+import { AccountDeletionService } from '../src/users/account-deletion.service';
+import { adminToken, assignPlan, bearer, createTestApp, loginAs, registerUser, registerVendor, type TestApp } from './helpers/app';
 
 // Registers several accounts; the registration throttle is not what this suite tests.
 vi.hoisted(() => {
@@ -98,16 +100,21 @@ describe('external products of a project (PRO-V1-8)', () => {
     const p = await project(u);
     const bad: Record<string, unknown>[] = [
       { name: '' }, { name: 'x'.repeat(161) }, { name: 'a\u0000b' }, { kind: 'LAMP' }, { anchor: 'SURFACE' }, { kind: 'RUG', anchor: 'WALL' },
-      { width: 0.009 }, { width: 10.01 }, { depth: 'geniş' }, { height: 6.01 }, { width: null }, { price: -1 }, { price: 1.005 }, { price: 100_000_001 },
-      { supplierName: 'x' }, { supplierName: 'x'.repeat(121) }, { supplierName: 'ab\u202Ecd' }, { projectId: randomUUID() }, { photoUrl: 'https://x.example/a.png' },
+      { width: 0.009 }, { width: 10.01 }, { depth: 'geniş' }, { height: 6.01 }, { width: null }, { price: -1 }, { price: 1.005 }, { price: 100_000_001 }, { price: 1e-7 }, { price: 1e300 },
+      { supplierName: 'x' }, { supplierName: 'x'.repeat(121) }, { supplierName: 'ab\u0007cd' }, { name: '❤️'.repeat(160) }, { supplierName: '❤️'.repeat(120) }, { projectId: randomUUID() }, { photoUrl: 'https://x.example/a.png' },
     ];
     for (const body of bad) expect((await create(u, p.id, body)).status, JSON.stringify(body)).toBe(400);
-    for (const link of ['javascript:alert(1)', 'ikea.example/x', 'https://a:b@ikea.example/', 'http://localhost/'])
+    for (const link of ['javascript:alert(1)', 'ikea.example/x', 'https://a:b@ikea.example/', 'http://localhost/', 'https://www./', `https://${'a.'.repeat(140)}example/`])
       expect((await create(u, p.id, { link }).expect(400)).body).toMatchObject({ code: 'LINK_INVALID', details: { field: 'link' } });
     for (const supplierName of ['ayse@example.test', '0555 000 00 01'])
       expect((await create(u, p.id, { supplierName }).expect(400)).body).toMatchObject({ code: 'SUPPLIER_NAME_PERSONAL', details: { field: 'supplierName' } });
     expect((await create(u, p.id, { supplierName: '!!!' }).expect(400)).body).toMatchObject({ code: 'SUPPLIER_NAME_INVALID' });
     expect(await list(u, p.id)).toEqual([]);
+
+    // A name pasted from a web shop: the invisible characters go, the rest is kept; the length limit counts characters.
+    const pasted = (await create(u, p.id, { name: 'Kadi\u00ADfe\u200B koltuk', supplierName: 'Ör\u00ADnek Mobilya' }).expect(201)).body as Product;
+    expect(pasted).toMatchObject({ name: 'Kadife koltuk', supplierName: 'Örnek Mobilya' });
+    await create(u, p.id, { name: '😀'.repeat(160) }).expect(201);
 
     // An edit is judged by the row it would leave behind.
     const lamp = (await create(u, p.id, { anchor: 'WALL' }).expect(201)).body as Product;
@@ -123,6 +130,12 @@ describe('external products of a project (PRO-V1-8)', () => {
     const theirs = await project(stranger);
     const item = (await create(owner, mine.id, { supplierName: 'Gizli Kaynak' }).expect(201)).body as Product;
     const photo = await image(20, 20).png().toBuffer();
+    // The owner's own product, asked for through the owner's other project.
+    const other = await project(owner, 'Diğer proje');
+    await t.http().patch(`${base(other.id)}/${item.id}`).set(as(owner)).send({ name: 'X' }).expect(404);
+    await t.http().delete(`${base(other.id)}/${item.id}`).set(as(owner)).expect(404);
+    await upload(owner, other.id, item.id, photo).expect(404);
+    await t.http().delete(`${base(other.id)}/${item.id}/photo`).set(as(owner)).expect(404);
     // A foreign project; my own project with a foreign product; an unknown project.
     for (const [projectId, id] of [[mine.id, item.id], [theirs.id, item.id], [randomUUID(), item.id]] as const) {
       const answers = [
@@ -160,7 +173,10 @@ describe('external products of a project (PRO-V1-8)', () => {
     await t.prisma.externalProduct.createMany({ data: Array.from({ length: MAX_EXTERNAL_PRODUCTS - 1 }, (_, i) => ({ projectId: p.id, name: `n${i}`, width: 1, depth: 1, height: 1 })) });
     expect((await create(u, p.id).expect(409)).body).toMatchObject({ code: 'EXTERNAL_PRODUCT_LIMIT' });
     await t.http().delete(`${base(p.id)}/${kept.id}`).set(as(u)).expect(204);
-    await create(u, p.id).expect(201);
+    // One place left: of several creates at once exactly one gets it.
+    const answers = await Promise.all([1, 2, 3, 4, 5].map(() => create(u, p.id)));
+    expect(answers.map((r) => r.status).sort()).toEqual([201, 409, 409, 409, 409]);
+    expect(await t.prisma.externalProduct.count({ where: { projectId: p.id } })).toBe(MAX_EXTERNAL_PRODUCTS);
   });
 
   it('flag off: create, edit and photo upload are refused; reading and deleting still work', async () => {
@@ -211,10 +227,12 @@ describe('external products of a project (PRO-V1-8)', () => {
       const item = (await create(u, p.id).expect(201)).body as Product;
       const kept = (await upload(u, p.id, item.id, await image(50, 50).png().toBuffer()).expect(200)).body as Product;
       const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><script>alert(1)</script></svg>');
-      const bomb = await sharp({ create: { width: 12_000, height: 12_000, channels: 3, background: '#fff' }, limitInputPixels: false }).png({ compressionLevel: 9 }).toBuffer();
+      const bomb = await sharp({ create: { width: 7000, height: 6000, channels: 3, background: '#fff' }, limitInputPixels: false }).png({ compressionLevel: 9 }).toBuffer();
       for (const file of [svg, await image(20, 20).gif().toBuffer(), bomb, Buffer.from('not an image')])
         expect((await upload(u, p.id, item.id, file).expect(400)).body).toMatchObject({ code: 'INVALID_IMAGE' });
       expect((await t.http().put(`${base(p.id)}/${item.id}/photo`).set(as(u)).expect(400)).body).toMatchObject({ code: 'INVALID_IMAGE' });
+      const withField = t.http().put(`${base(p.id)}/${item.id}/photo`).set(as(u)).field('name', 'x').attach('photo', await image(20, 20).png().toBuffer(), { filename: 'p.png', contentType: 'image/png' });
+      await withField.expect(400);
       await upload(u, p.id, item.id, Buffer.alloc(10 * 1024 * 1024 + 1)).expect(413);
       expect(await list(u, p.id)).toMatchObject([{ photoUrl: kept.photoUrl }]);
       expect(await storage.listKeys(presentationPrefix(u.id, p.id))).toEqual([keyOf(kept.photoUrl!)]);
@@ -237,6 +255,59 @@ describe('external products of a project (PRO-V1-8)', () => {
       expect(stored).not.toBe('');
       expect(await storage.exists(stored)).toBe(false);
       expect(await list(u, p.id)).toEqual([]);
+    });
+
+    it('a project deleted before or after the object is stored leaves no object behind', async () => {
+      const u = await user();
+      const photo = await image(50, 50).png().toBuffer();
+      const put = storage.put.bind(storage);
+      for (const deleteFirst of [true, false]) {
+        const p = await project(u);
+        const item = (await create(u, p.id).expect(201)).body as Product;
+        const removeProject = () => t.http().delete(`${api}/projects/${p.id}`).set(as(u)).expect(204);
+        const spy = vi.spyOn(storage, 'put').mockImplementationOnce(async (...args) => {
+          if (deleteFirst) await removeProject();
+          const url = await put(...args);
+          if (!deleteFirst) await removeProject();
+          return url;
+        });
+        await upload(u, p.id, item.id, photo).expect(404);
+        expect(spy).toHaveBeenCalledTimes(1);
+        spy.mockRestore();
+        expect(await storage.listKeys(presentationPrefix(u.id, p.id))).toEqual([]);
+      }
+    });
+
+    it('answers 503 PHOTO_BUSY when too many photos wait, and the product stays as it was', async () => {
+      const u = await user();
+      const p = await project(u);
+      const item = (await create(u, p.id).expect(201)).body as Product;
+      const spy = vi.spyOn(rules.photoQueue, 'run').mockRejectedValueOnce(new rules.PhotoQueueFullError());
+      const res = await upload(u, p.id, item.id, await image(50, 50).png().toBuffer()).expect(503);
+      spy.mockRestore();
+      expect(res.body).toMatchObject({ code: 'PHOTO_BUSY' });
+      expect(await list(u, p.id)).toMatchObject([{ photoUrl: null }]);
+      await upload(u, p.id, item.id, await image(50, 50).png().toBuffer()).expect(200);
+    });
+
+    it('a photo that lands between the last two steps of an account deletion is removed too', async () => {
+      const u = await user();
+      const deletion = t.app.get(AccountDeletionService) as unknown as { mail: { sendAccountDeleted: (...a: unknown[]) => Promise<void> } };
+      const send = deletion.mail.sendAccountDeleted.bind(deletion.mail);
+      let key = '';
+      // The farewell mail is sent after the content step and before the account is closed: a request still in flight can commit here.
+      const spy = vi.spyOn(deletion.mail, 'sendAccountDeleted').mockImplementationOnce(async (...args) => {
+        const p = await project(u, 'Geç kalan');
+        const item = (await create(u, p.id).expect(201)).body as Product;
+        key = keyOf(((await upload(u, p.id, item.id, await image(50, 50).png().toBuffer()).expect(200)).body as Product).photoUrl!);
+        await send(...args);
+      });
+      await t.http().post(`${api}/users/me/delete`).set(as(u)).send({ password: u.password }).expect(202);
+      spy.mockRestore();
+      expect(key).not.toBe('');
+      expect(await storage.exists(key)).toBe(false);
+      expect(await t.prisma.project.count({ where: { userId: u.id } })).toBe(0);
+      expect((await t.prisma.accountDeletion.findUniqueOrThrow({ where: { userId: u.id } })).dataPurgedAt).not.toBeNull();
     });
 
     it('parallel uploads keep exactly the object the row points to', async () => {
@@ -301,9 +372,15 @@ describe('external products of a project (PRO-V1-8)', () => {
       await add(u, p1.id, `${stamp} Mobilya`, 'https://pazar.example/1');
       await add(u, p2.id, `${stamp.toUpperCase()} MOBİLYA A.Ş.`, 'https://magaza.example/2');
       await add(v, p3.id, `${stamp} Mobilya`);
-      // A tie: two projects, two spellings, two hosts. The first in code-point order wins.
-      await add(u, p1.id, `${stamp} hali`, 'https://b.example/');
-      await add(v, p3.id, `${stamp} Hali`, 'https://a.example/');
+      // A tie of two spellings: the first in code-point order wins. Two sites of one project each: neither is named.
+      await add(u, p1.id, `${stamp} hali`, 'https://ikinci.example/');
+      await add(v, p3.id, `${stamp} Hali`, 'https://ilk.example/');
+      // Two sites that two projects used: the first in code-point order wins.
+      for (const [owner, id] of [[u, p1.id], [v, p3.id]] as const)
+        for (const host of ['d', 'c']) await add(owner, id, `${stamp} Lamba`, `https://${host}.example/`);
+      // A site that reads as a phone number is never shown.
+      await add(u, p1.id, `${stamp} Saksi`, 'https://0555-000-00-01.example/');
+      await add(v, p3.id, `${stamp} Saksi`, 'https://0555-000-00-01.example/');
       // No link at all, and two suppliers of one project only.
       await add(u, p1.id, `${stamp} Perde`);
       await add(u, p2.id, `${stamp} Perde`);
@@ -316,15 +393,17 @@ describe('external products of a project (PRO-V1-8)', () => {
       const after = await report();
       expect(after.minProjects).toBe(2);
       expect(after.hiddenSuppliers - before.hiddenSuppliers).toBe(2);
-      expect(after.total - before.total).toBe(4);
+      expect(after.total - before.total).toBe(6);
       expect(mine(after)).toEqual([
         { supplierName: `${stamp} Mobilya`, host: 'magaza.example', projectCount: 3 },
-        { supplierName: `${stamp} Hali`, host: 'a.example', projectCount: 2 },
+        { supplierName: `${stamp} Hali`, host: null, projectCount: 2 },
+        { supplierName: `${stamp} Lamba`, host: 'c.example', projectCount: 2 },
         { supplierName: `${stamp} Perde`, host: null, projectCount: 2 },
+        { supplierName: `${stamp} Saksi`, host: null, projectCount: 2 },
         { supplierName: `=HYPERLINK("https://kotu.example","${stamp}")`, host: null, projectCount: 2 },
       ]);
       const raw = JSON.stringify(after);
-      for (const secret of [u.id, v.id, u.email, p1.id, 'P1', 'Tasarımcı Test', 'Kadife', 'magaza.example/1', 'Tekil', 'Yalnız']) expect(raw).not.toContain(secret);
+      for (const secret of [u.id, v.id, u.email, p1.id, 'P1', 'Tasarımcı Test', 'Kadife', 'magaza.example/1', 'Tekil', 'Yalnız', 'ilk.example', 'ikinci.example', 'pazar.example', '0555']) expect(raw).not.toContain(secret);
 
       const csv = await t.http().get(`${api}/admin/external-suppliers/export.csv`).set(bearer(admin)).expect(200);
       expect(csv.headers['content-type']).toContain('text/csv');
@@ -345,6 +424,15 @@ describe('external products of a project (PRO-V1-8)', () => {
         await t.http().get(`${api}/admin/${path}`).expect(401);
         await t.http().get(`${api}/admin/${path}`).set(as(u)).expect(403);
       }
+      // An admin role without the vendors area; the CSV in the phone app.
+      const moderator = await user();
+      await t.prisma.user.update({ where: { id: moderator.id }, data: { role: 'ADMIN' } });
+      await t.prisma.adminMember.create({ data: { userId: moderator.id, role: 'MODERATOR', status: 'ACTIVE' } });
+      const moderatorToken = await loginAs(t, moderator.email, moderator.password);
+      await t.http().get(`${api}/admin/me`).set(bearer(moderatorToken)).expect(200);
+      for (const path of ['external-suppliers', 'external-suppliers/export.csv']) await t.http().get(`${api}/admin/${path}`).set(bearer(moderatorToken)).expect(403);
+      await t.http().get(`${api}/admin/external-suppliers`).set({ ...bearer(admin), 'x-renoda-surface': 'admin' }).expect(200);
+      await t.http().get(`${api}/admin/external-suppliers/export.csv`).set({ ...bearer(admin), 'x-renoda-surface': 'app' }).expect(403);
       const page = (await t.http().get(`${api}/admin/external-suppliers?limit=1`).set(bearer(admin)).expect(200)).body as Report & { limit: number; hasMore: boolean };
       expect(page.items.length).toBeLessThanOrEqual(1);
       expect(page.hasMore).toBe(page.total > 1);
