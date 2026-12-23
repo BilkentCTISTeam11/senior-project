@@ -197,8 +197,9 @@ export function badgeOf(
   item: Pick<InboxItem, 'status' | 'routedAt' | 'awaitingReply' | 'unreadCount'>,
 ): InquiryBadge {
   if (item.status === 'CLOSED') return 'CLOSED';
-  if (item.routedAt) return 'ROUTED';
+  // Before ROUTED: a new question can join a conversation the vendor already handed over (GENEL-03).
   if (item.unreadCount > 0) return 'NEW';
+  if (item.routedAt) return 'ROUTED';
   if (item.awaitingReply) return 'AWAITING';
   return 'ANSWERED';
 }

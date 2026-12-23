@@ -41,6 +41,15 @@ inquiries switched off, design ownership) are the same for both.
 | `professional` label (PRO-V1-6 D8)    | decided and frozen | not touched                                                                |
 | `routed_at`, `vendor_note`            | empty              | not touched, as with a reply; unread and "awaiting reply" show the message |
 
+Two readers of the old behaviour follow it:
+
+- The admin abuse signal "wrote to N stores (7 days)" counts the stores the customer sent a message to in that time, not the
+  conversations opened. Writing to the same stores again a week later counts again; many messages to one store are one store.
+  A reply in an older conversation counts too. The thresholds are unchanged.
+- The status badge of a request shows "new" before "routed" while there are unread messages, on web and mobile, so a new
+  question in a handed-over conversation does not look handled. Once read it shows "routed" again. Filters and counts come
+  from the server and do not use the badge.
+
 Concurrency: a transaction-level advisory lock on customer + vendor (the pattern of `config-lines/platform-owner.ts`) makes
 two simultaneous sends queue up, so the second one finds the first one's conversation. The found row is locked too, so a
 close, restriction or block that commits first is respected.
@@ -52,6 +61,13 @@ Known limits:
   catalogue batch rollbacks keep a product that a conversation points at. Only the hand-run live-mirror rollback (or manual
   SQL) can. A later general question may then continue that conversation; it is the same customer and the same vendor, so
   nobody sees anything they could not see before.
+- A product-less conversation does not close by itself, so it can last for years. Its professional label stays what it was
+  when it opened, also when the customer becomes verified later or loses the badge, and the vendor's request meter counts
+  the pair once until someone closes the conversation and a new one opens.
+- Figures that count conversations by the day they opened do not see a joined question, and stay as they are: the admin
+  totals, trend and per-product inquiries (`admin-insights.controller.ts`), "Bugünkü talepler" in the vendor's list, the
+  answered inquiries in the vendor's analytics, and the vendor response time in the admin (first question and first answer of
+  a conversation opened in the last 90 days).
 - Existing duplicates stay. The most recently active open one is continued.
 - The conversation keeps the name of the first attached design as its subject in the mobile list (existing rule).
 
@@ -61,8 +77,13 @@ Known limits:
 - `apps/web/src/messaging/messaging.api.ts`: `useOpenThread` stores the returned conversation in the cache. Queries stay fresh
   for 30 s on web, so a conversation opened earlier was shown without the new message until the next poll. Mobile already
   does this.
-- Tests: `apps/api/test/messaging.e2e.ts`, `apps/api/test/project-quote-requests.e2e.ts`,
-  `apps/web/src/messaging/messaging.api.test.tsx`.
+- `apps/api/src/admin/admin-users.controller.ts`: the "wrote to N stores" signal.
+- `apps/web/src/vendor/inbox.api.ts`, `apps/mobile/src/vendor/inbox.api.ts`: `badgeOf`.
+- `apps/web/src/i18n/locales/{tr,en}.json`: `messages.designAttachedNote` no longer says that a conversation opens. The mobile
+  files hold the same string, but no screen uses it.
+- Tests: `apps/api/test/messaging.e2e.ts`, `apps/api/test/project-quote-requests.e2e.ts`, `apps/api/test/admin-users.e2e.ts`,
+  `apps/web/src/messaging/messaging.api.test.tsx`, `apps/web/src/vendor/inbox.api.test.ts`,
+  `apps/mobile/src/__tests__/vendorInboxApi.test.tsx`.
 
 ## Acceptance criteria
 
@@ -78,7 +99,11 @@ Known limits:
 6. Simultaneous sends leave one conversation holding every message.
 7. After sending, web and mobile show the joined conversation with the new message, also when it was already cached.
 8. No change to the schema, OpenAPI or `packages/api-client`.
+9. Writing to the same stores again raises the admin's 7-day signal although the conversations are older; a back-and-forth with
+   one store counts as one.
+10. A handed-over conversation with an unread question shows "new" in the vendor's lists.
 
 ## Not touched
 
-`quote-requests.service.ts`, replies, product conversations, the block and restrict rules, existing rows, mobile code.
+`quote-requests.service.ts`, replies, product conversations, the block and restrict rules, existing rows, sending and
+reading messages on mobile.

@@ -8312,7 +8312,7 @@
     "openDesign": "Tasarımı aç",
     "newTitle": "Satıcıya sor",
     "aboutDesign": "“{{name}}” tasarımı hakkında",
-    "designAttachedNote": "Ürün listesi ve fiyatlar mesaja eklenecek; her satıcıya ayrı bir sohbet açılır.",
+    "designAttachedNote": "Ürün listesi ve fiyatlar mesaja eklenecek; mesaj her satıcıya kendi sohbetinde gider.",
     "to": "{{name}} için mesajın",
     "selectThread": "Bir sohbet seç ya da bir ürün sayfasından satıcıya yaz.",
     "total": "Toplam",
