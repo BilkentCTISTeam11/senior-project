@@ -74,6 +74,7 @@ import {
   useEditorStore,
   structureTargetId,
 } from '../editor.store';
+import { showOpeningDraft } from '../replaceRoom';
 import { structureSurfaceRef } from '../surfaceProducts';
 import { availableVariants, hasFamily } from '../variants';
 import { FamilyOptionsSection } from './FamilyOptionsSection';
@@ -942,6 +943,7 @@ function OpeningsTab() {
   const pickWall = () => {
     setAdding(false);
     setError('');
+    if (showOpeningDraft()) return; // one came from the wall toolbar while this form was open (GENEL-08)
     startWallPick({ kind: 'opening', type: newType });
   };
   // Task 50-D: the draft (just added) opening's card comes first, so its size, shape and colour are

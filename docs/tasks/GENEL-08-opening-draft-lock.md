@@ -17,7 +17,11 @@ Each caller had to put the draft back by itself. Some did (door/window saves, ro
 two only for outer walls. The others did not: column and wall saves, the 3D drag of a column, the two wall thickness hooks,
 the wall-id minting of the "Duvar" panel, the AI opening resize and the captured-object retype.
 
-Found next to it: saving, swinging or removing another door from its card sent the draft along and confirmed it.
+Found next to it:
+
+- Saving, swinging or removing another door from its card sent the draft along and confirmed it.
+- "Kapı ekle" / "Pencere ekle" on a selected wall made a second draft. The first one stayed in the room without its id, like a
+  saved door.
 
 ## Decision
 
@@ -28,6 +32,9 @@ Found next to it: saving, swinging or removing another door from its card sent t
   away, and confirming it there already gives a clear error.
 - `replaceRoom` itself shows the message, as a toast for 6 seconds, so no caller can forget it. The panels that had their own
   copy of the text no longer show it. (The editor's alert at the top was tried first: on a desktop the open panel covers it.)
+- When the server's room already has a new opening at the draft's place (same wall, type, offset and width), "Onayla" was saved
+  and only its answer was lost: that opening becomes the confirmed one and keeps the look. Nothing is shown.
+- While a draft waits, adding from a wall's toolbar opens the panel at the draft instead of making a second one.
 - "+ Ekle" is disabled only while the draft is really in the room.
 - The door/window cards save with `draft: 'keep'`. Only "Onayla" sends the draft.
 
@@ -36,12 +43,20 @@ reason `useRetypeCapturedObject` moves to its own file, and its old copy in `edi
 **Follow-up after that branch is merged:** delete `useRetypeCapturedObject` from `editor.api.ts` (and from the list in
 `replaceRoom.guard.test.ts`).
 
+## Other follow-ups (not in this change)
+
+- `openModularSheet` in `editor.store.ts` cancels a draft without a message.
+- After a 409 a draft that still fits can be dropped when another device made a wall slant or built a column into the draft's
+  inner wall next to it.
+- `replaceRoom` does not check that the editor still shows the room the answer belongs to (as `setRoom` did not).
+
 ## Files
 
 `apps/web/src/editor/`: `replaceRoom.ts` (new), `useRetypeCapturedObject.ts` (new), `refreshRoom.ts`, `useOpeningsPersist.ts`,
 `useStructureMovePersister.ts`, `useThickenInteriorWall.ts`, `designWalls/useWallThickness.ts`, `designWalls/DesignWallsPanel.tsx`,
 `ai/useOpeningResize.ts`, `CapturedRetypeSheet.tsx`, `sheets/StructuresTab.tsx`, `sheets/DimensionsTab.tsx`,
-`sheets/StyleSheets.tsx`; `components/ui/Toast.tsx` (a time per message, side margin on a phone); one text in both locale files; tests; `apps/web/e2e/opening-draft-lock.spec.ts`.
+`sheets/StyleSheets.tsx`, `ShellSelectionToolbar.tsx`; `components/ui/Toast.tsx` (a time per message, side margin on a phone, the
+empty live region stays mounted); one text in both locale files; tests; `apps/web/e2e/opening-draft-lock.spec.ts`.
 
 ## Acceptance criteria
 
@@ -52,7 +67,8 @@ reason `useRetypeCapturedObject` moves to its own file, and its old copy in `edi
 3. The same holds for the other places listed under "Cause".
 4. Until "Onayla" the server never receives the draft, whatever else is saved.
 5. Undo and redo work across these changes, and keep or lose the draft's look together with the draft.
-6. A test fails when a new caller uses `setRoom` directly.
+6. Adding from a wall's toolbar never leaves a draft behind.
+7. A test fails when a new caller uses `setRoom` directly.
 
 ## Not touched
 

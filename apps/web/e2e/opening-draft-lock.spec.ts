@@ -48,7 +48,7 @@ async function openTab(page: Page, name: 'Kapı & pencere' | 'Kolon & duvar') {
 const close = (page: Page) => page.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 const add = (page: Page) => page.getByRole('button', { name: '+ Ekle' });
 const hint = (page: Page) => page.getByText('Duvarda sürükleyerek konumlandırın, sonra onaylayın.');
-const removed = (page: Page) => page.getByRole('status').filter({ hasText: 'Duvar değiştiği için onaylanmamış kapı veya pencere kaldırıldı.' });
+const removed = (page: Page) => page.getByRole('status').filter({ hasText: 'Onaylanmamış kapı veya pencere bulunduğu yere artık sığmadığı için kaldırıldı.' });
 const shot = async (page: Page, name: string) => {
   if (process.env.KAPI_SHOTS) await page.screenshot({ path: `${process.env.KAPI_SHOTS}-${page.viewportSize()!.width}-${name}.png` });
 };
@@ -134,6 +134,23 @@ test('removing the wall under a door draft removes it with a message and unlocks
   await close(page);
   await draftDoor(page, isMobile, 'outer');
   expect(await saved()).toMatchObject({ openings: 0, structures: [] });
+});
+
+test('"Pencere ekle" on a wall leads to the door that waits for its confirmation', async ({ page, isMobile }) => {
+  const { saved } = await setup(page, {});
+  await draftDoor(page, isMobile, 'outer');
+  await page.evaluate(async () => {
+    const path = performance.getEntriesByType('resource').map((e) => e.name).find((n) => n.includes('/src/editor/editor.store.ts'));
+    const { useEditorStore } = await import(/* @vite-ignore */ path!);
+    useEditorStore.getState().selectShell({ kind: 'wall', index: 1 });
+  });
+  await page.getByRole('button', { name: 'Pencere ekle', exact: true }).click();
+  await expect(hint(page)).toBeVisible();
+  await expect(page.getByTestId('opening-card')).toHaveCount(1);
+  await shot(page, 'second-add');
+  await page.getByRole('button', { name: 'Onayla', exact: true }).click();
+  await expect(add(page)).toBeEnabled();
+  expect(await saved()).toMatchObject({ openings: 1 });
 });
 
 test('removing another door does not save the draft', async ({ page, isMobile }) => {

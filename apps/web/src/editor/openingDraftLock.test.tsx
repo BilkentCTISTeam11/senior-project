@@ -187,6 +187,34 @@ it('removing the interior wall that holds the draft removes the draft with a mes
   expect(said()).toBe(true);
 });
 
+it('"Duvar seç" in a form opened before the draft leads to the draft, not to a second one', async () => {
+  open(roomOf());
+  await render(<RoomSheet tab="openings" onClose={() => {}} />);
+  act(() => buttons('editor.addOpening')[0]!.click());
+  let id!: string;
+  act(() => { id = state().addOpeningDraft(2, 'WINDOW')!; }); // the wall toolbar, with the panel still open
+  act(() => buttons('editor.pickWall')[0]!.click());
+  expect(state()).toMatchObject({ wallPick: false, draftOpeningId: id, activeOpeningId: id });
+  expect(buttons('editor.pickWall')).toHaveLength(0);
+});
+
+it('"Onayla" pressed again after a lost answer takes the saved door, with its look and without an error', async () => {
+  open(roomOf());
+  const id = state().addOpeningDraft(2, 'WINDOW')!;
+  state().setOpeningFinish(id, { color: 'charcoal' });
+  await render(<RoomSheet tab="openings" onClose={() => {}} />);
+  // The first press was saved (the server gives its own id) but its answer never came; the second one is a 409.
+  serverRoom = { ...serverRoom, openings: [...serverRoom.openings, { ...state().room!.openings.find((o) => o.id === id)!, id: 'saved' }] };
+  conflictNext = true;
+  act(() => buttons('editor.openingDraftConfirm')[0]!.click());
+  await flush();
+  expect(all().map((o) => o.id)).toEqual(['door', 'saved']);
+  expect(state().draftOpeningId).toBeNull();
+  expect(state().scene!.openings.find((o) => o.openingId === 'saved')?.color).toBe('charcoal');
+  expect(said()).toBe(false);
+  expect(host.textContent).not.toContain('apiErrors.ROOM_CHANGED');
+});
+
 describe('the door/window cards never save the draft with another door', () => {
   const card = (n: number) => host.querySelectorAll<HTMLElement>('[data-testid="opening-card"]')[n]!;
   const setup = async () => {

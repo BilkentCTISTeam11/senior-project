@@ -87,7 +87,8 @@ export function useOpeningsPersist() {
       // ROOM_DESIGNS_CHANGED is a routine race (the room itself did not change): no reload, so the user's draft door survives.
       if (isApiError(e) && e.statusCode === 409 && e.code !== 'ROOM_DESIGNS_CHANGED') {
         try {
-          await refreshRoom(qc, roomId);
+          // The draft had been saved by an earlier press whose answer was lost: this press has nothing left to do.
+          if ((await refreshRoom(qc, roomId)) === 'confirmed' && options.draft === 'confirm') return true;
         } catch {
           onError(`${t('apiErrors.CONFLICT')} ${t('editor.conflictReloadHint')}`);
           return false;

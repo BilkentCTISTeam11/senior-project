@@ -28,10 +28,12 @@ export const useToastStore = create<ToastState>((set) => ({
 /** `ms`: how long it stays, for a message that takes longer to read than a short confirmation. */
 export const showToast = (message: string, ms?: number) => useToastStore.getState().show(message, ms);
 
-/** Mounted once at the app shell; renders whatever's currently queued, bottom-centred. */
+/**
+ * Mounted once at the app shell; renders whatever's currently queued, bottom-centred. The empty region stays mounted: screen
+ * readers announce text put into a live region they know, not a region that appears together with its text.
+ */
 export function ToastViewport() {
   const toasts = useToastStore((s) => s.toasts);
-  if (toasts.length === 0) return null;
   return (
     <div
       role="status"

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useEditorStore } from './editor.store';
+import { showOpeningDraft } from './replaceRoom';
 import { FloatingSelectionToolbar } from './FloatingSelectionToolbar';
 import { selectionToolbarVisible, shellLabel, type ShellSelection } from './shellSelection';
 import { ToolbarButton } from './ToolbarButton';
@@ -107,7 +108,9 @@ function WallActions({ index }: { index: number }) {
   const { t } = useTranslation();
   const openSheet = useEditorStore((s) => s.openSheet);
   // S7: a new door or window goes straight onto this wall as a draft, confirmed from its card.
+  // GENEL-08: while another one waits for its confirmation, the button leads to that one's card.
   const add = (type: 'DOOR' | 'WINDOW') => {
+    if (showOpeningDraft()) return;
     const store = useEditorStore.getState();
     const id = store.addOpeningDraft(index, type);
     store.openSheet('openings');

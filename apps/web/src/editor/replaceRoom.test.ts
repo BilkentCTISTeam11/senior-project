@@ -56,7 +56,8 @@ describe.each(['outer', 'interior'] as const)('replaceRoom with a draft in an %s
 
   it('removes a draft where the new room has another opening', () => {
     const id = addDraft(host);
-    const taken = { ...all().find((o) => o.id === id)!, id: 'other' };
+    const draft = all().find((o) => o.id === id)!;
+    const taken = { ...draft, id: 'other', offset: draft.offset + 0.2 };
     replaceRoom(roomOf(host === 'outer' ? { openings: [taken] } : { structureOpenings: [taken] }));
     expect(state().draftOpeningId).toBeNull();
     expect(all().map((o) => o.id)).toEqual(['other']);
@@ -92,6 +93,34 @@ it('moves an outer draft with a rectangle resize, and keeps wall numbers when to
   expect(all()).toMatchObject([{ wallIndex: 2, offset: 2 }]);
   replaceRoom(roomOf({ floorPolygon: [[0, 0], [5, 0], [5, 3.8], [0, 4]] }), { sameCorners: true });
   expect(all()).toMatchObject([{ wallIndex: 2, offset: 2 }]);
+});
+
+it.each(['outer', 'interior'] as const)('takes a saved copy of the draft in an %s wall as the confirmed one, with its look', (host) => {
+  const id = addDraft(host);
+  const saved = { ...all().find((o) => o.id === id)!, id: 'saved' };
+  expect(replaceRoom(roomOf(host === 'outer' ? { openings: [saved] } : { structureOpenings: [saved] }))).toBe('confirmed');
+  expect(all().map((o) => o.id)).toEqual(['saved']);
+  expect(state().draftOpeningId).toBeNull();
+  expect(state().scene!.openings).toMatchObject([{ openingId: 'saved', color: 'charcoal' }]);
+  expect(useToastStore.getState().toasts).toEqual([]);
+});
+
+it('one new opening elsewhere is not taken for the draft', () => {
+  const id = addDraft('outer');
+  const other = { ...state().room!.openings[0]!, id: 'other', wallIndex: 0 };
+  expect(replaceRoom(roomOf({ openings: [other] }))).toBe('kept');
+  expect(all().map((o) => o.id)).toEqual(['other', id]);
+  expect(state().draftOpeningId).toBe(id);
+});
+
+it('says nothing while an AI request locks the editor: the draft is still there', () => {
+  const id = addDraft('interior');
+  useEditorStore.setState({ aiPhase: 'pending' });
+  replaceRoom(roomOf({ structures: [] }));
+  expect(state().draftOpeningId).toBe(id);
+  expect(all().map((o) => o.id)).toEqual([id]);
+  expect(useToastStore.getState().toasts).toEqual([]);
+  useEditorStore.setState({ aiPhase: 'idle' });
 });
 
 it('without a draft it only replaces the room, and forgets an id that names nothing', () => {

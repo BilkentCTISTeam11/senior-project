@@ -11,12 +11,14 @@ interface ReplaceRoomOptions {
   sameCorners?: boolean;
 }
 
+const openingsOf = (room: RoomDocument): (RoomOpening | StructureOpening)[] => [...room.openings, ...(room.structureOpenings ?? [])];
+
 type DraftState = Pick<ReturnType<typeof useEditorStore.getState>, 'room' | 'draftOpeningId'>;
 
 /** The unconfirmed door/window, when there really is one in the room. */
 export function openingDraftOf({ room, draftOpeningId }: DraftState): RoomOpening | StructureOpening | undefined {
   if (!room || draftOpeningId === null) return undefined;
-  return [...room.openings, ...(room.structureOpenings ?? [])].find((o) => o.id === draftOpeningId);
+  return openingsOf(room).find((o) => o.id === draftOpeningId);
 }
 export const hasOpeningDraft = (state: DraftState): boolean => openingDraftOf(state) !== undefined;
 
@@ -59,15 +61,50 @@ function withDraft(previous: RoomDocument, next: RoomDocument, draft: RoomOpenin
 }
 
 /**
+ * True when the next room has a new opening exactly where the draft is, in the same wall and of the same type and width: the
+ * draft was saved after all (the answer to "Onayla" was lost). The same match as `confirmOpeningDraft`.
+ */
+function hasSavedCopy(previous: RoomDocument, next: RoomDocument, draft: RoomOpening | StructureOpening): boolean {
+  const known = new Set(openingsOf(previous).map((o) => o.id));
+  const host = (o: RoomOpening | StructureOpening) => ('structureId' in o ? o.structureId : o.wallIndex);
+  return openingsOf(next).some(
+    (o) =>
+      !known.has(o.id) && host(o) === host(draft) && o.type === draft.type &&
+      Math.abs(o.offset - draft.offset) < 1e-6 && Math.abs(o.width - draft.width) < 1e-6,
+  );
+}
+
+/** What became of the unconfirmed door/window: `none` = there was none, `confirmed` = the server had already saved it. */
+export type DraftOutcome = 'none' | 'kept' | 'confirmed' | 'dropped';
+
+/**
  * GENEL-08: the one way a room from the server gets into the editor. The server does not know an unconfirmed door/window, so
  * a bare `setRoom` would drop it and leave its id behind, which locked "+ Ekle". Here it stays, still unconfirmed, while its
  * wall can take it; otherwise it is cancelled and a toast (above every panel) says so.
  */
-export function replaceRoom(document: RoomDocument, options: ReplaceRoomOptions = {}): void {
+export function replaceRoom(document: RoomDocument, options: ReplaceRoomOptions = {}): DraftOutcome {
   const store = useEditorStore.getState();
   const draft = openingDraftOf(store);
+  if (draft && store.room && !options.wallSpanRemap && hasSavedCopy(store.room, document, draft)) {
+    store.confirmOpeningDraft(document);
+    return hasOpeningDraft(useEditorStore.getState()) ? 'kept' : 'confirmed';
+  }
   const kept = draft && store.room ? withDraft(store.room, document, draft, options) : null;
   if (!kept && store.draftOpeningId !== null) store.cancelOpeningDraft();
   store.setRoom(kept ?? document, options.wallSpanRemap ? { wallSpanRemap: options.wallSpanRemap } : undefined);
-  if (draft && !kept) showToast(i18n.t('editor.draftOpeningCancelled'), 6000);
+  if (!draft) return 'none';
+  // Asked of the store, not of `kept`: while an AI request runs the store refuses both calls and the draft is still there.
+  if (hasOpeningDraft(useEditorStore.getState())) return 'kept';
+  showToast(i18n.t('editor.draftOpeningCancelled'), 6000);
+  return 'dropped';
+}
+
+/** Opens the "Kapı & pencere" panel at the unconfirmed door/window, if there is one: a second one would orphan the first. */
+export function showOpeningDraft(): boolean {
+  const draft = openingDraftOf(useEditorStore.getState());
+  if (!draft) return false;
+  useEditorStore.getState().openSheet('openings');
+  useEditorStore.getState().setActiveOpening(draft.id);
+  useEditorStore.setState({ openingPickFailed: false });
+  return true;
 }
