@@ -2,6 +2,7 @@ import { assertKindUnchanged, assertProductSpecs, surfaceUpdateData } from './su
 import { assertFamilyMemberNotBundle, vendorFamilyContexts } from './product-families.query';
 import { assertSurfaceReady, surfaceCategoryEligible } from './surface-readiness';
 import { withFreshSlug } from './product-identity';
+import { assertSamplesEnabled } from './sample-offer';
 import {
   BadRequestException,
   Body,
@@ -164,6 +165,8 @@ export class VendorProductsController {
         INACTIVE: byStatus.find((g) => g.status === 'INACTIVE')?._count._all ?? 0,
       },
       entitlements,
+      // PRO-V1-25: whether the product form offers the "offers samples" box.
+      features: { sampleRequests: this.config.get('SAMPLE_REQUESTS_ENABLED') },
     };
   }
 
@@ -174,6 +177,7 @@ export class VendorProductsController {
   async create(@VendorId() vendorId: string, @Body() dto: CreateProductDto) {
     const categorySlug = await this.assertLeafCategory(dto.categoryId);
     await this.assertSkuFree(vendorId, dto.sku);
+    if (dto.offersSamples) assertSamplesEnabled(this.config);
     const { surface, opening, curtain, lightSpec, paramSpec, variants, bundleMembers, isBundle, ...fields } = dto;
     assertProductSpecs(dto);
     assertCurtainWritable(dto.kind ?? 'OBJECT', categorySlug, curtain);
@@ -262,6 +266,7 @@ export class VendorProductsController {
       lightSpec: dto.lightSpec,
     });
     if (dto.sku !== undefined) await this.assertSkuFree(vendorId, dto.sku, product.id);
+    if (dto.offersSamples && !product.offersSamples) assertSamplesEnabled(this.config);
     const { variants, bundleMembers, isBundle } = dto;
     this.assertParamsEnabled(dto.paramSpec);
     const { fields, specs, nextSpec } = surfaceUpdateData(product, dto);

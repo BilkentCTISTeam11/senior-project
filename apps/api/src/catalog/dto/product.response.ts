@@ -354,6 +354,7 @@ export class ProductDetailResponse {
   @ApiProperty({ type: String }) currency!: string;
   @ApiProperty({ type: Boolean, description: 'CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound.' }) priceIndicative!: boolean;
   @ApiProperty({ type: Boolean, description: 'S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.' }) displayOnly!: boolean;
+  @ApiPropertyOptional({ type: Boolean, description: 'PRO-V1-25: a sample of this product can be asked for from a client project now; always false while SAMPLE_REQUESTS_ENABLED is off.' }) offersSamples?: boolean;
   @ApiProperty({ type: Number }) width!: number;
   @ApiProperty({ type: Number }) depth!: number;
   @ApiProperty({ type: Number }) height!: number;
