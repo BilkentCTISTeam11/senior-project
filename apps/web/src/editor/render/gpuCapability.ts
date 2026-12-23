@@ -20,7 +20,7 @@ export interface GpuDeviceLike {
   lost: Promise<{ reason?: string; message?: string }>;
   queue: { onSubmittedWorkDone(): Promise<void> };
   destroy(): void;
-  addEventListener(type: 'uncapturederror', listener: (event: { error?: { message?: string } }) => void): void;
+  addEventListener(type: 'uncapturederror', listener: (event: { error?: { message?: string } }) => void, options?: { signal?: AbortSignal }): void;
 }
 
 export interface GpuAdapterLike {
