@@ -9184,7 +9184,7 @@
     "join": "Join the team",
     "joined": "You have joined the team. Sign in to continue.",
     "invalid": "This invitation link is invalid or has expired.",
-    "invalidHint": "Ask the account owner to send you a new invitation.",
+    "invalidHint": "If you already accepted the invitation, your account is ready: sign in. If not, ask the account owner to send you a new invitation.",
     "introExisting": "Hi {{name}}, you already have an account with {{email}}. Enter your current password to join the team again.",
     "currentPassword": "Your current password"
   },
@@ -9194,7 +9194,7 @@
     "join": "Create account",
     "created": "Your account has been created. Sign in to continue; you will be asked to set up a sign-in code.",
     "invalid": "This invitation link is invalid or has expired.",
-    "invalidHint": "Ask the super admin who invited you for a new link.",
+    "invalidHint": "If you already created your account, sign in. If not, ask the super admin who invited you for a new link.",
     "emailTaken": "This e-mail already has a Renoda account; an invitation only creates new accounts."
   },
   "adminLogin": {

@@ -87,6 +87,18 @@ async function choosePassword(c: HTMLElement) {
 const press = (c: HTMLElement, text: string) => act(async () => [...c.querySelectorAll('button')].find((b) => b.textContent?.includes(text))!.click());
 const sent = (calls: { path: string }[], path: string) => calls.filter((c) => c.path === path);
 
+// After a reload the invitation is used up; asking for a new one would be refused, because the account exists.
+it.each(['/admin-invite', '/vendor-invite'] as const)('%s: a used invitation also says to sign in if it was accepted before', async (path) => {
+  for (const [lng, text] of [['tr', 'giriş yap'], ['en', 'sign in']] as const) {
+    const { container } = await open(path, {});
+    await act(async () => void (await i18n.changeLanguage(lng)));
+    expect(container.querySelector('[role="alert"] + p')?.textContent).toContain(text);
+    act(() => root?.unmount());
+    root = undefined;
+  }
+  await i18n.changeLanguage('tr');
+});
+
 describe('/admin-invite', () => {
   const INFO: Answers = { '/auth/admin-invites/inv': () => json(200, { email: 'new@b.c', name: 'Ada', role: 'MODERATOR' }) };
   const ACCEPT = '/auth/admin-invites/accept';

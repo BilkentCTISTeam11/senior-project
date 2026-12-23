@@ -9176,7 +9176,7 @@
     "join": "Ekibe katıl",
     "joined": "Ekibe katıldın. Devam etmek için giriş yap.",
     "invalid": "Bu davet bağlantısı geçersiz veya süresi dolmuş.",
-    "invalidHint": "Davetin hâlâ geçerli olması için hesap sahibinden yeni bir davet göndermesini isteyin.",
+    "invalidHint": "Daveti daha önce kabul ettiyseniz hesabınız hazır: giriş yapın. Etmediyseniz davetin hâlâ geçerli olması için hesap sahibinden yeni bir davet göndermesini isteyin.",
     "introExisting": "Merhaba {{name}}, {{email}} hesabın zaten var. Ekibe yeniden katılmak için mevcut parolanı gir.",
     "currentPassword": "Mevcut parolan"
   },
@@ -9186,7 +9186,7 @@
     "join": "Hesabı oluştur",
     "created": "Hesabın oluşturuldu. Devam etmek için giriş yap; doğrulama kodunu kurman istenecek.",
     "invalid": "Bu davet bağlantısı geçersiz veya süresi dolmuş.",
-    "invalidHint": "Daveti gönderen süper adminden yeni bir bağlantı isteyebilirsin.",
+    "invalidHint": "Hesabını daha önce oluşturduysan giriş yap. Oluşturmadıysan daveti gönderen süper adminden yeni bir bağlantı isteyebilirsin.",
     "emailTaken": "Bu e-posta adresinin zaten bir Renoda hesabı var; davet yalnızca yeni hesap açar."
   },
   "adminLogin": {
