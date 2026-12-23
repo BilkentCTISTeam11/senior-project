@@ -8,7 +8,7 @@ import { sampleLineKey } from './sampleList.store';
 
 /**
  * Version of the text about the delivery address (`projects.samples.notice`). The API accepts only its own current version, so a new
- * text needs a new number in both places; `sampleRequests.api.test.tsx` compares them.
+ * text needs a new number in both places; `SampleRequestCard.test.tsx` compares them.
  */
 export const SAMPLE_NOTICE_VERSION = 1;
 
