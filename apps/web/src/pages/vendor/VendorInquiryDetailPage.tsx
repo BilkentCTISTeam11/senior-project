@@ -8,9 +8,11 @@ import { useThread } from '../../messaging/messaging.api';
 import { cn } from '../../lib/cn';
 import { useVendorAccess } from '../../vendor/access';
 import { InfoRow } from '../../vendor/components/InquiryContextPanel';
+import { SampleItems } from '../../vendor/components/SampleRequestPanel';
 import {
   badgeOf,
   requestNumber,
+  sourceOf,
   useInquiryContext,
   useInquiryNote,
   useRouteInquiry,
@@ -87,7 +89,10 @@ export function VendorInquiryDetailPage() {
     month: 'long',
     year: 'numeric',
   });
-  const subject = product?.name ?? design?.name ?? t('vendorInbox.storeSubject');
+  const sample = thread.data?.sample;
+  const subject = info.sampleRequest
+    ? t('vendorInbox.sampleSubject')
+    : product?.name ?? design?.name ?? t('vendorInbox.storeSubject');
 
   const download = () => {
     const lines = [
@@ -169,7 +174,8 @@ export function VendorInquiryDetailPage() {
           </Panel>
 
           <Panel title={t('vendorInquiries.detail.items')}>
-            {!product && !design && (
+            {sample && <SampleItems items={sample.items} />}
+            {!product && !design && !info.sampleRequest && (
               <p className="text-sm text-ink-500">{t('vendorInquiries.detail.noItems')}</p>
             )}
             {product && (
@@ -288,12 +294,12 @@ export function VendorInquiryDetailPage() {
               label={t('vendorInbox.context.totalInquiries')}
               value={t('vendorInbox.context.inquiries', { count: customer.inquiryCount })}
             />
-            <p className="mt-1 text-[11px] text-ink-500">{t('vendorInbox.context.privacy')}</p>
+            <p className="mt-1 text-[11px] text-ink-500">{t(info.sampleRequest ? 'vendorInbox.context.samplePrivacy' : 'vendorInbox.context.privacy')}</p>
           </Panel>
           <Panel title={t('vendorInquiries.detail.summary')}>
             <InfoRow
               label={t('vendorInquiries.columns.source')}
-              value={t(`vendorInquiries.source.${info.source}`)}
+              value={t(`vendorInquiries.source.${sourceOf(info)}`)}
             />
             <InfoRow
               label={t('vendorInquiries.detail.routing')}

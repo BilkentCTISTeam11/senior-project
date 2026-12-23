@@ -111,6 +111,20 @@ export function VendorInboxPage() {
                 ` · ${t('vendorInbox.meterPro', { count: data.metrics.requestsThisMonthProfessional })}`}
             </p>
           )}
+          {data?.metrics.samplesThisMonth !== undefined && (
+            <p
+              className="mb-3 text-[11px] text-ink-500"
+              title={t('vendorInbox.meterHint', {
+                last: data.metrics.samplesLastMonth ?? 0,
+                total: data.metrics.samplesTotal ?? 0,
+              })}
+              data-testid="inbox-sample-meter"
+            >
+              {t('vendorInbox.sampleMeter', { count: data.metrics.samplesThisMonth })}
+              {(data.metrics.samplesThisMonthCancelled ?? 0) > 0 &&
+                ` · ${t('vendorInbox.sampleMeterCancelled', { count: data.metrics.samplesThisMonthCancelled })}`}
+            </p>
+          )}
           {overview.isPending && <p className="text-sm text-ink-500">{t('common.loading')}</p>}
           {overview.isError && (
             <div className="space-y-2" role="alert">
@@ -196,8 +210,9 @@ function ThreadCard({
   locale: string;
 }) {
   const { t } = useTranslation();
-  const subject =
-    item.product?.name ??
+  const subject = item.sampleRequest
+    ? t('vendorInbox.sampleRequest', { number: requestNumber(item.number) })
+    : item.product?.name ??
     (item.source === 'QUOTE'
       ? t('vendorInbox.quoteRequest', { number: requestNumber(item.number) })
       : item.source === 'DESIGN'

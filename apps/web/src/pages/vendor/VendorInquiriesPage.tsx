@@ -13,6 +13,7 @@ import {
   type InquiryBadge,
   badgeOf,
   requestNumber,
+  sourceOf,
   useInboxList,
 } from '../../vendor/inbox.api';
 
@@ -57,7 +58,7 @@ export function VendorInquiriesPage() {
       item.customer.name,
       date(item.createdAt),
       item.product?.name ?? '',
-      t(`vendorInquiries.source.${item.source}`),
+      t(`vendorInquiries.source.${sourceOf(item)}`),
       t(`vendorInquiries.badge.${badgeOf(item)}`),
     ]);
     const csv = '\uFEFF' + [header, ...rows].map((row) => row.map(csvCell).join(';')).join('\r\n');
@@ -209,7 +210,7 @@ function InquiryRow({ item, date }: { item: InboxItem; date: string }) {
       <td className="py-3 text-ink-700">{item.customer.name}</td>
       <td className="py-3 text-ink-700">{date}</td>
       <td className="py-3 text-ink-700">{item.product?.name ?? '—'}</td>
-      <td className="py-3 text-ink-700">{t(`vendorInquiries.source.${item.source}`)}</td>
+      <td className="py-3 text-ink-700">{t(`vendorInquiries.source.${sourceOf(item)}`)}</td>
       <td className="py-3 pr-3">
         <span className="flex items-center gap-2">
           <span
