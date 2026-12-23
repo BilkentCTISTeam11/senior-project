@@ -1,17 +1,17 @@
 {
   "RESHOOT_MORE_LIGHT": "Ürünü daha aydınlık bir ortamda yeniden çekin.",
   "RESHOOT_SOFTER_LIGHT": "Sert ışık modelde parlama veya gölge bırakmış; daha yumuşak ışıkta yeniden çekin.",
-  "RESHOOT_SIDE_PASS": "Ürünün bir yüzü eksik çıkmış; çevresinde daha fazla dolaşarak yeniden çekin.",
+  "RESHOOT_SIDE_PASS": "Ürünün bir yüzü eksik çıkmış; o yüzü de gösterecek şekilde yeniden çekin.",
   "RESHOOT_SLOWER": "Model bulanık çıkmış; telefonu daha yavaş hareket ettirerek yeniden çekin.",
-  "RESHOOT_CLEAR_SURROUNDINGS": "Zemin, duvar veya yandaki eşyalar modele karışmış; ürünün çevresini boşaltıp yeniden çekin.",
+  "RESHOOT_CLEAR_SURROUNDINGS": "Zemin, duvar veya yandaki eşyalar modele karışmış; kadraja yalnız ürünü almaya çalışarak yeniden çekin.",
   "REMOVE_ITEMS_ON_PRODUCT": "Ürünün üstündeki, ürüne ait olmayan eşyaları kaldırın.",
   "ADD_CLOSEUP": "Bir bölüm bulanık çıkmış; yeniden çekerken o bölüme yaklaşıp daha uzun çekin.",
   "USE_PHOTO_ROUTE": "Bu ürünün modeli fotoğraflarından hazırlanabilir; bunun için ekibimize başvurun.",
   "MORE_LIGHT": "Ürün görüntüde karanlık görünüyor; ışığı artırın.",
   "LEFT_SIDE_DARK": "Görüntüde ürünün sol tarafı karanlık; o tarafı aydınlatın.",
   "RIGHT_SIDE_DARK": "Görüntüde ürünün sağ tarafı karanlık; o tarafı aydınlatın.",
-  "AGAINST_WALL_USE_FIXED_MODE": "Ürünün çevresinde tam dolaşılamıyor; ulaşabildiğiniz kadar dolaşın.",
-  "CLEAR_SURROUNDINGS": "Ürünün çevresini boşaltın.",
+  "AGAINST_WALL_USE_FIXED_MODE": "Ürünün her yanı çekilemiyor; ulaşabildiğiniz yanlarını çekin.",
+  "CLEAR_SURROUNDINGS": "Yandaki eşyaları kadraja olabildiğince az alın.",
   "CHECK_SIZE": "Girdiğiniz ölçüler görüntüdeki oranlara uymuyor; genişlik, derinlik ve yüksekliği kontrol edin.",
   "PHOTO_NOT_FRONTAL": "İlk fotoğraftan ölçü karşılaştırılamadı; ilk fotoğrafta ön yüzün tamamını tam karşıdan çekin.",
   "SHOOT_BLURRED": "Bu çekimin fotoğraflarının çoğu bulanık; telefonu daha yavaş hareket ettirerek yeniden çekin.",
@@ -45,18 +45,30 @@
   },
   "slot": {
     "FRONT": "Ön",
-    "DIAGONAL_LEFT": "Sol çapraz",
-    "DIAGONAL_RIGHT": "Sağ çapraz",
-    "SIDE": "Yan",
+    "DIAGONAL_LEFT": "Sol ön çapraz",
+    "DIAGONAL_RIGHT": "Sağ ön çapraz",
+    "SIDE_LEFT": "Sol yan",
+    "SIDE_RIGHT": "Sağ yan",
     "BACK": "Arka",
-    "CLOSEUP": "Yakın çekim"
+    "BACK_DIAGONAL_LEFT": "Sol arka çapraz",
+    "BACK_DIAGONAL_RIGHT": "Sağ arka çapraz",
+    "TOP": "Üst",
+    "BOTTOM": "Alt ve ayaklar",
+    "CLOSEUP": "Yakın detay",
+    "SIDE": "Yan"
   },
   "slotHint": {
     "FRONT": "Ürünün ön yüzünü tam karşıdan, tamamı görünecek şekilde çekin.",
     "DIAGONAL_LEFT": "Ürünü sol ön köşesinden, önü ve sol yanı birlikte görünecek şekilde çekin.",
     "DIAGONAL_RIGHT": "Ürünü sağ ön köşesinden, önü ve sağ yanı birlikte görünecek şekilde çekin.",
-    "SIDE": "Ürünün bir yanını tam karşıdan, tamamı görünecek şekilde çekin.",
+    "SIDE_LEFT": "Ürünün sol yanını tam karşıdan çekin. Sol, ürüne önden bakınca solda kalan taraftır.",
+    "SIDE_RIGHT": "Ürünün sağ yanını tam karşıdan çekin. Sağ, ürüne önden bakınca sağda kalan taraftır.",
     "BACK": "Ürünün arka yüzünü tam karşıdan çekin.",
-    "CLOSEUP": "Dokuyu, deseni ve kulp gibi küçük parçaları yakından çekin."
+    "BACK_DIAGONAL_LEFT": "Arkası ve sol yanı birlikte görünsün. Sol, ürüne önden bakınca solda kalan taraftır.",
+    "BACK_DIAGONAL_RIGHT": "Arkası ve sağ yanı birlikte görünsün. Sağ, ürüne önden bakınca sağda kalan taraftır.",
+    "TOP": "Ürünün üst yüzünü yukarıdan çekin.",
+    "BOTTOM": "Ayakları ya da ürünün altını çekin.",
+    "CLOSEUP": "Dokuyu, deseni ve kulp gibi küçük parçaları yakından çekin.",
+    "SIDE": "Ürünün bir yanını tam karşıdan, tamamı görünecek şekilde çekin."
   }
 }

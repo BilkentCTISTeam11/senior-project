@@ -45,8 +45,8 @@ const LOCALE_ONLY_VARIABLES: Record<string, { tr?: string[]; en?: string[] }> = 
 const withoutLocaleOnly = (vars: Record<string, string[]>, language: 'tr' | 'en') => Object.fromEntries(Object.entries(vars)
   .map(([key, names]) => [key, names.filter((name) => !LOCALE_ONLY_VARIABLES[key]?.[language]?.includes(name))]));
 
-// OC-12 follow-up: the capture's result card and turn lines change often; both locales keep the same keys and variables.
-it.each(['objectCapture.skeleton', 'objectCapture.guided.turn'])('keeps %s keys and their {{variables}} the same in Turkish and English', (prefix) => {
+// OC-12 follow-up: the capture's result card and the capture's lines change often; both locales keep the same keys and variables.
+it.each(['objectCapture.skeleton', 'objectCapture.guided'])('keeps %s keys and their {{variables}} the same in Turkish and English', (prefix) => {
   const trVars = withoutLocaleOnly(variablesUnder(tr, prefix), 'tr');
   const enVars = withoutLocaleOnly(variablesUnder(en, prefix), 'en');
   expect(Object.keys(trVars).length).toBeGreaterThan(5);

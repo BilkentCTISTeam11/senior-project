@@ -20,6 +20,7 @@ import { FAMILY_WORDS_EN } from './material-families';
 import { ZOOM_TURNS_BEFORE_MEASURE, ZOOMS_AFTER_MILESTONE, ZOOMS_BEFORE_MEASURE } from './agent-run-control';
 import type { AiToolDefinition } from '../ai/ai.types';
 import { escapeData } from './prompts';
+import { PHOTO_VIEW_LINE, photoViewSuffix } from './photo-view-words';
 
 /** px of the stored photo between two thin grid lines of a zoom; every fourth line is a bright one. */
 export const ZOOM_GRID_PX = 25;
@@ -413,14 +414,15 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
         + (sc4b ? BUILD_RETURNS_SC4B : 'front/left/iso renders. One build per turn.')
         + (sc3 ? ' A forma script must set units("mm"). After a review that listed differences, zoom to verify them before this build (it is refused '
           + 'otherwise) and say in responses what you applied or rejected.' : '')
-        + (sc4c ? BUILD_HELPERS_SC4C : ''),
+        + (sc4c ? BUILD_HELPERS_SC4C : '') + (control ? BUILD_EDITS_SC5G : ''),
       input_schema: {
         type: 'object',
         properties: {
           language: { type: 'string', enum: ['forma', 'python'] }, code: { type: 'string' },
+          ...(control ? { edits: { type: 'array', items: { type: 'object', properties: { find: { type: 'string' }, replace: { type: 'string' } }, required: ['find', 'replace'] } } } : {}),
           ...(sc3 ? { responses: { type: 'array', items: { type: 'object', properties: { difference: { type: 'string' }, action: { type: 'string', enum: ['apply', 'reject'] }, photo: { type: 'integer' } }, required: ['difference', 'action'] } } } : {}),
         },
-        required: ['language', 'code'],
+        required: control ? ['language'] : ['language', 'code'],
       },
     },
     {
@@ -551,11 +553,12 @@ const SHAPE_RULE_SC4C = `- Shape: soft and curved parts are rarely boxes. Before
  * `sc4c`, `PHOTO_MODEL_COST_MODE=lean`): the zoom line asks for every nameable zoom in one turn (`LEAN_TEXT.zoomBatch`).
  */
 export function agentSystemPrompt(formaSpec: string, sizes: readonly { width: number; height: number }[], overviewEdge = 1024, sc2 = true, sc3 = false, revision = false, slots: readonly (string | null)[] = [],
-  sc4b = false, sc4c = false, lean = false, materials = false, control = false): string {
+  sc4b = false, sc4c = false, lean = false, materials = false, control = false, views = false): string {
   // OC-20: a revision round (no measure tool, no first-build or check gate) keeps only the zoom, verify, size and symmetry lines.
   const first = sc3 && !revision;
   // OC-21c (`sc-3` only): a photo of the CLOSEUP slot is marked close-up in the list (the swatch rule points to it).
-  const closeUp = (index: number): string => (sc3 && slots[index] === 'CLOSEUP' ? ', close-up' : '');
+  // OC-40 (`sc-5h`, `views`): every photo is named by its view, a close-up in the same word.
+  const closeUp = (index: number): string => (views ? photoViewSuffix(slots[index]) : sc3 && slots[index] === 'CLOSEUP' ? ', close-up' : '');
   const list = sizes.map((size, index) => `${index}: ${size.width}x${size.height}${sc2 ? ` (overview x${factorText(overviewScale(size, overviewEdge))}${closeUp(index)})` : ''}`).join(', ');
   const forma = sc2 ? `
 - mat() is only a pipe stage: top = box(...) | mat("walnut", ...). Never write it on a line of its own.
@@ -563,7 +566,8 @@ export function agentSystemPrompt(formaSpec: string, sizes: readonly { width: nu
   const frame = sc2 ? `Photos (index: original size, and the factor its overview is downscaled by): ${list}.
 Every coordinate you send (zoom, swatches) is in ORIGINAL photo pixels. The overview images are downscaled, but their
 top and left rulers are labelled in original pixels every ${OVERVIEW_RULER_PX} px: read positions from the rulers, never from the
-overview image's own pixels (on its own pixels, multiply by the factor above).` : `Photos (index: original size): ${list}. Overview images are downscaled; zoom coordinates are original pixels.`;
+overview image's own pixels (on its own pixels, multiply by the factor above).${views ? `
+${PHOTO_VIEW_LINE}` : ''}` : `Photos (index: original size): ${list}. Overview images are downscaled; zoom coordinates are original pixels.`;
   return `You build 3D models of furniture for an online catalogue. You get the vendor's photos of ONE product, its real overall
 size and a material hint. The model must reproduce the product as it is: silhouette, every part and its proportions, and the
 exact shape of edges and profiles (scallop patterns as they are, not a regular wave; tapers and flares; chamfers; steps).
@@ -642,6 +646,10 @@ const MATERIAL_NAMES_SC4H = `- Name each material by what it is, in English or T
   and any pattern the photos show on it (knotty, straight or cathedral grain, veined, fluted, ribbed, tufted), as in "knotty oak"
   or "walnut-look melamine": ${FAMILY_WORDS_EN}. A material with a one-off print has "printed" or "patterned" in its name.`;
 
+/** OC-39 (`sc-5g`): the build tool's words on edits. */
+const BUILD_EDITS_SC5G = ' Give the whole program in code once; after that, change it with edits instead of code: each find is text that stands exactly once in '
+  + 'the last program you sent, a refused or failed one too (in a correction, first in the current program), and replace takes its place. Leave code out then.';
+
 /** OC-33 (`sc-5g`): what the system prompt says of the run control. Hoisted by the function that reads it; pinned in `AT_SC5G`. */
 const SC5G_PROMPT = {
   zooms: `Give each region its part. You have ${ZOOM_TURNS_BEFORE_MEASURE} zoom turns and ${ZOOMS_BEFORE_MEASURE} regions before measure: ask for all you can already name in the
@@ -652,7 +660,10 @@ const SC5G_PROMPT = {
   zoomsRevision: 'Give each region its part, and ask for all the regions you need in one call (up to 12).',
   build: `   A build prints the model. It is not a calculator: a program that prints numbers and no parts costs as much as a build and
    makes nothing. Do small sums in your thinking, and longer ones inside the program that prints the parts. Never fit cameras
-   yourself: the code fits the front camera from the marks you give in measure.`,
+   yourself: the code fits the front camera from the marks you give in measure.
+   An answer has a length limit, and thinking counts towards it: decide one step at a time, never the whole product in one
+   answer. Write a part that repeats (legs, castors, slats, mirrored halves) once, in a loop or a function. Every later build
+   sends only what changes, as edits; a whole program again costs several times as much and says nothing new.`,
   glass: `- Fluted or ribbed glass is one flat pane: its pattern comes from its material name, never from modelled flutes.`,
 } as const;
 
@@ -1096,6 +1107,8 @@ export const SC5G_TEXT = {
   passFirst: 'Much of this round is used and no build passes the checks yet. Build the simplest complete version that passes them now: every part, at its measured size, no fine detail. Refine it after that.',
   /** The review was not started: the round could not pay for one and still finish. */
   reviewNoMoney: 'Not checked: the round\'s budget does not hold a review. Compare the renders with the photos yourself, then finish with your best build.',
+  /** OC-39: a build passes, much of the round is used and no reviewer has seen it. */
+  reviewNow: 'This build passes and much of the round is used. Call check on it now, before you refine: the review may need what is left. Then apply what the photos confirm, as edits, and finish.',
   /** In place of "budget nearly used" while a review's differences wait for their build. */
   applyThenFinish: 'Budget for one more build: verify the review\'s points together in one zoom call, apply those the photos confirm in one build, then finish.',
   /** OC-38: after an answer that ran into the length limit (thinking counts); the second line from the second in a row on. */

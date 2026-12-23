@@ -25,14 +25,20 @@ export interface ComparePhoto {
 
 /**
  * Which render view shows the product from the side a photo's slot does (the worker's cameras, `PHOTO_MODEL_VIEWS`).
- * A close-up has no view of its own; every pair can be changed by hand.
+ * A close-up and a photo of the feet have no view of their own; the right side and the back take the nearest one; every pair can be changed by hand.
  */
 export const SLOT_VIEW: Readonly<Record<CapturePhotoSlot, PhotoModelView | null>> = {
   FRONT: 'front',
   DIAGONAL_LEFT: 'front_left',
   DIAGONAL_RIGHT: 'front_right',
   SIDE: 'left',
+  SIDE_LEFT: 'left',
+  SIDE_RIGHT: 'front_right',
   BACK: 'back_left',
+  BACK_DIAGONAL_LEFT: 'back_left',
+  BACK_DIAGONAL_RIGHT: 'back_left',
+  TOP: 'top_front',
+  BOTTOM: null,
   CLOSEUP: null,
 };
 

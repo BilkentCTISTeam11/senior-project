@@ -3,7 +3,7 @@ import { Canvas } from '@react-three/fiber';
 import { Component, type ReactNode, Suspense, useEffect, useMemo } from 'react';
 import { type Mesh, MeshBasicMaterial, type Object3D } from 'three';
 
-function Model({ url, wireframe }: { url: string; wireframe: boolean }) {
+function Model({ url, wireframe, onReady }: { url: string; wireframe: boolean; onReady?: () => void }) {
   const { scene } = useGLTF(url);
   // Clone so toggling the wireframe never mutates the cached model.
   const object = useMemo(() => {
@@ -17,6 +17,8 @@ function Model({ url, wireframe }: { url: string; wireframe: boolean }) {
     }
     return clone;
   }, [scene, wireframe]);
+  // Runs once everything the stage waits for (the model, its light) has loaded.
+  useEffect(() => onReady?.(), [onReady]);
   return <primitive object={object} />;
 }
 
@@ -47,15 +49,18 @@ export default function ModelCanvas({
   url,
   wireframe = false,
   onError,
+  onReady,
 }: {
   url: string;
   wireframe?: boolean;
   onError?: (error: unknown) => void;
+  /** The model stands in the scene (OC-37: the phone takes its picture away). */
+  onReady?: () => void;
 }) {
   const stage = (
     <Stage environment="city" intensity={0.6} shadows="contact" adjustCamera={1.4}>
       <Bounds fit clip observe margin={1.2}>
-        <Model url={url} wireframe={wireframe} />
+        <Model url={url} wireframe={wireframe} onReady={onReady} />
       </Bounds>
     </Stage>
   );

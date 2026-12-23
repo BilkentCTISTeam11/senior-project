@@ -14,7 +14,7 @@ import { poseFromPosition } from '../objectCapture/coverage';
 import { captureAiRouteOutcome, CaptureRecorder, MAX_BUFFERED_EVENTS, noteCaptureAiRoute, recordedAnswer, recordingStartOption, resetCaptureAiProbes, ROUTE_ANSWER_CODES } from '../objectCapture/recording';
 import { requestSkeleton, submitCapture } from '../objectCapture/skeletonRequest';
 import { fakeXhr, type FakeXhrRegistry } from '../test-utils/fakeXhr';
-import { readRecording, replayRecording, STILLS_BOUND, timeline, type Recording } from '../../scripts/replay-recording';
+import { readRecording, replayRecording, timeline, type Recording } from '../../scripts/replay-recording';
 
 /**
  * OC-12 P2.5 (docs/tasks/capture/OC-12-device-test-5-design.md §13; docs/tasks/capture/OC-12-flow-v2-phone.md "P2.5 (JS)"):
@@ -234,7 +234,7 @@ describe('P2.5 item 2: the JS events (fire and forget)', () => {
   const setup = (record: GuidedControllerDeps['record']) => {
     let now = 0, index = 0;
     const deps = {
-      t: (key: string, options?: Record<string, unknown>) => i18n.t(key, options), setLine: jest.fn(), setNotShot: jest.fn(async () => undefined),
+      t: (key: string, options?: Record<string, unknown>) => i18n.t(key, options), setLine: jest.fn(),
       capture: jest.fn(async () => ({ index: index++, sharpness: 300, mask: true, maskMargin: 0.1, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...front, 1], measuredSize: null, turn: null })),
       now: () => now, hints: {}, record,
     };
@@ -332,37 +332,14 @@ describe('P2.5 item 3: the recording replay (a synthetic recording, no owner dat
     expect(inputs[3]).toMatchObject({ t: 101200, action: 'shutter' });
   });
 
-  it('drives the controller at the recorded times and reports stills, fires, the bound and the taps', async () => {
+  it('drives the controller at the recorded times and reports the photos, their views and the prompts', async () => {
     const report = await replayRecording(synthetic(), { templateConfirmed: true, sizeConfirmed: true });
     expect(report.stills).toBeGreaterThanOrEqual(1);
-    expect(report.fires.auto + report.fires.press + report.fires.fallback).toBe(report.stills);
-    expect(report.fallbackShare).toBeGreaterThanOrEqual(0);
-    expect(Object.values(report.shotsPerRequest).reduce((a, b) => a + b, 0)).toBe(report.stills);
-    expect(report.taps).toEqual([]);
-    expect(STILLS_BOUND).toBe(12);
-  });
-
-  it('P1b: a recorded "Çevirdim" tap is reported against the next accepted native turn', async () => {
-    const rec = synthetic();
-    // Turn mode, then the tap; the still after it carries the native accepted yaw (80° for an asked 90°).
-    rec.frames = rec.frames.map((f) => ({ ...f, signals: { ...(f.signals as Record<string, unknown>), turnMode: 'turn', turn: { yaw: 0, shiftX: 0, shiftZ: 0, lost: false } } }));
-    rec.events = [
-      { t: 100.1, source: 'js', event: 'action', action: 'choice', id: 'mode:turn' },
-      { t: 100.2, source: 'js', event: 'action', action: 'shutter' },
-      { t: 100.3, source: 'js', event: 'still', index: 0, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...cam(0), 1], sharpness: 300, mask: true, maskMargin: 0.1, turn: null },
-      { t: 101.6, source: 'js', event: 'action', action: 'choice', id: 'turned' },
-      { t: 102.1, source: 'js', event: 'action', action: 'shutter' },
-      { t: 102.2, source: 'js', event: 'still', index: 1, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...cam(0), 1], sharpness: 300, mask: true, maskMargin: 0.1,
-        turn: { yaw: (80 * Math.PI) / 180, shiftX: 0, shiftZ: 0, rms: 0.01, inliers: 0.9, iterations: 8, accepted: true } },
-    ];
-    const report = await replayRecording(rec, { templateConfirmed: true, sizeConfirmed: true });
-    // The controller asked a quarter turn (its own sign); the native accepted 80°: the error is the wrapped difference.
-    expect(report.taps).toHaveLength(1);
-    const tap = report.taps[0]!;
-    expect(Math.abs(tap.expectedDeg)).toBeCloseTo(90, 6);
-    expect(tap.acceptedDeg).toBeCloseTo(80, 6);
-    const wrapped = Math.abs(((80 - tap.expectedDeg + 540) % 360) - 180);
-    expect(tap.errorDeg).toBeCloseTo(wrapped, 6);
+    expect(report.fires.auto + report.fires.press).toBe(report.stills);
+    expect(report.views[0]).toBe('FRONT');
+    expect(report.stillsToRequired).toBeNull();
+    // Nothing was wrong in it: no problem was named.
+    expect(Object.keys(report.prompts).every((key) => ['hold', 'capturing', 'stored'].includes(key))).toBe(true);
   });
 
   it('reads a recorder folder (frames/NNNNN.json and events.jsonl), skipping malformed lines', () => {

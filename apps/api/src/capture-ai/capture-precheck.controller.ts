@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { CAPTURE_ADVICE_CODES, CAPTURE_PHOTO_SLOTS, CAPTURE_ROUTES, CAPTURE_SCAN_BLOCKERS, CAPTURE_SIZE_VERDICTS } from '@keyif/scene-schema';
+import { CAPTURE_ADVICE_CODES, CAPTURE_PHOTO_SLOTS, CAPTURE_PRECHECK_PHOTO_SLOTS, CAPTURE_ROUTES, CAPTURE_SCAN_BLOCKERS, CAPTURE_SIZE_VERDICTS } from '@keyif/scene-schema';
 import { IsIn, IsOptional } from 'class-validator';
 import { type Request, type Response } from 'express';
 import { type Observable } from 'rxjs';
@@ -38,7 +38,7 @@ class CapturePrecheckAdvice {
 }
 
 class CapturePrecheckPhotos {
-  @ApiProperty({ type: 'array', items: { type: 'string', enum: [...CAPTURE_PHOTO_SLOTS], nullable: true }, description: 'One entry per photo sent, in order: the view it shows, or null' })
+  @ApiProperty({ type: 'array', items: { type: 'string', enum: [...CAPTURE_PRECHECK_PHOTO_SLOTS], nullable: true }, description: 'One entry per photo sent, in order: the view it shows, or null' })
   slots!: (string | null)[];
   @ApiProperty({
     type: 'array', items: { type: 'array', items: { type: 'string', enum: [...CAPTURE_PHOTO_SLOTS] } },

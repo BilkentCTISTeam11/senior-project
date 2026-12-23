@@ -88,7 +88,7 @@ describe('the maps and the stored shape', () => {
     let up = 0;
     for (let p = 0; p < normal.length; p += 3) up += normal[p + 2]!;
     expect(up / (normal.length / 3)).toBeGreaterThan(250);
-    expect((await patternMaps({ pick: { v: 1, kind: 'leather', even: true } })).repeatMm).toBeCloseTo(716.8);
+    expect((await patternMaps({ pick: { v: 1, kind: 'leather', even: true } })).repeatMm).toBeCloseTo(358.4);
   });
   it('throws without its photo, so that the finish keeps the row', async () => {
     await expect(patternMaps({ pick: { v: 1, kind: 'woven', photo: 0, x0: 0, y0: 0, x1: 128, y1: 128, mm: 1, strength: 0.1 } })).rejects.toThrow('photo');

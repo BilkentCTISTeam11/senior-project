@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { CAPTURE_PHOTO_SLOTS } from '@keyif/scene-schema';
+import { PHOTO_VIEW_LINE, photoViewSuffix } from './photo-view-words';
 import { describe, expect, it } from 'vitest';
 import { AI_CONVERSE_LIMITS } from '../ai/ai.types';
 import { SWATCH_MIN_REPEAT_MM } from './agent-finish';
@@ -744,17 +746,18 @@ describe('OC-30 step 6: the sc-5f texts', () => {
 });
 
 /** OC-33: sc-5g's zoom tool, its system prompt, its lines and its reviewer's turns; every other tool is sc-5f's. */
-const AT_SC5G = { tools: '80c7798aa83cd239651eb01f2ea513dbeccb6ae7f0383d45bf3c76c7ecccf0cd', system: '8d96d74b6fa44f64344c5c99268badb9c7802dcbada26a7094ab3ca7e455d05a', text: '03d9d246eddafec11c12df332cda03fb0ecf72d3b77208e7a9c476168d499b9c', reviewer: '6f372496d8042b7aa12c35cc2e6c1c9d7f31a26daddc918a16e6a58d9a51bbeb' };
+const AT_SC5G = { tools: '0f5d5db73c253deb7a49c7d6c2bd6d695c944a5dc74aaf7005303d1e059f953e', system: '566ec8fe90adaea0714d3d6acb584676698cb6a5174f6f81fec3675a79809ab1', text: '4c78fdd0e7bf74db0e1be3fac40b68700c3a5a6b8c570e94ec99ab412b0c0772', reviewer: '6f372496d8042b7aa12c35cc2e6c1c9d7f31a26daddc918a16e6a58d9a51bbeb' };
 
 describe('OC-33: the sc-5g texts', () => {
   const tools = (control: boolean) => [0, 1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, true, true, true, false, true, true, true, true, true, control)));
   const system = (control: boolean) => [false, true].map((revision) => agentSystemPrompt('SPEC', sizes, 1024, true, true, revision, ['FRONT', 'CLOSEUP', null], true, true, false, true, control));
 
-  it('only zoom differs from sc-5f\'s tools, within the limits', () => {
+  it('only zoom, and build with its edits, differ from sc-5f\'s tools, within the limits', () => {
     const before = tools(false), after = tools(true);
     after.forEach((list, i) => {
       for (const tool of list) {
-        if (tool.name !== 'zoom') expect(tool).toEqual(before[i]!.find((each) => each.name === tool.name));
+        if (tool.name === 'build') { expect(tool.description).toContain('edits instead of code'); expect(tool.input_schema).toMatchObject({ required: ['language'] }); }
+        else if (tool.name !== 'zoom') expect(tool).toEqual(before[i]!.find((each) => each.name === tool.name));
         expect(tool.description.length).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolDescriptionChars);
       }
       expect(Buffer.byteLength(JSON.stringify(list), 'utf8')).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
@@ -777,6 +780,33 @@ describe('OC-33: the sc-5g texts', () => {
     for (const turns of [1, 2] as const) expect(text(turns)).not.toContain('at most 4 turns');
     expect(sha([text(1), text(2)])).toBe(AT_SC5G.reviewer);
   });
+});
+
+/** OC-40: sc-5h is sc-5g with each photo's view in the photo list; its tools, lines and reviewer are sc-5g's (the same flags). */
+const AT_SC5H = { system: 'a198aee7b287ac30e1f332bf6938c565ae69082884bbc24ad303ad225b4c53d6' };
+
+describe('OC-40: the sc-5h system prompt', () => {
+  const slots = ['FRONT', 'SIDE_LEFT', 'TOP', 'CLOSEUP', null];
+  const all = slots.map(() => sizes[0]!);
+  const system = (views: boolean, list: (string | null)[] = slots) => [false, true].map((revision) => agentSystemPrompt('SPEC', all, 1024, true, true, revision, list, true, true, false, true, true, views));
+
+  it('differs from sc-5g only in the photo list and the line under it', () => {
+    system(true).forEach((text, index) => {
+      const before = system(false)[index]!.split('\n'), after = text.split('\n');
+      const added = after.filter((line) => !before.includes(line)), gone = before.filter((line) => !after.includes(line));
+      expect(gone).toHaveLength(1);
+      expect(added).toHaveLength(3);
+      for (const word of [', front)', ', left side)', ', top, from above)', ', close-up)']) expect(added[0]).toContain(word);
+      expect(added[0]!.replace(/, (front|left side|top, from above)\)/g, ')')).toBe(gone[0]);
+      expect(added.slice(1).join('\n')).toBe(PHOTO_VIEW_LINE);
+    });
+  });
+  it('names every stored view, the older ones too; a photo without a view is listed without a word', () => {
+    for (const slot of CAPTURE_PHOTO_SLOTS) expect(photoViewSuffix(slot), slot).toMatch(/^, [a-z]/);
+    expect(new Set(CAPTURE_PHOTO_SLOTS.map(photoViewSuffix)).size).toBe(CAPTURE_PHOTO_SLOTS.length);
+    for (const junk of [null, undefined, '', 'LEFT', 'constructor']) expect(photoViewSuffix(junk)).toBe('');
+  });
+  it('is pinned', () => expect(sha(system(true))).toBe(AT_SC5H.system));
 });
 
 /** OC-30 step 4: the sc-5a line texts (V1), product-neutral; sc-5a's tools and reviewer text are sc-4f's (the same flags). */

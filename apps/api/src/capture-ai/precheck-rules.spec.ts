@@ -122,7 +122,7 @@ describe('vendor projection', () => {
     expect(view).toStrictEqual({
       id: 'p1', createdAt: '2026-11-14T12:00:00.000Z', source: 'PHOTOS', route: 'PHOTO', scanWarning: true, blockers: ['THIN_PARTS', 'SEE_THROUGH'],
       size: 'OK', advice: [{ code: 'USE_PHOTO_ROUTE', params: {} }],
-      photos: { slots: ['FRONT', 'DIAGONAL_LEFT'], missingFromThese: [['SIDE']] },
+      photos: { slots: ['FRONT', 'DIAGONAL_LEFT'], missingFromThese: [['SIDE', 'SIDE_LEFT', 'SIDE_RIGHT']] },
     });
   });
   it('carries codes and booleans only: no ratio, model, cost, prompt version or call id', () => {

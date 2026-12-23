@@ -35,6 +35,7 @@ vi.mock('../../vendor/products.api', () => ({
 }));
 vi.mock('../../vendor/model.api', () => ({ useSetAssetRecess: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null, isSuccess: false }) }));
 vi.mock('./photoModel/PhotoModelLink', () => ({ PhotoModelLink: () => null }));
+vi.mock('./photoModel/VendorModelStatus', () => ({ VendorModelLine: () => null }));
 vi.mock('../../api/client', () => ({ isApiError: () => false }));
 vi.mock('react-router', async (original) => ({ ...(await original<typeof ReactRouter>()), useParams: () => ({ id: 'p' }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

@@ -249,6 +249,12 @@ export class PhotoModelRoundStore {
     return this.questions(Prisma.sql`q.run_id = ${runId} AND r.vendor_id = ${vendorId}`, status, this.prisma);
   }
 
+  /** For the vendor (OC-37's list): the OPEN questions of a page of the vendor's runs, in one statement. */
+  openQuestionsForVendor(vendorId: string, runIds: readonly string[]): Promise<QuestionRow[]> {
+    if (runIds.length === 0) return Promise.resolve([]);
+    return this.questions(Prisma.sql`q.run_id = ANY(${[...runIds]}::text[]) AND r.vendor_id = ${vendorId}`, 'OPEN', this.prisma);
+  }
+
   /** NOT SCOPED TO A VENDOR: for the admin (after `runOfAcceptedAsset`) and the runner. The questions of a run. */
   questionsOfRunUnscoped(runId: string, status: QuestionStatus | null = null, db: PhotoModelDb = this.prisma): Promise<QuestionRow[]> {
     return this.questions(Prisma.sql`q.run_id = ${runId}`, status, db);

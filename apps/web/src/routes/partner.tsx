@@ -54,6 +54,27 @@ export function partnerHomeRoutes(): RouteObject[] {
   ];
 }
 
+/**
+ * OC-37 §4: only the model, turnable, for the phone's bare webview. A sibling of the panel's layout route (its longer path
+ * wins), so it has the panel's shell and none of its header, padding or banners. The API refuses an account that may not see it.
+ */
+export function vendorModelPreviewRoute(options: PanelOptions = {}): RouteObject {
+  return {
+    path: '/vendor/products/:id/photo-model/preview',
+    errorElement: panelErrorElement(),
+    lazy: async () => {
+      const { VendorPhotoModelPreviewPage } = await load();
+      return {
+        element: (
+          <PanelShell prefix="/vendor" roles={['VENDOR_USER']} embeddedOnly={options.embeddedOnly}>
+            <VendorPhotoModelPreviewPage />
+          </PanelShell>
+        ),
+      };
+    },
+  };
+}
+
 export function vendorPanelRoute(options: PanelOptions = {}): RouteObject {
   return {
     path: '/vendor',

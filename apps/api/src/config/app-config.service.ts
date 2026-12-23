@@ -104,6 +104,8 @@ export class AppConfigService {
     formaSpecPath?: string | null;
     /** OC-27: test stacks only (`PHOTO_MODEL_TEST_STACK_REASONS`): the vendor's run view names a configuration failure. Absent: off. */
     testStackReasons?: boolean;
+    /** OC-37 (`PHOTO_MODEL_VENDOR_MAIL`): the vendor is mailed when a round ends. Absent: off. */
+    vendorMail?: boolean;
     /** OC-27 step 1 (`PHOTO_MODEL_FINISH_VERSION`): the finish version a DETAILED first round is recorded with. Absent: `f1`. */
     finishVersion?: FinishVersionSetting;
     /** OC-27 D1 (`PHOTO_MODEL_COMPLEX_LONG_CALLS`): a COMPLEX round's calls may write 20 000 tokens in 300 s. Absent: off. */
@@ -128,6 +130,7 @@ export class AppConfigService {
       detailedRoundsPerVendor: this.get('PHOTO_MODEL_DETAILED_ROUNDS_PER_VENDOR') ?? 0,
       costMode: this.get('PHOTO_MODEL_COST_MODE') === 'lean' ? 'lean' : 'standard',
       testStackReasons: this.get('PHOTO_MODEL_TEST_STACK_REASONS') === true,
+      vendorMail: this.get('PHOTO_MODEL_VENDOR_MAIL') === true,
       formaSpecPath: this.get('PHOTO_MODEL_FORMA_SPEC_PATH') ?? null,
       // OC-17 (spec §4): DETAILED is off by default and open to nobody until both are set.
       detailedEnabled: this.get('PHOTO_MODEL_DETAILED_ENABLED') === true,

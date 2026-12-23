@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { AppConfigService } from '../config/app-config.service';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -235,13 +236,13 @@ export type EnrolRunOutcome =
   /** OC-17 B4: the first round could not be paid (only from enrol's own transaction; nothing was written). */
   | { kind: 'CREDITS_EXHAUSTED'; credits: number };
 
-interface RunDbRow {
+export interface RunDbRow {
   id: string; product_id: string | null; vendor_id: string | null; evidence_id: string | null; scan_asset_id: string | null;
   status: PhotoModelRunStatus; step: PhotoModelStep; engine?: string | null; material_hint?: string | null; failure_code: string | null; round_origin: PhotoModelRoundOrigin | null;
   round_layer: PhotoModelLayer | null; round_id: string | null; rounds_used: number; resume_at: Date | null; purge_due_at: Date; purged_at: Date | null;
   created_at: Date; finished_at: Date | null;
 }
-interface VersionDbRow {
+export interface VersionDbRow {
   id: string; run_id: string; n: number; round_id: string; parent_version_id: string | null; origin: PhotoModelRoundOrigin; layer: PhotoModelLayer | null;
   status: PhotoModelVersionStatus; failure_code: string | null; checks: unknown; frame_count: number; glb_key: string | null; renders: unknown;
   asset_id: string | null; accepted_at: Date | null; accepted_by_id: string | null; acceptance: unknown; created_at: Date; rendered_at: Date | null; files_purged: boolean;
@@ -249,22 +250,22 @@ interface VersionDbRow {
 }
 interface VersionFullDbRow extends VersionDbRow { draft: unknown; frame: unknown; build_report: unknown; frame_shas: unknown; validation: unknown; script?: string | null }
 
-const RUN_COLUMNS = Prisma.sql`r.id, r.product_id, r.vendor_id, r.evidence_id, r.scan_asset_id, r.status, r.step, r.engine, r.material_hint, r.failure_code, r.round_origin, r.round_layer,
+export const RUN_COLUMNS = Prisma.sql`r.id, r.product_id, r.vendor_id, r.evidence_id, r.scan_asset_id, r.status, r.step, r.engine, r.material_hint, r.failure_code, r.round_origin, r.round_layer,
   r.round_id, r.rounds_used, r.resume_at, r.purge_due_at, r.purged_at, r.created_at, r.finished_at`;
 /** No draft, frame or build report: they never leave the runner (D10). Expects `photo_model_versions v JOIN photo_model_runs r ON r.id = v.run_id`. */
-const VERSION_COLUMNS = Prisma.sql`v.id, v.run_id, v.n, v.round_id, v.parent_version_id, v.origin, v.layer, v.status, v.failure_code, v.checks,
+export const VERSION_COLUMNS = Prisma.sql`v.id, v.run_id, v.n, v.round_id, v.parent_version_id, v.origin, v.layer, v.status, v.failure_code, v.checks,
   jsonb_array_length(v.frame_shas) AS frame_count, v.glb_key, v.renders, v.asset_id, v.accepted_at, v.accepted_by_id, v.acceptance, v.created_at, v.rendered_at,
   (r.purged_at IS NOT NULL) AS files_purged, (v.frame ->> 'ranAs') AS frame_ran_as, v.engine,
   (v.build_report -> 'revision' ->> 'unnamedDrift') AS unnamed_drift`;
 /** OC-17: the engine of a row; anything but DETAILED (a row read without the column, a fake) is FAST. */
 const engineOf = (value: unknown): PhotoModelEngine => (value === 'DETAILED' ? 'DETAILED' : 'FAST');
 
-const runOf = (row: RunDbRow): PhotoModelRunRow => ({
+export const runOf = (row: RunDbRow): PhotoModelRunRow => ({
   id: row.id, productId: row.product_id, vendorId: row.vendor_id, evidenceId: row.evidence_id, scanAssetId: row.scan_asset_id, status: row.status,
   step: row.step, engine: engineOf(row.engine), materialHint: row.material_hint ?? null, failureCode: row.failure_code, roundOrigin: row.round_origin, roundLayer: row.round_layer, roundId: row.round_id ?? null, roundsUsed: row.rounds_used,
   resumeAt: row.resume_at, purgeDueAt: row.purge_due_at, purgedAt: row.purged_at, createdAt: row.created_at, finishedAt: row.finished_at,
 });
-const versionOf = (row: VersionDbRow): PhotoModelVersionRow => ({
+export const versionOf = (row: VersionDbRow): PhotoModelVersionRow => ({
   id: row.id, runId: row.run_id, n: row.n, roundId: row.round_id, parentVersionId: row.parent_version_id, origin: row.origin, layer: row.layer,
   status: row.status, failureCode: row.failure_code, checks: row.checks, frameCount: row.frame_count, glbKey: row.glb_key, renders: row.renders,
   assetId: row.asset_id, acceptedAt: row.accepted_at, acceptedById: row.accepted_by_id ?? null, acceptance: row.acceptance, createdAt: row.created_at, renderedAt: row.rendered_at,
@@ -371,7 +372,14 @@ export class PhotoModelRunStore {
      * in `PhotoModelModule` (OC-36); tests pass one explicitly.
      */
     @Inject(PHOTO_MODEL_CHARGE) readonly charge: PhotoModelCharge,
+    /** OC-37 §6: only for `vendorMail`; a store built by hand without it writes no notice. */
+    @Optional() private readonly config?: AppConfigService,
   ) {}
+
+  /** OC-37 §6: whether the end of a round is written down for the vendor's mail. */
+  private get notices(): boolean {
+    return this.config?.photoModel?.vendorMail === true;
+  }
 
   private inTransaction<T>(db: PhotoModelDb | undefined, work: (tx: PhotoModelDb) => Promise<T>): Promise<T> {
     return db ? work(db) : this.prisma.$transaction((tx) => work(tx));
@@ -988,8 +996,8 @@ export class PhotoModelRunStore {
         FROM photo_model_versions v
         WHERE r.id = ${run.id} AND r.lease_token = ${run.leaseToken} AND r.status = 'RUNNING' AND r.lease_until > now() AND r.step = 'RENDER'
           AND v.run_id = r.id AND v.round_id = r.round_id AND v.status = 'READY'
-        RETURNING r.id, v.id AS version_id),
-      closed AS (
+        RETURNING r.id, v.id AS version_id, v.round_id),
+      ${this.notices ? NOTICE_OF_DONE : Prisma.empty}closed AS (
         UPDATE photo_model_questions q SET status = 'CLOSED' FROM done
         WHERE q.run_id = done.id AND q.status = 'OPEN' AND q.version_id IS DISTINCT FROM done.version_id
         RETURNING q.id)
@@ -1107,7 +1115,7 @@ export class PhotoModelRunStore {
     return this.prisma.$transaction(async (tx) => {
       const ended = await tx.$queryRaw<EndedRound[]>`
       WITH target AS (
-        SELECT r.id, r.round_id, NOT ${UNSTARTED} AS paid,
+        SELECT r.id, r.round_id, NOT ${UNSTARTED} AS paid, ${this.notices ? ROUND_AUTHOR(Prisma.sql`r`) : Prisma.sql`NULL::text`} AS asked_by_id,
           (SELECT v.id FROM photo_model_versions v WHERE v.run_id = r.id AND v.round_id = r.round_id AND v.status = 'READY') AS done_version,
           CASE
             WHEN EXISTS (SELECT 1 FROM photo_model_versions v JOIN assets_3d a ON a.id = v.asset_id
@@ -1138,8 +1146,14 @@ export class PhotoModelRunStore {
         purge_due_at = CASE WHEN target.status = 'FAILED' THEN LEAST(r.purge_due_at, ${NOW_MS}) ELSE r.purge_due_at END,
         ${CLEAR_LEASE}, ${CLEAR_WORKER}, ${CLEAR_ROUND}, ${CLEAR_WAITS}
       FROM target WHERE r.id = target.id
-      RETURNING r.id, r.vendor_id, target.round_id, (target.done_version IS NULL) AS refund, target.paid`;
+      RETURNING r.id, r.vendor_id, target.round_id, (target.done_version IS NULL) AS refund, target.paid, r.status, target.asked_by_id`;
       await refundEnded(this.charge, tx, ended);
+      // OC-37 §6: the vendor is told, once a round; `ROUND_FAILED`: an earlier version stands.
+      for (const row of this.notices ? ended : []) {
+        if (row.round_id === null || row.vendor_id === null) continue;
+        const kind = row.refund === false ? 'READY' : row.status === 'FAILED' ? 'FAILED' : 'ROUND_FAILED';
+        await tx.$executeRaw`INSERT INTO photo_model_notices (round_id, run_id, kind, asked_by_id) VALUES (${row.round_id}, ${row.id}, ${kind}, ${row.asked_by_id ?? null}) ON CONFLICT (round_id) DO NOTHING`;
+      }
       // OC-36: counted for the vendor's day (`vendorDayPause`); a round that cost nothing is not.
       for (const row of ended) {
         if (row.refund !== true || row.paid !== true || row.vendor_id === null || row.round_id === null) continue;
@@ -1590,7 +1604,16 @@ async function endRuns(db: PhotoModelDb, due: Prisma.Sql, charge: PhotoModelChar
 }
 
 /** OC-17 B4: a run that ended (or failed its round), with the round it was working on and whether that round is refunded. */
-interface EndedRound { id: string; vendor_id: string | null; round_id: string | null; refund: boolean | null; paid?: boolean | null }
+interface EndedRound { id: string; vendor_id: string | null; round_id: string | null; refund: boolean | null; paid?: boolean | null; status?: string; asked_by_id?: string | null }
+
+/** Who asked for a round (`id`, `round_id` of `of`): the correction's author, else the answers'; read before a failed round's answers are taken back. */
+const ROUND_AUTHOR = (of: Prisma.Sql): Prisma.Sql => Prisma.sql`COALESCE(
+  (SELECT c.created_by_id FROM photo_model_corrections c WHERE c.run_id = ${of}.id AND c.round_id = ${of}.round_id ORDER BY c.position LIMIT 1),
+  (SELECT q.answered_by_id FROM photo_model_questions q WHERE q.run_id = ${of}.id AND q.answer_round_id = ${of}.round_id ORDER BY q.id LIMIT 1))`;
+/** OC-37 §6: `finishRound`'s own statement writes the notice, so a finished round and its notice are one. */
+const NOTICE_OF_DONE = Prisma.sql`noticed AS (
+        INSERT INTO photo_model_notices (round_id, run_id, kind, asked_by_id) SELECT round_id, id, 'READY', ${ROUND_AUTHOR(Prisma.sql`done`)} FROM done ON CONFLICT (round_id) DO NOTHING RETURNING round_id),
+      `;
 
 /** The run's round has started no paid call yet, or (OC-36) it is held by our own money ceiling: the vendor owes nothing for a round we stopped. */
 const UNSTARTED = Prisma.sql`((jsonb_array_length(r.round_tasks) = 0 AND r.round_calls = 0) OR r.status = 'WAITING_BUDGET')`;

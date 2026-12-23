@@ -72,11 +72,11 @@ export type GuidedActionDetail = { id?: string; size?: ProductCaptureSize };
 /** OC-12 §20.1: a button JS shows under the line (the AI's "Onayla" / "Değiştir", the template chips, the photo route). */
 export type GuidedChoice = { id: string; label: string };
 export const GUIDED_CHOICE_ID = /^[a-z][a-z0-9_:]{0,40}$/;
-export const MAX_GUIDED_CHOICES = 8;
+export const MAX_GUIDED_CHOICES = 10;
 
 type GuidedModule = {
   startProductDepthCapture(ownerKey: string, labels: Record<string, string>, options: Record<string, unknown>): Promise<unknown>;
-  setProductCaptureGuidance(state: { line: string; progress: string; notShotEnabled: boolean; choices?: GuidedChoice[] }): Promise<void>;
+  setProductCaptureGuidance(state: { line: string; progress: string; notShotEnabled: boolean; choices?: GuidedChoice[]; progressLabel?: string }): Promise<void>;
   setProductCaptureNotShot(targets: string[]): Promise<void>;
   captureProductStill(request: { target: string; role: string; part: string | null; auto: boolean }): Promise<unknown>;
   addListener(event: 'onProductCaptureSignals' | 'onProductCaptureAction', listener: (body: unknown) => void): { remove(): void };
@@ -96,12 +96,7 @@ type FlowModule = {
   /** OC-12 §21: the start choice and a stored still's face label. */
   setProductCaptureTurnMode?(mode: string): Promise<unknown>;
   setProductCaptureFrameLabel?(index: number, face: string, confidence: number | null): Promise<unknown>;
-  endProductCapture?(kind: string): Promise<unknown>;
   prepareProductCaptureAiImage?(index: number): Promise<unknown>;
-  setProductCaptureUnseen?(sides: string[]): Promise<unknown>;
-  /** OC-12 §23 P1b: the vendor's "Çevirdim" (or a chip's answer) as a yaw (radians); P1 follow-up 2: the dropped sides. */
-  setProductCaptureTurned?(delta: number, replace: boolean): Promise<unknown>;
-  setProductCaptureDropped?(sides: string[]): Promise<unknown>;
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -186,13 +181,13 @@ export function appendGuidedDiagnostics(fields: Record<string, DiagnosticsValue>
 
 /**
  * The line, the progress, whether "Çekilmedi" works, the choice buttons (none: an empty list clears them) and (§21.3) the
- * dial of the five sides.
+ * dial of the five sides. `progressLabel`: the progress in words, for a screen reader.
  */
 export async function setGuidedLine(line: string, progress: string, notShotEnabled: boolean, choices: readonly GuidedChoice[] = [],
-  dial: DialState | null = null): Promise<void> {
+  dial: DialState | null = null, progressLabel = ''): Promise<void> {
   const shown = choices.filter((c) => GUIDED_CHOICE_ID.test(c.id) && c.label.trim() !== '').slice(0, MAX_GUIDED_CHOICES);
   await native()?.setProductCaptureGuidance({ line, progress, notShotEnabled, choices: shown.map((c) => ({ id: c.id, label: c.label })),
-    ...(dial ? { dial: { ...dial } } : {}) });
+    ...(dial ? { dial: { ...dial } } : {}), ...(progressLabel ? { progressLabel } : {}) });
 }
 
 /** OC-12 §21.3: the start choice into the host (it tracks the product's turn unless walking); false without the function. */
@@ -200,24 +195,6 @@ export async function setGuidedTurnMode(mode: TurnMode): Promise<boolean> {
   const mod = flow();
   if (typeof mod?.setProductCaptureTurnMode !== 'function') return false;
   return (await mod.setProductCaptureTurnMode(mode)) === true;
-}
-
-/**
- * OC-12 §23 P1b: the vendor's "Çevirdim" into the host's turn tracker: the product turned by `delta` radians (the
- * tracker's sign: -π/2 shows the right side), or with `replace` the chip's answer for the last tap; false without the
- * function or when the host refused it (walking, no reference yet, a still being written).
- */
-export async function setGuidedTurned(delta: number, replace: boolean): Promise<boolean> {
-  const mod = flow();
-  if (typeof mod?.setProductCaptureTurned !== 'function' || !Number.isFinite(delta)) return false;
-  return (await mod.setProductCaptureTurned(delta, replace)) === true;
-}
-
-/** OC-12 §23 P1 follow-up 2: the sides the capture dropped, into the manifest's `droppedRequests`; false without the function. */
-export async function setGuidedDropped(sides: readonly string[]): Promise<boolean> {
-  const mod = flow();
-  if (typeof mod?.setProductCaptureDropped !== 'function') return false;
-  return (await mod.setProductCaptureDropped([...sides])) === true;
 }
 
 /** OC-12 §21.2: a stored still's label into its manifest frame (`face`, and `faceConfidence` for the AI's); false without the function. */
@@ -249,23 +226,6 @@ export async function setGuidedNoTemplate(): Promise<boolean> {
 }
 
 /**
- * OC-12 §20.2: ends the live capture as "Bitir" (`finished`), "Ara ver" (`paused`: the draft stays, as for the photo
- * route) or "Vazgeç" (`cancelled`) would; false without the function or when refused.
- */
-export async function endGuidedCapture(kind: 'finished' | 'cancelled' | 'paused'): Promise<boolean> {
-  const mod = flow();
-  if (typeof mod?.endProductCapture !== 'function') return false;
-  return (await mod.endProductCapture(kind)) === true;
-}
-
-/** OC-12 §20.2: the sides labelled unseen in the manifest (`declaredUnseen`, with the form's own); false without the function. */
-export async function setGuidedUnseen(sides: readonly ProductCaptureSide[]): Promise<boolean> {
-  const mod = flow();
-  if (typeof mod?.setProductCaptureUnseen !== 'function') return false;
-  return (await mod.setProductCaptureUnseen([...sides])) === true;
-}
-
-/**
  * OC-12 §20.3: a stored still as the AI's input: the JPEG cropped to its product mask's box plus 10 %, turned upright and
  * 768 px on its long side, in the capture's folder until the capture ends. CLO row (c): a still without a (non-empty) mask
  * is refused with NO_MASK, never sent whole. Rejects UNSUPPORTED without the function, else with the host's code.
@@ -278,12 +238,6 @@ export async function prepareGuidedAiImage(index: number): Promise<{ uri: string
     throw Object.assign(new Error('CAPTURE_FAILED'), { code: 'CAPTURE_FAILED' });
   }
   return { uri: value.uri, width: value.width as number, height: value.height as number };
-}
-
-export async function setGuidedNotShot(targets: string[]): Promise<void> {
-  const mod = native();
-  if (!mod) throw unsupportedError();
-  await mod.setProductCaptureNotShot(targets);
 }
 
 /** One still; rejects BUSY, NOT_READY, FULL, INVALID_ARGUMENT, STILL_ENCODE_FAILED, STILL_INVALID or STILL_WRITE_FAILED. */

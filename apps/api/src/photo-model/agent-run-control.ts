@@ -27,6 +27,8 @@ export interface RunControl {
   passAsked?: true;
   /** The round's review: the turns it was planned with (0: not started) and, once it ended, whether it gave a verdict. */
   review?: { turns: 0 | 1 | 2; verdict?: boolean };
+  /** OC-39: the "check it now" line was given. */
+  reviewAsked?: true;
   /** A review listed differences and no build has answered it yet: the "budget nearly used" line waits for that build. */
   applying?: true;
   /** Turns in a row in which every zoom was refused and nothing else was asked. */
@@ -42,7 +44,7 @@ export function runControlOf(value: unknown): RunControl {
   const refused = count(value.calculatorRefused, 1000), stuck = count(value.stuck, 1000);
   return {
     zoomTurns: count(value.zoomTurns, 1000), mark: count(value.mark, 100_000), ...(value.measured === true ? { measured: true as const } : {}),
-    ...(value.calculated === true ? { calculated: true as const } : {}), ...(value.passAsked === true ? { passAsked: true as const } : {}),
+    ...(value.calculated === true ? { calculated: true as const } : {}), ...(value.passAsked === true ? { passAsked: true as const } : {}), ...(value.reviewAsked === true ? { reviewAsked: true as const } : {}),
     ...(refused > 0 ? { calculatorRefused: refused } : {}), ...(stuck > 0 ? { stuck } : {}), ...(value.applying === true ? { applying: true as const } : {}), ...(value.ceilingSeen === true ? { ceilingSeen: true as const } : {}),
     ...(isRecord(review) && (review.turns === 0 || review.turns === 1 || review.turns === 2) ? { review: { turns: review.turns, ...(typeof review.verdict === 'boolean' ? { verdict: review.verdict } : {}) } } : {}),
   };
@@ -105,6 +107,11 @@ export const REVIEW_TWO_TURNS_MICRO_USD = 270_000n;
 export const REVIEW_ONE_TURN_MICRO_USD = 150_000n;
 /** A planned call of a started review may pass the round's budget by this much (a repair after a cut-off call costs up to about 0.40). */
 export const REVIEW_OVER_BUDGET_MICRO_USD = 500_000n;
+/** OC-39: how far a first round's only review may take it over its budget. */
+export const REVIEW_OWED_OVER_MICRO_USD = 250_000n;
+/** Share of the budget from which a passing build no reviewer has seen is asked to be checked before it is refined. */
+export const REVIEW_ASKED_SHARE = 45n;
+export const reviewDue = (spent: bigint, budget: bigint): boolean => spent * 100n >= budget * REVIEW_ASKED_SHARE;
 /** What the look-ahead of a review call prices: its prompts were 9 000 to 21 000 tokens. */
 export const REVIEW_LOOK_AHEAD_TOKENS = 40_000;
 
@@ -113,10 +120,13 @@ export const REVIEW_LOOK_AHEAD_TOKENS = 40_000;
  * its start; its last turn is always made, without tools. The money kept back is the finish reserve and half of it again for the one
  * rebuild a verdict asks for: a verdict that comes with nothing left to act on it is not worth its price (architect review). `calls`: the calls the round can give it. `spent` null: the ledger could
  * not be read; as the other budget rules, that alone stops nothing.
+ * OC-39 `owed`: a first round's only review, which the first live round went without (2.38 of 3.00 USD were spent): the finish alone is
+ * kept back, and the round may pass its budget by `REVIEW_OWED_OVER_MICRO_USD`, the agent's calls after the verdict too.
  */
-export function reviewTurns(input: { calls: number; budgetMicroUsd: bigint; spentMicroUsd: bigint | null; reserveMicroUsd: bigint }): 0 | 1 | 2 {
+export function reviewTurns(input: { calls: number; budgetMicroUsd: bigint; spentMicroUsd: bigint | null; reserveMicroUsd: bigint; owed?: boolean }): 0 | 1 | 2 {
   if (input.calls < 1) return 0;
-  const free = input.spentMicroUsd === null ? REVIEW_TWO_TURNS_MICRO_USD : input.budgetMicroUsd - input.spentMicroUsd - (input.reserveMicroUsd * 3n) / 2n;
+  const kept = input.owed ? input.reserveMicroUsd - REVIEW_OWED_OVER_MICRO_USD : (input.reserveMicroUsd * 3n) / 2n;
+  const free = input.spentMicroUsd === null ? REVIEW_TWO_TURNS_MICRO_USD : input.budgetMicroUsd - input.spentMicroUsd - kept;
   if (free >= REVIEW_TWO_TURNS_MICRO_USD && input.calls >= 2) return 2;
   return free >= REVIEW_ONE_TURN_MICRO_USD ? 1 : 0;
 }

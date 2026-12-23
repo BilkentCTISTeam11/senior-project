@@ -543,6 +543,11 @@ export const envSchema = z.object({
    */
   PHOTO_MODEL_TEST_STACK_REASONS: bool.default(false),
   /**
+   * OC-37 §6: e-mails to the vendor when a photo model is ready or its round failed. False (the default): nothing is written
+   * down and nothing is sent. Its sentences wait for the owner's reading.
+   */
+  PHOTO_MODEL_VENDOR_MAIL: bool.default(false),
+  /**
    * OC-27 step 1 (spec §4.1): the finish version a DETAILED first round is recorded with. `f1` (the default) is the finish
    * as it was; `f2` adds B1 (the swatch's luminance normalised to the material's colour) and B2 (sign-aware box UVs and grain
    * alignment). New rounds only: a round keeps the version it was recorded with, and a revision keeps its base version's.
@@ -579,6 +584,7 @@ export const envSchema = z.object({
    * OC-30 integration: `sc-5e` is `sc-5a` with `sc-4h`'s material selection, without `sc-5b`'s review; it needs f4 on every stack.
    * OC-30 step 6: `sc-5f` is `sc-5e` with product masks (`PERCEPTION_URL`); f4 on every stack; not released, so production refuses it.
    * OC-33: `sc-5g` is `sc-5f` with the run control for Claude 5.6; f4 on every stack; released for production in OC-36.
+   * OC-40: `sc-5h` is `sc-5g` with each photo's view named to the agent; f4 on every stack.
    */
   PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(DETAILED_PROMPT_VERSION_SETTINGS).default(DETAILED_PROMPT_VERSION_DEFAULT),
   /**

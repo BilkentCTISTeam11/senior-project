@@ -5,7 +5,7 @@ import { adminHostRoutes, adminPanelRoute } from './admin';
 import { authRoutes } from './auth';
 import { consumerRoutes } from './consumer';
 import { privacyRoutes, publicRoutes } from './embed';
-import { partnerHomeRoutes, vendorPanelRoute } from './partner';
+import { partnerHomeRoutes, vendorModelPreviewRoute, vendorPanelRoute } from './partner';
 
 /**
  * The route table of a surface (subdomains-partner-admin.md 2.2, 2.4; phase P1). Development-only routes are added by
@@ -24,19 +24,20 @@ import { partnerHomeRoutes, vendorPanelRoute } from './partner';
 export function routesFor(surface: Surface): RouteObject[] {
   switch (surface) {
     case 'all':
-      return [...publicRoutes(), ...consumerRoutes(), authRoutes('all'), vendorPanelRoute(), adminPanelRoute()];
+      return [...publicRoutes(), ...consumerRoutes(), authRoutes('all'), vendorModelPreviewRoute(), vendorPanelRoute(), adminPanelRoute()];
     case 'app':
       return [
         ...publicRoutes(),
         ...consumerRoutes(),
         authRoutes('app'),
+        vendorModelPreviewRoute({ embeddedOnly: true }),
         vendorPanelRoute({ embeddedOnly: true }),
         adminPanelRoute({ embeddedOnly: true }),
       ];
     case 'consumer':
       return [...publicRoutes(), ...consumerRoutes(), authRoutes('consumer')];
     case 'partner':
-      return [...partnerHomeRoutes(), ...privacyRoutes(), authRoutes('partner'), vendorPanelRoute(), notFoundRoute()];
+      return [...partnerHomeRoutes(), ...privacyRoutes(), authRoutes('partner'), vendorModelPreviewRoute(), vendorPanelRoute(), notFoundRoute()];
     case 'admin':
       // P6: the admin host's own sign-in, password and invite pages, and `/` → `/admin`.
       return [...adminHostRoutes(), adminPanelRoute(), notFoundRoute()];

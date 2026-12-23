@@ -312,7 +312,7 @@ describe('reads', () => {
 
   it('OC-36: the credits are read when they are whole; an older API or an unreadable value leaves them out', () => {
     const wire = (credits: unknown) => photoModelStateOf({ run: null, canStart: true, engines: ['DETAILED', 'FAST'], credits });
-    expect(wire({ balance: 25, start: { FAST: 10, DETAILED: 20 }, correction: 0 }).credits).toEqual({ balance: 25, start: { FAST: 10, DETAILED: 20 } });
+    expect(wire({ balance: 25, start: { FAST: 10, DETAILED: 20 }, correction: 0 }).credits).toEqual({ balance: 25, start: { FAST: 10, DETAILED: 20 }, correction: 0 });
     for (const bad of [undefined, null, 'x', {}, { balance: -1, start: { FAST: 10, DETAILED: 20 } }, { balance: 5, start: { FAST: 10 } }, { balance: '5', start: { FAST: 10, DETAILED: 20 } }]) {
       expect(wire(bad)).toEqual({ run: null, canStart: true, engines: ['DETAILED', 'FAST'] });
     }

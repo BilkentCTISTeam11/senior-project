@@ -1,4 +1,4 @@
-import { CAPTURE_PHOTO_SLOTS, type CapturePhotoSlot } from '@keyif/scene-schema';
+import { CAPTURE_PHOTO_SLOT_CHOICES, CAPTURE_PHOTO_SLOTS, offeredPhotoSlots, type CapturePhotoSlot } from '@keyif/scene-schema';
 import { Image } from 'expo-image';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -23,7 +23,7 @@ export const thumbRotation = (turns: number): string => `${turns === 0 ? 0 : -90
 
 /** The missing required groups as one text: each group's views joined by " / ", the groups by ", ". */
 export function missingSlotsText(missing: readonly (readonly CapturePhotoSlot[])[], label: (slot: CapturePhotoSlot) => string): string {
-  return missing.map((group) => group.map(label).join(' / ')).join(', ');
+  return missing.map((group) => offeredPhotoSlots(group).map(label).join(' / ')).join(', ');
 }
 
 /**
@@ -99,7 +99,7 @@ export function PhotoReviewSection({ stills, choices, busy, onChoose, onUpload, 
           : <Text testID={`photo-library-tile-${still.index}`} maxFontSizeMultiplier={MAX_FONT_SCALE}
             style={{ color: colors.ink[700] }}>{t('objectCapture.library.tile')}</Text>)}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
-          {CAPTURE_PHOTO_SLOTS.map((option) => <Chip key={option} testID={`photo-slot-${still.index}-${option}`} active={slot === option} disabled={busy}
+          {CAPTURE_PHOTO_SLOT_CHOICES.map((option) => <Chip key={option} testID={`photo-slot-${still.index}-${option}`} active={slot === option} disabled={busy}
             onPress={() => onChoose(still.index, option)}>{slotLabel(option)}</Chip>)}
           <Chip testID={`photo-slot-${still.index}-none`} active={slot === null} disabled={busy} onPress={() => onChoose(still.index, null)}>{t('objectCapture.review.unused')}</Chip>
         </View>

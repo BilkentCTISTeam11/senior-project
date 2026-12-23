@@ -139,14 +139,35 @@ export const CAPTURE_SCAN_BLOCKERS = ['THIN_PARTS', 'SEE_THROUGH', 'MIRROR', 'CH
 export type CaptureScanBlocker = (typeof CAPTURE_SCAN_BLOCKERS)[number];
 
 /**
- * The photo slots of the photo-model route. One list with OC-10a (`POST vendor/products/:productId/photo-set`), in its
- * spelling: the pre-check sorts a photo into one of them (or none), and names the ones still missing.
+ * The view a photo of the photo-model route shows (`POST vendor/products/:productId/photo-set`): every value the API stores
+ * and accepts. Left and right are the product's as someone standing in front of it sees them, for the back diagonals too.
+ *
+ * OC-40 added both sides, the back diagonals, the top and the bottom. `SIDE` (a side, not said which) is the older value:
+ * stored sets hold it and older phone builds send it, so it stays valid, but no client offers it any more. A `CLOSEUP` is a
+ * detail shot from near and nothing else: a colour is not read from one.
  */
-export const CAPTURE_PHOTO_SLOTS = ['FRONT', 'DIAGONAL_LEFT', 'DIAGONAL_RIGHT', 'SIDE', 'BACK', 'CLOSEUP'] as const;
+export const CAPTURE_PHOTO_SLOTS = [
+  'FRONT', 'DIAGONAL_LEFT', 'DIAGONAL_RIGHT', 'SIDE_LEFT', 'SIDE_RIGHT', 'BACK', 'BACK_DIAGONAL_LEFT', 'BACK_DIAGONAL_RIGHT', 'TOP', 'BOTTOM', 'CLOSEUP', 'SIDE',
+] as const;
 export type CapturePhotoSlot = (typeof CAPTURE_PHOTO_SLOTS)[number];
 
-/** OC-10a: a photo set needs `FRONT`, one diagonal and `SIDE`. Each group is satisfied by any one of its slots. */
-export const CAPTURE_PHOTO_REQUIRED: readonly (readonly CapturePhotoSlot[])[] = [['FRONT'], ['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE']];
+/** OC-40: the views a person can choose, in the order the clients show them: every slot but the older `SIDE`. */
+export const CAPTURE_PHOTO_SLOT_CHOICES: readonly CapturePhotoSlot[] = CAPTURE_PHOTO_SLOTS.filter((slot) => slot !== 'SIDE');
+
+/**
+ * OC-40: a group of slots as a client names it to a person: only the ones it offers ("left side or right side"); a group
+ * with nothing to offer (an older server's `SIDE` alone) keeps its own.
+ */
+export function offeredPhotoSlots(group: readonly CapturePhotoSlot[]): CapturePhotoSlot[] {
+  const offered = CAPTURE_PHOTO_SLOT_CHOICES.filter((slot) => group.includes(slot));
+  return offered.length > 0 ? offered : [...group];
+}
+
+/** The slots the pre-check (a model) may answer with: the list its prompt names. Stored answers hold only these. */
+export const CAPTURE_PRECHECK_PHOTO_SLOTS = ['FRONT', 'DIAGONAL_LEFT', 'DIAGONAL_RIGHT', 'SIDE', 'BACK', 'CLOSEUP'] as const satisfies readonly CapturePhotoSlot[];
+
+/** OC-10a: a photo set needs the front, one front diagonal and one side. Each group is satisfied by any one of its slots. */
+export const CAPTURE_PHOTO_REQUIRED: readonly (readonly CapturePhotoSlot[])[] = [['FRONT'], ['DIAGONAL_LEFT', 'DIAGONAL_RIGHT'], ['SIDE', 'SIDE_LEFT', 'SIDE_RIGHT']];
 
 /** The required groups that `seen` does not satisfy yet, in the order of `CAPTURE_PHOTO_REQUIRED`. Unknown values are ignored. */
 export function missingPhotoSlots(seen: readonly unknown[]): CapturePhotoSlot[][] {

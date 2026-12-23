@@ -1,5 +1,5 @@
 import {
-  CAPTURE_COMPLEXITIES, CAPTURE_REFLECTIVE, CAPTURE_SIZE_VERDICTS, capturePhotoSlotKey, capturePhotoSlotsOf, captureRouteKey, captureRouteOf, captureScanBlockerKey, captureScanBlockersOf,
+  CAPTURE_COMPLEXITIES, CAPTURE_REFLECTIVE, CAPTURE_SIZE_VERDICTS, capturePhotoSlotKey, capturePhotoSlotsOf, offeredPhotoSlots, captureRouteKey, captureRouteOf, captureScanBlockerKey, captureScanBlockersOf,
 } from '@keyif/scene-schema';
 import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -86,7 +86,7 @@ function Row({ precheck, lang }: { precheck: AdminPrecheck; lang: string }) {
   const vendorRoute = vendor ? captureRouteOf(vendor.route) : null;
   const routeSentence = vendorRoute ? text(captureRouteKey(vendorRoute)) : null;
   const vendorBlockers = vendor ? captureScanBlockersOf(vendor.blockers) : [];
-  const missing = vendor ? vendor.photos.missingFromThese.map((group) => capturePhotoSlotsOf(group).map((slot) => text(capturePhotoSlotKey(slot)) ?? slot).join(' / ')).filter((group) => group !== '') : [];
+  const missing = vendor ? vendor.photos.missingFromThese.map((group) => offeredPhotoSlots(capturePhotoSlotsOf(group)).map((slot) => text(capturePhotoSlotKey(slot)) ?? slot).join(' / ')).filter((group) => group !== '') : [];
   return (
     <li className="rounded-[10px] border border-ink-200 p-3.5" data-precheck={precheck.id ?? ''}>
       <p className="font-semibold text-ink-950">

@@ -1,5 +1,5 @@
 import {
-  capturePhotoSlotsOf, captureRouteOf, captureScanBlockersOf, CAPTURE_COMPLEXITIES, CAPTURE_PHOTO_SLOTS, CAPTURE_PRECHECK_CONDITION_CODES, CAPTURE_REFLECTIVE,
+  capturePhotoSlotsOf, captureRouteOf, captureScanBlockersOf, CAPTURE_COMPLEXITIES, CAPTURE_PRECHECK_PHOTO_SLOTS, CAPTURE_PRECHECK_CONDITION_CODES, CAPTURE_REFLECTIVE,
   missingPhotoSlots,
   type CaptureAdviceCode, type CapturePhotoSlot, type CapturePrecheckConditionCode, type CaptureRoute,
   type CaptureScanBlocker, type CaptureSizeVerdict,
@@ -176,7 +176,7 @@ export function storedPrecheckOf(row: PrecheckRow): StoredPrecheck | null {
     conditions: (Array.isArray(row.conditions) ? row.conditions : [])
       .map((code) => member(CAPTURE_PRECHECK_CONDITION_CODES, code))
       .filter((code, index, all): code is CapturePrecheckConditionCode => code !== null && all.indexOf(code) === index),
-    photoSlots: slots.map((slot) => member(CAPTURE_PHOTO_SLOTS, slot)),
+    photoSlots: slots.map((slot) => member(CAPTURE_PRECHECK_PHOTO_SLOTS, slot)),
   };
 }
 

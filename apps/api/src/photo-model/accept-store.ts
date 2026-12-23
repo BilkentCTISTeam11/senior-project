@@ -190,15 +190,15 @@ export class PhotoModelAcceptStore {
    * Minor 2: the newest accept of a run that made an asset, with the asset's status (the vendor is told when it was turned
    * down by the pipeline or the team). Null when the run made none.
    */
-  async newestOfRun(runId: string, db: PhotoModelDb = this.prisma): Promise<{ assetId: string; status: string; turnedDownBy: TurnedDownCause | null } | null> {
+  async newestOfRun(runId: string, db: PhotoModelDb = this.prisma): Promise<{ assetId: string; acceptedAt: Date; status: string; turnedDownBy: TurnedDownCause | null } | null> {
     // Rule 23 (a): who turned it down, from the row (`turnedDownCauseOf`); the reason text itself goes no further than here.
-    const [row] = await db.$queryRaw<{ asset_id: string; status: string; reviewed_at: Date | null; reviewed_by_id: string | null; rejection_reason: string | null }[]>`
-      SELECT p.asset_id, a.status::text AS status, a.reviewed_at, a.reviewed_by_id, a.rejection_reason
+    const [row] = await db.$queryRaw<{ asset_id: string; created_at: Date; status: string; reviewed_at: Date | null; reviewed_by_id: string | null; rejection_reason: string | null }[]>`
+      SELECT p.asset_id, p.created_at, a.status::text AS status, a.reviewed_at, a.reviewed_by_id, a.rejection_reason
       FROM photo_model_accepts p JOIN assets_3d a ON a.id = p.asset_id
       WHERE p.run_id = ${runId} ORDER BY p.created_at DESC, p.id DESC LIMIT 1`;
     if (!row) return null;
     const turnedDownBy = turnedDownCauseOf({ status: row.status, reviewedAt: row.reviewed_at, reviewedById: row.reviewed_by_id, rejectionReason: row.rejection_reason });
-    return { assetId: row.asset_id, status: row.status, turnedDownBy };
+    return { assetId: row.asset_id, acceptedAt: row.created_at, status: row.status, turnedDownBy };
   }
 
   /**

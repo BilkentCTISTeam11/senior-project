@@ -36,13 +36,21 @@ describe('OC-10a evidence purpose', () => {
     expect(parsePhotoSlots('FRONT,DIAGONAL_LEFT,SIDE', 3)).toEqual(['FRONT', 'DIAGONAL_LEFT', 'SIDE']);
     expect(parsePhotoSlots(' FRONT , CLOSEUP ', 2)).toEqual(['FRONT', 'CLOSEUP']);
     expect(parsePhotoSlots(CAPTURE_PHOTO_SLOTS.join(','), CAPTURE_PHOTO_SLOTS.length)).toEqual([...CAPTURE_PHOTO_SLOTS]);
-    for (const [field, count] of [['FRONT,SIDE', 3], ['FRONT,SIDE,TOP', 3], ['', 1], ['FRONT,', 1], [undefined, 1], [['FRONT'], 1], ['front', 1], ['constructor', 1]] as const) {
+    for (const [field, count] of [['FRONT,SIDE', 3], ['FRONT,SIDE,LEFT', 3], ['', 1], ['FRONT,', 1], [undefined, 1], [['FRONT'], 1], ['front', 1], ['constructor', 1]] as const) {
       expect(parsePhotoSlots(field, count)).toBeNull();
     }
   });
 
+  it('OC-40: the values of older builds and sets, and the added ones, all read back', () => {
+    const older = ['FRONT', 'DIAGONAL_LEFT', 'DIAGONAL_RIGHT', 'SIDE', 'BACK', 'CLOSEUP'], added = ['SIDE_LEFT', 'SIDE_RIGHT', 'BACK_DIAGONAL_LEFT', 'BACK_DIAGONAL_RIGHT', 'TOP', 'BOTTOM'];
+    for (const slots of [older, added]) {
+      expect(parsePhotoSlots(slots.join(','), slots.length)).toEqual(slots);
+      expect(storedPhotoSlots(slots, slots.length)).toEqual(slots);
+    }
+  });
+
   it('a stored slot the list does not know reads as null; the list is as long as the frames', () => {
-    expect(storedPhotoSlots(['FRONT', 'TOP', 'SIDE'], 3)).toEqual(['FRONT', null, 'SIDE']);
+    expect(storedPhotoSlots(['FRONT', 'LEFT', 'SIDE'], 3)).toEqual(['FRONT', null, 'SIDE']);
     expect(storedPhotoSlots(['FRONT'], 2)).toEqual(['FRONT', null]);
     expect(storedPhotoSlots('FRONT', 1)).toEqual([null]);
     expect(storedPhotoSlots(['FRONT', 'SIDE'], 0)).toEqual([]);

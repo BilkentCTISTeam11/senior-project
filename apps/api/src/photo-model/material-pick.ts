@@ -147,7 +147,14 @@ const CONTRAST_LEAST = 0.001;
 /** Classes that are never textured. */
 const PLAIN_CLASSES: ReadonlySet<LibraryClass> = new Set<LibraryClass>(['lacquer', 'laminate', 'ceramic', 'concrete', 'plastic', 'other']);
 /** Classes whose colour is dyed or painted: the build's declared colour stands in for a missing region (S2.7). */
-const DYED_CLASSES: ReadonlySet<LibraryClass> = new Set<LibraryClass>(['fabric', 'lacquer', 'laminate', 'ceramic', 'concrete', 'plastic', 'rug', 'other']);
+const DYED_CLASSES: ReadonlySet<LibraryClass> = new Set<LibraryClass>(['fabric', 'leather', 'lacquer', 'laminate', 'ceramic', 'concrete', 'plastic', 'rug', 'other']);
+
+/**
+ * OC-39: without a region a wood or a stone takes its row's colour, because a build's guess of one is often off. A declared colour
+ * this far from the row's is no guess at it but another colour (a green-stained oak), and it stands.
+ */
+export const NO_REGION_FAR_DELTA_E = 25;
+const farFrom = (a: readonly [number, number, number], b: readonly [number, number, number]): boolean => deltaE2000(linearToLabExact([...a]), linearToLabExact([...b])) > NO_REGION_FAR_DELTA_E;
 
 /**
  * How each textured variant looks in a photo (L*, C*, contrast), by slug: the variant nearest a material's features is picked.
@@ -358,7 +365,8 @@ export interface PickFacts { declaredL: number; roughness: number; lab: readonly
 /** The variant of a family, from the photo's features and the build's own (S2.5, S2.6). `rows`: the pool. Pure. */
 export function variantOf(family: MaterialFamily | null, finishes: readonly FinishWord[], facts: PickFacts, rows: readonly LibraryMaterialRow[]): { slug: string | null; reason: PickReason } {
   if (facts.own && family?.class === 'leather') {
-    const slug = facts.pearl ? LEATHER_PEARL : facts.contrast !== null && facts.contrast < PICK_EVEN_LEATHER ? LEATHER_EVEN : null;
+    // OC-39: a mottled hide only where a photo shows its mottling; most furniture leather is even, and a tint makes mottles stone (the live chair).
+    const slug = facts.pearl ? LEATHER_PEARL : facts.contrast === null || facts.contrast < PICK_EVEN_LEATHER ? LEATHER_EVEN : null;
     if (slug && rows.some((row) => row.slug === slug)) return { slug, reason: 'TEXTURE' };
   }
   const known = rows.filter((row) => !OWN_ROWS.has(row.slug));
@@ -545,8 +553,10 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
     const calm = input.boards === true && (family?.class === 'leather' || (family?.class === 'fabric' && (row?.contrast ?? 0) >= PICK_LOUD_CLOTH)) && tintContrast !== null ? { calm: true as const } : {};
     const area = round(shares.get(name) ?? 0);
     const kind: PatternKind | null = family?.class === 'leather' ? 'leather' : family?.class !== 'fabric' ? null : family.family === 'velvet' ? 'pile' : 'woven';
-    const pattern = input.boards !== true || !kind || row?.tintMode !== 'GAIN' || area < PICK_MIN_AREA ? {} : !patterned.has(name) ? { patternOff: 'LIMIT' as const }
-      : await patternOfMaterial(used, kind, input, (photo) => boardOf(photo, name).on, row.slug === LEATHER_PEARL || (contrast !== null && contrast < PICK_EVEN_LEATHER));
+    // OC-39: the drawn grain needs no photo, so neither the limit nor a small area (a stripe, a piping) keeps a hide's mottles.
+    const even = kind === 'leather' && unmottled(row?.slug, contrast);
+    const pattern = input.boards !== true || !kind || row?.tintMode !== 'GAIN' ? {} : area < PICK_MIN_AREA ? (even ? { pattern: EVEN_GRAIN } : {}) : !patterned.has(name) ? (even ? { pattern: EVEN_GRAIN } : { patternOff: 'LIMIT' as const })
+      : await patternOfMaterial(used, kind, input, (photo) => boardOf(photo, name).on, even);
     picks.push({
       material: name, family: family?.family ?? null, class: family?.class ?? null, named, finishes, slug: variant.slug, revision: row?.revision ?? null, reason: variant.reason,
       reference: { ...(free ? { origin: 'revised' as const, linear: declared, photoContrast: tintContrast } : referenceOfPick(colours, combined, declared, row, family?.class ?? 'other', tintContrast, family?.family ?? null, finishes.includes('dark'))), ...calm, ...view, ...(pile ? { pile: pile.light } : {}) }, declared: now, ...(answer ? { answer } : {}), ...settled, regions: reads.map((read) => read.report),
@@ -585,7 +595,8 @@ async function patternOfMaterial(used: readonly Read[], kind: PatternKind, input
     if ('off' in found) { if (off === 'NO_BOX' || found.off === 'WEAK') off = found.off; } else if (!best || found.score > best.score) best = { at: { ...found.at, kind }, score: found.score };
   }
   if (best) return { pattern: best.at };
-  return kind === 'leather' && even && off === 'WEAK' ? { pattern: { v: 1, kind: 'leather', even: true } } : { patternOff: off };
+  // OC-39: whatever kept a photo from showing it, an even leather's own row has creases a product's has not: the drawn grain.
+  return kind === 'leather' && even ? { pattern: EVEN_GRAIN } : { patternOff: off };
 }
 
 /**
@@ -675,7 +686,21 @@ function grainOfMaterial(used: readonly Read[], parts: readonly WoodPart[], name
  * under it, and a material whose look goes by its colour or gloss (stone, leather, lacquer, metal, glass) is picked again.
  */
 function repainted(kept: MaterialPick, now: MaterialPick['declared'], chosen: boolean, rows: readonly LibraryMaterialRow[], own: boolean, pinned: boolean): MaterialPick {
-  const recoloured = chosen || deltaE2000(linearToLabExact(kept.declared.linear), linearToLabExact(now.linear)) > REPAINT_DELTA_E;
+  const next = recolouredPick(kept, now, chosen, rows, own, pinned);
+  // OC-39: and one whose hide no photo showed mottled gets the drawn grain it would get now.
+  if (!own || next.class !== 'leather' || next.pattern || !unmottled(next.slug, next.features.contrast) || rows.find((row) => row.slug === next.slug)?.tintMode !== 'GAIN') return next;
+  const { patternOff: _off, ...rest } = next;
+  return { ...rest, pattern: EVEN_GRAIN };
+}
+
+const EVEN_GRAIN: PickPattern = { v: 1, kind: 'leather', even: true };
+/** OC-39: a leather no photo shows mottled. */
+const unmottled = (slug: string | null | undefined, contrast: number | null): boolean => slug === LEATHER_PEARL || contrast === null || contrast < PICK_EVEN_LEATHER;
+
+function recolouredPick(kept: MaterialPick, now: MaterialPick['declared'], chosen: boolean, rows: readonly LibraryMaterialRow[], own: boolean, pinned: boolean): MaterialPick {
+  // OC-39: a pick made before the declared colour stood in for a missing region is mended by any later round.
+  const recoloured = chosen || deltaE2000(linearToLabExact(kept.declared.linear), linearToLabExact(now.linear)) > REPAINT_DELTA_E
+    || (kept.reference.origin === 'NO_REGION' && (DYED_CLASSES.has(kept.class ?? 'other') || farFrom(now.linear, kept.reference.linear)));
   const reglossed = Math.abs(kept.declared.roughness - now.roughness) > REPAINT_ROUGHNESS;
   // Its colours are drawn: a colour pinned since then needs the row that takes one.
   const stuck = own && pinned && kept.slug === BLACK_FINE;
@@ -706,7 +731,7 @@ function referenceOfPick(
   }
   // The knotty board standing in for another wood, or a dark one, has its knots and not its colour.
   const borrowed = row?.slug === KNOTTY && (family !== row.family || dark);
-  return dyed || !row || borrowed ? { origin: 'NO_REGION_DECLARED', linear: declared, photoContrast: null } : { origin: 'NO_REGION', linear: [...row.params.defaultLinear], photoContrast: null };
+  return dyed || !row || borrowed || farFrom(declared, row.params.defaultLinear) ? { origin: 'NO_REGION_DECLARED', linear: declared, photoContrast: null } : { origin: 'NO_REGION', linear: [...row.params.defaultLinear], photoContrast: null };
 }
 
 /** Stored picks (a work's, a draft's) read back into closed shapes; an entry that does not read is left out. At most 64. */
