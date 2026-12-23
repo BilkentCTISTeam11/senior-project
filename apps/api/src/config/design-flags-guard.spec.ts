@@ -28,6 +28,13 @@ describe.each(['.env.example', 'infra/.env.production.example'])('%s', (file) =>
   it('SAVED_CAMERAS_ENABLED is present and false', () => {
     expect(text.split('\n').find((l) => l.startsWith('SAVED_CAMERAS_ENABLED='))).toBe('SAVED_CAMERAS_ENABLED=false');
   });
+  // PRO-V1-25: sample requests stay off in every example until the legal texts of section 9 are in force; the condition is written beside it.
+  it('SAMPLE_REQUESTS_ENABLED is present and false, with its condition above it', () => {
+    const lines = text.split('\n');
+    const at = lines.findIndex((l) => l.startsWith('SAMPLE_REQUESTS_ENABLED='));
+    expect(lines[at]).toBe('SAMPLE_REQUESTS_ENABLED=false');
+    expect(lines.slice(at - 3, at).join(' ')).toContain('seller agreement 15.1 is over (PRO-V1-25 section 9)');
+  });
   // CV3-11: the light lines flag is off in every example until the owner round.
   it('LIGHT_LINES_ENABLED is present and false', () => {
     expect(text.split('\n').find((l) => l.startsWith('LIGHT_LINES_ENABLED='))).toBe('LIGHT_LINES_ENABLED=false');
