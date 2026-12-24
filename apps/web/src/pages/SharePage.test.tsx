@@ -92,6 +92,8 @@ it('mounts a share read-only, omits credentials, preserves camera/cost controls 
   expect(s.readOnly).toBe(true);
   expect(s.designId).toBe(payload.design.id);
   expect(container.textContent).toContain('Salt okunur');
+  // GENEL-16: a guest sees credited models here (CC BY), so the credits are one tap away.
+  expect(container.querySelector('header a[href="/credits"]')?.textContent).toBe('Lisanslar ve katkılar');
   expect(container.querySelector('canvas')).not.toBeNull();
   expect(container.querySelector('[aria-describedby="editor-save-status"]')).toBeNull();
   expect(container.querySelector('[data-testid="tool-rail"]')).toBeNull();

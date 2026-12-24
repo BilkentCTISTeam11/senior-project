@@ -35,7 +35,7 @@ import { Checkbox } from '../../components/ui/Checkbox';
 import { ChipsInput } from '../../components/ui/ChipsInput';
 import { NoticeBanner } from '../../components/ui/NoticeBanner';
 import { Field, Select, SteppedNumberField, TextArea } from '../../components/ui/Field';
-import { formatPrice } from '../../catalog/catalog.api';
+import { formatPrice, priceFormat } from '../../catalog/catalog.api';
 import { cn } from '../../lib/cn';
 import { VendorModelLine } from './photoModel/VendorModelStatus';
 import { useVendorAccess } from '../../vendor/access';
@@ -64,6 +64,7 @@ import {
 } from '../../vendor/products.api';
 // OC-11 slice 2b: a refined child that changed nothing is not listed as a rejected version.
 import { vendorVisibleAssets } from '../../vendor/refinement';
+import { setOfferPreview } from '../../vendor/setOfferPreview';
 
 /** A bundle member's offsets/rotation as raw form text (cm / degrees), like widthCm etc. above —
  * converted to metres/radians only in `inputFromForm`. */
@@ -266,13 +267,14 @@ function inputFromForm(form: ProductFormState, isCurtain: boolean, samples: bool
   };
 }
 
-/** Dedupes by productId (the DB has a unique constraint on the pair anyway) and drops empty rows. */
+/** The API's limit of pieces in a set (OC-42). */
+const MAX_BUNDLE_MEMBERS = 40;
+
+/** One entry per placed piece (a product may repeat, OC-42); empty rows are dropped. */
 function bundleMembersFromForm(members: BundleMemberFormInput[]): BundleMemberInput[] {
-  const seen = new Set<string>();
   const result: BundleMemberInput[] = [];
   for (const member of members) {
-    if (!member.productId || seen.has(member.productId)) continue;
-    seen.add(member.productId);
+    if (!member.productId) continue;
     result.push({
       productId: member.productId,
       offsetX: Number(member.offsetXCm || 0) / 100,
@@ -364,6 +366,22 @@ export function VendorProductEditPage() {
     (p) => !p.isBundle && p.id !== id,
   );
 
+  // OC-43: the saving customers will see, for the prices and pieces on the screen (saved or not).
+  const offerPreview = form.isBundle
+    ? setOfferPreview({
+        price: form.price,
+        hasVariants: form.variants.length > 0,
+        memberIds: form.bundleMembers.flatMap((m) => (m.productId ? [m.productId] : [])),
+        piecePrice: (productId) => {
+          // The list holds the newest 100 products; the detail knows the saved pieces beyond them. Null is an answer, undefined is not.
+          const listed = ownProducts.data?.items.find((p) => p.id === productId)?.setPiecePrice;
+          return listed === undefined ? product.data?.setPiecePrices?.[productId] : listed;
+        },
+        storeApproved: canPublish,
+        published: product.data?.status === 'ACTIVE' && !product.data.takenDownAt,
+      })
+    : null;
+
   // PRO-V1-25: a bundle has no samples of its own.
   const showSamples = ownProducts.data?.features?.sampleRequests === true && !form.isBundle;
 
@@ -429,6 +447,7 @@ export function VendorProductEditPage() {
     if (form.isBundle && bundleMembersFromForm(form.bundleMembers).length === 0) {
       next.bundleMembers = t('vendorProducts.validation.bundleMembersRequired');
     }
+    if (form.isBundle && form.bundleMembers.length > MAX_BUNDLE_MEMBERS) next.bundleMembers = t('vendorProducts.validation.bundleMembersLimit');
     form.variants.forEach((variant, index) => {
       if (
         !variant.name.trim() ||
@@ -585,6 +604,7 @@ export function VendorProductEditPage() {
   };
 
   const addBundleMember = () => {
+    if (form.bundleMembers.length >= MAX_BUNDLE_MEMBERS) return;
     setField('bundleMembers', [
       ...form.bundleMembers,
       { productId: '', offsetXCm: '0', offsetYCm: '0', offsetZCm: '0', rotationDeltaDeg: '0' },
@@ -1205,12 +1225,22 @@ export function VendorProductEditPage() {
                   </Card>
                 ))
               )}
-              <Button type="button" size="sm" variant="secondary" onClick={addBundleMember}>
+              <Button type="button" size="sm" variant="secondary" disabled={form.bundleMembers.length >= MAX_BUNDLE_MEMBERS} onClick={addBundleMember}>
                 <Plus className="size-4" aria-hidden />
                 {t('vendorProducts.bundle.add')}
               </Button>
               {errors.bundleMembers && (
                 <p className="text-sm text-danger-600">{errors.bundleMembers}</p>
+              )}
+              {offerPreview && (
+                <p className="text-sm text-ink-700" data-testid="set-offer-preview">
+                  {t(
+                    `vendorProducts.bundle.${offerPreview.kind}`,
+                    'amount' in offerPreview
+                      ? { amount: priceFormat('TRY', Number(form.price), offerPreview.partsTotal)(offerPreview.amount) }
+                      : {},
+                  )}
+                </p>
               )}
             </div>
           )}

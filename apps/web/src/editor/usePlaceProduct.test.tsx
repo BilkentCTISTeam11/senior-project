@@ -434,3 +434,33 @@ it('does not retry the flush on a refusal that is not "save busy" (a 409 or 422 
   expect(applyDoor).not.toHaveBeenCalled();
   view.unmount();
 });
+
+it('OC-42: places a set through addBundle, only when all of its pieces fit the plan', async () => {
+  const addBundle = vi.fn(() => ({ ok: true, value: [] }) as { ok: boolean; value?: string[]; reason?: string });
+  useEditorStore.setState({ addBundle: addBundle as never });
+  const piece = { offsetX: 0, offsetY: 0, offsetZ: 0, rotationDelta: 0, product };
+  const set = { id, isBundle: true, asset: null, bundleMembers: [piece, piece, piece] };
+  expect(placeDecision(set as never, 0, 3)).toBe('place');
+  expect(placeDecision(set as never, 1, 3)).toBe('quota');
+  expect(placeDecision({ ...set, bundleMembers: [piece, { ...piece, product: { asset: null } }] } as never, 0, null)).toBe('no3d');
+  expect(placeDecision({ ...set, bundleMembers: [] } as never, 0, null)).toBe('no3d');
+  vi.mocked(fetchProductsBatch).mockResolvedValue([set as never]);
+
+  account.data = { entitlements: { placementsPerDesign: { limit: 2 } } };
+  const over = await mount(`?place=${id}`);
+  expect(addBundle).not.toHaveBeenCalled();
+  expect(over.element.textContent).toContain('editor.placementLimit');
+  over.unmount();
+
+  account.data = { entitlements: { placementsPerDesign: { limit: 3 } } };
+  const fits = await mount(`?place=${id}`);
+  expect(addBundle).toHaveBeenCalledExactlyOnceWith(set);
+  expect(addItem).not.toHaveBeenCalled();
+  expect(fits.element.textContent).toBe('');
+  fits.unmount();
+
+  addBundle.mockReturnValue({ ok: false, reason: 'editor.surface.bundleRefused' });
+  const refused = await mount(`?place=${id}`);
+  expect(refused.element.textContent).toContain('editor.surface.bundleRefused');
+  refused.unmount();
+});

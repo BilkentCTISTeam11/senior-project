@@ -1,11 +1,16 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { AppConfigService } from '../config/app-config.service';
 import { Prisma } from '../generated/prisma/client';
+import type { ProductDetailResponse } from './dto/product.response';
+import { PUBLIC_PRODUCT_INPUT } from './public-where';
 import { ProductsService } from './products.service';
 import { VendorsPublicController } from './vendors-public.controller';
 import { hasRequiredDimensions, hasRequiredGeometry, hasRequiredPlacement, isObjectProduct } from './object-product';
 
+const openapi = JSON.parse(readFileSync(resolve(__dirname, '../../../../packages/api-client/openapi.json'), 'utf8')) as { components: { schemas: Record<string, { properties: Record<string, unknown> }> } };
 const orm = (value: unknown) => value as PrismaService;
 /** Recess gate off: the 09a1 default for specs that predate it. */
 const recessOff = { get: () => false } as unknown as AppConfigService;
@@ -51,12 +56,22 @@ describe('public products and historical editor hydration', () => {
   it('allows the public member dimensions summary without widening it to an anchor/identity response', async () => {
     const nested = { ...product('member'), anchorType: undefined };
     const update = vi.fn().mockResolvedValue({}); const create = vi.fn().mockResolvedValue({});
+    const findFirst = vi.fn().mockResolvedValue({ ...product('bundle'), isBundle: true, _count: { bundleMembers: 3 }, bundleMembers: [member(nested)] });
     const service = newProducts(orm({ product: {
-      findFirst: vi.fn().mockResolvedValue({ ...product('bundle'), isBundle: true, bundleMembers: [member(nested)] }),
+      findFirst,
       findMany: vi.fn().mockResolvedValue([]), update,
     }, interactionEvent: { create }, productFamilyMember: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) }, $queryRaw: vi.fn(async (sql: { text?: string }) => (sql.text?.includes('product_slug_redirects') ? [{ id: 'resolved', slug: 'resolved', name: 'resolved' }] : [])) /* CV2-17 resolver */ }));
     const result = await service.detailBySlug('bundle', 'viewer');
     expect(result.bundleMembers[0]?.product).toEqual({ id: 'member', slug: 'member', name: 'member', width: 1, depth: 0.5, height: 0.5, price: 12, thumbnailUrl: null });
+    // Only public pieces are read; the others are still counted.
+    expect(findFirst.mock.calls[0]![0].include.bundleMembers.where).toEqual({ memberProduct: PUBLIC_PRODUCT_INPUT });
+    expect(result.bundleItemCount).toBe(3);
+    // OC-43 3b: the published contract names exactly what a set answers.
+    const contract: Pick<ProductDetailResponse, 'isBundle' | 'bundleItemCount' | 'bundleMembers'> = result;
+    const published = (name: string) => Object.keys(openapi.components.schemas[name]!.properties).sort();
+    expect(Object.keys(contract.bundleMembers[0]!).sort()).toEqual(published('SetPieceResponse'));
+    expect(Object.keys(contract.bundleMembers[0]!.product).sort()).toEqual(published('SetPieceProductResponse'));
+    expect(published('ProductDetailResponse')).toEqual(expect.arrayContaining(['isBundle', 'bundleItemCount', 'bundleMembers']));
     expect(update).toHaveBeenCalledOnce(); expect(create).toHaveBeenCalledOnce();
   });
 });

@@ -3,6 +3,7 @@ import { assertFamilyMemberNotBundle, vendorFamilyContexts } from './product-fam
 import { assertSurfaceReady, surfaceCategoryEligible } from './surface-readiness';
 import { withFreshSlug } from './product-identity';
 import { assertSamplesEnabled } from './sample-offer';
+import { setPiecePrices } from './set-offer';
 import {
   BadRequestException,
   Body,
@@ -120,10 +121,15 @@ export class VendorProductsController {
       this.entitlements.forVendor(vendorId),
     ]);
     // CV2-05v-3c: read-only family context ("Aile: Gri (4 seçenek)"); one batched lookup for the page.
-    const families = await vendorFamilyContexts(this.prisma, items.map((p) => p.id));
+    const [families, pieces] = await Promise.all([
+      vendorFamilyContexts(this.prisma, items.map((p) => p.id)),
+      setPiecePrices(this.prisma, items.filter((p) => !p.isBundle).map((p) => p.id)),
+    ]);
     return {
       items: items.map((p) => ({
         family: families.get(p.id) ?? null,
+        // OC-43: what the listing counts for as a piece of a set (`set-offer.ts`); 'SOLD_OUT', or null = not published or no fixed price.
+        setPiecePrice: pieces.get(p.id) ?? null,
         kind: p.kind,
         surface: p.surface,
         opening: p.opening,
@@ -232,8 +238,17 @@ export class VendorProductsController {
   @ApiOperation({ summary: 'Own listing detail for editing' })
   async detail(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
     const product = await this.owned(id, vendorId, user, req);
-    const family = (await vendorFamilyContexts(this.prisma, [product.id])).get(product.id) ?? null;
-    return { ...this.serialize(this.shapeBundleMembers(product)), family };
+    const memberIds = [...new Set(product.bundleMembers.map((m) => m.memberProduct.id))];
+    const [families, pieces] = await Promise.all([
+      vendorFamilyContexts(this.prisma, [product.id]),
+      setPiecePrices(this.prisma, memberIds),
+    ]);
+    return {
+      ...this.serialize(this.shapeBundleMembers(product)),
+      family: families.get(product.id) ?? null,
+      // OC-43: as `setPiecePrice` of the list, for pieces that are not on the page of the list the form has.
+      setPiecePrices: Object.fromEntries(pieces),
+    };
   }
 
   @Patch(':id')
@@ -282,7 +297,6 @@ export class VendorProductsController {
     }
     const nextIsBundle = isBundle ?? product.isBundle;
     const turningOn = isBundle === true && !product.isBundle;
-    const turningOff = isBundle === false && product.isBundle;
     const hasMembersToSync = (bundleMembers?.length ?? 0) > 0;
     // Membership is only ever touched when the caller actually sends a non-empty member list, or
     // explicitly flips the flag — re-affirming isBundle (or any other field) on an already-bundle
@@ -291,10 +305,18 @@ export class VendorProductsController {
       throw new BadRequestException({ code: 'BUNDLE_MEMBERS_ON_NON_BUNDLE', message: 'Set isBundle to true to save bundle members.' });
     }
     if (turningOn || hasMembersToSync) await this.assertBundleMembers(vendorId, product.id, bundleMembers ?? []);
-    const syncBundle = hasMembersToSync || turningOff;
+    const syncBundle = hasMembersToSync || isBundle === false;
 
     const updated = await this.prisma
       .$transaction(async (tx) => {
+      if (syncBundle) {
+        // OC-42: one member replacement at a time. Without the row lock two overlapping saves each delete the list they see and
+        // both insert, and nothing in the table refuses the doubled set. The flag is read again: the other save may have changed it.
+        const [locked] = await tx.$queryRaw<{ is_bundle: boolean }[]>`SELECT is_bundle FROM products WHERE id = ${product.id} FOR UPDATE`;
+        if (hasMembersToSync && !(isBundle ?? locked?.is_bundle)) {
+          throw new ConflictException({ code: 'CONFLICT', message: 'The listing changed meanwhile; it is no longer a bundle.' });
+        }
+      }
       if (variants) {
         const keep = variants.filter((v) => v.id).map((v) => v.id!);
         await tx.productVariant.deleteMany({ where: { productId: product.id, id: { notIn: keep } } });
@@ -307,7 +329,7 @@ export class VendorProductsController {
       if (syncBundle) {
         // The vendor form always sends the whole member list, so a full replace (rather than
         // diffing by id, the way variants do above) keeps this simple — membership has no identity
-        // of its own worth preserving beyond the (bundle, member) pair itself.
+        // of its own worth preserving.
         await tx.bundleMember.deleteMany({ where: { bundleProductId: product.id } });
         if (hasMembersToSync) {
           await tx.bundleMember.createMany({
@@ -572,7 +594,7 @@ export class VendorProductsController {
   }
 
   /** A bundle member must be one of the vendor's own, non-deleted, non-bundle products (no nested
-   *  bundles), distinct, and not the bundle itself. */
+   *  bundles) and not the bundle itself; the same product may be placed several times (OC-42). */
   private async assertBundleMembers(
     vendorId: string,
     bundleProductId: string | null,
@@ -581,12 +603,10 @@ export class VendorProductsController {
     if (members.length === 0) {
       throw new BadRequestException({ code: 'BUNDLE_MEMBERS_REQUIRED', message: 'A bundle needs at least one member product.' });
     }
-    const ids = members.map((m) => m.productId);
+    // OC-42: each entry is one placed piece, so the same product may appear several times.
+    const ids = [...new Set(members.map((m) => m.productId))];
     if (bundleProductId && ids.includes(bundleProductId)) {
       throw new BadRequestException({ code: 'BUNDLE_SELF_REFERENCE', message: 'A bundle cannot include itself.' });
-    }
-    if (new Set(ids).size !== ids.length) {
-      throw new BadRequestException({ code: 'BUNDLE_DUPLICATE_MEMBER', message: 'Each member product can only appear once.' });
     }
     const rows = await this.prisma.product.findMany({
       // bundle_members_object_parents: a SURFACE can never be a member, so it is answered as unknown (400), never a 500.

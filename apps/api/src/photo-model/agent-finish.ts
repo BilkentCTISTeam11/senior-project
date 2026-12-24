@@ -396,8 +396,10 @@ async function libraryReferenceOf(name: string, entry: AgentFinishLibraryInput, 
   if (entry.reference) {
     // OC-30 step 2: the pick already read and guarded the regions; only a chosen colour goes before it.
     const { photoContrast } = entry.reference, calm = { ...(entry.reference.calm ? { calm: true as const } : {}), ...(entry.reference.view ? { view: entry.reference.view } : {}) };
-    if (pins.own.includes(name) || pins.split.includes(name)) return { origin: 'pinned', linear: own, photoContrast, ...calm };
-    if ((input.revised ?? []).includes(entry.material)) return { origin: 'revised', linear: own, photoContrast, ...calm };
+    // OC-44: a warm metal in a colour somebody chose has exactly that one.
+    const chosen = { linear: own, photoContrast, ...calm, ...(entry.reference.metal ? { metal: own } : {}) };
+    if (pins.own.includes(name) || pins.split.includes(name)) return { origin: 'pinned', ...chosen };
+    if ((input.revised ?? []).includes(entry.material)) return { origin: 'revised', ...chosen };
     return { ...entry.reference };
   }
   const regions = (input.colourRegions ?? []).filter((region) => region.material === entry.material).slice(0, COLOUR_REGION_MAX);

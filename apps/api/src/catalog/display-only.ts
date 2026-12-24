@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import { ACIK_KATALOG_VENDOR_SLUG, NON_COMMERCIAL_SOURCES } from '@keyif/catalog-manifest/display-only';
+import { ACIK_KATALOG_VENDOR_SLUG, DISPLAY_ONLY_SOURCES } from '@keyif/catalog-manifest/display-only';
 
 /**
  * S5 (docs/tasks/catalog/S5-display-only-abo.md): the ONE rule that says whether a product may be sold, quoted or inquired
@@ -13,7 +13,7 @@ import { ACIK_KATALOG_VENDOR_SLUG, NON_COMMERCIAL_SOURCES } from '@keyif/catalog
  */
 
 export const DISPLAY_ONLY_VENDOR_SLUGS: readonly string[] = Object.freeze([ACIK_KATALOG_VENDOR_SLUG]);
-export { NON_COMMERCIAL_SOURCES };
+export { DISPLAY_ONLY_SOURCES };
 
 export const isDisplayOnlyVendorSlug = (slug: string): boolean => DISPLAY_ONLY_VENDOR_SLUGS.includes(slug);
 
@@ -33,16 +33,16 @@ export interface DisplayOnlyInput {
   catalogSourceModel: { sourceProduct: { source: string } } | null;
 }
 
-const nonCommercial = (source: string | undefined): boolean =>
-  source !== undefined && NON_COMMERCIAL_SOURCES.includes(source);
+const isDisplayOnlySource = (source: string | undefined): boolean =>
+  source !== undefined && DISPLAY_ONLY_SOURCES.includes(source);
 
 export function isDisplayOnly(product: DisplayOnlyInput): boolean {
   // Fail closed at runtime too: a row that reached here without the selects (a cast, `any`, a raw row) is not purchasable.
   if (!product.vendor?.slug || product.catalogSourceProduct === undefined || product.catalogSourceModel === undefined) return true;
   return (
     isDisplayOnlyVendorSlug(product.vendor.slug) ||
-    nonCommercial(product.catalogSourceProduct?.source) ||
-    nonCommercial(product.catalogSourceModel?.sourceProduct.source)
+    isDisplayOnlySource(product.catalogSourceProduct?.source) ||
+    isDisplayOnlySource(product.catalogSourceModel?.sourceProduct.source)
   );
 }
 

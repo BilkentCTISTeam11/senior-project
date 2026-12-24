@@ -336,6 +336,14 @@
     "noStoresInCity": "{{city}} için henüz mağaza yok; tüm ürünler gösteriliyor."
   },
   "catalog": {
+    "bundleContents": "Bu takımda {{count}} parça var",
+    "bundleHidden_one": "{{count}} parça şu anda yayında değil.",
+    "bundleHidden_other": "{{count}} parça şu anda yayında değil.",
+    "set": {
+      "partsTotal": "Parçalar tek tek: <struck>{{amount}}</struck>",
+      "saving": "Takım olarak {{amount}} daha uygun (%{{percent}})",
+      "savingNoPercent": "Takım olarak {{amount}} daha uygun"
+    },
     "indicative": "Tahmini",
     "indicativeHint": "Fiyat tahminidir; kesin fiyat için satıcıdan teklif isteyin.",
     "displayOnly": "Gösterim ürünü · satışta değil",
@@ -3733,6 +3741,7 @@
     "empty": "Gösterilecek kayıt yok.",
     "error": "Katkılar yüklenemedi.",
     "pageOf": "Sayfa {{page}} / {{pages}}",
+    "aboBuilders": "Veri kümesini hazırlayanlar: Matthieu Guillaumin, Thomas Dideriksen, Kenan Deng, Himanshu Arora, Arnab Dhua, Xi (Brian) Zhang, Tomas Yago-Vicente (Amazon.com); Jasmine Collins, Shubham Goel, Jitendra Malik (UC Berkeley).",
     "sources": {
       "abo": "Amazon Berkeley Objects",
       "renoda-fixture": "Renoda hazır modeller",
