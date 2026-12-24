@@ -10,10 +10,12 @@ import { sceneCapabilityHeaders, type EditorProduct } from './editor.api';
 import { useEditorStore } from './editor.store';
 import { openingAboveCeilingText } from './issues';
 import { toOpeningInput, toStructureOpeningInput } from './openingInput';
-import { refreshRoom } from './refreshRoom';
-import { openingDraftOf, replaceRoom } from './replaceRoom';
+import { openingSaveStarted } from './openingMove';
+import { refreshRoom, roomIsOpen, takeRoom } from './refreshRoom';
+import { openingDraftOf } from './replaceRoom';
 import { focusEditorMenu } from './capturedAccessibility';
 import { shellLabel } from './shellSelection';
+import { useOpeningMovePersister } from './useOpeningMovePersister';
 
 /** A door/window in an outer wall, or in an interior wall (task 50-E). */
 export type AnyOpening = RoomOpening | StructureOpening;
@@ -39,10 +41,13 @@ export const allOpeningsOf = (room: { openings: RoomOpening[]; structureOpenings
 
 /**
  * The one way a door/window list is saved: `PATCH /rooms/:id` with every opening, shared by the "Kapı & pencere" cards
- * and (task 58-C) the shell toolbar and the Delete key. Resolves false after calling `onError` with the reason.
+ * and (task 58-C) the shell toolbar and the Delete key. Resolves false after calling `report` with the reason.
  *
  * `draft: 'confirm'` (the cards) sends a draft at its latest position and confirms it. `draft: 'keep'` (the toolbar)
  * never sends an unconfirmed draft: it is left out of the request and kept, still a draft, in the local room.
+ *
+ * GENEL-11: when another room was opened meanwhile, the answer only updates the cache and `report` is not called: the message
+ * would be read as one about the room on the screen.
  */
 export function useOpeningsPersist() {
   const { t } = useTranslation();
@@ -50,15 +55,19 @@ export function useOpeningsPersist() {
   const update = useUpdateRoom();
   const persist = async (
     openings: AnyOpening[],
-    onError: (message: string) => void,
+    report: (message: string) => void,
     options: { draft: 'confirm' | 'keep' } = { draft: 'confirm' },
   ): Promise<boolean> => {
     const roomId = useEditorStore.getState().roomId;
     if (!roomId) {
-      onError(t('common.error'));
+      report(t('common.error'));
       return false;
     }
+    const onError = (message: string) => {
+      if (roomIsOpen(roomId)) report(message);
+    };
     const started = useEditorStore.getState();
+    const saved = openingSaveStarted();
     try {
       // A drag can update the Zustand room before this panel's render catches up. The current
       // draft is authoritative, including its last offset and any locally edited dimensions.
@@ -75,12 +84,13 @@ export function useOpeningsPersist() {
           baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt,
         },
       });
-      qc.setQueryData(['room', roomId], result);
       const now = useEditorStore.getState();
       const canAdopt = !started.dirty && now.scene === started.scene && now.version === started.version && now.designId === started.designId;
       // `now`: the draft can be gone by the time it is saved (another room save took its wall); the saved room is taken then.
-      if (draft && !keep && openingDraftOf(now)?.id === draft.id) now.confirmOpeningDraft(result.document);
-      else replaceRoom(result.document);
+      if (draft && !keep && openingDraftOf(now)?.id === draft.id) {
+        qc.setQueryData(['room', roomId], result);
+        now.confirmOpeningDraft(result.document);
+      } else takeRoom(qc, roomId, result);
       adoptReturnedVersion(result, canAdopt);
       return true;
     } catch (e) {
@@ -110,6 +120,8 @@ export function useOpeningsPersist() {
                 : e.message,
       );
       return false;
+    } finally {
+      saved();
     }
   };
   return { persist, pending: update.isPending };
@@ -121,6 +133,9 @@ export function useOpeningsPersist() {
  */
 export function useOpeningRemovePersister() {
   const { t } = useTranslation();
+  // GENEL-11: the drop of a dragged door/window. Mounted from here because both share this error line, and `EditorShell` is being
+  // changed by the Pro branch.
+  useOpeningMovePersister();
   const { persist } = useOpeningsPersist();
   const request = useEditorStore((s) => s.openingRemoveRequest);
   const error = useEditorStore((s) => s.shellActionError);
@@ -136,6 +151,7 @@ export function useOpeningRemovePersister() {
       },
       { draft: 'keep' },
     ).then((ok) => {
+      if (useEditorStore.getState().openingRemoveRequest !== request) return; // the page was left: nothing to say or focus here
       finishRemoveOpening(failure);
       if (!ok) return;
       // The toolbar (and its focused button) went with the opening: focus a stable control and say what happened.
@@ -145,6 +161,8 @@ export function useOpeningRemovePersister() {
     // Only a new request starts a save.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request]);
+  // The page goes: the next one would send the same removal again.
+  useEffect(() => () => useEditorStore.setState({ openingRemoveRequest: null }), []);
   useEffect(() => {
     if (!error) return;
     const timer = window.setTimeout(() => useEditorStore.setState({ shellActionError: null }), 4000);
@@ -189,6 +207,7 @@ export function useApplyOpeningProduct() {
     const started = useEditorStore.getState();
     const { designId, roomId } = started;
     if (!designId || !roomId) throw new Error('no design');
+    const saved = openingSaveStarted();
     const result = await api<{ design: { version: number; scene: SceneDocument }; room: RoomView }>(`/designs/${designId}/opening-product`, {
       method: 'POST',
       headers: sceneCapabilityHeaders(),
@@ -199,7 +218,7 @@ export function useApplyOpeningProduct() {
         baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt,
         ...(input.product && input.patch ? { patch: input.patch } : {}),
       },
-    });
+    }).finally(saved);
     qc.setQueryData(['room', roomId], result.room);
     qc.setQueryData(['design', designId], (previous: object | undefined) => ({ ...previous, ...result.design }));
     void qc.invalidateQueries({ queryKey: ['rooms'] });
@@ -207,7 +226,7 @@ export function useApplyOpeningProduct() {
     // CV2-19 C: the editor moved to another design or room (unmount, switch) while the call ran: the cache above is updated, the store is not.
     if (store.designId !== designId || store.roomId !== roomId) return;
     // The same room and product change, locally. A door/window still being placed stays a draft.
-    replaceRoom(result.room.document);
+    takeRoom(qc, roomId, result.room);
     if (input.product) useEditorStore.getState().addProducts([input.product]);
     const fitted = input.product ? { productId: input.product.id } : null;
     if (input.history === false) useEditorStore.getState().setOpeningProductQuiet(input.openingId, fitted);

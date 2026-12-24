@@ -177,6 +177,17 @@ describe('HomeDesignsCard', () => {
     expect(screen.getByTestId('home-design-d1-cost-unpriced')).toHaveTextContent(/1 ürünün fiyatı yok, toplama katılmadı./);
     expect(calls('GET', '/api/v1/home-designs/{id}/cost')).toHaveLength(1);
   });
+  it('cost sheet: says that the total is Renoda only when the design holds off-platform products (PRO-V1-8)', async () => {
+    sets = [set('d1', 'Yaz')];
+    const screen = await render(<HomeDesignsCard home={home} />, { wrapper });
+    await fireEvent.press(await screen.findByTestId('home-design-d1-cost-toggle'));
+    await screen.findByTestId('home-design-d1-cost-total');
+    expect(screen.queryByTestId('home-design-d1-cost-renoda-only')).toBeNull();
+    (client.GET as jest.Mock).mockImplementation(async (path: string) => path === '/api/v1/home-designs/{id}/cost' ? ok({ ...cost, external: { lines: [], subtotal: 500, unpricedCount: 0 } }) : ok(sets));
+    await refocus();
+    expect(await screen.findByTestId('home-design-d1-cost-renoda-only')).toHaveTextContent('Yalnız Renoda ürünleri; platform dışı ürünler web\'de');
+    expect(screen.getByTestId('home-design-d1-cost-total')).toHaveTextContent('Toplam: ₺15.000,00');
+  });
   it('Tasarla invalidates the lists and costs after ensure-member, before opening the editor', async () => {
     sets = [set('d1', 'Yaz')];
     (client.PUT as jest.Mock).mockResolvedValue(ok(member('r2', 'm2')));

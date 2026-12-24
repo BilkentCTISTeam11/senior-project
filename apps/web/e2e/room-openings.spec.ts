@@ -223,8 +223,9 @@ test("a window's width is editable and the new size survives a reload (§09)", a
   const width = page.getByLabel('Genişlik (cm)');
   await expect(width).toHaveValue('120');
   await width.fill('150');
-  await width.blur();
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  // Task 39: a size is saved with the card's button (or Enter), no longer when the field loses the focus.
+  await page.getByRole('button', { name: 'Ölçüleri kaydet' }).click();
+  await expect(page.getByText('Ölçüler kaydedildi.')).toBeVisible();
   // The field settles back to the server's own value once the PATCH lands.
   await expect(width).toHaveValue('150');
 
@@ -242,7 +243,7 @@ test('a width that no longer fits the wall is rejected with a readable message (
   const width = page.getByLabel('Genişlik (cm)');
   // Wall is 4.2 m; offset 0.5 m + 5 m is well past the far end.
   await width.fill('500');
-  await width.blur();
+  await page.getByRole('button', { name: 'Ölçüleri kaydet' }).click();
   await expect(page.getByText('Bu genişlik duvara sığmıyor.')).toBeVisible();
   // Rejected client-side, before any request: the typed value stays so the user can fix it.
   await expect(width).toHaveValue('500');

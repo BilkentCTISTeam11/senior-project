@@ -1,5 +1,4 @@
-import { refreshRoom } from '../refreshRoom';
-import { replaceRoom } from '../replaceRoom';
+import { refreshRoom, takeRoom } from '../refreshRoom';
 import type { RoomView } from '../../rooms/rooms.api';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -815,14 +814,13 @@ export function DimensionsTab() {
             ...(sentOpenings ? { openings: sentOpenings.map(toOpeningInput) } : {}),
           },
         });
-        qc.setQueryData(['room', roomId], result);
         // Review fix: a resize that sends `openings` can rewrite the room's designs on the server. When the open design is one of
         // them its version moved; the editor takes it (as `useOpeningsPersist` does), so the next autosave is not a VERSION_CONFLICT.
         const returned = result.designVersions?.find((d) => d.id === useEditorStore.getState().designId);
         if (returned) useEditorStore.getState().adoptDesignVersion(returned.version);
         // Only the rectangle resize moves the open design's curtain rails with their windows (§5.5 point 4).
         const remap = rect ? { wallSpanRemap: { from: fromPolygon, to: result.document.floorPolygon } } : undefined;
-        replaceRoom(result.document, { ...remap, sameCorners: true });
+        if (takeRoom(qc, roomId, result, { ...remap, sameCorners: true }) === 'elsewhere') return;
         setPolygon(result.document.floorPolygon);
         setWallCm(wallsOf(result.document.floorPolygon).map((w) => cm(w.length)));
         setRaisedDraft(result.document.raisedAreas[0] ? toRaisedDraft(result.document.raisedAreas[0]) : null);
@@ -842,7 +840,7 @@ export function DimensionsTab() {
           setFieldError(t('editor.roomHeight.designsChanged'));
           return;
         } else if (isApiError(error) && error.statusCode === 409) {
-          try { await refreshRoom(qc, roomId); } catch {
+          try { if ((await refreshRoom(qc, roomId)) === 'elsewhere') return; } catch {
             setFieldError(`${t('apiErrors.CONFLICT')} ${t('editor.conflictReloadHint')}`);
             return;
           }

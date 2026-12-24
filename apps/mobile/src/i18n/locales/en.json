@@ -805,6 +805,7 @@
       "costHide": "Hide cost",
       "costError": "Could not load the cost.",
       "total": "Total: {{total}}",
+      "renodaOnly": "Renoda products only; see off-platform products on the web",
       "subtotal": "Subtotal",
       "quantity": "{{count}} pcs",
       "inRooms": "Rooms: {{rooms}}",
@@ -1935,6 +1936,10 @@
     "leaveBody": "You have unsaved changes. They will be lost if you leave now.",
     "leave": "Leave",
     "stay": "Stay",
+    "image": {
+      "saved": "Image saved.",
+      "failed": "The image could not be shared. Try again."
+    },
     "planned": {
       "plans": "Next step: pick a plan to raise your limits.",
       "product": "Next step: open product “{{param}}”.",

@@ -4,8 +4,7 @@ import { isApiError } from '../api/client';
 import { toErrorText } from '../lib/errorText';
 import { type RoomView, useUpdateRoom } from '../rooms/rooms.api';
 import { useEditorStore, validateEditorScene } from './editor.store';
-import { refreshRoom } from './refreshRoom';
-import { replaceRoom } from './replaceRoom';
+import { refreshRoom, takeRoom } from './refreshRoom';
 import { newBlockIssues, pocketDoorOnStructure, thickenInteriorWall } from './slidingDoorUi';
 
 export type SetWallDepth = (structureId: string, depth: number) => Promise<{ ok: true; previous: number } | { ok: false; message: string }>;
@@ -60,8 +59,8 @@ export function useSetInteriorWallDepth(): { thicken: SetWallDepth; restore: Set
         id: roomId,
         input: { structures, baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt },
       });
-      qc.setQueryData(['room', roomId], result);
-      replaceRoom(result.document);
+      // Another room is open by now: the caller must not go on (the picker would fit the door there). There is nobody to tell.
+      if (takeRoom(qc, roomId, result) === 'elsewhere') return { ok: false as const, message: '' };
       return { ok: true as const, previous: current.depth };
     } catch (e) {
       if (isApiError(e) && e.statusCode === 409) {

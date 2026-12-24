@@ -3,15 +3,18 @@ import { BoxGeometry, DataTexture, Mesh, MeshStandardMaterial, PerspectiveCamera
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pairProbeMaterial } from '../bake/probeMaterials';
 import type { GpuLike } from './gpuCapability';
 import { type RenderDeps, type RenderHandle, startRender } from './renderSession';
+import type { BakeAtlasTextures, BakeTracerApi } from './renderTracerTypes';
 
 /**
- * What a render session leaves behind, however it ends: nothing on the live editor's textures, materials and geometries, and no path tracer in
+ * What a render session or a light bake leaves behind, however it ends: nothing on the live editor's textures, materials and geometries, and no path tracer in
  * memory. There is no GPU here: the renderer is a stand-in around three's own texture manager (the part that registers the listeners), the path
  * tracer uploads what it is given.
  */
 const gpu = vi.hoisted(() => ({
+  onInit: null as (() => void) | null,
   onBuild: null as (() => void) | null,
   onSample: null as (() => void) | null,
   uploaded: [] as { texture: Texture; held: Set<unknown> }[],
@@ -40,7 +43,9 @@ vi.mock('three/webgpu', async (original) => {
     setPixelRatio() {}
     setSize() {}
     setClearColor() {}
-    async init() {}
+    async init() {
+      gpu.onInit?.();
+    }
     dispose() {
       this.textures.dispose();
     }
@@ -85,6 +90,12 @@ vi.mock('three-gpu-pathtracer/webgpu', () => ({
       return { min: 500, avg: 500 };
     }
     setDenoiser() {}
+    setCamera() {}
+    updateCamera() {}
+    updateMaterials() {}
+    updateLights() {}
+    updateEnvironment() {}
+    reset() {}
     dispose() {}
   },
 }));
@@ -109,29 +120,49 @@ const device = () => {
   return made;
 };
 
-describe('a render session and the live editor', () => {
-  let map: DataTexture;
-  let live: { material: MeshStandardMaterial; geometry: BoxGeometry };
-  let editorDispose: ReturnType<typeof vi.fn<() => void>>;
-  let held: Set<unknown>[];
-  let resume: ReturnType<typeof vi.fn<() => void>>;
+let map: DataTexture;
+let live: { material: MeshStandardMaterial; geometry: BoxGeometry };
+let editorDispose: ReturnType<typeof vi.fn<() => void>>;
+let held: Set<unknown>[];
 
-  // The first import of three's WebGPU build takes seconds on a busy machine.
-  beforeAll(() => import('./renderTracer'), 60_000);
+// The first import of three's WebGPU build takes seconds on a busy machine.
+beforeAll(() => import('./renderTracer'), 60_000);
+beforeEach(() => {
+  Object.assign(gpu, { onInit: null, onBuild: null, onSample: null, uploaded: [], kept: [], tracers: [] });
+  const fake: GpuLike = { requestAdapter: async () => ({ features: new Set(), limits: {}, requestDevice: async () => device() }) as never };
+  Object.defineProperty(navigator, 'gpu', { value: fake, configurable: true });
+  map = new DataTexture(new Uint8Array(4), 1, 1);
+  map.needsUpdate = true;
+  live = { material: new MeshStandardMaterial({ map, roughnessMap: map }), geometry: new BoxGeometry() };
+  editorDispose = vi.fn<() => void>();
+  map.addEventListener('dispose', editorDispose);
+  held = [listenersOf(map), listenersOf(live.material), listenersOf(live.geometry)];
+});
+afterEach(() => {
+  Reflect.deleteProperty(navigator, 'gpu');
+});
+
+/** The editor's own state: same map in its material, not disposed, not marked for a new upload, still disposable. */
+function expectEditorUntouched(version: number[]) {
+  expect(held.map((listeners) => listeners.size)).toEqual([0, 0, 0]);
+  for (const upload of gpu.uploaded) expect(upload.held.size).toBe(0);
+  expect([live.material.map, live.material.roughnessMap]).toEqual([map, map]);
+  expect([map.version, map.source.version]).toEqual(version);
+  expect(editorDispose).not.toHaveBeenCalled();
+  map.dispose();
+  expect(editorDispose).toHaveBeenCalledTimes(1);
+}
+/** Compared as a boolean: a failed `expect(object)` would itself keep the object. */
+const expectTracersFreed = () =>
+  vi.waitFor(() => {
+    collectGarbage();
+    expect(gpu.tracers.every((tracer) => tracer.deref() === undefined)).toBe(true);
+  }, 10_000);
+
+describe('a render session and the live editor', () => {
+  let resume: ReturnType<typeof vi.fn<() => void>>;
   beforeEach(() => {
-    Object.assign(gpu, { onBuild: null, onSample: null, uploaded: [], kept: [], tracers: [] });
-    const fake: GpuLike = { requestAdapter: async () => ({ features: new Set(), limits: {}, requestDevice: async () => device() }) as never };
-    Object.defineProperty(navigator, 'gpu', { value: fake, configurable: true });
-    map = new DataTexture(new Uint8Array(4), 1, 1);
-    map.needsUpdate = true;
-    live = { material: new MeshStandardMaterial({ map, roughnessMap: map }), geometry: new BoxGeometry() };
-    editorDispose = vi.fn<() => void>();
-    map.addEventListener('dispose', editorDispose);
-    held = [listenersOf(map), listenersOf(live.material), listenersOf(live.geometry)];
     resume = vi.fn<() => void>();
-  });
-  afterEach(() => {
-    Reflect.deleteProperty(navigator, 'gpu');
   });
 
   /** The hand-over as `buildRenderScene` makes it: materials cloned, maps and geometry shared with the editor. */
@@ -157,15 +188,8 @@ describe('a render session and the live editor', () => {
     const handle: RenderHandle = (arrange?.(() => handle), start());
     expect(await handle.done).toMatchObject({ status: expected });
     expect(gpu.uploaded.length).toBeGreaterThan(0);
-    expect(held.map((listeners) => listeners.size)).toEqual([0, 0, 0]);
-    for (const upload of gpu.uploaded) expect(upload.held.size).toBe(0);
     expect(resume).toHaveBeenCalledTimes(1);
-    // The editor's own state: same map in its material, not disposed, not marked for a new upload, still disposable.
-    expect([live.material.map, live.material.roughnessMap]).toEqual([map, map]);
-    expect([map.version, map.source.version]).toEqual(version);
-    expect(editorDispose).not.toHaveBeenCalled();
-    map.dispose();
-    expect(editorDispose).toHaveBeenCalledTimes(1);
+    expectEditorUntouched(version);
   });
 
   it('five sessions in a row leave none either; a map used twice is uploaded once, from the same image', async () => {
@@ -184,10 +208,101 @@ describe('a render session and the live editor', () => {
     gpu.onSample = null;
     expect(gpu.tracers).toHaveLength(1);
     expect(gpu.kept).toHaveLength(2);
-    // Compared as a boolean: a failed `expect(object)` would itself keep the object. A cancel holds the session until its own release timer ends.
-    await vi.waitFor(() => {
-      collectGarbage();
-      expect(gpu.tracers[0]!.deref() === undefined).toBe(true);
-    }, 10_000);
+    // A cancel holds the session until its own release timer ends.
+    await expectTracersFreed();
+  });
+});
+
+describe('a light bake and the live editor', () => {
+  const atlas = (): BakeAtlasTextures => {
+    const data = () => new Float32Array(2 * 2 * 4);
+    return { width: 2, height: 2, posData: data(), normData: data(), oidnNormalData: data(), albedoData: data() };
+  };
+  /** The hand-over in bake mode: a matte receiver paired with the clone the probe sees, which has the live map, and glass, which keeps its map. */
+  function handOver(): Scene {
+    const scene = new Scene();
+    const matte = new MeshStandardMaterial();
+    pairProbeMaterial(matte, live.material.clone());
+    scene.add(new Mesh(live.geometry, matte), new Mesh(live.geometry, [matte, live.material.clone()]));
+    return scene;
+  }
+  /** Day atlas, day probe, night atlas and lights, as `runClientBake` drives it. */
+  async function passes(tracer: BakeTracerApi) {
+    tracer.build(handOver(), atlas());
+    await tracer.sample();
+    tracer.setView!(new PerspectiveCamera(), 2, 2);
+    await tracer.sample();
+    tracer.setAtlas(atlas());
+    tracer.updateLights();
+    await tracer.sample();
+  }
+  /** The message it ends with, not the error: an error that is kept holds the tracer through its stack. */
+  async function bake(): Promise<string> {
+    const { openBakeTracer } = await import('./renderTracer');
+    const opened = await openBakeTracer({ width: 2, height: 2 });
+    if (!opened.ok) return opened.reason;
+    try {
+      await passes(opened.tracer);
+      return 'done';
+    } catch (error) {
+      return (error as Error).message;
+    } finally {
+      await opened.tracer.dispose();
+    }
+  }
+  const failing = (nth: number) => () => {
+    let builds = 0;
+    gpu.onBuild = () => {
+      if (++builds === nth) throw new Error('no BVH');
+    };
+  };
+  const ends: Record<string, { expected: string; arrange?: () => void; tracers: number }> = {
+    'is done': { expected: 'done', tracers: 2 },
+    'fails while building': { expected: 'no BVH', arrange: failing(1), tracers: 1 },
+    'fails in the probe': { expected: 'no BVH', arrange: failing(2), tracers: 2 },
+    'loses the GPU': { expected: 'done', arrange: () => (gpu.onSample = () => loseDevice()), tracers: 2 },
+  };
+  it.each(Object.entries(ends))('leaves no listener on the live objects when it %s', async (_name, { expected, arrange }) => {
+    const version = [map.version, map.source.version];
+    arrange?.();
+    expect(await bake()).toBe(expected);
+    expect(gpu.uploaded.length).toBeGreaterThan(0);
+    expectEditorUntouched(version);
+  });
+
+  it('gives the atlas and the probe one copy of a map, from the same image', async () => {
+    expect(await bake()).toBe('done');
+    const copies = [...new Set(gpu.uploaded.map((upload) => upload.texture))];
+    expect(copies).toHaveLength(1);
+    expect([copies[0] === map, copies[0]!.source === map.source, copies[0]!.version]).toEqual([false, true, map.version]);
+  });
+
+  it.each(Object.entries(ends))('frees its path tracers when it %s, also while the renderer and the device stay in memory', { timeout: 15_000 }, async (_name, { expected, arrange, tracers }) => {
+    await (async () => {
+      arrange?.();
+      expect(await bake()).toBe(expected);
+    })();
+    Object.assign(gpu, { onBuild: null, onSample: null, uploaded: [] });
+    expect(gpu.tracers).toHaveLength(tracers);
+    expect(gpu.kept).toHaveLength(2);
+    await expectTracersFreed();
+  });
+});
+
+describe.each(['openTracer', 'openBakeTracer'] as const)('%s, when the renderer cannot start', (open) => {
+  it('lets go of its handlers on the device and on the renderer, which the libraries may keep', async () => {
+    gpu.onInit = () => {
+      throw new Error('no renderer');
+    };
+    const opened = await (await import('./renderTracer'))[open]({ width: 2, height: 2 });
+    expect(opened).toMatchObject({ ok: false, reason: 'DEVICE_FAILED', detail: 'no renderer' });
+    const [device, renderer] = gpu.kept as [EventTarget, { onError: (info: object) => void }];
+    // A handler that is still there reads the message of what it is given.
+    const read = vi.fn(() => 'late');
+    const late = () => Object.defineProperty({}, 'message', { get: read });
+    device.dispatchEvent(Object.assign(new Event('uncapturederror'), { error: late() }));
+    expect(read, 'device').not.toHaveBeenCalled();
+    renderer.onError(late());
+    expect(read, 'renderer').not.toHaveBeenCalled();
   });
 });

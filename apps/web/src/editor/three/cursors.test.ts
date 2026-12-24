@@ -17,6 +17,7 @@ describe('cursorFor', () => {
     ['idle, empty space, the flat 2D top-down', { mode: 'TOP_DOWN' as CameraMode }, 'auto'],
     ['hovering a captured proxy', { hoveredCaptured: true }, 'pointer'],
     ['hovering a selected movable scan', { hoveredCaptured: true, hoveredCapturedMovable: true }, 'move'],
+    ['hovering the selected door or window', { hoveredShell: true, hoveredOpeningMovable: true }, 'move'],
     ['dragging a selected scan', { dragging: true, hoveredCapturedMovable: true }, 'grabbing'],
     ['handle over a selected scan', { hoveredHandle: 'height' as const, hoveredCapturedMovable: true }, 'ns-resize'],
     ['product hover wins over a captured proxy', { hoveredCaptured: true, hoveredItem: true }, 'move'],

@@ -35,7 +35,15 @@ export const useExternalProducts = (projectId: string, enabled: boolean) =>
 
 function useWrite<V, R>(projectId: string, fn: (v: V) => Promise<R>) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: key(projectId) }) });
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: key(projectId) }),
+        // The editor reads the same products per design (`designExternalKey`); never the design itself, which may be open with unsaved work.
+        qc.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === 'design' && queryKey[2] === 'external-products' }),
+      ]),
+  });
 }
 
 /** Creates without an id, edits with one. */

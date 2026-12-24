@@ -44,6 +44,8 @@ export function cursorFor(input: {
   hoveredCapturedMovable?: boolean;
   /** Task 58-C: a selectable door/window, wall, floor or structure is under the mouse. */
   hoveredShell?: boolean;
+  /** GENEL-11: the selected door/window, which can be dragged on its wall. */
+  hoveredOpeningMovable?: boolean;
   hoveredHandle: HoveredHandle;
   mode: CameraMode;
   /** S1-02: presentation mode (a clean shot): no hover hint at all, only a live drag or turn changes the cursor. */
@@ -60,6 +62,7 @@ export function cursorFor(input: {
   if (input.hoveredItem) return 'move';
   if (input.hoveredCapturedMovable) return 'move';
   if (input.hoveredCaptured) return 'pointer';
+  if (input.hoveredOpeningMovable) return 'move';
   if (input.hoveredShell) return 'pointer';
   return 'auto';
 }

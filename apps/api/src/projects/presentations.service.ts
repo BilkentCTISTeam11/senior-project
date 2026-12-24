@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import sharp from 'sharp';
 import { z } from 'zod';
+import { externalProductId, externalProductUuid } from '@keyif/scene-schema';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { type Prisma, PresentationResponseKind } from '../generated/prisma/client';
 import { HomeDesignsService } from '../home-designs/home-designs.service';
@@ -9,6 +10,7 @@ import { LIVE_SPACE } from '../homes/homes.service';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { PHOTO_CACHE } from './external-product.view';
 import {
   buildRooms,
   countFeedback,
@@ -18,7 +20,7 @@ import {
   NOTIFY_INTERVAL_MS,
   svgRefusal,
 } from './presentation.snapshot';
-import { PendingFileDeletionsService } from './pending-file-deletions.service';
+import { type NewFiles, PendingFileDeletionsService } from './pending-file-deletions.service';
 import { detailView, feedbackView, presentationPrefix, RESPONSE_SELECT, summaryView } from './presentation.views';
 import type {
   PresentationDetailResponse,
@@ -38,6 +40,9 @@ export const MAX_RENDER_BYTES = 10 * 1024 * 1024;
 export const RENDER_MAX_SIDE = 2400;
 /** D5. */
 export const MAX_PLANS = 8;
+/** PRO-V1-8: product photos copied at a time, and how long a publish goes on starting copies; the rest are left out. */
+const PHOTO_COPIES = 5;
+const PHOTO_COPY_BUDGET_MS = 30_000;
 
 const RENDER_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
@@ -132,8 +137,6 @@ export class PresentationsService {
     });
 
     const cost = await this.homeDesigns.cost(userId, set.id);
-    const snapshotRooms = await this.rooms(userId, cost.rooms);
-
     const folder = `${presentationPrefix(userId, projectId)}${randomUUID()}/`;
     return this.fileDeletions.withNewFiles(async (newFiles) => {
       const store = (name: string, body: Buffer, type: string) => newFiles.store(`${folder}${name}`, () => this.storage.put(`${folder}${name}`, body, type));
@@ -144,10 +147,14 @@ export class PresentationsService {
       for (const [i, f] of plans.entries())
         planUrls.push({ level: levels[i]!, url: await store(`plan-${i + 1}.svg`, f.buffer, 'image/svg+xml') });
 
+      const photos = await this.copyPhotos(userId, projectId, folder, newFiles, (cost.external?.lines ?? []).map((l) => l.productId));
+      const snapshotRooms = await this.rooms(userId, cost.rooms, photos.urls);
+
       const snapshot: PresentationSnapshot = PresentationSnapshotSchema.parse({
         v: 1,
         currency: cost.currency,
-        total: cost.total,
+        total: Math.round((cost.total + (cost.external?.subtotal ?? 0)) * 100) / 100,
+        ...(cost.external?.unpricedCount ? { unpricedCount: cost.external.unpricedCount } : {}),
         homeName: homeLabel(set.home),
         setName: set.name,
         renders: renderUrls,
@@ -173,7 +180,11 @@ export class PresentationsService {
         await tx.project.update({ where: { id: projectId }, data: { updatedAt: new Date() } });
         return p;
       });
-      return detailView({ ...created, responses: [] });
+      return {
+        ...detailView({ ...created, responses: [] }),
+        ...(photos.leftOut ? { photosLeftOut: photos.leftOut } : {}),
+        ...(photos.otherProject ? { photosOtherProject: photos.otherProject } : {}),
+      };
     });
   }
 
@@ -317,10 +328,42 @@ export class PresentationsService {
     }
   }
 
+  /**
+   * PRO-V1-8 (spec section 7): the version's own copies of the off-platform products' photos, so a later edit or deletion never changes a
+   * published version. Both keys are made here: the source from the owner's row in this project, the copy in this version's folder. A photo that
+   * cannot be copied is left out and counted (publishing goes on); a copy that failed or ran out of time is deleted and recorded (`withNewFiles`).
+   */
+  private async copyPhotos(userId: string, projectId: string, folder: string, newFiles: NewFiles, productIds: string[]): Promise<{ urls: Map<string, string>; leftOut: number; otherProject: number }> {
+    const urls = new Map<string, string>();
+    const ids = productIds.flatMap((id) => externalProductUuid(id) ?? []);
+    if (!ids.length) return { urls, leftOut: 0, otherProject: 0 };
+    const found = await this.prisma.externalProduct.findMany({
+      where: { id: { in: ids }, project: { userId }, photoKey: { not: null } },
+      select: { id: true, photoKey: true, projectId: true },
+    });
+    // A home moved to another project keeps its boxes, but this project's folder never takes a file of another one.
+    const rows = found.filter((row) => row.projectId === projectId);
+    const until = Date.now() + PHOTO_COPY_BUDGET_MS;
+    const copy = async (row: (typeof rows)[number], n: number) => {
+      if (!row.photoKey || Date.now() > until) return;
+      const key = `${folder}product-${n}.webp`;
+      try {
+        const { photoKey } = row;
+        const url = await newFiles.store(key, () => this.storage.copyPresentationObject(photoKey, key, 'image/webp', PHOTO_CACHE));
+        urls.set(externalProductId(row.id), url);
+      } catch (err) {
+        this.log.warn({ event: 'presentations.photo_copy_failed', err: (err as Error).name });
+      }
+    };
+    for (let i = 0; i < rows.length; i += PHOTO_COPIES) await Promise.all(rows.slice(i, i + PHOTO_COPIES).map((row, j) => copy(row, i + j + 1)));
+    return { urls, leftOut: rows.length - urls.size, otherProject: found.length - rows.length };
+  }
+
   /** D3: rooms and items from the set's cost, with room names, vendor names and each product's first catalogue image. */
   private async rooms(
     userId: string,
     costRooms: Awaited<ReturnType<HomeDesignsService['cost']>>['rooms'],
+    photos: ReadonlyMap<string, string>,
   ): Promise<PresentationSnapshot['rooms']> {
     const roomRows = await this.prisma.room.findMany({ where: { id: { in: costRooms.map((r) => r.roomId) }, userId }, select: { id: true, name: true } });
     const roomName = new Map(roomRows.map((r) => [r.id, r.name]));
@@ -337,6 +380,7 @@ export class PresentationsService {
       roomName: (id) => roomName.get(id) ?? '',
       vendorName: (id) => vendorName.get(id) ?? '',
       imageUrl: (id) => imageOf.get(id) ?? null,
+      externalImageUrl: (id) => photos.get(id) ?? null,
       runLabel: (kind) => RUN_LABELS[kind ?? ''] ?? 'Dolap dizisi',
     });
   }

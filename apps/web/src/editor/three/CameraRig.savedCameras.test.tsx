@@ -291,7 +291,7 @@ const matricesOf = () => {
 const OLD_CAMERAS: Record<'frame' | 'near' | 'wall' | 'kitchen', { projection: number[]; world: number[] }> = {
   frame: {
     projection: [1.608380190382169, 0, 0, 0, 0, 2.1445069205095586, 0, 0, 0, 0, -1.000500125031258, -1, 0, 0, -0.1000250062515629, 0],
-    world: [0.8395701571521512, -2.7755575615628914e-17, -0.5432512781572743, 0, -0.260671339079518, 0.8773583835847566, -0.4028557058501642, 0, 0.4766260632844191, 0.4798356664041796, 0.7366039159850114, 0, 7.455000000000001, 5.535000000000001, 9.885000000000002, 1],
+    world: [0.8395701571521512, -2.7755575615628914e-17, -0.5432512781572743, 0, -0.260671339079518, 0.8773583835847566, -0.4028557058501642, 0, 0.4766260632844191, 0.4798356664041796, 0.7366039159850114, 0, 7.455000000000001, 5.535000000000001, 8.885000000000002, 1],
   },
   near: {
     projection: [1.608380190382169, 0, 0, 0, 0, 2.1445069205095586, 0, 0, 0, 0, -1.000500125031258, -1, 0, 0, -0.1000250062515629, 0],
@@ -313,7 +313,10 @@ const expectMatrices = (key: keyof typeof OLD_CAMERAS) => {
 };
 
 describe('v1-7a: an uncorrected camera is unchanged', () => {
-  it('the default 3D frame', () => {
+  // GENEL-09: a room of 6 x 4 m, which the usual frame shows whole; the near corner of the 6 x 6 m room was below the canvas.
+  it('the default 3D frame of a room that fits', () => {
+    const room = store().room!;
+    useEditorStore.setState({ room: { ...room, floorPolygon: [[0, 0], [6, 0], [6, 4], [0, 4]], openings: [] } });
     mount();
     expectMatrices('frame');
   });

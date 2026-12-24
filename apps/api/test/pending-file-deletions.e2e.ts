@@ -55,14 +55,32 @@ describe('pending file deletions', () => {
   }
   /** A project with a linked home and a design set, ready to be published. */
   async function withSet(u: User) {
+    const { projectId, setId } = await withRoom(u);
+    return { projectId, setId };
+  }
+  async function withRoom(u: User) {
     const home = (await t.http().post(`${api}/homes/capture/rooms`).set(as(u)).send({
       captureKey: randomUUID(), name: 'Salon', ceilingHeight: 2.6, floorPolygon: [[0, 0], [5, 0], [5, 4], [0, 4]], openings: [], capturedObjects: [],
       consent: true, consentVersion: 3, levelElevation: 0, levelName: 'Zemin kat', kind: 'ROOM', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0,
-    }).expect(201)).body as { homeId: string };
+    }).expect(201)).body as { homeId: string; room: { id: string } };
     const projectId = await project(u);
     await t.http().put(`${api}/projects/${projectId}/homes/${home.homeId}`).set(as(u)).expect(200);
     const set = (await t.http().post(`${api}/homes/${home.homeId}/designs`).set(as(u)).send({ name: 'Konsept 1' }).expect(201)).body as { id: string };
-    return { projectId, setId: set.id };
+    return { projectId, setId: set.id, roomId: home.room.id };
+  }
+  /** The same with one off-platform product in the design, which has a photo: a publish copies it to `product-1.webp`. */
+  async function withProductInSet(u: User) {
+    const { roomId, ...s } = await withRoom(u);
+    const member = (await t.http().put(`${api}/home-designs/${s.setId}/members/${roomId}`).set(as(u)).expect(200)).body as { designId: string };
+    const id = await product(u, s.projectId);
+    await upload(u, s.projectId, id).expect(200);
+    const row = await t.prisma.design.findUniqueOrThrow({ where: { id: member.designId } });
+    const item = {
+      id: 'a', productId: `external:${id}`, variantId: null, assetVersion: 1, position: { x: 2, y: 0, z: 2 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL',
+      external: { kind: 'GENERAL', width: 2, depth: 1, height: 0.8 },
+    };
+    await t.prisma.design.update({ where: { id: member.designId }, data: { scene: { ...(row.scene as object), items: [item] } as Prisma.InputJsonValue } });
+    return { ...s, id, key: (await photoKey(id))! };
   }
   const publish = (u: User, s: { projectId: string; setId: string }) =>
     t.http().post(`${api}/projects/${s.projectId}/presentations`).set(as(u))
@@ -72,7 +90,7 @@ describe('pending file deletions', () => {
 
   const inStorage = async (u: User) => (await storage.listKeys(presentationPrefix(u.id))).sort();
   const records = async (u: User) =>
-    (await t.prisma.pendingFileDeletion.findMany({ where: { target: { startsWith: presentationPrefix(u.id) } }, orderBy: { target: 'asc' } })).map((r) => r.target);
+    (await t.prisma.pendingFileDeletion.findMany({ where: { target: { startsWith: presentationPrefix(u.id) } } })).map((r) => r.target).sort(); // here, not by the database's collation
   /** The daily job, two hours from now: what was recorded in the test is due. */
   const job = () => files.finish(new Date(Date.now() + 2 * HOUR));
   /** Storage does not list or delete the files of this account; everything else works. */
@@ -240,6 +258,48 @@ describe('pending file deletions', () => {
       expect([await records(u), await inStorage(u)]).toEqual([[], []]);
     });
 
+    /** The copy of the photo fails, and `meanwhile` runs; the returned call lets the copy arrive after all. */
+    function copyFails(meanwhile: () => Promise<unknown> = async () => undefined) {
+      const real = storage.copyPresentationObject.bind(storage);
+      let arrives: () => Promise<string> = async () => '';
+      vi.spyOn(storage, 'copyPresentationObject').mockImplementationOnce(async (...args) => {
+        arrives = () => real(...args);
+        await meanwhile();
+        throw new Error('timed out');
+      });
+      return () => arrives();
+    }
+    const copies = async (u: User) => (await inStorage(u)).filter((k) => k.endsWith('/product-1.webp'));
+
+    it('the copy of a product photo that a publish left out', async () => {
+      const u = await user();
+      const s = await withProductInSet(u);
+      const arrive = copyFails();
+      expect((await publish(u, s).expect(201)).body).toMatchObject({ version: 1, photosLeftOut: 1 });
+      expect(await records(u)).toEqual([expect.stringMatching(/\/product-1\.webp$/)]);
+      const published = await inStorage(u);
+      expect(published).toHaveLength(3); // the product's own photo, a render and a plan sheet
+      await arrive();
+      expect(await copies(u)).toHaveLength(1);
+      await job();
+      expect([await records(u), await inStorage(u)]).toEqual([[], published]);
+    });
+
+    it('the copy of a product photo in a publish that failed', async () => {
+      const u = await user();
+      const s = await withProductInSet(u);
+      const other = await user();
+      // The project is not the designer's any more when the transaction asks for it.
+      const arrive = copyFails(() => t.prisma.project.update({ where: { id: s.projectId }, data: { userId: other.id } }));
+      await publish(u, s).expect(404);
+      expect(await inStorage(u)).toEqual([s.key]);
+      await arrive();
+      expect(await copies(u)).toEqual(await records(u));
+      expect(await copies(u)).toHaveLength(1);
+      await job();
+      expect([await records(u), await inStorage(u)]).toEqual([[], [s.key]]);
+    });
+
     it('a file that lands while its project is being deleted goes with the project’s folder', async () => {
       const u = await user();
       const s = await withPhoto(u);
@@ -342,6 +402,21 @@ describe('pending file deletions', () => {
       expect(await storage.exists(s.key)).toBe(false);
     });
 
+    it('committed, a lost answer: the copy of a product photo stays too', async () => {
+      const u = await user();
+      const s = await withProductInSet(u);
+      const copied = vi.spyOn(storage, 'copyPresentationObject');
+      commitEnds('plan-1.svg', lostAnswer);
+      await publish(u, s).expect(500);
+      const copy = copied.mock.calls[0]![1];
+      expect(await records(u)).toHaveLength(3);
+      expect(await records(u)).toContain(copy);
+      await job();
+      expect(await records(u)).toEqual([]);
+      expect(await inStorage(u)).toHaveLength(4);
+      expect(await storage.exists(copy)).toBe(true);
+    });
+
     it.each([['the transaction timed out', timedOut], ['it was not committed', notCommitted]] as const)('%s: nothing is deleted at once, and the job removes the files', async (_what, how) => {
       const u = await user();
       const [s, pres] = [await withPhoto(u), await withSet(u)];
@@ -402,6 +477,20 @@ describe('pending file deletions', () => {
       for (const target of targets) expect(await ask(target)).toBe(true);
       await remove();
       for (const target of targets) expect(await ask(target)).toBe(false);
+    });
+
+    it('a published copy of a product photo outlives the product, its photo and the job', async () => {
+      const u = await user();
+      const s = await withProductInSet(u);
+      const copied = vi.spyOn(storage, 'copyPresentationObject');
+      await publish(u, s).expect(201);
+      const copy = copied.mock.calls[0]![1];
+      vi.spyOn(files, 'deleteNow').mockResolvedValue(undefined); // the job deletes the product's own photo
+      await t.http().delete(`${base(s.projectId)}/${s.id}`).set(as(u)).expect(204);
+      expect(await records(u)).toEqual([s.key]);
+      await job();
+      expect([await records(u), await storage.exists(s.key), await storage.exists(copy)]).toEqual([[], false, true]);
+      expect(await inStorage(u)).toHaveLength(3);
     });
 
     it('a recorded key or folder that a row names: only the record goes', async () => {

@@ -6,6 +6,7 @@ import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { cameraNearRoom, SKY_CARD_HEIGHT, SKY_CARD_MARGIN, skyCardVisible, skyGradient } from './skylightSky';
 import { renderExclude } from '../../render/renderTags';
 import { useBakedOverlayScale } from '../liveCamera';
+import { textureContext } from '../textureCanvas';
 
 /**
  * LV-8g-2 THROWAWAY (spec §4.4.1; LV-8i replaces it): a procedural gradient card above the skylights so the opening shows a sky instead of the flat scene
@@ -41,7 +42,7 @@ export function SkylightSkyCard({
     const canvas = document.createElement('canvas');
     canvas.width = 256;
     canvas.height = 256;
-    const ctx = canvas.getContext('2d');
+    const ctx = textureContext(canvas);
     if (!ctx) return null; // no canvas (a test DOM): the material keeps a flat zenith colour
     const g = skyGradient(moon, background);
     const grad = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);

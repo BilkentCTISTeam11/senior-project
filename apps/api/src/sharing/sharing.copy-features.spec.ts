@@ -1,7 +1,7 @@
 import { emptyScene, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import { describe, expect, it, vi } from 'vitest';
 import type { Prisma } from '../generated/prisma/client';
-import { SharingService } from './sharing.service';
+import { SharingService, withFreshExternalIds } from './sharing.service';
 
 /** CV2-16e0a: a copy of a design with params/host is refused while ITEM_PARAMS_ENABLED is off. */
 const item: PlacedItem = {
@@ -221,12 +221,74 @@ describe('S1-01: a public share view carries no saved cameras (owner 2026-12-08)
       } as never,
       { get: () => true } as never,
       { editorBatch: vi.fn(async () => []) } as never,
-      { shareView: vi.fn(async (_id: string, scene: SceneDocument) => ({ scene, cost: null })) } as never,
+      { shareView: vi.fn(async (_id: string, scene: SceneDocument) => ({ scene, cost: {} })) } as never,
       {} as never, {} as never,
       { sceneReads: vi.fn(async () => ({ revisions: [], lines: [] })) } as never,
     );
     const view = await sharing.publicShare('a'.repeat(43));
     expect(view.design.scene).not.toHaveProperty('cameras');
     expect(stored.cameras).toHaveLength(1); // the stored design keeps them
+  });
+});
+
+describe('PRO-V1-8: off-platform products in a share and a copy', () => {
+  const A = 'external:0a8f3f0e-6a0b-7c1d-8e2f-000000000001';
+  const B = 'external:0a8f3f0e-6a0b-7c1d-8e2f-000000000002';
+  const box = { external: { kind: 'GENERAL' as const, width: 1.2, depth: 0.6, height: 0.7 } };
+  const items = [
+    { ...item, id: 'a1', productId: A, ...box }, { ...item, id: 'a2', productId: A, ...box },
+    { ...item, id: 'b1', productId: B, ...box }, { ...item, id: 'gone', productId: 'unpublished' },
+  ];
+  const ID = /^external:[0-9a-f-]{36}$/;
+
+  it('the flag is needed for a copy', async () => {
+    const off = new SharingService({} as never, { get: (key: string) => key !== 'EXTERNAL_PRODUCTS_ENABLED' } as never, {} as never, {} as never, {} as never, {} as never, {} as never) as unknown as {
+      assertCopyFeatures(tx: Prisma.TransactionClient, scene: SceneDocument): Promise<void>;
+    };
+    expect(await refusal(off.assertCopyFeatures(tx, { ...emptyScene('room'), items }))).toEqual([422, 'FEATURE_DISABLED', { feature: 'external-products-v1' }]);
+    expect(await refusal(off.assertCopyFeatures(tx, scene({})))).toBeNull();
+    expect(await refusal(service(true).assertCopyFeatures(tx, { ...emptyScene('room'), items }))).toBeNull();
+  });
+
+  it('gives equal products equal new ids, a fresh one each time, and leaves a scene without them alone', () => {
+    const base: SceneDocument = { ...emptyScene('room'), items };
+    const one = withFreshExternalIds(base);
+    const [a1, a2, b1, gone] = one.items.map((i) => i.productId);
+    expect(a1).toMatch(ID);
+    expect([a1 === a2, a1 === b1, [A, B].includes(a1!), [A, B].includes(b1!), gone]).toEqual([true, false, false, false, 'unpublished']);
+    expect(one.items[0]).toEqual({ ...items[0], productId: a1 });
+    expect(withFreshExternalIds(base).items[0]!.productId).not.toBe(a1);
+    const plain = scene({});
+    expect(withFreshExternalIds(plain)).toBe(plain);
+  });
+
+  it('the public view keeps the boxes under random ids and never sends the cost group', async () => {
+    const now = new Date();
+    const design = {
+      id: 'd1', userId: 'author', roomId: 'room', name: 'D', scene: { ...emptyScene('room'), items }, version: 3, itemCount: 4, thumbnailUrl: null,
+      createdAt: now, updatedAt: now, deletedAt: null, schemaVersion: 1, homeId: null, homeDesignId: null,
+      room: {
+        id: 'room', name: 'Salon', createdAt: now, updatedAt: now,
+        document: {
+          schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: [[0, 0], [5, 0], [5, 4], [0, 4]], ceilingHeight: 2.7,
+          openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [], walls: [{ id: 'w0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }],
+        },
+      },
+    };
+    const products = vi.fn(async (_args: { where: { id: { in: string[] } } }) => []);
+    const cost = { currency: 'TRY', lines: [], surfaceLines: [], configuredLines: [], vendors: [], total: 0, itemCount: 0, unpriced: [], external: { lines: [{ name: 'Mermer sehpa' }], subtotal: 5, unpricedCount: 0 } };
+    const sharing = new SharingService(
+      { designShare: { findFirst: vi.fn(async () => ({ id: 's1', designId: 'd1', design })) }, product: { findMany: products } } as never,
+      { get: () => true } as never, { editorBatch: vi.fn(async () => []) } as never,
+      { shareView: vi.fn(async (_id: string, s: SceneDocument) => ({ scene: s, cost })) } as never,
+      {} as never, {} as never, { sceneReads: vi.fn(async () => ({ revisions: [], lines: [] })) } as never,
+    );
+    const view = await sharing.publicShare('a'.repeat(43));
+    expect(view.design.scene.items.map((i) => i.id)).toEqual(['a1', 'a2', 'b1']);
+    expect(view.design.scene.items[0]!.external).toEqual(box.external);
+    const text = JSON.stringify(view);
+    for (const secret of ['Mermer', A, B, '"cost":{"external"', 'subtotal":5']) expect(text).not.toContain(secret);
+    expect(view.design.cost).not.toHaveProperty('external');
+    expect(products.mock.calls[0]![0].where.id.in).toEqual(['unpublished']);
   });
 });

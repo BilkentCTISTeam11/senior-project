@@ -9,6 +9,7 @@ import '../ui/fontScale';
 import { Screen, Spinner, ToastViewport, toast } from '../ui';
 import { restoreLanguage } from '../i18n';
 import i18n from '../i18n';
+import { clearSharedImages } from '../editor/shareImage';
 import { colors } from '../theme';
 import '../capabilities';
 import { queryClient } from '../api/queryClient';
@@ -28,7 +29,7 @@ installDetectorModelSessionClear();
 void finishWipes();
 
 export default function RootLayout() {
-  useEffect(() => { void restoreLanguage(); }, []);
+  useEffect(() => { void restoreLanguage(); clearSharedImages(); }, []);
   const status = useSession((state) => state.status);
   const role = useSession((state) => state.principal?.role);
   const customer = isCustomer(role);

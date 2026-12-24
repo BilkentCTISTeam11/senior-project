@@ -3,7 +3,7 @@
 ClickUp: [v1-7](https://app.clickup.com/t/z8tj1j61xb), parent "İç mimar Pro paketi" (z8tj1j61x2). Branch `feat/pending-file-deletions`, from current `main` once v1-25 is merged.
 Builds on `PRO-V1-5` (presentation files) and `PRO-V1-8` (product photos). Used by `PRO-V1-7b-batch-render.md`.
 
-Status: **built, waiting for review and merge.** The two tests for copies come with Part 2 of PRO-V1-8 (section 6, order). One PR, one migration, no flag, no API contract change.
+Status: **built and reviewed, waiting for merge.** The photo copies of PRO-V1-8 part 2 are connected, with their tests. One PR, one migration, no flag, no API contract change.
 
 ## 1. Rule and acceptance
 
@@ -142,5 +142,5 @@ A step after the accounts in `AccountDeletionService.sweepHardDeletes`, under th
 
 **Not touched:** `apps/api/src/storage`, `presentation.snapshot.ts`, the web apps, the API contract.
 
-**Order:** after v1-25 (schema). Part 2 of PRO-V1-8 adds the copies of `copyPhotos`. Whichever of the two is merged second connects them to section 3, with both tests for copies. **Back:** roll the API back, then the rollback script, after a backup.
+**Order:** after v1-25 (schema). Part 2 of PRO-V1-8 was merged first, so this PR connects the copies of `copyPhotos` to section 3, with both tests for copies. **Back:** roll the API back, then the rollback script, after a backup.
 Files that were still recorded then go when their account is deleted.

@@ -1,5 +1,5 @@
 import { type MaterialRef, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { openingProductIds, pricedSurface, surfaceReferences, type PricedSurface } from '@keyif/scene-engine';
+import { isExternalItem, openingProductIds, pricedSurface, surfaceReferences, type PricedSurface } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
 import { materialByKey, resolveCeilingKey } from './materials';
 
@@ -77,7 +77,8 @@ export function resolveSurface(
 export function editorProductIds(scene: SceneDocument, room?: RoomDocument): string[] {
   return [
     ...new Set([
-      ...scene.items.map((item) => item.productId),
+      // PRO-V1-8: an off-platform product is not in the catalogue (`external/externalItems.ts` maps it).
+      ...scene.items.filter((item) => !isExternalItem(item)).map((item) => item.productId),
       ...surfaceReferences(scene, room).flatMap((ref) =>
         ref.material.productId ? [ref.material.productId] : [],
       ),

@@ -5,6 +5,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { emptyScene, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sceneCapabilityHeaders } from '../editor.api';
 import { api, ApiError } from '../../api/client';
 import type * as ClientModule from '../../api/client';
 import { testI18n } from '../../test-i18n';
@@ -121,7 +122,7 @@ describe('S4.5 design alternatives panel (dev)', () => {
     const server = { id: designId, version: 4, scene: { ...v.alternatives[0]!.scene } };
     apiMock.mockResolvedValueOnce({ design: server, receipt: { proposalId: 'prop-1', candidateId: 'c0', savedVersion: 4, sceneDigest: 'd' } });
     await click(q('alt-approve')); await act(async () => { await Promise.resolve(); });
-    expect(apiMock).toHaveBeenLastCalledWith(`/designs/${designId}/ai/layout-alternatives/prop-1/approve`, { method: 'POST', body: { candidateId: 'c0' } });
+    expect(apiMock).toHaveBeenLastCalledWith(`/designs/${designId}/ai/layout-alternatives/prop-1/approve`, { method: 'POST', body: { candidateId: 'c0' }, headers: sceneCapabilityHeaders() });
     const s = useEditorStore.getState(); expect(s.scene).toBe(server.scene); expect(s.version).toBe(4); expect(s.dirty).toBe(false); expect(s.aiPreview).toBeNull(); expect(s.past).toHaveLength(0);
     expect(q('alt-applied-version')!.textContent).toBe('Applied (version 4)'); expect(q('alt-undo')).not.toBeNull(); expect(useAlternativesStore.getState().receipt?.savedVersion).toBe(4);
   });
@@ -132,7 +133,7 @@ describe('S4.5 design alternatives panel (dev)', () => {
     const original = sceneOf([0, 0.5]);
     apiMock.mockResolvedValueOnce({ design: { id: designId, version: 5, scene: original }, receipt: { proposalId: 'prop-1', undoneVersion: 5, sceneDigest: 'd0' } });
     await click(q('alt-undo')); await act(async () => { await Promise.resolve(); });
-    expect(apiMock).toHaveBeenLastCalledWith(`/designs/${designId}/ai/layout-alternatives/prop-1/undo`, { method: 'POST', body: {} });
+    expect(apiMock).toHaveBeenLastCalledWith(`/designs/${designId}/ai/layout-alternatives/prop-1/undo`, { method: 'POST', body: {}, headers: sceneCapabilityHeaders() });
     expect(useEditorStore.getState().scene).toBe(original); expect(useEditorStore.getState().version).toBe(5); expect(q('alt-undo')).toBeNull();
   });
   it('reject clears the preview and saves nothing', async () => {
@@ -204,13 +205,13 @@ describe('S5.1 alternatives from a chat request', () => {
       proposalId: request.requestId, candidateId: selected.candidateId, sceneDigest: 'exact', savedVersion: 4,
     } });
     await click(q('alt-approve'));
-    expect(apiMock).toHaveBeenLastCalledWith(`${path}/${request.requestId}/approve`, { method: 'POST', body: { candidateId: selected.candidateId } });
+    expect(apiMock).toHaveBeenLastCalledWith(`${path}/${request.requestId}/approve`, { method: 'POST', body: { candidateId: selected.candidateId }, headers: sceneCapabilityHeaders() });
     expect(useEditorStore.getState().scene).toBe(saved);
     apiMock.mockResolvedValueOnce({ design: { id: designId, version: 5, scene: current }, receipt: {
       proposalId: request.requestId, undoneVersion: 5, sceneDigest: 'original',
     } });
     await click(q('alt-undo'));
-    expect(apiMock).toHaveBeenLastCalledWith(`${path}/${request.requestId}/undo`, { method: 'POST', body: {} });
+    expect(apiMock).toHaveBeenLastCalledWith(`${path}/${request.requestId}/undo`, { method: 'POST', body: {}, headers: sceneCapabilityHeaders() });
     expect(useEditorStore.getState()).toMatchObject({ version: 5, scene: current, aiPreview: null, dirty: false });
     expect(q('alt-status')?.textContent).toContain('original restored');
   });
@@ -278,7 +279,7 @@ describe('S5.1 alternatives from a chat request', () => {
       proposalId: request.requestId, undoneVersion: 5, sceneDigest: 'original',
     } });
     await click(q('alt-undo'));
-    expect(apiMock).toHaveBeenLastCalledWith(`${path}/${request.requestId}/undo`, { method: 'POST', body: {} });
+    expect(apiMock).toHaveBeenLastCalledWith(`${path}/${request.requestId}/undo`, { method: 'POST', body: {}, headers: sceneCapabilityHeaders() });
     expect(useEditorStore.getState().scene).toBe(original);
   });
 });

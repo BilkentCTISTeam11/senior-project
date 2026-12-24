@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Platform } from 'react-native';
+import i18n from '../i18n';
 import { useHostBridge } from '../embed/useHostBridge';
 import { toast } from '../ui';
 import {
@@ -11,7 +12,9 @@ import {
   type NavTarget,
   type WebToHost,
 } from './bridge';
+import { createImageTransfer } from './imageTransfer';
 import { ackPendingPlacements, HANDOFF_ACK_TIMEOUT_MS, pendingPlacementsFor } from './pendingPlacements';
+import { canShareImage, shareImage, sharingImage } from './shareImage';
 
 export type PerfSample = Extract<WebToHost, { type: 'perf' }>;
 type EditorState = Omit<Extract<WebToHost, { type: 'editor/state' }>, 'type'>;
@@ -37,6 +40,26 @@ export function useEditorBridge(send: (message: HostToWeb) => void, options: {
   const { t } = useTranslation();
   const [perf, setPerf] = useState<PerfSample | null>(null);
   const editorState = useRef<EditorState | null>(null);
+  // GENEL-09: a rendered picture arrives in parts; once the page has said `share`, the app owns it and reports a failure itself.
+  const sendRef = useRef(send);
+  useEffect(() => { sendRef.current = send; }, [send]);
+  const images = useRef<ReturnType<typeof createImageTransfer> | null>(null);
+  useEffect(() => {
+    const transfer = createImageTransfer({
+      send: (message) => sendRef.current(message),
+      deliver: async (image) => {
+        try {
+          if (await shareImage(image) === 'saved') toast.show(i18n.t('editor.image.saved'));
+        } catch {
+          toast.show(i18n.t('editor.image.failed'));
+        }
+      },
+      lost: () => toast.show(i18n.t('editor.image.failed')),
+      busy: sharingImage,
+    });
+    images.current = transfer;
+    return () => { transfer.reset(); images.current = null; };
+  }, []);
 
   const leave = useCallback((target: NavTarget) => {
     closeEditor();
@@ -71,6 +94,12 @@ export function useEditorBridge(send: (message: HostToWeb) => void, options: {
         // M9-1f part 2: the page took the hand-off (or had already); a stale id never drops a newer one.
         if (designId) ackPendingPlacements(designId, message.handoffId);
         break;
+      case 'image/begin':
+      case 'image/chunk':
+      case 'image/end':
+        // Only where `canShareImage` said so; else the page gets no answer and says it itself.
+        if (canShareImage()) images.current?.receive(message);
+        break;
       case 'perf':
         setPerf(message);
         console.log(`[perf] sample=${message.sample} window=${message.windowSec}s p50=${message.fps.p50} p10=${message.fps.p10} avg=${message.fps.avg}`);
@@ -99,6 +128,6 @@ export function useEditorBridge(send: (message: HostToWeb) => void, options: {
     }, HANDOFF_ACK_TIMEOUT_MS);
     return () => clearTimeout(timer);
   }, [bridge.ready, designId, send]);
-  const resetReady = useCallback(() => { resetHostReady(); editorState.current = null; }, [resetHostReady]);
+  const resetReady = useCallback(() => { resetHostReady(); images.current?.reset(); editorState.current = null; }, [resetHostReady]);
   return { ...bridge, perf, resetReady, editorState };
 }

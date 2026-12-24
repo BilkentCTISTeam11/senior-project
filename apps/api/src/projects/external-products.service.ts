@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { AppConfigService } from '../config/app-config.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
-import { AnchorType, type ExternalProduct, ExternalProductKind, FileBucket, type Prisma } from '../generated/prisma/client';
+import { AnchorType, ExternalProductKind, FileBucket, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { parseLink, PhotoQueueFullError, photoQueue, type PhotoRefusal, preparePhoto } from './external-product.rules';
-import type { CreateExternalProductDto, ExternalAnchor, ExternalProductResponse, UpdateExternalProductDto } from './external-products.dto';
+import { externalProductView as view, PHOTO_CACHE } from './external-product.view';
+import type { CreateExternalProductDto, ExternalProductResponse, UpdateExternalProductDto } from './external-products.dto';
 import { addPendingFileDeletions } from './pending-file-deletions';
 import { PendingFileDeletionsService } from './pending-file-deletions.service';
 import { presentationPrefix } from './presentation.views';
@@ -15,32 +16,12 @@ import { looksPersonal, supplierKey } from './supplier-name';
 /** An abuse guard, not a plan quota. */
 export const MAX_EXTERNAL_PRODUCTS = 200;
 
-/** One day, not the year other assets get: a deleted photo should leave the edge caches soon. */
-const PHOTO_CACHE = 'public, max-age=86400';
-
 type Tx = Prisma.TransactionClient;
 
 const notFound = (what: string) => new NotFoundException({ code: 'NOT_FOUND', message: `${what} not found.` });
 const refuse = (code: string, field: string, message: string) => new BadRequestException({ code, message, field });
 /** Sizes are kept to the millimetre. */
 const mm = (metres: number) => Math.round(metres * 1000) / 1000;
-
-const view = (p: ExternalProduct): ExternalProductResponse => ({
-  id: p.id,
-  name: p.name,
-  kind: p.kind,
-  anchor: p.anchor as ExternalAnchor,
-  width: p.width,
-  depth: p.depth,
-  height: p.height,
-  price: p.price === null ? null : Number(p.price),
-  supplierName: p.supplierName,
-  link: p.link,
-  linkHost: p.linkHost,
-  photoUrl: p.photoUrl,
-  createdAt: p.createdAt.toISOString(),
-  updatedAt: p.updatedAt.toISOString(),
-});
 
 const PHOTO_REFUSALS: Record<PhotoRefusal, string> = {
   INVALID_IMAGE: 'The photo must be a JPEG, PNG or WebP of at most 10 MB and 40 megapixels.',

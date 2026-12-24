@@ -1,5 +1,6 @@
 import { CanvasTexture, SRGBColorSpace, type Texture } from 'three';
 import { type EditorProduct } from '../editor.api';
+import { textureContext } from './textureCanvas';
 
 const SIZE = 512;
 const cache = new Map<string, Promise<Texture>>();
@@ -73,7 +74,7 @@ function draw(product: EditorProduct, image: HTMLImageElement | null): Texture {
   const canvas = document.createElement('canvas');
   canvas.width = SIZE;
   canvas.height = SIZE;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = textureContext(canvas)!;
   ctx.fillStyle = '#ece7df';
   ctx.fillRect(0, 0, SIZE, SIZE);
   if (image) {
@@ -106,10 +107,10 @@ function draw(product: EditorProduct, image: HTMLImageElement | null): Texture {
 
 /**
  * FR-DSN-14 proxy imagery: products without a validated 3D model show their photo (or a generic
- * silhouette) on the sides of the placeholder box instead of a blank block. Cached per product.
+ * silhouette) on the sides of the placeholder box instead of a blank block. Cached per product and name (the caption).
  */
 export function loadProxyTexture(product: EditorProduct): Promise<Texture> {
-  const key = `${product.id}:${product.thumbnailUrl ?? ''}`;
+  const key = `${product.id}:${product.thumbnailUrl ?? ''}:${product.name}`;
   let pending = cache.get(key);
   if (!pending) {
     pending = (product.thumbnailUrl ? loadImage(product.thumbnailUrl) : Promise.resolve(null)).then(
