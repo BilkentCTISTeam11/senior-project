@@ -91,6 +91,9 @@ Not marked rows of a session that has a live row are quiet all the same once tha
   person out in a second tab. They see one session in the list; closing all sessions or the mail link ends it.
 - **An access token lives up to 15 minutes.** It stops at once only for a session closed as `remote`, and only while `AUTH_EVENTS=on`. A copy of
   an access token of the session that changed the password, set a code up, signed out or was closed by the alarm works until it expires.
+- **"Close the others" by somebody who knows the password.** After a sign-in of their own they can close the holder's session as `remote`; its old
+  tokens then raise no alarm, as before. A stolen session alone cannot do that.
+- **A step-up check that was passed** stays with its session through a password change until its time is over, as before.
 - `prisma/seed.ts` (development only, refused in production) rewrites the admin's password on every run and closes nothing, as before.
 
 ## Files
