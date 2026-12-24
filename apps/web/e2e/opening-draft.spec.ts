@@ -74,7 +74,7 @@ async function dragDraft(page: Page, isMobile: boolean, type: 'DOOR' | 'WINDOW')
     });
     for (let i = 1; i <= 10; i++) {
       await cdp.send('Input.dispatchTouchEvent', {
-        type: 'touchMove', touchPoints: [{ x: 275 - i * 4, y: 330 }],
+        type: 'touchMove', touchPoints: [{ x: 275 - i * 8, y: 330 }],
       });
     }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
