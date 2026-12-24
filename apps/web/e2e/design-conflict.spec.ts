@@ -20,6 +20,10 @@ const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slic
 
 test.skip(({ isMobile }) => isMobile, 'opens its own two devices: once is enough');
 test.setTimeout(240_000);
+// The devices of a test are 3D pages of one shared browser: left open they would add up.
+test.afterEach(async ({ browser }) => {
+  for (const context of browser.contexts()) await context.close();
+});
 
 interface Item { id: string; productId: string; position: { x: number; y: number; z: number }; rotationY: number }
 interface Saved { id: string; name: string; version: number; scene: { items: Item[] } }
@@ -133,6 +137,8 @@ for (const kind of ['template', 'drawn'] as const) {
     expect(chair(copy, 'chair-2').position).toMatchObject({ x: 2.5, z: 1.9 });
 
     // Close and reopen, the other way round.
+    await desktop.page.context().close();
+    await phone.page.context().close();
     const copyOnDesktop = await device(browser, a, DESKTOP, copyId);
     expect(await xOf(copyOnDesktop.page)).toBeCloseTo(1.45);
     await shot(copyOnDesktop.page, `${kind}-3-desktop-copy`);
