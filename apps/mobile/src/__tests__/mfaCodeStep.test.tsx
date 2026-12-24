@@ -521,6 +521,50 @@ describe('the app\'s own rules', () => {
     expect(bodyOf(0)).toEqual({ refreshToken: 'first-refresh' });
   });
 
+  it.each(['leaving', 'a refused write'])('%s while the first account is being refreshed keeps its new token, not the used one', async (how) => {
+    await signedInAs('first');
+    // An earlier check that was given up is still reading its answer; its end lets the first account refresh again.
+    const early = heldVerify();
+    const earlier = useSession.getState().verifyMfa(TICKET, { code: '111111' }, new AbortController().signal).catch(() => {});
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const held = heldVerify();
+    const leaving = new AbortController();
+    const check = useSession.getState().verifyMfa(TICKET, { code: '222222' }, leaving.signal);
+    const failed = expect(check).rejects.toBeTruthy();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    early.answer(refusal(401, 'MFA_CODE_INVALID'));
+    await earlier;
+    let rotated!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { rotated = resolve; }));
+    fetchMock.mockImplementation(async () => reply(204));
+    const refresh = useSession.getState().refresh();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    held.answer(reply(200, pair()));
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    if (how === 'leaving') leaving.abort();
+    else storage.set.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('locked')); // the refresh is stored, the new account is not
+    rotated(reply(200, { ...pair('END_USER', 'first'), refreshToken: 'first-2' }));
+    await refresh;
+    await failed;
+    expect(useSession.getState()).toMatchObject({ status: 'authenticated', principal: { id: 'first' } });
+    expect(storage.set).toHaveBeenLastCalledWith('first-2');
+    await waitFor(() => expect(calls()).toEqual(['mfa/verify', 'mfa/verify', 'refresh', 'logout']));
+    expect(bodyOf(3)).toEqual({ refreshToken: 'mfa-refresh' });
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(reply(200, { ...pair('END_USER', 'first'), refreshToken: 'first-3' }));
+    await useSession.getState().refresh();
+    expect(bodyOf(0)).toEqual({ refreshToken: 'first-2' });
+  });
+
+  it('puts the phone right before it closes the session nobody uses', async () => {
+    await signedInAs('first');
+    const order: string[] = [];
+    storage.set.mockRejectedValueOnce(new Error('locked')).mockImplementationOnce(async (token) => { order.push(token); });
+    fetchMock.mockResolvedValueOnce(reply(200, pair())).mockImplementationOnce(async () => { order.push('logout'); return reply(204); });
+    await expect(useSession.getState().verifyMfa(TICKET, { code: '123456' }, new AbortController().signal)).rejects.toThrow('locked');
+    await waitFor(() => expect(order).toEqual(['first-refresh', 'logout']));
+  });
+
   it('an old stored session is not tried again behind the step (offline start, then the authenticator app)', async () => {
     useSession.setState({ status: 'booting' });
     storage.get.mockResolvedValue(part({ sub: 'old' }));

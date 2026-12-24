@@ -203,6 +203,12 @@ const left = () => new ApiError(0, 'NETWORK_ERROR', 'Aborted');
  * to the foreground would sign in (the code is used up, so the person starts from a new one either way).
  */
 async function adoptUnlessLeft(pair: TokenPair, signal: AbortSignal): Promise<void> {
+  // A refresh of the account that is signed in ends first: its old token is used up, and putting that one back would look like a theft.
+  while (refreshFlight) await refreshFlight.catch(() => null);
+  if (signal.aborted) {
+    closeOnServer(pair);
+    throw left();
+  }
   const before = { token: latestRefreshToken, adoptedAt: lastAdoptedAt };
   const drop = () => { if (pendingPair?.pair === pair) pendingPair = null; };
   signal.addEventListener('abort', drop);
@@ -211,13 +217,13 @@ async function adoptUnlessLeft(pair: TokenPair, signal: AbortSignal): Promise<vo
     if (signal.aborted) throw left();
   } catch (error) {
     drop();
-    closeOnServer(pair);
     if (useSession.getState().accessToken === pair.accessToken) await clearSession(false, useSession.setState);
     else if (latestRefreshToken === pair.refreshToken) { // else another sign-in has stored its own meanwhile
       latestRefreshToken = before.token;
       lastAdoptedAt = before.adoptedAt;
       await (before.token ? tokenStorage.set(before.token) : tokenStorage.clear()).catch(() => {});
     }
+    closeOnServer(pair); // last: an app that is killed in between must not keep a closed session's token
     throw error;
   } finally {
     signal.removeEventListener('abort', drop);
