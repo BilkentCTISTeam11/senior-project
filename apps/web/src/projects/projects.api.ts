@@ -118,6 +118,10 @@ export interface PresentationItem {
   unit: 'PIECE' | 'M2' | 'LITRE';
   unitPrice: number;
   total: number;
+  /** PRO-V1-8: an off-platform product; `vendorName` is "" and the page writes the label. */
+  external?: true;
+  /** PRO-V1-8: no price was typed; `unitPrice` and `total` are 0 and must not be shown as an amount. */
+  priceMissing?: true;
   status: 'APPROVED' | 'CHANGES_REQUESTED' | null;
   statusAt: string | null;
   comments: PresentationComment[];
@@ -148,9 +152,18 @@ export interface PresentationSummary {
 export interface PresentationDetail extends PresentationSummary {
   currency: string;
   total: number;
+  /** PRO-V1-8: pieces without a price, which `total` leaves out. */
+  unpricedCount?: number;
   renders: { url: string; width: number; height: number }[];
   plans: { level: string; url: string }[];
   rooms: PresentationRoom[];
+}
+/** The answer of publishing (PRO-V1-8): how many off-platform product photos are missing from this version, when there are some. */
+export interface PublishedPresentation extends PresentationDetail {
+  /** Could not be copied. */
+  photosLeftOut?: number;
+  /** The product belongs to another project than the home does now. */
+  photosOtherProject?: number;
 }
 export interface PublicPresentation {
   version: number;
@@ -161,6 +174,7 @@ export interface PublicPresentation {
   publishedAt: string;
   currency: string;
   total: number;
+  unpricedCount?: number;
   renders: { url: string; width: number; height: number }[];
   plans: { level: string; url: string }[];
   rooms: PresentationRoom[];
@@ -338,7 +352,7 @@ export const usePublishPresentation = (id: string) => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: PublishPresentationInput) =>
-      api<PresentationDetail>(`/projects/${id}/presentations`, { method: 'POST', body: presentationForm(input) }),
+      api<PublishedPresentation>(`/projects/${id}/presentations`, { method: 'POST', body: presentationForm(input) }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: presentationsKey(id) });
       void qc.invalidateQueries({ queryKey: [...projectsKey, 'list'] });

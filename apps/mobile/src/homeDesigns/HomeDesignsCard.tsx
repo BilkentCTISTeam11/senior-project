@@ -184,6 +184,7 @@ function CostSheet({ setId, cost, roomName, money }: { setId: string; cost: Home
       {runs.map((line, index) => <Text key={`r${index}`} {...text} style={{ color: colors.ink[700] }}>{`${runKind(line)}${inRoom(line)}`}</Text>)}
     </View>}
     <Text testID={`home-design-${setId}-cost-total`} accessibilityRole="summary" {...text} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{t('homes.designs.total', { total: money(cost.total, cost.currency) })}</Text>
+    {cost.external && <Text testID={`home-design-${setId}-cost-renoda-only`} {...text} style={{ color: colors.ink[700], fontSize: typography.sizes[12] }}>{t('homes.designs.renodaOnly')}</Text>}
     {cost.unpriced.length > 0 && <Text testID={`home-design-${setId}-cost-unpriced`} {...text} style={{ color: colors.ink[500] }}>{t('homes.designs.unpriced', { count: cost.unpriced.length })}</Text>}
     {vendors.length > 0 && <Text {...text} style={{ color: colors.ink[500], fontSize: typography.sizes[12] }}>{t('homes.designs.inquiryNote')}</Text>}
   </View>;

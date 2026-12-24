@@ -316,7 +316,7 @@ export class HomeDesignsService {
     const saves = new Map<string, PreparedSave>();
     if (changed.length > 0 && blocks.size === 0) {
       // ONE catalogue load for every changed room (the new and the stored scenes), outside any transaction.
-      const catalogue = await this.designs.catalogForScenes([...changed.map((p) => p.next), ...changed.map((p) => p.scene)]);
+      const catalogue = await this.designs.catalogForScenes([...changed.map((p) => p.next), ...changed.map((p) => p.scene)], undefined, { ownerId: userId });
       for (const plan of changed) {
         try {
           saves.set(plan.roomId, await this.designs.prepareSave(userId, plan.design, { scene: plan.next, baseVersion: plan.design.version }, capabilities, { catalogue, featureBaseline: plan.featureBaseline }));
@@ -536,8 +536,8 @@ export class HomeDesignsService {
     const productIds = new Set<string>();
     for (const r of rows) for (const it of Array.isArray(r.items) ? r.items : []) if (typeof (it as { productId?: unknown })?.productId === 'string') productIds.add((it as { productId: string }).productId);
     // `fixtures` carries each OBJECT product's listed (catalogue) width/depth/height: the plan draws those, not the measured model bounds.
-    const { dims, priced, fixtures } = await this.designs.catalogForProductIds(productIds);
-    const result = buildFurniture(rows.map((r) => ({ spaceId: r.space_id, floorPolygon: r.floor_polygon, ceilingHeight: Number(r.ceiling_height), items: r.items })), dims, priced, fixtures);
+    const [{ dims, priced, fixtures }, external] = await Promise.all([this.designs.catalogForProductIds(productIds), this.designs.externalProductsOf(userId, productIds)]);
+    const result = buildFurniture(rows.map((r) => ({ spaceId: r.space_id, floorPolygon: r.floor_polygon, ceilingHeight: Number(r.ceiling_height), items: r.items })), dims, priced, fixtures, external);
     return { homeDesignId: setId, ...result };
   }
 
@@ -568,7 +568,7 @@ export class HomeDesignsService {
       const room = roomOf.get(m.roomId);
       return room ? [{ member: m, room, scene: SceneDocumentSchema.parse(m.scene) }] : [];
     });
-    const catalogue = await this.designs.catalogForScenes(loaded.map((l) => l.scene));
+    const catalogue = await this.designs.catalogForScenes(loaded.map((l) => l.scene), undefined, { ownerId: userId });
     const spaces = await this.prisma.homeSpace.findMany({ where: { homeId: set.homeId, roomId: { in: loaded.map((l) => l.room.id) } }, select: { id: true, roomId: true } });
     const spaceOf = new Map(spaces.map((s) => [s.roomId, s.id]));
     const costs = loaded.map(({ member, room, scene }) => ({

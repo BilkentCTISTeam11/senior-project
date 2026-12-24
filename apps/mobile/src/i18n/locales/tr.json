@@ -805,6 +805,7 @@
       "costHide": "Maliyeti gizle",
       "costError": "Maliyet yüklenemedi.",
       "total": "Toplam: {{total}}",
+      "renodaOnly": "Yalnız Renoda ürünleri; platform dışı ürünler web'de",
       "subtotal": "Ara toplam",
       "quantity": "{{count}} adet",
       "inRooms": "Odalar: {{rooms}}",

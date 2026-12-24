@@ -1,5 +1,5 @@
 import {
-  detectGroups, itemDims, itemReferences, layoutUnreachableOpenings, LayoutRelationsSchema, productKind, validateScene,
+  detectGroups, isExternalItem, itemDims, itemReferences, layoutUnreachableOpenings, LayoutRelationsSchema, productKind, validateScene,
   type FixtureDims, type LayoutContext, type LayoutInput, type LayoutResult, type PlacementIssue, type ProductDims,
 } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument, Vec3 } from '@keyif/scene-schema';
@@ -88,7 +88,8 @@ export function eligibleExisting(input: {
     const floor = item.anchor === 'FLOOR';
     const actions: SuggestionAction[] = [];
     if (input.mode === 'FULL_ROOM' && floor && d && !isRug(d, item.anchor)) actions.push('MOVE');
-    if (floor && d) actions.push('SWAP');
+    // PRO-V1-8: an off-platform product is the designer's own choice; it is never offered a swap.
+    if (floor && d && !isExternalItem(item)) actions.push('SWAP');
     actions.push('REMOVE');
     out.set(alias, actions);
   }
@@ -134,6 +135,9 @@ export const UNSAFE_CODES: ReadonlySet<string> = new Set([
 ]);
 const bad = (v: { issues: readonly PlacementIssue[] }) => v.issues.filter((i) => i.severity === 'BLOCK' || UNSAFE_CODES.has(i.code));
 
+/** PRO-V1-8: an item that becomes a catalogue product does not keep the size block of an off-platform one. */
+const withoutExternal = ({ external: _external, ...item }: PlacedItem): PlacedItem => item;
+
 /** The real scene after applying `accepted` to the proposal scene (what the web merge does, FLOOR items, same pose for a swap). */
 export function applySuggestions(scene: SceneDocument, accepted: readonly ExistingSuggestion[], assetVersion: (productId: string) => number = () => 1): SceneDocument {
   const removed = new Set(accepted.filter((s) => s.action === 'REMOVE').map((s) => s.itemId));
@@ -142,7 +146,7 @@ export function applySuggestions(scene: SceneDocument, accepted: readonly Existi
     const s = byItem.get(i.id);
     if (!s) return i;
     if (s.action === 'MOVE' && s.to) return { ...i, position: { ...s.to.position }, rotationY: s.to.rotationY };
-    if (s.action === 'SWAP' && s.swap) return { ...i, productId: s.swap.productId, variantId: null, assetVersion: assetVersion(s.swap.productId) };
+    if (s.action === 'SWAP' && s.swap) return { ...withoutExternal(i), productId: s.swap.productId, variantId: null, assetVersion: assetVersion(s.swap.productId) };
     return i;
   });
   const lighting = {
@@ -264,7 +268,7 @@ export async function buildSuggestions(ctx: SuggestionContext, intents: readonly
     let chosen: Extract<CompactCandidate, { kind: 'OBJECT' }> | undefined;
     for (const c of objects) {
       if (!dims.has(c.id) || !fitsBand(c.price - old) || !timeOk()) continue;
-      const ghost: PlacedItem = { ...item, id: `${GHOST_PREFIX}${++ghosts}`, productId: c.id, variantId: null, assetVersion: c.assetVersion, origin: 'AI' };
+      const ghost: PlacedItem = { ...withoutExternal(item), id: `${GHOST_PREFIX}${++ghosts}`, productId: c.id, variantId: null, assetVersion: c.assetVersion, origin: 'AI' };
       if (tryGhost(ghost, item.id)) { chosen = c; break; }
     }
     if (!chosen) { drop('NO_FIT'); continue; }

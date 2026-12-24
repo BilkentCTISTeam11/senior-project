@@ -22,6 +22,7 @@ import { usePendingPlacements } from './usePendingPlacements';
 import { DefaultSpotsNotice, useDefaultSpotCount } from './defaultSpotsUi';
 import { toErrorText } from '../lib/errorText';
 import { usePrefetchCategoryTrees } from '../catalog/categories.api';
+import { externalEditorProducts, holdsExternalItems, removedExternalProducts, useDesignExternalProducts } from './external/externalItems';
 import { useMatchProposal } from './match/useMatchProposal';
 import { BakeProgressHud } from './bake/BakeProgressHud';
 import { listDesignBakes } from './bake/bake.api';
@@ -118,9 +119,33 @@ export function EditorPage() {
     autosaveOff.current = false;
   }, [designId]);
 
+  // PRO-V1-8: the owner's off-platform products: what the scene holds, and what the project of this home offers. A failed read never stops
+  // the design from opening: the boxes come from the items themselves, and the sheets say that names and prices are missing.
+  const wantsExternal = Boolean(design.data && (design.data.features?.externalProducts || holdsExternalItems(design.data.scene)));
+  const external = useDesignExternalProducts(designId, wantsExternal);
+  // Only a design that holds some waits for them; otherwise the read just adds the "Platform dışı" chip when it arrives.
+  const externalReady = Boolean(design.data) && (!holdsExternalItems(design.data!.scene) || external.data !== undefined || external.isError);
+  const externalData = external.data;
+  const externalFailed = external.isError;
+  // Read by the load below when it finishes: a list that arrives meanwhile must not start the load again.
+  const externalDataRef = useRef(externalData);
+  useEffect(() => {
+    externalDataRef.current = externalData;
+  });
+  useEffect(() => {
+    const { scene, products, takeExternalProducts } = useEditorStore.getState();
+    if (!loaded || !scene || !wantsExternal) return;
+    // Also after a later read: a product added, renamed, resized or given a photo shows at once.
+    if (externalData) {
+      const rows = [...externalData.placeable, ...externalData.placed];
+      takeExternalProducts([...externalEditorProducts(scene, rows, t('editor.external.nameless')), ...removedExternalProducts(scene, rows, products)]);
+    }
+    useEditorStore.setState({ externalProject: externalData?.project ?? null, externalFailed: externalFailed && !externalData });
+  }, [loaded, wantsExternal, externalData, externalFailed, t]);
+
   // Load: design + room + catalog snapshot for every product in the scene.
   useEffect(() => {
-    if (!design.data || !room.data || loaded) return;
+    if (!design.data || !room.data || !externalReady || loaded) return;
     let active = true;
     // Items, plus the surface and door/window products the scene refers to (46b, 50-A).
     const ids = editorProductIds(design.data.scene, room.data.document);
@@ -134,6 +159,7 @@ export function EditorPage() {
       }))
       .then(({ products, templates, modular }) => {
         if (!active) return;
+        const list = externalDataRef.current;
         useEditorStore.getState().load({
           designId: design.data!.id,
           roomId: room.data!.id,
@@ -141,7 +167,7 @@ export function EditorPage() {
           version: design.data!.version,
           room: room.data!.document,
           scene: design.data!.scene,
-          products,
+          products: [...products, ...externalEditorProducts(design.data!.scene, list ? [...list.placeable, ...list.placed] : [], t('editor.external.nameless'))],
           templates,
           customFurnitureEnabled: design.data!.features?.customFurniture ?? false,
           curtainLayersEnabled: design.data!.features?.curtainLayers ?? false,
@@ -173,7 +199,7 @@ export function EditorPage() {
     return () => {
       active = false;
     };
-  }, [design.data, room.data, loaded, outdatedScene, t]);
+  }, [design.data, room.data, loaded, outdatedScene, externalReady, t]);
 
   // Task 59 (owner test 2026-11-10): the save-failed banner fades like the other notices. The two banners that carry
   // the "reload" action (version conflict, outdated scene) stay, because the editor cannot recover without it.
@@ -259,6 +285,12 @@ export function EditorPage() {
             continue;
           }
         }
+        // PRO-V1-8: a new off-platform item whose product is gone from the project (an undo after it was deleted): the item goes, with a
+        // notice, and the save runs again. Never a loop: the next refusal can only name items that are still there.
+        if (isApiError(e) && e.code === 'EXTERNAL_PRODUCT_INVALID') {
+          const ids = (e.details as { itemIds?: unknown } | undefined)?.itemIds;
+          if (Array.isArray(ids) && useEditorStore.getState().dropRefusedExternal(ids.filter((id): id is string => typeof id === 'string'))) continue;
+        }
         if (isApiError(e) && e.code === 'VERSION_CONFLICT') message = t('editor.conflict');
         else if (isApiError(e) && e.code === 'SCENE_CAPABILITY_REQUIRED') {
           outdated.current = true;
@@ -270,6 +302,8 @@ export function EditorPage() {
         }
         else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED') {
           blocked = true;
+          // PRO-V1-8: a size changed on the project page may be the reason; the new rows make the issues panel show it.
+          if (holdsExternalItems(sent.scene)) void external.refetch();
           message = t('editor.blockedSave', { reason: blockedSaveReason(t, e.details) ?? t('apiErrors.PLACEMENT_BLOCKED') });
         } else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') {
           // An idle save must not take the user away mid-edit: it shows the message and stops autosave (like a 413);

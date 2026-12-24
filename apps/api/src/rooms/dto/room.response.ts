@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import type { CaptureCheck, CaptureReport, CaptureStatus, CostSummary, ValidationResult } from '@keyif/scene-engine';
 import { CapabilityClass, RoomSource } from '../../generated/prisma/client';
+import { ExternalProductResponse } from '../../projects/external-products.dto';
 import type { RoomView } from '../rooms.service';
 import { ModularPublicMappingResponse } from '../../modular-systems/modular-systems.responses';
 import { MODULAR_SYSTEM_KINDS } from '../../modular-systems/modular-systems.dto';
@@ -96,6 +97,13 @@ export class CostResponse implements CostSummary {
   @ApiProperty() total!: number;
   @ApiProperty() itemCount!: number;
   @ApiProperty({ type: [String] }) unpriced!: string[];
+  @ApiPropertyOptional({
+    type: 'object', additionalProperties: true,
+    description:
+      'PRO-V1-8: off-platform products of the design, for its owner only: {lines: [{productId, name|null, quantity, unitPrice|null, total|null}], subtotal, ' +
+      'unpricedCount}. Never part of total, vendors, lines or itemCount; absent when the design has none.',
+  })
+  external?: CostSummary['external'];
 }
 
 export class DesignSaveResponse extends DesignResponse implements DesignSaveResult {
@@ -145,6 +153,23 @@ export class DesignFeaturesResponse {
 
   @ApiProperty({ description: 'CV3-11: built-in light lines, stair lights and niche lighting extras (light-lines-v1) are enabled in this environment (LIGHT_LINES_ENABLED); niche lighting extras are also wall zone writes and need designWalls and wallTreatments; the server gates the other lines by this flag alone (the web adds the wall flags for wall-hosted ones).' })
   lightLines!: boolean;
+  @ApiPropertyOptional({ description: 'PRO-V1-8: off-platform products (external-products-v1) can be placed in this environment (EXTERNAL_PRODUCTS_ENABLED); sent only when on.' })
+  externalProducts?: boolean;
+}
+
+export class DesignExternalProjectResponse {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+}
+
+/** PRO-V1-8: `GET /designs/:id/external-products`. */
+export class DesignExternalProductsResponse {
+  @ApiProperty({ type: DesignExternalProjectResponse, nullable: true, description: 'The project the home of this design is in; null without one and while the feature is off' })
+  project!: DesignExternalProjectResponse | null;
+  @ApiProperty({ type: ExternalProductResponse, isArray: true, description: 'What may be placed: the products of that project, newest first' })
+  placeable!: ExternalProductResponse[];
+  @ApiProperty({ type: ExternalProductResponse, isArray: true, description: 'The products the saved design already holds, also of a project the home has left; a deleted product is missing' })
+  placed!: ExternalProductResponse[];
 }
 
 export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {

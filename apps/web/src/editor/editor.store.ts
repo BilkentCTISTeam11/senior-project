@@ -70,6 +70,7 @@ import {
   FLOOR_PLACEMENT,
   footprintCorners,
   geometricSize,
+  isExternalItem,
   isHeightAdjustable,
   levelOfFootprint,
   designOf,
@@ -213,7 +214,7 @@ import { mergeAiProposal, AiMergeError, newBlockIssues } from './ai/mergeProposa
 import { planMatchApply, planMatchRevert, type MatchApplyPlan, type MatchPick, type MatchRevertPlan } from './match/matchPlan';
 import type { MatchDesignDecisions, MatchProposal } from './match/matchTypes';
 import { joineryPlacementInput } from './designWalls/placementObstacles';
-import { buildPlacedItem } from './buildPlacedItem';
+import { buildPlacedItem, type PlacementPose } from './buildPlacedItem';
 import { tableObstaclesFor } from './tableZones';
 import { issueNoticeKey } from './issueFreshness';
 import { createKitchenSlice, type KitchenSlice } from './kitchen.store';
@@ -321,6 +322,8 @@ export type Sheet =
   | 'match'
   /** v1-7a: "Lens ayarları" (focal length, camera height, vertical correction), opened from the Kamera menu. */
   | 'cameraLens'
+  /** PRO-V1-8: name, size, price, supplier and link of the selected off-platform product (the owner's editor only). */
+  | 'externalInfo'
   | 'ai';
 
 const UNDO_DEPTH = 30; // FR-DSN-10
@@ -533,6 +536,10 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   lightStairs: readonly LightStair[];
   /** S1-01 `features.savedCameras` (SAVED_CAMERAS_ENABLED): "Bu görünümü kaydet" and rename show only while it is on; stored cameras still restore and delete. */
   savedCamerasEnabled: boolean;
+  /** PRO-V1-8: the project whose off-platform products may be placed here; null without one, while the feature is off and in a read-only view. */
+  externalProject: { id: string; name: string } | null;
+  /** PRO-V1-8: the owner's off-platform products could not be read, so placed ones have no name and price for now. */
+  externalFailed: boolean;
   /** S1-01: a saved camera the 3D rig has yet to fly to (see `CameraRestoreRequest`). */
   cameraRestore: CameraRestoreRequest | null;
   /** LV-8g-2: the API's hint whether the room's ceiling is open to the sky (recomputed per design GET); null = an older API. Greys the tool out and gates the sky card; the server stays the authority. */
@@ -854,6 +861,10 @@ export interface EditorState extends KitchenSlice, StorageSlice {
    * `addItem` does; with several it opens the chooser and answers `pending`. The caller has already checked the plan limit.
    */
   requestPlacement: (product: EditorProduct, options?: { fallbackMembers?: readonly EditorProduct[] }) => PlacementRequestResult;
+  /** PRO-V1-8: places an off-platform product (`externalEditorProduct`) as a box of its size. It has no 3D model, which `addItem` refuses. */
+  addExternalItem: (product: EditorProduct) => PlacementResult<string>;
+  /** PRO-V1-8: takes out the off-platform items a save refused (their product is gone from the project) and says so; false when none is left. */
+  dropRefusedExternal: (ids: readonly string[]) => boolean;
   placementChoice: (PlacementIntent & { options: PlacementOption[] }) | null;
   /**
    * A wall is being picked; `active` is the eligible wall the arrows or the pointer are on (a room wall index). `locked`
@@ -1093,6 +1104,11 @@ export interface EditorState extends KitchenSlice, StorageSlice {
    * not conflict. History is untouched.
    */
   adoptDesignVersion: (version: number) => void;
+  /**
+   * PRO-V1-8: the off-platform products of the open design after a later read. A changed size or kind is validated at once (the save
+   * would be refused for it), and a new issue is announced: the designer caused it on the project page. A drag validates when it ends.
+   */
+  takeExternalProducts: (products: EditorProduct[]) => void;
   /**
    * Revalidates once table models have arrived (`TableZoneLoader`). What it finds was not caused by the user, so the
    * notices take it as their baseline (no pill, no announcement). Does nothing while dragging.
@@ -3923,8 +3939,10 @@ export function computeReplacement(
       : item.anchor === 'WALL'
         ? Math.min(item.position.y, maxY)
         : item.anchor === 'SURFACE' ? item.position.y : floorY());
+  // PRO-V1-8: the size block belongs to an off-platform product, not to what takes its place.
+  const { external: _external, ...kept } = item;
   let next: PlacedItem = {
-    ...item,
+    ...kept,
     productId: product.id,
     assetVersion: product.asset?.version ?? 1,
     variantId: null,
@@ -4042,6 +4060,8 @@ export const VIEWER_ACTIONS = new Set(['compositionOf', 'groupAccessOf', 'closeM
   'restoreCamera', 'clearCameraRestore',
   // S1-02: presentation mode is view state; a viewer may present (the AI check is inside `enterPresentation`).
   'enterPresentation', 'exitPresentation', 'setPresentationOption',
+  // PRO-V1-8: names, sizes and photos of what is already placed, not an edit.
+  'takeExternalProducts',
   // A revalidation, not an edit: a read-only view learns the table models too.
   'refreshTableZones']);
 
@@ -4113,6 +4133,8 @@ function withDefaultSpots(s: SceneDocument, items: PlacedItem[], room: RoomDocum
 export const AI_LOCK_EXEMPT = new Set(['markSaved', 'addProducts', 'setHoveredItem', 'setName', 'commit', 'runEditingEnabled', 'setPendingCameraPose',
   // INS-00: the rig's own bookkeeping of the view-only inspect mode; it must land during an AI phase too (like the pending pose).
   'setInspectReturnPose', 'markInspectSwitched',
+  // PRO-V1-8: so does an answer with off-platform products.
+  'takeExternalProducts',
   // A table model arrives whenever it arrives.
   'refreshTableZones',
 ]);
@@ -4747,6 +4769,8 @@ const state: EditorState = {
   lightLinesEnabled: false,
   lightStairs: [],
   savedCamerasEnabled: false,
+  externalProject: null,
+  externalFailed: false,
   cameraRestore: null,
   ceilingExposure: null,
   layerTarget: null,
@@ -4963,6 +4987,8 @@ const state: EditorState = {
       lightLinesEnabled,
       lightStairs: [],
       savedCamerasEnabled,
+      externalProject: null,
+      externalFailed: false,
       cameraRestore: null,
       ceilingExposure,
       modularCatalog,
@@ -5943,6 +5969,48 @@ const state: EditorState = {
     return { ok: true, value: id };
   },
 
+  addExternalItem: (product) => {
+    const { room: roomFacts, scene, placementLimit: limit } = get();
+    const row = product.external?.row;
+    if (!roomFacts || !scene || !row) return { ok: false, reason: 'common.error' };
+    const refuse = (reason: string): PlacementResult<string> => {
+      set({ placementNotice: reason, placementNoticeSeq: get().placementNoticeSeq + 1 });
+      return { ok: false, reason };
+    };
+    const room = effectiveRoom(roomFacts, scene);
+    const size = geometricSize(product);
+    if (limit != null && countedPlacements(scene, roomFacts) >= limit) return refuse('editor.placementLimit');
+    if (tallerThanRoom(room, size.height)) return refuse('editor.tooTallForRoom');
+    // A wall product goes on a wall it fits, in the middle and nudged along like `addItem`; `buildPlacedItem` alone takes the first wall.
+    const wall = product.anchorType === 'WALL' ? wallForNewItem(room, size) : null;
+    if (product.anchorType === 'WALL' && !wall) return refuse('editor.mount.noWall');
+    let pose: PlacementPose | undefined;
+    if (wall) {
+      const along = Math.min(wall.length - size.width / 2, wall.length / 2 + (scene.items.length % 3) * 0.3);
+      pose = {
+        position: { x: wall.start[0] + wall.dir[0] * along, z: wall.start[1] + wall.dir[1] * along },
+        rotationY: Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]),
+      };
+    }
+    get().addProducts([product]);
+    const id = newId();
+    const item: PlacedItem = {
+      ...buildPlacedItem(roomFacts, scene, product, pose),
+      id,
+      external: { kind: row.kind, width: row.width, depth: row.depth, height: row.height },
+    };
+    get().commit((s) => ({ ...s, items: [...s.items, item] }));
+    set({ ...selectionPatch({ item: id }), capturedNotice: null });
+    return { ok: true, value: id };
+  },
+  dropRefusedExternal: (ids) => {
+    const gone = new Set(get().scene?.items.filter((i) => ids.includes(i.id) && isExternalItem(i)).map((i) => i.id));
+    if (gone.size === 0) return false;
+    get().removeItems([...gone]);
+    set((s) => ({ placementNotice: 'editor.external.removed', placementNoticeSeq: s.placementNoticeSeq + 1 }));
+    return true;
+  },
+
   placementChoice: null,
   placementPick: null,
   requestPlacement: (product, options) => {
@@ -6332,8 +6400,8 @@ const state: EditorState = {
     const copyFlagOff = ceilingRecessProductRefusal(product);
     if (copyFlagOff) return refuse(copyFlagOff, copyFlagOff);
     const decision = placeDecision(product, countedPlacements(scene, room), limit);
-    if (decision === 'no3d') return refuse('NO_3D', 'editor.no3dModel');
-    if (decision === 'quota') return refuse('QUOTA', 'editor.placementLimit');
+    if (decision === 'no3d' && !isExternalItem(item)) return refuse('NO_3D', 'editor.no3dModel');
+    if (decision === 'quota' || (limit !== null && countedPlacements(scene, room) >= limit)) return refuse('QUOTA', 'editor.placementLimit');
     const copyId = newId();
     const layerOut: { railId?: string; layer?: number; refused?: boolean } = {};
     const copy = findDuplicatePlacement(room, scene, products, item, {
@@ -7632,6 +7700,22 @@ const state: EditorState = {
       };
     }),
   adoptDesignVersion: (version) => set({ version }),
+  takeExternalProducts: (products) => {
+    const { products: known, scene, addProducts } = get();
+    // A product that is only in the undo history is checked when an undo brings it back.
+    const placed = new Set(scene?.items.map((i) => i.productId));
+    const resized = products.some((p) => {
+      const old = placed.has(p.id) && known[p.id];
+      return old && (old.width !== p.width || old.depth !== p.depth || old.height !== p.height || old.categorySlug !== p.categorySlug || old.anchorType !== p.anchorType);
+    });
+    addProducts(products);
+    if (!resized) return;
+    set((s) =>
+      s.room && s.scene && !s.dragging
+        ? { validation: validateEditorScene(s.room, s.scene, s.products, s.validationBaseline, s.surfaceValidationBaseline, s.customFurnitureBaseline) }
+        : {},
+    );
+  },
   refreshTableZones: () =>
     set((s) => {
       if (!s.room || !s.scene || s.dragging) return {};

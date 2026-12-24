@@ -20,6 +20,8 @@ vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+// PRO-V1-8: the off-platform products are a react-query read of their own (EditorPage.external.test.tsx).
+vi.mock('./external/externalItems', async (importOriginal) => ({ ...(await importOriginal<object>()), useDesignExternalProducts: () => ({ data: undefined, isError: false }) }));
 vi.mock('./editor.api', () => ({
   fetchProductsBatch: vi.fn(),
   useDesign: () => ({}),

@@ -1,5 +1,6 @@
 import { CanvasTexture, RepeatWrapping, SRGBColorSpace, type Texture } from 'three';
 import { type MaterialDef, materialByKey } from '../materials';
+import { textureContext } from './textureCanvas';
 
 /**
  * Procedural, seamless surface textures for floors and walls (FR-DSN-06/07).
@@ -609,7 +610,7 @@ function paintSurface(
   const bump = document.createElement('canvas');
   color.width = color.height = size;
   bump.width = bump.height = size;
-  PAINTERS[def.surface.kind](color.getContext('2d')!, bump.getContext('2d')!, size, def);
+  PAINTERS[def.surface.kind](textureContext(color)!, textureContext(bump)!, size, def);
   return { color, bump };
 }
 

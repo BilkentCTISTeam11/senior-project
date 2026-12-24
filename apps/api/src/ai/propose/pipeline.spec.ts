@@ -861,6 +861,41 @@ describe('modes', () => {
     expect(out.scene.items[0]!.origin).toBe('AI');
   });
 
+  describe('PRO-V1-8: off-platform items', () => {
+    const box = (id: string, x: number, z: number, size = { width: 0.8, depth: 0.5, height: 0.7 }) => ({
+      id, productId: 'external:0a8f3f0e-6a0b-7c1d-8e2f-000000000001', variantId: null, assetVersion: 1, position: { x, y: 0, z }, rotationY: 0,
+      anchor: 'FLOOR' as const, origin: 'MANUAL' as const, external: { kind: 'GENERAL' as const, ...size },
+    });
+
+    it('a moved one keeps its size block, and the model sees only its size', async () => {
+      const r = rig({ relations: (req) => {
+        const trusted = JSON.parse((req.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string }[] };
+        expect(trusted.items[0]).toMatchObject({ category: 'unknown', sizeM: [0.8, 0.5, 0.7] });
+        return { relations: [{ item: trusted.items[0]!.alias, against: { wallIndex: 3 } }] };
+      } });
+      const scene: SceneDocument = { ...emptyScene(uuid(1)), items: [box('mine', 4, 2)] };
+      const out = await r.pipeline.run(r.input({ mode: 'PLACE_ONLY', allowMoveManual: true, working: scene, stored: scene }));
+      expect(out.aiItemIds).toEqual(['mine']);
+      expect(out.scene.items[0]!.external).toEqual(scene.items[0]!.external);
+      expect(out.scene.items[0]!.position).not.toEqual(scene.items[0]!.position);
+    });
+
+    it('the solver keeps new furniture off it', async () => {
+      const r = rig(happy());
+      const solve = vi.spyOn(inlineLayoutRunner, 'run');
+      const scene: SceneDocument = { ...emptyScene(uuid(1)), items: [box('wall-of-boxes', 3, 2, { width: 1.6, depth: 1.6, height: 0.7 })] };
+      const out = await r.pipeline.run(r.input({ working: scene, stored: scene }));
+      const seen = solve.mock.calls.map(([input]) => input);
+      solve.mockRestore();
+      expect(seen.length).toBeGreaterThan(0);
+      for (const input of seen) expect(input.products.get(scene.items[0]!.productId)).toMatchObject({ width: 1.6, depth: 1.6 });
+      expect(out.scene.items.find((i) => i.id === 'wall-of-boxes')).toEqual(scene.items[0]);
+      expect(out.aiItemIds.length).toBeGreaterThan(0);
+      const { validation } = await r.world.catalog.evaluate(uuid(1), out.scene, scene);
+      expect(validation.issues.filter((i) => i.severity === 'BLOCK' || i.code === 'ITEM_OVERLAP')).toEqual([]);
+    });
+  });
+
   describe('AI-31 D3: current poses of moved items in the relations message (env AI_RELATIONS_CONTEXT)', () => {
     const relationsCall = async (flag: string | undefined) => {
       if (flag === undefined) vi.stubEnv('AI_RELATIONS_CONTEXT', ''); else vi.stubEnv('AI_RELATIONS_CONTEXT', flag);

@@ -35,7 +35,7 @@ export class HomeDesignRoomCostResponse {
 export class HomeDesignFurnitureItemResponse {
   @ApiProperty({ format: 'uuid', description: 'The item’s home space (room)' }) spaceId!: string;
   @ApiProperty() itemId!: string;
-  @ApiProperty({ format: 'uuid' }) productId!: string;
+  @ApiProperty({ description: 'uuid, or `external:<uuid>` for an off-platform product (PRO-V1-8)' }) productId!: string;
   @ApiProperty({ type: String, nullable: true }) variantId!: string | null;
   @ApiProperty({ description: 'Product name as the cost sheet names it' }) name!: string;
   @ApiProperty({ type: String, nullable: true, description: 'null without a variant or when the variant is no longer in the catalogue' }) variantName!: string | null;
@@ -47,6 +47,7 @@ export class HomeDesignFurnitureItemResponse {
   @ApiProperty({ description: 'Depth (local z), metres' }) d!: number;
   @ApiProperty({ description: 'Height, metres' }) h!: number;
   @ApiProperty({ description: 'Yaw about +Y, radians (a WALL item faces into the room); the model’s front is +Z' }) r!: number;
+  @ApiPropertyOptional({ enum: [true], description: 'PRO-V1-8: an off-platform product: no vendor, and an empty name once the product is deleted. The client writes both labels.' }) external?: true;
 }
 
 export class HomeDesignFurnitureSkippedResponse {
@@ -71,6 +72,13 @@ export class HomeDesignCostResponse {
   @ApiProperty({ ...OBJECTS, description: 'Configured modules for a quote (no price), each with its roomId' }) configuredLines!: Record<string, unknown>[];
   @ApiProperty({ ...OBJECTS, description: 'Kitchen run quantities for a quote (no price, never in the total), each with its roomId' }) runLines!: Record<string, unknown>[];
   @ApiProperty({ type: [String] }) unpriced!: string[];
+  @ApiPropertyOptional({
+    type: 'object', additionalProperties: true,
+    description:
+      'PRO-V1-8: off-platform products merged over the rooms {lines: [{productId, name|null, quantity, unitPrice|null, total|null, roomIds}], subtotal, ' +
+      'unpricedCount}. Never part of total, vendors, lines or itemCount; absent when no room has one.',
+  })
+  external?: Record<string, unknown>;
 }
 
 export class HomeDesignKeptResponse {

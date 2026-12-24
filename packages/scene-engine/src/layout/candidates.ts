@@ -1,4 +1,4 @@
-import type { CurtainRail, PlacedItem, SceneDocument, Vec2 } from '@keyif/scene-schema';
+import { isExternalProductId, type CurtainRail, type PlacedItem, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
 import { minCeilingOverFootprint } from '../ceilingSurface';
 import { autoOrderLayer, curtainLayerRole, slotOccupantRole, withCurtainInLayer } from '../curtainLayers';
 import { curtainOnRail, railAt, railForWindow, windowRailSpan } from '../curtainRails';
@@ -302,6 +302,8 @@ function* generate(
   if (!dims) return;
   const polygon = input.room.floorPolygon;
   const walls = wallsOf(polygon);
+  // PRO-V1-8: a request names no size block; a moved off-platform item keeps the one it has (it is not valid without it).
+  const external = isExternalProductId(request.productId) ? input.scene.items.find((i) => i.id === request.itemId)?.external : undefined;
   const base: PlacedItem = {
     id: request.itemId,
     productId: request.productId,
@@ -311,6 +313,7 @@ function* generate(
     origin: 'AI',
     position: { x: 0, y: 0, z: 0 },
     rotationY: 0,
+    ...(external ? { external } : {}),
   };
   const seen = new Set<string>();
   function unique(candidate: LayoutCandidate): LayoutCandidate | null {
