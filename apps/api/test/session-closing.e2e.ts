@@ -1,7 +1,10 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { Client } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from '../src/auth/auth.service';
+import { AuthEventsService } from '../src/auth/events/auth-events.service';
 import { MfaService } from '../src/auth/mfa/mfa.service';
 import { base32Decode, hotp, totpStep } from '../src/auth/mfa/totp';
 import { hashPassword } from '../src/auth/password';
@@ -65,15 +68,21 @@ describe('GENEL-20: every way of ending sessions really ends them', () => {
   const signIn = async (email: string, password = PASSWORD) => (await login(email, password).expect(200)).body as Pair;
   const refresh = (pair: Pair) => post('auth/refresh', undefined, { refreshToken: pair.refreshToken });
   const live = async (userId: string) => (await t.prisma.refreshToken.findMany({ where: { userId, revokedAt: null } })).map((r) => r.sessionId);
-  const alarms = (userId: string) => t.prisma.authEvent.count({ where: { userId, type: 'TOKEN_REUSE' } });
+  /** Counted once every sign-in record that was started is written: they are written beside the answer, but started before it. */
+  const alarms = async (userId: string) => {
+    await Promise.all(vi.mocked(t.app.get(AuthEventsService).record).mock.results.map((r) => r.value as Promise<void>));
+    return t.prisma.authEvent.count({ where: { userId, type: 'TOKEN_REUSE' } });
+  };
   const resetByMail = async (userId: string, password = NEW_PASSWORD) => {
     const raw = await t.prisma.$transaction((tx) => t.app.get(AuthService).issuePasswordResetToken(tx, userId));
     await post('auth/reset-password', undefined, { token: raw, password }).expect(204);
   };
+  const setUps = (userId: string) => t.prisma.userMfa.count({ where: { userId } });
+  const startSetUp = (pair: Pair, password = PASSWORD) => post('auth/mfa/enroll/start', pair.accessToken, { password });
   const changePassword = (pair: Pair) => post('auth/change-password', pair.accessToken, { currentPassword: PASSWORD, newPassword: NEW_PASSWORD });
 
   async function setUp(pair: Pair): Promise<Pair & { secret: string }> {
-    const start = await post('auth/mfa/enroll/start', pair.accessToken, { password: PASSWORD }).expect(200);
+    const start = await startSetUp(pair).expect(200);
     const secret = start.body.secret as string;
     return { secret, ...((await post('auth/mfa/enroll/confirm', pair.accessToken, { code: codeOf(secret) }).expect(200)).body as Pair) };
   }
@@ -83,6 +92,13 @@ describe('GENEL-20: every way of ending sessions really ends them', () => {
     const u = await registerUser(t);
     emails.push(u.email);
     return { id: await idOf(u.email), email: u.email, first: u };
+  }
+  /** A session from before M3: neither the token nor its row has a session id. */
+  async function legacySession(account: Account): Promise<Pair & { jti: string }> {
+    const jti = randomBytes(16).toString('hex');
+    const refreshToken = await t.app.get(JwtService).signAsync({ sub: account.id, jti, typ: 'refresh' }, { secret: t.app.get(AppConfigService).jwt.refreshSecret, expiresIn: 3600 });
+    await t.prisma.refreshToken.create({ data: { id: jti, userId: account.id, tokenHash: createHash('sha256').update(refreshToken).digest('hex'), expiresAt: new Date(Date.now() + 3_600_000) } });
+    return { accessToken: '', refreshToken, jti };
   }
   async function store(): Promise<Account & { vendorId: string }> {
     const v = await registerVendor(t);
@@ -256,6 +272,7 @@ describe('GENEL-20: every way of ending sessions really ends them', () => {
       return { ...(events.call(this) as AppConfigService['authEvents']), maxSessions, enabled: eventsOn };
     });
     t = await createTestApp();
+    vi.spyOn(t.app.get(AuthEventsService), 'record');
     superAdmin = await adminToken(t);
     const sha = 'a'.repeat(64);
     await t.prisma.$executeRaw`INSERT INTO catalog_import_batches (id, kind, status, profile, tool_commit, plan_sha256, upload_plan_sha256,
@@ -263,6 +280,7 @@ describe('GENEL-20: every way of ending sessions really ends them', () => {
       VALUES (${batchId}, 'SEED', 'APPLIED', 'e2e-session-closing', 'e2e', ${sha}, ${sha}, ${sha}, ${sha}, ${sha}, ${sha}, '{}'::jsonb)`;
   });
   beforeEach(() => {
+    vi.mocked(t.app.get(AuthEventsService).record).mockClear();
     maxSessions = 10;
     eventsOn = true;
     adminMfa = 'optional';
@@ -290,7 +308,7 @@ describe('GENEL-20: every way of ending sessions really ends them', () => {
       const spy = between(async () => {
         stays = await way.act();
       });
-      expect((await refresh(way.victim)).status).toBeGreaterThanOrEqual(400);
+      expect([401, 403]).toContain((await refresh(way.victim)).status);
       expect(spy).toHaveBeenCalled();
       const kept = stays as Pair | undefined;
       expect(await live(way.account.id)).toEqual(kept ? [sid(kept)] : []);
@@ -301,10 +319,9 @@ describe('GENEL-20: every way of ending sessions really ends them', () => {
       const way = await make();
       const before = await alarms(way.account.id);
       const kept = (await way.act()) ?? (await way.again?.());
-      await vi.waitFor(async () => expect(await alarms(way.account.id)).toBeGreaterThanOrEqual(name === 'the theft alarm' ? 1 : before));
       const raised = await alarms(way.account.id);
+      expect(raised).toBe(name === 'the theft alarm' ? before + 1 : 0);
       await refresh(way.victim).expect(401);
-      await new Promise((r) => setTimeout(r, 60)); // the record is written beside the answer
       expect(await alarms(way.account.id)).toBe(raised + (way.alarm ? 1 : 0));
       if (kept) await refresh(kept).expect(200);
       else expect(await live(way.account.id)).toEqual([]);
@@ -318,8 +335,7 @@ describe('GENEL-20: every way of ending sessions really ends them', () => {
       stays = await way.act();
     });
     const res = await login(way.account.email);
-    expect(res.status).toBeGreaterThanOrEqual(401);
-    expect(res.status).toBeLessThan(500);
+    expect([401, 403]).toContain(res.status);
     expect(spy).toHaveBeenCalled();
     const kept = stays as Pair | undefined;
     expect(await live(way.account.id)).toEqual(kept ? [sid(kept)] : []);
@@ -327,11 +343,9 @@ describe('GENEL-20: every way of ending sessions really ends them', () => {
 
   it('a session from before the session ids is closed in the middle of its refresh too', async () => {
     const account = await customer();
-    const jti = randomBytes(16).toString('hex');
-    const refreshToken = await t.app.get(JwtService).signAsync({ sub: account.id, jti, typ: 'refresh' }, { secret: t.app.get(AppConfigService).jwt.refreshSecret, expiresIn: 3600 });
-    await t.prisma.refreshToken.create({ data: { id: jti, userId: account.id, tokenHash: createHash('sha256').update(refreshToken).digest('hex'), expiresAt: new Date(Date.now() + 3_600_000) } });
-    between(() => post(`auth/sessions/${jti}/close`, account.first.accessToken).expect(200));
-    await refresh({ accessToken: '', refreshToken }).expect(401);
+    const old = await legacySession(account);
+    between(() => post(`auth/sessions/${old.jti}/close`, account.first.accessToken).expect(200));
+    await refresh(old).expect(401);
     expect(await live(account.id)).toEqual([sid(account.first)]);
   });
 
@@ -342,7 +356,24 @@ describe('GENEL-20: every way of ending sessions really ends them', () => {
       await post('auth/sessions/others/close', next.accessToken).expect(200);
       await refresh(account.first).expect(401);
       expect(await live(account.id)).toEqual([]);
-      await vi.waitFor(async () => expect(await alarms(account.id)).toBe(1));
+      expect(await alarms(account.id)).toBe(1);
+    });
+
+    // The thief used a copy of the token first; the holder comes back with the one that is used up.
+    it.each([
+      ['closes the others', 'a session', async (thief: Pair) => (await post('auth/sessions/others/close', thief.accessToken).expect(200), thief)],
+      ['sets a code up', 'a session', (thief: Pair) => setUp(thief)],
+      ['closes the others', 'a session from before the session ids', async (thief: Pair) => (await post('auth/sessions/others/close', thief.accessToken).expect(200), thief)],
+      ['sets a code up', 'a session from before the session ids', (thief: Pair) => setUp(thief)],
+    ])('a thief who %s in %s does not silence it', async (_what, kind, act) => {
+      const v = await store();
+      const holder = kind === 'a session' ? v.first : await legacySession(v);
+      const thief = (await refresh(holder).expect(200)).body as Pair;
+      const now = await act(thief);
+      await refresh(holder).expect(401);
+      expect(await alarms(v.id)).toBe(1);
+      expect(await live(v.id)).toEqual([]);
+      await refresh(now).expect(401);
     });
 
     it('a used-up token of a session opened after a closing too', async () => {
@@ -352,7 +383,7 @@ describe('GENEL-20: every way of ending sessions really ends them', () => {
       await refresh(now).expect(200);
       await refresh(now).expect(401);
       expect(await live(account.id)).toEqual([]);
-      await vi.waitFor(async () => expect(await alarms(account.id)).toBe(1));
+      expect(await alarms(account.id)).toBe(1);
     });
   });
 
@@ -363,6 +394,44 @@ describe('GENEL-20: every way of ending sessions really ends them', () => {
       await refresh(account.first).expect(200);
       await post('auth/logout', undefined, { refreshToken: account.first.refreshToken }).expect(204);
       expect(await live(account.id)).toEqual([sid(other)]);
+    });
+
+    it('waits for the lock as patiently as a refresh, and so does the theft alarm', async () => {
+      const [out, reused] = [await customer(), await customer()];
+      await refresh(reused.first).expect(200);
+      const holder = new Client({ connectionString: process.env.DATABASE_URL });
+      await holder.connect();
+      try {
+        await holder.query('BEGIN');
+        for (const { id } of [out, reused]) await holder.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`auth-sessions:${id}`]);
+        const answers = Promise.all([post('auth/logout', undefined, { refreshToken: out.first.refreshToken }), refresh(reused.first)]);
+        await new Promise((r) => setTimeout(r, 6500)); // longer than a transaction may last by default (5 s)
+        await holder.query('COMMIT');
+        expect((await answers).map((r) => r.status)).toEqual([204, 401]);
+      } finally {
+        await holder.end();
+      }
+      expect(await live(out.id)).toEqual([]);
+      expect(await live(reused.id)).toEqual([]);
+      expect(await alarms(reused.id)).toBe(1);
+    }, 30_000);
+
+    it('that fails is in the log, without the token or an address; a token that is none is not', async () => {
+      const account = await customer();
+      const warn = vi.spyOn(Logger.prototype, 'warn');
+      const lines = () => warn.mock.calls.map((c) => JSON.stringify(c)).filter((l) => l.includes('sign-out'));
+      let broken: { mockRestore(): void } | undefined;
+      try {
+        await post('auth/logout', undefined, { refreshToken: 'x.y.z' }).expect(204);
+        expect(lines()).toEqual([]);
+        broken = vi.spyOn(t.prisma, '$transaction').mockRejectedValueOnce(new Error(`no answer for ${account.email} ${account.first.refreshToken}`));
+        await post('auth/logout', undefined, { refreshToken: account.first.refreshToken }).expect(204);
+        expect(lines()).toHaveLength(1);
+        for (const secret of [account.first.refreshToken, account.email, '127.0.0.1']) expect(lines()[0]).not.toContain(secret);
+      } finally {
+        broken?.mockRestore();
+        warn.mockRestore();
+      }
     });
 
     it('with a token from before a password change ends nothing', async () => {
@@ -406,7 +475,7 @@ describe('GENEL-20: every way of ending sessions really ends them', () => {
       const answers = await Promise.all([changePassword(account.first), changePassword(other)]);
       const won = answers.filter((a) => a.status === 200);
       expect(won).toHaveLength(1);
-      expect(answers.find((a) => a.status !== 200)!.status).toBeLessThan(500);
+      expect([400, 401]).toContain(answers.find((a) => a.status !== 200)!.status);
       expect(await live(account.id)).toEqual([sid(won[0]!.body as Pair)]);
     });
 
@@ -483,16 +552,76 @@ describe('GENEL-20: every way of ending sessions really ends them', () => {
     });
   });
 
-  it('a set-up started before a new password cannot be confirmed after it, whatever AUTH_EVENTS says', async () => {
+  describe('a code set-up that was started with the old password', () => {
+    const confirm = (pair: Pair, secret: string) => post('auth/mfa/enroll/confirm', pair.accessToken, { code: codeOf(secret) });
+    const codesOn = (userId: string) => t.prisma.userMfa.count({ where: { userId, enabledAt: { not: null } } });
+
+    it('is gone after a password change in the same session: neither the old nor the new token confirms it', async () => {
+      const v = await store();
+      const secret = (await startSetUp(v.first).expect(200)).body.secret as string;
+      const changed = (await changePassword(v.first).expect(200)).body as Pair;
+      expect(sid(changed)).toBe(sid(v.first));
+      for (const pair of [v.first, changed]) expect((await confirm(pair, secret).expect(409)).body.code).toBe('MFA_ENROLL_NOT_STARTED');
+      expect(await setUps(v.id)).toBe(0);
+      await refresh(changed).expect(200);
+    });
+
+    it('is gone after a new password from the mail link', async () => {
+      const v = await store();
+      const secret = (await startSetUp(v.first).expect(200)).body.secret as string;
+      await resetByMail(v.id);
+      expect((await confirm(await signIn(v.email, NEW_PASSWORD), secret).expect(409)).body.code).toBe('MFA_ENROLL_NOT_STARTED');
+      expect(await setUps(v.id)).toBe(0);
+    });
+
+    it.each([
+      ['a password change in the same session', async (v: Account) => void (await changePassword(v.first).expect(200))],
+      ['a new password from the mail link', (v: Account) => resetByMail(v.id)],
+    ])('is not written back when it starts beside %s', async (_name, change) => {
+      const v = await store();
+      const target = t.app.get(MfaService);
+      const real = target.startEnrollment.bind(target);
+      // The old password was found right; now the new one is set, and only then the set-up is written.
+      const spy = vi.spyOn(target, 'startEnrollment').mockImplementationOnce(async (...args) => {
+        await change(v);
+        return real(...args);
+      });
+      try {
+        expect((await startSetUp(v.first).expect(400)).body.code).toBe('PASSWORD_INCORRECT');
+        expect(spy).toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await setUps(v.id)).toBe(0);
+    });
+
+    it('leaves a code that is switched on alone', async () => {
+      const v = await store();
+      await changePassword(await setUp(v.first)).expect(200);
+      expect(await codesOn(v.id)).toBe(1);
+      await resetByMail(v.id, PASSWORD);
+      expect(await codesOn(v.id)).toBe(1);
+    });
+  });
+
+  it.each([
+    ['a new password', 409, 'MFA_ENROLL_NOT_STARTED', (v: Account) => resetByMail(v.id)],
+    ['its session was closed', 401, 'SESSION_CLOSED', async (v: Account) => void (await post(`admin/accounts/${v.id}/sessions/close`, superAdmin).expect(200))],
+  ])('a set-up cannot be confirmed after %s, whatever AUTH_EVENTS says', async (_name, status, code, act) => {
     const v = await store();
-    const secret = (await post('auth/mfa/enroll/start', v.first.accessToken, { password: PASSWORD }).expect(200)).body.secret as string;
-    await resetByMail(v.id);
+    const secret = (await startSetUp(v.first).expect(200)).body.secret as string;
+    await act(v);
     eventsOn = false; // the access token of the closed session lives out its minutes
-    await post('auth/mfa/enroll/confirm', v.first.accessToken, { code: codeOf(secret) }).expect(401);
+    expect((await post('auth/mfa/enroll/confirm', v.first.accessToken, { code: codeOf(secret) }).expect(status)).body.code).toBe(code);
     expect(await t.prisma.userMfa.count({ where: { userId: v.id, enabledAt: { not: null } } })).toBe(0);
     expect(await live(v.id)).toEqual([]);
-    await signIn(v.email, NEW_PASSWORD);
   });
+
+  /** The real answer of whichever step was refused. */
+  async function trySetUp(pair: Pair) {
+    const start = await startSetUp(pair);
+    return start.status === 200 ? post('auth/mfa/enroll/confirm', pair.accessToken, { code: codeOf(start.body.secret as string) }) : start;
+  }
 
   it('every way at once on one account: no deadlock, no server error, no session left', async () => {
     for (let i = 0; i < 4; i += 1) {
@@ -506,7 +635,7 @@ describe('GENEL-20: every way of ending sessions really ends them', () => {
       const m = await member();
       const third = await signIn(m.member.email);
       const forMember = [
-        refresh(m.member.first), refresh(third), login(m.member.email), login(m.member.email), changePassword(third), setUp(m.member.first).then(() => ({ status: 200 }), () => ({ status: 400 })),
+        refresh(m.member.first), refresh(third), login(m.member.email), login(m.member.email), changePassword(third), trySetUp(m.member.first),
         post(`admin/vendors/${m.owner.vendorId}/members/${m.member.id}/mfa/reset`, superAdmin, { reason: 'GENEL-20 deneme' }), m.remove(),
       ];
       const statuses = (await Promise.all([...forCustomer, ...forMember])).map((r) => r.status);

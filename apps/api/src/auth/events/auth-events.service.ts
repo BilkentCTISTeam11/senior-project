@@ -194,6 +194,7 @@ export class AuthEventsService {
   /**
    * Closes sessions of `userId`: one or some (`sessionId`), or all but `keep`, or all ({@link closeSessions}). In the caller's
    * transaction, or in one of its own. Returns how many were closed. Scoped to the account: another account's session id closes nothing.
+   * Live rows only, so the theft alarm keeps working for whoever holds a used-up token; a session alone is enough to get here.
    */
   async close(
     userId: string,

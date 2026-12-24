@@ -49,10 +49,11 @@ import {
   wrongSurfaceError,
 } from '../common/surface';
 import { MfaNoticesService } from './mfa/mfa-notices.service';
+import { dropStartedSetUp } from './mfa/mfa-reset';
 import { type Amr, MfaService, ticketInvalid } from './mfa/mfa.service';
 import { AuthEventsService, sessionClosed } from './events/auth-events.service';
 import { type ClientInfo } from './events/client-info';
-import { closeAllSessions, endAllSessions, lockSessions, replaceSessions, sessionOver, signOutSession } from './events/close-sessions';
+import { closeAllSessions, closeSessions, endAllSessions, lockSessions, PATIENT_TX, replaceSessions, sessionOver, signOutSession } from './events/close-sessions';
 import { LoginBackoff } from './events/login-backoff';
 import { DeviceService } from './device/device.service';
 
@@ -98,6 +99,8 @@ const INVALID_LINK = { code: 'TOKEN_INVALID', message: 'This link is invalid or 
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
+
+const passwordIncorrect = () => new BadRequestException({ code: 'PASSWORD_INCORRECT', message: 'Current password is incorrect.' });
 
 /** The "no such row" answer of `findUniqueOrThrow` (Prisma P2025), or a Nest 404. */
 function isNotFound(err: unknown): boolean {
@@ -466,7 +469,7 @@ export class AuthService {
       // signal (the closed device simply presents its last token, or an older one when an answer got lost); it is refused without
       // touching the other sessions.
       if (row?.revokedAt && !(await this.events.endedOrdinarily(row))) {
-        await this.prisma.$transaction((tx) => endAllSessions(tx, row.userId));
+        await this.prisma.$transaction((tx) => endAllSessions(tx, row.userId), PATIENT_TX);
         this.log.warn({ userId: row.userId }, 'refresh token reuse detected; sessions revoked');
         void this.events.record({ userId: row.userId, type: 'TOKEN_REUSE', surface: ctx.surface, client: ctx.client, sessionId: row.sessionId ?? undefined });
       }
@@ -531,16 +534,22 @@ export class AuthService {
 
   async logout(refreshToken: string | undefined): Promise<void> {
     if (!refreshToken) return;
+    let payload: RefreshTokenPayload;
     try {
-      const payload = await this.jwt.verifyAsync<RefreshTokenPayload>(refreshToken, {
+      payload = await this.jwt.verifyAsync<RefreshTokenPayload>(refreshToken, {
         secret: this.config.jwt.refreshSecret,
         ignoreExpiration: true,
       });
-      const ended = await this.prisma.$transaction((tx) => signOutSession(tx, payload.sub, payload.jti));
+    } catch {
+      return; // not one of our tokens: nothing to end
+    }
+    try {
+      const ended = await this.prisma.$transaction((tx) => signOutSession(tx, payload.sub, payload.jti), PATIENT_TX);
       // M5: the session is over; its phone key goes with it (only when this token really ended it).
       if (ended) await this.devices.forgetSession(payload.sid);
-    } catch {
-      /* already invalid */
+    } catch (err) {
+      // The browser forgets the session all the same, so the answer stays; only the kind of error, its text may name the row.
+      this.log.warn({ userId: payload.sub, error: (err as Error)?.name ?? 'error', code: (err as { code?: string })?.code }, 'sign-out failed; the session may still be open');
     }
   }
 
@@ -628,6 +637,7 @@ export class AuthService {
       });
       // GENEL-17: closed, not deleted, so an access token of somebody else stops now and not after its minutes.
       await closeAllSessions(tx, row.userId);
+      await dropStartedSetUp(tx, row.userId);
       await tx.userToken.updateMany({
         where: { userId: row.userId, type: UserTokenType.PASSWORD_RESET, usedAt: null },
         data: { usedAt: now },
@@ -643,8 +653,7 @@ export class AuthService {
     ctx: MintContext = {},
   ): Promise<TokenPair> {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
-    const incorrect = () => new BadRequestException({ code: 'PASSWORD_INCORRECT', message: 'Current password is incorrect.' });
-    if (!(await verifyPassword(user.passwordHash, currentPassword))) throw incorrect();
+    if (!(await verifyPassword(user.passwordHash, currentPassword))) throw passwordIncorrect();
     if (currentPassword === newPassword) {
       throw new BadRequestException({
         code: 'PASSWORD_UNCHANGED',
@@ -663,10 +672,12 @@ export class AuthService {
       sessionId: ctx.sessionId,
       before: async (tx) => {
         const changed = await tx.user.updateMany({ where: { id: userId, passwordHash: user.passwordHash }, data: { passwordHash } });
-        if (changed.count !== 1) throw incorrect();
-        await this.events.close(userId, ctx.sessionId ? { keep: ctx.sessionId } : {}, tx);
+        if (changed.count !== 1) throw passwordIncorrect();
+        // The password is proven, so the used-up rows are marked too (before GENEL-20 every row was deleted here).
+        await closeSessions(tx, userId, ctx.sessionId ? { keep: ctx.sessionId } : 'all', { usedUp: true });
         // This session goes on with the new token; its older ones are refused without the alarm.
-        await replaceSessions(tx, userId);
+        await replaceSessions(tx, userId, { usedUp: true });
+        await dropStartedSetUp(tx, userId);
       },
     });
   }
@@ -724,8 +735,9 @@ export class AuthService {
 
   /** Setting the factor up from an enrollment ticket (sign-in) or from a signed-in session (which re-enters its password). */
   async startMfaEnrollment(input: { ticket?: string; userId?: string; password?: string }, ctx: MintContext = {}) {
-    const { account } = await this.enrollmentAccount(input);
-    return this.mfa.startEnrollment(account, ctx.surface ?? 'all');
+    const { account, ticket } = await this.enrollmentAccount(input);
+    const proof = ticket ? { passwordHash: ticket.passwordHash, stale: ticketInvalid } : { passwordHash: account.passwordHash, stale: passwordIncorrect };
+    return this.mfa.startEnrollment(account, ctx.surface ?? 'all', proof);
   }
 
   async confirmMfaEnrollment(
@@ -757,7 +769,7 @@ export class AuthService {
     if (!input.userId) throw new UnauthorizedException({ code: 'AUTH_REQUIRED', message: 'Sign in required.' });
     const account = await this.signInAccount(input.userId);
     if (needPassword && !(input.password && (await verifyPassword(account.passwordHash, input.password)))) {
-      throw new BadRequestException({ code: 'PASSWORD_INCORRECT', message: 'Current password is incorrect.' });
+      throw passwordIncorrect();
     }
     return { account, ticket: undefined };
   }
@@ -906,7 +918,7 @@ export class AuthService {
       await tx.refreshToken.create({ data });
       return flow === 'signin' ? this.events.closeOverLimit(tx, user.id, sessionId, ctx.surface) : [];
       // Patient: giving up early would sign the person out.
-    }, { maxWait: 10_000, timeout: 15_000 });
+    }, PATIENT_TX);
     if (flow !== 'signin') return { accessToken, refreshToken, expiresIn: accessSeconds };
     void this.events.signedIn(user, { surface: ctx.surface, method: amr.join('+'), client: ctx.client, sessionId });
     void this.events.recordLimit(user.id, closed);

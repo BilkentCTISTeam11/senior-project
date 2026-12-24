@@ -223,17 +223,25 @@ export class MfaService {
     this.counter.clear(`mfa:t:session:${userId}`);
   }
 
-  /** Starts (or restarts) setting the factor up: a new secret, stored sealed and not yet enabled. Shown to the caller once. */
-  async startEnrollment(user: { id: string; email: string; role: Role }, surface: Surface): Promise<{ secret: string; otpauthUri: string }> {
+  /**
+   * Starts (or restarts) setting the factor up: a new secret, stored sealed and not yet enabled. Shown to the caller once.
+   * GENEL-20: `proof` is the hash the password (or the ticket) was good for; when a new password was set since, nothing is written and `stale`
+   * is the answer. Under the account's lock, so it cannot write back what a new password has just removed.
+   */
+  async startEnrollment(user: { id: string; email: string; role: Role }, surface: Surface, proof: { passwordHash: string; stale: () => Error }): Promise<{ secret: string; otpauthUri: string }> {
     this.assertMayEnroll(user.role, surface);
-    const existing = await this.prisma.userMfa.findUnique({ where: { userId: user.id }, select: { enabledAt: true } });
-    if (existing?.enabledAt) throw alreadyEnabled();
     const secret = newTotpSecret();
     const sealed = sealSecret(secret, user.id, this.currentKey());
-    await this.prisma.userMfa.upsert({
-      where: { userId: user.id },
-      create: { userId: user.id, ...sealed },
-      update: { ...sealed, enabledAt: null, lastUsedStep: null },
+    await this.prisma.$transaction(async (tx) => {
+      await lockSessions(tx, user.id);
+      const account = await tx.user.findUnique({ where: { id: user.id }, select: { passwordHash: true, mfa: { select: { enabledAt: true } } } });
+      if (account?.passwordHash !== proof.passwordHash) throw proof.stale();
+      if (account.mfa?.enabledAt) throw alreadyEnabled();
+      await tx.userMfa.upsert({
+        where: { userId: user.id },
+        create: { userId: user.id, ...sealed },
+        update: { ...sealed, enabledAt: null, lastUsedStep: null },
+      });
     });
     return { secret: base32Encode(secret), otpauthUri: otpauthUri(secret, ISSUER, user.email) };
   }
@@ -245,8 +253,9 @@ export class MfaService {
    * alarm (which would close the new session). `currentSessionId`, the session doing the set-up, is revoked as `replaced`, which
    * raises no alarm either (the answer with the new tokens may get lost): its access
    * token must last until the answer with the new tokens is there, or a request running beside it would sign the person out.
-   * GENEL-20: `user.passwordHash` is the one the ticket or the start was good for. After a new password, or when the session was closed
-   * meanwhile, nothing is switched on.
+   * GENEL-20: `user.passwordHash` is the one the ticket was good for, or the one at the start of this call. After a new password (which also
+   * removes the started set-up), or when the session was closed meanwhile, nothing is switched on. Only live rows are marked: whoever holds
+   * a stolen session must not silence the theft alarm with a set-up.
    */
   async confirmEnrollment(user: { id: string; role: Role; name?: string; passwordHash: string }, surface: Surface, attemptKey: string, code: string, currentSessionId?: string): Promise<string[]> {
     this.assertMayEnroll(user.role, surface);

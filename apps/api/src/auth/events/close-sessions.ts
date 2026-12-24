@@ -10,6 +10,9 @@ import { REVOKE_ENDED, REVOKE_REMOTE, REVOKE_REPLACED } from './revoke-reasons';
  */
 type Tx = Pick<Prisma.TransactionClient, '$executeRaw' | 'refreshToken'>;
 
+/** Limits of a transaction that must not give up early while another one holds the lock: refresh, sign-out, theft alarm. */
+export const PATIENT_TX = { maxWait: 10_000, timeout: 15_000 } as const;
+
 /** Every session, all but one, or these. A row from before M3 has no session id; its own id stands in. */
 export type SessionTarget = 'all' | { keep: string } | { only: readonly string[] };
 
@@ -29,32 +32,39 @@ function rowsOf(target: SessionTarget): Prisma.RefreshTokenWhereInput {
 }
 
 /**
- * Closes sessions from outside and returns how many tokens were live. An old device that refreshes later is refused without the theft
- * alarm, and the access tokens stop at once (JwtAuthGuard, while AUTH_EVENTS=on). With `all` and `keep` the rows that are already used up are
- * marked too, so the access token of a session that was over before stops as well; with `only`, a session that is not open stays as it is.
+ * `usedUp`: also mark the rows that a refresh has used up. Then the access token of a session that was over before stops as well, but an old
+ * token that comes back no longer raises the theft alarm. So only where the account's password (or its mail link) was proven for a new one, or
+ * where somebody other than the account closes everything; never where a session alone is enough, or whoever stole it could silence the alarm.
  */
-export async function closeSessions(tx: Tx, userId: string, target: SessionTarget): Promise<number> {
+interface Marking {
+  usedUp?: boolean;
+}
+
+/**
+ * Closes sessions from outside and returns how many tokens were live. An old device that refreshes later is refused without the theft
+ * alarm, and the access tokens stop at once (JwtAuthGuard, while AUTH_EVENTS=on).
+ */
+export async function closeSessions(tx: Tx, userId: string, target: SessionTarget, { usedUp = false }: Marking = {}): Promise<number> {
   await lockSessions(tx, userId);
   const now = new Date();
   const rows = rowsOf(target);
   const live = await tx.refreshToken.updateMany({ where: { userId, revokedAt: null, ...rows }, data: { revokedAt: now, revokeReason: REVOKE_REMOTE } });
-  if (target === 'all' || 'keep' in target) {
-    await tx.refreshToken.updateMany({ where: { userId, expiresAt: { gt: now }, ...rows }, data: { revokeReason: REVOKE_REMOTE } });
-  }
+  if (usedUp) await tx.refreshToken.updateMany({ where: { userId, expiresAt: { gt: now }, ...rows }, data: { revokeReason: REVOKE_REMOTE } });
   return live.count;
 }
 
-export const closeAllSessions = (tx: Tx, userId: string): Promise<number> => closeSessions(tx, userId, 'all');
+/** For an admin, an owner, the operator or a new password from the mail link: every session, the used-up rows too. */
+export const closeAllSessions = (tx: Tx, userId: string): Promise<number> => closeSessions(tx, userId, 'all', { usedUp: true });
 
 /**
  * For the session that goes on with a new token (call it after closing the others), or for an account that is being deleted: what is left is
- * over, without the alarm when an old token comes back, but its access token finishes its minutes and a refresh beside it goes on.
+ * over, without the alarm when that token comes back, but its access token finishes its minutes and a refresh beside it goes on.
  */
-export async function replaceSessions(tx: Tx, userId: string): Promise<void> {
+export async function replaceSessions(tx: Tx, userId: string, { usedUp = false }: Marking = {}): Promise<void> {
   await lockSessions(tx, userId);
   const now = new Date();
   await tx.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now, revokeReason: REVOKE_REPLACED } });
-  await tx.refreshToken.updateMany({ where: { userId, revokeReason: null, expiresAt: { gt: now } }, data: { revokeReason: REVOKE_REPLACED } });
+  if (usedUp) await tx.refreshToken.updateMany({ where: { userId, revokeReason: null, expiresAt: { gt: now } }, data: { revokeReason: REVOKE_REPLACED } });
 }
 
 /** The theft alarm: every live token ends, and each one that comes back raises the alarm again. */
