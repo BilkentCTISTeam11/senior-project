@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "source": "seed/catalog.json",
-  "sourceSha256": "bb7b54a9bcf9248988ffa52dbc76e227272d01c2af701b977ca9d26c0b7311cf",
+  "sourceSha256": "09f06ddb3814b9f5b7329c7b9db47fa44892172b1312b5148636cd771160a6b7",
   "note": "The colour facet tokens of the seed catalogue (Product.colours). Every facet token of colour-dictionary-tr.json must be one of them; the test recomputes this list from seed/catalog.json.",
   "tokens": [
     "antrasit",
