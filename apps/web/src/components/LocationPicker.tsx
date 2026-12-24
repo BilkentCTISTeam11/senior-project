@@ -19,7 +19,7 @@ function detectLocation(): Promise<GeolocationPosition> {
 /** Header "deliver to" style location display (FR-MAP-04): auto-detects a region once, manual override anytime. */
 export function LocationPicker({ className }: { className?: string }) {
   const { t } = useTranslation();
-  const { city, district, source, autoAttempted, setLocation, markAutoAttempted } =
+  const { city, district, source, autoAttempted, setLocation, markAutoAttempted, clear } =
     useLocationStore();
   const [open, setOpen] = useState(false);
   const [detecting, setDetecting] = useState(false);
@@ -90,6 +90,21 @@ export function LocationPicker({ className }: { className?: string }) {
     };
   }, [open]);
 
+  /** A choice made by hand beats a detection still in flight. */
+  const choose = (apply: () => void) => {
+    detectRequest.current += 1;
+    setDetecting(false);
+    setFeedback(null);
+    apply();
+    setOpen(false);
+    trigger.current?.focus();
+  };
+  const optionClass = (selected: boolean) =>
+    cn(
+      'flex h-9 w-full cursor-pointer items-center rounded-lg px-2.5 text-left text-sm hover:bg-ink-100',
+      selected && 'font-semibold text-emerald-600',
+    );
+
   const label = city ? (district ? `${district}, ${city}` : city) : t('location.choose');
 
   return (
@@ -130,22 +145,30 @@ export function LocationPicker({ className }: { className?: string }) {
           )}
           <p className="mt-1 px-2.5 text-xs text-ink-500">{t('location.pickCity')}</p>
           <ul className="mt-1 max-h-64 overflow-y-auto">
+            <li>
+              <button
+                type="button"
+                data-all-cities
+                aria-current={city ? undefined : 'true'}
+                onClick={() =>
+                  choose(() => {
+                    clear();
+                    // Choosing "all cities" must not be undone by the automatic detection.
+                    markAutoAttempted();
+                  })
+                }
+                className={optionClass(!city)}
+              >
+                {t('location.allCities')}
+              </button>
+            </li>
             {cities.data?.map((c) => (
               <li key={c}>
                 <button
                   type="button"
-                  onClick={() => {
-                    detectRequest.current += 1;
-                    setDetecting(false);
-                    setFeedback(null);
-                    setLocation(c, null, 'manual');
-                    setOpen(false);
-                    trigger.current?.focus();
-                  }}
-                  className={cn(
-                    'flex h-9 w-full cursor-pointer items-center rounded-lg px-2.5 text-left text-sm hover:bg-ink-100',
-                    city === c && 'font-semibold text-emerald-600',
-                  )}
+                  aria-current={city === c ? 'true' : undefined}
+                  onClick={() => choose(() => setLocation(c, null, 'manual'))}
+                  className={optionClass(city === c)}
                 >
                   {c}
                 </button>

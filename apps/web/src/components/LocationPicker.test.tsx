@@ -7,10 +7,11 @@ import { LocationPicker } from './LocationPicker';
 
 const mocks = vi.hoisted(() => ({
   reverseGeocode: vi.fn(),
+  cities: { data: ['Ankara', 'İstanbul'] as string[] | undefined, isPending: false },
 }));
 
 vi.mock('../geo/location.api', () => ({
-  useAvailableCities: () => ({ data: ['Ankara', 'İstanbul'], isPending: false }),
+  useAvailableCities: () => mocks.cities,
   reverseGeocode: mocks.reverseGeocode,
 }));
 vi.mock('react-i18next', () => ({
@@ -30,6 +31,7 @@ beforeEach(() => {
     autoAttempted: true,
   });
   mocks.reverseGeocode.mockReset();
+  mocks.cities = { data: ['Ankara', 'İstanbul'], isPending: false };
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -94,4 +96,65 @@ it('does not overwrite a manual city with a late geolocation result', async () =
   );
   expect(useLocationStore.getState()).toMatchObject({ city: 'İstanbul', source: 'manual' });
   expect(mocks.reverseGeocode).not.toHaveBeenCalled();
+});
+
+const trigger = () => host.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+const allCities = () => host.querySelector<HTMLButtonElement>('[data-all-cities]')!;
+const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 10)));
+
+it('clears the location with "all cities", closes, and does not detect again', async () => {
+  const getCurrentPosition = vi.fn();
+  vi.stubGlobal('navigator', { geolocation: { getCurrentPosition } });
+  useLocationStore.setState({ autoAttempted: false });
+  act(() => root.render(<LocationPicker />));
+  act(() => trigger().click());
+  expect(allCities().getAttribute('aria-current')).toBeNull();
+  act(() => allCities().click());
+  expect(useLocationStore.getState()).toMatchObject({
+    city: null,
+    source: null,
+    autoAttempted: true,
+  });
+  expect(trigger().getAttribute('aria-expanded')).toBe('false');
+  expect(document.activeElement).toBe(trigger());
+
+  act(() => root.unmount());
+  root = createRoot(host);
+  act(() => root.render(<LocationPicker />));
+  await settle();
+  expect(getCurrentPosition).not.toHaveBeenCalled();
+  act(() => trigger().click());
+  expect(allCities().getAttribute('aria-current')).toBe('true');
+});
+
+it('ignores a detection still in flight after "all cities"', async () => {
+  let resolvePosition: PositionCallback = () => {};
+  vi.stubGlobal('navigator', {
+    geolocation: {
+      getCurrentPosition: (success: PositionCallback) => {
+        resolvePosition = success;
+      },
+    },
+  });
+  act(() => root.render(<LocationPicker />));
+  act(() => trigger().click());
+  const detectButton = [...host.querySelectorAll('button')].find(
+    (button) => button.textContent?.trim() === 'location.detect',
+  );
+  await act(async () => detectButton!.click());
+  act(() => allCities().click());
+  await act(async () =>
+    resolvePosition({ coords: { latitude: 39.9, longitude: 32.8 } } as GeolocationPosition),
+  );
+  expect(useLocationStore.getState()).toMatchObject({ city: null, source: null });
+  expect(trigger().getAttribute('aria-busy')).toBe('false');
+  expect(mocks.reverseGeocode).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('offers "all cities" without a city list (loading: %s)', (isPending) => {
+  mocks.cities = { data: undefined, isPending };
+  act(() => root.render(<LocationPicker />));
+  act(() => trigger().click());
+  act(() => allCities().click());
+  expect(useLocationStore.getState().city).toBeNull();
 });
