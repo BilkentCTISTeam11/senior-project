@@ -333,11 +333,13 @@ test('a live PANEL lights the night room and follows the master switch', async (
   }
 });
 
-/** The listing filters: the left column from md up, the "Filtrele" sheet on phones. */
+/** The listing filters: the left column from md up (closed until opened), the "Filtrele" sheet on phones. */
 async function openFilters(page: Page) {
   if ((page.viewportSize()?.width ?? 1280) < 768) {
     await page.getByRole('button', { name: /^Filtrele/ }).click();
     return page.getByRole('dialog', { name: 'Filtreler' });
   }
+  const toggle = page.getByRole('button', { name: /^Filtrele($| ·)/ });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
   return page.getByRole('complementary', { name: 'Filtreler' });
 }

@@ -23,10 +23,6 @@ const mocks = vi.hoisted(() => ({
   fetchNextPage: vi.fn(),
   /** Cities that have a store (useAvailableCities); undefined = still loading. */
   cities: ['Ankara'] as string[] | undefined,
-  mapLocations: [
-    { id: 'a1', city: 'Ankara' },
-    { id: 'i1', city: 'İstanbul' },
-  ] as { id: string; city: string }[],
 }));
 vi.mock('../catalog/catalog.api', async (importOriginal) => ({
   // The URL helpers (fromSearchParams / toSearchParams) stay real.
@@ -35,7 +31,6 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
     mocks.facetOptions(options);
     return { data: { facets: mocks.facets } };
   },
-  useAllMapLocations: () => ({ data: mocks.mapLocations, isPending: false }),
   useInfiniteProducts: (query: ProductQuery, options?: unknown) => {
     mocks.query(query);
     mocks.gridOptions(options);
@@ -100,10 +95,6 @@ beforeEach(() => {
   mocks.fetchNextPage.mockClear();
   mocks.isPlaceholderData = false;
   mocks.cities = ['Ankara'];
-  mocks.mapLocations = [
-    { id: 'a1', city: 'Ankara' },
-    { id: 'i1', city: 'İstanbul' },
-  ];
   useLocationStore.setState({
     city: null,
     district: null,
@@ -160,26 +151,32 @@ it('a category chip filters the catalogue and hides the curated modules', () => 
   expect(host.textContent).toContain('catalog.empty');
 });
 
-it('replaces the map chip with a visible store banner and summary', () => {
-  const banner = host.querySelector<HTMLAnchorElement>('a[href="/map"]')!;
-  expect(banner).not.toBeNull();
-  expect(banner.textContent).toContain('map.viewStores');
-  expect(banner.textContent).toContain('map.allStoreSummary');
-  expect(host.querySelector('.overflow-x-auto')?.querySelector('a[href^="/map"]')).toBeNull();
+const panelOpen = () => !host.querySelector('aside')!.hidden;
+
+it('has no store map banner: the header link is the way to the map', () => {
+  expect(host.querySelector('a[href^="/map"]')).toBeNull();
+  expect(host.textContent).not.toContain('map.viewStores');
 });
 
-it('links the store banner to a selected city only when that city has stores', () => {
-  mocks.mapLocations = [
-    { id: 'a1', city: 'Ankara' },
-    { id: 'a2', city: 'ankara' },
-  ];
-  act(() => useLocationStore.getState().setLocation('ANKARA', null, 'manual'));
-  const banner = host.querySelector<HTMLAnchorElement>('a[href="/map?city=Ankara"]')!;
-  expect(banner).not.toBeNull();
-  expect(banner.textContent).toContain('map.cityStoreSummary:Ankara');
+it('keeps the filter panel closed at first and opens it for a picked category', () => {
+  expect(panelOpen()).toBe(false);
+  click('Oturma');
+  expect(panelOpen()).toBe(true);
+  click('catalog.all');
+  expect(panelOpen()).toBe(false);
 });
 
-it('filters the product grid by the selected city and clears it from the city chip', () => {
+it('opens the panel for a manually chosen location that filters, not for a detected one', () => {
+  act(() => useLocationStore.getState().setLocation('Ankara', null, 'auto'));
+  expect(panelOpen()).toBe(false);
+  act(() => useLocationStore.getState().setLocation('Ankara', null, 'manual'));
+  expect(panelOpen()).toBe(true);
+  // A chosen city without a store filters nothing.
+  act(() => useLocationStore.getState().setLocation('İzmir', null, 'manual'));
+  expect(panelOpen()).toBe(false);
+});
+
+it('filters the product grid by the selected city; phones clear it from the city chip', () => {
   act(() => useLocationStore.getState().setLocation('Ankara', null, 'manual'));
   expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ city: 'Ankara', pageSize: 24 });
   expect(host.textContent).toContain('discover.cityFilter:Ankara');
@@ -188,6 +185,19 @@ it('filters the product grid by the selected city and clears it from the city ch
   expect(useLocationStore.getState().city).toBeNull();
   expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ city: undefined });
   expect(document.activeElement?.textContent?.trim()).toBe('catalog.all');
+});
+
+it('keeps the city chip to phones: from md up the header picker clears the city', () => {
+  act(() => useLocationStore.getState().setLocation('Ankara', null, 'manual'));
+  const chip = host.querySelector('button[aria-label="discover.clearCity:Ankara"]')!;
+  expect(chip.parentElement!.className).toContain('md:hidden');
+});
+
+it('shows all products again when the location is cleared in the store (the picker)', () => {
+  act(() => useLocationStore.getState().setLocation('Ankara', null, 'manual'));
+  act(() => useLocationStore.getState().clear());
+  expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ city: undefined });
+  expect(host.textContent).not.toContain('discover.cityFilter');
 });
 
 it('shows a city-specific empty state and can return to all products', () => {

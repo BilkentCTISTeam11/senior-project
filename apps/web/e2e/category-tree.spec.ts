@@ -13,7 +13,7 @@ test('discover, search suggestions, search filters and map hide empty roots', as
   await expect(page.getByRole('button', { name: 'Aydınlatma', exact: true }).first()).toBeVisible();
   for (const node of empty)
     await expect(page.getByRole('button', { name: node.name, exact: true })).toHaveCount(0);
-  const searchbox = page.getByRole('searchbox').first();
+  const searchbox = page.getByRole('combobox', { name: 'Ara' }).first();
   await searchbox.focus();
   await expect(searchbox).toHaveAttribute('aria-expanded', 'true');
   const suggestions = page.getByRole('search').filter({ has: searchbox });
@@ -90,11 +90,13 @@ test('admin edits room-type chips and sees their compact count', async ({ page }
   }
 });
 
-/** The listing filters: the left column from md up, the "Filtrele" sheet on phones. */
+/** The listing filters: the left column from md up (closed until opened), the "Filtrele" sheet on phones. */
 async function openFilters(page: Page) {
   if ((page.viewportSize()?.width ?? 1280) < 768) {
     await page.getByRole('button', { name: /^Filtrele/ }).click();
     return page.getByRole('dialog', { name: 'Filtreler' });
   }
+  const toggle = page.getByRole('button', { name: /^Filtrele($| ·)/ });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
   return page.getByRole('complementary', { name: 'Filtreler' });
 }

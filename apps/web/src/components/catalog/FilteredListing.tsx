@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
 import { SlidersHorizontal, X } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ProductQuery } from '../../catalog/catalog.api';
 import type { CategoryNode } from '../../catalog/categories.api';
@@ -26,13 +26,16 @@ interface FilteredListingProps {
   cleared: (filters: DiscoverFilters) => DiscoverFilters;
   /** Search lists the store cities as a filter; Discover filters by the chosen location instead. */
   showCity?: boolean;
+  /** Discover: a manually chosen location is filtering the grid, so it counts as a filter and opens the panel. */
+  locationFiltering?: boolean;
   /** The grid, empty states and paging. */
   children: React.ReactNode;
 }
 
 /**
- * Trendyol-style product listing shared by Discover and Search: the filter column on the left from md up, a toolbar
- * (result count, sort), removable chips for the active filters, and on phones the same filters in a full-screen sheet.
+ * Trendyol-style product listing shared by Discover and Search: a toolbar (filter toggle, result count, sort),
+ * removable chips for the active filters, and the filters themselves: from md up a left column that is closed until
+ * something is filtered (or the toggle opens it), on phones a full-screen sheet.
  */
 export function FilteredListing({
   filters,
@@ -42,11 +45,40 @@ export function FilteredListing({
   total,
   cleared,
   showCity,
+  locationFiltering,
   children,
 }: FilteredListingProps) {
   const { t } = useTranslation();
   const [sheetOpen, setSheetOpen] = useState(false);
   const active = activeFilterChips(filters, t);
+  const filtering = Boolean(
+    filters.q || filters.category || active.length > 0 || locationFiltering,
+  );
+  // The panel follows `filtering` unless the user used the toggle; that choice is forgotten once all filtering is
+  // cleared. Adjusted during render (not in an effect), so a stale open panel is never painted.
+  const [panel, setPanel] = useState<{ filtering: boolean; choice: boolean | null }>({
+    filtering,
+    choice: null,
+  });
+  if (panel.filtering !== filtering)
+    setPanel({ filtering, choice: filtering ? panel.choice : null });
+  const panelOpen = panel.choice ?? filtering;
+  const panelId = useId();
+  const aside = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  // Clearing the last filter inside the panel closes it under the focus: hand the focus to the toggle.
+  useLayoutEffect(() => {
+    if (!panelOpen && aside.current?.contains(document.activeElement)) toggle.current?.focus();
+  }, [panelOpen]);
+  const toggleLabel = (
+    <>
+      <SlidersHorizontal className="size-4" aria-hidden />
+      {t('discover.filters.open')}
+      {active.length > 0 && ` · ${active.length}`}
+    </>
+  );
+  const toggleClass =
+    'h-9 items-center gap-1.5 rounded-full border border-ink-200 bg-ink-50 px-4 text-[13px] font-semibold text-ink-950';
   const sidebar = (
     <FilterSidebar
       filters={filters}
@@ -59,8 +91,14 @@ export function FilteredListing({
 
   return (
     <>
-      <div className="md:grid md:grid-cols-[232px_minmax(0,1fr)] md:gap-8">
-        <aside aria-label={t('search.filters')} className="hidden md:block">
+      <div className={cn(panelOpen && 'md:grid md:grid-cols-[232px_minmax(0,1fr)] md:gap-8')}>
+        <aside
+          ref={aside}
+          id={panelId}
+          aria-label={t('search.filters')}
+          hidden={!panelOpen}
+          className="hidden md:block"
+        >
           <div className="sticky top-[136px] max-h-[calc(100vh-152px)] overflow-y-auto pr-2 [scrollbar-width:thin]">
             {sidebar}
           </div>
@@ -72,11 +110,25 @@ export function FilteredListing({
               type="button"
               onClick={() => setSheetOpen(true)}
               aria-haspopup="dialog"
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-ink-200 bg-ink-50 px-4 text-[13px] font-semibold text-ink-950 md:hidden"
+              className={cn('inline-flex md:hidden', toggleClass)}
             >
-              <SlidersHorizontal className="size-4" aria-hidden />
-              {t('discover.filters.open')}
-              {active.length > 0 && ` · ${active.length}`}
+              {toggleLabel}
+            </button>
+            <button
+              ref={toggle}
+              type="button"
+              data-filter-toggle
+              // A choice that matches the default is no choice: closing it again before filtering must not keep it shut later.
+              onClick={() => setPanel({ filtering, choice: panelOpen === filtering ? !filtering : null })}
+              aria-expanded={panelOpen}
+              aria-controls={panelId}
+              className={cn(
+                'hidden cursor-pointer hover:bg-ink-100 md:inline-flex',
+                toggleClass,
+                panelOpen && 'bg-ink-100',
+              )}
+            >
+              {toggleLabel}
             </button>
             {total !== undefined && (
               <span className="text-sm text-ink-500" data-testid="listing-total">
