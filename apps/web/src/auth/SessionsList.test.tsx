@@ -70,6 +70,11 @@ it('lists the sessions, marks this device and has no sign-out button for it', as
   expect(items[0]!.textContent).toContain('This device');
   expect(items[0]!.textContent).toContain('Country: TR');
   expect(items[0]!.querySelector('button')).toBeNull();
+  // Marked for the eye (tint) and for a screen reader.
+  expect(items.map((li) => li.getAttribute('aria-current'))).toEqual(['true', null]);
+  // GENEL-12: with up to twenty rows the way to close them all stands before the list, not under it.
+  const all = [...c.querySelectorAll('button')].find((b) => b.textContent === 'Sign out everywhere else')!;
+  expect(all.compareDocumentPosition(c.querySelector('ul')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(items[1]!.textContent).toContain('Renoda app · iOS');
   expect(items[1]!.textContent).toContain('Phone app');
   expect(items[1]!.querySelector('button')?.textContent).toBe('Sign out');
