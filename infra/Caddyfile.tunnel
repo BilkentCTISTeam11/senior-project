@@ -20,10 +20,12 @@
 		format filter {
 			wrap json
 			fields {
-				request>uri regexp "(\?|/(?:shares?|project-shares|invite|copy-invites|vendor-invites|admin-invites)/).*" "${1}REDACTED"
+				request>uri regexp "(?i)(\?|/(?:shares?|project-shares|invite|copy-invites|vendor-invites|admin-invites)/).*" "${1}REDACTED"
 				request>headers>Referer delete
 				request>headers>Cf-Access-Jwt-Assertion delete
 				request>headers>Cf-Access-Authenticated-User-Email delete
+				request>headers>Svix-Signature delete
+				request>headers>X-Iyz-Signature-V3 delete
 			}
 		}
 	}

@@ -19,3 +19,10 @@ it.each([
 ])('redacts URL secrets in %s', (url, expected) => {
   expect(redactUrl(url)).toBe(expected);
 });
+
+it('stays fast for an address made to slow it down', () => {
+  const nasty = [`/api/v1/x?${'&token['.repeat(20_000)}`, `/api/v1/${'public/shares/'.repeat(10_000)}`, `/api/v1/public${'/'.repeat(120_000)}`];
+  const start = performance.now();
+  for (const url of nasty) redactUrl(url);
+  expect(performance.now() - start).toBeLessThan(500);
+});
