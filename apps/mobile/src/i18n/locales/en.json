@@ -805,6 +805,7 @@
       "costHide": "Hide cost",
       "costError": "Could not load the cost.",
       "total": "Total: {{total}}",
+      "renodaOnly": "Renoda products only; see off-platform products on the web",
       "subtotal": "Subtotal",
       "quantity": "{{count}} pcs",
       "inRooms": "Rooms: {{rooms}}",

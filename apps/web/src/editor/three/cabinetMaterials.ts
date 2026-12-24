@@ -10,6 +10,7 @@ import { isBakedProbeBound } from './bakedProbe';
 import { applyGlassFresnel } from './glassMaterial';
 import { applyEdgeBand } from './edgeBand';
 import { grainLine, rgba, rng, shade } from './surfaceTextures';
+import { textureContext } from './textureCanvas';
 
 /**
  * CV3-02 §7 — cabinet materials in the editor. Wood keys get a 512² procedural grain texture, painted once and shared
@@ -147,7 +148,7 @@ export function cabinetGrainMap(key: string, def: CabinetMaterialDef): Texture |
   if (cached) return cached;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = CABINET_GRAIN_SIZE;
-  const ctx = canvas.getContext('2d');
+  const ctx = textureContext(canvas);
   if (!ctx) return null;
   paintGrain(ctx, CABINET_GRAIN_SIZE, def, seedOf(key));
   const map = new CanvasTexture(canvas);
@@ -167,7 +168,7 @@ export function flutedNormalMap(pitch: number): Texture | null {
   const canvas = document.createElement('canvas');
   canvas.width = 4;
   canvas.height = 64;
-  const ctx = canvas.getContext('2d');
+  const ctx = textureContext(canvas);
   if (!ctx) return null;
   for (let y = 0; y < 64; y++) {
     // A half-round rib: the normal leans with the slope of sin(phase) across the pitch.
@@ -188,7 +189,7 @@ export function caneMap(def: CabinetMaterialDef): Texture | null {
   if (cached) return cached;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 64;
-  const ctx = canvas.getContext('2d');
+  const ctx = textureContext(canvas);
   if (!ctx) return null;
   ctx.fillStyle = shade(def.color, -0.35);
   ctx.fillRect(0, 0, 64, 64);

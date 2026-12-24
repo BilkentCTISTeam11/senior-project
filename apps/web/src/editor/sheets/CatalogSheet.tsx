@@ -32,6 +32,7 @@ import {
   writeCatalogNav,
 } from '../catalogMemory';
 import { EQUIV_PAGE_SIZE, EQUIV_PAGES, type EquivalentReference, rankEquivalentPages } from '../equivalents';
+import { ExternalCatalogSwitch } from '../external/ExternalCatalogPanel';
 import { useFocusTrap } from '../../configurator/useFocusTrap';
 import { rememberModularSlug } from './ModularSheet';
 import { CatalogFilterBar, CatalogFilterEmpty, type CatalogFilterState } from './CatalogFilterBar';
@@ -354,11 +355,12 @@ export function CatalogSheet({
   // A filter change leaves the scroll box where the filter was used (GENEL-05); a new category or search starts at the top.
   const placeKey = catalogQueryKey({ mode, q: query.q, category: query.category });
   const [scrollBox, scrollRef] = useState<HTMLDivElement | null>(null);
+  const [externalOpen, setExternalOpen] = useState(false); // PRO-V1-8: the off-platform list instead of the catalogue
   useCatalogScrollMemory(
     scrollBox,
     scrollKey,
     products,
-    !showSimilar,
+    !showSimilar && !externalOpen,
     showSimilar ? `similar:${similarSearch}` : placeKey,
   );
   // Owner decision 2026-11-03: the next page loads on scroll; "N ürün daha yüklendi" after a user-triggered load.
@@ -654,6 +656,7 @@ export function CatalogSheet({
       scrollRef={scrollRef}
       coversTop
     >
+      <ExternalCatalogSwitch offered={mode === 'add' && !addingOnTop && !layer} open={externalOpen} onOpenChange={setExternalOpen} count={itemCount} limit={limit} onPlaced={afterAdd}>
       {equivalentsAvailable && (
         <div
           role="tablist"
@@ -880,6 +883,7 @@ export function CatalogSheet({
           </>
         )}
       </div>
+      </ExternalCatalogSwitch>
     </Sheet>
     </>
   );

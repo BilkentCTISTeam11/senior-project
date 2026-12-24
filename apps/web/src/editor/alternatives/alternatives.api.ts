@@ -1,4 +1,5 @@
 import { api, isApiError } from '../../api/client';
+import { sceneCapabilityHeaders } from '../editor.api';
 import type { SceneDocument } from '@keyif/scene-schema';
 import type { AltApproveResult, AltCandidate, AltCreateBody, AltUndoResult, AltView } from './alternatives.types';
 
@@ -12,9 +13,9 @@ const base = (designId: string) => `/designs/${designId}/ai/layout-alternatives`
 export const createAlternatives = (designId: string, body: AltCreateBody) => api<AltView>(base(designId), { method: 'POST', body });
 export const readAlternatives = (designId: string, proposalId: string) => api<AltView>(`${base(designId)}/${proposalId}`);
 export const approveAlternative = (designId: string, proposalId: string, candidateId: string) =>
-  api<AltApproveResult>(`${base(designId)}/${proposalId}/approve`, { method: 'POST', body: { candidateId } });
+  api<AltApproveResult>(`${base(designId)}/${proposalId}/approve`, { method: 'POST', body: { candidateId }, headers: sceneCapabilityHeaders() });
 export const rejectAlternatives = (designId: string, proposalId: string) => api<{ proposalId: string; status: 'rejected' }>(`${base(designId)}/${proposalId}/reject`, { method: 'POST', body: {} });
-export const undoAlternative = (designId: string, proposalId: string) => api<AltUndoResult>(`${base(designId)}/${proposalId}/undo`, { method: 'POST', body: {} });
+export const undoAlternative = (designId: string, proposalId: string) => api<AltUndoResult>(`${base(designId)}/${proposalId}/undo`, { method: 'POST', body: {}, headers: sceneCapabilityHeaders() });
 
 /** Every server code of these routes has an EN and TR text under `editor.alternatives.errors.<key>`; anything else is `UNKNOWN`. */
 export const ALT_ERROR_CODES = [

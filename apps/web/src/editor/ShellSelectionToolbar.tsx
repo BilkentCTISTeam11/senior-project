@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useEditorStore } from './editor.store';
+import { useOpeningMove } from './openingMove';
 import { showOpeningDraft } from './replaceRoom';
 import { FloatingSelectionToolbar } from './FloatingSelectionToolbar';
 import { selectionToolbarVisible, shellLabel, type ShellSelection } from './shellSelection';
@@ -151,6 +152,7 @@ function OpeningActions({ id }: { id: string }) {
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
   const { persist, pending } = useOpeningsPersist();
+  const moving = useOpeningMove((s) => s.request !== null);
   if (!opening) return null;
   // CV2-16g1b-1b-UI: a door whose fitted product slides (has a slide mode) gets stack-side buttons instead of the hinge ones; every
   // other door (hinged, no product, a NULL-mode SLIDING product) keeps today's three.
@@ -163,8 +165,8 @@ function OpeningActions({ id }: { id: string }) {
     { face: 1 as const, label: t('editor.slideFace.far'), icon: <LogOut className="size-4" aria-hidden /> },
   ];
   const target = { kind: 'opening' as const, id };
-  // One busy state: a swing save and a removal never run at the same time.
-  const busy = pending || removing;
+  // One busy state: a swing save, a removal and the save of a drag (GENEL-11) never run at the same time.
+  const busy = pending || removing || moving;
   const setSwing = (swing: typeof opening.swing) => {
     if (busy || swing === opening.swing) return;
     const all = allOpeningsOf(useEditorStore.getState().room);

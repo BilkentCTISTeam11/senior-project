@@ -12,6 +12,7 @@ import { productDimsOf, type ProductDimsSource } from './productDims';
 import { paramDimsOfProduct, stretchOf, type ParamDims } from './paramQuant';
 import { withRootGeometry, type RecessRootGeometryMap } from './recessPlacement';
 import type { ProductDims } from './validation';
+import { externalItemDims } from './externalItems';
 
 type ConfiguredItem = (Pick<PlacedItem, 'config' | 'params'> & Partial<Pick<PlacedItem, 'fold' | 'assetVersion'>>) | null | undefined;
 
@@ -134,11 +135,12 @@ function flatIfPinnedOlder<D>(item: Partial<Pick<PlacedItem, 'assetVersion'>>, d
 
 /** The engine dims of one item from a productId-keyed catalogue (`ProductDims`, `FixtureDims`, ...). */
 export function itemDims<D extends GeometricSize>(
-  item: Pick<PlacedItem, 'productId' | 'config' | 'params' | 'fold'> & Partial<Pick<PlacedItem, 'assetVersion'>>,
+  item: Pick<PlacedItem, 'productId' | 'config' | 'params' | 'fold'> & Partial<Pick<PlacedItem, 'assetVersion' | 'external' | 'anchor'>>,
   catalogue: ReadonlyMap<string, D>,
 ): D | undefined {
   const catalogued = catalogue.get(item.productId);
-  if (!catalogued) return catalogued;
+  // PRO-V1-8: an off-platform item whose product is not in the catalogue has the size it was saved with.
+  if (!catalogued) return externalItemDims(item) as unknown as D | undefined;
   const dims = flatIfPinnedOlder(item, catalogued);
   if (item.config) return { ...dims, ...sizeOf(item.config), heightMap: null };
   // 66-E E2: a folded guest occupies the folded bounds and has no drape (the folded model is a different, flat shape).

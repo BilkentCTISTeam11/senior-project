@@ -1,9 +1,11 @@
 # PRO-V1-8: Off-platform products in a client project (placeholder in 3D, separate cost line, supplier report)
 
-ClickUp: v1-8, parent "İç mimar Pro paketi" (z8tj1j61x2). Branch `feat/pro-v1-8-external-products`, from `main` 858bc075f.
+ClickUp: v1-8, parent "İç mimar Pro paketi" (z8tj1j61x2). Part 1: branch `feat/pro-v1-8-external-products`. Part 2: branch
+`feat/pro-v1-8b-external-products-design`, from `main` 1009d16f7.
 
-Status: **spec reviewed independently (approved with changes, all written in below); part 1 implemented and its
-independent review worked in; part 2 not started**.
+Status: **part 1 merged (PR #288); part 2 in progress**. The spec was reviewed independently before part 1. The plan of part 2 was
+checked against `main` 1009d16f7 (after PRO-V1-7a, which changed cameras and the render view) and still fits; line numbers below are
+of that commit.
 D7 (what the report shows) is approved by the owner. The owner's decisions on the open questions are recorded in
 section 12.
 
@@ -53,7 +55,7 @@ re-stamps the block from the row.
 | D1  | **An external product belongs to one project** and is placeable only in designs whose home is linked to that project (`designs.home_id` → `project_homes`).                                                                                                                                                                                                                               | ClickUp: "specific to the project".                                                                                                                                                          |
 | D2  | **Fields:** name, kind, anchor, width/depth/height; optional price (TRY), supplier name, link, one photo.                                                                                                                                                                                                                                                                                 | A designer often has the size before the price.                                                                                                                                              |
 | D3  | **Kind** is one of `GENERAL`, `RUG`, `TABLE`, `CHAIR`; it only picks the overlap rules (`validation.ts:243-245` works on category slugs: none, `hali`, `masa`, `sandalye`). `RUG`, `TABLE` and `CHAIR` are FLOOR only. No SURFACE items, no items on top of an external one, no light sources.                                                                                            | The existing collision rules need nothing more; the rest needs a real model.                                                                                                                 |
-| D4  | **Placeholder is the client-side box** the editor already draws for a product without a GLB, with the photo on its sides (`editor/three/PlacedItemMesh.tsx` `Proxy`, `proxyTexture.ts`). The worker's `generate-parametric` job is not used.                                                                                                                                              | That job writes catalogue assets. The box needs no job, no waiting and no storage, and the render keeps it (`render/buildRenderScene.ts:298-305` skips only `loading` and `failed-fixture`). |
+| D4  | **Placeholder is the client-side box** the editor already draws for a product without a GLB, with the photo on its sides (`editor/three/PlacedItemMesh.tsx:1141` `Proxy`, `proxyTexture.ts`). The worker's `generate-parametric` job is not used.                                                                                                                                         | That job writes catalogue assets. The box needs no job, no waiting and no storage, and the render keeps it (`render/buildRenderScene.ts:298-305` skips only `loading` and `failed-fixture`). |
 | D5  | **The link is stored and shown, never fetched by the server.** `http`/`https` only, no user info in the URL, at most 2000 characters, rendered with `rel="noopener noreferrer nofollow" target="_blank"`.                                                                                                                                                                                 | No SSRF surface, no scraping.                                                                                                                                                                |
 | D6  | **Cost: a separate `external` group.** `CostSummary.total` keeps meaning "Renoda vendors". The screens show both sums and an explicit grand total.                                                                                                                                                                                                                                        | `total` feeds inquiries, the AI budget, quote requests and older clients; silently adding other shops' prices would change them.                                                             |
 | D7  | **Admin report** shows supplier name, site host and number of projects only, and only for suppliers used in **at least 2 projects** (`MIN_REPORT_PROJECTS`), plus how many single-project suppliers are hidden. The site host follows the same threshold: it is named only when at least 2 of the supplier's projects used it. Never the designer, client, project, product or full link. | Contents approved by the owner. The threshold keeps one designer's private source, or a person's name typed by mistake, out of the list. Threshold confirmed by the owner.                   |
@@ -136,12 +138,14 @@ documented in `env.schema.ts`, `.env.example` and `infra/.env.production.example
 
 **Part 2: scene save and check** (`apps/api/src/rooms/designs.service.ts`)
 
-- `GET /designs/:id/external-products`, owner only: `{ project: {id, name} | null, placeable: [...], placed: [...] }`. `placed` also covers
-  items of a project the home has left.
-- New capability `external-products-v1` in `SCENE_CAPABILITIES`, with entries in `SCENE_CAPABILITY_FLAGS`, `SCENE_FEATURE_CHECKS`,
+- `GET /designs/:id/external-products`, owner only: `{ project: {id, name} | null, placeable: [...], placed: [...] }`, products in the
+  shape of the project page. `placed` holds the rows of the ids in the stored scene, also of a project the home has left. While the flag
+  is off `project` is null and `placeable` empty; `placed` still answers.
+- `GET /designs/:id` gains `features.externalProducts`.
+- New capability `external-products-v1` at the end of `SCENE_CAPABILITIES` (after `saved-cameras-v2`), with entries in `SCENE_CAPABILITY_FLAGS`, `SCENE_FEATURE_CHECKS`,
   `features()` and `assertCopyFeatures`. **It is required when an item has the `external:` prefix or the block**, either one.
-- An older client can open such a design and even change it on screen, but every save answers 409 `SCENE_CAPABILITY_REQUIRED`
-  ("reload to continue") and nothing is written. It is not a read-only mode.
+- The web app from before this part opens such a design read-only, without the boxes, and asks for a reload (checked in a browser). Any
+  client that saves without the capability gets 409 `SCENE_CAPABILITY_REQUIRED` and nothing is written.
 - Order: capability, flag, pairing rules (BLOCK), reference rule.
 - **Reference rule.** An id that is **not in the stored scene** must be a row of this user, in the project linked to the design's
   home. Otherwise 422 `EXTERNAL_PRODUCT_INVALID`, with one body for foreign, unknown, deleted and unlinked ids. `check` applies the same
@@ -150,24 +154,26 @@ documented in `env.schema.ts`, `.env.example` and `infra/.env.production.example
   stored block and ignores the client's.
 - `newlyPlacedItems` (`place-events.ts`) skips external items: `interaction_events.product_id` is a foreign key to `products`.
 - **Writers that spread an old item and change its product** would carry the block over to a catalogue product:
-  `computeReplacement` (`editor.store.ts:3825`, used by the replace sheet, `replaceFit.ts` and `ai/mergeProposal.ts`) and `apps/api/src/ai/propose/existing-suggestions.ts:145` and `:267`. The web writers strip `external`; the AI
+  `computeReplacement` (`editor.store.ts:3829`, used by the replace sheet, `replaceFit.ts` and `ai/mergeProposal.ts`) and `apps/api/src/ai/propose/existing-suggestions.ts:145` and `:267`. The web writers strip `external`; the AI
   suggestions never offer a swap for an external item and strip the block. Each gets a test that saves the result.
 
-**Loaders.** `SceneCatalogue` gets a separate map `external` (id → row). External rows never enter `priced`, so they cannot reach
-`lines`, `vendors`, `itemCount` or `unpriced` by accident. The choice of owner is **required**, not optional, so a new caller cannot
-forget it: `external: { ownerId } | 'none'`. The owner is always the authenticated user, never derived from `scene.roomId` (which
-`check` does not compare with the design). `'none'` reads no row; the boxes then have only a size.
+**Loaders.** `SceneCatalogue` gets a separate map `external` (id → name and price). Sizes go into `dims` under the `external:` id (the
+row's size, else the item's block). External rows never enter `priced`, so they cannot reach `lines`, `vendors`, `itemCount` or
+`unpriced` by accident. With `'none'` the map is absent, and so is `cost.external`. The choice is `external: { ownerId } | 'none'` and
+**defaults to `'none'`**: a caller that forgets it shows a box without a name and price, never another person's data, and the AI and
+messaging callers stay untouched. The owner is always the authenticated user, never derived from `scene.roomId` (which `check` does not
+compare with the design). `'none'` reads no row; the boxes then have only a size.
 
 | Caller                                                                                                  | Choice | Why                                            |
 | ------------------------------------------------------------------------------------------------------- | ------ | ---------------------------------------------- |
-| `designs.service.ts` read, save, check (`:534`, `:768`, `evaluate`)                                     | owner  | The owner's editor and cost.                   |
-| `designs.service.ts:795` (modular systems)                                                              | none   | Reads no item product.                         |
-| `designs.service.ts:907` `shareView`                                                                    | none   | D9.                                            |
+| `designs.service.ts` read, save, check (`:536`, `:770`, `evaluate` from `:375`)                         | owner  | The owner's editor and cost.                   |
+| `designs.service.ts:797` (modular systems)                                                              | none   | Reads no item product.                         |
+| `designs.service.ts:909` `shareView`                                                                    | none   | D9.                                            |
 | `home-designs.service.ts:319` apply, `:571` cost                                                        | owner  | Cost sheet, CSV, presentation, quote requests. |
 | `home-designs.service.ts:474` contents                                                                  | none   | Boxes only.                                    |
 | `home-designs.service.ts:539` furniture plan                                                            | owner  | The legend shows the name.                     |
 | `rooms.service.ts:842`, `:893`                                                                          | none   | Room edits check geometry only.                |
-| `messaging.service.ts:410`                                                                              | none   | A vendor must not see them.                    |
+| `messaging.service.ts:443`                                                                              | none   | A vendor must not see them.                    |
 | AI chat (`ai/chat/design-tools.ts`, 19 calls), `evaluate` from AI, `pipeline.ts`, `layout-alternatives` | none   | No typed text goes to the AI provider.         |
 
 **Sizes for readers of the map.** `itemDims` falls back to the item's block, but 76 lines under `scene-engine/src/layout` read
@@ -177,13 +183,15 @@ forget it: `external: { ownerId } | 'none'`. The owner is always the authenticat
 
 - `home-designs.service.ts:474` (home boxes) and `:539` (furniture plan). `buildFurniture` keeps only items with
   `dims.has(productId)`, so without this the plan would silently drop every external item as `unknownProduct`.
-- `ai/propose/pipeline.ts:720, 940, 1269, 1277` and `ai/layout-alternatives/layout-alternatives.service.ts:423`.
+- `ai/propose/pipeline.ts:720, 940, 1269, 1277` and `ai/layout-alternatives/layout-alternatives.service.ts:423`. Of the four in the
+  pipeline only the first two needed the call: `:1269` reads `fixtures` alone and `:1277` asks for catalogue candidates.
 
 **Dependency of part 2: `apps/api/src/ai`.** The five calls above, the two writers in `existing-suggestions.ts`, a neutral label in
 the AI chat ("Platform dışı ürün": it lists items by name and would otherwise say nothing or show the raw id), and the
-layout-alternatives apply, which calls `prepareSave` without the client's capabilities and therefore answers 409 on a design with
-external items until it forwards them. These edits are outside this task's folders and are partly approved (Q4). Part 2 does
-not turn the flag on without them.
+layout-alternatives apply and undo, which call `prepareSave` without the client's capabilities and therefore would answer 409 on a
+design with external items: they forward `external-products-v1` from the client's header and no other capability. The solver's candidate
+scenes keep the block too (`scene-engine/src/layout/candidates.ts` rebuilt items without it). All of these are approved (Q4), only as far as needed so that the AI code neither breaks on nor
+leaks an off-platform product.
 
 ## 6. Engine, plan, cost (part 2)
 
@@ -191,16 +199,20 @@ not turn the flag on without them.
   unchanged and shows the size of the last save.
 - **A larger size can block a design.** When a product grows on the project page, its boxes grow with it and may overlap something or
   leave the room; the design is then BLOCKED at its next save, like a catalogue product whose size changed. The edit form warns
-  about this once the product is placed somewhere. Recovery is moving or deleting the item, or making the product smaller; each has a
+  about this whenever a side gets larger than the stored one (the project page does not know whether the product is placed). Recovery is moving or deleting the item, or making the product smaller; each has a
   test.
 - **Plan (V1-3) and PDF (V1-4):** drawn and numbered like other furniture. `GET /home-designs/:id/furniture` sends `external: true` and
   `vendorName: null` on such an item; **the web writes the localised "Platform dışı"** in the vendor column, and "Platform dışı ürün" as
   the name of a deleted product. The server sends no Turkish label. `furnitureKey` already separates by id and size.
-- **Cost:** `CostSummary.external?: { lines: [{ productId, name, quantity, unitPrice | null, total | null }], subtotal, unpricedCount }`.
-  Absent when the scene has none. Built from the separate map only; `lines`, `vendors`, `itemCount`, `total` and `unpriced` keep their
+- **Cost:** `CostSummary.external?: { lines: [{ productId, name | null, quantity, unitPrice | null, total | null }], subtotal, unpricedCount }`.
+  Absent when the scene has none. `name` is null for a deleted product (the web writes the label). It never holds the supplier, so no
+  cost sheet or CSV can hand the supplier's name to the client. Built from the separate map only; `lines`, `vendors`, `itemCount`, `total` and `unpriced` keep their
   values whether or not the scene has external items (tested on both). An unpriced line reads "Fiyat girilmedi" and is not
   counted as 0. `mergeCosts` merges the group over rooms; the CSV gets a "Platform dışı" section through the existing formula-safe
-  `cell`.
+  `cell`. A room row of the home cost sheet and of its CSV shows the room's full amount and count with its off-platform products, as the
+  client's presentation does, and says how many pieces have no price; "Renoda toplamı" is its own line. The API's per-room `total` and
+  `itemCount` stay Renoda's; the web adds the room's `cost.external`. The guard on `estimateCost` callers (`cost-estimate.guard.spec.ts`) accepts the new
+  `external` option.
 - **Quote requests and design inquiries** read `lines` and `surfaceLines` only (`quote-request.snapshot.ts` `splitByVendor`,
   `messaging/design-snapshot.ts`), so external items never reach a vendor. Tests pin this.
 
@@ -216,9 +228,18 @@ not turn the flag on without them.
   presentation has such items, the snapshot carries `unpricedCount` and the page writes under the total: "{{count}} ürün toplama dahil
   değil" / "{{count}} items are not included in the total".
 - Room and grand totals of the snapshot add the external subtotal explicitly (they come from `cost.total`, which excludes it).
-- **Photo:** publishing copies the product photo's bytes into the presentation's own folder and the snapshot points there, so
-  editing or deleting the product never changes a published version. A photo that cannot be read is left out; publishing does not
-  fail. `StorageService` has no copy or read for this; the small method it needs is a folder request of part 2.
+- **Photo:** publishing copies the product photo into the presentation's own folder and the snapshot points there, so
+  editing or deleting the product never changes a published version. One new method in `StorageService` (approved, nothing else in that
+  folder): a copy inside the public bucket, both keys checked against the shape of a `presentations/` key, content type and cache control
+  set explicitly, with a time limit.
+  - The source key comes from the owner's own row in **this** project; both keys are built on the server.
+  - The copy lies under the project's presentation prefix, so deleting the project or the account clears it. When publishing fails, the
+    copies made so far are deleted with the renders and plans.
+  - **A photo that cannot be copied is left out; publishing does not fail** (a missing photo is no reason to lose the version). The answer of
+    the publish call says how many were left out (`photosLeftOut`) and the page tells the designer. When the home was moved to another
+    project, a product still belongs to the old one and its photo is not taken along; that is counted and explained apart
+    (`photosOtherProject`). The snapshot never points at the
+    product's own file.
 - A deleted product appears as "Platform dışı ürün" without a price.
 
 ## 8. Admin report (part 1)
@@ -254,18 +275,36 @@ with `common/csv-write.ts` `csvLine`, which defuses formulas.
 
 - **Editor:** a "Platform dışı" chip in the add mode of `CatalogSheet`, shown when the flag is on and the design's home is in a
   project. It lists the project's products and has the same form, so a designer can add one without leaving. Empty state links to
-  the project. Quota and too-tall rules apply; only the "no 3D model" refusal is skipped, in a new store action
+  the project. In the file the edit is one wrapper, `ExternalCatalogSwitch` (`editor/external/`): two chips above the sheet's content,
+  and with "Platform dışı" chosen the catalogue with its filters is not rendered. Quota and too-tall rules apply; only the "no 3D model" refusal is skipped, in a new store action
   `addExternalItem` (`addItem` and `placeDecision` stay as they are).
 - **Inspect sheet** for an external item: name, size, price, supplier, link; move, turn, duplicate and delete. No variant,
-  colour, "similar" or favourite actions.
+  colour, "similar" or favourite actions. Replace stays: it opens the whole catalogue (no equivalents list) and turns the box into a
+  catalogue product, without the block.
+- **When the rows cannot be read** the design still opens: the boxes have their stored size and a neutral name, and the cost and
+  inspect sheets say so with a retry. A save refused with `EXTERNAL_PRODUCT_INVALID` takes the named items out, says why and saves
+  the rest.
+- **Two small edits in `editor/three`** (reported first, approved): the toolbar of a selected item gets one more button, for an external
+  item only, that opens the inspect sheet (its component lives in `editor/`); and the texture of the placeholder box is cached by name
+  too, and drawn again when only the name changes, so a renamed product does not keep its old caption.
+- The toolbar is unmounted while a sheet is open, so the button takes the focus back itself when the inspect sheet closes.
+- The box texture asks for the photo as `<url>?texture`: the plain address is already in the browser cache from the product card, without
+  the CORS header a texture needs.
+- The inspect sheet exists only for the owner in the editor. A shared or read-only view has no toolbar, never opens it and receives
+  none of its data.
 - A single mapper builds an `EditorProduct` (no asset) from the row, or from the item's block when there is no row (share, copy,
   deleted, failed request). `external:` ids are left out of `fetchProductsBatch` and of every product link.
 - **Cost sheets** (`editor/sheets/CostSheet.tsx`, `rooms/HomeDesignCostSheet.tsx`): vendor subtotals, "Renoda toplamı", the
   off-platform group, "Genel toplam". The editor's cost pill shows the grand total.
-- The project card's delete text then also says that placed boxes stay without a name and price.
-- **Mobile app:** the editor is this web editor in a WebView (ADR 0001). The native cost card shows `total` (Renoda only) until
-  it is updated; listed as a follow-up.
-- **Edits in `editor/{chrome,three,render}`: none planned.** If the box or its caption turns out to need one, it is reported first.
+- The project card's delete text then also says that placed boxes stay without a name and price, and that presentations already published
+  keep the product's name, price and photo.
+- **A product changed while a design is open:** a write makes the lists of the project and of every design stale, a refused save
+  (`PLACEMENT_BLOCKED`) reads the list of the design again, and a changed size or kind is validated as soon as it reaches the editor, so the issues panel
+  shows the reason.
+- A design without such products never waits for the list.
+- **Mobile app:** the editor is this web editor in a WebView (ADR 0001). The native cost card keeps the Renoda total and says
+  "Yalnız Renoda ürünleri; platform dışı ürünler web'de" when the answer holds off-platform products.
+- **No other edits in `editor/{chrome,three,render}`.** If one turns out to be needed, it is reported first.
 
 ## 10. KVKK
 
@@ -322,8 +361,8 @@ The owner's answers (23 December 2026):
 - **Q2.** Two PRs for this task.
 - **Q3.** The report names a supplier from 2 projects on (D7).
 - **Q4.** Part 2 may edit the five `catalogForProductIds` call sites in `apps/api/src/ai`. The other edits section 5 lists in that folder (the two
-  writers in `existing-suggestions.ts`, the neutral label in the chat, the capabilities in the layout-alternatives apply) are not
-  part of that answer and are asked again before part 2 starts.
+  writers in `existing-suggestions.ts`, the neutral label in the chat, the capabilities in the layout-alternatives apply) were asked
+  again before part 2 and are approved too, only as far as needed.
 
 **Known limits of part 1**
 
@@ -335,4 +374,4 @@ The owner's answers (23 December 2026):
   daily job deletes the project files (photos and presentation files) again until they are gone, and the account is erased only then.
 
 Out of scope: publishing or inviting from the report, reading product data from a link, uploading a 3D model, light sources,
-items on top of external ones, reuse across projects, other currencies, the native mobile cost card.
+items on top of external ones, reuse across projects, other currencies, off-platform lines in the native mobile cost card.

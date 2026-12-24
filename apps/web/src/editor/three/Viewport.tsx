@@ -8,6 +8,8 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import { MathUtils } from 'three';
 import { effectiveRoom, fixtureOn, renderLights, sceneBackground } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
+import { useOpeningMove, withOpeningMove } from '../openingMove';
+import { sameShell } from '../shellSelection';
 import { useFrozenDuringRunDrag } from '../useFrozenDuringRunDrag';
 import { groupMemberIds } from '../modularEditing';
 import { useVisibleIssueIds } from '../IssueNotices';
@@ -148,6 +150,8 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
   const wallPick = useEditorStore((s) => s.wallPick || s.placementPick !== null);
   const showRoomMeasurements = useEditorStore((s) => s.measurements.room);
   const structureDrafts = useEditorStore((s) => s.structureDrafts);
+  // GENEL-11: a saved door/window being dragged is drawn at its live place, as the structure drafts are.
+  const openingMove = useOpeningMove((s) => s.live);
   const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
   const activeStructureId = useEditorStore((s) => s.activeStructureId);
   const selectedShell = useEditorStore((s) => s.selectedShell);
@@ -172,6 +176,7 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       validation,
       mode,
       structureDrafts,
+      openingMove,
       activeStructureId,
       activeOpeningId,
       selectedShell,
@@ -184,8 +189,9 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
   const draftAreaRoom = useAreaEdit((s) => (areaEdit3d ? s.draftRoom : null));
   const shellRoom = useMemo(() => {
     const withStructures = room && structureDrafts ? { ...room, structures: structureDrafts } : room;
-    return withStructures && draftAreaRoom ? draftAreasOver(withStructures, draftAreaRoom) : withStructures;
-  }, [room, structureDrafts, draftAreaRoom]);
+    const withOpening = withStructures && withOpeningMove(withStructures, openingMove);
+    return withOpening && draftAreaRoom ? draftAreasOver(withOpening, draftAreaRoom) : withOpening;
+  }, [room, structureDrafts, openingMove, draftAreaRoom]);
 
   // LV-8 ADR-1 §3.4: the walker's eye height follows the designed floor levels (the same room object without a layer).
   const designZones = scene?.designZones;
@@ -308,6 +314,8 @@ function CursorController({ editable, mode }: { editable: boolean; mode: CameraM
     const raw = s.room?.capturedObjects.find((object) => object.id === s.hoveredCapturedId);
     return Boolean(raw && capturedPermissions(raw).move);
   });
+  // GENEL-11: the selected door/window can be dragged.
+  const hoveredOpeningMovable = useEditorStore((s) => s.hoveredShell?.kind === 'opening' && sameShell(s.hoveredShell, s.selectedShell));
   const hoveredHandle = useEditorStore((s) => s.hoveredHandle);
   const wallPick = useEditorStore((s) => s.wallPick);
   const hoveredWall = useEditorStore((s) => s.hoveredWall);
@@ -317,11 +325,11 @@ function CursorController({ editable, mode }: { editable: boolean; mode: CameraM
       ? orbiting ? (mode === 'TOP_DOWN' ? 'grabbing' : ORBIT_CURSOR) : hoveredWall !== null ? 'pointer' : 'auto'
       : cursorFor({
           editable, dragging, orbiting, hoveredItem, hoveredCaptured, hoveredCapturedMovable,
-          hoveredShell, hoveredHandle, mode, presenting,
+          hoveredShell, hoveredOpeningMovable, hoveredHandle, mode, presenting,
         });
   }, [
     editable, dragging, orbiting, hoveredItem, hoveredCaptured, hoveredCapturedMovable,
-    hoveredShell, hoveredHandle, hoveredWall, wallPick, mode, presenting,
+    hoveredShell, hoveredOpeningMovable, hoveredHandle, hoveredWall, wallPick, mode, presenting,
   ]);
   return null;
 }

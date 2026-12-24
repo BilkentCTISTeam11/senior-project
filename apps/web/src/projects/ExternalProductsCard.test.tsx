@@ -196,6 +196,17 @@ describe('external products card (PRO-V1-8)', () => {
     done();
   });
 
+  it('warns that a larger size grows the placed boxes, not when it gets smaller', async () => {
+    rows = [sofa];
+    const { element, done } = await card(on);
+    await click(element.querySelector('[aria-label="Edit Kadife koltuk"]'));
+    await type(byLabel(element, 'Width (cm)'), '200');
+    expect(element.textContent).not.toContain('its box grows too');
+    await type(byLabel(element, 'Width (cm)'), '220');
+    expect(element.textContent).toContain('its box grows too');
+    done();
+  });
+
   it('edits a product and removes its photo', async () => {
     rows = [sofa];
     const { element, done } = await card(on);
@@ -217,14 +228,14 @@ describe('external products card (PRO-V1-8)', () => {
     done();
   });
 
-  it('delete asks first and says what goes, without a word on designs', async () => {
+  it('delete asks first and says what goes and what stays in the designs', async () => {
     rows = [sofa];
     const { element, done } = await card(on);
     await click(element.querySelector('[aria-label="Delete Kadife koltuk"]'));
     expect(calls('DELETE')).toEqual([]);
     const text = element.querySelector('[role="alert"]')!.textContent!;
     expect(text).toContain('The product and its photo will be deleted');
-    expect(text).not.toMatch(/design|box/i);
+    expect(text).toContain('Boxes you placed in designs stay');
     await click(buttonByText(element, 'Delete'));
     await flush();
     expect(calls('DELETE').map((c) => c.path)).toEqual([`${base}/e1`]);

@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import {
   STORAGE_MODULE_TYPES,
+  externalProductId,
   hasUnknownDesignZone,
   requiredSceneCapabilities,
   RoomDocumentSchema,
@@ -9,7 +10,7 @@ import {
   type SceneDocument,
   SceneDocumentSchema,
 } from '@keyif/scene-schema';
-import { countedPlacements, filterSceneItems, surfaceProductIds, withSnappedLayer } from '@keyif/scene-engine';
+import { countedPlacements, filterSceneItems, isExternalItem, surfaceProductIds, withSnappedLayer } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
 import { ProductsService } from '../catalog/products.service';
 import { AppConfigService } from '../config/app-config.service';
@@ -31,6 +32,20 @@ const liveDesign = { deletedAt: null, room: { deletedAt: null } };
 /** M9-4 P1c: a design copy owes nothing to the original account's matcher runs: its matcher items become ordinary placements. */
 export function demoteMatchOrigin<S extends SceneDocument>(scene: S): S {
   return { ...scene, items: scene.items.map((item) => (item.origin === 'MATCH' ? { ...item, origin: 'MANUAL' as const } : item)) };
+}
+
+/**
+ * PRO-V1-8: the off-platform items under new random ids, equal ones staying equal, so neither a visitor nor the owner of a copy learns the id
+ * of the designer's row. The same scene object without such items.
+ */
+export function withFreshExternalIds<S extends SceneDocument>(scene: S): S {
+  if (!scene.items.some(isExternalItem)) return scene;
+  const fresh = new Map<string, string>();
+  const idOf = (id: string) => {
+    if (!fresh.has(id)) fresh.set(id, externalProductId(randomUUID()));
+    return fresh.get(id)!;
+  };
+  return { ...scene, items: scene.items.map((item) => (isExternalItem(item) ? { ...item, productId: idOf(item.productId) } : item)) };
 }
 
 @Injectable()
@@ -131,7 +146,7 @@ export class SharingService {
     const storedScene = SceneDocumentSchema.parse(share.design.scene);
     // Surface materials (floor/wall/ceiling `MaterialRef.productId`) are priced on the share too (owner-approved 2026-11-07):
     // same allow-list below as for items; `shareView` then prices only the ids in `publishedIds` (CV2-18 follow-up).
-    const ids = [...new Set([...storedScene.items.map((i) => i.productId), ...surfaceProductIds(storedScene)])];
+    const ids = [...new Set([...storedScene.items.filter((i) => !isExternalItem(i)).map((i) => i.productId), ...surfaceProductIds(storedScene)])];
     const published = await this.prisma.product.findMany({
       // takenDownAt: an admin takedown also removes the product from an already shared link (same rule as PUBLIC_WHERE).
       // CV3-01b §3.3 (third allow-list place): a platform template product of a non-DRAFT line, keyed on the binding.
@@ -146,15 +161,16 @@ export class SharingService {
     // CV3-03 §7 (m7): run poses are derived with the room and the whole scene **before** the published-products filter,
     // so the share shows exactly what the owner sees (the WALL top uses every member, published or not). One catalogue
     // load, the room already read, cost only (03b review m2, security 3).
-    const { scene, cost } = await this.designs.shareView(share.designId, storedScene, share.design.room.document, publishedIds);
+    // PRO-V1-8: an off-platform item stays as a box of its size; its name, price and row id are never sent (`shareView` reads no such row).
+    const { scene, cost: { external: _external, ...cost } } = await this.designs.shareView(share.designId, storedScene, share.design.room.document, publishedIds);
     // Published products only; a removed module takes its slot guests along and an emptied run goes too (CV3-01a).
     // MOD-1b §6.1: and only the composition records of ACTIVE systems (the others' members stay as plain items), so an
     // anonymous viewer never learns a non-public system id.
     // S1-01 (owner 2026-12-08): saved cameras are the author's own views; an anonymous viewer gets none (no `cameras` key).
     const { cameras: _cameras, ...withoutCameras } = await this.activeCompositionsOnly(
-      filterSceneItems(scene, (i) => publishedIds.has(i.productId)),
+      filterSceneItems(scene, (i) => publishedIds.has(i.productId) || isExternalItem(i)),
     );
-    const shown = withoutCameras;
+    const shown = withFreshExternalIds(withoutCameras);
     const products = await this.products.editorBatch(published.map((p) => p.id), { placement: 'saved' });
     // CV3-01b §5: the pinned revisions and line catalogues the shown configured items need (the viewer has no account).
     const config = await this.configLines.sceneReads(shown.items, products);
@@ -341,6 +357,12 @@ export class SharingService {
         uses: async () => false,
         message: 'This design uses saved cameras, which are not available yet.',
       },
+      // PRO-V1-8: the copy gets the boxes under new ids, without a row behind them.
+      'external-products-v1': {
+        flag: this.config.get('EXTERNAL_PRODUCTS_ENABLED'),
+        uses: async () => needs.has('external-products-v1'),
+        message: 'This design uses off-platform products, which are not available yet.',
+      },
       // S7-02 (Işık-2): light profile selection.
       'light-profiles-v1': {
         flag: this.config.get('LIGHT_PROFILES_ENABLED'),
@@ -472,7 +494,7 @@ export class SharingService {
       // recipient's plan quota like any other).
       // S1-01 (spec §3): a saved camera is the author's view, so the copy carries none (no `cameras` key at all).
       const { cameras: _cameras, ...copied } = SceneDocumentSchema.parse(invite.design.scene);
-      const scene = demoteMatchOrigin(withSnappedLayer(copied, copyRoom.floorPolygon, copyRoom.walls));
+      const scene = withFreshExternalIds(demoteMatchOrigin(withSnappedLayer(copied, copyRoom.floorPolygon, copyRoom.walls)));
       await this.assertCopyFeatures(tx, scene);
       // S6 §4.5: the copy is one new room (under the user lock already held), one design unit and new placements (per room and in total).
       await this.entitlements.assertRoomCreate(userId, tx);

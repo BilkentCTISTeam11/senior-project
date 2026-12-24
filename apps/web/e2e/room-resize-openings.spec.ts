@@ -67,7 +67,7 @@ test('growing a rectangular room keeps every door on its wall and at the same pl
     await expect(page.getByTestId('editor')).toBeVisible();
     await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Odayı özelleştir' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Ölçüler' });
+    const sheet = page.getByRole('dialog', { name: 'Odayı özelleştir' });
     await sheet.getByRole('spinbutton', { name: 'Genişlik (cm)' }).first().fill('500');
     await sheet.getByRole('spinbutton', { name: 'Derinlik (cm)' }).first().fill('350');
     await sheet.getByRole('button', { name: 'Ölçüleri kaydet' }).click();

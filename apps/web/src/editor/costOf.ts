@@ -1,4 +1,4 @@
-import { type CostSummary, type LightStair, type PricedProduct, type RunCostLine, type TemplateCatalog, summarizeCost } from '@keyif/scene-engine';
+import { type CostSummary, type LightStair, type PricedExternalProduct, type PricedProduct, type RunCostLine, type TemplateCatalog, summarizeCost } from '@keyif/scene-engine';
 import { isConfigModuleCategorySlug, type RateCardV1, type RoomDocument, type SceneDocument, type StorageRateCardV1 } from '@keyif/scene-schema';
 import { type EditorProduct } from './editor.api';
 import { pricedEditorSurface } from './surfaceProducts';
@@ -21,7 +21,13 @@ export function costOf(
   stairs?: readonly LightStair[],
 ): CostSummary {
   const priced = new Map<string, PricedProduct>();
+  // PRO-V1-8: off-platform products stand in a group of their own; one without a row (deleted, shared) has no name and no price.
+  const external = new Map<string, PricedExternalProduct>();
   for (const p of Object.values(products)) {
+    if (p.external) {
+      if (p.external.row) external.set(p.id, { name: p.external.row.name, price: p.external.row.price });
+      continue;
+    }
     priced.set(p.id, {
       surface: pricedEditorSurface(p),
       opening: p.available && p.opening ? { openingType: p.opening.openingType } : undefined,
@@ -48,5 +54,5 @@ export function costOf(
   }
   // CV3-04 §8.2: the run lines come from the one `runPartsFor` selector, never a second run of the engine.
   if (estimate) costStats.estimates++;
-  return summarizeCost(scene, priced, room ?? undefined, templates, undefined, { runLines, ...(estimate ? { estimate, ...(estimateStorage ? { estimateStorage } : {}), ...(stairs ? { stairs } : {}) } : {}) });
+  return summarizeCost(scene, priced, room ?? undefined, templates, undefined, { runLines, external, ...(estimate ? { estimate, ...(estimateStorage ? { estimateStorage } : {}), ...(stairs ? { stairs } : {}) } : {}) });
 }

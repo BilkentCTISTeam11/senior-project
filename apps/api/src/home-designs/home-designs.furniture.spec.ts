@@ -87,4 +87,23 @@ describe('buildFurniture', () => {
     const out = buildFurniture([room([it_('t', 'tpl', { config })])], dims, catalogue, listing);
     expect(out.items[0]).toMatchObject({ w: 0.8, d: 0.58, h: 0.9 });
   });
+
+  describe('off-platform products (PRO-V1-8)', () => {
+    const own = 'external:0a8f3f0e-6a0b-7c1d-8e2f-000000000001';
+    const boxed = it_('x', own, { external: { kind: 'GENERAL', width: 1, depth: 0.5, height: 0.8 } });
+
+    it('draws the row\'s size and name, marked as external and without a vendor', () => {
+      const row = { kind: 'GENERAL' as const, anchor: 'FLOOR' as const, width: 1.2, depth: 0.6, height: 0.7, name: 'Mermer sehpa' };
+      const out = buildFurniture([room([boxed, it_('a', 'sofa', { position: { x: 2, y: 0, z: 2.4 } })])], dims, catalogue, noListing, new Map([[own, row]]));
+      expect(out.items[0]).toMatchObject({ itemId: 'x', name: 'Mermer sehpa', vendorName: null, variantName: null, w: 1.2, d: 0.6, h: 0.7, external: true });
+      expect(out.items[1]).not.toHaveProperty('external');
+      expect(out.skipped.unknownProduct).toBe(0);
+    });
+
+    it('keeps the box of a deleted product, without a name (the web writes the label)', () => {
+      const out = buildFurniture([room([boxed])], dims, catalogue, noListing, new Map());
+      expect(out.items[0]).toMatchObject({ name: '', vendorName: null, w: 1, d: 0.5, h: 0.8, external: true });
+      expect(out.skipped.unknownProduct).toBe(0);
+    });
+  });
 });

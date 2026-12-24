@@ -271,7 +271,10 @@ function InviteRow({ invite, canManage }: { invite: TeamInvite; canManage: boole
             variant="secondary"
             loading={resend.isPending}
             onClick={() =>
-              resend.mutate(invite.id, { onSuccess: () => showToast(t('vendorTeam.resent')) })
+              resend.mutate(invite.id, {
+                onSuccess: () => showToast(t('vendorTeam.resent')),
+                onError: (error) => showToast(toErrorText(t, error, 'vendorTeam')),
+              })
             }
           >
             {t('vendorTeam.resend')}

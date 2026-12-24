@@ -18,6 +18,9 @@ import {
 import { isDeepStrictEqual } from 'node:util';
 import {
   emptyScene,
+  externalProductId,
+  externalProductUuid,
+  isExternalProductId,
   isStorageModuleType,
   requiredSceneCapabilities,
   undeclarableSceneCapabilities,
@@ -77,6 +80,10 @@ import {
   previousOpeningProductsOf,
   type PricedProduct,
   type ProductDims,
+  type ExternalProductFacts,
+  type PricedExternalProduct,
+  isExternalItem,
+  stampExternalItems,
   summarizeCost,
   surfaceProductIds,
   surfaceReferences,
@@ -86,7 +93,10 @@ import {
   validateScene,
   type ValidationOptions,
   type ValidationResult,
+  withExternalDims,
 } from '@keyif/scene-engine';
+import { externalProductView } from '../projects/external-product.view';
+import type { DesignExternalProductsResponse } from './dto/room.response';
 import { placeable, toTemplateRef } from '../config-lines/template-visibility';
 import { EntitlementsService, type PlacementHeadroom, placementRefusal } from '../entitlements/entitlements.service';
 import { HomesService } from '../homes/homes.service';
@@ -191,7 +201,20 @@ export const SCENE_FEATURE_CHECKS = {
   // (with the flag off no product resolves a drape, so no scene content is a draped guest).
   'bedding-fold-v1': 'assertBeddingFold',
   'bedding-drape-v1': 'assertBeddingDrape',
+  // PRO-V1-8: off-platform products (a new or swapped-in item needs EXTERNAL_PRODUCTS_ENABLED; moving, keeping or removing a stored one never does).
+  'external-products-v1': 'assertExternalProducts',
 } as const satisfies Record<SceneCapability, string>;
+
+/** PRO-V1-8: one of the owner's `external_products` rows, by its `external:` id. */
+export interface ExternalCatalogueRow extends ExternalProductFacts, PricedExternalProduct {
+  name: string;
+  projectId: string;
+}
+/**
+ * PRO-V1-8: whose off-platform products a loader may read: the signed-in owner's, or nobody's. The owner is always the authenticated user,
+ * never derived from a scene. Without an owner (the default) the items have only the size they were saved with: no name, no price.
+ */
+export type ExternalOwner = { ownerId: string } | 'none';
 
 export interface CatalogSnapshot {
   dims: Map<string, ProductDims>;
@@ -214,6 +237,8 @@ export interface SceneCatalogue {
   templates: TemplateCatalog;
   modular: ModularCatalog;
   visible: ReadonlySet<string>;
+  /** PRO-V1-8: the owner's off-platform products of the scene; absent when loaded without an owner. Never in `priced`. */
+  external?: ReadonlyMap<string, ExternalCatalogueRow>;
 }
 
 /**
@@ -238,6 +263,8 @@ export interface PreparedSave {
   placedBefore: number;
   placementHeadroom: PlacementHeadroom | null;
 }
+
+const externalUuidsOf = (productIds: Iterable<string>): string[] => [...new Set([...productIds].flatMap((id) => externalProductUuid(id) ?? []))];
 
 /** Issues echoed in a `PLACEMENT_BLOCKED` body before it is truncated (as `SCENE_INVALID` truncates its list). */
 export const PLACEMENT_BLOCKED_MAX_ISSUES = 10;
@@ -372,7 +399,8 @@ export class DesignsService {
     // The stored scene is its own baseline: a rule narrowed since the save only warns (CV2-07a C1).
     // LV-8g: a design with a skylight is evaluated under the room's CURRENT exposure, so a level added since only warns (stored baseline = itself).
     const openingEnv = hasSkylight(scene) ? await this.ceilingOpeningEnv(design.roomId) : undefined;
-    const { validation, cost } = await this.evaluate(design.roomId, scene, scene, undefined, undefined, undefined, openingEnv);
+    const catalogue = await this.catalogFor(scene, undefined, { templates: true, stored: scene, external: { ownerId: userId } });
+    const { validation, cost } = await this.evaluate(design.roomId, scene, scene, undefined, catalogue, undefined, openingEnv);
     const features = this.features();
     const ceilingExposure = openingEnv?.exposure ?? (features.designOpenings ? (await loadCeilingExposure(this.prisma, design.roomId)).exposure : undefined);
     return {
@@ -408,6 +436,8 @@ export class DesignsService {
       savedCameras: this.config.get('SAVED_CAMERAS_ENABLED'),
       lightProfiles: this.config.get('LIGHT_PROFILES_ENABLED'),
       lightLines: this.config.get('LIGHT_LINES_ENABLED'),
+      // PRO-V1-8: sent only when on, so the answer is unchanged while the flag is off.
+      ...(this.config.get('EXTERNAL_PRODUCTS_ENABLED') ? { externalProducts: true } : {}),
     };
   }
 
@@ -520,7 +550,7 @@ export class DesignsService {
     const roomRow = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
     const snapRoom = RoomDocumentSchema.parse(roomRow.document); // raw-room: the outline and wall ids, for the 1 cm snap
     const snapPolygon = snapRoom.floorPolygon;
-    const submitted = withSnappedLayer(parsed.data, snapPolygon, snapRoom.walls);
+    let submitted = withSnappedLayer(parsed.data, snapPolygon, snapRoom.walls);
     if (submitted.roomId !== design.roomId)
       throw new BadRequestException({
         code: 'SCENE_ROOM_MISMATCH',
@@ -533,7 +563,8 @@ export class DesignsService {
     this.assertRunItems(storedScene, submitted);
     // CV3-01b §6.3: one catalogue load (products, templates, pinned revisions, line options, modular systems) serves the
     // CONFIG_* and COMPOSITION_* checks and the validation below.
-    const catalogue = shared.catalogue ?? (await this.catalogFor(submitted, undefined, { templates: true, stored: storedScene }));
+    const catalogue = shared.catalogue ?? (await this.catalogFor(submitted, undefined, { templates: true, stored: storedScene, external: { ownerId: userId } }));
+    submitted = await this.withExternalProducts(design, storedScene, submitted, catalogue);
     this.assertRecessCeilingCapability(storedScene, submitted, catalogue, capabilities);
     this.assertBeddingDrapeCapability(storedScene, submitted, catalogue, capabilities);
     this.assertConfiguredItems(storedScene, submitted, catalogue);
@@ -761,13 +792,14 @@ export class DesignsService {
     const roomRow = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
     const snapRoom = RoomDocumentSchema.parse(roomRow.document); // raw-room: the outline and wall ids, for the 1 cm snap
     const snapPolygon = snapRoom.floorPolygon;
-    const parsed = withSnappedLayer(result.data, snapPolygon, snapRoom.walls);
+    let parsed = withSnappedLayer(result.data, snapPolygon, snapRoom.walls);
     const stored = withSnappedLayer(SceneDocumentSchema.parse(design.scene), snapPolygon, snapRoom.walls);
     this.assertSceneCapabilities(stored, parsed, capabilities);
     await this.assertFeatures(stored, parsed);
     this.assertItemCount(parsed);
     this.assertRunItems(stored, parsed);
-    const catalogue = await this.catalogFor(parsed, undefined, { templates: true, stored });
+    const catalogue = await this.catalogFor(parsed, undefined, { templates: true, stored, external: { ownerId: userId } });
+    parsed = await this.withExternalProducts(design, stored, parsed, catalogue);
     this.assertRecessCeilingCapability(stored, parsed, catalogue, capabilities);
     this.assertBeddingDrapeCapability(stored, parsed, catalogue, capabilities);
     this.assertConfiguredItems(stored, parsed, catalogue);
@@ -826,6 +858,54 @@ export class DesignsService {
       // Only what the editor needs: the products of the composition members plus the mapped products it was sent.
       visibleProductIds: [...shown],
     };
+  }
+
+  /**
+   * PRO-V1-8: the off-platform products the editor of this design needs: those of the project its home is in (what may be placed; none while the
+   * flag is off) and those its stored scene already holds, also of a project the home has left. Owner only.
+   */
+  async externalProducts(userId: string, id: string): Promise<DesignExternalProductsResponse> {
+    const design = await this.owned(userId, id);
+    const parsed = SceneDocumentSchema.safeParse(design.scene);
+    const placedIds = parsed.success ? externalUuidsOf(parsed.data.items.map((i) => i.productId)) : [];
+    const link = this.config.get('EXTERNAL_PRODUCTS_ENABLED') ? await this.externalProject(design) : null;
+    const [placeable, placed] = await Promise.all([
+      link ? this.prisma.externalProduct.findMany({ where: { projectId: link.projectId, project: { userId } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }) : [],
+      placedIds.length ? this.prisma.externalProduct.findMany({ where: { id: { in: placedIds }, project: { userId } } }) : [],
+    ]);
+    return { project: link ? { id: link.project.id, name: link.project.name } : null, placeable: placeable.map(externalProductView), placed: placed.map(externalProductView) };
+  }
+
+  /** The project the design's home is in, of the design's owner. */
+  private async externalProject(design: Pick<Design, 'homeId' | 'userId'>) {
+    if (!design.homeId) return null;
+    return this.prisma.projectHome.findFirst({
+      where: { homeId: design.homeId, project: { userId: design.userId } },
+      select: { projectId: true, project: { select: { id: true, name: true } } },
+    });
+  }
+
+  /**
+   * PRO-V1-8 (spec section 5): the reference rule, then the scene with every size block stamped from the row. A product that is not in the stored
+   * scene must be the owner's, in the project the design's home is in; a foreign, unknown, deleted or unlinked one gets one and the same answer.
+   * A product already stored stays savable (and may be copied) without its row, with the size it was stored with.
+   */
+  private async withExternalProducts(design: Design, stored: SceneDocument, scene: SceneDocument, catalogue: SceneCatalogue): Promise<SceneDocument> {
+    if (!scene.items.some(isExternalItem)) return scene;
+    const rows = catalogue.external ?? new Map<string, ExternalCatalogueRow>();
+    const known = new Set(stored.items.map((i) => i.productId));
+    const fresh = scene.items.filter((i) => isExternalItem(i) && !known.has(i.productId));
+    if (fresh.length) {
+      const link = await this.externalProject(design);
+      const refused = fresh.filter((i) => !link || rows.get(i.productId)?.projectId !== link.projectId);
+      if (refused.length)
+        throw new UnprocessableEntityException({
+          code: 'EXTERNAL_PRODUCT_INVALID',
+          message: 'Choose an off-platform product of the project this home is in.',
+          details: { itemIds: refused.map((i) => i.id) },
+        });
+    }
+    return stampExternalItems(scene, stored, rows);
   }
 
   async rename(userId: string, id: string, name: string): Promise<DesignView> {
@@ -1452,6 +1532,18 @@ export class DesignsService {
       });
   }
 
+  /** PRO-V1-8: a new off-platform item (or one swapped in) needs `EXTERNAL_PRODUCTS_ENABLED`; a stored one is kept, moved and removed freely. */
+  private assertExternalProducts(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('EXTERNAL_PRODUCTS_ENABLED')) return;
+    const was = new Map(stored.items.map((i) => [i.id, i]));
+    if (scene.items.some((i) => (isExternalItem(i) || i.external !== undefined) && was.get(i.id)?.productId !== i.productId))
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Off-platform products are not available yet.',
+        details: { feature: 'external-products-v1', flag: 'EXTERNAL_PRODUCTS_ENABLED' },
+      });
+  }
+
   /**
    * S7-02 (Işık-2): a new or changed `FixtureLight.profileId` needs `LIGHT_PROFILES_ENABLED` (422 `FEATURE_DISABLED`).
    * Unchanged stored profiles and removals are always accepted.
@@ -1546,7 +1638,7 @@ export class DesignsService {
   async catalogFor(
     scene: SceneDocument,
     productFilter?: ReadonlySet<string>,
-    options: { templates?: boolean; stored?: SceneDocument } = {},
+    options: { templates?: boolean; stored?: SceneDocument; external?: ExternalOwner } = {},
   ): Promise<SceneCatalogue> {
     const items = [...scene.items, ...(options.stored?.items ?? [])];
     // Every product the scene refers to (items, surfaces, fitted doors/windows), narrowed to
@@ -1576,12 +1668,12 @@ export class DesignsService {
    * ids, the template catalogue over all items (each scene is its own stored baseline, as in `GET /designs/:id`) and the modular catalogue for all
    * the compositions. A product used by several rooms is read once.
    */
-  async catalogForScenes(scenes: readonly SceneDocument[], productFilter?: ReadonlySet<string>): Promise<SceneCatalogue> {
+  async catalogForScenes(scenes: readonly SceneDocument[], productFilter?: ReadonlySet<string>, external: ExternalOwner = 'none'): Promise<SceneCatalogue> {
     const items = scenes.flatMap((scene) => scene.items);
     const ids = [
       ...new Set([...items.map((i) => i.productId), ...scenes.flatMap((scene) => [...surfaceProductIds(scene), ...openingProductIds(scene)])]),
     ].filter((id) => !productFilter || productFilter.has(id));
-    return this.loadCatalogue(ids, undefined, items, productFilter, { templates: true, scenes });
+    return this.loadCatalogue(ids, undefined, items, productFilter, { templates: true, scenes, external });
   }
 
   /**
@@ -1598,10 +1690,10 @@ export class DesignsService {
    * (the run lines from the same derivation) without the validation pass and without the skylight environment (neither feeds a price).
    * `roomDoc` is the room as designed (`effectiveRoom`).
    */
-  costOf(roomDoc: RoomDocument, scene: SceneDocument, catalogue: Pick<SceneCatalogue, 'dims' | 'priced' | 'templates'>): CostSummary {
-    const { dims, priced, templates } = catalogue;
+  costOf(roomDoc: RoomDocument, scene: SceneDocument, catalogue: Pick<SceneCatalogue, 'dims' | 'priced' | 'templates' | 'external'>): CostSummary {
+    const { dims, priced, templates, external } = catalogue;
     const runLines = scene.kitchenRuns?.length ? this.runsOf(roomDoc, scene, dims, templates, customFurnitureBaselineOf(scene, templates).runPoses).runLines : [];
-    return summarizeCost(scene, priced, roomDoc, templates, dims, { runLines });
+    return summarizeCost(scene, priced, roomDoc, templates, dims, { runLines, external });
   }
 
   /** The run derivation and its parts and cost lines, once (`evaluate` and `costOf` share it, so a price and a validation never disagree). */
@@ -1618,12 +1710,14 @@ export class DesignsService {
   }
 
   private async loadCatalogue(
-    ids: string[],
+    allIds: string[],
     scene: SceneDocument | undefined,
     items: SceneDocument['items'],
     productFilter: ReadonlySet<string> | undefined,
-    options: { templates?: boolean; stored?: SceneDocument; scenes?: readonly SceneDocument[] },
+    options: { templates?: boolean; stored?: SceneDocument; scenes?: readonly SceneDocument[]; external?: ExternalOwner },
   ): Promise<SceneCatalogue> {
+    const ids = allIds.filter((id) => !isExternalProductId(id));
+    const external = options.external && options.external !== 'none' ? await this.externalProductsOf(options.external.ownerId, items.map((i) => i.productId)) : undefined;
     const recessOn = this.config.get('RECESS_ENABLED');
     const rows = ids.length
       ? await this.prisma.product.findMany({
@@ -1700,7 +1794,23 @@ export class DesignsService {
           ? this.modularCatalogs.forScene(scene, options.stored, productFilter)
           : Promise.resolve<ModularCatalog>(new Map()),
     ]);
-    return { dims, priced, recess, fixtures, templates, modular, visible: shown };
+    return {
+      // PRO-V1-8: the sizes of the off-platform items; the stored items first, so a client's own block never decides a size (the save re-stamps it).
+      dims: withExternalDims(dims, [...(options.stored?.items ?? []), ...items], external),
+      priced, recess, fixtures, templates, modular, visible: shown,
+      ...(external ? { external } : {}),
+    };
+  }
+
+  /** PRO-V1-8: this owner's rows behind the `external:` ids among the given product ids. No query without such ids. */
+  async externalProductsOf(ownerId: string, productIds: Iterable<string>): Promise<Map<string, ExternalCatalogueRow>> {
+    const ids = externalUuidsOf(productIds);
+    if (!ids.length) return new Map();
+    const rows = await this.prisma.externalProduct.findMany({ where: { id: { in: ids }, project: { userId: ownerId } } });
+    return new Map(rows.map((p) => [externalProductId(p.id), {
+      projectId: p.projectId, name: p.name, kind: p.kind, anchor: p.anchor, width: p.width, depth: p.depth, height: p.height,
+      price: p.price === null ? null : Number(p.price),
+    }]));
   }
 
   /**
@@ -1753,7 +1863,7 @@ export class DesignsService {
     openingEnv?: CeilingOpeningEnv,
   ) {
     const roomDoc = loadedRoom ?? effectiveRoom(RoomDocumentSchema.parse((await this.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).document), scene);
-    const { dims, priced, templates, modular, visible } = catalogue ?? (await this.catalogFor(scene, productFilter, { templates: true, stored }));
+    const { dims, priced, templates, modular, visible, external } = catalogue ?? (await this.catalogFor(scene, productFilter, { templates: true, stored }));
     const baseline = customFurnitureBaselineOf(stored, templates);
     // CV3-04b review (security 2, n-7): the run parts once, from the derivation `validateScene` makes (same memory), for
     // both the W issues and the run lines.
@@ -1769,7 +1879,7 @@ export class DesignsService {
       ...(parts ? { runParts: parts } : {}),
     });
     // CV3-04b §7: the run lines (no price, no vendor) with their recess cutouts named by the dims.
-    const cost = summarizeCost(scene, priced, roomDoc, templates, dims, { runLines });
+    const cost = summarizeCost(scene, priced, roomDoc, templates, dims, { runLines, external });
     return { validation, cost, dims };
   }
 

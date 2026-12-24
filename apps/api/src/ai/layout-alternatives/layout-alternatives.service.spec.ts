@@ -388,3 +388,30 @@ describe('S4.5 policy: hard / advisory summary, applicability and approve', () =
     expect(v.hard.contradictory).toHaveLength(16);
   });
 });
+
+describe('PRO-V1-8: a design with an off-platform item', () => {
+  const BOX = {
+    id: 'box', productId: 'external:0a8f3f0e-6a0b-7c1d-8e2f-000000000001', variantId: null, assetVersion: 1, position: { x: 0.6, y: 0, z: 2.4 }, rotationY: 0,
+    anchor: 'FLOOR' as const, origin: 'MANUAL' as const, external: { kind: 'GENERAL' as const, width: 0.4, depth: 0.4, height: 0.5 },
+  };
+
+  it('the engine sees its box, with the saved size and no name', async () => {
+    const w = makeWorld('open');
+    w.designs.design = { ...w.designs.design, scene: { ...BASE_SCENE, items: [...BASE_SCENE.items, BOX] } };
+    const { products } = await (w.service as any).context(w.designs.design);
+    expect(products.get(BOX.productId)).toMatchObject({ width: 0.4, depth: 0.4, height: 0.5 });
+    expect(products.get(BOX.productId)).not.toHaveProperty('name');
+    expect(products.get('sofa')).toBeDefined();
+  });
+
+  it('approve and undo pass on that one capability of the client, and nothing without it', async () => {
+    const { service, designs, view } = await proposed('open');
+    const seen: unknown[] = [];
+    const prepare = designs.prepareSave;
+    designs.prepareSave = (async (...a: unknown[]) => { seen.push(a[3]); return prepare(...(a as Parameters<typeof prepare>)); }) as never;
+    const client = new Set(['external-products-v1', 'saved-cameras-v1']);
+    await service.approve(USER, DESIGN_ID, view.proposalId!, view.alternatives[0]!.candidateId, client);
+    await service.undo(USER, DESIGN_ID, view.proposalId!);
+    expect(seen).toEqual([new Set(['external-products-v1']), new Set()]);
+  }, 90_000);
+});

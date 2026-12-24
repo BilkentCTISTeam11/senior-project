@@ -22,6 +22,7 @@ import {
 } from './configPrimitives';
 import { CompositionSchema, MODULAR_LIMITS } from './modular';
 import { StorageInteriorSchema } from './storageInterior';
+import { PlacedItemExternalSchema } from './externalItems';
 import { PARAM_MAX_M } from './paramSpec';
 import { DESIGN_ZONES_MAX, DESIGN_ZONE_ID, LIGHT_LINE_EDGES, LIGHT_LINE_LIMITS, LIGHT_LINE_TYPES, STAIR_LIGHT_MODES, WALL_LED_EDGES, WALL_PANEL_STYLES, WALL_TREATMENT_LIMITS, isKnownDesignKind } from './designZones';
 
@@ -663,6 +664,8 @@ export const PlacedItemSchema = z.object({
   shelf: PlacedItemShelfSchema.optional(),
   /** 66-E E1 (capability `bedding-fold-v1`): a duvet or bedspread shown folded (the second model) instead of draped. Absent means draped. */
   fold: z.boolean().optional(),
+  /** PRO-V1-8 (capability `external-products-v1`): kind and size of an off-platform product (`productId` is `external:<uuid>`). */
+  external: PlacedItemExternalSchema.optional(),
 });
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 
@@ -1478,6 +1481,7 @@ export * from './designZones';
 export * from './paramSpec';
 export * from './configTemplates';
 export * from './storageInterior';
+export * from './externalItems';
 export * from './rateCard';
 export * from './homeExterior';
 export * from './buildingExterior';

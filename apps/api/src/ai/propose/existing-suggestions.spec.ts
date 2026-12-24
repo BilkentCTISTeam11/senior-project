@@ -208,3 +208,28 @@ describe('AI-20a buildSuggestions', () => {
     expect(applySuggestions(scene, [])).toEqual(scene);
   });
 });
+
+describe('PRO-V1-8: an off-platform item in the suggestions', () => {
+  const external = { kind: 'GENERAL' as const, width: 0.6, depth: 0.6, height: 0.7 };
+  const box: PlacedItem = {
+    id: 'box', productId: 'external:0a8f3f0e-6a0b-7c1d-8e2f-000000000001', variantId: null, assetVersion: 1, position: { x: 5.1, y: 0, z: 2 }, rotationY: 0,
+    anchor: 'FLOOR', origin: 'MANUAL', external,
+  };
+
+  it('may be moved or removed, never swapped for a catalogue product', async () => {
+    const scene: SceneDocument = { ...furnished(), items: [...furnished().items, box] };
+    const { dims } = await world.catalog.catalogForProductIds(scene.items.map((i) => i.productId));
+    const existing = existingAliases(scene, new Set());
+    const alias = existing.find((e) => e.item.id === 'box')!.alias;
+    expect(eligibleExisting({ mode: 'FULL_ROOM', existing, scene, newItemIds: new Set(), relations: null, dims }).get(alias)).toEqual(['MOVE', 'REMOVE']);
+    expect(eligibleExisting({ mode: 'PICK_ONLY', existing, scene, newItemIds: new Set(), relations: null, dims }).get(alias)).toEqual(['REMOVE']);
+  });
+
+  it('a swap never carries the size block over to a catalogue product', () => {
+    const table = world.product('sehpa', 0);
+    const swap = { id: 'x1', action: 'SWAP', itemId: 'box', swap: { productId: table.id, variantId: null, unitPrice: 1 } } as unknown as ExistingSuggestion;
+    const [after] = applySuggestions({ ...emptyScene(roomId), items: [box] }, [swap]).items;
+    expect(after).toMatchObject({ id: 'box', productId: table.id });
+    expect(after).not.toHaveProperty('external');
+  });
+});

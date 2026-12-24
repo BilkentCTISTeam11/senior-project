@@ -1,5 +1,5 @@
 import { exemptDefaultSpotIds } from '@keyif/scene-engine';
-import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { isExternalProductId, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 
 /**
  * FR-REC-06 / CV2-05v-2c: which items of a saved scene count as "newly placed" (one PLACE interaction each).
@@ -24,7 +24,8 @@ export function newlyPlacedItems<T extends PlacedItemRef>(
   knownProducts: { has(productId: string): boolean },
 ): T[] {
   const before = new Set(previous.map(pairKey));
-  return next.filter((i) => !before.has(pairKey(i)) && knownProducts.has(i.productId));
+  // PRO-V1-8: an off-platform product is no catalogue product (`interaction_events.product_id` references `products`).
+  return next.filter((i) => !before.has(pairKey(i)) && knownProducts.has(i.productId) && !isExternalProductId(i.productId));
 }
 
 /**

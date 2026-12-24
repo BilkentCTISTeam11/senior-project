@@ -462,13 +462,20 @@ describe('S7-07b bake: the probe pass (§8 B3, B4, B5)', () => {
       expect(run.manifest.probe).toBeUndefined();
       expect(run.manifest.shellCharts.length).toBeGreaterThan(0);
       expect(t.setView).toHaveBeenCalledTimes(6);
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('reflection probe'), expect.objectContaining({ message: 'probe encode failed' }));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('reflection probe'), expect.stringContaining('probe encode failed'));
 
       capture.fail = { fn: 'write', call: 0 };
       capture.calls = { encode: 0, write: 0 };
       const w = await bake(sizedTracer().tracer);
       expect(w.manifest.probe).toBeUndefined();
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('reflection probe'), expect.objectContaining({ message: 'probe write failed' }));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('reflection probe'), expect.stringContaining('probe write failed'));
+    });
+
+    it('logs the failure as text: an error kept by the console would keep the path tracer through its stack', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      await bake(sizedTracer({ failViewAt: 0 }).tracer);
+      expect(warn.mock.calls.map((args) => args.map((arg) => typeof arg))).toEqual([['string', 'string']]);
+      expect(warn.mock.calls[0]![1]).toContain('view kernel failed');
     });
 
     it('a night probe failing after the day probe succeeded leaves no record and puts the day block back', async () => {

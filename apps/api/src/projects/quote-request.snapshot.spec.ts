@@ -56,6 +56,12 @@ const costs: QuoteRoomCostInput[] = [
 const names: Record<string, string> = { salon: 'Salon', yatak: 'Yatak odası', bos: 'Boş' };
 
 describe('splitByVendor (PRO-V1-6 D2/D3)', () => {
+  it('never sends an off-platform product to a vendor (PRO-V1-8)', () => {
+    const external = { lines: [{ productId: 'external:x', name: 'Mermer sehpa', quantity: 1, unitPrice: 5, total: 5 }], subtotal: 5, unpricedCount: 0 };
+    const withExternal = costs.map((c) => ({ ...c, cost: { ...c.cost, external } }));
+    expect(splitByVendor(withExternal, (id) => names[id]!)).toEqual(splitByVendor(costs, (id) => names[id]!));
+  });
+
   it('gives every vendor only its own rooms and items, with quantities', () => {
     const out = splitByVendor(costs, (id) => names[id]!);
     expect(out.map((v) => v.vendorId)).toEqual(['v1', 'v2', 'v3']);

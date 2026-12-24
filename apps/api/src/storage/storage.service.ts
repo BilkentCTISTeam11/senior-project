@@ -1,4 +1,5 @@
 import {
+  CopyObjectCommand,
   CreateBucketCommand,
   DeleteObjectCommand,
   GetObjectCommand,
@@ -87,6 +88,9 @@ export function pngSize(data: Buffer): { width: number; height: number } | null 
  */
 /** OC-30: the largest runtime map of a library material (a 1024 px JPEG colour map is under 0.5 MiB). */
 const LIBRARY_MAP_MAX_BYTES = 2 * 1_048_576;
+/** PRO-V1-8: a picture in a project's presentation folder (`presentationPrefix`): `presentations/<user tag>/<project tag>/<folder>/<name>.webp`. */
+const PRESENTATION_PICTURE_KEY = /^(presentations\/[A-Za-z0-9_-]{22}\/[A-Za-z0-9_-]{22}\/)[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_-]{1,64}\.webp$/;
+export const PRESENTATION_COPY_TIMEOUT_MS = 10_000;
 
 @Injectable()
 export class StorageService implements OnModuleInit {
@@ -160,6 +164,23 @@ export class StorageService implements OnModuleInit {
       new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: body, ContentType: contentType, CacheControl: cacheControl }),
     );
     return this.publicUrlFor(key);
+  }
+
+  /**
+   * PRO-V1-8: copies one picture of a project to another place in the same project's presentation folder, inside the public asset bucket, and
+   * returns its public URL. Both keys must be files of one and the same `presentations/<user tag>/<project tag>/`; anything else is refused
+   * before a request is made. The copy gets its own content type and cache control. Throws when storage fails or `timeoutMs` is over.
+   */
+  async copyPresentationObject(source: string, destination: string, contentType: string, cacheControl: string, timeoutMs = PRESENTATION_COPY_TIMEOUT_MS): Promise<string> {
+    const project = PRESENTATION_PICTURE_KEY.exec(source)?.[1];
+    if (!project || PRESENTATION_PICTURE_KEY.exec(destination)?.[1] !== project || source === destination) throw new Error('invalid presentation key');
+    await this.client.send(
+      new CopyObjectCommand({
+        Bucket: this.bucket, CopySource: `${this.bucket}/${source}`, Key: destination, MetadataDirective: 'REPLACE', ContentType: contentType, CacheControl: cacheControl,
+      }),
+      { abortSignal: AbortSignal.timeout(timeoutMs) },
+    );
+    return this.publicUrlFor(destination);
   }
 
   /** A18 "Sistem durumu": whether the bucket answers. */

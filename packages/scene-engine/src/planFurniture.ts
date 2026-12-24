@@ -27,6 +27,8 @@ export interface PlanFurnitureItem {
   d: number;
   h: number;
   r: number;
+  /** PRO-V1-8: an off-platform product. `name` is "" once the product is deleted; the caller writes the label for it and for the vendor column. */
+  external?: true;
 }
 
 export interface PlanFurnitureInput {
