@@ -106,8 +106,22 @@ describe('CV2-03b2 OBJECT bundle own/public/editor contracts', () => {
     expect(active.body.status).toBe('ACTIVE');
     expect(membership(active.body.bundleMembers as MemberView[])).toEqual(expected);
     const detail = await t!.http().get(`/api/v1/products/${bundleSlug}`).expect(200);
-    expect(membership(detail.body.bundleMembers as MemberView[])).toEqual(expected);
-    for (const member of detail.body.bundleMembers as MemberView[]) expect(member.product).toMatchObject({ width: 1, depth: 0.5, height: 0.5 });
+    // The pieces are drafts: the public page counts them and tells nothing else about them.
+    expect(detail.body).toMatchObject({ bundleItemCount: 2, bundleMembers: [] });
+    expect(JSON.stringify(detail.body)).not.toContain(expected[0]!.productId);
+    const [first, second] = expected.map((m) => m.productId);
+    const page = async () => (await t!.http().get(`/api/v1/products/${bundleSlug}`).expect(200)).body as { bundleItemCount: number; bundleMembers: MemberView[] };
+    await t!.prisma.product.updateMany({ where: { id: { in: [first!, second!] } }, data: { status: 'ACTIVE' } });
+    const open = await page();
+    expect(membership(open.bundleMembers)).toEqual(expected);
+    for (const member of open.bundleMembers) expect(member.product).toMatchObject({ width: 1, depth: 0.5, height: 0.5 });
+    for (const hidden of [{ takenDownAt: new Date() }, { deletedAt: new Date() }, { isTestListing: true }, { status: 'INACTIVE' as const }]) {
+      await t!.prisma.product.update({ where: { id: first! }, data: { status: 'ACTIVE', takenDownAt: null, deletedAt: null, isTestListing: false, ...hidden } });
+      const partly = await page();
+      expect(partly.bundleItemCount).toBe(2);
+      expect(membership(partly.bundleMembers)).toEqual([expected[1]]);
+    }
+    await t!.prisma.product.updateMany({ where: { id: { in: [first!, second!] } }, data: { status: 'DRAFT' } });
     const batch = await t!.http().get('/api/v1/products/batch').query({ ids: [bundleId, expected[0]!.productId].join(',') }).expect(200);
     expect(batch.body).toHaveLength(2);
     const bundle = batch.body.find((p: { id: string }) => p.id === bundleId);
@@ -132,7 +146,7 @@ describe('CV2-03b2 OBJECT bundle own/public/editor contracts', () => {
     await t!.http().post(`/api/v1/vendor/products/${bundleId}/activate`).set(bearer(token)).expect(201);
     const page = await t!.http().get(`/api/v1/products/${four.body.slug as string}`).expect(200);
     expect(page.body.price).toBe(180);
-    expect(membership(page.body.bundleMembers as MemberView[])).toEqual([expected[0]!, ...repeated]);
+    expect(page.body).toMatchObject({ bundleItemCount: 5, bundleMembers: [] }); // draft pieces, as above
     const card = await t!.http().get('/api/v1/products').query({ category: `bundle-leaf-${stamp}` }).expect(200);
     expect(card.body.items).toEqual([expect.objectContaining({ id: bundleId, price: 180, bundleItemCount: 5 })]);
     const editor = await t!.http().get('/api/v1/products/batch').query({ ids: bundleId }).expect(200);

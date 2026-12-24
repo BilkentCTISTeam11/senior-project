@@ -10,6 +10,7 @@ import { testI18n } from '../test-i18n';
 import { ProductPage } from './ProductPage';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const total = vi.hoisted(() => ({ current: undefined as number | undefined }));
 const offer = vi.hoisted(() => ({ current: null as null | { partsTotal: number; saving: number; savingPercent: number | null } }));
 const setPrice = vi.hoisted(() => ({ current: 10 }));
 const piece = vi.hoisted(() => (id: string, name: string) => ({
@@ -30,7 +31,7 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
     data: {
       id: 'p1', slug: 'bagley-sofa', name: 'Bagley', kind: 'OBJECT', surface: null, description: '', price: setPrice.current, currency: 'TRY',
       width: 1, depth: 1, height: 1, anchorType: 'FLOOR', materials: [], colours: [], externalUrl: null, images: [], variants: [],
-      asset: null, isBundle: true, setOffer: offer.current, bundleMembers: [piece('module', 'Orta modül'), ...Array.from({ length: 4 }, () => piece('cushion', 'Kırlent'))], otherFromVendor: [], family: null,
+      asset: null, isBundle: true, bundleItemCount: total.current, setOffer: offer.current, bundleMembers: [piece('module', 'Orta modül'), ...Array.from({ length: 4 }, () => piece('cushion', 'Kırlent'))], otherFromVendor: [], family: null,
       vendor: { id: 'v1', slug: 'v', companyName: 'V', averageRating: 0, ratingCount: 0, locations: [] },
     },
   }),
@@ -60,6 +61,7 @@ it('OC-42: a set lists equal pieces once with their number and counts every piec
   expect(lines).toEqual(['Orta modül', '4 × Kırlent']);
   expect(container.textContent).toContain(i18n.t('catalog.bundleContents', { count: 5 }));
   const place = [...container.querySelectorAll('button')].filter((b) => b.textContent === i18n.t('catalog.placeInRoom'));
+  expect(container.querySelector('[data-testid="set-hidden-pieces"]')).toBeNull();
   expect(place.length).toBeGreaterThan(0);
   expect(place.every((b) => !b.disabled)).toBe(true);
   expect(container.querySelector('[data-testid="set-offer"]')).toBeNull();
@@ -91,3 +93,13 @@ it('OC-43: kuruş in one amount shows on the set price too', async () => {
   offer.current = null;
   await unmount();
 });
+
+it.each([['tr', 'Bu takımda 7 parça var', '2 parça şu anda yayında değil.'], ['en', 'This set includes 7 pieces', '2 pieces are not published at the moment.']] as const)(
+  'counts the pieces that are not public without describing them (%s)', async (lng, all, hidden) => {
+    total.current = 7;
+    const { container, unmount } = await mount(lng);
+    expect(container.textContent).toContain(all);
+    expect(container.querySelector('[data-testid="set-hidden-pieces"]')?.textContent).toBe(hidden);
+    total.current = undefined;
+    await unmount();
+  });
