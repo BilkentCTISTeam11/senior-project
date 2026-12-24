@@ -175,13 +175,22 @@ function isolateGeometries(scene: Object3D): BufferGeometry[] {
   return [...copies.values()];
 }
 
+function materialsOf(scene: Object3D): Set<Material> {
+  const materials = new Set<Material>();
+  scene.traverse((object) => {
+    const mesh = object as Mesh;
+    if (mesh.isMesh) for (const material of [mesh.material].flat()) materials.add(material);
+  });
+  return materials;
+}
+
 /**
  * A renderer puts a `dispose` listener on every texture it uploads, and three's `Renderer.dispose()` does not take it back. The hand-over's
  * materials are clones, but their maps are the live editor's. The tracer therefore gets its own texture objects, which it can dispose; the
  * image data stays shared. `clone()` marks the shared source as changed, and that is put back here; the path tracer's own atlas clones the copies
  * once more, so the source's counter still goes up by one per session, as it always did. The live textures' own version stays as it is.
  */
-function isolateTextures(scene: Object3D): Texture[] {
+function isolateTextures(materials: Iterable<Material>): Texture[] {
   const copies = new Map<Texture, Texture>();
   const isolated = (texture: Texture): Texture => {
     let copy = copies.get(texture);
@@ -194,11 +203,6 @@ function isolateTextures(scene: Object3D): Texture[] {
     }
     return copy;
   };
-  const materials = new Set<Material>();
-  scene.traverse((object) => {
-    const mesh = object as Mesh;
-    if (mesh.isMesh) for (const material of [mesh.material].flat()) materials.add(material);
-  });
   for (const material of materials) {
     const slots = material as unknown as Record<string, unknown>;
     for (const [slot, value] of Object.entries(slots)) {
@@ -297,7 +301,7 @@ export async function openTracer(options: { width: number; height: number }): Pr
       builtScene = scene;
       builtCamera = camera;
       geometries = isolateGeometries(scene);
-      textures = isolateTextures(scene);
+      textures = isolateTextures(materialsOf(scene));
       scene.updateMatrixWorld(true);
       pathTracer.setScene(scene, camera as Camera);
     },
@@ -495,7 +499,8 @@ export async function openBakeTracer(options: { width: number; height: number })
     for (const listener of faultListeners) listener(fault);
   };
   let disposed = false;
-  device.addEventListener('uncapturederror', (event) => raise({ kind: 'GPU_ERROR', message: event.error?.message ?? 'unknown GPU error' }));
+  const listening = new AbortController();
+  device.addEventListener('uncapturederror', (event) => raise({ kind: 'GPU_ERROR', message: event.error?.message ?? 'unknown GPU error' }), { signal: listening.signal });
   void device.lost.then((info) => {
     if (!disposed && info.reason !== 'destroyed') raise({ kind: 'DEVICE_LOST', message: `${info.reason ?? 'lost'}: ${info.message ?? ''}`.trim() });
   });
@@ -506,6 +511,8 @@ export async function openBakeTracer(options: { width: number; height: number })
   let raw: RendererWithBackend;
   const releaseDevice = () => {
     disposed = true;
+    listening.abort();
+    if (renderer) renderer.onError = ignoreError;
     try { renderer?.dispose(); } catch { /* ignore */ }
     try { device.destroy(); } catch { /* ignore */ }
   };
@@ -544,6 +551,7 @@ export async function openBakeTracer(options: { width: number; height: number })
   configure(pathTracer);
 
   let geometries: BufferGeometry[] = [];
+  let textures: Texture[] = [];
   let builtScene: Scene | null = null;
   let denoiser: OIDNDenoiser | null = null;
   let atlasCamera: BakeAtlasCamera | null = null;
@@ -619,6 +627,13 @@ export async function openBakeTracer(options: { width: number; height: number })
       loadAtlasTextures(atlas);
       builtScene = scene;
       geometries = isolateGeometries(scene);
+      const materials = materialsOf(scene);
+      // The probe looks at other materials on the same meshes, and those have the maps.
+      if (selectProbeMaterials(scene, true)) {
+        for (const material of materialsOf(scene)) materials.add(material);
+        selectProbeMaterials(scene, false);
+      }
+      textures = isolateTextures(materials);
       scene.updateMatrixWorld(true);
       pathTracer.setScene(scene, atlasCamera as unknown as Camera);
       iesCapacity = iesCount(scene);
@@ -770,13 +785,18 @@ export async function openBakeTracer(options: { width: number; height: number })
       safely(() => denoiser?.dispose());
       safely(() => pathTracer.dispose());
       safely(() => disposeAtlasTextures());
+      // As in `openTracer`: the copies go before the renderer, and what the libraries keep of it must not lead back here.
+      for (const texture of textures) safely(() => texture.dispose());
       safely(() => gpuRenderer.dispose());
+      gpuRenderer.onError = ignoreError;
+      listening.abort();
       for (const geometry of geometries) {
         safely(() => {
           (geometry as BufferGeometry & { boundsTree?: unknown }).boundsTree = undefined;
           geometry.dispose();
         });
       }
+      textures = [];
       geometries = [];
       builtScene = null;
       viewCamera = null;
