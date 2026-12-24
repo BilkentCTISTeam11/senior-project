@@ -10,15 +10,19 @@
 import { Primitive, type Document, type Material } from '@gltf-transform/core';
 import { wordsOfName } from './material-families';
 
-const OPAQUE_WORDS: ReadonlySet<string> = new Set(['opaque', 'opak', 'painted', 'backpainted', 'boyali']);
+const OPAQUE_WORDS: ReadonlySet<string> = new Set(['opaque', 'opak', 'backpainted']);
+const PAINTED_WORDS: ReadonlySet<string> = new Set(['painted', 'boyali']);
+const BACK_WORDS: ReadonlySet<string> = new Set(['back', 'arka', 'arkasi']);
+export const GLASS_WORDS: ReadonlySet<string> = new Set(['glass', 'cam']);
 const NOT_WORDS: ReadonlySet<string> = new Set(['not', 'non', 'less', 'semi', 'yari', 'half', 'partly', 'nearly', 'almost', 'az']);
 const NOT_AFTER: ReadonlySet<string> = new Set(['degil', 'olmayan']);
 const CLEAR_WORDS: ReadonlySet<string> = new Set(['clear', 'transparent', 'translucent', 'seffaf', 'saydam', 'yarisaydam']);
 
-/** `not fully opaque`: a negation may stand one word away. */
+/** `not fully opaque`: a negation may stand one word away. `painted` is the pane's own only beside it: `painted_frame_glass` is not. */
 export function saysOpaque(text: string): boolean {
   const words = wordsOfName(text);
-  return words.some((word, i) => OPAQUE_WORDS.has(word) && !words.slice(Math.max(0, i - 2), i).some((before) => NOT_WORDS.has(before)) && !NOT_AFTER.has(words[i + 1] ?? ''));
+  return words.some((word, i) => (OPAQUE_WORDS.has(word) || (PAINTED_WORDS.has(word) && (GLASS_WORDS.has(words[i + 1] ?? '') || BACK_WORDS.has(words[i - 1] ?? ''))))
+    && !words.slice(Math.max(0, i - 2), i).some((before) => NOT_WORDS.has(before)) && !NOT_AFTER.has(words[i + 1] ?? ''));
 }
 export const saysClear = (text: string): boolean => { const words = wordsOfName(text); return words.some((word, i) => CLEAR_WORDS.has(word) && !NOT_WORDS.has(words[i - 1] ?? '')); };
 
@@ -30,12 +34,14 @@ export const PANE_MAX_M = 0.02;
 export const BACKING_MIN_SHARE = 0.9;
 /** A direction with less than this share of the largest one's area is a pane's edge. */
 const EDGE_SHARE = 0.2;
-/** Sample points per direction, about. */
-const SAMPLES = 240;
+/** Sample points per direction, whatever the number of its triangles. */
+const SAMPLES = 400;
 const FLAT = 0.95;
 
 type V3 = [number, number, number];
-interface Tri { a: V3; b: V3; c: V3; n: V3; area: number }
+interface Tri { a: V3; b: V3; c: V3; n: V3; area: number;
+  /** The square of the farthest corner's distance from `a`. */
+  reach: number }
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -74,10 +80,12 @@ function trianglesOf(prim: Primitive, m: readonly number[]): Tri[] {
     const v = order ? Number(order[i]) : i, x = array[v * 3]!, y = array[v * 3 + 1]!, z = array[v * 3 + 2]!;
     return [m[0]! * x + m[4]! * y + m[8]! * z + m[12]!, m[1]! * x + m[5]! * y + m[9]! * z + m[13]!, m[2]! * x + m[6]! * y + m[10]! * z + m[14]!];
   };
+  // A mirrored node turns its triangles' winding.
+  const turned = dot(cross([m[0]!, m[1]!, m[2]!], [m[4]!, m[5]!, m[6]!]), [m[8]!, m[9]!, m[10]!]) < 0;
   const out: Tri[] = [];
   for (let i = 0; i + 2 < count; i += 3) {
-    const a = at(i), b = at(i + 1), c = at(i + 2), n = cross(sub(b, a), sub(c, a)), twice = Math.hypot(...n);
-    if (twice > 1e-12) out.push({ a, b, c, n: [n[0] / twice, n[1] / twice, n[2] / twice], area: twice / 2 });
+    const a = at(i), b = at(turned ? i + 2 : i + 1), c = at(turned ? i + 1 : i + 2), n = cross(sub(b, a), sub(c, a)), twice = Math.hypot(...n);
+    if (twice > 1e-12) out.push({ a, b, c, n: [n[0] / twice, n[1] / twice, n[2] / twice], area: twice / 2, reach: Math.max(dot(sub(b, a), sub(b, a)), dot(sub(c, a), sub(c, a))) });
   }
   return out;
 }
@@ -86,27 +94,27 @@ function trianglesOf(prim: Primitive, m: readonly number[]): Tri[] {
 function backedShare(side: readonly Tri[], own: readonly Tri[], bodies: readonly Tri[]): number {
   const total = areaOf(side), axis = side[0]!.n;
   const backs = own.filter((tri) => dot(tri.n, axis) <= -FLAT), flat = bodies.filter((tri) => Math.abs(dot(tri.n, axis)) >= FLAT);
-  let backed = 0;
-  for (const tri of side) {
-    const n = Math.max(1, Math.round(Math.sqrt((SAMPLES * tri.area) / total)));
-    let hits = 0, all = 0;
-    // The centres of the n² small triangles.
-    for (let i = 0; i < n; i++) for (let j = 0; j < n - i; j++) for (const up of j < n - i - 1 ? [1, 2] : [1]) {
-      const u = (i + up / 3) / n, v = (j + up / 3) / n;
-      const p: V3 = [0, 1, 2].map((k) => tri.a[k]! + u * (tri.b[k]! - tri.a[k]!) + v * (tri.c[k]! - tri.a[k]!)) as V3;
-      const onBody = (at: number): boolean => flat.some((body) => { const t = along(body, p, axis); return t !== null && Math.abs(t - at) <= BACKING_GAP_M; });
-      // The pane's other side: the nearest one behind the point.
-      const back = backs.reduce((best, other) => { const t = along(other, p, axis); return t !== null && t < 0 && t > best ? t : best; }, -Infinity);
-      all++;
-      if ((back === -Infinity || back >= -PANE_MAX_M) && (onBody(0) || (back !== -Infinity && onBody(back)))) hits++;
-    }
-    backed += tri.area * (hits / all);
+  const onBody = (p: V3, at: number): boolean => flat.some((body) => { const t = along(body, p, axis); return t !== null && Math.abs(t - at) <= BACKING_GAP_M; });
+  let hits = 0, k = 0, passed = side[0]!.area;
+  for (let s = 0; s < SAMPLES; s++) {
+    // Evenly over the area, and inside a triangle by a sequence that fills it evenly (Roberts' R2).
+    while (passed < ((s + 0.5) / SAMPLES) * total && k < side.length - 1) passed += side[++k]!.area;
+    const tri = side[k]!;
+    let u = (0.5 + s * 0.7548776662466927) % 1, v = (0.5 + s * 0.5698402909980532) % 1;
+    if (u + v > 1) { u = 1 - u; v = 1 - v; }
+    const p: V3 = [0, 1, 2].map((c) => tri.a[c]! + u * (tri.b[c]! - tri.a[c]!) + v * (tri.c[c]! - tri.a[c]!)) as V3;
+    // The pane's other side: the nearest one behind the point.
+    const back = backs.reduce((best, other) => { const t = along(other, p, axis); return t !== null && t < 0 && t > best ? t : best; }, -Infinity);
+    if ((back === -Infinity || back >= -PANE_MAX_M) && (onBody(p, 0) || (back !== -Infinity && onBody(p, back)))) hits++;
   }
-  return backed / total;
+  return hits / SAMPLES;
 }
 
 /** How far along `axis` from `p` a line meets the triangle; null: not at all. */
 function along(tri: Tri, p: V3, axis: V3): number | null {
+  const x = p[0] - tri.a[0], y = p[1] - tri.a[1], z = p[2] - tri.a[2], h = x * axis[0] + y * axis[1] + z * axis[2];
+  // Too far to the side: most triangles of a fine mesh.
+  if (x * x + y * y + z * z - h * h > tri.reach * 1.01) return null;
   const t = dot(sub(tri.a, p), tri.n) / dot(tri.n, axis);
   const q: V3 = [p[0] + t * axis[0], p[1] + t * axis[1], p[2] + t * axis[2]];
   const e = 1e-6 * Math.sqrt(tri.area);

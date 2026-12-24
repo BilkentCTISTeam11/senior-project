@@ -4,9 +4,9 @@
  * Until now a metal's colour was its library row's, whatever its name and its photo said, and a colour word beside a class word fell away:
  * `satin gold metal` was read as bare metal and came out as steel; bronze and copper had no row. Pure.
  *
- *  - A name that says one warm metal and no other (`gold metal`, `brass`) decides by itself. One that says more (`gold steel`, `steel legs gold
- *    caps`, `champagne metallic paint`) says two things, and the colour the build declares decides which of them this material is: it must be
- *    a colour of the warm one. Only a plating is clear by itself: what stands before `plated` is what one sees.
+ *  - A name that says one warm metal and no other (`brass`), or says it right before `metal` (`gold metal frame`), decides by itself. One that
+ *    says more (`gold steel`, `white metal gold legs`) says two things, and the colour the build declares decides which of them this material
+ *    is: it must be a colour of the warm one. A plating covers what is named after it (`nickel plated brass`).
  *  - A metal said to be steel, chrome, aluminium, nickel or silver alone is never warmed: a photo of one shows the room's lamps.
  *  - A metal whose name says neither is warm only when the colour the build declares and the one measured both say so: warm light tints the
  *    second, and the agent, who saw the whole photo, declares grey for a chrome under it.
@@ -38,6 +38,7 @@ export const WARM_DECLARED_Q = 0.2;
 export const WARM_MEASURED_Q = 0.15;
 /** Under this declared L* a bare metal is a coat of paint (`PICK_DARK_METAL_L`). */
 const DARK_L = 35;
+const BRONZE_SHADE_L = 10;
 
 const TONE_WORDS: Readonly<Record<string, MetalTone>> = {
   gold: 'gold', golden: 'gold', altin: 'gold', brass: 'brass', pirinc: 'brass', champagne: 'champagne', sampanya: 'champagne',
@@ -48,9 +49,15 @@ const NEUTRAL_WORDS: ReadonlySet<string> = new Set(['steel', 'celik', 'stainless
 const METAL_WORDS: ReadonlySet<string> = new Set(['metal', 'metallic', 'metalic', 'metalik']);
 const METALLIC_PAINT: ReadonlySet<string> = new Set(['metallic', 'metalic', 'metalik']);
 const PLATED_WORDS: ReadonlySet<string> = new Set(['plated', 'plating', 'coated', 'kaplama', 'kaplamali']);
-/** Words that say a second thing is named, and `metal` may be that one's. Turkish says it with an ending (`altin uclu`, `cerceveli`: with a gold tip, a frame). */
-const SECOND_WORDS: ReadonlySet<string> = new Set(['and', 've', 'with', 'ile', 'on', 'or', 'veya', 'trim', 'trimmed', 'edge', 'edged', 'rim', 'rimmed', 'frame', 'framed', 'cap', 'caps', 'capped', 'tip', 'tips', 'tipped', 'detail', 'details', 'detailed', 'accents', 'studded', 'handles']);
-const WITH_ENDING = /..l[iu]$/;
+/** Words between a colour and what has it: `altin renkli metal`, `gold plated metal`. */
+const COLOURED_WORDS: ReadonlySet<string> = new Set([...PLATED_WORDS, 'coloured', 'colored', 'colour', 'color', 'renkli', 'renk', 'rengi', 'toned', 'tone', 'tonlu']);
+/** Whether a warm metal's word stands directly before one of `nouns`. */
+export const toneBefore = (words: readonly string[], nouns: ReadonlySet<string>): boolean => words.some((word, i) => {
+  if (!nouns.has(word)) return false;
+  let k = i - 1;
+  while (k > 0 && COLOURED_WORDS.has(words[k]!)) k--;
+  return TONE_WORDS[words[k] ?? ''] !== undefined;
+});
 
 /** What a text says of metals. `tone`: the warm one; `other`: the word of another metal beside it (or alone); `sure`: the text alone tells which it is. */
 export interface MetalWords { tone: MetalTone | null; other: string | null; sure: boolean }
@@ -58,13 +65,18 @@ export function metalWords(text: string): MetalWords {
   const words = wordsOfName(text), tones = words.flatMap((word) => TONE_WORDS[word] ?? []);
   const tone = tones.length === 0 ? null : tones.includes('champagne') ? 'champagne' : tones[0] === 'gold' && words.some((word) => ROSE_WORDS.has(word)) ? 'rose gold' : tones[0]!;
   const neutral = words.find((word) => NEUTRAL_WORDS.has(word)) ?? null;
-  if (!tone || !neutral) {
-    const second = tone !== null && words.some((word) => SECOND_WORDS.has(word) || WITH_ENDING.test(word)) ? words.find((word) => METAL_WORDS.has(word)) : undefined;
-    return { tone, other: neutral ?? second ?? null, sure: second === undefined };
+  if (!tone) return { tone, other: neutral, sure: true };
+  if (!neutral) {
+    const metal = toneBefore(words, METAL_WORDS) ? null : words.find((word) => METAL_WORDS.has(word)) ?? null;
+    return { tone, other: metal, sure: metal === null };
   }
-  const skin = words[words.findIndex((word) => PLATED_WORDS.has(word)) - 1] ?? '';
-  if (NEUTRAL_WORDS.has(skin)) return { tone: null, other: skin, sure: true };
-  return { tone, other: neutral, sure: TONE_WORDS[skin] !== undefined };
+  const toneAt = words.findIndex((word) => TONE_WORDS[word]), neutralAt = words.indexOf(neutral), skinAt = words.findIndex((word) => PLATED_WORDS.has(word)) - 1;
+  const skin = words[skinAt] ?? '';
+  if (NEUTRAL_WORDS.has(skin) && toneAt > skinAt) return { tone: null, other: skin, sure: true };
+  if (TONE_WORDS[skin] && neutralAt > skinAt) return { tone, other: neutral, sure: true };
+  // `chrome gold`: chrome is a finish, and is said first.
+  if ((neutral === 'chrome' || neutral === 'krom') && neutralAt < toneAt) return { tone: null, other: neutral, sure: true };
+  return { tone, other: NEUTRAL_WORDS.has(skin) ? skin : neutral, sure: false };
 }
 
 const read = (linear: readonly number[]): { l: number; hue: number; q: number } => {
@@ -84,9 +96,10 @@ const looksWarm = (linear: readonly number[], least: number): boolean => {
 /**
  * The photo's (or the build's) colour held to what the metal can look like. `readings`: the regions it was read from. A lamp
  * whitens one of them and a warm floor reddens another, so of three and more the hue and the colourfulness are the middle ones, each by
- * itself; two have no middle one, and `linear` is what the spread guard made of them.
+ * itself; two have no middle one, and `linear` is what the spread guard made of them. `declared`: a bronze is at most `BRONZE_SHADE_L` darker
+ * than the build says, for its range is wide enough to take a shaded region for a dark one.
  */
-export function metalColour(tone: MetalTone, linear: readonly number[], readings: readonly (readonly number[])[] = []): [number, number, number] {
+export function metalColour(tone: MetalTone, linear: readonly number[], readings: readonly (readonly number[])[] = [], declared: readonly number[] | null = null): [number, number, number] {
   const can = METAL_TONES[tone];
   const lit = readings.map(read).filter((one) => one.l >= Math.min(DARK_L, can.l[0])), own = read(linear), of = lit.length > 2 ? lit : [own];
   const median = (values: number[]): number => { const v = values.sort((a, b) => a - b); return (v[(v.length - 1) >> 1]! + v[v.length >> 1]!) / 2; };
@@ -95,7 +108,8 @@ export function metalColour(tone: MetalTone, linear: readonly number[], readings
   const middle = (can.hue[0] + can.hue[1]) / 2, off = ((((was.hue - middle) % 360) + 540) % 360) - 180;
   // A grey, or a hue from across the circle (a window's blue), says nothing of the metal's own.
   const hue = was.q < 0.03 || Math.abs(off) > 90 ? middle : clamp(middle + off, can.hue);
-  const l = clamp(was.l, can.l), c = clamp(was.q, can.q) * (l + 16), at = (hue * Math.PI) / 180;
+  const least = tone === 'bronze' && declared && supports(tone, declared) ? clamp(read(declared).l - BRONZE_SHADE_L, can.l) : can.l[0];
+  const l = clamp(was.l, [least, can.l[1]]), c = clamp(was.q, can.q) * (l + 16), at = (hue * Math.PI) / 180;
   return labToLinear([l, c * Math.cos(at), c * Math.sin(at)]);
 }
 
@@ -115,7 +129,8 @@ export interface MetalReading { family: MaterialFamily; tone: MetalTone | null }
 export function metalReading(name: string, answer: string | undefined, family: MaterialFamily | null, facts: MetalFacts): MetalReading | null {
   if (!family) return null;
   const inAnswer = answer ? metalWords(answer) : null, said = inAnswer && (inAnswer.tone || inAnswer.other) ? inAnswer : metalWords(name);
-  const dark = linearToLabExact(facts.declared)[0] < DARK_L;
+  // A bronze can be darker than that, when the build declares a bronze's colour.
+  const dark = linearToLabExact(facts.declared)[0] < (said.tone && supports(said.tone, facts.declared) ? Math.min(DARK_L, METAL_TONES[said.tone].l[0]) : DARK_L);
   if (family.class === 'lacquer') {
     // A paint is a metal only when it is a metallic one, and in that metal's colour.
     const metallic = facts.metallic >= NAMELESS_METALLIC || [...wordsOfName(name), ...wordsOfName(answer ?? '')].some((w) => METALLIC_PAINT.has(w));
@@ -132,7 +147,7 @@ export function metalReading(name: string, answer: string | undefined, family: M
   }
   if (other) return { family: other, tone: null };
   if (family.family === 'gold' || family.family === 'brass') return { family, tone: word ?? family.family };
-  if (family.family === 'chrome' || dark) return null;
+  if (dark || (family.family === 'chrome' && !word)) return null;
   if (word) return { family: familyOfTone(word), tone: word };
   if (family.family !== 'metal' || said.other !== null) return null;
   return looksWarm(facts.declared, WARM_DECLARED_Q) && (facts.measured === null || looksWarm(facts.measured, WARM_MEASURED_Q)) ? { family, tone: 'warm' } : null;

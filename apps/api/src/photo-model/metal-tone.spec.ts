@@ -103,6 +103,16 @@ describe('OC-44: the row and the colour of a warm metal', () => {
     // So far from the gold the build declares, the region is not taken at all: the row's own gold.
     expect(await pick('satin gold metal', { ...GOLD, photo: shadow })).toMatchObject({ slug: 'metal.brass.brushed', reference: { origin: 'NO_REGION_DECLARED' } });
   });
+  it('a bronze declared as dark as it is measured is bronze; black is black', async () => {
+    const got = await pick('satin bronze metal', { rgb: [87, 77, 67], photo: [87, 77, 67] });
+    expect(got.slug).toBe('metal.brass.brushed');
+    got.reference.metal!.forEach((v, i) => expect(v).toBeCloseTo(linear([87, 77, 67])[i]!, 2));
+    for (const [name, rgb] of [['black metal', [30, 30, 30]], ['black bronze metal', [40, 39, 38]], ['metal', [78, 77, 76]], ['bronze metal', [78, 78, 78]], ['dark gold metal', [80, 70, 50]]] as [string, Rgb][]) expect((await pick(name, { rgb, photo: rgb })).slug, name).toBe('metal.powder-coat');
+  });
+  it('a shaded region takes a bronze at most 10 L* under what the build declares', async () => {
+    const got = await pick('satin bronze metal', { rgb: [140, 115, 85], photo: [62, 50, 37] });
+    expect(look(got.reference.metal!).l).toBeCloseTo(look(linear([140, 115, 85])).l - 10, 0);
+  });
   it('a grey or blue reading of a gold still gives a gold', () => { for (const rgb of [[150, 150, 150], [120, 140, 190], [250, 250, 250], [20, 20, 20]] as Rgb[]) isA('gold', metalColour('gold', linear(rgb))); });
   it('gold and brass without a region keep their row\'s colour', async () => { for (const name of ['gold', 'brass']) expect((await pick(name, { rgb: GOLD.rgb })).reference.metal).toBeUndefined(); });
   it('a metallic paint in a metal\'s colour is that metal (the coffee table\'s leg ends and edge)', async () => {
@@ -126,6 +136,25 @@ describe('OC-44: a name of two things: the declared colour says which', () => {
   });
   it.each(['white lacquer gold metal handles', 'beyaz lake altın metal çerçeveli', 'champagne painted metal'])('%s in white is no gold', async (name) => {
     for (const metallic of [0, 0.6]) { const got = await pick(name, { rgb: WHITE, metallic }); expect(got.reference.metal).toBeUndefined(); expect(got.slug).not.toMatch(/brass|gold/); }
+  });
+  it.each<[string, Rgb, MetalTone]>([
+    ['gold metal frame', [200, 190, 170], 'gold'], ['brass metal handles', [185, 175, 155], 'brass'], ['bronze metal frame', [110, 103, 95], 'bronze'], ['altın renkli metal', [200, 190, 170], 'gold'], ['altın tonlu metal', [200, 190, 170], 'gold'],
+    ['altın kaplamalı metal', [200, 190, 170], 'gold'], ['gold coloured metal', [200, 190, 170], 'gold'], ['altın metal çerçeve', [200, 190, 170], 'gold'],
+  ])('%s: the tone stands before metal, so a pale build does not matter', async (name, rgb, tone) => {
+    const got = await pick(name, { rgb, photo: rgb });
+    expect(got.slug).toBe('metal.brass.brushed');
+    isA(tone, got.reference.metal!);
+  });
+  it.each(['white metal gold legs', 'beyaz metal altın ayak', 'metal legs with gold'])('%s: metal stands elsewhere, so white stays white and gold is gold', async (name) => {
+    expect((await pick(name, { rgb: WHITE, photo: WHITE })).reference.metal).toBeUndefined();
+    expect((await pick(name, { rgb: WHITE })).slug).toBe('metal.steel.brushed');
+    expect((await pick(name, GOLD)).slug).toBe('metal.brass.brushed');
+  });
+  it('a plating covers what is named after it', async () => {
+    for (const name of ['brass with nickel plated caps', 'brass with chrome plated caps', 'pirinç, nikel kaplama uçlu']) {
+      expect((await pick(name, GOLD)).slug, name).toBe('metal.brass.brushed');
+      expect((await pick(name, { rgb: GREY })).slug, name).toMatch(/^metal\.(steel\.brushed|chrome)$/);
+    }
   });
   it('a paint is a metal only when it is a metallic one', async () => {
     expect((await pick('champagne painted metal', { ...GOLD, metallic: 0 })).class).toBe('lacquer');

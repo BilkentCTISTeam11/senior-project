@@ -9,9 +9,9 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import sharp from 'sharp';
 import { directionOnFacing, facingOfRegion, grainPickOf, saidDirection, settleGrain, woodPartsOf, type GrainFacing, type GrainPick, type WoodPart } from './grain-direction';
 import { LIBRARY_CLASSES, type LibraryClass, type LibraryMaterialRow } from './library-material';
-import { backedGlass, saysClear, saysOpaque } from './glass-backing';
-import { ANSWER_MAX, looksGlassy, familyOfWord, GRAIN_WORDS, METAL_FAMILY, isPearly, namedMaterial, NAMELESS_METALLIC, type FinishWord, type MaterialFamily } from './material-families';
-import { metalColour, metalReading, metalWords, type MetalTone } from './metal-tone';
+import { backedGlass, GLASS_WORDS, saysClear, saysOpaque } from './glass-backing';
+import { ANSWER_MAX, looksGlassy, familyOfWord, GRAIN_WORDS, METAL_FAMILY, isPearly, isSeeThroughName, wordsOfName, namedMaterial, NAMELESS_METALLIC, type FinishWord, type MaterialFamily } from './material-families';
+import { metalColour, metalReading, toneBefore, type MetalTone } from './metal-tone';
 import { linearToLabExact, SRGB8_TO_LINEAR, logContrast, labToLinear, viewContrast, within, type SaidColour } from './material-tint';
 import { shareOnMask, type PhotoMask } from './photo-mask';
 import { findPattern, PATTERN_OFF, pickPatternOf, type PatternKind, type PatternOff, type PickPattern } from './photo-pattern';
@@ -582,7 +582,7 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
     const reference: PickReference = free ? { origin: 'revised', linear: declared, photoContrast: tintContrast }
       : referenceOfPick(colours, combined, declared, row, family?.class ?? 'other', tintContrast, family?.family ?? null, finishes.includes('dark'));
     // Without a region a gold or a brass keeps its row's colour, as before.
-    if (tone && (free || measured || (tone !== 'gold' && tone !== 'brass'))) reference.metal = free ? declared : metalColour(tone, measured ? reference.linear : declared, colours);
+    if (tone && (free || measured || (tone !== 'gold' && tone !== 'brass'))) reference.metal = free ? declared : metalColour(tone, measured ? reference.linear : declared, colours, declared);
     // Polish mirrors the room, and the finish mirrors it again: a dark pane is as dark as its darkest reading, or as the build says.
     if (paned && !free && declaredLab[0] < PICK_SMOKED_GLASS_L) reference.linear = [declared, ...colours].sort((a, b) => linearToLabExact(a)[0] - linearToLabExact(b)[0])[0]!;
     picks.push({
@@ -601,13 +601,14 @@ function opaqueGlass(doc: Document, input: MaterialPickInput): Set<string> {
   const materials = doc.getRoot().listMaterials().map((material) => {
     const name = material.getName(), answer = input.answers?.[name], factor = material.getBaseColorFactor(), open = (factor[3] ?? 1) < 1;
     const named = namedMaterial(name, answer, looksGlassy(factor[3] ?? 1, material.getRoughnessFactor()), true), glass = named.family?.class === 'glass';
-    const texts = [answer, name].filter((text): text is string => text !== undefined), clear = open || texts.some(saysClear);
-    // `smoked glass` and `bronze glass` are tints one sees through.
-    const tinted = named.finishes.includes('smoked') || texts.some((text) => metalWords(text).tone !== null);
-    return { material, name, glass, clear, opaque: glass && !open && texts.some(saysOpaque), dark: !tinted && linearToLabExact(factor)[0] < PICK_SMOKED_GLASS_L };
+    // The answer goes before the name: `opaque_glass`, answered `clear glass`, is clear.
+    const texts = [answer, name].filter((text): text is string => text !== undefined), said = texts.find((text) => saysOpaque(text) || saysClear(text));
+    const opaque = glass && !open && said !== undefined && saysOpaque(said);
+    // `smoked glass` and `bronze glass` are tints one sees through; `black glass gold frame` is not one.
+    const tinted = named.finishes.includes('smoked') || texts.some((text) => toneBefore(wordsOfName(text), GLASS_WORDS));
+    return { material, name, opaque, asked: glass && !open && said === undefined && !tinted && linearToLabExact(factor)[0] < PICK_SMOKED_GLASS_L, solid: !glass && !open && !texts.some((text) => isSeeThroughName(text)) };
   });
-  const asked = new Set(materials.filter((one) => one.glass && one.dark && !one.opaque && !one.clear).map((one) => one.material));
-  const solid = new Set(materials.filter((one) => !one.glass && !one.clear).map((one) => one.material));
+  const asked = new Set(materials.filter((one) => one.asked).map((one) => one.material)), solid = new Set(materials.filter((one) => one.solid).map((one) => one.material));
   const backed = asked.size === 0 ? new Set() : backedGlass(doc, asked, (other) => solid.has(other));
   return new Set(materials.filter((one) => one.opaque || backed.has(one.material)).map((one) => one.name));
 }
