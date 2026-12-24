@@ -99,6 +99,7 @@
   "  settings",
   "  profile",
   "  settings/password",
+  "  settings/two-step",
   "  appeal",
   "  inquiries",
   "  inquiries/:id",

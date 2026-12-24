@@ -87,6 +87,8 @@ services:
         VITE_RENDER: ${VITE_RENDER:-}
         # v1-7a lens panel; empty = off.
         VITE_CAMERA_LENS: ${VITE_CAMERA_LENS:-}
+        # GENEL-14 edge handles of a door/window in the 3D view; empty = off.
+        VITE_OPENING_RESIZE_3D: ${VITE_OPENING_RESIZE_3D:-}
         # LP-01 landing build flags (apps/landing/README.md); empty = the landing defaults (no pricing, mailto CTAs, noindex).
         LANDING_SHOW_PRICING: ${LANDING_SHOW_PRICING:-}
         LANDING_CTA_MODE: ${LANDING_CTA_MODE:-}
@@ -101,6 +103,9 @@ services:
         # Ceiling area lists and the frame profile editor (the lip a CV3-11 cove needs); empty = off.
         VITE_AREA_LISTS: ${VITE_AREA_LISTS:-}
         VITE_FRAME_PROFILE: ${VITE_FRAME_PROFILE:-}
+        # LV-8b edge handles of raised/dropped areas (2D plan; 3D view); empty = off.
+        VITE_AREA_EDIT: ${VITE_AREA_EDIT:-}
+        VITE_AREA_EDIT_3D: ${VITE_AREA_EDIT_3D:-}
     environment:
       MOBILE_HOST: ${MOBILE_HOST:?set MOBILE_HOST}
       # Surface map and host rules in Caddyfile.tunnel (docs/architecture/subdomains-partner-admin.md 4.2, mobile-admin-vendor-access.md

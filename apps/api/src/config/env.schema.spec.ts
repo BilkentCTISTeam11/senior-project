@@ -793,6 +793,16 @@ describe('M3 sign-in records, new-device mail and login backoff', () => {
   });
 });
 
+describe('GENEL-12 session limit', () => {
+  it('is ten unless set (blank counts as unset); 0 switches it off; anything else than a whole number is refused', () => {
+    expect(validateEnv({ ...BASE }).AUTH_MAX_SESSIONS).toBe(10);
+    expect(validateEnv({ ...BASE, AUTH_MAX_SESSIONS: '' }).AUTH_MAX_SESSIONS).toBe(10);
+    expect(validateEnv({ ...BASE, AUTH_MAX_SESSIONS: '3' }).AUTH_MAX_SESSIONS).toBe(3);
+    expect(validateEnv({ ...BASE, AUTH_MAX_SESSIONS: '0' }).AUTH_MAX_SESSIONS).toBe(0);
+    for (const bad of ['-1', '2.5', 'ten', '1000']) expect(() => validateEnv({ ...BASE, AUTH_MAX_SESSIONS: bad }), bad).toThrow(/AUTH_MAX_SESSIONS/);
+  });
+});
+
 describe('M4 step-up', () => {
   it('is off by default and accepts log and enforce only', () => {
     expect(validateEnv({ ...BASE }).STEP_UP).toBe('off');

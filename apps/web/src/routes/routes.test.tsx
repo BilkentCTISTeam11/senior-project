@@ -115,6 +115,7 @@ describe('route table per surface (subdomains-partner-admin.md 2.2)', () => {
     ['/vendor',                                    false,   true,   false, true,  true],
     ['/vendor/products/p1',                        false,   true,   false, true,  true],
     ['/vendor/settings/password',                  false,   true,   false, true,  true],
+    ['/vendor/settings/two-step',                  false,   true,   false, true,  true],
     ['/admin',                                     false,   false,  true,  true,  true],
     ['/admin/vendors/v1/review',                   false,   false,  true,  true,  true],
     ['/admin/external-suppliers',                  false,   false,  true,  true,  true],

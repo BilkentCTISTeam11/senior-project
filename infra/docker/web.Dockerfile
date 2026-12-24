@@ -36,6 +36,9 @@ ENV VITE_RENDER=$VITE_RENDER
 # v1-7a lens panel (default off; `1` shows it, only with an API that knows `verticalShift`). Baked in: rebuild the web image to change it.
 ARG VITE_CAMERA_LENS=
 ENV VITE_CAMERA_LENS=$VITE_CAMERA_LENS
+# GENEL-14 edge handles of a door/window in the 3D view (default off; `1` shows them). Baked in: rebuild the web image to change it.
+ARG VITE_OPENING_RESIZE_3D=
+ENV VITE_OPENING_RESIZE_3D=$VITE_OPENING_RESIZE_3D
 # OC-19 iPhone scan buttons on the vendor model page (default off; `1` shows them, test stack only). Pairs with the API's
 # OBJECT_CAPTURE_SCAN_ENABLED and the app build's EXPO_PUBLIC_OBJECT_CAPTURE_SCAN.
 ARG VITE_OBJECT_CAPTURE_SCAN=
@@ -50,6 +53,11 @@ ARG VITE_AREA_LISTS=
 ENV VITE_AREA_LISTS=$VITE_AREA_LISTS
 ARG VITE_FRAME_PROFILE=
 ENV VITE_FRAME_PROFILE=$VITE_FRAME_PROFILE
+# LV-8b edge handles of raised/dropped areas (default off; `1` turns each on): the 2D plan needs VITE_AREA_LISTS, the 3D view both others.
+ARG VITE_AREA_EDIT=
+ENV VITE_AREA_EDIT=$VITE_AREA_EDIT
+ARG VITE_AREA_EDIT_3D=
+ENV VITE_AREA_EDIT_3D=$VITE_AREA_EDIT_3D
 RUN pnpm --filter './packages/*' --filter '!@keyif/photo-model' build && pnpm --filter @keyif/web exec vite build
 # LP-01 public landing pages (apps/landing/README.md), built after the web client so flag changes keep its layer cache.
 # Empty = the landing defaults. A landing build error (e.g. a mistyped LANDING_CTA_MODE) fails this image.

@@ -15,6 +15,7 @@ import { AppConfigService } from '../../config/app-config.service';
 import { Role } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PerUserRateCounter } from '../../rate-limit/per-user-throttle';
+import { AuthEventsService, REVOKE_REPLACED } from '../events/auth-events.service';
 import { openSecret, sealSecret } from './mfa-crypto';
 import { base32Encode, matchTotp, newTotpSecret, otpauthUri } from './totp';
 
@@ -70,6 +71,7 @@ export class MfaService {
     private readonly config: AppConfigService,
     private readonly counter: PerUserRateCounter,
     private readonly audit: AuditService,
+    private readonly events: AuthEventsService,
   ) {}
 
   modeFor(role: Role): MfaMode {
@@ -204,8 +206,12 @@ export class MfaService {
   /**
    * Confirms the set-up with a first code: the factor is enabled, ten recovery codes replace any old ones, and every other
    * session of the account is closed (it was not signed in with the factor). Returns the recovery codes, shown once.
+   * GENEL-12: the others are closed as `remote`, so a phone that refreshes its old session later is refused without the theft
+   * alarm (which would close the new session). `currentSessionId`, the session doing the set-up, is revoked as `replaced`, which
+   * raises no alarm either (the answer with the new tokens may get lost): its access
+   * token must last until the answer with the new tokens is there, or a request running beside it would sign the person out.
    */
-  async confirmEnrollment(user: { id: string; role: Role; name?: string }, surface: Surface, attemptKey: string, code: string): Promise<string[]> {
+  async confirmEnrollment(user: { id: string; role: Role; name?: string }, surface: Surface, attemptKey: string, code: string, currentSessionId?: string): Promise<string[]> {
     this.assertMayEnroll(user.role, surface);
     const ticketKey = `mfa:t:${attemptKey}`;
     const accountKey = `mfa:u:${user.id}`;
@@ -229,7 +235,8 @@ export class MfaService {
       if (claimed.count !== 1) throw new ConflictException({ code: 'MFA_ENROLL_NOT_STARTED', message: 'Start the set-up again.' });
       await tx.mfaRecoveryCode.deleteMany({ where: { userId: user.id } });
       await tx.mfaRecoveryCode.createMany({ data: codes.map((c) => ({ userId: user.id, codeHash: sha256(normalizeRecoveryCode(c)) })) });
-      await tx.refreshToken.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } });
+      await this.events.close(user.id, currentSessionId ? { keep: currentSessionId } : {}, tx);
+      await tx.refreshToken.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date(), revokeReason: REVOKE_REPLACED } });
       if (user.role === Role.ADMIN) {
         await this.audit.record({ actorId: user.id, action: 'admin.mfa_enroll', targetType: 'admin', targetId: user.id, targetLabel: user.name ?? null }, tx);
       }

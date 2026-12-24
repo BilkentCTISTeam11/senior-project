@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { interiorWallFaces, wallsOf } from '@keyif/scene-engine';
 import { Ray, Vector3 } from 'three';
-import { dragOpening, grabOpening } from './openingDrag';
+import { type OpeningEdge } from '../openingMove';
+import { dragOpening, grabOpening, resizeOpening } from './openingDrag';
 
 // Wall 0 runs along +x at z = 0, the room lies at z > 0.
 const wall = wallsOf([[0, 0], [5, 0], [5, 4], [0, 4]])[0]!;
@@ -68,5 +69,72 @@ describe('on every wall', () => {
     const small = { ...win, offset: 0.5 };
     expect(dragOpening(grabOpening(on(1, 1.3), face, small, 1.3)!, on(1.8, 1.7), 2.7)).toEqual({ offset: 1.3, sillHeight: 1.3 });
     expect(dragOpening(grabOpening(on(1, 1.3), face, small, 1.3)!, on(9, 1.3), 2.7)).toEqual({ offset: 1.95, sillHeight: 0.9 });
+  });
+});
+
+describe('resizing by an edge', () => {
+  type Sized = Parameters<typeof grabOpening>[2];
+  const resize = (opening: Sized, edge: OpeningEdge, from: [number, number], to: [number, number], ceiling = 2.7) =>
+    resizeOpening(grabOpening(at(...from), wall, opening, from[1])!, edge, at(...to), ceiling)!;
+
+  it('moves only the dragged edge, in whole centimetres; the opposite one stays', () => {
+    expect(resize(win, 'right', [2, 1.5], [2.504, 1.9])).toEqual({ offset: 1, sillHeight: 0.9, width: 1.5, height: 1.2 });
+    expect(resize(win, 'left', [1, 1.5], [0.6, 1.5])).toEqual({ offset: 0.6, sillHeight: 0.9, width: 1.4, height: 1.2 });
+    expect(resize(win, 'top', [1.5, 2.1], [1.9, 2.3])).toEqual({ offset: 1, sillHeight: 0.9, width: 1, height: 1.4 });
+    expect(resize(win, 'bottom', [1.5, 0.9], [1.5, 0.5])).toEqual({ offset: 1, sillHeight: 0.5, width: 1, height: 1.6 });
+  });
+  it('on every wall, also a slanted one: the pointer takes the edge with it and the opposite one stays', () => {
+    const walls = wallsOf([[0, 0], [5, 0.7], [4.2, 4], [0, 4]]);
+    for (const slanted of walls) {
+      const point = (along: number, y: number): [number, number, number] => [slanted.start[0] + slanted.dir[0] * along, y, slanted.start[1] + slanted.dir[1] * along];
+      const seen = (along: number, y: number) => ray([2.2, 1.6, 2], point(along, y));
+      const pull = (edge: 'left' | 'right', from: number, to: number) => resizeOpening(grabOpening(seen(from, 1.5), slanted, win, 1.5)!, edge, seen(to, 1.5), 2.7)!;
+      expect(pull('right', 2, 2.3)).toMatchObject({ offset: 1, width: 1.3 });
+      const left = pull('left', 1, 0.7);
+      expect(left).toMatchObject({ offset: 0.7, width: 1.3 });
+    }
+  });
+  it('an opposite edge that is not on a whole centimetre keeps its exact place', () => {
+    const scanned = { ...win, offset: 0.456, width: 1.2345 };
+    const next = resize(scanned, 'left', [0.456, 1.5], [0.7, 1.5]);
+    expect(next.width).toBe(0.99);
+    expect(next.offset + next.width).toBeCloseTo(0.456 + 1.2345, 6);
+    expect(resize(scanned, 'right', [1.69, 1.5], [1.9, 1.5]).offset).toBe(0.456);
+  });
+  it('a door stays on the floor', () => {
+    expect(resize(door, 'top', [1.4, 2.1], [1.4, 1.9])).toEqual({ offset: 1, sillHeight: 0, width: 0.9, height: 1.9 });
+  });
+  it('stops at the wall’s ends, the floor, the ceiling and the smallest and largest size', () => {
+    expect(resize(win, 'left', [1, 1.5], [-3, 1.5])).toMatchObject({ offset: 0.05, width: 1.95 });
+    expect(resize(win, 'right', [2, 1.5], [9, 1.5])).toMatchObject({ offset: 1, width: 3.95 });
+    expect(resize(win, 'top', [1.5, 2.1], [1.5, 5])).toMatchObject({ sillHeight: 0.9, height: 1.8 });
+    expect(resize(win, 'bottom', [1.5, 0.9], [1.5, -3])).toMatchObject({ sillHeight: 0, height: 2.1 });
+    // Pulled past the opposite edge it stays as small as the engine allows.
+    expect(resize(win, 'right', [2, 1.5], [-3, 1.5])).toMatchObject({ offset: 1, width: 0.3 });
+    expect(resize(win, 'bottom', [1.5, 0.9], [1.5, 9])).toMatchObject({ sillHeight: 1.8, height: 0.3 });
+    const long = wallsOf([[0, 0], [9, 0], [9, 4], [0, 4]])[0]!;
+    expect(resizeOpening(grabOpening(at(2, 1.5), long, win, 1.5)!, 'right', at(8.9, 1.5), 2.7)).toMatchObject({ width: 6 });
+  });
+  it('one that already stands nearer to the wall’s end keeps that place', () => {
+    expect(resize({ ...door, offset: 0 }, 'right', [0.9, 1], [1.2, 1])).toMatchObject({ offset: 0, width: 1.2 });
+    expect(resize({ ...door, offset: 0.02 }, 'left', [0.02, 1], [-1, 1])).toMatchObject({ offset: 0.02, width: 0.9 });
+  });
+  it('one under a ceiling that is too low can be made smaller', () => {
+    expect(resize(win, 'top', [1.5, 2.1], [1.5, 1.9], 2)).toMatchObject({ height: 1 });
+  });
+  it('keeps the exact old values while nothing was moved', () => {
+    const scanned = { ...win, offset: 0.456, width: 1.2345 };
+    expect(resize(scanned, 'left', [0.456, 1.5], [0.459, 1.5])).toEqual({ offset: 0.456, sillHeight: 0.9, width: 1.2345, height: 1.2 });
+  });
+  it('from straight above the sides follow the pointer; top and bottom cannot', () => {
+    const down = (x: number) => ray([x, 9, 0.01], [x, 0, 0.01]);
+    const grab = grabOpening(down(2), wall, win, 2.1)!;
+    expect(resizeOpening(grab, 'right', down(2.5), 2.7)).toMatchObject({ offset: 1, width: 1.5 });
+    expect(resizeOpening(grab, 'top', down(2.5), 2.7)).toBeNull();
+  });
+  it('a top handle that is shown next to that limit works, although the pointer is a little steeper', () => {
+    const steep = (y: number) => ray([1.5, 4.1, 0.9], [1.5, y, 0]);
+    expect(Math.abs(steep(2.1).direction.y)).toBeGreaterThan(0.9);
+    expect(resizeOpening(grabOpening(steep(2.1), wall, win, 2.1, 'top')!, 'top', steep(2.3), 2.7)).toMatchObject({ sillHeight: 0.9, height: 1.4 });
   });
 });

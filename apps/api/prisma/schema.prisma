@@ -2931,6 +2931,24 @@ model ExternalProduct {
   @@map("external_products")
 }
 
+enum FileBucket {
+  PUBLIC
+  PRIVATE
+}
+
+/// Files that still have to go (docs/tasks/pro/PRO-PENDING-FILE-DELETIONS.md). Treat every record as account data and never log a target.
+/// What may be recorded and deleted is decided by the allow-list in projects/pending-file-deletions.ts; a CHECK holds the general shape.
+model PendingFileDeletion {
+  bucket    FileBucket
+  /// A folder (ends in `/`) or one object key.
+  target    String
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  @@id([bucket, target])
+  @@index([createdAt])
+  @@map("pending_file_deletions")
+}
+
 /// PRO-V1-2: a home linked to a project; a home is in at most one project. The service checks the home's owner.
 model ProjectHome {
   projectId String   @map("project_id")

@@ -21,6 +21,7 @@ import {
   NOTIFY_INTERVAL_MS,
   svgRefusal,
 } from './presentation.snapshot';
+import { type NewFiles, PendingFileDeletionsService } from './pending-file-deletions.service';
 import { detailView, feedbackView, presentationPrefix, RESPONSE_SELECT, summaryView } from './presentation.views';
 import type {
   PresentationDetailResponse,
@@ -82,7 +83,7 @@ type Tx = Prisma.TransactionClient;
  * project, set or version answers 404. Publishing needs the plan's Pro tools (D9).
  *
  * LOCK ORDER: project row FOR NO KEY UPDATE (publish); presentation row FOR UPDATE (an answer). Files are written before the
- * transaction and deleted again when it fails.
+ * transaction; when the publish fails they are deleted, or recorded for the daily job (`withNewFiles`).
  */
 @Injectable()
 export class PresentationsService {
@@ -95,6 +96,7 @@ export class PresentationsService {
     private readonly storage: StorageService,
     private readonly mail: MailService,
     private readonly projects: ProjectsService,
+    private readonly fileDeletions: PendingFileDeletionsService,
   ) {}
 
   // ───────────────────────── designer ─────────────────────────
@@ -149,13 +151,8 @@ export class PresentationsService {
 
     const cost = await this.homeDesigns.cost(userId, set.id);
     const folder = `${presentationPrefix(userId, projectId)}${randomUUID()}/`;
-    const keys: string[] = [];
-    const store = async (name: string, body: Buffer, type: string) => {
-      const key = `${folder}${name}`;
-      keys.push(key);
-      return this.storage.put(key, body, type);
-    };
-    try {
+    return this.fileDeletions.withNewFiles(async (newFiles) => {
+      const store = (name: string, body: Buffer, type: string) => newFiles.store(`${folder}${name}`, () => this.storage.put(`${folder}${name}`, body, type));
       const renderUrls = [];
       for (const [i, r] of prepared.entries())
         renderUrls.push({ url: await store(`render-${i + 1}.webp`, r.data, 'image/webp'), width: r.width, height: r.height });
@@ -163,7 +160,7 @@ export class PresentationsService {
       for (const [i, sheet] of sheets.entries())
         planUrls.push({ level: levels[i]!, url: await store(`plan-${i + 1}.svg`, sheet, 'image/svg+xml') });
 
-      const photos = await this.copyPhotos(userId, projectId, folder, keys, (cost.external?.lines ?? []).map((l) => l.productId));
+      const photos = await this.copyPhotos(userId, projectId, folder, newFiles, (cost.external?.lines ?? []).map((l) => l.productId));
       const snapshotRooms = await this.rooms(userId, cost.rooms, photos.urls);
 
       const snapshot: PresentationSnapshot = PresentationSnapshotSchema.parse({
@@ -178,7 +175,7 @@ export class PresentationsService {
         rooms: snapshotRooms,
       });
 
-      const created = await this.prisma.$transaction(async (tx) => {
+      const created = await newFiles.commit(async (tx) => {
         await this.lockProject(tx, userId, projectId);
         const agg = await tx.projectPresentation.aggregate({ where: { projectId }, _count: true, _max: { version: true } });
         if (agg._count >= MAX_PRESENTATIONS) throw this.limit();
@@ -201,10 +198,7 @@ export class PresentationsService {
         ...(photos.leftOut ? { photosLeftOut: photos.leftOut } : {}),
         ...(photos.otherProject ? { photosOtherProject: photos.otherProject } : {}),
       };
-    } catch (err) {
-      await Promise.all(keys.map((k) => this.storage.delete(k)));
-      throw err;
-    }
+    });
   }
 
   async list(userId: string, projectId: string): Promise<PresentationSummaryResponse[]> {
@@ -357,9 +351,9 @@ export class PresentationsService {
   /**
    * PRO-V1-8 (spec section 7): the version's own copies of the off-platform products' photos, so a later edit or deletion never changes a
    * published version. Both keys are made here: the source from the owner's row in this project, the copy in this version's folder. A photo that
-   * cannot be copied is left out and counted (publishing goes on); a copy that failed or ran out of time is deleted, best effort.
+   * cannot be copied is left out and counted (publishing goes on); a copy that failed or ran out of time is deleted and recorded (`withNewFiles`).
    */
-  private async copyPhotos(userId: string, projectId: string, folder: string, keys: string[], productIds: string[]): Promise<{ urls: Map<string, string>; leftOut: number; otherProject: number }> {
+  private async copyPhotos(userId: string, projectId: string, folder: string, newFiles: NewFiles, productIds: string[]): Promise<{ urls: Map<string, string>; leftOut: number; otherProject: number }> {
     const urls = new Map<string, string>();
     const ids = productIds.flatMap((id) => externalProductUuid(id) ?? []);
     if (!ids.length) return { urls, leftOut: 0, otherProject: 0 };
@@ -374,12 +368,11 @@ export class PresentationsService {
       if (!row.photoKey || Date.now() > until) return;
       const key = `${folder}product-${n}.webp`;
       try {
-        const url = await this.storage.copyPresentationObject(row.photoKey, key, 'image/webp', PHOTO_CACHE);
-        keys.push(key);
+        const { photoKey } = row;
+        const url = await newFiles.store(key, () => this.storage.copyPresentationObject(photoKey, key, 'image/webp', PHOTO_CACHE));
         urls.set(externalProductId(row.id), url);
       } catch (err) {
         this.log.warn({ event: 'presentations.photo_copy_failed', err: (err as Error).name });
-        await this.storage.delete(key);
       }
     };
     for (let i = 0; i < rows.length; i += PHOTO_COPIES) await Promise.all(rows.slice(i, i + PHOTO_COPIES).map((row, j) => copy(row, i + j + 1)));
