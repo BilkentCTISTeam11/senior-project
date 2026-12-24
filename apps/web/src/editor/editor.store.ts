@@ -214,7 +214,7 @@ import { mergeAiProposal, AiMergeError, newBlockIssues } from './ai/mergeProposa
 import { planMatchApply, planMatchRevert, type MatchApplyPlan, type MatchPick, type MatchRevertPlan } from './match/matchPlan';
 import type { MatchDesignDecisions, MatchProposal } from './match/matchTypes';
 import { joineryPlacementInput } from './designWalls/placementObstacles';
-import { buildPlacedItem } from './buildPlacedItem';
+import { buildPlacedItem, type PlacementPose } from './buildPlacedItem';
 import { tableObstaclesFor } from './tableZones';
 import { issueNoticeKey } from './issueFreshness';
 import { createKitchenSlice, type KitchenSlice } from './kitchen.store';
@@ -1104,6 +1104,11 @@ export interface EditorState extends KitchenSlice, StorageSlice {
    * not conflict. History is untouched.
    */
   adoptDesignVersion: (version: number) => void;
+  /**
+   * PRO-V1-8: the off-platform products of the open design after a later read. A changed size or kind is validated at once (the save
+   * would be refused for it), and a new issue is announced: the designer caused it on the project page. A drag validates when it ends.
+   */
+  takeExternalProducts: (products: EditorProduct[]) => void;
   /**
    * Revalidates once table models have arrived (`TableZoneLoader`). What it finds was not caused by the user, so the
    * notices take it as their baseline (no pill, no announcement). Does nothing while dragging.
@@ -4055,6 +4060,8 @@ export const VIEWER_ACTIONS = new Set(['compositionOf', 'groupAccessOf', 'closeM
   'restoreCamera', 'clearCameraRestore',
   // S1-02: presentation mode is view state; a viewer may present (the AI check is inside `enterPresentation`).
   'enterPresentation', 'exitPresentation', 'setPresentationOption',
+  // PRO-V1-8: names, sizes and photos of what is already placed, not an edit.
+  'takeExternalProducts',
   // A revalidation, not an edit: a read-only view learns the table models too.
   'refreshTableZones']);
 
@@ -4126,6 +4133,8 @@ function withDefaultSpots(s: SceneDocument, items: PlacedItem[], room: RoomDocum
 export const AI_LOCK_EXEMPT = new Set(['markSaved', 'addProducts', 'setHoveredItem', 'setName', 'commit', 'runEditingEnabled', 'setPendingCameraPose',
   // INS-00: the rig's own bookkeeping of the view-only inspect mode; it must land during an AI phase too (like the pending pose).
   'setInspectReturnPose', 'markInspectSwitched',
+  // PRO-V1-8: so does an answer with off-platform products.
+  'takeExternalProducts',
   // A table model arrives whenever it arrives.
   'refreshTableZones',
 ]);
@@ -5972,11 +5981,21 @@ const state: EditorState = {
     const size = geometricSize(product);
     if (limit != null && countedPlacements(scene, roomFacts) >= limit) return refuse('editor.placementLimit');
     if (tallerThanRoom(room, size.height)) return refuse('editor.tooTallForRoom');
-    if (product.anchorType === 'WALL' && eligibleMountWalls(room, size).length === 0) return refuse('editor.mount.noWall');
+    // A wall product goes on a wall it fits, in the middle and nudged along like `addItem`; `buildPlacedItem` alone takes the first wall.
+    const wall = product.anchorType === 'WALL' ? wallForNewItem(room, size) : null;
+    if (product.anchorType === 'WALL' && !wall) return refuse('editor.mount.noWall');
+    let pose: PlacementPose | undefined;
+    if (wall) {
+      const along = Math.min(wall.length - size.width / 2, wall.length / 2 + (scene.items.length % 3) * 0.3);
+      pose = {
+        position: { x: wall.start[0] + wall.dir[0] * along, z: wall.start[1] + wall.dir[1] * along },
+        rotationY: Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]),
+      };
+    }
     get().addProducts([product]);
     const id = newId();
     const item: PlacedItem = {
-      ...buildPlacedItem(roomFacts, scene, product),
+      ...buildPlacedItem(roomFacts, scene, product, pose),
       id,
       external: { kind: row.kind, width: row.width, depth: row.depth, height: row.height },
     };
@@ -7681,6 +7700,20 @@ const state: EditorState = {
       };
     }),
   adoptDesignVersion: (version) => set({ version }),
+  takeExternalProducts: (products) => {
+    const { products: known, addProducts } = get();
+    const resized = products.some((p) => {
+      const old = known[p.id];
+      return old && (old.width !== p.width || old.depth !== p.depth || old.height !== p.height || old.categorySlug !== p.categorySlug || old.anchorType !== p.anchorType);
+    });
+    addProducts(products);
+    if (!resized) return;
+    set((s) =>
+      s.room && s.scene && !s.dragging
+        ? { validation: validateEditorScene(s.room, s.scene, s.products, s.validationBaseline, s.surfaceValidationBaseline, s.customFurnitureBaseline) }
+        : {},
+    );
+  },
   refreshTableZones: () =>
     set((s) => {
       if (!s.room || !s.scene || s.dragging) return {};

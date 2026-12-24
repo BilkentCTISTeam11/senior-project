@@ -63,6 +63,7 @@ describe('PRO-V1-8: publishing off-platform products', () => {
     expect([type, cache]).toEqual(['image/webp', 'public, max-age=86400']);
     expect(view).toMatchObject({ total: 1700, unpricedCount: 1, rooms: [{ total: 1700, items: [{ external: true, imageUrl: `https://cdn/${destination}` }, { priceMissing: true, imageUrl: null }] }] });
     expect(view).not.toHaveProperty('photosLeftOut');
+    expect(view).not.toHaveProperty('photosOtherProject');
     const text = JSON.stringify(s.snapshot());
     for (const secret of ['product-photos', uuidOf(A), uuidOf(B)]) expect(text).not.toContain(secret);
   });
@@ -76,9 +77,12 @@ describe('PRO-V1-8: publishing off-platform products', () => {
     expect(s.snapshot()).not.toHaveProperty('photosLeftOut');
   });
 
-  it('reads the key only from the owner\'s row, and copies nothing out of another project (the photo is counted as left out)', async () => {
+  it('reads the key only from the owner\'s row, and copies nothing out of another project (counted apart, with its reason)', async () => {
     const s = setup({ rows: [photo(A, { projectId: 'other' })] });
-    expect((await s.service.publish('u', 'p', META, {})).photosLeftOut).toBe(1);
+    const view = await s.service.publish('u', 'p', META, {});
+    expect(view.photosOtherProject).toBe(1);
+    expect(view).not.toHaveProperty('photosLeftOut');
+    expect(s.snapshot()).not.toHaveProperty('photosOtherProject');
     expect(s.find.mock.calls[0]![0].where).toEqual({ id: { in: [uuidOf(A), uuidOf(B)] }, project: { userId: 'u' }, photoKey: { not: null } });
     expect(s.storage.copyPresentationObject).not.toHaveBeenCalled();
   });

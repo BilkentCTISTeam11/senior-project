@@ -21,6 +21,7 @@ import {
   type PresentationDetail,
   type PresentationItem,
   type ProjectDetail,
+  type PublishedPresentation,
 } from './projects.api';
 
 const MAX_RENDERS = 12;
@@ -80,7 +81,7 @@ function PublishForm({ project, onPublished }: { project: ProjectDetail; onPubli
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<string[]>([]);
-  const [photosLeftOut, setPhotosLeftOut] = useState(0);
+  const [missing, setMissing] = useState<Pick<PublishedPresentation, 'photosLeftOut' | 'photosOtherProject'>>({});
   const chosen = sets.find((s) => s.id === setId) ?? sets[0];
 
   if (sets.length === 0) return <p className="mt-3 text-sm text-ink-500">{t('projects.presentation.noSets')}</p>;
@@ -98,7 +99,7 @@ function PublishForm({ project, onPublished }: { project: ProjectDetail; onPubli
     if (!chosen || !title.trim()) return setError(t('projects.presentation.titleRequired'));
     setError(null);
     setSkipped([]);
-    setPhotosLeftOut(0);
+    setMissing({});
     setBusy(true);
     try {
       let plans: { level: string; svg: string }[] = [];
@@ -115,7 +116,7 @@ function PublishForm({ project, onPublished }: { project: ProjectDetail; onPubli
       }
       const done = await publish.mutateAsync({ homeDesignId: chosen.id, title: title.trim(), note: note.trim() || undefined, renders, plans });
       showToast(t('projects.presentation.published', { version: done.version }));
-      setPhotosLeftOut(done.photosLeftOut ?? 0);
+      setMissing({ photosLeftOut: done.photosLeftOut, photosOtherProject: done.photosOtherProject });
       setTitle('');
       setNote('');
       setRenders([]);
@@ -143,7 +144,8 @@ function PublishForm({ project, onPublished }: { project: ProjectDetail; onPubli
       </label>
       <Checkbox checked={withPlan} onChange={(e) => setWithPlan(e.target.checked)}>{t('projects.presentation.withPlan')}</Checkbox>
       {skipped.length > 0 && <Alert tone="warning">{t('projects.presentation.planSkipped', { levels: skipped.join(', ') })}</Alert>}
-      {photosLeftOut > 0 && <Alert tone="warning">{t('projects.presentation.photosLeftOut', { count: photosLeftOut })}</Alert>}
+      {missing.photosLeftOut ? <Alert tone="warning">{t('projects.presentation.photosLeftOut', { count: missing.photosLeftOut })}</Alert> : null}
+      {missing.photosOtherProject ? <Alert tone="warning">{t('projects.presentation.photosOtherProject', { count: missing.photosOtherProject })}</Alert> : null}
       {error && <Alert tone="danger">{error}</Alert>}
       <Button onClick={() => void submit()} loading={busy} disabled={busy}>{t('projects.presentation.publish')}</Button>
     </div>

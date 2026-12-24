@@ -157,9 +157,12 @@ export interface PresentationDetail extends PresentationSummary {
   plans: { level: string; url: string }[];
   rooms: PresentationRoom[];
 }
-/** The answer of publishing (PRO-V1-8): how many off-platform product photos could not be copied into this version, when there are some. */
+/** The answer of publishing (PRO-V1-8): how many off-platform product photos are missing from this version, when there are some. */
 export interface PublishedPresentation extends PresentationDetail {
+  /** Could not be copied. */
   photosLeftOut?: number;
+  /** The product belongs to another project than the home does now. */
+  photosOtherProject?: number;
 }
 export interface PublicPresentation {
   version: number;

@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   shell: { props: null as null | Record<string, unknown> },
   design: {} as { data?: unknown },
   room: {} as { data?: unknown },
-  external: { data: undefined as unknown, isError: false },
+  external: { data: undefined as unknown, isError: false, refetch: vi.fn() },
   asked: [] as boolean[],
   t: (key: string) => key,
 }));
@@ -64,30 +64,69 @@ beforeEach(() => {
   useEditorStore.setState({ designId: null, scene: null });
   mocks.mutateAsync.mockReset();
   mocks.asked.length = 0;
-  mocks.external = { data: { project, placeable: [externalRow()], placed: [] }, isError: false };
+  mocks.external = { data: { project, placeable: [externalRow()], placed: [] }, isError: false, refetch: vi.fn() };
   root = createRoot(document.createElement('div'));
 });
 afterEach(() => act(() => root.unmount()));
 
 describe('EditorPage with off-platform products (PRO-V1-8)', () => {
   it('waits for the rows, then opens with name and price', async () => {
-    mocks.external = { data: undefined, isError: false };
+    mocks.external = { ...mocks.external, data: undefined, isError: false };
     await open();
     expect(state().scene).toBeNull();
-    mocks.external = { data: { project, placeable: [externalRow()], placed: [] }, isError: false };
+    mocks.external = { ...mocks.external, data: { project, placeable: [externalRow()], placed: [] }, isError: false };
     await rerender();
     expect(state().products[EXT_ID]!.external!.row!.price).toBe(12500);
     expect(state().externalProject).toEqual(project);
   });
   it('opens without them when the read fails, and takes them over once a later read works', async () => {
-    mocks.external = { data: undefined, isError: true };
+    mocks.external = { ...mocks.external, data: undefined, isError: true };
     await open();
     expect(state().products[EXT_ID]).toMatchObject({ name: 'editor.external.nameless', width: 1.2 });
     expect(state().externalFailed).toBe(true);
-    mocks.external = { data: { project, placeable: [], placed: [externalRow()] }, isError: false };
+    mocks.external = { ...mocks.external, data: { project, placeable: [], placed: [externalRow()] }, isError: false };
     await rerender();
     expect(state().products[EXT_ID]!.name).toBe('Mermer sehpa');
     expect(state().externalFailed).toBe(false);
+  });
+  it('opens a design without such products at once, and learns its project when the rows arrive', async () => {
+    mocks.external = { ...mocks.external, data: undefined };
+    await open(sceneWith(placedItem('s', 'sofa', 4, 4)));
+    expect(state().scene!.items).toHaveLength(1);
+    expect(state().externalProject).toBeNull();
+    mocks.external = { ...mocks.external, data: { project, placeable: [externalRow()], placed: [] } };
+    await rerender();
+    expect(state().externalProject).toEqual(project);
+  });
+  it('a size or kind that changes while the design is open is checked at once; a new name is not', async () => {
+    await open(sceneWith(externalItem('a', 3, 2.5)));
+    const blocks = () => state().validation!.issues.filter((i) => i.severity === 'BLOCK');
+    expect(blocks()).toEqual([]);
+    const later = async (patch: Parameters<typeof externalRow>[0]) => {
+      mocks.external = { ...mocks.external, data: { project, placeable: [externalRow(patch)], placed: [] } };
+      await rerender();
+    };
+    const first = state().validation;
+    await later({ name: 'Yeni ad' });
+    expect(state().products[EXT_ID]!.name).toBe('Yeni ad');
+    expect(state().validation).toBe(first);
+    await later({ width: 20 });
+    expect(blocks().map((i) => i.itemIds)).toEqual([['a']]);
+    expect(state().dirty).toBe(false);
+    await later({});
+    expect(blocks()).toEqual([]);
+  });
+  it('a save refused as blocked reads the rows again, only when the design holds such products', async () => {
+    const refuse = async () => {
+      mocks.mutateAsync.mockRejectedValue(new ApiError({ statusCode: 400, code: 'PLACEMENT_BLOCKED', message: 'x' }));
+      await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
+    };
+    await open(sceneWith(placedItem('s', 'sofa', 4, 4)));
+    await refuse();
+    expect(mocks.external.refetch).not.toHaveBeenCalled();
+    act(() => useEditorStore.setState({ scene: sceneWith(externalItem('a', 1, 1)) }));
+    await refuse();
+    expect(mocks.external.refetch).toHaveBeenCalledTimes(1);
   });
   it('asks nothing while the feature is off and the design holds none', async () => {
     await open(sceneWith(placedItem('s', 'sofa', 4, 4)), {});

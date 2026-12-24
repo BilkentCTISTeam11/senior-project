@@ -79,7 +79,8 @@ export interface HomeDesignCost {
   currency: string;
   total: number;
   itemCount: number;
-  rooms: { roomId: string; spaceId: string; designId: string; itemCount: number; total: number }[];
+  /** `itemCount` and `total` are Renoda's; `cost.external` (PRO-V1-8) holds the room's off-platform products. */
+  rooms: { roomId: string; spaceId: string; designId: string; itemCount: number; total: number; cost?: { external?: ExternalCostGroup } }[];
   vendors: CostVendor[];
   lines: CostProductLine[];
   surfaceLines: CostSurfaceLine[];

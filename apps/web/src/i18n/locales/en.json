@@ -13210,6 +13210,8 @@
       "unpriced_other": "{{count}} items are not included in the total",
       "photosLeftOut_one": "The presentation is published, but the photo of {{count}} off-platform product could not be added.",
       "photosLeftOut_other": "The presentation is published, but the photos of {{count}} off-platform products could not be added.",
+      "photosOtherProject_one": "The presentation is published, but the photo of {{count}} off-platform product was not added: the home is in another project now, and the product is still in the old one.",
+      "photosOtherProject_other": "The presentation is published, but the photos of {{count}} off-platform products were not added: the home is in another project now, and the products are still in the old one.",
       "unit": {
         "PIECE": "pcs",
         "M2": "m²",
@@ -13255,7 +13257,7 @@
       "noPrice": "No price",
       "editNamed": "Edit {{name}}",
       "deleteNamed": "Delete {{name}}",
-      "deleteConfirm": "Delete \"{{name}}\"? The product and its photo will be deleted. This cannot be undone. Boxes you placed in designs stay, without a name or a price.",
+      "deleteConfirm": "Delete \"{{name}}\"? The product and its photo will be deleted. This cannot be undone. Boxes you placed in designs stay, without a name or a price. Presentations you already published keep its name, price and photo.",
       "grows": "If this product is placed in a design, its box grows too. If it no longer fits there, you have to move it before you can save the design.",
       "photoFailed": "The product is saved, but its photo could not be uploaded.",
       "photoHint": "JPEG, PNG or WebP; at most 10 MB and 40 megapixels.",

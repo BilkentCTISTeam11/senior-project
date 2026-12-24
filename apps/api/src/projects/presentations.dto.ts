@@ -106,6 +106,8 @@ export class PresentationDetailResponse extends PresentationSummaryResponse {
   @ApiProperty({ type: PresentationRoomResponse, isArray: true }) rooms!: PresentationRoomResponse[];
   @ApiPropertyOptional({ description: 'PRO-V1-8, publish only: photos of off-platform products that could not be copied and are missing from this version; only when there are some' })
   photosLeftOut?: number;
+  @ApiPropertyOptional({ description: 'PRO-V1-8, publish only: photos left out because the product belongs to another project than the home does now; only when there are some' })
+  photosOtherProject?: number;
 }
 
 /** D6: what the client sees: the latest version, without the designer's seen marks. */

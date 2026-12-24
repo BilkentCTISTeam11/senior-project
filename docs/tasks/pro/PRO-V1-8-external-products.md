@@ -209,7 +209,9 @@ leaks an off-platform product.
   cost sheet or CSV can hand the supplier's name to the client. Built from the separate map only; `lines`, `vendors`, `itemCount`, `total` and `unpriced` keep their
   values whether or not the scene has external items (tested on both). An unpriced line reads "Fiyat girilmedi" and is not
   counted as 0. `mergeCosts` merges the group over rooms; the CSV gets a "Platform dışı" section through the existing formula-safe
-  `cell`. The totals per room stay Renoda sums. The guard on `estimateCost` callers (`cost-estimate.guard.spec.ts`) accepts the new
+  `cell`. A room row of the home cost sheet and of its CSV shows the room's full amount and count with its off-platform products, as the
+  client's presentation does, and says how many pieces have no price; "Renoda toplamı" is its own line. The API's per-room `total` and
+  `itemCount` stay Renoda's; the web adds the room's `cost.external`. The guard on `estimateCost` callers (`cost-estimate.guard.spec.ts`) accepts the new
   `external` option.
 - **Quote requests and design inquiries** read `lines` and `surfaceLines` only (`quote-request.snapshot.ts` `splitByVendor`,
   `messaging/design-snapshot.ts`), so external items never reach a vendor. Tests pin this.
@@ -234,7 +236,9 @@ leaks an off-platform product.
   - The copy lies under the project's presentation prefix, so deleting the project or the account clears it. When publishing fails, the
     copies made so far are deleted with the renders and plans.
   - **A photo that cannot be copied is left out; publishing does not fail** (a missing photo is no reason to lose the version). The answer of
-    the publish call says how many were left out (`photosLeftOut`) and the page tells the designer. The snapshot never points at the
+    the publish call says how many were left out (`photosLeftOut`) and the page tells the designer. When the home was moved to another
+    project, a product still belongs to the old one and its photo is not taken along; that is counted and explained apart
+    (`photosOtherProject`). The snapshot never points at the
     product's own file.
 - A deleted product appears as "Platform dışı ürün" without a price.
 
@@ -292,9 +296,14 @@ with `common/csv-write.ts` `csvLine`, which defuses formulas.
   deleted, failed request). `external:` ids are left out of `fetchProductsBatch` and of every product link.
 - **Cost sheets** (`editor/sheets/CostSheet.tsx`, `rooms/HomeDesignCostSheet.tsx`): vendor subtotals, "Renoda toplamı", the
   off-platform group, "Genel toplam". The editor's cost pill shows the grand total.
-- The project card's delete text then also says that placed boxes stay without a name and price.
-- **Mobile app:** the editor is this web editor in a WebView (ADR 0001). The native cost card shows `total` (Renoda only) until
-  it is updated; listed as a follow-up.
+- The project card's delete text then also says that placed boxes stay without a name and price, and that presentations already published
+  keep the product's name, price and photo.
+- **A product changed while a design is open:** a write makes the lists of the project and of every design stale, a refused save
+  (`PLACEMENT_BLOCKED`) reads the list of the design again, and a changed size or kind is validated when it arrives, so the issues panel
+  shows the reason.
+- A design without such products never waits for the list.
+- **Mobile app:** the editor is this web editor in a WebView (ADR 0001). The native cost card keeps the Renoda total and says
+  "Yalnız Renoda ürünleri; platform dışı ürünler web'de" when the answer holds off-platform products.
 - **No other edits in `editor/{chrome,three,render}`.** If one turns out to be needed, it is reported first.
 
 ## 10. KVKK
@@ -365,4 +374,4 @@ The owner's answers (23 December 2026):
   daily job deletes the project files (photos and presentation files) again until they are gone, and the account is erased only then.
 
 Out of scope: publishing or inviting from the report, reading product data from a link, uploading a 3D model, light sources,
-items on top of external ones, reuse across projects, other currencies, the native mobile cost card.
+items on top of external ones, reuse across projects, other currencies, off-platform lines in the native mobile cost card.

@@ -13202,6 +13202,8 @@
       "unpriced_other": "{{count}} ürün toplama dahil değil",
       "photosLeftOut_one": "Sunum yayınlandı, ama {{count}} platform dışı ürünün fotoğrafı eklenemedi.",
       "photosLeftOut_other": "Sunum yayınlandı, ama {{count}} platform dışı ürünün fotoğrafı eklenemedi.",
+      "photosOtherProject_one": "Sunum yayınlandı, ama {{count}} platform dışı ürünün fotoğrafı eklenmedi: ev artık başka bir projede, ürün ise eski projede kayıtlı.",
+      "photosOtherProject_other": "Sunum yayınlandı, ama {{count}} platform dışı ürünün fotoğrafı eklenmedi: ev artık başka bir projede, ürünler ise eski projede kayıtlı.",
       "unit": {
         "PIECE": "adet",
         "M2": "m²",
@@ -13247,7 +13249,7 @@
       "noPrice": "Fiyat yok",
       "editNamed": "Düzenle: {{name}}",
       "deleteNamed": "Sil: {{name}}",
-      "deleteConfirm": "\"{{name}}\" silinsin mi? Ürün ve fotoğrafı silinir, geri alınamaz. Tasarımlara yerleştirdiğin kutular adsız ve fiyatsız kalır.",
+      "deleteConfirm": "\"{{name}}\" silinsin mi? Ürün ve fotoğrafı silinir, geri alınamaz. Tasarımlara yerleştirdiğin kutular adsız ve fiyatsız kalır. Daha önce yayınladığın sunumlarda ürünün adı, fiyatı ve fotoğrafı kalır.",
       "grows": "Bu ürün bir tasarımda duruyorsa kutusu da büyür. Yerine sığmazsa tasarımı kaydetmeden önce onu taşıman gerekir.",
       "photoFailed": "Ürün kaydedildi ama fotoğrafı yüklenemedi.",
       "photoHint": "JPEG, PNG veya WebP; en fazla 10 MB ve 40 megapiksel.",

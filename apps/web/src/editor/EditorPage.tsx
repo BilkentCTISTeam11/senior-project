@@ -123,14 +123,15 @@ export function EditorPage() {
   // the design from opening: the boxes come from the items themselves, and the sheets say that names and prices are missing.
   const wantsExternal = Boolean(design.data && (design.data.features?.externalProducts || holdsExternalItems(design.data.scene)));
   const external = useDesignExternalProducts(designId, wantsExternal);
-  const externalReady = Boolean(design.data) && (!wantsExternal || external.data !== undefined || external.isError);
+  // Only a design that holds some waits for them; otherwise the read just adds the "Platform dışı" chip when it arrives.
+  const externalReady = Boolean(design.data) && (!holdsExternalItems(design.data!.scene) || external.data !== undefined || external.isError);
   const externalData = external.data;
   const externalFailed = external.isError;
   useEffect(() => {
-    const { scene, addProducts } = useEditorStore.getState();
+    const { scene, takeExternalProducts } = useEditorStore.getState();
     if (!loaded || !scene || !wantsExternal) return;
-    // Also after a later read: a product added, renamed or given a photo shows at once.
-    if (externalData) addProducts(externalEditorProducts(scene, [...externalData.placeable, ...externalData.placed], t('editor.external.nameless')));
+    // Also after a later read: a product added, renamed, resized or given a photo shows at once.
+    if (externalData) takeExternalProducts(externalEditorProducts(scene, [...externalData.placeable, ...externalData.placed], t('editor.external.nameless')));
     useEditorStore.setState({ externalProject: externalData?.project ?? null, externalFailed: externalFailed && !externalData });
   }, [loaded, wantsExternal, externalData, externalFailed, t]);
 
@@ -292,6 +293,8 @@ export function EditorPage() {
         }
         else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED') {
           blocked = true;
+          // PRO-V1-8: a size changed on the project page may be the reason; the new rows make the issues panel show it.
+          if (holdsExternalItems(sent.scene)) void external.refetch();
           message = t('editor.blockedSave', { reason: blockedSaveReason(t, e.details) ?? t('apiErrors.PLACEMENT_BLOCKED') });
         } else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') {
           // An idle save must not take the user away mid-edit: it shows the message and stops autosave (like a 413);

@@ -183,7 +183,11 @@ export class PresentationsService {
         await tx.project.update({ where: { id: projectId }, data: { updatedAt: new Date() } });
         return p;
       });
-      return { ...detailView({ ...created, responses: [] }), ...(photos.leftOut ? { photosLeftOut: photos.leftOut } : {}) };
+      return {
+        ...detailView({ ...created, responses: [] }),
+        ...(photos.leftOut ? { photosLeftOut: photos.leftOut } : {}),
+        ...(photos.otherProject ? { photosOtherProject: photos.otherProject } : {}),
+      };
     } catch (err) {
       await Promise.all(keys.map((k) => this.storage.delete(k)));
       throw err;
@@ -335,17 +339,19 @@ export class PresentationsService {
    * published version. Both keys are made here: the source from the owner's row in this project, the copy in this version's folder. A photo that
    * cannot be copied is left out and counted (publishing goes on); a copy that failed or ran out of time is deleted, best effort.
    */
-  private async copyPhotos(userId: string, projectId: string, folder: string, keys: string[], productIds: string[]): Promise<{ urls: Map<string, string>; leftOut: number }> {
+  private async copyPhotos(userId: string, projectId: string, folder: string, keys: string[], productIds: string[]): Promise<{ urls: Map<string, string>; leftOut: number; otherProject: number }> {
     const urls = new Map<string, string>();
     const ids = productIds.flatMap((id) => externalProductUuid(id) ?? []);
-    if (!ids.length) return { urls, leftOut: 0 };
-    const rows = await this.prisma.externalProduct.findMany({
+    if (!ids.length) return { urls, leftOut: 0, otherProject: 0 };
+    const found = await this.prisma.externalProduct.findMany({
       where: { id: { in: ids }, project: { userId }, photoKey: { not: null } },
       select: { id: true, photoKey: true, projectId: true },
     });
+    // A home moved to another project keeps its boxes, but this project's folder never takes a file of another one.
+    const rows = found.filter((row) => row.projectId === projectId);
     const until = Date.now() + PHOTO_COPY_BUDGET_MS;
     const copy = async (row: (typeof rows)[number], n: number) => {
-      if (row.projectId !== projectId || !row.photoKey || Date.now() > until) return;
+      if (!row.photoKey || Date.now() > until) return;
       const key = `${folder}product-${n}.webp`;
       try {
         const url = await this.storage.copyPresentationObject(row.photoKey, key, 'image/webp', PHOTO_CACHE);
@@ -357,7 +363,7 @@ export class PresentationsService {
       }
     };
     for (let i = 0; i < rows.length; i += PHOTO_COPIES) await Promise.all(rows.slice(i, i + PHOTO_COPIES).map((row, j) => copy(row, i + j + 1)));
-    return { urls, leftOut: rows.length - urls.size };
+    return { urls, leftOut: rows.length - urls.size, otherProject: found.length - rows.length };
   }
 
   /** D3: rooms and items from the set's cost, with room names, vendor names and each product's first catalogue image. */

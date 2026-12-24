@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { SceneDocument } from '@keyif/scene-schema';
+import { wallsOf } from '@keyif/scene-engine';
+import { rectangularRoomPolygon, type SceneDocument } from '@keyif/scene-schema';
 import { costOf } from '../costOf';
 import { computeReplacement, dimsOf, useEditorStore } from '../editor.store';
 import { editorProductIds } from '../surfaceProducts';
@@ -62,6 +63,21 @@ describe('placing', () => {
     load();
     state().addExternalItem(externalEditorProduct(externalRow({ kind: 'GENERAL', anchor: 'CEILING', width: 0.5, depth: 0.5, height: 0.3 })));
     expect(state().scene!.items[0]!.position.y).toBeCloseTo(2.4);
+    expect(state().validation!.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
+  });
+  it('hangs a wall product on a wall it fits, not on the first one', () => {
+    // Wall 0 of a 3 x 5 m room is 3 m long.
+    const room = { ...externalRoom, floorPolygon: rectangularRoomPolygon(3, 5) };
+    state().load({ designId: 'd', roomId: 'r', name: 'D', version: 1, room, scene: sceneWith(), products: [] });
+    useEditorStore.setState({ placementLimit: null });
+    const add = () => state().addExternalItem(externalEditorProduct(externalRow({ kind: 'GENERAL', anchor: 'WALL', width: 4, depth: 0.05, height: 1 })));
+    expect(add().ok).toBe(true);
+    const [item] = state().scene!.items;
+    const wall = wallsOf(room.floorPolygon)[item!.wallIndex!]!;
+    expect(wall.length).toBeCloseTo(5);
+    // Flat on that wall, facing the room.
+    expect(Math.min(item!.position.x, 3 - item!.position.x)).toBeCloseTo(0.025);
+    expect(Math.sin(item!.rotationY)).toBeCloseTo(wall.inwardNormal[0]);
     expect(state().validation!.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
   });
   it('does nothing in a read-only view', () => {

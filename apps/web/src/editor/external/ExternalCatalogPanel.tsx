@@ -52,7 +52,7 @@ function ExternalCatalogPanel({ project, count, limit, onPlaced }: { project: { 
   const designId = useEditorStore((s) => s.designId);
   const addExternalItem = useEditorStore((s) => s.addExternalItem);
   const list = useDesignExternalProducts(designId ?? undefined, true);
-  const { photos, runPhoto, dropPhotoJob } = useProductPhotos(project.id, () => void list.refetch());
+  const { photos, runPhoto, dropPhotoJob } = useProductPhotos(project.id);
   const me = useMe();
   const mayAdd = me.data ? me.data.entitlements.proTools === true : me.isError;
   const atLimit = limit !== null && count >= limit;
@@ -71,7 +71,6 @@ function ExternalCatalogPanel({ project, count, limit, onPlaced }: { project: { 
   };
   const saved = (product: ExternalProduct, photo: File | 'remove' | null) => {
     closeForm();
-    void list.refetch();
     if (photo instanceof File) void runPhoto(product.id, photo);
   };
   const place = (product: ExternalProduct) => {

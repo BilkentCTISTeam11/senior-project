@@ -19,7 +19,7 @@ export interface PhotoJob {
 }
 
 /** PRO-V1-8: the photo of a product is sent after the product is saved; a failure keeps the product and can be tried again. */
-export function useProductPhotos(projectId: string, onDone?: () => void) {
+export function useProductPhotos(projectId: string) {
   const { t } = useTranslation();
   const upload = useUploadExternalPhoto(projectId);
   const removePhoto = useDeleteExternalPhoto(projectId);
@@ -32,7 +32,6 @@ export function useProductPhotos(projectId: string, onDone?: () => void) {
     try {
       await (file ? upload.mutateAsync({ id, file }) : removePhoto.mutateAsync(id));
       dropPhotoJob(id);
-      onDone?.();
     } catch (error) {
       failPhoto(id, file, toErrorText(t, error, SCOPE), mayRetry(error));
     }

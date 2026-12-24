@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import { withExternal } from '../editor/external/externalCost';
+import { roomWithExternal, withExternal } from '../editor/external/externalCost';
 import type { HomeDesignCost } from './homeDesigns.api';
 
 /** Excel reads UTF-8 (Turkish letters) only with a byte order mark. */
@@ -21,7 +21,10 @@ export function buildCostCsv(cost: HomeDesignCost, roomName: (roomId: string) =>
     rooms: t('homeDesigns.cost.perRoom'), products: t('homeDesigns.cost.products'), surfaces: t('homeDesigns.cost.surfaces'),
     configured: t('homeDesigns.cost.configured'), runs: t('homeDesigns.cost.runs'),
   };
-  for (const r of cost.rooms) rows.push([sec.rooms, roomName(r.roomId), '', roomName(r.roomId), r.itemCount, '', r.total]);
+  for (const r of cost.rooms) {
+    const room = roomWithExternal(r);
+    rows.push([sec.rooms, roomName(r.roomId), '', roomName(r.roomId), room.itemCount, room.unpriced ? t('editor.external.unpriced', { count: room.unpriced }) : '', room.total]);
+  }
   for (const l of cost.lines) rows.push([sec.products, l.variantName ? `${l.name} · ${l.variantName}` : l.name, vendorName(l.vendorId), names(l.roomIds), l.quantity, l.unitPrice, l.subtotal]);
   for (const l of cost.surfaceLines) rows.push([sec.surfaces, l.variantName ? `${l.name} · ${l.variantName}` : l.name, vendorName(l.vendorId), names(l.roomIds), l.quantity, l.unitPrice, l.total]);
   for (const l of cost.configuredLines) rows.push([sec.configured, l.name ?? '', '', l.roomId ? roomName(l.roomId) : '', '', '', '']);
