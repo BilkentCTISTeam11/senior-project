@@ -34,6 +34,8 @@ export class InboxItemResponse implements InboxItem {
   @ApiProperty({ type: InboxCustomerResponse }) customer!: InboxCustomerResponse;
   @ApiProperty({ required: false, description: 'PRO-V1-6: professional request label, frozen at opening' })
   professionalRequest!: boolean;
+  @ApiProperty({ required: false, description: 'PRO-V1-25: carries a sample request (its `source` stays STORE)' })
+  sampleRequest!: boolean;
   @ApiProperty({ type: InboxLastMessageResponse, nullable: true })
   lastMessage!: InboxLastMessageResponse | null;
   @ApiProperty() unreadCount!: number;
@@ -58,6 +60,16 @@ export class InboxMetricsResponse implements InboxMetrics {
   requestsThisMonthProfessional!: number;
   @ApiProperty({ required: false }) requestsLastMonth!: number;
   @ApiProperty({ required: false }) requestsTotal!: number;
+  @ApiProperty({
+    required: false,
+    description:
+      'PRO-V1-25: samples asked for this calendar month (Europe/Istanbul), whatever became of them. The four sample numbers are absent while samples are switched off and none was ever asked for.',
+  })
+  samplesThisMonth?: number;
+  @ApiProperty({ required: false, description: 'PRO-V1-25: of those, cancelled by the customer' })
+  samplesThisMonthCancelled?: number;
+  @ApiProperty({ required: false }) samplesLastMonth?: number;
+  @ApiProperty({ required: false }) samplesTotal?: number;
 }
 
 export class InboxOverviewResponse implements InboxOverview {
@@ -79,6 +91,7 @@ export class InboxContextThreadResponse implements InboxContextThreadResponseSha
   @ApiProperty({ enum: ['DESIGN', 'PRODUCT', 'STORE', 'QUOTE'] })
   source!: InboxContext['thread']['source'];
   @ApiProperty({ required: false }) professionalRequest!: boolean;
+  @ApiProperty({ required: false, description: 'PRO-V1-25: carries a sample request' }) sampleRequest!: boolean;
 }
 
 export class InboxContextCustomerResponse implements InboxContextCustomerResponseShape {

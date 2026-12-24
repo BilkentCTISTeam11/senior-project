@@ -15,6 +15,7 @@ import {
   type Camera,
   DataTexture,
   FloatType,
+  type Material,
   type Mesh,
   NearestFilter,
   NoColorSpace,
@@ -23,6 +24,7 @@ import {
   PerspectiveCamera,
   RGBAFormat,
   type Scene,
+  type Texture,
   WebGPURenderer,
 } from 'three/webgpu';
 import { texture as tslTexture } from 'three/tsl';
@@ -173,8 +175,43 @@ function isolateGeometries(scene: Object3D): BufferGeometry[] {
   return [...copies.values()];
 }
 
+/**
+ * A renderer puts a `dispose` listener on every texture it uploads, and three's `Renderer.dispose()` does not take it back. The hand-over's
+ * materials are clones, but their maps are the live editor's. The tracer therefore gets its own texture objects, which it can dispose; the
+ * image data stays shared. `clone()` marks the shared source as changed, and that is put back here; the path tracer's own atlas clones the copies
+ * once more, so the source's counter still goes up by one per session, as it always did. The live textures' own version stays as it is.
+ */
+function isolateTextures(scene: Object3D): Texture[] {
+  const copies = new Map<Texture, Texture>();
+  const isolated = (texture: Texture): Texture => {
+    let copy = copies.get(texture);
+    if (!copy) {
+      const { version } = texture.source;
+      copy = texture.clone();
+      texture.source.version = version;
+      copy.version = texture.version;
+      copies.set(texture, copy);
+    }
+    return copy;
+  };
+  const materials = new Set<Material>();
+  scene.traverse((object) => {
+    const mesh = object as Mesh;
+    if (mesh.isMesh) for (const material of [mesh.material].flat()) materials.add(material);
+  });
+  for (const material of materials) {
+    const slots = material as unknown as Record<string, unknown>;
+    for (const [slot, value] of Object.entries(slots)) {
+      if ((value as Texture | null)?.isTexture) slots[slot] = isolated(value as Texture);
+    }
+  }
+  return [...copies.values()];
+}
+
 const abortError = (): Error => Object.assign(new Error('aborted'), { name: 'AbortError' });
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** Out here on purpose: a function written inside `openTracer` would hold everything that one holds. */
+const ignoreError = () => {};
 
 export async function openTracer(options: { width: number; height: number }): Promise<OpenTracerResult> {
   const requested = await requestRenderDevice();
@@ -189,7 +226,8 @@ export async function openTracer(options: { width: number; height: number }): Pr
     for (const listener of faultListeners) listener(fault);
   };
   let disposed = false;
-  device.addEventListener('uncapturederror', (event) => raise({ kind: 'GPU_ERROR', message: event.error?.message ?? 'unknown GPU error' }));
+  const listening = new AbortController();
+  device.addEventListener('uncapturederror', (event) => raise({ kind: 'GPU_ERROR', message: event.error?.message ?? 'unknown GPU error' }), { signal: listening.signal });
   void device.lost.then((info) => {
     if (!disposed && info.reason !== 'destroyed') raise({ kind: 'DEVICE_LOST', message: `${info.reason ?? 'lost'}: ${info.message ?? ''}`.trim() });
   });
@@ -201,6 +239,8 @@ export async function openTracer(options: { width: number; height: number }): Pr
   let raw: RendererWithBackend;
   const releaseDevice = () => {
     disposed = true;
+    listening.abort();
+    if (renderer) renderer.onError = ignoreError;
     try {
       renderer?.dispose();
     } catch {
@@ -246,6 +286,7 @@ export async function openTracer(options: { width: number; height: number }): Pr
   pathTracer.frameBudget = FRAME_BUDGET_PIXELS;
 
   let geometries: BufferGeometry[] = [];
+  let textures: Texture[] = [];
   let builtScene: Scene | null = null;
   let builtCamera: PerspectiveCamera | null = null;
   let denoiser: OIDNDenoiser | null = null;
@@ -256,6 +297,7 @@ export async function openTracer(options: { width: number; height: number }): Pr
       builtScene = scene;
       builtCamera = camera;
       geometries = isolateGeometries(scene);
+      textures = isolateTextures(scene);
       scene.updateMatrixWorld(true);
       pathTracer.setScene(scene, camera as Camera);
     },
@@ -356,13 +398,20 @@ export async function openTracer(options: { width: number; height: number }): Pr
       });
       safely(() => denoiser?.dispose());
       safely(() => pathTracer.dispose());
+      // Before the renderer: it forgets its textures when it is disposed, and then no longer takes its listeners back.
+      for (const texture of textures) safely(() => texture.dispose());
       safely(() => gpuRenderer.dispose());
+      // The libraries' own shared textures (e.g. the blue noise) keep a listener of every renderer, and so the renderer and its device, for as
+      // long as the page lives. Those two must not lead back here: this closure holds the path tracer with its geometry tree and ray buffers.
+      gpuRenderer.onError = ignoreError;
+      listening.abort();
       for (const geometry of geometries) {
         safely(() => {
           (geometry as BufferGeometry & { boundsTree?: unknown }).boundsTree = undefined;
           geometry.dispose();
         });
       }
+      textures = [];
       geometries = [];
       builtScene = null;
       canvas.remove();

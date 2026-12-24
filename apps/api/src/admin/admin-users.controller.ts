@@ -175,6 +175,9 @@ export class AdminUsersController {
         SELECT b.*,
           COALESCE((SELECT max(c) FROM (SELECT count(*) AS c FROM messages m
                      WHERE m.sender_id = b.id AND m.sent_at > ${utc(new Date(now.getTime() - 30 * 86_400_000))}
+                       -- PRO-V1-25: not the server's own line about a cancelled sample request, which carries the exact time of the cancel.
+                       AND NOT EXISTS (SELECT 1 FROM sample_request_parts sp
+                                        WHERE sp.thread_id = m.thread_id AND sp.outcome = 'CANCELLED' AND sp.closed_at = m.sent_at)
                      GROUP BY lower(btrim(m.body))) x), 0)::int AS repeated,
           -- By message, not by new conversation: a question can continue an older conversation (GENEL-03).
           (SELECT count(DISTINCT t.vendor_id) FROM messages m JOIN inquiry_threads t ON t.id = m.thread_id

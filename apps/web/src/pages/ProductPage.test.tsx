@@ -20,6 +20,7 @@ const scene = vi.hoisted(() => ({
   textures: [] as CreditsApi.TextureCredit[],
   placeholder: false,
   displayOnly: false,
+  offersSamples: undefined as boolean | undefined,
   externalUrl: null as string | null,
   modular: null as { systemId: string; slug: string; name: string } | null,
   locations: [] as {
@@ -40,6 +41,11 @@ vi.mock('react-i18next', async (importOriginal) => ({
     t: (key: string, options?: Record<string, unknown>) =>
       options ? `${key} ${JSON.stringify(options)}` : key,
   }),
+}));
+vi.mock('../projects/SampleButton', () => ({
+  SampleButton: ({ product, variant, disabled }: { product: { id: string }; variant: { id: string } | null; disabled: boolean }) => (
+    <p data-testid="sample-button">{`${product.id}/${variant?.id ?? '-'}/${disabled}`}</p>
+  ),
 }));
 vi.mock('../components/catalog/FavoriteButton', () => ({ FavoriteToggleButton: () => null }));
 vi.mock('../components/catalog/MediaViewer', () => ({ MediaViewer: () => null }));
@@ -84,6 +90,7 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
       surface: scene.kind === 'SURFACE' ? { priceUnit: scene.priceUnit } : null,
       priceIndicative: scene.kind === 'SURFACE',
       displayOnly: scene.displayOnly,
+      offersSamples: scene.offersSamples,
       description: '',
       price: 10,
       currency: 'TRY',
@@ -149,6 +156,7 @@ afterEach(async () => {
   }
   scene.placeholder = false;
   scene.displayOnly = false;
+  scene.offersSamples = undefined;
   scene.externalUrl = null;
   scene.locations = [];
   useLocationStore.setState({ city: null, district: null, source: null, autoAttempted: false });
@@ -486,4 +494,16 @@ it('S5: an ordinary product is unchanged: both ask buttons, the vendor-site link
   expect(el.querySelector('[data-testid="display-only"]')).toBeNull();
   expect(askButtons(el)).toHaveLength(2);
   expect(vendorSiteLinks(el)).toHaveLength(1);
+});
+
+it.each(['OBJECT', 'SURFACE'] as const)('PRO-V1-25: offers "Numune iste" only when the store sends samples of it (%s)', async (kind) => {
+  scene.kind = kind;
+  const without = await mount();
+  expect(without.querySelector('[data-testid="sample-button"]')).toBeNull();
+  scene.offersSamples = true;
+  const el = await mount();
+  expect(el.querySelector('[data-testid="sample-button"]')!.textContent).toBe('p1/-/false');
+  // Phones: in the page, not in the sticky bar with its two buttons.
+  expect(el.querySelector('[data-mobile-action-bar] [data-testid="sample-button"]')).toBeNull();
+  scene.kind = 'OBJECT';
 });

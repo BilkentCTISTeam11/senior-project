@@ -85,7 +85,7 @@ export function VendorInboxPage() {
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)] xl:grid-cols-[minmax(300px,400px)_minmax(0,1fr)_minmax(320px,420px)]">
         <aside
           className={cn(
-            'rounded-xl border border-ink-200 bg-white p-4 lg:block',
+            'min-w-0 rounded-xl border border-ink-200 bg-white p-4 lg:block',
             id ? 'hidden' : 'block',
           )}
         >
@@ -109,6 +109,20 @@ export function VendorInboxPage() {
               {t('vendorInbox.meter', { count: data.metrics.requestsThisMonth })}
               {(data.metrics.requestsThisMonthProfessional ?? 0) > 0 &&
                 ` · ${t('vendorInbox.meterPro', { count: data.metrics.requestsThisMonthProfessional })}`}
+            </p>
+          )}
+          {data?.metrics.samplesThisMonth !== undefined && (
+            <p
+              className="mb-3 text-[11px] text-ink-500"
+              title={t('vendorInbox.meterHint', {
+                last: data.metrics.samplesLastMonth ?? 0,
+                total: data.metrics.samplesTotal ?? 0,
+              })}
+              data-testid="inbox-sample-meter"
+            >
+              {t('vendorInbox.sampleMeter', { count: data.metrics.samplesThisMonth })}
+              {(data.metrics.samplesThisMonthCancelled ?? 0) > 0 &&
+                ` · ${t('vendorInbox.sampleMeterCancelled', { count: data.metrics.samplesThisMonthCancelled })}`}
             </p>
           )}
           {overview.isPending && <p className="text-sm text-ink-500">{t('common.loading')}</p>}
@@ -196,8 +210,9 @@ function ThreadCard({
   locale: string;
 }) {
   const { t } = useTranslation();
-  const subject =
-    item.product?.name ??
+  const subject = item.sampleRequest
+    ? t('vendorInbox.sampleRequest', { number: requestNumber(item.number) })
+    : item.product?.name ??
     (item.source === 'QUOTE'
       ? t('vendorInbox.quoteRequest', { number: requestNumber(item.number) })
       : item.source === 'DESIGN'

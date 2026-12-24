@@ -17,6 +17,7 @@ import {
   useThread,
 } from '../../messaging/messaging.api';
 import { useQuery } from '@tanstack/react-query';
+import { SampleStatePill, sampleNames } from '../../projects/SampleStatePill';
 import { CheckoutSafetyNotice } from '../../messaging/CheckoutSafetyNotice';
 import { useOptionalVendorAccess } from '../../vendor/access';
 
@@ -64,7 +65,7 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
   if (thread.isPending) return <p className="p-4 text-ink-500">{t('common.loading')}</p>;
   if (thread.isError || !thread.data)
     return <p className="p-4 text-danger-600">{t('common.error')}</p>;
-  const { thread: th, messages } = thread.data;
+  const { thread: th, messages, sample } = thread.data;
   // A28: a conversation the team restricted stays readable; nobody can write in it.
   const readOnly = vendorReadOnly || th.restricted;
   const counterpart = scope === 'vendor' ? th.user.name : th.vendor.companyName;
@@ -112,6 +113,15 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
         </button>
       </header>
       {reporting && id && <ReportDialog threadId={id} onClose={() => setReporting(false)} />}
+      {sample && scope === 'user' && (
+        <div className="space-y-1 border-b border-ink-200 px-4 py-2 text-xs text-ink-700" data-testid="thread-sample">
+          <p className="flex flex-wrap items-center gap-2 font-semibold text-ink-950">
+            {t('projects.samples.thread')}
+            <SampleStatePill part={sample} />
+          </p>
+          <p className="max-h-16 overflow-y-auto break-words">{sampleNames(sample.items)}</p>
+        </div>
+      )}
       {th.restricted && (
         <p role="status" className="border-b border-ink-200 bg-ink-100 px-4 py-2 text-xs text-ink-700">
           {t('messages.restricted')}

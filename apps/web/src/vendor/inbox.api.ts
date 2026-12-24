@@ -1,6 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../api/client';
+import { useAuthStore } from '../auth/auth.store';
+import type { SampleAddress } from '../projects/sampleRequests.api';
 
 export type InboxFilter = 'all' | 'unread' | 'awaiting' | 'closed' | 'routed' | 'priority';
 export type InquirySource = 'DESIGN' | 'PRODUCT' | 'STORE' | 'QUOTE';
@@ -15,6 +17,8 @@ export interface InboxItem {
   source: InquirySource;
   /** PRO-V1-6: the sender was a verified professional when the conversation started. */
   professionalRequest?: boolean;
+  /** PRO-V1-25: a sample request; `source` then says STORE, for older clients. */
+  sampleRequest?: boolean;
   product: { id: string; slug: string; name: string; thumbnailUrl: string | null } | null;
   /** PRO-V1-1: `verifiedProfessional` is the admin-approved badge (optional: older API builds omit it). */
   customer: { id: string; name: string; verifiedProfessional?: boolean };
@@ -37,6 +41,11 @@ export interface InboxMetrics {
   requestsThisMonthProfessional?: number;
   requestsLastMonth?: number;
   requestsTotal?: number;
+  /** PRO-V1-25: requested samples; absent while the feature is off and there are none. */
+  samplesThisMonth?: number;
+  samplesThisMonthCancelled?: number;
+  samplesLastMonth?: number;
+  samplesTotal?: number;
 }
 
 export interface InboxOverview {
@@ -68,6 +77,7 @@ export interface InquiryContext {
     awaitingReply: boolean;
     source: InquirySource;
     professionalRequest?: boolean;
+    sampleRequest?: boolean;
   };
   customer: { id: string; name: string; inquiryCount: number; verifiedProfessional?: boolean };
   product: {
@@ -103,6 +113,10 @@ export interface InquiryContext {
     }[];
   } | null;
 }
+
+/** What the lists call a conversation's origin (`vendorInquiries.source`). */
+export const sourceOf = (item: Pick<InboxItem, 'source' | 'sampleRequest'>): InquirySource | 'SAMPLE' =>
+  item.sampleRequest ? 'SAMPLE' : item.source;
 
 const POLL_MS = 8000;
 const inboxKey = ['vendor', 'inbox'] as const;
@@ -186,6 +200,37 @@ export const useInquiryNote = () =>
       api(`/vendor/inquiries/${id}/note`, { method: 'PATCH', body: { note } }),
     (vars) => vars.id,
   );
+/** PRO-V1-25: ends the seller's part of a sample request; its address is deleted. */
+export function useCloseSample() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, outcome }: { id: string; outcome: 'SENT' | 'DECLINED' }) =>
+      api(`/vendor/inquiries/${id}/sample/close`, { method: 'POST', body: { outcome } }),
+    // Also after a refusal: the customer may have cancelled meanwhile.
+    onSettled: (_data, _error, { id }) => {
+      void client.invalidateQueries({ queryKey: inboxKey });
+      void client.invalidateQueries({ queryKey: ['inquiries'] });
+      void client.invalidateQueries({ queryKey: ['inquiry', id] });
+    },
+  });
+}
+
+/** PRO-V1-25: the delivery address, asked for on demand and dropped as soon as nothing shows it. */
+export function useSampleAddress(threadId: string) {
+  const principal = useAuthStore((s) => s.principal);
+  return useQuery({
+    queryKey: ['sample-address', threadId],
+    queryFn: () =>
+      api<SampleAddress & { phone: string | null }>(`/vendor/inquiries/${threadId}/sample/address`, {
+        cache: 'no-store',
+        principalScope: { id: principal?.id ?? '', vendorId: principal?.vendorId },
+      }),
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+  });
+}
+
 export const useReadAll = () =>
   useInboxMutation(() =>
     api<{ marked: number }>('/vendor/inquiries/read-all', { method: 'POST', body: {} }),

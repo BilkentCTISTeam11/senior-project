@@ -77,7 +77,9 @@ export function InquiryContextPanel({ context }: { context: InquiryContext }) {
           label={t('vendorInbox.context.totalInquiries')}
           value={t('vendorInbox.context.inquiries', { count: customer.inquiryCount })}
         />
-        <p className="mt-1 text-[11px] text-ink-500">{t('vendorInbox.context.privacy')}</p>
+        <p className="mt-1 text-[11px] text-ink-500">
+          {t(context.thread.sampleRequest ? 'vendorInbox.context.samplePrivacy' : 'vendorInbox.context.privacy')}
+        </p>
       </Card>
 
       {product && (

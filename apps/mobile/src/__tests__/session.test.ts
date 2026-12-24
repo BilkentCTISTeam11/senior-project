@@ -368,7 +368,7 @@ it('signs out locally once when simultaneous queries and a mutation report ACCOU
   expect(storage.clear).toHaveBeenCalledTimes(1);
   expect(clear).toHaveBeenCalledTimes(1);
   expect(ended).toHaveBeenCalledTimes(1);
-  expect(ended).toHaveBeenCalledWith('suspended');
+  expect(ended).toHaveBeenCalledWith('suspended', null);
   expect(fetchMock.mock.calls.some(([input]) => String(input instanceof Request ? input.url : input).endsWith('/auth/logout'))).toBe(false);
   unsubscribe();
 });
@@ -469,7 +469,7 @@ it('clears a suspended refresh with the suspended reason once', async () => {
   expect(await Promise.all([useSession.getState().refresh(), useSession.getState().refresh()])).toEqual([null, null]);
   expect(useSession.getState().status).toBe('guest');
   expect(ended).toHaveBeenCalledTimes(1);
-  expect(ended).toHaveBeenCalledWith('suspended');
+  expect(ended).toHaveBeenCalledWith('suspended', null);
   expect(storage.clear).toHaveBeenCalledTimes(1);
   unsubscribe();
 });

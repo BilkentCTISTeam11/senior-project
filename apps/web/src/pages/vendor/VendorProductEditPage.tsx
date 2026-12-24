@@ -31,6 +31,7 @@ import { categoryLevels, categoryTreeForKind, nodeAtPath } from './categorySelec
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
+import { Checkbox } from '../../components/ui/Checkbox';
 import { ChipsInput } from '../../components/ui/ChipsInput';
 import { NoticeBanner } from '../../components/ui/NoticeBanner';
 import { Field, Select, SteppedNumberField, TextArea } from '../../components/ui/Field';
@@ -100,6 +101,8 @@ interface ProductFormState {
   variants: ProductVariantInput[];
   isBundle: boolean;
   bundleMembers: BundleMemberFormInput[];
+  /** PRO-V1-25: sent only while the checkbox is on the form. */
+  offersSamples: boolean;
 }
 
 type EditorTab = 'basic' | 'media' | 'variants' | 'ai' | 'preview';
@@ -170,6 +173,7 @@ const emptyForm = (): ProductFormState => ({
   variants: [],
   isBundle: false,
   bundleMembers: [],
+  offersSamples: false,
 });
 
 function findCategoryPath(
@@ -186,7 +190,7 @@ function findCategoryPath(
   return null;
 }
 
-function inputFromForm(form: ProductFormState, isCurtain: boolean): ProductInput {
+function inputFromForm(form: ProductFormState, isCurtain: boolean, samples: boolean): ProductInput {
   return {
     kind: form.kind,
     surface:
@@ -258,6 +262,7 @@ function inputFromForm(form: ProductFormState, isCurtain: boolean): ProductInput
     })),
     isBundle: form.isBundle,
     bundleMembers: form.isBundle ? bundleMembersFromForm(form.bundleMembers) : [],
+    ...(samples ? { offersSamples: form.offersSamples } : {}),
   };
 }
 
@@ -347,6 +352,7 @@ export function VendorProductEditPage() {
         offsetZCm: String(Math.round(member.offsetZ * 10000) / 100),
         rotationDeltaDeg: String(Math.round(((member.rotationDelta * 180) / Math.PI) * 100) / 100),
       })),
+      offersSamples: value.offersSamples ?? false,
     });
     hydratedId.current = id;
   }, [categories.data, id, product.data]);
@@ -357,6 +363,9 @@ export function VendorProductEditPage() {
   const bundleCandidates = (ownProducts.data?.items ?? []).filter(
     (p) => !p.isBundle && p.id !== id,
   );
+
+  // PRO-V1-25: a bundle has no samples of its own.
+  const showSamples = ownProducts.data?.features?.sampleRequests === true && !form.isBundle;
 
   const rootCategory = categories.data
     ? nodeAtPath(categories.data, form.categoryPath, 0)
@@ -493,6 +502,7 @@ export function VendorProductEditPage() {
           fixtureType: showFixture ? form.fixtureType : 'NONE',
         },
         isCurtain,
+        showSamples,
       );
       const saved = id ? await update.mutateAsync({ id, input }) : await create.mutateAsync(input);
       if (id) {
@@ -1092,6 +1102,21 @@ export function VendorProductEditPage() {
             />
           </div>
         </FormSection>
+
+        {showSamples && (
+          <FormSection tab="basic" title={t('vendorProducts.samples.title')}>
+            <Checkbox
+              checked={form.offersSamples}
+              aria-describedby="vendor-samples-hint"
+              onChange={(event) => setField('offersSamples', event.target.checked)}
+            >
+              {t('vendorProducts.samples.offers')}
+            </Checkbox>
+            <p id="vendor-samples-hint" className="mt-1 pl-7 text-sm text-ink-500">
+              {t('vendorProducts.samples.hint')}
+            </p>
+          </FormSection>
+        )}
 
         <VariantSummary form={form} />
 
