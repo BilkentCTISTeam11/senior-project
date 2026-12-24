@@ -78,6 +78,10 @@ describe('the "Platform dışı" list of the add catalogue (PRO-V1-8)', () => {
     expect(state().scene!.items).toHaveLength(1);
     expect(onPlaced).toHaveBeenCalledTimes(1);
   });
+  it('counts what is in the design, and says so like the catalogue: the number is not the length of this list', async () => {
+    const { host } = await show({ count: 3, limit: 100 });
+    expect(host.textContent).toContain('Tasarımda 3 / 100 ürün');
+  });
   it('says why a product cannot be placed, and disables the cards at the plan limit', async () => {
     rows = [externalRow({ height: 5 })];
     const { host } = await show();

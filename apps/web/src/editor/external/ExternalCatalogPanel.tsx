@@ -84,7 +84,7 @@ function ExternalCatalogPanel({ project, count, limit, onPlaced }: { project: { 
     <div data-testid="external-catalog">
       <p className="mb-3 text-xs text-ink-500">{t('editor.external.catalogHint', { project: project.name })}</p>
       <p className="mb-3 text-xs text-ink-500">
-        {limit === null ? t('editor.placements', { count }) : t('editor.placementsOf', { count, limit })}
+        {limit === null ? t('editor.placements', { count }) : t('catalog.placedOf', { count, limit })}
         {atLimit && <span className="ml-1 text-warning-600">{t('editor.placementLimit')}</span>}
       </p>
       {notice && <p role="status" className="mb-3 text-xs text-warning-600">{notice}</p>}
