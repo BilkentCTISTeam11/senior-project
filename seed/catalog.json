@@ -2126,7 +2126,7 @@
       "images": [{ "file": "sessiz-sahil-tablo-1.jpg" }]
     },
     {
-      "vendorSlug": "odak-nesne",
+      "vendorSlug": "mera-form",
       "categorySlug": "masa-lambasi",
       "name": "Minik Seramik Masa Lambası",
       "slug": "minik-seramik-masa-lambasi",
@@ -2140,7 +2140,7 @@
       "materials": ["seramik", "keten"],
       "colours": ["terracotta", "ekru"],
       "styleTags": ["el yapımı", "sıcak"],
-      "externalUrl": "https://odak-nesne.example.com/urun/minik-seramik-masa-lambasi",
+      "externalUrl": "https://mera-form.example.com/urun/minik-seramik-masa-lambasi",
       "status": "ACTIVE",
       "variants": [
         {
@@ -2162,7 +2162,7 @@
       "images": [{ "file": "minik-seramik-masa-lambasi-1.jpg" }]
     },
     {
-      "vendorSlug": "odak-nesne",
+      "vendorSlug": "mera-form",
       "categorySlug": "duvar-aplik",
       "name": "Çizgi Pirinç Duvar Apliği",
       "slug": "cizgi-pirinc-duvar-apligi",
@@ -2176,7 +2176,7 @@
       "materials": ["pirinç", "opal cam"],
       "colours": ["pirinç", "opal"],
       "styleTags": ["art deco", "zarif"],
-      "externalUrl": "https://odak-nesne.example.com/urun/cizgi-pirinc-duvar-apligi",
+      "externalUrl": "https://mera-form.example.com/urun/cizgi-pirinc-duvar-apligi",
       "status": "ACTIVE",
       "variants": [
         {
