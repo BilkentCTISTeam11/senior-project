@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ProductQuery } from '../../catalog/catalog.api';
 import type { CategoryNode } from '../../catalog/categories.api';
+import { cn } from '../../lib/cn';
 import { Button } from '../ui/Button';
 import { type DiscoverFilters, type Facets, FilterSidebar } from './FilterSidebar';
 
@@ -107,27 +108,11 @@ export function FilteredListing({
           </div>
 
           {active.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2" data-active-filters>
-              {active.map((chip) => (
-                <button
-                  key={chip.key}
-                  type="button"
-                  onClick={() => onChange(chip.remove(filters))}
-                  aria-label={t('discover.filters.remove', { label: chip.label })}
-                  className="inline-flex h-8 items-center gap-1 rounded-full bg-emerald-50 px-3 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
-                >
-                  <span className="first-letter:uppercase">{chip.label}</span>
-                  <X className="size-3.5" aria-hidden />
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => onChange(cleared(filters))}
-                className="text-xs font-semibold text-ink-700 hover:underline"
-              >
-                {t('discover.filters.clearAll')}
-              </button>
-            </div>
+            <ActiveFilterChips
+              chips={active}
+              onRemove={(chip) => onChange(chip.remove(filters))}
+              onClear={() => onChange(cleared(filters))}
+            />
           )}
 
           {children}
@@ -162,6 +147,44 @@ export function FilteredListing({
         </div>
       )}
     </>
+  );
+}
+
+/** The removable chips of the active filters and "Filtreleri temizle". */
+export function ActiveFilterChips<T extends { key: string; label: string }>({
+  chips,
+  onRemove,
+  onClear,
+  className,
+}: {
+  chips: T[];
+  onRemove: (chip: T) => void;
+  onClear: () => void;
+  className?: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className={cn('flex flex-wrap items-center gap-2', className)} data-active-filters>
+      {chips.map((chip) => (
+        <button
+          key={chip.key}
+          type="button"
+          onClick={() => onRemove(chip)}
+          aria-label={t('discover.filters.remove', { label: chip.label })}
+          className="inline-flex h-8 items-center gap-1 rounded-full bg-emerald-50 px-3 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
+        >
+          <span className="first-letter:uppercase">{chip.label}</span>
+          <X className="size-3.5" aria-hidden />
+        </button>
+      ))}
+      <button
+        type="button"
+        onClick={onClear}
+        className="text-xs font-semibold text-ink-700 hover:underline"
+      >
+        {t('discover.filters.clearAll')}
+      </button>
+    </div>
   );
 }
 

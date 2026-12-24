@@ -20,7 +20,7 @@ test('product → saved design places once and survives save/reload', async ({ p
   }, accessToken);
   await page.goto('/p/ince-ahsap-sandalye');
   await page.getByRole('button', { name: 'Odama yerleştir', exact: true }).filter({ visible: true }).first().click();
-  await expect(page.getByRole('status')).toContainText('İnce Ahşap Sandalye');
+  await expect(page.getByRole('status').filter({ hasText: 'İnce Ahşap Sandalye' })).toBeVisible();
   await page.getByRole('link', { name: 'Buraya yerleştir', exact: true }).click();
   await expect(page).toHaveURL(`/editor/${design.id}`);
   await expect(page.getByTestId('running-total')).toContainText('9.800');

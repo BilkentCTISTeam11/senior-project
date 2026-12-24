@@ -1,4 +1,5 @@
 import { refreshRoom } from '../refreshRoom';
+import { replaceRoom } from '../replaceRoom';
 import type { RoomView } from '../../rooms/rooms.api';
 import { useQueryClient } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
@@ -67,7 +68,6 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
   const qc = useQueryClient();
   const room = useEditorStore((s) => s.room);
   const roomId = useEditorStore((s) => s.roomId);
-  const setRoom = useEditorStore((s) => s.setRoom);
   const setStructureDrafts = useEditorStore((s) => s.setStructureDrafts);
   const activeId = useEditorStore((s) => s.activeStructureId);
   const setActive = useEditorStore((s) => s.setActiveStructure);
@@ -144,10 +144,10 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
     setStatus(null);
     try {
       const result = await update.mutateAsync({ id: roomId, input: { structures, baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt } });
-      // Read before setRoom, which drops an active id the new room no longer has.
+      // Read before replaceRoom, which drops an active id the new room no longer has.
       const wasActive = useEditorStore.getState().activeStructureId === id;
       qc.setQueryData(['room', roomId], result);
-      setRoom(result.document);
+      replaceRoom(result.document);
       forget(id);
       // A new card gets its id from the server (CV3-01a): its status and highlight follow that id. Each
       // save sends at most one new card, so the one id the room did not have before is that card's.
@@ -159,9 +159,8 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
       setStatus({ id: savedId, tone: 'success', message: t(successKey) });
       return true;
     } catch (e) {
-      let cancelled = false;
       if (isApiError(e) && e.statusCode === 409) {
-        try { cancelled = await refreshRoom(qc, roomId); } catch {
+        try { await refreshRoom(qc, roomId); } catch {
           setStatus({ id, tone: 'danger', message: `${t('apiErrors.CONFLICT')} ${t('editor.conflictReloadHint')}` });
           return false;
         }
@@ -169,7 +168,7 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
       const issue = isApiError(e) && Array.isArray(e.details) ? e.details[0] as StructureIssue | undefined : undefined;
       const kind = structures.find((structure) => structure.id === id)?.kind ?? room.structures?.find((structure) => structure.id === id)?.kind ?? 'COLUMN';
       const specific = issue?.code ? t(issueKey(issue, kind), { defaultValue: '' }) : '';
-      setStatus({ id, tone: 'danger', message: `${specific || toErrorText(t, e)}${cancelled ? ` ${t('editor.draftOpeningCancelled')}` : ''}` });
+      setStatus({ id, tone: 'danger', message: specific || toErrorText(t, e) });
       return false;
     } finally {
       setPending(null);

@@ -150,8 +150,9 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
       if ((await this.training.purge(userId, 'account_deleted')) === 'pending') purge = 'pending';
       // S9 audit (KVKK): the public S7-03 bake objects of every design of the account, live or soft-deleted.
       if ((await this.purgeBakes(userId)) === 'pending') purge = 'pending';
-      // PRO-V1-5 D10: the renders and plan sheets of the account's client presentations.
-      if ((await this.projects.purgePresentationFiles(userId)) === 'pending') purge = 'pending';
+      // PRO-V1-5 D10, GENEL-10: the client presentations' files and the professional proof documents, before their rows go: a
+      // failure is then on record (marker open) even if the process stops before the passes below.
+      if ((await this.purgeFiles(userId)) === 'pending') purge = 'pending';
       await this.prisma.$transaction(async (tx) => {
         await this.evidence.record({ userId, event: purge === 'done' ? 'purge_done' : 'purge_pending', locale: user.locale }, tx);
         if (purge === 'done') await tx.accountDeletion.update({ where: { userId }, data: { dataPurgedAt: now } });
@@ -162,7 +163,6 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
     //    wrote to stores is blanked, public share links and copy invites are gone, favourites and AI chat conversations too, analytics and security logs
     //    lose their link to the account, rooms and designs are soft-deleted (the 30-day shell, then cascade), buildings are hard-deleted at once (P3-8a).
     if (!row.contentRemovedAt) {
-      let professionalKeys: string[] = [];
       await this.prisma.$transaction(
         async (tx) => {
           const products = await tx.productReview.findMany({ where: { userId, status: { not: ReviewStatus.REMOVED } }, select: { productId: true } });
@@ -199,20 +199,19 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
           await tx.building.deleteMany({ where: { userId } });
           // PRO-V1-2: client records (names, contact data), projects and their share links go now (KVKK minimum; homes are handled above).
           await this.projects.purgeForAccount(tx, userId);
-          // PRO-V1-1: the professional profile (office, registration number) and its proof documents go now (KVKK minimum).
-          professionalKeys = await this.professional.purgeForAccount(tx, userId);
+          // PRO-V1-1: the professional profile (office, registration number) and its document rows go now (KVKK minimum).
+          await this.professional.purgeForAccount(tx, userId);
           await tx.accountDeletion.update({ where: { userId }, data: { contentRemovedAt: now } });
         },
         { timeout: 60_000, maxWait: 10_000 },
       );
-      await this.professional.deleteObjects(professionalKeys);
       // S9 audit: a bake upload can still commit between step 2 and the soft delete above (the access token works until step 5).
       // The content transaction waited for that upload's design lock, so nothing can follow it. If its objects cannot be deleted
       // now, the object-data step is reopened (`purge_pending`, marker cleared) so the daily retry picks the account up.
-      // PRO-V1-5 D10: a presentation published in that window too; both run so one failure does not skip the other.
+      // PRO-V1-5 D10, GENEL-10: a presentation or a proof document of that window too; all run so one failure does not skip another.
       const bakesLeft = (await this.purgeBakes(userId)) === 'pending';
-      const presentationsLeft = (await this.projects.purgePresentationFiles(userId)) === 'pending';
-      if (bakesLeft || presentationsLeft) {
+      const filesLeft = (await this.purgeFiles(userId)) === 'pending';
+      if (bakesLeft || filesLeft) {
         await this.reopenObjectData(userId, user.locale);
         purge = 'pending';
       }
@@ -244,13 +243,15 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
       // PRO-V1-2 (review): a client, project or share link written by a request still in flight after the content step goes now
       // too, not at the 30-day hard delete. Sessions were revoked in step 1, so nothing new can follow `deleted_at`.
       await this.projects.purgeForAccount(tx, userId);
+      // GENEL-10: a professional application sent in that window as well.
+      await this.professional.purgeForAccount(tx, userId);
       // `purge_request` asks the operator to clear the off-server copies (tools/m9-match data, fal.ai) within the runbook's window.
       await this.evidence.record({ userId, event: 'account_deleted', locale: user.locale }, tx);
       await this.evidence.record({ userId, event: 'purge_request', locale: user.locale }, tx);
     });
-    // PRO-V1-8: the project rows a late request wrote went with the step above; so do the files it had already stored (they are
-    // public). An upload that commits after this point finds no row and removes its own object.
-    if ((await this.projects.purgePresentationFiles(userId)) === 'pending') {
+    // PRO-V1-8, GENEL-10: the rows a late request wrote went with the step above; so do the files it had already stored. An upload
+    // that commits after this point finds no row and removes its own object; if that fails, the pass of the hard delete finds it.
+    if ((await this.purgeFiles(userId)) === 'pending') {
       await this.reopenObjectData(userId, user.locale);
       purge = 'pending';
     }
@@ -296,8 +297,10 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
 
   /**
    * S9 audit (KVKK): an anonymised account whose object data purge is still open (e.g. storage was down at the request) gets its
-   * bake objects retried daily, not only at the hard delete 30 days later: unlike crops (their own retention sweep) the bakes are
-   * public. Accounts already due are left to `hardDeleteDue`, which repeats the purge before erasing. Best effort, counts only.
+   * bake objects, project files (presentation files, product photos) and professional documents (GENEL-10) retried daily, not only
+   * at the hard delete 30 days later: unlike crops (their own retention sweep) nothing else removes them. The marker stays open,
+   * because it also stands for the crops and the training hook. Accounts already due are left to `hardDeleteDue`, which repeats the
+   * purge before erasing. None of the purges throws, so one account never holds back the next. Best effort, counts only.
    */
   private async retryPendingBakes(now: Date): Promise<void> {
     let cursor: string | undefined;
@@ -310,7 +313,10 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
       });
       if (!open.length) return;
       cursor = open[open.length - 1]!.userId;
-      for (const { userId } of open) await this.purgeBakes(userId);
+      for (const { userId } of open) {
+        await this.purgeBakes(userId);
+        await this.purgeFiles(userId);
+      }
     }
   }
 
@@ -362,16 +368,20 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
       cursor = due[due.length - 1]!.userId;
       for (const { userId, hardDeleteAt, user } of due) {
         try {
+          // The project files and the professional documents first: they need no other step, and a failure in one of those must not
+          // leave them. Apart from each other here, so the stuck line can name them.
+          const projectFiles = await this.projects.purgePresentationFiles(userId);
+          const professionalDocuments = await this.professional.purgeDocuments(userId);
           const purged = await this.objectCrops.purgeObjectData(userId);
           // The training hook is asked again too: its answer was `pending` if it blocked the first pass (the hash derives from the id).
           const trained = purged.purge === 'done' ? await this.training.purge(userId, 'account_deleted') : 'pending';
           // S9 audit: the bake objects too; the `design_bakes` rows would cascade with the user and the public objects stay forever.
           const baked = trained === 'done' ? await this.purgeBakes(userId) : 'pending';
-          if (purged.purge !== 'done' || trained !== 'done' || baked !== 'done') {
+          if (purged.purge !== 'done' || trained !== 'done' || baked !== 'done' || projectFiles !== 'done' || professionalDocuments !== 'done') {
             deferred++;
             // A purge that is still not done a week after the hard-delete date is an incident, not a retry: alert on this line.
             if (hardDeleteAt && now.getTime() - hardDeleteAt.getTime() > STUCK_AFTER_MS) {
-              this.log.error({ event: 'account_deletion.stuck', daysOverdue: Math.floor((now.getTime() - hardDeleteAt.getTime()) / DAY_MS), objectData: purged.purge, trainingSets: trained, bakes: baked });
+              this.log.error({ event: 'account_deletion.stuck', daysOverdue: Math.floor((now.getTime() - hardDeleteAt.getTime()) / DAY_MS), objectData: purged.purge, trainingSets: trained, bakes: baked, projectFiles, professionalDocuments });
             }
             continue;
           }
@@ -386,6 +396,16 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
         }
       }
     }
+  }
+
+  /**
+   * The files found by the account's folder alone, with or without rows: project files (PRO-V1-5 D10, PRO-V1-8) and professional
+   * documents (GENEL-10). Neither purge throws; both run, so one failure does not skip the other.
+   */
+  private async purgeFiles(userId: string): Promise<'done' | 'pending'> {
+    const projectFiles = await this.projects.purgePresentationFiles(userId);
+    const professionalDocuments = await this.professional.purgeDocuments(userId);
+    return projectFiles === 'done' && professionalDocuments === 'done' ? 'done' : 'pending';
   }
 
   /** S9 audit (KVKK): the account's bake objects and rows (design-bakes-purge.ts). Never throws; logs counts only. */

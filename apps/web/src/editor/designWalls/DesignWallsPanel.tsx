@@ -8,6 +8,7 @@ import { cn } from '../../lib/cn';
 import { formatPrice } from '../../catalog/catalog.api';
 import { Button } from '../../components/ui/Button';
 import { useEditorStore } from '../editor.store';
+import { replaceRoom } from '../replaceRoom';
 import { wallMaterialsInGroup } from '../materials';
 import { Sheet } from '../sheets/Sheet';
 import { useCostSummary } from '../sheets/CostSheet';
@@ -108,7 +109,7 @@ export function DesignWallsPanel() {
     onSuccess: (view, id) => {
       if (!view?.document?.walls) return;
       qc.setQueryData(['room', id], view);
-      if (useEditorStore.getState().roomId === id) useEditorStore.getState().setRoom(view.document);
+      if (useEditorStore.getState().roomId === id) replaceRoom(view.document);
     },
   });
   const minting = open && !ready && room !== null && mint.isPending;

@@ -86,6 +86,23 @@ it('a wall toolbar marks "Kapı ekle" with a plus so it differs from the door st
   expect(button('editor.shell.material')).not.toBeNull();
 });
 
+it('a second add from a wall toolbar leads to the unconfirmed door instead of leaving it behind (GENEL-08)', async () => {
+  useEditorStore.getState().selectShell({ kind: 'wall', index: 1 });
+  await render();
+  await act(async () => button('editor.shell.addDoor')!.click());
+  const first = useEditorStore.getState().draftOpeningId;
+  expect(first).not.toBeNull();
+  await act(async () => useEditorStore.getState().openSheet(null));
+  for (const [index, label] of [[2, 'editor.shell.addWindow'], [1, 'editor.shell.addDoor']] as const) {
+    await act(async () => useEditorStore.getState().selectShell({ kind: 'wall', index }));
+    await act(async () => button(label)!.click());
+    const state = useEditorStore.getState();
+    expect(state.room!.openings.map((o) => o.id)).toEqual(['door', first]);
+    expect(state).toMatchObject({ draftOpeningId: first, sheet: 'openings', activeOpeningId: first, openingPickFailed: false });
+    await act(async () => useEditorStore.getState().openSheet(null));
+  }
+});
+
 it('addendum D / 60-F: a ceiling toolbar names the ceiling; Malzeme opens the wall sheet on Tavan and keeps it selected', async () => {
   useEditorStore.getState().selectShell({ kind: 'ceiling' });
   await render();

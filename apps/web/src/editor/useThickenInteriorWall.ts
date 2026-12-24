@@ -5,6 +5,7 @@ import { toErrorText } from '../lib/errorText';
 import { type RoomView, useUpdateRoom } from '../rooms/rooms.api';
 import { useEditorStore, validateEditorScene } from './editor.store';
 import { refreshRoom } from './refreshRoom';
+import { replaceRoom } from './replaceRoom';
 import { newBlockIssues, pocketDoorOnStructure, thickenInteriorWall } from './slidingDoorUi';
 
 export type SetWallDepth = (structureId: string, depth: number) => Promise<{ ok: true; previous: number } | { ok: false; message: string }>;
@@ -60,7 +61,7 @@ export function useSetInteriorWallDepth(): { thicken: SetWallDepth; restore: Set
         input: { structures, baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt },
       });
       qc.setQueryData(['room', roomId], result);
-      useEditorStore.getState().setRoom(result.document);
+      replaceRoom(result.document);
       return { ok: true as const, previous: current.depth };
     } catch (e) {
       if (isApiError(e) && e.statusCode === 409) {

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { UUID_LOWER } from '../capture/object-crops';
 import { MAX_DOCUMENT_BYTES, sniffDocument } from '../common/document-file';
 import { uploadFileName } from '../common/upload-name';
 import {
@@ -40,6 +41,15 @@ export const PROFESSIONAL_TRANSITIONS: Record<ProfessionalAction, { from: Profes
   revoke: { from: ProfessionalStatus.APPROVED, to: ProfessionalStatus.REVOKED },
 };
 
+/**
+ * The folder of one account's documents in the private bucket: every upload goes there and the account purge clears it (GENEL-10).
+ * The id must be a real account id, so the prefix can never name more than one account.
+ */
+function documentsPrefix(userId: string): string {
+  if (!UUID_LOWER.test(userId)) throw new Error('professional documents: the account id must be a lower-case UUID');
+  return `professionals/${userId}/documents/`;
+}
+
 const DOCUMENT_SELECT = { id: true, name: true, size: true, contentType: true, createdAt: true } as const;
 
 /**
@@ -73,6 +83,8 @@ const clean = (v: string | null | undefined): string | null => {
  */
 @Injectable()
 export class ProfessionalService {
+  private readonly log = new Logger(ProfessionalService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: PrivateStorageService,
@@ -134,11 +146,14 @@ export class ProfessionalService {
       registrationNo: clean(input.registrationNo),
       websiteUrl: clean(input.websiteUrl),
     };
-    const account = await this.prisma.user.findUnique({ where: { id: userId }, select: { emailVerified: true } });
-    if (!account?.emailVerified) {
-      throw new ForbiddenException({ code: 'EMAIL_NOT_VERIFIED', message: 'Verify your e-mail address before applying.' });
-    }
     await this.prisma.$transaction(async (tx) => {
+      // The account row first, held to the end: an application sent while the account is being deleted either commits before the
+      // anonymisation, which then removes it, or waits for it and is refused (GENEL-10).
+      const [account] = await tx.$queryRaw<{ email_verified: boolean; deleted_at: Date | null }[]>`
+        SELECT email_verified, deleted_at FROM users WHERE id = ${userId} FOR SHARE`;
+      if (!account?.email_verified || account.deleted_at) {
+        throw new ForbiddenException({ code: 'EMAIL_NOT_VERIFIED', message: 'Verify your e-mail address before applying.' });
+      }
       // Two first submissions at once: one inserts, the other does nothing and then waits on the row lock below.
       const inserted = await tx.$executeRaw`
         INSERT INTO professional_profiles (user_id, title, updated_at)
@@ -187,7 +202,7 @@ export class ProfessionalService {
     // Fail before the upload when there is nothing to attach to (the transaction checks again under the lock).
     await this.assertEditableExists(userId);
     this.assertStorage();
-    const key = `professionals/${userId}/documents/${Date.now().toString(36)}-${randomBytes(6).toString('hex')}.${type.ext}`;
+    const key = `${documentsPrefix(userId)}${Date.now().toString(36)}-${randomBytes(6).toString('hex')}.${type.ext}`;
     await this.storage.put(key, file.buffer, type.contentType);
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -299,17 +314,35 @@ export class ProfessionalService {
     return row;
   }
 
-  /** Account deletion (M9-3D): the profile and its documents go with the anonymisation. */
-  async purgeForAccount(tx: Prisma.TransactionClient, userId: string): Promise<string[]> {
-    // Lock first, like withdraw: a concurrent upload's file is either collected here or never committed.
-    await tx.$queryRaw`SELECT user_id FROM professional_profiles WHERE user_id = ${userId} FOR UPDATE`;
-    const docs = await tx.professionalDocument.findMany({ where: { userId }, select: { key: true } });
+  /** Account deletion (M9-3D): the profile goes, its document rows cascade; the files go through `purgeDocuments`. */
+  async purgeForAccount(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+    // Waits for an upload that holds the row; one that comes later finds no row and removes its own file.
     await tx.professionalProfile.deleteMany({ where: { userId } });
-    return docs.map((d) => d.key);
   }
 
-  async deleteObjects(keys: readonly string[]): Promise<void> {
-    // Best effort: a leftover object sits in the private bucket under an unguessable key with no row pointing at it.
+  /**
+   * GENEL-10, account deletion: deletes every stored document of the account, by its folder and not by rows, so it finds the
+   * files after the rows are gone and is safe to repeat. Call it outside any transaction (it talks to storage). Never throws:
+   * `pending` means something may be left and the caller tries again. The log holds counts and error names only.
+   */
+  async purgeDocuments(userId: string): Promise<'done' | 'pending'> {
+    // Without a private bucket no document can be stored (`assertStorage`).
+    if (!this.storage.enabled) return 'done';
+    try {
+      const keys = await this.storage.list(documentsPrefix(userId));
+      let failed = 0;
+      for (const key of keys) await this.storage.delete(key).catch(() => failed++);
+      if (failed) this.log.warn({ event: 'professional.documents_delete_failed', failed });
+      return failed ? 'pending' : 'done';
+    } catch (err) {
+      this.log.warn({ event: 'professional.documents_list_failed', err: (err as Error).name });
+      return 'pending';
+    }
+  }
+
+  private async deleteObjects(keys: readonly string[]): Promise<void> {
+    // Best effort: a leftover object sits in the private bucket under an unguessable key with no row pointing at it, until
+    // `purgeDocuments` clears the account's folder.
     if (!this.storage.enabled) return;
     await Promise.all(keys.map((k) => this.storage.delete(k).catch(() => undefined)));
   }

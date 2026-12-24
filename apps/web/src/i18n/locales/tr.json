@@ -3999,9 +3999,9 @@
       "clearAll": "Filtreleri temizle",
       "remove": "{{label}} filtresini kaldır",
       "done": "Sonuçları gör",
-      "price": "{{min}} – {{max}} TL",
-      "priceFrom": "{{min}} TL ve üzeri",
-      "priceTo": "{{max}} TL ve altı"
+      "price": "{{min, number}} – {{max, number}} TL",
+      "priceFrom": "{{min, number}} TL ve üzeri",
+      "priceTo": "{{max, number}} TL ve altı"
     }
   },
   "catalog": {
@@ -4024,6 +4024,24 @@
     "bundleContents": "Bu takımda {{count}} parça var",
     "mountable": "Montelenebilir",
     "breadcrumb": "Kategori yolu",
+    "subcategory": "Alt kategori",
+    "placedOf": "Tasarımda {{count}} / {{limit}} ürün",
+    "filters": {
+      "maxSize": "En fazla ölçü (cm)",
+      "width": "Genişlik",
+      "depth": "Derinlik",
+      "height": "Yükseklik",
+      "maxWidthCm": "Genişlik en fazla {{cm, number}} cm",
+      "maxDepthCm": "Derinlik en fazla {{cm, number}} cm",
+      "maxHeightCm": "Yükseklik en fazla {{cm, number}} cm",
+      "fitsPlace": "Bu yere sığanlar ({{size}} cm)",
+      "fitsOn": "Üstüne sığanlar ({{size}} cm)",
+      "empty": "Bu filtrelerle eşleşen ürün yok.",
+      "loosenHint": "Bir filtreyi gevşetin:",
+      "loosen_one": "“{{label}}” olmadan {{count}} ürün",
+      "loosen_other": "“{{label}}” olmadan {{count}} ürün",
+      "loosenNone": "Tek bir filtreyi kaldırmak yetmiyor."
+    },
     "categoryMenu": {
       "open": "Kategoriler",
       "seeAll": "Tüm {{name}} ürünleri"
@@ -4140,6 +4158,7 @@
       "newest": "En yeni"
     },
     "results": "{{count}} sonuç",
+    "results_one": "{{count}} sonuç",
     "next": "Sonraki",
     "filters": "Filtreler",
     "clear": "Temizle",
@@ -5825,7 +5844,7 @@
     "share": "Paylaş",
     "roomFieldsReset": "Oda değişti; alanlar yenilendi.",
     "conflictReloadHint": "Güncel odayı görmek için sayfayı yenile.",
-    "draftOpeningCancelled": "Duvar kaldırıldığı için kaydedilmemiş kapı veya pencere iptal edildi.",
+    "draftOpeningCancelled": "Onaylanmamış kapı veya pencere bulunduğu yere artık sığmadığı için kaldırıldı. Yeniden ekleyebilirsiniz.",
     "scanned": "Taranan",
     "selectedScanned": "Seçildi: {{name}}, taranan",
     "hideCaptured": "Gizle",
@@ -12271,6 +12290,9 @@
     "close": "Kapat",
     "retry": "Yeniden dene",
     "brightness": "Parlaklık",
+    "colour": "Renk",
+    "colourWarm": "Sıcak",
+    "colourCool": "Soğuk",
     "size": "Boyut",
     "sizeStandard": "Standart (1280)",
     "sizeLarge": "Büyük (1920)",

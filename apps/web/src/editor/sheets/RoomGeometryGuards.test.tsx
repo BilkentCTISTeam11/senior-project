@@ -7,6 +7,7 @@ import type * as ReactI18next from 'react-i18next';
 import type * as ApiClient from '../../api/client';
 import { RoomDocumentSchema, emptyScene } from '@keyif/scene-schema';
 import { ApiError, api } from '../../api/client';
+import { useToastStore } from '../../components/ui/Toast';
 import { useEditorStore } from '../editor.store';
 import { RoomSheet } from './StyleSheets';
 vi.mock('../../api/client', async (original) => ({
@@ -62,6 +63,7 @@ const flush = () =>
   });
 beforeEach(() => {
   vi.mocked(api).mockReset();
+  useToastStore.setState({ toasts: [] });
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal(
     'ResizeObserver',
@@ -147,7 +149,7 @@ it.each(['kept', 'shrunk', 'overlap', 'removed'] as const)('draft Confirm 409: %
   const draft = before.room!.openings.find((opening) => opening.id === id)!;
   const freshDocument = result === 'removed' ? { ...room, floorPolygon: [[0, 0], [5, 0], [0, 5]] as [number, number][] }
     : result === 'shrunk' ? { ...room, floorPolygon: [[0, 0], [1, 0], [1, 5], [0, 5]] as [number, number][] }
-    : result === 'overlap' ? { ...room, openings: [...room.openings, { ...draft, id: 'other' }] } : room;
+    : result === 'overlap' ? { ...room, openings: [...room.openings, { ...draft, id: 'other', offset: draft.offset + 0.2 }] } : room;
   scriptRoomApi(new ApiError({ statusCode: 409, code: 'ROOM_CHANGED', message: 'changed' }), { id: 'r', document: freshDocument, updatedAt: 'new' });
   act(() => root.render(<QueryClientProvider client={qc}><RoomSheet tab="openings" onClose={() => {}} /></QueryClientProvider>));
   act(() => [...host.querySelectorAll('button')].find((button) => button.textContent === 'editor.openingDraftConfirm')!.click());
@@ -157,7 +159,7 @@ it.each(['kept', 'shrunk', 'overlap', 'removed'] as const)('draft Confirm 409: %
   expect(after.draftOpeningId).toBe(kept ? id : null);
   expect(after.room!.openings.some((opening) => opening.id === id)).toBe(kept);
   expect(host.textContent).toContain('apiErrors.ROOM_CHANGED');
-  expect(host.textContent!.includes('editor.draftOpeningCancelled')).toBe(!kept);
+  expect(useToastStore.getState().toasts.length > 0).toBe(!kept); // GENEL-08: said in a toast
   if (kept) expect(after.scene!.openings.some((finish) => finish.openingId === id)).toBe(true);
   else for (const scene of [after.scene!, ...after.past, ...after.future]) expect(scene.openings.some((finish) => finish.openingId === id)).toBe(false);
 });

@@ -25,6 +25,9 @@ describe('the scan review sheet leaves the room visible (M9-5)', () => {
 });
 
 describe('snapHeights', () => {
+  it('GENEL-05: without a top gap a full sheet covers the whole editor', () => {
+    expect(snapHeights(844, 0.5, 0)).toEqual({ small: 104, half: 422, full: 844 });
+  });
   it('derives half and full from the editor height and keeps small fixed', () => {
     expect(snapHeights(915)).toEqual({ small: 104, half: 458, full: 843 });
     expect(snapHeights(667)).toEqual({ small: 104, half: 334, full: 595 });
