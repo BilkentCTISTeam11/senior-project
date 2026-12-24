@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -46,6 +47,7 @@ vi.mock('./editor.api', async (importOriginal) => ({
   useRoom: () => mocks.room,
   useSaveDesign: () => ({ mutateAsync: mocks.mutateAsync, isPending: false }),
 }));
+const queryClient = new QueryClient();
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const room = {
@@ -62,7 +64,7 @@ describe('EditorPage: switching from one design to another', () => {
   let host: HTMLElement;
   let mounted = true;
   const originals = { restore: useEditorStore.getState().restoreBuiltinSurfaces, demote: useEditorStore.getState().demoteMatchItems };
-  const render = () => act(() => root.render(<EditorPage />));
+  const render = () => act(() => root.render(<QueryClientProvider client={queryClient}><EditorPage /></QueryClientProvider>));
   /** The route moves to `id` and the page renders (the store still holds the old design until `load()`). */
   const navigate = (id: string) => {
     mocks.route.id = id;
@@ -309,6 +311,7 @@ describe('EditorPage: switching from one design to another', () => {
     mounted = false;
     act(() => root.unmount());
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    queryClient.clear(); // the cache's own clean-up timers
     await expect(result).resolves.toEqual({ ok: false, message: busy });
     expect(flushSpy).toHaveBeenCalledTimes(4);
     expect(vi.getTimerCount()).toBe(0);

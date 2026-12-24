@@ -3,9 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { formatPrice } from '../../catalog/catalog.api';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
-import { useRoom } from '../../rooms/rooms.api';
 import { type AiOpeningResize, type AiOpeningSpan } from '../ai/ai.types';
 import { openingResizeState, type OpeningResizeResult, useOpeningResize } from '../ai/useOpeningResize';
+import { useRoom } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 
 type T = (key: string, options?: Record<string, unknown>) => string;

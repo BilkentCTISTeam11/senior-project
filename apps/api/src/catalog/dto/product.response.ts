@@ -345,6 +345,26 @@ export class ProductDetailCategoryResponse extends ProductCategoryResponse {
   parent!: CategoryParentResponse | null;
 }
 
+export class SetPieceProductResponse {
+  @ApiProperty({ type: String }) id!: string;
+  @ApiProperty({ type: String }) slug!: string;
+  @ApiProperty({ type: String }) name!: string;
+  @ApiProperty({ type: Number }) width!: number;
+  @ApiProperty({ type: Number }) depth!: number;
+  @ApiProperty({ type: Number }) height!: number;
+  @ApiProperty({ type: Number, description: 'The piece\'s own price; what the set saves is `setOffer`, never a sum of these.' }) price!: number;
+  @ApiProperty({ type: String, nullable: true }) thumbnailUrl!: string | null;
+}
+
+/** OC-43 3b: one piece of a set and where it stands (metres, radians); equal pieces repeat. */
+export class SetPieceResponse {
+  @ApiProperty({ type: Number }) offsetX!: number;
+  @ApiProperty({ type: Number }) offsetY!: number;
+  @ApiProperty({ type: Number }) offsetZ!: number;
+  @ApiProperty({ type: Number }) rotationDelta!: number;
+  @ApiProperty({ type: SetPieceProductResponse }) product!: SetPieceProductResponse;
+}
+
 export class ProductDetailResponse {
   @ApiPropertyOptional({ type: Boolean, description: 'Can be added to a cart when commerce is enabled.' }) commerceAvailable?: boolean;
   @ApiPropertyOptional({ type: [String], description: 'Eligible variant IDs. Empty for an eligible product without variants.' }) commerceVariantIds?: string[];
@@ -397,4 +417,7 @@ export class ProductDetailResponse {
   @ApiProperty({ type: ProductFamilyDetailResponse, nullable: true, description: 'Visible members of this product family (the requested one flagged selected), or null.' }) family!: ProductFamilyDetailResponse | null;
   @ApiProperty({ type: ProductModularResponse, nullable: true, description: 'ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off.' }) modular!: ProductModularResponse | null;
   @ApiProperty({ type: SetOfferResponse, nullable: true, description: 'OC-43: the saving of a set; null for any other product, and when a piece is not public, is sold out or has no fixed price.' }) setOffer!: SetOfferResponse | null;
+  @ApiProperty({ type: Boolean, description: 'The product is a set.' }) isBundle!: boolean;
+  @ApiProperty({ type: Number, description: 'Every piece of the set, also those that are not public; 0 for any other product.' }) bundleItemCount!: number;
+  @ApiProperty({ type: SetPieceResponse, isArray: true, description: 'The public pieces in the set\'s order, one entry per piece; fewer than `bundleItemCount` when some are not public.' }) bundleMembers!: SetPieceResponse[];
 }

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -37,6 +38,7 @@ vi.mock('./editor.api', async (importOriginal) => ({
   useRoom: () => ({}),
   useSaveDesign: () => ({ mutateAsync: mocks.mutateAsync, isPending: false }),
 }));
+const queryClient = new QueryClient();
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const blocked = () =>
@@ -63,7 +65,7 @@ describe('EditorPage: the issues panel after a blocked save', () => {
     });
     useEditorStore.setState({ sheet: null });
     root = createRoot(document.createElement('div'));
-    act(() => root.render(<EditorPage />));
+    act(() => root.render(<QueryClientProvider client={queryClient}><EditorPage /></QueryClientProvider>));
   });
   afterEach(() => {
     act(() => root.unmount());

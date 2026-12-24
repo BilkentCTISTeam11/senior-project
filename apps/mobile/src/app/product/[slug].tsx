@@ -7,10 +7,12 @@ import { Pressable, ScrollView, Share, Text, View, type NativeScrollEvent, type 
 import { useTranslation } from 'react-i18next';
 import { useSession } from '../../auth/session';
 import { requireAuth } from '../../auth/requireAuth';
-import { formatPrice, priceUnitSuffix } from '../../catalog/catalog';
+import { formatPrice, offerPriceFormat, priceUnitSuffix } from '../../catalog/catalog';
 import { AddToCartButton } from '../../catalog/AddToCartButton';
 import { DisplayOnlyLabel } from '../../catalog/DisplayOnlyLabel';
 import { IndicativeLabel } from '../../catalog/IndicativeLabel';
+import { SetContents } from '../../catalog/SetContents';
+import { SetSaving } from '../../catalog/SetSaving';
 import { ProductCreditsSection } from '../../catalog/CreditLines';
 import { canInquire, detailPriceUnit, dimensions, productShareUrl, rating, variantPrice } from '../../catalog/detail';
 import { FamilyPicker } from '../../catalog/FamilyPicker';
@@ -51,7 +53,7 @@ export default function ProductScreen() {
   const sizeInEditor = family !== null && familyPickerHidden(family);
   const needsDrop = !!p && p.categorySlug === 'spot' && p.currentValidatedAsset?.recessShape === 'CIRCLE' && p.resolvedRecessDepth > RECESS_FLAT_CEILING_ALLOWANCE + 1e-7;
   const variant = p?.variants.find((item) => item.id === selectedVariant);
-  const price = p ? formatPrice(variantPrice(p.price, variant?.priceDelta), p.currency, i18n.language) + priceUnitSuffix(detailPriceUnit(p)) : '';
+  const price = p ? offerPriceFormat(p, i18n.language)(variantPrice(p.price, variant?.priceDelta)) + priceUnitSuffix(detailPriceUnit(p)) : '';
   const favorited = !!p && (favorites.data?.includes(p.id) ?? false);
   const onFavorite = () => {
     if (!p) return;
@@ -77,7 +79,8 @@ export default function ProductScreen() {
             {p.images.length > 1 && <View pointerEvents="none" style={{ position: 'absolute', bottom: spacing[3], alignSelf: 'center', flexDirection: 'row', gap: spacing[2] }}>{p.images.map((image, index) => <View key={image.id} testID={`product-photo-dot-${index}`} accessibilityState={{ selected: index === photoIndex }} style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: index === photoIndex ? colors.emerald[500] : colors.white }} />)}</View>}
           </View>
           <View style={{ padding: spacing.gutter, gap: spacing[5] }}>
-            <View style={{ gap: spacing[2] }}><Text accessibilityRole="header" style={{ fontSize: typography.sizes[24], fontWeight: typography.weights.bold, color: colors.ink[950] }}>{p.name}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: spacing[2] }}><Text testID="product-price" style={{ fontSize: typography.sizes[20], fontWeight: typography.weights.semibold, color: colors.ink[950] }}>{price}</Text>{p.displayOnly ? <DisplayOnlyLabel /> : p.priceIndicative && <IndicativeLabel />}</View><Text style={{ color: colors.ink[500] }}>{dimensions(p, i18n.language)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}{needsDrop ? ` · ${t('catalog.family.needsDrop')}` : ''}</Text></View>
+            <View style={{ gap: spacing[2] }}><Text accessibilityRole="header" style={{ fontSize: typography.sizes[24], fontWeight: typography.weights.bold, color: colors.ink[950] }}>{p.name}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: spacing[2] }}><Text testID="product-price" style={{ fontSize: typography.sizes[20], fontWeight: typography.weights.semibold, color: colors.ink[950] }}>{price}</Text>{p.displayOnly ? <DisplayOnlyLabel /> : p.priceIndicative && <IndicativeLabel />}</View><SetSaving product={p} /><Text style={{ color: colors.ink[500] }}>{dimensions(p, i18n.language)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}{needsDrop ? ` · ${t('catalog.family.needsDrop')}` : ''}</Text></View>
+            <SetContents product={p} />
             {sizeInEditor && <Text testID="family-size-in-editor" style={{ color: colors.ink[700] }}>{t('catalog.family.sizeInEditor')}</Text>}
             {family && !sizeInEditor && <FamilyPicker family={family} selectedId={p.id} busy={product.isFetching} onSelect={(member) => {
               // `swap` makes the layout fade this replace instead of sliding a new screen in; `name` keeps the app bar title while the sibling loads.

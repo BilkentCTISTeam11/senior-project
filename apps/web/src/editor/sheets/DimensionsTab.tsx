@@ -814,10 +814,6 @@ export function DimensionsTab() {
             ...(sentOpenings ? { openings: sentOpenings.map(toOpeningInput) } : {}),
           },
         });
-        // Review fix: a resize that sends `openings` can rewrite the room's designs on the server. When the open design is one of
-        // them its version moved; the editor takes it (as `useOpeningsPersist` does), so the next autosave is not a VERSION_CONFLICT.
-        const returned = result.designVersions?.find((d) => d.id === useEditorStore.getState().designId);
-        if (returned) useEditorStore.getState().adoptDesignVersion(returned.version);
         // Only the rectangle resize moves the open design's curtain rails with their windows (§5.5 point 4).
         const remap = rect ? { wallSpanRemap: { from: fromPolygon, to: result.document.floorPolygon } } : undefined;
         if (takeRoom(qc, roomId, result, { ...remap, sameCorners: true }) === 'elsewhere') return;

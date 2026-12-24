@@ -21384,6 +21384,17 @@
           "averageScore": {
             "type": "number"
           },
+          "bundleItemCount": {
+            "description": "Every piece of the set, also those that are not public; 0 for any other product.",
+            "type": "number"
+          },
+          "bundleMembers": {
+            "description": "The public pieces in the set's order, one entry per piece; fewer than `bundleItemCount` when some are not public.",
+            "items": {
+              "$ref": "#/components/schemas/SetPieceResponse"
+            },
+            "type": "array"
+          },
           "carriesItems": {
             "type": "boolean"
           },
@@ -21496,6 +21507,10 @@
               "$ref": "#/components/schemas/ProductDetailImageResponse"
             },
             "type": "array"
+          },
+          "isBundle": {
+            "description": "The product is a set.",
+            "type": "boolean"
           },
           "kind": {
             "enum": [
@@ -21685,7 +21700,10 @@
           "otherFromVendor",
           "family",
           "modular",
-          "setOffer"
+          "setOffer",
+          "isBundle",
+          "bundleItemCount",
+          "bundleMembers"
         ],
         "type": "object"
       },
@@ -25701,6 +25719,76 @@
           "partsTotal",
           "saving",
           "savingPercent"
+        ],
+        "type": "object"
+      },
+      "SetPieceProductResponse": {
+        "properties": {
+          "depth": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "description": "The piece's own price; what the set saves is `setOffer`, never a sum of these.",
+            "type": "number"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "width",
+          "depth",
+          "height",
+          "price",
+          "thumbnailUrl"
+        ],
+        "type": "object"
+      },
+      "SetPieceResponse": {
+        "properties": {
+          "offsetX": {
+            "type": "number"
+          },
+          "offsetY": {
+            "type": "number"
+          },
+          "offsetZ": {
+            "type": "number"
+          },
+          "product": {
+            "$ref": "#/components/schemas/SetPieceProductResponse"
+          },
+          "rotationDelta": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "offsetX",
+          "offsetY",
+          "offsetZ",
+          "rotationDelta",
+          "product"
         ],
         "type": "object"
       },

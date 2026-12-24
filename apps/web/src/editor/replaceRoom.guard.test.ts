@@ -20,3 +20,9 @@ it('a server room goes in through `takeRoom`, which checks that it is still the 
   const callers = files.filter((f) => /\breplaceRoom\(/.test(readFileSync(join(__dirname, f), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')));
   expect(callers.sort()).toEqual(['refreshRoom.ts', 'replaceRoom.ts']);
 });
+
+it('GENEL-15: the editor reads its room through `editor.api`: the other `useRoom` refreshes the cache alone, and a save would pair the old room with the new version', () => {
+  const files = readdirSync(__dirname, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
+  const callers = files.filter((f) => /import \{[^}]*\buseRoom\b[^}]*\} from '[./]*rooms\/rooms\.api'/.test(readFileSync(join(__dirname, f), 'utf8')));
+  expect(callers).toEqual([]);
+});

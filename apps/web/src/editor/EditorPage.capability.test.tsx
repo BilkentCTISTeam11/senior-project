@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -43,6 +44,7 @@ vi.mock('./editor.api', async (importOriginal) => ({
   useRoom: () => mocks.room,
   useSaveDesign: () => ({ mutateAsync: mocks.mutateAsync, isPending: false }),
 }));
+const queryClient = new QueryClient();
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const roomDoc = {
@@ -66,7 +68,7 @@ describe('EditorPage SCENE_CAPABILITY_REQUIRED', () => {
       scene: emptyScene('r'),
     });
     root = createRoot(document.createElement('div'));
-    act(() => root.render(<EditorPage />));
+    act(() => root.render(<QueryClientProvider client={queryClient}><EditorPage /></QueryClientProvider>));
   });
   afterEach(() => {
     act(() => root.unmount());
@@ -119,15 +121,16 @@ describe('EditorPage SCENE_CAPABILITY_REQUIRED', () => {
     await act(async () => vi.advanceTimersByTime(10_000));
     expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
     expect(mocks.mutateAsync.mock.calls[0]![0]).toMatchObject({ name: 'Yeni ad', autosave: true });
-    const scene = useEditorStore.getState().scene!;
-    act(() => useEditorStore.setState({ past: [scene], future: [], dirty: false }));
-    act(() => useEditorStore.getState().undo());
+    // An undo or redo to another scene than the saved one (back to the saved one is clean: savedContent.test.ts).
+    act(() => useEditorStore.getState().commit((scene) => ({ ...scene, floor: { key: 'floor/other' } })));
     await act(async () => vi.advanceTimersByTime(10_000));
     expect(mocks.mutateAsync).toHaveBeenCalledTimes(2);
-    act(() => useEditorStore.setState({ dirty: false }));
-    act(() => useEditorStore.getState().redo());
+    act(() => useEditorStore.getState().undo());
     await act(async () => vi.advanceTimersByTime(10_000));
     expect(mocks.mutateAsync).toHaveBeenCalledTimes(3);
+    act(() => useEditorStore.getState().redo());
+    await act(async () => vi.advanceTimersByTime(10_000));
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(4);
   });
   it('an autosave over the plan quota shows the message and stops autosave instead of leaving for the plans page', async () => {
     mocks.navigate.mockReset();
@@ -165,7 +168,7 @@ describe('CV2-19 C: a refused default surface product never leaves the design un
     });
     useEditorStore.setState({ dirty: true });
     root = createRoot(document.createElement('div'));
-    act(() => root.render(<EditorPage />));
+    act(() => root.render(<QueryClientProvider client={queryClient}><EditorPage /></QueryClientProvider>));
   });
   afterEach(() => act(() => root.unmount()));
 
@@ -261,7 +264,7 @@ describe('LV-8 ADR-1 stage 1b: a design carrying a layer', () => {
     mocks.room = { data: { id: 'r', document: roomDoc } };
     vi.mocked((await import('./editor.api')).fetchProductsBatch).mockResolvedValue([]);
     const root = createRoot(document.createElement('div'));
-    await act(async () => root.render(<EditorPage />));
+    await act(async () => root.render(<QueryClientProvider client={queryClient}><EditorPage /></QueryClientProvider>));
     await act(async () => undefined);
     return root;
   };
@@ -313,7 +316,7 @@ describe('EditorPage opens a CV3 design editable since 03c (C-F10 read-only stay
     mocks.room = { data: { id: 'r', document: roomDoc } };
     vi.mocked((await import('./editor.api')).fetchProductsBatch).mockResolvedValue([]);
     const root = createRoot(document.createElement('div'));
-    await act(async () => root.render(<EditorPage />));
+    await act(async () => root.render(<QueryClientProvider client={queryClient}><EditorPage /></QueryClientProvider>));
     await act(async () => undefined);
     const state = useEditorStore.getState();
     expect(state.designId).toBe('d');
@@ -335,7 +338,7 @@ describe('EditorPage opens a CV3 design editable since 03c (C-F10 read-only stay
     mocks.room = { data: { id: 'r', document: roomDoc } };
     vi.mocked((await import('./editor.api')).fetchProductsBatch).mockResolvedValue([]);
     const root = createRoot(document.createElement('div'));
-    await act(async () => root.render(<EditorPage />));
+    await act(async () => root.render(<QueryClientProvider client={queryClient}><EditorPage /></QueryClientProvider>));
     await act(async () => undefined);
     const state = useEditorStore.getState();
     expect(state.designId).toBe('d');
@@ -361,7 +364,7 @@ describe('MOD-3b §3.1: EditorPage wires the modular catalogue', () => {
     mocks.design = { data: { id: 'd', roomId: 'r', name: 'Salon', version: 3, scene, features: { customFurniture: false, modular: true } } };
     mocks.room = { data: { id: 'r', document: roomDoc } };
     const root = createRoot(document.createElement('div'));
-    await act(async () => root.render(<EditorPage />));
+    await act(async () => root.render(<QueryClientProvider client={queryClient}><EditorPage /></QueryClientProvider>));
     await act(async () => undefined);
     expect(mocks.modularCatalogue).toHaveBeenCalledWith('d', scene);
     let state = useEditorStore.getState();
@@ -387,7 +390,7 @@ describe('MOD-3b §3.1: EditorPage wires the modular catalogue', () => {
     mocks.design = { data: { id: 'd', roomId: 'r', name: 'Salon', version: 3, scene: emptyScene('r') } };
     mocks.room = { data: { id: 'r', document: roomDoc } };
     const root = createRoot(document.createElement('div'));
-    await act(async () => root.render(<EditorPage />));
+    await act(async () => root.render(<QueryClientProvider client={queryClient}><EditorPage /></QueryClientProvider>));
     await act(async () => undefined);
     expect(useEditorStore.getState().modularEnabled).toBe(false);
     expect(useEditorStore.getState().modularCatalog).toBeNull();
@@ -406,7 +409,7 @@ describe('M9-4 P1c: a refused matcher origin never bricks the save', () => {
     useEditorStore.getState().load({ designId: 'd', roomId: 'r', name: 'D', version: 1, products: [], room: roomDoc as never, scene: { ...emptyScene('r'), items: [item('m1', 'MATCH'), item('k', 'MATCH')] } });
     useEditorStore.setState({ dirty: true });
     root = createRoot(document.createElement('div'));
-    act(() => root.render(<EditorPage />));
+    act(() => root.render(<QueryClientProvider client={queryClient}><EditorPage /></QueryClientProvider>));
   });
   afterEach(() => act(() => root.unmount()));
 
@@ -455,7 +458,7 @@ describe('flag readiness: features.curtainLayers / materialColor / modular drive
     mocks.design = { data: { id: 'd', roomId: 'r', name: 'Bayrak', version: 3, scene: stored, ...(features ? { features } : {}) } };
     mocks.room = { data: { id: 'r', document: roomDoc } };
     const root = createRoot(document.createElement('div'));
-    await act(async () => root.render(<EditorPage />));
+    await act(async () => root.render(<QueryClientProvider client={queryClient}><EditorPage /></QueryClientProvider>));
     await act(async () => undefined);
     return root;
   };

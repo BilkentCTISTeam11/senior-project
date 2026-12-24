@@ -1,5 +1,6 @@
 /**
- * Wraps the editor route (M0-05). Not embedded: renders the editor unchanged. Embedded in the mobile
+ * Wraps the editor route (M0-05). Not embedded: renders the editor unchanged, beside the guard that saves before a link leaves it
+ * (GENEL-15; a router takes one blocker, and the embedded page has its own). Embedded in the mobile
  * app: every navigation away from /editor/* is blocked and handed to the host as a `nav` message, the
  * editor's save state is mirrored to the host, and the host's back button closes panels first.
  * Reads the editor store only through selectors / getState(); the editor itself is not modified.
@@ -10,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { useBlocker, useLocation } from 'react-router';
 import { usePrincipal } from '../auth/auth.store';
 import { useEditorStore } from '../editor/editor.store';
+import { LeaveGuard } from '../editor/LeaveGuard';
 import { isEmbedded, onHostMessage, postToHost } from './host';
 import { receivePlacePending } from './placePending';
 import { PerfMeter } from './PerfMeter';
@@ -21,7 +23,7 @@ export function EmbedHost({ children }: { children: ReactNode }) {
   const perf = new URLSearchParams(search).get('perf') === '1';
   return (
     <>
-      {isEmbedded() ? <EmbeddedEditor>{children}</EmbeddedEditor> : children}
+      {isEmbedded() ? <EmbeddedEditor>{children}</EmbeddedEditor> : <>{children}<LeaveGuard /></>}
       {perf && <PerfMeter />}
     </>
   );

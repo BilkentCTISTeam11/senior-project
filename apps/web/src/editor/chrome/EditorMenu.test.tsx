@@ -227,6 +227,17 @@ describe('EditorMenu room name', () => {
     expect(roomInput().value).toBe(saved.name);
   });
 
+  it('GENEL-15: an answer with newer geometry reaches the editor too, not only the cache', async () => {
+    const document = { ...saved.document, ceilingHeight: saved.document.ceilingHeight + 0.4 };
+    vi.mocked(api).mockResolvedValue({ ...saved, name: 'Kitchen', document });
+    await render();
+    change(roomInput(), 'Kitchen');
+    blur(roomInput());
+    await flush();
+    expect(qc.getQueryData<RoomView>(['room', 'r1'])!.document).toEqual(document);
+    expect(useEditorStore.getState().room!.ceilingHeight).toBe(document.ceilingHeight);
+  });
+
   it('a committed request updates its captured room cache even after the menu closes', async () => {
     let resolve!: (room: RoomView) => void;
     vi.mocked(api).mockReturnValue(new Promise<RoomView>((r) => { resolve = r; }));

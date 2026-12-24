@@ -14255,6 +14255,10 @@ export interface components {
             anchorType: components["schemas"]["AnchorType"];
             asset: components["schemas"]["ProductDetailAssetResponse"] | null;
             averageScore: number;
+            /** @description Every piece of the set, also those that are not public; 0 for any other product. */
+            bundleItemCount: number;
+            /** @description The public pieces in the set's order, one entry per piece; fewer than `bundleItemCount` when some are not public. */
+            bundleMembers: components["schemas"]["SetPieceResponse"][];
             carriesItems: boolean;
             category: components["schemas"]["ProductDetailCategoryResponse"];
             /** @description CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one. */
@@ -14282,6 +14286,8 @@ export interface components {
             height: number;
             id: string;
             images: components["schemas"]["ProductDetailImageResponse"][];
+            /** @description The product is a set. */
+            isBundle: boolean;
             /** @enum {string} */
             kind: "OBJECT" | "SURFACE";
             /** @description S7-02 (Işık-2): light profile and optional manufacturer IES; non-null only when fixtureType != NONE and a spec is set. */
@@ -15361,6 +15367,24 @@ export interface components {
             saving: number;
             /** @description Whole percent of partsTotal, rounded down; null below 1%. */
             savingPercent: number | null;
+        };
+        SetPieceProductResponse: {
+            depth: number;
+            height: number;
+            id: string;
+            name: string;
+            /** @description The piece's own price; what the set saves is `setOffer`, never a sum of these. */
+            price: number;
+            slug: string;
+            thumbnailUrl: string | null;
+            width: number;
+        };
+        SetPieceResponse: {
+            offsetX: number;
+            offsetY: number;
+            offsetZ: number;
+            product: components["schemas"]["SetPieceProductResponse"];
+            rotationDelta: number;
         };
         ShareCreatedResponse: {
             /** Format: date-time */
