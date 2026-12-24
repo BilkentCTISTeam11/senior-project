@@ -249,3 +249,10 @@ it('OC-42: a set that does not fit the plan whole is refused before a piece is p
   await pick();
   expect(addBundle).toHaveBeenCalledExactlyOnceWith(set);
 });
+
+it('OC-43: a set in the editor catalogue shows what it saves; another product shows nothing', async () => {
+  mocks.cards = [card('set', { isBundle: true, bundleItemCount: 11, price: 104490, setOffer: { partsTotal: 113640, saving: 9150, savingPercent: 8 } }), card('tek', { setOffer: null })];
+  await render();
+  expect([...host.querySelectorAll('[data-testid="set-saving"]')].map((el) => el.textContent)).toEqual(['₺9.150 avantaj']);
+  expect(host.querySelector('s, del, strike, [class*="line-through"]')).toBeNull();
+});

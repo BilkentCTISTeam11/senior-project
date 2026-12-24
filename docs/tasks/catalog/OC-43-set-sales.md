@@ -1,6 +1,6 @@
 # OC-43: selling sets, and showing what a set saves
 
-Status: spec, 2026-12-24, revised the same day after an independent architect review. Commits 1 and 2 follow it; 3 to 7 are not started. Builds on OC-42.
+Status: spec, 2026-12-24, revised the same day after an independent architect review. Commits 1 and 2 are done; 3 to 7 are not started. Builds on OC-42.
 
 Goal: a vendor's set (`Product.isBundle` + `BundleMember` rows, own price) is bought like any product, its pieces stay buyable singly, and
 the saving is visible. Example: set 104,490 TL, pieces 113,640 TL singly, saving 9,150 TL (8%).
@@ -48,7 +48,7 @@ A sale also needs a `CommerceApproval` row, written by hand by an operator (no U
 | Surface | File | Change |
 | --- | --- | --- |
 | Web card (catalogue, home, favourites, vendor page, "other products") | `components/catalog/ProductCard.tsx:285` | saving |
-| Web product page | `pages/ProductPage.tsx:195` | full block, and piece prices in the contents list |
+| Web product page | `pages/ProductPage.tsx:195` | parts total and saving under the price |
 | Editor catalogue | `editor/sheets/CatalogSheet.tsx:580` | saving |
 | Editor and share cost sheet; home cost | `editor/sheets/CostSheet.tsx`, `rooms/HomeDesignCostSheet.tsx`, `homeDesignCostCsv.ts` | set line |
 | Vendor form and preview | `pages/vendor/VendorProductEditPage.tsx:1129,1773` | parts total and saving as customers will see them |
@@ -139,16 +139,14 @@ only into `options.sets`, never into `dims`: a set is not something that stands 
 | Designs saved before this ships | single prices, as now. Their origin was never stored and is not guessed; placing the set again fixes it |
 
 The notice matters: deleting one 800 TL piece from the example set **raises** the total by 8,350 TL.
-**Lighting.** `sets` is stripped from the bake signature beside `cameras` (`bakeSignature.ts:123`), or placing a set would make a finished bake stale.
+Lighting: `sets` is stripped from the bake signature beside `cameras` (`bakeSignature.ts:123`), or placing a set would make a finished bake stale.
 **Older clients.** They would drop the unknown field on save, so it gets a capability key `placed-sets-v1` and flag `PLACED_SETS_ENABLED`, like every
 such field (`packages/scene-schema/src/capabilities.ts`). An old open tab gets the existing "reload" answer. The installed mobile app does not
 write scenes itself; no direct scene save was found in `apps/mobile/src`. With the flag off: `addBundle` writes no record, new records are
 refused, stored ones stay saveable and are priced singly.
 
 ### 5.4 Data model and migration
-`2026MMDDhhmmss_oc43_order_line_pieces`, additive, no backfill:
-
-Table `commerce_order_line_pieces` (`CommerceOrderLinePiece`): `order_line_id` (foreign key, Restrict) and `product_id` (a snapshot without a foreign key, like
+`2026MMDDhhmmss_oc43_order_line_pieces`, additive, no backfill. Table `commerce_order_line_pieces` (`CommerceOrderLinePiece`): `order_line_id` (foreign key, Restrict) and `product_id` (a snapshot without a foreign key, like
 the order line's own) as the key; `product_name`; `sku?`; `quantity` per one set; `single_minor`, the price of one piece at checkout, never charged.
 Checks: `quantity BETWEEN 1 AND 40`, `single_minor > 0`. Reservation refuses a set line without pieces. Rollback file: refuses while the table has rows,
 then drops it, as the OC-42 one does. `sets` lives in the design JSON and needs no migration.
@@ -168,8 +166,7 @@ then drops it, as the OC-42 one does. `sets` lives in the design JSON and needs 
   **Nothing is struck through anywhere.** A strike may come later, after legal advice (decision 2). Cards and the editor catalogue show the short saving only.
 - Vendor form: the saving for the prices and pieces on the screen. A draft set has its own sentence, so it does not blame its pieces.
 - Cart, checkout, buyer order and vendor order list the pieces under the set line, "6 x Sandalye"; quantity is per set, with the line quantity kept visible.
-- Cost sheet: one row for the set with its pieces folded under it, and the saving.
-- Mobile shows the cart button whenever the API says `commerceAvailable`, so its product page must list the pieces **before** sets become orderable.
+- Cost sheet: one row for the set with its pieces folded under it, and the saving. Mobile shows the cart button whenever the API says `commerceAvailable`, so its product page must list the pieces **before** sets become orderable.
 
 ### 5.7 New sentences
 | Key | tr | en |
@@ -206,6 +203,8 @@ there today); coupons, "was" prices, guessing sets in old designs.
 | 7 | Pieces in cart, checkout, buyer and vendor orders (web); activation checklist entries | about 250 | none, commerce off |
 
 Sizes are estimates including tests. 1 to 3, 4a to 5 and 6 to 7 can ship separately; 6 depends on 3 for mobile. Commit 6 needs an API and a security review.
+Evidence for 1 and 2 (2026-12-24): affected unit files pass (API, web, mobile), as do types and lint. **Not run:** the new cases in `catalog-bundle.e2e.ts` (the
+OC-42 test containers were gone) and a look in a browser.
 
 ## 8. Tests
 - `setOffer`: the example; a repeated piece counted each time; a cheaper variant used, an unavailable one ignored; null for a hidden, deleted, display-only,
@@ -231,7 +230,6 @@ Sizes are estimates including tests. 1 to 3, 4a to 5 and 6 to 7 can ship separat
 
 ## 10. Deploy
 Only through `main` and `infra/deploy.sh origin/main`, on the owner's go; OC-42 first.
-
 1. Commits 1 and 2 once decision 8 is made. No migration.
 2. Commits 4a, 4b and 5 with `PLACED_SETS_ENABLED` off; check the site; turn it on; place, break and undo a set on a test design. To undo, turn the flag off:
    totals return to single prices and nothing is lost. Do not deploy an API older than commit 4a after that, since it would drop the records.

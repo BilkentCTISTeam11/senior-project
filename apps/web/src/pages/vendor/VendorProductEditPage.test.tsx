@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   treeOptions: [] as unknown[],
   product: null as null | { data: unknown },
   features: undefined as undefined | { sampleRequests: boolean },
+  ownProducts: [] as { id: string; name: string; isBundle: boolean; setPiecePrice: number | null }[],
 }));
 vi.mock('../../api/client', async (importOriginal) => ({
   ...await importOriginal<typeof ApiClient>(),
@@ -38,14 +39,14 @@ vi.mock('../../catalog/categories.api', () => ({
 vi.mock('../../vendor/access', () => ({ useVendorAccess: () => ({ canWrite: true, canPublish: true }) }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof ReactI18next>(),
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string, options?: { amount?: string }) => (options?.amount ? `${key} ${options.amount}` : key) }),
 }));
 vi.mock('../../vendor/products.api', async (importOriginal) => {
   const mutation = () => ({ isPending: false, mutateAsync: vi.fn() });
   return {
     ...(await importOriginal<typeof ProductsApi>()),
     useVendorProduct: () => mocks.product ?? {},
-    useVendorProducts: () => ({ data: { items: [], features: mocks.features } }),
+    useVendorProducts: () => ({ data: { items: mocks.ownProducts, features: mocks.features } }),
     useVendorAssets: () => ({}),
     useCreateProduct: () => ({ isPending: false, mutateAsync: mocks.create }),
     useUpdateProduct: () => ({ isPending: false, mutateAsync: mocks.update }),
@@ -424,13 +425,13 @@ describe('PRO-V1-25 "Bu ürün için numune gönderiyoruz"', () => {
 
 describe('OC-42: a set with repeated members', () => {
   const member = (id: string, offsetX: number) => ({ offsetX, offsetY: 0, offsetZ: 0, rotationDelta: 0, product: { id, name: id, slug: id, thumbnailUrl: null } });
-  const edit = (bundleMembers: ReturnType<typeof member>[]) => {
+  const edit = (bundleMembers: ReturnType<typeof member>[], extra: object = {}) => {
     act(() => root.unmount());
     mocks.product = { data: {
       id: 'p1', slug: 'p1', currency: 'TRY', status: 'DRAFT', kind: 'OBJECT', name: 'Sofa', description: '', categoryId: 'leaf',
       price: 1200, width: 1.2, depth: 0.8, height: 0.8, anchorType: 'FLOOR', fixtureType: 'NONE', materials: [],
       colours: [], styleTags: [], externalUrl: '', brand: '', sku: '', images: [], variants: [], isBundle: true, bundleMembers,
-      createdAt: '', updatedAt: '', takenDownAt: null, takedownReason: null,
+      createdAt: '', updatedAt: '', takenDownAt: null, takedownReason: null, ...extra,
     } };
     mocks.update.mockResolvedValue(mocks.product.data);
     root = createRoot(host);
@@ -472,6 +473,26 @@ describe('OC-42: a set with repeated members', () => {
     const members = await saved();
     expect(members).toHaveLength(2);
     expect(members).toMatchObject([{ productId: 'module' }, { productId: 'cushion', offsetX: 0.6 }]);
+  });
+
+  it('OC-43: tells the saving for the pieces on the screen, and a draft set by its own sentence', () => {
+    const preview = () => host.querySelector('[data-testid="set-offer-preview"]')?.textContent;
+    const setPiecePrices = { module: 1000, cushion: 300 };
+    edit(sofa(), { setPiecePrices });
+    expect(preview()).toBe('vendorProducts.bundle.offerDraft ₺400');
+    edit(sofa(), { setPiecePrices, status: 'ACTIVE' });
+    expect(preview()).toBe('vendorProducts.bundle.offer ₺400');
+    // One cushion fewer, not saved: 1000 + 300 - 1200.
+    act(() => removes()[1]!.click());
+    expect(preview()).toBe('vendorProducts.bundle.offer ₺100');
+    // The list answers before the detail; an unpublished piece is null there.
+    mocks.ownProducts = [{ id: 'cushion', name: 'cushion', isBundle: false, setPiecePrice: null }];
+    edit(sofa(), { setPiecePrices, status: 'ACTIVE' });
+    expect(preview()).toBe('vendorProducts.bundle.noOfferPieces');
+    mocks.ownProducts = [];
+    // An older API sends no prices: nothing is said.
+    edit(sofa(), { status: 'ACTIVE' });
+    expect(preview()).toBeUndefined();
   });
 
   it('takes at most 40 pieces', async () => {

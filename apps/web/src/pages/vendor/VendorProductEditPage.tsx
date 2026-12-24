@@ -64,6 +64,7 @@ import {
 } from '../../vendor/products.api';
 // OC-11 slice 2b: a refined child that changed nothing is not listed as a rejected version.
 import { vendorVisibleAssets } from '../../vendor/refinement';
+import { setOfferPreview } from '../../vendor/setOfferPreview';
 
 /** A bundle member's offsets/rotation as raw form text (cm / degrees), like widthCm etc. above —
  * converted to metres/radians only in `inputFromForm`. */
@@ -364,6 +365,21 @@ export function VendorProductEditPage() {
   const bundleCandidates = (ownProducts.data?.items ?? []).filter(
     (p) => !p.isBundle && p.id !== id,
   );
+
+  // OC-43: the saving customers will see, for the prices and pieces on the screen (saved or not).
+  const offerPreview = form.isBundle
+    ? setOfferPreview({
+        price: form.price,
+        hasVariants: form.variants.length > 0,
+        memberIds: form.bundleMembers.flatMap((m) => (m.productId ? [m.productId] : [])),
+        piecePrice: (productId) => {
+          // The list holds the newest 100 products; the detail knows the saved pieces beyond them. Null is an answer, undefined is not.
+          const listed = ownProducts.data?.items.find((p) => p.id === productId)?.setPiecePrice;
+          return listed === undefined ? product.data?.setPiecePrices?.[productId] : listed;
+        },
+        published: product.data?.status === 'ACTIVE' && !product.data.takenDownAt,
+      })
+    : null;
 
   // PRO-V1-25: a bundle has no samples of its own.
   const showSamples = ownProducts.data?.features?.sampleRequests === true && !form.isBundle;
@@ -1214,6 +1230,14 @@ export function VendorProductEditPage() {
               </Button>
               {errors.bundleMembers && (
                 <p className="text-sm text-danger-600">{errors.bundleMembers}</p>
+              )}
+              {offerPreview && (
+                <p className="text-sm text-ink-700" data-testid="set-offer-preview">
+                  {t(
+                    `vendorProducts.bundle.${offerPreview.kind}`,
+                    'amount' in offerPreview ? { amount: formatPrice(offerPreview.amount, 'TRY') } : {},
+                  )}
+                </p>
               )}
             </div>
           )}

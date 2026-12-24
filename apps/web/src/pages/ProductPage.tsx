@@ -7,6 +7,7 @@ import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
 import { AddToCartButton } from '../components/catalog/AddToCartButton';
 import { DisplayOnlyBadge } from '../components/catalog/DisplayOnlyBadge';
 import { IndicativeBadge } from '../components/catalog/IndicativeBadge';
+import { SetSavingLines } from '../components/catalog/SetSaving';
 import { MediaViewer } from '../components/catalog/MediaViewer';
 import { ProductCreditsSection, ProductTextureLine } from '../components/catalog/CreditLines';
 import { FamilyPicker } from '../components/catalog/FamilyPicker';
@@ -197,6 +198,7 @@ export function ProductPage() {
               {p.kind === 'SURFACE' && priceUnitSuffix(p.surface?.priceUnit)}
               {p.displayOnly ? <DisplayOnlyBadge /> : p.priceIndicative && <IndicativeBadge />}
             </p>
+            <SetSavingLines offer={p.setOffer} currency={p.currency} />
             <p className="mt-1 text-xs text-ink-500">
               {formatDims(p)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}
               {needsDrop && (

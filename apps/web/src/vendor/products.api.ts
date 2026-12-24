@@ -171,6 +171,8 @@ export interface VendorProduct extends Omit<ProductInput, 'bundleMembers' | 'lig
   takedownReason: string | null;
   /** Present on the detail response; null when the listing is not a family member. */
   family?: VendorFamilyContext | null;
+  /** OC-43, detail response only: `setPiecePrice` of each member of a set, by product id. */
+  setPiecePrices?: Record<string, number | null>;
 }
 
 export interface VendorProductListItem {
@@ -184,6 +186,8 @@ export interface VendorProductListItem {
   thumbnailUrl: string | null;
   asset: { id: string; status: AssetStatus; tier: string; rejectionReason: string | null } | null;
   isBundle: boolean;
+  /** OC-43: what it counts for as a piece of a set; null = not published or no fixed price. Absent from an older API. */
+  setPiecePrice?: number | null;
   sku: string | null;
   brand: string | null;
   imageCount: number;

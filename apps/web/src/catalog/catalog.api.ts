@@ -10,6 +10,14 @@ import { type ProductCardFamily, type ProductFamilyDetail } from './family';
 /** CV2-16b1a: a SURFACE is priced per m² or per litre. */
 export type SurfacePriceUnit = 'M2' | 'LITRE';
 
+/** OC-43: what a set saves against its pieces bought singly today, worked out by the API. */
+export interface SetOffer {
+  partsTotal: number;
+  saving: number;
+  /** Whole percent, rounded down; null below 1%. */
+  savingPercent: number | null;
+}
+
 export interface ProductCard {
   kind?: 'OBJECT' | 'SURFACE';
   id: string;
@@ -36,6 +44,8 @@ export interface ProductCard {
   /** task 19: a set of other products placed together with one click in the editor. */
   isBundle: boolean;
   bundleItemCount: number;
+  /** OC-43: null without a saving; absent on older payloads. */
+  setOffer?: SetOffer | null;
   averageScore: number;
   reviewCount: number;
   vendor: { id: string; slug: string; companyName: string };
@@ -201,6 +211,8 @@ export interface ProductDetail {
   modular: { systemId: string; slug: string; name: string } | null;
   /** task 19: this product is a set — placed together with one click in the editor. */
   isBundle: boolean;
+  /** OC-43: null without a saving; absent on older payloads. */
+  setOffer?: SetOffer | null;
   bundleMembers: {
     offsetX: number;
     offsetY: number;

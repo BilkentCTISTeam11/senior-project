@@ -84,3 +84,18 @@ it('S5: an ordinary product keeps its "Tahmini" badge and shows no display-only 
   expect(el.querySelector('[data-testid="display-only"]')).toBeNull();
   expect(el.querySelector('[data-testid="price-indicative"]')).not.toBeNull();
 });
+
+it('OC-43: a set card shows its saving under the price, without a struck-through amount', async () => {
+  const offer = { partsTotal: 113640, saving: 9150, savingPercent: 8 };
+  const el = await mount(card({ isBundle: true, bundleItemCount: 11, price: 104490, setOffer: offer }));
+  expect(el.querySelector('[data-testid="card-price"]')?.textContent).toBe('₺104.490');
+  expect(el.querySelector('[data-testid="set-saving"]')?.textContent).toBe('₺9.150 avantaj');
+  expect(el.querySelector('s, del, strike, [class*="line-through"]')).toBeNull();
+  const en = await mount(card({ isBundle: true, setOffer: offer }), 'en');
+  expect(en.querySelector('[data-testid="set-saving"]')?.textContent).toBe('Save ₺9.150');
+});
+
+it('OC-43: a card without an offer, or from an older API, says nothing about a saving', async () => {
+  for (const over of [{ setOffer: null }, {}])
+    expect((await mount(card({ isBundle: true, ...over }))).querySelector('[data-testid="set-saving"]')).toBeNull();
+});

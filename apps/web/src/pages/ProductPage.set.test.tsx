@@ -10,6 +10,7 @@ import { testI18n } from '../test-i18n';
 import { ProductPage } from './ProductPage';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const offer = vi.hoisted(() => ({ current: null as null | { partsTotal: number; saving: number; savingPercent: number | null } }));
 const piece = vi.hoisted(() => (id: string, name: string) => ({
   offsetX: 0, offsetY: 0, offsetZ: 0, rotationDelta: 0, product: { id, slug: id, name, width: 0.4, depth: 0.2, height: 0.4, price: 1, currency: 'TRY', thumbnailUrl: null },
 }));
@@ -28,18 +29,18 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
     data: {
       id: 'p1', slug: 'bagley-sofa', name: 'Bagley', kind: 'OBJECT', surface: null, description: '', price: 10, currency: 'TRY',
       width: 1, depth: 1, height: 1, anchorType: 'FLOOR', materials: [], colours: [], externalUrl: null, images: [], variants: [],
-      asset: null, isBundle: true, bundleMembers: [piece('module', 'Orta modül'), ...Array.from({ length: 4 }, () => piece('cushion', 'Kırlent'))], otherFromVendor: [], family: null,
+      asset: null, isBundle: true, setOffer: offer.current, bundleMembers: [piece('module', 'Orta modül'), ...Array.from({ length: 4 }, () => piece('cushion', 'Kırlent'))], otherFromVendor: [], family: null,
       vendor: { id: 'v1', slug: 'v', companyName: 'V', averageRating: 0, ratingCount: 0, locations: [] },
     },
   }),
 }));
 
-it('OC-42: a set lists equal pieces once with their number and counts every piece', async () => {
+async function mount(lng: 'tr' | 'en' = 'tr') {
   const router = createMemoryRouter([{ path: '/p/:slug', Component: ProductPage }], { initialEntries: ['/p/bagley-sofa'] });
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
-  const i18n = await testI18n('tr');
+  const i18n = await testI18n(lng);
   await act(async () => {
     root.render(
       <QueryClientProvider client={new QueryClient()}>
@@ -49,12 +50,31 @@ it('OC-42: a set lists equal pieces once with their number and counts every piec
       </QueryClientProvider>,
     );
   });
+  return { container, i18n, unmount: async () => { await act(async () => root.unmount()); container.remove(); } };
+}
+
+it('OC-42: a set lists equal pieces once with their number and counts every piece', async () => {
+  const { container, i18n, unmount } = await mount();
   const lines = [...container.querySelectorAll('li')].map((li) => li.querySelector('p')?.textContent).filter((text) => text?.includes('Orta modül') || text?.includes('Kırlent'));
   expect(lines).toEqual(['Orta modül', '4 × Kırlent']);
   expect(container.textContent).toContain(i18n.t('catalog.bundleContents', { count: 5 }));
   const place = [...container.querySelectorAll('button')].filter((b) => b.textContent === i18n.t('catalog.placeInRoom'));
   expect(place.length).toBeGreaterThan(0);
   expect(place.every((b) => !b.disabled)).toBe(true);
-  await act(async () => root.unmount());
-  container.remove();
+  expect(container.querySelector('[data-testid="set-offer"]')).toBeNull();
+  await unmount();
+});
+
+it.each([
+  ['tr', 8, ['Parçalar tek tek: ₺113.640', 'Takım olarak ₺9.150 daha uygun (%8)']],
+  ['tr', null, ['Parçalar tek tek: ₺113.640', 'Takım olarak ₺9.150 daha uygun']],
+  ['en', 8, ['Pieces bought singly: ₺113.640', '₺9.150 less as a set (8%)']],
+] as const)('OC-43: a set says what it saves, with nothing struck through (%s, %s)', async (lng, savingPercent, lines) => {
+  offer.current = { partsTotal: 113640, saving: 9150, savingPercent };
+  const { container, unmount } = await mount(lng);
+  const block = container.querySelector('[data-testid="set-offer"]')!;
+  expect([...block.querySelectorAll('p')].map((p) => p.textContent)).toEqual(lines);
+  expect(container.querySelector('s, del, strike, [class*="line-through"]')).toBeNull();
+  offer.current = null;
+  await unmount();
 });
