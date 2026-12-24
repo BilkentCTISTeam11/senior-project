@@ -31,7 +31,7 @@ Read on 2026-12-24 at the publisher's own bucket (the dataset site links to the 
 | 3D model (GLB, mobile GLB)                                                | yes                                       | yes: origin moved, triangles and textures reduced, mobile version                             | Recorded per model (`apps/worker/src/catalog-import/bulk.ts:498`, `apply.ts:789`); licence, author and change note are checked before import (`packages/catalog-manifest/src/bulk-import.ts:352`). Shown on the product page and on `/credits` (`apps/api/src/catalog/credits.ts:161`)                                       | –          |
 | Texture, atlas inside the model                                           | with the model                            | yes: reduced and encoded again                                                                | Not credited apart; the model's change note covers it (`bulk-import.ts:90`)                                                                                                                                                                                                                                                  | L1 (logos) |
 | Product photo                                                             | yes                                       | yes: at most 1200 px, JPEG encoded again                                                      | Recorded per photo (`bulk.ts:541`, `apply.ts:822`). The 424 seed photos are **recorded as "unmodified", which is wrong**; the credit says what was done (`credits.ts:192`), see section 4                                                                                                                                    | L1         |
-| Rendered picture, thumbnail of a design, light bake, presentation picture | yes, when an ABO item is visible          | a render is a new work with the model in it                                                   | Inside the app the product page and `/credits` carry the credit; a shared design links to `/credits` (`apps/web/src/pages/SharePage.tsx:100`). Pro client pages and landing pictures carry none (section 6)                                                                                                                  | L2         |
+| Rendered picture, thumbnail of a design, light bake, presentation picture | yes, when an ABO item is visible          | a render is a new work with the model in it                                                   | Inside the app the product page and `/credits` carry the credit; a shared design links to `/credits` (`apps/web/src/pages/SharePage.tsx:100`). The landing pages carry it in the footer (section 5). Pro client pages carry none (section 6)                                                                                 | L2         |
 | Dimensions, category, colours                                             | with the product                          | dimensions are the ones of the data set, not measured                                         | Stored as product data; the record says `dataset-attested-not-real-world-size`                                                                                                                                                                                                                                               | L3         |
 | Product name, description                                                 | with the product                          | yes: shortened, Amazon's own brand words removed (`packages/catalog-manifest/src/names.ts:3`) | The original title is not stored (`apply.ts:801`). The product page does not say that the name was changed                                                                                                                                                                                                                   | L3         |
 | Brand names and logos in names, photos and textures                       | **no right**: trademarks are not licensed | –                                                                                             | Own-brand words of Amazon are refused in names (`packages/catalog-manifest/src/gate.ts:304`). Small logos remain in some textures and photos; Ulaş accepted this for the catalogue on 2026-10-28 (`docs/tasks/catalog/CV2-05f-bulk-abo-pipeline.md`, Q2a). The bulk set was checked by numbers and by sample, not one by one | L1         |
@@ -71,35 +71,39 @@ Listings titled "(test listing)" and products of vendors flagged `is_test` are h
   Two of its sentences do not match the app: it quotes a credit sentence that the product page words differently, and it says names are
   adapted into Turkish, while most are English. A new version of that text is the owner's and the lawyer's (**L7**).
 
-## 5. Marketing: two rules disagree (owner decides)
+## 5. Marketing: allowed with a credit (owner decision, 2026-12-24)
 
-|                    | Rule A: never in marketing                                                                                                             | Rule B: allowed with a credit                                                                                 |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Where              | this document since 2026-12-08; `docs/strategy/01-market-and-revenue-strategy.md` 3.6; `docs/tasks/landing/LP-01-handoff.md` section 7 | `apps/landing/public/shots/README.md`                                                                         |
-| Since              | 2026-12-08, commit `b8693f8e8`, merged by Ulaş in PR #220. Kept on 2026-12-16 when PR #245 corrected the licence                       | 2026-12-22, commit `20d281107`, written by an agent session and merged by Ulaş in PR #277 a few seconds later |
-| Reason given       | the licence was thought to be non-commercial; no vendor sells the products                                                             | the licence is CC BY 4.0                                                                                      |
-| Decision on record | the owner's handoff for S5 and LP-01                                                                                                   | none in words: PR #277 listed it under "points to decide before merge", then it was merged                    |
+Ulaş decided on **24 December 2026**: open catalogue (ABO) products **may be used in marketing pictures**: landing pages, videos, ads,
+social posts, pitch decks, store listings and promotional screenshots. This replaces the rule "never in marketing" of 2026-12-08.
 
-Rule B is newer. Rule A was never withdrawn. Until the owner decides, both texts stay and **no new** ABO picture goes into marketing.
+These conditions stay:
 
-What is on the landing pages now: H1, H2, S3 and H8-1 to H8-6 are renders of ABO models, and H1 is also the social preview of all three
-pages (`apps/landing/site/render.ts:39`). The pages carry **no** credit, and their word test forbids the words that a credit needs
-("amazon", "abo", `apps/landing/test/forbidden.ts`). The six H8 pictures stand under "Satıcıların ürünleri, tek katalogda." with texts such
-as "Satıcı ürünü: kanepe" (`apps/landing/src/i18n/tr.json:67`, `:144`), although no vendor sells them.
+1. **Never as something to buy.** Do not present them as products a customer can order, or as the products of a vendor.
+2. **No prices.** Do not quote their estimated prices.
+3. **Credit with every such picture**, where people see the picture or one step away from it: Amazon.com, Amazon Berkeley Objects, CC BY 4.0
+   with its link, and that the models were changed. On a web page a line in the footer; in a video or a deck a line in the picture, the
+   end card or the description. How little is enough for a social preview or an ad is **L2**.
+4. **No hint that Amazon supports or recommends Renoda** (licence, 2(a)(6)).
+5. **Brand names and logos stay open (L1).** The licence gives no right to them. Until the lawyer answers, choose pictures without a readable
+   brand or logo. Whether this use in advertising is safe at all is **L5**.
 
-| Option             | What must happen                                                                                                                                                                                                                      | Consequence                                                                                       |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| A stays            | Replace the nine pictures with renders of Renoda's own models (`renoda-studyo`) or of a real vendor's products with written consent; change the shots README                                                                          | Until then those places show "picture coming". No credit and no trademark question on the landing |
-| B becomes the rule | Put a visible credit on every page that shows them (owner, licence link, "changed"), let the word test accept it, give H8 a heading and texts that do not call them vendors' products, change this document and the strategy document | The pictures stay. L1, L2 and L5 stay open for advertising use                                    |
+What holds it on the landing site: `ABO_SHOTS` (`apps/landing/site/shots.ts:74`) lists the pictures; a page that shows one, also only as
+its social preview, carries the credit in the footer (`apps/landing/site/layout.ts:130`), which also says that the furniture is not for
+sale. Tests: the list agrees with the licence record in `apps/landing/public/shots/README.md`, every page has its credit, and the word test
+accepts the name of the dataset in that line only.
 
-Under both options today's state is not finished: the credit is missing and the H8 texts are not true.
+Pictures there today: H1, H2 and H8-1 to H8-6 on the homeowner page, S3 on the Studio page, and H1 as the social preview of all three
+pages (`apps/landing/site/render.ts:39`). Before GENEL-16 none of the pages had a credit.
 
-Rule A in full: no Açık Katalog product, photo, 3D model or render on landing pages, in video sales letters, ads, social posts, pitch decks,
-store listings or promotional screenshots; do not present them as products a customer can buy and do not quote their estimated prices.
+**Not in line with condition 1 yet:** the six H8 pictures stand under "Satıcıların ürünleri, tek katalogda." with picture texts such as "Satıcı
+ürünü: kanepe" (`apps/landing/src/i18n/tr.json:71`, `:148`, the same in English), although no vendor sells them. The wording is the owner's (**O1**).
+
+History: the old rule came with S5 (commit `b8693f8e8`, PR #220), when the licence was thought to be non-commercial. The shots README
+allowed the pictures from 2026-12-22 (commit `20d281107`, PR #277), and the two texts disagreed until this decision.
 
 ## 6. Known gaps (not changed by GENEL-16)
 
-1. Landing pages: section 5.
+1. Landing page: heading and picture texts of the H8 pictures, section 5.
 2. Pro client pages: a presentation shows ABO photos (`apps/api/src/projects/presentation.snapshot.ts:117`) and a project share shows design
    pictures (`apps/web/src/pages/ProjectSharePage.tsx:65`) without a credit or a link to `/credits`. Belongs to the Pro work.
 3. "Yeni gelenler" on the Discover page (`home.service.ts:168`) lists the newest products, display products with their label included. It
@@ -114,16 +118,20 @@ For the lawyer:
 - **L1** Logos and brand names that stay visible in photos and textures: may we show them in the catalogue (the owner accepted them there on 2026-10-28), and may they
   appear in advertising?
 - **L2** Must a render, a screenshot, an exported file or a client presentation with ABO models carry its own credit, or is the credit in
-  the app enough ("reasonable to the medium", section 3(a)(2))? Who is responsible when the user shares it?
+  the app enough ("reasonable to the medium", section 3(a)(2))? Who is responsible when the user shares it? For
+  marketing: is a credit on the linked page enough for a social preview or an ad picture?
 - **L3** Names, dimensions and other listing data: does the credit line of the product cover them, and must we say that names were changed?
 - **L4** Embeddings and descriptors made from the photos: is a credit or another duty attached to them?
-- **L5** May ABO furniture stand in advertising for a paid service if it is credited, and is it misleading when it cannot be bought?
+- **L5** The owner allows ABO furniture in marketing (section 5). Is that safe in advertising for a paid service when it is credited, and is it
+  misleading when the furniture cannot be bought?
 - **L6** What proof should we keep that the licence was CC BY 4.0 when we took the files (copy of the licence file, date)?
 - **L7** Correct the two sentences of the published licence page (section 4).
 
 For the owner:
 
-- **O1** Marketing rule A or B (section 5).
+- **O1** Heading and picture texts of the six H8 pictures on the homeowner page, which call them vendors' products (section 5). Proposal:
+  "Mobilyalar, tek katalogda." / "Furniture, in one catalogue." and "Katalogdan kanepe" / "From the catalogue: sofa". (Marketing use itself was
+  decided on 2026-12-24.)
 - **O2** Correct the 424 photo rows on live, or leave the correction in the API.
 - **O3** Display products in "Yeni gelenler": keep or leave out.
 - **O4** Should `/p/:slug` pages of display products stay open to search engines?

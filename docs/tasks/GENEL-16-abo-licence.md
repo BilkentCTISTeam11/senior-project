@@ -22,7 +22,8 @@ Follows S5 (`catalog/S5-display-only-abo.md`) and PR #245.
 5. The server-rendered product page (`/p/:slug`) gave a display product a social preview picture, said "Stokta" and showed the photo
    without a credit.
 6. A shared design (`/share/:token`) shows ABO models to a guest without a way to the credits.
-7. The landing page shows nine ABO pictures. Two rules disagree about it (see the legal document, section 5).
+7. The landing site shows nine ABO pictures without a credit, and two rules disagreed about it. Ulaş decided on 2026-12-24: allowed in
+   marketing pictures, with a credit and never as something to buy (legal document, section 5).
 
 ## Changes
 
@@ -36,17 +37,18 @@ Follows S5 (`catalog/S5-display-only-abo.md`) and PR #245.
 | 6   | Link to the credits in the header of a shared design                                                                                                  | `SharePage.tsx`                                                                                    |
 | 7   | Guard test: a file that says ABO is BY-NC fails                                                                                                       | `packages/catalog-manifest/src/abo-licence.guard.test.ts`                                          |
 | 8   | ABO entry                                                                                                                                             | `THIRD_PARTY_NOTICES.md`                                                                           |
+| 9   | Marketing rule replaced; visible credit on every landing page that shows an ABO shot or uses one as its social preview                                | legal document, strategy, shots README, `apps/landing/site`, landing tests                         |
 
 ## Not touched
 
-No migration, no schema and no contract change. The landing pictures and both marketing rules stay for the owner. The pinned manifest and
+No migration, no schema and no contract change. No landing picture is changed or added. The pinned manifest and
 live rows keep "unmodified". Published legal texts, `apps/web/src/editor` (one comment aside) and `apps/api/src/projects` stay.
 
 ## Acceptance
 
 - The guard test passes, and fails when a scanned file calls ABO non-commercial.
 - `git diff` of `packages/api-client` holds description lines only, and its `check` passes.
-- Unit tests cover changes 2 to 6.
+- Unit tests cover changes 2 to 6 and 9.
 
 ## Open
 
