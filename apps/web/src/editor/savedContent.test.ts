@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { emptyScene, rectangularRoomPolygon } from '@keyif/scene-schema';
 import { useEditorStore } from './editor.store';
 import { differsFromSaved, sameContent } from './savedContent';
+import { surfaceProduct } from './surfacePlacement.fixtures';
 
 /** GENEL-15 (z8tj1hg571): undo and redo back to the saved design are not unsaved work. */
 const state = () => useEditorStore.getState();
@@ -44,6 +45,16 @@ describe('dirty after undo and redo', () => {
     expect(state().dirty).toBe(true);
     state().redo();
     expect(state().dirty).toBe(false);
+  });
+  it('a set placed as several pieces (OC-42) is one step: undone it is clean, placed again it is unsaved', () => {
+    const chair = surfaceProduct({ id: 'chair', slug: 'chair', name: 'Chair', width: 0.4, depth: 0.4, height: 0.8, asset: { id: 'm', version: 1, tier: 'TIER_1', glbUrl: '/chair.glb' } });
+    const piece = (offsetX: number) => ({ product: chair, offsetX, offsetY: 0, offsetZ: 0, rotationDelta: 0 });
+    expect(state().addBundle(surfaceProduct({ id: 'set', isBundle: true, asset: null, bundleMembers: [piece(-0.5), piece(0.5)] }), { x: 2.5, z: 2 }).ok).toBe(true);
+    expect(state()).toMatchObject({ dirty: true, scene: { items: { length: 3 } } });
+    state().undo();
+    expect(state()).toMatchObject({ dirty: false, scene: { items: { length: 1 } } });
+    state().redo();
+    expect(state().dirty).toBe(true);
   });
   it('a renamed design stays unsaved after the undo', () => {
     move(2);
