@@ -44,7 +44,7 @@ async function openOpenings(page: Page) {
 
 /** Where the back wall sits in the default camera view of this test room (see `dragDraft`). */
 const backWallPoint = (isMobile: boolean, type: 'DOOR' | 'WINDOW') =>
-  isMobile ? { x: 275, y: 250 } : { x: type === 'DOOR' ? 735 : 690, y: type === 'DOOR' ? 250 : 230 };
+  isMobile ? { x: 275, y: 330 } : { x: type === 'DOOR' ? 735 : 690, y: type === 'DOOR' ? 250 : 230 };
 
 /** Task 50-B: the wall is chosen by clicking it in the room; the draft starts at the clicked point. */
 async function addDraft(page: Page, type: 'DOOR' | 'WINDOW', isMobile: boolean) {
@@ -70,11 +70,11 @@ async function dragDraft(page: Page, isMobile: boolean, type: 'DOOR' | 'WINDOW')
   if (isMobile) {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchStart', touchPoints: [{ x: 275, y: 250 }],
+      type: 'touchStart', touchPoints: [{ x: 275, y: 330 }],
     });
     for (let i = 1; i <= 10; i++) {
       await cdp.send('Input.dispatchTouchEvent', {
-        type: 'touchMove', touchPoints: [{ x: 275 - i * 4, y: 250 }],
+        type: 'touchMove', touchPoints: [{ x: 275 - i * 4, y: 330 }],
       });
     }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
