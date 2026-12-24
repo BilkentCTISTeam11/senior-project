@@ -34,4 +34,4 @@ ClickUp z8tj1jbe9g. Web only; no API, schema or scene change.
 - The budget therefore stays on that device and browser; it does not follow the account. Should it be saved on the server (owner-only
   field) later?
 
-Browser check: pending.
+Browser: `e2e/share-budget-excel.spec.ts`, desktop and phone size.

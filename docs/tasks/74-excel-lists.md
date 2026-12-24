@@ -36,4 +36,4 @@ Sample workbooks open with openpyxl (Turkish letters, `&`, `<`, a name starting 
 
 ## Open
 
-- Opening in Microsoft Excel itself: not checked. Browser check (both buttons): pending.
+- Opening in Microsoft Excel itself: not checked. Browser: `e2e/share-budget-excel.spec.ts` downloads the editor list; the home design button is covered by unit tests only.

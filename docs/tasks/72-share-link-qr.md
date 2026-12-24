@@ -33,4 +33,4 @@ API suite.
 ## Open
 
 - A phone can only open the link where the API's web URL is reachable from it (not a local `localhost` stack).
-- Browser check (scan with a real phone, print the PNG): pending.
+- Browser: `e2e/share-budget-excel.spec.ts`, desktop and phone size; the downloaded PNG decodes to the link. Scanning with a real phone and printing: not checked.
