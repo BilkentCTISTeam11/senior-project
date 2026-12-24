@@ -7,6 +7,10 @@
     "headerNav": "Menü",
     "footerNav": "Diğer sayfalar",
     "copyright": "© 2026 Renoda",
+    "pictureCredit": {
+      "lead": "Görsellerdeki mobilya modelleri:",
+      "changes": "Modeller sadeleştirildi, görseller Renoda ile üretildi. Bu mobilyalar tanıtım amaçlıdır, satışta değildir."
+    },
     "audience": { "homeowner": "Ev sahipleri", "studio": "İç mimarlar", "vendor": "Satıcılar" },
     "cta": {
       "early": "Erken erişim iste",

@@ -2,10 +2,17 @@ import { cp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/pr
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SLOTS } from '../site/shots.ts';
+import { ABO_SHOTS, SLOTS } from '../site/shots.ts';
 import en from '../src/i18n/en.json' with { type: 'json' };
 import tr from '../src/i18n/tr.json' with { type: 'json' };
-import { PAGE_FILES, PKG_DIR, type Rendered, renderWith, tempDir } from './helpers.ts';
+import {
+  PAGE_FILES,
+  PKG_DIR,
+  type Rendered,
+  renderWith,
+  tempDir,
+  VENDOR_FILES,
+} from './helpers.ts';
 
 function keys(value: unknown, prefix = ''): string[] {
   if (Array.isArray(value))
@@ -40,6 +47,19 @@ describe('brand files', () => {
       const svg = await readFile(join(PKG_DIR, 'public', 'brand', n), 'utf8');
       expect(svg, n).not.toMatch(/<style|style=|<script|href=/i);
     }
+  });
+});
+
+describe('picture credits', () => {
+  it('ABO_SHOTS holds exactly the shots whose licence row names ABO', async () => {
+    const readme = await readFile(join(PKG_DIR, 'public', 'shots', 'README.md'), 'utf8');
+    const rows = [...readme.matchAll(/^\| (\S+)\.(?:avif|webp|png|jpe?g) \|(.*)$/gm)];
+    const files = (await readdir(join(PKG_DIR, 'public', 'shots'))).filter(
+      (n) => n !== 'README.md',
+    );
+    expect(rows).toHaveLength(files.length);
+    const abo = rows.filter(([, , row]) => /\bABO\b/.test(row!)).map(([, id]) => id);
+    expect([...ABO_SHOTS].sort()).toEqual(abo.sort());
   });
 });
 
@@ -158,6 +178,10 @@ describe('pages without any shot', () => {
     expect(r.files.get('404.html')).toContain('Sayfa bulunamadı');
   });
 
+  it('carry no picture credit while no credited shot exists', () => {
+    for (const f of PAGE_FILES) expect(r.files.get(f), f).not.toContain('class="credit"');
+  });
+
   it('have no og:image while no shot exists', () => {
     for (const f of PAGE_FILES) expect(r.files.get(f), f).not.toContain('og:image');
   });
@@ -222,6 +246,27 @@ describe('pages with delivered files', () => {
     expect(r.files.get('index.html')).toContain(
       '<meta name="twitter:card" content="summary_large_image">',
     );
+  });
+
+  it('credit the ABO models on every page that shows them, also when only the social preview does', () => {
+    // Here the vendor page and its preview use V2, which is not an ABO shot; the Studio page has H1 as its preview only.
+    for (const f of VENDOR_FILES) expect(r.files.get(f), f).not.toContain('class="credit"');
+    expect(r.files.get('studio.html')).not.toContain('/shots/');
+    for (const f of ['index.html', 'en/index.html', 'studio.html', 'en/studio.html']) {
+      const html = r.files.get(f)!;
+      const [credit] = html.match(/<p class="credit">.*?<\/p>/) ?? [];
+      expect(credit, f).toBeDefined();
+      expect(credit, f).toContain('Amazon.com');
+      expect(credit, f).toContain(
+        '<a href="https://amazon-berkeley-objects.s3.amazonaws.com/index.html">Amazon Berkeley Objects</a>',
+      );
+      expect(credit, f).toMatch(
+        /<a href="https:\/\/creativecommons\.org\/licenses\/by\/4\.0\/" rel="license">CC BY 4\.0<\/a>/,
+      );
+      // The change note, and never as something to buy.
+      expect(credit, f).toContain(f.startsWith('en/') ? 'simplified' : 'sadeleştirildi');
+      expect(credit, f).toContain(f.startsWith('en/') ? 'not for sale' : 'satışta değildir');
+    }
   });
 
   it('play the voice-over and screen clips when delivered', () => {

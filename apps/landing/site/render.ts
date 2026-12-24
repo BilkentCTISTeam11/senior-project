@@ -113,6 +113,7 @@ export async function renderSite(opts: RenderOptions): Promise<RenderResult> {
       t,
       flags,
       ogImage: ogByPage.get(route.page) ?? null,
+      ogShot: OG_SHOTS[route.page].find((id) => shots.has(id)) ?? null,
     };
     const script = await loadScript(pkgDir, route.page, route.lang);
     const vsl = renderVsl(script, {

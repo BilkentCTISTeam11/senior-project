@@ -7,6 +7,10 @@
     "headerNav": "Menu",
     "footerNav": "Other pages",
     "copyright": "© 2026 Renoda",
+    "pictureCredit": {
+      "lead": "Furniture models in the pictures:",
+      "changes": "The models were simplified and the pictures were made with Renoda. This furniture is for display and not for sale."
+    },
     "audience": { "homeowner": "Homeowners", "studio": "Interior designers", "vendor": "Vendors" },
     "cta": {
       "early": "Request early access",
