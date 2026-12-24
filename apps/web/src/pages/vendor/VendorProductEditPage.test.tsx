@@ -421,3 +421,27 @@ describe('PRO-V1-25 "Bu ürün için numune gönderiyoruz"', () => {
     expect(await saved()).not.toHaveProperty('offersSamples');
   });
 });
+
+it('OC-42: a set keeps every copy of a repeated member', async () => {
+  const member = (id: string, offsetX: number) => ({ offsetX, offsetY: 0, offsetZ: 0, rotationDelta: 0, product: { id, name: id, slug: id, thumbnailUrl: null } });
+  act(() => root.unmount());
+  mocks.product = { data: {
+    id: 'p1', slug: 'p1', currency: 'TRY', status: 'DRAFT', kind: 'OBJECT', name: 'Sofa', description: '', categoryId: 'leaf',
+    price: 1200, width: 1.2, depth: 0.8, height: 0.8, anchorType: 'FLOOR', fixtureType: 'NONE', materials: [],
+    colours: [], styleTags: [], externalUrl: '', brand: '', sku: '', images: [], variants: [], isBundle: true,
+    bundleMembers: [member('module', 0), member('cushion', 0.2), member('cushion', 0.6)],
+    createdAt: '', updatedAt: '', takenDownAt: null, takedownReason: null,
+  } };
+  mocks.update.mockResolvedValue(mocks.product.data);
+  root = createRoot(host);
+  act(() => root.render(
+    <MemoryRouter initialEntries={['/vendor/products/p1']}>
+      <Routes><Route path="/vendor/products/:id" element={<VendorProductEditPage />} /></Routes>
+    </MemoryRouter>,
+  ));
+  await act(async () => save());
+  expect((mocks.update.mock.calls.at(-1)![0] as { input: Record<string, unknown> }).input).toMatchObject({
+    isBundle: true,
+    bundleMembers: [{ productId: 'module', offsetX: 0 }, { productId: 'cushion', offsetX: 0.2 }, { productId: 'cushion', offsetX: 0.6 }],
+  });
+});

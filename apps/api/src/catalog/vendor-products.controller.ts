@@ -307,7 +307,7 @@ export class VendorProductsController {
       if (syncBundle) {
         // The vendor form always sends the whole member list, so a full replace (rather than
         // diffing by id, the way variants do above) keeps this simple — membership has no identity
-        // of its own worth preserving beyond the (bundle, member) pair itself.
+        // of its own worth preserving.
         await tx.bundleMember.deleteMany({ where: { bundleProductId: product.id } });
         if (hasMembersToSync) {
           await tx.bundleMember.createMany({
@@ -581,12 +581,10 @@ export class VendorProductsController {
     if (members.length === 0) {
       throw new BadRequestException({ code: 'BUNDLE_MEMBERS_REQUIRED', message: 'A bundle needs at least one member product.' });
     }
-    const ids = members.map((m) => m.productId);
+    // OC-42: each entry is one placed piece, so the same product may appear several times.
+    const ids = [...new Set(members.map((m) => m.productId))];
     if (bundleProductId && ids.includes(bundleProductId)) {
       throw new BadRequestException({ code: 'BUNDLE_SELF_REFERENCE', message: 'A bundle cannot include itself.' });
-    }
-    if (new Set(ids).size !== ids.length) {
-      throw new BadRequestException({ code: 'BUNDLE_DUPLICATE_MEMBER', message: 'Each member product can only appear once.' });
     }
     const rows = await this.prisma.product.findMany({
       // bundle_members_object_parents: a SURFACE can never be a member, so it is answered as unknown (400), never a 500.

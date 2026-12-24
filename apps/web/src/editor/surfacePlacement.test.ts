@@ -449,7 +449,7 @@ describe('CV2-08b surface editor', () => {
     expect(state().scene!.items[1]).toEqual(outside);
     expect(state().validation!.issues.some((i) => i.code === 'ANCHOR_SURFACE')).toBe(true);
   });
-  it('binds bundle guests to a fellow host, ignores offsetY; refuses the entire unsupported bundle', () => {
+  it('binds bundle guests to a fellow host, keeps their authored turn, ignores offsetY; refuses the entire unsupported bundle', () => {
     load([]);
     const bundle = surfaceProduct({
       isBundle: true,
@@ -461,7 +461,7 @@ describe('CV2-08b surface editor', () => {
     expect(state().addBundle(bundle).ok).toBe(true);
     expect(state().scene!.items[0]).toMatchObject({
       parentItemId: state().scene!.items[1]!.id,
-      rotationY: 0.3,
+      rotationY: 1,
       position: { y: 0.75 },
     });
     state().undo();

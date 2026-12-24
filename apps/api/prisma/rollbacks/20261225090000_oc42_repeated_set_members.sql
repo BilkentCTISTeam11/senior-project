@@ -1,0 +1,13 @@
+-- Manual rollback of 20261225090000_oc42_repeated_set_members (OC-42). NOT a Prisma migration: it is never applied automatically.
+-- Run it after the previous API build is back and after a manual backup. It refuses while a set still repeats a product.
+BEGIN;
+SET LOCAL lock_timeout = '10s';
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM "bundle_members" GROUP BY "bundle_product_id", "member_product_id" HAVING count(*) > 1) THEN
+    RAISE EXCEPTION 'oc42 rollback: a set holds the same product more than once; remove the repeats first';
+  END IF;
+END $$;
+CREATE UNIQUE INDEX "bundle_members_bundle_product_id_member_product_id_key" ON "bundle_members"("bundle_product_id", "member_product_id");
+DELETE FROM "_prisma_migrations" WHERE migration_name = '20261225090000_oc42_repeated_set_members';
+COMMIT;

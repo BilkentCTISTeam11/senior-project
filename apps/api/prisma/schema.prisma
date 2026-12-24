@@ -1667,6 +1667,7 @@ enum VariantType {
  * mechanism) — once placed, every member is an ordinary independent `PlacedItem` with no memory of
  * having come from a bundle, movable/replaceable/deletable on its own.
  */
+/// One placed piece of a set; the same product may have several rows (OC-42).
 model BundleMember {
   id              String @id @default(uuid(7))
   bundleProductId String @map("bundle_product_id")
@@ -1680,7 +1681,6 @@ model BundleMember {
   bundleProduct Product @relation("BundleMembers", fields: [bundleProductId], references: [id], onDelete: Cascade)
   memberProduct Product @relation("MemberOfBundles", fields: [memberProductId], references: [id], onDelete: Cascade)
 
-  @@unique([bundleProductId, memberProductId])
   @@index([bundleProductId])
   @@index([memberProductId])
   @@map("bundle_members")

@@ -266,13 +266,11 @@ function inputFromForm(form: ProductFormState, isCurtain: boolean, samples: bool
   };
 }
 
-/** Dedupes by productId (the DB has a unique constraint on the pair anyway) and drops empty rows. */
+/** One entry per placed piece (a product may repeat, OC-42); empty rows are dropped. */
 function bundleMembersFromForm(members: BundleMemberFormInput[]): BundleMemberInput[] {
-  const seen = new Set<string>();
   const result: BundleMemberInput[] = [];
   for (const member of members) {
-    if (!member.productId || seen.has(member.productId)) continue;
-    seen.add(member.productId);
+    if (!member.productId) continue;
     result.push({
       productId: member.productId,
       offsetX: Number(member.offsetXCm || 0) / 100,

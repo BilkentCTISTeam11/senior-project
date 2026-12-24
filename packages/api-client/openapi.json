@@ -8681,6 +8681,7 @@
             "type": "string"
           },
           "bundleMembers": {
+            "description": "One entry per placed piece; the same product may appear several times (OC-42)",
             "items": {
               "$ref": "#/components/schemas/BundleMemberInputDto"
             },
@@ -28140,6 +28141,7 @@
             "type": "string"
           },
           "bundleMembers": {
+            "description": "One entry per placed piece; the same product may appear several times (OC-42)",
             "items": {
               "$ref": "#/components/schemas/BundleMemberInputDto"
             },

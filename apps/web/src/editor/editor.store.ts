@@ -6269,8 +6269,10 @@ const state: EditorState = {
           continue;
         const angle = placedItemRotationY(host, room.floorPolygon);
         const proposed = { ...guest, parentItemId: host.id, rotationY: angle };
+        // OC-42: an authored turn (a cushion along a corner module's side) is kept where it fits; 0 follows the host.
+        const turned = !recessed && guest.rotationY !== 0 ? supportGuest(room, items, bundleProducts, { ...proposed, rotationY: guest.rotationY }) : null;
         // The authored offset point must be inside this host; footprint support is the stronger guard.
-        const supported = supportGuest(room, items, bundleProducts, proposed);
+        const supported = turned ?? supportGuest(room, items, bundleProducts, proposed);
         if (!supported) continue;
         if (!recessed) {
           placed = supported;
