@@ -138,9 +138,9 @@ describe('vendor limits under simultaneous requests', () => {
     const request = async (productId: string, second = photo) =>
       t.http().post(`${api}/model-requests`).set(bearer(a.token)).field('productId', productId).attach('photos', photo, '1.jpg').attach('photos', second, '2.jpg');
     const stored = async (id: string) => (await t.app.get(StorageService).listKeys(`products/${id}/model-requests/`)).sort();
-    /** Backends of this database that wait for a lock now. */
-    const waiting = async () => {
-      const [row] = await t.prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    /** Statements like this one that wait for a lock now (another process may use the same database). */
+    const waiting = async (statement: string) => {
+      const [row] = await t.prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE ${statement}`;
       return row!.n;
     };
     beforeEach(() => t.prisma.modelRequest.deleteMany({ where: { vendorId: a.id } }));
@@ -155,7 +155,7 @@ describe('vendor limits under simultaneous requests', () => {
       });
       const both = Promise.all(ids.map((id) => request(id)));
       try {
-        await until(async () => (await waiting()) === 2);
+        await until(async () => (await waiting('%vendor_profiles%FOR NO KEY UPDATE%')) === 2);
         expect((await Promise.all(ids.map(stored))).map((keys) => keys.length)).toEqual([2, 2]);
       } finally {
         release();
@@ -168,14 +168,20 @@ describe('vendor limits under simultaneous requests', () => {
     it('a lock cycle with a photo model start (product first, then the store) costs a second try, not an error', async () => {
       const id = await product('kilit');
       let sent!: Promise<{ status: number }>;
+      let tries!: { mock: { calls: unknown[] }; mockRestore: () => void };
       await t.prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM products WHERE id = ${id} FOR UPDATE`;
+        tries = vi.spyOn(t.prisma, '$transaction');
         sent = request(id);
-        await until(async () => (await waiting()) === 1);
+        await until(async () => (await waiting('INSERT INTO%model_requests%')) === 1);
         // The request waits longest, so Postgres ends it and not this one.
         await tx.$queryRaw`SELECT id FROM vendor_profiles WHERE id = ${a.id} FOR NO KEY UPDATE`;
       });
-      expect((await sent).status).toBe(201);
+      const { status } = await sent;
+      const count = tries.mock.calls.length;
+      tries.mockRestore();
+      expect(status).toBe(201);
+      expect(count).toBe(2);
       expect(await stored(id)).toHaveLength(2);
     });
 
