@@ -28,7 +28,7 @@ Product photos keep their limits and answers. PRO-V1-7b uses the step with JPEG 
 - **Where:** one folder for each upload under `os.tmpdir()` (0700, files 0600), with random names; the client's file names are not used.
 - **Deleted** before the answer: after a success, a refusal, an error, an aborted upload and a wait that ran out. At its start the API deletes the folders that ended processes of the same machine left; those of a running process stay. Logs carry counts only.
 - **Limits, while streaming:** 12 renders of 10 MB, 8 plans of 2 MB, 4 small form fields. An upload is at most 136 MB. Two uploads per account (272 MB) and six for all together (816 MB) exist at a time per API process; one more gets the 429 before its body is received.
-- **Time limits:** an upload takes at most 300 s and sends at least 1 MB in every 30 s until its whole body is there; otherwise its connection is closed.
+- **Time limits:** an upload takes at most 300 s and sends at least 1 MB in every 30 s until its whole body is there; otherwise its connection is closed. An upload whose client has already gone ends at once.
 - **A client that has gone:** its publish leaves the line, and nothing is stored for it. A publish that already stores its files goes on.
 - A disk that takes no more files is a 503.
 

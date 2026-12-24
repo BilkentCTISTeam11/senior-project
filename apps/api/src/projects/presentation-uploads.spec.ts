@@ -158,6 +158,90 @@ describe('PresentationUploads', () => {
     expect(JSON.parse(await answer)).toEqual({ status: 201, body: 'done' });
   });
 
+  describe('a client that goes before the form is read', () => {
+    const FORM = '--b\r\nContent-Disposition: form-data; name="renders"; filename="a.png"\r\n\r\nabc';
+    const connections = () => new Promise<number>((r) => server.getConnections((_e, n) => r(n)));
+    /** Sends, goes away once `reached`, and lets the server go on only when it has seen that. */
+    const leave = async (body: string, end: boolean, reached: () => boolean, goOn: () => void) => {
+      const before = ended.length;
+      const req = http.request(url, { method: 'POST', headers: { 'content-type': 'multipart/form-data; boundary=b' }, agent: false });
+      req.on('error', () => undefined);
+      if (end) req.end(body);
+      else req.write(body);
+      await until(reached);
+      req.destroy();
+      while ((await connections()) > 0) await new Promise((r) => setTimeout(r, 5));
+      goOn();
+      await until(() => ended.length === before + 1);
+      await ended[before];
+      expect(left()).toEqual([]);
+    };
+    const bothPlacesFree = async () => {
+      let inside = 0;
+      let both!: () => void;
+      const met = new Promise<void>((r) => { both = r; });
+      handler = async () => { if (++inside === MAX_UPLOADS_PER_USER) both(); await met; return 'free'; };
+      const answers = await Promise.all(Array.from({ length: MAX_UPLOADS_PER_USER }, () => send([['renders', Buffer.from('x')]])));
+      expect(answers.map((x) => x.status)).toEqual([201, 201]);
+    };
+
+    it.each([['a part of its form', FORM, false], ['its whole form', `${FORM}\r\n--b--\r\n`, true]])('during the rights check, after sending %s', async (_name, body, end) => {
+      const called = vi.fn(async () => 'never');
+      handler = called;
+      for (let i = 1; i <= MAX_UPLOADS_PER_USER + 1; i++) {
+        let goOn!: () => void;
+        mayPublish.mockImplementationOnce(() => new Promise<undefined>((r) => { goOn = () => r(undefined); }));
+        await leave(body, end, () => mayPublish.mock.calls.length === i, () => goOn());
+      }
+      expect(called).not.toHaveBeenCalled();
+      await bothPlacesFree();
+    });
+    it.each([['a part of its form', FORM, false], ['its whole form', `${FORM}\r\n--b--\r\n`, true]])('while its folder is made, after sending %s', async (_name, body, end) => {
+      const real = fs.promises.mkdtemp;
+      const called = vi.fn(async () => 'never');
+      handler = called;
+      for (let i = 1; i <= MAX_UPLOADS_PER_USER + 1; i++) {
+        let goOn!: () => void;
+        let reached = false;
+        const spy = vi.spyOn(fs.promises, 'mkdtemp').mockImplementationOnce((async (prefix: string) => {
+          const path = await real(prefix);
+          reached = true;
+          await new Promise<void>((r) => { goOn = r; });
+          return path;
+        }) as never);
+        await leave(body, end, () => reached, () => goOn());
+        spy.mockRestore();
+      }
+      expect(called).not.toHaveBeenCalled();
+      await bothPlacesFree();
+    });
+    it('a form that never ends is ended by the watch: when the client goes, at the time limit and at too little progress', async () => {
+      const form = uploads['form'];
+      const unhandled = vi.fn();
+      process.on('unhandledRejection', unhandled);
+      try {
+        for (const pace of [{}, { totalMs: 100 }, { windowMs: 100 }]) {
+          Object.assign(uploads.pace, { windowMs: 30_000, windowBytes: 1_048_576, totalMs: 300_000 }, pace);
+          let waiting = false;
+          Object.assign(uploads, { form: { intercept: (c: ExecutionContext) => { c.switchToHttp().getRequest<http.IncomingMessage>().resume(); waiting = true; return new Promise(() => undefined); } } });
+          const before = ended.length;
+          const req = half();
+          await until(() => waiting);
+          if (Object.keys(pace).length === 0) req.destroy();
+          await until(() => ended.length === before + 1);
+          await ended[before];
+          expect(left()).toEqual([]);
+        }
+        Object.assign(uploads, { form });
+        Object.assign(uploads.pace, { windowMs: 30_000, windowBytes: 1_048_576, totalMs: 300_000 });
+        await bothPlacesFree();
+        expect(unhandled).not.toHaveBeenCalled();
+      } finally {
+        process.off('unhandledRejection', unhandled);
+      }
+    });
+  });
+
   it('checks the rights and the id before a byte is written', async () => {
     const mkdtemp = vi.spyOn(fs.promises, 'mkdtemp');
     mayPublish.mockRejectedValue(new NotFoundException({ code: 'NOT_FOUND' }));

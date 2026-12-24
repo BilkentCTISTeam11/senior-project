@@ -46,7 +46,10 @@ const UPLOAD_PACE = { totalMs: 300_000, windowMs: 30_000, windowBytes: 1024 * 10
 
 const aborted = () => new BadRequestException({ code: 'UPLOAD_ABORTED', message: 'The upload was not completed.' });
 
-/** Aborted when the connection closes before the answer is sent. The state of the request says less: it also ends with a complete upload. */
+/** The connection has closed without an answer. `req.destroyed` alone says less: it is also true after a body that was read to its end. */
+const hasGone = (req: Request, res: Response) => res.destroyed || (req.destroyed && !req.complete);
+
+/** Aborted when the connection closes before the answer is sent. */
 export function whenClientLeaves(res: Response): AbortSignal {
   const left = new AbortController();
   const gone = () => {
@@ -109,31 +112,35 @@ export class PresentationUploads implements NestInterceptor, OnModuleInit {
 
   async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
     const req = context.switchToHttp().getRequest<Request & { user: AuthUser }>();
+    const res = context.switchToHttp().getResponse<Response>();
     const owner = req.user.id;
     const projectId = (await uuid.transform(String(req.params.id), { type: 'param' }))!; // nothing but an id: the pipe is not optional
     await this.presentations.assertMayPublish(owner, projectId);
     if (this.owners.length >= MAX_UPLOADS || this.owners.filter((o) => o === owner).length >= MAX_UPLOADS_PER_USER) throw busy();
     this.owners.push(owner);
     let folder: Folder | undefined;
-    const received = this.watch(req);
+    const watch = this.watch(req, res);
     try {
       const path = await fs.promises.mkdtemp(join(tmpdir(), `${UPLOAD_PREFIX}${process.pid}-`)).catch(() => null);
       if (!path) throw noDisk();
       inUse.add(path);
       folder = { path, stop: new AbortController(), writes: [] };
       this.folders.set(req, folder);
-      return of(await lastValueFrom(await this.form.intercept(context, {
+      // multer hears only of a connection that closes while it listens. No `await` between this line and the form.
+      if (hasGone(req, res)) throw aborted();
+      const form = this.form.intercept(context, {
         handle: () => {
-          received();
-          return next.handle();
+          watch.stop();
+          return next.handle(); // runs when its answer is asked for, below
         },
-      })));
+      });
+      return of(await lastValueFrom(await Promise.race([form, watch.over])));
     } catch (error) {
       // The client went away in the middle of the upload: nobody reads this answer, and it is not an error of the server.
       if (req.destroyed && !req.complete) throw aborted();
       throw error;
     } finally {
-      received();
+      watch.stop();
       if (folder) {
         folder.stop.abort();
         await Promise.all(folder.writes);
@@ -146,25 +153,45 @@ export class PresentationUploads implements NestInterceptor, OnModuleInit {
 
   /**
    * Closes the connection of an upload that takes too long or sends too little, until the whole body is there: also after a refusal and
-   * after the end of the form, while the client still sends. The request then ends like one whose client left. Returns the end of the watch.
+   * after the end of the form, while the client still sends. `over` rejects then, and when the client goes, so the end of an upload does
+   * not depend on what the form makes of it.
    */
-  private watch(req: Request): () => void {
+  private watch(req: Request, res: Response): { over: Promise<never>; stop: () => void } {
     const { totalMs, windowMs, windowBytes } = this.pace;
     let before = req.socket.bytesRead;
-    const total = setTimeout(() => req.destroy(), totalMs);
+    let end!: () => void;
+    const over = new Promise<never>((_resolve, reject) => {
+      end = () => {
+        reject(aborted());
+        req.destroy();
+      };
+    });
+    over.catch(() => undefined); // nobody may be waiting for it any more
+    const left = () => {
+      if (hasGone(req, res)) end();
+    };
+    const total = setTimeout(end, totalMs);
     const progress = setInterval(() => {
       const now = req.socket.bytesRead;
-      if (now - before < windowBytes) req.destroy();
+      if (now - before < windowBytes) end();
       before = now;
     }, windowMs);
-    return () => {
-      clearTimeout(total);
-      clearInterval(progress);
+    req.on('close', left);
+    res.on('close', left);
+    return {
+      over,
+      stop: () => {
+        clearTimeout(total);
+        clearInterval(progress);
+        req.off('close', left);
+        res.off('close', left);
+      },
     };
   }
 
   /** Streams one file to the disk. multer counts its bytes and ends it at the limit of the form; a plan ends at its own, lower one. */
   private write(folder: Folder, file: Express.Multer.File, done: Stored): void {
+    if (folder.stop.signal.aborted) return done(aborted()); // the request has ended, and its folder goes
     const path = join(folder.path, randomUUID());
     const room = file.fieldname === 'plans' ? MAX_PLAN_SVG_BYTES + 1 : Infinity;
     let size = 0;
