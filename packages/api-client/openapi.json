@@ -48173,7 +48173,17 @@
                 }
               }
             },
-            "description": "PHOTO_BUSY: too many images in line, nothing was stored; try again shortly"
+            "description": "PHOTO_BUSY: too many images in line, also after a wait of at most 30 s; nothing was stored, try again shortly"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "UPLOAD_UNAVAILABLE: the files cannot be received right now; nothing was stored, try again shortly"
           },
           "default": {
             "content": {

@@ -27449,8 +27449,17 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
-            /** @description PHOTO_BUSY: too many images in line, nothing was stored; try again shortly */
+            /** @description PHOTO_BUSY: too many images in line, also after a wait of at most 30 s; nothing was stored, try again shortly */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description UPLOAD_UNAVAILABLE: the files cannot be received right now; nothing was stored, try again shortly */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
