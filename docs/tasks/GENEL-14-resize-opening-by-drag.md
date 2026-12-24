@@ -1,7 +1,7 @@
 # GENEL-14: Resize a door or window by dragging its edges
 
-ClickUp: z8tj1htfka. Branch `feat/genel-aciklik-boyut`, from `main` 2ffbfaa68. Builds on GENEL-11 (moving a saved opening). Status: in
-progress.
+ClickUp: z8tj1htfka. Branch `feat/genel-aciklik-boyut`, from `main` 2ffbfaa68. Builds on GENEL-11 (moving a saved opening). Status:
+implemented behind the flag, not reviewed or merged yet.
 
 ## Goal
 
@@ -29,6 +29,7 @@ the missing part: dragging the edges of a door/window in the 3D view.
 - **Fitted product.** The size is locked in the card (`resolveOpeningProduct`), so there are no handles.
 - **The numbers.** All four card fields follow. When the card is not visible, the existing `DimensionLine` shows the width or the height
   that is being changed; for the bottom edge also the height above the floor.
+- **Curtain rail.** It keeps its length and place along the wall, as when a size is typed.
 - **Unconfirmed opening.** It has the same handles; the drop changes it locally and it stays unconfirmed.
 - **Flag.** `VITE_OPENING_RESIZE_3D`, `1` = on, empty = off, baked in at build time like `VITE_CAMERA_LENS`. Off: nothing is mounted.
 
@@ -42,7 +43,7 @@ two have no `ARG` in `infra/docker/web.Dockerfile` and no line in `infra/docker-
 
 `apps/web/src/editor/`: `three/OpeningResizeHandles.tsx` (new), `three/openingDrag.ts`, `three/useOpeningDrag.ts`, `three/cursors.ts`,
 `three/Viewport.tsx`, `openingMove.ts`, `useOpeningMovePersister.ts`, `sheets/StyleSheets.tsx`; one text in both locale files; tests;
-`apps/web/e2e/opening-resize.spec.ts`, `apps/web/playwright.opening-resize.config.ts`, `apps/web/playwright.config.ts`. The flag:
+`apps/web/e2e/opening-resize.spec.ts`, `apps/web/e2e/openingWorld.ts` (helpers shared with `opening-move.spec.ts`), `apps/web/playwright.opening-resize.config.ts`, `apps/web/playwright.config.ts`. The flag:
 `.env.example`, `infra/.env.production.example`, `infra/docker/web.Dockerfile`, `infra/docker-compose.tunnel.yml`.
 
 ## Acceptance criteria

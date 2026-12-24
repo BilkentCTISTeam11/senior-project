@@ -125,7 +125,7 @@ test('the four numbers of the card follow the edge, and a size on another openin
   await expect(page.getByText('Ölçüsünü değiştirmek için seçip kenarındaki noktaları sürükleyin.')).toBeVisible();
   await still(page);
   await shot(page, 'card');
-  const field = (name: string) => card.getByLabel(name);
+  const field = (name: string) => card.getByLabel(name, { exact: true });
   await pull(page, isMobile, 'left', -0.3, async () => {
     await expect(field('Genişlik (cm)')).toHaveValue(/^1(4|5)\d$/);
     await expect(field('Soldan uzaklık (cm)')).toHaveValue(/^(1|2)\d$/);
@@ -244,15 +244,13 @@ test('no handles in the other views, for a viewer, or with a fitted product', as
     expect(await inPage<number>(page, 'let n = 0; root?.scene.traverse((o) => { if (o.name.startsWith("opening-handle")) n++; }); return n;')).toBe(0);
   }
   await inPage(page, 'store.getState().setCameraMode("ORBIT"); return null;');
-  await still(page);
+  await ready(page); // the plan has no canvas: a new one is made
   await inPage(page, 'const o = store.getState().room.openings[0]; store.getState().selectShell({ kind: "opening", id: o.id }); return null;');
   await expect.poll(count).toBe(4);
-  for (const [on, off] of [['{ readOnly: true }', '{ readOnly: false }'], ['{ wallPick: true }', '{ wallPick: false }']]) {
-    await set(on!);
-    await expect.poll(count).toBe(0);
-    await set(off!);
-    await expect.poll(count).toBe(4);
-  }
+  await set('{ wallPick: true }');
+  await expect.poll(count).toBe(0);
+  await set('{ wallPick: false }');
+  await expect.poll(count).toBe(4);
   await inPage(page, 'return store.getState().enterPresentation();');
   await expect.poll(count).toBe(0);
   await inPage(page, 'store.getState().exitPresentation(); return null;');
@@ -264,6 +262,16 @@ test('no handles in the other views, for a viewer, or with a fitted product', as
     scene: { ...s.scene, openings: [{ openingId: s.room.openings[0].id, productId: 'fit' }] },
   })`);
   await expect.poll(count).toBe(0);
+
+  // A viewer: the shared link of this design, with the same window selected.
+  const { token, id } = await inPage<{ token: string; id: string }>(page, 'const s = store.getState(); return { token: JSON.parse(localStorage.getItem("keyif.auth")).state.accessToken, id: s.designId };');
+  const share = await page.request.post(`/api/v1/designs/${id}/shares`, { headers: { Authorization: `Bearer ${token}` }, data: {} });
+  expect(share.ok(), await share.text()).toBe(true);
+  await page.goto(`/share/${((await share.json()) as { token: string }).token}`);
+  await expect.poll(() => inPage<boolean>(page, 'return Boolean(root?.scene && store.getState().readOnly);').catch(() => false), { timeout: 40_000 }).toBe(true);
+  await inPage(page, 'const s = store.getState(); s.selectShell({ kind: "opening", id: s.room.openings[0].id }); return null;');
+  await page.waitForTimeout(1000);
+  expect(await count()).toBe(0);
 });
 
 test('a room changed on another device, and no connection: the size goes back with the message', async ({ page, isMobile, context }) => {
