@@ -22,10 +22,13 @@ export function setContents(members: readonly Piece[]): { product: Piece['produc
 /** OC-43 3b: what a set holds, as on the web page; a tap opens the piece. Pieces that are not public are counted, not described. */
 export function SetContents({ product }: { product: Pick<ProductDetail, 'isBundle' | 'bundleItemCount' | 'bundleMembers'> }) {
   const { t, i18n } = useTranslation();
-  if (!product.isBundle || product.bundleItemCount === 0) return null;
-  const hidden = product.bundleItemCount - product.bundleMembers.length;
+  if (!product.isBundle) return null;
+  // An API from before the count was published sends the pieces only.
+  const total = (product.bundleItemCount as number | undefined) ?? product.bundleMembers.length;
+  if (total === 0) return null;
+  const hidden = total - product.bundleMembers.length;
   return <View testID="set-contents" style={{ gap: spacing[2] }}>
-    <Text style={{ fontWeight: typography.weights.semibold, color: colors.ink[950] }}>{t('catalog.bundleContents', { count: product.bundleItemCount })}</Text>
+    <Text style={{ fontWeight: typography.weights.semibold, color: colors.ink[950] }}>{t('catalog.bundleContents', { count: total })}</Text>
     {setContents(product.bundleMembers).map(({ product: piece, count }) => {
       const name = count > 1 ? `${count} × ${piece.name}` : piece.name;
       const size = dimensions(piece, i18n.language);

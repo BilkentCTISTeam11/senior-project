@@ -139,6 +139,13 @@ describe('OC-43 3b: the pieces of a set on the product page', () => {
     expect(within(screen.getByTestId('set-contents')).getAllByRole('button')).toHaveLength(3);
   });
 
+  it('counts the listed pieces when the API does not send the number yet', async () => {
+    await setLanguage('tr');
+    const screen = await page({ isBundle: true, bundleItemCount: undefined, bundleMembers: members });
+    expect(screen.getByText('Bu takımda 4 parça var')).toBeTruthy();
+    expect(screen.queryByTestId('set-hidden-pieces')).toBeNull();
+  });
+
   it('shows no list for a product that is not a set', async () => {
     const screen = await page({ isBundle: false, bundleItemCount: 0, bundleMembers: [] });
     expect(screen.queryByTestId('set-contents')).toBeNull();
