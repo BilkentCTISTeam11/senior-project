@@ -38,6 +38,14 @@ async function setup(page: Page, room: { openings?: unknown[]; structures?: unkn
   return { roomId, designId, headers, wallId: idOf('WALL'), columnId: idOf('COLUMN') };
 }
 
+/** The seeded paint both the button and the saved scene must name. */
+async function seededPaint(page: Page): Promise<string> {
+  const { items } = (await (await page.request.get('/api/v1/products?kind=SURFACE&pageSize=60')).json()) as { items: { id: string; name: string }[] };
+  const paint = items.filter((p) => p.name === 'Beyaz iç cephe boya');
+  expect(paint).toHaveLength(1);
+  return paint[0]!.id;
+}
+
 async function r3f(page: Page) {
   return page.evaluate(async () => {
     const resources = performance.getEntriesByType('resource').map((e) => e.name);
@@ -119,6 +127,7 @@ test('the wall sheet lists interior walls and columns and paints them (53-C)', a
   await expect(panel.getByRole('button', { name: 'Kolon 1', exact: true })).toBeVisible();
   await panel.getByRole('button', { name: 'İç duvar 1', exact: true }).click();
   // CV2-19 C: with catalogue products for walls the built-in colours are hidden, so a seeded paint is picked.
+  const paint = await seededPaint(page);
   await panel.getByRole('button', { name: /Beyaz iç cephe boya/ }).click();
   await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   await page.getByRole('button', { name: 'Kaydet' }).click();
@@ -128,11 +137,11 @@ test('the wall sheet lists interior walls and columns and paints them (53-C)', a
         scene: { structureFinishes?: { structureId: string; material: { productId?: string } }[]; walls: unknown[] };
       };
       return {
-        painted: body.scene.structureFinishes?.map((f) => [f.structureId, typeof f.material.productId]),
+        painted: body.scene.structureFinishes?.map((f) => [f.structureId, f.material.productId]),
         walls: body.scene.walls,
       };
     })
-    .toEqual({ painted: [[wallId, 'string']], walls: [] });
+    .toEqual({ painted: [[wallId, paint]], walls: [] });
 });
 
 test('a kept interior-wall passage is drawn on the 2D plan and its card shows the kind label (P3-2g-e)', async ({ page }) => {

@@ -33,6 +33,14 @@ async function setup(page: Page, room: { openings?: unknown[]; structures?: unkn
   return { roomId, designId, headers, structureId };
 }
 
+/** The seeded paint both the button and the saved scene must name. */
+async function seededPaint(page: Page): Promise<string> {
+  const { items } = (await (await page.request.get('/api/v1/products?kind=SURFACE&pageSize=60')).json()) as { items: { id: string; name: string }[] };
+  const paint = items.filter((p) => p.name === 'Beyaz iç cephe boya');
+  expect(paint).toHaveLength(1);
+  return paint[0]!.id;
+}
+
 test('an interior wall is painted with a vendor paint where it is made, priced and reloaded (51-B)', async ({ page }) => {
   test.setTimeout(120_000);
   const wall = { id: 'iw', kind: 'WALL', shape: 'RECT', x: 2.1, z: 1.8, width: 3, depth: 0.1, rotationY: 0 };
@@ -42,6 +50,7 @@ test('an interior wall is painted with a vendor paint where it is made, priced a
   let panel = page.getByRole('dialog', { name: 'Kolon & duvar' });
   await panel.getByRole('button', { name: 'Renk / malzeme' }).click();
   await panel.getByRole('tab', { name: 'Katalog', exact: true }).click();
+  const paint = await seededPaint(page);
   await panel.getByRole('button', { name: /Beyaz iç cephe boya/ }).click();
   // On a phone a pointer pick lowers the sheet (60-B): raise it again.
   const handle = page.getByTestId('sheet-handle');
@@ -61,11 +70,11 @@ test('an interior wall is painted with a vendor paint where it is made, priced a
         cost: { surfaceLines: { structureIds?: string[]; area: number }[] };
       };
       return {
-        painted: body.scene.structureFinishes?.map((f) => f.structureId),
+        painted: body.scene.structureFinishes?.map((f) => [f.structureId, f.material.productId]),
         area: body.cost.surfaceLines.find((l) => l.structureIds?.includes(structureId))?.area,
       };
     })
-    .toEqual({ painted: [structureId], area: expect.closeTo(2 * 3 * 2.7, 5) });
+    .toEqual({ painted: [[structureId, paint]], area: expect.closeTo(2 * 3 * 2.7, 5) });
 
   await page.reload();
   await expect(page.getByTestId('editor')).toBeVisible();
