@@ -18,8 +18,8 @@ export function ExternalInfoButton({ product }: { product: EditorProduct }) {
     openedFor = null;
     if (!mine) return;
     // A frame later: the closing sheet first gives the focus to its own opener (the add button, when the product came from the phone's small catalogue).
-    const frame = requestAnimationFrame(() => button.current?.focus());
-    return () => cancelAnimationFrame(frame);
+    // Not cancelled on unmount: StrictMode runs the effect twice and the second run has nothing to claim; without a button it does nothing.
+    requestAnimationFrame(() => button.current?.focus());
   }, []);
   if (!product.external) return null;
   return (

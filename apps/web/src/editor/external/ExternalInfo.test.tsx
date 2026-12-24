@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act } from 'react';
+import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -35,7 +35,7 @@ function Editor() {
   );
 }
 const render = async (node = <Editor />) => {
-  await act(async () => root.render(<QueryClientProvider client={new QueryClient()}><MemoryRouter>{node}</MemoryRouter></QueryClientProvider>));
+  await act(async () => root.render(<StrictMode><QueryClientProvider client={new QueryClient()}><MemoryRouter>{node}</MemoryRouter></QueryClientProvider></StrictMode>));
 };
 const button = () => host.querySelector<HTMLButtonElement>('[data-testid="external-info-button"]');
 const sheet = () => host.querySelector<HTMLElement>('[data-testid="external-info-sheet"]');
