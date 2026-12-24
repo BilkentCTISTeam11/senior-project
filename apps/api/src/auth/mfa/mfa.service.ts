@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import {
   ConflictException,
   ForbiddenException,
@@ -15,9 +15,8 @@ import { AppConfigService } from '../../config/app-config.service';
 import { Role } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PerUserRateCounter } from '../../rate-limit/per-user-throttle';
-import { AuthEventsService } from '../events/auth-events.service';
-import { lockSessions } from '../events/close-sessions';
-import { REVOKE_REPLACED } from '../events/revoke-reasons';
+import { AuthEventsService, sessionClosed } from '../events/auth-events.service';
+import { lockSessions, replaceSessions, sessionOver } from '../events/close-sessions';
 import { openSecret, sealSecret } from './mfa-crypto';
 import { base32Encode, matchTotp, newTotpSecret, otpauthUri } from './totp';
 
@@ -34,6 +33,10 @@ interface TicketPayload {
   /** Sign-in time (epoch seconds): the session that follows counts its cap (M1) from the password step. */
   sat: number;
   jti: string;
+  /** GENEL-20: what the ticket was made from ({@link MfaService.fingerprint}): a new password or a code reset makes it worthless. */
+  fp: string;
+  /** Epoch milliseconds; compared with the last code reset. */
+  at: number;
 }
 
 export const MFA_TICKET_TTL_SECONDS = 300;
@@ -55,7 +58,8 @@ const tooMany = () =>
   new HttpException({ code: 'MFA_TOO_MANY_ATTEMPTS', message: 'Too many wrong codes. Wait a few minutes and sign in again.' }, HttpStatus.TOO_MANY_REQUESTS);
 const wrongCode = () => new UnauthorizedException({ code: 'MFA_CODE_INVALID', message: 'That code is not right.' });
 const alreadyEnabled = () => new ConflictException({ code: 'MFA_ALREADY_ENABLED', message: 'A sign-in code is already set up for this account.' });
-const ticketInvalid = () => new UnauthorizedException({ code: 'MFA_TICKET_INVALID', message: 'This sign-in step expired. Sign in again.' });
+/** The one answer to a ticket that is expired, spent or older than the account's password or code. */
+export const ticketInvalid = () => new UnauthorizedException({ code: 'MFA_TICKET_INVALID', message: 'This sign-in step expired. Sign in again.' });
 
 /**
  * M2 (docs/architecture/mobile-admin-vendor-access.md O2): the second factor. The rule lives where tokens are minted
@@ -66,6 +70,8 @@ const ticketInvalid = () => new UnauthorizedException({ code: 'MFA_TICKET_INVALI
 @Injectable()
 export class MfaService {
   private readonly log = new Logger(MfaService.name);
+  /** When a code was last reset, for as long as a ticket from before lives. In process, like the spent tickets. */
+  private readonly resets = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -100,10 +106,11 @@ export class MfaService {
    * ticket instead of tokens (401 MFA_REQUIRED), or, if it must set one up, an enrollment ticket on the admin surface (401
    * MFA_ENROLL_REQUIRED) and a refusal anywhere else for admins (403 MFA_ENROLL_ON_CONSOLE). `refresh` and `continue` (password
    * change): a session without `otp` that now needs it is refused with the caller's answer, so sessions from before the flag end.
+   * `passwordHash`: the hash the password of this sign-in was checked against; the ticket holds only as long as it is the account's.
    */
   async gate(
     user: { id: string; role: Role },
-    ctx: { flow: 'signin' | 'refresh' | 'continue'; amr: readonly Amr[]; surface: Surface; signedInAt: number },
+    ctx: { flow: 'signin' | 'refresh' | 'continue'; amr: readonly Amr[]; surface: Surface; signedInAt: number; passwordHash?: string },
     refused: () => Error,
   ): Promise<void> {
     if (ctx.amr.includes('otp')) return;
@@ -113,13 +120,13 @@ export class MfaService {
     if (!enrolled && mode !== 'required') return;
     if (ctx.flow !== 'signin') throw refused();
     if (enrolled) {
-      const ticket = await this.issueTicket(user.id, 'login', ctx.signedInAt);
+      const ticket = await this.issueTicket(user.id, 'login', ctx.signedInAt, ctx.passwordHash);
       throw new UnauthorizedException({ code: 'MFA_REQUIRED', message: 'Enter the code from your authenticator app.', details: { ticket, methods: ['totp', 'recovery'] } });
     }
     if (!this.mayEnrollOn(user.role, ctx.surface)) {
       throw new ForbiddenException({ code: 'MFA_ENROLL_ON_CONSOLE', message: 'Set up your sign-in code on the admin console first.' });
     }
-    const ticket = await this.issueTicket(user.id, 'enroll', ctx.signedInAt);
+    const ticket = await this.issueTicket(user.id, 'enroll', ctx.signedInAt, ctx.passwordHash);
     throw new UnauthorizedException({ code: 'MFA_ENROLL_REQUIRED', message: 'Set up a sign-in code to continue.', details: { ticket } });
   }
 
@@ -129,16 +136,28 @@ export class MfaService {
     return this.modeFor(role) !== 'off';
   }
 
-  async issueTicket(userId: string, purpose: TicketPurpose, signedInAt: number): Promise<string> {
-    const payload: TicketPayload = { sub: userId, typ: 'mfa', purpose, sat: signedInAt, jti: randomBytes(12).toString('hex') };
+  private async issueTicket(userId: string, purpose: TicketPurpose, signedInAt: number, passwordHash = ''): Promise<string> {
+    const at = Date.now();
+    const factor = await this.prisma.userMfa.findUnique({ where: { userId }, select: { secretEnc: true, enabledAt: true } });
+    const payload: TicketPayload = { sub: userId, typ: 'mfa', purpose, sat: signedInAt, jti: randomBytes(12).toString('hex'), fp: this.fingerprint(purpose, passwordHash, factor), at };
     return this.jwt.signAsync(payload, { secret: this.config.jwt.accessSecret, expiresIn: MFA_TICKET_TTL_SECONDS });
+  }
+
+  /**
+   * Keyed, so the ticket tells nothing about the stored hash. A ticket for the code also names the code that is on (its sealed secret is
+   * new with every set-up); one for setting a code up cannot, the set-up itself changes it.
+   */
+  private fingerprint(purpose: TicketPurpose, passwordHash: string, factor: { secretEnc: string; enabledAt: Date | null } | null): string {
+    const code = purpose === 'login' && factor?.enabledAt ? factor.secretEnc : '';
+    return createHmac('sha256', this.config.jwt.accessSecret).update(`mfa-ticket\n${purpose}\n${passwordHash}\n${code}`).digest('base64url');
   }
 
   /**
    * An enrollment ticket that already completed a set-up is spent. While that factor is on the answer is MFA_ALREADY_ENABLED (the
    * answer to the confirm may have been lost, and the entry in the app is the right one); after a reset it is refused as expired.
+   * GENEL-20: so is every ticket from before a new password or a code reset. Returns the password hash the ticket was compared with.
    */
-  async readTicket(ticket: string, purpose: TicketPurpose): Promise<TicketPayload> {
+  async readTicket(ticket: string, purpose: TicketPurpose): Promise<TicketPayload & { passwordHash: string }> {
     let payload: TicketPayload;
     try {
       payload = await this.jwt.verifyAsync<TicketPayload>(ticket, { secret: this.config.jwt.accessSecret });
@@ -146,8 +165,10 @@ export class MfaService {
     } catch {
       throw ticketInvalid();
     }
-    if (purpose === 'enroll' && this.counter.isBlocked(spentKey(payload.jti), 1)) throw (await this.enrolled(payload.sub)) ? alreadyEnabled() : ticketInvalid();
-    return payload;
+    const account = await this.prisma.user.findUnique({ where: { id: payload.sub }, select: { passwordHash: true, mfa: { select: { secretEnc: true, enabledAt: true } } } });
+    if (!account || payload.fp !== this.fingerprint(purpose, account.passwordHash, account.mfa) || (this.resets.get(payload.sub) ?? -1) >= payload.at) throw ticketInvalid();
+    if (purpose === 'enroll' && this.counter.isBlocked(spentKey(payload.jti), 1)) throw account.mfa?.enabledAt ? alreadyEnabled() : ticketInvalid();
+    return { ...payload, passwordHash: account.passwordHash };
   }
 
   /**
@@ -190,8 +211,14 @@ export class MfaService {
     return method;
   }
 
-  /** After a reset: wrong codes typed before it must not hold up the new set-up. In process, like the counters. */
-  clearAttempts(userId: string): void {
+  /**
+   * After a reset: wrong codes typed before it must not hold up the new set-up, and tickets from before it are refused. In process, like the
+   * counters.
+   */
+  afterReset(userId: string): void {
+    const now = Date.now();
+    for (const [id, at] of this.resets) if (at < now - TICKET_WINDOW_MS) this.resets.delete(id);
+    this.resets.set(userId, now);
     this.counter.clear(`mfa:u:${userId}`);
     this.counter.clear(`mfa:t:session:${userId}`);
   }
@@ -218,8 +245,10 @@ export class MfaService {
    * alarm (which would close the new session). `currentSessionId`, the session doing the set-up, is revoked as `replaced`, which
    * raises no alarm either (the answer with the new tokens may get lost): its access
    * token must last until the answer with the new tokens is there, or a request running beside it would sign the person out.
+   * GENEL-20: `user.passwordHash` is the one the ticket or the start was good for. After a new password, or when the session was closed
+   * meanwhile, nothing is switched on.
    */
-  async confirmEnrollment(user: { id: string; role: Role; name?: string }, surface: Surface, attemptKey: string, code: string, currentSessionId?: string): Promise<string[]> {
+  async confirmEnrollment(user: { id: string; role: Role; name?: string; passwordHash: string }, surface: Surface, attemptKey: string, code: string, currentSessionId?: string): Promise<string[]> {
     this.assertMayEnroll(user.role, surface);
     const ticketKey = `mfa:t:${attemptKey}`;
     const accountKey = `mfa:u:${user.id}`;
@@ -241,12 +270,15 @@ export class MfaService {
     await this.prisma.$transaction(async (tx) => {
       // First, as in `resetMfa`: the two write the same rows in a different order.
       await lockSessions(tx, user.id);
+      const account = await tx.user.findUnique({ where: { id: user.id }, select: { passwordHash: true } });
+      if (account?.passwordHash !== user.passwordHash) throw ticketInvalid();
+      if (currentSessionId && (await sessionOver(tx, { sessionId: currentSessionId }))) throw sessionClosed();
       const claimed = await tx.userMfa.updateMany({ where: { userId: user.id, enabledAt: null, secretEnc: row.secretEnc }, data: { enabledAt: new Date(), lastUsedStep: step } });
       if (claimed.count !== 1) throw new ConflictException({ code: 'MFA_ENROLL_NOT_STARTED', message: 'Start the set-up again.' });
       await tx.mfaRecoveryCode.deleteMany({ where: { userId: user.id } });
       await tx.mfaRecoveryCode.createMany({ data: codes.map((c) => ({ userId: user.id, codeHash: sha256(normalizeRecoveryCode(c)) })) });
       await this.events.close(user.id, currentSessionId ? { keep: currentSessionId } : {}, tx);
-      await tx.refreshToken.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date(), revokeReason: REVOKE_REPLACED } });
+      await replaceSessions(tx, user.id);
       if (user.role === Role.ADMIN) {
         await this.audit.record({ actorId: user.id, action: 'admin.mfa_enroll', targetType: 'admin', targetId: user.id, targetLabel: user.name ?? null }, tx);
       }

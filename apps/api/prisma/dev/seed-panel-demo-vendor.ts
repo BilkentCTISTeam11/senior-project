@@ -23,7 +23,7 @@ import path from 'node:path';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { config as loadEnv } from 'dotenv';
 import { SCHEMA_VERSION } from '@keyif/scene-schema';
-import { NOT_CLOSED_REMOTELY } from '../../src/auth/events/auth-events.service';
+import { closeAllSessions } from '../../src/auth/events/close-sessions';
 import { hashPassword } from '../../src/auth/password';
 import { isPanelDemoCustomerEmail } from '../../src/common/demo-vendors';
 import { displayOnlyIds, isDisplayOnlyVendorSlug } from '../../src/catalog/display-only';
@@ -460,9 +460,9 @@ async function apply(
       : await tx.user.update({ where: { email: plan.ownerEmail }, data: ownerFields });
     if (resetHash) {
       // Operator-requested reset (--reset-owner-password): as a password change (AuthService.changePassword), every
-      // session of the owner ends; rows closed remotely stay, so their access tokens remain refused by JwtAuthGuard.
+      // session of the owner ends.
+      await closeAllSessions(tx, owner.id);
       await tx.user.update({ where: { id: owner.id }, data: { passwordHash: resetHash } });
-      await tx.refreshToken.deleteMany({ where: { userId: owner.id, ...NOT_CLOSED_REMOTELY } });
     }
     // `userId` only on create: readPlan refused any other owner, and an update never reassigns it.
     const vendor = await tx.vendorProfile.upsert({

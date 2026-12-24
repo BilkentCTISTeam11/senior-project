@@ -36,11 +36,14 @@ function authHarness(vendor: { slug: string; user: { email: string } } = { slug:
     refreshToken: {
       create: vi.fn().mockResolvedValue({}),
       findUnique: vi.fn(),
+      findFirst: vi.fn().mockResolvedValue(null),
       update: vi.fn().mockResolvedValue({}),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     user: {
-      findUnique: vi.fn().mockResolvedValue({ deletedAt: null, role: Role.VENDOR_USER, status: 'ACTIVE', suspendedUntil: null, adminMember: null }),
+      findUnique: vi.fn().mockResolvedValue({
+        email: OWNER, deletedAt: null, role: Role.VENDOR_USER, status: 'ACTIVE', suspendedUntil: null, adminMember: null, vendorMembership: { vendorId: 'vp' }, mfa: null,
+      }),
       findUniqueOrThrow: vi.fn().mockResolvedValue({
         id: 'u1',
         email: OWNER,
@@ -66,7 +69,6 @@ function authHarness(vendor: { slug: string; user: { email: string } } = { slug:
       enabled: false,
       signedIn: vi.fn(),
       record: vi.fn(),
-      closedRemotely: vi.fn().mockResolvedValue(false),
       closeOverLimit: vi.fn().mockResolvedValue([]),
       recordLimit: vi.fn(),
     },

@@ -1,22 +1,15 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { AppConfigService } from '../../config/app-config.service';
 import { type AuthEventType, Prisma, Role } from '../../generated/prisma/client';
 import { MailService } from '../../mail/mail.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { type ClientInfo, deviceKey, deviceLabel } from './client-info';
-import { lockSessions } from './close-sessions';
-import { REVOKE_REMOTE } from './revoke-reasons';
+import { closeSessions, lockSessions } from './close-sessions';
+import { REVOKE_ENDED, REVOKE_REMOTE } from './revoke-reasons';
 
 /** MD6: sign-in records (and the coarse address on refresh tokens) are kept this long. */
 export const AUTH_EVENTS_RETENTION_DAYS = 90;
 const DAY_MS = 86_400_000;
-
-/**
- * For code that deletes an account's refresh-token rows (password change or reset, owner rebind): keep the rows of sessions that
- * were closed remotely, or their access tokens (still within their minutes) would work again (JwtAuthGuard looks for those rows).
- * Spelled without NOT over the nullable column.
- */
-export const NOT_CLOSED_REMOTELY: Prisma.RefreshTokenWhereInput = { OR: [{ revokeReason: null }, { revokeReason: { not: REVOKE_REMOTE } }] };
 
 export interface AuthEventInput {
   userId: string;
@@ -39,6 +32,7 @@ export interface SessionView {
   lastActiveAt: string;
 }
 
+export const sessionClosed = () => new UnauthorizedException({ code: 'SESSION_CLOSED', message: 'This session was closed. Sign in again.' });
 export const sessionsOff = () => new NotFoundException({ code: 'SESSIONS_OFF', message: 'The session list is not switched on.' });
 
 /** Where the account owner sees and closes their sessions (the link of the new-device mail). */
@@ -198,34 +192,27 @@ export class AuthEventsService {
   }
 
   /**
-   * Closes sessions of `userId`: one or some (`sessionId`), or all but `keep`, or all. The refresh token is revoked with reason `remote`,
-   * so presenting it later is refused without the theft alarm (which would close every other session too), and the access token
-   * stops at once (JwtAuthGuard). Returns how many were closed. Scoped to the account: another account's session id closes nothing.
+   * Closes sessions of `userId`: one or some (`sessionId`), or all but `keep`, or all ({@link closeSessions}). In the caller's
+   * transaction, or in one of its own. Returns how many were closed. Scoped to the account: another account's session id closes nothing.
    */
   async close(
     userId: string,
     target: { sessionId?: string | string[]; keep?: string },
-    db: Pick<Prisma.TransactionClient, 'refreshToken'> = this.prisma,
+    tx?: Prisma.TransactionClient,
   ): Promise<number> {
-    const now = new Date();
-    const where: Prisma.RefreshTokenWhereInput = { userId, revokedAt: null };
-    const ids = target.sessionId === undefined ? undefined : [target.sessionId].flat();
-    if (ids) where.OR = [{ sessionId: { in: ids } }, { sessionId: null, id: { in: ids } }];
-    // Spelled without NOT over a nullable column (SQL's NULL would silently keep the rows from before M3 open).
-    else if (target.keep) where.AND = [{ OR: [{ sessionId: null }, { sessionId: { not: target.keep } }] }, { NOT: { sessionId: null, id: target.keep } }];
-    const res = await db.refreshToken.updateMany({ where, data: { revokedAt: now, revokeReason: REVOKE_REMOTE } });
-    return res.count;
+    const which = target.sessionId !== undefined ? { only: [target.sessionId].flat() } : target.keep ? { keep: target.keep } : 'all';
+    return tx ? closeSessions(tx, userId, which) : this.prisma.$transaction((own) => closeSessions(own, userId, which));
   }
 
-  /** Whether a session was closed remotely. JwtAuthGuard asks on every request, but only while AUTH_EVENTS=on; a refresh always asks. */
-  async closedRemotely(sessionId: string, db: Pick<Prisma.TransactionClient, 'refreshToken'> = this.prisma): Promise<boolean> {
-    const row = await db.refreshToken.findFirst({ where: { sessionId, revokeReason: REVOKE_REMOTE }, select: { id: true } });
+  /** Whether a session was closed remotely. JwtAuthGuard asks on every request, but only while AUTH_EVENTS=on. */
+  async closedRemotely(sessionId: string): Promise<boolean> {
+    const row = await this.prisma.refreshToken.findFirst({ where: { sessionId, revokeReason: REVOKE_REMOTE }, select: { id: true } });
     return row !== null;
   }
 
   /** For a refresh with a revoked token: the session had ended in an ordinary way, so this is no sign of theft. */
   async endedOrdinarily(row: { sessionId: string | null; revokeReason: string | null }): Promise<boolean> {
-    return row.revokeReason !== null || (row.sessionId !== null && (await this.closedRemotely(row.sessionId)));
+    return (row.revokeReason !== null && row.revokeReason !== REVOKE_ENDED) || (row.sessionId !== null && (await this.closedRemotely(row.sessionId)));
   }
 
   // ───────────────────────── retention ─────────────────────────

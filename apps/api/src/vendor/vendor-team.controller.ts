@@ -19,6 +19,7 @@ import { IsEmail, IsObject, IsOptional, IsString, Length, MaxLength } from 'clas
 import { createHash, randomBytes } from 'node:crypto';
 import { type Request } from 'express';
 import { type AuthUser } from '../auth/auth.types';
+import { closeAllSessions } from '../auth/events/close-sessions';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
@@ -268,10 +269,10 @@ export class VendorTeamController {
     if (member.role === VendorMemberRole.OWNER) {
       throw new BadRequestException({ code: 'OWNER_CANNOT_BE_REMOVED', message: 'The account owner cannot be removed.' });
     }
-    await this.prisma.$transaction([
-      this.prisma.vendorMember.delete({ where: { id } }),
-      this.prisma.refreshToken.updateMany({ where: { userId: member.userId, revokedAt: null }, data: { revokedAt: new Date() } }),
-    ]);
+    await this.prisma.$transaction(async (tx) => {
+      await closeAllSessions(tx, member.userId);
+      await tx.vendorMember.delete({ where: { id } });
+    });
   }
 
   @Get('notifications')

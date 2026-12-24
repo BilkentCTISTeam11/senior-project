@@ -75,7 +75,7 @@ Prisma schema, migrations, the phone app, switching the code off by oneself, new
 - **Before the flag goes live:** `AUTH_EVENTS=on` (else "all sessions are closed" is true only after the minutes of the access token), who answers
   `info@renoda.app`, the code step in the phone app (M2c), and a decision on the point above: build it, or accept that the admin cannot see
   whether the new password was chosen before the reset.
-- **Known limit, also on `main`:** a sign-in that has passed the old password and waits for its code (five minutes) can still be finished after the
+- **Known limit (closed by GENEL-20):** a sign-in that has passed the old password and waits for its code (five minutes) can still be finished after the
   new password was chosen. The reset that follows closes it, so the order in the dialog holds. Later task, with the other ways of closing sessions
   (session list, `bind-owner`, password change, leaving a team, suspension), which do not use `closeAllSessions` yet.
 - **The reason of a reset** goes to the audit log, which every admin role reads and which does not expire. The dialog asks for no ID or phone numbers.

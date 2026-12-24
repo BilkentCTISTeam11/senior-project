@@ -7,7 +7,7 @@ import type { AuthService } from '../auth/auth.service';
 import { AdminRole, Role, UserTokenType } from '../generated/prisma/client';
 import { Prisma } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
-import { NOT_CLOSED_REMOTELY } from '../auth/events/auth-events.service';
+import { REVOKE_REMOTE } from '../auth/events/revoke-reasons';
 import { adminMay } from './admin-access';
 import { maskEmail } from './admin-users.controller';
 import {
@@ -64,7 +64,8 @@ function world(w: World = {}) {
       }),
     },
     userToken: { updateMany: vi.fn(async () => ({ count: 1 })) },
-    refreshToken: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    refreshToken: { updateMany: vi.fn(async (_args: unknown) => ({ count: 0 })) },
+    $executeRaw: vi.fn(async () => 1),
   };
   const prisma = {
     $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) => {
@@ -198,7 +199,12 @@ describe('AdminVendorBindOwnerService.bindOwner', () => {
       },
       data: { usedAt: expect.any(Date) },
     });
-    expect(w.tx.refreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 'owner', ...NOT_CLOSED_REMOTELY } });
+    // Every session is closed (as `remote`), under the account's lock, which is taken before the first write.
+    expect(w.tx.refreshToken.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'owner', revokedAt: null },
+      data: { revokedAt: expect.any(Date), revokeReason: REVOKE_REMOTE },
+    });
+    expect(w.tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(w.tx.user.updateMany.mock.invocationCallOrder[0]!);
   });
 
   it('checks collisions case-insensitively against every other user, soft-deleted included', async () => {

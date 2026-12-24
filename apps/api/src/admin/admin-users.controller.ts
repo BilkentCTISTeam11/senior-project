@@ -6,6 +6,7 @@ import { AuditService } from '../audit/audit.service';
 import { REASON_CODES, type ReasonCode } from '../audit/reason-codes';
 import { isSuspended } from '../auth/account-status';
 import { type AuthUser } from '../auth/auth.types';
+import { closeAllSessions, lockSessions } from '../auth/events/close-sessions';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { PageQueryDto, pageArgs, paged } from '../common/pagination';
@@ -296,6 +297,7 @@ export class AdminUsersController {
     const until = dto.days ? new Date(now.getTime() + dto.days * 86_400_000) : null;
     const note = dto.note.trim();
     await this.prisma.$transaction(async (tx) => {
+      await lockSessions(tx, id);
       // Active, or suspended with an end already passed: anything else is a suspension in force.
       const claimed = await tx.user.updateMany({
         where: {
@@ -307,9 +309,9 @@ export class AdminUsersController {
         data: { status: UserStatus.SUSPENDED, suspendedUntil: until, statusReason: note, statusChangedAt: now },
       });
       if (claimed.count === 0) throw new ConflictException({ code: 'USER_TRANSITION', message: 'This account is already suspended.' });
-      const sessions = await tx.refreshToken.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: now } });
+      const sessionsClosed = await closeAllSessions(tx, id);
       await this.audit.record(
-        { actorId: admin.id, action: 'user.suspend', targetType: 'user', targetId: id, targetLabel: user.name, reasonCode: dto.reasonCode, note, metadata: { until: until?.toISOString() ?? null, sessionsClosed: sessions.count } },
+        { actorId: admin.id, action: 'user.suspend', targetType: 'user', targetId: id, targetLabel: user.name, reasonCode: dto.reasonCode, note, metadata: { until: until?.toISOString() ?? null, sessionsClosed } },
         tx,
       );
     });

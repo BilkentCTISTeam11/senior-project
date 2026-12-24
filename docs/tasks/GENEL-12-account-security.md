@@ -84,4 +84,4 @@ Prisma schema, migrations, OpenAPI and the API client, `packages/*`, the phone a
 - Switching the code off and making new recovery codes from the settings (new endpoints, so an API contract change).
 - The code step in the phone app (M2c).
 - Other places that revoke sessions without the reason `remote` (suspension, closing an admin's sessions) still set off the theft alarm
-  when an old device refreshes later.
+  when an old device refreshes later. Done in GENEL-20.
