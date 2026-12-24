@@ -123,7 +123,7 @@ describe('S6 §4.9 admin plan assignment', () => {
   it('plan grants are SUPER_ADMIN only (the settings area is held by other writing roles too)', async () => {
     const entitlements = { switchUserPlan: vi.fn(), switchVendorPlan: vi.fn() };
     const users = new AdminUsersController({} as never, {} as never, {} as never, {} as never, entitlements as never);
-    const vendors = new AdminVendorsController({} as never, {} as never, {} as never, {} as never, {} as never, entitlements as never);
+    const vendors = new AdminVendorsController({} as never, {} as never, {} as never, {} as never, {} as never, entitlements as never, {} as never);
     const editor = { id: 'a2', adminRole: 'MODERATOR' } as never;
     await expect(users.assignPlan('u1', { planCode: 'user_pro_monthly' }, editor)).rejects.toMatchObject({ response: { code: 'ADMIN_AREA_FORBIDDEN' } });
     await expect(vendors.assignPlan('v1', { planCode: 'vendor_pro_monthly' }, editor)).rejects.toMatchObject({ response: { code: 'ADMIN_AREA_FORBIDDEN' } });
@@ -140,7 +140,7 @@ describe('S6 §4.9 admin plan assignment', () => {
         return { plan: { code: 'vendor_business_monthly' } };
       }),
     };
-    const controller = new AdminVendorsController(prisma as never, {} as never, audit as never, {} as never, {} as never, entitlements as never);
+    const controller = new AdminVendorsController(prisma as never, {} as never, audit as never, {} as never, {} as never, entitlements as never, {} as never);
     const platform = await import('../config-lines/platform-owner');
     vi.spyOn(platform, 'isPlatformVendor').mockResolvedValue(false);
     await controller.assignPlan('v1', { planCode: 'vendor_business_monthly' }, { id: 'admin', adminRole: 'SUPER_ADMIN' } as never);

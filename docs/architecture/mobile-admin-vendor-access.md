@@ -378,6 +378,8 @@ now, since store enrollment takes days.
 - **Reset:** a super admin resets another member in the team page (audited `admin.mfa_reset`, sessions closed); never
   themselves. The last super admin: `node dist/bootstrap/cli.js --reset-mfa <email> --expect-database <db>` on the server
   (audited `admin.mfa_reset_cli`). A password reset never removes the code.
+- **Reset of a vendor account** (GENEL-17, `docs/tasks/GENEL-17-vendor-mfa-reset.md`): on the store's admin page, by a role that
+  writes in the `vendors` area, with a reason (audited `vendor.mfa_reset`). Set-up and reset send the account a mail (not the CLI).
 - **Not built here:** M2c (the phone's own code step and client version header). Until that build is on the admins' phones,
   `MFA_ADMIN=required` closes admin sign-in in the app (fail closed); admins use the web console. `auth-mfa@1` is published
   in `GET /health` capabilities for M2c to gate on.
@@ -472,6 +474,7 @@ now, since store enrollment takes days.
   | `admin.team.mfa_reset` | `POST /admin/admins/:userId/mfa/reset` | removes another admin's sign-in code |
   | `admin.account.sessions_close` | `POST /admin/accounts/:id/sessions/close` | closes another account's sessions |
   | `admin.vendor.bind_owner` | `POST /admin/vendors/:id/bind-owner` | hands a store to a new owner mailbox |
+  | `admin.vendor.mfa_reset` | `POST /admin/vendors/:id/members/:userId/mfa/reset` | removes a vendor account's sign-in code (GENEL-17); not on the phone |
   | `admin.settings` | `PUT /admin/settings` | platform settings |
   | `admin.plans.update` | `PATCH /admin/plans/:id` | plan limits (billing) |
   | `admin.user.plan`, `admin.vendor.plan` | `POST /admin/users/:id/plan`, `POST /admin/vendors/:id/plan` | assigns a (paid) plan (billing, S6 §4.9); `settings` area, SUPER_ADMIN only, not on the phone |

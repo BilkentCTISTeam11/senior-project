@@ -111,6 +111,9 @@ const CALLS: Record<string, { audience: 'web' | 'partner' | 'admin' | 'none'; se
       send: (m) => m.sendNewDeviceSignIn('a@x.test', 'Ada', { at: AT, device: 'Mac', country: 'DE', settingsPath: '/admin/account', role: Role.ADMIN }, 'tr'),
     },
   ],
+  sendTwoStepChanged: (['set_up', 'reset'] as const).flatMap((change) => ([[Role.VENDOR_USER, 'tr'], [Role.VENDOR_USER, 'en'], [Role.ADMIN, 'tr']] as const).map(([role, locale]) => ({
+    audience: role === Role.ADMIN ? 'admin' as const : 'partner' as const, send: (m: MailService) => m.sendTwoStepChanged('v@x.test', 'Ada', { change, at: AT, role }, locale),
+  }))),
 };
 
 async function sendAll(env: Record<string, unknown> = {}): Promise<{ method: string; audience: string; message: Message }[]> {
@@ -905,6 +908,114 @@ describe('MailService link bases (subdomains P2, docs/architecture/subdomains-pa
       Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
           "to": "a@x.test",
         },
+        {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — iki adımlı doğrulama açıldı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Renoda hesabında iki adımlı doğrulama açıldı: 1 Aralık 2026 12:30 (İstanbul saati). Girişte artık doğrulama uygulamasındaki kod da sorulur; diğer oturumların kapatıldı.</p><p style="margin:0 0 16px">Bu sensen bir şey yapmana gerek yok. Sen değilsen şifreni bilen biri var: hemen yeni bir şifre belirle, sonra info@renoda.app adresine yaz. Hesabın sana ait olduğunu doğrulayıp kodu kaldırırız.</p><p style="margin:0 0 16px"><a href="https://renoda.app/forgot-password" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Yeni şifre belirle</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/forgot-password</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
+          "method": "sendTwoStepChanged",
+          "subject": "Renoda — iki adımlı doğrulama açıldı",
+          "text": "Merhaba Ada,
+
+      Renoda hesabında iki adımlı doğrulama açıldı: 1 Aralık 2026 12:30 (İstanbul saati). Girişte artık doğrulama uygulamasındaki kod da sorulur; diğer oturumların kapatıldı.
+
+      Bu sensen bir şey yapmana gerek yok. Sen değilsen şifreni bilen biri var: hemen yeni bir şifre belirle, sonra info@renoda.app adresine yaz. Hesabın sana ait olduğunu doğrulayıp kodu kaldırırız.
+
+      Yeni şifre belirle: https://renoda.app/forgot-password
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
+          "to": "v@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Renoda — two-step verification was turned on</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Hello Ada,</p><p style="margin:0 0 16px">Two-step verification was turned on for your Renoda account: 1 December 2026 at 12:30 (Istanbul time). Signing in now also asks for the code from the authenticator app, and your other sessions were closed.</p><p style="margin:0 0 16px">If this was you, there is nothing to do. If not, somebody knows your password: choose a new one now, then write to info@renoda.app. We check that the account is yours and remove the code.</p><p style="margin:0 0 16px"><a href="https://renoda.app/forgot-password" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Choose a new password</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">If the button does not work, open this address:<br>https://renoda.app/forgot-password</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>If something is wrong, write to info@renoda.app.<br>This e-mail was sent automatically after an action on Renoda.</p></div></body></html>",
+          "method": "sendTwoStepChanged",
+          "subject": "Renoda — two-step verification was turned on",
+          "text": "Hello Ada,
+
+      Two-step verification was turned on for your Renoda account: 1 December 2026 at 12:30 (Istanbul time). Signing in now also asks for the code from the authenticator app, and your other sessions were closed.
+
+      If this was you, there is nothing to do. If not, somebody knows your password: choose a new one now, then write to info@renoda.app. We check that the account is yours and remove the code.
+
+      Choose a new password: https://renoda.app/forgot-password
+
+      —
+      Renoda · renoda.app
+      If something is wrong, write to info@renoda.app.
+      This e-mail was sent automatically after an action on Renoda.",
+          "to": "v@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — iki adımlı doğrulama açıldı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Renoda hesabında iki adımlı doğrulama açıldı: 1 Aralık 2026 12:30 (İstanbul saati). Girişte artık doğrulama uygulamasındaki kod da sorulur; diğer oturumların kapatıldı.</p><p style="margin:0 0 16px">Bu sensen bir şey yapmana gerek yok. Sen değilsen şifreni bilen biri var: hemen yeni bir şifre belirle, sonra info@renoda.app adresine yaz. Hesabın sana ait olduğunu doğrulayıp kodu kaldırırız.</p><p style="margin:0 0 16px"><a href="https://renoda.app/forgot-password" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Yeni şifre belirle</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/forgot-password</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
+          "method": "sendTwoStepChanged",
+          "subject": "Renoda — iki adımlı doğrulama açıldı",
+          "text": "Merhaba Ada,
+
+      Renoda hesabında iki adımlı doğrulama açıldı: 1 Aralık 2026 12:30 (İstanbul saati). Girişte artık doğrulama uygulamasındaki kod da sorulur; diğer oturumların kapatıldı.
+
+      Bu sensen bir şey yapmana gerek yok. Sen değilsen şifreni bilen biri var: hemen yeni bir şifre belirle, sonra info@renoda.app adresine yaz. Hesabın sana ait olduğunu doğrulayıp kodu kaldırırız.
+
+      Yeni şifre belirle: https://renoda.app/forgot-password
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
+          "to": "v@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — iki adımlı doğrulaman sıfırlandı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Renoda ekibi hesabının iki adımlı doğrulamasını sıfırladı: 1 Aralık 2026 12:30 (İstanbul saati). Kod ve kurtarma kodları artık çalışmaz, tüm oturumların kapatıldı. Şifrenle giriş yapıp yeniden kurabilirsin.</p><p style="margin:0 0 16px">Bunu sen istemediysen hemen yeni bir şifre belirle ve info@renoda.app adresine yaz.</p><p style="margin:0 0 16px"><a href="https://renoda.app/forgot-password" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Yeni şifre belirle</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/forgot-password</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
+          "method": "sendTwoStepChanged",
+          "subject": "Renoda — iki adımlı doğrulaman sıfırlandı",
+          "text": "Merhaba Ada,
+
+      Renoda ekibi hesabının iki adımlı doğrulamasını sıfırladı: 1 Aralık 2026 12:30 (İstanbul saati). Kod ve kurtarma kodları artık çalışmaz, tüm oturumların kapatıldı. Şifrenle giriş yapıp yeniden kurabilirsin.
+
+      Bunu sen istemediysen hemen yeni bir şifre belirle ve info@renoda.app adresine yaz.
+
+      Yeni şifre belirle: https://renoda.app/forgot-password
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
+          "to": "v@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Renoda — your two-step verification was reset</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Hello Ada,</p><p style="margin:0 0 16px">The Renoda team reset the two-step verification of your account: 1 December 2026 at 12:30 (Istanbul time). The code and the recovery codes no longer work, and you were signed out everywhere. Sign in with your password and set it up again.</p><p style="margin:0 0 16px">If you did not ask for this, choose a new password now and write to info@renoda.app.</p><p style="margin:0 0 16px"><a href="https://renoda.app/forgot-password" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Choose a new password</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">If the button does not work, open this address:<br>https://renoda.app/forgot-password</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>If something is wrong, write to info@renoda.app.<br>This e-mail was sent automatically after an action on Renoda.</p></div></body></html>",
+          "method": "sendTwoStepChanged",
+          "subject": "Renoda — your two-step verification was reset",
+          "text": "Hello Ada,
+
+      The Renoda team reset the two-step verification of your account: 1 December 2026 at 12:30 (Istanbul time). The code and the recovery codes no longer work, and you were signed out everywhere. Sign in with your password and set it up again.
+
+      If you did not ask for this, choose a new password now and write to info@renoda.app.
+
+      Choose a new password: https://renoda.app/forgot-password
+
+      —
+      Renoda · renoda.app
+      If something is wrong, write to info@renoda.app.
+      This e-mail was sent automatically after an action on Renoda.",
+          "to": "v@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — iki adımlı doğrulaman sıfırlandı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Renoda ekibi hesabının iki adımlı doğrulamasını sıfırladı: 1 Aralık 2026 12:30 (İstanbul saati). Kod ve kurtarma kodları artık çalışmaz, tüm oturumların kapatıldı. Şifrenle giriş yapıp yeniden kurabilirsin.</p><p style="margin:0 0 16px">Bunu sen istemediysen hemen yeni bir şifre belirle ve info@renoda.app adresine yaz.</p><p style="margin:0 0 16px"><a href="https://renoda.app/forgot-password" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Yeni şifre belirle</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/forgot-password</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
+          "method": "sendTwoStepChanged",
+          "subject": "Renoda — iki adımlı doğrulaman sıfırlandı",
+          "text": "Merhaba Ada,
+
+      Renoda ekibi hesabının iki adımlı doğrulamasını sıfırladı: 1 Aralık 2026 12:30 (İstanbul saati). Kod ve kurtarma kodları artık çalışmaz, tüm oturumların kapatıldı. Şifrenle giriş yapıp yeniden kurabilirsin.
+
+      Bunu sen istemediysen hemen yeni bir şifre belirle ve info@renoda.app adresine yaz.
+
+      Yeni şifre belirle: https://renoda.app/forgot-password
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
+          "to": "v@x.test",
+        },
       ]
     `);
   });
@@ -955,6 +1066,21 @@ describe('MailService link bases (subdomains P2, docs/architecture/subdomains-pa
         expect(link.startsWith(`${audience === 'admin' ? HOSTS.admin : HOSTS.web}/`), `${method}: ${link}`).toBe(true);
       }
     }
+  });
+
+  it('GENEL-17: the two-step mails lead to the page that asks for a new password, never to a link that signs in', async () => {
+    const mails = (await sendAll()).filter((m) => m.method === 'sendTwoStepChanged');
+    expect(mails).toHaveLength(6);
+    for (const { message } of mails) {
+      expect(new Set(linksIn(message))).toEqual(new Set([`${HOSTS.web}/forgot-password`]));
+      expect(message.text).toContain('info@renoda.app');
+    }
+  });
+
+  it('GENEL-17: outside production the two-step mails stay away from a real mail provider', async () => {
+    const { mail, sent } = mailService({ MAIL_PROVIDER: 'resend', RESEND_API_KEY: 'x' });
+    await mail.sendTwoStepChanged('v@x.test', 'Ada', { change: 'reset', at: AT, role: Role.VENDOR_USER }, 'tr');
+    expect(sent).toEqual([]);
   });
 
   it('maps account roles to sites', () => {

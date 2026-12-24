@@ -40,6 +40,7 @@ import { AdminVendorBindOwnerService } from './admin-vendor-bind-owner.service';
 import { AdminVendorInsightsService } from './admin-vendor-insights.service';
 import { AdminVendorReviewController } from './admin-vendor-review.controller';
 import { AdminVendorCreditsController } from './admin-vendor-credits.controller';
+import { AdminVendorMfaController } from './admin-vendor-mfa.controller';
 import { AdminVendorsController } from './admin-vendors.controller';
 
 import { AdminAccountSessionsController } from './admin-account-sessions.controller';
@@ -49,6 +50,7 @@ import { AdminAccountSessionsController } from './admin-account-sessions.control
   imports: [BullModule.registerQueue({ name: ASSET_QUEUE }), CatalogModule, AiModule, CaptureModule, CaptureAiModule, PhotoModelModule, ConsentPolicyModule, ProfessionalModule],
   controllers: [
     AdminVendorCreditsController, AdminVendorsController,
+    AdminVendorMfaController,
     AdminProfessionalsController,
     AdminExternalSuppliersController,
     AdminAssetsController,

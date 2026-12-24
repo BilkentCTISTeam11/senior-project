@@ -48,9 +48,11 @@ import {
   surfaceVerdict,
   wrongSurfaceError,
 } from '../common/surface';
+import { MfaNoticesService } from './mfa/mfa-notices.service';
 import { type Amr, MfaService } from './mfa/mfa.service';
 import { AuthEventsService, NOT_CLOSED_REMOTELY } from './events/auth-events.service';
 import { type ClientInfo } from './events/client-info';
+import { closeAllSessions, lockSessions } from './events/close-sessions';
 import { LoginBackoff } from './events/login-backoff';
 import { DeviceService } from './device/device.service';
 
@@ -127,6 +129,7 @@ export class AuthService {
     private readonly events: AuthEventsService,
     private readonly backoff: LoginBackoff,
     private readonly devices: DeviceService,
+    private readonly mfaNotices: MfaNoticesService,
   ) {}
 
   // ───────────────────────── registration ─────────────────────────
@@ -600,7 +603,8 @@ export class AuthService {
         where: { id: row.userId },
         data: { passwordHash, emailVerified: true },
       });
-      await tx.refreshToken.deleteMany({ where: { userId: row.userId, ...NOT_CLOSED_REMOTELY } });
+      // GENEL-17: closed, not deleted, so an access token of somebody else stops now and not after its minutes.
+      await closeAllSessions(tx, row.userId);
       await tx.userToken.updateMany({
         where: { userId: row.userId, type: UserTokenType.PASSWORD_RESET, usedAt: null },
         data: { usedAt: now },
@@ -708,6 +712,7 @@ export class AuthService {
   ): Promise<TokenPair & { recoveryCodes: string[] }> {
     const { account, ticket } = await this.enrollmentAccount(input, false);
     const recoveryCodes = await this.mfa.confirmEnrollment(account, ctx.surface ?? 'all', ticket?.jti ?? `session:${account.id}`, input.code, ctx.sessionId);
+    void this.mfaNotices.send('set_up', account.id, { client: ctx.client, surface: ctx.surface });
     const tokens = await this.issueTokens(await this.principal(account.id), userAgent, undefined, {
       surface: ctx.surface,
       strictSurface: ctx.strictSurface,
@@ -863,19 +868,17 @@ export class AuthService {
       ...(this.events.enabled ? { ipPrefix: ctx.client?.ipPrefix ?? null, country: ctx.client?.country ?? null } : {}),
     };
 
-    if (flow !== 'signin') {
-      await this.prisma.refreshToken.create({ data });
-      // GENEL-12: the session may have been closed (by the limit or from the list) while this refresh was under way; it stays closed.
-      if (flow === 'refresh' && (await this.events.closedRemotely(sessionId))) {
-        await this.events.close(user.id, { sessionId });
-        throw refused();
-      }
-      return { accessToken, refreshToken, expiresIn: accessSeconds };
-    }
     const closed = await this.prisma.$transaction(async (tx) => {
+      await lockSessions(tx, user.id);
+      // GENEL-12: the session may have been closed (by the limit or from the list) while this refresh was under way; it stays closed.
+      if (flow === 'refresh' && (await this.events.closedRemotely(sessionId, tx))) throw refused();
+      // GENEL-17: the code may have been reset since it was accepted; a session that claims it must not outlive it.
+      if (flow !== 'refresh' && amr.includes('otp') && !(await tx.userMfa.findFirst({ where: { userId: user.id, enabledAt: { not: null } }, select: { userId: true } }))) throw refused();
       await tx.refreshToken.create({ data });
-      return this.events.closeOverLimit(tx, user.id, sessionId, ctx.surface);
-    });
+      return flow === 'signin' ? this.events.closeOverLimit(tx, user.id, sessionId, ctx.surface) : [];
+      // Patient: a refresh has used its old token up by now, so giving up early would sign the person out.
+    }, { maxWait: 10_000, timeout: 15_000 });
+    if (flow !== 'signin') return { accessToken, refreshToken, expiresIn: accessSeconds };
     void this.events.signedIn(user, { surface: ctx.surface, method: amr.join('+'), client: ctx.client, sessionId });
     void this.events.recordLimit(user.id, closed);
     return { accessToken, refreshToken, expiresIn: accessSeconds };
