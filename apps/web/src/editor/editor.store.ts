@@ -221,7 +221,7 @@ import { createKitchenSlice, type KitchenSlice } from './kitchen.store';
 import { createStorageSlice, type StorageSlice } from './storage.store';
 import { lowestCeilingForWallMount, lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
 import { clampAlongClear, clearAlong, wallHasRoomFor } from './wallSpans';
-import { placeDecision } from './placementLimit';
+import { placeDecision, placedPieces } from './placementLimit';
 import { type PendingPlacement, type PendingPlaceResult, PENDING_KEY, keyPlaced, markKeyPlaced, newPendingId, pendingKeyId } from './pendingPlacements';
 import { carrierGuestOrigin, getCarrierLookup, notifyKeyPlaced, planCarrierGuest, reparentedGuestOrigin, type CarrierRef } from './match/carrierPlacement';
 import { isHostItem, showsGuestList, siblingDims } from './guests';
@@ -6129,6 +6129,10 @@ const state: EditorState = {
     // already filters this, but a bundle can't be placed with one of its pieces missing a model.
     if (bundleProduct.bundleMembers.some((m) => !m.product.asset?.glbUrl))
       return { ok: false, reason: 'editor.surface.bundleRefused' };
+    // OC-42: every piece counts, by the rule a save counts them; all of them must fit the plan before any is placed.
+    const limit = get().placementLimit;
+    if (limit != null && countedPlacements(scene, roomFacts) + placedPieces(bundleProduct) > limit)
+      return { ok: false, reason: 'editor.placementLimit' };
     // CV2-04g §9.1: a recessed ceiling spot that resolves no depth is never placed as an ordinary one, in a bundle either.
     const bundleFlagOff = bundleProduct.bundleMembers.map((m) => ceilingRecessProductRefusal(m.product)).find((r) => r);
     if (bundleFlagOff) {
@@ -6255,28 +6259,38 @@ const state: EditorState = {
       // A recessed member infers its root from the authored XZ offset alone and every fellow root is tried, so the
       // result never depends on member order; zero or several fitting roots refuse the whole bundle (CV2-09b1).
       const fitting: PlacedItem[] = [];
-      for (const host of items) {
+      // The authored offset point must be inside a host; footprint support is the stronger guard.
+      const hosts = items.filter((host) => {
         const hostDims = itemDims(host, dimsOf(bundleProducts))!;
-        if (!hostEligible(host, hostDims, guest, guestDims)) continue;
-        if (
-          !surfaceContainsPoint(
+        return (
+          hostEligible(host, hostDims, guest, guestDims) &&
+          surfaceContainsPoint(
             host,
             recessed ? itemRootGeometry(host, hostDims, recessRootGeometryMapOf(bundleProducts)) : hostDims,
             guest.position,
             room.floorPolygon,
           )
-        )
-          continue;
-        const angle = placedItemRotationY(host, room.floorPolygon);
-        const proposed = { ...guest, parentItemId: host.id, rotationY: angle };
-        // The authored offset point must be inside this host; footprint support is the stronger guard.
-        const supported = supportGuest(room, items, bundleProducts, proposed);
-        if (!supported) continue;
-        if (!recessed) {
-          placed = supported;
-          break;
+        );
+      });
+      const on = (host: PlacedItem, rotationY: number, clamp = false) =>
+        supportGuest(room, items, bundleProducts, { ...guest, parentItemId: host.id, rotationY }, clamp);
+      if (recessed) {
+        for (const host of hosts) {
+          const supported = on(host, placedItemRotationY(host, room.floorPolygon));
+          if (supported) fitting.push(supported);
         }
-        fitting.push(supported);
+      } else {
+        // OC-42: an authored turn (a cushion along a corner module's side) is kept where it fits; 0 follows the host. A wall host really
+        // stands at its wall's angle, so the turn is carried over from the host's authored angle. For each angle the exact point is tried
+        // first, then the piece is pulled onto the seat it slightly overhangs.
+        const hostAngle = (host: PlacedItem) => placedItemRotationY(host, room.floorPolygon);
+        const angles = [
+          ...(guest.rotationY !== 0 ? [(host: PlacedItem) => guest.rotationY + (hostAngle(host) - host.rotationY)] : []),
+          hostAngle,
+        ];
+        for (const angleOf of angles)
+          for (const clamp of [false, true])
+            for (const host of hosts) placed ??= on(host, angleOf(host), clamp);
       }
       if (recessed && fitting.length === 1) placed = fitting[0]!;
       if (!placed) return { ok: false, reason: 'editor.surface.bundleRefused' };

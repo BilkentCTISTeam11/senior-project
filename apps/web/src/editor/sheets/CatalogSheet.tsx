@@ -13,6 +13,7 @@ import { cn } from '../../lib/cn';
 import { type EditorProduct, fetchFamily, fetchProductsBatch } from '../editor.api';
 import { prefetchBeddingFamily, prefetchGuestFamilies } from '../beddingPrefetch';
 import { capturedReplaceRefusal, useEditorStore } from '../editor.store';
+import { placedPieces } from '../placementLimit';
 import { cardAcceptedBy, hostCategoryScope, onTopReasonKey } from '../guests';
 import {
   acceptedCategories,
@@ -452,7 +453,8 @@ export function CatalogSheet({
       if (
         (mode === 'add' || replaceTarget?.kind === 'captured') &&
         limit !== null &&
-        (latest.scene ? countedPlacements(latest.scene, latest.room) : 0) >= limit
+        // OC-42: a set counts as all of its pieces, so it is refused before the first one is placed.
+        (latest.scene ? countedPlacements(latest.scene, latest.room) : 0) + (mode === 'add' ? Math.max(1, placedPieces(full)) : 1) > limit
       ) {
         setNotice(t('editor.placementLimit'));
         return;

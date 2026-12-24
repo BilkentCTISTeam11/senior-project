@@ -1667,6 +1667,7 @@ enum VariantType {
  * mechanism) — once placed, every member is an ordinary independent `PlacedItem` with no memory of
  * having come from a bundle, movable/replaceable/deletable on its own.
  */
+/// One placed piece of a set; the same product may have several rows (OC-42).
 model BundleMember {
   id              String @id @default(uuid(7))
   bundleProductId String @map("bundle_product_id")
@@ -1680,7 +1681,6 @@ model BundleMember {
   bundleProduct Product @relation("BundleMembers", fields: [bundleProductId], references: [id], onDelete: Cascade)
   memberProduct Product @relation("MemberOfBundles", fields: [memberProductId], references: [id], onDelete: Cascade)
 
-  @@unique([bundleProductId, memberProductId])
   @@index([bundleProductId])
   @@index([memberProductId])
   @@map("bundle_members")
@@ -2929,6 +2929,24 @@ model ExternalProduct {
   @@index([projectId, createdAt])
   @@index([supplierKey])
   @@map("external_products")
+}
+
+enum FileBucket {
+  PUBLIC
+  PRIVATE
+}
+
+/// Files that still have to go (docs/tasks/pro/PRO-PENDING-FILE-DELETIONS.md). Treat every record as account data and never log a target.
+/// What may be recorded and deleted is decided by the allow-list in projects/pending-file-deletions.ts; a CHECK holds the general shape.
+model PendingFileDeletion {
+  bucket    FileBucket
+  /// A folder (ends in `/`) or one object key.
+  target    String
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  @@id([bucket, target])
+  @@index([createdAt])
+  @@map("pending_file_deletions")
 }
 
 /// PRO-V1-2: a home linked to a project; a home is in at most one project. The service checks the home's owner.

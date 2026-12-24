@@ -248,10 +248,10 @@ export class CreateProductDto {
   @IsBoolean()
   offersSamples?: boolean;
 
-  @ApiPropertyOptional({ type: [BundleMemberInputDto] })
+  @ApiPropertyOptional({ type: [BundleMemberInputDto], description: 'One entry per placed piece; the same product may appear several times (OC-42)' })
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(20)
+  @ArrayMaxSize(40)
   @ValidateNested({ each: true })
   @Type(() => BundleMemberInputDto)
   bundleMembers?: BundleMemberInputDto[];
