@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { placedItemRotationY } from '@keyif/scene-engine';
 import type { EditorProduct } from './editor.api';
 import { useEditorStore } from './editor.store';
 import { surfaceProduct, surfaceRoom, surfaceScene } from './surfacePlacement.test';
@@ -41,6 +42,22 @@ describe('OC-42 a set with repeated members', () => {
     expect(state().validation!.issues).toEqual([]);
     state().undo();
     expect(state().scene!.items).toEqual([]);
+  });
+
+  it('on a wall host the turn is added to the angle of the wall', () => {
+    const shelf = surfaceProduct({ id: 'shelf', slug: 'shelf', name: 'Shelf', anchorType: 'WALL' });
+    const vase = surfaceProduct({
+      id: 'vase', slug: 'vase', name: 'Vase', width: 0.2, depth: 0.2, height: 0.3, anchorType: 'SURFACE', allowedAnchors: ['SURFACE', 'FLOOR'], carriesItems: false,
+      asset: { id: 'vase-asset', version: 1, tier: 'TIER_1', glbUrl: '/vase.glb' },
+    });
+    // The first call shows where the wall member lands; the second puts the vase at that point of the same wall.
+    expect(state().addBundle(setOf(at(shelf, 0)), { x: 0, z: 0 }).ok).toBe(true);
+    const spot = state().scene!.items[0]!;
+    state().undo();
+    expect(state().addBundle(setOf(at(shelf, 0), at(vase, spot.position.x, spot.position.z, 0.5)), { x: 0, z: 0 }).ok).toBe(true);
+    const wall = placedItemRotationY(spot, surfaceRoom.floorPolygon);
+    expect(placed('vase')[0]!.parentItemId).toBe(placed('shelf')[0]!.id);
+    expect(placed('vase')[0]!.rotationY).toBeCloseTo(wall + 0.5);
   });
 
   it('a turn that does not fit falls back to the angle of the seat; a cushion off every seat refuses the set', () => {
