@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { CampaignStatus, CampaignType, type HomeModule, HomeModuleStatus, HomeModuleType, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { DISPLAY_ONLY_PRODUCT_SELECT, isDisplayOnlyVendorSlug, isPurchasable } from './display-only';
 import { newestGroupIds } from './product-families.query';
 import { type ProductCard, ProductsService } from './products.service';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_VENDOR_INPUT } from './public-where';
@@ -92,7 +93,8 @@ export function stateOf(m: Pick<HomeModule, 'status' | 'startsAt' | 'endsAt'>, n
 
 /**
  * A13 Vitrin: turns the configured modules into what the Discover page shows. Only public things come out —
- * approved vendors, live products (not taken down) — so a curated id that went offline simply drops out.
+ * approved vendors, live products (not taken down) — so a curated id that went offline simply drops out. So does a display
+ * product (ABO, docs/legal/abo-display-only.md): the catalogue shows it, the team and the vendors never promote it.
  */
 @Injectable()
 export class HomeService {
@@ -137,7 +139,7 @@ export class HomeService {
           where: { id: { in: ids }, ...PUBLIC_VENDOR_INPUT },
           select: { id: true, slug: true, companyName: true, logoUrl: true, locations: { select: { city: true }, take: 1, orderBy: { createdAt: 'asc' } } },
         });
-        const byId = new Map(rows.map((r) => [r.id, r]));
+        const byId = new Map(rows.filter((r) => !isDisplayOnlyVendorSlug(r.slug)).map((r) => [r.id, r]));
         return {
           kind: 'vendors',
           vendors: ids
@@ -176,11 +178,14 @@ export class HomeService {
     }
   }
 
-  /** Curated ids in their order, keeping only the ones customers can see. */
+  /** Curated ids in their order, keeping only the ones customers can see and buy. */
   async publicCards(ids: string[]): Promise<ProductCard[]> {
     if (ids.length === 0) return [];
-    const visible = await this.prisma.product.findMany({ where: { id: { in: ids }, ...PUBLIC_PRODUCT }, select: { id: true } });
-    const ok = new Set(visible.map((v) => v.id));
+    const visible = await this.prisma.product.findMany({
+      where: { id: { in: ids }, ...PUBLIC_PRODUCT },
+      select: { id: true, vendor: { select: { slug: true } }, ...DISPLAY_ONLY_PRODUCT_SELECT },
+    });
+    const ok = new Set(visible.filter(isPurchasable).map((v) => v.id));
     return this.products.cardsByIds(ids.filter((id) => ok.has(id)));
   }
 }

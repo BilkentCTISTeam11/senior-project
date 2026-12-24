@@ -32,7 +32,9 @@ function setup(current = campaign(), inventory = [product()]) {
     },
     // This controlled adapter honors the count predicate, proving whole-input rejection behavior.
     product: { count: vi.fn(async ({ where }) => inventory.filter(p =>
-      where.id.in.includes(p.id) && p.vendorId === where.vendorId && p.deletedAt === null && (!where.kind || p.kind === where.kind)).length) },
+      where.id.in.includes(p.id) && p.vendorId === where.vendorId && p.deletedAt === null && (!where.kind || p.kind === where.kind)).length),
+      findMany: vi.fn(async ({ where }) => (where.id.in as string[]).map((id) => ({ id, vendor: { slug: 'vendor' }, catalogSourceModel: null,
+        catalogSourceProduct: id.startsWith('abo') ? { source: 'abo' } : null }))) },
     campaignProduct: { deleteMany: vi.fn() }, tenantAccessLog: { create: vi.fn().mockResolvedValue({}) },
     interactionEvent: { count: vi.fn().mockResolvedValue(7) },
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
@@ -96,6 +98,11 @@ describe('every retained member is checked before campaign publication', () => {
   ])('retains CAMPAIGN_PRODUCT_NOT_LIVE for an ordinary nonlive OBJECT', async value => {
     const { controller, prisma } = setup({ ...campaign(), products: [association(value as ReturnType<typeof product>)] });
     await expect(controller.publish('vendor', 'campaign', user, req)).rejects.toMatchObject({ response: { code: 'CAMPAIGN_PRODUCT_NOT_LIVE' } }); noWrites(prisma);
+  });
+
+  it.each([CampaignType.COLLECTION, CampaignType.EDITORS_PICK, CampaignType.STORE_PROMO])('GENEL-16: refuses a display product (ABO) in %s', async type => {
+    const { controller, prisma } = setup({ ...campaign(), type, products: [association(product()), association(product('abo-sofa'))] });
+    await expect(controller.publish('vendor', 'campaign', user, req)).rejects.toMatchObject({ response: { code: 'PRODUCT_DISPLAY_ONLY' } }); noWrites(prisma);
   });
 
   it.each([
