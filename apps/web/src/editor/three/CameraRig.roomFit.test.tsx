@@ -129,13 +129,50 @@ describe('reset on a phone shows the whole room in the free part', () => {
     mocks.size = { ...size, height: size.height + 1 };
     act(() => root.render(<CameraRig room={room} mode="TOP_DOWN" />));
     expect(Math.abs(ortho.top / placed - 1)).toBeLessThan(0.01);
-    // A turned phone still shows the whole width.
-    mocks.size = { width: 740, height: 360 };
+  });
+
+  const turned = { width: 844, height: 390 };
+  const asPerspective = (camera: unknown) => { const c = camera as PerspectiveCamera; c.updateMatrixWorld(); return c; };
+  const resize = (room: RoomDocument, size: { width: number; height: number }) => {
+    mocks.size = size;
     act(() => root.render(<CameraRig room={room} mode="TOP_DOWN" />));
-    act(() => useEditorStore.setState({ sheet: null }));
-    mocks.size = { width: 360, height: 740 };
-    act(() => root.render(<CameraRig room={room} mode="TOP_DOWN" />));
-    expect(ortho.right).toBeGreaterThanOrEqual(1.5);
+  };
+  it.each([
+    ['no sheet', null, 'half'],
+    ['a small sheet', 'catalog', 'small'],
+    ['a half-height sheet', 'catalog', 'half'],
+  ] as const)('the 2D top view keeps the whole room on a turned phone, and turning back gives the first picture (%s)', (_name, sheet, sheetSnap) => {
+    for (const [w, d] of [[3, 5], [4, 5], [5.2, 4.1], [2.5, 10]] as const) {
+      const room = makeRoom(rect(w, d));
+      useEditorStore.setState({ cameraMode: 'TOP_DOWN', sheet, sheetSnap });
+      const camera = reset(room, 'TOP_DOWN', PHONES[1]!);
+      const first = corners(room, camera, PHONES[1]!);
+      resize(room, turned);
+      for (const p of corners(room, asPerspective(camera), turned)) {
+        expect(p.x).toBeGreaterThanOrEqual(0);
+        expect(p.x).toBeLessThanOrEqual(turned.width);
+        expect(p.y).toBeGreaterThanOrEqual(0);
+        expect(p.y).toBeLessThanOrEqual(turned.height);
+      }
+      resize(room, PHONES[1]!);
+      corners(room, asPerspective(camera), PHONES[1]!).forEach((p, i) => {
+        expect(p.x).toBeCloseTo(first[i]!.x, 6);
+        expect(p.y).toBeCloseTo(first[i]!.y, 6);
+      });
+    }
+  });
+  it('a turned phone keeps what the user moved in the 2D top view', () => {
+    const room = makeRoom(rect(3, 5));
+    useEditorStore.setState({ cameraMode: 'TOP_DOWN' });
+    const camera = reset(room, 'TOP_DOWN', PHONES[1]!);
+    const { target } = mocks.controls as { target: Vector3 };
+    camera.position.x += 0.5;
+    target.x += 0.5;
+    const x = target.x;
+    resize(room, turned);
+    resize(room, PHONES[1]!);
+    expect(target.x).toBeCloseTo(x, 9);
+    expect(camera.position.x).toBeCloseTo(x, 9);
   });
 
   it('ends on the default lens without correction, whatever lens was on (PRO-V1-7A D7)', () => {

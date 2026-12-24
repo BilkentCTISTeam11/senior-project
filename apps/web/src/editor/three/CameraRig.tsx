@@ -244,8 +244,11 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     fitOrthoTop({ width: bounds.maxX - bounds.minX, depth: bounds.maxZ - bounds.minZ, span: bounds.span }, aspect, size.width < 768 ? window : WHOLE_CANVAS, window);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the function reads these values only
   const orthoFrame = useMemo(() => orthoFrameIn(roomWindow), [bounds, aspect, size.width, roomWindow]);
-  /** The sheet the 2D top view was last framed under: a new canvas size keeps that frame's scale, whatever sheet is open by then. */
-  const orthoFramedUnder = useRef<OpenSheet | null>(null);
+  /**
+   * How the 2D top view was last framed: under which sheet, and how far off the room's centre. A new canvas size (a turned phone) works
+   * the same frame out again, whatever sheet is open by then.
+   */
+  const orthoFramed = useRef<{ under: OpenSheet; x: number; z: number } | null>(null);
   // The farthest start pose of this view and room so far: an open sheet needs a farther one, and closing it must not pull the camera in.
   const startDistance = startPose ? new Vector3(...startPose.position).distanceTo(new Vector3(...startPose.target)) : 0;
   const [farthest, setFarthest] = useState({ mode, bounds, height: room.ceilingHeight, distance: startDistance });
@@ -500,7 +503,9 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       applyPose(pose);
       setTransitioning(false);
       if ((framed as OrthographicCamera).isOrthographicCamera) framed.zoom = 1;
-      orthoFramedUnder.current = { sheet, sheetSnap, kitchenSheetHeight };
+      // A focused item is not off the room's centre: it stays where it was put.
+      const whole = Math.abs(pose.target[0] - bounds.cx - orthoFrame.x) < 1e-6 && Math.abs(pose.target[2] - bounds.cz - orthoFrame.z) < 1e-6;
+      orthoFramed.current = whole ? { under: { sheet, sheetSnap, kitchenSheetHeight }, x: orthoFrame.x, z: orthoFrame.z } : null;
       fitOrtho(orthoFrame.half);
       publishZoomLimits();
       return;
@@ -958,7 +963,17 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request]);
   useEffect(() => {
-    fitOrtho(orthoFramedUnder.current ? orthoFrameIn(roomWindowUnder(orthoFramedUnder.current)).half : orthoFrame.half);
+    if (!(mutableCamera.current as OrthographicCamera).isOrthographicCamera) return;
+    const framed = orthoFramed.current ?? { under: { sheet, sheetSnap, kitchenSheetHeight }, x: orthoFrame.x, z: orthoFrame.z };
+    const next = orthoFrameIn(roomWindowUnder(framed.under));
+    const [dx, dz] = [next.x - framed.x, next.z - framed.z];
+    if (dx || dz) {
+      // By the difference, so what the user moved stays moved.
+      const { position, target, ...rest } = currentPose();
+      applyPose({ ...rest, position: [position[0] + dx, position[1], position[2] + dz], target: [target[0] + dx, target[1], target[2] + dz] });
+    }
+    orthoFramed.current = { under: framed.under, x: next.x, z: next.z };
+    fitOrtho(next.half);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size]);
 
