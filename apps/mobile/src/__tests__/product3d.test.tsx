@@ -71,6 +71,7 @@ const { useProduct } = jest.requireMock('../catalog/queries') as { useProduct: j
 const product: ProductDetail = {
   kind: 'OBJECT',
   modular: null,
+  setOffer: null,
   categorySlug: 'sandalye',
   surface: null,
   opening: null,

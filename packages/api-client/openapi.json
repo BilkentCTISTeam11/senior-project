@@ -20650,6 +20650,17 @@
             "description": "Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled.",
             "type": "number"
           },
+          "setOffer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SetOfferResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "OC-43: the saving of a set; present on sets only."
+          },
           "slug": {
             "type": "string"
           },
@@ -20935,6 +20946,17 @@
           "reviewCount": {
             "type": "number"
           },
+          "setOffer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SetOfferResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "OC-43: the saving of a set; null for any other product, and when a piece is not public or has no fixed price."
+          },
           "slug": {
             "type": "string"
           },
@@ -20974,6 +20996,7 @@
           "has3d",
           "isBundle",
           "bundleItemCount",
+          "setOffer",
           "averageScore",
           "reviewCount",
           "vendor",
@@ -21576,6 +21599,17 @@
           "reviewCount": {
             "type": "number"
           },
+          "setOffer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SetOfferResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "OC-43: the saving of a set; null for any other product, and when a piece is not public or has no fixed price."
+          },
           "slug": {
             "type": "string"
           },
@@ -21650,7 +21684,8 @@
           "category",
           "otherFromVendor",
           "family",
-          "modular"
+          "modular",
+          "setOffer"
         ],
         "type": "object"
       },
@@ -25641,6 +25676,31 @@
         },
         "required": [
           "closed"
+        ],
+        "type": "object"
+      },
+      "SetOfferResponse": {
+        "properties": {
+          "partsTotal": {
+            "description": "The pieces' current single prices added up, one per piece. Not a former price.",
+            "type": "number"
+          },
+          "saving": {
+            "description": "partsTotal minus the price of the set; always above 0.",
+            "type": "number"
+          },
+          "savingPercent": {
+            "description": "Whole percent of partsTotal, rounded down; null below 1%.",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "partsTotal",
+          "saving",
+          "savingPercent"
         ],
         "type": "object"
       },

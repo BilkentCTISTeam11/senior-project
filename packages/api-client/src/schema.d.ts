@@ -14102,6 +14102,8 @@ export interface components {
             recessPlacementReason: "recess-depth" | "recess-shape" | null;
             /** @description Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled. */
             resolvedRecessDepth: number;
+            /** @description OC-43: the saving of a set; present on sets only. */
+            setOffer?: components["schemas"]["SetOfferResponse"] | null;
             slug: string;
             /** @description Task 63: guest category slugs this floor host accepts without carriesItems (cushions on a sofa). Editor batch only. */
             softHostGuests: string[];
@@ -14170,6 +14172,8 @@ export interface components {
              */
             priceUnit: "M2" | "LITRE" | null;
             reviewCount: number;
+            /** @description OC-43: the saving of a set; null for any other product, and when a piece is not public or has no fixed price. */
+            setOffer: components["schemas"]["SetOfferResponse"] | null;
             slug: string;
             thumbnailUrl: string | null;
             vendor: components["schemas"]["ProductVendorResponse"];
@@ -14306,6 +14310,8 @@ export interface components {
             /** @description Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled. */
             resolvedRecessDepth: number;
             reviewCount: number;
+            /** @description OC-43: the saving of a set; null for any other product, and when a piece is not public or has no fixed price. */
+            setOffer: components["schemas"]["SetOfferResponse"] | null;
             slug: string;
             styleTags: string[];
             surface: components["schemas"]["SurfaceSpecResponse"] | null;
@@ -15347,6 +15353,14 @@ export interface components {
         };
         SessionsClosedResponse: {
             closed: number;
+        };
+        SetOfferResponse: {
+            /** @description The pieces' current single prices added up, one per piece. Not a former price. */
+            partsTotal: number;
+            /** @description partsTotal minus the price of the set; always above 0. */
+            saving: number;
+            /** @description Whole percent of partsTotal, rounded down; null below 1%. */
+            savingPercent: number | null;
         };
         ShareCreatedResponse: {
             /** Format: date-time */

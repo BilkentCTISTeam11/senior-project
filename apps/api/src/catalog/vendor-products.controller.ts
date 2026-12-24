@@ -3,6 +3,7 @@ import { assertFamilyMemberNotBundle, vendorFamilyContexts } from './product-fam
 import { assertSurfaceReady, surfaceCategoryEligible } from './surface-readiness';
 import { withFreshSlug } from './product-identity';
 import { assertSamplesEnabled } from './sample-offer';
+import { singlePrices } from './set-offer';
 import {
   BadRequestException,
   Body,
@@ -120,10 +121,15 @@ export class VendorProductsController {
       this.entitlements.forVendor(vendorId),
     ]);
     // CV2-05v-3c: read-only family context ("Aile: Gri (4 seçenek)"); one batched lookup for the page.
-    const families = await vendorFamilyContexts(this.prisma, items.map((p) => p.id));
+    const [families, singles] = await Promise.all([
+      vendorFamilyContexts(this.prisma, items.map((p) => p.id)),
+      singlePrices(this.prisma, items.filter((p) => !p.isBundle).map((p) => p.id)),
+    ]);
     return {
       items: items.map((p) => ({
         family: families.get(p.id) ?? null,
+        // OC-43: what the listing counts for as a piece of a set (`set-offer.ts`); null = not published or no fixed price.
+        setPiecePrice: singles.get(p.id)?.price.toNumber() ?? null,
         kind: p.kind,
         surface: p.surface,
         opening: p.opening,
@@ -232,8 +238,17 @@ export class VendorProductsController {
   @ApiOperation({ summary: 'Own listing detail for editing' })
   async detail(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
     const product = await this.owned(id, vendorId, user, req);
-    const family = (await vendorFamilyContexts(this.prisma, [product.id])).get(product.id) ?? null;
-    return { ...this.serialize(this.shapeBundleMembers(product)), family };
+    const memberIds = [...new Set(product.bundleMembers.map((m) => m.memberProduct.id))];
+    const [families, singles] = await Promise.all([
+      vendorFamilyContexts(this.prisma, [product.id]),
+      singlePrices(this.prisma, memberIds),
+    ]);
+    return {
+      ...this.serialize(this.shapeBundleMembers(product)),
+      family: families.get(product.id) ?? null,
+      // OC-43: as `setPiecePrice` of the list, for pieces that are not on the page of the list the form has.
+      setPiecePrices: Object.fromEntries(memberIds.map((id) => [id, singles.get(id)?.price.toNumber() ?? null])),
+    };
   }
 
   @Patch(':id')
