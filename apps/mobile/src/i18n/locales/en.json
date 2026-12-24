@@ -336,6 +336,11 @@
     "noStoresInCity": "No stores in {{city}} yet — showing all products."
   },
   "catalog": {
+    "set": {
+      "partsTotal": "Pieces bought singly: <struck>{{amount}}</struck>",
+      "saving": "{{amount}} less as a set ({{percent}}%)",
+      "savingNoPercent": "{{amount}} less as a set"
+    },
     "indicative": "Estimate",
     "indicativeHint": "Estimated price; ask the vendor for a quote.",
     "displayOnly": "Display product · not for sale",

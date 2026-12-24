@@ -1,4 +1,4 @@
-import type { Category, ProductPage } from '@keyif/api-client';
+import type { Category, ProductCard, ProductPage } from '@keyif/api-client';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { client } from '../api/client';
 import { unwrap } from '@keyif/api-client';
@@ -69,21 +69,31 @@ export function useProductsInfinite(filters: ProductFilters) {
 }
 
 const priceFormats = new Map<string, Intl.NumberFormat>();
-function priceFormat(locale: string, currency?: string): Intl.NumberFormat {
-  const key = `${locale.startsWith('tr') ? 'tr' : 'en'}|${currency ?? ''}`;
+function priceFormat(locale: string, currency?: string, digits = 0): Intl.NumberFormat {
+  const key = `${locale.startsWith('tr') ? 'tr' : 'en'}|${currency ?? ''}|${digits}`;
   let format = priceFormats.get(key);
   if (!format) {
     const tag = locale.startsWith('tr') ? 'tr-TR' : 'en-US';
-    format = new Intl.NumberFormat(tag, currency ? { style: 'currency', currency, maximumFractionDigits: 0 } : { maximumFractionDigits: 0 });
+    format = new Intl.NumberFormat(tag, { ...(currency ? { style: 'currency' as const, currency } : {}), minimumFractionDigits: digits, maximumFractionDigits: digits });
     priceFormats.set(key, format);
   }
   return format;
 }
 
-export function formatPrice(amount: number, currency: string, locale: string): string {
+export function formatPrice(amount: number, currency: string, locale: string, digits = 0): string {
   if (currency === 'TRY') {
-    const number = priceFormat(locale).format(amount);
+    const number = priceFormat(locale, undefined, digits).format(amount);
     return locale.startsWith('tr') ? `${number} ₺` : `₺${number}`;
   }
-  return priceFormat(locale, currency).format(amount);
+  return priceFormat(locale, currency, digits).format(amount);
+}
+
+/**
+ * OC-43: the price of a product and, for a set with a saving, the two amounts beside it, in one format: when any of the three has
+ * kuruş, all show two decimals, so they add up on the screen (same rule as `offerPriceFormat` in `apps/web/src/catalog/catalog.api.ts`).
+ */
+export function offerPriceFormat(p: Pick<ProductCard, 'price' | 'currency'> & Partial<Pick<ProductCard, 'setOffer'>>, locale: string): (amount: number) => string {
+  const amounts = p.setOffer ? [p.price, p.setOffer.partsTotal, p.setOffer.saving] : [];
+  const digits = amounts.some((amount) => Math.round(amount * 100) % 100 !== 0) ? 2 : 0;
+  return (amount) => formatPrice(amount, p.currency, locale, digits);
 }
