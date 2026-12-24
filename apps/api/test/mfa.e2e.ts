@@ -300,6 +300,20 @@ describe('M2 second factor at sign-in', () => {
     expect((await login(vendor.email, APP, vendor.password).expect(401)).body.code).toBe('MFA_REQUIRED');
   });
 
+  it('GENEL-12: after a vendor sets it up, another device that still holds its old session is refused, and the new session lives on', async () => {
+    const vendor = await registerVendor(t);
+    emails.push(vendor.email);
+    const phone = await login(vendor.email, APP, vendor.password).expect(200);
+    const here = await login(vendor.email, {}, vendor.password).expect(200);
+    const start = await t.http().post('/api/v1/auth/mfa/enroll/start').set(bearer(here.body.accessToken)).send({ password: vendor.password }).expect(200);
+    const done = await t.http().post('/api/v1/auth/mfa/enroll/confirm').set(bearer(here.body.accessToken)).send({ code: codeAt(start.body.secret) }).expect(200);
+    // The phone knows nothing of it and refreshes as usual: refused, but not a theft that closes the new session too.
+    expect((await t.http().post('/api/v1/auth/refresh').set(APP).send({ refreshToken: phone.body.refreshToken }).expect(401)).body.code).toBe('REFRESH_INVALID');
+    await t.http().post('/api/v1/auth/refresh').send({ refreshToken: done.body.refreshToken }).expect(200);
+    const status = await t.http().get('/api/v1/auth/mfa').set(bearer(done.body.accessToken)).expect(200);
+    expect(status.body).toEqual({ mode: 'optional', enabled: true, required: false, recoveryCodesLeft: 10 });
+  });
+
   it('end users never get a code and cannot set one up', async () => {
     const user = await registerUser(t);
     emails.push(user.email);

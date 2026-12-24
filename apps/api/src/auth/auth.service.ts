@@ -706,7 +706,7 @@ export class AuthService {
     ctx: MintContext = {},
   ): Promise<TokenPair & { recoveryCodes: string[] }> {
     const { account, ticket } = await this.enrollmentAccount(input, false);
-    const recoveryCodes = await this.mfa.confirmEnrollment(account, ctx.surface ?? 'all', ticket?.jti ?? `session:${account.id}`, input.code);
+    const recoveryCodes = await this.mfa.confirmEnrollment(account, ctx.surface ?? 'all', ticket?.jti ?? `session:${account.id}`, input.code, ctx.sessionId);
     const tokens = await this.issueTokens(await this.principal(account.id), userAgent, undefined, {
       surface: ctx.surface,
       strictSurface: ctx.strictSurface,
