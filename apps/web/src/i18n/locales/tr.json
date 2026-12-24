@@ -4934,6 +4934,7 @@
     "openingOffset": "Soldan uzaklık (cm)",
     "openingOffsetInterior": "Duvar başından (cm)",
     "openingMoveHint": "Yerini değiştirmek için seçip duvarda sürükleyin veya kartına yazın.",
+    "openingPlaceInvalid": "Bu konum geçerli değil: boş ya da eksi olamaz, tavanı da aşamaz.",
     "openingPlaceOutside": "Bu konumda duvara sığmıyor.",
     "openingPlaceOverlap": "Bu konum aynı duvardaki başka bir açıklıkla çakışıyor.",
     "openingNoStackSpace": "Bu kapının kanadı yan tarafa toplanacak yeterli boş duvar yok.",

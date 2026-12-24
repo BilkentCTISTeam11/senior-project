@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { RoomDocumentSchema, type RoomDocument, type RoomOpening, type StructureOpening } from '@keyif/scene-schema';
 import { openingFitContext } from './newRoomDefaults';
-import { cancelOpeningMove, finishOpeningMove, openingProblem, openingProblemKey, previewOpeningMove, requestOpeningMove, useOpeningMove, withOpeningMove } from './openingMove';
+import { cancelOpeningMove, finishOpeningMove, resetOpeningMove, openingProblem, openingProblemKey, previewOpeningMove, requestOpeningMove, useOpeningMove, withOpeningMove } from './openingMove';
 
 const room: RoomDocument = RoomDocumentSchema.parse({
   schemaVersion: 1, source: 'CAPTURE', originClass: 'A', ceilingHeight: 2.7, floorPolygon: [[0, 0], [5, 0], [5, 4], [0, 4]],
@@ -21,7 +21,7 @@ const outer = (id: string, patch: Partial<RoomOpening>) => ({ ...room.openings.f
 const inner = (patch: Partial<StructureOpening>) => ({ ...room.structureOpenings![0]!, ...patch });
 const problem = (o: RoomOpening | StructureOpening) => openingProblem(room, o, openingFitContext(room, o));
 
-afterEach(() => finishOpeningMove());
+afterEach(() => resetOpeningMove());
 
 describe('withOpeningMove', () => {
   it('moves only the named opening and only its place', () => {
@@ -72,11 +72,13 @@ it('says it in terms of the place unless the size was changed', () => {
 it('keeps the live place until the save has answered, and drops an old refusal with a new drag', () => {
   const move = { id: 'win', offset: 1.2, sillHeight: 0.9 };
   previewOpeningMove(move);
-  expect(useOpeningMove.getState()).toEqual({ live: move, request: null, refusal: null });
+  expect(useOpeningMove.getState()).toMatchObject({ live: move, request: null, refusal: null });
   requestOpeningMove(move);
-  expect(useOpeningMove.getState()).toEqual({ live: move, request: move, refusal: null });
-  finishOpeningMove({ id: 'win', message: 'no' });
-  expect(useOpeningMove.getState()).toEqual({ live: null, request: null, refusal: { id: 'win', message: 'no' } });
+  expect(useOpeningMove.getState()).toMatchObject({ live: move, request: move, refusal: null });
+  expect(finishOpeningMove({ ...move }, { id: 'win', message: 'old' })).toBe(false); // another move with the same place
+  expect(useOpeningMove.getState()).toMatchObject({ live: move, request: move, refusal: null });
+  expect(finishOpeningMove(move, { id: 'win', message: 'no' })).toBe(true);
+  expect(useOpeningMove.getState()).toMatchObject({ live: null, request: null, refusal: { id: 'win', message: 'no' } });
   previewOpeningMove(move);
   expect(useOpeningMove.getState().refusal).toBeNull();
   cancelOpeningMove();

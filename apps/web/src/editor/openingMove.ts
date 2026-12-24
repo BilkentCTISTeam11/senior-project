@@ -28,15 +28,35 @@ interface OpeningMoveState {
   request: OpeningMove | null;
   /** Why the last move was refused, shown in the opening's card. */
   refusal: { id: string; message: string } | null;
+  /** Door/window saves that run now, of any kind. */
+  saving: number;
 }
 
-const IDLE: OpeningMoveState = { live: null, request: null, refusal: null };
-export const useOpeningMove = create<OpeningMoveState>()(() => IDLE);
+const IDLE = { live: null, request: null, refusal: null };
+export const useOpeningMove = create<OpeningMoveState>()(() => ({ ...IDLE, saving: 0 }));
+/** The page goes, or another design comes: a move left here would be saved again by the next page. */
+export const resetOpeningMove = () => useOpeningMove.setState(IDLE);
+/** Marks a door/window save as running, so that no drag starts on a room that is about to change. Returns what ends it. */
+export function openingSaveStarted(): () => void {
+  let running = true;
+  useOpeningMove.setState((s) => ({ saving: s.saving + 1 }));
+  return () => {
+    if (running) useOpeningMove.setState((s) => ({ saving: s.saving - 1 }));
+    running = false;
+  };
+}
 
 export const previewOpeningMove = (live: OpeningMove) => useOpeningMove.setState({ live, refusal: null });
 export const cancelOpeningMove = () => useOpeningMove.setState({ live: null, request: null });
 export const requestOpeningMove = (move: OpeningMove) => useOpeningMove.setState({ live: move, request: move, refusal: null });
-export const finishOpeningMove = (refusal: OpeningMoveState['refusal'] = null) => useOpeningMove.setState({ ...IDLE, refusal });
+/** Ends the move `request`, and only that one; false when the page it came from is gone, so that there is nobody to tell either. */
+export function finishOpeningMove(request: OpeningMove, refusal: OpeningMoveState['refusal'] = null): boolean {
+  if (useOpeningMove.getState().request !== request) return false;
+  useOpeningMove.setState({ ...IDLE, refusal });
+  return true;
+}
+/** Another action starts: the reason an earlier drag was refused must not stand next to its result. */
+export const clearOpeningRefusal = () => useOpeningMove.setState((s) => (s.refusal ? { refusal: null } : s));
 
 /** The room with the opening at the moved place; the same object when there is nothing to move. */
 export function withOpeningMove(room: RoomDocument, move: OpeningMove | null): RoomDocument {

@@ -1,7 +1,7 @@
 # GENEL-11: A saved door or window can be moved
 
-ClickUp: z8tj1jaqt1 (related: z8tj1htfka). Branch `fix/genel-aciklik-tasi`, from `main` 609c3d690. Status: implemented, waiting for
-review.
+ClickUp: z8tj1jaqt1 (related: z8tj1htfka). Branch `fix/genel-aciklik-tasi`, from `main` 609c3d690. Status: implemented; the findings of
+the first independent review are fixed.
 
 ## Goal
 
@@ -43,6 +43,21 @@ place. The sill height did have a field (windows); nothing pointed to it as "the
 - **Interior walls** (`structureOpenings`) use the same drag and the same save.
 - **What follows a moved window.** The existing room save (CV2-16d0b) moves a curtain rail with its window, in every design of the room. Nothing else
   in the room changes.
+- **Another room meanwhile.** An answer about a room is taken only through `takeRoom` (`refreshRoom.ts`): the query cache always gets
+  it, the editor only while that room is still open. This holds for every room save, not only for openings; a guard test forbids
+  `replaceRoom` anywhere else. When the user has gone to another room, the caller stops: no undo step, no draft confirmation, no
+  focus, no "saved" line and no error there (the message would be read as one about the room on the screen). The AI's opening
+  resize also checks the design, so its product never lands in another design of the same room.
+- **A request ends with its page.** The page that shows the editor drops an unanswered move, removal and column move when it goes;
+  the next page would send it again, a column move even to the next room (`load` keeps `structureMove`). An answer ends only the
+  move it belongs to.
+- **No connection.** `useUpdateRoom` uses `networkMode: 'always'`. The default holds the request back without an answer and sends it
+  when the network returns, possibly over a room that was changed since. Now it fails at once and the caller shows its message. The
+  other users of this mutation (renaming a room on three pages, the home's zones) only wait for the answer and already show an error;
+  nothing used the pause. The other room mutations keep the default.
+- **One save at a time.** No drag starts while any door/window save runs (card, swing, removal, product).
+- **Typed values that are no place** (empty, negative, a height above the ceiling) have their own text. The engine only says
+  "range"; when the same size is fine at the old place, the typed place is what is wrong.
 - **Not draggable:** read-only designs, presentation, walkthrough, the 2D plan, the render view, while inspecting an item or
   picking a wall, a designed wall opening (`dz:`), and while the previous drop is being saved.
 - The save hook is mounted from `useOpeningRemovePersister`: both share one error line, and `EditorShell.tsx` is being changed by a
@@ -52,7 +67,10 @@ place. The sill height did have a field (windows); nothing pointed to it as "the
 
 `apps/web/src/editor/`: `openingMove.ts`, `useOpeningMovePersister.ts`, `three/openingDrag.ts`, `three/useOpeningDrag.ts` (new);
 `three/RoomShell.tsx`, `three/Viewport.tsx`, `three/wallDrag.ts`, `three/cursors.ts`, `sheets/StyleSheets.tsx`,
-`ShellSelectionToolbar.tsx`, `useOpeningsPersist.ts`; five texts in both locale files; tests; `apps/web/e2e/opening-move.spec.ts`.
+`ShellSelectionToolbar.tsx`, `useOpeningsPersist.ts`, `refreshRoom.ts`, `replaceRoom.ts`, `useStructureMovePersister.ts`,
+`useThickenInteriorWall.ts`, `useRetypeCapturedObject.ts`, `ai/useOpeningResize.ts`, `sheets/DimensionsTab.tsx`,
+`sheets/StructuresTab.tsx`, `designWalls/useWallThickness.ts`, `designWalls/DesignWallsPanel.tsx`; `apps/web/src/rooms/rooms.api.ts`;
+six texts in both locale files; tests; `apps/web/e2e/opening-move.spec.ts`.
 
 ## Acceptance criteria
 
@@ -65,6 +83,8 @@ place. The sill height did have a field (windows); nothing pointed to it as "the
 6. After a failed save (409, no connection) the opening is back at its old place with the known message, and an unconfirmed
    door/window is still there, still unconfirmed.
 7. Nothing moves in the views listed above.
+8. A save that answers after another room was opened changes nothing in that room, and nothing is sent to it.
+9. Without a connection a drop goes back with a message at once, and nothing is sent later.
 
 ## Follow-ups (not in this change)
 
@@ -72,6 +92,8 @@ place. The sill height did have a field (windows); nothing pointed to it as "the
 - Window products in other sizes; stacked fixed glazing.
 - Moving in the 2D plan, and to another wall.
 - The free wall a sliding door needs beside it is not checked when it is moved (nor when it is resized); its card shows the note.
+- Designed openings and walls (`dz:`, flag off) are not checked when a room opening is moved onto them.
+- The design's own save still waits while there is no connection (React Query's default); the design stays marked as unsaved.
 - The browser specs `opening-snap` and `openings` need `pnpm --filter @keyif/worker height-map:backfill` after `pnpm seed`, and
   `opening-product-picker` needs "PW …" door products that no seed or fixture creates.
 

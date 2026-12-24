@@ -229,14 +229,22 @@ test('a room changed on another device: the drop goes back with the message, and
   await expect.poll(async () => (await saved())[0]!.offset, { timeout: 15_000 }).toBeGreaterThan(1.2);
 });
 
-test('without a connection the drop goes back with a message', async ({ page, isMobile }) => {
+test('without a connection the drop goes back with a message, and nothing is sent when the network returns', async ({ page, isMobile, context }) => {
   const { saved } = await setup(page, { openings: [WINDOW] });
   await select(page, isMobile, 1.1, 1.4, /Pencere 1/);
-  await page.route('**/api/v1/rooms/*', (route) => (route.request().method() === 'PATCH' ? route.abort('internetdisconnected') : route.continue()));
+  // The browser knows it is offline: React Query would hold a request back then, without an answer or a message.
+  await context.setOffline(true);
   await drag(page, isMobile, await screenOf(page, 1.1, 1.4), await screenOf(page, 1.9, 1.4));
   await expect(page.getByRole('alert').first()).toBeVisible();
   expect((await saved())[0]!.offset).toBe(0.5);
-  expect((await inPage<Opening[]>(page, 'return store.getState().room.openings;'))[0]!.offset).toBe(0.5);
+  await shot(page, 'offline');
+  await expect.poll(async () => (await inPage<Opening[]>(page, 'return store.getState().room.openings;'))[0]!.offset).toBe(0.5);
+  await context.setOffline(false);
+  await page.waitForTimeout(1500);
+  expect((await saved())[0]!.offset).toBe(0.5);
+  await still(page);
+  await drag(page, isMobile, await screenOf(page, 1.1, 1.4), await screenOf(page, 1.9, 1.4));
+  await expect.poll(async () => (await saved())[0]!.offset, { timeout: 15_000 }).toBeGreaterThan(1.2);
 });
 
 test('a door in an interior wall is dragged too', async ({ page, isMobile }) => {

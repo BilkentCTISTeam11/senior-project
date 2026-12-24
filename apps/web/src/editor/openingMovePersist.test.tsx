@@ -2,15 +2,15 @@
 /** GENEL-11: a dropped door/window and the card's place fields, against a scripted API (as openingDraftLock.test.tsx). */
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RoomDocumentSchema, emptyScene, type RoomDocument, type RoomOpening } from '@keyif/scene-schema';
 import type * as ReactI18next from 'react-i18next';
 import type * as ApiClient from '../api/client';
 import { ApiError, api } from '../api/client';
 import { useEditorStore } from './editor.store';
-import { finishOpeningMove, previewOpeningMove, requestOpeningMove, useOpeningMove } from './openingMove';
+import { previewOpeningMove, requestOpeningMove, resetOpeningMove, useOpeningMove } from './openingMove';
 import { RoomSheet } from './sheets/StyleSheets';
 import { useOpeningRemovePersister } from './useOpeningsPersist';
 
@@ -75,7 +75,7 @@ const save = async (n: number) => {
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-  finishOpeningMove();
+  resetOpeningMove();
   failWith = null;
   sent = [];
   vi.mocked(api).mockReset().mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
@@ -109,7 +109,7 @@ it('a drop saves the new place and nothing else, and leaves undo alone', async (
   expect(opening('win')).toMatchObject({ offset: 1.5, sillHeight: 1.2 });
   expect(state().scene!.openings).toEqual(looks);
   expect(state().past).toHaveLength(0);
-  expect(useOpeningMove.getState()).toEqual({ live: null, request: null, refusal: null });
+  expect(useOpeningMove.getState()).toMatchObject({ live: null, request: null, refusal: null });
 });
 
 it('a door in an interior wall is moved the same way', async () => {
@@ -168,7 +168,7 @@ it('the fields follow the drag', async () => {
   expect(field(0, 'editor.openingOffset').value).toBe('150');
   expect(field(0, 'editor.openingSillHeight').value).toBe('121');
   expect(field(0, 'editor.openingWidth').value).toBe('110'); // a typed size is kept
-  act(() => finishOpeningMove());
+  act(() => resetOpeningMove());
   expect(field(0, 'editor.openingOffset').value).toBe('46');
 });
 
@@ -188,7 +188,7 @@ it('typed places are saved like a size; a door has no height field, and untouche
   type(field(0, 'editor.openingOffset'), '');
   await save(0);
   expect(sent).toHaveLength(1);
-  expect(card(0).querySelector('[role="alert"]')!.textContent).toBe('editor.openingSizeInvalid');
+  expect(card(0).querySelector('[role="alert"]')!.textContent).toBe('editor.openingPlaceInvalid');
 });
 
 it('a typed place of an unconfirmed window is applied locally', async () => {
@@ -208,4 +208,120 @@ it('pressing a card moves none of its buttons away from the pointer: the hint is
   act(() => card(1).dispatchEvent(new Event('pointerdown', { bubbles: true })));
   expect(card(1).getAttribute('aria-current')).toBe('true');
   expect(lines()).toEqual(before);
+});
+
+it('without a connection the drop is refused at once instead of waiting for the network', async () => {
+  await mount(false);
+  onlineManager.setOnline(false);
+  try {
+    failWith = new TypeError('Failed to fetch');
+    await drop('win', 1.5, 0.9);
+    expect(useOpeningMove.getState()).toMatchObject({ live: null, request: null });
+    expect(state().shellActionError).toBe('common.error');
+    expect(opening('win').offset).toBe(0.456);
+  } finally {
+    onlineManager.setOnline(true);
+  }
+  failWith = null;
+  await flush();
+  expect(sent).toHaveLength(0); // and nothing is sent behind the user's back later
+  await drop('win', 1.5, 0.9);
+  expect(opening('win').offset).toBe(1.5);
+});
+
+describe('leaving the page while a move is saved', () => {
+  /** Holds back the answers to the PATCHes; `release` lets the next one through. */
+  const hold = () => {
+    const real = vi.mocked(api).getMockImplementation()!;
+    const waiting: (() => void)[] = [];
+    vi.mocked(api).mockImplementation((async (path: string, init?: { method?: string }) => {
+      if (init?.method) await new Promise<void>((done) => waiting.push(done));
+      return real(path as never, init as never);
+    }) as never);
+    return async () => { waiting.shift()!(); await flush(); };
+  };
+  const patches = () => vi.mocked(api).mock.calls.filter(([, init]) => (init as { method?: string } | undefined)?.method);
+
+  it('the same room opened again does not send the move a second time', async () => {
+    const release = hold();
+    await mount(false);
+    await drop('win', 1.5, 0.9);
+    act(() => root.unmount());
+    expect(useOpeningMove.getState()).toMatchObject({ live: null, request: null, refusal: null });
+    root = createRoot(host);
+    await mount(false);
+    await flush();
+    expect(patches()).toHaveLength(1);
+    await release();
+    expect(opening('win').offset).toBe(1.5);
+    expect(state().shellActionError).toBeNull();
+  });
+
+  it('the old answer does not end a newer move', async () => {
+    const release = hold();
+    await mount(false);
+    await drop('win', 1.5, 0.9);
+    act(() => root.unmount());
+    root = createRoot(host);
+    await mount(false);
+    const newer = { id: 'door', offset: 3, sillHeight: 0 };
+    await act(async () => requestOpeningMove(newer));
+    await release();
+    expect(useOpeningMove.getState()).toMatchObject({ live: newer, request: newer });
+    await release();
+    expect(useOpeningMove.getState()).toMatchObject({ live: null, request: null });
+    expect(opening('door').offset).toBe(3);
+  });
+});
+
+describe('an old refusal of a drag goes when something else is done in the card', () => {
+  const refused = async () => {
+    await mount(true);
+    type(field(0, 'editor.openingWidth'), '110');
+    await drop('win', 3.2, 0.9);
+    expect(card(0).querySelector('[role="alert"]')!.textContent).toBe('editor.openingPlaceOverlap');
+  };
+  it('a saved size', async () => {
+    await refused();
+    await save(0);
+    expect(sent.at(-1)!.openings[0]).toMatchObject({ width: 1.1, offset: 0.456 });
+    expect(card(0).querySelector('[role="alert"]')).toBeNull();
+    expect(card(0).textContent).toContain('editor.openingSizeSaved');
+  });
+  it('another action of the panel, such as removing an opening', async () => {
+    await refused();
+    await act(async () => card(1).querySelector<HTMLButtonElement>('button[aria-label="editor.removeOpening"]')!.click());
+    await flush();
+    expect(useOpeningMove.getState().refusal).toBeNull();
+  });
+});
+
+it.each([
+  ['an empty distance', 'editor.openingOffset', '', 'editor.openingPlaceInvalid'],
+  ['a negative distance', 'editor.openingOffset', '-5', 'editor.openingPlaceInvalid'],
+  ['a negative height', 'editor.openingSillHeight', '-5', 'editor.openingPlaceInvalid'],
+  ['a height above the ceiling', 'editor.openingSillHeight', '900', 'editor.openingPlaceInvalid'],
+  ['an empty height', 'editor.openingSillHeight', '', 'editor.openingPlaceInvalid'],
+  ['a distance past the wall', 'editor.openingOffset', '9000', 'editor.openingPlaceOutside'],
+  ['an empty width', 'editor.openingWidth', '', 'editor.openingSizeInvalid'],
+])('%s has its own message, also next to a new width', async (_name, label, value, message) => {
+  await mount(true);
+  type(field(0, label), value);
+  await save(0);
+  expect(card(0).querySelector('[role="alert"]')!.textContent).toBe(message);
+  if (label === 'editor.openingWidth' || message === 'editor.openingPlaceOutside') return;
+  type(field(0, 'editor.openingWidth'), '110');
+  await save(0);
+  expect(card(0).querySelector('[role="alert"]')!.textContent).toBe(message);
+  expect(sent).toHaveLength(0);
+});
+
+it('the distance of an unconfirmed window follows its drag, also after another one was typed', async () => {
+  useEditorStore.setState({ room: { ...room, openings: [...room.openings, draft] }, draftOpeningId: 'draft' });
+  await mount(true);
+  type(field(0, 'editor.openingOffset'), '222');
+  type(field(0, 'editor.openingWidth'), '120');
+  act(() => state().moveOpeningDraft(1.7));
+  expect(field(0, 'editor.openingOffset').value).toBe('170');
+  expect(field(0, 'editor.openingWidth').value).toBe('120'); // a typed size is kept
 });

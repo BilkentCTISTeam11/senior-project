@@ -18,7 +18,8 @@ export function openingDragAllowed(id: string): boolean {
     id !== s.draftOpeningId &&
     shellClickAllowed(s) &&
     !s.presenting &&
-    useOpeningMove.getState().request === null // the last drop is still being saved
+    useOpeningMove.getState().request === null && // the last drop is still being saved
+    useOpeningMove.getState().saving === 0 // or the card, the swing, a removal or a product: the answer replaces the room
   );
 }
 
@@ -43,7 +44,10 @@ export function useOpeningDrag() {
     });
     return () => {
       unsubscribe();
+      const pointerId = active.current?.pointerId;
       cancel();
+      // The canvas goes in the middle of a drag: the editor must not stay "dragging" (no camera, no shortcuts).
+      if (pointerId !== undefined) useEditorStore.getState().setDragging(false, pointerId);
     };
   }, []);
 

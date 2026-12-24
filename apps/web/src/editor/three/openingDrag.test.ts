@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { wallsOf } from '@keyif/scene-engine';
+import { interiorWallFaces, wallsOf } from '@keyif/scene-engine';
 import { Ray, Vector3 } from 'three';
 import { dragOpening, grabOpening } from './openingDrag';
 
@@ -45,5 +45,28 @@ describe('dragging a saved opening on its wall', () => {
   });
   it('a ray along the wall moves nothing', () => {
     expect(grabOpening(ray([-2, 1, 0], [0, 1, 0]), wall, win, 1)).toBeNull();
+  });
+});
+
+describe('on every wall', () => {
+  const polygon: [number, number][] = [[0, 0], [5, 0], [5, 4], [0, 4]];
+  it.each([0, 1, 2, 3])('wall %s: the opening follows the pointer from the wall’s own start', (index) => {
+    const host = wallsOf(polygon)[index]!;
+    const on = (along: number, y: number) => ray([2.5, 1.6, 2], [host.start[0] + host.dir[0] * along, y, host.start[1] + host.dir[1] * along]);
+    expect(dragOpening(grabOpening(on(1.5, 1.3), host, win, 1.3)!, on(2.5, 1.7), 2.7)).toEqual({ offset: 2, sillHeight: 1.3 });
+  });
+
+  // The face the drag is given is always the first one; the camera may stand on the other side of the wall.
+  it.each([['its near side', 1], ['its far side', -1]])('a turned interior wall, seen from %s', (_name, side) => {
+    const host = { id: 'iw', kind: 'WALL' as const, shape: 'RECT' as const, x: 2.5, z: 2, width: 3, depth: 0.1, rotationY: 0.7 };
+    const face = interiorWallFaces(host)[0]!;
+    const point = (along: number, y: number, away: number): [number, number, number] => [
+      face.start[0] + face.dir[0] * along + face.inwardNormal[0] * away, y, face.start[1] + face.dir[1] * along + face.inwardNormal[1] * away,
+    ];
+    // Straight at the wall, so that both sides see the same place on it whatever its depth.
+    const on = (along: number, y: number) => ray(point(along, y, 2 * side), point(along, y, 0));
+    const small = { ...win, offset: 0.5 };
+    expect(dragOpening(grabOpening(on(1, 1.3), face, small, 1.3)!, on(1.8, 1.7), 2.7)).toEqual({ offset: 1.3, sillHeight: 1.3 });
+    expect(dragOpening(grabOpening(on(1, 1.3), face, small, 1.3)!, on(9, 1.3), 2.7)).toEqual({ offset: 1.95, sillHeight: 0.9 });
   });
 });

@@ -10,6 +10,7 @@ import { sceneCapabilityHeaders, type EditorProduct } from './editor.api';
 import { useEditorStore } from './editor.store';
 import { openingAboveCeilingText } from './issues';
 import { toOpeningInput, toStructureOpeningInput } from './openingInput';
+import { openingSaveStarted } from './openingMove';
 import { refreshRoom, roomIsOpen, takeRoom } from './refreshRoom';
 import { openingDraftOf } from './replaceRoom';
 import { focusEditorMenu } from './capturedAccessibility';
@@ -66,6 +67,7 @@ export function useOpeningsPersist() {
       if (roomIsOpen(roomId)) report(message);
     };
     const started = useEditorStore.getState();
+    const saved = openingSaveStarted();
     try {
       // A drag can update the Zustand room before this panel's render catches up. The current
       // draft is authoritative, including its last offset and any locally edited dimensions.
@@ -118,6 +120,8 @@ export function useOpeningsPersist() {
                 : e.message,
       );
       return false;
+    } finally {
+      saved();
     }
   };
   return { persist, pending: update.isPending };
@@ -203,6 +207,7 @@ export function useApplyOpeningProduct() {
     const started = useEditorStore.getState();
     const { designId, roomId } = started;
     if (!designId || !roomId) throw new Error('no design');
+    const saved = openingSaveStarted();
     const result = await api<{ design: { version: number; scene: SceneDocument }; room: RoomView }>(`/designs/${designId}/opening-product`, {
       method: 'POST',
       headers: sceneCapabilityHeaders(),
@@ -213,7 +218,7 @@ export function useApplyOpeningProduct() {
         baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt,
         ...(input.product && input.patch ? { patch: input.patch } : {}),
       },
-    });
+    }).finally(saved);
     qc.setQueryData(['room', roomId], result.room);
     qc.setQueryData(['design', designId], (previous: object | undefined) => ({ ...previous, ...result.design }));
     void qc.invalidateQueries({ queryKey: ['rooms'] });

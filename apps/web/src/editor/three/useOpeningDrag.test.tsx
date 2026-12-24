@@ -7,7 +7,8 @@ import { wallsOf } from '@keyif/scene-engine';
 import { Ray, Vector3 } from 'three';
 import type { ThreeEvent } from '@react-three/fiber';
 import { useEditorStore } from '../editor.store';
-import { finishOpeningMove, useOpeningMove } from '../openingMove';
+import { editorKeydown } from '../editorShortcuts';
+import { openingSaveStarted, resetOpeningMove, useOpeningMove } from '../openingMove';
 import { SecondFingerCancel } from './SecondFingerCancel';
 import { resetTouchGestureForTests } from './touchGesture';
 import { useOpeningDrag } from './useOpeningDrag';
@@ -51,7 +52,7 @@ const finger = (type: 'pointerdown' | 'pointerup', pointerId: number, isPrimary:
 
 beforeEach(() => {
   resetTouchGestureForTests();
-  finishOpeningMove();
+  resetOpeningMove();
   target.setPointerCapture.mockClear();
   target.releasePointerCapture.mockClear();
   state().load({ designId: 'd', roomId: 'r', name: 'D', version: 1, room, scene: emptyScene('r'), products: [] });
@@ -80,7 +81,7 @@ it('a tap with the usual few pixels of jitter moves nothing', () => {
   handlers.onPointerDown(event(1.5, 1.4, { pointerType: 'touch' }));
   handlers.onPointerMove(event(1.56, 1.4, { pointerType: 'touch' }));
   handlers.onPointerUp(event(1.56, 1.4, { pointerType: 'touch' }));
-  expect(useOpeningMove.getState()).toEqual({ live: null, request: null, refusal: null });
+  expect(useOpeningMove.getState()).toMatchObject({ live: null, request: null, refusal: null });
   expect(state()).toMatchObject({ dragging: false, selectedShell: { kind: 'opening', id: 'win' } });
 });
 
@@ -145,4 +146,33 @@ it('leaving the 3D view in the middle of a drag puts it back', () => {
   handlers.onPointerMove(event(2.5, 1.4));
   act(() => root.render(<div />));
   expect(live()).toBeNull();
+  // The pointer is let go too: an editor left "dragging" would keep the camera and the shortcuts locked.
+  expect(state()).toMatchObject({ dragging: false, dragPointerId: null });
+  expect(target.releasePointerCapture).toHaveBeenCalledWith(1);
+});
+
+it('Escape in the middle of a drag puts it back; letting go afterwards saves nothing', () => {
+  handlers.onPointerDown(event(1.5, 1.4));
+  handlers.onPointerMove(event(2.5, 1.4));
+  const key = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+  act(() => editorKeydown(key, vi.fn()));
+  expect(key.defaultPrevented).toBe(true);
+  expect(live()).toBeNull();
+  expect(state()).toMatchObject({ dragging: false, selectedShell: { kind: 'opening', id: 'win' } });
+  handlers.onPointerUp(event(2.5, 1.4));
+  expect(useOpeningMove.getState().request).toBeNull();
+});
+
+it('does not start while another door/window save runs (its card, the swing, a removal, a product)', () => {
+  const first = openingSaveStarted();
+  const second = openingSaveStarted();
+  handlers.onPointerDown(event(1.5, 1.4));
+  expect(state().dragging).toBe(false);
+  first();
+  first(); // ending one twice does not end the other
+  handlers.onPointerDown(event(1.5, 1.4));
+  expect(state().dragging).toBe(false);
+  second();
+  handlers.onPointerDown(event(1.5, 1.4));
+  expect(state().dragging).toBe(true);
 });

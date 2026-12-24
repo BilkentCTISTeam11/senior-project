@@ -34,7 +34,7 @@ import {
   useApplyOpeningProduct,
   useOpeningsPersist,
 } from '../useOpeningsPersist';
-import { openingProblem, openingProblemKey, useOpeningMove } from '../openingMove';
+import { clearOpeningRefusal, openingProblem, openingProblemKey, useOpeningMove } from '../openingMove';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { type RoomView } from '../../rooms/rooms.api';
@@ -75,7 +75,7 @@ import {
   useEditorStore,
   structureTargetId,
 } from '../editor.store';
-import { showOpeningDraft } from '../replaceRoom';
+import { openingDraftOf, showOpeningDraft } from '../replaceRoom';
 import { structureSurfaceRef } from '../surfaceProducts';
 import { availableVariants, hasFamily } from '../variants';
 import { FamilyOptionsSection } from './FamilyOptionsSection';
@@ -819,21 +819,29 @@ function OpeningsTab() {
   const liveMove = useOpeningMove((s) => s.live);
   const moveRefusal = useOpeningMove((s) => s.refusal);
   const draggable3d = useEditorStore((s) => s.cameraMode !== 'FLOOR_PLAN' && s.cameraMode !== 'WALKTHROUGH');
-  useEffect(
-    () =>
+  useEffect(() => {
+    const dragged = (id: string, fields: readonly (keyof SizeDraft)[]) => {
+      setSizeStatus(null);
+      setSizeDrafts((prev) => {
+        const typed = { ...prev[id] };
+        for (const field of fields) delete typed[field];
+        return { ...prev, [id]: typed };
+      });
+    };
+    const stops = [
       useOpeningMove.subscribe(({ live }, previous) => {
-        if (!live || live.id === previous.live?.id) return;
-        setSizeStatus(null);
-        setSizeDrafts((prev) => {
-          const typed = { ...prev[live.id] };
-          delete typed.offset;
-          delete typed.sillHeight;
-          return { ...prev, [live.id]: typed };
-        });
+        if (live && live.id !== previous.live?.id) dragged(live.id, ['offset', 'sillHeight']);
       }),
-    [],
-  );
-  useEffect(() => () => useOpeningMove.setState({ refusal: null }), []);
+      // An unconfirmed one is dragged in the room itself, and only along its wall.
+      useEditorStore.subscribe((now, previous) => {
+        if (now.room === previous.room || now.draftOpeningId === null || now.draftOpeningId !== previous.draftOpeningId) return;
+        const [draft, before] = [openingDraftOf(now), openingDraftOf(previous)];
+        if (draft && before && draft.offset !== before.offset) dragged(draft.id, ['offset']);
+      }),
+    ];
+    return () => stops.forEach((stop) => stop());
+  }, []);
+  useEffect(() => clearOpeningRefusal, []);
 
   if (!scene || !room || !roomId) return null;
   const walls = wallsOf(room.floorPolygon);
@@ -860,6 +868,7 @@ function OpeningsTab() {
   // Only the draft's own "Onayla" saves it; every other card action leaves it an unsaved draft (GENEL-08).
   const persist = (openings: AnyOpening[], onError: (message: string) => void = setError, draft: 'keep' | 'confirm' = 'keep'): Promise<boolean> => {
     setError('');
+    clearOpeningRefusal();
     return persistOpenings(openings, onError, { draft });
   };
 
@@ -877,7 +886,7 @@ function OpeningsTab() {
   const sizeChanged = (o: AnyOpening): boolean => SIZE_FIELDS.some((field) => fieldChanged(o, field));
   const setDraftField = (o: AnyOpening, field: keyof SizeDraft, value: string) => {
     setSizeStatus((status) => (status?.id === o.id ? null : status));
-    if (moveRefusal) useOpeningMove.setState({ refusal: null });
+    clearOpeningRefusal();
     setSizeDrafts((prev) => ({ ...prev, [o.id]: { ...prev[o.id], [field]: value } }));
   };
   /** CV2-19 A: a fitted product fixes the opening's width and height (the model is a fixed size); only the sill (windows) stays free. */
@@ -886,6 +895,7 @@ function OpeningsTab() {
     if (!sizeChanged(o)) return; // nothing typed: nothing to send
     const fail = (message: string) => setSizeStatus({ id: o.id, tone: 'danger', message });
     setSizeStatus(null);
+    clearOpeningRefusal();
     const resized = fieldChanged(o, 'width') || fieldChanged(o, 'height');
     if (isFitted(o) && resized) {
       fail(t('editor.openingSizeFitted'));
@@ -899,7 +909,10 @@ function OpeningsTab() {
     // An unconfirmed one may still stand in front of a column; "Onayla" says so.
     const problem = o.id === draftOpeningId ? validateOpeningResize({ ...updated, ...fit }) : openingProblem(room, updated, fit);
     if (problem) {
-      fail(t(openingProblemKey(problem, resized)));
+      // RANGE does not say which value is wrong: when the same size is fine at the old place, it is the typed place.
+      const place = { offset: o.offset, sillHeight: o.sillHeight };
+      const badPlace = problem === 'RANGE' && validateOpeningResize({ ...updated, ...place, ...fit }) !== 'RANGE';
+      fail(t(badPlace ? 'editor.openingPlaceInvalid' : openingProblemKey(problem, resized)));
       return;
     }
     if (o.id === draftOpeningId) {
@@ -931,6 +944,7 @@ function OpeningsTab() {
   // size, the room's other designs and the product together). The message shows in that opening's card.
   const pickProduct = async (o: AnyOpening, product: EditorProduct | null, patch: OpeningProductPatch | null) => {
     setSizeStatus(null);
+    clearOpeningRefusal();
     try {
       await applyOpeningProduct({ openingId: o.id, product, patch });
       setSizeDrafts((prev) => {
