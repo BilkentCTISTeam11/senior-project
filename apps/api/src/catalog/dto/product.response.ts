@@ -8,6 +8,7 @@ import { AnchorType, AssetTier, CommerceFulfillmentMode, FamilyAxis, FixtureType
 import { type FamilyChip, type FamilyMember, type FamilySwatch, type ProductCardFamily, type ProductFamilyDetail } from '../product-families.query';
 import { type ProductModularSeries, type ProductModularSeriesFinish } from '../modular-series';
 import { type ProductCard, type ProductCardModular, type ProductPage } from '../products.service';
+import { type SetOffer } from '../set-offer';
 
 export class SurfaceSpecResponse extends SurfaceSpecDto {
   @ApiProperty({ type: String, nullable: true }) declare paintHex: string;
@@ -127,6 +128,13 @@ export class ProductCardModularResponse extends ProductModularResponse implement
   series!: ProductModularSeriesResponse | null;
 }
 
+/** OC-43 §5.1: what a set saves against its pieces bought singly today. */
+export class SetOfferResponse implements SetOffer {
+  @ApiProperty({ type: Number, description: 'The pieces\' current single prices added up, one per piece. Not a former price.' }) partsTotal!: number;
+  @ApiProperty({ type: Number, description: 'partsTotal minus the price of the set; always above 0.' }) saving!: number;
+  @ApiProperty({ type: Number, nullable: true, description: 'Whole percent of partsTotal, rounded down; null below 1%.' }) savingPercent!: number | null;
+}
+
 export class ProductCardResponse implements ProductCard {
   @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
   @ApiProperty({ type: String }) id!: string;
@@ -151,6 +159,7 @@ export class ProductCardResponse implements ProductCard {
   @ApiProperty({ type: Boolean }) has3d!: boolean;
   @ApiProperty({ type: Boolean }) isBundle!: boolean;
   @ApiProperty({ type: Number }) bundleItemCount!: number;
+  @ApiProperty({ type: SetOfferResponse, nullable: true, description: 'OC-43: the saving of a set; null for any other product, and when a piece is not public, is sold out or has no fixed price.' }) setOffer!: SetOfferResponse | null;
   @ApiProperty({ type: Number }) averageScore!: number;
   @ApiProperty({ type: Number }) reviewCount!: number;
   @ApiProperty({ type: ProductVendorResponse }) vendor!: ProductVendorResponse;
@@ -279,6 +288,7 @@ export class ProductBatchResponse {
   @ApiProperty({ enum: FamilyAxis, enumName: 'FamilyAxis', nullable: true }) familyAxis!: FamilyAxis | null;
   @ApiProperty({ type: Number, description: 'Visible picker members of the family; 0 without a family.' }) familyMemberCount!: number;
   @ApiProperty({ type: ProductModularResponse, nullable: true, description: 'ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off.' }) modular!: ProductModularResponse | null;
+  @ApiPropertyOptional({ type: SetOfferResponse, nullable: true, description: 'OC-43: the saving of a set; present on sets only.' }) setOffer?: SetOfferResponse | null;
 }
 
 export class ProductDetailImageResponse {
@@ -386,4 +396,5 @@ export class ProductDetailResponse {
   otherFromVendor!: ProductCardResponse[];
   @ApiProperty({ type: ProductFamilyDetailResponse, nullable: true, description: 'Visible members of this product family (the requested one flagged selected), or null.' }) family!: ProductFamilyDetailResponse | null;
   @ApiProperty({ type: ProductModularResponse, nullable: true, description: 'ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off.' }) modular!: ProductModularResponse | null;
+  @ApiProperty({ type: SetOfferResponse, nullable: true, description: 'OC-43: the saving of a set; null for any other product, and when a piece is not public, is sold out or has no fixed price.' }) setOffer!: SetOfferResponse | null;
 }

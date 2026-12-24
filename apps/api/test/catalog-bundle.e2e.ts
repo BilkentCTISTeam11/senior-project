@@ -137,6 +137,41 @@ describe('CV2-03b2 OBJECT bundle own/public/editor contracts', () => {
     expect(card.body.items).toEqual([expect.objectContaining({ id: bundleId, price: 180, bundleItemCount: 5 })]);
     const editor = await t!.http().get('/api/v1/products/batch').query({ ids: bundleId }).expect(200);
     expect(membership(editor.body[0].bundleMembers as MemberView[])).toEqual([expected[0]!, ...repeated]);
+    // OC-43: no saving while a piece is a draft; the vendor form learns why per piece.
+    const offers = async () => {
+      const [list, detail, batch] = await Promise.all([
+        t!.http().get('/api/v1/products').query({ category: `bundle-leaf-${stamp}` }).expect(200),
+        t!.http().get(`/api/v1/products/${four.body.slug as string}`).expect(200),
+        t!.http().get('/api/v1/products/batch').query({ ids: bundleId }).expect(200),
+      ]);
+      return [list.body.items.find((i: { id: string }) => i.id === bundleId).setOffer, detail.body.setOffer, batch.body[0].setOffer] as unknown[];
+    };
+    const pieceIds = expected.map((m) => m.productId);
+    expect(await offers()).toEqual([null, null, null]);
+    const own = await t!.http().get(`/api/v1/vendor/products/${bundleId}`).set(bearer(token)).expect(200);
+    expect(own.body.setPiecePrices).toEqual({ [pieceIds[0]!]: null, [pieceIds[1]!]: null });
+    // Published pieces: 100 + 4 x 100 against 180. A cheaper available variant lowers the claim; an unavailable one does not.
+    await t!.prisma.product.updateMany({ where: { id: { in: pieceIds } }, data: { status: 'ACTIVE' } });
+    expect(await offers()).toEqual(Array(3).fill({ partsTotal: 500, saving: 320, savingPercent: 64 }));
+    await t!.prisma.productVariant.createMany({ data: [
+      { productId: pieceIds[1]!, name: 'Cheap', type: 'COLOUR', value: '#ffffff', priceDelta: -10 },
+      { productId: pieceIds[1]!, name: 'Gone', type: 'COLOUR', value: '#000000', priceDelta: -50, available: false },
+    ] });
+    expect(await offers()).toEqual(Array(3).fill({ partsTotal: 460, saving: 280, savingPercent: 60 }));
+    const listed = await t!.http().get('/api/v1/vendor/products').query({ pageSize: 100 }).set(bearer(token)).expect(200);
+    const piecePrice = (id: string) => (listed.body.items as { id: string; setPiecePrice: number | null }[]).find((i) => i.id === id)?.setPiecePrice;
+    expect([...pieceIds, bundleId].map(piecePrice)).toEqual([100, 90, null]);
+    // OC-43: a sold-out piece cannot be bought singly, so the set claims nothing.
+    await t!.prisma.product.update({ where: { id: pieceIds[0]! }, data: { stock: 0 } });
+    expect(await offers()).toEqual([null, null, null]);
+    const sold = await t!.http().get(`/api/v1/vendor/products/${bundleId}`).set(bearer(token)).expect(200);
+    expect(sold.body.setPiecePrices).toEqual({ [pieceIds[0]!]: 'SOLD_OUT', [pieceIds[1]!]: 90 });
+    await t!.prisma.product.update({ where: { id: pieceIds[0]! }, data: { stock: null } });
+    await t!.prisma.product.update({ where: { id: pieceIds[0]! }, data: { takenDownAt: new Date() } });
+    expect(await offers()).toEqual([null, null, null]);
+    await t!.prisma.product.update({ where: { id: pieceIds[0]! }, data: { takenDownAt: null } });
+    await t!.prisma.product.updateMany({ where: { id: { in: pieceIds } }, data: { status: 'DRAFT' } });
+    await t!.prisma.productVariant.deleteMany({ where: { productId: { in: pieceIds } } });
     const send = (bundleMembers: object[]) => t!.http().patch(`/api/v1/vendor/products/${bundleId}`).set(bearer(token)).send({ bundleMembers });
     // Two overlapping saves leave exactly one of the two lists, never both and never a mix.
     const [listA, listB] = [0, 10].map((base) => Array.from({ length: 6 }, (_, i) => ({ ...expected[1]!, offsetX: base + i })));

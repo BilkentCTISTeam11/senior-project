@@ -4,7 +4,7 @@ import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { useTranslation } from 'react-i18next';
 import { countedPlacements, effectiveProduct } from '@keyif/scene-engine';
 import { BrickWall, ChefHat, ChevronLeft, Shirt } from 'lucide-react';
-import { formatPrice, type ProductCard, type ProductQuery, useInfiniteProducts, useProducts } from '../../catalog/catalog.api';
+import { formatPrice, offerPriceFormat, type ProductCard, type ProductQuery, useInfiniteProducts, useProducts } from '../../catalog/catalog.api';
 import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { useMe } from '../../auth/auth.api';
@@ -41,6 +41,7 @@ import { LoadMoreFooter, useLoadMore } from './LoadMoreFooter';
 import { Sheet } from './Sheet';
 import { useCatalogScrollMemory } from './useCatalogScrollMemory';
 import { DisplayOnlyBadge } from '../../components/catalog/DisplayOnlyBadge';
+import { SetSaving } from '../../components/catalog/SetSaving';
 
 /** The catalogue's kitchen root (seed `mutfak`): its top shows the "Mutfak tasarla" card. */
 const KITCHEN_BRANCH = 'mutfak';
@@ -591,8 +592,9 @@ export function CatalogSheet({
                     price: formatPrice(p.family.priceMin, p.currency),
                     suffix: trAblativeSuffix(p.family.priceMin),
                   })
-                : formatPrice(p.price, p.currency)}
+                : offerPriceFormat(p)(p.price)}
             </p>
+            {!series && <SetSaving product={p} className="text-[11px]" />}
             {p.displayOnly && <DisplayOnlyBadge />}
             <p className="text-[11px] text-ink-500" data-testid={series ? 'card-series-modules' : undefined}>
               {series ? (
