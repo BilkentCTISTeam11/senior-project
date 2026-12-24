@@ -4555,6 +4555,16 @@
         "high": "High"
       }
     },
+    "budget": {
+      "label": "Budget target (TRY)",
+      "placeholder": "E.g. 50,000",
+      "clear": "Clear",
+      "invalid": "Enter an amount in whole lira.",
+      "over": "{{amount}} over budget",
+      "remaining": "Left in the budget: {{amount}}",
+      "uncounted": "Estimates and parts priced on quote are not counted in the budget.",
+      "unpriced": "Products without a price are not counted in the budget."
+    },
     "cost": {
       "lighting": {
         "title": "Concealed lighting (estimate)",

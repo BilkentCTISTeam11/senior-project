@@ -4554,6 +4554,16 @@
         "high": "Üst sınır"
       }
     },
+    "budget": {
+      "label": "Bütçe hedefi (TL)",
+      "placeholder": "Ör. 50.000",
+      "clear": "Temizle",
+      "invalid": "Tam lira olarak bir tutar yazın.",
+      "over": "Bütçe {{amount}} aşıldı",
+      "remaining": "Bütçeden kalan: {{amount}}",
+      "uncounted": "Tahminler ve fiyatı teklifle belirlenen parçalar bütçeye dahil değil.",
+      "unpriced": "Fiyatı olmayan ürünler bütçeye dahil değil."
+    },
     "cost": {
       "lighting": {
         "title": "Gizli aydınlatma (tahmini)",

@@ -16,6 +16,7 @@ import { withExternal } from '../external/externalCost';
 import { ExternalCostGroup } from './ExternalCostGroup';
 import { SurfaceCostLines } from './SurfaceCostLines';
 import { useEstimateText, useKitchenEstimateRows, useRunPartTexts } from './estimateRows';
+import { BudgetSection } from '../budget/BudgetSection';
 import { CostExcelButton } from '../export/CostExcelButton';
 import { Sheet } from './Sheet';
 import { WallEstimateGroup } from '../wallTool/WallEstimate';
@@ -181,6 +182,16 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
         <p className="mt-1 text-xs text-warning-600">
           {t('editor.unpriced', { count: cost.unpriced.length })}
         </p>
+      )}
+      {!readOnly && designId && (
+        <BudgetSection
+          key={designId}
+          designId={designId}
+          total={withExternal(cost.total, external)}
+          currency={cost.currency}
+          hasUncounted={showEstimate || !!walls || configured.length > 0 || runLines.length > 0}
+          hasUnpriced={cost.unpriced.length > 0 || !!external?.unpricedCount}
+        />
       )}
       {!readOnly && <CostExcelButton cost={cost} configured={configured} runLines={runLines} showKitchen={showKitchen} showStorage={showStorage} walls={walls} />}
       {!readOnly && <Button
