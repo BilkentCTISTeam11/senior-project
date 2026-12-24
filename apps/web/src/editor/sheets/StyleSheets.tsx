@@ -34,6 +34,7 @@ import {
   useApplyOpeningProduct,
   useOpeningsPersist,
 } from '../useOpeningsPersist';
+import { openingProblem, openingProblemKey, useOpeningMove } from '../openingMove';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { type RoomView } from '../../rooms/rooms.api';
@@ -512,17 +513,21 @@ function OpeningLook({
 const NEW_OPENING_TYPES = ['DOOR', 'WINDOW'] as const;
 
 const cm = (m: number) => String(Math.round(m * 100));
-const fromCm = (s: string) => Number(s) / 100;
+/** An emptied field is no number (and is refused), not 0: 0 is a real place. */
+const fromCm = (s: string) => (s.trim() === '' ? Number.NaN : Number(s) / 100);
 
+/** What a card's fields show: the size, and (GENEL-11) the place on the wall. */
 interface SizeDraft {
   width: string;
   height: string;
+  offset: string;
   sillHeight: string;
 }
 
-const sizeDraftOf = (o: Pick<AnyOpening, 'width' | 'height' | 'sillHeight'>): SizeDraft => ({
+const sizeDraftOf = (o: Pick<AnyOpening, keyof SizeDraft>): SizeDraft => ({
   width: cm(o.width),
   height: cm(o.height),
+  offset: cm(o.offset),
   sillHeight: cm(o.sillHeight),
 });
 
@@ -785,6 +790,7 @@ function OpeningsTab() {
   const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
   const cancelOpeningDraft = useEditorStore((s) => s.cancelOpeningDraft);
   const resizeOpeningDraft = useEditorStore((s) => s.resizeOpeningDraft);
+  const moveOpeningDraft = useEditorStore((s) => s.moveOpeningDraft);
   const startWallPick = useEditorStore((s) => s.startWallPick);
   const products = useEditorStore((s) => s.products);
   const openingPickFailed = useEditorStore((s) => s.openingPickFailed);
@@ -792,11 +798,14 @@ function OpeningsTab() {
   const applyOpeningProduct = useApplyOpeningProduct();
   // Read from the cache the editor page already filled (`designCount` for the picker's note); never an extra request from here.
   const roomQuery = useQuery({ queryKey: ['room', roomId], queryFn: () => api<RoomView>(`/rooms/${roomId}`), enabled: false });
-  const update = { isPending: pending };
+  // A dropped door/window that is still being saved keeps the cards busy too: two saves at once would answer 409.
+  const moving = useOpeningMove((s) => s.request !== null);
+  const update = { isPending: pending || moving };
   const [adding, setAdding] = useState(false);
   const [newType, setNewType] = useState<(typeof NEW_OPENING_TYPES)[number]>('DOOR');
   const [error, setError] = useState('');
-  const [sizeDrafts, setSizeDrafts] = useState<Record<string, SizeDraft>>({});
+  /** Only the fields that were typed in, per opening. */
+  const [sizeDrafts, setSizeDrafts] = useState<Record<string, Partial<SizeDraft>>>({});
   /**
    * Result of the last size save, shown inside that opening's card next to its button — the
    * panel-level error sits at the top of the list, out of view of a card scrolled further down.
@@ -806,6 +815,25 @@ function OpeningsTab() {
     tone: 'success' | 'danger';
     message: string;
   } | null>(null);
+  // GENEL-11: a door/window being dragged in 3D shows its live place here; that replaces a place typed before.
+  const liveMove = useOpeningMove((s) => s.live);
+  const moveRefusal = useOpeningMove((s) => s.refusal);
+  const draggable3d = useEditorStore((s) => s.cameraMode !== 'FLOOR_PLAN' && s.cameraMode !== 'WALKTHROUGH');
+  useEffect(
+    () =>
+      useOpeningMove.subscribe(({ live }, previous) => {
+        if (!live || live.id === previous.live?.id) return;
+        setSizeStatus(null);
+        setSizeDrafts((prev) => {
+          const typed = { ...prev[live.id] };
+          delete typed.offset;
+          delete typed.sillHeight;
+          return { ...prev, [live.id]: typed };
+        });
+      }),
+    [],
+  );
+  useEffect(() => () => useOpeningMove.setState({ refusal: null }), []);
 
   if (!scene || !room || !roomId) return null;
   const walls = wallsOf(room.floorPolygon);
@@ -835,65 +863,48 @@ function OpeningsTab() {
     return persistOpenings(openings, onError, { draft });
   };
 
-  // Width/height/sillHeight edit as cm strings, committed by the card's save button (or Enter).
+  // The size and the place edit as cm strings, committed by the card's save button (or Enter).
   // Draft openings stay local until confirmation; existing openings PATCH on save.
-  const draftFor = (o: AnyOpening): SizeDraft => sizeDrafts[o.id] ?? sizeDraftOf(o);
-  const sizeChanged = (o: AnyOpening): boolean => {
-    const draft = sizeDrafts[o.id];
-    if (!draft) return false;
-    const saved = sizeDraftOf(o);
-    return (
-      draft.width !== saved.width ||
-      draft.height !== saved.height ||
-      (o.type === 'WINDOW' && draft.sillHeight !== saved.sillHeight)
-    );
+  const draftFor = (o: AnyOpening): SizeDraft => ({
+    ...sizeDraftOf(liveMove?.id === o.id ? { ...o, ...liveMove } : o),
+    ...sizeDrafts[o.id],
+  });
+  const SIZE_FIELDS = ['width', 'height', 'offset', 'sillHeight'] as const;
+  const fieldChanged = (o: AnyOpening, field: keyof SizeDraft): boolean => {
+    const typed = sizeDrafts[o.id]?.[field];
+    return typed !== undefined && typed !== sizeDraftOf(o)[field] && (field !== 'sillHeight' || o.type === 'WINDOW');
   };
+  const sizeChanged = (o: AnyOpening): boolean => SIZE_FIELDS.some((field) => fieldChanged(o, field));
   const setDraftField = (o: AnyOpening, field: keyof SizeDraft, value: string) => {
     setSizeStatus((status) => (status?.id === o.id ? null : status));
-    setSizeDrafts((prev) => ({
-      ...prev,
-      [o.id]: { ...(prev[o.id] ?? sizeDraftOf(o)), [field]: value },
-    }));
+    if (moveRefusal) useOpeningMove.setState({ refusal: null });
+    setSizeDrafts((prev) => ({ ...prev, [o.id]: { ...prev[o.id], [field]: value } }));
   };
-  const SIZE_ERROR_KEY = {
-    RANGE: 'editor.openingSizeInvalid',
-    TOO_WIDE: 'editor.openingSizeTooWide',
-    TOO_TALL: 'editor.openingSizeTooTall',
-    OVERLAP: 'editor.openingSizeOverlap',
-  } as const;
   /** CV2-19 A: a fitted product fixes the opening's width and height (the model is a fixed size); only the sill (windows) stays free. */
   const isFitted = (o: AnyOpening): boolean => resolveOpeningProduct(scene, o, products) !== null;
   const commitSize = async (o: AnyOpening) => {
-    const draft = sizeDrafts[o.id];
-    if (!draft || !sizeChanged(o)) return; // nothing typed: nothing to send
+    if (!sizeChanged(o)) return; // nothing typed: nothing to send
     const fail = (message: string) => setSizeStatus({ id: o.id, tone: 'danger', message });
     setSizeStatus(null);
-    if (isFitted(o)) {
-      const saved = sizeDraftOf(o);
-      if (draft.width !== saved.width || draft.height !== saved.height) {
-        fail(t('editor.openingSizeFitted'));
-        return;
-      }
-    }
-    const width = fromCm(draft.width);
-    const height = fromCm(draft.height);
-    const sillHeight = o.type === 'WINDOW' ? fromCm(draft.sillHeight) : o.sillHeight;
-    const problem = validateOpeningResize({
-      offset: o.offset,
-      width,
-      height,
-      sillHeight,
-      wallLength: hostLength(o),
-      ceilingHeight: room.ceilingHeight,
-      siblings: siblingsOf(o),
-    });
-    if (problem) {
-      fail(t(SIZE_ERROR_KEY[problem]));
+    const resized = fieldChanged(o, 'width') || fieldChanged(o, 'height');
+    if (isFitted(o) && resized) {
+      fail(t('editor.openingSizeFitted'));
       return;
     }
-    const updated: AnyOpening = { ...o, width, height, sillHeight };
+    // A field that was not changed keeps its exact value: the text shows whole centimetres.
+    const metres = (field: keyof SizeDraft) => (fieldChanged(o, field) ? fromCm(sizeDrafts[o.id]![field]!) : o[field]);
+    const [width, height, offset, sillHeight] = SIZE_FIELDS.map(metres) as [number, number, number, number];
+    const updated: AnyOpening = { ...o, width, height, offset, sillHeight };
+    const fit = { wallLength: hostLength(o), ceilingHeight: room.ceilingHeight, siblings: siblingsOf(o) };
+    // An unconfirmed one may still stand in front of a column; "Onayla" says so.
+    const problem = o.id === draftOpeningId ? validateOpeningResize({ ...updated, ...fit }) : openingProblem(room, updated, fit);
+    if (problem) {
+      fail(t(openingProblemKey(problem, resized)));
+      return;
+    }
     if (o.id === draftOpeningId) {
       resizeOpeningDraft({ width, height, sillHeight });
+      moveOpeningDraft(offset);
       setSizeDrafts((prev) => {
         const next = { ...prev };
         delete next[o.id];
@@ -1057,6 +1068,7 @@ function OpeningsTab() {
                 {isDraft && (
                   <p className="mt-1 text-xs text-emerald-700">{t('editor.openingDraftHint')}</p>
                 )}
+                {!isDraft && activeOpeningId === o.id && draggable3d && <p className="mt-1 text-xs text-ink-500">{t('editor.openingMoveHint')}</p>}
                 {/* noValidate: the range/fit checks give the inline message, not the browser bubble. */}
                 <form
                   noValidate
@@ -1088,6 +1100,15 @@ function OpeningsTab() {
                       disabled={fitted}
                       onChange={(e) => setDraftField(o, 'height', e.target.value)}
                     />
+                    <Field
+                      className="min-w-0"
+                      label={t(inInteriorWall(o) ? 'editor.openingOffsetInterior' : 'editor.openingOffset')}
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      value={draftFor(o).offset}
+                      onChange={(e) => setDraftField(o, 'offset', e.target.value)}
+                    />
                     {o.type === 'WINDOW' && (
                       <Field
                         className="min-w-0"
@@ -1107,10 +1128,16 @@ function OpeningsTab() {
                       {t('editor.openingSizeMisfit', { w: cm(fittedHole.width), h: cm(fittedHole.height) })}
                     </p>
                   )}
-                  {sizeStatus?.id === o.id && (
-                    <Alert tone={sizeStatus.tone} className="mt-2">
-                      {sizeStatus.message}
+                  {moveRefusal?.id === o.id ? (
+                    <Alert tone="danger" className="mt-2">
+                      {moveRefusal.message}
                     </Alert>
+                  ) : (
+                    sizeStatus?.id === o.id && (
+                      <Alert tone={sizeStatus.tone} className="mt-2">
+                        {sizeStatus.message}
+                      </Alert>
+                    )
                   )}
                   <Button
                     type="submit"

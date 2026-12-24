@@ -1,0 +1,96 @@
+import type { ThreeEvent } from '@react-three/fiber';
+import { useEffect, useRef } from 'react';
+import type { WallSegment } from '@keyif/scene-engine';
+import type { RoomOpening, StructureOpening } from '@keyif/scene-schema';
+import { useEditorStore } from '../editor.store';
+import { cancelOpeningMove, previewOpeningMove, requestOpeningMove, useOpeningMove } from '../openingMove';
+import { sameShell, shellClickAllowed } from '../shellSelection';
+import { CLICK_MAX_PX } from './clickGesture';
+import { dragOpening, grabOpening, type OpeningGrab } from './openingDrag';
+import { frontmost } from './shellPointer';
+import { isMultiTouchGesture } from './touchGesture';
+
+/** Only a saved opening that is selected, in an editable 3D view: a press on any other one keeps turning the camera. */
+export function openingDragAllowed(id: string): boolean {
+  const s = useEditorStore.getState();
+  return (
+    sameShell(s.selectedShell, { kind: 'opening', id }) &&
+    id !== s.draftOpeningId &&
+    shellClickAllowed(s) &&
+    !s.presenting &&
+    useOpeningMove.getState().request === null // the last drop is still being saved
+  );
+}
+
+/**
+ * GENEL-11: drags a saved door/window along (a window also up and down) its own wall, as a column is dragged on the floor. The live
+ * place goes through `openingMove`; the drop asks the page to save it (`useOpeningMovePersister`). Returns the pointer handlers of
+ * one opening's group.
+ */
+export function useOpeningDrag() {
+  const active = useRef<{ id: string; grab: OpeningGrab; pointerId: number; target: Element; x: number; y: number; moved: boolean } | null>(null);
+  // Task 65 (B3, B5): a second finger cancels a touch drag through the store; the opening goes back and the pointer is let go.
+  useEffect(() => {
+    const cancel = () => {
+      const drag = active.current;
+      if (!drag) return;
+      active.current = null;
+      drag.target.releasePointerCapture?.(drag.pointerId);
+      cancelOpeningMove();
+    };
+    const unsubscribe = useEditorStore.subscribe((store) => {
+      if (!store.dragging || store.dragPointerId !== active.current?.pointerId) cancel();
+    });
+    return () => {
+      unsubscribe();
+      cancel();
+    };
+  }, []);
+
+  const placeAt = (event: ThreeEvent<PointerEvent>) => {
+    const drag = active.current!;
+    const room = useEditorStore.getState().room;
+    const place = room && dragOpening(drag.grab, event.ray, room.ceilingHeight);
+    return place ? { id: drag.id, ...place } : null;
+  };
+  const end = (event: ThreeEvent<PointerEvent>, save: boolean) => {
+    const drag = active.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const place = save && drag.moved ? (placeAt(event) ?? useOpeningMove.getState().live) : null;
+    active.current = null;
+    drag.target.releasePointerCapture?.(event.pointerId);
+    useEditorStore.getState().setDragging(false, event.pointerId);
+    const { offset, sillHeight } = drag.grab.opening;
+    if (place && (place.offset !== offset || place.sillHeight !== sillHeight)) requestOpeningMove(place);
+    else cancelOpeningMove();
+  };
+
+  return (opening: RoomOpening | StructureOpening, wall: WallSegment) => ({
+    onPointerDown: (event: ThreeEvent<PointerEvent>) => {
+      if (event.button !== 0 || !frontmost(event) || !openingDragAllowed(opening.id)) return;
+      if (event.pointerType === 'touch' && isMultiTouchGesture()) return;
+      const grab = grabOpening(event.ray, wall, opening, event.point.y);
+      if (!grab) return;
+      const store = useEditorStore.getState();
+      store.setDragging(true, event.pointerId);
+      if (useEditorStore.getState().dragPointerId !== event.pointerId) return; // locked (an AI request is open)
+      event.stopPropagation();
+      const target = event.target as Element;
+      active.current = { id: opening.id, grab, pointerId: event.pointerId, target, x: event.clientX, y: event.clientY, moved: false };
+      target.setPointerCapture?.(event.pointerId);
+    },
+    onPointerMove: (event: ThreeEvent<PointerEvent>) => {
+      const drag = active.current;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      event.stopPropagation();
+      // The same limit as the click's: what still counts as a tap never moves the opening.
+      if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) <= CLICK_MAX_PX) return;
+      drag.moved = true;
+      const place = placeAt(event);
+      if (place) previewOpeningMove(place);
+    },
+    onPointerUp: (event: ThreeEvent<PointerEvent>) => end(event, true),
+    // The system took the pointer (a call, a gesture of the phone): nobody dropped it here.
+    onPointerCancel: (event: ThreeEvent<PointerEvent>) => end(event, false),
+  });
+}

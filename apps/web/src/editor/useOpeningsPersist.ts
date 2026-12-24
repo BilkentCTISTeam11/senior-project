@@ -14,6 +14,7 @@ import { refreshRoom } from './refreshRoom';
 import { openingDraftOf, replaceRoom } from './replaceRoom';
 import { focusEditorMenu } from './capturedAccessibility';
 import { shellLabel } from './shellSelection';
+import { useOpeningMovePersister } from './useOpeningMovePersister';
 
 /** A door/window in an outer wall, or in an interior wall (task 50-E). */
 export type AnyOpening = RoomOpening | StructureOpening;
@@ -121,6 +122,9 @@ export function useOpeningsPersist() {
  */
 export function useOpeningRemovePersister() {
   const { t } = useTranslation();
+  // GENEL-11: the drop of a dragged door/window. Mounted from here because both share this error line, and `EditorShell` is being
+  // changed by the Pro branch.
+  useOpeningMovePersister();
   const { persist } = useOpeningsPersist();
   const request = useEditorStore((s) => s.openingRemoveRequest);
   const error = useEditorStore((s) => s.shellActionError);

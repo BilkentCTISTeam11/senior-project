@@ -52,6 +52,11 @@ export function wallUnderRay(
  * runs parallel to the wall.
  */
 export function alongWallPlane(ray: Ray, wall: WallSegment, frontOffset: number): number | null {
+  return onWallPlane(ray, wall, frontOffset)?.along ?? null;
+}
+
+/** As `alongWallPlane`, with the height of the hit above the floor (a dragged window also moves up and down, GENEL-11). */
+export function onWallPlane(ray: Ray, wall: WallSegment, frontOffset: number): { along: number; y: number } | null {
   const facing = ray.direction.x * wall.inwardNormal[0] + ray.direction.z * wall.inwardNormal[1];
   if (Math.abs(facing) < MIN_FACING) return null;
   scratchNormal.set(wall.inwardNormal[0], 0, wall.inwardNormal[1]);
@@ -62,7 +67,10 @@ export function alongWallPlane(ray: Ray, wall: WallSegment, frontOffset: number)
   );
   scratchPlane.setFromNormalAndCoplanarPoint(scratchNormal, scratchPoint);
   if (!ray.intersectPlane(scratchPlane, scratchHit)) return null;
-  return (scratchHit.x - wall.start[0]) * wall.dir[0] + (scratchHit.z - wall.start[1]) * wall.dir[1];
+  return {
+    along: (scratchHit.x - wall.start[0]) * wall.dir[0] + (scratchHit.z - wall.start[1]) * wall.dir[1],
+    y: scratchHit.y,
+  };
 }
 
 function meet(
