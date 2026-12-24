@@ -1,13 +1,17 @@
 import type { ProductCard as Product, ProductDetail } from '@keyif/api-client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react-native';
+import type { ComponentProps } from 'react';
 import { StyleSheet } from 'react-native';
+import type * as ReactNative from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import webEn from '../../../web/src/i18n/locales/en.json';
 import webTr from '../../../web/src/i18n/locales/tr.json';
 import ProductScreen from '../app/product/[slug]';
+import MediaViewer from '../app/product/[slug]/media';
 import { ProductCard } from '../catalog/ProductCard';
 import { offerPriceFormat } from '../catalog/catalog';
+import { cardFromDetail } from '../catalog/searchState';
 import en from '../i18n/locales/en.json';
 import tr from '../i18n/locales/tr.json';
 import { setLanguage } from './helpers/familyFixtures';
@@ -18,6 +22,15 @@ jest.mock('../catalog/queries', () => ({ useProduct: jest.fn() }));
 jest.mock('../catalog/favorites', () => ({ useFavoriteIds: () => ({ data: [] }), useToggleFavorite: () => ({ mutate: jest.fn() }) }));
 jest.mock('../catalog/CreditLines', () => ({ ProductCreditsSection: () => null }));
 jest.mock('../catalog/searchState', () => ({ ...jest.requireActual('../catalog/searchState'), recordRecentlyViewed: jest.fn() }));
+jest.mock('react-native-gesture-handler', () => {
+  const { View } = jest.requireActual('react-native') as typeof ReactNative;
+  return { Gesture: {}, GestureDetector: (props: ComponentProps<typeof View>) => <View {...props} /> };
+});
+jest.mock('react-native-reanimated', () => {
+  const { View } = jest.requireActual('react-native') as typeof ReactNative;
+  return { __esModule: true, default: { View }, useSharedValue: (value: number) => ({ value }), useAnimatedStyle: () => ({}) };
+});
+jest.mock('../product/ProductViewer', () => ({ ProductViewer: () => null }));
 
 const { useProduct } = jest.requireMock('../catalog/queries') as { useProduct: jest.Mock };
 type Offer = Product['setOffer'];
@@ -27,13 +40,14 @@ const base = { kind: 'OBJECT', id: 's', slug: 'latte', name: 'Latte', price: 104
 const card = (over: { setOffer?: Offer; price?: number }) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } })}>
   <ProductCard product={{ ...base, vendor: { id: 'v', slug: 'v', companyName: 'V' }, ...over } as unknown as Product} />
 </QueryClientProvider>);
-const page = (over: { setOffer?: Offer; price?: number }) => {
-  useProduct.mockReturnValue({ data: {
-    ...base, width: 1, depth: 1, height: 1, anchorType: 'FLOOR', resolvedRecessDepth: 0, currentValidatedAsset: null, surface: null, asset: null, variants: [], materials: [], colours: [],
-    styleTags: [], otherFromVendor: [], externalUrl: null, description: '', vendor: { id: 'v', slug: 'v', companyName: 'V', locations: [], averageRating: 0, ratingCount: 0 },
-    category: { id: 'c', slug: 'kanepe', name: 'Kanepe', parent: null }, ...over,
-  } as unknown as ProductDetail });
-  return render(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><ProductScreen /></SafeAreaProvider>);
+const detail = (over: { setOffer?: Offer; price?: number }) => ({
+  ...base, width: 1, depth: 1, height: 1, anchorType: 'FLOOR', resolvedRecessDepth: 0, currentValidatedAsset: null, surface: null, asset: null, variants: [], materials: [], colours: [],
+  styleTags: [], otherFromVendor: [], externalUrl: null, description: '', vendor: { id: 'v', slug: 'v', companyName: 'V', locations: [], averageRating: 0, ratingCount: 0 },
+  category: { id: 'c', slug: 'kanepe', name: 'Kanepe', parent: null }, ...over,
+}) as unknown as ProductDetail;
+const page = (over: { setOffer?: Offer; price?: number }, Page = ProductScreen) => {
+  useProduct.mockReturnValue({ data: detail(over) });
+  return render(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><Page /></SafeAreaProvider>);
 };
 
 describe.each([['card', card, 'card-price-latte'], ['product page', page, 'product-price']] as const)('OC-43 saving of a set on the %s', (_name, show, priceId) => {
@@ -73,6 +87,16 @@ it('reads the saving with the card, whose label replaces its content for a scree
   await setLanguage('tr');
   expect((await card({ setOffer: latte })).getAllByLabelText('Latte, V, 104.490 ₺, Parçalar tek tek: 113.640 ₺, Takım olarak 9.150 ₺ daha uygun (%8)').length).toBeGreaterThan(0);
   expect((await card({ setOffer: null })).getAllByLabelText('Latte, V, 104.490 ₺').length).toBeGreaterThan(0);
+});
+
+it('shows the same price in the full-screen photo view', async () => {
+  await setLanguage('tr');
+  const screen = await page({ price: 999.6, setOffer: { partsTotal: 1000, saving: 0.4, savingPercent: null } }, MediaViewer);
+  expect(screen.getByTestId('media-price')).toHaveTextContent('999,60 ₺');
+});
+
+it('does not keep a saving in the card stored on the device', () => {
+  expect(cardFromDetail(detail({ setOffer: latte }))).toMatchObject({ id: 's', price: 104490, setOffer: null });
 });
 
 it('formats the three amounts alike, and a sum such as 0.1 + 0.2 keeps its kuruş', () => {
