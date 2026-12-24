@@ -13832,6 +13832,8 @@ export interface components {
             note: string | null;
             /** @description PRO-V1-8, publish only: photos of off-platform products that could not be copied and are missing from this version; only when there are some */
             photosLeftOut?: number;
+            /** @description PRO-V1-8, publish only: photos left out because the product belongs to another project than the home does now; only when there are some */
+            photosOtherProject?: number;
             plans: components["schemas"]["PresentationPlanResponse"][];
             /** Format: date-time */
             publishedAt: string;
