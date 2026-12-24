@@ -202,6 +202,19 @@ describe('duplicateItem (58-A)', () => {
     expect(copy.position.x).toBeLessThanOrEqual(rail.offset + rail.length + 1e-6);
   });
 
+  it('never hangs a curtain copy past the end of its rail: refused when it does not fit beside the original (GENEL-19)', () => {
+    // The curtain is 1 m wide: the copy's centre (2.3) is on the rail, its far edge (2.8) is not.
+    const rail = { id: 'rail', wallIndex: 0, offset: 0.5, length: 2, height: 2.4 };
+    load({
+      ...emptyScene('r'),
+      curtainRails: [rail],
+      items: [placed('cu', 'curtain', { x: 1.2, y: 0.3, z: 0.22 }, { anchor: 'WALL', wallIndex: 0 })],
+    });
+    state().moveItem('cu', itemOf('cu').position, 0);
+    expect(state().duplicateItem('cu')).toMatchObject({ ok: false });
+    expect(state().scene!.items).toHaveLength(1);
+  });
+
   it('keeps a surface guest on the same host', () => {
     load({
       ...emptyScene('r'),

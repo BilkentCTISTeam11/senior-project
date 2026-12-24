@@ -5849,6 +5849,9 @@
     "structureOpeningInvalid": "The door or window doesn't fit in this interior wall here, or it meets another wall or a column. Move or resize it.",
     "spotRecess": "Recess into ceiling (cm)",
     "curtainRail": {
+      "noCurtain": "No curtain yet.",
+      "pickCurtain": "Choose a curtain",
+      "orphan": "Its window or door has been removed.",
       "addCeiling": "Add korniş (ceiling)",
       "addWall": "Add rail (wall)",
       "mount": "Curtain mount",

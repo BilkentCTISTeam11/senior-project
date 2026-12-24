@@ -45,6 +45,7 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { CurtainLayerControls } from './CurtainLayerControls';
+import { CurtainRailRemove, OrphanRailCards } from './CurtainRailParts';
 import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
 import { cctLabelKey } from '../lightOptics';
@@ -655,7 +656,7 @@ function CurtainRailControls({ opening: o }: { opening: RoomOpening }) {
   const setCurtainRailLength = useEditorStore((s) => s.setCurtainRailLength);
   const setCurtainRailMount = useEditorStore((s) => s.setCurtainRailMount);
   const setCurtainRailHeight = useEditorStore((s) => s.setCurtainRailHeight);
-  const removeCurtainRail = useEditorStore((s) => s.removeCurtainRail);
+  const openCurtainPicker = useEditorStore((s) => s.openCurtainPicker);
   const siblings = useEditorStore((s) => s.room?.openings);
   const layersEnabled = useEditorStore((s) => s.curtainLayersEnabled);
   const room = useEditorStore((s) => s.room);
@@ -663,7 +664,6 @@ function CurtainRailControls({ opening: o }: { opening: RoomOpening }) {
   const hanging = useEditorStore((s) =>
     rail && s.scene && s.room ? curtainsOnRail(s.scene, s.room, s.products, rail.id).length : 0,
   );
-  const [confirming, setConfirming] = useState(false);
   if (!rail)
     return (
       <div className="mt-3 flex flex-wrap gap-2 border-t border-ink-200 pt-3">
@@ -693,6 +693,15 @@ function CurtainRailControls({ opening: o }: { opening: RoomOpening }) {
       data-testid="curtain-rail-controls"
       data-mount={mount}
     >
+      {/* First in the block: it takes the place of the two buttons that were just pressed, so it is in view (GENEL-19). */}
+      {hanging === 0 && !rail.layers && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-ink-700">{t('editor.curtainRail.noCurtain')}</p>
+          <Button size="sm" variant="secondary" onClick={() => openCurtainPicker(rail.id)}>
+            {t('editor.curtainRail.pickCurtain')}
+          </Button>
+        </div>
+      )}
       <p className="text-xs text-ink-500">{t('editor.curtainRail.mount')}</p>
       <ChipRow className="mt-1">
         {(['CEILING', 'WALL'] as const).map((m) => (
@@ -723,45 +732,7 @@ function CurtainRailControls({ opening: o }: { opening: RoomOpening }) {
           />
         )}
       </div>
-      {confirming && hanging > 0 ? (
-        <div
-          className="mt-2 flex flex-wrap items-center gap-2"
-          role="group"
-          aria-label={t(`editor.curtainRail.remove${kind}`)}
-        >
-          <span className="min-w-0 basis-full text-sm text-ink-700 sm:basis-auto">
-            {t('editor.curtainRail.confirmRemove', { count: hanging })}
-          </span>
-          {/* The two actions stay on one line, even at phone width. */}
-          <div
-            className="flex shrink-0 flex-nowrap items-center gap-2"
-            data-testid="curtain-rail-confirm-actions"
-          >
-            <Button
-              size="sm"
-              variant="danger"
-              onClick={() => {
-                removeCurtainRail(rail.id);
-                setConfirming(false);
-              }}
-            >
-              {t('editor.curtainRail.confirm')}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
-              {t('common.cancel')}
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="mt-2"
-          onClick={() => (hanging > 0 ? setConfirming(true) : removeCurtainRail(rail.id))}
-        >
-          {t(`editor.curtainRail.remove${kind}`)}
-        </Button>
-      )}
+      <CurtainRailRemove rail={rail} />
       {/* CV2-21c: the layers block, only with the layered-rail flag on (flag off: the card is exactly as before). */}
       {layersEnabled && room && <CurtainLayerControls rail={rail} room={room} />}
     </div>
@@ -1273,6 +1244,7 @@ function OpeningsTab() {
         </>
       )}
       <DesignedOpeningCards />
+      <OrphanRailCards />
     </div>
   );
 }

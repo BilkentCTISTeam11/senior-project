@@ -5846,6 +5846,9 @@
     "structureOpeningInvalid": "Bu iç duvarda kapı veya pencere buraya sığmıyor ya da başka bir duvarla/kolonla kesiştiği yere denk geliyor. Konumunu veya ölçüsünü değiştirin.",
     "spotRecess": "Tavana gömme (cm)",
     "curtainRail": {
+      "noCurtain": "Henüz perde yok.",
+      "pickCurtain": "Perde seç",
+      "orphan": "Bağlı olduğu pencere ya da kapı kaldırılmış.",
       "addCeiling": "Korniş ekle (tavan)",
       "addWall": "Rail ekle (duvar)",
       "mount": "Perde askısı",

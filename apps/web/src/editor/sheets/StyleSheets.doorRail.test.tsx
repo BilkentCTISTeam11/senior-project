@@ -7,6 +7,7 @@ import { type CurtainRail, RoomDocumentSchema, emptyScene } from '@keyif/scene-s
 import { api } from '../../api/client';
 import i18n from '../../i18n';
 import { useEditorStore } from '../editor.store';
+import { product } from '../recessTestKit';
 import { RoomSheet } from './StyleSheets';
 
 /** CV2-16g1b-3: the curtain-rail buttons of an opening card: windows and outer-wall doors, not interior-wall doors or plain openings. */
@@ -113,4 +114,45 @@ it('a window beside a door rail does not show the door rail, and the door shows 
   expect(windowCard.querySelector('[data-testid="curtain-rail-controls"]')).toBeNull();
   expect(windowCard.textContent).toContain('Rail ekle (duvar)');
   expect(doorCard.querySelector('[data-testid="curtain-rail-controls"]')).not.toBeNull();
+});
+
+const CURTAIN = product('tul', { anchorType: 'WALL', categorySlug: 'perde', name: 'Tül', width: 1.2, depth: 0.1, height: 2.2 });
+const button = (name: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === name);
+const click = async (name: string) => act(async () => button(name)!.click());
+const store = () => useEditorStore.getState();
+
+it('GENEL-19: a rail without a curtain says so and opens the curtains for that rail; with a curtain the line is gone', async () => {
+  await mount(outer(win), true);
+  expect(card()).toContain('Henüz perde yok.');
+  await click('Perde seç');
+  expect([store().sheet, store().catalogBranch, store().curtainRailTarget?.railId]).toEqual(['catalog', 'perde', 'r1']);
+  await act(async () => { store().addItem(CURTAIN); });
+  expect(store().scene!.items).toHaveLength(1);
+  expect(card()).not.toContain('Henüz perde yok.');
+  expect(button('Perde seç')).toBeUndefined();
+});
+
+it('GENEL-19: a rail with layers offers its curtains per layer, not with the extra line', async () => {
+  await mount(outer(win), [{ id: 'r1', wallIndex: 0, offset: 0.85, length: 1.5, height: 2.55, mount: 'WALL', layers: [{}, {}] }]);
+  expect(card()).not.toContain('Henüz perde yok.');
+});
+
+it('GENEL-19: a rail whose window is gone is listed and can be removed with its curtain in one step', async () => {
+  const room = RoomDocumentSchema.parse({ ...base, openings: [] });
+  await mount(room, [{ id: 'r1', wallIndex: 0, offset: 0.85, length: 1.5, height: 2.55, mount: 'CEILING' }]);
+  await act(async () => { store().addItem(CURTAIN); });
+  const orphan = container.querySelector('[data-testid="orphan-rail-card"]')!;
+  expect(orphan.textContent).toContain('Korniş (tavan)');
+  expect(orphan.textContent).toContain('Duvar 1');
+  const steps = store().past.length;
+  await click('Kornişi kaldır');
+  expect(orphan.textContent).toContain('Üzerindeki perde de kaldırılacak.');
+  await click('Kaldır');
+  expect([store().scene!.curtainRails, store().scene!.items.length, store().past.length]).toEqual([undefined, 0, steps + 1]);
+  expect(container.querySelector('[data-testid="orphan-rail-card"]')).toBeNull();
+});
+
+it('GENEL-19: a rail that is on a card is not listed twice', async () => {
+  await mount(outer(win), true);
+  expect(container.querySelector('[data-testid="orphan-rail-card"]')).toBeNull();
 });

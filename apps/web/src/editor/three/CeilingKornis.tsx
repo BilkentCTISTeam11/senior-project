@@ -18,22 +18,12 @@ const COLOR = '#d8d8d4';
  * 57-D: ceiling-mounted korniş tracks. Each is a thin aluminium track flush under the local
  * ceiling, at the curtain rail standoff in front of its wall, held by small ceiling brackets. The
  * curtain hooks run in it, so its rod line (`railHeight`) is `ROD_DROP` under the ceiling. Like a
- * ceiling item (54-E) it fades with the ceiling, down to the ceiling-item ghost.
+ * ceiling item (54-E) it fades with the ceiling, down to the ceiling-item ghost; it also fades with
+ * its own wall, as its curtains do, so it never floats alone in front of a hidden wall (GENEL-19).
  */
 export function CeilingKornis({ room, rails }: { room: RoomDocument; rails: readonly CurtainRail[] | undefined }) {
   const group = useRef<Group>(null);
-  // LV-8i: untagged on purpose: it only GHOSTS with the ceiling (`CEILING_ITEM_GHOST`, never `visible = false`) and the legacy snapshot test pins
-  // its userData; the render restores its materials through `itemOpacity` (see `tagging.fade.test.tsx`).
-  const faded = useRef(1);
-  useFrame(() => {
-    const g = group.current;
-    if (!g) return;
-    const alpha = itemFadeAlpha({ anchor: 'CEILING' });
-    // Re-applied every frame while faded: a re-render resets declarative opacities (as PlacedItemMesh).
-    if (alpha === 1 && faded.current === 1) return;
-    faded.current = alpha;
-    applyItemFade(g, alpha);
-  });
+  const faded = useRef(new Map<string, number>());
   const walls = useMemo(() => wallsOf(room.floorPolygon), [room.floorPolygon]);
   // The layout (ceiling sampling in `railHeight`) is recomputed only when the room or rails change.
   const kornis = useMemo(
@@ -53,6 +43,19 @@ export function CeilingKornis({ room, rails }: { room: RoomDocument; rails: read
         }),
     [rails, walls, room],
   );
+  useFrame(() => {
+    for (const { r } of kornis) {
+      const g = group.current?.getObjectByName(`curtain-rail-${r.id}`) as Group | undefined;
+      if (!g) continue;
+      const alpha = Math.min(itemFadeAlpha({ anchor: 'CEILING' }), itemFadeAlpha({ anchor: 'WALL', wallIndex: r.wallIndex }));
+      // Re-applied every frame while faded: a re-render resets declarative opacities (as PlacedItemMesh).
+      if (alpha === 1 && (faded.current.get(r.id) ?? 1) === 1) continue;
+      faded.current.set(r.id, alpha);
+      // LV-8i: the render draws it although its wall hides it here. Tagged only once it fades: the legacy snapshot pins the resting userData.
+      g.userData.render = 'keep';
+      applyItemFade(g, alpha);
+    }
+  });
   if (kornis.length === 0) return null;
   return (
     <group ref={group}>

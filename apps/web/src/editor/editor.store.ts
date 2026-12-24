@@ -511,6 +511,8 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   customFurnitureEnabled: boolean;
   /** CV2-21c: the layer the open catalog sheet is picking a curtain for; valid only while `session` is the current `catalogSession`. */
   layerTarget: { railId: string; layer: number; session: number } | null;
+  /** GENEL-19: the rail whose card opened the catalogue; a curtain added from that catalogue session hangs there while the rail is empty. */
+  curtainRailTarget: { railId: string; session: number } | null;
   /** CV2-21 `features.curtainLayers` (CURTAIN_LAYERS_ENABLED): the layer controls show and write only while it is on (21c); stored layers always render and validate. */
   curtainLayersEnabled: boolean;
   /** CV2-25 `features.skirting` (SKIRTING_ENABLED): the skirting preset controls show and write only while it is on (25d); stored skirting always renders. */
@@ -1002,6 +1004,8 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   moveCurtainLayer: (itemId: string, direction: 'forward' | 'backward') => PlacementResult;
   /** "Katmanlara ayır": splits the overlapping stack of a legacy rail into layers (side-by-side curtains stay unassigned). */
   splitCurtainStack: (railId: string) => PlacementResult;
+  /** GENEL-19: opens the catalogue at the curtains for one empty rail (`curtainRailTarget`). */
+  openCurtainPicker: (railId: string) => void;
   /** Opens the perde picker scoped to one layer of a rail (`layerTarget`). */
   openCurtainLayerPicker: (railId: string, layer: number) => void;
   setCeiling: (material: string | MaterialRef) => void;
@@ -1505,6 +1509,7 @@ function layerTracksHitRecess(get: () => EditorState, before: SceneDocument, aft
  * fully on its rail (`curtainOnRail` with its width).
  * CV2-21 (N4): on a layered rail the curtain takes its layer (`curtainLayerChoice`); `{ refused }` when it cannot (flag off, or no free
  * layer). `options.noLayers` (a bundle) refuses a layered rail outright until 21c lays bundles out in layers.
+ * GENEL-19: `options.preferRailId` (the card the curtain was picked from) goes before the other empty rails.
  */
 function curtainPlacement(
   room: RoomDocument,
@@ -1513,7 +1518,7 @@ function curtainPlacement(
   product: EditorProduct,
   position?: { x: number; z: number },
   slot?: { index: number; count: number },
-  options: { layersEnabled?: boolean; itemId?: string; noLayers?: boolean } = {},
+  options: { layersEnabled?: boolean; itemId?: string; noLayers?: boolean; preferRailId?: string } = {},
 ): CurtainHung | { refused: true } | null {
   const walls = wallsOf(room.floorPolygon);
   const rails = (scene.curtainRails ?? []).filter((r) => walls[r.wallIndex]);
@@ -1523,13 +1528,14 @@ function curtainPlacement(
     const a = r.offset + r.length / 2;
     return [wall.start[0] + wall.dir[0] * a, wall.start[1] + wall.dir[1] * a] as const;
   };
+  const isEmpty = (r: (typeof rails)[number]) => curtainsOnRail(scene, room, products, r.id).length === 0;
   const rail = position
     ? rails.reduce((best, r) => {
         const [bx, bz] = mid(best);
         const [rx, rz] = mid(r);
         return Math.hypot(rx - position.x, rz - position.z) < Math.hypot(bx - position.x, bz - position.z) ? r : best;
       })
-    : (rails.find((r) => curtainsOnRail(scene, room, products, r.id).length === 0) ?? rails[0]!);
+    : (rails.find((r) => r.id === options.preferRailId && isEmpty(r)) ?? rails.find(isEmpty) ?? rails[0]!);
   const choice = options.noLayers && rail.layers ? { refused: true as const } : curtainLayerChoice(scene, rail, product, products, options.layersEnabled === true, options.itemId);
   if ('refused' in choice) return { refused: true };
   const wall = walls[rail.wallIndex]!;
@@ -2864,7 +2870,8 @@ export function findDuplicatePlacement(
       const target = along + k * (size.width + DUPLICATE_GAP);
       let position: PlacedItem['position'];
       if (rail) {
-        const hung = curtainOnRail(rail, wall, target, size.height);
+        // With the width, as add and move do: a copy that only fits past the rail's end lands on the original and is refused (GENEL-19).
+        const hung = curtainOnRail(rail, wall, target, size.height, railHeight(rail, room), size.width);
         position = { x: hung.x, y: hung.y, z: hung.z };
       } else {
         const { x, z } = wallMountPoint(wall, target, size);
@@ -4778,6 +4785,7 @@ const state: EditorState = {
   cameraRestore: null,
   ceilingExposure: null,
   layerTarget: null,
+  curtainRailTarget: null,
   modularCatalog: null,
   modularVisibleProductIds: undefined,
   modularBaseline: null,
@@ -5819,7 +5827,9 @@ const state: EditorState = {
     }
     // 57-D: a curtain goes on a korniş or a rail and nowhere else.
     if (isCurtainProduct(product)) {
-      const hung = anchor === 'WALL' ? curtainPlacement(room, scene, get().products, product, position, undefined, { layersEnabled: get().curtainLayersEnabled, itemId: id }) : null;
+      const { curtainRailTarget, catalogSession } = get();
+      const railTarget = curtainRailTarget?.session === catalogSession ? curtainRailTarget.railId : undefined;
+      const hung = anchor === 'WALL' ? curtainPlacement(room, scene, get().products, product, position, undefined, { layersEnabled: get().curtainLayersEnabled, itemId: id, ...(railTarget ? { preferRailId: railTarget } : {}) }) : null;
       if (!hung || 'refused' in hung) {
         const reason = hung ? CURTAIN_LAYERS_FULL : anchor === 'WALL' ? 'editor.curtainRail.needRail' : 'editor.curtainRail.only';
         set({ placementNotice: reason, placementNoticeSeq: get().placementNoticeSeq + 1 });
@@ -5837,7 +5847,7 @@ const state: EditorState = {
         wallIndex: hung.wallIndex,
       };
       get().commit((s) => slotCurtain({ ...s, items: [...s.items, curtain] }, id, hung.railId, hung.layer));
-      set({ selectedId: id, selectedCapturedId: null, selectedCompositionId: null, capturedNotice: null });
+      set({ ...selectionPatch({ item: id }), capturedNotice: null });
       return { ok: true, value: id };
     }
     let cx: number;
@@ -7112,7 +7122,7 @@ const state: EditorState = {
       anchor: 'WALL', origin: 'MANUAL', wallIndex: rail.wallIndex,
     };
     get().commit((s) => slotCurtain({ ...s, items: [...s.items, curtain] }, id, railId, layer));
-    set({ selectedId: id, selectedCapturedId: null, selectedCompositionId: null, capturedNotice: null });
+    set({ ...selectionPatch({ item: id }), capturedNotice: null });
     return { ok: true, value: id };
   },
   swapCurtainLayers: (railId, a, b) => {
@@ -7179,6 +7189,10 @@ const state: EditorState = {
     const hung = hangCurtains(next, room, products, scene);
     get().commit(() => hung);
     return { ok: true, value: undefined };
+  },
+  openCurtainPicker: (railId) => {
+    get().openCatalog('perde');
+    set((s) => ({ curtainRailTarget: { railId, session: s.catalogSession } }));
   },
   openCurtainLayerPicker: (railId, layer) => {
     // The layer controls only exist with the flag on; a stray call does nothing (the picker would otherwise offer a write the flag forbids).
