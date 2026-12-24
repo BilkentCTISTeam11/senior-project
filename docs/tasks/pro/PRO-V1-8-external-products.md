@@ -299,7 +299,7 @@ with `common/csv-write.ts` `csvLine`, which defuses formulas.
 - The project card's delete text then also says that placed boxes stay without a name and price, and that presentations already published
   keep the product's name, price and photo.
 - **A product changed while a design is open:** a write makes the lists of the project and of every design stale, a refused save
-  (`PLACEMENT_BLOCKED`) reads the list of the design again, and a changed size or kind is validated when it arrives, so the issues panel
+  (`PLACEMENT_BLOCKED`) reads the list of the design again, and a changed size or kind is validated as soon as it reaches the editor, so the issues panel
   shows the reason.
 - A design without such products never waits for the list.
 - **Mobile app:** the editor is this web editor in a WebView (ADR 0001). The native cost card keeps the Renoda total and says

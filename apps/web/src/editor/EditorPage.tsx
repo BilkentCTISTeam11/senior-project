@@ -22,7 +22,7 @@ import { usePendingPlacements } from './usePendingPlacements';
 import { DefaultSpotsNotice, useDefaultSpotCount } from './defaultSpotsUi';
 import { toErrorText } from '../lib/errorText';
 import { usePrefetchCategoryTrees } from '../catalog/categories.api';
-import { externalEditorProducts, holdsExternalItems, useDesignExternalProducts } from './external/externalItems';
+import { externalEditorProducts, holdsExternalItems, removedExternalProducts, useDesignExternalProducts } from './external/externalItems';
 import { useMatchProposal } from './match/useMatchProposal';
 import { BakeProgressHud } from './bake/BakeProgressHud';
 import { listDesignBakes } from './bake/bake.api';
@@ -127,11 +127,19 @@ export function EditorPage() {
   const externalReady = Boolean(design.data) && (!holdsExternalItems(design.data!.scene) || external.data !== undefined || external.isError);
   const externalData = external.data;
   const externalFailed = external.isError;
+  // Read by the load below when it finishes: a list that arrives meanwhile must not start the load again.
+  const externalDataRef = useRef(externalData);
   useEffect(() => {
-    const { scene, takeExternalProducts } = useEditorStore.getState();
+    externalDataRef.current = externalData;
+  });
+  useEffect(() => {
+    const { scene, products, takeExternalProducts } = useEditorStore.getState();
     if (!loaded || !scene || !wantsExternal) return;
     // Also after a later read: a product added, renamed, resized or given a photo shows at once.
-    if (externalData) takeExternalProducts(externalEditorProducts(scene, [...externalData.placeable, ...externalData.placed], t('editor.external.nameless')));
+    if (externalData) {
+      const rows = [...externalData.placeable, ...externalData.placed];
+      takeExternalProducts([...externalEditorProducts(scene, rows, t('editor.external.nameless')), ...removedExternalProducts(scene, rows, products)]);
+    }
     useEditorStore.setState({ externalProject: externalData?.project ?? null, externalFailed: externalFailed && !externalData });
   }, [loaded, wantsExternal, externalData, externalFailed, t]);
 
@@ -151,6 +159,7 @@ export function EditorPage() {
       }))
       .then(({ products, templates, modular }) => {
         if (!active) return;
+        const list = externalDataRef.current;
         useEditorStore.getState().load({
           designId: design.data!.id,
           roomId: room.data!.id,
@@ -158,7 +167,7 @@ export function EditorPage() {
           version: design.data!.version,
           room: room.data!.document,
           scene: design.data!.scene,
-          products: [...products, ...externalEditorProducts(design.data!.scene, externalData ? [...externalData.placeable, ...externalData.placed] : [], t('editor.external.nameless'))],
+          products: [...products, ...externalEditorProducts(design.data!.scene, list ? [...list.placeable, ...list.placed] : [], t('editor.external.nameless'))],
           templates,
           customFurnitureEnabled: design.data!.features?.customFurniture ?? false,
           curtainLayersEnabled: design.data!.features?.curtainLayers ?? false,
@@ -190,7 +199,7 @@ export function EditorPage() {
     return () => {
       active = false;
     };
-  }, [design.data, room.data, loaded, outdatedScene, externalReady, externalData, t]);
+  }, [design.data, room.data, loaded, outdatedScene, externalReady, t]);
 
   // Task 59 (owner test 2026-11-10): the save-failed banner fades like the other notices. The two banners that carry
   // the "reload" action (version conflict, outdated scene) stay, because the editor cannot recover without it.

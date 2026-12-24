@@ -91,3 +91,9 @@ export function externalEditorProducts(scene: Pick<SceneDocument, 'items'>, rows
   }
   return [...out.values()];
 }
+
+/** The products of `rows` the editor knows but `scene` does not hold now (removed in this session): an undo brings them back as they are now. */
+export function removedExternalProducts(scene: Pick<SceneDocument, 'items'>, rows: readonly ExternalProduct[], known: Readonly<Record<string, EditorProduct>>): EditorProduct[] {
+  const placed = new Set(scene.items.map((item) => item.productId));
+  return rows.map(externalEditorProduct).filter((product) => product.id in known && !placed.has(product.id));
+}

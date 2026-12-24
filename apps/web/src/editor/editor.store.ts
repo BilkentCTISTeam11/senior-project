@@ -7701,9 +7701,11 @@ const state: EditorState = {
     }),
   adoptDesignVersion: (version) => set({ version }),
   takeExternalProducts: (products) => {
-    const { products: known, addProducts } = get();
+    const { products: known, scene, addProducts } = get();
+    // A product that is only in the undo history is checked when an undo brings it back.
+    const placed = new Set(scene?.items.map((i) => i.productId));
     const resized = products.some((p) => {
-      const old = known[p.id];
+      const old = placed.has(p.id) && known[p.id];
       return old && (old.width !== p.width || old.depth !== p.depth || old.height !== p.height || old.categorySlug !== p.categorySlug || old.anchorType !== p.anchorType);
     });
     addProducts(products);
