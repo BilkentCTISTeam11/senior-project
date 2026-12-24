@@ -66,6 +66,11 @@ async function enter(code = '123456') {
   await fireEvent.press(screen.getByTestId('mfa-submit'));
 }
 
+function signedOut() {
+  fetchMock.mockImplementation(async () => reply(204));
+  return useSession.getState().logout().catch(() => {});
+}
+
 beforeEach(async () => {
   jest.clearAllMocks();
   fetchMock.mockReset();
@@ -76,14 +81,14 @@ beforeEach(async () => {
   storage.clear.mockResolvedValue(undefined);
   global.fetch = fetchMock as typeof fetch;
   setDeviceKeyModuleForTests(null);
-  await useSession.getState().logout().catch(() => {});
+  await signedOut();
   fetchMock.mockReset();
   (router.canDismiss as jest.Mock).mockReturnValue(true);
   (useLocalSearchParams as jest.Mock).mockReturnValue({ returnTo: '/messages/thread-1' });
 });
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
 afterAll(async () => {
-  await useSession.getState().logout().catch(() => {}); // the refresh timer
+  await signedOut(); // the refresh timer
   setDeviceKeyModuleForTests(undefined);
 });
 
