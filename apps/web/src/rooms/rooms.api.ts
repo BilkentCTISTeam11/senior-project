@@ -229,7 +229,7 @@ export const useUpdateRoom = () =>
     }) => api<RoomView>(`/rooms/${id}`, { method: 'PATCH', body: input }),
     // GENEL-11: without a connection React Query would hold the request back, with no answer and no message, and send it whenever the
     // network returns, over whatever the room is by then. It fails at once instead, and the caller puts things back and says so.
-    { networkMode: 'always' },
+    { networkMode: 'always', mutationKey: ROOM_SAVE_KEY },
   );
 
 export const useDeleteRoom = () =>

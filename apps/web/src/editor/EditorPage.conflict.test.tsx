@@ -611,6 +611,35 @@ describe('room saves of this editor', () => {
     expect(designs.get('a')).toMatchObject({ version: 5, scene: { floor: { key: 'floor/mine' } } });
   });
 
+  it('nor when the autosave meets the version of the column before its answer is here', async () => {
+    slowRoomSave();
+    edit('floor/mine');
+    let held: (() => void) | undefined;
+    intercept = (method) => (method === 'PUT' && !held ? new Promise<void>((done) => { held = done; }) : undefined);
+    await settle(10_000);
+    act(() => s().requestStructureMove('x', []));
+    await settle();
+    await act(async () => held!());
+    await settle();
+    expect(notice()).toBeNull();
+    await act(async () => answer());
+    await settle(1000);
+    expect(notice()).toBeNull();
+    expect(designs.get('a')).toMatchObject({ version: 5, scene: { floor: { key: 'floor/mine' } } });
+  });
+
+  it('a room save that never answers does not hold a manual save for ever', async () => {
+    slowRoomSave(false);
+    edit('floor/mine');
+    act(() => s().requestStructureMove('x', []));
+    await settle();
+    let message: string | null | undefined;
+    act(() => void s().flushDesignSave!().then((text) => { message = text; }));
+    await settle(16_000);
+    expect(message).toBe('editor.roomHeight.designSaveBusy');
+    expect(s().dirty).toBe(true);
+  });
+
   it('a room save answered before the design save it followed: the version is ours', async () => {
     edit('floor/mine');
     // The design save is written, its answer waits; then the room save rewrites the design and answers first.
@@ -683,6 +712,21 @@ describe('what the notice’s buttons cannot do now', () => {
     expect(s().draftOpeningId).not.toBeNull();
     act(() => s().cancelOpeningDraft());
     await press('conflict-copy');
+    expect(designs.get('a-copy')).toMatchObject({ scene: { floor: { key: 'floor/mine' } } });
+  });
+
+  it('a door begun while the copy is being saved holds it until the door is confirmed or cancelled', async () => {
+    intercept = (method, path) => {
+      if (method === 'PUT' && path === '/designs/a-copy' && s().draftOpeningId === null && !toasts().length) s().addOpeningDraft(0, 'DOOR');
+    };
+    await press('conflict-copy');
+    await settle(1000);
+    expect(router.state.location.pathname).toBe('/editor/a');
+    expect(notice()!.textContent).toContain('editor.conflictNotice.unfinished');
+    intercept = () => undefined;
+    act(() => s().cancelOpeningDraft());
+    await settle(1000);
+    expect(router.state.location.pathname).toBe('/editor/a-copy');
     expect(designs.get('a-copy')).toMatchObject({ scene: { floor: { key: 'floor/mine' } } });
   });
 

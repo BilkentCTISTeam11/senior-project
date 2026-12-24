@@ -232,7 +232,7 @@ export function EditorPage() {
    * the server refused it with PLACEMENT_BLOCKED (task 59: only the manual save paths open the issues panel then).
    */
   const runSave = async ({ autosave = false, noNavigate = false, overwrite }: DesignSave = {}): Promise<{ message: string | null; blocked: boolean }> => {
-    if (roomSaveRuns(qc)) await roomSavesEnd(qc);
+    if (roomSaveRuns(qc) && !(await roomSavesEnd(qc))) return { message: autosave ? null : t('editor.roomHeight.designSaveBusy'), blocked: false };
     const first = useEditorStore.getState();
     // Task 68 (G1): the store holds another design than the route (a switch is in progress): never save, never PUT.
     const notReady = () => ({ message: autosave ? null : t('editor.switch.notReady'), blocked: false });

@@ -315,7 +315,11 @@ export function useDesignSync(input: SyncInput) {
           if (repair(error)) continue;
           throw error;
         }
-        while (store().designId === id && store().dragging) await pause(100);
+        while (mounted.current && store().designId === id && (store().dragging || unfinishedWork())) {
+          // Begun after the copy was asked for: it holds the copy until it is confirmed or cancelled, and says so.
+          if (unfinishedWork() && !current.current?.error) patch({ error: t('editor.conflictNotice.unfinished') });
+          await pause(100);
+        }
         // Edited while it was being saved: that goes onto the copy as well, before the editor leaves this design.
         if (store().designId === id && (store().scene !== scene || store().name !== name)) continue;
         break;

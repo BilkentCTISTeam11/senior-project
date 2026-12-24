@@ -9,7 +9,7 @@ import { sameContent } from './savedContent';
 /** False when the user opened another room while a request about `roomId` ran: its answer, and its messages, are not for that room. */
 export const roomIsOpen = (roomId: string): boolean => useEditorStore.getState().roomId === roomId;
 
-/** The version a room save of this editor gave the design; kept, because its answer can come before the one of the design save it followed. */
+/** The version a room save of this editor gave the design, while it could not be taken: its answer came before the one of the design save it followed. */
 let rewritten: { designId: string; version: number } | null = null;
 
 /**
@@ -21,7 +21,7 @@ let rewritten: { designId: string; version: number } | null = null;
 export function adoptRewrite(designId: string, version: number): void {
   const store = useEditorStore.getState();
   if (store.designId !== designId) return;
-  rewritten = { designId, version };
+  rewritten = version === store.version + 1 ? null : { designId, version };
   store.adoptDesignVersion(version);
 }
 export function adoptReturnedVersion(view: Pick<RoomView, 'designVersions'>): void {
@@ -32,6 +32,7 @@ export function adoptReturnedVersion(view: Pick<RoomView, 'designVersions'>): vo
 export function takeOwnRewrite(designId: string, version: number | null): boolean {
   const store = useEditorStore.getState();
   if (!rewritten || rewritten.designId !== designId || rewritten.version !== version || store.designId !== designId || store.version !== version - 1) return false;
+  rewritten = null;
   store.adoptDesignVersion(version);
   return true;
 }
