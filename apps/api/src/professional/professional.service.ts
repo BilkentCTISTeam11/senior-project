@@ -146,11 +146,14 @@ export class ProfessionalService {
       registrationNo: clean(input.registrationNo),
       websiteUrl: clean(input.websiteUrl),
     };
-    const account = await this.prisma.user.findUnique({ where: { id: userId }, select: { emailVerified: true } });
-    if (!account?.emailVerified) {
-      throw new ForbiddenException({ code: 'EMAIL_NOT_VERIFIED', message: 'Verify your e-mail address before applying.' });
-    }
     await this.prisma.$transaction(async (tx) => {
+      // The account row first, held to the end: an application sent while the account is being deleted either commits before the
+      // anonymisation, which then removes it, or waits for it and is refused (GENEL-10).
+      const [account] = await tx.$queryRaw<{ email_verified: boolean; deleted_at: Date | null }[]>`
+        SELECT email_verified, deleted_at FROM users WHERE id = ${userId} FOR SHARE`;
+      if (!account?.email_verified || account.deleted_at) {
+        throw new ForbiddenException({ code: 'EMAIL_NOT_VERIFIED', message: 'Verify your e-mail address before applying.' });
+      }
       // Two first submissions at once: one inserts, the other does nothing and then waits on the row lock below.
       const inserted = await tx.$executeRaw`
         INSERT INTO professional_profiles (user_id, title, updated_at)

@@ -1,7 +1,7 @@
 # GENEL-10: Professional documents of a deleted account are deleted until they are gone
 
 ClickUp z8tj1j8tg5, second half (the first half, project files, is PR #298). Branch `fix/genel-silme-artik`, from `main`
-e6a40ed69. Status: implemented, waiting for review.
+e6a40ed69. Status: implemented and reviewed.
 
 ## Goal
 
@@ -33,7 +33,11 @@ errors. After a failure no row held the keys, so nothing could try again, and th
 
 4. **An upload still in flight when the rows go** finds no profile, answers 404 and deletes its own file, as before. If that delete
    fails, or the file reaches the bucket after the last pass, the pass of the hard delete removes it.
-5. **No private bucket configured** means `done`: uploads are refused without it. The object crops follow the same rule.
+   An application (`submit`) now reads the account under a row lock in its own transaction: it commits before the anonymisation,
+   which removes it, or it is refused. Before, one that had already passed its checks could write office name and registration
+   number onto the anonymised account, where they stayed until the hard delete.
+5. **No private bucket configured** means `done`: uploads are refused without it. The object crops follow the same rule. The risk: a
+   bucket setting lost at a deploy looks the same (see the follow-ups).
 6. **Logs** hold event names, counts and error names: no key, user id, e-mail or storage message.
 7. **Withdraw, removing one document and the admin decision** are unchanged: one attempt, errors ignored. What they leave behind is in
    the same folder, so the account deletion removes it at the latest.
@@ -65,3 +69,8 @@ errors. After a failure no row held the keys, so nothing could try again, and th
   sweep would find them. Accounts still in the 30 days are covered by the hard delete.
 - **A stop between the anonymisation and the last pass** leaves the marker closed, so files of that short window wait for the hard
   delete. The project files have the same window.
+- **A lost bucket setting.** Private storage that is off while document or crop rows exist should be an error at start.
+- **Storage that hangs.** The private storage client has no timeouts, so a call that never answers also holds the daily job. The
+  evidence storage client has them.
+- **Repeated training evidence.** While documents or project files stay stuck after the hard-delete date, every daily run asks the
+  training hook again, which writes a request and a done row each time.

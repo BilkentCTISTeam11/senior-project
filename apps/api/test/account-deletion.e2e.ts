@@ -414,6 +414,29 @@ describe('account deletion', () => {
       expect(await t.prisma.professionalProfile.count({ where: { userId: a.id } })).toBe(0);
       expect(await left(a.id)).toEqual([]);
     });
+
+    it('an application that waits while the account is anonymised is refused, so no professional data returns to the shell', async () => {
+      const a = await applicant(0);
+      await t.prisma.professionalProfile.delete({ where: { userId: a.id } });
+      let applying!: Promise<{ status: number }>;
+      // What step 5 does to the row, held open until the application is waiting behind it.
+      await t.prisma.$transaction(
+        async (tx) => {
+          await tx.user.update({ where: { id: a.id }, data: { email: `deleted-${a.id}@invalid`, emailVerified: false, deletedAt: new Date() } });
+          applying = t.http().put('/api/v1/users/me/professional').set(bearer(a.token)).send({ title: 'INTERIOR_DESIGNER', registrationNo: 'IMO-3' }).then((res) => res);
+          await vi.waitFor(
+            async () => {
+              const [row] = await t.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM pg_locks l JOIN pg_stat_activity s USING (pid) WHERE NOT l.granted AND s.datname = current_database()`;
+              expect(Number(row!.n)).toBeGreaterThan(0);
+            },
+            { timeout: 10_000, interval: 50 },
+          );
+        },
+        { timeout: 15_000 },
+      );
+      expect((await applying).status).toBe(403);
+      expect(await t.prisma.professionalProfile.count({ where: { userId: a.id } })).toBe(0);
+    });
   });
 
   it('a request that stopped half-way is finished by sending it again, or by the daily job once it is an hour old', async () => {

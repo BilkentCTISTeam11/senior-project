@@ -33,7 +33,7 @@ describe('ProfessionalService.purgeDocuments', () => {
   }
 
   it('clears every page of one account and nothing else; a second run has nothing to do and is done too', async () => {
-    const theirs = [doc(OTHER, 1), `professionals/${USER}0/documents/m1-0123456789ab.pdf`, `u/${USER}/rooms/r/0.jpg`];
+    const theirs = [doc(OTHER, 1), `professionals/${USER}/other/m1-0123456789ab.pdf`, `professionals/${USER}0/documents/m1-0123456789ab.pdf`, `u/${USER}/rooms/r/0.jpg`];
     const b = bucket(...[1, 2, 3, 4, 5].map((n) => doc(USER, n)), ...theirs);
     expect(await b.service.purgeDocuments(USER)).toBe('done');
     expect([...b.held]).toEqual(theirs);
