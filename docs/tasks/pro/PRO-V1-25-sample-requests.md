@@ -92,7 +92,9 @@ the part, not on the address, so a part still expires when its address row is mi
 2. **The list lives in the browser** (`localStorage`, keyed by user and project). It holds product and variant ids and names, never an
    address. A full or blocked storage is no error: the list then lives in memory for the session, as in `editor/pendingPlacements.ts:79-97`.
    It is cleared at the three places that already clear such records: logout (`auth/auth.api.ts:246`), a revoked session
-   (`api/client.ts:36`) and account deletion (`DeleteAccountPage.tsx:35`), and for one project when that project is deleted.
+   (`api/client.ts:36`, and `assistant/chat.api.ts` when the chat notices it) and account deletion (`DeleteAccountPage.tsx:35`), and for
+   one project when that project is deleted. An ordinary expired sign-in keeps the list for the same person, like the room draft
+   (`rooms/roomDraft.ts`).
 3. **Check and send** on the project page: the list grouped by vendor, the address form, the notice, one button.
 
 **Rules at send, in one transaction.** Order: flag, Pro gate (existing action `project.create`, as v1-8 D12), lock the user row, lock the
@@ -202,10 +204,10 @@ deletion closes its sample conversations. Other conversations keep today's rule.
 filters and metrics), the list item (`:188-195`) and the context (`:344-353`). `fromCustomer` of the last message and the unread count stay as
 they are, so the vendor still notices a cancel.
 
-**Admin risk score.** The server's cancel message has the designer as its sender. It is left out of the "repeated message" signal
-(`admin/admin-users.controller.ts`), recognised by the closed part and the exact time of the close, not by its text.
+**Admin user list.** The server's cancel message has the designer as its sender, but the designer did not write it, so
+`admin/admin-users.controller.ts` does not count it as theirs. It is recognised by the closed part and the exact time of the close, not by its text.
 
-**Effect on the vendor's response time** (`admin/admin-vendor-insights.service.ts:173-184`, and "slow replies" above 48 hours, `:17,124`): a vendor's
+**Effect on the vendor's response time** (`admin/admin-vendor-insights.service.ts:173-184`): a vendor's
 "sent" or "declined" is a message and therefore counts as the first reply when the vendor wrote nothing before. A vendor who packs for
 three days without a word raises its average. A request that ends without a vendor message is not counted, as today. This
 statistic is not changed; it is a known limit.
@@ -355,12 +357,12 @@ seller agreement 15.1 is over (PRO-V1-25 section 9)."
 already imports what is needed; `projects/projects.{service,dto}.ts`; `messaging/*` (vendor endpoints, thread fields, meter, block and close);
 `catalog/{products.service,vendor-products.controller}.ts` and their DTOs; `config/env.schema.ts`; both env examples; the flag guard spec. Web:
 `projects/{SampleRequestCard,SampleButton}.tsx`, `projects/{sampleList.store,sampleRequests.api}.ts`, `vendor/components/SampleRequestPanel.tsx`,
-`projects/SampleStatePill.tsx`, `vendor/{inbox,products}.api.ts`, `vendor/components/{VendorConversation,InquiryContextPanel}.tsx`, `messaging/messaging.api.ts`, `catalog/catalog.api.ts`.
+`projects/SampleStatePill.tsx`, `assistant/chat.api.ts` (one line, section 5), `vendor/{inbox,products}.api.ts`, `vendor/components/{VendorConversation,InquiryContextPanel}.tsx`, `messaging/messaging.api.ts`, `catalog/catalog.api.ts`.
 
 **Outside the folders of the brief**, because the screen or the hook lives there: `apps/web/src/catalog/catalog.api.ts` (type of the product detail),
 `apps/web/src/pages/{ProjectPage,ProductPage}.tsx`, `pages/messages/ThreadPage.tsx`, `pages/vendor/{VendorProductEditPage,VendorInboxPage,VendorInquiriesPage,VendorInquiryDetailPage}.tsx`,
 `auth/auth.api.ts`, `api/client.ts` and `pages/auth/DeleteAccountPage.tsx` (one line each: clear the list), `apps/api/test` for the e2e suite, and
-`docs/ops/deploy-ai-server.md` (restore and rollback steps, section 11). `apps/api/src/admin/admin-users.controller.ts` (the "repeated message" query, section 6). Not needed: `apps/api/src/{users,entitlements,mail}`, the rest of `admin`, `app.module.ts`, `apps/mobile`, `packages/legal`.
+`docs/ops/deploy-ai-server.md` (restore and rollback steps, section 11). `apps/api/src/admin/admin-users.controller.ts` (the server's cancel message, section 6). Not needed: `apps/api/src/{users,entitlements,mail}`, the rest of `admin`, `app.module.ts`, `apps/mobile`, `packages/legal`.
 
 ## 11. Tests, rollback, limits
 
@@ -397,7 +399,8 @@ screenshots in the PR): the acceptance flow, then one vendor's view, the empty a
 
 **After a database restore** the addresses of closed requests come back. The restore step in `docs/ops/deploy-ai-server.md` gets one line, before
 the API starts: `DELETE FROM sample_request_addresses`. All rows go, because the restored data cannot say which requests were closed since. An open
-request then shows "Adres silindi" to the vendor, and the designer can cancel and send again.
+request then shows "Adres şu anda görüntülenemiyor." to the vendor, without a reason, and stays "Satıcıda" for the designer. Neither side
+can tell what happened, so the operator lists the affected requests and asks the designers to cancel and send again; the query is in the same document.
 
 **Rollback.** First step: flag off. Going back to the previous API image also stops the 90-day job, so the reviewed script must run right
 after it, or at least `DELETE FROM sample_request_addresses`. The script drops the five tables, the enum and `products.offers_samples`; the
