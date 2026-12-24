@@ -46,6 +46,8 @@ Branch `fix/genel-editor-telefon`, from `main` b9e30f1b0. Status: implemented, w
 - Zooming after a reset with a half-height sheet open works around the middle of the canvas, not of the free part.
 - Safari's bottom row is higher on a phone with a safe area at the bottom; the free part does not count that.
 - From 768 px up, a room that fits the whole canvas keeps the usual view, also when an open side panel covers part of it.
+- Leaving the product configurator restores the camera, not the sheet it was framed under. The 2D top view framed under a
+  half-height sheet can then be cut off at the top, and a very high room can come back a little closer, until the next reset.
 
 ## Files
 
