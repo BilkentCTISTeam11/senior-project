@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { emptyScene, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { api, ApiError } from '../../api/client';
 import type * as ClientModule from '../../api/client';
 import type * as EditorApiModule from '../editor.api';
@@ -125,6 +125,26 @@ describe('AI-07 E6f useOpeningResize', () => {
     // The room change itself is not undone (task 50-A).
     expect(store().room!.openings.find((o) => o.id === r.openingId)).toMatchObject(r.to);
   });
+
+  it.each([['another room', 'room-2'], ['another design of the same room', 'room-1']])(
+    '%s opened while the room was saved: the product is not fitted there (GENEL-11)',
+    async (_name, roomId) => {
+      let reply!: (view: RoomView) => void;
+      apiMock.mockImplementation((() => new Promise((done) => { reply = done as never; })) as never);
+      let out: OpeningResizeResult | undefined;
+      const running = latest!(resize()).then((result) => { out = result; });
+      await act(async () => { await new Promise((done) => setTimeout(done, 10)); });
+      expect(patches()).toHaveLength(1);
+      act(() => store().load({ designId: 'other', roomId, name: 'O', version: 5, room: clone(fixture.room), scene: { ...emptyScene(roomId), openings: [] }, products: [] }));
+      const { room, scene, past } = store();
+      await act(async () => { reply(roomView(resizedRoom(), { updatedAt: 'late' })); await running; });
+      expect(out).toMatchObject({ ok: false });
+      expect(store().scene!.openings).toEqual([]);
+      expect(store().past).toEqual(past);
+      if (roomId === 'room-2') expect(store()).toMatchObject({ room, scene, dirty: false });
+      expect(client.getQueryData<RoomView>(['room', 'room-1'])?.updatedAt).toBe('late');
+    },
+  );
 
   it('an opening already at the `to` size (an earlier PATCH went through): no PATCH, only the product is fitted', async () => {
     const r = resize();

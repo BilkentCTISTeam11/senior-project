@@ -128,10 +128,14 @@ export const useTemplates = () =>
     staleTime: 5 * 60_000,
   });
 
-function useRoomMutation<TData, TVariables>(mutationFn: (variables: TVariables) => Promise<TData>) {
+function useRoomMutation<TData, TVariables>(
+  mutationFn: (variables: TVariables) => Promise<TData>,
+  options: { networkMode?: 'always' } = {},
+) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn,
+    ...options,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: roomsKey });
       // A room write bumps its home (list and details share the ['homes'] prefix).
@@ -220,6 +224,9 @@ export const useUpdateRoom = () =>
         zones?: RoomZone[];
       };
     }) => api<RoomView>(`/rooms/${id}`, { method: 'PATCH', body: input }),
+    // GENEL-11: without a connection React Query would hold the request back, with no answer and no message, and send it whenever the
+    // network returns, over whatever the room is by then. It fails at once instead, and the caller puts things back and says so.
+    { networkMode: 'always' },
   );
 
 export const useDeleteRoom = () =>

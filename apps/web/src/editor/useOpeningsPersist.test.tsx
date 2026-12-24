@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { emptyScene, rectangularRoomPolygon, type RoomDocument, type RoomOpening } from '@keyif/scene-schema';
 import { useEditorStore } from './editor.store';
 import { ApiError } from '../api/client';
+import { useOpeningMove } from './openingMove';
 import { allOpeningsOf, useApplyOpeningProduct, useOpeningRemovePersister, useOpeningsPersist } from './useOpeningsPersist';
 import type { EditorProduct } from './editor.api';
 
@@ -258,4 +259,24 @@ it('writes nothing to the store when the editor moved to another design while th
   expect(after.version).toBe(5);
   expect(after.scene).toBe(before.scene);
   expect(after.room).toBe(before.room);
+});
+
+it.each(['saved', 'refused'] as const)('no door/window is picked up while an opening save or a product pick runs (%s)', async (answer) => {
+  await mount(<><Probe /><ApplyProbe /></>);
+  const saving = () => useOpeningMove.getState().saving;
+  for (const [mock, start] of [
+    [mutateAsync, () => holder.api!.persist(keepAll(), vi.fn(), { draft: 'keep' })],
+    [apiGet, () => applyHolder.apply!({ openingId: 'door', product: null })],
+  ] as const) {
+    let done!: { resolve: (v: unknown) => void; reject: (e: unknown) => void };
+    mock.mockReturnValue(new Promise((resolve, reject) => { done = { resolve, reject }; }));
+    const running = Promise.resolve(start()).catch(() => {});
+    expect(saving()).toBe(1);
+    await act(async () => {
+      if (answer === 'saved') done.resolve({ ...serverAnswer(), document: room, updatedAt: 'x' });
+      else done.reject(new TypeError('Failed to fetch'));
+      await running;
+    });
+    expect(saving()).toBe(0);
+  }
 });

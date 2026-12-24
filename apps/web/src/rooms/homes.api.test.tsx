@@ -170,3 +170,21 @@ it('P3-3d: savePlacements is one PUT with the base; errors map to what the panel
   await expect(refetchHome(client, 'h1')).resolves.toMatchObject({ updatedAt: 'T2' });
   expect(client.getQueryData(homeKey('h1'))).toMatchObject({ updatedAt: 'T2' });
 });
+
+it('a room update made without a connection fails at once; it does not wait and go out later (GENEL-11)', async () => {
+  const { onlineManager } = await import('@tanstack/react-query');
+  const { useUpdateRoom } = await import('./rooms.api');
+  let mutate!: ReturnType<typeof useUpdateRoom>['mutateAsync'];
+  const Probe = (): ReactNode => { mutate = useUpdateRoom().mutateAsync; return null; };
+  const root = createRoot(document.createElement('div'));
+  await act(async () => { root.render(<QueryClientProvider client={new QueryClient()}><Probe /></QueryClientProvider>); });
+  apiMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  onlineManager.setOnline(false);
+  try {
+    const answer = Promise.race([mutate({ id: 'r1', input: { name: 'x' } }).catch((e: unknown) => e), new Promise((done) => setTimeout(() => done('waiting'), 50))]);
+    await act(async () => { expect(await answer).toBeInstanceOf(TypeError); });
+  } finally {
+    onlineManager.setOnline(true);
+    act(() => root.unmount());
+  }
+});

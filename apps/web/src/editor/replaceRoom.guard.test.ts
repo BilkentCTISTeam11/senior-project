@@ -14,3 +14,9 @@ it('no editor code calls the store’s setRoom directly', () => {
   const callers = files.filter((f) => /\bsetRoom\(|\.setRoom\b/.test(readFileSync(join(__dirname, f), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')));
   expect(callers.map((f) => relative('.', f)).sort()).toEqual(ALLOWED);
 });
+
+it('a server room goes in through `takeRoom`, which checks that it is still the open one', () => {
+  const files = readdirSync(__dirname, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
+  const callers = files.filter((f) => /\breplaceRoom\(/.test(readFileSync(join(__dirname, f), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')));
+  expect(callers.sort()).toEqual(['refreshRoom.ts', 'replaceRoom.ts']);
+});
