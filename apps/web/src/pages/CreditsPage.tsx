@@ -59,6 +59,9 @@ export function CreditsPage() {
                   {group.attribution} ·{' '}
                   <CreditLink href={group.licenceUrl}>{group.licenceName}</CreditLink>
                 </p>
+                {group.source === 'abo' && (
+                  <p className="text-xs text-ink-500">{t('credits.aboBuilders')}</p>
+                )}
                 <p className="text-xs text-ink-500">
                   {t('credits.products', { count: group.productCount })}
                 </p>

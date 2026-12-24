@@ -141,6 +141,15 @@ it('credits an ABO model and groups photos that share author and licence', async
   );
 });
 
+it('GENEL-16: names the dataset next to its owner, only for an ABO model', async () => {
+  expect((await mount(<ModelCreditView credit={abo} />)).textContent).toContain(
+    'Amazon.com · credits.sources.abo · CC BY 4.0',
+  );
+  expect((await mount(<ModelCreditView credit={sam} />)).textContent).not.toContain(
+    'credits.sources',
+  );
+});
+
 it('shows the SAM generator terms and the credited source photo', async () => {
   const el = await mount(<ModelCreditView credit={sam} />);
   expect(el.textContent).toContain('fal-ai/sam-3/3d-objects');
@@ -190,6 +199,7 @@ it('lists licence groups and per-product credits on the global page, read-only',
   const el = await mount(<CreditsPage />);
   expect(el.textContent).toContain('credits.title');
   expect(el.textContent).toContain('Amazon.com — CC BY 4.0');
+  expect(el.textContent).toContain('credits.aboBuilders');
   expect(el.textContent).toContain('credits.products {"count":212}');
   expect(el.querySelector('a[href="/p/clock"]')?.textContent).toBe('Wall Clock');
   expect(el.textContent).toContain('credits.pageOf {"page":1,"pages":3}');

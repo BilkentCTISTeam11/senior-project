@@ -3970,6 +3970,7 @@
     "empty": "Gösterilecek kayıt yok.",
     "error": "Katkılar yüklenemedi.",
     "pageOf": "Sayfa {{page}} / {{pages}}",
+    "aboBuilders": "Veri kümesini hazırlayanlar: Matthieu Guillaumin, Thomas Dideriksen, Kenan Deng, Himanshu Arora, Arnab Dhua, Xi (Brian) Zhang, Tomas Yago-Vicente (Amazon.com); Jasmine Collins, Shubham Goel, Jitendra Malik (UC Berkeley).",
     "sources": {
       "abo": "Amazon Berkeley Objects",
       "renoda-fixture": "Renoda hazır modeller",
@@ -9642,6 +9643,7 @@
       "CAMPAIGN_DATES": "Bitiş tarihi başlangıçtan sonra olmalı.",
       "CAMPAIGN_PRODUCTS_INVALID": "Seçilen ürünlerden bazıları size ait değil.",
       "CAMPAIGN_PRODUCT_NOT_LIVE": "Yalnızca yayındaki ürünler tanıtılabilir.",
+      "PRODUCT_DISPLAY_ONLY": "Gösterim ürünleri tanıtılamaz. Bu ürünleri kampanyadan çıkarıp yeniden deneyin.",
       "CAMPAIGN_LOCKED": "Bu kampanya bu durumda değiştirilemez."
     }
   },

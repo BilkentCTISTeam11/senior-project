@@ -3971,6 +3971,7 @@
     "empty": "No credits to show.",
     "error": "Credits could not be loaded.",
     "pageOf": "Page {{page}} of {{pages}}",
+    "aboBuilders": "Dataset built by Matthieu Guillaumin, Thomas Dideriksen, Kenan Deng, Himanshu Arora, Arnab Dhua, Xi (Brian) Zhang, Tomas Yago-Vicente (Amazon.com); Jasmine Collins, Shubham Goel, Jitendra Malik (UC Berkeley).",
     "sources": {
       "abo": "Amazon Berkeley Objects",
       "renoda-fixture": "Renoda fixtures",
@@ -9650,6 +9651,7 @@
       "CAMPAIGN_DATES": "The end date must be after the start date.",
       "CAMPAIGN_PRODUCTS_INVALID": "Some of the selected products are not yours.",
       "CAMPAIGN_PRODUCT_NOT_LIVE": "Only published products can be promoted.",
+      "PRODUCT_DISPLAY_ONLY": "Display products cannot be promoted. Remove them from the campaign and try again.",
       "CAMPAIGN_LOCKED": "This campaign cannot be changed in its current state."
     }
   },

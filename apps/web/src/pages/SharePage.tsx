@@ -94,7 +94,13 @@ export function SharePage() {
     <EditorShell
       topBar={
         <header className="absolute inset-x-0 top-0 z-20 flex min-h-16 items-center gap-3 bg-ink-50/95 px-4 py-3 shadow-sm">
-          <h1 className="min-w-0 flex-1 truncate font-semibold">{share.data!.design.name}</h1>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate font-semibold">{share.data!.design.name}</h1>
+            {/* A guest sees credited catalogue models here (CC BY): the credits stay within reach. */}
+            <Link className="block truncate text-xs text-ink-500 underline" to="/credits">
+              {t('credits.title')}
+            </Link>
+          </div>
           <span className="shrink-0 rounded-full bg-ink-100 px-2 py-1 text-xs">
             {t('share.readOnly')}
           </span>
