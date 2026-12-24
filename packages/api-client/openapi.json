@@ -23000,7 +23000,7 @@
             "type": "array"
           },
           "renders": {
-            "description": "JPEG, PNG or WebP, at most 12 files of 10 MB",
+            "description": "JPEG, PNG or WebP by content, at most 12 files of 10 MB and 40 megapixels",
             "items": {
               "format": "binary",
               "type": "string"
@@ -48125,6 +48125,16 @@
             },
             "description": ""
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED; INVALID_PLAN; for a render, with its place in the request as details.index: INVALID_IMAGE (not a JPEG, PNG or WebP by content, above 40 megapixels or not readable), PHOTO_TOO_COMPLEX (a 16-bit or interlaced PNG above 10 megapixels)"
+          },
           "403": {
             "content": {
               "application/json": {
@@ -48144,6 +48154,26 @@
               }
             },
             "description": "Unknown project, or a set that is not a live set of a home linked to it"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: a file above 10 MB"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "PHOTO_BUSY: too many images in line, nothing was stored; try again shortly"
           },
           "default": {
             "content": {
