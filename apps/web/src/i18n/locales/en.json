@@ -4807,9 +4807,37 @@
     "unsaved": "Unsaved changes",
     "saved": "Saved · v{{v}}",
     "conflict": "This design was changed elsewhere.",
+    "conflictNotice": {
+      "title": "This design was changed on another device",
+      "body": "Your latest changes here are not saved yet. How do you want to continue?",
+      "copy": "Save mine as a copy",
+      "open": "Open the other version",
+      "openAsk": "Opening the other version deletes your unsaved changes here for good.",
+      "openYes": "Delete my changes and open",
+      "replace": "Replace the other one with mine",
+      "replaceAsk": "The version saved on the other device on {{time}} ({{n}} products) will be deleted and replaced with the design here. This cannot be undone.",
+      "replaceYes": "Delete the other version, save mine",
+      "copyName": "{{name}} (copy)",
+      "copied": "Your design was saved as “{{name}}”.",
+      "copyRefused": "The copy could not be saved because your plan's limit is reached.",
+      "copyFailed": "The copy could not be saved; your changes are still here. {{reason}}",
+      "copyLeft": "The unfinished copy “{{name}}” could not be deleted; you can delete it in My Rooms.",
+      "copyMaybe": "The copy may exist all the same; check My Rooms.",
+      "wait": "Something else is still running. Try again when it has finished or you have closed it.",
+      "unfinished": "You have something unfinished (an unconfirmed door or window, an area being drawn, an open form). It would not be in the copy; finish or cancel it first.",
+      "designTaken": "The design had been changed on another device; the latest version is open.",
+      "roomTaken": "The room had been changed on another device; the latest version is open."
+    },
+    "leaveGuard": {
+      "title": "Your changes could not be saved",
+      "body": "If you leave now you may lose these changes.",
+      "noAnswer": "The server did not answer.",
+      "stay": "Stay in the design",
+      "leave": "Leave without saving"
+    },
     "switch": {
-      "notReady": "The design is not loaded yet",
-      "unsaved": "There are unsaved changes"
+      "notReady": "The design is not loaded yet.",
+      "unsaved": "There are unsaved changes."
     },
     "reload": "Reload",
     "blockedSave": "Could not save: {{reason}}",

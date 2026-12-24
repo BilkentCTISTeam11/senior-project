@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -47,6 +48,7 @@ vi.mock('./editor.api', async (importOriginal) => ({
   useRoom: () => mocks.room,
   useSaveDesign: () => ({ mutateAsync: mocks.mutateAsync, isPending: false }),
 }));
+const queryClient = new QueryClient();
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const state = () => useEditorStore.getState();
@@ -58,7 +60,7 @@ const open = async (scene = sceneWith(externalItem('a', 1, 1), placedItem('s', '
   await rerender();
 };
 const rerender = async () => {
-  await act(async () => root.render(<EditorPage />));
+  await act(async () => root.render(<QueryClientProvider client={queryClient}><EditorPage /></QueryClientProvider>));
   await act(async () => undefined);
 };
 beforeEach(() => {
