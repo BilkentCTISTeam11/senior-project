@@ -40,6 +40,10 @@ describe('CATALOG_CAPABILITIES', () => {
     expect(CATALOG_CAPABILITIES).toContain('home-contents@1');
   });
 
+  it('reports the rooms read of the ceiling plan (PRO-V2-11: GET /homes/:id/plan-rooms and GET /home-designs/:id/plan-rooms)', () => {
+    expect(CATALOG_CAPABILITIES).toContain('home-plan-rooms@1');
+  });
+
   it('reports the building massing of P3-8a Rev 3 (GET /buildings/:id/massing, PATCH /buildings/:id/placements, warnings on the detail)', () => {
     expect(CATALOG_CAPABILITIES).toContain('building-massing@1');
   });

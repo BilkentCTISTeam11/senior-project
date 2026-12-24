@@ -8,6 +8,9 @@ import {
 } from '@nestjs/common';
 import {
   compensateOriginShift,
+  externalProductId,
+  externalProductUuid,
+  isExternalProductId,
   RaisedAreaSchema,
   RoomOpeningSchema,
   RoomSourceSchema,
@@ -41,6 +44,7 @@ import { homeExteriorOf, parseHomeExteriorInput } from './homes.exterior';
 import { buildingUnitOf, type BuildingUnitView } from './homes.villa';
 import { assertPlacementSolids, assertStairSolids, readHomeSolidInput } from './homes.solids';
 import { buildContents, CONTENTS_OBJECTS_PER_ROOM_READ_MAX, contentsEtag, type ContentsRoomInput, type ContentsSpaceRow, type HomeContentsBody } from './homes.contents';
+import { planRoomOf, planRoomProductIds, planRoomsBody, type PlanRoomsBody } from './homes.plan-rooms';
 import { etagMatches } from '../buildings/buildings.rules';
 import {
   CONNECTION_PARAMS_MAX_BYTES,
@@ -693,6 +697,68 @@ export class HomesService {
         itemIds: design?.item_ids ?? [],
       }];
     });
+  }
+
+  // ───────────────────────── plan rooms (PRO-V2-11) ─────────────────────────
+
+  /**
+   * GET /homes/:id/plan-rooms (docs/tasks/pro/PRO-V2-11-ceiling-plan.md §2): what a ceiling plan needs of every placed room, as the rooms are.
+   * A home or level that is not the caller's answers 404 alike.
+   */
+  async planRooms(userId: string, id: string, levelId?: string): Promise<PlanRoomsBody> {
+    return this.inSnapshot(async (tx) => {
+      const home = await tx.home.findFirst({ where: { id, userId, deletedAt: null, spaces: { some: LIVE_SPACE } }, select: { id: true } });
+      if (!home) throw notFound();
+      return this.planRoomsIn(tx, userId, id, null, levelId);
+    });
+  }
+
+  /** One snapshot for all the reads of `run` (the default isolation has one per statement), so rooms, designs and products are of the same moment. */
+  inSnapshot<T>(run: (tx: Tx) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(run, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
+  /**
+   * The rooms of a home the caller has checked, with the designs of `setId` or without any. Four reads at most, whatever the number of rooms:
+   * the level, the rooms with their designs, the products, the off-platform products. Only slices leave the database, with the
+   * keys that are stored: a null in the place of a list stays a null and does not parse, as in the editor. Of the items those on the ceiling, and
+   * those without a readable anchor: they make the scene invalid instead of vanishing.
+   */
+  async planRoomsIn(tx: Tx, userId: string, homeId: string, setId: string | null, levelId?: string): Promise<PlanRoomsBody> {
+    if (levelId !== undefined && !(await tx.homeLevel.findFirst({ where: { id: levelId, homeId }, select: { id: true } }))) throw notFound('Level');
+    const rows = await tx.$queryRaw<{ space_id: string; room_id: string; document: unknown; design_id: string | null; scene: unknown }[]>`
+      SELECT s.id AS space_id, r.id AS room_id,
+             (SELECT jsonb_object_agg(e.key, e.value) FROM jsonb_each(CASE WHEN jsonb_typeof(r.document) = 'object' THEN r.document END) AS e
+               WHERE e.key IN ('schemaVersion', 'source', 'originClass', 'floorPolygon', 'ceilingHeight', 'walls', 'openings', 'structures', 'structureOpenings',
+                               'raisedAreas', 'ceilingAreas', 'ceilingFrame', 'capturedObjects')) AS document,
+             d.id AS design_id,
+             (SELECT jsonb_object_agg(e.key, e.value) FROM jsonb_each(CASE WHEN jsonb_typeof(d.scene) = 'object' THEN d.scene END) AS e
+               WHERE e.key IN ('schemaVersion', 'designZones', 'capturedEdits') OR (e.key = 'items' AND jsonb_typeof(e.value) <> 'array'))
+             || CASE WHEN jsonb_typeof(d.scene->'items') = 'array'
+                     THEN (SELECT jsonb_build_object(
+                                    'items', COALESCE(jsonb_agg(t.it ORDER BY t.n) FILTER (WHERE COALESCE(t.it->>'anchor', '') NOT IN ('FLOOR', 'WALL', 'SURFACE')), '[]'::jsonb),
+                                    'itemIds', COALESCE(jsonb_agg(t.it->'id' ORDER BY t.n), '[]'::jsonb))
+                             FROM jsonb_array_elements(d.scene->'items') WITH ORDINALITY AS t(it, n))
+                     ELSE '{}'::jsonb END AS scene
+        FROM home_spaces s
+        JOIN rooms r ON r.id = s.room_id AND r.deleted_at IS NULL AND r.user_id = ${userId} AND NOT r.is_template
+        LEFT JOIN designs d ON d.room_id = r.id AND d.home_design_id = ${setId}::text AND d.deleted_at IS NULL AND d.user_id = ${userId}
+       WHERE s.home_id = ${homeId} AND s.placed AND (${levelId ?? null}::text IS NULL OR s.level_id = ${levelId ?? null}::text)
+       ORDER BY s.created_at ASC, s.id ASC`;
+    const rooms = rows.map((r) => planRoomOf({ spaceId: r.space_id, roomId: r.room_id, document: r.document, designId: r.design_id, scene: r.scene }));
+    const ids = planRoomProductIds(rooms);
+    const catalogueIds = ids.filter((id) => !isExternalProductId(id));
+    const externalIds = ids.flatMap((id) => externalProductUuid(id) ?? []);
+    // No name, price, vendor, supplier, link or picture is read, so none can be in the answer.
+    const products = catalogueIds.length === 0 ? [] : await tx.product.findMany({
+      where: { id: { in: catalogueIds }, deletedAt: null },
+      select: { id: true, width: true, depth: true, height: true, fixtureType: true, category: { select: { slug: true } }, paramSpec: true },
+    });
+    const external = externalIds.length === 0 ? [] : await tx.externalProduct.findMany({
+      where: { id: { in: externalIds }, project: { userId } },
+      select: { id: true, width: true, depth: true, height: true },
+    });
+    return planRoomsBody(rooms, products, new Map(external.map(({ id, ...size }) => [externalProductId(id), size])));
   }
 
   // ───────────────────────── write (§5.5) ─────────────────────────
