@@ -6,7 +6,8 @@ export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
     environment: 'node',
-    testTimeout: 60_000,
+    // A full render takes about 35 s on a GitHub-hosted runner, and some tests render twice.
+    testTimeout: 180_000,
     hookTimeout: 60_000,
   },
 });
