@@ -284,6 +284,16 @@ html:not(.js) .js-only {
   color: var(--muted);
 }
 
+.site-footer .credit {
+  flex-basis: 100%;
+}
+
+/* Links inside the sentence, not menu items. */
+.site-footer .credit a {
+  display: inline;
+  text-decoration: underline;
+}
+
 @media (min-width: 760px) {
   .site-header {
     padding-block: 20px;

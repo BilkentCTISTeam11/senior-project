@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, describe, expect, it } from 'vitest';
 import { type Flags } from '../site/flags.ts';
-import { forbiddenTerms, priceMentions } from './forbidden.ts';
+import { dict } from '../site/i18n.ts';
+import { pictureCredit } from '../site/layout.ts';
+import { forbiddenTerms, priceMentions, withoutPictureCredit } from './forbidden.ts';
 import { PAGE_FILES, PKG_DIR, readTree, renderWith, tempDir, VENDOR_FILES } from './helpers.ts';
 
 const COMBOS: Partial<Flags>[] = [];
@@ -27,6 +29,13 @@ describe('forbidden-term guard', () => {
     expect(forbiddenTerms('ABO dataset')).toContain('abo');
     // Not a word match: no false positives inside other words.
     expect(forbiddenTerms('freedom abone buyruk')).toEqual([]);
+    // Only the credit line the licence asks for may name the dataset; the same words anywhere else still fail.
+    const credit = pictureCredit(dict('tr'));
+    expect(forbiddenTerms(withoutPictureCredit(`<p>Merhaba</p>${credit}`))).toEqual([]);
+    expect(forbiddenTerms(withoutPictureCredit(`<p>Amazon</p>${credit}`))).toEqual(['amazon']);
+    expect(forbiddenTerms(withoutPictureCredit('<p class="credit">Amazon</p>'))).toEqual([
+      'amazon',
+    ]);
     expect(priceMentions('2.499 TL /ay')).toEqual(['2.499 TL']);
     expect(priceMentions('Ürün başlıkları TLS')).toEqual([]);
   });
@@ -40,7 +49,8 @@ describe.each(COMBOS)('rendered site with %o', (flags) => {
     const r = await renderWith(flags);
     cleanup = r.cleanup;
     for (const f of PAGE_FILES) expect(r.files.has(f), f).toBe(true);
-    for (const [file, text] of r.files) expect(forbiddenTerms(text), file).toEqual([]);
+    for (const [file, text] of r.files)
+      expect(forbiddenTerms(withoutPictureCredit(text)), file).toEqual([]);
     for (const f of VENDOR_FILES) expect(priceMentions(r.files.get(f)!), f).toEqual([]);
   });
 });
@@ -79,7 +89,8 @@ describe('real vite build', () => {
       );
       const files = await readTree(dist, /\.(html|js|css|vtt|txt)$/);
       for (const f of PAGE_FILES) expect(files.has(f), f).toBe(true);
-      for (const [file, text] of files) expect(forbiddenTerms(text), file).toEqual([]);
+      for (const [file, text] of files)
+        expect(forbiddenTerms(withoutPictureCredit(text)), file).toEqual([]);
       for (const f of VENDOR_FILES) expect(priceMentions(files.get(f)!), f).toEqual([]);
       // CSP: no inline script other than JSON data, no inline style.
       for (const f of PAGE_FILES) {

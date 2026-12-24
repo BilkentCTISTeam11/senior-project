@@ -5,8 +5,12 @@ Drop `<ID>.(jpg|jpeg|png|webp|avif)` here (IDs and sizes: `docs/tasks/landing/LP
 width; the originals are not shipped. A missing file renders a labelled placeholder.
 
 Rules: red-tagged shots (renders, screenshots) must be real Renoda output, never generated. No brand names or logos, no
-prices, no test data. Furniture from the "Renoda Açık Katalog" (Amazon Berkeley Objects, CC BY 4.0) is allowed; credit
-ABO in the licence row.
+prices, no test data.
+
+Furniture from the "Renoda Açık Katalog" (Amazon Berkeley Objects, ABO, CC BY 4.0) is allowed (owner decision, 2026-12-24;
+full rule: `docs/legal/abo-display-only.md` section 5). Never show it as something to buy, quote no estimated price, and
+credit it: name ABO in the licence row below **and** add the shot to `ABO_SHOTS` in `apps/landing/site/shots.ts`, which puts
+the visible credit on the page (a test compares the two). A video or image exported from these shots needs its own credit.
 
 ## Licence record
 

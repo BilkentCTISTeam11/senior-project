@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '../../lib/cn';
 
 /**
- * S5 "Gösterim ürünü · satışta değil": a display product (Renoda Açık Katalog / ABO data, CC BY-NC) is shown in designs
+ * S5 "Gösterim ürünü · satışta değil": a display product (Renoda Açık Katalog / ABO data, CC BY 4.0) is shown in designs
  * but never sold, quoted or inquired about. Replaces the "Tahmini" badge (whose hint says "ask the vendor for a quote");
  * the tooltip/screen-reader text says why.
  */

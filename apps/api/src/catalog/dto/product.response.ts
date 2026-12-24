@@ -135,7 +135,7 @@ export class ProductCardResponse implements ProductCard {
   @ApiProperty({ type: Number }) price!: number;
   @ApiProperty({ type: String }) currency!: string;
   @ApiProperty({ type: Boolean, description: 'CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound.' }) priceIndicative!: boolean;
-  @ApiProperty({ type: Boolean, description: 'S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.' }) displayOnly!: boolean;
+  @ApiProperty({ type: Boolean, description: 'S5: a display product (Renoda Açık Katalog, ABO data set, CC BY 4.0): shown, never sold, quoted or inquired about.' }) displayOnly!: boolean;
   @ApiProperty({ enum: SurfacePriceUnit, nullable: true, description: 'CV2-16b1a: a SURFACE price per m² or per litre; null for an object.' })
   priceUnit!: SurfacePriceUnit | null;
   @ApiProperty({ type: Number }) width!: number;
@@ -245,7 +245,7 @@ export class ProductBatchResponse {
   @ApiProperty({ type: Number }) price!: number;
   @ApiProperty({ type: String }) currency!: string;
   @ApiProperty({ type: Boolean, description: 'CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound.' }) priceIndicative!: boolean;
-  @ApiProperty({ type: Boolean, description: 'S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.' }) displayOnly!: boolean;
+  @ApiProperty({ type: Boolean, description: 'S5: a display product (Renoda Açık Katalog, ABO data set, CC BY 4.0): shown, never sold, quoted or inquired about.' }) displayOnly!: boolean;
   @ApiProperty({ type: Number }) width!: number;
   @ApiProperty({ type: Number }) depth!: number;
   @ApiProperty({ type: Number }) height!: number;
@@ -353,7 +353,7 @@ export class ProductDetailResponse {
   @ApiProperty({ type: Number }) price!: number;
   @ApiProperty({ type: String }) currency!: string;
   @ApiProperty({ type: Boolean, description: 'CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound.' }) priceIndicative!: boolean;
-  @ApiProperty({ type: Boolean, description: 'S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.' }) displayOnly!: boolean;
+  @ApiProperty({ type: Boolean, description: 'S5: a display product (Renoda Açık Katalog, ABO data set, CC BY 4.0): shown, never sold, quoted or inquired about.' }) displayOnly!: boolean;
   @ApiPropertyOptional({ type: Boolean, description: 'PRO-V1-25: a sample of this product can be asked for from a client project now; always false while SAMPLE_REQUESTS_ENABLED is off.' }) offersSamples?: boolean;
   @ApiProperty({ type: Number }) width!: number;
   @ApiProperty({ type: Number }) depth!: number;

@@ -72,6 +72,7 @@ export function ModelCreditView({ credit }: { credit: ModelCredit }) {
         <span className="font-medium text-ink-950">{t('credits.model')}</span>
         {': '}
         {credit.author}
+        {credit.source === 'abo' && ` · ${t('credits.sources.abo')}`}
         {' · '}
         <CreditLink href={credit.licenceUrl} context={t('credits.model')}>
           {credit.licenceName}

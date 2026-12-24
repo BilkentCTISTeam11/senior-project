@@ -66,6 +66,15 @@ it('renders the ABO credit with a licence link that opens in the in-app browser,
   expect(router.push).toHaveBeenCalledWith('/credits');
 });
 
+it('GENEL-16: names the dataset next to its owner, only for an ABO model', async () => {
+  useProductCredits.mockReturnValue({ data: { productSlug: 'x', productName: 'X', models: [abo] } });
+  const shown = await render(wrap(<ProductCreditsSection slug="x" />));
+  expect(shown.getByText(/Amazon\.com · Amazon Berkeley Objects · CC BY 4\.0/)).toBeTruthy();
+  useProductCredits.mockReturnValue({ data: { productSlug: 'x', productName: 'X', models: [sam] } });
+  const other = await render(wrap(<ProductCreditsSection slug="x" />));
+  expect(other.queryByText(/Amazon Berkeley Objects/)).toBeNull();
+});
+
 it('renders the SAM generator terms and the source photo credit', async () => {
   useProductCredits.mockReturnValue({ data: { productSlug: 'x', productName: 'X', models: [sam] } });
   const screen = await render(wrap(<ProductCreditsSection slug="x" />));
@@ -109,6 +118,7 @@ it('lists licence groups and credits on the global screen, filters by source and
   const screen = await render(wrap(<CreditsScreen />));
   expect(screen.getByText(i18n.t('credits.intro'))).toBeTruthy();
   expect(screen.getByText(/Amazon\.com — CC-BY-4\.0/)).toBeTruthy();
+  expect(screen.getByText(i18n.t('credits.aboBuilders'))).toBeTruthy();
   expect(screen.getByText(i18n.t('credits.products', { count: 212 }))).toBeTruthy();
   expect(screen.getByText(i18n.t('credits.pageOf', { page: 1, pages: 3 }))).toBeTruthy();
   expect(useCatalogCredits).toHaveBeenLastCalledWith({ source: undefined, page: 1 });
