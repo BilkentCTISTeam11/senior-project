@@ -10,6 +10,7 @@ import sharp from 'sharp';
 import { directionOnFacing, facingOfRegion, grainPickOf, saidDirection, settleGrain, woodPartsOf, type GrainFacing, type GrainPick, type WoodPart } from './grain-direction';
 import { LIBRARY_CLASSES, type LibraryClass, type LibraryMaterialRow } from './library-material';
 import { ANSWER_MAX, looksGlassy, GRAIN_WORDS, METAL_FAMILY, isPearly, namedMaterial, NAMELESS_METALLIC, type FinishWord, type MaterialFamily } from './material-families';
+import { metalColour, metalReading, type MetalTone } from './metal-tone';
 import { linearToLabExact, SRGB8_TO_LINEAR, logContrast, labToLinear, viewContrast, within, type SaidColour } from './material-tint';
 import { shareOnMask, type PhotoMask } from './photo-mask';
 import { findPattern, PATTERN_OFF, pickPatternOf, type PatternKind, type PatternOff, type PickPattern } from './photo-pattern';
@@ -72,6 +73,8 @@ export interface PickReference { origin: PickOrigin; linear: [number, number, nu
   view?: number;
   /** OC-34 (R9), velvet: the pile's light tone, which its sheen shows over the dark one. */
   pile?: [number, number, number];
+  /** OC-44: a warm metal's own base colour, in place of its row's. */
+  metal?: [number, number, number];
   /** OC-34 (R14): held to a colour word of the vendor's hint. */
   said?: true; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' }
 export interface MaterialPick {
@@ -360,7 +363,9 @@ function plainSlug(cls: LibraryClass | null, finishes: readonly FinishWord[], ro
 
 export interface PickFacts { declaredL: number; roughness: number; lab: readonly number[]; contrast: number | null; coated?: boolean; decor?: boolean;
   /** OC-34: frosted glass and sparse black marble have rows of their own; the colour is one somebody chose. */
-  own?: boolean; chosen?: boolean; pearl?: boolean }
+  own?: boolean; chosen?: boolean; pearl?: boolean;
+  /** OC-44: a warm metal. */
+  tone?: MetalTone | null }
 
 /** The variant of a family, from the photo's features and the build's own (S2.5, S2.6). `rows`: the pool. Pure. */
 export function variantOf(family: MaterialFamily | null, finishes: readonly FinishWord[], facts: PickFacts, rows: readonly LibraryMaterialRow[]): { slug: string | null; reason: PickReason } {
@@ -392,6 +397,12 @@ function nearestVariant(family: MaterialFamily | null, finishes: readonly Finish
     return has(slug) ? { slug, reason } : { slug: null, reason: 'NO_LIBRARY_LOOK' };
   };
   if (!family) return plain('PLAIN_UNNAMED');
+  if (family.class === 'metal' && facts.tone) {
+    // OC-44: a warm metal is the brushed or the polished row of one, in its own colour; without them the grey rows carry the same maps.
+    const brushed = facts.tone === 'brass' || finishes.includes('brushed') || (!finishes.includes('polished') && !finishes.includes('gloss') && facts.roughness >= BRUSHED_METAL_MIN);
+    const slug = (brushed ? ['metal.brass.brushed', 'metal.steel.brushed'] : ['metal.gold.polished', 'metal.chrome']).find(has);
+    return slug ? { slug, reason: 'METAL' } : { slug: null, reason: 'NO_LIBRARY_LOOK' };
+  }
   if (family.class === 'metal') {
     const bare = family.family === 'steel' || family.family === 'iron' || family.family === 'metal';
     if (family.family !== 'powder coat' && bare && facts.declaredL < PICK_DARK_METAL_L) return has('metal.powder-coat') ? { slug: 'metal.powder-coat', reason: 'METAL' } : { slug: null, reason: 'NO_LIBRARY_LOOK' };
@@ -498,11 +509,14 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
     const glassy = looksGlassy(factor[3] ?? 1, material.getRoughnessFactor());
     const said = namedMaterial(name, answer, glassy, input.boards === true);
     const metallic = material.getMetallicFactor() >= NAMELESS_METALLIC;
-    const family = said.family ?? (metallic ? METAL_FAMILY : null);
+    const read0 = said.family ?? (metallic ? METAL_FAMILY : null);
+    const free = pinned || chosen;
+    const metalOf = (measured: readonly number[] | null) => (input.boards === true ? metalReading(name, answer, read0, { declared, metallic: material.getMetallicFactor(), measured, chosen: free }) : null);
+    // OC-44: a metallic paint in a metal's colour is read as that metal from here on; the photos have their say below.
+    const family = metalOf(null)?.family ?? read0;
     const named = said.by === 'none' && metallic ? 'metallic' as const : said.by;
     const finishes = said.finishes;
     const given = input.regions.filter((region) => region.material === name);
-    const free = pinned || chosen;
     const reads: Read[] = [];
     for (const [i, region] of given.entries()) {
       if (i >= COLOUR_REGION_MAX) {
@@ -542,7 +556,9 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
     const declaredLab = linearToLabExact(declared);
     // A colour the vendor or this round's revision chose is the material's colour, whatever the old photos show.
     const seenColour = free ? declared : combined.linear ?? colours[0] ?? declared;
-    const variant = variantOf(family, finishes, { declaredL: declaredLab[0], roughness: material.getRoughnessFactor(), lab: linearToLabExact(seenColour), contrast, coated: said.coated === true, decor: said.decor === true, own: input.boards === true, chosen: free || pinnedAnywhere, pearl: isPearly(name, answer) }, input.rows);
+    const measured = free ? null : combined.linear ?? colours[0] ?? null;
+    const tone = metalOf(measured)?.tone ?? null;
+    const variant = variantOf(family, finishes, { declaredL: declaredLab[0], roughness: material.getRoughnessFactor(), lab: linearToLabExact(seenColour), contrast, coated: said.coated === true, decor: said.decor === true, own: input.boards === true, chosen: free || pinnedAnywhere, pearl: isPearly(name, answer), tone }, input.rows);
     const row = input.rows.find((candidate) => candidate.slug === variant.slug);
     const grain = wood && row?.params.grainRule === 'LONG_AXIS' ? grainOfMaterial(used, parts.get(name) ?? [], name, answer) : null;
     // OC-34 (R7): both reviewed leathers are mottled hides; most furniture leather is even, and its photo says so.
@@ -557,9 +573,13 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
     const even = kind === 'leather' && unmottled(row?.slug, contrast);
     const pattern = input.boards !== true || !kind || row?.tintMode !== 'GAIN' ? {} : area < PICK_MIN_AREA ? (even ? { pattern: EVEN_GRAIN } : {}) : !patterned.has(name) ? (even ? { pattern: EVEN_GRAIN } : { patternOff: 'LIMIT' as const })
       : await patternOfMaterial(used, kind, input, (photo) => boardOf(photo, name).on, even);
+    const reference: PickReference = free ? { origin: 'revised', linear: declared, photoContrast: tintContrast }
+      : referenceOfPick(colours, combined, declared, row, family?.class ?? 'other', tintContrast, family?.family ?? null, finishes.includes('dark'));
+    // Without a region a gold or a brass keeps its row's colour, as before.
+    if (tone && (free || measured || (tone !== 'gold' && tone !== 'brass'))) reference.metal = free ? declared : metalColour(tone, measured ? reference.linear : declared, colours);
     picks.push({
       material: name, family: family?.family ?? null, class: family?.class ?? null, named, finishes, slug: variant.slug, revision: row?.revision ?? null, reason: variant.reason,
-      reference: { ...(free ? { origin: 'revised' as const, linear: declared, photoContrast: tintContrast } : referenceOfPick(colours, combined, declared, row, family?.class ?? 'other', tintContrast, family?.family ?? null, finishes.includes('dark'))), ...calm, ...view, ...(pile ? { pile: pile.light } : {}) }, declared: now, ...(answer ? { answer } : {}), ...settled, regions: reads.map((read) => read.report),
+      reference: { ...reference, ...calm, ...view, ...(pile ? { pile: pile.light } : {}) }, declared: now, ...(answer ? { answer } : {}), ...settled, regions: reads.map((read) => read.report),
       features: { lab: lab1(seenColour), contrast }, area, ...(offProduct ? { offProduct: true as const } : {}), ...(grain ? { grain } : {}), ...pattern,
     });
   }
@@ -708,12 +728,19 @@ function recolouredPick(kept: MaterialPick, now: MaterialPick['declared'], chose
   const next: MaterialPick = { ...kept, declared: now, ...(recoloured ? { reference: { origin: 'revised', linear: now.linear, photoContrast: kept.reference.photoContrast, ...(kept.reference.calm ? { calm: true as const } : {}), ...(kept.reference.view ? { view: kept.reference.view } : {}) } } : {}) };
   if (kept.class === 'wood' || kept.class === 'fabric' || kept.class === 'weave') return next;
   const named = namedMaterial(kept.material, kept.answer, true, own);
-  const family = named.family ?? (kept.named === 'metallic' ? METAL_FAMILY : null);
+  const read = named.family ?? (kept.named === 'metallic' ? METAL_FAMILY : null);
+  const byColour = recoloured || kept.reference.origin === 'revised';
+  // A paint that was read as a metal is one still: its metallic factor is not kept.
+  // A new gloss alone does not re-read a pick made before OC-44: it would get a warm row without a colour of its own.
+  const ours = recoloured || kept.reference.metal !== undefined || kept.family === 'gold' || kept.family === 'brass';
+  const metal = own && ours ? metalReading(kept.material, kept.answer, read, { declared: now.linear, metallic: kept.class === 'metal' ? 1 : 0, measured: byColour ? null : next.reference.linear, chosen: byColour }) : null;
+  const family = metal?.family ?? read;
   // OC-34: a new gloss is no new stone and no new hide.
   if (own && !recoloured && !stuck && (kept.class === 'stone' || kept.class === 'leather') && rows.some((candidate) => candidate.slug === kept.slug)) return next;
   const lab = linearToLabExact(next.reference.linear);
-  const variant = variantOf(family, named.finishes, { declaredL: linearToLabExact(now.linear)[0], roughness: now.roughness, lab, contrast: kept.features.contrast, own, chosen: recoloured || pinned || kept.reference.origin === 'revised', pearl: isPearly(kept.material, kept.answer) }, rows);
+  const variant = variantOf(family, named.finishes, { declaredL: linearToLabExact(now.linear)[0], roughness: now.roughness, lab, contrast: kept.features.contrast, own, chosen: recoloured || pinned || kept.reference.origin === 'revised', pearl: isPearly(kept.material, kept.answer), tone: metal?.tone ?? null }, rows);
   const row = rows.find((candidate) => candidate.slug === variant.slug);
+  if (recoloured && metal?.tone) next.reference.metal = [...now.linear];
   return row ? { ...next, slug: row.slug, revision: row.revision, reason: variant.reason } : next;
 }
 
@@ -753,7 +780,7 @@ export function materialPicksOf(value: unknown): MaterialPick[] {
       class: (LIBRARY_CLASSES as readonly unknown[]).includes(raw.class) ? raw.class as LibraryClass : null,
       named: raw.named === 'answer' || raw.named === 'name' || raw.named === 'metallic' ? raw.named : 'none', finishes: [], slug, revision: slug ? raw.revision as number : null,
       reason: typeof raw.reason === 'string' ? raw.reason as PickReason : 'NO_LIBRARY_LOOK',
-      reference: { origin, linear: raw.reference.linear, photoContrast: orNull(raw.reference.photoContrast), ...(raw.reference.calm === true ? { calm: true as const } : {}), ...(orNull(raw.reference.view) !== null ? { view: raw.reference.view as number } : {}), ...(triple(raw.reference.pile) ? { pile: raw.reference.pile } : {}), ...(raw.reference.said === true ? { said: true as const } : {}), ...(spread === 'REGION_SPREAD_PAIR' || spread === 'REGION_SPREAD' ? { spread } : {}) },
+      reference: { origin, linear: raw.reference.linear, photoContrast: orNull(raw.reference.photoContrast), ...(raw.reference.calm === true ? { calm: true as const } : {}), ...(orNull(raw.reference.view) !== null ? { view: raw.reference.view as number } : {}), ...(triple(raw.reference.pile) ? { pile: raw.reference.pile } : {}), ...(triple(raw.reference.metal) ? { metal: raw.reference.metal } : {}), ...(raw.reference.said === true ? { said: true as const } : {}), ...(spread === 'REGION_SPREAD_PAIR' || spread === 'REGION_SPREAD' ? { spread } : {}) },
       declared: { linear: raw.declared.linear, roughness: raw.declared.roughness }, ...(typeof raw.answer === 'string' ? { answer: raw.answer.slice(0, ANSWER_MAX) } : {}),
       regions: Array.isArray(raw.regions) ? (raw.regions.filter(record).slice(0, 8) as unknown as PickRegionReport[]) : [], features, area: orNull(raw.area) ?? 0, ...(grain ? { grain } : {}), ...(pattern ? { pattern } : (PATTERN_OFF as readonly unknown[]).includes(raw.patternOff) ? { patternOff: raw.patternOff as PatternOff } : {}), ...(raw.kept === true ? { kept: true as const } : {}),
     }];

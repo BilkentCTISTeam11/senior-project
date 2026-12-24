@@ -225,6 +225,8 @@ const GLASSY_ROUGHNESS = 0.2;
 export const NAMELESS_METALLIC = 0.4;
 /** What a material whose name says nothing is when its metallic factor says metal. */
 export const METAL_FAMILY: MaterialFamily = BY_WORD.get('metal')!;
+/** The family of one table word. */
+export const familyOfWord = (word: string): MaterialFamily | null => BY_WORD.get(word) ?? null;
 
 /** The longest answer kept: a species, a pattern, a finish and two grain directions. */
 export const ANSWER_MAX = 96;
