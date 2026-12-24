@@ -334,13 +334,16 @@ test('phone: after a long drag, the second finger starts the pinch without a jum
   await page.waitForTimeout(150);
   const landed = await snapshot(page);
   expect(landed.dragging).toBe(false);
+  const chairLanded = (await screenOf(page, CHAIR_CENTRE))!;
   // One small step: the gap goes from 110 to 116 px, so the camera distance may change by about 5 %, not by the 150 px the
   // first finger travelled (which the stale pointerdown position would turn into a 40 % jump).
   await finger.move([{ x: first.x, y: first.y + 3, id: 1 }, { x: second.x, y: second.y - 3, id: 2 }]);
   await page.waitForTimeout(150);
   const stepped = await snapshot(page);
   expect(Math.abs(stepped.distance / landed.distance - 1), 'the first pinch frame does not jump').toBeLessThan(0.12);
-  expect(Math.hypot(...stepped.camera.map((v, i) => v - landed.camera[i]!)), 'nor does it slide the view').toBeLessThan(0.6);
+  // On the screen, not in metres: how far the camera stands depends on the shape of the screen (GENEL-09).
+  const chairStepped = (await screenOf(page, CHAIR_CENTRE))!;
+  expect(Math.hypot(chairStepped.x - chairLanded.x, chairStepped.y - chairLanded.y), 'nor does it slide the view').toBeLessThan(50);
   await page.screenshot({ path: evidence('arbitration-5c-first-pinch-frame-mobile.png') });
   // And the pinch carries on zooming.
   for (let step = 1; step <= 10; step++)
