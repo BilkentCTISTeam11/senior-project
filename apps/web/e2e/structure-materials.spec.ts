@@ -18,6 +18,9 @@ async function setup(page: Page, room: { openings?: unknown[]; structures?: unkn
   const { id: roomId } = (await created.json()) as { id: string };
   const patched = await page.request.patch(`/api/v1/rooms/${roomId}`, { headers, data: room });
   expect(patched.ok()).toBeTruthy();
+  // CV3-01a-1: the API gives a new structure its own id.
+  const { document } = (await patched.json()) as { document: { structures?: { id: string }[] } };
+  const structureId = document.structures?.[0]?.id ?? '';
   const design = await page.request.post('/api/v1/designs', { headers, data: { roomId, name: 'Opening products design' } });
   expect(design.ok()).toBeTruthy();
   const { id: designId } = (await design.json()) as { id: string };
@@ -27,19 +30,35 @@ async function setup(page: Page, room: { openings?: unknown[]; structures?: unkn
   }, accessToken);
   await page.goto(`/editor/${designId}`);
   await expect(page.getByTestId('editor')).toBeVisible();
-  return { roomId, designId, headers };
+  return { roomId, designId, headers, structureId };
+}
+
+/** The seeded paint both the button and the saved scene must name. */
+async function seededPaint(page: Page): Promise<string> {
+  const { items } = (await (await page.request.get('/api/v1/products?kind=SURFACE&pageSize=60')).json()) as { items: { id: string; name: string }[] };
+  const paint = items.filter((p) => p.name === 'Beyaz iç cephe boya');
+  expect(paint).toHaveLength(1);
+  return paint[0]!.id;
 }
 
 test('an interior wall is painted with a vendor paint where it is made, priced and reloaded (51-B)', async ({ page }) => {
   test.setTimeout(120_000);
   const wall = { id: 'iw', kind: 'WALL', shape: 'RECT', x: 2.1, z: 1.8, width: 3, depth: 0.1, rotationY: 0 };
-  const { designId, headers } = await setup(page, { structures: [wall] });
+  const { designId, headers, structureId } = await setup(page, { structures: [wall] });
   await page.getByRole('button', { name: 'Özelleştir' }).click();
   await page.getByRole('menuitem', { name: 'Kolon & duvar' }).click();
   let panel = page.getByRole('dialog', { name: 'Kolon & duvar' });
   await panel.getByRole('button', { name: 'Renk / malzeme' }).click();
   await panel.getByRole('tab', { name: 'Katalog', exact: true }).click();
+  const paint = await seededPaint(page);
   await panel.getByRole('button', { name: /Beyaz iç cephe boya/ }).click();
+  // On a phone a pointer pick lowers the sheet (60-B): raise it again.
+  const handle = page.getByTestId('sheet-handle');
+  if ((await handle.count()) > 0) {
+    await expect(handle).toHaveAttribute('aria-valuenow', '0');
+    await handle.focus();
+    await page.keyboard.press('End');
+  }
   await expect(panel.getByRole('button', { name: 'Varsayılana dön' })).toBeVisible();
   await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   await page.getByRole('button', { name: 'Kaydet' }).click();
@@ -51,11 +70,11 @@ test('an interior wall is painted with a vendor paint where it is made, priced a
         cost: { surfaceLines: { structureIds?: string[]; area: number }[] };
       };
       return {
-        painted: body.scene.structureFinishes?.map((f) => f.structureId),
-        area: body.cost.surfaceLines.find((l) => l.structureIds?.includes('iw'))?.area,
+        painted: body.scene.structureFinishes?.map((f) => [f.structureId, f.material.productId]),
+        area: body.cost.surfaceLines.find((l) => l.structureIds?.includes(structureId))?.area,
       };
     })
-    .toEqual({ painted: ['iw'], area: expect.closeTo(2 * 3 * 2.7, 5) });
+    .toEqual({ painted: [[structureId, paint]], area: expect.closeTo(2 * 3 * 2.7, 5) });
 
   await page.reload();
   await expect(page.getByTestId('editor')).toBeVisible();

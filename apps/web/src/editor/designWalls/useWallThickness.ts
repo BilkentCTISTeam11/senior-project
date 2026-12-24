@@ -4,8 +4,7 @@ import { isApiError } from '../../api/client';
 import { toErrorText } from '../../lib/errorText';
 import { type RoomView, useUpdateRoom } from '../../rooms/rooms.api';
 import { useEditorStore } from '../editor.store';
-import { refreshRoom } from '../refreshRoom';
-import { replaceRoom } from '../replaceRoom';
+import { refreshRoom, takeRoom } from '../refreshRoom';
 
 export type SetWallThickness = (
   wallId: string,
@@ -33,8 +32,8 @@ export function useSetWallThickness(): { set: SetWallThickness; pending: boolean
         id: roomId,
         input: { wallThickness: [{ wallId, thickness }], baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt },
       });
-      qc.setQueryData(['room', roomId], result);
-      replaceRoom(result.document);
+      // Another room is open by now: no "saved" line and no "Geri al" there.
+      if (takeRoom(qc, roomId, result) === 'elsewhere') return { ok: false, message: '' };
       return { ok: true, previous: typeof stored === 'number' ? stored : null };
     } catch (e) {
       if (isApiError(e) && e.statusCode === 409) {

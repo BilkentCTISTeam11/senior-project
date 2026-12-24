@@ -55,6 +55,7 @@ import { Line } from '@react-three/drei';
 import { takeClick } from './clickGesture';
 import { ItemOutline, ShellEdgesLine, HOVERED_OUTLINE_COLOR, SELECTED_OUTLINE_COLOR } from './ItemOutline';
 import { frontmost, shellHandlers } from './shellPointer';
+import { useOpeningDrag } from './useOpeningDrag';
 import { sameShell, type ShellSelection } from '../shellSelection';
 import { DraggableOpening } from './DraggableOpening';
 import { OpeningMesh } from './OpeningMesh';
@@ -1077,6 +1078,20 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
       );
     }
   };
+  // GENEL-11: the selected, saved door/window is dragged on its own wall. Merged with the shell's hover and click handlers.
+  const openingDrag = useOpeningDrag();
+  const openingHandlers = (o: RoomOpening | StructureOpening, wall: WallSegment, enabled?: () => boolean) => {
+    const shell = shellHandlers({ kind: 'opening', id: o.id }, enabled ? { enabled } : {});
+    const drag = openingDrag(o, wall);
+    return {
+      ...shell,
+      ...drag,
+      onPointerMove: (event: ThreeEvent<PointerEvent>) => {
+        drag.onPointerMove(event);
+        shell.onPointerMove(event);
+      },
+    };
+  };
   const { camera } = useThree();
   // INS-00 3.8: while inspecting, the camera-to-item segment test decides which walls fade and whether the ceiling goes. The subject
   // (box, own walls, member ids) is derived from the scene, never from a mesh, and recomputed only when what it reads changes.
@@ -1743,7 +1758,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
                   // LV-8f-4: a designed opening (`dz:` id) is not selectable in slice 1 (no half-wired tap; delete is in the "Kapı & pencere" list).
                   const handlers =
                     interactive && o.id !== draftOpeningId && !isDesignedOpeningId(o.id)
-                      ? shellHandlers({ kind: 'opening', id: o.id }, { enabled: wallSolid })
+                      ? openingHandlers(o, wall, wallSolid)
                       : {};
                   // LV-8k: the selection outline spans the wall's own depth (the product itself stays where it is: the catalogue `OpeningProduct` call is unchanged).
                   const outlineDepth = wallThicknessOf(shellRoom, o.wallIndex);
@@ -1879,8 +1894,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
         const fitted = fittedOf(o);
         const along = o.offset + o.width / 2;
         // S5: one group per door/window (every face), selectable as a whole; never the draft (B1).
-        const handlers =
-          interactive && o.id !== draftOpeningId ? shellHandlers({ kind: 'opening', id: o.id }) : {};
+        const handlers = interactive && o.id !== draftOpeningId ? openingHandlers(o, interiorWallFaces(host)[0]) : {};
         return (
           <group key={o.id} userData={{ editorInteraction: 'opening', shellOpening: o.id !== draftOpeningId }} {...handlers}>
         {interiorWallFaces(host).map((face, side) => {
@@ -2011,9 +2025,18 @@ function OpeningOutline({
 }) {
   const { hovered, selected } = useShellHighlight({ kind: 'opening', id });
   return hovered || selected ? (
-    <group name={`opening-outline-${id}`} {...renderExclude('outline')}>
-      <ItemOutline size={size} selected={selected} position={position} />
-    </group>
+    <>
+      <group name={`opening-outline-${id}`} {...renderExclude('outline')}>
+        <ItemOutline size={size} selected={selected} position={position} />
+      </group>
+      {/* GENEL-11: the whole of a selected opening can be grabbed, an open door or a bare passage too (as DraggableOpening's hit box). */}
+      {selected && !isDesignedOpeningId(id) && (
+        <mesh name={`opening-grab-${id}`} position={position} {...renderExclude('pick-box')}>
+          <boxGeometry args={[size.width, size.height, size.depth]} />
+          <meshBasicMaterial visible={false} />
+        </mesh>
+      )}
+    </>
   ) : null;
 }
 

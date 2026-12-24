@@ -309,7 +309,7 @@ describe('RoomShell ceiling (addendum D)', () => {
 
 describe('structure drag (task 65, B5)', () => {
   const structureDown = () =>
-    findAll(RoomShell({ room, scene }), (e) => typeof (e.props as Props).onPointerDown === 'function')[0]!.props as Props;
+    findAll(RoomShell({ room, scene }), (e) => e.type === 'mesh' && typeof (e.props as Props).onPointerDown === 'function')[0]!.props as Props;
   const down = (pointerId: number, pointerType: string) => {
     const eventObject = {};
     return {
