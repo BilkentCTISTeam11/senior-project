@@ -29,7 +29,7 @@ const room = RoomDocumentSchema.parse({
   structureOpenings: [{ id: 'inner', structureId: 'iw', type: 'DOOR', width: 0.8, height: 2, offset: 0.2, swing: 'NONE' }],
 });
 /** A small window on the wall to the left. */
-const small = { id: 'small', wallIndex: 3, type: 'WINDOW' as const, width: 0.5, height: 0.5, sillHeight: 1.2, offset: 1.5 };
+const small = { id: 'small', wallIndex: 3, type: 'WINDOW' as const, width: 0.5, height: 0.5, sillHeight: 1.2, offset: 1.5, swing: 'NONE' as const };
 const state = () => useEditorStore.getState();
 let root: Root;
 let host: HTMLDivElement;
