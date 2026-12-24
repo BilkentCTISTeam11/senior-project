@@ -53,6 +53,7 @@ const product = (over: Partial<SeoProductPage> = {}): SeoProductPage => ({
   currency: 'TRY',
   priceIndicative: false,
   displayOnly: false,
+  photoCredit: null,
   availability: 'InStock',
   materials: ['kumaş'],
   colours: ['gri'],
@@ -167,6 +168,22 @@ describe('SEO-02 product page', () => {
     expect(shown).not.toContain('product:price:amount');
     // The source arm alone (a non-import vendor) never emits an Offer either.
     expect(productJsonLd(BASE, product({ displayOnly: true })).offers).toBeUndefined();
+  });
+
+  it('GENEL-16: a display product has no social preview picture and no stock text, and its photo is credited', () => {
+    const shown = renderProductPage(SHELL, BASE, product({ priceIndicative: true, displayOnly: true, photoCredit: 'Amazon.com — CC BY 4.0' }));
+    expect(shown).not.toMatch(/og:image|twitter:image/);
+    expect(shown).toContain('<meta name="twitter:card" content="summary" data-seo />');
+    expect(shown).toContain('<meta property="og:type" content="website" data-seo />');
+    expect(shown).not.toContain('<p>Stokta</p>');
+    expect(shown).toContain('<img src="https://cdn.renoda.app/p/1.jpg"');
+    expect(shown).toContain('Fotoğraf: Amazon.com — CC BY 4.0, değiştirildi');
+    expect(shown).toContain('<a href="https://creativecommons.org/licenses/by/4.0/">');
+    expect(shown).toContain('<a href="/credits">Lisanslar ve katkılar</a>');
+    // Every other product keeps its preview picture and stock text and has no credit line.
+    expect(html).toContain('og:image');
+    expect(html).toContain('<p>Stokta</p>');
+    expect(html).not.toContain('/credits');
   });
 
   it('a surface finish carries its unit price', () => {
@@ -362,6 +379,17 @@ describe('SEO-02 SeoPagesController over HTTP', () => {
     expect(Object.keys(args.select.vendor.select).sort()).toEqual(['catalogImportVendor', 'companyName', 'slug']);
     expect(args.where).toMatchObject({ id: 'p1', status: 'ACTIVE', deletedAt: null, takenDownAt: null, isTestListing: false, vendor: { status: 'APPROVED', isTest: false } });
     expect(args.where.NOT).toBeDefined();
+  });
+
+  it.each([
+    ['its own source', { catalogSourceProduct: { source: 'abo' } }],
+    ['the source of its family', { catalogSourceModel: { sourceProduct: { source: 'abo' } } }],
+  ])('GENEL-16: an ABO product (by %s) is credited and has no preview picture', async (_by, source) => {
+    queryRaw.mockResolvedValue([{ id: 'p1', slug: 'oslo-koltuk', name: 'Oslo Koltuk' }]);
+    prisma.product.findFirst.mockResolvedValue({ ...row, ...source });
+    const res = await request(app.getHttpServer()).get('/api/seo/pages/p/oslo-koltuk').expect(200);
+    expect(res.text).toContain('Fotoğraf: Amazon.com — CC BY 4.0, değiştirildi');
+    expect(res.text).not.toContain('og:image');
   });
 
   it('gives every User-Agent the same bytes', async () => {
