@@ -5,7 +5,7 @@ import { create } from 'zustand';
 import { API_URL } from '../config';
 import { queryClient } from '../api/queryClient';
 import { tokenStorage } from './tokenStorage';
-import { fetchWithoutNativeCacheBuster } from '../api/nativeFetch';
+import { CLIENT_TIMEOUT_HEADER, fetchWithoutNativeCacheBuster } from '../api/nativeFetch';
 import { bindDeviceKey, deviceMarker, deviceSignatureFor, forgetDeviceKey, loadDeviceMarker, retryPendingBind } from './deviceKey';
 
 export interface Principal {
@@ -16,6 +16,9 @@ export interface Principal {
   vendorStatus?: string;
 }
 
+/** Six digits from the authenticator app, or one of the recovery codes. */
+export type MfaAnswer = { code: string } | { recoveryCode: string };
+
 interface SessionState {
   status: 'booting' | 'guest' | 'authenticated';
   accessToken: string | null;
@@ -23,6 +26,8 @@ interface SessionState {
   principal: Principal | null;
   bootstrap: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
+  /** M2c (GENEL-18): the code after the password. Aborting `signal` means the person left: nobody is signed in then. */
+  verifyMfa: (ticket: string, answer: MfaAnswer, signal: AbortSignal) => Promise<void>;
   adoptTokens: (pair: TokenPair) => Promise<void>;
   logout: () => Promise<void>;
   getValidAccessToken: () => Promise<string | null>;
@@ -86,15 +91,16 @@ function decodePrincipal(token: string): Principal {
   }
 }
 
-export async function postAuth<T>(path: string, body: object): Promise<T> {
+export async function postAuth<T>(path: string, body: object, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<T> {
   let response: Response;
   try {
     response = await fetchWithoutNativeCacheBuster(authUrl(path), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(options.timeoutMs ? { [CLIENT_TIMEOUT_HEADER]: String(options.timeoutMs) } : {}) },
       credentials: 'omit',
       cache: 'no-store',
       body: JSON.stringify(body),
+      ...(options.signal ? { signal: options.signal } : {}),
     });
   } catch (error) {
     throw new ApiError(0, 'NETWORK_ERROR', error instanceof Error ? error.message : 'Network request failed');
@@ -103,7 +109,7 @@ export async function postAuth<T>(path: string, body: object): Promise<T> {
   const bodyError: unknown = await response.json().catch(() => null);
   const detail = bodyError && typeof bodyError === 'object' ? bodyError as Record<string, unknown> : {};
   throw new ApiError(response.status, typeof detail.code === 'string' ? detail.code : `HTTP_${response.status}`,
-    typeof detail.message === 'string' ? detail.message : response.statusText || `HTTP ${response.status}`);
+    typeof detail.message === 'string' ? detail.message : response.statusText || `HTTP ${response.status}`, detail.details);
 }
 
 function cancelRefreshTimer() {
@@ -183,6 +189,25 @@ async function prepareFirstInstall() {
   await AsyncStorage.setItem(installedKey, '1');
 }
 
+/** A code check may take longer than other requests: after 20 seconds the screen says so and goes on waiting. */
+const MFA_TIMEOUT_MS = 60_000;
+
+/** A sign-in: no refresh runs beside it, and the tokens it brings are adopted. */
+async function signInWith(request: () => Promise<TokenPair>) {
+  const get = useSession.getState;
+  loggingIn = true;
+  cancelRefreshTimer();
+  try {
+    if (refreshFlight) await refreshFlight.catch(() => null);
+    const pair = await request();
+    await get().adoptTokens(pair);
+  } finally {
+    loggingIn = false;
+    const expiry = get().accessExpiresAt;
+    if (get().status === 'authenticated' && expiry && !refreshTimer) scheduleRefresh(expiry);
+  }
+}
+
 export const useSession = create<SessionState>((set, get) => ({
   status: 'booting', accessToken: null, accessExpiresAt: null, principal: null,
   bootstrap: () => {
@@ -203,19 +228,14 @@ export const useSession = create<SessionState>((set, get) => ({
     })().finally(() => { bootstrapFlight = null; });
     return bootstrapFlight;
   },
-  login: async (email, password) => {
-    loggingIn = true;
-    cancelRefreshTimer();
-    try {
-      if (refreshFlight) await refreshFlight.catch(() => null);
-      const pair = await postAuth<TokenPair>('login', { email, password });
-      await get().adoptTokens(pair);
-    } finally {
-      loggingIn = false;
-      const expiry = get().accessExpiresAt;
-      if (get().status === 'authenticated' && expiry && !refreshTimer) scheduleRefresh(expiry);
-    }
-  },
+  login: (email, password) => signInWith(() => postAuth<TokenPair>('login', { email, password })),
+  verifyMfa: (ticket, answer, signal) => signInWith(async () => {
+    const pair = await postAuth<TokenPair>('mfa/verify', { ticket, ...answer }, { signal, timeoutMs: MFA_TIMEOUT_MS });
+    if (!signal.aborted) return pair;
+    // The answer crossed the way out: nobody uses this session, so it does not stay open on the server.
+    void postAuth<void>('logout', { refreshToken: pair.refreshToken }).catch(() => {});
+    throw new ApiError(0, 'NETWORK_ERROR', 'Aborted');
+  }),
   adoptTokens: async (pair) => {
     if (refreshFlight) await refreshFlight.catch(() => null);
     cancelRefreshTimer();

@@ -9479,7 +9479,7 @@
     "codesLeft_other": "{{count}} recovery codes left",
     "inBrowser": "To set it up, open the partner portal in a browser.",
     "intro": "At sign-in, after your password, you also enter the code shown by an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password and the like). Someone who knows your password cannot get in without it.",
-    "beforeApp": "The Renoda phone app does not ask for this code yet: after the set-up you cannot sign in to the app with this account and use the partner portal in a browser.",
+    "beforeApp": "The Renoda phone app asks for this code only in its newest version: if you also use the app, update it first; an older version cannot sign in to this account.",
     "beforeOff": "Once set up, you cannot turn it off here.",
     "beforeSessions": "When you finish, you are signed out on your other devices.",
     "start": "Start the set-up",

@@ -7,6 +7,31 @@
     "unlock": "Kilidi aç",
     "signOut": "Çıkış yap"
   },
+  "mfa": {
+    "restart": "Baştan giriş yap",
+    "otherAccount": "Farklı hesapla giriş yap",
+    "slow": "Yanıt gecikti. Bekleyebilir ya da baştan giriş yapabilirsin.",
+    "lost": "Yanıt alınamadı. Bağlantını kontrol et ve doğrulama uygulamandaki bir sonraki kodu yaz.",
+    "lostRecovery": "Yanıt alınamadı. Bağlantını kontrol edip yeniden dene. Bu kod artık geçmiyorsa başka bir kurtarma kodu kullan.",
+    "setUpInBrowser": "Önce doğrulama kodunu kurman gerekiyor. Kurulum uygulamada değil, bilgisayarda yönetim panelinde yapılır: tarayıcıda giriş yap, kodu kur, sonra buradan yeniden dene.",
+    "code": {
+      "title": "Doğrulama kodu",
+      "body": "Doğrulama uygulamandaki altı haneli kodu yaz.",
+      "recoveryBody": "Kurulumda kaydettiğin kurtarma kodlarından birini yaz. Her kod bir kez çalışır.",
+      "label": "Altı haneli kod",
+      "recoveryLabel": "Kurtarma kodu",
+      "submit": "Doğrula",
+      "useRecovery": "Doğrulama uygulamamı açamıyorum: kurtarma kodu kullan",
+      "useApp": "Doğrulama uygulamasındaki kodu kullan"
+    },
+    "errors": {
+      "MFA_CODE_INVALID": "Kod doğru değil. Doğrulama uygulamandaki güncel kodu yaz.",
+      "recoveryInvalid": "Bu kurtarma kodu doğru değil ya da daha önce kullanılmış.",
+      "MFA_TOO_MANY_ATTEMPTS": "Çok fazla yanlış kod denendi. Birkaç dakika bekleyip yeniden giriş yap.",
+      "MFA_TICKET_INVALID": "Bu giriş adımının süresi doldu. Baştan giriş yap.",
+      "RATE_LIMITED": "Çok fazla deneme yapıldı. Biraz bekleyip tekrar dene."
+    }
+  },
   "stepUp": {
     "title": "Sen olduğunu doğrula",
     "totpIntro": "Bu önemli bir işlem. Doğrulama uygulamandaki 6 haneli kodu gir.",

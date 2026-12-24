@@ -7,6 +7,31 @@
     "unlock": "Unlock",
     "signOut": "Sign out"
   },
+  "mfa": {
+    "restart": "Sign in again",
+    "otherAccount": "Sign in with a different account",
+    "slow": "The answer is taking long. You can wait or sign in again.",
+    "lost": "No answer came back. Check your connection and enter the next code from your authenticator app.",
+    "lostRecovery": "No answer came back. Check your connection and try again. If this code no longer works, use another recovery code.",
+    "setUpInBrowser": "Set up your sign-in code first. That is done on the admin console on a computer, not in the app: sign in there in a browser, set the code up, then try again here.",
+    "code": {
+      "title": "Verification code",
+      "body": "Enter the six-digit code from your authenticator app.",
+      "recoveryBody": "Enter one of the recovery codes you saved at set-up. Each code works once.",
+      "label": "Six-digit code",
+      "recoveryLabel": "Recovery code",
+      "submit": "Verify",
+      "useRecovery": "I can't open my authenticator app: use a recovery code",
+      "useApp": "Use the code from the authenticator app"
+    },
+    "errors": {
+      "MFA_CODE_INVALID": "That code isn't right. Enter the current code from your authenticator app.",
+      "recoveryInvalid": "That recovery code isn't right or was used before.",
+      "MFA_TOO_MANY_ATTEMPTS": "Too many wrong codes. Wait a few minutes and sign in again.",
+      "MFA_TICKET_INVALID": "This sign-in step expired. Sign in again.",
+      "RATE_LIMITED": "Too many attempts. Wait a moment and try again."
+    }
+  },
   "stepUp": {
     "title": "Confirm it is you",
     "totpIntro": "This is a sensitive action. Enter the 6-digit code from your authenticator app.",

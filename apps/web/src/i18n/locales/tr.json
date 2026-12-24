@@ -9471,7 +9471,7 @@
     "codesLeft_other": "{{count}} kurtarma kodunuz kaldı",
     "inBrowser": "Kurmak için satıcı panelini tarayıcıda açın.",
     "intro": "Girişte şifrenizden sonra, telefonunuzdaki doğrulama uygulamasının (Google Authenticator, Microsoft Authenticator, 1Password gibi) gösterdiği kod da sorulur. Şifrenizi bilen biri bu kod olmadan giremez.",
-    "beforeApp": "Renoda telefon uygulaması bu kodu henüz sormuyor: kurduktan sonra bu hesapla uygulamaya giremezsiniz, satıcı panelini tarayıcıda kullanırsınız.",
+    "beforeApp": "Renoda telefon uygulaması bu kodu yalnızca en yeni sürümünde sorar: uygulamayı da kullanıyorsanız önce güncelleyin, eski sürümde bu hesapla giriş yapılamaz.",
     "beforeOff": "Kurduktan sonra buradan kapatamazsınız.",
     "beforeSessions": "Kurulum bitince diğer cihazlardaki oturumlarınız kapanır.",
     "start": "Kuruluma başla",
