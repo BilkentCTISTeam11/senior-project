@@ -120,7 +120,7 @@ test('admin.localhost: the code step says when its time is up and leads back to 
   await expect(page.getByLabel('E-posta')).toHaveValue('');
   await signIn();
   await page.clock.runFor(301_000);
-  await expect(page.getByRole('status')).toContainText('süresi doldu');
+  await expect(page.getByRole('status').filter({ hasText: 'süresi doldu' })).toBeVisible();
   await expect(page.locator('input[autocomplete="one-time-code"]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Baştan giriş yap' }).click();
   await expect(page.getByLabel('E-posta')).toHaveValue('admin@e2e.local');

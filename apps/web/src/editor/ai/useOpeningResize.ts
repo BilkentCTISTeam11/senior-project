@@ -10,6 +10,7 @@ import { fitOpeningScene, type OpeningRailPatch, useEditorStore, validateEditorS
 import { issueText } from '../issues';
 import { toOpeningInput, toStructureOpeningInput } from '../openingInput';
 import { refreshRoom } from '../refreshRoom';
+import { replaceRoom } from '../replaceRoom';
 import { type AiOpeningResize, type AiOpeningSpan } from './ai.types';
 import { newBlockIssues } from './mergeProposal';
 
@@ -51,7 +52,7 @@ const SIZE_ERROR_KEY = {
  *    the widened rails must raise no new BLOCK (only this design is checked).
  * 3. The product is fetched and must still be available, of the opening's type and of the `to` frame size (security L2).
  * 4. `PATCH /rooms/:id` with the opening list and `baseUpdatedAt` of the same cached room version (security L1; refused without
- *    one), then `setRoom` (not undoable, as in task 50-A); a 409 refreshes ("try again" or "no longer valid" by the refreshed room),
+ *    one), then `replaceRoom` (not undoable, as in task 50-A); a 409 refreshes ("try again" or "no longer valid" by the refreshed room),
  *    a 404 refuses and drops the cached room. 5. `fitOpeningProduct` sets the product and widens the rails in ONE undo step; a
  *    locked editor is reported, never shown as done (review F2). Refused while an opening draft is unconfirmed (review F1); the
  *    BLOCK check of step 2 runs on the `to` path too.
@@ -150,7 +151,7 @@ export function useOpeningResize() {
           },
         });
         qc.setQueryData(['room', roomId], result);
-        useEditorStore.getState().setRoom(result.document);
+        replaceRoom(result.document);
       } catch (e) {
         if (isApiError(e) && e.statusCode === 404) {
           // Not this user's room (or gone): drop the cached room so the card disappears instead of offering a dead button.

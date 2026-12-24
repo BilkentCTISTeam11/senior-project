@@ -1,4 +1,5 @@
 import { refreshRoom } from '../refreshRoom';
+import { replaceRoom } from '../replaceRoom';
 import type { RoomView } from '../../rooms/rooms.api';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -6,9 +7,7 @@ import { useTranslation } from 'react-i18next';
 import {
   deriveSplitRegion,
   openingsBelowRaisedFloor,
-  openingsOverlap,
   polygonArea,
-  remapWallSpans,
   resizeRectangleKeepingVertices,
   validateCeilingAreas,
   validateRaisedAreas,
@@ -18,7 +17,7 @@ import {
   type RaisedAreaIssue,
   type StructureIssue,
 } from '@keyif/scene-engine';
-import { type CeilingArea, type CeilingFrame, type RaisedArea, type RoomDocument, type RoomOpening, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
+import { type CeilingArea, type CeilingFrame, type RaisedArea, type RoomDocument, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
 import { type TFunction } from 'i18next';
 import { AlertTriangle } from 'lucide-react';
 import { isApiError } from '../../api/client';
@@ -431,21 +430,6 @@ function fitsUnder(draft: RoomDocument | null): boolean {
 }
 
 /**
- * The saved room plus the unconfirmed draft opening, carried over the resize like refreshRoom does: remapped with the
- * same rule as the saved openings (rectangle only) and kept when it still fits its wall without an overlap, else null.
- */
-function withDraft(document: RoomDocument, draft: RoomOpening, from: readonly Vec2[] | null): RoomDocument | null {
-  const [moved] = from ? remapWallSpans(from, document.floorPolygon, [draft]) : [draft];
-  const wall = wallsOf(document.floorPolygon)[moved!.wallIndex];
-  const fits =
-    wall &&
-    moved!.offset >= 0 &&
-    moved!.offset + moved!.width <= wall.length + 1e-6 &&
-    document.openings.every((o) => o.wallIndex !== moved!.wallIndex || !openingsOverlap(o, moved!));
-  return fits ? { ...document, openings: [...document.openings, moved!] } : null;
-}
-
-/**
  * "Ölçüler" tab of the room panel: rename the room, change width/depth (rectangles) or single wall
  * lengths (free-form), and the ceiling height. Saves through PATCH /rooms/:id and re-validates the scene.
  */
@@ -454,9 +438,7 @@ export function DimensionsTab() {
   const qc = useQueryClient();
   const room = useEditorStore((s) => s.room);
   const roomId = useEditorStore((s) => s.roomId);
-  const setRoom = useEditorStore((s) => s.setRoom);
   const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
-  const cancelOpeningDraft = useEditorStore((s) => s.cancelOpeningDraft);
   const roomQuery = useRoom(roomId ?? undefined);
   const update = useUpdateRoom();
 
@@ -506,7 +488,6 @@ export function DimensionsTab() {
   const [focusStep, setFocusStep] = useState(false);
   const [saved, setSaved] = useState(false);
   const [movedOpenings, setMovedOpenings] = useState(0);
-  const [draftCancelled, setDraftCancelled] = useState(false);
   // Task 61-C/H: what the draft would do to the design, and the notices shown after save.
   // Review N2: the preview re-runs when the design, its products or the validation baselines change.
   const scene = useEditorStore((s) => s.scene);
@@ -683,7 +664,6 @@ export function DimensionsTab() {
   const save = async () => {
     setSaved(false);
     setMovedOpenings(0);
-    setDraftCancelled(false);
     setFieldError('');
     setServerAreaIssues([]);
     setServerCeilingAreaIssues([]);
@@ -770,7 +750,6 @@ export function DimensionsTab() {
         : null;
     const sentOpenings = lifted?.changed ? lifted.openings : resized?.changed ? resized.openings : null;
     const fromPolygon = room.floorPolygon;
-    const draft = room.openings.find((o) => o.id === draftOpeningId);
     // 61-C (B3): an interior-wall door/window taller than the new ceiling is rejected by the server; no override.
     if (structureOpeningsTooTall(room, ceiling)) {
       setFieldError(t('editor.roomHeight.structureOpeningTooTall'));
@@ -843,12 +822,7 @@ export function DimensionsTab() {
         if (returned) useEditorStore.getState().adoptDesignVersion(returned.version);
         // Only the rectangle resize moves the open design's curtain rails with their windows (§5.5 point 4).
         const remap = rect ? { wallSpanRemap: { from: fromPolygon, to: result.document.floorPolygon } } : undefined;
-        const kept = draft ? withDraft(result.document, draft, rect ? fromPolygon : null) : null;
-        if (draft && !kept) {
-          cancelOpeningDraft();
-          setDraftCancelled(true);
-        }
-        setRoom(kept ?? result.document, remap);
+        replaceRoom(result.document, { ...remap, sameCorners: true });
         setPolygon(result.document.floorPolygon);
         setWallCm(wallsOf(result.document.floorPolygon).map((w) => cm(w.length)));
         setRaisedDraft(result.document.raisedAreas[0] ? toRaisedDraft(result.document.raisedAreas[0]) : null);
@@ -868,8 +842,7 @@ export function DimensionsTab() {
           setFieldError(t('editor.roomHeight.designsChanged'));
           return;
         } else if (isApiError(error) && error.statusCode === 409) {
-          let cancelled: boolean;
-          try { cancelled = await refreshRoom(qc, roomId); } catch {
+          try { await refreshRoom(qc, roomId); } catch {
             setFieldError(`${t('apiErrors.CONFLICT')} ${t('editor.conflictReloadHint')}`);
             return;
           }
@@ -892,7 +865,7 @@ export function DimensionsTab() {
             setRaisedDraft(refreshed.raisedAreas[0] ? toRaisedDraft(refreshed.raisedAreas[0]) : null);
             setCeilingDropDraft(initialDropDraft(refreshed));
           }
-          setFieldError(`${reset ? t('editor.roomFieldsReset') : toErrorText(t, error)}${cancelled ? ` ${t('editor.draftOpeningCancelled')}` : ''}`);
+          setFieldError(reset ? t('editor.roomFieldsReset') : toErrorText(t, error));
           return;
         }
         if (
@@ -1454,7 +1427,6 @@ export function DimensionsTab() {
         saved &&
         movedOpenings > 0 && <Alert tone="info">{t('editor.resizeOpenings.moved', { count: movedOpenings })}</Alert>
       )}
-      {saved && draftCancelled && <Alert tone="warning">{t('editor.draftOpeningCancelled')}</Alert>}
       <Button
         ref={saveRef}
         type="submit"

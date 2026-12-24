@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { isApiError } from '../api/client';
 import { useUpdateRoom } from '../rooms/rooms.api';
 import { useEditorStore } from './editor.store';
+import { replaceRoom } from './replaceRoom';
 
 /**
  * 53-A: saves a column or interior wall dropped after a drag in the 3D view. The drag itself
@@ -21,12 +22,12 @@ export function useStructureMovePersister() {
 
   useEffect(() => {
     if (!move || !roomId) return;
-    const { finishStructureMove, setRoom } = useEditorStore.getState();
+    const { finishStructureMove } = useEditorStore.getState();
     update
       .mutateAsync({ id: roomId, input: { structures: move.structures } })
       .then((result) => {
         qc.setQueryData(['room', roomId], result);
-        setRoom(result.document);
+        replaceRoom(result.document);
         finishStructureMove();
       })
       .catch((e: unknown) => finishStructureMove(isApiError(e) ? e.message : t('common.error')));

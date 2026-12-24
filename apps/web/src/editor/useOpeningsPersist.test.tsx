@@ -96,6 +96,19 @@ it('the cards still send and confirm the draft', async () => {
   expect(confirm).toHaveBeenCalled();
 });
 
+it('takes the saved room when the draft went away while it was being saved (GENEL-08)', async () => {
+  await mount(<Probe />);
+  mutateAsync.mockImplementation(async ({ input }: { input: { openings: RoomOpening[] } }) => {
+    useEditorStore.getState().cancelOpeningDraft(); // e.g. another room save took its wall
+    return { updatedAt: 'now', document: { ...room, openings: input.openings.map((o) => (o.id === 'draft' ? { ...o, id: 'saved' } : o)) } };
+  });
+  await act(async () => {
+    await holder.api!.persist(allOpeningsOf(useEditorStore.getState().room), vi.fn());
+  });
+  // Left out, the next door/window save would send the list without it and delete it on the server.
+  expect(useEditorStore.getState().room!.openings.map((o) => o.id)).toEqual(['door', 'win', 'saved']);
+});
+
 it('without a room id it reports an error instead of success', async () => {
   await mount(<Probe />);
   useEditorStore.setState({ roomId: null });
