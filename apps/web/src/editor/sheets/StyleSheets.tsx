@@ -34,7 +34,7 @@ import {
   useApplyOpeningProduct,
   useOpeningsPersist,
 } from '../useOpeningsPersist';
-import { clearOpeningRefusal, openingProblem, openingProblemKey, useOpeningMove } from '../openingMove';
+import { clearOpeningRefusal, movedOpening, openingProblem, openingProblemKey, openingResize3dEnabled, useOpeningMove } from '../openingMove';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { type RoomView } from '../../rooms/rooms.api';
@@ -523,6 +523,7 @@ interface SizeDraft {
   offset: string;
   sillHeight: string;
 }
+const SIZE_FIELDS = ['width', 'height', 'offset', 'sillHeight'] as const;
 
 const sizeDraftOf = (o: Pick<AnyOpening, keyof SizeDraft>): SizeDraft => ({
   width: cm(o.width),
@@ -830,7 +831,7 @@ function OpeningsTab() {
     };
     const stops = [
       useOpeningMove.subscribe(({ live }, previous) => {
-        if (live && live.id !== previous.live?.id) dragged(live.id, ['offset', 'sillHeight']);
+        if (live && live.id !== previous.live?.id) dragged(live.id, live.edge ? SIZE_FIELDS : ['offset', 'sillHeight']);
       }),
       // An unconfirmed one is dragged in the room itself, and only along its wall.
       useEditorStore.subscribe((now, previous) => {
@@ -875,10 +876,9 @@ function OpeningsTab() {
   // The size and the place edit as cm strings, committed by the card's save button (or Enter).
   // Draft openings stay local until confirmation; existing openings PATCH on save.
   const draftFor = (o: AnyOpening): SizeDraft => ({
-    ...sizeDraftOf(liveMove?.id === o.id ? { ...o, ...liveMove } : o),
+    ...sizeDraftOf(liveMove?.id === o.id ? movedOpening(o, liveMove) : o),
     ...sizeDrafts[o.id],
   });
-  const SIZE_FIELDS = ['width', 'height', 'offset', 'sillHeight'] as const;
   const fieldChanged = (o: AnyOpening, field: keyof SizeDraft): boolean => {
     const typed = sizeDrafts[o.id]?.[field];
     return typed !== undefined && typed !== sizeDraftOf(o)[field] && (field !== 'sillHeight' || o.type === 'WINDOW');
@@ -1028,6 +1028,7 @@ function OpeningsTab() {
           {draggable3d && allOpenings.some((o) => o.id !== draftOpeningId) && (
             <p className="text-xs text-ink-500">{t('editor.openingMoveHint')}</p>
           )}
+          {draggable3d && openingResize3dEnabled() && <p className="text-xs text-ink-500">{t('editor.openingResizeHint')}</p>}
           {ordered.map((o) => {
             // Numbered in room order, not display order, so "Kapı 2" stays "Kapı 2" while it is the draft.
             counters[o.type] = allOpenings

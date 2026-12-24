@@ -12,9 +12,10 @@ const devPort =
 
 export default defineConfig({
   testDir: './e2e',
-  // TOUCH-01, S1-01, S1-02, S1-03, S1-04 and R35 run only through their own configs (playwright.touch.config.ts, playwright.saved-cameras.config.ts,
-  // playwright.presentation.config.ts, playwright.display-lighting.config.ts, playwright.render.config.ts, playwright.r35.config.ts).
-  testIgnore: ['touch-zoom.spec.ts', 'saved-cameras.spec.ts', 'presentation-mode.spec.ts', 'display-lighting.spec.ts', 'render-view.spec.ts', 'camera-lens.spec.ts', 'ai-review-r35.spec.ts'],
+  // TOUCH-01, S1-01, S1-02, S1-03, S1-04, R35 and GENEL-14 run only through their own configs (playwright.touch.config.ts, playwright.saved-cameras.config.ts,
+  // playwright.presentation.config.ts, playwright.display-lighting.config.ts, playwright.render.config.ts, playwright.r35.config.ts,
+  // playwright.opening-resize.config.ts).
+  testIgnore: ['touch-zoom.spec.ts', 'saved-cameras.spec.ts', 'presentation-mode.spec.ts', 'display-lighting.spec.ts', 'render-view.spec.ts', 'camera-lens.spec.ts', 'ai-review-r35.spec.ts', 'opening-resize.spec.ts'],
   timeout: 30_000,
   fullyParallel: false,
   retries: process.env.CI ? 1 : 0,
