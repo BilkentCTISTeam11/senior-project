@@ -20,15 +20,16 @@ import { labToLinear, linearToLabExact } from './material-tint';
 export type MetalTone = 'gold' | 'brass' | 'champagne' | 'rose gold' | 'copper' | 'bronze' | 'warm';
 /**
  * What each metal can look like: L*, hue (degrees) and colourfulness C* / (L* + 16), which light does not change. The upper L* is that of the
- * bare polished metal, the lower ones are satin, anodised and aged finishes. `warm`: a metal without a name of its own.
+ * bare polished metal, the lower ones are satin, anodised and aged finishes: lit faces of satin bronze sofa legs measured 33 to 38 and of a
+ * satin gold plinth 65. A darker reading is the metal in shade, and it is held to the lower L*. `warm`: a metal without a name of its own.
  */
 export const METAL_TONES: Readonly<Record<MetalTone, { l: readonly [number, number]; hue: readonly [number, number]; q: readonly [number, number] }>> = {
-  gold: { l: [70, 91], hue: [70, 105], q: [0.24, 0.5] },
+  gold: { l: [60, 91], hue: [70, 105], q: [0.24, 0.5] },
   brass: { l: [66, 91], hue: [75, 108], q: [0.22, 0.5] },
   champagne: { l: [70, 90], hue: [60, 100], q: [0.1, 0.26] },
   'rose gold': { l: [66, 88], hue: [30, 65], q: [0.13, 0.32] },
   copper: { l: [52, 87], hue: [38, 68], q: [0.17, 0.5] },
-  bronze: { l: [45, 75], hue: [50, 90], q: [0.14, 0.45] },
+  bronze: { l: [30, 75], hue: [50, 90], q: [0.14, 0.45] },
   warm: { l: [50, 91], hue: [45, 105], q: [0.15, 0.5] },
 };
 /** A nameless metal is warm from this colourfulness of its declared colour (greys the agents declared: up to 0.08; warm metals: from 0.22) … */
@@ -87,7 +88,7 @@ const looksWarm = (linear: readonly number[], least: number): boolean => {
  */
 export function metalColour(tone: MetalTone, linear: readonly number[], readings: readonly (readonly number[])[] = []): [number, number, number] {
   const can = METAL_TONES[tone];
-  const lit = readings.map(read).filter((one) => one.l >= DARK_L), own = read(linear), of = lit.length > 2 ? lit : [own];
+  const lit = readings.map(read).filter((one) => one.l >= Math.min(DARK_L, can.l[0])), own = read(linear), of = lit.length > 2 ? lit : [own];
   const median = (values: number[]): number => { const v = values.sort((a, b) => a - b); return (v[(v.length - 1) >> 1]! + v[v.length >> 1]!) / 2; };
   const was = { l: own.l, hue: median(of.map((one) => one.hue)), q: median(of.map((one) => one.q)) };
   const clamp = (v: number, [lo, hi]: readonly [number, number]): number => Math.min(hi, Math.max(lo, v));

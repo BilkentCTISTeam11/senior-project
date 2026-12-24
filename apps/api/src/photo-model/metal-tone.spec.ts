@@ -86,6 +86,23 @@ describe('OC-44: the row and the colour of a warm metal', () => {
     expect(Math.abs(got.hue - photo.hue)).toBeLessThan(2);
     expect(Math.abs(got.q - photo.q)).toBeLessThan(0.02);
   });
+  it('the measured colour of a dark satin bronze and of a satin gold is kept (two sofas\' legs, the TV unit\'s feet)', async () => {
+    const same = (metal: readonly number[], rgb: Rgb): void => { const got = look(metal), photo = look(linear(rgb)); expect(Math.abs(got.l - photo.l)).toBeLessThan(0.6); expect(Math.abs(got.q - photo.q)).toBeLessThan(0.03); };
+    for (const [declared, photo] of [[[102, 85, 72], [87, 77, 67]], [[102, 85, 72], [90, 77, 69]], [[94, 82, 71], [88, 75, 59]]] as [Rgb, Rgb][]) {
+      const got = await pick('satin bronze metal', { rgb: declared, photo });
+      expect(got.slug).toBe('metal.brass.brushed');
+      same(got.reference.metal!, photo);
+    }
+    same((await pick('satin bronze metal', { rgb: [102, 85, 72], photo: [[87, 77, 67], [90, 77, 69], [88, 75, 59]] })).reference.metal!, [88, 77, 67]);
+    same((await pick('satin gold metal', GOLD)).reference.metal!, [175, 155, 120]);
+  });
+  it('a region in black shadow gives no black metal', async () => {
+    for (const [tone, least] of [['bronze', 29], ['gold', 59]] as const) expect(look(metalColour(tone, linear([6, 5, 4]))).l).toBeGreaterThan(least);
+    const shadow: Rgb = [44, 37, 29];
+    isA('bronze', (await pick('satin bronze metal', { ...BRONZE, photo: shadow })).reference.metal!);
+    // So far from the gold the build declares, the region is not taken at all: the row's own gold.
+    expect(await pick('satin gold metal', { ...GOLD, photo: shadow })).toMatchObject({ slug: 'metal.brass.brushed', reference: { origin: 'NO_REGION_DECLARED' } });
+  });
   it('a grey or blue reading of a gold still gives a gold', () => { for (const rgb of [[150, 150, 150], [120, 140, 190], [250, 250, 250], [20, 20, 20]] as Rgb[]) isA('gold', metalColour('gold', linear(rgb))); });
   it('gold and brass without a region keep their row\'s colour', async () => { for (const name of ['gold', 'brass']) expect((await pick(name, { rgb: GOLD.rgb })).reference.metal).toBeUndefined(); });
   it('a metallic paint in a metal\'s colour is that metal (the coffee table\'s leg ends and edge)', async () => {
