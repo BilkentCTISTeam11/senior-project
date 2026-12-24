@@ -88,8 +88,8 @@ describe('the estimate never reaches a payload (web)', () => {
 
   it('the save mutation sends the scene, the base version, the name and the autosave flag, nothing else', () => {
     const text = readFileSync(join(WEB_SRC, 'editor/editor.api.ts'), 'utf8');
-    const save = text.slice(text.indexOf('export function useSaveDesign'), text.indexOf('/** CV2-05v-3b'));
-    expect(save).toContain('scene: SceneDocument;\n      baseVersion: number;\n      name?: string;\n      autosave?: boolean;');
+    const save = text.slice(text.indexOf('interface SaveDesignBody'), text.indexOf('/** CV2-05v-3b'));
+    expect(save).toContain('interface SaveDesignBody {\n  scene: SceneDocument;\n  baseVersion: number;\n  name?: string;\n  autosave?: boolean;\n}');
     expect(save).not.toMatch(/estimate|cardVersion|rateCard/i);
   });
 

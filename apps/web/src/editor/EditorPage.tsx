@@ -1,12 +1,17 @@
 import { editorKeydown } from './editorShortcuts';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { ToastViewport, useToastStore } from '../components/ui/Toast';
-import { fetchModularCatalogueForScene, fetchProductsBatch, fetchTemplateCatalog, missingSceneCapabilities, useDesign, useRoom, useSaveDesign } from './editor.api';
+import { fetchModularCatalogueForScene, fetchProductsBatch, fetchTemplateCatalog, missingSceneCapabilities, useDesign, useRoom, useSaveDesign, type DesignWithEvaluation, type RoomView } from './editor.api';
 import { saveSkipped, useEditorStore } from './editor.store';
+import { createSaveRepairs } from './saveRepairs';
+import { roomSaveRuns, roomSavesEnd } from './roomSaves';
+import { DesignConflictNotice } from './conflict/DesignConflictNotice';
+import { useDesignSync, type DesignSave } from './conflict/useDesignSync';
 import { useFrozenDuringRunDrag } from './useFrozenDuringRunDrag';
 import { blockedSaveReason } from './issues';
 import { EditorShell } from './EditorShell';
@@ -52,6 +57,9 @@ export function EditorPage() {
   usePrefetchCategoryTrees(); // CV2-22: both category trees are warm before the catalogue sheet needs them
   const room = useRoom(design.data?.roomId);
   const save = useSaveDesign(designId);
+  const qc = useQueryClient();
+  // Read fresh: `runSave` can wait, and two callers that waited together must not both send.
+  const sending = useRef(false);
   const applyOpeningProduct = useApplyOpeningProduct();
   // CV3-05a3 phone test: held while a run drag writes the scene every frame (a page render re-configures the canvas).
   const store = useFrozenDuringRunDrag((s) => s);
@@ -132,6 +140,8 @@ export function EditorPage() {
   useEffect(() => {
     externalDataRef.current = externalData;
   });
+  // GENEL-15: a load in place clears what the store holds of the project; the effect below puts it back.
+  const loadSeq = useEditorStore((s) => s.loadSeq);
   useEffect(() => {
     const { scene, products, takeExternalProducts } = useEditorStore.getState();
     if (!loaded || !scene || !wantsExternal) return;
@@ -141,57 +151,59 @@ export function EditorPage() {
       takeExternalProducts([...externalEditorProducts(scene, rows, t('editor.external.nameless')), ...removedExternalProducts(scene, rows, products)]);
     }
     useEditorStore.setState({ externalProject: externalData?.project ?? null, externalFailed: externalFailed && !externalData });
-  }, [loaded, wantsExternal, externalData, externalFailed, t]);
+  }, [loaded, loadSeq, wantsExternal, externalData, externalFailed, t]);
 
-  // Load: design + room + catalog snapshot for every product in the scene.
+  // Load: design + room + catalog snapshot for every product in the scene. The returned step puts them into the store, so that a caller can
+  // still decide after the reads (GENEL-15: the same step loads a newer version in place).
+  const prepareLoad = useCallback(async (design: DesignWithEvaluation, room: RoomView) => {
+    const outdatedDesign = missingSceneCapabilities(design.scene).length > 0;
+    // Items, plus the surface and door/window products the scene refers to (46b, 50-A).
+    const products = await fetchProductsBatch(editorProductIds(design.scene, room.document), { saved: true });
+    // CV3-01b §6.1: the template catalogue from the §5 reads (no request without template products).
+    const templates = await fetchTemplateCatalog(design.scene, products);
+    // MOD-3 §3.1: the design-scoped modular catalogue (null without a group or when the flag is off: groups are then read-only).
+    const modular = await fetchModularCatalogueForScene(design.id, design.scene);
+    return () => {
+      const list = externalDataRef.current;
+      useEditorStore.getState().load({
+        designId: design.id,
+        roomId: room.id,
+        name: design.name,
+        version: design.version,
+        room: room.document,
+        scene: design.scene,
+        products: [...products, ...externalEditorProducts(design.scene, list ? [...list.placeable, ...list.placed] : [], t('editor.external.nameless'))],
+        templates,
+        customFurnitureEnabled: design.features?.customFurniture ?? false,
+        curtainLayersEnabled: design.features?.curtainLayers ?? false,
+        skirtingEnabled: design.features?.skirting ?? false,
+        materialColorEnabled: design.features?.materialColor ?? false,
+        designZonesEnabled: design.features?.designZones ?? false,
+        designWallsEnabled: design.features?.designWalls ?? false,
+        designOpeningsEnabled: design.features?.designOpenings ?? false,
+        designWallOpeningsEnabled: design.features?.designWallOpenings ?? false,
+        wallThicknessEnabled: design.features?.wallThickness ?? false,
+        customStorageEnabled: design.features?.customStorage ?? false,
+        wallTreatmentsEnabled: design.features?.wallTreatments ?? false,
+        lightLinesEnabled: design.features?.lightLines ?? false,
+        savedCamerasEnabled: design.features?.savedCameras ?? false,
+        ceilingExposure: design.ceilingExposure ?? null,
+        modularCatalog: modular?.catalog ?? null,
+        ...(modular ? { modularVisibleProductIds: modular.visibleProductIds } : {}),
+        modularEnabled: design.features?.modular ?? false,
+        readOnly: outdatedDesign,
+      });
+      autosaveOff.current = false;
+      outdated.current = outdatedDesign;
+      setSaveError(outdatedDesign ? t('apiErrors.SCENE_CAPABILITY_REQUIRED') : null);
+    };
+  }, [t]);
   useEffect(() => {
     if (!design.data || !room.data || !externalReady || loaded) return;
     let active = true;
-    // Items, plus the surface and door/window products the scene refers to (46b, 50-A).
-    const ids = editorProductIds(design.data.scene, room.data.document);
-    fetchProductsBatch(ids, { saved: true })
-      // CV3-01b §6.1: the template catalogue from the §5 reads (no request without template products).
-      .then(async (products) => ({
-        products,
-        templates: await fetchTemplateCatalog(design.data!.scene, products),
-        // MOD-3 §3.1: the design-scoped modular catalogue (null without a group or when the flag is off: groups are then read-only).
-        modular: await fetchModularCatalogueForScene(design.data!.id, design.data!.scene),
-      }))
-      .then(({ products, templates, modular }) => {
-        if (!active) return;
-        const list = externalDataRef.current;
-        useEditorStore.getState().load({
-          designId: design.data!.id,
-          roomId: room.data!.id,
-          name: design.data!.name,
-          version: design.data!.version,
-          room: room.data!.document,
-          scene: design.data!.scene,
-          products: [...products, ...externalEditorProducts(design.data!.scene, list ? [...list.placeable, ...list.placed] : [], t('editor.external.nameless'))],
-          templates,
-          customFurnitureEnabled: design.data!.features?.customFurniture ?? false,
-          curtainLayersEnabled: design.data!.features?.curtainLayers ?? false,
-          skirtingEnabled: design.data!.features?.skirting ?? false,
-          materialColorEnabled: design.data!.features?.materialColor ?? false,
-          designZonesEnabled: design.data!.features?.designZones ?? false,
-          designWallsEnabled: design.data!.features?.designWalls ?? false,
-          designOpeningsEnabled: design.data!.features?.designOpenings ?? false,
-          designWallOpeningsEnabled: design.data!.features?.designWallOpenings ?? false,
-          wallThicknessEnabled: design.data!.features?.wallThickness ?? false,
-          customStorageEnabled: design.data!.features?.customStorage ?? false,
-          wallTreatmentsEnabled: design.data!.features?.wallTreatments ?? false,
-          lightLinesEnabled: design.data!.features?.lightLines ?? false,
-          savedCamerasEnabled: design.data!.features?.savedCameras ?? false,
-          ceilingExposure: design.data!.ceilingExposure ?? null,
-          modularCatalog: modular?.catalog ?? null,
-          ...(modular ? { modularVisibleProductIds: modular.visibleProductIds } : {}),
-          modularEnabled: design.data!.features?.modular ?? false,
-          readOnly: outdatedScene,
-        });
-        if (outdatedScene) {
-          outdated.current = true;
-          setSaveError(t('apiErrors.SCENE_CAPABILITY_REQUIRED'));
-        }
+    prepareLoad(design.data, room.data)
+      .then((apply) => {
+        if (active) apply();
       })
       .catch((e) => {
         if (active) setLoadError(toErrorText(t, e));
@@ -199,13 +211,18 @@ export function EditorPage() {
     return () => {
       active = false;
     };
-  }, [design.data, room.data, loaded, outdatedScene, externalReady, t]);
+  }, [design.data, room.data, loaded, externalReady, prepareLoad, t]);
 
-  // Task 59 (owner test 2026-11-10): the save-failed banner fades like the other notices. The two banners that carry
-  // the "reload" action (version conflict, outdated scene) stay, because the editor cannot recover without it.
+  // GENEL-15: a version saved on another device: loaded when nothing is unsaved here, else the person chooses.
+  const saveRef = useRef<(options: DesignSave) => Promise<{ message: string | null }>>(async () => ({ message: null }));
+  const sync = useDesignSync({ designId, loaded: editable, readAt: design.dataUpdatedAt, saving: save.isPending, routeId: routeIdRef, prepareLoad, save: saveRef });
+  const inConflict = sync.conflict !== null;
+
+  // Task 59 (owner test 2026-11-10): the save-failed banner fades like the other notices. The one that carries the "reload" action
+  // (outdated scene) stays, because the editor cannot recover without it; so does the conflict notice, which is not this banner.
   useEffect(() => {
     if (!saveError) return;
-    if (saveError === t('editor.conflict') || saveError === t('apiErrors.SCENE_CAPABILITY_REQUIRED')) return;
+    if (saveError === t('apiErrors.SCENE_CAPABILITY_REQUIRED')) return;
     const timer = window.setTimeout(() => setSaveError(null), SAVE_ERROR_MS);
     return () => window.clearTimeout(timer);
   }, [saveError, t]);
@@ -214,7 +231,8 @@ export function EditorPage() {
    * Resolves to the error text shown, or null when it saved (61-H: the room form awaits this). `blocked` is true when
    * the server refused it with PLACEMENT_BLOCKED (task 59: only the manual save paths open the issues panel then).
    */
-  const runSave = async (autosave = false, noNavigate = false): Promise<{ message: string | null; blocked: boolean }> => {
+  const runSave = async ({ autosave = false, noNavigate = false, overwrite }: DesignSave = {}): Promise<{ message: string | null; blocked: boolean }> => {
+    if (roomSaveRuns(qc) && !(await roomSavesEnd(qc))) return { message: autosave ? null : t('editor.roomHeight.designSaveBusy'), blocked: false };
     const first = useEditorStore.getState();
     // Task 68 (G1): the store holds another design than the route (a switch is in progress): never save, never PUT.
     const notReady = () => ({ message: autosave ? null : t('editor.switch.notReady'), blocked: false });
@@ -222,7 +240,9 @@ export function EditorPage() {
     if (first.readOnly || !first.scene || !first.designId) return { message: t('common.error'), blocked: false };
     // A save bumps the design version: a same-key retry of a pending AI request would then meet VERSION_CONFLICT.
     if (first.aiPhase === 'pending') return { message: null, blocked: false };
-    if (save.isPending) return { message: t('editor.roomHeight.designSaveBusy'), blocked: false };
+    if (save.isPending || sending.current) return { message: t('editor.roomHeight.designSaveBusy'), blocked: false };
+    // GENEL-15: nothing is sent while the person has not chosen; only the version they chose to replace may be.
+    if (sync.isOpen() && overwrite === undefined) return { message: autosave ? null : t('editor.conflict'), blocked: false };
     // 61-H review 5: no autosave while a room save runs (its own design save comes first, through flushDesignSave).
     if (autosave && (first.roomSavePending || first.autosaveHold > 0)) return { message: null, blocked: false };
     // CV3 (merge): after a too-large save, autosave stays off until a manual save succeeds (a pending autosave timer
@@ -241,24 +261,23 @@ export function EditorPage() {
     }
     setSaveError(null);
     let message: string;
-    // CV2-19 C: a new-room default surface product the server refuses (delisted since the page loaded) is put back to the built-in
-    // key (only the target the refusal names) and the save is retried, once per target, so a stale default can never leave the design dirty and unsaveable.
-    const restored = new Set<string>();
-    // M9-4 P1c: the server refused the matcher origin of some items (their scan or product is no longer backed by a run): they become the user's own
-    // placements and the save goes again once; if that hits the quota the normal quota message follows. Never a dead autosave.
-    let demoted = false;
+    const repair = createSaveRepairs();
+    let ownSaveTaken = false;
     for (;;) {
       const sent = useEditorStore.getState();
       // Task 68 (G1/G2): repeated here because the loop continues after awaits; the request is made for the design the scene belongs to.
       if (!sent.scene || !sent.designId || sent.designId !== routeIdRef.current) return notReady();
       const startedFor = sent.designId;
+      sending.current = true;
       try {
         const result = await save.mutateAsync({
           scene: sent.scene,
-          baseVersion: sent.version,
+          baseVersion: overwrite ?? sent.version,
           name: sent.name,
           autosave,
           designId: startedFor,
+        }).finally(() => {
+          sending.current = false;
         });
         sent.markSaved(result.version, result.scene, { scene: sent.scene, name: sent.name }, startedFor);
         // MOD-3 §3.1: refresh the modular catalogue for the scene the server now holds (a new group's system, its revisions).
@@ -266,33 +285,33 @@ export function EditorPage() {
           if (modular && useEditorStore.getState().designId === startedFor) useEditorStore.getState().setModularCatalogue(modular);
         });
         autosaveOff.current = false;
+        sync.noteUnanswered(null);
+        sync.close();
         return { message: null, blocked: false };
       } catch (e) {
         // Task 68: the request was made for `startedFor`; if the store holds another design now, its refusal is none of B's business.
         if (useEditorStore.getState().designId !== startedFor) return { message: null, blocked: false };
         let blocked = false;
-        // Cause-specific: only the ref whose target the refusal names, and each target once (the server names one target per refusal).
-        if (isApiError(e) && e.code === 'SURFACE_PRODUCT_INVALID' && (e.field === 'FLOOR' || e.field === 'WALL') && !restored.has(e.field)
-          && useEditorStore.getState().restoreBuiltinSurfaces(e.field)) {
-          restored.add(e.field);
-          continue;
-        }
-        if (!demoted && isApiError(e) && e.code === 'MATCH_ORIGIN_INVALID') {
-          const ids = (e.details as { itemIds?: unknown } | undefined)?.itemIds;
-          if (Array.isArray(ids) && ids.length > 0) {
-            demoted = true;
-            useEditorStore.getState().demoteMatchItems(ids.filter((id): id is string => typeof id === 'string'));
-            continue;
+        // GENEL-15: no answer, or one from a proxy: the server may hold this save all the same (`takeOwnSave`).
+        const answered = isApiError(e) && e.statusCode < 500;
+        if (!answered) sync.noteUnanswered({ designId: startedFor, base: overwrite ?? sent.version, scene: sent.scene, name: sent.name });
+        if (repair(e)) continue;
+        if (isApiError(e) && e.code === 'VERSION_CONFLICT') {
+          const held = (e.details as { currentVersion?: number | null } | undefined)?.currentVersion ?? null;
+          // A room save of this editor rewrote the design while this save was on its way: with its answer the version is adopted. Go again from it.
+          await roomSavesEnd(qc);
+          if (overwrite === undefined && held !== null && held === useEditorStore.getState().version && held !== sent.version) continue;
+          if (!ownSaveTaken && (await sync.takeOwnSave(startedFor, held))) {
+            ownSaveTaken = true;
+            if (useEditorStore.getState().dirty && overwrite === undefined) continue;
+            sync.close();
+            return { message: null, blocked: false };
           }
-        }
-        // PRO-V1-8: a new off-platform item whose product is gone from the project (an undo after it was deleted): the item goes, with a
-        // notice, and the save runs again. Never a loop: the next refusal can only name items that are still there.
-        if (isApiError(e) && e.code === 'EXTERNAL_PRODUCT_INVALID') {
-          const ids = (e.details as { itemIds?: unknown } | undefined)?.itemIds;
-          if (Array.isArray(ids) && useEditorStore.getState().dropRefusedExternal(ids.filter((id): id is string => typeof id === 'string'))) continue;
-        }
-        if (isApiError(e) && e.code === 'VERSION_CONFLICT') message = t('editor.conflict');
-        else if (isApiError(e) && e.code === 'SCENE_CAPABILITY_REQUIRED') {
+          if (useEditorStore.getState().designId !== startedFor || routeIdRef.current !== startedFor) return { message: null, blocked: false };
+          // The conflict notice says it and offers the way out; the text is for the callers of a flush.
+          sync.open();
+          return { message: t('editor.conflict'), blocked: false };
+        } else if (isApiError(e) && e.code === 'SCENE_CAPABILITY_REQUIRED') {
           outdated.current = true;
           message = t('apiErrors.SCENE_CAPABILITY_REQUIRED');
         }
@@ -329,7 +348,7 @@ export function EditorPage() {
     }
   };
   /** Autosave and the 61-H room form's flush: never opens a panel (the room form keeps `sheet === 'room'`). */
-  const doSave = async (autosave = false): Promise<string | null> => (await runSave(autosave)).message;
+  const doSave = async (options?: DesignSave): Promise<string | null> => (await runSave(options)).message;
   /** Kaydet and Ctrl+S: a PLACEMENT_BLOCKED refusal also opens the issues panel (task 59). */
   const saveNow = async () => {
     const { blocked } = await runSave();
@@ -343,9 +362,10 @@ export function EditorPage() {
   useEffect(() => {
     doSaveRef.current = doSave;
     saveNowRef.current = saveNow;
+    saveRef.current = runSave;
   });
   useEffect(() => {
-    useEditorStore.setState({ flushDesignSave: () => doSaveRef.current() });
+    useEditorStore.setState({ flushDesignSave: (options) => doSaveRef.current(options) });
     return () => useEditorStore.setState({ flushDesignSave: undefined });
   }, []);
 
@@ -358,13 +378,18 @@ export function EditorPage() {
   const timer = useRef<number | null>(null);
   useEffect(() => {
     if (timer.current) window.clearTimeout(timer.current);
-    if (!store.readOnly && !outdated.current && !autosaveOff.current && dirty && lastChangeAt && !roomSavePending && !autosaveHold && aiPhase !== 'pending')
-      timer.current = window.setTimeout(() => void doSaveRef.current(true), AUTOSAVE_IDLE_MS);
+    // Another save or a drag at that moment: it asks again, because no new edit may follow that would set the timer.
+    const autosave = () => {
+      if (sending.current || roomSaveRuns(qc) || useEditorStore.getState().dragging) timer.current = window.setTimeout(autosave, 1000);
+      else void doSaveRef.current({ autosave: true });
+    };
+    if (!store.readOnly && !outdated.current && !autosaveOff.current && dirty && lastChangeAt && !roomSavePending && !autosaveHold && !inConflict && aiPhase !== 'pending')
+      timer.current = window.setTimeout(autosave, AUTOSAVE_IDLE_MS);
     return () => {
       if (timer.current) window.clearTimeout(timer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dirty, lastChangeAt, roomSavePending, autosaveHold, aiPhase]);
+  }, [dirty, lastChangeAt, roomSavePending, autosaveHold, inConflict, aiPhase]);
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => {
       if (!useEditorStore.getState().readOnly && useEditorStore.getState().dirty)
@@ -390,7 +415,7 @@ export function EditorPage() {
     // P2/P3: a scan with no detected objects can still have an opening proposal or small items on surfaces (`surface[]`), which only the
     // proposal itself tells: any scanned room asks (a 404 MATCH_DISABLED or an empty proposal costs one request).
     hasScan: (room.data?.document.capturedObjects.length ?? 0) > 0 || room.data?.document.source === 'CAPTURE',
-    save: async () => (await runSave(false, true)).message,
+    save: async () => (await runSave({ noNavigate: true })).message,
   });
 
   // S7-04 (Işık-4): imperatively track scene signature for bake invalidation & undo-to-cached-bake.
@@ -428,6 +453,7 @@ export function EditorPage() {
         saveError={saveError}
         placeNotice={chatPlacementNotice ?? placeNotice}
         spotsNotice={spotsAdded > 0 && liveSpots > 0 ? <DefaultSpotsNotice count={spotsAdded} onDismiss={dismissSpots} /> : null}
+        conflictNotice={sync.conflict && <DesignConflictNotice conflict={sync.conflict} actions={sync.actions} />}
         onShare={() => setShareOpen(true)}
       />
       {shareOpen && (

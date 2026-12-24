@@ -83,6 +83,7 @@ export function EditorShell({
   saveError = null,
   placeNotice = null,
   spotsNotice = null,
+  conflictNotice = null,
   onShare,
   topBar,
 }: {
@@ -92,6 +93,8 @@ export function EditorShell({
   placeNotice?: ReactNode;
   /** CV2-16c2: the one-time "default spots added · remove" notice. */
   spotsNotice?: ReactNode;
+  /** GENEL-15: the design was saved elsewhere; stays until the person chooses. */
+  conflictNotice?: ReactNode;
   onShare?: () => void;
   topBar?: ReactNode;
 }) {
@@ -328,7 +331,9 @@ export function EditorShell({
 
       {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}
       {/* M9-5 W2: the match banner, chip and unsaved line stay clear of the tool rail below md (they leave 60 px on the right), so their tap targets are never under a floating button. */}
-      <div className="pointer-events-none absolute left-1/2 top-[68px] z-10 flex w-[min(92vw,640px)] -translate-x-1/2 flex-col items-center gap-1.5 md:top-24">
+      {/* GENEL-15: a full-height phone sheet would hide the conflict notice, so the column lies above an open sheet then (its close button stays free). */}
+      <div className={cn('pointer-events-none absolute left-1/2 top-[68px] flex w-[min(92vw,640px)] -translate-x-1/2 flex-col items-center gap-1.5 md:top-24', conflictNotice && store.sheet ? 'z-[35]' : 'z-10')}>
+        {conflictNotice}
         <PlacementNotice />
         {placeNotice && (
           <Alert tone="warning" className="pointer-events-auto w-full">
@@ -346,7 +351,7 @@ export function EditorShell({
           <div className="pointer-events-auto w-full">
             <Alert tone="danger">
               {saveError}{' '}
-              {(saveError === t('editor.conflict') || saveError === t('apiErrors.SCENE_CAPABILITY_REQUIRED')) && (
+              {saveError === t('apiErrors.SCENE_CAPABILITY_REQUIRED') && (
                 <button
                   type="button"
                   className="underline"

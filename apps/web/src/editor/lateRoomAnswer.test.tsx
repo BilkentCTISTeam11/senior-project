@@ -154,7 +154,7 @@ describe.each(SAVES)('%s: the answer comes after another room was opened', (name
     expect(seen()).toEqual(before);
     expect(state().room).toBe(roomB);
     // Room A itself is up to date when it is opened again, and nothing was sent anywhere else.
-    expect(cached('room-a')).toBe({ saved: 'late', conflict: name.startsWith('a moved') ? 'old' : 'reloaded', offline: 'old' }[reply]);
+    expect(cached('room-a')).toBe({ saved: 'late', conflict: 'reloaded', offline: 'old' }[reply]);
     expect(cached('room-b')).toBe('b');
     expect(patches()).toHaveLength(1);
   });
@@ -165,6 +165,17 @@ it('the same room still takes the answer', async () => {
   await answer('saved');
   expect(state().room).toMatchObject({ openings: roomA.openings });
   expect(cached('room-a')).toBe('late');
+});
+
+it('GENEL-15: a moved column names the room it was moved in, and takes the newer room when that is refused', async () => {
+  await hook(useStructureMovePersister);
+  act(() => state().requestStructureMove('iw-a', [{ ...roomA.structures![0]!, x: 3 }]));
+  await settle();
+  expect(patches()[0]!.body).toMatchObject({ baseUpdatedAt: 'old' });
+  await answer('conflict');
+  expect(cached('room-a')).toBe('reloaded');
+  expect(state()).toMatchObject({ structureMove: null, structureDrafts: null, structureMoveError: 'apiErrors.ROOM_CHANGED' });
+  expect(state().room!.structures![0]!.x).toBe(2);
 });
 
 it('a wall depth saved for a room that was left does not report success, so the picker does not go on to fit the door', async () => {
