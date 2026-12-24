@@ -4,8 +4,7 @@ ClickUp: v1-24, parent "İç mimar Pro paketi" (z8tj1j61x2). Branch `feat/pro-v1
 Builds on `PRO-V1-2` (projects), `PRO-V1-5` (presentation), `PRO-V1-8` (off-platform products), `PRO-PENDING-FILE-DELETIONS.md` and
 `PRO-PRESENTATION-IMAGE-STEP.md`. The last two and part 1 of `PRO-V1-7b-batch-render.md` are merged before PR 1.
 
-Status: **reviewed independently once, the requested changes are in. No product code yet.** The owner has not answered the questions of section 13 yet; until
-then the recommendations apply.
+Status: **reviewed independently, the requested changes are in. No product code yet.** The owner accepted the recommendations of section 13 on 2026-12-24.
 
 ## 1. Goal and acceptance (from ClickUp)
 
@@ -262,9 +261,9 @@ rollback script right after the API; the picture files then go with the project 
 **Out of scope:** import from Pinterest, Canva or a link; a browser extension; free positions, rotation and drawing; tiles of different sizes and dragging (both can follow); creating a room design from the dialog; several boards; templates; colours read from a picture; a PDF of the board; comments
 on single tiles; AI; adding to the board from a product page or from favourites.
 
-## 13. Decisions for the owner
+## 13. Decisions of the owner (2026-12-24: as recommended)
 
-| # | Question | Recommendation |
+| # | Question | Decision |
 | --- | --- | --- |
 | Q1 | Ordered grid or a free canvas like Miro? | **Ordered grid** (D3). A free canvas is several times the work and needs a second layout for phones. |
 | Q2 | One board per project, or several concepts side by side (A and B)? | **One** (D1). Several can be added later without moving data. |
