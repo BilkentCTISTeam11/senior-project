@@ -374,7 +374,7 @@ now, since store enrollment takes days.
   `429 MFA_TOO_MANY_ATTEMPTS`, on top of the per-address limit of the endpoints. Only someone who knows the password can
   spend an account's attempts.
 - **Vendors** (`MFA_VENDOR=optional`) set the code up from a signed-in session with their password (`POST
-  /auth/mfa/enroll/start` and `/confirm`, any surface); the vendor settings page for it is not built yet.
+  /auth/mfa/enroll/start` and `/confirm`, any surface), on the web at `/vendor/settings/two-step` (GENEL-12).
 - **Reset:** a super admin resets another member in the team page (audited `admin.mfa_reset`, sessions closed); never
   themselves. The last super admin: `node dist/bootstrap/cli.js --reset-mfa <email> --expect-database <db>` on the server
   (audited `admin.mfa_reset_cli`). A password reset never removes the code.
@@ -421,6 +421,8 @@ now, since store enrollment takes days.
   device, surface, country, sign-in and last activity, "sign out" per other session and "sign out everywhere else"; the
   current session is marked and has no button (signing out here is the ordinary sign-out). No route was added. Not built:
   the phone's own settings screen (needs an app release; the WebView admin and vendor pages already show it).
+- **Limit (GENEL-12, `AUTH_MAX_SESSIONS`, default 10, on whatever `AUTH_EVENTS` says):** a sign-in over the limit closes the session
+  with the oldest sign-in, phone app and web counted separately, with reason `remote` and a `SESSION_CLOSED` record (`session_limit`).
 - **Backoff** (`LOGIN_BACKOFF=on`, `login-backoff.ts`): keyed on the account (normalised e-mail, hashed) and the client's
   network (IPv4 /24, IPv6 /48, so rotating addresses inside one IPv6 block does not reset it). Five wrong passwords are free,
   then the next attempt from that network waits 30 seconds, then 1, 2, 4 ... minutes, at most 15. During a wait the password

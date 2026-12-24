@@ -291,6 +291,7 @@ export class AuthController {
     const out = await this.auth.confirmMfaEnrollment({ ticket: dto.ticket, userId: req.user?.id, code: dto.code }, req.headers['user-agent'], {
       ...surfaces(req),
       client: clientInfo(req),
+      sessionId: dto.ticket ? undefined : req.user?.sid,
     });
     this.setRefreshCookie(res, out.refreshToken);
     return out;

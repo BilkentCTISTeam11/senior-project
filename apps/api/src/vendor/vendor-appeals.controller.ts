@@ -20,6 +20,7 @@ import { ParseUUIDPipe } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { IsString, MaxLength } from 'class-validator';
+import { withVendorLock } from '../billing/vendor-scan-credits.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { AppealStatus, type Prisma, Role, type VendorAppeal, VendorStatus } from '../generated/prisma/client';
@@ -207,31 +208,39 @@ export class VendorAppealsController {
     });
   }
 
-  /** The appeal being written: reuses the open draft, or opens one when the decision still allows an appeal. */
+  /**
+   * The appeal being written: reuses the open draft, or opens one when the decision still allows an appeal. GENEL-13: a new one is
+   * opened under the store's lock, after looking again, so first saves sent at once share one draft.
+   */
   private async draft(vendorId: string): Promise<VendorAppeal> {
-    const open = await this.prisma.vendorAppeal.findFirst({ where: { vendorId, status: { in: OPEN } } });
-    if (open) {
-      if (open.status !== AppealStatus.DRAFT) {
-        throw new ConflictException({ code: 'APPEAL_OPEN', message: 'Your appeal is already with the Renoda team.' });
+    return (await this.openDraft(vendorId, this.prisma)) ?? withVendorLock(this.prisma, vendorId, this.prisma, async (tx) => {
+      const open = await this.openDraft(vendorId, tx);
+      if (open) return open;
+      const vendor = await tx.vendorProfile.findUniqueOrThrow({
+        where: { id: vendorId },
+        select: { status: true, decidedAt: true },
+      });
+      const restricted = vendor.status === VendorStatus.REJECTED || vendor.status === VendorStatus.SUSPENDED;
+      if (!restricted) {
+        throw new ForbiddenException({ code: 'APPEAL_NOT_NEEDED', message: 'There is no account decision to appeal.' });
       }
-      return open;
-    }
-    const vendor = await this.prisma.vendorProfile.findUniqueOrThrow({
-      where: { id: vendorId },
-      select: { status: true, decidedAt: true },
+      if (!vendor.decidedAt || vendor.decidedAt.getTime() + APPEAL_WINDOW_DAYS * 86_400_000 < Date.now()) {
+        throw new ForbiddenException({ code: 'APPEAL_WINDOW_CLOSED', message: `Appeals are accepted for ${APPEAL_WINDOW_DAYS} days after the decision.` });
+      }
+      const answered = await tx.vendorAppeal.findFirst({ where: { vendorId, createdAt: { gte: vendor.decidedAt } } });
+      if (answered) {
+        throw new ConflictException({ code: 'APPEAL_ANSWERED', message: 'This decision has already been appealed.' });
+      }
+      return tx.vendorAppeal.create({ data: { vendorId } });
     });
-    const restricted = vendor.status === VendorStatus.REJECTED || vendor.status === VendorStatus.SUSPENDED;
-    if (!restricted) {
-      throw new ForbiddenException({ code: 'APPEAL_NOT_NEEDED', message: 'There is no account decision to appeal.' });
+  }
+
+  private async openDraft(vendorId: string, db: Prisma.TransactionClient): Promise<VendorAppeal | null> {
+    const open = await db.vendorAppeal.findFirst({ where: { vendorId, status: { in: OPEN } } });
+    if (open && open.status !== AppealStatus.DRAFT) {
+      throw new ConflictException({ code: 'APPEAL_OPEN', message: 'Your appeal is already with the Renoda team.' });
     }
-    if (!vendor.decidedAt || vendor.decidedAt.getTime() + APPEAL_WINDOW_DAYS * 86_400_000 < Date.now()) {
-      throw new ForbiddenException({ code: 'APPEAL_WINDOW_CLOSED', message: `Appeals are accepted for ${APPEAL_WINDOW_DAYS} days after the decision.` });
-    }
-    const answered = await this.prisma.vendorAppeal.findFirst({ where: { vendorId, createdAt: { gte: vendor.decidedAt } } });
-    if (answered) {
-      throw new ConflictException({ code: 'APPEAL_ANSWERED', message: 'This decision has already been appealed.' });
-    }
-    return this.prisma.vendorAppeal.create({ data: { vendorId } });
+    return open;
   }
 
   private present(a: VendorAppeal) {

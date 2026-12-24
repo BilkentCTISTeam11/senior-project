@@ -9,6 +9,8 @@ import { type ClientInfo, deviceKey, deviceLabel } from './client-info';
 export const AUTH_EVENTS_RETENTION_DAYS = 90;
 const DAY_MS = 86_400_000;
 export const REVOKE_REMOTE = 'remote';
+/** The session that set the sign-in code up, followed by a new one: over, but nobody closed it (its access token may finish its minutes). */
+export const REVOKE_REPLACED = 'replaced';
 
 /**
  * For code that deletes an account's refresh-token rows (password change or reset, owner rebind): keep the rows of sessions that
@@ -141,51 +143,90 @@ export class AuthEventsService {
 
   // ───────────────────────── sessions ─────────────────────────
 
-  /** The account's open sessions, newest activity first. A row from before M3 has no session id; its own id stands in. */
-  async list(userId: string, currentSessionId?: string): Promise<SessionView[]> {
-    if (!this.enabled) throw sessionsOff();
-    const rows = await this.prisma.refreshToken.findMany({
+  /**
+   * The account's sessions that are neither expired nor closed, newest sign-in first, each with its latest refresh-token row (two
+   * tabs refreshing together leave two live rows of one session). A row from before M3 has no session id; its own id stands in.
+   */
+  private async openSessions(userId: string, db: Pick<Prisma.TransactionClient, 'refreshToken'>) {
+    const rows = await db.refreshToken.findMany({
       where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
       orderBy: { createdAt: 'desc' },
-      take: 100,
+      select: { id: true, sessionId: true, surface: true, country: true, userAgent: true, signedInAt: true, createdAt: true },
     });
-    return rows.map((r) => {
-      const id = r.sessionId ?? r.id;
-      return {
-        id,
-        current: !!currentSessionId && id === currentSessionId,
-        device: deviceLabel(r.userAgent),
-        surface: r.surface,
-        country: r.country,
-        signedInAt: r.signedInAt?.toISOString() ?? null,
-        lastActiveAt: r.createdAt.toISOString(),
-      };
-    });
+    const sessions = new Map<string, (typeof rows)[number] & { since: Date }>();
+    for (const row of rows) {
+      const id = row.sessionId ?? row.id;
+      if (!sessions.has(id)) sessions.set(id, { ...row, id, since: row.signedInAt ?? row.createdAt });
+    }
+    return [...sessions.values()].sort((a, b) => b.since.getTime() - a.since.getTime() || b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  /** For the account itself and for an admin; at most 100 (reachable only without a limit), the asking session always among them. */
+  async list(userId: string, currentSessionId?: string): Promise<SessionView[]> {
+    if (!this.enabled) throw sessionsOff();
+    const sessions = (await this.openSessions(userId, this.prisma)).filter((s, i) => i < 100 || s.id === currentSessionId);
+    return sessions.map((s) => ({
+      id: s.id,
+      current: !!currentSessionId && s.id === currentSessionId,
+      device: deviceLabel(s.userAgent),
+      surface: s.surface,
+      country: s.country,
+      signedInAt: s.signedInAt?.toISOString() ?? null,
+      lastActiveAt: s.createdAt.toISOString(),
+    }));
   }
 
   /**
-   * Closes sessions of `userId`: one (`sessionId`), or all but `keep`, or all. The refresh token is revoked with reason `remote`,
+   * GENEL-12 (AUTH_MAX_SESSIONS): called for a sign-in only, in the transaction that wrote its row. Closes the longest unused sessions of
+   * the same kind (phone app or web; a refresh is a use) until the limit holds, never `sessionId` itself, and returns their ids for {@link recordLimit}.
+   * The lock makes sign-ins of one account wait for each other, so each one counts those before it; it is held to commit.
+   */
+  async closeOverLimit(tx: Prisma.TransactionClient, userId: string, sessionId: string, surface: string | undefined): Promise<string[]> {
+    const limit = this.config.authEvents.maxSessions;
+    if (!limit) return [];
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`auth-sessions:${userId}`}, 0))`;
+    const app = surface === 'app';
+    const others = (await this.openSessions(userId, tx)).filter((s) => s.id !== sessionId && (s.surface === 'app') === app);
+    others.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    const over = others.slice(limit - 1).map((s) => s.id);
+    if (over.length) await this.close(userId, { sessionId: over }, tx);
+    return over;
+  }
+
+  /** After the sign-in committed: one SESSION_CLOSED record per session the limit closed. */
+  async recordLimit(userId: string, sessionIds: readonly string[]): Promise<void> {
+    for (const sessionId of sessionIds) await this.record({ userId, type: 'SESSION_CLOSED', reason: 'session_limit', sessionId });
+  }
+
+  /**
+   * Closes sessions of `userId`: one or some (`sessionId`), or all but `keep`, or all. The refresh token is revoked with reason `remote`,
    * so presenting it later is refused without the theft alarm (which would close every other session too), and the access token
    * stops at once (JwtAuthGuard). Returns how many were closed. Scoped to the account: another account's session id closes nothing.
    */
   async close(
     userId: string,
-    target: { sessionId?: string; keep?: string },
+    target: { sessionId?: string | string[]; keep?: string },
     db: Pick<Prisma.TransactionClient, 'refreshToken'> = this.prisma,
   ): Promise<number> {
     const now = new Date();
     const where: Prisma.RefreshTokenWhereInput = { userId, revokedAt: null };
-    if (target.sessionId) where.OR = [{ sessionId: target.sessionId }, { sessionId: null, id: target.sessionId }];
+    const ids = target.sessionId === undefined ? undefined : [target.sessionId].flat();
+    if (ids) where.OR = [{ sessionId: { in: ids } }, { sessionId: null, id: { in: ids } }];
     // Spelled without NOT over a nullable column (SQL's NULL would silently keep the rows from before M3 open).
     else if (target.keep) where.AND = [{ OR: [{ sessionId: null }, { sessionId: { not: target.keep } }] }, { NOT: { sessionId: null, id: target.keep } }];
     const res = await db.refreshToken.updateMany({ where, data: { revokedAt: now, revokeReason: REVOKE_REMOTE } });
     return res.count;
   }
 
-  /** JwtAuthGuard: whether the session behind an access token was closed remotely (only asked while AUTH_EVENTS=on). */
+  /** Whether a session was closed remotely. JwtAuthGuard asks on every request, but only while AUTH_EVENTS=on; a refresh always asks. */
   async closedRemotely(sessionId: string): Promise<boolean> {
     const row = await this.prisma.refreshToken.findFirst({ where: { sessionId, revokeReason: REVOKE_REMOTE }, select: { id: true } });
     return row !== null;
+  }
+
+  /** For a refresh with a revoked token: the session had ended in an ordinary way, so this is no sign of theft. */
+  async endedOrdinarily(row: { sessionId: string | null; revokeReason: string | null }): Promise<boolean> {
+    return row.revokeReason !== null || (row.sessionId !== null && (await this.closedRemotely(row.sessionId)));
   }
 
   // ───────────────────────── retention ─────────────────────────

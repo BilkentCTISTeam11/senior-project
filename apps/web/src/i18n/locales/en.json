@@ -9450,12 +9450,44 @@
       "digest": "Daily digest"
     },
     "security": "Security",
-    "twoFactor": "Two-step verification",
-    "sessions": "Active sessions",
-    "soon": "Coming soon",
+    "sessionsHint": "Where your account is signed in. Close any session you do not recognise, then change your password. If you sign in on many devices, the session unused for the longest time closes by itself.",
     "errors": {
       "EMAIL_TAKEN": "An account with this e-mail already exists.",
       "INVITE_PENDING": "This address already has a pending invitation."
+    }
+  },
+  "vendorTwoStep": {
+    "title": "Two-step verification",
+    "on": "On",
+    "off": "Off",
+    "setUp": "Set up",
+    "codesLeft_one": "{{count}} recovery code left",
+    "codesLeft_other": "{{count}} recovery codes left",
+    "inBrowser": "To set it up, open the partner portal in a browser.",
+    "intro": "At sign-in, after your password, you also enter the code shown by an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password and the like). Someone who knows your password cannot get in without it.",
+    "beforeApp": "The Renoda phone app does not ask for this code yet: after the set-up you cannot sign in to the app with this account and use the partner portal in a browser.",
+    "beforeOff": "Once set up, you cannot turn it off here.",
+    "beforeSessions": "When you finish, you are signed out on your other devices.",
+    "start": "Start the set-up",
+    "scan": "Scan this QR code with the authenticator app on your phone, then enter the code the app shows.",
+    "manual": "Can't scan it? Type this key into the app:",
+    "recoveryTitle": "Your recovery codes",
+    "recoveryBody": "If you lose your phone, these codes let you in. Each works once and they are not shown again: save them somewhere safe now.",
+    "saved": "I've saved them",
+    "isOn": "Two-step verification is on. Sign-in asks for the code from your authenticator app.",
+    "codesNotShown": "If you did not see your recovery codes, the connection was cut and we could not show them: contact support. Do not delete the Renoda entry in your authenticator app: you will use it to sign in.",
+    "leave": {
+      "body": "If you leave now, you will not see your recovery codes again.",
+      "stay": "Stay here",
+      "go": "Leave anyway"
+    },
+    "errors": {
+      "PASSWORD_INCORRECT": "Current password is incorrect.",
+      "MFA_CODE_INVALID": "That code isn't right. Enter the current code from the app.",
+      "MFA_TOO_MANY_ATTEMPTS": "Too many wrong codes. Try again in a few minutes.",
+      "MFA_ENROLL_NOT_STARTED": "The set-up was interrupted. Go back and start again; delete an old Renoda entry in the app if there is one.",
+      "MFA_ALREADY_ENABLED": "Two-step verification is already on.",
+      "MFA_DISABLED": "Two-step verification cannot be set up right now."
     }
   },
   "vendorProfile": {
@@ -12983,7 +13015,12 @@
     "recovery": {
       "title": "Your recovery codes",
       "body": "If you lose your phone, these codes let you in. Each works once and they are not shown again: write them down or save them somewhere safe now.",
-      "saved": "I've saved them, continue"
+      "saved": "I've saved them, continue",
+      "copy": "Copy the codes",
+      "copied": "The codes were copied.",
+      "copyFailed": "Copying did not work. You can select the codes and copy them, or download them as a file.",
+      "download": "Download as a file",
+      "file": "renoda-recovery-codes"
     },
     "errors": {
       "MFA_CODE_INVALID": "That code isn't right. Enter the current code from the app.",
@@ -12997,7 +13034,7 @@
   },
   "mySessions": {
     "title": "Signed-in devices",
-    "hint": "Where your account is signed in. Close any session you do not recognise, then change your password.",
+    "hint": "Where your account is signed in. Close any session you do not recognise, then change your password. If you sign in on many devices, the session unused for the longest time closes by itself.",
     "thisDevice": "This device",
     "signedIn": "Signed in {{date}}",
     "lastActive": "Last active {{date}}",
