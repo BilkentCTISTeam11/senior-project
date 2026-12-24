@@ -30318,6 +30318,31 @@
         ],
         "type": "object"
       },
+      "VendorMfaResetDto": {
+        "properties": {
+          "reason": {
+            "description": "Why, and how the person was checked. For the audit log; not shown to the vendor.",
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "VendorMfaResetResponse": {
+        "properties": {
+          "sessionsClosed": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "sessionsClosed"
+        ],
+        "type": "object"
+      },
       "VendorModelResponse": {
         "properties": {
           "engine": {
@@ -38333,6 +38358,80 @@
           }
         ],
         "summary": "A 5-minute link to an applicant document; every opening is written to the audit log",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/members/{userId}/mfa/reset": {
+      "post": {
+        "operationId": "AdminVendorMfaController_reset_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VendorMfaResetDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorMfaResetResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MFA_NOT_SET_UP or PLATFORM_VENDOR_LOCKED"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove the sign-in code and recovery codes of a store's owner or member; their sessions are closed and they get a mail (audited)",
         "tags": [
           "admin"
         ]

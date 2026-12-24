@@ -49,7 +49,7 @@ function authHarness(vendor: { slug: string; user: { email: string } } = { slug:
       }),
     },
   };
-  Object.assign(prisma, { $transaction: vi.fn((run: (tx: typeof prisma) => unknown) => run(prisma)) });
+  Object.assign(prisma, { $transaction: vi.fn((run: (tx: typeof prisma) => unknown) => run(prisma)), $executeRaw: vi.fn().mockResolvedValue(1) });
   const service = Object.assign(Object.create(AuthService.prototype) as object, {
     prisma,
     jwt: {
