@@ -208,6 +208,8 @@ export function namedMaterial(name: string, answer: string | undefined, glassy =
   let said = answer ? familyOfName(answer, glassy) : null;
   // A name that says the species or weave beats an answer that says several things (`walnut_top`, answered `brass trimmed walnut`); `sofa_fabric` does not.
   if (settle && !own.family?.specific && !said?.family) { own = familyOfName(name, glassy, true); said = answer ? familyOfName(answer, glassy, true) : null; }
+  // OC-44: `mirror glass` is a mirror, not a pane.
+  if (settle) { own = mirrored(own, name); said = said && mirrored(said, answer!); }
   if (!said) return { ...own, by: own.family ? 'name' : 'none' };
   const read = said.family ? said : own;
   const grain = said.finishes.some((finish) => GRAIN_WORDS.has(finish)) ? [] : own.finishes.filter((finish) => GRAIN_WORDS.has(finish));
@@ -216,6 +218,9 @@ export function namedMaterial(name: string, answer: string | undefined, glassy =
     ...(read.coated ? { coated: true as const } : {}), ...(said.decor || own.decor ? { decor: true as const } : {}),
   };
 }
+
+const MIRROR_WORDS: ReadonlySet<string> = new Set(['mirror', 'mirrored', 'ayna', 'aynali']);
+const mirrored = (named: NamedMaterial, text: string): NamedMaterial => (named.family?.class === 'glass' && some(wordsOfName(text), MIRROR_WORDS) ? { ...named, family: BY_WORD.get('mirror')! } : named);
 
 /** Whether a build's material looks like glass: some alpha, or very smooth. Settles the word `cam`, glass and pine. */
 export const looksGlassy = (alpha: number, roughness: number): boolean => alpha < 1 || roughness <= GLASSY_ROUGHNESS;

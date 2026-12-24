@@ -10,8 +10,8 @@ import sharp from 'sharp';
 import { directionOnFacing, facingOfRegion, grainPickOf, saidDirection, settleGrain, woodPartsOf, type GrainFacing, type GrainPick, type WoodPart } from './grain-direction';
 import { LIBRARY_CLASSES, type LibraryClass, type LibraryMaterialRow } from './library-material';
 import { backedGlass, saysClear, saysOpaque } from './glass-backing';
-import { ANSWER_MAX, looksGlassy, GRAIN_WORDS, METAL_FAMILY, isPearly, namedMaterial, NAMELESS_METALLIC, type FinishWord, type MaterialFamily } from './material-families';
-import { metalColour, metalReading, type MetalTone } from './metal-tone';
+import { ANSWER_MAX, looksGlassy, familyOfWord, GRAIN_WORDS, METAL_FAMILY, isPearly, namedMaterial, NAMELESS_METALLIC, type FinishWord, type MaterialFamily } from './material-families';
+import { metalColour, metalReading, metalWords, type MetalTone } from './metal-tone';
 import { linearToLabExact, SRGB8_TO_LINEAR, logContrast, labToLinear, viewContrast, within, type SaidColour } from './material-tint';
 import { shareOnMask, type PhotoMask } from './photo-mask';
 import { findPattern, PATTERN_OFF, pickPatternOf, type PatternKind, type PatternOff, type PickPattern } from './photo-pattern';
@@ -596,16 +596,19 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
   return { picks };
 }
 
-/** OC-44: the glasses nothing is seen through, by name: said so, or lying on a solid body (`glass-backing.ts`). A pane the build made see-through stays it. */
+/** OC-44: the glasses nothing is seen through, by name: said so, or a dark pane with no tint in its name on a solid body (`glass-backing.ts`). A pane the build made see-through stays it. */
 function opaqueGlass(doc: Document, input: MaterialPickInput): Set<string> {
   const materials = doc.getRoot().listMaterials().map((material) => {
-    const name = material.getName(), answer = input.answers?.[name], alpha = material.getBaseColorFactor()[3] ?? 1;
-    const glass = namedMaterial(name, answer, looksGlassy(alpha, material.getRoughnessFactor()), true).family?.class === 'glass';
-    const texts = [answer, name].filter((text): text is string => text !== undefined);
-    return { material, name, glass, opaque: glass && texts.some(saysOpaque), open: alpha < 1 || texts.some(saysClear) };
+    const name = material.getName(), answer = input.answers?.[name], factor = material.getBaseColorFactor(), open = (factor[3] ?? 1) < 1;
+    const named = namedMaterial(name, answer, looksGlassy(factor[3] ?? 1, material.getRoughnessFactor()), true), glass = named.family?.class === 'glass';
+    const texts = [answer, name].filter((text): text is string => text !== undefined), clear = open || texts.some(saysClear);
+    // `smoked glass` and `bronze glass` are tints one sees through.
+    const tinted = named.finishes.includes('smoked') || texts.some((text) => metalWords(text).tone !== null);
+    return { material, name, glass, clear, opaque: glass && !open && texts.some(saysOpaque), dark: !tinted && linearToLabExact(factor)[0] < PICK_SMOKED_GLASS_L };
   });
-  const asked = materials.filter((one) => one.glass && !one.opaque && !one.open);
-  const backed = asked.length === 0 ? new Set() : backedGlass(doc, new Set(asked.map((one) => one.material)), (other) => materials.some((one) => one.material === other && !one.glass && !one.open));
+  const asked = new Set(materials.filter((one) => one.glass && one.dark && !one.opaque && !one.clear).map((one) => one.material));
+  const solid = new Set(materials.filter((one) => !one.glass && !one.clear).map((one) => one.material));
+  const backed = asked.size === 0 ? new Set() : backedGlass(doc, asked, (other) => solid.has(other));
   return new Set(materials.filter((one) => one.opaque || backed.has(one.material)).map((one) => one.name));
 }
 
@@ -753,9 +756,11 @@ function recolouredPick(kept: MaterialPick, now: MaterialPick['declared'], chose
   const byColour = recoloured || kept.reference.origin === 'revised';
   // A paint that was read as a metal is one still: its metallic factor is not kept.
   // A new gloss alone does not re-read a pick made before OC-44: it would get a warm row without a colour of its own.
-  const ours = recoloured || kept.reference.metal !== undefined || kept.family === 'gold' || kept.family === 'brass';
+  const ours = recoloured || kept.reference.metal !== undefined;
   const metal = own && ours ? metalReading(kept.material, kept.answer, read, { declared: now.linear, metallic: kept.class === 'metal' ? 1 : 0, measured: byColour ? null : next.reference.linear, chosen: byColour }) : null;
-  const family = metal?.family ?? read;
+  // Nor does it change which metal, or which of glass and mirror, the pick was read as.
+  const stays = own && !recoloured && (kept.class === 'metal' || kept.class === 'glass') ? familyOfWord(kept.family ?? '') : null;
+  const family = metal?.family ?? stays ?? read;
   // OC-34: a new gloss is no new stone and no new hide.
   if (own && !recoloured && !stuck && (kept.class === 'stone' || kept.class === 'leather') && rows.some((candidate) => candidate.slug === kept.slug)) return next;
   const lab = linearToLabExact(next.reference.linear);

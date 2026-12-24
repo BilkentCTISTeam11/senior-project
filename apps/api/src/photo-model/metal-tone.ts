@@ -4,9 +4,10 @@
  * Until now a metal's colour was its library row's, whatever its name and its photo said, and a colour word beside a class word fell away:
  * `satin gold metal` was read as bare metal and came out as steel; bronze and copper had no row. Pure.
  *
- *  - The name decides first: a warm metal's word beside `metal` or `steel` is a plating or a tone of it (`gold metal`, `champagne aluminium`),
- *    and so is one under a metallic paint (`copper metallic paint`). A metal said to be steel, chrome, aluminium, nickel or silver is never
- *    warmed: a photo of one shows the room's lamps.
+ *  - A name that says one warm metal and no other (`gold metal`, `brass`) decides by itself. One that says more (`gold steel`, `steel legs gold
+ *    caps`, `champagne metallic paint`) says two things, and the colour the build declares decides which of them this material is: it must be
+ *    a colour of the warm one. Only a plating is clear by itself: what stands before `plated` is what one sees.
+ *  - A metal said to be steel, chrome, aluminium, nickel or silver alone is never warmed: a photo of one shows the room's lamps.
  *  - A metal whose name says neither is warm only when the colour the build declares and the one measured both say so: warm light tints the
  *    second, and the agent, who saw the whole photo, declares grey for a chrome under it.
  *  - Colour: a photo shows a metal's own colour times what it mirrors. The photo's colour is taken as it is as long as that metal can have it,
@@ -43,23 +44,36 @@ const TONE_WORDS: Readonly<Record<string, MetalTone>> = {
 };
 const ROSE_WORDS: ReadonlySet<string> = new Set(['rose', 'roze', 'pink', 'pembe']);
 const NEUTRAL_WORDS: ReadonlySet<string> = new Set(['steel', 'celik', 'stainless', 'paslanmaz', 'inox', 'chrome', 'krom', 'nickel', 'nikel', 'aluminium', 'aluminum', 'aluminyum', 'silver', 'gumus', 'iron', 'demir', 'zinc', 'cinko']);
-/** Words that say a second thing is named: the metal's word may be the trim's (`steel with brass caps`). */
-const JOINING_WORDS: ReadonlySet<string> = new Set(['and', 've', 'with', 'ile', 'on', 'trim', 'trimmed', 'edged', 'rimmed', 'studded', 'capped', 'framed', 'or', 'veya']);
-const METALLIC_WORDS: ReadonlySet<string> = new Set(['metal', 'metallic', 'metalic', 'metalik']);
+const METAL_WORDS: ReadonlySet<string> = new Set(['metal', 'metallic', 'metalic', 'metalik']);
+const METALLIC_PAINT: ReadonlySet<string> = new Set(['metallic', 'metalic', 'metalik']);
+const PLATED_WORDS: ReadonlySet<string> = new Set(['plated', 'plating', 'coated', 'kaplama', 'kaplamali']);
+/** Words that say a second thing is named, and `metal` may be that one's. Turkish says it with an ending (`altin uclu`, `cerceveli`: with a gold tip, a frame). */
+const SECOND_WORDS: ReadonlySet<string> = new Set(['and', 've', 'with', 'ile', 'on', 'or', 'veya', 'trim', 'trimmed', 'edge', 'edged', 'rim', 'rimmed', 'frame', 'framed', 'cap', 'caps', 'capped', 'tip', 'tips', 'tipped', 'detail', 'details', 'detailed', 'accents', 'studded', 'handles']);
+const WITH_ENDING = /..l[iu]$/;
 
-/** The warm metal a text says; `neutral`: it says a grey one; null: neither, or two things at once. */
-export function toneOfText(text: string): MetalTone | 'neutral' | null {
-  const words = wordsOfName(text);
-  if (words.some((word) => JOINING_WORDS.has(word))) return words.some((word) => NEUTRAL_WORDS.has(word)) ? 'neutral' : null;
-  const tones = words.flatMap((word) => TONE_WORDS[word] ?? []);
-  if (tones.length === 0) return words.some((word) => NEUTRAL_WORDS.has(word)) ? 'neutral' : null;
-  if (tones.includes('champagne')) return 'champagne';
-  return tones[0] === 'gold' && words.some((word) => ROSE_WORDS.has(word)) ? 'rose gold' : tones[0]!;
+/** What a text says of metals. `tone`: the warm one; `other`: the word of another metal beside it (or alone); `sure`: the text alone tells which it is. */
+export interface MetalWords { tone: MetalTone | null; other: string | null; sure: boolean }
+export function metalWords(text: string): MetalWords {
+  const words = wordsOfName(text), tones = words.flatMap((word) => TONE_WORDS[word] ?? []);
+  const tone = tones.length === 0 ? null : tones.includes('champagne') ? 'champagne' : tones[0] === 'gold' && words.some((word) => ROSE_WORDS.has(word)) ? 'rose gold' : tones[0]!;
+  const neutral = words.find((word) => NEUTRAL_WORDS.has(word)) ?? null;
+  if (!tone || !neutral) {
+    const second = tone !== null && words.some((word) => SECOND_WORDS.has(word) || WITH_ENDING.test(word)) ? words.find((word) => METAL_WORDS.has(word)) : undefined;
+    return { tone, other: neutral ?? second ?? null, sure: second === undefined };
+  }
+  const skin = words[words.findIndex((word) => PLATED_WORDS.has(word)) - 1] ?? '';
+  if (NEUTRAL_WORDS.has(skin)) return { tone: null, other: skin, sure: true };
+  return { tone, other: neutral, sure: TONE_WORDS[skin] !== undefined };
 }
 
 const read = (linear: readonly number[]): { l: number; hue: number; q: number } => {
   const [l, a, b] = linearToLabExact(linear), c = Math.hypot(a, b);
   return { l, hue: ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360, q: c / (l + 16) };
+};
+/** Whether a declared colour can be that of `tone`: warm, and not a white, a cream or a grey. */
+const supports = (tone: MetalTone, linear: readonly number[]): boolean => {
+  const { hue, q } = read(linear);
+  return q >= Math.min(WARM_MEASURED_Q, METAL_TONES[tone].q[0]) && hue >= 30 && hue <= 110;
 };
 const looksWarm = (linear: readonly number[], least: number): boolean => {
   const { hue, q } = read(linear);
@@ -99,22 +113,27 @@ export interface MetalReading { family: MaterialFamily; tone: MetalTone | null }
  */
 export function metalReading(name: string, answer: string | undefined, family: MaterialFamily | null, facts: MetalFacts): MetalReading | null {
   if (!family) return null;
-  const said = (answer ? toneOfText(answer) : null) ?? toneOfText(name);
-  const word = said === 'neutral' ? null : said;
+  const inAnswer = answer ? metalWords(answer) : null, said = inAnswer && (inAnswer.tone || inAnswer.other) ? inAnswer : metalWords(name);
   const dark = linearToLabExact(facts.declared)[0] < DARK_L;
   if (family.class === 'lacquer') {
-    const metallic = facts.metallic >= NAMELESS_METALLIC || [...wordsOfName(name), ...wordsOfName(answer ?? '')].some((w) => METALLIC_WORDS.has(w));
-    return word && metallic && !dark && (!facts.chosen || looksWarm(facts.declared, WARM_MEASURED_Q)) ? { family: familyOfTone(word), tone: word } : null;
+    // A paint is a metal only when it is a metallic one, and in that metal's colour.
+    const metallic = facts.metallic >= NAMELESS_METALLIC || [...wordsOfName(name), ...wordsOfName(answer ?? '')].some((w) => METALLIC_PAINT.has(w));
+    return said.tone && metallic && !dark && supports(said.tone, facts.declared) ? { family: familyOfTone(said.tone), tone: said.tone } : null;
   }
-  if (family.class !== 'metal' || family.family === 'powder coat' || family.family === 'iron') return null;
+  if (family.class !== 'metal' || family.family === 'powder coat') return null;
+  const word = said.tone && (said.sure || supports(said.tone, facts.declared)) ? said.tone : null;
+  // The other metal of the name, when the warm one is not this material's: `nickel plated brass`, and `gold steel` in grey.
+  const other = said.tone !== word || (said.sure && !said.tone && (family.family === 'gold' || family.family === 'brass')) ? familyOfWord(said.other ?? 'metal') ?? METAL_FAMILY : null;
   if (facts.chosen) {
-    if (dark || !looksWarm(facts.declared, WARM_MEASURED_Q)) return family.family === 'steel' || family.family === 'chrome' ? null : { family: METAL_FAMILY, tone: null };
-    return { family: word ? familyOfTone(word) : family, tone: word ?? 'warm' };
+    if (family.family === 'iron' && !word) return null;
+    if (dark || !looksWarm(facts.declared, WARM_MEASURED_Q)) return family.family === 'steel' || family.family === 'chrome' || family.family === 'iron' ? null : { family: METAL_FAMILY, tone: null };
+    return { family: word ? familyOfTone(word) : other ?? family, tone: word ?? 'warm' };
   }
+  if (other) return { family: other, tone: null };
   if (family.family === 'gold' || family.family === 'brass') return { family, tone: word ?? family.family };
   if (family.family === 'chrome' || dark) return null;
   if (word) return { family: familyOfTone(word), tone: word };
-  if (family.family !== 'metal' || said === 'neutral') return null;
+  if (family.family !== 'metal' || said.other !== null) return null;
   return looksWarm(facts.declared, WARM_DECLARED_Q) && (facts.measured === null || looksWarm(facts.measured, WARM_MEASURED_Q)) ? { family, tone: 'warm' } : null;
 }
 const familyOfTone = (tone: MetalTone): MaterialFamily => familyOfWord(tone === 'champagne' || tone === 'rose gold' ? 'gold' : tone) ?? METAL_FAMILY;

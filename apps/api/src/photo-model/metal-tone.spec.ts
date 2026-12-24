@@ -5,7 +5,7 @@ import { STARTER_POOL } from '../../scripts/lib/matlib/starter-pool';
 import { finishAgentGlb } from './agent-finish';
 import type { LibraryMaterialRow } from './library-material';
 import { materialPicksOf, pickMaterials, type MaterialPick, type MaterialPickInput } from './material-pick';
-import { METAL_TONES, metalColour, toneOfText, type MetalTone } from './metal-tone';
+import { METAL_TONES, metalColour, metalWords, type MetalTone } from './metal-tone';
 import { linearToLabExact } from './material-tint';
 
 /** OC-44: a warm metal has its own colour. Pool and photos as in `material-pick.spec.ts`. */
@@ -41,10 +41,11 @@ const GOLD: Build = { rgb: [156, 132, 94], photo: [175, 155, 120] }, BRONZE: Bui
 const GREY: Rgb = [150, 151, 154];
 
 describe('OC-44: what a name says of a metal', () => {
-  it.each([
-    ['satin gold metal', 'gold'], ['altın metal', 'gold'], ['brass', 'brass'], ['pirinç ayak', 'brass'], ['satin bronze metal', 'bronze'], ['bakır', 'copper'], ['champagne gold metal', 'champagne'], ['şampanya alüminyum', 'champagne'],
-    ['rose gold metal', 'rose gold'], ['gold stainless steel', 'gold'], ['brushed steel', 'neutral'], ['krom', 'neutral'], ['silver metal', 'neutral'], ['steel with brass caps', 'neutral'], ['metal and gold', null], ['metal', null],
-  ])('%s: %s', (name, tone) => expect(toneOfText(name)).toBe(tone));
+  it.each<[string, MetalTone | null, string | null, boolean]>([
+    ['satin gold metal', 'gold', null, true], ['altın metal', 'gold', null, true], ['pirinç ayak', 'brass', null, true], ['bakır', 'copper', null, true], ['champagne gold metal', 'champagne', null, true], ['rose gold metal', 'rose gold', null, true],
+    ['brushed steel', null, 'steel', true], ['krom', null, 'krom', true], ['metal', null, null, true], ['gold plated steel', 'gold', 'steel', true], ['nickel plated brass', null, 'nickel', true], ['nikel kaplama pirinç', null, 'nikel', true],
+    ['gold stainless steel', 'gold', 'stainless', false], ['şampanya alüminyum', 'champagne', 'aluminyum', false], ['steel with brass caps', 'brass', 'steel', false], ['metal and gold', 'gold', 'metal', false], ['altın çerçeveli metal', 'gold', 'metal', false],
+  ])('%s: %s, %s, %s', (name, tone, other, sure) => expect(metalWords(name)).toEqual({ tone, other, sure }));
 });
 
 describe('OC-44: the row and the colour of a warm metal', () => {
@@ -95,6 +96,26 @@ describe('OC-44: the row and the colour of a warm metal', () => {
   });
 });
 
+describe('OC-44: a name of two things: the declared colour says which', () => {
+  const WHITE: Rgb = [235, 235, 230];
+  it.each(['brushed nickel brass', 'steel legs gold caps', 'altın detaylı çelik', 'altın uçlu çelik ayak', 'steel tips gold', 'gold stainless steel', 'gold steel', 'altın demir ayak', 'altın kenarlı metal', 'metal with gold caps', 'champagne aluminium'])('%s: grey stays grey, gold is gold', async (name) => {
+    const grey = await pick(name, { rgb: GREY, photo: [185, 170, 140] }), warm = await pick(name, GOLD);
+    expect(grey.slug).toMatch(/^metal\.(steel\.brushed|powder-coat)$/);
+    expect(grey.reference.metal).toBeUndefined();
+    expect(warm).toMatchObject({ slug: 'metal.brass.brushed', reference: { metal: expect.any(Array) } });
+  });
+  it.each([['nickel plated brass', 'metal.steel.brushed'], ['nikel kaplama pirinç', 'metal.steel.brushed'], ['chrome-plated brass', 'metal.chrome'], ['chrome gold', 'metal.chrome']])('%s: what one sees is not warm, whatever the build declares', async (name, slug) => {
+    for (const build of [GOLD, { rgb: GREY }]) { const got = await pick(name, build); expect(got.slug).toBe(slug); expect(got.reference.metal).toBeUndefined(); }
+  });
+  it.each(['white lacquer gold metal handles', 'beyaz lake altın metal çerçeveli', 'champagne painted metal'])('%s in white is no gold', async (name) => {
+    for (const metallic of [0, 0.6]) { const got = await pick(name, { rgb: WHITE, metallic }); expect(got.reference.metal).toBeUndefined(); expect(got.slug).not.toMatch(/brass|gold/); }
+  });
+  it('a paint is a metal only when it is a metallic one', async () => {
+    expect((await pick('champagne painted metal', { ...GOLD, metallic: 0 })).class).toBe('lacquer');
+    expect((await pick('champagne metalik lake', { ...GOLD, metallic: 0 })).class).toBe('metal');
+  });
+});
+
 describe('OC-44: what stays as it was', () => {
   /** A grey metal under the showroom's lamps: the build says grey, the photo reads warm. */
   const LAMPS: Build = { rgb: GREY, photo: [185, 170, 140] };
@@ -111,11 +132,12 @@ describe('OC-44: what stays as it was', () => {
     expect(got).toMatchObject({ slug: 'metal.powder-coat', reference: { origin: 'measured' } });
     expect(got.reference.metal).toBeUndefined();
   });
-  it.each([['gold velvet', 'fabric'], ['bronze glass', 'glass'], ['golden oak', 'wood'], ['copper leather', 'leather'], ['champagne lacquer', 'lacquer'], ['gold powder coat', 'metal'], ['altın rengi kumaş', 'fabric'], ['bronze plastic', 'plastic'], ['walnut with brass inlay', 'wood']])('%s is a colour of its %s', async (name, cls) => {
+  it.each([['gold velvet', 'fabric'], ['altın meşe', 'wood'], ['bakır rengi kadife', 'fabric'], ['bronz ayna', 'mirror'], ['şampanya lake', 'lacquer'], ['bronze glass', 'glass'], ['golden oak', 'wood'], ['copper leather', 'leather'], ['champagne lacquer', 'lacquer'], ['gold powder coat', 'metal'], ['altın rengi kumaş', 'fabric'], ['bronze plastic', 'plastic'], ['walnut with brass inlay', 'wood']])('%s is a colour of its %s', async (name, cls) => {
     const got = await pick(name, { ...GOLD, metallic: 0 });
     expect(got.class).toBe(cls);
     expect(got.reference.metal).toBeUndefined();
   });
+  it('bronz cam is glass', async () => expect(await pick('bronz cam', { ...GOLD, metallic: 0, roughness: 0.05 })).toMatchObject({ class: 'glass' }));
   it('older prompt versions pick as before', async () => {
     expect(await pick('satin gold metal', { ...GOLD, more: { boards: false } })).toMatchObject({ family: 'metal', slug: 'metal.steel.brushed' });
     expect((await pick('copper', { ...GOLD, more: { boards: false } })).slug).toBeNull();
@@ -147,6 +169,16 @@ describe('OC-44: revisions and the finish', () => {
       expect(painted.slug).toBe('metal.brass.brushed');
       painted.reference.metal!.forEach((v, i) => expect(v).toBeCloseTo(linear([190, 120, 90])[i]!, 3));
     }
+  });
+  it('a new gloss changes neither the metal nor the pane a pick was read as', async () => {
+    for (const [name, rgb, slug] of [['brushed nickel brass', GREY, 'metal.steel.brushed'], ['gold steel', GREY, 'metal.steel.brushed'], ['gold steel', GOLD.rgb, 'metal.brass.brushed'], ['brass', GOLD.rgb, 'metal.brass.brushed']] as const) {
+      const kept = materialPicksOf(JSON.parse(JSON.stringify([await pick(name, { rgb: [...rgb], roughness: 0.4 })])));
+      expect((await pick(name, { rgb: [...rgb], roughness: 0.8, more: { kept } })).slug, name).toBe(slug);
+    }
+    const [old] = materialPicksOf(JSON.parse(JSON.stringify([await pick('brass', { rgb: GREY })])));
+    expect((await pick('gold steel', { rgb: GREY, roughness: 0.8, more: { kept: [{ ...old!, material: 'gold steel' }] } })).slug).toBe('metal.brass.brushed');
+    const pane = materialPicksOf(JSON.parse(JSON.stringify([await pick('glass', { rgb: [225, 232, 228], metallic: 0, roughness: 0.05 })]))).map((one) => ({ ...one, material: 'mirror glass' }));
+    expect((await pick('mirror glass', { rgb: [225, 232, 228], metallic: 0, roughness: 0.4, more: { kept: pane } })).slug).toBe('glass.clear');
   });
   it('the finished GLB has the metal\'s colour, and a colour chosen in this round exactly', async () => {
     const glb = await glbOf('gold metal', GOLD), got = await pick('gold metal', GOLD), row = rows.find((one) => one.slug === got.slug)!;
