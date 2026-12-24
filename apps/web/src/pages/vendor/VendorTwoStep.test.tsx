@@ -226,6 +226,7 @@ it('the answer to the confirm got lost: the page finds out that it is on', async
   expect(host.querySelector('input')).toBeNull();
   expect(host.textContent).toContain('İki adımlı doğrulama açık.');
   expect(host.textContent).toContain('Kurtarma kodlarınızı görmediyseniz');
+  expect(host.textContent).toContain('info@renoda.app'); // GENEL-17: the way to new codes
 });
 
 const link = (text: string) => [...host.querySelectorAll('a')].find((a) => a.textContent?.includes(text))!;
@@ -270,4 +271,5 @@ it('already set up in another tab: says so instead of asking for the password ag
   expect(host.querySelector('input')).toBeNull();
   expect(host.textContent).toContain('İki adımlı doğrulama açık.');
   expect(host.textContent).not.toContain('görmediyseniz'); // that tab showed them
+  expect(host.textContent).toContain('kurtarma kodlarınızı kaybederseniz info@renoda.app');
 });

@@ -48,6 +48,7 @@ import {
   surfaceVerdict,
   wrongSurfaceError,
 } from '../common/surface';
+import { MfaNoticesService } from './mfa/mfa-notices.service';
 import { type Amr, MfaService } from './mfa/mfa.service';
 import { AuthEventsService, NOT_CLOSED_REMOTELY } from './events/auth-events.service';
 import { type ClientInfo } from './events/client-info';
@@ -127,6 +128,7 @@ export class AuthService {
     private readonly events: AuthEventsService,
     private readonly backoff: LoginBackoff,
     private readonly devices: DeviceService,
+    private readonly mfaNotices: MfaNoticesService,
   ) {}
 
   // ───────────────────────── registration ─────────────────────────
@@ -708,6 +710,7 @@ export class AuthService {
   ): Promise<TokenPair & { recoveryCodes: string[] }> {
     const { account, ticket } = await this.enrollmentAccount(input, false);
     const recoveryCodes = await this.mfa.confirmEnrollment(account, ctx.surface ?? 'all', ticket?.jti ?? `session:${account.id}`, input.code, ctx.sessionId);
+    void this.mfaNotices.send('set_up', account.id, { client: ctx.client, surface: ctx.surface });
     const tokens = await this.issueTokens(await this.principal(account.id), userAgent, undefined, {
       surface: ctx.surface,
       strictSurface: ctx.strictSurface,

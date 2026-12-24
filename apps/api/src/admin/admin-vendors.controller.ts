@@ -20,6 +20,7 @@ import { AdminVendorBindOwnerService, BindOwnerDto } from './admin-vendor-bind-o
 import { ACTIVE_WINDOW_DAYS, AdminVendorInsightsService } from './admin-vendor-insights.service';
 import { isPanelDemoVendorSlug } from '../common/demo-vendors';
 import { isPlatformVendor, PLATFORM_VENDOR_LOCKED } from '../config-lines/platform-owner';
+import { MfaService } from '../auth/mfa/mfa.service';
 import { StepUp } from '../auth/step-up/step-up.guard';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { AssignPlanDto, assertSuperAdmin } from './admin-users.controller';
@@ -127,6 +128,7 @@ export class AdminVendorsController {
     private readonly insights: AdminVendorInsightsService,
     private readonly bindOwnerService: AdminVendorBindOwnerService,
     private readonly entitlements: EntitlementsService,
+    private readonly mfa: MfaService,
   ) {}
 
   @Get()
@@ -255,8 +257,20 @@ export class AdminVendorsController {
       averageRating: Number(vendor.averageRating),
       plan: { ...vendor.plan, price: Number(vendor.plan.price) },
       latestAppeal: appeals[0] ?? null,
+      twoStepAccounts: platform === null ? await this.twoStepAccounts(id) : null,
       notes: notes.map((n) => ({ id: n.id, body: n.body, createdAt: n.createdAt, author: { id: n.authorId, name: authorName.get(n.authorId) ?? null } })),
     };
+  }
+
+  /** GENEL-17: the people of the store whose sign-in code an admin can reset; `null` while vendors cannot have one (MFA_VENDOR=off). */
+  private async twoStepAccounts(vendorId: string) {
+    if (this.mfa.modeFor(Role.VENDOR_USER) === 'off') return null;
+    const members = await this.prisma.vendorMember.findMany({
+      where: { vendorId, user: { role: Role.VENDOR_USER, deletedAt: null, mfa: { enabledAt: { not: null } } } },
+      orderBy: { createdAt: 'asc' },
+      select: { role: true, user: { select: { id: true, name: true, email: true } } },
+    });
+    return members.map(({ role, user }) => ({ userId: user.id, name: user.name, email: user.email, role }));
   }
 
   @Post(':id/approve')

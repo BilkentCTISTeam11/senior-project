@@ -4,13 +4,11 @@ import { type AuthEventType, Prisma, Role } from '../../generated/prisma/client'
 import { MailService } from '../../mail/mail.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { type ClientInfo, deviceKey, deviceLabel } from './client-info';
+import { REVOKE_REMOTE } from './revoke-reasons';
 
 /** MD6: sign-in records (and the coarse address on refresh tokens) are kept this long. */
 export const AUTH_EVENTS_RETENTION_DAYS = 90;
 const DAY_MS = 86_400_000;
-export const REVOKE_REMOTE = 'remote';
-/** The session that set the sign-in code up, followed by a new one: over, but nobody closed it (its access token may finish its minutes). */
-export const REVOKE_REPLACED = 'replaced';
 
 /**
  * For code that deletes an account's refresh-token rows (password change or reset, owner rebind): keep the rows of sessions that

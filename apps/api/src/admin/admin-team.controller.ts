@@ -15,6 +15,7 @@ import { AppConfigService } from '../config/app-config.service';
 import { AdminMemberStatus, AdminRole, Prisma, Role } from '../generated/prisma/client';
 import { MailSuppressionService } from '../mail/mail-suppression.service';
 import { MailService } from '../mail/mail.service';
+import { MfaNoticesService } from '../auth/mfa/mfa-notices.service';
 import { resetMfa } from '../auth/mfa/mfa-reset';
 import { PrismaService } from '../prisma/prisma.service';
 import { emailReserved, isReservedEmail } from '../common/reserved-identity';
@@ -98,6 +99,7 @@ export class AdminTeamController {
     private readonly mail: MailService,
     private readonly config: AppConfigService,
     private readonly suppressions: MailSuppressionService,
+    private readonly mfaNotices: MfaNoticesService,
   ) {}
 
   @Get('me')
@@ -357,12 +359,14 @@ export class AdminTeamController {
   async resetMfa(@Param('userId', ParseUUIDPipe) userId: string, @CurrentUser() admin: AuthUser) {
     // Your own code: use a recovery code, or ask another super admin (or the bootstrap CLI for the last one).
     this.notSelf(admin, userId);
-    return this.prisma.$transaction(async (tx) => {
+    const out = await this.prisma.$transaction(async (tx) => {
       const member = await this.member(tx, userId);
       const out = await resetMfa(tx, userId);
       await this.audit.record({ actorId: admin.id, action: 'admin.mfa_reset', targetType: 'admin', targetId: userId, targetLabel: member.user.name, metadata: out }, tx);
       return out;
     });
+    if (out.hadFactor) void this.mfaNotices.send('reset', userId, { actorId: admin.id });
+    return out;
   }
 
   private notSelf(admin: AuthUser, userId: string) {

@@ -1208,7 +1208,8 @@
         "vendor_reinstate": "Askı kaldırıldı",
         "vendor_reopen": "Başvuru yeniden açıldı",
         "vendor_checklist": "İnceleme kontrolü güncellendi",
-        "vendor_request_documents": "Belge istendi"
+        "vendor_request_documents": "Belge istendi",
+        "vendor_mfa_reset": "İki adımlı doğrulama sıfırlandı"
       },
       "documents": {
         "title": "Başvuru Belge ve Konum İncelemesi",
@@ -1524,6 +1525,7 @@
         "vendor_plan": "Satıcı planı değiştirildi",
         "vendor_credits_grant": "Satıcıya kredi verildi",
         "vendor_credits_takeback": "Satıcıdan kredi geri alındı",
+        "vendor_mfa_reset": "Satıcının iki adımlı doğrulaması sıfırlandı",
         "commerce_commission_set": "Komisyon oranı belirlendi",
         "commerce_commission_reset": "Komisyon oranı varsayılana döndürüldü"
       },
@@ -2307,6 +2309,7 @@
       "ADMIN_SELF": "Kendi hesabınızı başka bir süper admin değiştirmeli.",
       "ADMIN_LAST_SUPER": "Son aktif süper admin düşürülemez veya devre dışı bırakılamaz.",
       "ADMIN_TRANSITION": "Bu üyenin durumu zaten değişmiş; sayfayı yenileyin.",
+      "MFA_NOT_SET_UP": "Bu hesapta iki adımlı doğrulama açık değil; başka bir yönetici sıfırlamış olabilir.",
       "ADMIN_INVITE_OPEN": "Bu e-posta için açık bir davet zaten var.",
       "ADMIN_INVITE_EMAIL_TAKEN": "Bu e-postanın zaten bir Renoda hesabı var; davet yalnızca yeni hesap açar.",
       "ADMIN_INVITE_CLOSED": "Bu davet artık açık değil.",
@@ -3101,6 +3104,26 @@
       },
       "lift": "{{change}} görüntüleme",
       "groupLine": "{{products}} ürün · ort. {{views}}"
+    },
+    "vendorTwoStep": {
+      "title": "İki adımlı doğrulama",
+      "subtitle": "Girişte telefondaki uygulamanın kodunu da kullanan hesaplar. Telefonunu ve kurtarma kodlarını kaybeden ya da kodu başkası tarafından kurulan kişi için sıfırlanır.",
+      "none": "Bu mağazada iki adımlı doğrulama kullanan hesap yok.",
+      "role": {
+        "OWNER": "Mağaza sahibi",
+        "MEMBER": "Ekip üyesi"
+      },
+      "reset": "Sıfırla",
+      "done": "{{name}} için sıfırlandı. Artık şifresiyle giriş yapabilir; kendisine e-posta gönderildi.",
+      "dialogTitle": "{{name}} için iki adımlı doğrulama sıfırlansın mı?",
+      "dialogBody": "Kod ve kurtarma kodları silinir, kişinin bütün oturumları kapanır. Sonra yalnız şifresiyle girer ve yeniden kurabilir. Hesabına e-posta gider.",
+      "checkTitle": "Önce kişiyi doğrulayın",
+      "check": "Mağazanın kayıtlı telefonunu arayın ({{phone}}) ve bilgileri başvuru belgeleriyle karşılaştırın. E-postadan gelen yanıt tek başına yetmez: posta kutusu ele geçirilmiş, telefon da mağaza hesabından değiştirilmiş olabilir.",
+      "noPhone": "kayıtlı numara yok",
+      "checkMember": "Ekip üyesi için mağaza sahibine de sorun.",
+      "stolenTitle": "Kodu başkası kurduysa",
+      "stolen": "Kişi önce giriş sayfasındaki “Şifreni mi unuttun?” ile yeni şifre belirlesin, siz sonra sıfırlayın. Yoksa şifreyi bilen kişi hesaba girip kodu yeniden kurabilir.",
+      "reason": "Gerekçe ve kişiyi nasıl doğruladığınız"
     },
     "vendorCredits": {
       "title": "Krediler",
@@ -9467,7 +9490,8 @@
     "recoveryBody": "Telefonunuzu kaybederseniz bu kodlarla girersiniz. Her biri bir kez çalışır ve bir daha gösterilmez: şimdi güvenli bir yere kaydedin.",
     "saved": "Kodları kaydettim",
     "isOn": "İki adımlı doğrulama açık. Girişte doğrulama uygulamanızdaki kod sorulur.",
-    "codesNotShown": "Kurtarma kodlarınızı görmediyseniz bağlantı koptuğu için gösteremedik; destek ekibiyle iletişime geçin. Doğrulama uygulamasındaki Renoda kaydını silmeyin: girişte onu kullanacaksınız.",
+    "codesNotShown": "Kurtarma kodlarınızı görmediyseniz bağlantı koptuğu için gösteremedik. Doğrulama uygulamasındaki Renoda kaydını silmeyin: girişte onu kullanacaksınız. Yeni kurtarma kodları için info@renoda.app adresine yazın: kimliğinizi doğrulayıp iki adımlı doğrulamayı sıfırlarız, siz de yeniden kurarsınız.",
+    "lost": "Telefonunuzu ve kurtarma kodlarınızı kaybederseniz info@renoda.app adresine yazın: kimliğinizi doğrulayıp iki adımlı doğrulamayı sıfırlarız, şifrenizle girip yeniden kurarsınız.",
     "leave": {
       "body": "Şimdi çıkarsanız kurtarma kodlarınızı bir daha göremezsiniz.",
       "stay": "Burada kal",

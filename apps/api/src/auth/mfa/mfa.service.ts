@@ -15,7 +15,8 @@ import { AppConfigService } from '../../config/app-config.service';
 import { Role } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PerUserRateCounter } from '../../rate-limit/per-user-throttle';
-import { AuthEventsService, REVOKE_REPLACED } from '../events/auth-events.service';
+import { AuthEventsService } from '../events/auth-events.service';
+import { REVOKE_REPLACED } from '../events/revoke-reasons';
 import { openSecret, sealSecret } from './mfa-crypto';
 import { base32Encode, matchTotp, newTotpSecret, otpauthUri } from './totp';
 
