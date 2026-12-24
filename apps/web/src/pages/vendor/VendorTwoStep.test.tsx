@@ -225,7 +225,7 @@ it('the answer to the confirm got lost: the page finds out that it is on', async
   await submit('123456');
   expect(host.querySelector('input')).toBeNull();
   expect(host.textContent).toContain('İki adımlı doğrulama açık.');
-  expect(host.textContent).toContain('kurtarma kodlarınızı gösteremedik');
+  expect(host.textContent).toContain('Kurtarma kodlarınızı görmediyseniz');
 });
 
 const link = (text: string) => [...host.querySelectorAll('a')].find((a) => a.textContent?.includes(text))!;
@@ -269,5 +269,5 @@ it('already set up in another tab: says so instead of asking for the password ag
   await submit('password123');
   expect(host.querySelector('input')).toBeNull();
   expect(host.textContent).toContain('İki adımlı doğrulama açık.');
-  expect(host.textContent).not.toContain('gösteremedik'); // that tab showed them
+  expect(host.textContent).not.toContain('görmediyseniz'); // that tab showed them
 });

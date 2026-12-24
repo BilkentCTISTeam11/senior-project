@@ -9466,7 +9466,7 @@
     "recoveryBody": "Telefonunuzu kaybederseniz bu kodlarla girersiniz. Her biri bir kez çalışır ve bir daha gösterilmez: şimdi güvenli bir yere kaydedin.",
     "saved": "Kodları kaydettim",
     "isOn": "İki adımlı doğrulama açık. Girişte doğrulama uygulamanızdaki kod sorulur.",
-    "codesNotShown": "Yanıt bize ulaşırken kesildi, bu yüzden kurtarma kodlarınızı gösteremedik. Doğrulama uygulamasındaki Renoda kaydını silmeyin; girişte onu kullanacaksınız. Kurtarma kodlarınız için destek ekibiyle iletişime geçin.",
+    "codesNotShown": "Kurtarma kodlarınızı görmediyseniz bağlantı koptuğu için gösteremedik; destek ekibiyle iletişime geçin. Doğrulama uygulamasındaki Renoda kaydını silmeyin: girişte onu kullanacaksınız.",
     "leave": {
       "body": "Şimdi çıkarsanız kurtarma kodlarınızı bir daha göremezsiniz.",
       "stay": "Burada kal",

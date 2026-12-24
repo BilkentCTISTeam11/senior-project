@@ -9474,7 +9474,7 @@
     "recoveryBody": "If you lose your phone, these codes let you in. Each works once and they are not shown again: save them somewhere safe now.",
     "saved": "I've saved them",
     "isOn": "Two-step verification is on. Sign-in asks for the code from your authenticator app.",
-    "codesNotShown": "The answer was cut off, so we could not show your recovery codes. Do not delete the Renoda entry in your authenticator app: you will use it to sign in. Contact support about your recovery codes.",
+    "codesNotShown": "If you did not see your recovery codes, the connection was cut and we could not show them: contact support. Do not delete the Renoda entry in your authenticator app: you will use it to sign in.",
     "leave": {
       "body": "If you leave now, you will not see your recovery codes again.",
       "stay": "Stay here",

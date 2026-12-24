@@ -27,7 +27,7 @@ Status: implemented, waiting for review.
 - The phone app cannot enter the code at sign-in (M2c is not built), so a vendor who sets it up cannot sign in to the app. The set-up
   page says so first. Inside the app's web view there is no set-up, because the app holds the session it would replace.
 - From sending the first code until "Kodları kaydettim", leaving the page asks first, because the codes are shown once. When the answer got
-  lost, the page says that the set-up is on and that the codes could not be shown.
+  lost, the page says that the set-up is on and that the codes could not be shown. Signing out asks nothing.
 - When the set-up is confirmed, the account's other sessions are closed with reason `remote` and the one doing it with `replaced`. Before, a phone that later refreshed its
   old session set off the theft alarm, which closed the new session as well.
 
