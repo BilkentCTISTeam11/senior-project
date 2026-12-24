@@ -9413,12 +9413,37 @@
       "digest": "Günlük özet"
     },
     "security": "Güvenlik",
-    "twoFactor": "İki adımlı doğrulama",
-    "sessions": "Aktif oturumlar",
-    "soon": "Yakında",
+    "sessionsHint": "Hesabınızın açık olduğu yerler. Tanımadığınız bir oturum varsa kapatın, sonra şifrenizi değiştirin.",
     "errors": {
       "EMAIL_TAKEN": "Bu e-posta adresiyle zaten bir hesap var.",
       "INVITE_PENDING": "Bu adrese bekleyen bir davet zaten var."
+    }
+  },
+  "vendorTwoStep": {
+    "title": "İki adımlı doğrulama",
+    "on": "Açık",
+    "off": "Kapalı",
+    "setUp": "Kur",
+    "codesLeft_one": "{{count}} kurtarma kodunuz kaldı",
+    "codesLeft_other": "{{count}} kurtarma kodunuz kaldı",
+    "inBrowser": "Kurmak için satıcı panelini tarayıcıda açın.",
+    "intro": "Girişte şifrenizden sonra, telefonunuzdaki doğrulama uygulamasının (Google Authenticator, Microsoft Authenticator, 1Password gibi) gösterdiği kod da sorulur. Şifrenizi bilen biri bu kod olmadan giremez.",
+    "beforeApp": "Renoda telefon uygulaması bu kodu henüz sormuyor: kurduktan sonra bu hesapla uygulamaya giremezsiniz, satıcı panelini tarayıcıda kullanırsınız.",
+    "beforeOff": "Kurduktan sonra buradan kapatamazsınız.",
+    "beforeSessions": "Kurulum bitince diğer cihazlardaki oturumlarınız kapanır.",
+    "start": "Kuruluma başla",
+    "scan": "Bu kare kodu telefonunuzdaki doğrulama uygulamasıyla okutun, sonra uygulamanın gösterdiği kodu yazın.",
+    "manual": "Okutamıyorsanız bu anahtarı uygulamaya elle yazın:",
+    "recoveryTitle": "Kurtarma kodlarınız",
+    "recoveryBody": "Telefonunuzu kaybederseniz bu kodlarla girersiniz. Her biri bir kez çalışır ve bir daha gösterilmez: şimdi güvenli bir yere kaydedin.",
+    "saved": "Kodları kaydettim",
+    "isOn": "İki adımlı doğrulama açık. Girişte doğrulama uygulamanızdaki kod sorulur.",
+    "errors": {
+      "PASSWORD_INCORRECT": "Mevcut şifre yanlış.",
+      "MFA_CODE_INVALID": "Kod doğru değil. Uygulamadaki güncel kodu yazın.",
+      "MFA_TOO_MANY_ATTEMPTS": "Çok fazla yanlış kod denendi. Birkaç dakika sonra yeniden deneyin.",
+      "MFA_ENROLL_NOT_STARTED": "Kurulum yarıda kaldı. Geri dönüp baştan başlayın.",
+      "MFA_DISABLED": "İki adımlı doğrulama şu anda kurulamıyor."
     }
   },
   "vendorProfile": {
@@ -12946,7 +12971,12 @@
     "recovery": {
       "title": "Kurtarma kodların",
       "body": "Telefonunu kaybedersen bu kodlarla girersin. Her biri bir kez çalışır ve bir daha gösterilmez: şimdi güvenli bir yere yaz ya da kaydet.",
-      "saved": "Kodları kaydettim, devam et"
+      "saved": "Kodları kaydettim, devam et",
+      "copy": "Kodları kopyala",
+      "copied": "Kodlar kopyalandı.",
+      "copyFailed": "Kopyalanamadı. Kodlar elle seçilip kopyalanabilir ya da dosya olarak indirilebilir.",
+      "download": "Dosya olarak indir",
+      "file": "renoda-kurtarma-kodlari"
     },
     "errors": {
       "MFA_CODE_INVALID": "Kod doğru değil. Uygulamadaki güncel kodu yaz.",
@@ -13107,7 +13137,7 @@
     "createShare": "Link oluştur",
     "copy": "Kopyala",
     "copied": "Link kopyalandı",
-    "copyFailed": "Kopyalanamadı; linki elle seç.",
+    "copyFailed": "Kopyalanamadı. Kodlar elle seçilip kopyalanabilir ya da dosya olarak indirilebilir.",
     "shareRow": "Oluşturma: {{created}} · Bitiş: {{expires}}",
     "revokeShare": "İptal et",
     "inactiveShares_one": "{{count}} geçersiz link",

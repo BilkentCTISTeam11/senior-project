@@ -1,5 +1,6 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, isApiError, type TokenPair } from '../api/client';
+import { useAuthStore } from './auth.store';
 
 /**
  * M2 (docs/architecture/mobile-admin-vendor-access.md): the second sign-in step. The sign-in answers 401 with
@@ -48,6 +49,59 @@ export const useMfaEnrollConfirm = () =>
     mutationFn: ({ signal, ...body }: { ticket: string; code: string; signal?: AbortSignal }) =>
       api<TokenPair & { recoveryCodes: string[] }>('/auth/mfa/enroll/confirm', { method: 'POST', body, anonymous: true, signal }),
   });
+
+// ───────────────────────── from a signed-in session (GENEL-12) ─────────────────────────
+
+export interface MfaStatus {
+  /** `off`: the server does not offer the code to this kind of account. */
+  mode: 'off' | 'optional' | 'required';
+  enabled: boolean;
+  required: boolean;
+  recoveryCodesLeft: number;
+}
+
+const mfaStatusKey = ['auth', 'mfa'] as const;
+
+export const useMfaStatus = () => useQuery({ queryKey: mfaStatusKey, queryFn: () => api<MfaStatus>('/auth/mfa') });
+
+/**
+ * The two enroll endpoints for the signed-in account. A wrong code is answered with 401, and `api()` would take that for an ended
+ * session, refresh and send the code again (attempts are limited), so the request carries the bearer itself. Without a valid token the
+ * endpoint sees nobody (AUTH_REQUIRED): then an ordinary request renews the session and the step is asked once more.
+ */
+async function enrollAsMe<T>(step: 'start' | 'confirm', body: { password: string } | { code: string }): Promise<T> {
+  const principal = useAuthStore.getState().principal;
+  const post = () =>
+    api<T>(`/auth/mfa/enroll/${step}`, {
+      method: 'POST',
+      body,
+      anonymous: true,
+      headers: { authorization: `Bearer ${useAuthStore.getState().accessToken ?? ''}` },
+      // The answer may carry new tokens: not for whoever signed in meanwhile.
+      principalScope: principal ?? undefined,
+    });
+  try {
+    return await post();
+  } catch (error) {
+    if (!isApiError(error) || error.code !== 'AUTH_REQUIRED') throw error;
+    await api('/auth/mfa');
+    return post();
+  }
+}
+
+export const useMyMfaEnrollStart = () =>
+  useMutation({ mutationFn: (vars: { password: string }) => enrollAsMe<{ secret: string; otpauthUri: string }>('start', vars) });
+
+/** The server closes every session of the account and answers with a new one, which this browser goes on with. */
+export function useMyMfaEnrollConfirm() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { code: string }) => enrollAsMe<TokenPair & { recoveryCodes: string[] }>('confirm', vars),
+    onSuccess: (pair) => useAuthStore.getState().setTokens(pair),
+    // Also after a failure: the set-up may have gone through and only its answer got lost.
+    onSettled: () => qc.invalidateQueries({ queryKey: ['auth'] }), // the status and the signed-in devices
+  });
+}
 
 /** Six digits as typed: spaces dropped. */
 export const cleanCode = (value: string) => value.replace(/\s+/g, '');

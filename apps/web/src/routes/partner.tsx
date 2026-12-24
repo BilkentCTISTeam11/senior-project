@@ -121,6 +121,8 @@ export function vendorPanelRoute(options: PanelOptions = {}): RouteObject {
       // z8tj1j04hq: the user's own profile settings; no VendorRoute, so every store status (PENDING too) reaches it.
       { path: 'profile', lazy: page((p) => p.VendorProfilePage) },
       { path: 'settings/password', element: <ChangePasswordPage backTo="/vendor/settings" /> },
+      // GENEL-12: leads back to the settings while the server does not offer the sign-in code.
+      { path: 'settings/two-step', lazy: page((p) => p.VendorTwoStepPage) },
       { path: 'appeal', lazy: page((p) => p.VendorAppealPage) },
       { path: 'inquiries', lazy: gated(APPROVED_OR_SUSPENDED, (p) => p.VendorInquiriesPage) },
       { path: 'inquiries/:id', lazy: gated(APPROVED_OR_SUSPENDED, (p) => p.VendorInquiryDetailPage) },
