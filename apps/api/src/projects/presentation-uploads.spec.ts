@@ -1,0 +1,188 @@
+import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs';
+import http from 'node:http';
+import { type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { type ExecutionContext, HttpException, Logger, NotFoundException } from '@nestjs/common';
+import { from, lastValueFrom } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MAX_PLAN_SVG_BYTES } from './presentation.snapshot';
+import { MAX_UPLOADS, MAX_UPLOADS_PER_USER, PresentationUploads, UPLOAD_PREFIX } from './presentation-uploads';
+import { MAX_RENDER_BYTES, type PresentationFiles } from './presentations.service';
+
+/** docs/tasks/pro/PRO-PRESENTATION-IMAGE-STEP.md section 3: the temporary files of a publish, over real requests. */
+const ID = '0a8f3f0e-6a0b-4c1d-8e2f-0000000000aa';
+type Handler = (files: PresentationFiles) => Promise<unknown>;
+
+describe('PresentationUploads', () => {
+  const realTmp = process.env.TMPDIR;
+  let tmp: string;
+  let server: http.Server;
+  let url: string;
+  let handler: Handler;
+  let uploads: PresentationUploads;
+  const mayPublish = vi.fn(async (_user: string, _project: string) => undefined);
+  /** Settles with each request, so a test can wait for one whose client went away. */
+  let ended: Promise<unknown>[];
+  const left = () => readdirSync(tmp);
+
+  beforeEach(async () => {
+    tmp = mkdtempSync(join(realTmp ?? tmpdir(), 'uploads-spec-'));
+    process.env.TMPDIR = tmp;
+    mayPublish.mockReset().mockResolvedValue(undefined);
+    handler = async (files) => (files.renders ?? []).length;
+    ended = [];
+    uploads = new PresentationUploads({ assertMayPublish: mayPublish } as never);
+    server = http.createServer((req, res) => {
+      Object.assign(req, { user: { id: String(req.headers['x-user'] ?? 'u') }, params: { id: String(req.headers['x-project'] ?? ID) } });
+      const context = { switchToHttp: () => ({ getRequest: () => req, getResponse: () => res }) } as unknown as ExecutionContext;
+      const run = async () => lastValueFrom(await uploads.intercept(context, { handle: () => from(handler((req as unknown as { files: PresentationFiles }).files)) }));
+      ended.push(run().then(
+        (body) => res.end(JSON.stringify({ status: 201, body })),
+        (e: unknown) => res.end(JSON.stringify(e instanceof HttpException ? { status: e.getStatus(), ...(e.getResponse() as object) } : { status: 500, message: String(e) })),
+      ));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+    if (realTmp === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = realTmp;
+    rmSync(tmp, { recursive: true, force: true });
+  });
+
+  const send = async (files: [string, Buffer, string?][], headers: Record<string, string> = {}) => {
+    const form = new FormData();
+    form.append('meta', '{}');
+    for (const [field, body, name = 'müşteri salonu.png'] of files) form.append(field, new Blob([new Uint8Array(body)]), name);
+    return (await (await fetch(url, { method: 'POST', body: form, headers })).json()) as { status: number; code?: string; body?: unknown; message?: string };
+  };
+  /** A request that stops in the middle of its first file. */
+  const half = (user = 'u') => {
+    const req = http.request(url, { method: 'POST', headers: { 'content-type': 'multipart/form-data; boundary=b', 'x-user': user } });
+    req.on('error', () => undefined);
+    req.write('--b\r\nContent-Disposition: form-data; name="renders"; filename="a.png"\r\n\r\n');
+    req.write(Buffer.alloc(100_000, 1));
+    return req;
+  };
+  const until = async (ok: () => boolean) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 10)); expect(ok()).toBe(true); };
+
+  it('gives the handler files in a folder of their own, private, under names that say nothing of the client’s; all gone after a success', async () => {
+    let folder = '';
+    handler = async ({ renders, plans }) => {
+      const files = [...renders!, ...plans!];
+      expect(files.map((f) => readFileSync(f.path, 'utf8'))).toEqual(['one', 'two', '<svg/>']);
+      expect(files.every((f) => f.buffer === undefined && !/salon|png|svg/.test(f.path))).toBe(true);
+      expect(new Set(files.map((f) => f.path)).size).toBe(3);
+      folder = join(files[0]!.path, '..');
+      expect(folder.startsWith(join(tmp, UPLOAD_PREFIX))).toBe(true);
+      expect(statSync(folder).mode & 0o777).toBe(0o700);
+      for (const f of files) expect(statSync(f.path).mode & 0o777).toBe(0o600);
+      return 'done';
+    };
+    expect(await send([['renders', Buffer.from('one')], ['renders', Buffer.from('two'), '../../x.png'], ['plans', Buffer.from('<svg/>')]])).toEqual({ status: 201, body: 'done' });
+    expect(folder).not.toBe('');
+    expect(left()).toEqual([]);
+  });
+
+  it('nothing is left after a refusal, an error, a file that is too large, too many files or a broken form', async () => {
+    const one: [string, Buffer][] = [['renders', Buffer.from('x')]];
+    handler = async () => { throw new HttpException({ code: 'PHOTO_BUSY' }, 429); };
+    expect(await send(one)).toMatchObject({ status: 429, code: 'PHOTO_BUSY' });
+    expect(left()).toEqual([]);
+    handler = async () => { throw new Error('bug'); };
+    expect(await send(one)).toMatchObject({ status: 500 });
+    expect(left()).toEqual([]);
+    const called = vi.fn(async () => 'never');
+    handler = called;
+    expect(await send([...one, ['renders', Buffer.alloc(MAX_RENDER_BYTES + 1)]])).toMatchObject({ status: 413 });
+    expect(await send(Array.from({ length: 13 }, () => one[0]!))).toMatchObject({ status: 400 });
+    expect(await send([['other', Buffer.from('x')]])).toMatchObject({ status: 400 });
+    const broken = await fetch(url, { method: 'POST', headers: { 'content-type': 'multipart/form-data; boundary=b' }, body: '--b\r\nContent-Disposition: form-data; name="renders"; filename="a"\r\n\r\nabc' });
+    expect(await broken.json()).toMatchObject({ status: 400 });
+    expect(called).not.toHaveBeenCalled();
+    expect(left()).toEqual([]);
+  });
+
+  it('nothing is left after an aborted upload, and its place is free again', async () => {
+    const called = vi.fn(async () => 'never');
+    handler = called;
+    for (let i = 0; i < MAX_UPLOADS_PER_USER + 1; i++) {
+      const req = half();
+      await until(() => left().length === 1 && readdirSync(join(tmp, left()[0]!)).length === 1);
+      req.destroy();
+      await until(() => ended.length === i + 1);
+      await ended[i];
+      expect(left()).toEqual([]);
+    }
+    expect(called).not.toHaveBeenCalled();
+  });
+
+  it('checks the rights and the id before a byte is written', async () => {
+    const mkdtemp = vi.spyOn(fs.promises, 'mkdtemp');
+    mayPublish.mockRejectedValue(new NotFoundException({ code: 'NOT_FOUND' }));
+    expect(await send([['renders', Buffer.alloc(3_000_000)]])).toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    expect(mayPublish).toHaveBeenCalledWith('u', ID);
+    expect(await send([['renders', Buffer.from('x')]], { 'x-project': '../x' })).toMatchObject({ status: 400 });
+    expect(mayPublish).toHaveBeenCalledTimes(1);
+    expect(mkdtemp).not.toHaveBeenCalled();
+    expect(left()).toEqual([]);
+  });
+
+  it('writes at most one byte more of a plan than a plan may have, so the check of the plan still refuses it', async () => {
+    let size = 0;
+    handler = async ({ plans }) => { size = statSync(plans![0]!.path).size; return size; };
+    await send([['plans', Buffer.alloc(MAX_PLAN_SVG_BYTES + 500_000, 32)]]);
+    expect(size).toBe(MAX_PLAN_SVG_BYTES + 1);
+  });
+
+  it('takes a set number of uploads at a time from one account and from all, and frees the place at the end', async () => {
+    const open: http.ClientRequest[] = [];
+    for (let i = 0; i < MAX_UPLOADS_PER_USER; i++) open.push(half('a'));
+    await until(() => left().length === MAX_UPLOADS_PER_USER);
+    expect(await send([['renders', Buffer.from('x')]], { 'x-user': 'a' })).toMatchObject({ status: 429, code: 'PHOTO_BUSY' });
+    for (let i = MAX_UPLOADS_PER_USER; i < MAX_UPLOADS; i++) open.push(half(`b${i}`));
+    await until(() => left().length === MAX_UPLOADS);
+    expect(await send([['renders', Buffer.from('x')]], { 'x-user': 'c' })).toMatchObject({ status: 429, code: 'PHOTO_BUSY' });
+    expect(left()).toHaveLength(MAX_UPLOADS);
+    for (const req of open) req.destroy();
+    await until(() => left().length === 0);
+    expect(await send([['renders', Buffer.from('x')]], { 'x-user': 'a' })).toMatchObject({ status: 201 });
+  });
+
+  it.runIf(existsSync('/dev/full'))('a full disk is a 503 that names no file, and nothing is left', async () => {
+    const real = fs.createWriteStream;
+    vi.spyOn(fs, 'createWriteStream').mockImplementation(() => real('/dev/full'));
+    const answer = await send([['renders', Buffer.alloc(200_000)], ['renders', Buffer.from('x')]]);
+    expect(answer).toMatchObject({ status: 503, code: 'UPLOAD_UNAVAILABLE' });
+    expect(JSON.stringify(answer)).not.toMatch(/dev|tmp|renoda/);
+    expect(left()).toEqual([]);
+  });
+  it.runIf(process.getuid?.() !== 0)('a folder that can’t be made is the same 503', async () => {
+    chmodSync(tmp, 0o500);
+    expect(await send([['renders', Buffer.from('x')]])).toMatchObject({ status: 503, code: 'UPLOAD_UNAVAILABLE' });
+    chmodSync(tmp, 0o700);
+    expect(await send([['renders', Buffer.from('x')]])).toMatchObject({ status: 201 });
+  });
+
+  it('clears at start what an ended process left, and nothing else; the log carries only the count', async () => {
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const make = (name: string) => { mkdirSync(join(tmp, name)); fs.writeFileSync(join(tmp, name, 'f'), 'x'); return name; };
+    const gone = [make(`${UPLOAD_PREFIX}999999999-abc`), make(`${UPLOAD_PREFIX}${process.pid}-abc`)];
+    // Another process that runs (this one's parent), another machine or container, other software, and a link.
+    const kept = [make(`${UPLOAD_PREFIX}${process.ppid}-abc`), make('renoda-renders-00000000-999999999-abc'), make('other')];
+    symlinkSync(join(tmp, 'other'), join(tmp, `${UPLOAD_PREFIX}999999999-link`));
+    const req = half();
+    await until(() => left().length === 7);
+    const mine = left().find((n) => ![...gone, ...kept, `${UPLOAD_PREFIX}999999999-link`].includes(n))!;
+    await new PresentationUploads({} as never).onModuleInit();
+    expect(left().sort()).toEqual([...kept, `${UPLOAD_PREFIX}999999999-link`, mine].sort());
+    expect(readdirSync(join(tmp, 'other'))).toEqual(['f']);
+    expect(log.mock.calls).toEqual([[{ event: 'presentations.uploads_cleared', count: 2 }]]);
+    req.destroy();
+    await until(() => !left().includes(mine));
+  });
+});

@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Prisma } from '../src/generated/prisma/client';
 import { photoQueue } from '../src/projects/image-step';
+import { UPLOAD_PREFIX } from '../src/projects/presentation-uploads';
 import { presentationPrefix } from '../src/projects/presentation.views';
 import { MAX_RENDER_BYTES } from '../src/projects/presentations.service';
 import { StorageService } from '../src/storage/storage.service';
@@ -232,6 +236,16 @@ describe('client presentations (PRO-V1-5)', () => {
   });
 
   describe('renders and the shared image step (docs/tasks/pro/PRO-PRESENTATION-IMAGE-STEP.md)', () => {
+    const realTmp = process.env.TMPDIR;
+    let tmp = '';
+    beforeAll(() => { process.env.TMPDIR = tmp = mkdtempSync(join(tmpdir(), 'pres-e2e-')); });
+    afterAll(() => {
+      if (realTmp === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = realTmp;
+      rmSync(tmp, { recursive: true, force: true });
+    });
+    /** The temporary folders of uploads that exist now. */
+    const uploads = () => readdirSync(tmp).filter((name) => name.startsWith(UPLOAD_PREFIX));
     const picture = (width = 60, height = 30) => sharp({ create: { width, height, channels: 3, background: '#a08060' } });
     /** Renders under the names and types given, without plans. */
     const send = (u: User, projectId: string, setId: string, renders: [Buffer, string?][]) => {
@@ -258,6 +272,7 @@ describe('client presentations (PRO-V1-5)', () => {
       const prefix = presentationPrefix(s.designer.id, s.project.id);
       const nothing = async () => {
         expect(await storage.listKeys(prefix)).toEqual([]);
+        expect(uploads()).toEqual([]);
         expect(await t.prisma.projectPresentation.count({ where: { projectId: s.project.id } })).toBe(0);
       };
       const bad = await send(s.designer, s.project.id, s.set.id, [[good], [await picture().gif().toBuffer()], [complex]]).expect(400);
@@ -271,7 +286,7 @@ describe('client presentations (PRO-V1-5)', () => {
 
       let open!: () => void;
       const wait = new Promise<void>((r) => { open = r; });
-      const others = ['a', 'b'].map((owner) => photoQueue.batch(owner, () => wait));
+      const others = ['a', 'b', 'c'].map((owner) => photoQueue.batch(owner, () => wait));
       const logged = vi.spyOn(Logger.prototype, 'error');
       const busy = await send(s.designer, s.project.id, s.set.id, [[good]]).expect(429);
       expect(busy.body).toMatchObject({ code: 'PHOTO_BUSY' });
@@ -281,6 +296,39 @@ describe('client presentations (PRO-V1-5)', () => {
       open();
       await Promise.all(others);
       expect((await send(s.designer, s.project.id, s.set.id, [[good]]).expect(201)).body).toMatchObject({ version: 1 });
+      expect(uploads()).toEqual([]);
+    });
+
+    it('two publishes at once: both are published, the second after a short wait', async () => {
+      const [a, b] = [await setup(), await setup()];
+      const files: [Buffer][] = [[await picture(3200, 1600).png().toBuffer()], [await picture().png().toBuffer()]];
+      const both = await Promise.all([a, b].map((s) => send(s.designer, s.project.id, s.set.id, files).expect(201)));
+      for (const res of both) expect((res.body as Detail).renders.map((r) => r.width)).toEqual([2400, 60]);
+      expect(uploads()).toEqual([]);
+    });
+
+    it('no file is received without a session, for another user’s project, without the plan or for a wrong id', async () => {
+      const s = await setup();
+      const [stranger, free] = [await user(), await user('')];
+      const file: [Buffer][] = [[Buffer.alloc(1_000_000)]];
+      const written = vi.spyOn(fs, 'createWriteStream');
+      await t.http().post(`${api}/projects/${s.project.id}/presentations`).attach('renders', file[0]![0], 'a.png').expect(401);
+      await send(stranger, s.project.id, s.set.id, file).expect(404);
+      expect((await send(free, s.project.id, s.set.id, file).expect(403)).body).toMatchObject({ code: 'FEATURE_NOT_IN_PLAN' });
+      await send(s.designer, 'x', s.set.id, file).expect(400);
+      expect(written).not.toHaveBeenCalled();
+      expect((await send(s.designer, s.project.id, s.set.id, file).expect(400)).body).toMatchObject({ code: 'INVALID_IMAGE' });
+      expect(written).toHaveBeenCalledTimes(1);
+      written.mockRestore();
+      expect(uploads()).toEqual([]);
+    });
+
+    it('the start of the API clears what an ended process left', async () => {
+      const old = join(tmp, `${UPLOAD_PREFIX}999999999-abc`);
+      mkdirSync(old);
+      const second = await createTestApp();
+      expect(existsSync(old)).toBe(false);
+      await second.close();
     });
   });
 

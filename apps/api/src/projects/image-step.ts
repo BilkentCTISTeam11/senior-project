@@ -29,10 +29,10 @@ export interface PreparedImage {
 export type PhotoRefusal = 'INVALID_IMAGE' | 'PHOTO_TOO_COMPLEX';
 
 /**
- * One WebP without metadata for each of `rules.sides`, in that order, or the reason the image is refused. The decoded format decides,
+ * `source` is the image or the path of its file. One WebP without metadata for each of `rules.sides`, in that order, or the reason the image is refused. The decoded format decides,
  * never the client's MIME type, and it is read before any pixel is processed, so an SVG or another format never reaches the pipeline.
  */
-export async function prepareImage(source: Buffer, rules: ImageRules): Promise<PreparedImage[] | PhotoRefusal> {
+export async function prepareImage(source: Buffer | string, rules: ImageRules): Promise<PreparedImage[] | PhotoRefusal> {
   try {
     const options = { limitInputPixels: rules.maxPixels };
     const { format, depth, isProgressive, width, height } = await sharp(source, options).metadata();
@@ -76,15 +76,26 @@ export class PhotoQueueFullError extends Error {}
 /** Runs one image when its turn comes. */
 export type ImageTurn = <T>(job: () => Promise<T>) => Promise<T>;
 
+export interface ImageLineLimits {
+  /** Requests in line, and those of one owner. */
+  places: number;
+  perOwner: number;
+  /** Requests with several images that may wait while another one prepares its images, and for how long. */
+  waiting: number;
+  waitMs: number;
+}
+
 /**
- * One image at a time, in the order they ask. A request holds one place from its start to its end, however many images it has, and can
- * be refused only at its start: when `places` requests, or `perOwner` of the same owner, are in line, or, for a request with several
- * images, when `batches` of those are. A failed image does not stop the line.
+ * One image at a time, in the order they ask. A request holds one place from its start to its end, however many images it has. It is
+ * refused only before its first image: when `places` requests, or `perOwner` of the same owner, are in line. Of the requests with
+ * several images one prepares at a time; the others wait in their order, and are refused when `waiting` of them wait already or after
+ * `waitMs`. A failed image does not stop the line.
  */
-export function imageLine({ places, perOwner, batches }: { places: number; perOwner: number; batches: number }) {
+export function imageLine({ places, perOwner, waiting, waitMs }: ImageLineLimits) {
   let last: Promise<unknown> = Promise.resolve();
-  let running = 0;
   const owners: string[] = [];
+  let preparing = false;
+  const next: (() => void)[] = [];
   const turn: ImageTurn = (job) => {
     const mine = last.then(job);
     last = mine.catch(() => undefined);
@@ -99,26 +110,42 @@ export function imageLine({ places, perOwner, batches }: { places: number; perOw
       owners.splice(owners.indexOf(owner), 1);
     }
   };
+  /** Resolves when the request that prepares its images hands over; `preparing` then stands for this one. */
+  const myTurn = async (): Promise<void> => {
+    if (next.length >= waiting) throw new PhotoQueueFullError();
+    await new Promise<void>((resolve, reject) => {
+      const go = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        next.splice(next.indexOf(go), 1);
+        reject(new PhotoQueueFullError());
+      }, waitMs);
+      next.push(go);
+    });
+  };
   return {
     /** A request with one image. */
     run: <T>(owner: string, job: () => Promise<T>): Promise<T> => hold(owner, () => turn(job)),
-    /** A request with several images: `work` asks for a turn for each, so other requests get theirs in between. */
-    batch: async <T>(owner: string, work: (turn: ImageTurn) => Promise<T>): Promise<T> => {
-      if (running >= batches) throw new PhotoQueueFullError();
-      return hold(owner, async () => {
-        running++;
+    /** A request with several images: `work` asks for a turn for each, so photos get theirs in between. */
+    batch: <T>(owner: string, work: (turn: ImageTurn) => Promise<T>): Promise<T> =>
+      hold(owner, async () => {
+        if (preparing) await myTurn();
+        preparing = true;
         try {
           return await work(turn);
         } finally {
-          running--;
+          const following = next.shift();
+          if (following) following();
+          else preparing = false;
         }
-      });
-    },
+      }),
   };
 }
 
 /**
- * One per process: decoding a photo near the pixel limit takes a few hundred MB, and the API container has 1 GB. Each request in line
- * holds its upload in memory: at most 10 MB for a photo, at most 12 files of 10 MB for a presentation, so only two of those at a time.
+ * One per process: decoding an image near the pixel limit takes a few hundred MB, and the API container has 1 GB. A photo in line is in
+ * memory (at most 10 MB), the renders of a presentation are on the disk (`PresentationUploads`), so a publish can wait for its turn.
  */
-export const photoQueue = imageLine({ places: 8, perOwner: 2, batches: 2 });
+export const photoQueue = imageLine({ places: 8, perOwner: 2, waiting: 2, waitMs: 30_000 });

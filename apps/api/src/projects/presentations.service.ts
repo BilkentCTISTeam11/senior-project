@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import { externalProductId, externalProductUuid } from '@keyif/scene-schema';
@@ -49,6 +50,7 @@ const RENDER_REFUSALS: Record<PhotoRefusal, string> = {
   PHOTO_TOO_COMPLEX: 'A 16-bit or interlaced PNG can have at most 10 megapixels. Save it as a JPEG.',
 };
 
+/** On the disk (`PresentationUploads`): each file has a `path` and no `buffer`. */
 export interface PresentationFiles {
   renders?: Express.Multer.File[];
   plans?: Express.Multer.File[];
@@ -97,8 +99,15 @@ export class PresentationsService {
 
   // ───────────────────────── designer ─────────────────────────
 
-  async publish(userId: string, projectId: string, rawMeta: unknown, files: PresentationFiles): Promise<PresentationDetailResponse> {
+  /** The rights and the room for one more version, checked before the upload is received and again when it is there. */
+  async assertMayPublish(userId: string, projectId: string): Promise<void> {
     await this.entitlements.assertUser(userId, 'presentation.publish');
+    await this.ownProject(userId, projectId);
+    if ((await this.prisma.projectPresentation.count({ where: { projectId } })) >= MAX_PRESENTATIONS) throw this.limit();
+  }
+
+  async publish(userId: string, projectId: string, rawMeta: unknown, files: PresentationFiles): Promise<PresentationDetailResponse> {
+    await this.assertMayPublish(userId, projectId);
     const meta = this.parseMeta(rawMeta);
     const renders = files.renders ?? [];
     const plans = files.plans ?? [];
@@ -107,8 +116,6 @@ export class PresentationsService {
     const levels = meta.planLevels ?? [];
     if (levels.length !== plans.length) throw invalid('planLevels must name each plans file, in order.');
 
-    const project = await this.prisma.project.findFirst({ where: { id: projectId, userId }, select: { id: true } });
-    if (!project) throw notFound('Project');
     // D2: a live set of a home that is linked to this project (and still live).
     const set = await this.prisma.homeDesign.findFirst({
       where: {
@@ -129,14 +136,16 @@ export class PresentationsService {
       },
     });
     if (!set) throw notFound('Design set');
-    if ((await this.prisma.projectPresentation.count({ where: { projectId } })) >= MAX_PRESENTATIONS) throw this.limit();
 
     // Check every file before anything is stored.
     const prepared = await this.prepareRenders(userId, renders);
-    plans.forEach((f, index) => {
-      const reason = svgRefusal(f.buffer);
+    const sheets: Buffer[] = [];
+    for (const [index, f] of plans.entries()) {
+      const sheet = await readFile(f.path);
+      const reason = svgRefusal(sheet);
       if (reason) throw new BadRequestException({ code: 'INVALID_PLAN', message: 'The plan sheet is not a plain SVG.', reason, index });
-    });
+      sheets.push(sheet);
+    }
 
     const cost = await this.homeDesigns.cost(userId, set.id);
     const folder = `${presentationPrefix(userId, projectId)}${randomUUID()}/`;
@@ -151,8 +160,8 @@ export class PresentationsService {
       for (const [i, r] of prepared.entries())
         renderUrls.push({ url: await store(`render-${i + 1}.webp`, r.data, 'image/webp'), width: r.width, height: r.height });
       const planUrls = [];
-      for (const [i, f] of plans.entries())
-        planUrls.push({ level: levels[i]!, url: await store(`plan-${i + 1}.svg`, f.buffer, 'image/svg+xml') });
+      for (const [i, sheet] of sheets.entries())
+        planUrls.push({ level: levels[i]!, url: await store(`plan-${i + 1}.svg`, sheet, 'image/svg+xml') });
 
       const photos = await this.copyPhotos(userId, projectId, folder, keys, (cost.external?.lines ?? []).map((l) => l.productId));
       const snapshotRooms = await this.rooms(userId, cost.rooms, photos.urls);
@@ -332,7 +341,7 @@ export class PresentationsService {
       return await photoQueue.batch(userId, async (turn) => {
         const prepared: PreparedImage[] = [];
         for (const [index, file] of files.entries()) {
-          const image = await turn(() => prepareImage(file.buffer, RENDER_RULES));
+          const image = await turn(() => prepareImage(file.path, RENDER_RULES));
           if (typeof image === 'string') throw new BadRequestException({ code: image, message: RENDER_REFUSALS[image], index });
           prepared.push(...image);
         }

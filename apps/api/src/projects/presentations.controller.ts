@@ -1,5 +1,4 @@
 import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Post, UploadedFiles, UseInterceptors } from '@nestjs/common';
-import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -14,6 +13,7 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiPayloadTooLargeResponse,
+  ApiServiceUnavailableResponse,
   ApiTags,
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
@@ -30,7 +30,8 @@ import {
   PresentationSummaryResponse,
   PublishPresentationBodyDoc,
 } from './presentations.dto';
-import { MAX_PLANS, MAX_RENDER_BYTES, MAX_RENDERS, type PresentationFiles, PresentationsService } from './presentations.service';
+import { PresentationUploads } from './presentation-uploads';
+import { type PresentationFiles, PresentationsService } from './presentations.service';
 
 /** PRO-V1-5 (docs/tasks/pro/PRO-V1-5-client-presentation.md): client presentations of a project and the client's answers. */
 @ApiTags('projects')
@@ -43,15 +44,7 @@ export class PresentationsController {
   @CustomerOnly()
   @Post('projects/:id/presentations')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @UseInterceptors(
-    FileFieldsInterceptor(
-      [
-        { name: 'renders', maxCount: MAX_RENDERS },
-        { name: 'plans', maxCount: MAX_PLANS },
-      ],
-      { limits: { fileSize: MAX_RENDER_BYTES, files: MAX_RENDERS + MAX_PLANS } },
-    ),
-  )
+  @UseInterceptors(PresentationUploads)
   @ApiConsumes('multipart/form-data')
   @ApiBody({ type: PublishPresentationBodyDoc })
   @ApiOperation({
@@ -65,7 +58,8 @@ export class PresentationsController {
       'VALIDATION_FAILED; INVALID_PLAN; for a render, with its place in the request as details.index: INVALID_IMAGE (not a JPEG, PNG or WebP by content, above 40 megapixels or not readable), PHOTO_TOO_COMPLEX (a 16-bit or interlaced PNG above 10 megapixels)',
   })
   @ApiPayloadTooLargeResponse({ type: ApiErrorDto, description: 'PAYLOAD_TOO_LARGE: a file above 10 MB' })
-  @ApiTooManyRequestsResponse({ type: ApiErrorDto, description: 'PHOTO_BUSY: too many images in line, nothing was stored; try again shortly' })
+  @ApiTooManyRequestsResponse({ type: ApiErrorDto, description: 'PHOTO_BUSY: too many images in line, also after a wait of at most 30 s; nothing was stored, try again shortly' })
+  @ApiServiceUnavailableResponse({ type: ApiErrorDto, description: 'UPLOAD_UNAVAILABLE: the files cannot be received right now; nothing was stored, try again shortly' })
   @ApiForbiddenResponse({ type: ApiErrorDto, description: 'FEATURE_NOT_IN_PLAN (action presentation.publish)' })
   @ApiNotFoundResponse({ type: ApiErrorDto, description: 'Unknown project, or a set that is not a live set of a home linked to it' })
   publish(

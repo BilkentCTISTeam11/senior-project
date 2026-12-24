@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
 import { imageLine, type ImageRules, PhotoQueueFullError, prepareImage } from './image-step';
@@ -55,6 +58,15 @@ describe('prepareImage', () => {
     for (const other of [await small.clone().gif().toBuffer(), await small.clone().tiff().toBuffer(), Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), Buffer.alloc(0)])
       expect(await prepareImage(other, RULES)).toBe('INVALID_IMAGE');
   });
+  it('reads a file as well as a buffer', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'image-step-')), 'x');
+    writeFileSync(path, await image(3200, 1600).jpeg().toBuffer());
+    expect(((await prepareImage(path, RULES)) as { width: number }[])[0]!.width).toBe(2400);
+    writeFileSync(path, 'no image');
+    expect(await prepareImage(path, RULES)).toBe('INVALID_IMAGE');
+    rmSync(join(path, '..'), { recursive: true });
+    expect(await prepareImage(path, RULES)).toBe('INVALID_IMAGE');
+  });
   it('refuses above the asked pixel limit, and a complex PNG above 10 megapixels', async () => {
     const source = await image(400, 300).png().toBuffer();
     expect(await sizes(source, { ...RULES, maxPixels: 120_000 })).toEqual([[400, 300]]);
@@ -69,7 +81,7 @@ describe('imageLine', () => {
     const wait = new Promise<void>((r) => { open = r; });
     return { wait, open };
   };
-  const line = (patch: object = {}) => imageLine({ places: 8, perOwner: 2, batches: 2, ...patch });
+  const line = (patch: object = {}) => imageLine({ places: 8, perOwner: 2, waiting: 2, waitMs: 30_000, ...patch });
   const full = (job: Promise<unknown>) => expect(job).rejects.toBeInstanceOf(PhotoQueueFullError);
 
   it('a request with many images keeps one place until its last one is done, also while the line fills up', async () => {
@@ -107,7 +119,7 @@ describe('imageLine', () => {
     };
     const many = (name: string) => l.batch(name, async (turn) => { for (let i = 1; i <= 3; i++) await turn(step(`${name}${i}`)); });
     await Promise.all([many('a'), many('b'), l.run('c', step('c'))]);
-    expect(order).toEqual(['a1', 'b1', 'c', 'a2', 'b2', 'a3', 'b3']);
+    expect(order).toEqual(['a1', 'c', 'a2', 'a3', 'b1', 'b2', 'b3']);
   });
   it('one user has two places, whatever takes them', async () => {
     const l = line();
@@ -118,21 +130,47 @@ describe('imageLine', () => {
     g.open();
     await Promise.all(mine);
   });
-  it('two requests with many images at a time; a third of any user is refused before its first image, a photo is not', async () => {
+  it('one request with many images at a time; two more wait and follow in their order, photos go in between, a fourth is refused at once', async () => {
     const l = line();
     const g = gate();
-    const two = [l.batch('a', (turn) => turn(() => g.wait)), l.batch('b', (turn) => turn(async () => undefined))];
-    const third = vi.fn();
-    await full(l.batch('c', third));
-    expect(third).not.toHaveBeenCalled();
-    const photo = l.run('c', async () => 'photo');
+    const order: string[] = [];
+    const many = (name: string, wait?: Promise<void>) =>
+      l.batch(name, async (turn) => { for (let i = 1; i <= 2; i++) await turn(async () => { await wait; order.push(`${name}${i}`); }); });
+    const three = [many('a', g.wait), many('b'), many('c')];
+    const fourth = vi.fn();
+    await full(l.batch('d', fourth));
+    expect(fourth).not.toHaveBeenCalled();
+    const photo = l.run('d', async () => { order.push('photo'); });
     g.open();
-    await Promise.all(two);
-    await expect(photo).resolves.toBe('photo');
-    await expect(l.batch('c', async () => 'later')).resolves.toBe('later');
+    await Promise.all([...three, photo]);
+    expect(order).toEqual(['a1', 'photo', 'a2', 'b1', 'b2', 'c1', 'c2']);
+    await expect(l.batch('d', async () => 'later')).resolves.toBe('later');
+  });
+  it('a request that waited too long is refused before its first image and gives its place back; the next one still follows', async () => {
+    vi.useFakeTimers();
+    try {
+      const l = line({ places: 3, waitMs: 1000 });
+      const g = gate();
+      const first = l.batch('a', (turn) => turn(() => g.wait));
+      const late = vi.fn();
+      const refused = full(l.batch('b', late));
+      await vi.advanceTimersByTimeAsync(600);
+      const next = l.batch('c', async () => 'c');
+      await vi.advanceTimersByTimeAsync(400);
+      await refused;
+      expect(late).not.toHaveBeenCalled();
+      const photo = l.run('b', async () => 'photo'); // the third place is free again
+      g.open();
+      await first;
+      await expect(photo).resolves.toBe('photo');
+      await expect(next).resolves.toBe('c');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it('gives the places back after a success, a refusal and an error, and goes on after an image that fails', async () => {
-    const l = line({ places: 1, perOwner: 1, batches: 1 });
+    const l = line({ places: 1, perOwner: 1, waiting: 0 });
     await expect(l.batch('a', (turn) => turn(async () => 'INVALID_IMAGE'))).resolves.toBe('INVALID_IMAGE');
     await expect(l.batch('a', (turn) => turn(async () => { throw new Error('bad'); }))).rejects.toThrow('bad');
     await expect(l.batch('a', async () => { throw new Error('before'); })).rejects.toThrow('before');

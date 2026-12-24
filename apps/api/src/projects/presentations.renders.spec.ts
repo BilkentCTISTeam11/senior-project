@@ -1,12 +1,23 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { HttpException } from '@nestjs/common';
 import sharp from 'sharp';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { photoQueue } from './image-step';
 import { PresentationsService } from './presentations.service';
 
 /** docs/tasks/pro/PRO-PRESENTATION-IMAGE-STEP.md: the renders of a publish go through the shared image step. */
 const META = JSON.stringify({ homeDesignId: '0a8f3f0e-6a0b-4c1d-8e2f-0000000000aa', title: 'Sunum' });
-const render = (buffer: Buffer, mimetype = 'image/png') => ({ buffer, mimetype, size: buffer.length }) as Express.Multer.File;
+const folder = mkdtempSync(join(tmpdir(), 'renders-spec-'));
+afterAll(() => rmSync(folder, { recursive: true }));
+let files = 0;
+/** An upload as `PresentationUploads` leaves it: a file under a name of its own. */
+const render = (buffer: Buffer, mimetype = 'image/png') => {
+  const path = join(folder, String(files++));
+  writeFileSync(path, buffer);
+  return { path, mimetype, size: buffer.length } as Express.Multer.File;
+};
 const image = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: '#a08060' } });
 
 function setup() {
@@ -69,10 +80,10 @@ describe('the renders of a publish', () => {
     expect(await setup().refused([render(Buffer.from('not an image'), 'image/png')])).toEqual([400, 'INVALID_IMAGE', 0]);
   });
 
-  it('answers 429 before the first image while two others prepare theirs; a publish without renders needs no place', async () => {
+  it('answers 429 before the first image while one publish prepares its images and two wait; a publish without renders needs no place', async () => {
     let open!: () => void;
     const wait = new Promise<void>((r) => { open = r; });
-    const busy = ['a', 'b'].map((owner) => photoQueue.batch(owner, () => wait));
+    const busy = ['a', 'b', 'c'].map((owner) => photoQueue.batch(owner, () => wait));
     const decode = vi.spyOn(Object.getPrototypeOf(sharp(good)) as { metadata: () => unknown }, 'metadata');
     const s = setup();
     expect(await s.refused([render(good)])).toEqual([429, 'PHOTO_BUSY', undefined]);
@@ -82,6 +93,19 @@ describe('the renders of a publish', () => {
     open();
     await Promise.all(busy);
     await expect(s.publish([render(good)])).resolves.toMatchObject({ version: 1, renders: [{ width: 60, height: 30 }] });
+  });
+
+  it('two publishes at once: the second waits, and its images follow those of the first', async () => {
+    const order: string[] = [];
+    const s = [setup(), setup()];
+    const wide = await Promise.all([1, 2, 3].map((n) => image(100, n * 10).png().toBuffer()));
+    const views = await Promise.all(s.map(async (x, i) => {
+      const view = await x.publish(wide.map((b) => render(b)), `user${i}`);
+      order.push(`user${i}`);
+      return view;
+    }));
+    expect(order).toEqual(['user0', 'user1']);
+    for (const view of views) expect(view.renders.map((r) => r.height)).toEqual([10, 20, 30]);
   });
 
   it('a user has two places; they come back after a success and after a refusal', async () => {

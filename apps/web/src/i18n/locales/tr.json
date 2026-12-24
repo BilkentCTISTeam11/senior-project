@@ -13290,6 +13290,7 @@
         "INVALID_IMAGE": "Bir render okunamadı. JPEG, PNG ya da WebP dosyası seç.",
         "PAYLOAD_TOO_LARGE": "Dosyaların her biri en fazla 10 MB olabilir.",
         "PHOTO_BUSY": "Şu an çok fazla görsel işleniyor. Biraz sonra tekrar dene.",
+        "UPLOAD_UNAVAILABLE": "Dosyalar şu an alınamıyor. Biraz sonra tekrar dene.",
         "INVALID_PLAN": "Mobilya planı dosyası kabul edilmedi.",
         "PRESENTATION_SUPERSEDED": "Tasarımcı yeni bir sürüm yayınladı.",
         "RESPONSE_LIMIT": "Bu sürüme daha fazla yanıt eklenemiyor.",

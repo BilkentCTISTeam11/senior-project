@@ -66,6 +66,7 @@ describe.each(['tr', 'en'] as const)('renders of a presentation (%s)', (lng) => 
       [refusal(400, 'PHOTO_TOO_COMPLEX', { index: 2 }), ['hol.png', 'JPEG', lng === 'tr' ? 'yeniden ekle' : 'add it again']],
       [refusal(413, 'PAYLOAD_TOO_LARGE'), ['10 MB']],
       [refusal(429, 'PHOTO_BUSY'), [lng === 'tr' ? 'Biraz sonra tekrar dene' : 'Try again shortly']],
+      [refusal(503, 'UPLOAD_UNAVAILABLE'), [lng === 'tr' ? 'Dosyalar şu an alınamıyor' : "Files can't be received"]],
       // Without a usable place the general text shows, never the server's.
       [refusal(400, 'INVALID_IMAGE', { index: 9 }), ['JPEG']],
     ];
