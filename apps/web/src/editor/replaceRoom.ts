@@ -61,8 +61,9 @@ function withDraft(previous: RoomDocument, next: RoomDocument, draft: RoomOpenin
 }
 
 /**
- * True when the next room has a new opening exactly where the draft is, in the same wall and of the same type and width: the
- * draft was saved after all (the answer to "Onayla" was lost). The same match as `confirmOpeningDraft`.
+ * True when the next room has a new opening equal to the draft in place, type, size and swing: the draft was saved after all
+ * (the answer to "Onayla" was lost). Stricter than `confirmOpeningDraft`: another window above or below the draft is not it,
+ * and neither is the saved copy of a draft that was changed since.
  */
 function hasSavedCopy(previous: RoomDocument, next: RoomDocument, draft: RoomOpening | StructureOpening): boolean {
   const known = new Set(openingsOf(previous).map((o) => o.id));
@@ -70,7 +71,7 @@ function hasSavedCopy(previous: RoomDocument, next: RoomDocument, draft: RoomOpe
   return openingsOf(next).some(
     (o) =>
       !known.has(o.id) && host(o) === host(draft) && o.type === draft.type &&
-      Math.abs(o.offset - draft.offset) < 1e-6 && Math.abs(o.width - draft.width) < 1e-6,
+      o.swing === draft.swing && (['offset', 'width', 'height', 'sillHeight'] as const).every((k) => Math.abs(o[k] - draft[k]) < 1e-6),
   );
 }
 

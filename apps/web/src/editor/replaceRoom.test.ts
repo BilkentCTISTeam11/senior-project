@@ -105,6 +105,31 @@ it.each(['outer', 'interior'] as const)('takes a saved copy of the draft in an %
   expect(useToastStore.getState().toasts).toEqual([]);
 });
 
+/** Changes the draft in place, as its card does before "Onayla". */
+function editDraft(id: string, change: object) {
+  const room = state().room!;
+  useEditorStore.setState({ room: { ...room, openings: room.openings.map((o) => (o.id === id ? { ...o, ...change } : o)) } });
+  return state().room!.openings.find((o) => o.id === id)!;
+}
+
+it('keeps a high window when another device adds a low one with the same span below it', () => {
+  const id = state().addOpeningDraft(2, 'WINDOW')!;
+  const draft = editDraft(id, { sillHeight: 2.2, height: 0.5 });
+  const low = { ...draft, id: 'low', sillHeight: 0.5, height: 1 };
+  expect(replaceRoom(roomOf({ openings: [low] }))).toBe('kept');
+  expect(all().map((o) => o.id)).toEqual(['low', id]);
+  expect(state().draftOpeningId).toBe(id);
+});
+
+it.each([{ height: 2.4 }, { swing: 'OUTWARD_RIGHT' }])('does not silently lose %o given to a draft whose first save lost its answer', (change) => {
+  const id = addDraft('outer');
+  const saved = { ...all().find((o) => o.id === id)!, id: 'saved' };
+  editDraft(id, change);
+  expect(replaceRoom(roomOf({ openings: [saved] }))).toBe('dropped');
+  expect(all().map((o) => o.id)).toEqual(['saved']);
+  expect(useToastStore.getState().toasts).toHaveLength(1);
+});
+
 it('one new opening elsewhere is not taken for the draft', () => {
   const id = addDraft('outer');
   const other = { ...state().room!.openings[0]!, id: 'other', wallIndex: 0 };

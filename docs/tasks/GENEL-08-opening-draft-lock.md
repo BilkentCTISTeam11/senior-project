@@ -32,8 +32,9 @@ Found next to it:
   away, and confirming it there already gives a clear error.
 - `replaceRoom` itself shows the message, as a toast for 6 seconds, so no caller can forget it. The panels that had their own
   copy of the text no longer show it. (The editor's alert at the top was tried first: on a desktop the open panel covers it.)
-- When the server's room already has a new opening at the draft's place (same wall, type, offset and width), "Onayla" was saved
-  and only its answer was lost: that opening becomes the confirmed one and keeps the look. Nothing is shown.
+- When the server's room already has a new opening equal to the draft (same wall, type, offset, width, height, sill height and
+  swing), "Onayla" was saved and only its answer was lost: that opening becomes the confirmed one and keeps the look. Nothing is
+  shown. A draft that was changed since is not equal any more: it is dropped with the message, not silently.
 - While a draft waits, adding from a wall's toolbar opens the panel at the draft instead of making a second one.
 - "+ Ekle" is disabled only while the draft is really in the room.
 - The door/window cards save with `draft: 'keep'`. Only "Onayla" sends the draft.
@@ -48,6 +49,9 @@ reason `useRetypeCapturedObject` moves to its own file, and its old copy in `edi
 - `openModularSheet` in `editor.store.ts` cancels a draft without a message.
 - After a 409 a draft that still fits can be dropped when another device made a wall slant or built a column into the draft's
   inner wall next to it.
+- `confirmOpeningDraft` in `editor.store.ts` still matches by wall, type, offset and width only: with two new openings of the
+  same span in one answer the look can go to the wrong one.
+- The toast region is not on screen in presentation mode (`EditorPage.tsx`), so a message there can pass unseen.
 - `replaceRoom` does not check that the editor still shows the room the answer belongs to (as `setRoom` did not).
 
 ## Files
