@@ -378,9 +378,9 @@ now, since store enrollment takes days.
 - **Reset:** a super admin resets another member in the team page (audited `admin.mfa_reset`, sessions closed); never
   themselves. The last super admin: `node dist/bootstrap/cli.js --reset-mfa <email> --expect-database <db>` on the server
   (audited `admin.mfa_reset_cli`). A password reset never removes the code.
-- **The phone's code step (M2c)** is in the app since GENEL-18, without the client version header. Until that build is on the
-  admins' phones, `MFA_ADMIN=required` closes admin sign-in in the app (fail closed); admins use the web console. The step starts
-  from the `MFA_REQUIRED` answer itself, not from the `auth-mfa@1` key in the `GET /health` capabilities.
+- **Not built here:** M2c (the phone's own code step and client version header). Until that build is on the admins' phones,
+  `MFA_ADMIN=required` closes admin sign-in in the app (fail closed); admins use the web console. The code step came with GENEL-18,
+  without the header; it starts from the `MFA_REQUIRED` answer itself, not from the `auth-mfa@1` key in `GET /health`.
 
 #### Implementation notes (M3)
 
