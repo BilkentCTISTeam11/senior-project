@@ -207,6 +207,15 @@ test('the card: its numbers follow the drag, and a typed place is saved or refus
   expect((await saved())[0]!.offset).toBe(1.2);
 });
 
+test('the first press in a card that is not picked yet reaches its button', async ({ page }) => {
+  await setup(page, { openings: [WINDOW, DOOR] });
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  await page.getByRole('menuitem', { name: 'Kapı & pencere' }).click();
+  const card = page.getByTestId('opening-card').nth(1);
+  await card.getByRole('button', { name: 'Ürünle değiştir' }).click();
+  await expect(card.getByRole('button', { name: 'Ürünle değiştir' })).toHaveAttribute('aria-expanded', 'true');
+});
+
 test('a room changed on another device: the drop goes back with the message, and works after that', async ({ page, isMobile }) => {
   const { saved, otherDevice } = await setup(page, { openings: [WINDOW] });
   await select(page, isMobile, 1.1, 1.4, /Pencere 1/);

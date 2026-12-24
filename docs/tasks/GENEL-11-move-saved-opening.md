@@ -36,7 +36,8 @@ place. The sill height did have a field (windows); nothing pointed to it as "the
 - **The card.** One more field next to width and height: "Soldan uzaklık (cm)" (seen from inside the room, the wall's start is on
   the left), for an interior wall "Duvar başından (cm)" (it has two sides). It is saved with the same button, also for an
   unconfirmed opening. A field that was not changed keeps its exact value; before, saving one size rounded the others to whole
-  centimetres. The card's numbers follow the drag. With a fitted product the size stays locked and the place is free.
+  centimetres. The card's numbers follow the drag. The hint line stands above the cards and not in the picked one: a line that
+  appears when a card is pressed pushes the pressed button away, and the click is lost. With a fitted product the size stays locked and the place is free.
 - **Undo.** As for a column: the room is not part of undo/redo, so a move adds no step; an earlier step can still be undone. The
   way back is to drag it back or type the old number.
 - **Interior walls** (`structureOpenings`) use the same drag and the same save.

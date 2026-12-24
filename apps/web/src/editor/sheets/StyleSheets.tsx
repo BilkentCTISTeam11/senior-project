@@ -1010,6 +1010,10 @@ function OpeningsTab() {
         !adding && !hasDesignedOpenings && <p className="text-sm text-ink-500">{t('editor.noOpenings')}</p>
       ) : (
         <>
+          {/* Above the cards, not in the picked one: a line that appears on a press would push the pressed button away. */}
+          {draggable3d && allOpenings.some((o) => o.id !== draftOpeningId) && (
+            <p className="text-xs text-ink-500">{t('editor.openingMoveHint')}</p>
+          )}
           {ordered.map((o) => {
             // Numbered in room order, not display order, so "Kapı 2" stays "Kapı 2" while it is the draft.
             counters[o.type] = allOpenings
@@ -1068,7 +1072,6 @@ function OpeningsTab() {
                 {isDraft && (
                   <p className="mt-1 text-xs text-emerald-700">{t('editor.openingDraftHint')}</p>
                 )}
-                {!isDraft && activeOpeningId === o.id && draggable3d && <p className="mt-1 text-xs text-ink-500">{t('editor.openingMoveHint')}</p>}
                 {/* noValidate: the range/fit checks give the inline message, not the browser bubble. */}
                 <form
                   noValidate

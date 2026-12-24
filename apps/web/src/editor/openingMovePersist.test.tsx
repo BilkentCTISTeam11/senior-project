@@ -199,3 +199,13 @@ it('a typed place of an unconfirmed window is applied locally', async () => {
   expect(sent).toHaveLength(0);
   expect(opening('draft')).toEqual({ ...draft, offset: 2 });
 });
+
+it('pressing a card moves none of its buttons away from the pointer: the hint is one fixed line above the cards', async () => {
+  await mount(true);
+  const lines = () => [...host.querySelectorAll('p')].map((p) => p.textContent!.replace('✓ ', ''));
+  const before = lines();
+  expect(before.filter((text) => text === 'editor.openingMoveHint')).toHaveLength(1);
+  act(() => card(1).dispatchEvent(new Event('pointerdown', { bubbles: true })));
+  expect(card(1).getAttribute('aria-current')).toBe('true');
+  expect(lines()).toEqual(before);
+});

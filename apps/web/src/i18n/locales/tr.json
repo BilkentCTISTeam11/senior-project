@@ -4927,7 +4927,7 @@
     "openingSizeOverlap": "Bu ölçü aynı duvardaki başka bir açıklıkla çakışıyor.",
     "openingOffset": "Soldan uzaklık (cm)",
     "openingOffsetInterior": "Duvar başından (cm)",
-    "openingMoveHint": "Yerini değiştirmek için duvarda sürükleyin veya aşağıya yazın.",
+    "openingMoveHint": "Yerini değiştirmek için seçip duvarda sürükleyin veya kartına yazın.",
     "openingPlaceOutside": "Bu konumda duvara sığmıyor.",
     "openingPlaceOverlap": "Bu konum aynı duvardaki başka bir açıklıkla çakışıyor.",
     "openingNoStackSpace": "Bu kapının kanadı yan tarafa toplanacak yeterli boş duvar yok.",
