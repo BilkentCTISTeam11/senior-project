@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, type ReactNode } from 'react';
+import { act, useEffect, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,11 @@ import { checkDesignVersion } from './conflict/versionCheck';
 import { useEditorStore } from './editor.store';
 import { EditorPage } from './EditorPage';
 import { LeaveGuard } from './LeaveGuard';
+import { useDesignZoneEdit } from './designZones/designZones.store';
+import { readPendingEntries } from './pendingPlacements';
+import { OpeningResizeCards } from './sheets/AiOpeningResize';
+import { useApplyOpeningProduct, useOpeningsPersist } from './useOpeningsPersist';
+import { useStructureMovePersister } from './useStructureMovePersister';
 
 /** GENEL-15: the editor against a small server with real version rules; "the other device" writes to it directly. */
 vi.mock('../api/client', async (original) => ({ ...(await original<typeof ApiClient>()), api: vi.fn() }));
@@ -298,7 +303,7 @@ describe('coming back to the tab', () => {
     await comeBack();
     expect(calls).toHaveLength(0);
     act(() => useEditorStore.setState(idle));
-    await settle();
+    await settle(600);
     expect(s().version).toBe(4);
   });
   it('a drag that began while the answer was on its way is not disturbed', async () => {
@@ -308,7 +313,7 @@ describe('coming back to the tab', () => {
     expect(s().version).toBe(3);
     intercept = () => undefined;
     act(() => useEditorStore.setState({ dragging: false }));
-    await settle();
+    await settle(600);
     expect(s().version).toBe(4);
   });
   it('a late answer never lands in another design', async () => {
@@ -496,4 +501,258 @@ it('a design opened from the page cache after a while is checked', async () => {
   await settle(20);
   expect(s()).toMatchObject({ designId: 'a', version: 4 });
   expect(s().scene!.floor.key).toBe('floor/theirs');
+});
+
+/** The editor's own room saves, next to the page: their answers and the design's saves cross in every order. */
+describe('room saves of this editor', () => {
+  const window1 = { id: '11111111-1111-4111-8111-111111111111', wallIndex: 0, type: 'WINDOW' as const, width: 1, height: 1, sillHeight: 0.9, offset: 1, swing: 'NONE' as const };
+  let hooks: { apply: ReturnType<typeof useApplyOpeningProduct>; persist: ReturnType<typeof useOpeningsPersist>['persist'] };
+  let extra: { host: HTMLDivElement; root: Root }[] = [];
+  /** Held back until `answer` is called. */
+  let answer: () => void;
+  let patch: { openings?: { id?: string }[]; baseUpdatedAt?: string } | undefined;
+  const mountNext = async (node: ReactNode) => {
+    const extraHost = document.createElement('div');
+    const extraRoot = createRoot(extraHost);
+    extra.push({ host: extraHost, root: extraRoot });
+    act(() => extraRoot.render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>));
+    await settle();
+  };
+  function Hooks() {
+    const apply = useApplyOpeningProduct();
+    const { persist } = useOpeningsPersist();
+    useStructureMovePersister();
+    useEffect(() => {
+      hooks = { apply, persist };
+    });
+    return null;
+  }
+  /** The room save is written at once and rewrites the design (a rail follows its window); only its answer waits. */
+  const slowRoomSave = (rewrites = true) => {
+    const base = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((async (path: string, init: { method?: string; body?: never } = {}) => {
+      if (path === '/rooms/r' && init.method === 'PATCH') {
+        patch = init.body;
+        const own = designs.get('a')!;
+        if (rewrites) designs.set('a', { ...own, version: own.version + 1 });
+        room = { ...room, updatedAt: '2026-12-24T09:30:00.000Z' };
+        const view = { ...room, designVersions: rewrites ? [{ id: 'a', version: own.version + 1 }] : [] };
+        await new Promise<void>((done) => { answer = done; });
+        return view;
+      }
+      if (path === '/designs/a/opening-product') {
+        const own = designs.get('a')!;
+        const next = { ...own, version: own.version + 1 };
+        designs.set('a', next);
+        await new Promise<void>((done) => { answer = done; });
+        return { design: { version: next.version, scene: next.scene }, room };
+      }
+      return base(path, init as never);
+    }) as never);
+  };
+  beforeEach(async () => {
+    patch = undefined;
+    await mountNext(<Hooks />);
+  });
+  afterEach(() => {
+    for (const x of extra) act(() => x.root.unmount());
+    extra = [];
+  });
+
+  it('an edit made while a door product is being fitted stays unsaved and reaches the server', async () => {
+    slowRoomSave();
+    let fitted!: Promise<void>;
+    act(() => { fitted = hooks.apply({ openingId: 'none', product: null }); });
+    edit('floor/mine');
+    await act(async () => { answer(); await fitted; });
+    expect(s()).toMatchObject({ version: 4, dirty: true });
+    await settle(10_000);
+    expect(designs.get('a')).toMatchObject({ version: 5, scene: { floor: { key: 'floor/mine' } } });
+  });
+
+  it('a save that meets the version of a room save still on its way waits for it: no conflict with oneself', async () => {
+    slowRoomSave();
+    edit('floor/mine');
+    let held: (() => void) | undefined;
+    intercept = (method) => (method === 'PUT' && !held ? new Promise<void>((done) => { held = done; }) : undefined);
+    await settle(10_000); // the autosave is on its way
+    act(() => void hooks.persist([window1], () => undefined));
+    await settle();
+    await act(async () => held!()); // it is refused: the room save came first
+    await settle();
+    expect(notice()).toBeNull();
+    await act(async () => answer());
+    await settle(1000);
+    expect(notice()).toBeNull();
+    expect(designs.get('a')).toMatchObject({ version: 5, scene: { floor: { key: 'floor/mine' } } });
+  });
+
+  it('autosave and the save on going to the background wait for a room save, and run after it', async () => {
+    slowRoomSave(false);
+    edit('floor/mine');
+    act(() => void hooks.persist([window1], () => undefined));
+    await settle(15_000);
+    expect(sent('PUT')).toHaveLength(0);
+    await act(async () => answer());
+    await settle(11_000);
+    expect(designs.get('a')).toMatchObject({ version: 4, scene: { floor: { key: 'floor/mine' } } });
+  });
+
+  it('a column dropped here that rewrote the design is no conflict with oneself either', async () => {
+    slowRoomSave();
+    act(() => s().requestStructureMove('x', []));
+    await settle();
+    await act(async () => answer());
+    await settle();
+    expect(s().version).toBe(4);
+    edit('floor/mine');
+    await settle(10_000);
+    expect(notice()).toBeNull();
+    expect(designs.get('a')).toMatchObject({ version: 5, scene: { floor: { key: 'floor/mine' } } });
+  });
+
+  it('a room save answered before the design save it followed: the version is ours', async () => {
+    edit('floor/mine');
+    // The design save is written, its answer waits; then the room save rewrites the design and answers first.
+    let release!: () => void;
+    const base = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((async (path: string, init: { method?: string } = {}) => {
+      const result = await base(path, init as never);
+      if (init.method === 'PUT' && !release) await new Promise<void>((done) => { release = done; });
+      return result;
+    }) as never);
+    await settle(10_000);
+    slowRoomSave();
+    act(() => void hooks.persist([window1], () => undefined));
+    await settle();
+    await act(async () => answer());
+    await act(async () => release());
+    edit('floor/mine-2');
+    await settle(11_000);
+    expect(notice()).toBeNull();
+    expect(designs.get('a')).toMatchObject({ version: 6, scene: { floor: { key: 'floor/mine-2' } } });
+  });
+
+  it('a check that a door/window save held back runs when that save has ended', async () => {
+    slowRoomSave(false);
+    act(() => void hooks.persist([window1], () => undefined));
+    await settle();
+    elsewhere('a', 'floor/theirs');
+    await comeBack();
+    expect(s().version).toBe(3);
+    await act(async () => answer());
+    await settle(2000);
+    // A room that was just saved marks the design as unsaved, so the person is asked.
+    expect(notice()).not.toBeNull();
+  });
+
+  it('a room that only reached the page cache is still taken, so the next door save cannot delete the other device’s door', async () => {
+    const theirs = { ...window1, id: '22222222-2222-4222-8222-222222222222', offset: 2.6, width: 0.8 };
+    room = { ...room, document: roomOf({ openings: [theirs] }), updatedAt: '2026-12-24T09:00:20.000Z' };
+    qc.setQueryData(['room', 'r'], room);
+    await comeBack();
+    expect(s().room!.openings.map((o) => o.id)).toEqual([theirs.id]);
+    slowRoomSave(false);
+    act(() => void hooks.persist([...s().room!.openings, window1], () => undefined));
+    await settle();
+    expect(patch).toMatchObject({ baseUpdatedAt: '2026-12-24T09:00:20.000Z', openings: [{ id: theirs.id }, {}] });
+    await act(async () => answer());
+  });
+
+  it('the cards of the AI size suggestion do not read the room behind the editor’s back', async () => {
+    await settle(31_000);
+    calls.length = 0;
+    await mountNext(<OpeningResizeCards resizes={[{ slotId: 'x', openingId: 'none', productId: 'p', from: { width: 1, height: 1, offset: 1 }, to: { width: 1.2, height: 1, offset: 1 } }] as never} />);
+    expect(calls.filter((c) => c.path === '/rooms/r')).toHaveLength(0);
+  });
+});
+
+describe('what the notice’s buttons cannot do now', () => {
+  beforeEach(async () => {
+    edit('floor/mine');
+    elsewhere('a', 'floor/theirs');
+    await comeBack();
+    expect(notice()).not.toBeNull();
+  });
+
+  it('a copy waits for an unconfirmed door: it would not be on the copy', async () => {
+    act(() => void s().addOpeningDraft(0, 'DOOR'));
+    await press('conflict-copy');
+    expect(sent('POST')).toHaveLength(0);
+    expect(notice()!.textContent).toContain('editor.conflictNotice.unfinished');
+    expect(s().draftOpeningId).not.toBeNull();
+    act(() => s().cancelOpeningDraft());
+    await press('conflict-copy');
+    expect(designs.get('a-copy')).toMatchObject({ scene: { floor: { key: 'floor/mine' } } });
+  });
+
+  it('a button pressed during another action says why nothing happens', async () => {
+    act(() => useEditorStore.setState({ aiPhase: 'review' }));
+    await press('conflict-copy');
+    expect(sent('POST')).toHaveLength(0);
+    expect(notice()!.textContent).toContain('editor.conflictNotice.wait');
+  });
+
+  it('a copy request without an answer: the person hears that a copy may be there', async () => {
+    const base = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((async (path: string, init: { method?: string } = {}) => {
+      const result = await base(path, init as never);
+      if (init.method === 'POST') throw new TypeError('network');
+      return result;
+    }) as never);
+    await press('conflict-copy');
+    expect(notice()!.textContent).toContain('editor.conflictNotice.copyMaybe');
+    expect(s()).toMatchObject({ designId: 'a', dirty: true });
+    expect(designs.has('a-copy')).toBe(true); // never deleted by guessing
+  });
+
+  it('the products that wait to be placed go along with the copy', async () => {
+    const waiting = [{ id: 'pend-1', productId: '00000000-0000-4000-8000-0000000000d1', source: 'home' as const }];
+    act(() => useEditorStore.setState({ pendingPlacements: waiting }));
+    await press('conflict-copy');
+    expect(readPendingEntries('a-copy')).toEqual(waiting);
+  });
+});
+
+it('a replace whose answer was lost is recognised as our own', async () => {
+  edit('floor/mine');
+  elsewhere('a', 'floor/theirs');
+  await comeBack();
+  intercept = (method, path) => { if (path.endsWith('/duplicate')) throw quota(); return undefined; };
+  await press('conflict-copy');
+  await press('conflict-replace');
+  intercept = (method) => (method === 'PUT' ? new TypeError('network') : undefined);
+  await press('conflict-replace-yes');
+  expect(designs.get('a')).toMatchObject({ version: 5, scene: { floor: { key: 'floor/mine' } } });
+  intercept = () => undefined;
+  await press('conflict-replace');
+  expect(notice()).toBeNull();
+  expect(s()).toMatchObject({ version: 5, dirty: false });
+});
+
+it('an area that is being drawn or dragged is not loaded over', async () => {
+  act(() => {
+    useDesignZoneEdit.getState().open('FLOOR');
+    useDesignZoneEdit.getState().beginGesture({ zoneId: 'z', handle: {} as never });
+  });
+  elsewhere('a', 'floor/theirs');
+  await comeBack();
+  expect(s().version).toBe(3);
+  act(() => {
+    useDesignZoneEdit.getState().endGesture();
+    useDesignZoneEdit.getState().setPoints([[0, 0]]);
+  });
+  await settle(2000);
+  expect(s().version).toBe(3);
+  expect(notice()).not.toBeNull();
+  act(() => useDesignZoneEdit.getState().close());
+});
+
+it('a name given in the list is taken, and the next save does not write the old one back', async () => {
+  designs.set('a', { ...designs.get('a')!, name: 'Yeni ad' });
+  await comeBack();
+  expect(s()).toMatchObject({ name: 'Yeni ad', dirty: false });
+  edit('floor/mine');
+  await settle(10_000);
+  expect(designs.get('a')).toMatchObject({ name: 'Yeni ad', scene: { floor: { key: 'floor/mine' } } });
 });

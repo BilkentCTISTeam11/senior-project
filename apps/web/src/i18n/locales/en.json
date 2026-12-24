@@ -4822,6 +4822,9 @@
       "copyRefused": "The copy could not be saved because your plan's limit is reached.",
       "copyFailed": "The copy could not be saved; your changes are still here. {{reason}}",
       "copyLeft": "The unfinished copy “{{name}}” could not be deleted; you can delete it in My Rooms.",
+      "copyMaybe": "The copy may exist all the same; check My Rooms.",
+      "wait": "Something else is still running. Try again when it has finished or you have closed it.",
+      "unfinished": "You have something unfinished (an unconfirmed door or window, an area being drawn, an open form). It would not be in the copy; finish or cancel it first.",
       "designTaken": "The design had been changed on another device; the latest version is open.",
       "roomTaken": "The room had been changed on another device; the latest version is open."
     },
@@ -4833,8 +4836,8 @@
       "leave": "Leave without saving"
     },
     "switch": {
-      "notReady": "The design is not loaded yet",
-      "unsaved": "There are unsaved changes"
+      "notReady": "The design is not loaded yet.",
+      "unsaved": "There are unsaved changes."
     },
     "reload": "Reload",
     "blockedSave": "Could not save: {{reason}}",

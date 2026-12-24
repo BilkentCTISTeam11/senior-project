@@ -9,12 +9,14 @@ import { toErrorText } from '../../lib/errorText';
 import { putDesign, type DesignWithEvaluation } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { blockedSaveReason } from '../issues';
-import { useOpeningMove } from '../openingMove';
-import { takeRoom } from '../refreshRoom';
+import { writePendingEntries } from '../pendingPlacements';
+import { showsRoom, takeOwnRewrite, takeRoom } from '../refreshRoom';
+import { roomSaveRuns } from '../roomSaves';
 import { sameContent, type SavedContent } from '../savedContent';
 import { createSaveRepairs } from '../saveRepairs';
 import type { RoomView } from '../../rooms/rooms.api';
 import { deleteDesign, duplicateDesign, fetchDesignHead, type DesignHead } from './designs.api';
+import { gestureRuns, unfinishedWork } from './openWork';
 import { listenVersionCheck } from './versionCheck';
 
 /** The open design has a newer version on the server and the work here cannot simply be saved. */
@@ -58,14 +60,13 @@ const NAME_MAX = 80;
 const TOAST_MS = 6000;
 
 const store = () => useEditorStore.getState();
+/** False for no answer, or one from a proxy: the server may have done it all the same. */
+const answered = (error: unknown) => isApiError(error) && error.statusCode < 500;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const readRoom = (roomId: string) => api<RoomView>(`/rooms/${roomId}`);
 
 /** Work that a load would throw away: the scene, and what is still being filled in and is not in the scene yet. */
-function hasWork(): boolean {
-  const s = store();
-  return s.dirty || s.draftOpeningId !== null || Boolean(s.structureDrafts || s.kitchenDraft || s.storageDraft || s.modularSheet || s.runSteps) || s.sheet === 'room';
-}
+const hasWork = (): boolean => store().dirty || Boolean(store().runSteps) || unfinishedWork();
 
 /**
  * GENEL-15: keeps the open design in step with the server. A version saved elsewhere is loaded when nothing is unsaved here; otherwise it
@@ -75,17 +76,18 @@ export function useDesignSync(input: SyncInput) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const { designId, loaded, readAt, saving } = input;
+  const { designId, loaded, readAt } = input;
   const [conflict, setConflict] = useState<DesignConflict | null>(null);
   const current = useRef<DesignConflict | null>(null);
   const latest = useRef(input);
   const mounted = useRef(false);
   const checking = useRef(false);
   const checkedAt = useRef(0);
-  /** A check that could not run (a drag, a save, …) and runs when that is over. */
-  const wanted = useRef(false);
+  /** A check that could not run (a drag, a save, …): looks every half second, here only, whether that is over. */
+  const waiting = useRef<number | undefined>(undefined);
+  const runCheck = useRef<() => void>(() => undefined);
   /** The saves from the version `base` that got no answer: the server may hold one of them all the same. */
-  const unanswered = useRef<{ designId: string; base: number; sent: SavedContent[] } | null>(null);
+  const unanswered = useRef<{ designId: string; base: number; at: number; sent: SavedContent[] } | null>(null);
   useEffect(() => {
     latest.current = input;
   });
@@ -93,6 +95,7 @@ export function useDesignSync(input: SyncInput) {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      window.clearInterval(waiting.current);
     };
   }, []);
 
@@ -111,30 +114,39 @@ export function useDesignSync(input: SyncInput) {
     if (shownId.current === designId) return;
     shownId.current = designId;
     put(null);
-    wanted.current = false;
+    window.clearInterval(waiting.current);
     unanswered.current = null;
   }, [designId, put]);
 
   /** True while the design may not be replaced or judged: a gesture, a save, an AI request, a room or opening save, or another design. */
   const isBusy = useCallback(() => {
     const s = store();
-    const move = useOpeningMove.getState();
     return !s.scene || s.readOnly || s.designId !== latest.current.routeId.current || latest.current.saving || current.current?.busy != null ||
-      s.dragging || s.runDrag !== null || s.orbiting || s.aiPhase !== 'idle' || s.roomSavePending || s.autosaveHold > 0 ||
-      s.structureMove !== null || s.openingRemoveRequest !== null || move.live !== null || move.saving > 0;
-  }, []);
+      gestureRuns() || s.aiPhase !== 'idle' || s.roomSavePending || s.autosaveHold > 0 ||
+      s.structureMove !== null || s.openingRemoveRequest !== null || roomSaveRuns(qc);
+  }, [qc]);
+  const checkLater = useCallback(() => {
+    window.clearInterval(waiting.current);
+    waiting.current = window.setInterval(() => {
+      if (isBusy()) return;
+      window.clearInterval(waiting.current);
+      checkedAt.current = 0;
+      runCheck.current();
+    }, 500);
+  }, [isBusy]);
 
   /**
-   * True when the server's version is a save that got no answer here: the editor goes on from it. The stored scene must equal one that
+   * True when the server's version is a save that got no answer here, or a rewrite by a room save of this editor: the editor goes on from it. The stored scene must equal one that
    * was sent (read through the same schema, which fills in defaults).
    */
   const takeOwnSave = useCallback(async (id: string, version: number | null): Promise<boolean> => {
+    if (takeOwnRewrite(id, version)) return true;
     const mine = unanswered.current;
     if (!mine || mine.designId !== id || version !== mine.base + 1) return false;
     const design = await api<DesignWithEvaluation>(`/designs/${id}`).catch(() => null);
     if (design?.version !== version) return false;
     const held = mine.sent.find(({ scene, name }) => name === design.name && sameContent(SceneDocumentSchema.safeParse(scene).data, design.scene));
-    if (!held || store().designId !== id || store().version !== mine.base) return false;
+    if (!held || store().designId !== id || store().version !== mine.at) return false;
     unanswered.current = null;
     store().markSaved(version, design.scene, held, id);
     return true;
@@ -148,7 +160,7 @@ export function useDesignSync(input: SyncInput) {
     }
     const { designId: id, base, scene, name } = save;
     const before = unanswered.current?.designId === id && unanswered.current.base === base ? unanswered.current.sent : [];
-    unanswered.current = { designId: id, base, sent: [...before, { scene, name }].slice(-5) };
+    unanswered.current = { designId: id, base, at: store().version, sent: [...before, { scene, name }].slice(-5) };
   }, []);
 
   /** Loads the server's design and room in place. False when it was not done: another design is open, or (without `discard`) work or a gesture began. */
@@ -158,7 +170,7 @@ export function useDesignSync(input: SyncInput) {
     if (!mounted.current || store().designId !== id || latest.current.routeId.current !== id) return false;
     if (!discard) {
       if (isBusy()) {
-        wanted.current = true;
+        checkLater();
         return false;
       }
       if (hasWork()) {
@@ -172,26 +184,30 @@ export function useDesignSync(input: SyncInput) {
     apply();
     put(null);
     return true;
-  }, [isBusy, open, put, qc]);
+  }, [checkLater, isBusy, open, put, qc]);
 
-  /** Takes a room that was changed elsewhere, so that the scene is fitted to it before it is saved. */
-  const takeNewerRoom = useCallback((roomId: string, room: RoomView): boolean => {
+  /** A room save of this editor was answered while this answer was on its way. */
+  const isOlder = useCallback((roomId: string, room: RoomView): boolean => {
     const known = qc.getQueryData<RoomView>(['room', roomId]);
-    if (!known || !(Date.parse(room.updatedAt) > Date.parse(known.updatedAt))) return false;
-    if (sameContent(room.document, known.document)) {
+    return known !== undefined && Date.parse(room.updatedAt) < Date.parse(known.updatedAt);
+  }, [qc]);
+  /**
+   * Takes a room that was changed elsewhere, so that the scene is fitted to it before it is saved. Compared with the room the editor shows,
+   * not with the page cache: the next door save sends the list shown here.
+   */
+  const takeNewerRoom = useCallback((roomId: string, room: RoomView): boolean => {
+    if (isOlder(roomId, room)) return false;
+    if (showsRoom(room.document)) {
       qc.setQueryData(['room', roomId], room);
       return false;
     }
     takeRoom(qc, roomId, room);
     return true;
-  }, [qc]);
+  }, [isOlder, qc]);
 
   const check = useCallback(async () => {
     if (current.current || checking.current) return;
-    if (isBusy()) {
-      wanted.current = true;
-      return;
-    }
+    if (isBusy()) return checkLater();
     if (Date.now() - checkedAt.current < CHECK_GAP_MS) return;
     const { designId: id, roomId, version } = store();
     if (!id || !roomId) return;
@@ -200,10 +216,7 @@ export function useDesignSync(input: SyncInput) {
       const [head, room] = await Promise.all([fetchDesignHead(roomId, id), readRoom(roomId)]);
       // The answer is about `id` at `version`: another design, or a save that landed meanwhile, makes it worthless.
       if (!mounted.current || store().designId !== id || latest.current.routeId.current !== id || store().version !== version) return;
-      if (isBusy()) {
-        wanted.current = true;
-        return;
-      }
+      if (isBusy()) return checkLater();
       if (head && head.version > version) {
         if (await takeOwnSave(id, head.version)) return;
         if (store().designId !== id || latest.current.routeId.current !== id || current.current) return;
@@ -211,11 +224,14 @@ export function useDesignSync(input: SyncInput) {
         else if (await reload(id, roomId, false)) showToast(t('editor.conflictNotice.designTaken'), TOAST_MS);
         return;
       }
-      const known = qc.getQueryData<RoomView>(['room', roomId]);
+      // Renamed in the list, which gives no new version: without this the next save would write the old name back.
+      const { savedContent, name } = store();
+      if (head && savedContent && name === savedContent.name && head.name !== name)
+        useEditorStore.setState({ name: head.name, savedContent: { ...savedContent, name: head.name } });
       if (hasWork()) {
         // The room form keeps what was typed and has its own answer to a room that changed.
         if (store().sheet !== 'room' && takeNewerRoom(roomId, room)) showToast(t('editor.conflictNotice.roomTaken'), TOAST_MS);
-      } else if (known && Date.parse(room.updatedAt) > Date.parse(known.updatedAt) && !sameContent(room.document, known.document)) {
+      } else if (!isOlder(roomId, room) && !showsRoom(room.document)) {
         // Design and room together: taking only the room would mark the design unsaved and write a version nobody asked for.
         if (await reload(id, roomId, false)) showToast(t('editor.conflictNotice.roomTaken'), TOAST_MS);
       } else takeNewerRoom(roomId, room);
@@ -225,7 +241,10 @@ export function useDesignSync(input: SyncInput) {
       checking.current = false;
       checkedAt.current = Date.now();
     }
-  }, [isBusy, open, qc, reload, t, takeNewerRoom, takeOwnSave]);
+  }, [checkLater, isBusy, isOlder, open, reload, t, takeNewerRoom, takeOwnSave]);
+  useEffect(() => {
+    runCheck.current = () => void check();
+  });
 
   // The tab or the phone comes back; or it goes away, and unsaved work is saved at once (a phone may end the page without any event).
   useEffect(() => {
@@ -257,30 +276,29 @@ export function useDesignSync(input: SyncInput) {
     // Only when the design is shown, not after every save.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, designId]);
-  // What held a check back is over.
-  const aiPhase = useEditorStore((s) => s.aiPhase);
-  const roomSaving = useEditorStore((s) => s.roomSavePending || s.autosaveHold > 0);
-  const gesture = useEditorStore((s) => s.dragging || s.orbiting);
-  useEffect(() => {
-    if (!wanted.current || saving || roomSaving || gesture || aiPhase !== 'idle') return;
-    wanted.current = false;
-    checkedAt.current = 0;
-    void check();
-  }, [saving, roomSaving, gesture, aiPhase, check]);
-
   /** The text of a refused save, with the reason of a blocked placement. */
   const refusal = (error: unknown): string =>
     isApiError(error) && error.code === 'PLACEMENT_BLOCKED'
       ? t('editor.blockedSave', { reason: blockedSaveReason(t, error.details) ?? t('apiErrors.PLACEMENT_BLOCKED') })
       : toErrorText(t, error);
 
+  /** Why a choice cannot be carried out now, shown in the notice; true when it cannot. */
+  const refused = (copying = false): boolean => {
+    if (!current.current || current.current.busy !== null) return true;
+    const reason = isBusy() ? 'wait' : copying && unfinishedWork() ? 'unfinished' : null;
+    if (reason) patch({ error: t(`editor.conflictNotice.${reason}`) });
+    return reason !== null;
+  };
+
   const keepAsCopy = async () => {
     const { designId: id, roomId } = store();
-    if (!current.current || isBusy() || !id || !roomId) return;
+    if (refused(true) || !id || !roomId) return;
     patch({ busy: 'copy', error: null, replacing: null });
     let copy: { id: string; name: string } | null = null;
+    let asked = false;
     try {
       takeNewerRoom(roomId, await readRoom(roomId));
+      asked = true;
       const created = await duplicateDesign(id);
       copy = created;
       let { version } = created;
@@ -305,6 +323,7 @@ export function useDesignSync(input: SyncInput) {
       void qc.invalidateQueries({ queryKey: ['designs'] });
       void qc.invalidateQueries({ queryKey: ['rooms'] });
       qc.removeQueries({ queryKey: ['design', copy.id] }); // read afresh by the page that opens it
+      if (store().designId === id && store().pendingPlacements.length > 0) writePendingEntries(copy.id, store().pendingPlacements);
       showToast(t('editor.conflictNotice.copied', { name: copy.name }), TOAST_MS);
       if (store().designId === id) useEditorStore.setState({ dirty: false, lastChangeAt: null });
       if (mounted.current && latest.current.routeId.current === id) void navigate(`/editor/${copy.id}`, { replace: true });
@@ -317,6 +336,7 @@ export function useDesignSync(input: SyncInput) {
         error: [
           quota ? t('editor.conflictNotice.copyRefused') : t('editor.conflictNotice.copyFailed', { reason: refusal(error) }),
           left && t('editor.conflictNotice.copyLeft', { name: left.name }),
+          !copy && asked && !answered(error) && t('editor.conflictNotice.copyMaybe'),
         ].filter(Boolean).join(' '),
       });
     }
@@ -324,7 +344,7 @@ export function useDesignSync(input: SyncInput) {
 
   const openOther = async () => {
     const { designId: id, roomId } = store();
-    if (!current.current || isBusy() || !id || !roomId) return;
+    if (refused() || !id || !roomId) return;
     patch({ busy: 'open', error: null, replacing: null });
     try {
       await reload(id, roomId, true);
@@ -336,10 +356,12 @@ export function useDesignSync(input: SyncInput) {
   /** Reads the version that would be lost, so that the question names it and the save replaces that one and no other. */
   const askReplace = async () => {
     const { designId: id, roomId } = store();
-    if (!current.current?.copyRefused || isBusy() || !id || !roomId) return;
+    if (!current.current?.copyRefused || refused() || !id || !roomId) return;
     patch({ busy: 'replace', error: null });
     try {
       const head = await fetchDesignHead(roomId, id);
+      // An earlier replace whose answer was lost: the version there is this one.
+      if (head && (await takeOwnSave(id, head.version))) return put(null);
       patch(head ? { busy: null, replacing: head } : { busy: null, error: t('apiErrors.NOT_FOUND') });
     } catch (error) {
       patch({ busy: null, error: refusal(error) });
@@ -348,7 +370,7 @@ export function useDesignSync(input: SyncInput) {
   const replaceOther = async () => {
     const target = current.current?.replacing;
     const roomId = store().roomId;
-    if (!target || isBusy() || !roomId || store().designId !== target.id) return;
+    if (!target || refused() || !roomId || store().designId !== target.id) return;
     patch({ busy: 'replace', error: null });
     try {
       takeNewerRoom(roomId, await readRoom(roomId));

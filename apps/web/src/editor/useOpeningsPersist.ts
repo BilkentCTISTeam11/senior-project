@@ -12,7 +12,7 @@ import { checkDesignVersion } from './conflict/versionCheck';
 import { openingAboveCeilingText } from './issues';
 import { toOpeningInput, toStructureOpeningInput } from './openingInput';
 import { openingSaveStarted } from './openingMove';
-import { refreshRoom, roomIsOpen, takeRoom } from './refreshRoom';
+import { adoptReturnedVersion, adoptRewrite, refreshRoom, roomIsOpen, takeRoom } from './refreshRoom';
 import { openingDraftOf } from './replaceRoom';
 import { focusEditorMenu } from './capturedAccessibility';
 import { shellLabel } from './shellSelection';
@@ -22,18 +22,6 @@ import { useOpeningMovePersister } from './useOpeningMovePersister';
 export type AnyOpening = RoomOpening | StructureOpening;
 export const inInteriorWall = (o: AnyOpening): o is StructureOpening => 'structureId' in o;
 export const inOuterWall = (o: AnyOpening): o is RoomOpening => !inInteriorWall(o);
-
-/**
- * CV2-16d0b: a PATCH that moved a window also rewrote the room's designs on the server (rails and curtains followed it, and the
- * editor's `setRoom` did the same locally). When the open design is one of them the editor takes the new version only, so its next save
- * does not conflict; unsaved edits stay and are saved on top (GENEL-15: before, a window moved with unsaved work was a conflict with
- * oneself). `adoptDesignVersion` refuses any version but the next one: then another device saved in between and the save must conflict.
- */
-function adoptReturnedVersion(result: Pick<RoomView, 'designVersions'>): void {
-  const designId = useEditorStore.getState().designId;
-  const returned = result.designVersions?.find((d) => d.id === designId);
-  if (returned) useEditorStore.getState().adoptDesignVersion(returned.version);
-}
 
 /** Every door/window of the room as the store holds it now. */
 export const allOpeningsOf = (room: { openings: RoomOpening[]; structureOpenings?: StructureOpening[] } | null) =>
@@ -88,8 +76,8 @@ export function useOpeningsPersist() {
       if (draft && !keep && openingDraftOf(now)?.id === draft.id) {
         qc.setQueryData(['room', roomId], result);
         now.confirmOpeningDraft(result.document);
+        adoptReturnedVersion(result);
       } else takeRoom(qc, roomId, result);
-      adoptReturnedVersion(result);
       return true;
     } catch (e) {
       // ROOM_DESIGNS_CHANGED is a routine race (the room itself did not change): no reload, so the user's draft door survives.
@@ -227,6 +215,8 @@ export function useApplyOpeningProduct() {
     const store = useEditorStore.getState();
     // CV2-19 C: the editor moved to another design or room (unmount, switch) while the call ran: the cache above is updated, the store is not.
     if (store.designId !== designId || store.roomId !== roomId) return;
+    // GENEL-15: an edit made while the call ran is not in the answer, so the design may only count as saved when there was none.
+    const untouched = !started.dirty && store.version === started.version && store.scene === started.scene && store.name === started.name;
     // The same room and product change, locally. A door/window still being placed stays a draft.
     takeRoom(qc, roomId, result.room);
     if (input.product) useEditorStore.getState().addProducts([input.product]);
@@ -234,9 +224,8 @@ export function useApplyOpeningProduct() {
     if (input.history === false) useEditorStore.getState().setOpeningProductQuiet(input.openingId, fitted);
     else useEditorStore.getState().setOpeningProduct(input.openingId, fitted);
     const now = useEditorStore.getState();
-    const untouched = !started.dirty && now.designId === started.designId && now.version === started.version;
     if (untouched && now.scene)
       now.markSaved(result.design.version, result.design.scene, { scene: now.scene, name: now.name });
-    else now.adoptDesignVersion(result.design.version);
+    else adoptRewrite(designId, result.design.version);
   };
 }

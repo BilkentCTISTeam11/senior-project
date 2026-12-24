@@ -130,7 +130,7 @@ export const useTemplates = () =>
 
 function useRoomMutation<TData, TVariables>(
   mutationFn: (variables: TVariables) => Promise<TData>,
-  options: { networkMode?: 'always' } = {},
+  options: { networkMode?: 'always'; mutationKey?: readonly string[] } = {},
 ) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -193,6 +193,9 @@ type WireFrameStep = Omit<FrameStep, 'thickness'> & { thickness?: number | null 
 
 /** LV-8d-3: a ceiling area on the wire; `thickness: null` clears a stored slab thickness (any client), a missing key keeps it below `shapes: 5`. */
 type WireCeilingArea = Omit<WireTransition<CeilingArea>, 'thickness'> & { thickness?: number | null };
+
+/** GENEL-15: names every `PATCH /rooms/:id`, so that the editor can tell whether one is on its way (`editor/roomSaves.ts`). */
+export const ROOM_SAVE_KEY = ['room-save'] as const;
 
 export const useUpdateRoom = () =>
   useRoomMutation(

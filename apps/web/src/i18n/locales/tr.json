@@ -4821,6 +4821,9 @@
       "copyRefused": "Planının sınırı dolduğu için kopya kaydedilemedi.",
       "copyFailed": "Kopya kaydedilemedi, değişikliklerin burada duruyor. {{reason}}",
       "copyLeft": "“{{name}}” adlı yarım kalan kopya silinemedi; Odalarım sayfasından silebilirsin.",
+      "copyMaybe": "Kopya oluşmuş olabilir; Odalarım sayfasına bak.",
+      "wait": "Şu an başka bir işlem sürüyor. Bitince ya da kapatınca yeniden dene.",
+      "unfinished": "Yarım kalan bir işin var (onaylanmamış kapı ya da pencere, çizilen bir alan, açık bir form). Kopyaya geçmez; önce tamamla ya da vazgeç.",
       "designTaken": "Tasarım başka bir cihazda değiştirilmişti, son hâli açıldı.",
       "roomTaken": "Oda başka bir cihazda değiştirilmişti, son hâli açıldı."
     },
@@ -4832,8 +4835,8 @@
       "leave": "Kaydetmeden çık"
     },
     "switch": {
-      "notReady": "Tasarım henüz yüklenmedi",
-      "unsaved": "Kaydedilmemiş değişiklikler var"
+      "notReady": "Tasarım henüz yüklenmedi.",
+      "unsaved": "Kaydedilmemiş değişiklikler var."
     },
     "reload": "Yeniden yükle",
     "blockedSave": "Kaydedilemedi: {{reason}}",

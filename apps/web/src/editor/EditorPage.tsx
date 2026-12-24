@@ -2,12 +2,14 @@ import { editorKeydown } from './editorShortcuts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { ToastViewport, useToastStore } from '../components/ui/Toast';
 import { fetchModularCatalogueForScene, fetchProductsBatch, fetchTemplateCatalog, missingSceneCapabilities, useDesign, useRoom, useSaveDesign, type DesignWithEvaluation, type RoomView } from './editor.api';
 import { saveSkipped, useEditorStore } from './editor.store';
 import { createSaveRepairs } from './saveRepairs';
+import { roomSaveRuns, roomSavesEnd } from './roomSaves';
 import { DesignConflictNotice } from './conflict/DesignConflictNotice';
 import { useDesignSync, type DesignSave } from './conflict/useDesignSync';
 import { useFrozenDuringRunDrag } from './useFrozenDuringRunDrag';
@@ -55,6 +57,9 @@ export function EditorPage() {
   usePrefetchCategoryTrees(); // CV2-22: both category trees are warm before the catalogue sheet needs them
   const room = useRoom(design.data?.roomId);
   const save = useSaveDesign(designId);
+  const qc = useQueryClient();
+  // Read fresh: `runSave` can wait, and two callers that waited together must not both send.
+  const sending = useRef(false);
   const applyOpeningProduct = useApplyOpeningProduct();
   // CV3-05a3 phone test: held while a run drag writes the scene every frame (a page render re-configures the canvas).
   const store = useFrozenDuringRunDrag((s) => s);
@@ -227,6 +232,7 @@ export function EditorPage() {
    * the server refused it with PLACEMENT_BLOCKED (task 59: only the manual save paths open the issues panel then).
    */
   const runSave = async ({ autosave = false, noNavigate = false, overwrite }: DesignSave = {}): Promise<{ message: string | null; blocked: boolean }> => {
+    if (roomSaveRuns(qc)) await roomSavesEnd(qc);
     const first = useEditorStore.getState();
     // Task 68 (G1): the store holds another design than the route (a switch is in progress): never save, never PUT.
     const notReady = () => ({ message: autosave ? null : t('editor.switch.notReady'), blocked: false });
@@ -234,7 +240,7 @@ export function EditorPage() {
     if (first.readOnly || !first.scene || !first.designId) return { message: t('common.error'), blocked: false };
     // A save bumps the design version: a same-key retry of a pending AI request would then meet VERSION_CONFLICT.
     if (first.aiPhase === 'pending') return { message: null, blocked: false };
-    if (save.isPending) return { message: t('editor.roomHeight.designSaveBusy'), blocked: false };
+    if (save.isPending || sending.current) return { message: t('editor.roomHeight.designSaveBusy'), blocked: false };
     // GENEL-15: nothing is sent while the person has not chosen; only the version they chose to replace may be.
     if (sync.isOpen() && overwrite === undefined) return { message: autosave ? null : t('editor.conflict'), blocked: false };
     // 61-H review 5: no autosave while a room save runs (its own design save comes first, through flushDesignSave).
@@ -262,6 +268,7 @@ export function EditorPage() {
       // Task 68 (G1/G2): repeated here because the loop continues after awaits; the request is made for the design the scene belongs to.
       if (!sent.scene || !sent.designId || sent.designId !== routeIdRef.current) return notReady();
       const startedFor = sent.designId;
+      sending.current = true;
       try {
         const result = await save.mutateAsync({
           scene: sent.scene,
@@ -269,6 +276,8 @@ export function EditorPage() {
           name: sent.name,
           autosave,
           designId: startedFor,
+        }).finally(() => {
+          sending.current = false;
         });
         sent.markSaved(result.version, result.scene, { scene: sent.scene, name: sent.name }, startedFor);
         // MOD-3 §3.1: refresh the modular catalogue for the scene the server now holds (a new group's system, its revisions).
@@ -289,11 +298,13 @@ export function EditorPage() {
         if (repair(e)) continue;
         if (isApiError(e) && e.code === 'VERSION_CONFLICT') {
           const held = (e.details as { currentVersion?: number | null } | undefined)?.currentVersion ?? null;
-          // A room save of this editor rewrote the design while this save was on its way, and its version was adopted: go again from it.
+          // A room save of this editor rewrote the design while this save was on its way: with its answer the version is adopted. Go again from it.
+          await roomSavesEnd(qc);
           if (overwrite === undefined && held !== null && held === useEditorStore.getState().version && held !== sent.version) continue;
           if (!ownSaveTaken && (await sync.takeOwnSave(startedFor, held))) {
             ownSaveTaken = true;
-            if (useEditorStore.getState().dirty) continue;
+            if (useEditorStore.getState().dirty && overwrite === undefined) continue;
+            sync.close();
             return { message: null, blocked: false };
           }
           if (useEditorStore.getState().designId !== startedFor || routeIdRef.current !== startedFor) return { message: null, blocked: false };
@@ -367,8 +378,13 @@ export function EditorPage() {
   const timer = useRef<number | null>(null);
   useEffect(() => {
     if (timer.current) window.clearTimeout(timer.current);
+    // Another save or a drag at that moment: it asks again, because no new edit may follow that would set the timer.
+    const autosave = () => {
+      if (sending.current || roomSaveRuns(qc) || useEditorStore.getState().dragging) timer.current = window.setTimeout(autosave, 1000);
+      else void doSaveRef.current({ autosave: true });
+    };
     if (!store.readOnly && !outdated.current && !autosaveOff.current && dirty && lastChangeAt && !roomSavePending && !autosaveHold && !inConflict && aiPhase !== 'pending')
-      timer.current = window.setTimeout(() => void doSaveRef.current({ autosave: true }), AUTOSAVE_IDLE_MS);
+      timer.current = window.setTimeout(autosave, AUTOSAVE_IDLE_MS);
     return () => {
       if (timer.current) window.clearTimeout(timer.current);
     };

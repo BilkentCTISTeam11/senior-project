@@ -1,6 +1,6 @@
 # GENEL-15: No lost work when a design is edited on two devices
 
-ClickUp: z8tj1j8tg0 (P0) and z8tj1hg571. Branch `fix/genel-tasarim-cakisma`, from `main` 18b45057c. Status: implemented, waiting for review.
+ClickUp: z8tj1j8tg0 (P0) and z8tj1hg571. Branch `fix/genel-tasarim-cakisma`, from `main` 18b45057c. Status: implemented and reviewed; the findings are repaired.
 
 ## Goal
 
@@ -21,12 +21,14 @@ is not "unsaved".
   editor opens the copy. An edit made while the copy is being saved is saved onto it too, before the editor moves. If a step fails
   the copy is deleted again, the work stays in the editor and the reason is shown; if the copy cannot be deleted, its name is shown.
   The copy is named like the design on this device plus "(kopya)", as the server names every copy: two equal names in the list
-  could not be told apart.
+  could not be told apart. Products that wait to be placed go along. Something unfinished (an unconfirmed door, an open form, half an area) would not
+  be on the copy, so the notice asks to finish or cancel it first. When the request for the copy gets no answer, the notice says that a copy may exist;
+  nothing is deleted by guessing. A button that cannot act now says why.
 - **Replace** is offered only after the copy was refused with `QUOTA_EXCEEDED`. The confirmation names the version that is lost
   (time and number of products), and the save carries exactly that version: if the other device saves again, it is a new conflict.
 - **Coming back** (`focus`, `visibilitychange`, `online`, and opening a design from the page's cache): one check, `GET /designs?roomId=`
   (the slim list, no scenes) and `GET /rooms/:id`. Never during a drag, a save, an AI request, a room save or a door/window save; it
-  then runs once that is over. The answer is dropped when another design is open or a save landed meanwhile. No polling.
+  then runs once that is over (the editor looks every half second at its own state, not at the server). The answer is dropped when another design is open or a save landed meanwhile. No polling.
   - Nothing unsaved here: the newer design and room are loaded in place, with a toast. Undo history starts again.
   - Unsaved work here (also an unconfirmed door, an open kitchen, storage or modular draft, the room form): the notice, at once.
 - **The room.** A room can change without a new design version. With unsaved work the newer room is taken through `takeRoom`, which
@@ -36,6 +38,11 @@ is not "unsaved".
   Before, a jump of two hid another device's save, and the next autosave overwrote it. A door/window save now adopts the next version with
   unsaved work too; before, moving a window with a curtain while something was unsaved was a conflict with oneself. The column drag now sends `baseUpdatedAt`, and a
   renamed room takes the room that came with the answer; both could write or hide an older room.
+- **Room saves of this editor.** Any of them can rewrite the design on the server. `takeRoom` takes the new version for every caller, a design
+  save waits while a room save is on its way (`roomSaves.ts`), and a refused save looks again after it. So they are never "another device".
+  A door/window product that is fitted counts the design as saved only when nothing was edited while the request ran.
+- **The room that counts is the one on the screen.** The check compares the server's room with the store, not with the page cache: a room that
+  reached the cache alone let the next door save delete the other device's door.
 - **Our own lost answer.** When a save got no answer (network) and the server's version is exactly the scene we sent, it is our own
   save: the editor takes the version and goes on, without a notice.
 - **Undo.** The store keeps `savedContent`, the scene and name of the last load or save. Undo, redo and a cancelled drag compare with it:
@@ -53,7 +60,13 @@ duplicates and deletes. The same rules hold there. Nothing is changed in `apps/m
 
 - No API, schema or OpenAPI change, no version history, no local drafts.
 - Two windows side by side, both in view, learn about each other at the next focus or save.
-- A rename from the list (`PATCH /designs/:id`) does not raise the version, so an editor that is open keeps the old name.
+- A rename from the list does not raise the version. An open editor takes the name at the next return, not before.
+- A design that was deleted on the other device: a save says that it is gone, and the work stays on the screen, but there is no way to keep it. For
+  the owner: should it be saved as a new design?
+- Leaving with only an unconfirmed door does not ask, as before.
+- In presentation mode the notice shows when the mode ends; until then nothing is saved.
+- After a copy in the phone app the native side still holds the first design's id: if the WebView is started again, the first design opens and the
+  copy is in the list.
 
 ## Acceptance
 
