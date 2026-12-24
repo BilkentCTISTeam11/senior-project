@@ -22,6 +22,7 @@ vi.mock('../catalog/catalog.api', () => ({
   useInfiniteProducts: mocks.products,
   useProducts: () => ({ data: undefined }),
   formatPrice: () => '1 TRY',
+  offerPriceFormat: () => () => '1 TRY',
 }));
 // The category chips' result counts are not this file's subject (CatalogSheet.filters.test.tsx): an unknown count keeps a chip.
 vi.mock('./catalogFilters', async (importOriginal) => ({

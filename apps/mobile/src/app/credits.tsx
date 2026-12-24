@@ -36,6 +36,7 @@ export default function CreditsScreen() {
         {data.groups.map((group) => <Card key={`${group.source}|${group.licenceId}|${group.licenceUrl}`} style={{ gap: spacing[1] }}>
           <Text style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{t(`credits.sources.${group.source}`)}</Text>
           <Text style={small}>{group.attribution} · <CreditLink href={group.licenceUrl}>{group.licenceName}</CreditLink></Text>
+          {group.source === 'abo' && <Text style={{ color: colors.ink[500], fontSize: typography.sizes[12] }}>{t('credits.aboBuilders')}</Text>}
           <Text style={{ color: colors.ink[500], fontSize: typography.sizes[12] }}>{t('credits.products', { count: group.productCount })}</Text>
         </Card>)}
         {!!data.textureGroups?.length && <View testID="credits-texture-groups" style={{ gap: spacing[2] }}>

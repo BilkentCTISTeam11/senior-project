@@ -9,9 +9,10 @@ import { useSession } from '../auth/session';
 import { requireAuth } from '../auth/requireAuth';
 import { colors, radii, spacing, typography } from '../theme';
 import { useFavoriteIds, useToggleFavorite } from './favorites';
-import { formatPrice, priceUnitSuffix } from './catalog';
+import { formatPrice, offerPriceFormat, priceUnitSuffix } from './catalog';
 import { DisplayOnlyLabel } from './DisplayOnlyLabel';
 import { IndicativeLabel } from './IndicativeLabel';
+import { SetSaving, setSavingLabel } from './SetSaving';
 import { familyPickerHidden, familyPriceFrom, isPickerMember, SWATCH_LIMIT, swatchesThatFit, type FamilySwatch } from './family';
 
 /** CV2-05v-4: visible swatch face is 24 pt, the touch target around it 44 pt. */
@@ -82,10 +83,10 @@ export const ProductCard = memo(function ProductCard({ product, returnTo }: { pr
   const signedIn = useSession((state) => state.status === 'authenticated');
   const favorited = favoriteIds.data?.includes(product.id) ?? false;
   // CV2-05v-4: "₺min'den" when the family's options differ in price, else the card's own price.
-  const price = ((product.family && familyPriceFrom(product.family, product.currency, i18n.language, t, formatPrice)) ?? formatPrice(product.price, product.currency, i18n.language)) + priceUnitSuffix(product.priceUnit);
+  const price = ((product.family && familyPriceFrom(product.family, product.currency, i18n.language, t, formatPrice)) ?? offerPriceFormat(product, i18n.language)(product.price)) + priceUnitSuffix(product.priceUnit);
   // S5: a display product reads "not for sale" instead of "Tahmini" (never both).
   const priceNote = product.displayOnly ? t('catalog.displayOnly') : product.priceIndicative ? t('catalog.indicative') : '';
-  const cardLabel = `${product.name}, ${product.vendor.companyName}, ${price}${priceNote ? `, ${priceNote}` : ''}`;
+  const cardLabel = `${product.name}, ${product.vendor.companyName}, ${price}${priceNote ? `, ${priceNote}` : ''}${setSavingLabel(product, i18n.language, t)}`;
 
   const open = () => {
     if (Date.now() - lastSwipe.current < 300) return;
@@ -132,6 +133,7 @@ export const ProductCard = memo(function ProductCard({ product, returnTo }: { pr
         <Text testID={`card-price-${product.slug}`} style={{ color: colors.ink[950], fontSize: typography.sizes[14], fontWeight: typography.weights.semibold }}>{price}</Text>
         {product.displayOnly ? <DisplayOnlyLabel testID={`display-only-${product.slug}`} /> : product.priceIndicative && <IndicativeLabel testID={`price-indicative-${product.slug}`} />}
       </View>
+      <SetSaving product={product} />
     </Pressable>
     <FamilySwatches product={product} />
   </View>;
