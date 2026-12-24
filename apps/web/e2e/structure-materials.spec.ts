@@ -43,6 +43,13 @@ test('an interior wall is painted with a vendor paint where it is made, priced a
   await panel.getByRole('button', { name: 'Renk / malzeme' }).click();
   await panel.getByRole('tab', { name: 'Katalog', exact: true }).click();
   await panel.getByRole('button', { name: /Beyaz iç cephe boya/ }).click();
+  // On a phone a pointer pick lowers the sheet (60-B): raise it again.
+  const handle = page.getByTestId('sheet-handle');
+  if ((await handle.count()) > 0) {
+    await expect(handle).toHaveAttribute('aria-valuenow', '0');
+    await handle.focus();
+    await page.keyboard.press('End');
+  }
   await expect(panel.getByRole('button', { name: 'Varsayılana dön' })).toBeVisible();
   await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   await page.getByRole('button', { name: 'Kaydet' }).click();

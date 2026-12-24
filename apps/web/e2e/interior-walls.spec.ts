@@ -140,7 +140,7 @@ test('a kept interior-wall passage is drawn on the 2D plan and its card shows th
   const passage = { id: 'ip', structureId: 'iw', type: 'OPENING', kind: 'PASSAGE', width: 0.9, height: 2.1, sillHeight: 0, offset: 0.5, swing: 'NONE' };
   const { wallId } = await setup(page, { structures: [wall], structureOpenings: [passage] });
   await page.getByRole('button', { name: 'Kamera', exact: true }).click();
-  await page.getByRole('menuitemradio', { name: '2D üstten', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Plan', exact: true }).click();
   const drawn = page.getByTestId('floor-plan').getByTestId('structure-opening-plan');
   await expect(drawn).toHaveCount(1);
   await expect(drawn).toHaveAttribute('data-structure-id', wallId);
