@@ -243,8 +243,8 @@ describe('the code step', () => {
   });
 
   it('the back arrow and Android\'s back lead to the password form, not out of the sign-in', async () => {
-    let pressBack: () => boolean | null | undefined = () => false;
-    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => { pressBack = handler; return { remove: jest.fn() }; });
+    let pressBack: () => unknown = () => false;
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => { pressBack = handler as () => unknown; return { remove: jest.fn() }; });
     await toCodeStep();
     await fireEvent.press(screen.getByLabelText(text('common.back')));
     expect(screen.getByTestId('login-email').props.value).toBe('v@example.com');
