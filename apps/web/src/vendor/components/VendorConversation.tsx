@@ -39,6 +39,7 @@ export function VendorConversation({
   // PRO-V1-25: closing also ends an open sample request, so that is asked first (for this conversation only).
   const [askingToClose, setAskingToClose] = useState<string | null>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const sampleHeading = useRef<HTMLHeadingElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
   const unread = thread.data?.thread.unreadCount ?? 0;
@@ -131,7 +132,14 @@ export function VendorConversation({
               size="sm"
               variant="danger"
               loading={close.isPending}
-              onClick={() => close.mutate(threadId, { onSuccess: () => setAskingToClose(null) })}
+              onClick={() =>
+                close.mutate(threadId, {
+                  onSuccess: () => {
+                    setAskingToClose(null);
+                    sampleHeading.current?.focus();
+                  },
+                })
+              }
             >
               {t('vendorInbox.closeSampleYes')}
             </Button>
@@ -150,7 +158,7 @@ export function VendorConversation({
           </div>
         </Alert>
       )}
-      {sample && <SampleRequestPanel key={threadId} threadId={threadId} sample={sample} />}
+      {sample && <SampleRequestPanel key={threadId} threadId={threadId} sample={sample} headingRef={sampleHeading} />}
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
         {messages.map((m) => (

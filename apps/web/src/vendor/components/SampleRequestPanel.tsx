@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { type RefObject, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isApiError } from '../../api/client';
 import { Alert } from '../../components/ui/Alert';
@@ -18,7 +18,16 @@ const ACTIONS = {
  * PRO-V1-25 (docs/tasks/pro/PRO-V1-25-sample-requests.md, section 6): this seller's part of a sample request, above the messages. The
  * delivery address is asked for only on "Adresi göster" and leaves the page with the component that shows it.
  */
-export function SampleRequestPanel({ threadId, sample }: { threadId: string; sample: SampleView }) {
+export function SampleRequestPanel({
+  threadId,
+  sample,
+  headingRef,
+}: {
+  threadId: string;
+  sample: SampleView;
+  /** Gets the focus when the buttons that ended the request are gone, here or in the conversation above. */
+  headingRef: RefObject<HTMLHeadingElement | null>;
+}) {
   const { t, i18n } = useTranslation();
   const { canPublish } = useVendorAccess();
   const close = useCloseSample();
@@ -36,7 +45,9 @@ export function SampleRequestPanel({ threadId, sample }: { threadId: string; sam
       data-testid="sample-panel"
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <h3 className="font-semibold text-ink-950">{t('vendorInbox.sample.title')}</h3>
+        <h3 ref={headingRef} tabIndex={-1} className="font-semibold text-ink-950">
+          {t('vendorInbox.sample.title')}
+        </h3>
         <span
           className={cn(
             'rounded-full px-2 py-0.5 text-[11px] font-semibold',
@@ -54,6 +65,8 @@ export function SampleRequestPanel({ threadId, sample }: { threadId: string; sam
           {t('vendorInbox.sample.requestedAt', { date: date(sample.requestedAt) })}
         </span>
       </div>
+      {/* At the top, where the focus goes: the panel may be scrolled. */}
+      {close.isError && <Alert tone="danger">{toErrorText(t, close.error)}</Alert>}
       <SampleItems items={sample.items} />
       {!open && <p className="text-ink-500">{t('vendorInbox.sample.deleted')}</p>}
       {open && !readable && (
@@ -108,7 +121,12 @@ export function SampleRequestPanel({ threadId, sample }: { threadId: string; sam
               onClick={() =>
                 close.mutate(
                   { id: threadId, outcome: asking },
-                  { onSettled: () => setAsking(null) },
+                  {
+                    onSettled: () => {
+                      setAsking(null);
+                      headingRef.current?.focus();
+                    },
+                  },
                 )
               }
             >
@@ -130,7 +148,6 @@ export function SampleRequestPanel({ threadId, sample }: { threadId: string; sam
           </div>
         </Alert>
       )}
-      {close.isError && <Alert tone="danger">{toErrorText(t, close.error)}</Alert>}
     </section>
   );
 }

@@ -45,7 +45,8 @@ export function SampleRequestCard({ project }: { project: ProjectDetail }) {
   const section = useRef<HTMLElement>(null);
   const noticeBox = useRef<HTMLDivElement>(null);
   const attemptRef = useRef<Attempt>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  /** An object, so that the same text twice in a row is a new message. */
+  const [notice, setNotice] = useState<{ text: string } | null>(null);
 
   const canSend =
     userId !== undefined &&
@@ -87,7 +88,7 @@ export function SampleRequestCard({ project }: { project: ProjectDetail }) {
             className="focus:outline-none"
             data-testid="sample-notice"
           >
-            <Alert tone="success">{notice}</Alert>
+            <Alert tone="success">{notice.text}</Alert>
           </div>
         )}
         {canSend && (
@@ -96,7 +97,7 @@ export function SampleRequestCard({ project }: { project: ProjectDetail }) {
             projectId={project.id}
             userId={userId}
             attemptRef={attemptRef}
-            onSent={setNotice}
+            onSent={(text) => setNotice({ text })}
             onEdit={() => setNotice(null)}
           />
         )}
@@ -121,7 +122,7 @@ export function SampleRequestCard({ project }: { project: ProjectDetail }) {
             onCancelled={(request) => {
               // A form whose send got lost must not repeat the key of the request that was cancelled.
               if (attemptRef.current?.key === request.requestKey) attemptRef.current = null;
-              setNotice(t('projects.samples.cancelled'));
+              setNotice({ text: t('projects.samples.cancelled') });
             }}
           />
         )}
@@ -183,8 +184,13 @@ function SampleForm({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
+  const problemBox = useRef<HTMLDivElement>(null);
   const inputs = useRef<Partial<Record<AddressField, HTMLInputElement | null>>>({});
   const { reset } = send;
+  // The send button was disabled while it waited, so it has lost the focus.
+  useEffect(() => {
+    if (problem) problemBox.current?.focus();
+  }, [problem]);
 
   const onList = new Set(items.map(sampleLineKey));
   const vendors = (preview.data?.vendors ?? [])
@@ -455,40 +461,42 @@ function SampleForm({
         </>
       )}
       {problem && (
-        <Alert tone="danger">
-          {problem.kind === 'text'
-            ? problem.text
-            : t(
-                problem.kind === 'outdated'
-                  ? 'projects.samples.errors.NOTICE_OUTDATED'
-                  : 'projects.samples.wasCancelled',
-              )}
-          {problem.kind === 'outdated' && (
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              className="ml-2"
-              onClick={() => window.location.reload()}
-            >
-              {t('projects.samples.reload')}
-            </Button>
-          )}
-          {problem.kind === 'wasCancelled' && (
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              className="ml-2"
-              onClick={() => {
-                attemptRef.current = null;
-                void submit();
-              }}
-            >
-              {t('projects.samples.sendAsNew')}
-            </Button>
-          )}
-        </Alert>
+        <div ref={problemBox} tabIndex={-1} className="focus:outline-none">
+          <Alert tone="danger">
+            {problem.kind === 'text'
+              ? problem.text
+              : t(
+                  problem.kind === 'outdated'
+                    ? 'projects.samples.errors.NOTICE_OUTDATED'
+                    : 'projects.samples.wasCancelled',
+                )}
+            {problem.kind === 'outdated' && (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="ml-2"
+                onClick={() => window.location.reload()}
+              >
+                {t('projects.samples.reload')}
+              </Button>
+            )}
+            {problem.kind === 'wasCancelled' && (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="ml-2"
+                onClick={() => {
+                  attemptRef.current = null;
+                  void submit();
+                }}
+              >
+                {t('projects.samples.sendAsNew')}
+              </Button>
+            )}
+          </Alert>
+        </div>
       )}
       {items.length > 0 && (
         <Button
@@ -559,10 +567,16 @@ function Part({
   const cancel = useCancelSamplePart(projectId);
   const [asking, setAsking] = useState(false);
   const cancelButton = useRef<HTMLButtonElement>(null);
+  const failure = useRef<HTMLDivElement>(null);
   const open = part.closedAt === null;
+  // Refused because the request had already ended: its button goes with the next load, and the focus with it.
+  useEffect(() => {
+    if (!open && document.activeElement === document.body) failure.current?.focus();
+  }, [open]);
   const confirm = () =>
     cancel.mutate(part.id, {
       onSuccess: onCancelled,
+      onError: () => cancelButton.current?.focus(),
       onSettled: () => setAsking(false),
     });
   return (
@@ -621,7 +635,9 @@ function Part({
         </Alert>
       )}
       {cancel.isError && (
-        <Alert tone="danger">{toErrorText(t, cancel.error, 'projects.samples')}</Alert>
+        <div ref={failure} tabIndex={-1} className="focus:outline-none">
+          <Alert tone="danger">{toErrorText(t, cancel.error, 'projects.samples')}</Alert>
+        </div>
       )}
     </li>
   );

@@ -207,6 +207,7 @@ async function shown(path: string) {
   };
 }
 const panel = (root: Element) => root.querySelector<HTMLElement>('[data-testid="sample-panel"]')!;
+const heading = (root: Element) => panel(root).querySelector('h3');
 const refresh = async (client: QueryClient) => {
   await act(async () => void (await client.invalidateQueries({ queryKey: ['inquiry', 't1'] })));
   await flush();
@@ -308,6 +309,8 @@ describe('PRO-V1-25 seller panel', () => {
     await click(buttonByText(panel(element), action));
     await click(buttonByText(panel(element), yes));
     expect(calls('POST', '/vendor/inquiries/t1/sample/close')[0]!.body).toEqual({ outcome });
+    await flush();
+    expect(document.activeElement).toBe(heading(element));
     done();
   });
 
@@ -323,6 +326,7 @@ describe('PRO-V1-25 seller panel', () => {
     await flush();
     expect(panel(element).textContent).toContain('Bu numune talebi zaten kapanmış.');
     expect(panel(element).textContent).toContain('Müşteri iptal etti');
+    expect(document.activeElement).toBe(heading(element));
     done();
   });
 
@@ -353,6 +357,8 @@ describe('PRO-V1-25 closing the conversation', () => {
     expect(calls('POST', '/t1/close')).toHaveLength(0);
     await click(buttonByText(element, 'Kapat ve adresi sil'));
     expect(calls('POST', '/vendor/inquiries/t1/close')).toHaveLength(1);
+    await flush();
+    expect(document.activeElement).toBe(heading(element));
     done();
   });
 

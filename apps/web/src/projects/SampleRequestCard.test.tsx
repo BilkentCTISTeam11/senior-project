@@ -494,6 +494,7 @@ describe('PRO-V1-25 card: the send', () => {
     };
     await send(element);
     expect(element.textContent).toContain('aynı talep iki kez gitmez');
+    expect(document.activeElement?.textContent).toMatch(/^Bağlantı koptu\./); // the button was disabled meanwhile
     done();
   });
 
@@ -623,6 +624,42 @@ describe('PRO-V1-25 card: sent requests', () => {
     done();
   });
 
+  it('a second cancel in a row gives the focus to the message again', async () => {
+    stored = [request({ parts: [part('1'), part('2')] })];
+    const { element, done } = await shown();
+    const notice = () => element.querySelector('[data-testid="sample-notice"]');
+    for (const parts of [
+      [part('1', { outcome: 'CANCELLED', closedAt: at }), part('2')],
+      [
+        part('1', { outcome: 'CANCELLED', closedAt: at }),
+        part('2', { outcome: 'CANCELLED', closedAt: at }),
+      ],
+    ]) {
+      await click(buttonByText(element, 'İptal et'));
+      stored = [request({ parts })];
+      await click(buttonByText(element, 'Evet, iptal et'));
+      await flush();
+      expect(notice()).not.toBeNull();
+      expect(document.activeElement).toBe(notice());
+    }
+    done();
+  });
+
+  it('a cancel that failed gives the focus back to the button', async () => {
+    stored = [request()];
+    state.handler = ((call: Call) =>
+      call.path.endsWith('/cancel') ? refusal(500, 'INTERNAL') : base(call)) as (
+      call: unknown,
+    ) => unknown;
+    const { element, done } = await shown();
+    await click(buttonByText(element, 'İptal et'));
+    await click(buttonByText(element, 'Evet, iptal et'));
+    await flush();
+    expect(buttonByText(element, 'Evet, iptal et')).toBeNull();
+    expect(document.activeElement).toBe(buttonByText(element, 'İptal et'));
+    done();
+  });
+
   it('a request the store closed meanwhile shows its new state', async () => {
     stored = [request()];
     state.handler = ((call: Call) => {
@@ -635,6 +672,8 @@ describe('PRO-V1-25 card: sent requests', () => {
     await click(buttonByText(element, 'Evet, iptal et'));
     await flush();
     expect(element.textContent).toContain('Bu talep zaten kapanmış.');
+    // Its button is gone: the focus is on the message.
+    expect(document.activeElement?.textContent).toBe('Bu talep zaten kapanmış.');
     expect(element.querySelector('[data-testid="sample-state"]')!.textContent).toBe('Gönderildi');
     done();
   });
