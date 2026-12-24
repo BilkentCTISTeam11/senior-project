@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
-import { imageLine, type ImageRules, PhotoQueueFullError, prepareImage } from './image-step';
+import { imageLine, type ImageRules, PhotoQueueFullError, prepareImage, PreparationTooLongError } from './image-step';
 
 /** docs/tasks/pro/PRO-PRESENTATION-IMAGE-STEP.md. The product photos' own suite (`external-product.rules.spec.ts`) runs on the same code. */
 const image = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: '#a08060' } });
@@ -81,7 +81,7 @@ describe('imageLine', () => {
     const wait = new Promise<void>((r) => { open = r; });
     return { wait, open };
   };
-  const line = (patch: object = {}) => imageLine({ places: 8, perOwner: 2, waiting: 2, waitMs: 30_000, ...patch });
+  const line = (patch: object = {}) => imageLine({ places: 8, perOwner: 2, waiting: 2, waitMs: 30_000, prepareMs: 60_000, ...patch });
   const full = (job: Promise<unknown>) => expect(job).rejects.toBeInstanceOf(PhotoQueueFullError);
 
   it('a request with many images keeps one place until its last one is done, also while the line fills up', async () => {
@@ -165,6 +165,98 @@ describe('imageLine', () => {
       await expect(photo).resolves.toBe('photo');
       await expect(next).resolves.toBe('c');
       expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('the turn goes to another account before a second request of the same one', async () => {
+    const l = line();
+    const g = gate();
+    const order: string[] = [];
+    const many = (owner: string, name: string, wait?: Promise<void>) => l.batch(owner, (turn) => turn(async () => { await wait; order.push(name); }));
+    const all = [many('a', 'a1', g.wait), many('a', 'a2'), many('b', 'b')];
+    g.open();
+    await Promise.all(all);
+    expect(order).toEqual(['a1', 'b', 'a2']);
+  });
+  it('one account has one waiting place; its next request is refused and leaves the other place free', async () => {
+    const l = line({ perOwner: 3 });
+    const g = gate();
+    const all = [l.batch('x', (turn) => turn(() => g.wait)), l.batch('a', async () => 'a')];
+    await full(l.batch('a', async () => undefined));
+    all.push(l.batch('b', async () => 'b'));
+    g.open();
+    await expect(Promise.all(all)).resolves.toEqual([undefined, 'a', 'b']);
+  });
+  it('a request whose images take too long ends before its next image and passes the turn on', async () => {
+    vi.useFakeTimers();
+    try {
+      const l = line();
+      const done: number[] = [];
+      const slow = l.batch('a', async (turn) => {
+        for (let i = 1; i <= 12; i++) await turn(async () => { await new Promise((r) => setTimeout(r, 9000)); done.push(i); });
+      });
+      const ended = expect(slow).rejects.toBeInstanceOf(PreparationTooLongError);
+      await vi.advanceTimersByTimeAsync(50_000);
+      const next = l.batch('b', (turn) => turn(async () => 'b'));
+      await vi.advanceTimersByTimeAsync(13_000);
+      await ended;
+      expect(done).toEqual([1, 2, 3, 4, 5, 6, 7]); // the seventh began before the minute was over
+      await expect(next).resolves.toBe('b');
+      await expect(l.batch('a', async () => 'again')).resolves.toBe('again');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('a client that left: out of the waiting line at once, no further image, and the turn goes on', async () => {
+    const l = line();
+    const g = gate();
+    const [first, second] = [new AbortController(), new AbortController()];
+    const seen: string[] = [];
+    const a = l.batch('a', async (turn) => { await turn(async () => { seen.push('a1'); await g.wait; }); await turn(async () => { seen.push('a2'); }); }, first.signal);
+    const b = l.batch('b', async () => { seen.push('b'); }, second.signal);
+    const c = l.batch('c', async () => 'c');
+    const gone = [expect(a).rejects.toThrow('left a'), expect(b).rejects.toThrow('left b')];
+    second.abort(new Error('left b'));
+    await gone[1];
+    const d = l.batch('d', async () => 'd'); // b's waiting place is free
+    first.abort(new Error('left a'));
+    g.open();
+    await gone[0];
+    await expect(Promise.all([c, d])).resolves.toEqual(['c', 'd']);
+    expect(seen).toEqual(['a1']);
+    const before = new AbortController();
+    before.abort(new Error('left before'));
+    await expect(l.batch('e', async () => 'e', before.signal)).rejects.toThrow('left before');
+    await expect(l.batch('e', async () => 'e')).resolves.toBe('e');
+  });
+  it.each([1500, 2500, 4500])('an account that keeps two publishes going does not hold back another one (%i ms an image)', async (ms) => {
+    vi.useFakeTimers();
+    try {
+      const l = line();
+      const publish = (owner: string) =>
+        l.batch(owner, async (turn) => { for (let i = 0; i < 12; i++) await turn(() => new Promise((r) => setTimeout(r, ms))); });
+      let on = true;
+      const keepGoing = async () => { while (on) { await publish('a').catch(() => undefined); await new Promise((r) => setTimeout(r, 1000)); } };
+      const loops = [keepGoing(), keepGoing()];
+      await vi.advanceTimersByTimeAsync(5000);
+      // The other account asks, and asks again a second after a refusal, as a person would.
+      let refusals = 0;
+      let served = 0;
+      const start = Date.now();
+      const other = (async () => {
+        for (;;) {
+          try { await publish('b'); served = Date.now() - start; return; } catch { refusals++; await new Promise((r) => setTimeout(r, 1000)); }
+        }
+      })();
+      await vi.advanceTimersByTimeAsync(180_000);
+      on = false;
+      expect(served).toBeGreaterThan(0);
+      // It waits for one publish of the other account at most, and then prepares its own.
+      expect(served).toBeLessThanOrEqual(2 * 12 * ms + 2000);
+      expect(refusals).toBeLessThanOrEqual(ms > 2500 ? 1 : 0);
+      await vi.advanceTimersByTimeAsync(300_000);
+      await Promise.all([other, ...loops]);
     } finally {
       vi.useRealTimers();
     }

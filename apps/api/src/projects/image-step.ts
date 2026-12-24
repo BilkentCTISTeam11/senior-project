@@ -72,6 +72,7 @@ function forgetDecodedImages(): void {
 }
 
 export class PhotoQueueFullError extends Error {}
+export class PreparationTooLongError extends Error {}
 
 /** Runs one image when its turn comes. */
 export type ImageTurn = <T>(job: () => Promise<T>) => Promise<T>;
@@ -80,22 +81,23 @@ export interface ImageLineLimits {
   /** Requests in line, and those of one owner. */
   places: number;
   perOwner: number;
-  /** Requests with several images that may wait while another one prepares its images, and for how long. */
+  /** Requests with several images that may wait while another one prepares its images (one of each owner), and for how long. */
   waiting: number;
   waitMs: number;
+  /** How long one request may prepare its images; asked before each image. */
+  prepareMs: number;
 }
 
 /**
- * One image at a time, in the order they ask. A request holds one place from its start to its end, however many images it has. It is
- * refused only before its first image: when `places` requests, or `perOwner` of the same owner, are in line. Of the requests with
- * several images one prepares at a time; the others wait in their order, and are refused when `waiting` of them wait already or after
- * `waitMs`. A failed image does not stop the line.
+ * One image at a time, in the order they ask. A request holds one place from its start to its end, however many images it has: at most
+ * `places` requests, `perOwner` of the same owner. Of the requests with several images one prepares at a time and the others wait. The
+ * turn goes to the first waiting request of another owner, so the accounts take turns. A failed image does not stop the line.
  */
-export function imageLine({ places, perOwner, waiting, waitMs }: ImageLineLimits) {
+export function imageLine({ places, perOwner, waiting, waitMs, prepareMs }: ImageLineLimits) {
   let last: Promise<unknown> = Promise.resolve();
   const owners: string[] = [];
   let preparing = false;
-  const next: (() => void)[] = [];
+  const queue: { owner: string; go: () => void }[] = [];
   const turn: ImageTurn = (job) => {
     const mine = last.then(job);
     last = mine.catch(() => undefined);
@@ -111,41 +113,67 @@ export function imageLine({ places, perOwner, waiting, waitMs }: ImageLineLimits
     }
   };
   /** Resolves when the request that prepares its images hands over; `preparing` then stands for this one. */
-  const myTurn = async (): Promise<void> => {
-    if (next.length >= waiting) throw new PhotoQueueFullError();
+  const myTurn = async (owner: string, left?: AbortSignal): Promise<void> => {
+    if (queue.length >= waiting || queue.some((w) => w.owner === owner)) throw new PhotoQueueFullError();
     await new Promise<void>((resolve, reject) => {
-      const go = () => {
+      const stop = () => {
         clearTimeout(timer);
-        resolve();
+        left?.removeEventListener('abort', onLeft);
       };
-      const timer = setTimeout(() => {
-        next.splice(next.indexOf(go), 1);
-        reject(new PhotoQueueFullError());
-      }, waitMs);
-      next.push(go);
+      const me = {
+        owner,
+        go: () => {
+          stop();
+          resolve();
+        },
+      };
+      const leave = (reason: Error) => {
+        stop();
+        queue.splice(queue.indexOf(me), 1);
+        reject(reason);
+      };
+      const onLeft = () => leave(left!.reason as Error);
+      const timer = setTimeout(() => leave(new PhotoQueueFullError()), waitMs);
+      left?.addEventListener('abort', onLeft);
+      queue.push(me);
     });
+  };
+  const passOn = (owner: string): void => {
+    const other = queue.findIndex((w) => w.owner !== owner);
+    const [next] = queue.splice(Math.max(other, 0), 1);
+    if (next) next.go();
+    else preparing = false;
   };
   return {
     /** A request with one image. */
     run: <T>(owner: string, job: () => Promise<T>): Promise<T> => hold(owner, () => turn(job)),
-    /** A request with several images: `work` asks for a turn for each, so photos get theirs in between. */
-    batch: <T>(owner: string, work: (turn: ImageTurn) => Promise<T>): Promise<T> =>
+    /**
+     * A request with several images: `work` asks for a turn for each, so photos get theirs in between. `left` says that the client has
+     * gone: the request then leaves the line with the signal's reason, at once while it waits, otherwise before its next image.
+     */
+    batch: <T>(owner: string, work: (turn: ImageTurn) => Promise<T>, left?: AbortSignal): Promise<T> =>
       hold(owner, async () => {
-        if (preparing) await myTurn();
+        left?.throwIfAborted();
+        if (preparing) await myTurn(owner, left);
         preparing = true;
+        const until = Date.now() + prepareMs;
+        const inTime: ImageTurn = (job) =>
+          turn(async () => {
+            left?.throwIfAborted();
+            if (Date.now() >= until) throw new PreparationTooLongError();
+            return job();
+          });
         try {
-          return await work(turn);
+          return await work(inTime);
         } finally {
-          const following = next.shift();
-          if (following) following();
-          else preparing = false;
+          passOn(owner);
         }
       }),
   };
 }
 
 /**
- * One per process: decoding an image near the pixel limit takes a few hundred MB, and the API container has 1 GB. A photo in line is in
- * memory (at most 10 MB), the renders of a presentation are on the disk (`PresentationUploads`), so a publish can wait for its turn.
+ * One per process. A photo in line is in memory (at most 10 MB); the renders of a presentation are on the disk (`PresentationUploads`),
+ * so a publish can wait for its turn.
  */
-export const photoQueue = imageLine({ places: 8, perOwner: 2, waiting: 2, waitMs: 30_000 });
+export const photoQueue = imageLine({ places: 8, perOwner: 2, waiting: 2, waitMs: 30_000, prepareMs: 60_000 });

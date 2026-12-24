@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { z } from 'zod';
 import { externalProductId, externalProductUuid } from '@keyif/scene-schema';
 import { EntitlementsService } from '../entitlements/entitlements.service';
@@ -11,7 +11,7 @@ import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { PHOTO_CACHE } from './external-product.view';
-import { MAX_IMAGE_PIXELS, PhotoQueueFullError, photoQueue, type PhotoRefusal, prepareImage, type PreparedImage } from './image-step';
+import { MAX_IMAGE_PIXELS, PhotoQueueFullError, photoQueue, type PhotoRefusal, prepareImage, type PreparedImage, PreparationTooLongError } from './image-step';
 import {
   buildRooms,
   countFeedback,
@@ -108,7 +108,8 @@ export class PresentationsService {
     if ((await this.prisma.projectPresentation.count({ where: { projectId } })) >= MAX_PRESENTATIONS) throw this.limit();
   }
 
-  async publish(userId: string, projectId: string, rawMeta: unknown, files: PresentationFiles): Promise<PresentationDetailResponse> {
+  /** `left`: the client has gone. Nothing is prepared or stored for it any more; a publish that already stores its files goes on. */
+  async publish(userId: string, projectId: string, rawMeta: unknown, files: PresentationFiles, left?: AbortSignal): Promise<PresentationDetailResponse> {
     await this.assertMayPublish(userId, projectId);
     const meta = this.parseMeta(rawMeta);
     const renders = files.renders ?? [];
@@ -140,7 +141,7 @@ export class PresentationsService {
     if (!set) throw notFound('Design set');
 
     // Check every file before anything is stored.
-    const prepared = await this.prepareRenders(userId, renders);
+    const prepared = await this.prepareRenders(userId, renders, left);
     const sheets: Buffer[] = [];
     for (const [index, f] of plans.entries()) {
       const sheet = await readFile(f.path);
@@ -150,6 +151,7 @@ export class PresentationsService {
     }
 
     const cost = await this.homeDesigns.cost(userId, set.id);
+    left?.throwIfAborted();
     const folder = `${presentationPrefix(userId, projectId)}${randomUUID()}/`;
     return this.fileDeletions.withNewFiles(async (newFiles) => {
       const store = (name: string, body: Buffer, type: string) => newFiles.store(`${folder}${name}`, () => this.storage.put(`${folder}${name}`, body, type));
@@ -329,7 +331,7 @@ export class PresentationsService {
    * D4, through the shared image step (PRO-PRESENTATION-IMAGE-STEP.md): one place in the line for the whole publish, one file after the
    * other. The first file that is refused names its place in the request.
    */
-  private async prepareRenders(userId: string, files: readonly Express.Multer.File[]): Promise<PreparedImage[]> {
+  private async prepareRenders(userId: string, files: readonly Express.Multer.File[], left?: AbortSignal): Promise<PreparedImage[]> {
     if (files.length === 0) return [];
     try {
       return await photoQueue.batch(userId, async (turn) => {
@@ -340,8 +342,10 @@ export class PresentationsService {
           prepared.push(...image);
         }
         return prepared;
-      });
+      }, left);
     } catch (error) {
+      if (error instanceof PreparationTooLongError)
+        throw new ServiceUnavailableException({ code: 'PREPARATION_TIMEOUT', message: 'The renders took too long to prepare. Try again with fewer or smaller files.' });
       if (error instanceof PhotoQueueFullError)
         throw new HttpException({ code: 'PHOTO_BUSY', message: 'Too many images are being processed. Try again shortly.' }, HttpStatus.TOO_MANY_REQUESTS);
       throw error;

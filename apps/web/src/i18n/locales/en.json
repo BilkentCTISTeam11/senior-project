@@ -13354,6 +13354,7 @@
         "PAYLOAD_TOO_LARGE": "Each file can be at most 10 MB.",
         "PHOTO_BUSY": "Too many images are being processed right now. Try again shortly.",
         "UPLOAD_UNAVAILABLE": "Files can't be received right now. Try again shortly.",
+        "PREPARATION_TIMEOUT": "Preparing the images took too long. Try again with fewer or smaller files.",
         "INVALID_PLAN": "The furniture plan file wasn't accepted.",
         "PRESENTATION_SUPERSEDED": "Your designer published a new version.",
         "RESPONSE_LIMIT": "This version can't take more answers.",

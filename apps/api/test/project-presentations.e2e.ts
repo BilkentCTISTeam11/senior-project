@@ -307,6 +307,26 @@ describe('client presentations (PRO-V1-5)', () => {
       expect(uploads()).toEqual([]);
     });
 
+    it('a client that leaves while its publish waits gets no version, and its place is free', async () => {
+      const s = await setup();
+      let open!: () => void;
+      const other = photoQueue.batch('a', () => new Promise<void>((r) => { open = r; }));
+      const good = await picture().png().toBuffer();
+      const batch = vi.spyOn(photoQueue, 'batch');
+      const req = send(s.designer, s.project.id, s.set.id, [[good]]);
+      const answer = req.then(() => 'answered', () => 'left');
+      await vi.waitFor(() => expect(batch).toHaveBeenCalledTimes(1), 10_000);
+      expect(uploads()).toHaveLength(1);
+      req.abort();
+      await vi.waitFor(() => expect(uploads()).toEqual([]), 10_000); // the other publish still prepares
+      batch.mockRestore();
+      open();
+      await other;
+      expect(await t.prisma.projectPresentation.count({ where: { projectId: s.project.id } })).toBe(0);
+      expect((await send(s.designer, s.project.id, s.set.id, [[good]]).expect(201)).body).toMatchObject({ version: 1 });
+      void answer;
+    });
+
     it('no file is received without a session, for another user’s project, without the plan or for a wrong id', async () => {
       const s = await setup();
       const [stranger, free] = [await user(), await user('')];

@@ -39,4 +39,4 @@ export async function preparePhoto(source: Buffer): Promise<Buffer | PhotoRefusa
 }
 
 /** A line of single photos, one in memory at a time (`imageLine`). */
-export const serialQueue = (max: number, perOwner: number) => imageLine({ places: max, perOwner, waiting: 0, waitMs: 0 }).run;
+export const serialQueue = (max: number, perOwner: number) => imageLine({ places: max, perOwner, waiting: 0, waitMs: 0, prepareMs: 0 }).run;

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Post, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Post, Res, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -18,6 +18,7 @@ import {
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { type Response } from 'express';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
@@ -30,7 +31,7 @@ import {
   PresentationSummaryResponse,
   PublishPresentationBodyDoc,
 } from './presentations.dto';
-import { PresentationUploads } from './presentation-uploads';
+import { PresentationUploads, whenClientLeaves } from './presentation-uploads';
 import { type PresentationFiles, PresentationsService } from './presentations.service';
 
 /** PRO-V1-5 (docs/tasks/pro/PRO-V1-5-client-presentation.md): client presentations of a project and the client's answers. */
@@ -59,7 +60,8 @@ export class PresentationsController {
   })
   @ApiPayloadTooLargeResponse({ type: ApiErrorDto, description: 'PAYLOAD_TOO_LARGE: a file above 10 MB' })
   @ApiTooManyRequestsResponse({ type: ApiErrorDto, description: 'PHOTO_BUSY: too many images in line, also after a wait of at most 30 s; nothing was stored, try again shortly' })
-  @ApiServiceUnavailableResponse({ type: ApiErrorDto, description: 'UPLOAD_UNAVAILABLE: the files cannot be received right now; nothing was stored, try again shortly' })
+  @ApiServiceUnavailableResponse({ type: ApiErrorDto, description: 
+      'Nothing was stored. UPLOAD_UNAVAILABLE: the files cannot be received right now, try again shortly; PREPARATION_TIMEOUT: the renders took more than 60 s to prepare, try again with fewer or smaller files' })
   @ApiForbiddenResponse({ type: ApiErrorDto, description: 'FEATURE_NOT_IN_PLAN (action presentation.publish)' })
   @ApiNotFoundResponse({ type: ApiErrorDto, description: 'Unknown project, or a set that is not a live set of a home linked to it' })
   publish(
@@ -67,8 +69,9 @@ export class PresentationsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body('meta') meta: unknown,
     @UploadedFiles() files: PresentationFiles,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<PresentationDetailResponse> {
-    return this.presentations.publish(user.id, id, meta, files ?? {});
+    return this.presentations.publish(user.id, id, meta, files ?? {}, whenClientLeaves(res));
   }
 
   @ApiBearerAuth()

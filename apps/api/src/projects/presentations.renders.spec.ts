@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HttpException } from '@nestjs/common';
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { photoQueue } from './image-step';
+import { afterAll, beforeAll, describe, expect, it, type Mock, vi } from 'vitest';
+import { photoQueue, PreparationTooLongError } from './image-step';
 import { PendingFileDeletionsService } from './pending-file-deletions.service';
 import { PresentationsService } from './presentations.service';
 
@@ -41,7 +41,7 @@ function setup() {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   };
   const service = new PresentationsService(prisma as never, { assertUser: vi.fn() } as never, { cost: vi.fn(async () => cost) } as never, storage as never, {} as never, {} as never, new PendingFileDeletionsService(prisma as never, storage as never));
-  const publish = (renders: Express.Multer.File[], user = 'u') => service.publish(user, 'p', META, { renders });
+  const publish = (renders: Express.Multer.File[], user = 'u', left?: AbortSignal) => service.publish(user, 'p', META, { renders }, left);
   /** The refusal of a publish: nothing may be stored and no version made. */
   const refused = async (renders: Express.Multer.File[], user?: string) => {
     const error = await publish(renders, user).then(() => { throw new Error('published'); }, (e: unknown) => e);
@@ -51,7 +51,7 @@ function setup() {
     const { code, index } = error.getResponse() as { code: string; index?: number };
     return [error.getStatus(), code, index];
   };
-  return { stored, publish, refused };
+  return { stored, publish, refused, create, put: storage.put, cost: service['homeDesigns'].cost as unknown as Mock };
 }
 
 describe('the renders of a publish', () => {
@@ -108,6 +108,42 @@ describe('the renders of a publish', () => {
     }));
     expect(order).toEqual(['user0', 'user1']);
     for (const view of views) expect(view.renders.map((r) => r.height)).toEqual([10, 20, 30]);
+  });
+
+  it('a client that left while its publish waited, between its files or before the files are stored gets no version', async () => {
+    let open!: () => void;
+    const busy = photoQueue.batch('a', () => new Promise<void>((r) => { open = r; }));
+    const waiting = setup();
+    const left = new AbortController();
+    const first = expect(waiting.publish([render(good)], 'u', left.signal)).rejects.toThrow('left');
+    await new Promise((r) => setTimeout(r, 20));
+    left.abort(new Error('left'));
+    await first; // while the other publish still prepares
+    open();
+    await busy;
+
+    const between = setup();
+    const second = new AbortController();
+    const metadata = vi.spyOn(Object.getPrototypeOf(sharp(good)) as { metadata: () => unknown }, 'metadata');
+    metadata.mockImplementationOnce(() => { second.abort(new Error('left')); throw new Error('one image'); });
+    await expect(between.publish([render(good), render(good)], 'u', second.signal)).rejects.toThrow();
+    expect(metadata).toHaveBeenCalledTimes(1);
+    metadata.mockRestore();
+
+    const last = setup();
+    const third = new AbortController();
+    last.cost.mockImplementationOnce(async () => { third.abort(new Error('left')); return { currency: 'TRY', total: 0, rooms: [] }; });
+    await expect(last.publish([render(good)], 'u', third.signal)).rejects.toThrow('left');
+    for (const s of [waiting, between, last]) {
+      expect(s.put).not.toHaveBeenCalled();
+      expect(s.create).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a publish whose images take too long is a 503 with its own code', async () => {
+    const batch = vi.spyOn(photoQueue, 'batch').mockRejectedValue(new PreparationTooLongError());
+    expect(await setup().refused([render(good)])).toEqual([503, 'PREPARATION_TIMEOUT', undefined]);
+    batch.mockRestore();
   });
 
   it('a user has two places; they come back after a success and after a refusal', async () => {

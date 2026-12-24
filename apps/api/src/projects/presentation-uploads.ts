@@ -18,7 +18,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
-import { type Request } from 'express';
+import { type Request, type Response } from 'express';
 import { lastValueFrom, type Observable, of } from 'rxjs';
 import { type AuthUser } from '../auth/auth.types';
 import { MAX_PLAN_SVG_BYTES } from './presentation.snapshot';
@@ -41,6 +41,22 @@ interface Folder {
 }
 type Stored = (error: Error | null, info?: Partial<Express.Multer.File>) => void;
 
+/** The time for one upload, and the least it has to send in each window. */
+const UPLOAD_PACE = { totalMs: 300_000, windowMs: 30_000, windowBytes: 1024 * 1024 };
+
+const aborted = () => new BadRequestException({ code: 'UPLOAD_ABORTED', message: 'The upload was not completed.' });
+
+/** Aborted when the connection closes before the answer is sent. The state of the request says less: it also ends with a complete upload. */
+export function whenClientLeaves(res: Response): AbortSignal {
+  const left = new AbortController();
+  const gone = () => {
+    if (!res.writableEnded) left.abort(aborted());
+  };
+  if (res.destroyed) gone();
+  else res.once('close', gone);
+  return left.signal;
+}
+
 /** The folders of this process that are in use, whichever instance made them. */
 const inUse = new Set<string>();
 
@@ -52,11 +68,12 @@ const noDisk = () => new ServiceUnavailableException({ code: 'UPLOAD_UNAVAILABLE
 /**
  * docs/tasks/pro/PRO-PRESENTATION-IMAGE-STEP.md section 3: the files of a publish go to a private temporary folder (0700, files 0600,
  * random names) and never into the memory of the process. The rights are checked before the body is read. The folder is deleted before
- * the answer, however the request ends; what a killed process left is deleted at the next start. Logs carry counts only.
+ * the answer, however the request ends, and an upload has a time limit; what a killed process left is deleted at the next start. Logs carry counts only.
  */
 @Injectable()
 export class PresentationUploads implements NestInterceptor, OnModuleInit {
   private readonly log = new Logger(PresentationUploads.name);
+  readonly pace = { ...UPLOAD_PACE };
   private readonly owners: string[] = [];
   private readonly folders = new WeakMap<Request, Folder>();
   /** Nest's own multipart step, for its answers to a wrong form. */
@@ -98,18 +115,25 @@ export class PresentationUploads implements NestInterceptor, OnModuleInit {
     if (this.owners.length >= MAX_UPLOADS || this.owners.filter((o) => o === owner).length >= MAX_UPLOADS_PER_USER) throw busy();
     this.owners.push(owner);
     let folder: Folder | undefined;
+    const received = this.watch(req);
     try {
       const path = await fs.promises.mkdtemp(join(tmpdir(), `${UPLOAD_PREFIX}${process.pid}-`)).catch(() => null);
       if (!path) throw noDisk();
       inUse.add(path);
       folder = { path, stop: new AbortController(), writes: [] };
       this.folders.set(req, folder);
-      return of(await lastValueFrom(await this.form.intercept(context, next)));
+      return of(await lastValueFrom(await this.form.intercept(context, {
+        handle: () => {
+          received();
+          return next.handle();
+        },
+      })));
     } catch (error) {
       // The client went away in the middle of the upload: nobody reads this answer, and it is not an error of the server.
-      if (req.destroyed && !req.complete) throw new BadRequestException({ code: 'UPLOAD_ABORTED', message: 'The upload was not completed.' });
+      if (req.destroyed && !req.complete) throw aborted();
       throw error;
     } finally {
+      received();
       if (folder) {
         folder.stop.abort();
         await Promise.all(folder.writes);
@@ -118,6 +142,25 @@ export class PresentationUploads implements NestInterceptor, OnModuleInit {
       }
       this.owners.splice(this.owners.indexOf(owner), 1);
     }
+  }
+
+  /**
+   * Closes the connection of an upload that takes too long or sends too little, until the whole body is there: also after a refusal and
+   * after the end of the form, while the client still sends. The request then ends like one whose client left. Returns the end of the watch.
+   */
+  private watch(req: Request): () => void {
+    const { totalMs, windowMs, windowBytes } = this.pace;
+    let before = req.socket.bytesRead;
+    const total = setTimeout(() => req.destroy(), totalMs);
+    const progress = setInterval(() => {
+      const now = req.socket.bytesRead;
+      if (now - before < windowBytes) req.destroy();
+      before = now;
+    }, windowMs);
+    return () => {
+      clearTimeout(total);
+      clearInterval(progress);
+    };
   }
 
   /** Streams one file to the disk. multer counts its bytes and ends it at the limit of the form; a plan ends at its own, lower one. */

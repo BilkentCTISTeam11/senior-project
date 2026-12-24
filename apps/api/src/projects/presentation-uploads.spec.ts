@@ -121,6 +121,43 @@ describe('PresentationUploads', () => {
     expect(called).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['an upload that sends too little', '--b\r\nContent-Disposition: form-data; name="renders"; filename="a.png"\r\n\r\nabc'],
+    ['an upload that was refused and still sends', '--b\r\nContent-Disposition: form-data; name="other"; filename="a.png"\r\n\r\nabc'],
+    ['a complete form that is followed by more bytes', '--b\r\nContent-Disposition: form-data; name="renders"; filename="a.png"\r\n\r\nabc\r\n--b--\r\n'],
+  ])('ends %s, and frees its place', async (_name, start) => {
+    const called = vi.fn(async () => 'never');
+    handler = called;
+    for (const [pace, bytes] of [[{ windowMs: 150, windowBytes: 100_000, totalMs: 60_000 }, 10], [{ windowMs: 60_000, windowBytes: 1, totalMs: 300 }, 50_000]] as const) {
+      ended = [];
+      Object.assign(uploads.pace, pace);
+      const req = http.request(url, { method: 'POST', headers: { 'content-type': 'multipart/form-data; boundary=b' } });
+      const closed = new Promise((r) => req.on('close', r));
+      req.on('error', () => undefined);
+      req.write(start);
+      const more = setInterval(() => req.write(Buffer.alloc(bytes, 97)), 20);
+      await closed;
+      clearInterval(more);
+      await until(() => ended.length === 1);
+      await ended[0];
+      expect(left()).toEqual([]);
+    }
+    expect(called).not.toHaveBeenCalled();
+    Object.assign(uploads.pace, { windowMs: 30_000, windowBytes: 1_048_576, totalMs: 300_000 });
+    handler = async () => 'free';
+    expect(await Promise.all([1, 2].map(() => send([['renders', Buffer.from('x')]])))).toEqual([{ status: 201, body: 'free' }, { status: 201, body: 'free' }]);
+  });
+  it('the time for the upload does not run while the publish is prepared; a steady upload is let through', async () => {
+    Object.assign(uploads.pace, { windowMs: 60, windowBytes: 100, totalMs: 1500 });
+    handler = async () => { await new Promise((r) => setTimeout(r, 1700)); return 'done'; };
+    const req = http.request(url, { method: 'POST', headers: { 'content-type': 'multipart/form-data; boundary=b' } });
+    const answer = new Promise<string>((resolve, reject) => { req.on('error', reject); req.on('response', (res) => { let text = ''; res.on('data', (c: Buffer) => { text += c.toString(); }).on('end', () => resolve(text)); }); });
+    req.write('--b\r\nContent-Disposition: form-data; name="renders"; filename="a.png"\r\n\r\n');
+    for (let i = 0; i < 15; i++) { req.write(Buffer.alloc(1000, 97)); await new Promise((r) => setTimeout(r, 20)); }
+    req.end('\r\n--b--\r\n');
+    expect(JSON.parse(await answer)).toEqual({ status: 201, body: 'done' });
+  });
+
   it('checks the rights and the id before a byte is written', async () => {
     const mkdtemp = vi.spyOn(fs.promises, 'mkdtemp');
     mayPublish.mockRejectedValue(new NotFoundException({ code: 'NOT_FOUND' }));
