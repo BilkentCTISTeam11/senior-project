@@ -10,6 +10,7 @@ import { safeReturnTo } from '../../auth/returnTo';
 import { isCustomer, loginDestination, shellHome } from '../../auth/roles';
 import { colors, spacing, typography } from '../../theme';
 import { AppBar, Button, Field, Screen } from '../../ui';
+import { ErrorText } from '../../ui/ErrorText';
 
 export default function LoginScreen() {
   const { t } = useTranslation();
@@ -52,7 +53,8 @@ export default function LoginScreen() {
       else if (isMfaSetUpNeeded(reason)) setSetUpNeeded(true);
       else setError(reason instanceof ApiError && reason.code === 'INVALID_CREDENTIALS'
         ? t('login.invalidCredentials') : reason instanceof ApiError && reason.statusCode === 403 && reason.code === 'ACCOUNT_SUSPENDED'
-          ? t('roleShell.accountSuspended') : t('common.error'));
+          ? t('roleShell.accountSuspended') : reason instanceof ApiError && (reason.code === 'RATE_LIMITED' || reason.code === 'LOGIN_DELAYED')
+            ? t('mfa.errors.RATE_LIMITED') : t('common.error'));
     } finally {
       submittingRef.current = false;
       setLoading(false);
@@ -69,7 +71,8 @@ export default function LoginScreen() {
     <Field testID="login-email" label={t('fields.email')} value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} spellCheck={false} keyboardType="email-address" autoComplete="email" returnKeyType="next" onSubmitEditing={() => passwordRef.current?.focus()} />
     <Field testID="login-password" inputRef={passwordRef} label={t('fields.password')} value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" returnKeyType="go" onSubmitEditing={() => { void submit(); }} />
     {!!error && <Text accessibilityLiveRegion="polite" style={{ color: colors.danger, fontSize: typography.sizes[14] }}>{error}</Text>}
-    {setUpNeeded && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: colors.ink[950], fontSize: typography.sizes[15] }}>{t('mfa.setUpInBrowser')}</Text>}
+    {/* Mounted while empty (Android reads the change), with no height and no gap of its own. */}
+    <ErrorText style={setUpNeeded ? { color: colors.ink[950], fontSize: typography.sizes[15] } : { height: 0, marginBottom: -spacing[5] }}>{setUpNeeded ? t('mfa.setUpInBrowser') : null}</ErrorText>
     <Button block loading={loading} disabled={!email.trim() || !password} onPress={() => { void submit(); }}>{t('auth.signIn')}</Button>
     <Button block variant="secondary" onPress={() => router.push({ pathname: '/auth/register', params: { returnTo: safeReturnTo(returnTo) } })}>{t('auth.register')}</Button>
     <Button block variant="ghost" onPress={() => router.push('/auth/forgot-password')}>{t('login.forgot')}</Button>

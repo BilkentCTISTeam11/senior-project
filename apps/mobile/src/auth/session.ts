@@ -28,7 +28,8 @@ interface SessionState {
   login: (email: string, password: string) => Promise<void>;
   /** M2c (GENEL-18): the code after the password. Aborting `signal` means the person left: nobody is signed in then. */
   verifyMfa: (ticket: string, answer: MfaAnswer, signal: AbortSignal) => Promise<void>;
-  adoptTokens: (pair: TokenPair) => Promise<void>;
+  /** `signal`: the person may leave while the tokens are being stored; no device key is made for that session then. */
+  adoptTokens: (pair: TokenPair, signal?: AbortSignal) => Promise<void>;
   logout: () => Promise<void>;
   getValidAccessToken: () => Promise<string | null>;
   refresh: () => Promise<string | null>;
@@ -192,15 +193,48 @@ async function prepareFirstInstall() {
 /** A code check may take longer than other requests: after 20 seconds the screen says so and goes on waiting. */
 const MFA_TIMEOUT_MS = 60_000;
 
+/** Nobody uses this session: it does not stay open on the server. Best effort. */
+const closeOnServer = (pair: TokenPair) => { void postAuth<void>('logout', { refreshToken: pair.refreshToken }).catch(() => {}); };
+const left = () => new ApiError(0, 'NETWORK_ERROR', 'Aborted');
+
+/**
+ * GENEL-18: the tokens of a code check are adopted completely or not at all. When the person leaves while they are being stored, or
+ * the secure store refuses them, that session is closed and everything is as before the check: nothing is left that the next return
+ * to the foreground would sign in (the code is used up, so the person starts from a new one either way).
+ */
+async function adoptUnlessLeft(pair: TokenPair, signal: AbortSignal): Promise<void> {
+  const before = { token: latestRefreshToken, adoptedAt: lastAdoptedAt };
+  const drop = () => { if (pendingPair?.pair === pair) pendingPair = null; };
+  signal.addEventListener('abort', drop);
+  try {
+    await useSession.getState().adoptTokens(pair, signal);
+    if (signal.aborted) throw left();
+  } catch (error) {
+    drop();
+    closeOnServer(pair);
+    if (useSession.getState().accessToken === pair.accessToken) await clearSession(false, useSession.setState);
+    else if (latestRefreshToken === pair.refreshToken) { // else another sign-in has stored its own meanwhile
+      latestRefreshToken = before.token;
+      lastAdoptedAt = before.adoptedAt;
+      await (before.token ? tokenStorage.set(before.token) : tokenStorage.clear()).catch(() => {});
+    }
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', drop);
+  }
+}
+
 /** A sign-in: no refresh runs beside it, and the tokens it brings are adopted. */
-async function signInWith(request: () => Promise<TokenPair>) {
+async function signInWith(
+  request: () => Promise<TokenPair>, adopt: (pair: TokenPair) => Promise<void> = (pair) => useSession.getState().adoptTokens(pair),
+): Promise<void> {
   const get = useSession.getState;
   loggingIn = true;
   cancelRefreshTimer();
   try {
     if (refreshFlight) await refreshFlight.catch(() => null);
     const pair = await request();
-    await get().adoptTokens(pair);
+    await adopt(pair);
   } finally {
     loggingIn = false;
     const expiry = get().accessExpiresAt;
@@ -228,15 +262,20 @@ export const useSession = create<SessionState>((set, get) => ({
     })().finally(() => { bootstrapFlight = null; });
     return bootstrapFlight;
   },
-  login: (email, password) => signInWith(() => postAuth<TokenPair>('login', { email, password })),
+  login: (email, password) => signInWith(() => postAuth<TokenPair>('login', { email, password }).catch((error: unknown) => {
+    // The password was right and a code is asked: the return from the authenticator app must not bring an older stored session back.
+    if (error instanceof ApiError && error.code === 'MFA_REQUIRED') retryStoredSession = false;
+    throw error;
+  })),
   verifyMfa: (ticket, answer, signal) => signInWith(async () => {
-    const pair = await postAuth<TokenPair>('mfa/verify', { ticket, ...answer }, { signal, timeoutMs: MFA_TIMEOUT_MS });
+    const pair = await postAuth<TokenPair>('mfa/verify', { ticket, ...answer }, { signal, timeoutMs: MFA_TIMEOUT_MS })
+      // An answer that breaks off while it is read is as lost as one that never came.
+      .catch((error: unknown) => { throw error instanceof ApiError ? error : new ApiError(0, 'NETWORK_ERROR', 'Unreadable answer'); });
     if (!signal.aborted) return pair;
-    // The answer crossed the way out: nobody uses this session, so it does not stay open on the server.
-    void postAuth<void>('logout', { refreshToken: pair.refreshToken }).catch(() => {});
-    throw new ApiError(0, 'NETWORK_ERROR', 'Aborted');
-  }),
-  adoptTokens: async (pair) => {
+    closeOnServer(pair); // the answer crossed the way out
+    throw left();
+  }, (pair) => adoptUnlessLeft(pair, signal)),
+  adoptTokens: async (pair, signal) => {
     if (refreshFlight) await refreshFlight.catch(() => null);
     cancelRefreshTimer();
     latestRefreshToken = pair.refreshToken;
@@ -245,6 +284,7 @@ export const useSession = create<SessionState>((set, get) => ({
     lastAdoptedAt = Date.now();
     const expiresAt = await persistPending(set, false);
     if (expiresAt !== undefined) scheduleRefresh(expiresAt);
+    if (signal?.aborted) return;
     // M5: a new session binds a fresh device key (best effort, in the background; the same session keeps its key).
     void bindDeviceKey(pair.accessToken);
   },

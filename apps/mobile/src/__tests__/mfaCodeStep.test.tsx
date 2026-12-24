@@ -1,12 +1,13 @@
+import type * as React from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { BackHandler, StyleSheet } from 'react-native';
+import { AccessibilityInfo, AppState, BackHandler, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import LoginScreen from '../app/auth/login';
 import { bindMessage, setDeviceKeyModuleForTests } from '../auth/deviceKey';
 import { cleanCode, mfaTicketOf, ticketLifetimeMs } from '../auth/mfa';
-import { handleAppStateChange, useSession, type Principal } from '../auth/session';
+import { handleAppStateChange, onSessionExpired, useSession, type Principal } from '../auth/session';
 import { tokenStorage } from '../auth/tokenStorage';
 import { ApiError } from '@keyif/api-client';
 import i18n from '../i18n';
@@ -19,7 +20,16 @@ jest.mock('../auth/tokenStorage', () => ({ tokenStorage: { get: jest.fn(), set: 
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), push: jest.fn(), replace: jest.fn(), dismissAll: jest.fn(), canDismiss: jest.fn() },
   useLocalSearchParams: jest.fn(),
+  useNavigation: () => mockNavigation,
+  // Focused when it mounts; `mockBlur` runs the clean-ups, as when another screen is pushed over it.
+  useFocusEffect: (effect: () => void | (() => void)) => {
+    const { useEffect } = jest.requireActual<typeof React>('react');
+    useEffect(() => { const clean = effect(); if (clean) mockFocused.add(clean); return () => { if (clean && mockFocused.delete(clean)) clean(); }; }, [effect]);
+  },
 }));
+const mockNavigation = { setOptions: jest.fn() };
+const mockFocused = new Set<() => void>();
+const mockBlur = () => { mockFocused.forEach((clean) => clean()); mockFocused.clear(); };
 jest.mock('../objectCapture/evidenceUpload', () => ({ flushEvidence: jest.fn() }));
 jest.mock('../objectCapture/leaveAdvice', () => ({ pruneLeaveAdvice: jest.fn() }));
 jest.mock('../objectCapture/leaveCheck.api', () => ({ forgetLeaveChecks: jest.fn() }));
@@ -121,6 +131,8 @@ describe('the answer to the password', () => {
     ['an older API\'s other refusals', refusal(401, 'SOMETHING'), 'common.error'],
     ['a challenge without a ticket', refusal(401, 'MFA_REQUIRED'), 'common.error'],
     ['suspended', refusal(403, 'ACCOUNT_SUSPENDED'), 'roleShell.accountSuspended'],
+    ['too many requests', refusal(429, 'RATE_LIMITED'), 'mfa.errors.RATE_LIMITED'],
+    ['the wait after wrong passwords', refusal(429, 'LOGIN_DELAYED'), 'mfa.errors.RATE_LIMITED'],
   ])('keeps the password form and its text: %s', async (_name, answer, key) => {
     fetchMock.mockResolvedValueOnce(answer);
     await show();
@@ -133,10 +145,13 @@ describe('the answer to the password', () => {
     ['MFA_ENROLL_ON_CONSOLE', refusal(403, 'MFA_ENROLL_ON_CONSOLE')],
     ['MFA_ENROLL_REQUIRED', reply(401, { code: 'MFA_ENROLL_REQUIRED', message: '', details: { ticket: TICKET } })],
   ])('%s: says that the set-up is done in a browser, and starts none', async (_code, answer) => {
+    const spoken = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
+    AppState.currentState = 'active';
     fetchMock.mockResolvedValueOnce(answer);
     await show();
     await signIn();
     expect(await screen.findByText(text('mfa.setUpInBrowser'))).toBeTruthy();
+    expect(spoken).toHaveBeenCalledWith(text('mfa.setUpInBrowser'), { queue: true }); // iOS has no live regions
     expect(screen.queryByTestId('mfa-code')).toBeNull();
     expect(calls()).toEqual(['login']);
   });
@@ -219,7 +234,7 @@ describe('the code step', () => {
   it.each([
     [429, 'RATE_LIMITED', 'mfa.errors.RATE_LIMITED'],
     [403, 'ACCOUNT_SUSPENDED', 'roleShell.accountSuspended'],
-    [503, 'UNAVAILABLE', 'common.error'],
+    [418, 'SOMETHING', 'common.error'],
   ])('%s %s is told and leaves the step open', async (status, code, key) => {
     await toCodeStep();
     fetchMock.mockResolvedValueOnce(refusal(status, code));
@@ -237,6 +252,66 @@ describe('the code step', () => {
     fetchMock.mockRejectedValueOnce(new TypeError('Network request failed'));
     await enter('ABCDE-FGHIJ');
     expect(await screen.findByText(text('mfa.lostRecovery'))).toBeTruthy();
+  });
+
+  it('a 5xx may come after the code was used: it is a lost answer too', async () => {
+    await toCodeStep();
+    fetchMock.mockResolvedValueOnce(new Response('<html>', { status: 502 }));
+    await enter();
+    expect(await screen.findByText(text('mfa.lost'))).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('mfa-switch'));
+    fetchMock.mockResolvedValueOnce(refusal(500, 'INTERNAL'));
+    await enter('ABCDE-FGHIJ');
+    expect(await screen.findByText(text('mfa.lostRecovery'))).toBeTruthy();
+  });
+
+  it('an answer that breaks off while it is read is a lost one', async () => {
+    await toCodeStep();
+    fetchMock.mockResolvedValueOnce(new Response('{"accessToken":', { status: 200 }));
+    await enter();
+    expect(await screen.findByText(text('mfa.lost'))).toBeTruthy();
+  });
+
+  it('empties the six digits after a refusal or a lost answer; a recovery code stays to be corrected', async () => {
+    await toCodeStep();
+    fetchMock.mockResolvedValueOnce(refusal(401, 'MFA_CODE_INVALID'));
+    await enter('111111');
+    await screen.findByText(text('mfa.errors.MFA_CODE_INVALID'));
+    expect(screen.getByTestId('mfa-code').props.value).toBe('');
+    fetchMock.mockRejectedValueOnce(new TypeError('offline'));
+    await enter('222222');
+    await screen.findByText(text('mfa.lost'));
+    expect(screen.getByTestId('mfa-code').props.value).toBe('');
+    await fireEvent.press(screen.getByTestId('mfa-switch'));
+    fetchMock.mockResolvedValueOnce(refusal(401, 'MFA_CODE_INVALID'));
+    await enter('ABCDE-FGHIK');
+    await screen.findByText(text('mfa.errors.recoveryInvalid'));
+    expect(screen.getByTestId('mfa-code').props.value).toBe('ABCDE-FGHIK');
+  });
+
+  it('two submits before the screen is drawn again send the code once', async () => {
+    await toCodeStep();
+    fetchMock.mockImplementation(async () => refusal(401, 'MFA_CODE_INVALID'));
+    await fireEvent.changeText(screen.getByTestId('mfa-code'), '123456');
+    const field = screen.getByTestId('mfa-code');
+    await act(async () => { field.props.onSubmitEditing({}); field.props.onSubmitEditing({}); });
+    expect(calls()).toEqual(['login', 'mfa/verify']);
+  });
+
+  it('no back swipe out of the step; the password form has it again', async () => {
+    await toCodeStep();
+    expect(mockNavigation.setOptions).toHaveBeenLastCalledWith({ gestureEnabled: false, fullScreenGestureEnabled: false });
+    await fireEvent.press(screen.getByLabelText(text('common.back')));
+    expect(mockNavigation.setOptions).toHaveBeenLastCalledWith({ gestureEnabled: true, fullScreenGestureEnabled: undefined });
+  });
+
+  it('leaves Android\'s back to a screen that lies over the step', async () => {
+    const remove = jest.fn();
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation(() => ({ remove }));
+    await toCodeStep();
+    remove.mockClear();
+    mockBlur();
+    expect(remove).toHaveBeenCalledTimes(1);
   });
 
   it('another account: back to an empty form', async () => {
@@ -357,6 +432,109 @@ describe('the app\'s own rules', () => {
     expect(storage.set).not.toHaveBeenCalled();
     await waitFor(() => expect(calls()).toEqual(['mfa/verify', 'logout']));
     expect(bodyOf(1)).toEqual({ refreshToken: 'mfa-refresh' });
+  });
+
+  /** The step after 20 seconds, with the answer in and the secure store still writing the new token. */
+  async function storing() {
+    jest.useFakeTimers();
+    await toCodeStep();
+    const held = heldVerify();
+    await enter();
+    await act(async () => { await jest.advanceTimersByTimeAsync(21_000); });
+    let stored!: () => void;
+    storage.set.mockImplementationOnce(() => new Promise<void>((resolve) => { stored = resolve; }));
+    fetchMock.mockImplementation(async () => reply(204));
+    await act(async () => held.answer(reply(200, pair())));
+    expect(storage.set).toHaveBeenLastCalledWith('mfa-refresh');
+    return () => act(async () => { stored(); await jest.advanceTimersByTimeAsync(0); });
+  }
+  const signedInAs = async (id: string) => {
+    await useSession.getState().adoptTokens({ ...pair('END_USER', id), refreshToken: `${id}-refresh` });
+    jest.clearAllMocks();
+  };
+  const comeBack = () => act(async () => { await handleAppStateChange('active'); });
+
+  it('leaving while the new token is being stored signs nobody in and closes that session', async () => {
+    const native = { deviceKeyCreate: jest.fn(), deviceKeySign: jest.fn(), deviceKeyDelete: jest.fn().mockResolvedValue(true) };
+    setDeviceKeyModuleForTests(native);
+    const states: string[] = [];
+    const watch = useSession.subscribe((state) => states.push(state.status));
+    const stored = await storing();
+    await fireEvent.press(screen.getByTestId('mfa-other-account'));
+    await stored();
+    watch();
+    expect(states).not.toContain('authenticated');
+    expect(useSession.getState().status).toBe('guest');
+    expect(storage.clear).toHaveBeenCalled();
+    expect(calls()).toEqual(['login', 'mfa/verify', 'logout']);
+    expect(bodyOf(2)).toEqual({ refreshToken: 'mfa-refresh' });
+    expect(native.deviceKeyCreate).not.toHaveBeenCalled();
+    await comeBack();
+    expect(useSession.getState().status).toBe('guest');
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('a secure store that refuses the token: the general error, and nobody is signed in later', async () => {
+    await toCodeStep();
+    storage.set.mockRejectedValueOnce(new Error('User interaction is not allowed'));
+    fetchMock.mockResolvedValueOnce(reply(200, pair())).mockResolvedValueOnce(reply(204));
+    await enter();
+    expect(await screen.findByText(text('common.error'))).toBeTruthy();
+    expect(screen.queryByText(text('mfa.lost'))).toBeNull();
+    expect(calls()).toEqual(['login', 'mfa/verify', 'logout']);
+    expect(bodyOf(2)).toEqual({ refreshToken: 'mfa-refresh' });
+    await fireEvent.press(screen.getByTestId('mfa-other-account'));
+    await comeBack();
+    expect(useSession.getState().status).toBe('guest');
+    expect(calls()).toHaveLength(3);
+  });
+
+  it('a code signs another account in over the one that was signed in', async () => {
+    await signedInAs('first');
+    await toCodeStep();
+    expect(useSession.getState().principal?.id).toBe('first');
+    fetchMock.mockResolvedValueOnce(reply(200, pair()));
+    await enter();
+    await waitFor(() => expect(router.replace).toHaveBeenCalled());
+    expect(useSession.getState().principal?.id).toBe('v1');
+    expect(storage.set).toHaveBeenLastCalledWith('mfa-refresh');
+  });
+
+  it.each(['leaving', 'a refused write'])('%s during the adoption leaves the account that was signed in as it was', async (how) => {
+    await signedInAs('first');
+    if (how === 'leaving') {
+      const stored = await storing();
+      await fireEvent.press(screen.getByTestId('mfa-other-account'));
+      await stored();
+    } else {
+      await toCodeStep();
+      storage.set.mockRejectedValueOnce(new Error('locked'));
+      fetchMock.mockResolvedValueOnce(reply(200, pair())).mockResolvedValueOnce(reply(204));
+      await enter();
+      await screen.findByText(text('common.error'));
+    }
+    expect(useSession.getState()).toMatchObject({ status: 'authenticated', principal: { id: 'first' } });
+    expect(storage.set).toHaveBeenLastCalledWith('first-refresh');
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(reply(200, { ...pair('END_USER', 'first'), refreshToken: 'first-2' }));
+    await useSession.getState().refresh();
+    expect(bodyOf(0)).toEqual({ refreshToken: 'first-refresh' });
+  });
+
+  it('an old stored session is not tried again behind the step (offline start, then the authenticator app)', async () => {
+    useSession.setState({ status: 'booting' });
+    storage.get.mockResolvedValue(part({ sub: 'old' }));
+    fetchMock.mockRejectedValueOnce(new TypeError('offline'));
+    await useSession.getState().bootstrap().catch(() => {});
+    const ended = jest.fn();
+    const off = onSessionExpired(ended);
+    await toCodeStep();
+    await comeBack();
+    off();
+    expect(calls()).toEqual(['refresh', 'login']);
+    expect(ended).not.toHaveBeenCalled();
+    expect(useSession.getState().status).toBe('guest');
+    expect(screen.getByTestId('mfa-code')).toBeTruthy();
   });
 
   it('keeps the ticket and the codes out of storage, the log and the address', async () => {

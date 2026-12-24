@@ -1,5 +1,6 @@
 import { ApiError } from '@keyif/api-client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusEffect, useNavigation } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BackHandler, Platform, Text, View } from 'react-native';
 import { colors, spacing, typography } from '../theme';
@@ -39,9 +40,10 @@ function useTimeUp(ms: number | null): boolean {
   return timeUp;
 }
 
-/** The text for a refused code. `lost`: no answer came, so the code may have been used up. */
+/** The text for a refused code. `lost`: no answer, or one from a server that failed: the code may have been used up. */
 function errorKey(error: unknown, recovery: boolean): string {
-  if (!(error instanceof ApiError) || error.code === 'NETWORK_ERROR') return recovery ? 'mfa.lostRecovery' : 'mfa.lost';
+  if (!(error instanceof ApiError)) return 'common.error';
+  if (error.code === 'NETWORK_ERROR' || error.statusCode >= 500) return recovery ? 'mfa.lostRecovery' : 'mfa.lost';
   if (error.code === 'MFA_CODE_INVALID') return recovery ? 'mfa.errors.recoveryInvalid' : 'mfa.errors.MFA_CODE_INVALID';
   if (error.code === 'ACCOUNT_SUSPENDED') return 'roleShell.accountSuspended';
   return error.code === 'RATE_LIMITED' ? 'mfa.errors.RATE_LIMITED' : 'common.error';
@@ -61,21 +63,29 @@ export function MfaCodeStep({ ticket, onDone, onRestart, onOtherAccount }: MfaCo
   const [ended, setEnded] = useState<string | null>(null);
   const timeUp = useTimeUp(useMemo(() => ticketLifetimeMs(ticket), [ticket]));
   const slow = useTimeUp(busy ? SLOW_ANSWER_MS : null);
+  /** The check that runs; set at once, so a second submit before the next drawing finds it. */
   const request = useRef<AbortController | null>(null);
   // Leaving aborts the check: a late answer would sign the first account in after the person left for another one.
   useEffect(() => () => request.current?.abort(), []);
 
   const mayLeave = !busy || slow;
-  useEffect(() => {
+  // Android's back leads where the arrow leads; not while another screen lies over this one.
+  useFocusEffect(useCallback(() => {
     if (Platform.OS === 'web') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { if (mayLeave) onRestart(); return true; });
     return () => subscription.remove();
-  }, [mayLeave, onRestart]);
+  }, [mayLeave, onRestart]));
+  // iOS's back swipe would leave the sign-in as a whole, also during a check that may already have used the code: only the arrow.
+  const navigation = useNavigation();
+  useEffect(() => {
+    navigation.setOptions({ gestureEnabled: false, fullScreenGestureEnabled: false });
+    return () => navigation.setOptions({ gestureEnabled: true, fullScreenGestureEnabled: undefined });
+  }, [navigation]);
 
   const answer = recovery ? value.trim() : cleanCode(value);
   const ready = recovery ? !!answer : /^\d{6}$/.test(answer);
   async function submit() {
-    if (busy || !ready) return;
+    if (request.current || !ready) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
@@ -85,8 +95,10 @@ export function MfaCodeStep({ ticket, onDone, onRestart, onOtherAccount }: MfaCo
       if (!controller.signal.aborted) onDone();
     } catch (reason) {
       if (controller.signal.aborted) return;
+      request.current = null;
       if (reason instanceof ApiError && ENDS_STEP.includes(reason.code)) setEnded(reason.code);
       else setError(t(errorKey(reason, recovery)));
+      if (!recovery) setValue(''); // the next try needs the next code
       setBusy(false);
     }
   }
