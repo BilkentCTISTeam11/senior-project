@@ -1,6 +1,6 @@
 # Task 70: larger pick area for small wall and ceiling items (ClickUp z8tj1hg56j)
 
-Status: implemented; browser check (mouse and touch, 3D, top view, dollhouse) pending.
+Status: implemented; checked in Chromium with a mouse in the 3D, 3D top and dollhouse views. Touch on a real device is not checked.
 
 ## Goal
 
@@ -51,4 +51,6 @@ size. For a 9 cm spot that is a few pixels, and a press that misses it orbits th
 ## Tests
 
 `smallItemPick.test.ts` (the rules) and `smallItemPickRender.test.tsx` (real `PlacedItemMesh`, real raycast, fade).
-Drag, the height handle and the three camera views are not covered by automated tests.
+`apps/web/e2e/small-item-pick.spec.ts` (real mouse, dev stack): hover, select and drag from 11 cm beside the spot, and a miss,
+in the 3D, 3D top and dollhouse views. With the pick area switched off the same test fails in all three. Not covered: criteria 4
+and 5, and touch input.
