@@ -11,7 +11,7 @@ import { deliverImage } from './image';
  */
 interface Received { filename: string; base64: string }
 interface TransferModule {
-  createImageTransfer: (o: { send: (m: HostToWeb) => void; deliver: (i: Received) => Promise<void>; busy: () => boolean }) => { reset: () => void; receive: (m: WebToHost) => void };
+  createImageTransfer: (o: { send: (m: HostToWeb) => void; deliver: (i: Received) => Promise<void>; lost: () => void; busy: () => boolean }) => { reset: () => void; receive: (m: WebToHost) => void };
 }
 const mobile = <T,>(modules: Record<string, unknown>) => Object.values(modules)[0] as T;
 const { createImageTransfer } = mobile<TransferModule>(import.meta.glob('../../../../mobile/src/editor/imageTransfer.ts', { eager: true }));
