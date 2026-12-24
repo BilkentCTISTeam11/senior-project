@@ -57,7 +57,7 @@ export type OpeningProblem = OpeningResizeError | 'INTERIOR' | 'STRUCTURE';
 export function openingProblem(
   room: RoomDocument,
   opening: RoomOpening | StructureOpening,
-  fit: { wallLength: number; ceilingHeight: number; siblings: readonly (RoomOpening | StructureOpening)[] },
+  fit: Pick<Parameters<typeof validateOpeningResize>[0], 'wallLength' | 'ceilingHeight' | 'siblings'>,
 ): OpeningProblem | null {
   const size = validateOpeningResize({ ...opening, ...fit });
   if (size) return size;
