@@ -28,7 +28,9 @@ vi.mock('../../vendor/account.api', async (importOriginal) => ({
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
-const tokenOf = (tag: string) => `${b64({ alg: 'none' })}.${b64({ sub: 'u1', email: 'a@b.c', role: 'VENDOR_USER', tag, exp: Math.floor(Date.now() / 1000) + 3600 })}.x`;
+/** Read once: a token made a second later would be another one. */
+const EXP = Math.floor(Date.now() / 1000) + 3600;
+const tokenOf = (tag: string) => `${b64({ alg: 'none' })}.${b64({ sub: 'u1', email: 'a@b.c', role: 'VENDOR_USER', tag, exp: EXP })}.x`;
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const refusal = (status: number, code: string) => json(status, { statusCode: status, code, message: 'x' });
 const status = (over: object = {}) => json(200, { mode: 'optional', enabled: false, required: false, recoveryCodesLeft: 0, ...over });
