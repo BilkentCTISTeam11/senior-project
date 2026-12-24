@@ -78,7 +78,7 @@ export class HomesController {
     summary: 'The placed rooms of the home as a ceiling plan needs them, without any design (PRO-V2-11)',
     description:
       'Per placed live room the parts of its document that a plan draws: outline, ceiling, walls, openings, structures, raised and dropped areas, and of the scanned objects only the lights. ' +
-      'No names, prices, pictures or links. A room whose document cannot be read comes with `invalid` and the answer stays 200. Owner only; a foreign home and a foreign or unknown level are 404.',
+      'No room names, prices, pictures or links. A room whose document cannot be read comes with `invalid` and the answer stays 200. Owner only; a foreign home and a foreign or unknown level are 404.',
   })
   @ApiOkResponse({ type: HomePlanRoomsResponse })
   @ApiNotFoundResponse({ type: ErrorResponse })

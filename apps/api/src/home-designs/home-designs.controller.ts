@@ -175,8 +175,8 @@ export class HomeDesignsController {
   @ApiOperation({
     summary: 'The placed rooms of the set’s home with the ceiling part of the set’s member designs (PRO-V2-11)',
     description:
-      'The rooms of `GET /homes/:id/plan-rooms`, each with the design zones, the edits of scanned objects and the ceiling items of its member design in this set (`scene` is null without one), ' +
-      'each with its size, and once per product the fixture type and category, off-platform products included. No names, prices, vendors, suppliers, pictures or links. ' +
+      'The rooms of `GET /homes/:id/plan-rooms`, each with the design zones (without the zone’s `name`), the edits of the scanned lights and the ceiling items of its member design in this set (`scene` is null without one), ' +
+      'each with its size, and once per product the fixture type and category, off-platform products included. No product, vendor, supplier or room names, no prices, pictures or links. ' +
       'A document or scene that cannot be read is null, its room says so in `invalid`, and the answer stays 200. Owner only; a foreign set and a foreign or unknown level are 404.',
   })
   @ApiOkResponse({ type: HomePlanRoomsResponse })

@@ -720,28 +720,26 @@ export class HomesService {
 
   /**
    * The rooms of a home the caller has checked, with the designs of `setId` or without any. Four reads at most, whatever the number of rooms:
-   * the level, the rooms with their designs, the products, the off-platform products. Only slices leave the database. Of the items those on the
-   * ceiling, and those without a readable anchor: they make the scene invalid instead of vanishing.
+   * the level, the rooms with their designs, the products, the off-platform products. Only slices leave the database, with the
+   * keys that are stored: a null in the place of a list stays a null and does not parse, as in the editor. Of the items those on the ceiling, and
+   * those without a readable anchor: they make the scene invalid instead of vanishing.
    */
   async planRoomsIn(tx: Tx, userId: string, homeId: string, setId: string | null, levelId?: string): Promise<PlanRoomsBody> {
     if (levelId !== undefined && !(await tx.homeLevel.findFirst({ where: { id: levelId, homeId }, select: { id: true } }))) throw notFound('Level');
     const rows = await tx.$queryRaw<{ space_id: string; room_id: string; document: unknown; design_id: string | null; scene: unknown }[]>`
       SELECT s.id AS space_id, r.id AS room_id,
-             jsonb_build_object(
-               'schemaVersion', r.document->'schemaVersion', 'source', r.document->'source', 'originClass', r.document->'originClass',
-               'floorPolygon', r.document->'floorPolygon', 'ceilingHeight', r.document->'ceilingHeight', 'walls', r.document->'walls',
-               'openings', r.document->'openings', 'structures', r.document->'structures', 'structureOpenings', r.document->'structureOpenings',
-               'raisedAreas', r.document->'raisedAreas', 'ceilingAreas', r.document->'ceilingAreas', 'ceilingFrame', r.document->'ceilingFrame',
-               'capturedObjects', r.document->'capturedObjects') AS document,
+             (SELECT jsonb_object_agg(e.key, e.value) FROM jsonb_each(CASE WHEN jsonb_typeof(r.document) = 'object' THEN r.document END) AS e
+               WHERE e.key IN ('schemaVersion', 'source', 'originClass', 'floorPolygon', 'ceilingHeight', 'walls', 'openings', 'structures', 'structureOpenings',
+                               'raisedAreas', 'ceilingAreas', 'ceilingFrame', 'capturedObjects')) AS document,
              d.id AS design_id,
-             CASE WHEN d.id IS NOT NULL THEN jsonb_build_object(
-               'schemaVersion', d.scene->'schemaVersion', 'designZones', d.scene->'designZones', 'capturedEdits', d.scene->'capturedEdits',
-               'items', CASE WHEN jsonb_typeof(d.scene->'items') = 'array'
-                             THEN (SELECT COALESCE(jsonb_agg(t.it ORDER BY t.n), '[]'::jsonb) FROM jsonb_array_elements(d.scene->'items') WITH ORDINALITY AS t(it, n)
-                                    WHERE COALESCE(t.it->>'anchor', '') NOT IN ('FLOOR', 'WALL', 'SURFACE'))
-                             ELSE d.scene->'items' END,
-               'itemIds', CASE WHEN jsonb_typeof(d.scene->'items') = 'array'
-                               THEN (SELECT COALESCE(jsonb_agg(t.it->'id' ORDER BY t.n), '[]'::jsonb) FROM jsonb_array_elements(d.scene->'items') WITH ORDINALITY AS t(it, n)) END) END AS scene
+             (SELECT jsonb_object_agg(e.key, e.value) FROM jsonb_each(CASE WHEN jsonb_typeof(d.scene) = 'object' THEN d.scene END) AS e
+               WHERE e.key IN ('schemaVersion', 'designZones', 'capturedEdits') OR (e.key = 'items' AND jsonb_typeof(e.value) <> 'array'))
+             || CASE WHEN jsonb_typeof(d.scene->'items') = 'array'
+                     THEN (SELECT jsonb_build_object(
+                                    'items', COALESCE(jsonb_agg(t.it ORDER BY t.n) FILTER (WHERE COALESCE(t.it->>'anchor', '') NOT IN ('FLOOR', 'WALL', 'SURFACE')), '[]'::jsonb),
+                                    'itemIds', COALESCE(jsonb_agg(t.it->'id' ORDER BY t.n), '[]'::jsonb))
+                             FROM jsonb_array_elements(d.scene->'items') WITH ORDINALITY AS t(it, n))
+                     ELSE '{}'::jsonb END AS scene
         FROM home_spaces s
         JOIN rooms r ON r.id = s.room_id AND r.deleted_at IS NULL AND r.user_id = ${userId} AND NOT r.is_template
         LEFT JOIN designs d ON d.room_id = r.id AND d.home_design_id = ${setId}::text AND d.deleted_at IS NULL AND d.user_id = ${userId}

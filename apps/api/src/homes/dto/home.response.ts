@@ -223,6 +223,7 @@ export class HomeContentsResponse implements HomeContents {
 
 export class PlanSkippedResponse {
   @ApiProperty({ description: 'Ceiling items whose product is no longer in the catalogue (not in `scene.items`)' }) unknownProduct!: number;
+  @ApiProperty({ description: 'Ceiling items that belong to another item (`parentItemId`; not in `scene.items`)' }) child!: number;
 }
 
 /** PRO-V2-11: one placed room of `GET /homes/:id/plan-rooms` and `GET /home-designs/:id/plan-rooms`. */
@@ -235,14 +236,14 @@ export class PlanRoomResponse implements PlanRoom<PlanItem> {
   @ApiProperty({
     type: 'object', additionalProperties: true, nullable: true,
     description:
-      'A room document (`RoomDocumentSchema`) with only floorPolygon, ceilingHeight, walls, openings, structures, structureOpenings, raisedAreas, ceilingAreas and ceilingFrame, and in capturedObjects only the lights; ' +
+      'A room document (`RoomDocumentSchema`) with only floorPolygon, ceilingHeight, walls, openings, structures, structureOpenings, raisedAreas, ceilingAreas and ceilingFrame, and in capturedObjects only the lights, without where a scan found an area and how sure it was of an opening; ' +
       'everything else is empty or absent',
   })
   document!: RoomDocument | null;
   @ApiProperty({
     type: 'object', additionalProperties: true, nullable: true,
     description:
-      'The ceiling part of the member design: designZones (without their names), capturedEdits, items (`PlacedItem`s with the anchor CEILING and no parent, each with its size `w`, `d`, `h` in metres: listed, configured, stretched or, for a deleted off-platform product, saved) and itemIds (of ALL items, for `effectiveCapturedObjects`). ' +
+      'The ceiling part of the member design: designZones (without the zone’s `name`), capturedEdits (only of the lights in `document`), items (`PlacedItem`s with the anchor CEILING and no parent, each with its size `w`, `d`, `h` in metres: listed, configured, stretched or, for a deleted off-platform product, saved) and itemIds (of ALL items, for `effectiveCapturedObjects`). ' +
       'null without a member design',
   })
   scene!: PlanScene | null;

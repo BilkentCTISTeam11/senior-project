@@ -1,4 +1,4 @@
-import { RoomDocumentSchema, SceneDocumentSchema, toCaptureKey, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { RoomDocumentSchema, SceneDocumentSchema, toCaptureKey, type CeilingPreset, type DesignZone, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { itemDims, paramDimsOfSpec, type GeometricSize, type ParamDims } from '@keyif/scene-engine';
 import { paramSpecOf } from '../catalog/param-spec';
 
@@ -15,7 +15,7 @@ export const PLAN_ROOMS_FORMAT = 'home-plan-rooms@1';
 
 type Json = Record<string, unknown>;
 
-/** One placed space as the query returns it: unvalidated slices, a key that is not stored as null. */
+/** One placed space as the query returns it: unvalidated slices, a key that is not stored is absent. */
 export interface PlanRoomRow {
   spaceId: string;
   roomId: string;
@@ -44,8 +44,8 @@ export interface PlanRoom<I = PlacedItem> {
   invalid: 'DOCUMENT' | 'SCENE' | null;
   document: RoomDocument | null;
   scene: PlanScene<I> | null;
-  /** As on the furniture plan: ceiling items whose product is no longer in the catalogue. They are not in `scene.items`. */
-  skipped: { unknownProduct: number };
+  /** Ceiling items that are not in `scene.items`: `unknownProduct` as on the furniture plan, `child` those that belong to another item. */
+  skipped: { unknownProduct: number; child: number };
 }
 
 /** The catalogue row of a product, only what a plan needs. */
@@ -73,12 +73,14 @@ export interface PlanRoomsBody {
 }
 
 const isObject = (v: unknown): v is Json => v !== null && typeof v === 'object' && !Array.isArray(v);
-/** `jsonb_build_object` writes a key that is not stored as null; the schemas' optional and defaulted fields want it absent. */
-const withoutNulls = (o: Json): Json => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null));
+/** The object without those keys. */
+function without<T extends object>(o: T, ...keys: string[]): T {
+  return Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k))) as T;
+}
 
 /** What a plan draws of a scanned light: no colour, picture or model. */
 const LIGHT_KEYS = ['id', 'category', 'rawCategory', 'anchor', 'width', 'depth', 'height', 'position', 'rotationY', 'visible'] as const;
-const lightOf = (o: unknown) => (isObject(o) ? withoutNulls(Object.fromEntries(LIGHT_KEYS.map((k) => [k, o[k] ?? null]))) : o);
+const lightOf = (o: unknown) => (isObject(o) ? Object.fromEntries(LIGHT_KEYS.filter((k) => k in o).map((k) => [k, o[k]])) : o);
 
 /** False only for an object that is certainly not a light, so a broken entry fails the parse instead of vanishing. */
 function mayBeLight(o: unknown): boolean {
@@ -87,43 +89,60 @@ function mayBeLight(o: unknown): boolean {
   return key === 'lighting' || key.startsWith('lighting.');
 }
 
+/** Where a scan found an area or a frame, and how sure it was of an opening: the plan does not draw it, so it is not sent. */
+const withoutOrigin = <T extends object>(o: T): T => without(o, 'origin');
+const withoutConfidence = <T extends object>(o: T): T => without(o, 'captureConfidence');
+
 function documentOf(raw: unknown): RoomDocument | null {
   if (!isObject(raw)) return null;
-  const slice = withoutNulls(raw);
-  if (Array.isArray(slice.capturedObjects)) slice.capturedObjects = slice.capturedObjects.filter(mayBeLight).map(lightOf);
+  const lights = Array.isArray(raw.capturedObjects) ? { capturedObjects: raw.capturedObjects.filter(mayBeLight).map(lightOf) } : {};
   // raw-room: the answer has the room and the design apart; the reader merges them (`effectiveRoom(document, scene)`).
-  const parsed = RoomDocumentSchema.safeParse(slice);
-  return parsed.success ? parsed.data : null;
+  const parsed = RoomDocumentSchema.safeParse({ ...raw, ...lights });
+  if (!parsed.success) return null;
+  const room = parsed.data;
+  return {
+    ...room,
+    openings: room.openings.map(withoutConfidence),
+    ...(room.structureOpenings ? { structureOpenings: room.structureOpenings.map(withoutConfidence) } : {}),
+    raisedAreas: room.raisedAreas.map(withoutOrigin),
+    ceilingAreas: room.ceilingAreas.map(withoutOrigin),
+    ...(room.ceilingFrame ? { ceilingFrame: withoutOrigin(room.ceilingFrame) } : {}),
+  };
 }
 
 const SceneSliceSchema = SceneDocumentSchema.pick({ schemaVersion: true, items: true, capturedEdits: true, designZones: true });
 
-/** The name of a zone is text somebody typed; no geometry reads it. */
-function withoutName<Z extends object>(zone: Z): Z {
-  const { name: _name, ...rest } = zone as Z & { name?: unknown };
-  return rest as Z;
-}
-
-function sceneOf(raw: unknown): PlanScene<PlacedItem> | null {
-  if (!isObject(raw)) return null;
-  const parsed = SceneSliceSchema.safeParse(withoutNulls(raw));
-  if (!parsed.success) return null;
-  const { designZones, capturedEdits, items } = parsed.data;
-  return {
-    ...(designZones ? { designZones: designZones.map(withoutName) } : {}),
-    ...(capturedEdits ? { capturedEdits } : {}),
-    items: items.filter((i) => i.anchor === 'CEILING' && i.parentItemId === undefined),
-    itemIds: (Array.isArray(raw.itemIds) ? raw.itemIds : []).filter((id): id is string => typeof id === 'string'),
-  };
+/** A zone without its `name` (text somebody typed; no geometry reads it), and a ceiling preset also without the origin of its parts. */
+function zoneOf(zone: DesignZone): DesignZone {
+  const plain = without(zone, 'name');
+  if (plain.kind !== 'CEILING_PRESET') return plain;
+  const preset = plain as CeilingPreset;
+  return { ...preset, areas: preset.areas.map(withoutOrigin), ...(preset.frame ? { frame: withoutOrigin(preset.frame) } : {}) };
 }
 
 export function planRoomOf(row: PlanRoomRow): PlanRoom {
+  const base = { spaceId: row.spaceId, roomId: row.roomId, designId: row.designId };
   const document = documentOf(row.document);
-  const scene = row.designId === null ? null : sceneOf(row.scene);
+  const stored = row.designId !== null && isObject(row.scene) ? SceneSliceSchema.safeParse(row.scene) : undefined;
+  if (!stored?.success) return { ...base, invalid: !document ? 'DOCUMENT' : row.designId !== null ? 'SCENE' : null, document, scene: null, skipped: { unknownProduct: 0, child: 0 } };
+  const { designZones, capturedEdits, items } = stored.data;
+  const itemIds = (row.scene as Json).itemIds;
+  // The edits of the other scanned objects say what stands in the room, which is not in this answer.
+  const lights = new Set(document?.capturedObjects.map((o) => o.id));
+  const edits = capturedEdits?.filter((e) => lights.has(e.capturedId)) ?? [];
+  const onCeiling = items.filter((i) => i.anchor === 'CEILING');
+  const own = onCeiling.filter((i) => i.parentItemId === undefined);
   return {
-    spaceId: row.spaceId, roomId: row.roomId, designId: row.designId,
-    invalid: !document ? 'DOCUMENT' : row.designId !== null && !scene ? 'SCENE' : null,
-    document, scene, skipped: { unknownProduct: 0 },
+    ...base,
+    invalid: document ? null : 'DOCUMENT',
+    document,
+    scene: {
+      ...(designZones ? { designZones: designZones.map(zoneOf) } : {}),
+      ...(edits.length > 0 ? { capturedEdits: edits } : {}),
+      items: own,
+      itemIds: (Array.isArray(itemIds) ? itemIds : []).filter((id): id is string => typeof id === 'string'),
+    },
+    skipped: { unknownProduct: 0, child: onCeiling.length - own.length },
   };
 }
 
@@ -153,7 +172,7 @@ export function planRoomsBody(rooms: readonly PlanRoom[], rows: readonly PlanPro
         products.set(item.productId, { productId: item.productId, fixtureType: p?.fixtureType ?? 'NONE', categorySlug: p?.category.slug ?? null });
         return [{ ...item, w: round3(size.width), d: round3(size.depth), h: round3(size.height) }];
       });
-      return { ...room, scene: { ...room.scene, items }, skipped: { unknownProduct: room.scene.items.length - items.length } };
+      return { ...room, scene: { ...room.scene, items }, skipped: { ...room.skipped, unknownProduct: room.scene.items.length - items.length } };
     }),
     products: [...products.values()],
   };

@@ -18,7 +18,7 @@ describe('plan rooms (PRO-V2-11)', () => {
   const stamp = unique('plan');
   const VENDOR = `Satici ${stamp}`;
   const SECRETS = [`Avize ${stamp}`, VENDOR, 'Gizli Atolye', 'gizli-kaynak', '98765', 'Gizli oda', 'Salon Adi', 'gizli-resim'];
-  let vendor = { id: '', email: '' };
+  let vendor = { id: '', email: '', token: '' };
   let categoryId = '';
   let lamp = '';
   let strip = '';
@@ -29,7 +29,7 @@ describe('plan rooms (PRO-V2-11)', () => {
     format: string;
     rooms: {
       spaceId: string; roomId: string; designId: string | null; invalid: string | null; document: RoomDocument | null;
-      scene: (Pick<SceneDocument, 'designZones' | 'capturedEdits'> & { items: (PlacedItem & { w: number; d: number; h: number })[]; itemIds: string[] }) | null; skipped: { unknownProduct: number };
+      scene: (Pick<SceneDocument, 'designZones' | 'capturedEdits'> & { items: (PlacedItem & { w: number; d: number; h: number })[]; itemIds: string[] }) | null; skipped: { unknownProduct: number; child: number };
     }[];
     products: { productId: string; fixtureType: string; categorySlug: string | null }[];
   };
@@ -77,7 +77,7 @@ describe('plan rooms (PRO-V2-11)', () => {
     const v = await registerVendor(t, VENDOR);
     const id = (await t.http().get(`${api}/vendor/me`).set(bearer(v.accessToken)).expect(200)).body.id as string;
     await t.http().post(`${api}/admin/vendors/${id}/approve`).set(bearer(await adminToken(t))).send({}).expect(201);
-    vendor = { id, email: v.email };
+    vendor = { id, email: v.email, token: v.accessToken };
     categoryId = (await t.prisma.category.create({ data: { name: `Sarkit ${stamp}`, slug: `sarkit-${stamp}`, depth: 2 } })).id;
     const product = async (slug: string, over: Record<string, unknown>) =>
       (await t.prisma.product.create({
@@ -110,17 +110,17 @@ describe('plan rooms (PRO-V2-11)', () => {
       .send({ name: `Avize ${stamp}`, kind: 'GENERAL', anchor: 'CEILING', width: 1.1, depth: 1, height: 0.2, price: 98765, supplierName: 'Gizli Atolye', link: 'https://gizli-kaynak.example/a' }).expect(201)).body.id as string;
     const setId = await newSet(u, a.homeId);
     const designId = await member(u, setId, a.room.id);
-    const [pendant, chandelier] = a.room.document.capturedObjects.map((o) => o.id);
+    const [pendant, chandelier, sofa] = a.room.document.capturedObjects.map((o) => o.id);
     const block = { kind: 'GENERAL', width: 1.1, depth: 1, height: 0.2 };
     await seedScene(designId, {
       designZones: [{ id: 'w1', kind: 'NEW_WALL', name: 'Gizli oda', x: 3, z: 1, width: 2, depth: 0.1, rotationY: Math.PI / 2 }],
-      capturedEdits: [{ capturedId: pendant, replacedByItemId: 'floor' }],
+      capturedEdits: [{ capturedId: pendant, replacedByItemId: 'floor' }, { capturedId: sofa, hidden: true }],
       items: [
         item('lamp', lamp), item('lamp2', lamp, { position: { x: 3, y: 2.3, z: 3 } }), item('strip', strip), item('long', strip, { params: { width: 2.5 } }), item('own', `external:${own}`, { external: block }),
         item('ghost', randomUUID()), item('floor', lamp, { anchor: 'FLOOR', position: { x: 2, y: 0, z: 2 } }), item('bulb', lamp, { parentItemId: 'lamp' }),
       ],
     });
-    return { u, a, b, setId, designId, own, chandelier: chandelier!, homeId: a.homeId };
+    return { u, a, b, setId, designId, own, chandelier: chandelier!, sofa: sofa!, homeId: a.homeId };
   }
 
   it('publishes the capability', async () => {
@@ -148,7 +148,7 @@ describe('plan rooms (PRO-V2-11)', () => {
     const plan = await read(s.u, setUrl(s.setId));
     const [first, second] = plan.rooms;
     expect(second).toMatchObject({ roomId: s.b.room.id, designId: null, scene: null, invalid: null });
-    expect(first).toMatchObject({ designId: s.designId, invalid: null, skipped: { unknownProduct: 1 } });
+    expect(first).toMatchObject({ designId: s.designId, invalid: null, skipped: { unknownProduct: 1, child: 1 } });
     const scene = first!.scene!;
     expect(scene.items.map((i) => i.id)).toEqual(['lamp', 'lamp2', 'strip', 'long', 'own']);
     expect(scene.itemIds).toEqual(['lamp', 'lamp2', 'strip', 'long', 'own', 'ghost', 'floor', 'bulb']);
@@ -165,11 +165,23 @@ describe('plan rooms (PRO-V2-11)', () => {
     expect(effectiveCapturedObjects(first!.document!, { capturedEdits: scene.capturedEdits, items }).map((o) => o.id)).toEqual([s.chandelier]);
   });
 
-  it('no price, name, vendor, supplier, link or picture in either answer', async () => {
+  it('no price, name, vendor, supplier, link or picture in either answer, and of the scan nothing but the lights', async () => {
     const s = await designed();
+    const origin = { source: 'SCAN', confidence: 'LOW', scanElevation: 0.21, analysis: 'lv2-1' };
+    const area = { id: 'drop', x: 1, z: 1, width: 2, depth: 1, elevation: 0.2, origin };
+    await seedDocument(s.a.room.id, {
+      raisedAreas: [{ ...area, elevation: 0.1 }], ceilingAreas: [area], ceilingFrame: { width: 0.4, elevation: 0.2, origin },
+      openings: [{ id: 'o1', wallIndex: 0, type: 'DOOR', width: 0.9, height: 2, offset: 0.5, captureConfidence: 'low' }],
+      structures: [{ id: 's1', kind: 'WALL', x: 3, z: 2, width: 2, depth: 0.1 }], structureOpenings: [{ id: 'o2', structureId: 's1', type: 'DOOR', width: 0.9, height: 2, offset: 0.5, captureConfidence: 'low' }],
+    });
+    await seedScene(s.designId, { designZones: [{ id: 'p1', kind: 'CEILING_PRESET', name: 'Gizli oda', preset: { kind: 'tray', params: {} }, areas: [area], frame: { width: 0.4, elevation: 0.2, origin } }] });
     await t.prisma.externalProduct.update({ where: { id: s.own }, data: { photoKey: 'gizli-resim', photoUrl: 'https://x.example/gizli-resim.webp' } });
     for (const url of [homeUrl(s.homeId), setUrl(s.setId)]) {
-      const text = JSON.stringify(await read(s.u, url));
+      const plan = await read(s.u, url);
+      expect(plan.rooms.map((r) => r.invalid)).toEqual([null, null]);
+      const text = JSON.stringify(plan);
+      expect(text).not.toContain(s.sofa);
+      expect(text).not.toMatch(/"(source":"SCAN"|scanElevation|analysis|captureConfidence|confidence)/);
       for (const secret of SECRETS) expect(text).not.toContain(secret);
       expect(text).not.toMatch(/"(name|price|basePrice|priceUnit|vendor\w*|supplier\w*|link|photo\w*|\w*[uU]rl)":/);
     }
@@ -185,7 +197,7 @@ describe('plan rooms (PRO-V2-11)', () => {
     });
     const plan = await read(s.u, setUrl(s.setId));
     expect(size(plan)).toEqual({ gone: [0.9, 0.8, 0.7], gone2: [0.7, 0.7, 0.7], foreign: [0.6, 0.6, 0.6] });
-    expect(plan.rooms[0]!.skipped).toEqual({ unknownProduct: 0 });
+    expect(plan.rooms[0]!.skipped).toEqual({ unknownProduct: 0, child: 0 });
   });
 
   it('several levels: all without levelId, one with it; an unknown level and one of another home are the same 404', async () => {
@@ -215,6 +227,23 @@ describe('plan rooms (PRO-V2-11)', () => {
     }
   });
 
+  it('a vendor and an admin get 403', async () => {
+    const s = await designed();
+    for (const token of [vendor.token, await adminToken(t)]) for (const url of [homeUrl(s.homeId), setUrl(s.setId)]) await t.http().get(url).set(bearer(token)).expect(403);
+  });
+
+  it('another user’s room in a space of my home is not in it, and another user’s design in my set is not read', async () => {
+    const s = await designed();
+    const other = await designed();
+    await t.prisma.homeSpace.delete({ where: { id: other.b.spaceId } });
+    await t.prisma.homeSpace.update({ where: { id: s.b.spaceId }, data: { roomId: other.b.room.id } });
+    for (const url of [homeUrl(s.homeId), setUrl(s.setId)]) expect(roomIds(await read(s.u, url))).toEqual([s.a.room.id]);
+    await t.prisma.design.update({ where: { id: s.designId }, data: { userId: other.u.id } });
+    const plan = await read(s.u, setUrl(s.setId));
+    expect(plan.rooms[0]).toMatchObject({ roomId: s.a.room.id, designId: null, scene: null, invalid: null });
+    expect(plan.products).toEqual([]);
+  });
+
   it('deleted, unplaced and template rooms, another set’s design and a deleted design are not in it', async () => {
     const s = await designed();
     const gone = await room(s.u, { homeId: s.homeId, x: 16 });
@@ -237,7 +266,7 @@ describe('plan rooms (PRO-V2-11)', () => {
     const s = await designed();
     const inB = await member(s.u, s.setId, s.b.room.id);
     await seedScene(inB, { items: [item('lamp', lamp)] });
-    for (const broken of [{ items: 'x' }, { items: ['x', 5, null] }, { items: [{ id: 'a' }] }, { designZones: [{ id: 'z', kind: 'FLOOR_ZONE' }] }, { capturedEdits: {} }]) {
+    for (const broken of [{ items: 'x' }, { items: null }, { items: ['x', 5, null] }, { items: [{ id: 'a' }] }, { designZones: [{ id: 'z', kind: 'FLOOR_ZONE' }] }, { capturedEdits: {} }]) {
       const { scene } = await t.prisma.design.findUniqueOrThrow({ where: { id: s.designId } });
       await seedScene(s.designId, broken);
       const plan = await read(s.u, setUrl(s.setId));

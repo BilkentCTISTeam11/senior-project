@@ -4826,7 +4826,7 @@ export interface paths {
         };
         /**
          * The placed rooms of the set’s home with the ceiling part of the set’s member designs (PRO-V2-11)
-         * @description The rooms of `GET /homes/:id/plan-rooms`, each with the design zones, the edits of scanned objects and the ceiling items of its member design in this set (`scene` is null without one), each with its size, and once per product the fixture type and category, off-platform products included. No names, prices, vendors, suppliers, pictures or links. A document or scene that cannot be read is null, its room says so in `invalid`, and the answer stays 200. Owner only; a foreign set and a foreign or unknown level are 404.
+         * @description The rooms of `GET /homes/:id/plan-rooms`, each with the design zones (without the zone’s `name`), the edits of the scanned lights and the ceiling items of its member design in this set (`scene` is null without one), each with its size, and once per product the fixture type and category, off-platform products included. No product, vendor, supplier or room names, no prices, pictures or links. A document or scene that cannot be read is null, its room says so in `invalid`, and the answer stays 200. Owner only; a foreign set and a foreign or unknown level are 404.
          */
         get: operations["HomeDesignsController_planRooms_v1"];
         put?: never;
@@ -5072,7 +5072,7 @@ export interface paths {
         };
         /**
          * The placed rooms of the home as a ceiling plan needs them, without any design (PRO-V2-11)
-         * @description Per placed live room the parts of its document that a plan draws: outline, ceiling, walls, openings, structures, raised and dropped areas, and of the scanned objects only the lights. No names, prices, pictures or links. A room whose document cannot be read comes with `invalid` and the answer stays 200. Owner only; a foreign home and a foreign or unknown level are 404.
+         * @description Per placed live room the parts of its document that a plan draws: outline, ceiling, walls, openings, structures, raised and dropped areas, and of the scanned objects only the lights. No room names, prices, pictures or links. A room whose document cannot be read comes with `invalid` and the answer stays 200. Owner only; a foreign home and a foreign or unknown level are 404.
          */
         get: operations["HomesController_planRooms_v1"];
         put?: never;
@@ -13972,7 +13972,7 @@ export interface components {
              * @description The set’s member design of the room; null without one, and always on the home’s own read
              */
             designId: string | null;
-            /** @description A room document (`RoomDocumentSchema`) with only floorPolygon, ceilingHeight, walls, openings, structures, structureOpenings, raisedAreas, ceilingAreas and ceilingFrame, and in capturedObjects only the lights; everything else is empty or absent */
+            /** @description A room document (`RoomDocumentSchema`) with only floorPolygon, ceilingHeight, walls, openings, structures, structureOpenings, raisedAreas, ceilingAreas and ceilingFrame, and in capturedObjects only the lights, without where a scan found an area and how sure it was of an opening; everything else is empty or absent */
             document: {
                 [key: string]: unknown;
             } | null;
@@ -13983,7 +13983,7 @@ export interface components {
             invalid: "DOCUMENT" | "SCENE" | null;
             /** Format: uuid */
             roomId: string;
-            /** @description The ceiling part of the member design: designZones (without their names), capturedEdits, items (`PlacedItem`s with the anchor CEILING and no parent, each with its size `w`, `d`, `h` in metres: listed, configured, stretched or, for a deleted off-platform product, saved) and itemIds (of ALL items, for `effectiveCapturedObjects`). null without a member design */
+            /** @description The ceiling part of the member design: designZones (without the zone’s `name`), capturedEdits (only of the lights in `document`), items (`PlacedItem`s with the anchor CEILING and no parent, each with its size `w`, `d`, `h` in metres: listed, configured, stretched or, for a deleted off-platform product, saved) and itemIds (of ALL items, for `effectiveCapturedObjects`). null without a member design */
             scene: {
                 [key: string]: unknown;
             } | null;
@@ -13995,6 +13995,8 @@ export interface components {
             spaceId: string;
         };
         PlanSkippedResponse: {
+            /** @description Ceiling items that belong to another item (`parentItemId`; not in `scene.items`) */
+            child: number;
             /** @description Ceiling items whose product is no longer in the catalogue (not in `scene.items`) */
             unknownProduct: number;
         };

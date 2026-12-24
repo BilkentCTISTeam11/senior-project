@@ -9,20 +9,20 @@ const captured = (id: string, category: string, over: Record<string, unknown> = 
 });
 const doc = (over: Record<string, unknown> = {}) => ({
   schemaVersion: SCHEMA_VERSION, source: 'CONFIGURATOR_RECT', originClass: 'B', floorPolygon: square, ceilingHeight: 2.8,
-  openings: null, capturedObjects: null, raisedAreas: null, ceilingAreas: null, ceilingFrame: null, structures: null, structureOpenings: null, walls: null, ...over,
+  ...over,
 });
 const item = (id: string, productId: string, over: Record<string, unknown> = {}) => ({
   id, productId, variantId: null, assetVersion: 1, position: { x: 1, y: 2.7, z: 1 }, rotationY: 0, anchor: 'CEILING', origin: 'MANUAL', ...over,
 });
 const CONFIG = { templateRev: 1, width: 1.6, height: 0.25, depth: 0.35 };
-const scene = (over: Record<string, unknown> = {}) => ({ schemaVersion: SCHEMA_VERSION, designZones: null, capturedEdits: null, items: null, itemIds: null, ...over });
+const scene = (over: Record<string, unknown> = {}) => ({ schemaVersion: SCHEMA_VERSION, ...over });
 const row = (over: Partial<PlanRoomRow> = {}): PlanRoomRow => ({ spaceId: 's1', roomId: 'r1', document: doc(), designId: null, scene: null, ...over });
 const designed = (over: Record<string, unknown>, document = doc()) => planRoomOf(row({ document, designId: 'd1', scene: scene(over) }));
 
 describe('planRoomOf: one room of the plan read (PRO-V2-11 §2)', () => {
   it('a room without a design has its document and no scene', () => {
     const out = planRoomOf(row());
-    expect(out).toMatchObject({ spaceId: 's1', roomId: 'r1', designId: null, scene: null, invalid: null, skipped: { unknownProduct: 0 } });
+    expect(out).toMatchObject({ spaceId: 's1', roomId: 'r1', designId: null, scene: null, invalid: null, skipped: { unknownProduct: 0, child: 0 } });
     expect(out.document).toMatchObject({ floorPolygon: square, ceilingHeight: 2.8, openings: [], raisedAreas: [], ceilingAreas: [], capturedObjects: [] });
     expect(out.document).not.toHaveProperty('ceilingFrame');
     // What leaves the server is a room document the engine takes as it is.
@@ -34,7 +34,7 @@ describe('planRoomOf: one room of the plan read (PRO-V2-11 §2)', () => {
       document: doc({
         capturedObjects: [
           captured('sofa', 'seating.sofa'), captured('chandelier', 'lighting.chandelier', { textureUrl: 'https://x.example/a.png', colorHex: '#aabbcc', generatedModel: { url: 'x' } }),
-          captured('sconce', 'lighting.wall_sconce', { anchor: null, rawCategory: null }), captured('spot', 'spotlight'), captured('pendant', 'pendant_light'),
+          captured('sconce', 'lighting.wall_sconce', { anchor: undefined, rawCategory: undefined }), captured('spot', 'spotlight'), captured('pendant', 'pendant_light'),
           captured('plain', 'lighting'), captured('fan', 'climate.ceiling_fan'),
         ],
       }),
@@ -46,7 +46,7 @@ describe('planRoomOf: one room of the plan read (PRO-V2-11 §2)', () => {
 
   it('a document that no longer parses is null and named, and the scene of the room is still there', () => {
     const cases: Record<string, unknown>[] = [
-      { floorPolygon: [[0, 0]] }, { ceilingHeight: 'high' }, { ceilingAreas: [{ id: 'a' }] }, { schemaVersion: 99 }, { structures: 'none' },
+      { floorPolygon: [[0, 0]] }, { ceilingHeight: 'high' }, { ceilingAreas: [{ id: 'a' }] }, { schemaVersion: 99 }, { ceilingAreas: null }, { capturedObjects: null }, { capturedObjects: [captured('l', 'lighting.pendant', { anchor: null })] }, { structures: 'none' },
       { walls: [{ id: 'w1' }] }, { capturedObjects: [captured('l', 'lighting.pendant', { width: -1 })] }, { capturedObjects: [{ id: 'no-category' }] },
     ];
     for (const broken of cases) {
@@ -73,7 +73,7 @@ describe('planRoomOf: one room of the plan read (PRO-V2-11 §2)', () => {
     expect(out.scene!.items.map((i) => i.id)).toEqual(['i1']);
     expect(out.scene!.designZones!.map((z) => z.id)).toEqual(['w1', 'l1']);
     expect(JSON.stringify(out)).not.toMatch(/Gizli oda|Bant/);
-    const full = effectiveRoom(RoomDocumentSchema.parse(stripNull(doc())), SceneDocumentSchema.parse({ schemaVersion: SCHEMA_VERSION, roomId: 'r1', designZones: zones }));
+    const full = effectiveRoom(RoomDocumentSchema.parse(doc()), SceneDocumentSchema.parse({ schemaVersion: SCHEMA_VERSION, roomId: 'r1', designZones: zones }));
     const slim = effectiveRoom(out.document!, out.scene!);
     expect(slim.structures).toEqual(full.structures);
     expect(designOf(slim).conflicts).toEqual(designOf(full).conflicts);
@@ -81,7 +81,7 @@ describe('planRoomOf: one room of the plan read (PRO-V2-11 §2)', () => {
 
   it('a scene that no longer parses is null and named, and the room itself is still there', () => {
     for (const broken of [
-      { schemaVersion: 7 }, { designZones: 'x' }, { designZones: [{ id: 'a', kind: 'FLOOR_ZONE' }] }, { capturedEdits: [{ hidden: true }] },
+      { schemaVersion: 7 }, { items: null }, { designZones: null }, { capturedEdits: null }, { capturedEdits: [{ capturedId: 'sofa' }, { capturedId: 'sofa' }] }, { designZones: 'x' }, { designZones: [{ id: 'a', kind: 'FLOOR_ZONE' }] }, { capturedEdits: [{ hidden: true }] },
       { items: 'x' }, { items: [item('i1', 'p1', { position: null })] }, { items: ['x'] }, { items: [{ id: 'i1' }] },
     ]) {
       const out = designed(broken);
@@ -105,8 +105,36 @@ describe('planRoomOf: one room of the plan read (PRO-V2-11 §2)', () => {
     expect(effectiveCapturedObjects(room!, { capturedEdits: sent!.capturedEdits, items }).filter((o) => o.visible).map((o) => o.id)).toEqual(['c']);
   });
 
-  it('leaves out what stands on or hangs from another item', () => {
-    expect(designed({ items: [item('i1', 'p1'), item('i2', 'p1', { parentItemId: 'i1' })] }).scene!.items.map((i) => i.id)).toEqual(['i1']);
+  it('sends the edits of the lights only, and none when the document could not be read', () => {
+    const edits = { capturedEdits: [{ capturedId: 'sofa', hidden: true, move: { dx: 1, dz: 0, dRotationY: 0 } }, { capturedId: 'lamp', hidden: true }] };
+    const objects = [captured('sofa', 'seating.sofa'), captured('lamp', 'lighting.pendant')];
+    expect(designed(edits, doc({ capturedObjects: objects })).scene!.capturedEdits).toEqual([{ capturedId: 'lamp', hidden: true }]);
+    expect(designed(edits, doc({ capturedObjects: objects.slice(0, 1) })).scene).not.toHaveProperty('capturedEdits');
+    expect(designed(edits, doc({ ceilingHeight: 'x' })).scene).not.toHaveProperty('capturedEdits');
+  });
+
+  it('leaves out where an area, a frame or an opening came from, also inside a ceiling preset', () => {
+    const origin = { source: 'SCAN', confidence: 'LOW', scanElevation: 0.21, analysis: 'lv2-1' };
+    const area = { id: 'a', x: 1, z: 1, width: 1, depth: 1, elevation: 0.2, origin };
+    const frame = { width: 0.4, elevation: 0.2, origin };
+    const opening = { id: 'o', type: 'DOOR', width: 0.9, height: 2, offset: 0.5, captureConfidence: 'low' };
+    const out = designed(
+      { designZones: [{ id: 'p1', kind: 'CEILING_PRESET', preset: { kind: 'tray', params: {} }, areas: [area], frame }] },
+      doc({
+        raisedAreas: [area], ceilingAreas: [area], ceilingFrame: frame, openings: [{ ...opening, wallIndex: 0 }],
+        structures: [{ id: 's', kind: 'WALL', x: 3, z: 2, width: 2, depth: 0.1 }], structureOpenings: [{ ...opening, structureId: 's' }],
+      }),
+    );
+    expect(out.invalid).toBeNull();
+    expect(JSON.stringify(out)).not.toMatch(/origin"|captureConfidence|scanElevation|analysis/);
+    expect(out.document).toMatchObject({ raisedAreas: [{ id: 'a' }], ceilingAreas: [{ id: 'a' }], ceilingFrame: { width: 0.4 }, openings: [{ id: 'o' }], structureOpenings: [{ id: 'o' }] });
+    expect(out.scene!.designZones).toMatchObject([{ id: 'p1', areas: [{ id: 'a' }], frame: { width: 0.4 } }]);
+  });
+
+  it('leaves out a ceiling item that stands on or hangs from another one, and counts it', () => {
+    const out = designed({ items: [item('i1', 'p1'), item('i2', 'p1', { parentItemId: 'i1' }), item('i3', 'p1', { parentItemId: 'i1', anchor: 'SURFACE' })] });
+    expect(out.scene!.items.map((i) => i.id)).toEqual(['i1']);
+    expect(out.skipped).toEqual({ unknownProduct: 0, child: 1 });
   });
 });
 
@@ -117,11 +145,11 @@ describe('planRoomsBody: the size of every item, the kind of every product, and 
   const sizes = (rooms: { scene: { items: { id: string; w: number; d: number; h: number }[] } | null }[]) => rooms.flatMap((r) => r.scene?.items ?? []).map((i) => [i.id, i.w, i.d, i.h]);
 
   it('names each product once, over all rooms; an item whose product is not in the catalogue any more is counted in its room', () => {
-    const rooms = [roomWith(item('a', 'p1'), item('b', 'p1')), roomWith(item('c', 'p1'), item('d', 'gone')), planRoomOf(row())];
+    const rooms = [roomWith(item('a', 'p1'), item('b', 'p1')), roomWith(item('c', 'p1'), item('d', 'gone'), item('e', 'gone', { parentItemId: 'c' })), planRoomOf(row())];
     expect(planRoomProductIds(rooms).sort()).toEqual(['gone', 'p1']);
     const body = planRoomsBody(rooms, [listed('p1')], new Map());
     expect(body.format).toBe('home-plan-rooms@1');
-    expect(body.rooms.map((r) => [r.scene?.items.map((i) => i.id), r.skipped.unknownProduct])).toEqual([[['a', 'b'], 0], [['c'], 1], [undefined, 0]]);
+    expect(body.rooms.map((r) => [r.scene?.items.map((i) => i.id), r.skipped])).toEqual([[['a', 'b'], { unknownProduct: 0, child: 0 }], [['c'], { unknownProduct: 1, child: 1 }], [undefined, { unknownProduct: 0, child: 0 }]]);
     expect(body.products).toEqual([{ productId: 'p1', fixtureType: 'PENDANT', categorySlug: 'sarkit' }]);
   });
 
@@ -144,10 +172,6 @@ describe('planRoomsBody: the size of every item, the kind of every product, and 
     expect(live.products).toEqual(products);
     const deleted = planRoomsBody(rooms, [], new Map());
     expect(sizes(deleted.rooms)).toEqual([['a', 0.9, 0.8, 0.7], ['b', 0.6, 0.5, 0.4]]);
-    expect(deleted).toMatchObject({ products, rooms: [{ skipped: { unknownProduct: 0 } }] });
+    expect(deleted).toMatchObject({ products, rooms: [{ skipped: { unknownProduct: 0, child: 0 } }] });
   });
 });
-
-function stripNull(o: Record<string, unknown>) {
-  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null));
-}
