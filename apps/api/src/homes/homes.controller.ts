@@ -19,8 +19,8 @@ import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { ErrorResponse } from '../common/error.response';
-import { ContentsQuery, CreateConnectionDto, CreateLevelDto, MoveSpaceDto, UpdateConnectionDto, UpdateHomeDto, UpdateLevelDto, UpdatePlacementsDto, UpdateSpaceDto } from './dto/home.dto';
-import { HomeContentsResponse, HomeDetailResponse, HomeSummaryResponse } from './dto/home.response';
+import { ContentsQuery, CreateConnectionDto, CreateLevelDto, MoveSpaceDto, PlanRoomsQuery, UpdateConnectionDto, UpdateHomeDto, UpdateLevelDto, UpdatePlacementsDto, UpdateSpaceDto } from './dto/home.dto';
+import { HomeContentsResponse, HomeDetailResponse, HomePlanRoomsResponse, HomeSummaryResponse } from './dto/home.response';
 import { HomesService } from './homes.service';
 
 /** P3-0 home model primitives (docs/tasks/mobile/P3-0-home-model.md §5). Foreign or unknown ids answer 404. */
@@ -71,6 +71,19 @@ export class HomesController {
       return undefined;
     }
     return result.body;
+  }
+
+  @Get(':id/plan-rooms')
+  @ApiOperation({
+    summary: 'The placed rooms of the home as a ceiling plan needs them, without any design (PRO-V2-11)',
+    description:
+      'Per placed live room the parts of its document that a plan draws: outline, ceiling, walls, openings, structures, raised and dropped areas, and of the scanned objects only the lights. ' +
+      'No names, prices, pictures or links. A room whose document cannot be read comes with `invalid` and the answer stays 200. Owner only; a foreign home and a foreign or unknown level are 404.',
+  })
+  @ApiOkResponse({ type: HomePlanRoomsResponse })
+  @ApiNotFoundResponse({ type: ErrorResponse })
+  planRooms(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Query() query: PlanRoomsQuery) {
+    return this.homes.planRooms(user.id, id, query.levelId);
   }
 
   @Patch(':id')

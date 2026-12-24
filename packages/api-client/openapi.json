@@ -12923,6 +12923,36 @@
         ],
         "type": "object"
       },
+      "HomePlanRoomsResponse": {
+        "properties": {
+          "format": {
+            "enum": [
+              "home-plan-rooms@1"
+            ],
+            "type": "string"
+          },
+          "products": {
+            "description": "Each product of the ceiling items once",
+            "items": {
+              "$ref": "#/components/schemas/PlanProductResponse"
+            },
+            "type": "array"
+          },
+          "rooms": {
+            "description": "The placed live rooms, by creation; a room that is not placed is not in the list",
+            "items": {
+              "$ref": "#/components/schemas/PlanRoomResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "format",
+          "rooms",
+          "products"
+        ],
+        "type": "object"
+      },
       "HomeProjectResponse": {
         "properties": {
           "id": {
@@ -19843,6 +19873,30 @@
         ],
         "type": "object"
       },
+      "PlanProductResponse": {
+        "properties": {
+          "categorySlug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fixtureType": {
+            "description": "NONE, PENDANT, CHANDELIER, SPOT, …; NONE for an off-platform product",
+            "type": "string"
+          },
+          "productId": {
+            "description": "uuid, or `external:<uuid>` for an off-platform product (PRO-V1-8)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "productId",
+          "fixtureType",
+          "categorySlug"
+        ],
+        "type": "object"
+      },
       "PlanResponse": {
         "properties": {
           "captureEnabled": {
@@ -19935,6 +19989,80 @@
           "modes",
           "isDefault",
           "sortOrder"
+        ],
+        "type": "object"
+      },
+      "PlanRoomResponse": {
+        "properties": {
+          "designId": {
+            "description": "The set’s member design of the room; null without one, and always on the home’s own read",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "document": {
+            "additionalProperties": true,
+            "description": "A room document (`RoomDocumentSchema`) with only floorPolygon, ceilingHeight, walls, openings, structures, structureOpenings, raisedAreas, ceilingAreas and ceilingFrame, and in capturedObjects only the lights; everything else is empty or absent",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "invalid": {
+            "description": "What is stored but could not be read, and is null here (DOCUMENT when neither half can be read); null = the room is complete",
+            "enum": [
+              "DOCUMENT",
+              "SCENE",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "roomId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "scene": {
+            "additionalProperties": true,
+            "description": "The ceiling part of the member design: designZones (without their names), capturedEdits, items (`PlacedItem`s with the anchor CEILING and no parent, each with its size `w`, `d`, `h` in metres: listed, configured, stretched or, for a deleted off-platform product, saved) and itemIds (of ALL items, for `effectiveCapturedObjects`). null without a member design",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "skipped": {
+            "$ref": "#/components/schemas/PlanSkippedResponse"
+          },
+          "spaceId": {
+            "description": "The home space; its level and pose are in `GET /homes/:id`",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spaceId",
+          "roomId",
+          "designId",
+          "invalid",
+          "document",
+          "scene",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "PlanSkippedResponse": {
+        "properties": {
+          "unknownProduct": {
+            "description": "Ceiling items whose product is no longer in the catalogue (not in `scene.items`)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "unknownProduct"
         ],
         "type": "object"
       },
@@ -44482,6 +44610,63 @@
         ]
       }
     },
+    "/api/v1/home-designs/{id}/plan-rooms": {
+      "get": {
+        "description": "The rooms of `GET /homes/:id/plan-rooms`, each with the design zones, the edits of scanned objects and the ceiling items of its member design in this set (`scene` is null without one), each with its size, and once per product the fixture type and category, off-platform products included. No names, prices, vendors, suppliers, pictures or links. A document or scene that cannot be read is null, its room says so in `invalid`, and the answer stays 200. Owner only; a foreign set and a foreign or unknown level are 404.",
+        "operationId": "HomeDesignsController_planRooms_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A level of this home; without it, the rooms of all levels",
+            "in": "query",
+            "name": "levelId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomePlanRoomsResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The placed rooms of the set’s home with the ceiling part of the set’s member designs (PRO-V2-11)",
+        "tags": [
+          "home-designs"
+        ]
+      }
+    },
     "/api/v1/homes": {
       "get": {
         "operationId": "HomesController_list_v1",
@@ -45538,6 +45723,63 @@
           }
         ],
         "summary": "Place several rooms by hand: one atomic write of their poses in the home frame",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/plan-rooms": {
+      "get": {
+        "description": "Per placed live room the parts of its document that a plan draws: outline, ceiling, walls, openings, structures, raised and dropped areas, and of the scanned objects only the lights. No names, prices, pictures or links. A room whose document cannot be read comes with `invalid` and the answer stays 200. Owner only; a foreign home and a foreign or unknown level are 404.",
+        "operationId": "HomesController_planRooms_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A level of this home; without it, the rooms of all levels",
+            "in": "query",
+            "name": "levelId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomePlanRoomsResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The placed rooms of the home as a ceiling plan needs them, without any design (PRO-V2-11)",
         "tags": [
           "homes"
         ]

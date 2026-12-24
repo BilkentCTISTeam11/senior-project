@@ -20,8 +20,8 @@ import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { ErrorResponse } from '../common/error.response';
-import { ContentsQuery } from '../homes/dto/home.dto';
-import { HomeContentsResponse } from '../homes/dto/home.response';
+import { ContentsQuery, PlanRoomsQuery } from '../homes/dto/home.dto';
+import { HomeContentsResponse, HomePlanRoomsResponse } from '../homes/dto/home.response';
 import { BadRequestException } from '@nestjs/common';
 import { ApplyHomeDesignDto, CreateHomeDesignDto, HomeDesignCostQuery, RenameHomeDesignDto } from './dto/home-design.dto';
 import { HomeDesignApplyResponse, HomeDesignCostResponse, HomeDesignFurnitureResponse, HomeDesignMemberResponse, HomeDesignResponse } from './dto/home-design.response';
@@ -29,7 +29,7 @@ import { HomeDesignsService } from './home-designs.service';
 
 /**
  * P3-7 S1/S2 (docs/tasks/mobile/P3-7-home-wide-design.md Rev 4): named sets of per-room designs of one home. Owner only; foreign, unknown
- * and soft-deleted ids answer 404. No answer carries a scene.
+ * and soft-deleted ids answer 404. No answer carries a whole scene (`plan-rooms` has its ceiling part).
  */
 @ApiTags('home-designs')
 @ApiBearerAuth()
@@ -169,6 +169,20 @@ export class HomeDesignsController {
   @ApiNotFoundResponse({ type: ErrorResponse })
   furniture(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.sets.furniture(user.id, id);
+  }
+
+  @Get('home-designs/:id/plan-rooms')
+  @ApiOperation({
+    summary: 'The placed rooms of the set’s home with the ceiling part of the set’s member designs (PRO-V2-11)',
+    description:
+      'The rooms of `GET /homes/:id/plan-rooms`, each with the design zones, the edits of scanned objects and the ceiling items of its member design in this set (`scene` is null without one), ' +
+      'each with its size, and once per product the fixture type and category, off-platform products included. No names, prices, vendors, suppliers, pictures or links. ' +
+      'A document or scene that cannot be read is null, its room says so in `invalid`, and the answer stays 200. Owner only; a foreign set and a foreign or unknown level are 404.',
+  })
+  @ApiOkResponse({ type: HomePlanRoomsResponse })
+  @ApiNotFoundResponse({ type: ErrorResponse })
+  planRooms(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Query() query: PlanRoomsQuery) {
+    return this.sets.planRooms(user.id, id, query.levelId);
   }
 
   @Get('home-designs/:id/cost')

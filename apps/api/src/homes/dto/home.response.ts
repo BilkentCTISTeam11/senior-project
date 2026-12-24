@@ -3,6 +3,7 @@ import type { HomeExterior, RaisedArea, RoomDocument, RoomSource, RoomZone, Vec2
 import { homeExteriorResponseApi } from '../homes.exterior';
 import { ZONE_READ_ITEM_SCHEMA } from '../../rooms/dto/room.dto';
 import type { HomeBoxSkipped, HomeContentObject, HomeContents, HomeRoomContents, StairScanObject } from '@keyif/scene-engine';
+import { PLAN_ROOMS_FORMAT, type PlanItem, type PlanProduct, type PlanRoom, type PlanRoomsBody, type PlanScene } from '../homes.plan-rooms';
 import { ConnectionKind, ConnectionSource, RoomType, SpaceKind } from '../../generated/prisma/client';
 import type {
   HomeConnectionView,
@@ -218,4 +219,44 @@ export class HomeContentsResponse implements HomeContents {
   @ApiProperty({ description: 'Boxes dropped by the per-level cap of 400 (the largest are kept)' }) truncated!: number;
   @ApiProperty({ type: HomeContentsSkippedResponse, description: 'What the server dropped on this level, by rule' }) skipped!: HomeContentsSkippedResponse;
   @ApiProperty({ type: [HomeRoomContentsResponse], description: 'Only rooms with at least one box' }) rooms!: HomeRoomContentsResponse[];
+}
+
+export class PlanSkippedResponse {
+  @ApiProperty({ description: 'Ceiling items whose product is no longer in the catalogue (not in `scene.items`)' }) unknownProduct!: number;
+}
+
+/** PRO-V2-11: one placed room of `GET /homes/:id/plan-rooms` and `GET /home-designs/:id/plan-rooms`. */
+export class PlanRoomResponse implements PlanRoom<PlanItem> {
+  @ApiProperty({ format: 'uuid', description: 'The home space; its level and pose are in `GET /homes/:id`' }) spaceId!: string;
+  @ApiProperty({ format: 'uuid' }) roomId!: string;
+  @ApiProperty({ type: String, format: 'uuid', nullable: true, description: 'The set’s member design of the room; null without one, and always on the home’s own read' }) designId!: string | null;
+  @ApiProperty({ type: String, enum: ['DOCUMENT', 'SCENE'], nullable: true, description: 'What is stored but could not be read, and is null here (DOCUMENT when neither half can be read); null = the room is complete' })
+  invalid!: 'DOCUMENT' | 'SCENE' | null;
+  @ApiProperty({
+    type: 'object', additionalProperties: true, nullable: true,
+    description:
+      'A room document (`RoomDocumentSchema`) with only floorPolygon, ceilingHeight, walls, openings, structures, structureOpenings, raisedAreas, ceilingAreas and ceilingFrame, and in capturedObjects only the lights; ' +
+      'everything else is empty or absent',
+  })
+  document!: RoomDocument | null;
+  @ApiProperty({
+    type: 'object', additionalProperties: true, nullable: true,
+    description:
+      'The ceiling part of the member design: designZones (without their names), capturedEdits, items (`PlacedItem`s with the anchor CEILING and no parent, each with its size `w`, `d`, `h` in metres: listed, configured, stretched or, for a deleted off-platform product, saved) and itemIds (of ALL items, for `effectiveCapturedObjects`). ' +
+      'null without a member design',
+  })
+  scene!: PlanScene | null;
+  @ApiProperty({ type: PlanSkippedResponse }) skipped!: PlanSkippedResponse;
+}
+
+export class PlanProductResponse implements PlanProduct {
+  @ApiProperty({ description: 'uuid, or `external:<uuid>` for an off-platform product (PRO-V1-8)' }) productId!: string;
+  @ApiProperty({ description: 'NONE, PENDANT, CHANDELIER, SPOT, …; NONE for an off-platform product' }) fixtureType!: string;
+  @ApiProperty({ type: String, nullable: true }) categorySlug!: string | null;
+}
+
+export class HomePlanRoomsResponse implements PlanRoomsBody {
+  @ApiProperty({ enum: [PLAN_ROOMS_FORMAT] }) format!: typeof PLAN_ROOMS_FORMAT;
+  @ApiProperty({ type: [PlanRoomResponse], description: 'The placed live rooms, by creation; a room that is not placed is not in the list' }) rooms!: PlanRoomResponse[];
+  @ApiProperty({ type: [PlanProductResponse], description: 'Each product of the ceiling items once' }) products!: PlanProductResponse[];
 }
