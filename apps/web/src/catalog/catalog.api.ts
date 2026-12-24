@@ -211,6 +211,8 @@ export interface ProductDetail {
   modular: { systemId: string; slug: string; name: string } | null;
   /** task 19: this product is a set — placed together with one click in the editor. */
   isBundle: boolean;
+  /** Every piece of the set; `bundleMembers` holds the public ones only. Absent on older payloads. */
+  bundleItemCount?: number;
   /** OC-43: null without a saving; absent on older payloads. */
   setOffer?: SetOffer | null;
   bundleMembers: {

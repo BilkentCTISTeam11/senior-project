@@ -4038,6 +4038,8 @@
     "has3d": "3D model var",
     "bundleBadge": "{{count}} parça",
     "bundleContents": "Bu takımda {{count}} parça var",
+    "bundleHidden_one": "{{count}} parça şu anda yayında değil.",
+    "bundleHidden_other": "{{count}} parça şu anda yayında değil.",
     "set": {
       "partsTotal": "Parçalar tek tek: <struck>{{amount}}</struck>",
       "saving": "Takım olarak {{amount}} daha uygun (%{{percent}})",
