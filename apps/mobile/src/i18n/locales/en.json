@@ -336,6 +336,9 @@
     "noStoresInCity": "No stores in {{city}} yet — showing all products."
   },
   "catalog": {
+    "bundleContents": "This set includes {{count}} pieces",
+    "bundleHidden_one": "{{count}} piece is not published at the moment.",
+    "bundleHidden_other": "{{count}} pieces are not published at the moment.",
     "set": {
       "partsTotal": "Pieces bought singly: <struck>{{amount}}</struck>",
       "saving": "{{amount}} less as a set ({{percent}}%)",

@@ -1,6 +1,6 @@
 # OC-43: selling sets, and showing what a set saves
 
-Status: spec, 2026-12-24, revised the same day after an independent architect review. Commits 1, 2 and 3a are done; 3b to 7 are not started. Builds on OC-42.
+Status: spec, 2026-12-24, revised the same day after an independent architect review. Commits 1 to 3b are done; 4a to 7 are not started. Builds on OC-42.
 
 Goal: a vendor's set (`Product.isBundle` + `BundleMember` rows, own price) is bought like any product, its pieces stay buyable singly, and
 the saving is visible. Example: set 104,490 TL, pieces 113,640 TL singly, saving 9,150 TL (8%).
@@ -52,7 +52,7 @@ A sale also needs a `CommerceApproval` row, written by hand by an operator (no U
 | Editor catalogue | `editor/sheets/CatalogSheet.tsx:580` | saving |
 | Editor and share cost sheet; home cost | `editor/sheets/CostSheet.tsx`, `rooms/HomeDesignCostSheet.tsx`, `homeDesignCostCsv.ts` | set line |
 | Vendor form, set section | `pages/vendor/VendorProductEditPage.tsx:1129` | the saving customers will see, or why there is none |
-| Mobile card and product page | `apps/mobile/src/catalog/ProductCard.tsx:85`, `app/product/[slug].tsx:54` | saving (3a); the page also gets the piece list, which it lacks today (3b) |
+| Mobile card and product page | `apps/mobile/src/catalog/ProductCard.tsx:85`, `app/product/[slug].tsx:54` | saving (3a); the page also gets the piece list, (3b) |
 | Search suggestions, inbox, admin, vendor list, assistant, SEO | various | set price only, unchanged |
 
 ## 5. Design
@@ -198,7 +198,7 @@ there today); coupons, "was" prices, guessing sets in old designs.
 | 1 | `setOffer`, API fields, client regeneration | about 350 lines | none visible |
 | 2 | Saving on web cards, product page, editor catalogue, vendor form; sentences | about 350 | **saving visible** |
 | 3a | Saving on the mobile card and product page | about 200 | with the next app release |
-| 3b | Piece list on the mobile product page: needs `bundleMembers` in the detail contract, and `fix/public-set-members` first (hidden pieces) | about 100 | with an app release |
+| 3b | Piece list on the mobile product page: `isBundle`, `bundleItemCount` and `bundleMembers` in the detail contract; hidden pieces are only counted | about 100 | with an app release |
 | 4a | Scene field `sets`, capability key, flag, copy, share, pruning, bake signature | about 300 | none, flag off |
 | 4b | `summarizeCost` option, set loading, snapshots, quote text, home merge, assistant readers | about 450 | none, flag off |
 | 5 | Editor: write the record, notice, cost sheet, home cost and CSV | about 400 | **room total right** once the flag is on |
