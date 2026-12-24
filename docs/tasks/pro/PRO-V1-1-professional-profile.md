@@ -41,8 +41,9 @@ user withdraws and re-applies, so what was verified never changes silently. With
 Verified = `status = APPROVED` on a live END_USER account with a verified e-mail: not deleted and no suspension in force (same rule as the auth
 guard). A decision locks the profile row (`FOR UPDATE`) and checks status and account under the lock, so of two
 concurrent decisions exactly one wins (the other gets 409 `PROFESSIONAL_TRANSITION`). Approve and reject carry the
-`updatedAt` the admin reviewed; an application edited since answers 409 `PROFESSIONAL_CHANGED`. Withdraw and account
-deletion lock the row before collecting file keys, so a concurrent upload's file is never orphaned.
+`updatedAt` the admin reviewed; an application edited since answers 409 `PROFESSIONAL_CHANGED`. Withdraw
+locks the row before collecting file keys, so a concurrent upload's file is never orphaned. Account deletion clears the
+account's whole folder and repeats that until nothing is left (`GENEL-10-professional-documents-purge.md`).
 
 ## 4. API
 
