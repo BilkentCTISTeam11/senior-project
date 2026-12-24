@@ -16,9 +16,10 @@ export function ExternalInfoButton({ product }: { product: EditorProduct }) {
   useEffect(() => {
     const mine = openedFor !== null && openedFor === useEditorStore.getState().selectedId;
     openedFor = null;
-    // The toolbar is drawn by the canvas's own renderer and can come back just before the sheet leaves the page.
-    const active = document.activeElement;
-    if (mine && (!active || active === document.body || active.closest('[role="dialog"]'))) button.current?.focus();
+    if (!mine) return;
+    // A frame later: the closing sheet first gives the focus to its own opener (the add button, when the product came from the phone's small catalogue).
+    const frame = requestAnimationFrame(() => button.current?.focus());
+    return () => cancelAnimationFrame(frame);
   }, []);
   if (!product.external) return null;
   return (

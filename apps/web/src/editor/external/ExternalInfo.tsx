@@ -48,7 +48,7 @@ export function ExternalInfoSheet({ onClose }: { onClose: () => void }) {
   ];
   return (
     <Sheet title={t('editor.external.info')} onClose={onClose} testId="external-info-sheet">
-      {row?.photoUrl && <img src={row.photoUrl} alt="" className="mb-3 max-h-56 w-full rounded-xl border border-ink-200 object-contain" />}
+      {row?.photoUrl && <img src={row.photoUrl} alt="" className="mb-3 max-h-36 w-full md:max-h-56 rounded-xl border border-ink-200 object-contain" />}
       <h3 className="break-words text-base font-semibold">{product.name}</h3>
       {row && <p className="text-xs text-ink-500">{t('editor.external.nameless')}</p>}
       <dl className="mt-3 divide-y divide-ink-200 rounded-xl bg-white px-3.5 text-sm ring-1 ring-ink-200">

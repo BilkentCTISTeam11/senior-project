@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ExternalProduct } from '../../projects/externalProducts.api';
 import i18n from '../../i18n';
 import { useEditorStore } from '../editor.store';
@@ -74,7 +74,7 @@ describe('"Ürün bilgisi" of an off-platform product (PRO-V1-8)', () => {
     expect([link.href, link.rel]).toEqual(['https://ornek.test/sehpa', 'noopener noreferrer nofollow']);
     act(() => state().openSheet(null));
     expect(sheet()).toBeNull();
-    expect(document.activeElement).toBe(button());
+    await vi.waitFor(() => expect(document.activeElement).toBe(button()));
     // Only the sheet it opened gives the focus back: another sheet, or another item picked meanwhile, does not.
     act(() => button()!.blur());
     act(() => state().openSheet('cost'));
@@ -83,7 +83,20 @@ describe('"Ürün bilgisi" of an off-platform product (PRO-V1-8)', () => {
     act(() => button()!.click());
     act(() => state().select('g'));
     act(() => state().openSheet(null));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     expect(document.activeElement).toBe(document.body);
+  });
+  it('gives the focus back on a phone too, where the small catalogue the item came from has an opener of its own', async () => {
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    load([externalRow()]);
+    act(() => state().select('a'));
+    await render();
+    act(() => opener.focus()); // the catalogue sheet left the focus here when "Ürün bilgisi" took its place
+    act(() => button()!.click());
+    act(() => state().openSheet(null));
+    await vi.waitFor(() => expect(document.activeElement).toBe(button()));
+    opener.remove();
   });
   it('never renders a link the browser would run', async () => {
     load([externalRow({ link: 'javascript:alert(1)', price: null, supplierName: null })]);

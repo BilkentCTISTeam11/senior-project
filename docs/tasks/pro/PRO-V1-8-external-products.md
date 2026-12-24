@@ -144,8 +144,8 @@ documented in `env.schema.ts`, `.env.example` and `infra/.env.production.example
 - `GET /designs/:id` gains `features.externalProducts`.
 - New capability `external-products-v1` at the end of `SCENE_CAPABILITIES` (after `saved-cameras-v2`), with entries in `SCENE_CAPABILITY_FLAGS`, `SCENE_FEATURE_CHECKS`,
   `features()` and `assertCopyFeatures`. **It is required when an item has the `external:` prefix or the block**, either one.
-- An older client can open such a design and even change it on screen, but every save answers 409 `SCENE_CAPABILITY_REQUIRED`
-  ("reload to continue") and nothing is written. It is not a read-only mode.
+- The web app from before this part opens such a design read-only, without the boxes, and asks for a reload (checked in a browser). Any
+  client that saves without the capability gets 409 `SCENE_CAPABILITY_REQUIRED` and nothing is written.
 - Order: capability, flag, pairing rules (BLOCK), reference rule.
 - **Reference rule.** An id that is **not in the stored scene** must be a row of this user, in the project linked to the design's
   home. Otherwise 422 `EXTERNAL_PRODUCT_INVALID`, with one body for foreign, unknown, deleted and unlinked ids. `check` applies the same
@@ -283,6 +283,9 @@ with `common/csv-write.ts` `csvLine`, which defuses formulas.
 - **Two small edits in `editor/three`** (reported first, approved): the toolbar of a selected item gets one more button, for an external
   item only, that opens the inspect sheet (its component lives in `editor/`); and the texture of the placeholder box is cached by name
   too, and drawn again when only the name changes, so a renamed product does not keep its old caption.
+- The toolbar is unmounted while a sheet is open, so the button takes the focus back itself when the inspect sheet closes.
+- The box texture asks for the photo as `<url>?texture`: the plain address is already in the browser cache from the product card, without
+  the CORS header a texture needs.
 - The inspect sheet exists only for the owner in the editor. A shared or read-only view has no toolbar, never opens it and receives
   none of its data.
 - A single mapper builds an `EditorProduct` (no asset) from the row, or from the item's block when there is no row (share, copy,
