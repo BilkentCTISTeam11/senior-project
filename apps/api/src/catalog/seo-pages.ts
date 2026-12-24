@@ -406,9 +406,9 @@ export function priceText(p: Pick<SeoProductPage, 'price' | 'currency' | 'priceI
   return `${p.priceIndicative ? 'Tahmini fiyat: ' : 'Fiyat: '}${amount}${unit}`;
 }
 
-/** CC BY 4.0 section 3(a): who, which licence with a link, and that the photo was changed; the rest is on /credits. */
+/** CC BY 4.0 section 3(a): who, which licence with a link, and a change note that is true for every ABO photo; the exact note is in the app. */
 const photoCreditHtml = (credit: string): string =>
-  `<p>Fotoğraf: ${escHtml(credit)}, değiştirildi. <a href="https://creativecommons.org/licenses/by/4.0/">Lisans</a> · <a href="/credits">Lisanslar ve katkılar</a></p>`;
+  `<p>Fotoğraf: ${escHtml(credit)}; küçültülmüş veya yeniden kaydedilmiş olabilir. <a href="https://creativecommons.org/licenses/by/4.0/">Lisans</a> · <a href="/credits">Lisanslar ve katkılar</a></p>`;
 
 export function productBody(base: string, p: SeoProductPage): string {
   const price = priceText(p);
@@ -465,9 +465,8 @@ export function renderProductPage(template: string, base: string, p: SeoProductP
       title: `${p.name} | ${p.vendor.name} | ${SITE_NAME}`,
       description: productDescription(p),
       canonical,
-      // A display product is not promoted: a shared link shows its name and label, without a picture (docs/legal/abo-display-only.md).
-      ogType: p.displayOnly ? 'website' : 'product',
-      image: p.displayOnly ? null : absoluteUrl(base, p.images[0]?.url),
+      ogType: 'product',
+      image: absoluteUrl(base, p.images[0]?.url),
       extraMeta: offer ? [['product:price:amount', offer.price], ['product:price:currency', offer.currency]] : [],
       jsonLd: [...siteJsonLd(base), productJsonLd(base, p), breadcrumbJsonLd(productBreadcrumb(base, p))],
     },

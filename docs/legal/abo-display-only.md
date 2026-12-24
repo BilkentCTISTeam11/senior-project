@@ -17,7 +17,7 @@ Read on 2026-12-24 at the publisher's own bucket (the dataset site links to the 
 - The entry in the AWS open data registry (`awslabs/open-data-registry`, `datasets/amazon-berkeley-objects.yaml`) says why older texts differ:
   "The license for all assets was updated from CC BY-NC to the more permissive CC BY in 2023".
 - The paper (arXiv 2110.06199) and texts from before June 2023 still say CC BY-NC 4.0. For current use they are out of date.
-- Requested credit: **Amazon.com** for "the data, including all images and 3d models", and the people who built the dataset. The README
+- Credit that must be given, by the README: **Amazon.com** for "the data, including all images and 3d models", and the people who built the dataset. The README
   names six, the site ten; we use the longer list (`ABO_DATASET_BUILDERS`).
 - Conditions of the licence that matter here: credit, licence link and a note of changes (section 3(a)(1)); no hint that Amazon endorses
   Renoda (2(a)(6)); patent and trademark rights are **not** licensed (2(b)(2)); no warranty (5).
@@ -30,8 +30,8 @@ Read on 2026-12-24 at the publisher's own bucket (the dataset site links to the 
 | ------------------------------------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | 3D model (GLB, mobile GLB)                                                | yes                                       | yes: origin moved, triangles and textures reduced, mobile version                             | Recorded per model (`apps/worker/src/catalog-import/bulk.ts:498`, `apply.ts:789`); licence, author and change note are checked before import (`packages/catalog-manifest/src/bulk-import.ts:352`). Shown on the product page and on `/credits` (`apps/api/src/catalog/credits.ts:161`)                                       | –          |
 | Texture, atlas inside the model                                           | with the model                            | yes: reduced and encoded again                                                                | Not credited apart; the model's change note covers it (`bulk-import.ts:90`)                                                                                                                                                                                                                                                  | L1 (logos) |
-| Product photo                                                             | yes                                       | yes: at most 1200 px, JPEG encoded again                                                      | Recorded per photo (`bulk.ts:541`, `apply.ts:822`). The 424 seed photos are **recorded as "unmodified", which is wrong**; the credit says what was done (`credits.ts:192`), see section 4                                                                                                                                    | L1         |
-| Rendered picture, thumbnail of a design, light bake, presentation picture | yes, when an ABO item is visible          | a render is a new work with the model in it                                                   | Inside the app the product page and `/credits` carry the credit; a shared design links to `/credits` (`apps/web/src/pages/SharePage.tsx:100`). The landing pages carry it in the footer (section 5). Pro client pages carry none (section 6)                                                                                 | L2         |
+| Product photo                                                             | yes                                       | seed photos: 353 of 424 made smaller, 46 encoded again, 25 are the official file              | Recorded per photo (`bulk.ts:541`, `apply.ts:822`). The seed records call all 424 "unmodified"; the credit is right for each (`packages/catalog-manifest/src/display-only.ts`), see section 4. Photos of the bulk import carry the change note of the **model** (section 6)                                                  | L1         |
+| Rendered picture, thumbnail of a design, light bake, presentation picture | yes, when an ABO item is visible          | that it shows a changed model (whether a render counts as an adaptation: L2)                  | Inside the app the product page and `/credits` carry the credit; a shared design links to `/credits` (`apps/web/src/pages/SharePage.tsx:100`). The landing pages carry it in the footer (section 5). Pro client pages carry none (section 6)                                                                                 | L2         |
 | Dimensions, category, colours                                             | with the product                          | dimensions are the ones of the data set, not measured                                         | Stored as product data; the record says `dataset-attested-not-real-world-size`                                                                                                                                                                                                                                               | L3         |
 | Product name, description                                                 | with the product                          | yes: shortened, Amazon's own brand words removed (`packages/catalog-manifest/src/names.ts:3`) | The original title is not stored (`apply.ts:801`). The product page does not say that the name was changed                                                                                                                                                                                                                   | L3         |
 | Brand names and logos in names, photos and textures                       | **no right**: trademarks are not licensed | –                                                                                             | Own-brand words of Amazon are refused in names (`packages/catalog-manifest/src/gate.ts:304`). Small logos remain in some textures and photos; Ulaş accepted this for the catalogue on 2026-10-28 (`docs/tasks/catalog/CV2-05f-bulk-abo-pipeline.md`, Q2a). The bulk set was checked by numbers and by sample, not one by one | L1         |
@@ -46,17 +46,14 @@ reason is that no vendor stands behind them. It is **not** the licence, which al
 One rule, `apps/api/src/catalog/display-only.ts:39`: the vendor's slug, or an `abo` source on the product or on its source model. It
 answers "display product" when the source was not loaded.
 
-| Place                                          | Held by                                                                                                                     | Test                                                                                |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Cart, checkout, order                          | `apps/api/src/commerce/listing.ts:56`, `:96`, `:101`; imported products are refused as well                                 | `apps/api/test/commerce.e2e.ts`                                                     |
-| Quote request (Pro)                            | `apps/api/src/projects/quote-requests.service.ts:285`                                                                       | `quote-requests.display-only.spec.ts`                                               |
-| Samples                                        | `apps/api/src/catalog/sample-offer.ts:9`                                                                                    | `sample-requests.rules.spec.ts`                                                     |
-| Question, inquiry, attached design, AI draft   | `apps/api/src/messaging/messaging.service.ts:92`, `:107`, `:268`, `:468`; `reviews.service.ts:242`; `commerce-tools.ts:109` | `display-only-enforcement.spec.ts`, `commerce-tools.spec.ts`, `display-only.e2e.ts` |
-| Vendor campaign                                | refused at publish, `apps/api/src/vendor/vendor-campaigns.controller.ts:236`                                                | `campaign-object-boundaries.spec.ts`                                                |
-| Discover page: Editor's pick, featured vendors | left out, `apps/api/src/catalog/home.service.ts:142`, `:188`; the admin overview counts them as not shown                   | `home.service.spec.ts`, `admin-home.controller.spec.ts`                             |
-| Search engine offer                            | no `Offer`, no price, no stock text, `apps/api/src/catalog/seo-pages.ts:257`                                                | `seo-pages.spec.ts`                                                                 |
-| Social preview of `/p/:slug`                   | no picture, `seo-pages.ts:470`                                                                                              | `seo-pages.spec.ts`                                                                 |
-| Paid placement, newsletter                     | do not exist in the code (no such model, route or mail)                                                                     | –                                                                                   |
+| Place                                        | Held by                                                                                                                     | Test                                                                                |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Cart, checkout, order                        | `apps/api/src/commerce/listing.ts:56`, `:96`, `:101`; imported products are refused as well                                 | `apps/api/test/commerce.e2e.ts`                                                     |
+| Quote request (Pro)                          | `apps/api/src/projects/quote-requests.service.ts:285`                                                                       | `quote-requests.display-only.spec.ts`                                               |
+| Samples                                      | `apps/api/src/catalog/sample-offer.ts:9`                                                                                    | `sample-requests.rules.spec.ts`                                                     |
+| Question, inquiry, attached design, AI draft | `apps/api/src/messaging/messaging.service.ts:92`, `:107`, `:268`, `:468`; `reviews.service.ts:242`; `commerce-tools.ts:109` | `display-only-enforcement.spec.ts`, `commerce-tools.spec.ts`, `display-only.e2e.ts` |
+| Search engine offer                          | no `Offer`, no price, no stock text, `apps/api/src/catalog/seo-pages.ts:257`                                                | `seo-pages.spec.ts`                                                                 |
+| Paid placement, newsletter                   | do not exist in the code (no such model, route or mail)                                                                     | –                                                                                   |
 
 Listings titled "(test listing)" and products of vendors flagged `is_test` are hidden from every public surface.
 
@@ -64,19 +61,24 @@ Listings titled "(test listing)" and products of vendors flagged `is_test` are h
 
 - Product page (web, mobile): owner, dataset, licence with link, change note, source link, per model and per photo. `/credits`: a summary
   that names the builders of the dataset, then one line per product. Both read the import record; nothing is typed by hand.
-- **Known wrong record.** The pinned seed manifest and the rows written from it call 424 photos "unmodified". A sample of 24 was compared
-  with the official files on 2026-12-24: 24 of 24 differ (most are 2560 px at the source and 1200 px here). The API corrects this when it
-  reads (`ABO_PHOTO_CHANGES`). Correcting the rows is a live data change and waits for the owner.
+- **Known wrong record.** The pinned seed manifest and the rows written from it call 424 photos "unmodified". All 424 were compared with the
+  official files on 2026-12-24 (sizes from the dataset's `images.csv.gz`, and the sha256 where the size is the same): 353 are smaller here,
+  46 have the same size but other bytes, 25 are the same file. The API corrects the first two groups when it reads (`aboPhotoChanges`) and
+  leaves the 25 alone. Correcting the rows is a live data change and waits for the owner (**O2**); it must leave the 25 as they are.
 - The published licence page (`packages/legal/documents/licenses/tr/v1.md`, 2.1) says the same: CC BY 4.0, models simplified, photos resized.
   Two of its sentences do not match the app: it quotes a credit sentence that the product page words differently, and it says names are
   adapted into Turkish, while most are English. A new version of that text is the owner's and the lawyer's (**L7**).
 
 ## 5. Marketing: allowed with a credit (owner decision, 2026-12-24)
 
-Ulaş decided on **24 December 2026**: open catalogue (ABO) products **may be used in marketing pictures**: landing pages, videos, ads,
-social posts, pitch decks, store listings and promotional screenshots. This replaces the rule "never in marketing" of 2026-12-08.
+On **24 December 2026** Ulaş was asked "May open catalogue products be used in marketing pictures?" and answered yes. This replaces the rule
+"never in marketing" of 2026-12-08.
 
-These conditions stay:
+Our reading of the answer: it covers what the old rule listed (landing pages, videos, ads, social posts, pitch decks, store listings,
+promotional screenshots). So the app also keeps these products in places it had them before: the picture of a shared product link and the
+Discover page. Whether the team may pick them there is asked in **O5**.
+
+Points 1 and 2 are the display rule and stay. Point 3 is the licence. Points 4 and 5 are how we work until the lawyer answers:
 
 1. **Never as something to buy.** Do not present them as products a customer can order, or as the products of a vendor.
 2. **No prices.** Do not quote their estimated prices.
@@ -108,8 +110,12 @@ allowed the pictures from 2026-12-22 (commit `20d281107`, PR #277), and the two 
    pictures (`apps/web/src/pages/ProjectSharePage.tsx:65`) without a credit or a link to `/credits`. Belongs to the Pro work.
 3. "Yeni gelenler" on the Discover page (`home.service.ts:168`) lists the newest products, display products with their label included. It
    is a list by date, not a choice; leaving them out could empty the section while few vendors have products. Owner's decision.
-4. Structured data of `/p/:slug` still names the photo (`seo-pages.ts:282`), and the pages are in the sitemap, so search engines can show it.
-5. Pictures a user makes (screenshot, render, exported file) carry no credit when they leave the app (**L2**).
+4. Photos of the bulk import carry the change note of the model ("origin translation, triangle and texture reduction …",
+   `packages/catalog-manifest/src/bulk-import.ts:90`), which does not describe what was done to a photo.
+5. The guard test against the old licence text does not run for a pull request that changes documents only (CI skips those); it
+   then fails on the next one with code.
+6. Structured data of `/p/:slug` still names the photo (`seo-pages.ts:282`), and the pages are in the sitemap, so search engines can show it.
+7. Pictures a user makes (screenshot, render, exported file) carry no credit when they leave the app (**L2**).
 
 ## 7. Questions
 
@@ -118,7 +124,7 @@ For the lawyer:
 - **L1** Logos and brand names that stay visible in photos and textures: may we show them in the catalogue (the owner accepted them there on 2026-10-28), and may they
   appear in advertising?
 - **L2** Must a render, a screenshot, an exported file or a client presentation with ABO models carry its own credit, or is the credit in
-  the app enough ("reasonable to the medium", section 3(a)(2))? Who is responsible when the user shares it? For
+  the app enough (section 3(a)(2): "in any reasonable manner based on the medium, means, and context")? Who is responsible when the user shares it? For
   marketing: is a credit on the linked page enough for a social preview or an ad picture?
 - **L3** Names, dimensions and other listing data: does the credit line of the product cover them, and must we say that names were changed?
 - **L4** Embeddings and descriptors made from the photos: is a credit or another duty attached to them?
@@ -132,6 +138,8 @@ For the owner:
 - **O1** Heading and picture texts of the six H8 pictures on the homeowner page, which call them vendors' products (section 5). Proposal:
   "Mobilyalar, tek katalogda." / "Furniture, in one catalogue." and "Katalogdan kanepe" / "From the catalogue: sofa". (Marketing use itself was
   decided on 2026-12-24.)
-- **O2** Correct the 424 photo rows on live, or leave the correction in the API.
+- **O2** Correct the 399 wrong photo rows on live (never the 25 unchanged ones), or leave the correction in the API.
 - **O3** Display products in "Yeni gelenler": keep or leave out.
 - **O4** Should `/p/:slug` pages of display products stay open to search engines?
+- **O5** May the team pick display products for "Editor's pick" and the open catalogue for "Featured vendors" on the Discover page, and may
+  they be in a campaign? Today it is possible, as before GENEL-16. If not, the admin page must say why such a pick is not shown.

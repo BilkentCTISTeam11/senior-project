@@ -65,12 +65,30 @@ describe('credit helpers (CV2-05g)', () => {
     expect(toModelCredit({ ...base, source: 'renoda-fixture' }, [])?.attribution).toBe('Amazon.com');
   });
 
-  it('GENEL-16: an ABO photo recorded as "unmodified" is credited as changed; any other record is shown as it is', () => {
-    const image = (changes: string) =>
-      toImageCredit({ role: 'catalogue_photo', licence_id: 'CC-BY-4.0', licence_url: null, author: 'Amazon.com', source_url: 'https://example.com/a.jpg', changes });
-    const abo = toModelCredit(base, [image('unmodified'), image('texture re-encoding')]);
-    expect(abo?.images.map((i) => i.changes)).toEqual([ABO_PHOTO_CHANGES, 'texture re-encoding']);
-    expect(toModelCredit({ ...base, source: 'renoda-fixture' }, [image('unmodified')])?.images[0]?.changes).toBe('unmodified');
+  it('GENEL-16: a seed photo recorded as "unmodified" is credited as changed, unless it is the official file; other notes stay', () => {
+    const image = (changes: string, id: string) =>
+      toImageCredit({
+        role: 'catalogue_photo',
+        licence_id: 'CC-BY-4.0',
+        licence_url: null,
+        author: 'Amazon.com',
+        source_url: `https://amazon-berkeley-objects.s3.amazonaws.com/images/original/${id}.jpg`,
+        changes,
+      });
+    // Smaller than the source, and the same bytes as the source (2560 px).
+    const [resized, same] = ['16/16ecbbcc', '65/65401ce8'];
+    const abo = toModelCredit(base, [
+      image('unmodified', resized),
+      image('unmodified', same),
+      image('texture re-encoding', resized),
+    ]);
+    expect(abo?.images.map((i) => i.changes)).toEqual([
+      ABO_PHOTO_CHANGES,
+      'unmodified',
+      'texture re-encoding',
+    ]);
+    const other = toModelCredit({ ...base, source: 'renoda-fixture' }, [image('unmodified', resized)]);
+    expect(other?.images[0]?.changes).toBe('unmodified');
   });
 
   it('builds a SAM credit with generator terms and the credited source photo, never a private field', () => {

@@ -170,18 +170,16 @@ describe('SEO-02 product page', () => {
     expect(productJsonLd(BASE, product({ displayOnly: true })).offers).toBeUndefined();
   });
 
-  it('GENEL-16: a display product has no social preview picture and no stock text, and its photo is credited', () => {
+  it('GENEL-16: a display product has no stock text, and its photo is credited', () => {
     const shown = renderProductPage(SHELL, BASE, product({ priceIndicative: true, displayOnly: true, photoCredit: 'Amazon.com — CC BY 4.0' }));
-    expect(shown).not.toMatch(/og:image|twitter:image/);
-    expect(shown).toContain('<meta name="twitter:card" content="summary" data-seo />');
-    expect(shown).toContain('<meta property="og:type" content="website" data-seo />');
+    // Open catalogue products may be used in marketing (owner, 2026-12-24): a shared link keeps its picture.
+    expect(shown).toContain('og:image');
     expect(shown).not.toContain('<p>Stokta</p>');
     expect(shown).toContain('<img src="https://cdn.renoda.app/p/1.jpg"');
-    expect(shown).toContain('Fotoğraf: Amazon.com — CC BY 4.0, değiştirildi');
+    expect(shown).toContain('Fotoğraf: Amazon.com — CC BY 4.0; küçültülmüş veya yeniden kaydedilmiş olabilir.');
     expect(shown).toContain('<a href="https://creativecommons.org/licenses/by/4.0/">');
     expect(shown).toContain('<a href="/credits">Lisanslar ve katkılar</a>');
-    // Every other product keeps its preview picture and stock text and has no credit line.
-    expect(html).toContain('og:image');
+    // Every other product keeps its stock text and has no credit line.
     expect(html).toContain('<p>Stokta</p>');
     expect(html).not.toContain('/credits');
   });
@@ -384,12 +382,11 @@ describe('SEO-02 SeoPagesController over HTTP', () => {
   it.each([
     ['its own source', { catalogSourceProduct: { source: 'abo' } }],
     ['the source of its family', { catalogSourceModel: { sourceProduct: { source: 'abo' } } }],
-  ])('GENEL-16: an ABO product (by %s) is credited and has no preview picture', async (_by, source) => {
+  ])('GENEL-16: an ABO product (by %s) is credited', async (_by, source) => {
     queryRaw.mockResolvedValue([{ id: 'p1', slug: 'oslo-koltuk', name: 'Oslo Koltuk' }]);
     prisma.product.findFirst.mockResolvedValue({ ...row, ...source });
     const res = await request(app.getHttpServer()).get('/api/seo/pages/p/oslo-koltuk').expect(200);
-    expect(res.text).toContain('Fotoğraf: Amazon.com — CC BY 4.0, değiştirildi');
-    expect(res.text).not.toContain('og:image');
+    expect(res.text).toContain('Fotoğraf: Amazon.com — CC BY 4.0; küçültülmüş');
   });
 
   it('gives every User-Agent the same bytes', async () => {

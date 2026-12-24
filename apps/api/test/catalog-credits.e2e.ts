@@ -336,7 +336,7 @@ describe('catalog credits (CV2-05g)', () => {
     expect(model.images).toHaveLength(2);
     expect(model.images[0].sourceUrl).toMatch(/^https:\/\/amazon-berkeley-objects/);
     expect(model.images[1].sourceUrl).toBeNull();
-    // GENEL-16: the records say "unmodified", but every ABO photo was resized; the credit says so.
+    // GENEL-16: recorded as "unmodified", but not on the list of photos kept as they were; the credit says so.
     expect(model.images.map((i: { changes: string }) => i.changes)).toEqual([
       ABO_PHOTO_CHANGES,
       ABO_PHOTO_CHANGES,

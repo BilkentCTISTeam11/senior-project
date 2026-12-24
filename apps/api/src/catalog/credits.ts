@@ -1,4 +1,4 @@
-import { ABO_ATTRIBUTION, ABO_PHOTO_CHANGES } from '@keyif/catalog-manifest/display-only';
+import { ABO_ATTRIBUTION, aboPhotoChanges } from '@keyif/catalog-manifest/display-only';
 
 /**
  * CV2-05g: pure helpers for the public attribution surface. Provenance rows (`catalog_source_*`) hold the licence
@@ -188,11 +188,11 @@ export function toModelCredit(row: ModelCreditRow, images: ImageCredit[]): Model
   };
 }
 
-/** GENEL-16: the seed records call their photos "unmodified", but the importer resized and re-encoded every ABO photo. */
-const aboPhotoCredit = (image: ImageCredit): ImageCredit =>
-  image.changes.trim().toLowerCase() === 'unmodified'
-    ? { ...image, changes: ABO_PHOTO_CHANGES }
-    : image;
+/** GENEL-16: most seed records wrongly call their photo "unmodified"; the credit says what was done. The row is not changed. */
+const aboPhotoCredit = (image: ImageCredit): ImageCredit => ({
+  ...image,
+  changes: aboPhotoChanges(image.changes, image.sourceUrl),
+});
 
 /**
  * CV2-16b1a §8 (16h-min): texture sources that are credited on `/credits`, mirroring their rows in

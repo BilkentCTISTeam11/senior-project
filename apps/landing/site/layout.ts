@@ -133,7 +133,7 @@ export function pictureCredit(t: Dict): string {
     `<a${attrs({ href, rel })}>${esc(text)}</a>`;
   return (
     `<p class="credit">${esc(c.lead)} Amazon.com, ` +
-    `${link('https://amazon-berkeley-objects.s3.amazonaws.com/index.html', 'Amazon Berkeley Objects')}, ` +
+    `${link('https://amazon-berkeley-objects.s3.amazonaws.com/index.html', 'Amazon Berkeley Objects')} ${esc(c.builders)}, ` +
     `${link('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0', 'license')}. ${esc(c.changes)}</p>`
   );
 }
