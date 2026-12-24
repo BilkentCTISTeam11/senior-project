@@ -1,0 +1,87 @@
+import { Document, NodeIO } from '@gltf-transform/core';
+import sharp from 'sharp';
+import { describe, expect, it } from 'vitest';
+import { STARTER_POOL } from '../../scripts/lib/matlib/starter-pool';
+import { saysClear, saysOpaque } from './glass-backing';
+import type { LibraryMaterialRow } from './library-material';
+import { materialPicksOf, pickMaterials, type MaterialPick, type MaterialPickInput } from './material-pick';
+import { linearToLabExact } from './material-tint';
+
+/** OC-44: glass nothing is seen through. */
+type V3 = [number, number, number];
+const rows: LibraryMaterialRow[] = STARTER_POOL.map((entry) => ({
+  slug: entry.slug, revision: 1, libraryVersion: 'v1', source: entry.source, sourceAssetId: entry.assetId ?? null, class: entry.class, family: entry.family, tintMode: entry.tintMode,
+  repeatWidthMm: 100, repeatHeightMm: 100, grainAngleDeg: null, contrast: null, params: entry.params,
+}));
+const lin = (v: number): number => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+const linear = (rgb: V3): V3 => [lin(rgb[0]), lin(rgb[1]), lin(rgb[2])];
+interface Part { material: string; min: V3; max: V3; rgb?: V3; alpha?: number; turn?: [number, number, number, number] }
+const BLACK: V3 = [5, 5, 6];
+async function glbOf(parts: Part[]): Promise<Uint8Array> {
+  const doc = new Document(), buffer = doc.createBuffer(), scene = doc.createScene(), made = new Map<string, ReturnType<Document['createMaterial']>>();
+  for (const [i, { material, min, max, rgb = [140, 100, 60] as V3, alpha = 1, turn }] of parts.entries()) {
+    const glass = /glass|cam/.test(material);
+    const mat = made.get(material) ?? doc.createMaterial(material).setBaseColorFactor([...linear(rgb), alpha]).setRoughnessFactor(glass ? 0.05 : 0.5).setMetallicFactor(0);
+    made.set(material, mat);
+    const corners = Array.from({ length: 8 }, (_v, c) => [c & 1 ? max[0] : min[0], c & 2 ? max[1] : min[1], c & 4 ? max[2] : min[2]]).flat();
+    const order = [0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5];
+    const prim = doc.createPrimitive().setMaterial(mat).setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(corners)).setBuffer(buffer)).setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint16Array(order)).setBuffer(buffer));
+    const node = doc.createNode(`part${i}`).setMesh(doc.createMesh(`part${i}`).addPrimitive(prim));
+    if (turn) node.setRotation(turn);
+    scene.addChild(node);
+  }
+  return new NodeIO().writeBinary(doc);
+}
+async function pick(parts: Part[], more: Partial<MaterialPickInput> = {}): Promise<MaterialPick> {
+  const { picks } = await pickMaterials({ glb: await glbOf(parts), rows, regions: [], boards: true, ...more });
+  return picks.find((one) => one.material === parts[0]!.material)!;
+}
+/** A 5 mm pane of 0.8 m, its underside at 455 mm. */
+const pane = (material = 'black glass', over: Partial<Part> = {}): Part => ({ material, min: [-0.4, 0.455, -0.4], max: [0.4, 0.46, 0.4], rgb: BLACK, ...over });
+const board = (over: Partial<Part> = {}): Part => ({ material: 'walnut', min: [-0.4, 0.43, -0.4], max: [0.4, 0.455, 0.4], ...over });
+const legs: Part[] = [-0.35, 0.35].map((x) => ({ material: 'steel', min: [x - 0.03, 0, -0.35], max: [x + 0.03, 0.455, 0.35], rgb: [150, 150, 150] }));
+
+describe('OC-44: opaque glass', () => {
+  it('words', () => {
+    for (const text of ['plain black gloss glass, opaque', 'opak siyah cam']) expect(saysOpaque(text), text).toBe(true);
+    for (const text of ['black glass', 'not opaque glass', 'semi-opaque glass', 'yarı opak cam', 'opak değil']) expect(saysOpaque(text), text).toBe(false);
+    expect([saysClear('clear glass'), saysClear('şeffaf cam'), saysClear('black glass')]).toEqual([true, true, false]);
+  });
+  it('said opaque: a gloss surface in its own colour, wherever it is', async () => expect(await pick([pane(), ...legs], { answers: { 'black glass': 'plain black gloss glass, opaque' } })).toMatchObject({ class: 'glass', slug: 'lacquer.gloss', opaque: true }));
+  it('on a solid board: opaque, also turned, and a hair above it', async () => {
+    expect(await pick([pane(), board()])).toMatchObject({ slug: 'lacquer.gloss', opaque: true });
+    const turn: Part['turn'] = [0.18, 0.31, 0.2, Math.sqrt(1 - 0.18 ** 2 - 0.31 ** 2 - 0.2 ** 2)];
+    expect((await pick([pane('black glass', { turn }), board({ turn })])).opaque).toBe(true);
+    expect((await pick([pane(), board({ min: [-0.4, 0.43, -0.4], max: [0.4, 0.453, 0.4] })])).opaque).toBe(true);
+  });
+  it.each<[string, Part[], string]>([
+    ['a smoked top on legs', [pane('smoked glass'), ...legs], 'glass.smoked'],
+    ['a dark top on legs', [pane(), ...legs], 'glass.smoked'],
+    ['a top whose board covers half of it', [pane(), board({ max: [0, 0.455, 0.4] })], 'glass.smoked'],
+    ['a top 3 cm over its board', [pane(), board({ min: [-0.4, 0.4, -0.4], max: [0.4, 0.425, 0.4] })], 'glass.smoked'],
+    ['a vitrine door before its shelves', [{ material: 'glass', min: [-0.4, 0, 0.2], max: [0.4, 1, 0.204], rgb: [235, 240, 238] }, { material: 'walnut', min: [-0.4, 0, -0.2], max: [0.4, 1, -0.18] }, { material: 'walnut', min: [-0.4, 0.5, -0.18], max: [0.4, 0.52, 0.19] }], 'glass.clear'],
+    ['clear glass kept over a wooden top', [pane('clear glass', { rgb: [235, 240, 238] }), board()], 'glass.clear'],
+    ['a pane the build made see-through', [pane('glass', { rgb: [235, 240, 238], alpha: 0.4 }), board()], 'glass.clear'],
+    ['two panes, one of them free', [pane(), board(), pane('black glass', { min: [-0.4, 0.1, -0.4], max: [0.4, 0.105, 0.4] })], 'glass.smoked'],
+    ['a pane on another pane', [pane(), { ...board(), material: 'smoked glass' }], 'glass.smoked'],
+  ])('%s stays see-through', async (_what, parts, slug) => { const got = await pick(parts); expect(got.slug).toBe(slug); expect(got.opaque).toBeUndefined(); });
+  it('fluted and frosted glass keep their rows', async () => {
+    expect((await pick([pane('fluted glass', { rgb: [200, 205, 203] }), board()])).slug).toBe('glass.fluted');
+    expect((await pick([pane('frosted glass', { rgb: [200, 205, 203] }), board()])).slug).toBe('glass.frosted');
+  });
+  it('black stays black under the lamps; a light pane has its measured colour', async () => {
+    const photo = async (rgb: V3) => sharp({ create: { width: 1080, height: 1080, channels: 3, background: { r: rgb[0], g: rgb[1], b: rgb[2] } } }).png().toBuffer();
+    const at = async (material: string, photos: V3[]) => Promise.all(photos.map(async (rgb, index) => ({ material, photo: await photo(rgb), index, region: { x0: 100, y0: 100, x1: 300, y1: 300 } })));
+    const black = await pick([pane(), board()], { regions: await at('black glass', [[34, 34, 32], [60, 62, 60]]) });
+    expect(linearToLabExact(black.reference.linear)[0]).toBeLessThan(3);
+    const white = await pick([pane('white glass', { rgb: [235, 235, 230] }), board()], { regions: await at('white glass', [[215, 214, 205]]) });
+    expect(white).toMatchObject({ slug: 'lacquer.gloss', reference: { origin: 'measured' } });
+    const want = linear([215, 214, 205]);
+    white.reference.linear.forEach((v, i) => expect(v).toBeCloseTo(want[i]!, 2));
+  });
+  it('a correction to another colour keeps it opaque; older prompt versions pick as before', async () => {
+    const kept = materialPicksOf(JSON.parse(JSON.stringify([await pick([pane(), board()])])));
+    expect(await pick([pane('black glass', { rgb: [30, 60, 40] }), board()], { kept, chosen: ['black glass'] })).toMatchObject({ slug: 'lacquer.gloss', opaque: true, reference: { origin: 'revised' } });
+    expect((await pick([pane(), board()], { boards: false })).slug).toBe('glass.smoked');
+  });
+});

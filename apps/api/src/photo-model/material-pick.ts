@@ -9,6 +9,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import sharp from 'sharp';
 import { directionOnFacing, facingOfRegion, grainPickOf, saidDirection, settleGrain, woodPartsOf, type GrainFacing, type GrainPick, type WoodPart } from './grain-direction';
 import { LIBRARY_CLASSES, type LibraryClass, type LibraryMaterialRow } from './library-material';
+import { backedGlass, saysClear, saysOpaque } from './glass-backing';
 import { ANSWER_MAX, looksGlassy, GRAIN_WORDS, METAL_FAMILY, isPearly, namedMaterial, NAMELESS_METALLIC, type FinishWord, type MaterialFamily } from './material-families';
 import { metalColour, metalReading, type MetalTone } from './metal-tone';
 import { linearToLabExact, SRGB8_TO_LINEAR, logContrast, labToLinear, viewContrast, within, type SaidColour } from './material-tint';
@@ -99,6 +100,8 @@ export interface MaterialPick {
   declared: { linear: [number, number, number]; roughness: number };
   /** What the agent said the material is, when it did (`answeredFamilies`): a revision reads it again. */
   answer?: string;
+  /** OC-44: a glass nothing is seen through (it says so, or it lies on a solid body): a gloss surface in its colour. */
+  opaque?: true;
   /** Its colour is the vendor's: nothing to ask about it. */
   settled?: true;
   /** Taken from the base version of a revision, not picked again (S2.8). */
@@ -364,8 +367,8 @@ function plainSlug(cls: LibraryClass | null, finishes: readonly FinishWord[], ro
 export interface PickFacts { declaredL: number; roughness: number; lab: readonly number[]; contrast: number | null; coated?: boolean; decor?: boolean;
   /** OC-34: frosted glass and sparse black marble have rows of their own; the colour is one somebody chose. */
   own?: boolean; chosen?: boolean; pearl?: boolean;
-  /** OC-44: a warm metal. */
-  tone?: MetalTone | null }
+  /** OC-44: a warm metal; a glass nothing is seen through. */
+  tone?: MetalTone | null; opaque?: boolean }
 
 /** The variant of a family, from the photo's features and the build's own (S2.5, S2.6). `rows`: the pool. Pure. */
 export function variantOf(family: MaterialFamily | null, finishes: readonly FinishWord[], facts: PickFacts, rows: readonly LibraryMaterialRow[]): { slug: string | null; reason: PickReason } {
@@ -414,6 +417,7 @@ function nearestVariant(family: MaterialFamily | null, finishes: readonly Finish
   }
   const outright = FINISH_ORDER.filter((finish) => finishes.includes(finish))
     .flatMap((finish) => { const slug = BY_FINISH[family.family]?.[finish]; return slug === BLACK_DENSE ? [slug, BLACK_FINE] : [slug ?? (finish === 'rustic' && family.class === 'wood' && family.family !== 'pine' ? KNOTTY : undefined)]; }).find((slug) => slug !== undefined && has(slug));
+  if (family.class === 'glass' && facts.opaque && !finishes.includes('frosted') && !finishes.includes('fluted')) return { ...plain('PLAIN_CLASS'), reason: 'GLASS' };
   if (family.class === 'glass') {
     // OC-34 (R1): frosted glass shows its own white body and not what is behind it. Clear glass is the opposite of it: without its row the build's own glass stays.
     const frosted = finishes.includes('frosted') ? (finishes.includes('fluted') ? 'glass.fluted.frosted' : 'glass.frosted') : null;
@@ -491,6 +495,7 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
   };
   const parts = woodPartsOf(doc, new Set(doc.getRoot().listMaterials().map((material) => material.getName()).filter((name) => name !== '')));
   const patterned = input.boards === true ? patternedMaterials(doc, input, shares) : new Set<string>();
+  const opaque = input.boards === true ? opaqueGlass(doc, input) : new Set<string>();
   for (const material of doc.getRoot().listMaterials()) {
     const name = material.getName();
     if (!name || seen.has(name)) continue;
@@ -558,7 +563,8 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
     const seenColour = free ? declared : combined.linear ?? colours[0] ?? declared;
     const measured = free ? null : combined.linear ?? colours[0] ?? null;
     const tone = metalOf(measured)?.tone ?? null;
-    const variant = variantOf(family, finishes, { declaredL: declaredLab[0], roughness: material.getRoughnessFactor(), lab: linearToLabExact(seenColour), contrast, coated: said.coated === true, decor: said.decor === true, own: input.boards === true, chosen: free || pinnedAnywhere, pearl: isPearly(name, answer), tone }, input.rows);
+    const paned = opaque.has(name);
+    const variant = variantOf(family, finishes, { declaredL: declaredLab[0], roughness: material.getRoughnessFactor(), lab: linearToLabExact(seenColour), contrast, coated: said.coated === true, decor: said.decor === true, own: input.boards === true, chosen: free || pinnedAnywhere, pearl: isPearly(name, answer), tone, opaque: paned }, input.rows);
     const row = input.rows.find((candidate) => candidate.slug === variant.slug);
     const grain = wood && row?.params.grainRule === 'LONG_AXIS' ? grainOfMaterial(used, parts.get(name) ?? [], name, answer) : null;
     // OC-34 (R7): both reviewed leathers are mottled hides; most furniture leather is even, and its photo says so.
@@ -577,15 +583,30 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
       : referenceOfPick(colours, combined, declared, row, family?.class ?? 'other', tintContrast, family?.family ?? null, finishes.includes('dark'));
     // Without a region a gold or a brass keeps its row's colour, as before.
     if (tone && (free || measured || (tone !== 'gold' && tone !== 'brass'))) reference.metal = free ? declared : metalColour(tone, measured ? reference.linear : declared, colours);
+    // Polish mirrors the room, and the finish mirrors it again: a dark pane is as dark as its darkest reading, or as the build says.
+    if (paned && !free && declaredLab[0] < PICK_SMOKED_GLASS_L) reference.linear = [declared, ...colours].sort((a, b) => linearToLabExact(a)[0] - linearToLabExact(b)[0])[0]!;
     picks.push({
       material: name, family: family?.family ?? null, class: family?.class ?? null, named, finishes, slug: variant.slug, revision: row?.revision ?? null, reason: variant.reason,
-      reference: { ...reference, ...calm, ...view, ...(pile ? { pile: pile.light } : {}) }, declared: now, ...(answer ? { answer } : {}), ...settled, regions: reads.map((read) => read.report),
+      reference: { ...reference, ...calm, ...view, ...(pile ? { pile: pile.light } : {}) }, declared: now, ...(answer ? { answer } : {}), ...settled, ...(paned ? { opaque: true as const } : {}), regions: reads.map((read) => read.report),
       features: { lab: lab1(seenColour), contrast }, area, ...(offProduct ? { offProduct: true as const } : {}), ...(grain ? { grain } : {}), ...pattern,
     });
   }
   if (input.boards === true && input.said) heedWords(picks, input.said);
   for (const { kept, reference } of picks) if (!kept && reference.pile) reference.pile = evenPile(reference.linear, reference.pile);
   return { picks };
+}
+
+/** OC-44: the glasses nothing is seen through, by name: said so, or lying on a solid body (`glass-backing.ts`). A pane the build made see-through stays it. */
+function opaqueGlass(doc: Document, input: MaterialPickInput): Set<string> {
+  const materials = doc.getRoot().listMaterials().map((material) => {
+    const name = material.getName(), answer = input.answers?.[name], alpha = material.getBaseColorFactor()[3] ?? 1;
+    const glass = namedMaterial(name, answer, looksGlassy(alpha, material.getRoughnessFactor()), true).family?.class === 'glass';
+    const texts = [answer, name].filter((text): text is string => text !== undefined);
+    return { material, name, glass, opaque: glass && texts.some(saysOpaque), open: alpha < 1 || texts.some(saysClear) };
+  });
+  const asked = materials.filter((one) => one.glass && !one.opaque && !one.open);
+  const backed = asked.length === 0 ? new Set() : backedGlass(doc, new Set(asked.map((one) => one.material)), (other) => materials.some((one) => one.material === other && !one.glass && !one.open));
+  return new Set(materials.filter((one) => one.opaque || backed.has(one.material)).map((one) => one.name));
 }
 
 /** OC-35: the cloths and leathers whose pattern is looked for: the largest, as many as the ones a revision keeps leave room for. */
@@ -738,7 +759,7 @@ function recolouredPick(kept: MaterialPick, now: MaterialPick['declared'], chose
   // OC-34: a new gloss is no new stone and no new hide.
   if (own && !recoloured && !stuck && (kept.class === 'stone' || kept.class === 'leather') && rows.some((candidate) => candidate.slug === kept.slug)) return next;
   const lab = linearToLabExact(next.reference.linear);
-  const variant = variantOf(family, named.finishes, { declaredL: linearToLabExact(now.linear)[0], roughness: now.roughness, lab, contrast: kept.features.contrast, own, chosen: recoloured || pinned || kept.reference.origin === 'revised', pearl: isPearly(kept.material, kept.answer), tone: metal?.tone ?? null }, rows);
+  const variant = variantOf(family, named.finishes, { declaredL: linearToLabExact(now.linear)[0], roughness: now.roughness, lab, contrast: kept.features.contrast, own, chosen: recoloured || pinned || kept.reference.origin === 'revised', pearl: isPearly(kept.material, kept.answer), tone: metal?.tone ?? null, opaque: kept.opaque === true }, rows);
   const row = rows.find((candidate) => candidate.slug === variant.slug);
   if (recoloured && metal?.tone) next.reference.metal = [...now.linear];
   return row ? { ...next, slug: row.slug, revision: row.revision, reason: variant.reason } : next;
@@ -782,7 +803,7 @@ export function materialPicksOf(value: unknown): MaterialPick[] {
       reason: typeof raw.reason === 'string' ? raw.reason as PickReason : 'NO_LIBRARY_LOOK',
       reference: { origin, linear: raw.reference.linear, photoContrast: orNull(raw.reference.photoContrast), ...(raw.reference.calm === true ? { calm: true as const } : {}), ...(orNull(raw.reference.view) !== null ? { view: raw.reference.view as number } : {}), ...(triple(raw.reference.pile) ? { pile: raw.reference.pile } : {}), ...(triple(raw.reference.metal) ? { metal: raw.reference.metal } : {}), ...(raw.reference.said === true ? { said: true as const } : {}), ...(spread === 'REGION_SPREAD_PAIR' || spread === 'REGION_SPREAD' ? { spread } : {}) },
       declared: { linear: raw.declared.linear, roughness: raw.declared.roughness }, ...(typeof raw.answer === 'string' ? { answer: raw.answer.slice(0, ANSWER_MAX) } : {}),
-      regions: Array.isArray(raw.regions) ? (raw.regions.filter(record).slice(0, 8) as unknown as PickRegionReport[]) : [], features, area: orNull(raw.area) ?? 0, ...(grain ? { grain } : {}), ...(pattern ? { pattern } : (PATTERN_OFF as readonly unknown[]).includes(raw.patternOff) ? { patternOff: raw.patternOff as PatternOff } : {}), ...(raw.kept === true ? { kept: true as const } : {}),
+      regions: Array.isArray(raw.regions) ? (raw.regions.filter(record).slice(0, 8) as unknown as PickRegionReport[]) : [], features, area: orNull(raw.area) ?? 0, ...(grain ? { grain } : {}), ...(pattern ? { pattern } : (PATTERN_OFF as readonly unknown[]).includes(raw.patternOff) ? { patternOff: raw.patternOff as PatternOff } : {}), ...(raw.kept === true ? { kept: true as const } : {}), ...(raw.opaque === true ? { opaque: true as const } : {}),
     }];
   });
 }
