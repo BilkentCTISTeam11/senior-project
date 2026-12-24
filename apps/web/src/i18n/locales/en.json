@@ -12735,6 +12735,7 @@
       "CHAT_BUSY": "Your previous message is still being answered. Send again when it finishes.",
       "CHAT_RATE_LIMITED": "Renoda AI is busy right now. Try again in a minute.",
       "CHAT_TIMEOUT": "The answer took too long. Try again.",
+      "AI_IDEMPOTENCY_CONFLICT": "The message changed, so it could not be resent. Send it as a new message.",
       "CHAT_DISABLED": "Chat is unavailable on your plan.",
       "AI_RATE_LIMITED": "Too many requests. Please try again shortly.",
       "TOKEN_INVALID": "Your session has expired. Please sign in again.",

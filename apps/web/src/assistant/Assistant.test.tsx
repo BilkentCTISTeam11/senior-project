@@ -798,6 +798,47 @@ describe('Assistant', () => {
     expect(container.querySelector('details')).toBeNull();
     expect(localStorage.getItem('assistant')).toBeNull();
   });
+  describe('R-091 request key', () => {
+    const posted = (index: number): { requestKey?: string } => JSON.parse(String(messagePosts()[index]![1]?.body));
+    const uuid = expect.stringMatching(/^[0-9a-f-]{36}$/);
+    it('reuses the key on every error retry and takes a new one for a new message', async () => {
+      await mount(); await click('Find comfortable sofas');
+      expect(posted(0).requestKey).toEqual(uuid);
+      await emit('error', { code: 'CHAT_FAILED' }, true); await click('Try again');
+      await emit('error', { code: 'CHAT_BUSY' }, true); await click('Try again');
+      expect([posted(1).requestKey, posted(2).requestKey]).toEqual([posted(0).requestKey, posted(0).requestKey]);
+      await emit('done', { messageId: 'a1' }, true);
+      await typeDraft(postedText()); await clickLabel('Send');
+      expect(posted(3).requestKey).toEqual(uuid); expect(posted(3).requestKey).not.toBe(posted(0).requestKey);
+      await emit('done', { messageId: 'a2' }, true);
+    });
+    it('keeps the key when the connection drops', async () => {
+      const implementation = fetcher.getMockImplementation()!; let failed = false;
+      fetcher.mockImplementation((url, init) => { if (String(url).endsWith('/messages') && !failed) { failed = true; return Promise.reject(new TypeError('Network lost')); } return implementation(url, init); });
+      await mount(); await click('Find comfortable sofas'); await click('Try again');
+      expect(posted(1).requestKey).toBe(posted(0).requestKey);
+      await emit('done', { messageId: 'a1' }, true);
+    });
+    it('takes a new key when the retry goes out in another mode', async () => {
+      await mount(); await click('Find comfortable sofas');
+      planCatalogue = { defaultMode: 'fast', creditCosts: {} as never, jobModes: { chat_message: ['auto', 'fast', 'balanced'] } as never };
+      await emit('error', { code: 'CHAT_FAILED' }, true); await click('Try again');
+      expect(posted(1)).not.toMatchObject({ mode: (posted(0) as { mode?: string }).mode });
+      expect(posted(1).requestKey).toEqual(uuid); expect(posted(1).requestKey).not.toBe(posted(0).requestKey);
+      await emit('done', { messageId: 'a1' }, true);
+    });
+    it('takes a new key for a resend after Stop', async () => {
+      await mount(); await click('Find comfortable sofas');
+      await emit('delta', { text: 'Partial' }); await clickLabel('Stop'); await click('Try again');
+      expect(posted(1).requestKey).toEqual(uuid); expect(posted(1).requestKey).not.toBe(posted(0).requestKey);
+      await emit('done', { messageId: 'a1' }, true);
+    });
+    it('explains a key conflict and offers no retry', async () => {
+      await mount(); await click('Find comfortable sofas'); await emit('error', { code: 'AI_IDEMPOTENCY_CONFLICT' }, true);
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain('Send it as a new message');
+      expect(buttons('Try again')).toHaveLength(0);
+    });
+  });
   it('retries an anonymous stopped turn with the original posted text and fast mode', async () => {
     useAuthStore.setState({ accessToken: null, principal: null });
     const implementation = fetcher.getMockImplementation()!;
@@ -811,6 +852,7 @@ describe('Assistant', () => {
     await click('Try again');
     const guestCalls = fetcher.mock.calls.filter(([url]) => String(url).endsWith('/anonymous/messages'));
     expect(guestCalls).toHaveLength(2);
+    for (const [, init] of guestCalls) expect(JSON.parse(String(init?.body))).not.toHaveProperty('requestKey');
     expect(JSON.parse(String(guestCalls[1]![1]?.body))).toMatchObject({ text: originalText, mode: 'fast', history: [{ role: 'user', text: originalText }, { role: 'assistant', text: 'Guest answer' }] });
     await emit('done', { messageId: null }, true);
   });

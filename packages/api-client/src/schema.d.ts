@@ -8563,6 +8563,11 @@ export interface components {
              * @enum {string}
              */
             mode: "auto" | "fast" | "balanced" | "strong";
+            /**
+             * Format: uuid
+             * @description R-091: idempotency key of this message. Repeating it with the same content never charges twice and replays a finished answer; different content answers AI_IDEMPOTENCY_CONFLICT. Ignored in anonymous chat.
+             */
+            requestKey?: string;
             text: string;
         };
         AnonymousHistoryDto: {
@@ -9812,6 +9817,11 @@ export interface components {
              * @enum {string}
              */
             mode: "auto" | "fast" | "balanced" | "strong";
+            /**
+             * Format: uuid
+             * @description R-091: idempotency key of this message. Repeating it with the same content never charges twice and replays a finished answer; different content answers AI_IDEMPOTENCY_CONFLICT. Ignored in anonymous chat.
+             */
+            requestKey?: string;
             text: string;
         };
         CheckDesignDto: {
