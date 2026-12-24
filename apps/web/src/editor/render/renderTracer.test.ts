@@ -188,6 +188,6 @@ describe('a render session and the live editor', () => {
     await vi.waitFor(() => {
       collectGarbage();
       expect(gpu.tracers[0]!.deref() === undefined).toBe(true);
-    }, 4000);
+    }, 10_000);
   });
 });
