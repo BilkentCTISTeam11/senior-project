@@ -10641,6 +10641,7 @@ export interface components {
             anchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
             /** @description Brand or collection line */
             brand?: string;
+            /** @description One entry per placed piece; the same product may appear several times (OC-42) */
             bundleMembers?: components["schemas"]["BundleMemberInputDto"][];
             /** @description Leaf category id */
             categoryId: string;
@@ -16077,6 +16078,7 @@ export interface components {
             anchorType?: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
             /** @description Brand or collection line */
             brand?: string;
+            /** @description One entry per placed piece; the same product may appear several times (OC-42) */
             bundleMembers?: components["schemas"]["BundleMemberInputDto"][];
             /** @description Leaf category id */
             categoryId?: string;

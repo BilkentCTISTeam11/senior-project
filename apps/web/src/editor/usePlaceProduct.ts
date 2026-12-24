@@ -178,6 +178,11 @@ export function useEditorIntents(designId: string | undefined, loaded: boolean, 
           if (decision === 'no3d') setNotice(t('editor.no3dModel'));
           else if (decision === 'quota') setNotice(createElement('span', null, t('editor.placementLimit'), ' ',
             createElement(Link, { to: '/plans', state: { reason: 'quota' }, className: 'underline' }, t('placement.viewPlans'))));
+          else if (product!.isBundle) {
+            // OC-42: a set goes in as its pieces, all or nothing; a refusal says why.
+            const placed = store.addBundle(product!);
+            if (!placed.ok) setNotice(t(placed.reason));
+          }
           // CV2-12c-2: asks where and how first when the product has several modes.
           else store.requestPlacement(product!);
         } catch {

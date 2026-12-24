@@ -861,7 +861,8 @@
       "variant": "Ad ve değer zorunludur; fiyat farkı sayı olmalıdır.",
       "photoRequired": "Yayınlamadan önce en az bir fotoğraf ekle. Taslağın kaydedildi.",
       "curtainType": "Perde türünü seçin.",
-      "bundleMembersRequired": "Takım en az bir parça içermeli."
+      "bundleMembersRequired": "Takım en az bir parça içermeli.",
+      "bundleMembersLimit": "Bir takıma en fazla 40 parça eklenebilir."
     },
     "tabs": {
       "label": "Ürün düzenleme sekmeleri",
