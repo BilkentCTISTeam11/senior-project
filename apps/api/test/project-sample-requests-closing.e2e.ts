@@ -328,6 +328,22 @@ describe('sample requests: how they end (PRO-V1-25)', () => {
       expect((await w.thread(a.token, mine.threadId)).sample.hasAddress).toBe(false);
     });
 
+    it('the mark of a block alone hides the address, whatever closes the request', async () => {
+      const blocked = (at: Date | null) =>
+        t.prisma.inquiryThread.update({
+          where: { id: mine.threadId },
+          data: { blockedByUserAt: at },
+        });
+      await blocked(new Date());
+      expect((await w.stored(mine.threadId)).outcome).toBeNull(); // still open, with its address
+      expect((await w.address(a.token, mine.threadId).expect(404)).body.code).toBe(
+        'SAMPLE_ADDRESS_GONE',
+      );
+      expect((await w.thread(a.token, mine.threadId)).sample.hasAddress).toBe(false);
+      await blocked(null);
+      await w.address(a.token, mine.threadId).expect(200);
+    });
+
     it('a restricted conversation hides the address at once and closes with the next run: RESTRICTED', async () => {
       const report = (
         await post(a.token, `inquiries/${mine.threadId}/report`, {
