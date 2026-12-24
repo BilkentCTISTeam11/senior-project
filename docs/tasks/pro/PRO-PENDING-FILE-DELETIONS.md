@@ -84,6 +84,7 @@ without the target in the message, before anything is written. A target that is 
 
 **New files, in a photo upload and in a publish.** No storage call is made inside a transaction. The best-effort records below are written in a transaction of their own.
 Within one request a key is written once and the transaction that names the files runs once; writes may run side by side, and all of them have ended before anything is deleted or recorded.
+When a request stores or deletes a photo or a file of a publish, it waits at most 30 s for each storage call, as the job does (section 4). A write that ran out of time counts as failed; a delete that ran out of time leaves its record, or is recorded then.
 
 1. **A `put` or a copy that itself failed or ran out of time:** the write may still arrive. Its key is deleted at once **and always recorded, even when that delete worked.** This includes a product photo that a successful publish left out (`copyPhotos`).
 2. **Files that were stored, and nothing names them:** the request failed before the transaction, or with a **known refusal**, which is an `HttpException` that our own code throws inside the transaction callback (row or project gone, limit reached). They are deleted
@@ -106,7 +107,7 @@ A step after the accounts in `AccountDeletionService.sweepHardDeletes`, under th
   that records the same key meanwhile waits and then adds it again. Storage is called after that transaction. If the question cannot be answered, the record waits for the next run.
 - **Folder:** list, then `deleteStrict` for each object. The record goes when the folder was found empty.
 - **Key:** `deleteStrict`, then the record goes.
-- **Logs:** counts only (`deleted`, `kept`, `failed`, `unknown`, and how many are older than 7 days, the last one as an error line). Never a target.
+- **Logs:** counts and the kind of an error, never a key (`deleted`, `kept`, `failed`, `unknown`, and how many are older than 7 days, the last one as an error line).
 - Safe to repeat and safe beside requests: ids and keys are never used again.
 
 **A partial restore by hand** (single projects from a backup): remove the folder records of the restored projects before the API starts. The question above protects the files that restored rows name; the hand step does not depend on it.

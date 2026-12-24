@@ -199,6 +199,66 @@ describe('files of one request', () => {
     expect([h.targets(), [...h.objects]]).toEqual([[key(1), key(3)], []]);
   });
 
+  describe('a storage call that never answers', () => {
+    const never = () => new Promise<never>(() => undefined);
+    beforeEach(() => void vi.useFakeTimers());
+
+    it('next to a write that failed: the first error is given after 30 s, and the key that got no answer is deleted and recorded', async () => {
+      const h = harness();
+      const request = h.service.withNewFiles((files) => Promise.all([files.store(key(1), fails), files.store(key(2), never)])).then(() => 'answer', (e: Error) => e.message);
+      let answer: string | undefined;
+      void request.then((a) => (answer = a));
+      await vi.advanceTimersByTimeAsync(STORAGE_CALL_MS - 1);
+      expect(answer).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(answer).toBe('storage away');
+      expect(h.storage.deleteStrict.mock.calls.flat().sort()).toEqual([key(1), key(2)]);
+      expect(h.targets()).toEqual([key(1), key(2)]);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('in a delete after the commit: the request still gives its answer, and the file stays recorded', async () => {
+      const h = harness([old(key(9), 0)], [key(9)]);
+      h.storage.deleteStrict.mockImplementation(never);
+      const request = h.service.withNewFiles(async (files) => {
+        await files.store(key(1), put(h, key(1)));
+        await files.store(key(2), fails).catch(() => null); // left out
+        return files.commit(async () => 'answer');
+      }).then(async (answer) => (await h.service.deleteNow(key(9)), answer));
+      let answer: string | undefined;
+      void request.then((a) => (answer = a));
+      await vi.advanceTimersByTimeAsync(2 * STORAGE_CALL_MS);
+      expect(answer).toBe('answer');
+      expect(h.targets()).toEqual([key(2), key(9)]);
+    });
+
+    it('in the delete after a refusal: the refusal is given, and the file is recorded then', async () => {
+      const h = harness();
+      h.storage.deleteStrict.mockImplementation(never);
+      const request = h.service.withNewFiles(async (files) => {
+        await files.store(key(1), put(h, key(1)));
+        return files.commit(async () => {
+          throw new ConflictException({ code: 'LIMIT' });
+        });
+      }).then(() => 'answer', (e: ConflictException) => e.getStatus());
+      let answer: unknown;
+      void request.then((a) => (answer = a));
+      await vi.advanceTimersByTimeAsync(STORAGE_CALL_MS);
+      expect(answer).toBe(409);
+      expect(h.targets()).toEqual([key(1)]);
+    });
+
+    it('a request that works leaves no timer running', async () => {
+      const h = harness([old(key(9), 0)], [key(9)]);
+      await h.service.withNewFiles(async (files) => {
+        await files.store(key(1), put(h, key(1)));
+        return files.commit(async () => 'answer');
+      });
+      await h.service.deleteNow(key(9));
+      expect([h.targets(), [...h.objects], vi.getTimerCount()]).toEqual([[], [key(1)], 0]);
+    });
+  });
+
   it('nothing is written after the request has ended', async () => {
     const h = harness();
     let files!: Parameters<Parameters<PendingFileDeletionsService['withNewFiles']>[0]>[0];

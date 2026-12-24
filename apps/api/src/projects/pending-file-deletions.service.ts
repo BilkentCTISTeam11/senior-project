@@ -52,7 +52,8 @@ async function answered<T>(call: Promise<T>): Promise<T> {
 /**
  * docs/tasks/pro/PRO-PENDING-FILE-DELETIONS.md: what a deletion could not remove is recorded, and the daily job deletes it. A deletion
  * records its files in its own transaction (`addPendingFileDeletions`) and then calls `deleteNow`; new files go through `withNewFiles`.
- * No storage call runs inside a transaction. Logs carry counts only: a record is account data, and an error text may hold its target.
+ * No storage call runs inside a transaction, and each one made here is waited for at most 30 s. Logs carry counts and the kind of an
+ * error, never a key: a record is account data, and an error text may hold its target.
  */
 @Injectable()
 export class PendingFileDeletionsService {
@@ -71,7 +72,7 @@ export class PendingFileDeletionsService {
   /** After the commit: deletes a file that the transaction recorded, and its record. Never throws; what fails is left to the job. */
   async deleteNow(key: string): Promise<void> {
     try {
-      await this.storage.deleteStrict(key);
+      await answered(this.storage.deleteStrict(key));
       await this.remove({ bucket: FileBucket.PUBLIC, target: key });
     } catch (error) {
       this.log.warn({ event: 'file_deletions.left_to_job', files: 1, error: errorKind(error) });
@@ -79,7 +80,7 @@ export class PendingFileDeletionsService {
   }
 
   /**
-   * Runs a request that stores files and then names them in a row. A write that failed may still arrive, so its key is deleted and
+   * Runs a request that stores files and then names them in a row. A write that failed or gave no answer in time may still arrive, so its key is deleted and
    * recorded in any case, also when the request goes on without it. When the request fails, the stored files are deleted at once if
    * nothing can name them (it never came to the transaction, or our own code refused in it); after any other error the row may exist:
    * they are recorded only, and the job asks. Writes may run side by side: all of them are waited for before anything is deleted.
@@ -96,7 +97,7 @@ export class PendingFileDeletionsService {
     };
     const write = async <R>(key: string, run: () => Promise<R>): Promise<R> => {
       try {
-        const answer = await run();
+        const answer = await answered(run());
         stored.push(key);
         return answer;
       } catch (error) {
@@ -158,7 +159,7 @@ export class PendingFileDeletionsService {
   private async settle(remove: string[], record: string[]): Promise<void> {
     await this.record(record);
     const left: string[] = [];
-    await Promise.all(remove.map((key) => this.storage.deleteStrict(key).catch(() => left.push(key))));
+    await Promise.all(remove.map((key) => answered(this.storage.deleteStrict(key)).catch(() => left.push(key))));
     await this.record(left.filter((key) => !record.includes(key)));
   }
 
