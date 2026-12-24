@@ -3,6 +3,7 @@
  * rule: live scenes stay identical). Both goldens were generated on base commit 5e2ec158 (web and scene-engine sources at the base):
  * `window-rails-store.json` (addCurtainRail, curtains snapping onto the rail, validation, `fitOpeningScene` widening and refit) and
  * `window-door-rails-store.json` (the same, plus `setRoom` edits of the window, the door and the room length, with a door 0.1 / 0.4 m away).
+ * z8tj1jaqrq (task 71) changed one value on purpose: the 2.25 m wall rail is raised to the 2.5 m curtain hung on it. Nothing else moved.
  * One `it` per case group (window width / gap / side / mount), each compared key by key.
  */
 import { describe, expect, it } from 'vitest';

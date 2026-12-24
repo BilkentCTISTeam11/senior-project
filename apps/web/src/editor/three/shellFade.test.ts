@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Raycaster, Vector3 } from 'three';
 import { onLampShadowRefresh } from './lampShadows';
-import { applyItemFade, inspectedItemAlpha, inspectFade, itemFadeAlpha } from './shellFade';
+import { applyItemFade, CURTAIN_KORNIS_GHOST, curtainFadeFloor, inspectedItemAlpha, inspectFade, itemFadeAlpha } from './shellFade';
 
 describe('items fade with their surface (54-E)', () => {
   const fade = { walls: [1, 0.2, 1], ceiling: 0 };
@@ -85,6 +85,32 @@ describe('items fade with their surface (54-E)', () => {
     expect(versions()).toEqual([v0! + 2, g0]);
     applyItemFade(group, 1);
     expect(versions()).toEqual([v0! + 2, g0]);
+  });
+});
+
+describe('curtains on a ceiling korniş (ClickUp z8tj1jaqrq)', () => {
+  const rail = { id: 'r', wallIndex: 1, offset: 0, length: 2, height: 2.6 };
+  const korniş = [{ ...rail, mount: 'CEILING' as const }];
+
+  it('floors the fade at 0.2 in the views from outside only, for a curtain on a CEILING rail only', () => {
+    for (const mode of ['ORBIT', 'DOLLHOUSE', 'TOP_3D'] as const) expect(curtainFadeFloor(korniş, 1, 1, mode), mode).toBe(CURTAIN_KORNIS_GHOST);
+    for (const mode of ['ELEVATION', 'WALKTHROUGH', 'TOP_DOWN', 'FLOOR_PLAN'] as const) expect(curtainFadeFloor(korniş, 1, 1, mode), mode).toBe(0);
+    expect(curtainFadeFloor([{ ...rail, mount: 'WALL' }], 1, 1, 'ORBIT')).toBe(0);
+    expect(curtainFadeFloor([rail], 1, 1, 'ORBIT')).toBe(0); // no mount = a wall rail
+    expect(curtainFadeFloor(korniş, 0, 1, 'ORBIT')).toBe(0);
+    expect(curtainFadeFloor(korniş, 1, 3, 'ORBIT')).toBe(0);
+    expect(curtainFadeFloor(undefined, 1, 1, 'ORBIT')).toBe(0);
+  });
+
+  it('the ghost is seen but takes no clicks', () => {
+    const material = new MeshStandardMaterial();
+    const group = new Group();
+    group.add(new Mesh(new BoxGeometry(1, 1, 1), material));
+    group.updateMatrixWorld();
+    applyItemFade(group, CURTAIN_KORNIS_GHOST);
+    expect(group.visible).toBe(true);
+    expect(material.opacity).toBeCloseTo(0.2);
+    expect(new Raycaster(new Vector3(0, 0, 5), new Vector3(0, 0, -1)).intersectObject(group, true)).toHaveLength(0);
   });
 });
 

@@ -45,7 +45,7 @@
     "wallIndex": 0,
     "offset": 1.25,
     "length": 2,
-    "height": 2.25,
+    "height": 2.5,
     "mount": "WALL"
    }
   ],
@@ -69,7 +69,7 @@
     "wallIndex": 0,
     "offset": 1.25,
     "length": 1.5,
-    "height": 2.25,
+    "height": 2.5,
     "mount": "WALL"
    }
   ],
@@ -207,7 +207,7 @@
     "wallIndex": 0,
     "offset": 1.25,
     "length": 2.3,
-    "height": 2.25,
+    "height": 2.5,
     "mount": "WALL"
    }
   ],
@@ -231,7 +231,7 @@
     "wallIndex": 0,
     "offset": 1.25,
     "length": 1.8,
-    "height": 2.25,
+    "height": 2.5,
     "mount": "WALL"
    }
   ],
@@ -369,7 +369,7 @@
     "wallIndex": 0,
     "offset": 1.25,
     "length": 2.6,
-    "height": 2.25,
+    "height": 2.5,
     "mount": "WALL"
    }
   ],
@@ -393,7 +393,7 @@
     "wallIndex": 0,
     "offset": 1.25,
     "length": 2.1,
-    "height": 2.25,
+    "height": 2.5,
     "mount": "WALL"
    }
   ],
