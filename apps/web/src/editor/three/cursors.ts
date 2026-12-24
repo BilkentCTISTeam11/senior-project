@@ -25,7 +25,7 @@ export const ORBIT_CURSOR = svgCursor(
   'auto',
 );
 
-export type HoveredHandle = 'height' | 'sun' | null;
+export type HoveredHandle = 'height' | 'width' | 'sun' | null;
 
 /**
  * The one place that decides the viewport's CSS cursor, so the pointer never has to guess between
@@ -58,6 +58,7 @@ export function cursorFor(input: {
   if (input.orbiting) return input.mode === 'TOP_DOWN' ? 'grabbing' : ORBIT_CURSOR;
   if (input.presenting) return 'auto';
   if (input.hoveredHandle === 'height') return 'ns-resize';
+  if (input.hoveredHandle === 'width') return 'ew-resize';
   if (input.hoveredHandle === 'sun') return 'grab';
   if (input.hoveredItem) return 'move';
   if (input.hoveredCapturedMovable) return 'move';

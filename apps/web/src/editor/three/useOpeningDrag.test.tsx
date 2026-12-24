@@ -8,7 +8,7 @@ import { Ray, Vector3 } from 'three';
 import type { ThreeEvent } from '@react-three/fiber';
 import { useEditorStore } from '../editor.store';
 import { editorKeydown } from '../editorShortcuts';
-import { openingSaveStarted, resetOpeningMove, useOpeningMove } from '../openingMove';
+import { openingSaveStarted, resetOpeningMove, useOpeningMove, type OpeningEdge } from '../openingMove';
 import { SecondFingerCancel } from './SecondFingerCancel';
 import { resetTouchGestureForTests } from './touchGesture';
 import { useOpeningDrag } from './useOpeningDrag';
@@ -40,10 +40,12 @@ const event = (x: number, y: number, over: object = {}) => {
 };
 let root: Root;
 let handlers: ReturnType<ReturnType<typeof useOpeningDrag>>;
+let edges: (edge: OpeningEdge) => typeof handlers;
 function Harness() {
   const drag = useOpeningDrag();
   useLayoutEffect(() => {
     handlers = drag(win, wall);
+    edges = (edge) => drag(state().room!.openings[0]!, wall, edge);
   });
   return <SecondFingerCancel />;
 }
@@ -175,4 +177,71 @@ it('does not start while another door/window save runs (its card, the swing, a r
   second();
   handlers.onPointerDown(event(1.5, 1.4));
   expect(state().dragging).toBe(true);
+});
+
+describe('by an edge (GENEL-14)', () => {
+  it('resizes the selected window live, then asks for its save; the room itself is not touched', () => {
+    const right = edges('right');
+    right.onPointerDown(event(2, 1.5));
+    right.onPointerMove(event(2.5, 1.5));
+    expect(live()).toEqual({ id: 'win', edge: 'right', offset: 1, sillHeight: 0.9, width: 1.5, height: 1.2 });
+    right.onPointerUp(event(2.6, 1.5));
+    expect(state().dragging).toBe(false);
+    expect(useOpeningMove.getState().request).toEqual({ id: 'win', edge: 'right', offset: 1, sillHeight: 0.9, width: 1.6, height: 1.2 });
+    expect(state().room).toBe(room);
+  });
+  it('a tap, or a drag back to the old size, asks for nothing', () => {
+    edges('top').onPointerDown(event(1.5, 2.1));
+    edges('top').onPointerUp(event(1.52, 2.1));
+    expect(useOpeningMove.getState()).toMatchObject({ live: null, request: null });
+    edges('top').onPointerDown(event(1.5, 2.1));
+    edges('top').onPointerMove(event(1.5, 2.4));
+    edges('top').onPointerUp(event(1.5, 2.1));
+    expect(useOpeningMove.getState()).toMatchObject({ live: null, request: null });
+    expect(state().dragging).toBe(false);
+  });
+  it('an unconfirmed window can be resized too', () => {
+    useEditorStore.setState({ draftOpeningId: 'win', selectedShell: null });
+    edges('left').onPointerDown(event(1, 1.5));
+    expect(state().dragging).toBe(true);
+    useEditorStore.setState({ draftOpeningId: null });
+  });
+  it.each([
+    ['on one that is not selected', { selectedShell: null }],
+    ['in a read-only design', { readOnly: true }],
+    ['in presentation mode', { presenting: true }],
+    ['in the walkthrough', { cameraMode: 'WALKTHROUGH' }],
+    ['in the 2D plan', { cameraMode: 'FLOOR_PLAN' }],
+    ['while a wall is being picked', { wallPick: true }],
+  ])('does not start %s', (_name, patch) => {
+    useEditorStore.setState(patch as never);
+    edges('right').onPointerDown(event(2, 1.5));
+    expect(state().dragging).toBe(false);
+    useEditorStore.setState({ readOnly: false, presenting: false, wallPick: false });
+  });
+  it('does not start with a fitted product: its size is fixed', () => {
+    useEditorStore.setState({
+      scene: { ...state().scene!, openings: [{ openingId: 'win', productId: 'p' }] } as never,
+      products: { p: { id: 'p', available: true, opening: { openingType: 'WINDOW' } } } as never,
+    });
+    edges('right').onPointerDown(event(2, 1.5));
+    expect(state().dragging).toBe(false);
+    handlers.onPointerDown(event(1.5, 1.5)); // its place stays free
+    expect(state().dragging).toBe(true);
+  });
+  it('a second finger and Escape put the size back', () => {
+    finger('pointerdown', 1, true);
+    edges('right').onPointerDown(event(2, 1.5, { pointerType: 'touch' }));
+    edges('right').onPointerMove(event(2.5, 1.5, { pointerType: 'touch' }));
+    finger('pointerdown', 2, false);
+    expect(live()).toBeNull();
+    expect(state().dragging).toBe(false);
+    resetTouchGestureForTests();
+    edges('right').onPointerDown(event(2, 1.5));
+    edges('right').onPointerMove(event(2.5, 1.5));
+    act(() => editorKeydown(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }), vi.fn()));
+    expect(live()).toBeNull();
+    edges('right').onPointerUp(event(2.5, 1.5));
+    expect(useOpeningMove.getState().request).toBeNull();
+  });
 });

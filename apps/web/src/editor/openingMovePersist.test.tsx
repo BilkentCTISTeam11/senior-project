@@ -5,12 +5,13 @@ import { createRoot, type Root } from 'react-dom/client';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { railOverOpening } from '@keyif/scene-engine';
 import { RoomDocumentSchema, emptyScene, type RoomDocument, type RoomOpening } from '@keyif/scene-schema';
 import type * as ReactI18next from 'react-i18next';
 import type * as ApiClient from '../api/client';
 import { ApiError, api } from '../api/client';
 import { useEditorStore } from './editor.store';
-import { previewOpeningMove, requestOpeningMove, resetOpeningMove, useOpeningMove } from './openingMove';
+import { previewOpeningMove, requestOpeningMove, resetOpeningMove, useOpeningMove, type OpeningMove } from './openingMove';
 import { RoomSheet } from './sheets/StyleSheets';
 import { useOpeningRemovePersister } from './useOpeningsPersist';
 
@@ -324,4 +325,79 @@ it('the distance of an unconfirmed window follows its drag, also after another o
   act(() => state().moveOpeningDraft(1.7));
   expect(field(0, 'editor.openingOffset').value).toBe('170');
   expect(field(0, 'editor.openingWidth').value).toBe('120'); // a typed size is kept
+});
+
+describe('a drop of an edge (GENEL-14)', () => {
+  const resized = async (move: OpeningMove) => {
+    act(() => requestOpeningMove(move));
+    await flush();
+  };
+  const wider: OpeningMove = { id: 'win', edge: 'left', offset: 0.29, sillHeight: 0.9, width: 1.4, height: 1.2 };
+
+  it('saves the size and the place together and nothing else', async () => {
+    await mount(false);
+    const looks = state().scene!.openings;
+    await resized(wider);
+    expect(sent[0]!.openings).toEqual([
+      { id: 'win', wallIndex: 0, type: 'WINDOW', width: 1.4, height: 1.2, sillHeight: 0.9, offset: 0.29, swing: 'NONE' },
+      { id: 'door', wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 3.5, swing: 'INWARD_LEFT' },
+    ]);
+    expect(opening('win')).toMatchObject({ width: 1.4, offset: 0.29 });
+    expect(state().scene!.openings).toEqual(looks);
+    expect(state().past).toHaveLength(0);
+  });
+  it('a door in an interior wall is saved the same way', async () => {
+    await mount(false);
+    await resized({ id: 'inner', edge: 'right', offset: 0.2, sillHeight: 0, width: 1, height: 2 });
+    expect(sent[0]!.structureOpenings).toMatchObject([{ id: 'inner', offset: 0.2, width: 1 }]);
+  });
+  it('the curtain rail stays with its window', async () => {
+    useEditorStore.setState({ scene: { ...state().scene!, curtainRails: [] } as never });
+    state().addCurtainRail('win', 'CEILING');
+    const rail = () => state().scene!.curtainRails![0]!;
+    const { id } = rail();
+    await mount(false);
+    await resized(wider);
+    expect(rail().id).toBe(id);
+    expect(railOverOpening(state().scene!.curtainRails, opening('win') as RoomOpening, state().room!.openings)?.id).toBe(id);
+  });
+  it('a size on another opening is refused with the text for a size', async () => {
+    await mount(false);
+    await resized({ id: 'win', edge: 'right', offset: 0.456, sillHeight: 0.9, width: 3.5, height: 1.2 });
+    expect(sent).toHaveLength(0);
+    expect(opening('win').width).toBe(1.234);
+    expect(state().shellActionError).toBe('editor.openingSizeOverlap');
+  });
+  it('after a failed save the old size is back and an unconfirmed window stays a draft', async () => {
+    useEditorStore.setState({ room: { ...room, openings: [...room.openings, draft] }, draftOpeningId: 'draft' });
+    await mount(false);
+    failWith = new ApiError({ statusCode: 409, code: 'ROOM_CHANGED', message: 'changed' });
+    await resized(wider);
+    expect(opening('win')).toMatchObject({ width: 1.234, offset: 0.456 });
+    expect(state().shellActionError).toMatch(/./);
+    expect(state().draftOpeningId).toBe('draft');
+  });
+  it('an unconfirmed window takes the size here and stays unconfirmed', async () => {
+    useEditorStore.setState({ room: { ...room, openings: [...room.openings, draft] }, draftOpeningId: 'draft' });
+    await mount(false);
+    await resized({ id: 'draft', edge: 'bottom', offset: 1, sillHeight: 0.6, width: 1, height: 1.4 });
+    expect(sent).toHaveLength(0);
+    expect(opening('draft')).toEqual({ ...draft, sillHeight: 0.6, height: 1.4 });
+    expect(state().draftOpeningId).toBe('draft');
+    expect(useOpeningMove.getState()).toMatchObject({ live: null, request: null });
+  });
+  it('all four fields follow, and replace what was typed before', async () => {
+    await mount(true);
+    type(field(0, 'editor.openingWidth'), '110');
+    type(field(0, 'editor.openingHeight'), '99');
+    act(() => previewOpeningMove({ id: 'win', edge: 'bottom', offset: 0.29, sillHeight: 0.7, width: 1.4, height: 1.4 }));
+    const values = ['Width', 'Height', 'Offset', 'SillHeight'].map((name) => field(0, `editor.opening${name}`).value);
+    expect(values).toEqual(['140', '140', '29', '70']);
+  });
+  it.each([['1', true], ['', false]])('the panel names the handles only in a build that has them (%s)', async (flag, shown) => {
+    vi.stubEnv('VITE_OPENING_RESIZE_3D', flag);
+    await mount(true);
+    expect(host.textContent!.includes('editor.openingResizeHint')).toBe(shown);
+    vi.unstubAllEnvs();
+  });
 });
