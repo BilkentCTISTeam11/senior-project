@@ -816,7 +816,9 @@ export class AuthService {
       refreshSeconds = Math.min(refreshSeconds, left);
     }
     // M3: always stamped (whatever AUTH_EVENTS says), so the session list works the moment it is switched on.
-    const sessionId = flow === 'signin' ? randomUUID() : (ctx.sessionId ?? randomUUID());
+    // GENEL-12: a password change can come from a closed session whose access token still lives; its id stays closed for good.
+    const reuseId = flow === 'refresh' || (flow === 'continue' && !!ctx.sessionId && !(await this.events.closedRemotely(ctx.sessionId)));
+    const sessionId = (reuseId ? ctx.sessionId : undefined) ?? randomUUID();
     const accessPayload: AccessTokenPayload = {
       sub: user.id,
       email: user.email,
@@ -847,24 +849,34 @@ export class AuthService {
       secret: refreshSecret,
       expiresIn: refreshSeconds,
     });
-    await this.prisma.refreshToken.create({
-      data: {
-        id: jti,
-        userId: user.id,
-        tokenHash: sha256(refreshToken),
-        expiresAt: new Date(Date.now() + refreshSeconds * 1000),
-        userAgent: userAgent?.slice(0, 250),
-        sessionId,
-        signedInAt: signedInAt !== undefined ? new Date(signedInAt * 1000) : null,
-        surface: ctx.surface ?? null,
-        // The coarse address only while the sign-in records are on (the 90-day retention clears it, MD6).
-        ...(this.events.enabled ? { ipPrefix: ctx.client?.ipPrefix ?? null, country: ctx.client?.country ?? null } : {}),
-      },
-    });
+    const data: Prisma.RefreshTokenUncheckedCreateInput = {
+      id: jti,
+      userId: user.id,
+      tokenHash: sha256(refreshToken),
+      expiresAt: new Date(Date.now() + refreshSeconds * 1000),
+      userAgent: userAgent?.slice(0, 250),
+      sessionId,
+      signedInAt: signedInAt !== undefined ? new Date(signedInAt * 1000) : null,
+      surface: ctx.surface ?? null,
+      // The coarse address only while the sign-in records are on (the 90-day retention clears it, MD6).
+      ...(this.events.enabled ? { ipPrefix: ctx.client?.ipPrefix ?? null, country: ctx.client?.country ?? null } : {}),
+    };
 
-    if (flow === 'signin') {
-      void this.events.signedIn(user, { surface: ctx.surface, method: amr.join('+'), client: ctx.client, sessionId });
+    if (flow !== 'signin') {
+      await this.prisma.refreshToken.create({ data });
+      // GENEL-12: the session may have been closed (by the limit or from the list) while this refresh was under way; it stays closed.
+      if (flow === 'refresh' && (await this.events.closedRemotely(sessionId))) {
+        await this.events.close(user.id, { sessionId });
+        throw refused();
+      }
+      return { accessToken, refreshToken, expiresIn: accessSeconds };
     }
+    const closed = await this.prisma.$transaction(async (tx) => {
+      await tx.refreshToken.create({ data });
+      return this.events.closeOverLimit(tx, user.id, sessionId, ctx.surface);
+    });
+    void this.events.signedIn(user, { surface: ctx.surface, method: amr.join('+'), client: ctx.client, sessionId });
+    void this.events.recordLimit(user.id, closed);
     return { accessToken, refreshToken, expiresIn: accessSeconds };
   }
 

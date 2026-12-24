@@ -49,6 +49,7 @@ function authHarness(vendor: { slug: string; user: { email: string } } = { slug:
       }),
     },
   };
+  Object.assign(prisma, { $transaction: vi.fn((run: (tx: typeof prisma) => unknown) => run(prisma)) });
   const service = Object.assign(Object.create(AuthService.prototype) as object, {
     prisma,
     jwt: {
@@ -61,7 +62,14 @@ function authHarness(vendor: { slug: string; user: { email: string } } = { slug:
       appAdmin: { sessionTtl: undefined },
     },
     mfa: { gate: vi.fn().mockResolvedValue(undefined) },
-    events: { enabled: false, signedIn: vi.fn(), record: vi.fn() },
+    events: {
+      enabled: false,
+      signedIn: vi.fn(),
+      record: vi.fn(),
+      closedRemotely: vi.fn().mockResolvedValue(false),
+      closeOverLimit: vi.fn().mockResolvedValue([]),
+      recordLimit: vi.fn(),
+    },
     devices: { checkRefresh: vi.fn().mockResolvedValue(undefined) },
     log: { warn: vi.fn(), log: vi.fn() },
   }) as unknown as AuthService;
