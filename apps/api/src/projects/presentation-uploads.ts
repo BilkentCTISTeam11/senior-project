@@ -93,7 +93,8 @@ export class PresentationUploads implements NestInterceptor, OnModuleInit {
   async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
     const req = context.switchToHttp().getRequest<Request & { user: AuthUser }>();
     const owner = req.user.id;
-    await this.presentations.assertMayPublish(owner, await uuid.transform(String(req.params.id), { type: 'param' }));
+    const projectId = (await uuid.transform(String(req.params.id), { type: 'param' }))!; // nothing but an id: the pipe is not optional
+    await this.presentations.assertMayPublish(owner, projectId);
     if (this.owners.length >= MAX_UPLOADS || this.owners.filter((o) => o === owner).length >= MAX_UPLOADS_PER_USER) throw busy();
     this.owners.push(owner);
     let folder: Folder | undefined;
