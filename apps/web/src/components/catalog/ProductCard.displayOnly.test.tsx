@@ -85,17 +85,20 @@ it('S5: an ordinary product keeps its "Tahmini" badge and shows no display-only 
   expect(el.querySelector('[data-testid="price-indicative"]')).not.toBeNull();
 });
 
-it('OC-43: a set card shows its saving under the price, without a struck-through amount', async () => {
+it('OC-43: a set card shows its own price first, then the struck parts total with its label, then the saving', async () => {
   const offer = { partsTotal: 113640, saving: 9150, savingPercent: 8 };
   const el = await mount(card({ isBundle: true, bundleItemCount: 11, price: 104490, setOffer: offer }));
-  expect(el.querySelector('[data-testid="card-price"]')?.textContent).toBe('₺104.490');
-  expect(el.querySelector('[data-testid="set-saving"]')?.textContent).toBe('₺9.150 avantaj');
-  expect(el.querySelector('s, del, strike, [class*="line-through"]')).toBeNull();
+  const price = el.querySelector('[data-testid="card-price"]')!;
+  const block = el.querySelector('[data-testid="set-offer"]')!;
+  expect(price.textContent).toBe('₺104.490');
+  expect(price.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect([...block.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['Parçalar tek tek: ₺113.640', 'Takım olarak ₺9.150 daha uygun (%8)']);
+  expect([...el.querySelectorAll('.line-through')].map((s) => s.textContent)).toEqual(['₺113.640']);
   const en = await mount(card({ isBundle: true, setOffer: offer }), 'en');
-  expect(en.querySelector('[data-testid="set-saving"]')?.textContent).toBe('Save ₺9.150');
+  expect(en.querySelector('[data-testid="set-offer"]')?.textContent).toBe('Pieces bought singly: ₺113.640₺9.150 less as a set (8%)');
 });
 
 it('OC-43: a card without an offer, or from an older API, says nothing about a saving', async () => {
   for (const over of [{ setOffer: null }, {}])
-    expect((await mount(card({ isBundle: true, ...over }))).querySelector('[data-testid="set-saving"]')).toBeNull();
+    expect((await mount(card({ isBundle: true, ...over }))).querySelector('[data-testid="set-offer"]')).toBeNull();
 });

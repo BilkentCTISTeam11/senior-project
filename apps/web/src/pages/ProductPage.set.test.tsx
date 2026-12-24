@@ -69,12 +69,13 @@ it.each([
   ['tr', 8, ['Parçalar tek tek: ₺113.640', 'Takım olarak ₺9.150 daha uygun (%8)']],
   ['tr', null, ['Parçalar tek tek: ₺113.640', 'Takım olarak ₺9.150 daha uygun']],
   ['en', 8, ['Pieces bought singly: ₺113.640', '₺9.150 less as a set (8%)']],
-] as const)('OC-43: a set says what it saves, with nothing struck through (%s, %s)', async (lng, savingPercent, lines) => {
+] as const)('OC-43: a set says what it saves; only the labelled parts total is struck through (%s, %s)', async (lng, savingPercent, lines) => {
   offer.current = { partsTotal: 113640, saving: 9150, savingPercent };
   const { container, unmount } = await mount(lng);
   const block = container.querySelector('[data-testid="set-offer"]')!;
   expect([...block.querySelectorAll('p')].map((p) => p.textContent)).toEqual(lines);
-  expect(container.querySelector('s, del, strike, [class*="line-through"]')).toBeNull();
+  expect([...block.querySelectorAll('.line-through')].map((el) => el.textContent)).toEqual(['₺113.640']);
+  expect(container.querySelector('[data-testid="product-price"] .line-through')).toBeNull();
   offer.current = null;
   await unmount();
 });

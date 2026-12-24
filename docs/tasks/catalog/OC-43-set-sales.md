@@ -51,7 +51,7 @@ A sale also needs a `CommerceApproval` row, written by hand by an operator (no U
 | Web product page | `pages/ProductPage.tsx:195` | parts total and saving under the price |
 | Editor catalogue | `editor/sheets/CatalogSheet.tsx:580` | saving |
 | Editor and share cost sheet; home cost | `editor/sheets/CostSheet.tsx`, `rooms/HomeDesignCostSheet.tsx`, `homeDesignCostCsv.ts` | set line |
-| Vendor form and preview | `pages/vendor/VendorProductEditPage.tsx:1129,1773` | parts total and saving as customers will see them |
+| Vendor form, set section | `pages/vendor/VendorProductEditPage.tsx:1129` | the saving customers will see, or why there is none |
 | Mobile card and product page | `apps/mobile/src/catalog/ProductCard.tsx:85`, `app/product/[slug].tsx:54` | saving; the page also gets the piece list, which it lacks today |
 | Search suggestions, inbox, admin, vendor list, assistant, SEO | various | set price only, unchanged |
 
@@ -75,7 +75,7 @@ of sets, and none when it holds no set.
 0. `COMMERCE_SETS_ENABLED` is on: a switch of its own, off by default and refused in production like `COMMERCE_ENABLED`, so opening checkout does not open sets;
 1. the set has its own approval, a price above 0, tracked stock, and no variants;
 2. it has at least one piece, and every piece is public, purchasable, from the same vendor and itself `eligible()` (approval, no imported
-   source, not configurable) with a price above 0, and has no variants, since `BundleMember` can not say which one is delivered (owner decision 9);
+   source, not configurable) with a price above 0, and has no variants, since `BundleMember` can not say which one is delivered (owner decision 8);
 3. no made-to-order piece in a set approved as stocked.
 
 `commerceListings` loads the pieces of the sets it was asked for with a second batched query through the same public filter, so a hidden piece
@@ -162,8 +162,9 @@ then drops it, as the OC-42 one does. `sets` lives in the design JSON and needs 
 - No new endpoint and no new request field on cart or checkout. The client never sends a price, a saving or a list of pieces.
 
 ### 5.6 Web and mobile
-- The set price stays the only large figure. Under it, as plain sentences: "Parçalar tek tek: 113.640 TL" and "Takım olarak 9.150 TL daha uygun (%8)".
-  **Nothing is struck through anywhere.** A strike may come later, after legal advice (decision 2). Cards and the editor catalogue show the short saving only.
+- Order, on cards, the product page and the editor catalogue: the set price first and largest; then "Parçalar tek tek: ~~113.640 TL~~", the amount struck
+  through and its label not; then "Takım olarak 9.150 TL daha uygun (%8)". Never called an old or former price. The strike is only a style on real text, so
+  a screen reader hears the label and the amount.
 - Vendor form: the saving for the prices and pieces on the screen. A draft set has its own sentence, so it does not blame its pieces.
 - Cart, checkout, buyer order and vendor order list the pieces under the set line, "6 x Sandalye"; quantity is per set, with the line quantity kept visible.
 - Cost sheet: one row for the set with its pieces folded under it, and the saving. Mobile shows the cart button whenever the API says `commerceAvailable`, so its product page must list the pieces **before** sets become orderable.
@@ -171,10 +172,9 @@ then drops it, as the OC-42 one does. `sets` lives in the design JSON and needs 
 ### 5.7 New sentences
 | Key | tr | en |
 | --- | --- | --- |
-| `catalog.set.partsTotal` | Parçalar tek tek: {{amount}} | Pieces bought singly: {{amount}} |
+| `catalog.set.partsTotal` | Parçalar tek tek: ~~{{amount}}~~ | Pieces bought singly: ~~{{amount}}~~ |
 | `catalog.set.saving` | Takım olarak {{amount}} daha uygun (%{{percent}}) | {{amount}} less as a set ({{percent}}%) |
 | `catalog.set.savingNoPercent` | Takım olarak {{amount}} daha uygun | {{amount}} less as a set |
-| `catalog.set.savingShort` | {{amount}} avantaj | Save {{amount}} |
 | `editor.costSet.limit` | Bu takım tek tek fiyatlandırılıyor: bir tasarımda en fazla 40 takım tutulur. | This set is priced singly: a design keeps at most 40 sets. |
 | `editor.costSet.pieces` | Takım, {{count}} parça | Set, {{count}} pieces |
 | `editor.costSet.broken` | Takım bozuldu. Kalan parçalar tek tek fiyatlandırılıyor. | The set is no longer complete. The remaining pieces are priced singly. |
@@ -209,7 +209,7 @@ OC-42 test containers were gone) and a look in a browser.
 ## 8. Tests
 - `setOffer`: the example; a repeated piece counted each time; a cheaper variant used, an unavailable one ignored; null for a hidden, deleted, display-only,
   estimated, free, configurable, made-to-measure or other-currency piece; null when equal or dearer; percent rounded down, null below 1%. Card list:
-  a constant number of queries. Web: no struck-through text; the form's figure follows unsaved prices; a draft gets its own sentence.
+  a constant number of queries. Web: only the labelled parts total is struck; the form's figure follows unsaved prices; a draft gets its own sentence.
 - `summarizeCost`: whole set; each row of the table in 5.3; two copies with one broken; two different sets sharing products; an item in two records;
   missing ids; changed members; no `options.sets` or no `sets` in the scene gives byte-identical output; the assistant's piece prices and an increase.
 - Agreement: web and API give the same total for the same design; the sum of lines equals the vendor subtotal in home, quote, presentation, inquiry and inbox.
@@ -220,9 +220,9 @@ OC-42 test containers were gone) and a look in a browser.
 - Migration chain, rollback, rollback refused while rows exist; web and mobile components, screen-reader text, tr and en complete.
 
 ## 9. Risks and questions for a lawyer or accountant
-1. **Reference price.** Ours is the current sum of the pieces, not a former price, so the text says "pieces bought singly", avoids the words discount and
-   old price, and strikes nothing through. Turkish price-label and advertising rules may still limit which reference price may stand next to a
-   saving. Not legal advice, not researched here: ask a lawyer. Whether the plain version may go live before the answer is the owner's call (decision 8).
+1. **Reference price.** A struck-through amount can read as "this used to cost". Ours is the current sum of the pieces, so its label always says "pieces
+   bought singly" and no text says discount or old price. Turkish price-label and advertising rules may limit which reference price may stand next to
+   a saving. Not legal advice, not researched here: have a lawyer look at it. By the owner's decision this is a note, not a condition for the deploy.
 2. **Inflated piece prices.** A vendor could raise piece prices to make a set look cheaper. The pieces are really on sale at that price, which limits
    it; no price history is kept to detect it.
 3. **Before live sales:** VAT on one line of goods with different rates (accountant); may a buyer return two of six chairs, at which price (lawyer).
@@ -230,7 +230,7 @@ OC-42 test containers were gone) and a look in a browser.
 
 ## 10. Deploy
 Only through `main` and `infra/deploy.sh origin/main`, on the owner's go; OC-42 first.
-1. Commits 1 and 2 once decision 8 is made. No migration.
+1. Commits 1 and 2, no migration. There is no switch: the saving is visible as soon as they are live. To undo, deploy the previous build.
 2. Commits 4a, 4b and 5 with `PLACED_SETS_ENABLED` off; check the site; turn it on; place, break and undo a set on a test design. To undo, turn the flag off:
    totals return to single prices and nothing is lost. Do not deploy an API older than commit 4a after that, since it would drop the records.
 3. Commits 6 and 7: manual backup, migration, `COMMERCE_ENABLED` stays off. To undo, previous build first, then the rollback file.
@@ -239,11 +239,10 @@ Only through `main` and `infra/deploy.sh origin/main`, on the owner's go; OC-42 
 | # | Question | Recommended default |
 | --- | --- | --- |
 | 1 | Checkout is closed on live for every product. Ship the saving and room cost now and keep set checkout ready but closed? | Yes |
-| 2 | A struck-through parts total later? | Only after a lawyer's yes. Until then plain sentences, no strike anywhere |
+| 2 | How to show the saving? | **Decided 2026-12-24:** with the parts total struck through and labelled, from the start |
 | 3 | After one piece is removed, do the rest go to single prices? | Yes, with a notice and undo |
 | 4 | Separate stock for set and pieces at first? | Yes while checkout is closed; shared stock before live sales |
 | 5 | Commission on a set: by the set's own category, on the set price? | Yes |
 | 6 | Does a set use one place of the plan's per-room limit, or one per piece (a sofa set of six and a dining set of nine; free plan: 10 per room, 30 in total)? | One per piece, as now. If a set counted as one, deleting a chair would raise the count and could block saving. If this hurts, raise the limit instead |
 | 7 | Return of single pieces from a set? | Only by agreement through the existing partial refund, until the legal review |
-| 8 | May the plain version (no strike) go live before the lawyer answers? | Open: the owner decides |
-| 9 | Pieces with colour variants (a cushion in five colours): today such a set can show its saving but can not be ordered | Open. Either the vendor fixes one variant per piece, or the buyer chooses; needed before commit 6 |
+| 8 | Pieces with colour variants (a cushion in five colours): today such a set can show its saving but can not be ordered | Open. Either the vendor fixes one variant per piece, or the buyer chooses; needed before commit 6 |

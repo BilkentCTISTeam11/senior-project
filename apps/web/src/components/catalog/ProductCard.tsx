@@ -15,7 +15,7 @@ import { cn } from '../../lib/cn';
 import { FavoriteIconButton } from './FavoriteButton';
 import { DisplayOnlyBadge } from './DisplayOnlyBadge';
 import { IndicativeBadge } from './IndicativeBadge';
-import { SetSavingBadge } from './SetSaving';
+import { SetSaving } from './SetSaving';
 
 /** Visible swatch size (px) is 24; the touch/click target around it is 44 (`size-11`). */
 const SWATCH_LIMIT = 6;
@@ -300,7 +300,7 @@ export function ProductCardView({
             {!series && priceUnitSuffix(product.priceUnit)}
             {product.displayOnly ? <DisplayOnlyBadge /> : product.priceIndicative && <IndicativeBadge />}
           </p>
-          {!series && <SetSavingBadge offer={product.setOffer} currency={product.currency} className="mt-0.5" />}
+          {!series && <SetSaving offer={product.setOffer} currency={product.currency} />}
         </div>
       </Link>
       {system && series ? (

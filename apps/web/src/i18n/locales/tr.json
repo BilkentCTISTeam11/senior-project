@@ -4036,10 +4036,9 @@
     "bundleBadge": "{{count}} parça",
     "bundleContents": "Bu takımda {{count}} parça var",
     "set": {
-      "partsTotal": "Parçalar tek tek: {{amount}}",
+      "partsTotal": "Parçalar tek tek: <struck>{{amount}}</struck>",
       "saving": "Takım olarak {{amount}} daha uygun (%{{percent}})",
-      "savingNoPercent": "Takım olarak {{amount}} daha uygun",
-      "savingShort": "{{amount}} avantaj"
+      "savingNoPercent": "Takım olarak {{amount}} daha uygun"
     },
     "mountable": "Montelenebilir",
     "breadcrumb": "Kategori yolu",

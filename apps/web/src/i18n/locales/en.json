@@ -4037,10 +4037,9 @@
     "bundleBadge": "{{count}} pieces",
     "bundleContents": "This set includes {{count}} pieces",
     "set": {
-      "partsTotal": "Pieces bought singly: {{amount}}",
+      "partsTotal": "Pieces bought singly: <struck>{{amount}}</struck>",
       "saving": "{{amount}} less as a set ({{percent}}%)",
-      "savingNoPercent": "{{amount}} less as a set",
-      "savingShort": "Save {{amount}}"
+      "savingNoPercent": "{{amount}} less as a set"
     },
     "mountable": "Wall-mountable",
     "breadcrumb": "Category path",

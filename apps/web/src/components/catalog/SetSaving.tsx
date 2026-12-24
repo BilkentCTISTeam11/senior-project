@@ -1,28 +1,25 @@
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { formatPrice, type SetOffer } from '../../catalog/catalog.api';
 import { cn } from '../../lib/cn';
 
 /**
- * OC-43: the saving of a set, from the API's `setOffer` (never worked out here). The parts total is today's sum of the pieces, not
- * a former price, so it is a plain sentence and is not struck through.
+ * OC-43: under the price of a set, what its pieces cost bought singly (struck through, owner 2026-12-24) and what the set saves, both
+ * from the API's `setOffer` and never worked out here. The amount is today's sum of the pieces, not a former price, so its label is
+ * part of the sentence and is not struck; the strike is only a style, so a screen reader hears "Parçalar tek tek: ₺113.640".
  */
-export function SetSavingBadge({ offer, currency, className }: { offer: SetOffer | null | undefined; currency: string; className?: string }) {
-  const { t } = useTranslation();
-  if (!offer) return null;
-  return (
-    <p data-testid="set-saving" className={cn('text-xs font-semibold text-emerald-700', className)}>
-      {t('catalog.set.savingShort', { amount: formatPrice(offer.saving, currency) })}
-    </p>
-  );
-}
-
-export function SetSavingLines({ offer, currency }: { offer: SetOffer | null | undefined; currency: string }) {
+export function SetSaving({ offer, currency, className }: { offer: SetOffer | null | undefined; currency: string; className?: string }) {
   const { t } = useTranslation();
   if (!offer) return null;
   const amount = formatPrice(offer.saving, currency);
   return (
-    <div data-testid="set-offer" className="mt-1 text-sm">
-      <p className="text-ink-600">{t('catalog.set.partsTotal', { amount: formatPrice(offer.partsTotal, currency) })}</p>
+    <div data-testid="set-offer" className={cn('mt-0.5 text-xs', className)}>
+      <p className="font-normal text-ink-600">
+        <Trans
+          i18nKey="catalog.set.partsTotal"
+          values={{ amount: formatPrice(offer.partsTotal, currency) }}
+          components={{ struck: <span className="line-through" /> }}
+        />
+      </p>
       <p className="font-semibold text-emerald-700">
         {offer.savingPercent === null
           ? t('catalog.set.savingNoPercent', { amount })
