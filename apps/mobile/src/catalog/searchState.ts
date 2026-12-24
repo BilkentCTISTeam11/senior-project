@@ -77,8 +77,7 @@ export function cardFromDetail(detail: ProductDetail): ProductCard {
     images: detail.images.map(({ url, width, height }) => ({ url, width, height })),
     thumbnailUrl: detail.images[0]?.url ?? null, has3d: !!detail.asset, anchorType: detail.anchorType,
     allowedAnchors: detail.allowedAnchors, mountable: detail.mountable, carriesItems: detail.carriesItems, acceptsRecessed: detail.acceptsRecessed,
-    // The detail contract does not expose bundle fields yet; the app does not show bundles.
-    isBundle: false, bundleItemCount: 0,
+    isBundle: detail.isBundle, bundleItemCount: detail.bundleItemCount,
     // OC-43: this card is kept on the device, where a saving would go stale when a piece changes its price.
     setOffer: null,
     averageScore: detail.averageScore, reviewCount: detail.reviewCount,

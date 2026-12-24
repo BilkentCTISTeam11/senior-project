@@ -1,12 +1,16 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { AppConfigService } from '../config/app-config.service';
 import { Prisma } from '../generated/prisma/client';
+import type { ProductDetailResponse } from './dto/product.response';
 import { PUBLIC_PRODUCT_INPUT } from './public-where';
 import { ProductsService } from './products.service';
 import { VendorsPublicController } from './vendors-public.controller';
 import { hasRequiredDimensions, hasRequiredGeometry, hasRequiredPlacement, isObjectProduct } from './object-product';
 
+const openapi = JSON.parse(readFileSync(resolve(__dirname, '../../../../packages/api-client/openapi.json'), 'utf8')) as { components: { schemas: Record<string, { properties: Record<string, unknown> }> } };
 const orm = (value: unknown) => value as PrismaService;
 /** Recess gate off: the 09a1 default for specs that predate it. */
 const recessOff = { get: () => false } as unknown as AppConfigService;
@@ -62,6 +66,12 @@ describe('public products and historical editor hydration', () => {
     // Only public pieces are read; the others are still counted.
     expect(findFirst.mock.calls[0]![0].include.bundleMembers.where).toEqual({ memberProduct: PUBLIC_PRODUCT_INPUT });
     expect(result.bundleItemCount).toBe(3);
+    // OC-43 3b: the published contract names exactly what a set answers.
+    const contract: Pick<ProductDetailResponse, 'isBundle' | 'bundleItemCount' | 'bundleMembers'> = result;
+    const published = (name: string) => Object.keys(openapi.components.schemas[name]!.properties).sort();
+    expect(Object.keys(contract.bundleMembers[0]!).sort()).toEqual(published('SetPieceResponse'));
+    expect(Object.keys(contract.bundleMembers[0]!.product).sort()).toEqual(published('SetPieceProductResponse'));
+    expect(published('ProductDetailResponse')).toEqual(expect.arrayContaining(['isBundle', 'bundleItemCount', 'bundleMembers']));
     expect(update).toHaveBeenCalledOnce(); expect(create).toHaveBeenCalledOnce();
   });
 });

@@ -11,6 +11,7 @@ import { formatPrice, offerPriceFormat, priceUnitSuffix } from '../../catalog/ca
 import { AddToCartButton } from '../../catalog/AddToCartButton';
 import { DisplayOnlyLabel } from '../../catalog/DisplayOnlyLabel';
 import { IndicativeLabel } from '../../catalog/IndicativeLabel';
+import { SetContents } from '../../catalog/SetContents';
 import { SetSaving } from '../../catalog/SetSaving';
 import { ProductCreditsSection } from '../../catalog/CreditLines';
 import { canInquire, detailPriceUnit, dimensions, productShareUrl, rating, variantPrice } from '../../catalog/detail';
@@ -79,6 +80,7 @@ export default function ProductScreen() {
           </View>
           <View style={{ padding: spacing.gutter, gap: spacing[5] }}>
             <View style={{ gap: spacing[2] }}><Text accessibilityRole="header" style={{ fontSize: typography.sizes[24], fontWeight: typography.weights.bold, color: colors.ink[950] }}>{p.name}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: spacing[2] }}><Text testID="product-price" style={{ fontSize: typography.sizes[20], fontWeight: typography.weights.semibold, color: colors.ink[950] }}>{price}</Text>{p.displayOnly ? <DisplayOnlyLabel /> : p.priceIndicative && <IndicativeLabel />}</View><SetSaving product={p} /><Text style={{ color: colors.ink[500] }}>{dimensions(p, i18n.language)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}{needsDrop ? ` · ${t('catalog.family.needsDrop')}` : ''}</Text></View>
+            <SetContents product={p} />
             {sizeInEditor && <Text testID="family-size-in-editor" style={{ color: colors.ink[700] }}>{t('catalog.family.sizeInEditor')}</Text>}
             {family && !sizeInEditor && <FamilyPicker family={family} selectedId={p.id} busy={product.isFetching} onSelect={(member) => {
               // `swap` makes the layout fade this replace instead of sliding a new screen in; `name` keeps the app bar title while the sibling loads.
