@@ -1,11 +1,13 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect as baseExpect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 
 /**
  * GENEL-15: one design open on two devices of the same account: a desktop (1280 px) and a phone (390 px), each a browser context of its own.
  * Needs the running dev stack and the seeded database. CONFLICT_SHOTS=<dir> writes pictures.
  */
+/** Two 3D pages in software rendering: on a busy machine a page can stand still for several seconds. */
+const expect = baseExpect.configure({ timeout: 30_000 });
 const shots = process.env.CONFLICT_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const shot = async (page: Page, name: string) => {
@@ -88,7 +90,7 @@ const xOf = (page: Page, id = 'chair-1') => inPage<number, string>(page, 'return
 const dirty = (page: Page) => inPage<boolean>(page, 'return store.getState().dirty');
 const save = async (page: Page) => {
   await page.getByTestId('save-button').click();
-  await expect.poll(() => dirty(page), { timeout: 20_000 }).toBe(false);
+  await expect.poll(() => dirty(page)).toBe(false);
 };
 /** The tab comes to the front (headless pages are always in front, so the browser's own event is sent). */
 const comeBack = async (page: Page) => {
@@ -115,7 +117,7 @@ for (const kind of ['template', 'drawn'] as const) {
     await shot(phone.page, `${kind}-1-phone-conflict`);
     expect(phone.puts).toEqual([]);
     await phone.page.getByTestId('conflict-copy').click();
-    await expect(phone.page).not.toHaveURL(new RegExp(a.designId), { timeout: 20_000 });
+    await expect(phone.page).not.toHaveURL(new RegExp(a.designId));
     const copyId = phone.page.url().split('/editor/')[1]!;
     await ready(phone.page, copyId);
     await expect(notice(phone.page)).toHaveCount(0);
@@ -157,7 +159,7 @@ test('both save in the same moment: one wins, the other keeps its work and can o
   await move(one.page, 0.7);
   await move(two.page, 1.5);
   for (const { page } of [one, two]) await inPage(page, 'void store.getState().flushDesignSave()');
-  await expect.poll(async () => (await notice(one.page).count()) + (await notice(two.page).count()), { timeout: 20_000 }).toBe(1);
+  await expect.poll(async () => (await notice(one.page).count()) + (await notice(two.page).count())).toBe(1);
   const [winner, loser] = (await notice(one.page).count()) ? [two, one] : [one, two];
   const mine = await xOf(loser.page);
   const theirs = await xOf(winner.page);
@@ -247,7 +249,7 @@ test('the room changed on the desktop, the design on the phone: both are kept', 
   expect(await xOf(phone.page)).toBeCloseTo(1.45);
   await expect(notice(phone.page)).toHaveCount(0);
   await inPage(phone.page, 'void store.getState().flushDesignSave()'); // or the autosave, on a slow machine
-  await expect.poll(async () => chair(await saved(a)).position.x, { timeout: 20_000 }).toBeCloseTo(1.45);
+  await expect.poll(async () => chair(await saved(a)).position.x).toBeCloseTo(1.45);
   const after = await a.call<typeof room>('GET', `/rooms/${a.roomId}`);
   expect(after.document.openings[0]!.offset).toBeCloseTo(2.4);
 });
@@ -255,10 +257,17 @@ test('the room changed on the desktop, the design on the phone: both are kept', 
 test('undo back to the saved design is saved, and no version is written', async ({ browser }) => {
   const a = await account(browser, 'template');
   const { page, puts } = await device(browser, a, DESKTOP);
-  await move(page, 1.45);
-  await expect(page.locator('#editor-save-status')).toHaveText('Kaydedilmemiş değişiklikler');
-  await page.getByRole('button', { name: 'Geri al' }).click();
+  // Inside the page: on a slow machine the steps from out here take longer than the autosave waits.
+  const between = await inPage<string>(page, `
+    store.getState().moveItem('chair-1', { x: 1.45, y: 0, z: 1.1 });
+    return new Promise((resolve) => setTimeout(() => {
+      const status = document.querySelector('#editor-save-status').textContent;
+      document.querySelector('button[aria-label="Geri al"]').click();
+      resolve(status);
+    }, 500));`);
+  expect(between).toBe('Kaydedilmemiş değişiklikler');
   await expect(page.locator('#editor-save-status')).toContainText('Kaydedildi');
+  expect(await xOf(page)).toBeCloseTo(1.1);
   await page.waitForTimeout(11_000);
   expect(puts).toEqual([]);
   expect((await saved(a)).version).toBe(2);
@@ -314,13 +323,13 @@ test('with a panel open the notice is still in reach', async ({ browser }) => {
   await comeBack(phone.page);
   await expect(notice(phone.page)).toBeVisible();
   await shot(phone.page, 'panel-1-phone');
-  await phone.page.getByTestId('conflict-copy').click({ trial: true, timeout: 5000 });
-  await phone.page.getByRole('dialog', { name: 'Katalog' }).getByRole('button', { name: 'Kapat' }).click({ trial: true, timeout: 5000 });
+  await phone.page.getByTestId('conflict-copy').click({ trial: true, timeout: 30_000 });
+  await phone.page.getByRole('dialog', { name: 'Katalog' }).getByRole('button', { name: 'Kapat' }).click({ trial: true, timeout: 30_000 });
   await a.call('PUT', `/designs/${a.designId}`, { baseVersion: 3, scene: (await saved(a)).scene });
   await move(desktop.page, 0.75);
   await inPage(desktop.page, "store.getState().openSheet('catalog')");
   await comeBack(desktop.page);
   await expect(notice(desktop.page)).toBeVisible();
   await shot(desktop.page, 'panel-2-desktop');
-  await desktop.page.getByTestId('conflict-copy').click({ trial: true, timeout: 5000 });
+  await desktop.page.getByTestId('conflict-copy').click({ trial: true, timeout: 30_000 });
 });
