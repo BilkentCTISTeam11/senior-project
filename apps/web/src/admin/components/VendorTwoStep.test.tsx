@@ -105,6 +105,15 @@ it('a member: the store owner is asked too; the reset names the person and the r
   expect(host.querySelector('[role="status"]')!.textContent).toContain('Can için sıfırlandı');
 });
 
+it('the dialog opens at its title: the focus on the reason does not scroll', async () => {
+  const focus = vi.spyOn(HTMLTextAreaElement.prototype, 'focus');
+  await render([OWNER]);
+  await click(buttons()[0]);
+  expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  expect(document.activeElement).toBe(dialog()!.querySelector('textarea'));
+  focus.mockRestore();
+});
+
 it('another admin was faster: the dialog says so', async () => {
   mocks.api.mockRejectedValue(new ApiError({ statusCode: 409, code: 'MFA_NOT_SET_UP', message: 'x' }));
   await render([OWNER]);

@@ -1,7 +1,9 @@
 # GENEL-17: A way back in for a vendor whose two-step verification is lost or was set up by somebody else
 
 ClickUp: z8tj1j2xb0 (continuation; owner approved 24 Dec 2026). Branch `feat/genel-satici-mfa-sifirla`, from `main` ffc9c74ad.
-Status: implemented, waiting for review. Behind `MFA_VENDOR` (off by default), like the set-up (GENEL-12).
+Status: implemented and reviewed; the findings are repaired. The reset of a vendor is behind `MFA_VENDOR` (off by default), like the set-up
+(GENEL-12). Not behind it, because admins already have the code (`MFA_ADMIN`): the two mails and records for admins, the sessions closed as
+`remote`, and how a new password from the mail link closes sessions.
 
 ## Goal
 
@@ -24,9 +26,13 @@ Status: implemented, waiting for review. Behind `MFA_VENDOR` (off by default), l
 
 **Sessions.** `resetMfa` closes them with the reason `remote`, for the vendor, the admin and the CLI reset alike. Before, an old device that
 refreshed after an admin's reset set off the theft alarm, which closed the new session too.
+The reset and a new password from the mail link use one function (`closeAllSessions`). It also marks rows that are used up or replaced, and shares
+a lock with sign-in and refresh, so nothing that runs beside it leaves a session: a refresh under way is refused, and so is a sign-in whose code was
+accepted just before. An access token stops at once only while `AUTH_EVENTS=on`; otherwise it lives out its minutes (15 by default).
+Wrong codes typed before the reset do not hold up the new set-up.
 
 **Which accounts.** `GET /admin/vendors/:id` gets `twoStepAccounts`: `null` while the flag is off, else the people of the store who have the
-code on (id, name, e-mail, owner or member). Its answer has no schema in OpenAPI, so the contract changes only by the new route.
+code on (id, name, e-mail, owner or member). Also `null` for the read-only role and on the phone, where the reset is not possible. Its answer has no schema in OpenAPI, so the contract changes only by the new route.
 
 **The stolen case: password first, then the reset.** Somebody who knows the password can sign in and set a new code up the moment the old one
 is gone. So the dialog says: the person first chooses a new password with "Şifreni mi unuttun?" (this works without the code and closes the
@@ -54,7 +60,7 @@ recorded as `SESSION_CLOSED` with reason `mfa_set_up` or `mfa_reset` (and the ad
 - After the reset: the old refresh token is refused without closing the new session, recovery codes are gone, the password alone signs in, a new
   set-up works.
 - The card is on the store's page (application and account view) only while the flag is on; the read-only role sees it with the button disabled
-  (`VendorTwoStep.test.tsx`).
+  (`VendorTwoStep.test.tsx`); the server does not send it the names.
 - The vendor's set-up page names the way back: `info@renoda.app`, identity check, reset.
 
 ## Not touched
@@ -66,4 +72,7 @@ Prisma schema, migrations, the phone app, switching the code off by oneself, new
 - **Forcing a new password with the reset** (proposed, not built): a box "somebody else set it up" in the dialog. The same transaction would
   replace the password with a random one and create the reset link that `bind-owner` already uses (`AuthService.issuePasswordResetToken`), mailed after the commit.
   No new screen for the vendor, no migration; one more field in this route. Not right when the mailbox is taken over too.
-- **Before the flag goes live:** who answers `info@renoda.app`, and the code step in the phone app (M2c).
+- **Before the flag goes live:** `AUTH_EVENTS=on` (else "all sessions are closed" is true only after the minutes of the access token), who answers
+  `info@renoda.app`, the code step in the phone app (M2c), and a decision on the point above: build it, or accept that the admin cannot see
+  whether the new password was chosen before the reset.
+- **The reason of a reset** goes to the audit log, which every admin role reads and which does not expire. The dialog asks for no ID or phone numbers.

@@ -189,6 +189,12 @@ export class MfaService {
     return method;
   }
 
+  /** After a reset: wrong codes typed before it must not hold up the new set-up. In process, like the counters. */
+  clearAttempts(userId: string): void {
+    this.counter.clear(`mfa:u:${userId}`);
+    this.counter.clear(`mfa:t:session:${userId}`);
+  }
+
   /** Starts (or restarts) setting the factor up: a new secret, stored sealed and not yet enabled. Shown to the caller once. */
   async startEnrollment(user: { id: string; email: string; role: Role }, surface: Surface): Promise<{ secret: string; otpauthUri: string }> {
     this.assertMayEnroll(user.role, surface);

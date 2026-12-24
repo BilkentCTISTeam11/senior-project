@@ -1,6 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { base32Decode, hotp, totpStep } from '../src/auth/mfa/totp';
 import { hashPassword } from '../src/auth/password';
+import { AuthService } from '../src/auth/auth.service';
+import { MfaService } from '../src/auth/mfa/mfa.service';
 import { resetMfaCli } from '../src/bootstrap/cli';
 import { AppConfigService } from '../src/config/app-config.service';
 import { type AdminRole } from '../src/generated/prisma/client';
@@ -299,6 +301,105 @@ describe('GENEL-17: an admin resets the sign-in code of a vendor account', () =>
     await vi.waitFor(async () => expect(await closed(v.ownerId)).toHaveLength(2));
     const rows = await closed(v.ownerId);
     expect(rows.map((r) => [r.reason, r.actorId]).sort()).toEqual([['mfa_reset', ops.id], ['mfa_set_up', null]]);
+  });
+
+  const code = (secret: string) => hotp(base32Decode(secret), totpStep(Date.now() + 30_000)); // the set-up used the current one
+  const me = (token: string) => t.http().get('/api/v1/auth/mfa').set(bearer(token));
+  const refresh = (refreshToken: string) => t.http().post('/api/v1/auth/refresh').send({ refreshToken });
+
+  /** Runs `during` in the middle of a call: when `method` of the MFA service or the guard step before minting has just finished. */
+  function between(target: object, method: string, during: () => Promise<unknown>) {
+    const real = (target as Record<string, (...a: unknown[]) => Promise<unknown>>)[method]!;
+    return vi.spyOn(target as Record<string, (...a: unknown[]) => Promise<unknown>>, method).mockImplementationOnce(async function (this: unknown, ...args: unknown[]) {
+      const out = await real.apply(target, args);
+      await during();
+      return out;
+    });
+  }
+
+  it('the session that did the set-up is over too: its older access token stops with the reset', async () => {
+    const v = await store();
+    await setUp(v.accessToken);
+    await reset(superAdmin, v.id, v.ownerId).expect(200);
+    expect((await me(v.accessToken).expect(401)).body.code).toBe('SESSION_CLOSED');
+  });
+
+  it('a refresh under way while the code is reset gets no new session', async () => {
+    const v = await store();
+    const on = await setUp(v.accessToken);
+    // `gate` runs after the old token was used up and before the new one is written.
+    const spy = between(t.app.get(MfaService), 'gate', () => reset(superAdmin, v.id, v.ownerId).expect(200));
+    expect((await refresh(on.refreshToken)).status).toBe(401);
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+    expect(await t.prisma.refreshToken.count({ where: { userId: v.ownerId, revokedAt: null } })).toBe(0);
+  });
+
+  it('a sign-in whose code was accepted just before the reset gets no session', async () => {
+    const v = await store();
+    const { secret } = await setUp(v.accessToken);
+    const ticket = (await login(v.email).expect(401)).body.details.ticket as string;
+    const spy = between(t.app.get(MfaService), 'verify', () => reset(superAdmin, v.id, v.ownerId).expect(200));
+    expect((await t.http().post('/api/v1/auth/mfa/verify').send({ ticket, code: code(secret) })).status).toBe(401);
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+    expect(await t.prisma.refreshToken.count({ where: { userId: v.ownerId, revokedAt: null } })).toBe(0);
+    await login(v.email).expect(200);
+  });
+
+  it('resets and refreshes at once, many times: no session outlives the reset', async () => {
+    for (let i = 0; i < 6; i += 1) {
+      const v = await store();
+      const on = await setUp(v.accessToken);
+      const [, done] = await Promise.all([refresh(on.refreshToken), reset(superAdmin, v.id, v.ownerId)]);
+      expect(done.status).toBe(200);
+      expect(await t.prisma.refreshToken.count({ where: { userId: v.ownerId, revokedAt: null } })).toBe(0);
+    }
+  });
+
+  it('the stolen case in the order of the dialog: the new password closes every page of the other person at once, then the reset', async () => {
+    const v = await store();
+    const thief = await setUp(v.accessToken);
+    const raw = await t.prisma.$transaction((tx) => t.app.get(AuthService).issuePasswordResetToken(tx, v.ownerId));
+    await t.http().post('/api/v1/auth/reset-password').send({ token: raw, password: 'new-password-456' }).expect(204);
+    expect((await me(thief.accessToken).expect(401)).body.code).toBe('SESSION_CLOSED');
+    expect((await refresh(thief.refreshToken).expect(401)).body.code).toBe('REFRESH_INVALID');
+    await reset(superAdmin, v.id, v.ownerId).expect(200);
+    await login(v.email).expect(401);
+    const mine = await login(v.email, 'new-password-456').expect(200);
+    await refresh(thief.refreshToken).expect(401);
+    await refresh(mine.body.refreshToken as string).expect(200);
+  });
+
+  it('wrong codes typed before the reset do not hold up the new set-up', async () => {
+    const v = await store();
+    await setUp(v.accessToken);
+    for (let i = 0; i < 12; i += 1) {
+      const ticket = (await login(v.email).expect(401)).body.details.ticket as string;
+      await t.http().post('/api/v1/auth/mfa/verify').send({ ticket, code: '000000' });
+    }
+    await reset(superAdmin, v.id, v.ownerId).expect(200);
+    await setUp((await login(v.email).expect(200)).body.accessToken as string);
+  });
+
+  it('names and addresses only for a role that may reset, and not on the phone', async () => {
+    const v = await store();
+    await setUp(v.accessToken);
+    const read = async (token: string, headers: Record<string, string> = {}) =>
+      (await t.http().get(`/api/v1/admin/vendors/${v.id}`).set(bearer(token)).set(headers).expect(200)).body.twoStepAccounts as unknown;
+    expect(await read((await admin('VENDOR_OPS')).token)).toHaveLength(1);
+    expect(await read((await admin('ANALYST')).token)).toBeNull();
+    expect(await read(superAdmin, { 'x-renoda-surface': 'app' })).toBeNull();
+  });
+
+  it('a person who left the store, and the store of the platform itself', async () => {
+    const v = await store();
+    const m = await member(v.id);
+    await setUp(await loginAs(t, m.email, PASSWORD));
+    await t.prisma.vendorMember.delete({ where: { userId: m.id } });
+    expect((await reset(superAdmin, v.id, m.id).expect(404)).body.code).toBe('NOT_FOUND');
+    const platform = await t.prisma.platformVendor.findFirst({ select: { vendorId: true } });
+    if (platform) expect((await reset(superAdmin, platform.vendorId, m.id).expect(409)).body.code).toBe('PLATFORM_VENDOR_LOCKED');
   });
 
   it('the CLI reset closes the sessions as `remote` too', async () => {

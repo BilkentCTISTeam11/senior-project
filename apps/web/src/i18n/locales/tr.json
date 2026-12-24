@@ -3131,7 +3131,7 @@
       "checkMember": "Ekip üyesi için mağaza sahibine de sorun.",
       "stolenTitle": "Kodu başkası kurduysa",
       "stolen": "Kişi önce giriş sayfasındaki “Şifreni mi unuttun?” ile yeni şifre belirlesin, siz sonra sıfırlayın. Yoksa şifreyi bilen kişi hesaba girip kodu yeniden kurabilir.",
-      "reason": "Gerekçe ve kişiyi nasıl doğruladığınız"
+      "reason": "Gerekçe ve kişiyi nasıl doğruladığınız (kimlik ya da telefon numarası yazmayın)"
     },
     "vendorCredits": {
       "title": "Krediler",
@@ -13032,6 +13032,7 @@
       "label": "Altı haneli kod",
       "recoveryLabel": "Kurtarma kodu",
       "submit": "Doğrula",
+      "lost": "Kurtarma kodların da yoksa info@renoda.app adresine yaz.",
       "useRecovery": "Telefonum yanımda değil: kurtarma kodu kullan",
       "useApp": "Doğrulama uygulamasındaki kodu kullan"
     },

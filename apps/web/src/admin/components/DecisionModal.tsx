@@ -66,7 +66,8 @@ export function DecisionModal({
 
   useEffect(() => {
     // Focus the reason when there is one, otherwise the note (reopen has only a note).
-    (firstField.current ?? noteField.current)?.focus();
+    // Without scrolling: on a short screen the dialog must open at its title, not at the field.
+    (firstField.current ?? noteField.current)?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !pending) onClose();
     };

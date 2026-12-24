@@ -3132,7 +3132,7 @@
       "checkMember": "For a team member, ask the store owner too.",
       "stolenTitle": "If somebody else set the code up",
       "stolen": "The person first chooses a new password with “Forgot password?” on the sign-in page, then you reset. Otherwise whoever knows the password can sign in and set the code up again.",
-      "reason": "Reason, and how you checked the person"
+      "reason": "Reason, and how you checked the person (no ID or phone numbers)"
     },
     "vendorCredits": {
       "title": "Credits",
@@ -13040,6 +13040,7 @@
       "label": "Six-digit code",
       "recoveryLabel": "Recovery code",
       "submit": "Verify",
+      "lost": "No recovery codes either? Write to info@renoda.app.",
       "useRecovery": "My phone isn't with me: use a recovery code",
       "useApp": "Use the code from the authenticator app"
     },

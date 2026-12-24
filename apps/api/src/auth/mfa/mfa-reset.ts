@@ -1,5 +1,5 @@
 import { type Prisma } from '../../generated/prisma/client';
-import { REVOKE_REMOTE } from '../events/revoke-reasons';
+import { closeAllSessions } from '../events/close-sessions';
 
 /**
  * M2: removes an account's sign-in code and recovery codes and closes its sessions, on the caller's transaction. Used by the
@@ -9,9 +9,10 @@ import { REVOKE_REMOTE } from '../events/revoke-reasons';
  * `hadFactor`: a code was on; a set-up that was only started is removed as well but does not count. Of two calls at once one gets true.
  */
 export async function resetMfa(tx: Prisma.TransactionClient, userId: string): Promise<{ hadFactor: boolean; sessionsClosed: number }> {
+  // First, so a sign-in with the code that runs beside it either ends before (and is closed here) or finds the code gone.
+  const sessionsClosed = await closeAllSessions(tx, userId);
   const removed = await tx.userMfa.deleteMany({ where: { userId, enabledAt: { not: null } } });
   await tx.userMfa.deleteMany({ where: { userId } });
   await tx.mfaRecoveryCode.deleteMany({ where: { userId } });
-  const sessions = await tx.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date(), revokeReason: REVOKE_REMOTE } });
-  return { hadFactor: removed.count > 0, sessionsClosed: sessions.count };
+  return { hadFactor: removed.count > 0, sessionsClosed };
 }

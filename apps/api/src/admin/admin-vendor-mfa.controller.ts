@@ -83,6 +83,7 @@ export class AdminVendorMfaController {
       );
       return out.sessionsClosed;
     });
+    this.mfa.clearAttempts(userId);
     void this.notices.send('reset', userId, { actorId: admin.id });
     return { sessionsClosed };
   }

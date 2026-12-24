@@ -4,6 +4,7 @@ import { type AuthEventType, Prisma, Role } from '../../generated/prisma/client'
 import { MailService } from '../../mail/mail.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { type ClientInfo, deviceKey, deviceLabel } from './client-info';
+import { lockSessions } from './close-sessions';
 import { REVOKE_REMOTE } from './revoke-reasons';
 
 /** MD6: sign-in records (and the coarse address on refresh tokens) are kept this long. */
@@ -182,7 +183,7 @@ export class AuthEventsService {
   async closeOverLimit(tx: Prisma.TransactionClient, userId: string, sessionId: string, surface: string | undefined): Promise<string[]> {
     const limit = this.config.authEvents.maxSessions;
     if (!limit) return [];
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`auth-sessions:${userId}`}, 0))`;
+    await lockSessions(tx, userId);
     const app = surface === 'app';
     const others = (await this.openSessions(userId, tx)).filter((s) => s.id !== sessionId && (s.surface === 'app') === app);
     others.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
@@ -217,8 +218,8 @@ export class AuthEventsService {
   }
 
   /** Whether a session was closed remotely. JwtAuthGuard asks on every request, but only while AUTH_EVENTS=on; a refresh always asks. */
-  async closedRemotely(sessionId: string): Promise<boolean> {
-    const row = await this.prisma.refreshToken.findFirst({ where: { sessionId, revokeReason: REVOKE_REMOTE }, select: { id: true } });
+  async closedRemotely(sessionId: string, db: Pick<Prisma.TransactionClient, 'refreshToken'> = this.prisma): Promise<boolean> {
+    const row = await db.refreshToken.findFirst({ where: { sessionId, revokeReason: REVOKE_REMOTE }, select: { id: true } });
     return row !== null;
   }
 

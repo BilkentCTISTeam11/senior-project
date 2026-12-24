@@ -17,6 +17,7 @@ import { MailSuppressionService } from '../mail/mail-suppression.service';
 import { MailService } from '../mail/mail.service';
 import { MfaNoticesService } from '../auth/mfa/mfa-notices.service';
 import { resetMfa } from '../auth/mfa/mfa-reset';
+import { MfaService } from '../auth/mfa/mfa.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { emailReserved, isReservedEmail } from '../common/reserved-identity';
 import { ADMIN_AREAS, AdminAreas, NotOnPhone, READ_ONLY_ROLES, ROLE_AREAS } from './admin-access';
@@ -99,6 +100,7 @@ export class AdminTeamController {
     private readonly mail: MailService,
     private readonly config: AppConfigService,
     private readonly suppressions: MailSuppressionService,
+    private readonly mfa: MfaService,
     private readonly mfaNotices: MfaNoticesService,
   ) {}
 
@@ -365,6 +367,7 @@ export class AdminTeamController {
       await this.audit.record({ actorId: admin.id, action: 'admin.mfa_reset', targetType: 'admin', targetId: userId, targetLabel: member.user.name, metadata: out }, tx);
       return out;
     });
+    this.mfa.clearAttempts(userId);
     if (out.hadFactor) void this.mfaNotices.send('reset', userId, { actorId: admin.id });
     return out;
   }
