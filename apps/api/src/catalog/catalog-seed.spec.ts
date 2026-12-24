@@ -56,6 +56,16 @@ describe('catalog seed validation', () => {
     expect(() => validateCatalog(catalog)).toThrow('Invalid roomTypes');
   });
 
+  it('OC-42: a set may repeat a member, up to 40 pieces', () => {
+    const catalog = fixture();
+    const set = catalog.products.find((p) => p.isBundle)!;
+    const piece = set.bundleMembers![0]!;
+    set.bundleMembers = Array.from({ length: 40 }, () => piece);
+    expect(() => validateCatalog(catalog)).not.toThrow();
+    set.bundleMembers.push(piece);
+    expect(() => validateCatalog(catalog)).toThrow('more than 40 pieces');
+  });
+
   it('requires retiredCategorySlugs to be an array', () => {
     for (const value of [undefined, null, 'mobilya', {}]) {
       const catalog = fixture();

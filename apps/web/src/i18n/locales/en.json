@@ -862,7 +862,8 @@
       "variant": "Name and value are required; price difference must be a number.",
       "photoRequired": "Add at least one photo before publishing. Your draft was saved.",
       "curtainType": "Select the curtain type.",
-      "bundleMembersRequired": "A bundle needs at least one piece."
+      "bundleMembersRequired": "A bundle needs at least one piece.",
+      "bundleMembersLimit": "You can add up to 40 pieces to a bundle."
     },
     "tabs": {
       "label": "Product editor tabs",

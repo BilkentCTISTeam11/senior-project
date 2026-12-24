@@ -16,6 +16,7 @@ import { ProductGrid } from '../components/catalog/ProductCard';
 import { ReviewsSection } from '../components/catalog/ReviewsSection';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
+import { setContents } from '../catalog/setContents';
 import { familyIsEffective, familyPickerHidden } from '../catalog/family';
 import { cityWithStores, locationForCity } from '../geo/locationForCity';
 import { useLocationStore } from '../geo/location.store';
@@ -293,7 +294,7 @@ export function ProductPage() {
                 {t('catalog.bundleContents', { count: p.bundleMembers.length })}
               </p>
               <ul className="space-y-2">
-                {p.bundleMembers.map((member) => (
+                {setContents(p.bundleMembers).map(({ member, count }) => (
                   <li
                     key={member.product.id}
                     className="flex items-center gap-3 rounded-xl border border-ink-200 p-2"
@@ -308,7 +309,7 @@ export function ProductPage() {
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{member.product.name}</p>
+                      <p className="truncate text-sm font-medium">{count > 1 ? `${count} × ${member.product.name}` : member.product.name}</p>
                       <p className="text-xs text-ink-500">
                         {Math.round(member.product.width * 100)}×
                         {Math.round(member.product.depth * 100)}×

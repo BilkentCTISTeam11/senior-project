@@ -198,13 +198,12 @@ export function validateCatalog(catalog: CatalogSeed): void {
     if (product.isBundle) {
       if (!product.bundleMembers?.length)
         throw new Error(`Bundle ${product.slug} needs at least one member`);
-      const memberSlugs = new Set<string>();
+      // OC-42: a repeated member is another piece; the limit is the vendor form's.
+      if (product.bundleMembers.length > 40)
+        throw new Error(`Bundle ${product.slug} has more than 40 pieces`);
       for (const member of product.bundleMembers) {
         if (member.memberSlug === product.slug)
           throw new Error(`Bundle ${product.slug} cannot include itself`);
-        if (memberSlugs.has(member.memberSlug))
-          throw new Error(`Bundle ${product.slug} lists ${member.memberSlug} more than once`);
-        memberSlugs.add(member.memberSlug);
         const memberProduct = catalog.products.find((p) => p.slug === member.memberSlug);
         if (!memberProduct)
           throw new Error(`Bundle ${product.slug} references unknown product ${member.memberSlug}`);
