@@ -1,6 +1,7 @@
 import { useAuthStore } from '../auth/auth.store';
 import { api, ApiError } from '../api/client';
 import { purgeAllResume } from '../editor/ai/aiResume';
+import { clearSampleLists } from '../projects/sampleList.store';
 import { clearRoomDraft } from '../rooms/roomDraft';
 import type { CanonicalClause, PlanProposalWire } from '../editor/ai/ai.types';
 import type { LayoutAlternativesRequest } from '../editor/alternatives/alternatives.types';
@@ -128,6 +129,7 @@ export function endChatSessionIfRevoked(code: string): void {
   if (['ACCOUNT_SUSPENDED', 'ADMIN_DISABLED', 'VENDOR_MEMBERSHIP_ENDED'].includes(code)) {
     purgeAllResume();
     clearRoomDraft(); // GENEL-02
+    clearSampleLists(); // PRO-V1-25
     useAuthStore.getState().clear();
   }
 }

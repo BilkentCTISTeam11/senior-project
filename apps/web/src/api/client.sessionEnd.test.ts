@@ -37,3 +37,12 @@ it('PRO-V1-25: a revoked session also removes the sample lists', async () => {
   await expect(api('/rooms')).rejects.toMatchObject({ code: 'SESSION_CLOSED' });
   expect(readSampleList('u1', 'p1')).toEqual([]);
 });
+
+it('PRO-V1-25: so does one that only the chat noticed; an expired sign-in keeps them', () => {
+  const sample = { productId: 'a', variantId: null, productName: 'Kumaş', variantName: null };
+  addToSampleList('u1', 'p1', [sample]);
+  useAuthStore.getState().clear();
+  expect(readSampleList('u1', 'p1')).toEqual([sample]);
+  endChatSessionIfRevoked('ACCOUNT_SUSPENDED');
+  expect(readSampleList('u1', 'p1')).toEqual([]);
+});
