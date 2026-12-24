@@ -28,7 +28,7 @@ const api = vi.hoisted(() => ({
   listOptions: vi.fn(),
 }));
 vi.mock('../configurator/modular.api', () => ({ fetchModularByProduct: api.byProduct, fetchModularBySlug: api.bySlug }));
-vi.mock('../catalog/catalog.api', () => ({ useProducts: () => ({ data: undefined }), useInfiniteProducts: (_query: unknown, options?: unknown) => (api.listOptions(options), { data: { pages: [{ items: [{ id: 'p1', name: 'P1', price: 1, currency: 'TRY', width: 1, depth: 1, height: 1, has3d: true, bundleItemCount: 0, vendor: { companyName: 'V' }, anchorType: 'FLOOR', modular: api.modular }], nextCursor: null }] }, isLoading: false, hasNextPage: false, fetchNextPage: vi.fn() }), formatPrice: () => '1 TRY' }));
+vi.mock('../catalog/catalog.api', () => ({ useProducts: () => ({ data: undefined }), useInfiniteProducts: (_query: unknown, options?: unknown) => (api.listOptions(options), { data: { pages: [{ items: [{ id: 'p1', name: 'P1', price: 1, currency: 'TRY', width: 1, depth: 1, height: 1, has3d: true, bundleItemCount: 0, vendor: { companyName: 'V' }, anchorType: 'FLOOR', modular: api.modular }], nextCursor: null }] }, isLoading: false, hasNextPage: false, fetchNextPage: vi.fn() }), formatPrice: () => '1 TRY', offerPriceFormat: () => () => '1 TRY' }));
 vi.mock('../catalog/categories.api', () => ({ useCategoryTree: () => ({ data: [] }) }));
 vi.mock('../auth/auth.api', () => ({ useMe: () => ({ data: { entitlements: { placementsPerDesign: { limit: null } } } }) }));
 vi.mock('./editor.api', async (importOriginal) => ({ ...(await importOriginal<typeof EditorApi>()), fetchProductsBatch: api.fetchBatch }));
