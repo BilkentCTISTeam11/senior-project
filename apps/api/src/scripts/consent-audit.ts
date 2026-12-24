@@ -1,4 +1,4 @@
-import { PrismaPg } from '@prisma/adapter-pg';
+import { createPgAdapter } from '../prisma/pg-adapter';
 import { z } from 'zod';
 import { Prisma, PrismaClient } from '../generated/prisma/client';
 
@@ -45,7 +45,7 @@ export interface AuditDb {
 }
 
 export function openDb(url: string): AuditDb {
-  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+  const prisma = new PrismaClient({ adapter: createPgAdapter(url) });
   return {
     async currentDatabase() {
       const [row] = await prisma.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`;

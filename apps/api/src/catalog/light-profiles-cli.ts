@@ -1,4 +1,4 @@
-import { PrismaPg } from '@prisma/adapter-pg';
+import { createPgAdapter } from '../prisma/pg-adapter';
 import { PrismaClient } from '../generated/prisma/client';
 import {
   assertExpectedDatabase,
@@ -70,7 +70,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2), env:
     console.error(`light-profiles: ${(error as Error).message}`);
     return 1;
   }
-  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+  const prisma = new PrismaClient({ adapter: createPgAdapter(url) });
   try {
     const storage = await createEnvLightProfileStorage(env);
     const result = await seedLightProfiles(prisma, storage, iesDir);

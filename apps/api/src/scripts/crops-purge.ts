@@ -1,4 +1,4 @@
-import { PrismaPg } from '@prisma/adapter-pg';
+import { createPgAdapter } from '../prisma/pg-adapter';
 import { z } from 'zod';
 import { CROP_RETENTION_DAYS } from '../capture/object-crops';
 import { ObjectCropsService } from '../capture/object-crops.service';
@@ -71,7 +71,7 @@ export interface Deps {
 
 export const defaultDeps: Deps = {
   open(url, options) {
-    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+    const prisma = new PrismaClient({ adapter: createPgAdapter(url) });
     const storage = new PrivateStorageService(options);
     // Only the crop table and the bucket are used; the account gate is not (this is an operator tool).
     const service = new ObjectCropsService(prisma as unknown as PrismaService, null as unknown as DetectorAccountGate, storage);

@@ -1,5 +1,5 @@
 import { hostname } from 'node:os';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { createPgAdapter } from '../prisma/pg-adapter';
 import { z } from 'zod';
 import { type DetectorAccountGate } from '../capture/detector-account-gate';
 import { purgeDetectionSummaries } from '../capture/room-match/surface-purge';
@@ -91,7 +91,7 @@ export interface Target {
 
 export const defaultDeps: Deps = {
   open(url, target) {
-    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+    const prisma = new PrismaClient({ adapter: createPgAdapter(url) });
     const asset = new StorageService({ s3: { ...target.asset, publicUrl: 'http://localhost/unused' }, corsOrigins: [], assetCorsOrigins: [] } as unknown as AppConfigService);
     const service = new ObjectCropsService(
       prisma as unknown as PrismaService,

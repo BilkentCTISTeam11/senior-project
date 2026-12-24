@@ -9,13 +9,13 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { InteractionType, ModelRequestStatus, PlanAudience, type PlanDefinition, Prisma, ProductStatus, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { utc } from '../prisma/sql-time';
 import { monthWindow } from '../vendor/quota-usage';
 import { utcMonth } from '../entitlements/user-lock';
 import { AdminAreas } from './admin-access';
 import { StepUp } from '../auth/step-up/step-up.guard';
 
 const MAX_LIMIT = 1_000_000;
-const utc = (d: Date) => Prisma.sql`${d}::timestamptz AT TIME ZONE 'UTC'`;
 /** `credit_ledger.period_start` is a UTC timestamp without zone: compare it with the month start converted the same way. */
 const utcMonthStart = (d: Date) => utc(utcMonth(d));
 

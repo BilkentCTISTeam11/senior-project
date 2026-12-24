@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { hostname as osHostname } from 'node:os';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { createPgAdapter } from '../prisma/pg-adapter';
 import { z } from 'zod';
 import { DETECTOR_COMPUTE_UNITS, DETECTOR_MAX_BYTES, DETECTOR_VERSION, SHA256_HEX, detectorStorageKey } from '../capture/detector-registry';
 import { privateBucketCredentials, privateStorageProblems, type PrivateS3Options } from '../config/private-storage.config';
@@ -222,7 +222,7 @@ export interface Deps {
 const ROW_SELECT = { id: true, version: true, sha256: true, bytes: true, classOrderSha256: true, computeUnits: true, active: true } as const;
 
 export function prismaRegistryDb(url: string): RegistryDb {
-  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+  const prisma = new PrismaClient({ adapter: createPgAdapter(url) });
   // Serializable: two concurrent activations cannot both pass; the partial unique index is the backstop.
   const tx = <T>(fn: (db: Prisma.TransactionClient) => Promise<T>) =>
     prisma.$transaction(fn, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });

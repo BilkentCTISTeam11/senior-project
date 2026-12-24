@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { hashPassword } from '../src/auth/password';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type AdminRole } from '../src/generated/prisma/client';
+import { SESSION_ZONES, sessionZone } from './helpers/session-zone';
 import { adminToken, bearer, createTestApp, loginAs, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
 import { SampleWorld } from './helpers/samples';
 
@@ -14,7 +15,7 @@ vi.hoisted(() => {
 const PASSWORD = 'password123';
 
 /** Faz 5 — admin team and roles (A14), customers (A24), reports & appeals queue (A15), message reports (A28). */
-describe('admin users and reports', () => {
+describe.each(SESSION_ZONES)('admin users and reports (%s session)', (zone) => {
   let t: TestApp;
   let admin: string;
   let adminId: string;
@@ -50,9 +51,13 @@ describe('admin users and reports', () => {
   }
 
   beforeAll(async () => {
-    t = await createTestApp();
+    t = await createTestApp([sessionZone(zone)]);
     admin = await adminToken(t);
     adminId = (await t.http().get('/api/v1/admin/me').set(bearer(admin)).expect(200)).body.id;
+  });
+
+  it('runs in the session zone under test', async () => {
+    expect(await t.prisma.$queryRaw`SELECT current_setting('TimeZone') AS zone`).toEqual([{ zone }]);
   });
 
   afterAll(async () => {

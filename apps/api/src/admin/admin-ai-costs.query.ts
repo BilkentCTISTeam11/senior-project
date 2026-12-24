@@ -1,12 +1,11 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { type PrismaService } from '../prisma/prisma.service';
+import { utc } from '../prisma/sql-time';
 import { type AiCostsResponseDto, type AiOutcomeCountsDto } from './admin-ai-costs.dto';
 
 const monthOf = (d: Date) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 // ai_calls.created_at is a UTC timestamp without time zone, matching the admin insights queries.
-const utc = (d: Date) => Prisma.sql`${d}::timestamptz AT TIME ZONE 'UTC'`;
-
 export function aiCostMonth(month: string | undefined, now: Date) {
   const value = month ?? monthOf(now);
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) throw invalidMonth();

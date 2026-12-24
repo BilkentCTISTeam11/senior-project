@@ -6,6 +6,7 @@ import { CSV_BOM, csvLine } from '../common/csv-write';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Prisma, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { utc } from '../prisma/sql-time';
 import { SettingsService } from '../settings/settings.service';
 import { ADMIN_AREAS, AdminAreas, NotOnPhone } from './admin-access';
 import { AdminProductModerationService } from './admin-product-moderation.service';
@@ -13,7 +14,6 @@ import { ACTIVE_WINDOW_DAYS, AdminVendorInsightsService } from './admin-vendor-i
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
-const utc = (d: Date) => Prisma.sql`${d}::timestamptz AT TIME ZONE 'UTC'`;
 /** The same thresholds as the A11 checks and the product publishing policy (A17). */
 const MIN_IMAGES = 3;
 const MIN_DESCRIPTION = 120;
