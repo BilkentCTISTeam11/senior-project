@@ -75,7 +75,7 @@ it('says when nobody in the store has it on', async () => {
   expect(buttons()).toHaveLength(0);
 });
 
-it('a read-only role sees the accounts but cannot open the dialog', async () => {
+it('a read-only role cannot open the dialog, should a server name the accounts to it', async () => {
   mocks.admin.mockReturnValue({ data: { role: 'ANALYST', areas: ['vendors'], readOnly: true } });
   await render([OWNER]);
   expect(host.textContent).toContain('ada@test.local');

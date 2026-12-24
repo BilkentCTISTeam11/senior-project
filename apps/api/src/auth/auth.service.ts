@@ -876,7 +876,8 @@ export class AuthService {
       if (flow !== 'refresh' && amr.includes('otp') && !(await tx.userMfa.findFirst({ where: { userId: user.id, enabledAt: { not: null } }, select: { userId: true } }))) throw refused();
       await tx.refreshToken.create({ data });
       return flow === 'signin' ? this.events.closeOverLimit(tx, user.id, sessionId, ctx.surface) : [];
-    });
+      // Patient: a refresh has used its old token up by now, so giving up early would sign the person out.
+    }, { maxWait: 10_000, timeout: 15_000 });
     if (flow !== 'signin') return { accessToken, refreshToken, expiresIn: accessSeconds };
     void this.events.signedIn(user, { surface: ctx.surface, method: amr.join('+'), client: ctx.client, sessionId });
     void this.events.recordLimit(user.id, closed);

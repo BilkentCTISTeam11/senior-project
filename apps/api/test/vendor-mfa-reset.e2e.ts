@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { base32Decode, hotp, totpStep } from '../src/auth/mfa/totp';
 import { hashPassword } from '../src/auth/password';
 import { AuthService } from '../src/auth/auth.service';
+import { AuthEventsService } from '../src/auth/events/auth-events.service';
 import { MfaService } from '../src/auth/mfa/mfa.service';
 import { resetMfaCli } from '../src/bootstrap/cli';
 import { AppConfigService } from '../src/config/app-config.service';
@@ -345,6 +346,25 @@ describe('GENEL-17: an admin resets the sign-in code of a vendor account', () =>
     spy.mockRestore();
     expect(await t.prisma.refreshToken.count({ where: { userId: v.ownerId, revokedAt: null } })).toBe(0);
     await login(v.email).expect(200);
+  });
+
+  it('a reset in the middle of a set-up being confirmed: they wait for each other, nobody gets a server error', async () => {
+    const v = await store();
+    const start = await t.http().post('/api/v1/auth/mfa/enroll/start').set(bearer(v.accessToken)).send({ password: PASSWORD }).expect(200);
+    const events = t.app.get(AuthEventsService);
+    const close = events.close.bind(events);
+    let resetting: Promise<{ status: number }> | undefined;
+    // The confirm has written the factor and is about to close the other sessions.
+    const spy = vi.spyOn(events, 'close').mockImplementationOnce(async (...args) => {
+      resetting = reset(superAdmin, v.id, v.ownerId).then((r) => r);
+      await new Promise((r) => setTimeout(r, 400));
+      return close(...args);
+    });
+    const confirm = await t.http().post('/api/v1/auth/mfa/enroll/confirm').set(bearer(v.accessToken)).send({ code: hotp(base32Decode(start.body.secret as string), totpStep(Date.now())) });
+    spy.mockRestore();
+    expect((await resetting!).status).toBe(200);
+    expect([200, 401]).toContain(confirm.status); // 401: the reset came before the new session was written
+    expect(await t.prisma.refreshToken.count({ where: { userId: v.ownerId, revokedAt: null } })).toBe(0);
   });
 
   it('resets and refreshes at once, many times: no session outlives the reset', async () => {
