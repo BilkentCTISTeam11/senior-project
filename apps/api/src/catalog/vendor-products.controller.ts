@@ -282,7 +282,6 @@ export class VendorProductsController {
     }
     const nextIsBundle = isBundle ?? product.isBundle;
     const turningOn = isBundle === true && !product.isBundle;
-    const turningOff = isBundle === false && product.isBundle;
     const hasMembersToSync = (bundleMembers?.length ?? 0) > 0;
     // Membership is only ever touched when the caller actually sends a non-empty member list, or
     // explicitly flips the flag — re-affirming isBundle (or any other field) on an already-bundle
@@ -291,10 +290,18 @@ export class VendorProductsController {
       throw new BadRequestException({ code: 'BUNDLE_MEMBERS_ON_NON_BUNDLE', message: 'Set isBundle to true to save bundle members.' });
     }
     if (turningOn || hasMembersToSync) await this.assertBundleMembers(vendorId, product.id, bundleMembers ?? []);
-    const syncBundle = hasMembersToSync || turningOff;
+    const syncBundle = hasMembersToSync || isBundle === false;
 
     const updated = await this.prisma
       .$transaction(async (tx) => {
+      if (syncBundle) {
+        // OC-42: one member replacement at a time. Without the row lock two overlapping saves each delete the list they see and
+        // both insert, and nothing in the table refuses the doubled set. The flag is read again: the other save may have changed it.
+        const [locked] = await tx.$queryRaw<{ is_bundle: boolean }[]>`SELECT is_bundle FROM products WHERE id = ${product.id} FOR UPDATE`;
+        if (hasMembersToSync && !(isBundle ?? locked?.is_bundle)) {
+          throw new ConflictException({ code: 'CONFLICT', message: 'The listing changed meanwhile; it is no longer a bundle.' });
+        }
+      }
       if (variants) {
         const keep = variants.filter((v) => v.id).map((v) => v.id!);
         await tx.productVariant.deleteMany({ where: { productId: product.id, id: { notIn: keep } } });
@@ -572,7 +579,7 @@ export class VendorProductsController {
   }
 
   /** A bundle member must be one of the vendor's own, non-deleted, non-bundle products (no nested
-   *  bundles), distinct, and not the bundle itself. */
+   *  bundles) and not the bundle itself; the same product may be placed several times (OC-42). */
   private async assertBundleMembers(
     vendorId: string,
     bundleProductId: string | null,

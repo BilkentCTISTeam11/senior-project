@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { placedItemRotationY } from '@keyif/scene-engine';
 import type { EditorProduct } from './editor.api';
 import { useEditorStore } from './editor.store';
-import { surfaceProduct, surfaceRoom, surfaceScene } from './surfacePlacement.test';
+import { surfaceProduct, surfaceRoom, surfaceScene } from './surfacePlacement.fixtures';
 
 /** OC-42: the showroom sofa with its measured sizes (m): modules side by side, an armchair, and the same cushions several times. */
 const seat = (id: string, categorySlug: string, width: number, depth: number, height: number, softHostSeatFraction: number) => surfaceProduct({
@@ -24,7 +24,7 @@ const state = () => useEditorStore.getState();
 const placed = (productId: string) => state().scene!.items.filter((i) => i.productId === productId);
 
 describe('OC-42 a set with repeated members', () => {
-  beforeEach(() => state().load({ designId: 'd', roomId: 'room', name: 't', version: 1, room: surfaceRoom, scene: surfaceScene([]), products: [] }));
+  beforeEach(() => { useEditorStore.setState({ placementLimit: undefined }); state().load({ designId: 'd', roomId: 'room', name: 't', version: 1, room: surfaceRoom, scene: surfaceScene([]), products: [] }); });
 
   it('puts every copy on the seat under it as its own item, keeps an authored turn, in one undo step', () => {
     const result = state().addBundle(setOf(
@@ -42,6 +42,31 @@ describe('OC-42 a set with repeated members', () => {
     expect(state().validation!.issues).toEqual([]);
     state().undo();
     expect(state().scene!.items).toEqual([]);
+  });
+
+  it('pulls a cushion that slightly overhangs onto its seat, keeping its turn', () => {
+    expect(state().addBundle(setOf(at(corner, 0), at(large, 0.6, 0, Math.PI / 2), at(small, -0.6, 0.2)), { x: 4, z: 4 }).ok).toBe(true);
+    const [turned] = placed('large');
+    expect(turned!.rotationY).toBeCloseTo(Math.PI / 2);
+    expect(turned!.position.x).toBeLessThan(4.6);
+    expect(turned!.position.x).toBeGreaterThan(4.5);
+    expect(placed('small')[0]!.position.x).toBeGreaterThan(3.4);
+    expect(state().validation!.issues).toEqual([]);
+  });
+
+  it('a set counts as its pieces: refused whole over the plan limit, placed when it just fits', () => {
+    const set = setOf(at(end, 0), at(small, -0.3), at(small, 0.3));
+    const before = state().scene;
+    useEditorStore.setState({ placementLimit: 2 });
+    expect(state().addBundle(set, { x: 2, z: 2 })).toEqual({ ok: false, reason: 'editor.placementLimit' });
+    expect(state().scene).toBe(before);
+    expect(state().products).toEqual({});
+    useEditorStore.setState({ placementLimit: 3 });
+    expect(state().addBundle(set, { x: 2, z: 2 }).ok).toBe(true);
+    expect(state().addBundle(set, { x: 5, z: 5 })).toEqual({ ok: false, reason: 'editor.placementLimit' });
+    expect(state().scene!.items).toHaveLength(3);
+    useEditorStore.setState({ placementLimit: null });
+    expect(state().addBundle(set, { x: 5, z: 5 }).ok).toBe(true);
   });
 
   it('on a wall host the turn is added to the angle of the wall', () => {

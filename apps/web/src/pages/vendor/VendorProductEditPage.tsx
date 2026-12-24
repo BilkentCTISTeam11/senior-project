@@ -266,6 +266,9 @@ function inputFromForm(form: ProductFormState, isCurtain: boolean, samples: bool
   };
 }
 
+/** The API's limit of pieces in a set (OC-42). */
+const MAX_BUNDLE_MEMBERS = 40;
+
 /** One entry per placed piece (a product may repeat, OC-42); empty rows are dropped. */
 function bundleMembersFromForm(members: BundleMemberFormInput[]): BundleMemberInput[] {
   const result: BundleMemberInput[] = [];
@@ -427,6 +430,7 @@ export function VendorProductEditPage() {
     if (form.isBundle && bundleMembersFromForm(form.bundleMembers).length === 0) {
       next.bundleMembers = t('vendorProducts.validation.bundleMembersRequired');
     }
+    if (form.isBundle && form.bundleMembers.length > MAX_BUNDLE_MEMBERS) next.bundleMembers = t('vendorProducts.validation.bundleMembersLimit');
     form.variants.forEach((variant, index) => {
       if (
         !variant.name.trim() ||
@@ -583,6 +587,7 @@ export function VendorProductEditPage() {
   };
 
   const addBundleMember = () => {
+    if (form.bundleMembers.length >= MAX_BUNDLE_MEMBERS) return;
     setField('bundleMembers', [
       ...form.bundleMembers,
       { productId: '', offsetXCm: '0', offsetYCm: '0', offsetZCm: '0', rotationDeltaDeg: '0' },
@@ -1203,7 +1208,7 @@ export function VendorProductEditPage() {
                   </Card>
                 ))
               )}
-              <Button type="button" size="sm" variant="secondary" onClick={addBundleMember}>
+              <Button type="button" size="sm" variant="secondary" disabled={form.bundleMembers.length >= MAX_BUNDLE_MEMBERS} onClick={addBundleMember}>
                 <Plus className="size-4" aria-hidden />
                 {t('vendorProducts.bundle.add')}
               </Button>

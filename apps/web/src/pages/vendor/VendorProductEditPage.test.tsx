@@ -422,26 +422,67 @@ describe('PRO-V1-25 "Bu ürün için numune gönderiyoruz"', () => {
   });
 });
 
-it('OC-42: a set keeps every copy of a repeated member', async () => {
+describe('OC-42: a set with repeated members', () => {
   const member = (id: string, offsetX: number) => ({ offsetX, offsetY: 0, offsetZ: 0, rotationDelta: 0, product: { id, name: id, slug: id, thumbnailUrl: null } });
-  act(() => root.unmount());
-  mocks.product = { data: {
-    id: 'p1', slug: 'p1', currency: 'TRY', status: 'DRAFT', kind: 'OBJECT', name: 'Sofa', description: '', categoryId: 'leaf',
-    price: 1200, width: 1.2, depth: 0.8, height: 0.8, anchorType: 'FLOOR', fixtureType: 'NONE', materials: [],
-    colours: [], styleTags: [], externalUrl: '', brand: '', sku: '', images: [], variants: [], isBundle: true,
-    bundleMembers: [member('module', 0), member('cushion', 0.2), member('cushion', 0.6)],
-    createdAt: '', updatedAt: '', takenDownAt: null, takedownReason: null,
-  } };
-  mocks.update.mockResolvedValue(mocks.product.data);
-  root = createRoot(host);
-  act(() => root.render(
-    <MemoryRouter initialEntries={['/vendor/products/p1']}>
-      <Routes><Route path="/vendor/products/:id" element={<VendorProductEditPage />} /></Routes>
-    </MemoryRouter>,
-  ));
-  await act(async () => save());
-  expect((mocks.update.mock.calls.at(-1)![0] as { input: Record<string, unknown> }).input).toMatchObject({
-    isBundle: true,
-    bundleMembers: [{ productId: 'module', offsetX: 0 }, { productId: 'cushion', offsetX: 0.2 }, { productId: 'cushion', offsetX: 0.6 }],
+  const edit = (bundleMembers: ReturnType<typeof member>[]) => {
+    act(() => root.unmount());
+    mocks.product = { data: {
+      id: 'p1', slug: 'p1', currency: 'TRY', status: 'DRAFT', kind: 'OBJECT', name: 'Sofa', description: '', categoryId: 'leaf',
+      price: 1200, width: 1.2, depth: 0.8, height: 0.8, anchorType: 'FLOOR', fixtureType: 'NONE', materials: [],
+      colours: [], styleTags: [], externalUrl: '', brand: '', sku: '', images: [], variants: [], isBundle: true, bundleMembers,
+      createdAt: '', updatedAt: '', takenDownAt: null, takedownReason: null,
+    } };
+    mocks.update.mockResolvedValue(mocks.product.data);
+    root = createRoot(host);
+    act(() => root.render(
+      <MemoryRouter initialEntries={['/vendor/products/p1']}>
+        <Routes><Route path="/vendor/products/:id" element={<VendorProductEditPage />} /></Routes>
+      </MemoryRouter>,
+    ));
+    act(() => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('vendorProducts.tabs.variants'))!.click());
+  };
+  const offsets = () => [...host.querySelectorAll('label')]
+    .filter((l) => l.textContent === 'vendorProducts.bundle.offsetX')
+    .map((l) => document.getElementById(l.htmlFor) as HTMLInputElement);
+  const removes = () => [...host.querySelectorAll<HTMLButtonElement>('button[aria-label="vendorProducts.actions.removeBundleMember"]')];
+  const saved = async () => {
+    await act(async () => save());
+    return (mocks.update.mock.calls.at(-1)?.[0] as { input: { bundleMembers: unknown[] } } | undefined)?.input.bundleMembers;
+  };
+  const sofa = () => [member('module', 0), member('cushion', 0.2), member('cushion', 0.6)];
+
+  it('keeps every copy', async () => {
+    edit(sofa());
+    expect(await saved()).toMatchObject([{ productId: 'module', offsetX: 0 }, { productId: 'cushion', offsetX: 0.2 }, { productId: 'cushion', offsetX: 0.6 }]);
+  });
+
+  it('changes one of two equal rows and leaves the other', async () => {
+    edit(sofa());
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(offsets()[1]!, '35');
+      offsets()[1]!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(await saved()).toMatchObject([{ productId: 'module' }, { productId: 'cushion', offsetX: 0.35 }, { productId: 'cushion', offsetX: 0.6 }]);
+  });
+
+  it('removes the chosen one of two equal rows', async () => {
+    edit(sofa());
+    act(() => removes()[1]!.click());
+    expect(offsets().map((i) => i.value)).toEqual(['0', '60']);
+    const members = await saved();
+    expect(members).toHaveLength(2);
+    expect(members).toMatchObject([{ productId: 'module' }, { productId: 'cushion', offsetX: 0.6 }]);
+  });
+
+  it('takes at most 40 pieces', async () => {
+    const add = () => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('vendorProducts.bundle.add'))!;
+    edit(Array.from({ length: 39 }, (_, i) => member('cushion', i)));
+    expect(add().disabled).toBe(false);
+    act(() => add().click());
+    expect(removes()).toHaveLength(40);
+    expect(add().disabled).toBe(true);
+    edit(Array.from({ length: 41 }, (_, i) => member('cushion', i)));
+    expect(await saved()).toBeUndefined();
+    expect(host.textContent).toContain('vendorProducts.validation.bundleMembersLimit');
   });
 });
