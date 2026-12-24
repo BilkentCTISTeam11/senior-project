@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Post, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiBody,
   ApiConflictResponse,
@@ -12,7 +13,9 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiPayloadTooLargeResponse,
   ApiTags,
+  ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { type AuthUser } from '../auth/auth.types';
@@ -56,6 +59,13 @@ export class PresentationsController {
       'Publish a frozen presentation of one design set of a linked home: renders, plan sheets, rooms and items (Pro tools: 403 FEATURE_NOT_IN_PLAN; at most 20: 409 PRESENTATION_LIMIT)',
   })
   @ApiCreatedResponse({ type: PresentationDetailResponse })
+  @ApiBadRequestResponse({
+    type: ApiErrorDto,
+    description:
+      'VALIDATION_FAILED; INVALID_PLAN; for a render, with its place in the request as details.index: INVALID_IMAGE (not a JPEG, PNG or WebP by content, above 40 megapixels or not readable), PHOTO_TOO_COMPLEX (a 16-bit or interlaced PNG above 10 megapixels)',
+  })
+  @ApiPayloadTooLargeResponse({ type: ApiErrorDto, description: 'PAYLOAD_TOO_LARGE: a file above 10 MB' })
+  @ApiTooManyRequestsResponse({ type: ApiErrorDto, description: 'PHOTO_BUSY: too many images in line, nothing was stored; try again shortly' })
   @ApiForbiddenResponse({ type: ApiErrorDto, description: 'FEATURE_NOT_IN_PLAN (action presentation.publish)' })
   @ApiNotFoundResponse({ type: ApiErrorDto, description: 'Unknown project, or a set that is not a live set of a home linked to it' })
   publish(

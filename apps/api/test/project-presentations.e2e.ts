@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Prisma } from '../src/generated/prisma/client';
+import { photoQueue } from '../src/projects/image-step';
+import { presentationPrefix } from '../src/projects/presentation.views';
+import { MAX_RENDER_BYTES } from '../src/projects/presentations.service';
 import { StorageService } from '../src/storage/storage.service';
 import { adminToken, assignPlan, bearer, createTestApp, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
 
@@ -225,6 +229,59 @@ describe('client presentations (PRO-V1-5)', () => {
       .field('meta', JSON.stringify({ homeDesignId: s.set.id, title: '' }))
       .expect(400);
     expect(await t.prisma.projectPresentation.count({ where: { projectId: s.project.id } })).toBe(0);
+  });
+
+  describe('renders and the shared image step (docs/tasks/pro/PRO-PRESENTATION-IMAGE-STEP.md)', () => {
+    const picture = (width = 60, height = 30) => sharp({ create: { width, height, channels: 3, background: '#a08060' } });
+    /** Renders under the names and types given, without plans. */
+    const send = (u: User, projectId: string, setId: string, renders: [Buffer, string?][]) => {
+      let req = t.http().post(`${api}/projects/${projectId}/presentations`).set(as(u)).field('meta', JSON.stringify({ homeDesignId: setId, title: 'Render' }));
+      for (const [i, [body, contentType = 'image/png']] of renders.entries()) req = req.attach('renders', body, { filename: `r${i}`, contentType });
+      return req;
+    };
+
+    it('stores what the snapshot says: by content, turned by its EXIF, with the size of the file', async () => {
+      const s = await setup();
+      const turned = await picture(3200, 1600).withMetadata({ orientation: 6 }).jpeg().toBuffer();
+      const pub = (await send(s.designer, s.project.id, s.set.id, [[turned, 'text/plain'], [await picture().webp().toBuffer(), 'image/png']]).expect(201)).body as Detail;
+      expect(pub.renders.map((r) => [r.width, r.height])).toEqual([[1200, 2400], [60, 30]]);
+      for (const r of pub.renders) {
+        const meta = await sharp((await storage.readObject(keyOf(r.url), MAX_RENDER_BYTES))!).metadata();
+        expect([meta.format, meta.width, meta.height, meta.exif]).toEqual(['webp', r.width, r.height, undefined]);
+      }
+    });
+
+    it('a refused file is named by its place; a file above 10 MB is 413; a full line is 429; nothing is stored and no version is made', async () => {
+      const s = await setup();
+      const good = await picture().png().toBuffer();
+      const complex = await picture(4000, 2600).png({ progressive: true }).toBuffer();
+      const prefix = presentationPrefix(s.designer.id, s.project.id);
+      const nothing = async () => {
+        expect(await storage.listKeys(prefix)).toEqual([]);
+        expect(await t.prisma.projectPresentation.count({ where: { projectId: s.project.id } })).toBe(0);
+      };
+      const bad = await send(s.designer, s.project.id, s.set.id, [[good], [await picture().gif().toBuffer()], [complex]]).expect(400);
+      expect(bad.body).toMatchObject({ code: 'INVALID_IMAGE', details: { index: 1 } });
+      const heavy = await send(s.designer, s.project.id, s.set.id, [[good], [good], [complex]]).expect(400);
+      expect(heavy.body).toMatchObject({ code: 'PHOTO_TOO_COMPLEX', details: { index: 2 } });
+      const large = await send(s.designer, s.project.id, s.set.id, [[good], [Buffer.alloc(MAX_RENDER_BYTES + 1)]]).expect(413);
+      expect(large.body).toMatchObject({ code: 'PAYLOAD_TOO_LARGE' });
+      expect((large.body as { details?: { index?: number } }).details?.index).toBeUndefined();
+      await nothing();
+
+      let open!: () => void;
+      const wait = new Promise<void>((r) => { open = r; });
+      const others = ['a', 'b'].map((owner) => photoQueue.batch(owner, () => wait));
+      const logged = vi.spyOn(Logger.prototype, 'error');
+      const busy = await send(s.designer, s.project.id, s.set.id, [[good]]).expect(429);
+      expect(busy.body).toMatchObject({ code: 'PHOTO_BUSY' });
+      expect(logged).not.toHaveBeenCalled();
+      logged.mockRestore();
+      await nothing();
+      open();
+      await Promise.all(others);
+      expect((await send(s.designer, s.project.id, s.set.id, [[good]]).expect(201)).body).toMatchObject({ version: 1 });
+    });
   });
 
   it('deleting the project removes its presentations, answers and stored files', async () => {

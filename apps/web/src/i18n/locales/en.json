@@ -13236,12 +13236,16 @@
       "set": "Design set",
       "titleLabel": "Presentation title",
       "note": "Note to the client (optional)",
-      "renders": "Renders (JPEG, PNG or WebP; up to 12 files of 10 MB)",
+      "renders": "Renders (JPEG, PNG or WebP; up to 12 files, each at most 10 MB and 40 megapixels)",
       "rendersHint_one": "{{count}} file chosen",
       "rendersHint_other": "{{count}} files chosen",
       "withPlan": "Add the furniture plan (an A3 sheet per level)",
       "planSkipped": "These levels fit neither A3 at 1/50 nor 1/100, so their plan was left out: {{levels}}",
-      "badRender": "{{name}} can't be added: it must be JPEG, PNG or WebP and at most 10 MB.",
+      "badRender": "{{name}} can't be added: it must be JPEG, PNG or WebP, at most 10 MB and 40 megapixels.",
+      "refusedRender": {
+        "INVALID_IMAGE": "{{name}} can't be read or is too large: it must be JPEG, PNG or WebP, at most 10 MB and 40 megapixels.",
+        "PHOTO_TOO_COMPLEX": "{{name}} is a 16-bit or interlaced PNG above 10 megapixels. Save the picture as a JPEG and add it again."
+      },
       "tooManyRenders": "You can add up to {{count}} renders.",
       "titleRequired": "Give the presentation a title.",
       "publish": "Publish presentation",
@@ -13292,6 +13296,8 @@
       "errors": {
         "PRESENTATION_LIMIT": "A project can have up to 20 published versions.",
         "INVALID_IMAGE": "A render couldn't be read. Choose a JPEG, PNG or WebP file.",
+        "PAYLOAD_TOO_LARGE": "Each file can be at most 10 MB.",
+        "PHOTO_BUSY": "Too many images are being processed right now. Try again shortly.",
         "INVALID_PLAN": "The furniture plan file wasn't accepted.",
         "PRESENTATION_SUPERSEDED": "Your designer published a new version.",
         "RESPONSE_LIMIT": "This version can't take more answers.",

@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import sharp from 'sharp';
+import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import { externalProductId, externalProductUuid } from '@keyif/scene-schema';
 import { EntitlementsService } from '../entitlements/entitlements.service';
@@ -11,6 +10,7 @@ import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { PHOTO_CACHE } from './external-product.view';
+import { MAX_IMAGE_PIXELS, PhotoQueueFullError, photoQueue, type PhotoRefusal, prepareImage, type PreparedImage } from './image-step';
 import {
   buildRooms,
   countFeedback,
@@ -43,7 +43,11 @@ export const MAX_PLANS = 8;
 const PHOTO_COPIES = 5;
 const PHOTO_COPY_BUDGET_MS = 30_000;
 
-const RENDER_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const RENDER_RULES = { formats: ['jpeg', 'png', 'webp'], maxPixels: MAX_IMAGE_PIXELS, sides: [RENDER_MAX_SIDE] } as const;
+const RENDER_REFUSALS: Record<PhotoRefusal, string> = {
+  INVALID_IMAGE: 'A render must be a JPEG, PNG or WebP of at most 40 megapixels.',
+  PHOTO_TOO_COMPLEX: 'A 16-bit or interlaced PNG can have at most 10 megapixels. Save it as a JPEG.',
+};
 
 export interface PresentationFiles {
   renders?: Express.Multer.File[];
@@ -128,7 +132,7 @@ export class PresentationsService {
     if ((await this.prisma.projectPresentation.count({ where: { projectId } })) >= MAX_PRESENTATIONS) throw this.limit();
 
     // Check every file before anything is stored.
-    const prepared = await Promise.all(renders.map((f, i) => this.prepareRender(f, i)));
+    const prepared = await this.prepareRenders(userId, renders);
     plans.forEach((f, index) => {
       const reason = svgRefusal(f.buffer);
       if (reason) throw new BadRequestException({ code: 'INVALID_PLAN', message: 'The plan sheet is not a plain SVG.', reason, index });
@@ -318,19 +322,26 @@ export class PresentationsService {
     return parsed.data;
   }
 
-  /** D4: JPEG, PNG or WebP, re-encoded to WebP with the longest side at most 2400 px; EXIF and other metadata are dropped. */
-  private async prepareRender(f: Express.Multer.File, index: number): Promise<{ data: Buffer; width: number; height: number }> {
-    if (!RENDER_TYPES.has(f.mimetype) || f.size > MAX_RENDER_BYTES)
-      throw new BadRequestException({ code: 'INVALID_IMAGE', message: 'A render must be a JPEG, PNG or WebP of at most 10 MB.', index });
+  /**
+   * D4, through the shared image step (PRO-PRESENTATION-IMAGE-STEP.md): one place in the line for the whole publish, one file after the
+   * other. The first file that is refused names its place in the request.
+   */
+  private async prepareRenders(userId: string, files: readonly Express.Multer.File[]): Promise<PreparedImage[]> {
+    if (files.length === 0) return [];
     try {
-      const { data, info } = await sharp(f.buffer, { limitInputPixels: 100_000_000 })
-        .rotate()
-        .resize({ width: RENDER_MAX_SIDE, height: RENDER_MAX_SIDE, fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: 85 })
-        .toBuffer({ resolveWithObject: true });
-      return { data, width: info.width, height: info.height };
-    } catch {
-      throw new BadRequestException({ code: 'INVALID_IMAGE', message: 'The render could not be read as an image.', index });
+      return await photoQueue.batch(userId, async (turn) => {
+        const prepared: PreparedImage[] = [];
+        for (const [index, file] of files.entries()) {
+          const image = await turn(() => prepareImage(file.buffer, RENDER_RULES));
+          if (typeof image === 'string') throw new BadRequestException({ code: image, message: RENDER_REFUSALS[image], index });
+          prepared.push(...image);
+        }
+        return prepared;
+      });
+    } catch (error) {
+      if (error instanceof PhotoQueueFullError)
+        throw new HttpException({ code: 'PHOTO_BUSY', message: 'Too many images are being processed. Try again shortly.' }, HttpStatus.TOO_MANY_REQUESTS);
+      throw error;
     }
   }
 
