@@ -44,7 +44,7 @@ const DEFAULT_PREFS: NotificationPrefs = {
   weeklyReport: 'email',
 };
 
-class InviteDto {
+class VendorTeamInviteDto {
   @ApiProperty({ example: 'Emre Aydın' })
   @IsString()
   @Length(2, 80)
@@ -132,7 +132,7 @@ export class VendorTeamController {
   @Post('invites')
   @StepUp('vendor.team.invite')
   @ApiOperation({ summary: 'Invite a colleague by e-mail; the link lets them create their account' })
-  async invite(@VendorId() vendorId: string, @Body() dto: InviteDto, @CurrentUser() user: AuthUser) {
+  async invite(@VendorId() vendorId: string, @Body() dto: VendorTeamInviteDto, @CurrentUser() user: AuthUser) {
     const email = dto.email.toLowerCase().trim();
     if (isReservedEmail(email)) throw emailReserved(); // CV3-01b S2: system-owned `.invalid` addresses
     // A vendor account that no longer belongs to any team (the person was removed) can be invited again.

@@ -4,7 +4,7 @@ import { RoomDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
 import { vi } from 'vitest';
 import { ChatDesignTools, type ChatTurn } from '../../../src/ai/chat/design-tools';
 import type { PlanProposal } from '../../../src/ai/propose/plan-proposal';
-import type { ProposeDto } from '../../../src/ai/propose/propose.dto';
+import type { DesignProposeDto } from '../../../src/ai/propose/propose.dto';
 import { AiProposeService } from '../../../src/ai/propose/propose.service';
 import { BASE_VERSION, DESIGN_ID, PRODUCTS, productDimsOf, roomDocumentOf, sceneOf, type PlanCase } from './plan-cases';
 import { chatBinder } from './s31-chat-fixture';
@@ -73,8 +73,8 @@ export function apiWorld(c: FixtureCase, transform: SceneTransform = (s) => s) {
   );
   return { service, designs, pipeline, scene };
 }
-export const dtoOf = (plan: PlanProposal): ProposeDto =>
-  ({ requestKey: 'k-' + Math.random().toString(36).slice(2), baseVersion: BASE_VERSION, brief: 'plan', mode: 'PLACE_ONLY', allowMoveManual: true, plan: binder.bind(plan) }) as ProposeDto;
+export const dtoOf = (plan: PlanProposal): DesignProposeDto =>
+  ({ requestKey: 'k-' + Math.random().toString(36).slice(2), baseVersion: BASE_VERSION, brief: 'plan', mode: 'PLACE_ONLY', allowMoveManual: true, plan: binder.bind(plan) }) as DesignProposeDto;
 /** The card's planProposal through the real service plan path. Returns the response or the HTTP error code. */
 export async function proposeCard(c: FixtureCase, plan: PlanProposal, transform?: SceneTransform) {
   setEnv(ON);

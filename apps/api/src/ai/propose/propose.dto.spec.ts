@@ -2,12 +2,12 @@ import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { describe, expect, it } from 'vitest';
-import { ProposeDto } from './propose.dto';
+import { DesignProposeDto } from './propose.dto';
 
 const base = { requestKey: 'k1', baseVersion: 1, brief: 'move the armchair next to the other armchair', mode: 'PLACE_ONLY', allowMoveManual: true };
-const errors = async (over: Record<string, unknown>) => (await validate(plainToInstance(ProposeDto, { ...base, ...over }))).map((e) => e.property);
+const errors = async (over: Record<string, unknown>) => (await validate(plainToInstance(DesignProposeDto, { ...base, ...over }))).map((e) => e.property);
 
-describe('ProposeDto.seatingIntent (AI-29)', () => {
+describe('DesignProposeDto.seatingIntent (AI-29)', () => {
   it('accepts auto, tv and conversation, is optional, and refuses anything else', async () => {
     expect(await errors({})).toEqual([]);
     for (const seatingIntent of ['auto', 'tv', 'conversation']) expect(await errors({ seatingIntent })).toEqual([]);
@@ -15,7 +15,7 @@ describe('ProposeDto.seatingIntent (AI-29)', () => {
   });
 });
 
-describe('ProposeDto.moveItemIds (AI-29 targeted move)', () => {
+describe('DesignProposeDto.moveItemIds (AI-29 targeted move)', () => {
   it('is optional and accepts 1..8 unique non-empty ids', async () => {
     expect(await errors({})).toEqual([]);
     expect(await errors({ moveItemIds: ['chair-a'] })).toEqual([]);
@@ -28,14 +28,14 @@ describe('ProposeDto.moveItemIds (AI-29 targeted move)', () => {
   });
 });
 
-describe('ProposeDto.moveReferenceItemId (AI-29 targeted move destination)', () => {
+describe('DesignProposeDto.moveReferenceItemId (AI-29 targeted move destination)', () => {
   it('is optional and a 1..128 char string', async () => {
     expect(await errors({ moveItemIds: ['a'], moveReferenceItemId: 'chair-b' })).toEqual([]);
     for (const bad of ['', 'x'.repeat(129), 1]) expect(await errors({ moveItemIds: ['a'], moveReferenceItemId: bad })).toContain('moveReferenceItemId');
   });
 });
 
-describe('ProposeDto.moveReferenceItemIds (S1.2.1 between)', () => {
+describe('DesignProposeDto.moveReferenceItemIds (S1.2.1 between)', () => {
   it('is optional and exactly two distinct 1..128 char strings', async () => {
     expect(await errors({ moveItemIds: ['a'], moveReferenceItemIds: ['b', 'c'] })).toEqual([]);
     for (const bad of [[], ['b'], ['b', 'b'], ['b', 'c', 'd'], ['b', ''], ['b', 'x'.repeat(129)], [1, 2], 'b']) {
@@ -44,7 +44,7 @@ describe('ProposeDto.moveReferenceItemIds (S1.2.1 between)', () => {
   });
 });
 
-describe('ProposeDto.viewHeadingRad (S1.2 view-relative targeted move)', () => {
+describe('DesignProposeDto.viewHeadingRad (S1.2 view-relative targeted move)', () => {
   it('is optional and accepts a finite number, for PLACE_ONLY with or without allowMoveManual', async () => {
     expect(await errors({})).toEqual([]);
     for (const viewHeadingRad of [0, 3.142, -1.571, 12.5]) expect(await errors({ moveItemIds: ['a'], viewHeadingRad })).toEqual([]);
@@ -55,7 +55,7 @@ describe('ProposeDto.viewHeadingRad (S1.2 view-relative targeted move)', () => {
   });
 });
 
-describe('ProposeDto.destinationHint and keepItemIds (S1.3)', () => {
+describe('DesignProposeDto.destinationHint and keepItemIds (S1.3)', () => {
   it('accepts a structured hint and refuses anything outside the vocabulary', async () => {
     expect(await errors({ moveItemIds: ['a'], destinationHint: { kind: 'closer', referenceId: 'b', amount: 'little' } })).toEqual([]);
     expect(await errors({ moveItemIds: ['a'], destinationHint: { kind: 'displacement', direction: 'left', frame: 'view', distanceM: 0.1 } })).toEqual([]);
@@ -69,7 +69,7 @@ describe('ProposeDto.destinationHint and keepItemIds (S1.3)', () => {
   });
 });
 
-describe('ProposeDto S1.4 canonicalDestination, userRequest, extraConstraints', () => {
+describe('DesignProposeDto S1.4 canonicalDestination, userRequest, extraConstraints', () => {
   const t = { moveItemIds: ['a'] };
   it('accepts one or two engine destination clauses, a user request up to 2000 characters and up to four short constraints', async () => {
     expect(await errors({ ...t, canonicalDestination: [{ kind: 'closer', referenceId: 'b', amount: 'little' }] })).toEqual([]);
@@ -86,11 +86,11 @@ describe('ProposeDto S1.4 canonicalDestination, userRequest, extraConstraints', 
   });
 });
 
-describe('ProposeDto.plan (S2.3 coordinated plan)', () => {
+describe('DesignProposeDto.plan (S2.3 coordinated plan)', () => {
   const west = { kind: 'displacement', direction: 'west', frame: 'world', distanceM: 0.5 };
   const action = (id: string, extra: Record<string, unknown> = {}) => ({ id, targetId: `item-${id}`, mode: 'move', destination: [west], ...extra });
   const plan = (over: Record<string, unknown> = {}) => ({ designId: 'd1', designVersion: 3, userRequest: 'Move both west.', actions: [action('a1'), action('a2')], ...over });
-  const planErrors = async (value: unknown) => (await validate(plainToInstance(ProposeDto, { ...base, plan: value }), { whitelist: true, forbidNonWhitelisted: true })).map((e) => e.property);
+  const planErrors = async (value: unknown) => (await validate(plainToInstance(DesignProposeDto, { ...base, plan: value }), { whitelist: true, forbidNonWhitelisted: true })).map((e) => e.property);
 
   it('accepts a well-formed plan, with dependencies, links, keep ids and unsupported text', async () => {
     expect(await planErrors(plan())).toEqual([]);
@@ -115,7 +115,7 @@ describe('ProposeDto.plan (S2.3 coordinated plan)', () => {
   });
 });
 
-describe('ProposeDto.variation (RD-3 "another option" nonce)', () => {
+describe('DesignProposeDto.variation (RD-3 "another option" nonce)', () => {
   it('is optional; 1..64 chars of A-Z a-z 0-9 _ - only', async () => {
     expect(await errors({})).not.toContain('variation');
     for (const ok of ['a', 'v-1_B', 'x'.repeat(64)]) expect(await errors({ variation: ok })).not.toContain('variation');

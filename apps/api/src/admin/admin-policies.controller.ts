@@ -11,7 +11,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { PolicyVersionStatus, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
-class RuleDto {
+class PolicyRuleDto {
   @ApiProperty({ minLength: 1, maxLength: 60 })
   @IsString()
   @Length(1, 60)
@@ -33,12 +33,12 @@ class VersionBodyDto {
   @Length(3, 400)
   summary!: string;
 
-  @ApiProperty({ type: [RuleDto] })
+  @ApiProperty({ type: [PolicyRuleDto] })
   @IsArray()
   @ArrayMaxSize(40)
   @ValidateNested({ each: true })
-  @Type(() => RuleDto)
-  rules!: RuleDto[];
+  @Type(() => PolicyRuleDto)
+  rules!: PolicyRuleDto[];
 }
 
 class CreatePolicyDto extends VersionBodyDto {
@@ -60,13 +60,13 @@ class UpdateDraftDto {
   @Length(3, 400)
   summary?: string;
 
-  @ApiPropertyOptional({ type: [RuleDto] })
+  @ApiPropertyOptional({ type: [PolicyRuleDto] })
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(40)
   @ValidateNested({ each: true })
-  @Type(() => RuleDto)
-  rules?: RuleDto[];
+  @Type(() => PolicyRuleDto)
+  rules?: PolicyRuleDto[];
 }
 
 /** "1.0" → "1.1"; the major number changes only by hand (not offered yet). */

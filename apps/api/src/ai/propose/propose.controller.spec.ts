@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ROLES_KEY } from '../../common/decorators/roles.decorator';
 import { AiErrorFilter } from '../ai-http';
 import { AiUserThrottlerGuard } from '../ai-throttle.guard';
-import { AcceptDto, AlternativesDto, ProposeDto } from './propose.dto';
+import { AcceptDto, AlternativesDto, DesignProposeDto } from './propose.dto';
 import { AiProposeController } from './propose.controller';
 
 // The same options as apps/api/src/main.ts.
@@ -80,24 +80,24 @@ describe('AlternativesDto', () => {
   });
 });
 
-describe('ProposeDto brief (AI-12 F6)', () => {
+describe('DesignProposeDto brief (AI-12 F6)', () => {
   const ok = { requestKey: 'k1', baseVersion: 0, priceBand: { min: 0, max: 50_000 }, mode: 'FULL_ROOM' };
   it('accepts a raw brief of up to 8000 characters (normalised to 2000 later) and rejects 8001', async () => {
-    await expect(body(ProposeDto, { ...ok, brief: 'x'.repeat(8000) })).resolves.toMatchObject({ brief: 'x'.repeat(8000) });
-    await expect(body(ProposeDto, { ...ok, brief: `${'a '.repeat(3999)}a` })).resolves.toBeDefined();
-    await expect(body(ProposeDto, { ...ok, brief: 'x'.repeat(8001) })).rejects.toMatchObject({ status: 400 });
-    await expect(body(ProposeDto, { ...ok, brief: '' })).rejects.toMatchObject({ status: 400 });
+    await expect(body(DesignProposeDto, { ...ok, brief: 'x'.repeat(8000) })).resolves.toMatchObject({ brief: 'x'.repeat(8000) });
+    await expect(body(DesignProposeDto, { ...ok, brief: `${'a '.repeat(3999)}a` })).resolves.toBeDefined();
+    await expect(body(DesignProposeDto, { ...ok, brief: 'x'.repeat(8001) })).rejects.toMatchObject({ status: 400 });
+    await expect(body(DesignProposeDto, { ...ok, brief: '' })).rejects.toMatchObject({ status: 400 });
   });
   it('AI-14 F8: priceBand is optional (no budget); when sent it needs both min and max', async () => {
     const { priceBand: _band, ...noBand } = ok;
-    expect((await body(ProposeDto, { ...noBand, brief: 'salon' })).priceBand).toBeUndefined();
-    await expect(body(ProposeDto, { ...ok, brief: 'salon', priceBand: { max: 50_000 } })).rejects.toMatchObject({ status: 400 });
-    await expect(body(ProposeDto, { ...ok, brief: 'salon', priceBand: { min: 0 } })).rejects.toMatchObject({ status: 400 });
+    expect((await body(DesignProposeDto, { ...noBand, brief: 'salon' })).priceBand).toBeUndefined();
+    await expect(body(DesignProposeDto, { ...ok, brief: 'salon', priceBand: { max: 50_000 } })).rejects.toMatchObject({ status: 400 });
+    await expect(body(DesignProposeDto, { ...ok, brief: 'salon', priceBand: { min: 0 } })).rejects.toMatchObject({ status: 400 });
   });
   it('AI-15: locale is optional and only tr or en', async () => {
-    expect((await body(ProposeDto, { ...ok, brief: 'salon' })).locale).toBeUndefined();
-    expect((await body(ProposeDto, { ...ok, brief: 'salon', locale: 'en' })).locale).toBe('en');
-    await expect(body(ProposeDto, { ...ok, brief: 'salon', locale: 'de' })).rejects.toMatchObject({ status: 400 });
+    expect((await body(DesignProposeDto, { ...ok, brief: 'salon' })).locale).toBeUndefined();
+    expect((await body(DesignProposeDto, { ...ok, brief: 'salon', locale: 'en' })).locale).toBe('en');
+    await expect(body(DesignProposeDto, { ...ok, brief: 'salon', locale: 'de' })).rejects.toMatchObject({ status: 400 });
   });
 });
 

@@ -98,6 +98,21 @@
         ],
         "type": "object"
       },
+      "AdminCategoryReorderDto": {
+        "properties": {
+          "ids": {
+            "description": "Sibling ids in their new order",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
       "AdminEvidenceFrame": {
         "properties": {
           "bytes": {
@@ -341,6 +356,48 @@
         ],
         "type": "object"
       },
+      "AdminHomeModuleReorderDto": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "AdminInviteDto": {
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 2,
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "SUPER_ADMIN",
+              "MODERATOR",
+              "VENDOR_OPS",
+              "CONTENT_EDITOR",
+              "ANALYST"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "name",
+          "role"
+        ],
+        "type": "object"
+      },
       "AdminPrecheckHistoryResponse": {
         "properties": {
           "declared": {
@@ -556,6 +613,20 @@
           "frontRatio",
           "conditions",
           "photoSlots"
+        ],
+        "type": "object"
+      },
+      "AdminVendorNoteDto": {
+        "properties": {
+          "body": {
+            "description": "Admin-only; never shown to the vendor.",
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
         ],
         "type": "object"
       },
@@ -3532,7 +3603,7 @@
           "buildingUnit": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/BuildingUnitResponse"
+                "$ref": "#/components/schemas/HomeBuildingUnitResponse"
               },
               {
                 "type": "null"
@@ -7884,7 +7955,7 @@
           },
           "rules": {
             "items": {
-              "$ref": "#/components/schemas/RuleDto"
+              "$ref": "#/components/schemas/PolicyRuleDto"
             },
             "type": "array"
           },
@@ -10503,6 +10574,173 @@
         ],
         "type": "object"
       },
+      "DesignProposeDto": {
+        "properties": {
+          "aiMode": {
+            "description": "S6: AI mode (Hızlı/Otomatik/Dengeli/Güçlü); sets the credit price. Default auto. A mode the propose pipeline cannot run yet answers MODE_UNAVAILABLE.",
+            "enum": [
+              "fast",
+              "auto",
+              "balanced",
+              "strong"
+            ],
+            "type": "string"
+          },
+          "allowMoveManual": {
+            "description": "Consent to move the design's own items; only with mode PLACE_ONLY.",
+            "type": "boolean"
+          },
+          "arrangeVariant": {
+            "description": "Ask for a different arrangement than the previous one.",
+            "enum": [
+              "different"
+            ],
+            "type": "string"
+          },
+          "baseVersion": {
+            "description": "Saved-design version the editor scene is based on (as in PUT /designs/:id).",
+            "type": "number"
+          },
+          "brief": {
+            "description": "1..2000 characters after normalisation (raw input up to 8000)",
+            "type": "string"
+          },
+          "canonicalDestination": {
+            "description": "S1.4: the CANONICAL destination of a targeted move: 1 or 2 engine destination clauses (closer, farther, near, distance, displacement, between, facing, beside, against_wall, rotate) whose item ids are FIXED items of the design (never in moveItemIds). Positive authorisation for the moved items. Not together with destinationHint (the legacy one-clause spelling). Needs moveItemIds.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "destinationHint": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DestinationHintDto"
+              }
+            ],
+            "description": "S1.3: the structured destination of a follow-up request (\"a bit more\"), derived from the last applied operation. Becomes an explicit destination clause for the moved items. Needs moveItemIds."
+          },
+          "existingSuggestions": {
+            "description": "AI-20a: suggest changes to existing items (default true; ignored in PLACE_ONLY).",
+            "type": "boolean"
+          },
+          "extraConstraints": {
+            "description": "S1.4: short phrases of spatial constraints the chat model could not express as a destination clause (\"in the corner\"). These are required even without canonicalDestination. Needs moveItemIds.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "imageConsent": {
+            "description": "Explicit consent to send photos to the AI provider; must be true when images are non-empty.",
+            "type": "boolean"
+          },
+          "images": {
+            "description": "Request-only inspiration photos; allowed in FULL_ROOM and PICK_ONLY. Never stored.",
+            "items": {
+              "$ref": "#/components/schemas/BriefImageDto"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "keepItemIds": {
+            "description": "S1.3: objects the user explicitly forbade moving (\"do not move the chair\"). Never in moveItemIds; locked anyway. The brief's \"do not move\" statements are then about these objects, not about the moved items.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "locale": {
+            "description": "AI-15: language of the designer notes (the UI language); default tr.",
+            "enum": [
+              "tr",
+              "en"
+            ],
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "FULL_ROOM",
+              "PLACE_ONLY",
+              "PICK_ONLY"
+            ],
+            "type": "string"
+          },
+          "moveItemIds": {
+            "description": "AI-29: targeted rearrange. Ids of the design's own items the user named; only these (and items resting on them) may move, every other item stays fixed. Needs mode PLACE_ONLY and allowMoveManual.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "moveReferenceItemId": {
+            "description": "AI-29: targeted rearrange reference. Id of the fixed item the requested movement is relative to (never one of moveItemIds). Needs moveItemIds.",
+            "type": "string"
+          },
+          "moveReferenceItemIds": {
+            "description": "S1.2.1: the two fixed items of a \"between\" request (\"between the sofa and the armchair\"). Ids of items the user named, never in moveItemIds; two distinct ids. Needs moveItemIds. A single reference stays moveReferenceItemId.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pinnedProductIds": {
+            "description": "Products the user chose (OBJECT, non-opening, non-bundle). A product id repeated N times asks for N of it (4 chairs = the same id four times); at most 12 in all.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "plan": {
+            "description": "S2.3: a coordinated multi-action plan proposal from a chat card (real item ids, structured destinations, an explicit mode per action; at most 8 actions). UNTRUSTED: the server rebuilds the whole authority (requirements, keep rows, prohibitions, scope, validation, binding) from this and the saved scene; any client-sent validation, authority, scope, binding or digest field is refused. Not together with moveItemIds / canonicalDestination / destinationHint / pinnedProductIds. Needs PLACE_ONLY with allowMoveManual and env AI_ACTION_PLAN_EXECUTOR.",
+            "type": "object"
+          },
+          "priceBand": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PriceBandDto"
+              }
+            ],
+            "description": "AI-14 F8: absent = no budget (the AI picks what fits the design best)."
+          },
+          "requestKey": {
+            "description": "One per click; reused only for a network retry with exactly the same body.",
+            "type": "string"
+          },
+          "scene": {
+            "description": "The editor's current SceneDocument; absent means the saved scene.",
+            "type": "object"
+          },
+          "seatingIntent": {
+            "description": "AI-29: seating intent of a rearrange (auto = tv when a TV unit exists, else conversation). Read only with env AI_SEATING_GROUPS.",
+            "enum": [
+              "auto",
+              "tv",
+              "conversation"
+            ],
+            "type": "string"
+          },
+          "userRequest": {
+            "description": "S1.4: the user's own chat message that asked for the move, verbatim (1..2000 characters). Read only by the deterministic veto checks (stop / keep / prohibition / quantity), never as an instruction. Needs moveItemIds.",
+            "type": "string"
+          },
+          "variation": {
+            "description": "RD-3: a short nonce the client sends when the user asks for another option on an unchanged FULL_ROOM brief. Part of the input hash (so a new requestKey is not replayed) and of the ranking seed; absent hashes exactly as before. 1..64 characters of A-Z a-z 0-9 _ -.",
+            "type": "string"
+          },
+          "viewHeadingRad": {
+            "description": "S1.2: the camera's floor-projected look direction when the request was made, radians (the angle convention of an item's rotationY: forward = (sin t, cos t) in plan x/z; the viewer's right hand is (-cos t, sin t)). Only for a PLACE_ONLY targeted move with a view-relative direction (\"a bit to the left\"); without it that direction is reported unsupported, never guessed.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "requestKey",
+          "baseVersion",
+          "brief",
+          "mode"
+        ],
+        "type": "object"
+      },
       "DesignResponse": {
         "properties": {
           "createdAt": {
@@ -11800,6 +12038,23 @@
         ],
         "type": "object"
       },
+      "HomeBuildingUnitResponse": {
+        "properties": {
+          "buildingId": {
+            "type": "string"
+          },
+          "unitCount": {
+            "description": "Live units of that building, this home included",
+            "minimum": 1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "buildingId",
+          "unitCount"
+        ],
+        "type": "object"
+      },
       "HomeConnectionResponse": {
         "properties": {
           "id": {
@@ -12539,7 +12794,7 @@
           "buildingUnit": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/BuildingUnitResponse"
+                "$ref": "#/components/schemas/HomeBuildingUnitResponse"
               },
               {
                 "type": "null"
@@ -14034,6 +14289,22 @@
         ],
         "type": "object"
       },
+      "InquiryReplyDto": {
+        "properties": {
+          "body": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "designId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "type": "object"
+      },
       "InquiryReportResponse": {
         "properties": {
           "createdAt": {
@@ -14146,34 +14417,6 @@
           "code",
           "url",
           "expiresAt"
-        ],
-        "type": "object"
-      },
-      "InviteDto": {
-        "properties": {
-          "email": {
-            "type": "string"
-          },
-          "name": {
-            "maxLength": 80,
-            "minLength": 2,
-            "type": "string"
-          },
-          "role": {
-            "enum": [
-              "SUPER_ADMIN",
-              "MODERATOR",
-              "VENDOR_OPS",
-              "CONTENT_EDITOR",
-              "ANALYST"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "email",
-          "name",
-          "role"
         ],
         "type": "object"
       },
@@ -14836,6 +15079,18 @@
           "designId",
           "runId",
           "entries"
+        ],
+        "type": "object"
+      },
+      "MatchThresholdProposeDto": {
+        "properties": {
+          "matcherVersion": {
+            "description": "Must be the current MATCHER_VERSION.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "matcherVersion"
         ],
         "type": "object"
       },
@@ -16989,19 +17244,6 @@
         "required": [
           "roomId",
           "levelId"
-        ],
-        "type": "object"
-      },
-      "NoteDto": {
-        "properties": {
-          "note": {
-            "description": "Empty clears the note",
-            "maxLength": 2000,
-            "type": "string"
-          }
-        },
-        "required": [
-          "note"
         ],
         "type": "object"
       },
@@ -19671,6 +19913,87 @@
         ],
         "type": "object"
       },
+      "PlacementRuleDto": {
+        "properties": {
+          "acceptsRecessed": {
+            "description": "CV2-09a1: the category may host recessed guests. Omitted preserves.",
+            "type": "boolean"
+          },
+          "allowedAnchors": {
+            "items": {
+              "enum": [
+                "FLOOR",
+                "WALL",
+                "CEILING",
+                "SURFACE"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "carriesItems": {
+            "type": "boolean"
+          },
+          "defaultAnchor": {
+            "enum": [
+              "FLOOR",
+              "WALL",
+              "CEILING",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
+          "defaultFixture": {
+            "default": "NONE",
+            "enum": [
+              "NONE",
+              "CHANDELIER",
+              "PENDANT",
+              "SPOT",
+              "LED_STRIP",
+              "FLOOR_LAMP",
+              "TABLE_LAMP",
+              "SCONCE",
+              "PANEL",
+              "LINEAR"
+            ],
+            "type": "string"
+          },
+          "defaultRecessDepth": {
+            "description": "CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets (a CIRCLE asset never inherits it: ceiling depth is per asset). null clears; omitted preserves.",
+            "maximum": 1.5,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "expectedUpdatedAt": {
+            "description": "CV2-09a1: updatedAt of the rule as loaded; a stale value is refused with 409 RULE_REVISION_STALE. Omitted keeps the unconditional write (best effort, no row lock).",
+            "type": "string"
+          },
+          "softHostGuests": {
+            "description": "Task 63: guest category slugs a floor host of this category accepts without carriesItems (cushions on a sofa). Omitted preserves; [] clears.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "softHostSeatFraction": {
+            "description": "Task 63: seat plane as a fraction of the model height. null clears; omitted preserves.",
+            "maximum": 0.95,
+            "minimum": 0.05,
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "defaultAnchor",
+          "allowedAnchors"
+        ],
+        "type": "object"
+      },
       "PlanLimitsDto": {
         "properties": {
           "aiAllowance": {
@@ -19936,6 +20259,29 @@
           "modes",
           "isDefault",
           "sortOrder"
+        ],
+        "type": "object"
+      },
+      "PolicyRuleDto": {
+        "properties": {
+          "detail": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "title": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "detail",
+          "required"
         ],
         "type": "object"
       },
@@ -22557,18 +22903,6 @@
         ],
         "type": "object"
       },
-      "ProposeDto": {
-        "properties": {
-          "matcherVersion": {
-            "description": "Must be the current MATCHER_VERSION.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "matcherVersion"
-        ],
-        "type": "object"
-      },
       "ProxyBounds": {
         "properties": {
           "d": {
@@ -23925,20 +24259,6 @@
         ],
         "type": "object"
       },
-      "ReorderDto": {
-        "properties": {
-          "ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "ids"
-        ],
-        "type": "object"
-      },
       "ReorderImagesDto": {
         "properties": {
           "imageIds": {
@@ -23951,22 +24271,6 @@
         },
         "required": [
           "imageIds"
-        ],
-        "type": "object"
-      },
-      "ReplyDto": {
-        "properties": {
-          "body": {
-            "maxLength": 4000,
-            "minLength": 1,
-            "type": "string"
-          },
-          "designId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "body"
         ],
         "type": "object"
       },
@@ -24679,87 +24983,6 @@
         },
         "required": [
           "routed"
-        ],
-        "type": "object"
-      },
-      "RuleDto": {
-        "properties": {
-          "acceptsRecessed": {
-            "description": "CV2-09a1: the category may host recessed guests. Omitted preserves.",
-            "type": "boolean"
-          },
-          "allowedAnchors": {
-            "items": {
-              "enum": [
-                "FLOOR",
-                "WALL",
-                "CEILING",
-                "SURFACE"
-              ],
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "carriesItems": {
-            "type": "boolean"
-          },
-          "defaultAnchor": {
-            "enum": [
-              "FLOOR",
-              "WALL",
-              "CEILING",
-              "SURFACE"
-            ],
-            "type": "string"
-          },
-          "defaultFixture": {
-            "default": "NONE",
-            "enum": [
-              "NONE",
-              "CHANDELIER",
-              "PENDANT",
-              "SPOT",
-              "LED_STRIP",
-              "FLOOR_LAMP",
-              "TABLE_LAMP",
-              "SCONCE",
-              "PANEL",
-              "LINEAR"
-            ],
-            "type": "string"
-          },
-          "defaultRecessDepth": {
-            "description": "CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets (a CIRCLE asset never inherits it: ceiling depth is per asset). null clears; omitted preserves.",
-            "maximum": 1.5,
-            "type": [
-              "number",
-              "null"
-            ]
-          },
-          "expectedUpdatedAt": {
-            "description": "CV2-09a1: updatedAt of the rule as loaded; a stale value is refused with 409 RULE_REVISION_STALE. Omitted keeps the unconditional write (best effort, no row lock).",
-            "type": "string"
-          },
-          "softHostGuests": {
-            "description": "Task 63: guest category slugs a floor host of this category accepts without carriesItems (cushions on a sofa). Omitted preserves; [] clears.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "softHostSeatFraction": {
-            "description": "Task 63: seat plane as a fraction of the model height. null clears; omitted preserves.",
-            "maximum": 0.95,
-            "minimum": 0.05,
-            "type": [
-              "number",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "defaultAnchor",
-          "allowedAnchors"
         ],
         "type": "object"
       },
@@ -27597,7 +27820,7 @@
         "properties": {
           "rules": {
             "items": {
-              "$ref": "#/components/schemas/RuleDto"
+              "$ref": "#/components/schemas/PolicyRuleDto"
             },
             "type": "array"
           },
@@ -29852,6 +30075,19 @@
         ],
         "type": "object"
       },
+      "VendorInquiryNoteDto": {
+        "properties": {
+          "note": {
+            "description": "Empty clears the note",
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "type": "object"
+      },
       "VendorListingQuotaResponse": {
         "properties": {
           "limit": {
@@ -30513,6 +30749,20 @@
         ],
         "type": "object"
       },
+      "VendorReviewReplyDto": {
+        "properties": {
+          "body": {
+            "description": "The single public reply; goes live after admin moderation",
+            "maxLength": 500,
+            "minLength": 10,
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "type": "object"
+      },
       "VendorScanCreditsSummaryResponse": {
         "properties": {
           "balance": {
@@ -30525,6 +30775,27 @@
         "required": [
           "balance",
           "monthly"
+        ],
+        "type": "object"
+      },
+      "VendorTeamInviteDto": {
+        "properties": {
+          "email": {
+            "example": "emre@magaza.com",
+            "type": "string"
+          },
+          "jobTitle": {
+            "example": "Ürün yöneticisi",
+            "type": "string"
+          },
+          "name": {
+            "example": "Emre Aydın",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "email"
         ],
         "type": "object"
       },
@@ -30776,7 +31047,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/InviteDto"
+                "$ref": "#/components/schemas/AdminInviteDto"
               }
             }
           },
@@ -32153,7 +32424,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReorderDto"
+                "$ref": "#/components/schemas/AdminCategoryReorderDto"
               }
             }
           },
@@ -33091,7 +33362,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReorderDto"
+                "$ref": "#/components/schemas/AdminHomeModuleReorderDto"
               }
             }
           },
@@ -33642,7 +33913,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ProposeDto"
+                "$ref": "#/components/schemas/MatchThresholdProposeDto"
               }
             }
           },
@@ -34712,7 +34983,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RuleDto"
+                "$ref": "#/components/schemas/PlacementRuleDto"
               }
             }
           },
@@ -38084,7 +38355,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NoteDto"
+                "$ref": "#/components/schemas/AdminVendorNoteDto"
               }
             }
           },
@@ -43268,7 +43539,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ProposeDto"
+                "$ref": "#/components/schemas/DesignProposeDto"
               }
             }
           },
@@ -46186,7 +46457,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReplyDto"
+                "$ref": "#/components/schemas/InquiryReplyDto"
               }
             }
           },
@@ -52854,7 +53125,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NoteDto"
+                "$ref": "#/components/schemas/VendorInquiryNoteDto"
               }
             }
           },
@@ -55982,7 +56253,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReplyDto"
+                "$ref": "#/components/schemas/VendorReviewReplyDto"
               }
             }
           },
@@ -56186,7 +56457,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReplyDto"
+                "$ref": "#/components/schemas/VendorReviewReplyDto"
               }
             }
           },
@@ -56275,7 +56546,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/InviteDto"
+                "$ref": "#/components/schemas/VendorTeamInviteDto"
               }
             }
           },

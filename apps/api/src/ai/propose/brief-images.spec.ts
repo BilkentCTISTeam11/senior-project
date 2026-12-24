@@ -4,10 +4,10 @@ import { validate } from 'class-validator';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { BRIEF_IMAGE_MAX_INPUT_BYTES, prepareBriefImages } from './brief-images';
-import { ProposeDto } from './propose.dto';
+import { DesignProposeDto } from './propose.dto';
 
 const input = async (colour = 'red') => ({ mediaType: 'image/png', data: (await sharp({ create: { width: 1400, height: 700, channels: 3, background: colour } }).png().toBuffer()).toString('base64') });
-const dto = (over: Record<string, unknown> = {}) => plainToInstance(ProposeDto, {
+const dto = (over: Record<string, unknown> = {}) => plainToInstance(DesignProposeDto, {
   requestKey: 'photo-request', baseVersion: 1, brief: 'Sade bir salon', mode: 'FULL_ROOM', ...over,
 }, { enableImplicitConversion: true });
 

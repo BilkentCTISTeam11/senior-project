@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AuditService } from '../audit/audit.service';
 import type { AuthUser } from '../auth/auth.types';
 import type { PrismaService } from '../prisma/prisma.service';
-import { AdminPlacementController, RuleDto } from './admin-placement.controller';
+import { AdminPlacementController, PlacementRuleDto } from './admin-placement.controller';
 
 const pipe = new ValidationPipe({
   transform: true,
@@ -19,8 +19,8 @@ const oldFields = {
 const parse = (extra: object) =>
   pipe.transform(
     { ...oldFields, ...extra },
-    { type: 'body', metatype: RuleDto },
-  ) as Promise<RuleDto>;
+    { type: 'body', metatype: PlacementRuleDto },
+  ) as Promise<PlacementRuleDto>;
 
 describe('admin support capability raw JSON validation', () => {
   it.each([true, false])('accepts literal %s', async (carriesItems) => {

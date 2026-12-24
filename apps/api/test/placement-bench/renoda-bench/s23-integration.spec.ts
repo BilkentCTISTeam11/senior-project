@@ -5,7 +5,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatDesignTools } from '../../../src/ai/chat/design-tools';
-import { ProposeDto } from '../../../src/ai/propose/propose.dto';
+import { DesignProposeDto } from '../../../src/ai/propose/propose.dto';
 import type { PlanProposal } from '../../../src/ai/propose/plan-proposal';
 import type { ProposalResponse } from '../../../src/ai/propose/propose.types';
 import { AiProposeService } from '../../../src/ai/propose/propose.service';
@@ -105,9 +105,9 @@ function apiWorld(c: Pick<PlanCase, 'items' | 'room'>, opts: { version?: number;
 }
 // S3.1: the plan path needs the stored chat turn of the card (its text is registered here, as the chat service would have stored it).
 const binder = chatBinder(OWNER);
-const dtoOf = (plan: PlanProposal, over: Partial<ProposeDto> = {}): ProposeDto =>
-  ({ requestKey: 'k-' + Math.random().toString(36).slice(2), baseVersion: BASE_VERSION, brief: 'plan', mode: 'PLACE_ONLY', allowMoveManual: true, plan: binder.bind(plan), ...over }) as ProposeDto;
-async function propose(c: PlanCase, plan: PlanProposal, flag: string | undefined = 'on', userId = OWNER, over: Partial<ProposeDto> = {}, world = apiWorld(c)) {
+const dtoOf = (plan: PlanProposal, over: Partial<DesignProposeDto> = {}): DesignProposeDto =>
+  ({ requestKey: 'k-' + Math.random().toString(36).slice(2), baseVersion: BASE_VERSION, brief: 'plan', mode: 'PLACE_ONLY', allowMoveManual: true, plan: binder.bind(plan), ...over }) as DesignProposeDto;
+async function propose(c: PlanCase, plan: PlanProposal, flag: string | undefined = 'on', userId = OWNER, over: Partial<DesignProposeDto> = {}, world = apiWorld(c)) {
   setEnv({ AI_TARGETED_MOVE: '1', ...(flag ? { AI_ACTION_PLAN_EXECUTOR: flag } : {}) });
   const out = await world.service.propose(userId, DESIGN_ID, dtoOf(plan, over));
   expect(world.pipeline.run).not.toHaveBeenCalled();
@@ -399,7 +399,7 @@ describe('S2.3 integration: chat tool -> card planProposal -> propose (flag on)'
       const plan = await planCard(P01, P01.requestEn, PAIR());
       for (const key of ['validation', 'authority', 'scope', 'binding', 'digest', 'ledger', 'requirements', 'protectedIds', 'budget']) {
         for (const forged of [{ ...plan, [key]: {} }, { ...plan, actions: [{ ...plan.actions[0], [key]: [] }] }]) {
-          const errs = (await validate(plainToInstance(ProposeDto, dtoOf(forged as never)), { whitelist: true, forbidNonWhitelisted: true })).map(e => e.property);
+          const errs = (await validate(plainToInstance(DesignProposeDto, dtoOf(forged as never)), { whitelist: true, forbidNonWhitelisted: true })).map(e => e.property);
           expect(errs, `DTO ${key}`).toContain('plan');
           expect(await codeOf(propose(P01, forged as never)), `service ${key}`).toBe('PLAN_FIELD_FORBIDDEN');
         }
@@ -511,7 +511,7 @@ describe('S2.3 integration: chat tool -> card planProposal -> propose (flag on)'
       const world = apiWorld(P01);
       world.pipeline.run.mockRejectedValueOnce(new Error('S1 pipeline reached'));
       setEnv({ AI_TARGETED_MOVE: '1', AI_ACTION_PLAN_EXECUTOR: 'on' });
-      const legacy = { requestKey: 'legacy-1', baseVersion: BASE_VERSION, brief: 'move the armchair 40 cm east', mode: 'PLACE_ONLY', allowMoveManual: true, moveItemIds: ['chair-1'] } as ProposeDto;
+      const legacy = { requestKey: 'legacy-1', baseVersion: BASE_VERSION, brief: 'move the armchair 40 cm east', mode: 'PLACE_ONLY', allowMoveManual: true, moveItemIds: ['chair-1'] } as DesignProposeDto;
       await expect(world.service.propose(OWNER, DESIGN_ID, legacy)).rejects.toThrow(/S1 pipeline reached|./);
       expect(world.pipeline.run).toHaveBeenCalledTimes(1);
     });

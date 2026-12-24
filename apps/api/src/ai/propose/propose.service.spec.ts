@@ -11,7 +11,7 @@ import { AiHttpException } from '../ai-http';
 import { AiError } from '../ai.errors';
 import { uuid, World } from './__fixtures__/world';
 import { AiProposalFailedException } from './propose.errors';
-import type { ProposeDto } from './propose.dto';
+import type { DesignProposeDto } from './propose.dto';
 import { AiProposeService, normaliseBrief } from './propose.service';
 import type { ProposalCore } from './propose.types';
 import { proposalInputHash } from './input-hash';
@@ -32,7 +32,7 @@ const core = (): ProposalCore => ({
   band: { min: 0, max: 100, proposalTotal: 50, withinMax: true, belowMin: false, downgrades: [] }, slots: [], unplaced: [], warnings: [], unlitFixtureItemIds: [],
 });
 
-const dto = (over: Partial<ProposeDto> = {}): ProposeDto => ({
+const dto = (over: Partial<DesignProposeDto> = {}): DesignProposeDto => ({
   requestKey: 'key-1', baseVersion: 3, brief: '  Sakin   bir salon ', priceBand: { min: 0, max: 100 }, mode: 'FULL_ROOM', ...over,
 });
 
@@ -296,7 +296,7 @@ describe('AiProposeService.propose', () => {
   describe('AI-29 targeted move (moveItemIds)', () => {
     const item = (id: string) => ({ id, productId: uuid(60), variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' });
     const withItems = { ...scene, items: [item('chair-a'), item('chair-b'), item('table')] } as never;
-    const move = (over: Partial<ProposeDto> = {}) => dto({ mode: 'PLACE_ONLY', allowMoveManual: true, scene: withItems, ...over });
+    const move = (over: Partial<DesignProposeDto> = {}) => dto({ mode: 'PLACE_ONLY', allowMoveManual: true, scene: withItems, ...over });
     const beforeFlag = process.env.AI_TARGETED_MOVE;
     beforeEach(() => { process.env.AI_TARGETED_MOVE = '1'; });
     afterEach(() => { if (beforeFlag === undefined) delete process.env.AI_TARGETED_MOVE; else process.env.AI_TARGETED_MOVE = beforeFlag; });
@@ -357,7 +357,7 @@ describe('AiProposeService.propose', () => {
     });
     it('S1.3 destinationHint and keepItemIds: need moveItemIds, stay consistent and name scene items; they reach the pipeline and the input hash', async () => {
       const h = make();
-      const rule = (over: Partial<ProposeDto>) => expect(h.service.propose('u1', designId, move(over)));
+      const rule = (over: Partial<DesignProposeDto>) => expect(h.service.propose('u1', designId, move(over)));
       await rule({ destinationHint: { kind: 'closer', referenceId: 'chair-b' } }).rejects.toMatchObject({ response: { details: { rule: 'DESTINATION_HINT_NEEDS_TARGETS' } } });
       await rule({ moveItemIds: ['chair-a'], destinationHint: { kind: 'closer' } }).rejects.toMatchObject({ response: { details: { rule: 'DESTINATION_HINT_INVALID' } } });
       await rule({ moveItemIds: ['chair-a'], destinationHint: { kind: 'closer', referenceId: 'chair-a' } }).rejects.toMatchObject({ response: { details: { rule: 'DESTINATION_HINT_INVALID' } } });
@@ -382,7 +382,7 @@ describe('AiProposeService.propose', () => {
     });
     it('S1.4 canonicalDestination: needs moveItemIds, names only fixed scene items, excludes the legacy hint; a legacy hint is mapped onto it (one representation); userRequest and extraConstraints ride along and are hashed', async () => {
       const h = make();
-      const rule = (over: Partial<ProposeDto>) => expect(h.service.propose('u1', designId, move(over)));
+      const rule = (over: Partial<DesignProposeDto>) => expect(h.service.propose('u1', designId, move(over)));
       const closer = { kind: 'closer', referenceId: 'chair-b', amount: 'little' } as const;
       await rule({ canonicalDestination: [closer] }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_NEEDS_TARGETS' } } });
       await rule({ moveItemIds: ['chair-a'], canonicalDestination: [closer], moveReferenceItemId: 'table' }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_REFERENCE_MISMATCH' } } });
@@ -416,7 +416,7 @@ describe('AiProposeService.propose', () => {
     });
     it('FIX-01 Part 6: a turn cannot be combined with facing / against_wall / a second turn (CANONICAL_INVALID), and a wall the room does not have is refused', async () => {
       const h = make();
-      const rule = (over: Partial<ProposeDto>) => expect(h.service.propose('u1', designId, move(over)));
+      const rule = (over: Partial<DesignProposeDto>) => expect(h.service.propose('u1', designId, move(over)));
       const turn = { kind: 'rotate', deg: 90 } as const;
       const walls = wallsOf(world.room.floorPolygon).length; // the first index the room does not have
       await rule({ moveItemIds: ['chair-a'], canonicalDestination: [turn, { kind: 'facing', referenceId: 'chair-b' }] }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_INVALID' } } });
@@ -786,7 +786,7 @@ describe('AiProposeService.propose with a coordinated plan (S2.3)', () => {
     return { plan, rows };
   };
   const planOf = (over: Partial<PlanProposal> = {}) => issued(over).plan;
-  const planDto = (over: Partial<ProposeDto> = {}): ProposeDto => ({ requestKey: 'plan-1', baseVersion: PLAN_VERSION, brief: 'plan', mode: 'PLACE_ONLY', allowMoveManual: true, plan: planOf(), ...over });
+  const planDto = (over: Partial<DesignProposeDto> = {}): DesignProposeDto => ({ requestKey: 'plan-1', baseVersion: PLAN_VERSION, brief: 'plan', mode: 'PLACE_ONLY', allowMoveManual: true, plan: planOf(), ...over });
   const makePlan = (extra: { evaluate?: () => unknown; ownedError?: Error; chat?: CardChatRow[]; designVersion?: number } = {}) => make({
     chat: extra.chat ?? issued().rows,
     design: { version: extra.designVersion ?? PLAN_VERSION }, designScene: planScene, designRoomId: SCENE_ROOM_ID, room: roomDocumentOf(RA),

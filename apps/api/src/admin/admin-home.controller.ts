@@ -69,7 +69,7 @@ class UpdateModuleDto {
   endsAt?: string | null;
 }
 
-class ReorderDto {
+class AdminHomeModuleReorderDto {
   @ApiProperty({ type: [String] })
   @IsArray()
   @ArrayMaxSize(50)
@@ -185,7 +185,7 @@ export class AdminHomeController {
   @Post('reorder')
   @HttpCode(200)
   @ApiOperation({ summary: 'Set the order of the modules ("Sürükleyerek sırala")' })
-  async reorder(@Body() dto: ReorderDto, @CurrentUser() admin: AuthUser) {
+  async reorder(@Body() dto: AdminHomeModuleReorderDto, @CurrentUser() admin: AuthUser) {
     const count = await this.prisma.homeModule.count({ where: { id: { in: dto.ids } } });
     if (count !== dto.ids.length) throw new BadRequestException({ code: 'HOME_REORDER', message: 'Unknown module in the order.' });
     await this.prisma.$transaction(async (tx) => {

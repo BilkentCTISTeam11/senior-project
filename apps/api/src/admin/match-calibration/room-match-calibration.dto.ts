@@ -39,7 +39,7 @@ export class ExportQuery extends VersionQuery {
   @ApiPropertyOptional({ enum: ['csv', 'json'], default: 'csv' }) @IsOptional() @IsIn(['csv', 'json']) format?: 'csv' | 'json';
 }
 
-export class ProposeDto {
+export class MatchThresholdProposeDto {
   @ApiProperty({ description: 'Must be the current MATCHER_VERSION.' }) @IsString() @Matches(VERSION) matcherVersion!: string;
 }
 

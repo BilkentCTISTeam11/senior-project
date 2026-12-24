@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { InteractionContextSchema, followUpDestinationOf, type InteractionOperation } from './interaction-context';
 import { proposalInputHash, type ProposalHashInput } from './input-hash';
 import { canonicalProhibitionVeto } from './intent-safety';
-import { ProposeDto } from './propose.dto';
+import { DesignProposeDto } from './propose.dto';
 import { canonicalQuantityCheck } from './semantic-contract';
 
 /** FIX-01 Part 5: the new canonical kinds through every API schema / check that enumerates clause kinds. */
@@ -14,10 +14,10 @@ const NEW: CanonicalDestination[] = [
   { kind: 'facing', referenceId: 'tv' }, { kind: 'beside', referenceId: 'sofa', side: 'left', gapM: 0.1 }, { kind: 'against_wall', wallIndex: 2 }, { kind: 'rotate', deg: 90 },
 ];
 const base = { requestKey: 'k1', baseVersion: 1, brief: 'turn it', mode: 'PLACE_ONLY', allowMoveManual: true, moveItemIds: ['a'] };
-const errors = async (over: Record<string, unknown>) => (await validate(plainToInstance(ProposeDto, { ...base, ...over }))).map(e => e.property);
+const errors = async (over: Record<string, unknown>) => (await validate(plainToInstance(DesignProposeDto, { ...base, ...over }))).map(e => e.property);
 const op = (canonicalDestination: CanonicalDestination[]): InteractionOperation => ({ id: 'o1', status: 'applied', targetIds: ['lamp'], referenceIds: [], canonicalDestination });
 
-describe('ProposeDto.canonicalDestination accepts the canonical kinds only through the canonical schema', () => {
+describe('DesignProposeDto.canonicalDestination accepts the canonical kinds only through the canonical schema', () => {
   it.each(NEW)('accepts $kind', async clause => { expect(await errors({ canonicalDestination: [clause] })).toEqual([]); });
   it('refuses a malformed new clause (no side, no wall, zero or oversized turn)', async () => {
     for (const bad of [{ kind: 'beside', referenceId: 'b' }, { kind: 'against_wall' }, { kind: 'rotate', deg: 0 }, { kind: 'rotate', deg: 400 }, { kind: 'facing' }])

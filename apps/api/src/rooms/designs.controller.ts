@@ -25,6 +25,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { DesignsService } from './designs.service';
 import { RoomsService } from './rooms.service';
+import { ErrorResponse } from '../common/error.response';
 import { ApplyOpeningProductDto } from './dto/opening-product.dto';
 import {
   DesignCheckResponse,
@@ -33,7 +34,6 @@ import {
   DesignListItemResponse,
   DesignModularCatalogueResponse,
   DesignResponse,
-  ErrorResponse,
   OpeningProductResponse,
 } from './dto/room.response';
 

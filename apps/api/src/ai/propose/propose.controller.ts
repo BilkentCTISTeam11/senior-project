@@ -8,7 +8,7 @@ import { CustomerOnly } from '../../common/decorators/roles.decorator';
 import { AiErrorFilter } from '../ai-http';
 import { AiUserThrottlerGuard } from '../ai-throttle.guard';
 import { AiAlternativesService } from './alternatives.service';
-import { AcceptDto, AlternativesDto, ProposeDto } from './propose.dto';
+import { AcceptDto, AlternativesDto, DesignProposeDto } from './propose.dto';
 import { AiProposeService } from './propose.service';
 
 @ApiTags('ai')
@@ -28,7 +28,7 @@ export class AiProposeController {
   propose(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: ProposeDto,
+    @Body() dto: DesignProposeDto,
     @Res({ passthrough: true }) res: Response,
   ) {
     // The close signal is honoured only until the first provider call starts; the service ignores it afterwards.

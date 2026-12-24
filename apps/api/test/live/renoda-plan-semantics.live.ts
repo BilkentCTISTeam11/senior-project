@@ -35,7 +35,7 @@ import type { PlanProposal } from '../../src/ai/propose/plan-proposal';
 import { newOperationId } from '../../src/ai/propose/stage-runner';
 import { AiProposeService } from '../../src/ai/propose/propose.service';
 import type { ProposalResponse } from '../../src/ai/propose/propose.types';
-import type { ProposeDto } from '../../src/ai/propose/propose.dto';
+import type { DesignProposeDto } from '../../src/ai/propose/propose.dto';
 import {
   BETWEEN_LATERAL, DESIGN_ID, MIN_PROGRESS, NEAR_MAX_GAP, TOL, effectContribution, posesOf, productDimsOf, productIdOf, roomDocumentOf, sceneIssues, sceneOf, sizesOf,
   type PlanCase,
@@ -360,7 +360,7 @@ export async function evaluate(c: PlanEvalCase, lang: Lang, built: Built, reply:
         }
         const world = opts ? apiWorld(c, { userText: brief, block, ...(opts.parent ? { parent: opts.parent.attemptId } : {}) }) : apiWorld(c);
         const dto = { requestKey: `k-${Math.random().toString(36).slice(2)}`, baseVersion: c.version, brief: 'plan', mode: 'PLACE_ONLY', allowMoveManual: true, plan: issuedPlan ?? placement.planProposal,
-          ...(c.heading !== undefined ? { viewHeadingRad: c.heading } : {}) } as unknown as ProposeDto;
+          ...(c.heading !== undefined ? { viewHeadingRad: c.heading } : {}) } as unknown as DesignProposeDto;
         try {
           if (opts && !issuedPlan) throw Object.assign(new Error('PLAN_CARD_NOT_ISSUED'), { response: { code: 'PLAN_CARD_NOT_ISSUED' } });
           const response = await world.service.propose(EVAL_USER, DESIGN_ID, dto);
@@ -881,7 +881,7 @@ async function execS32(item: PlanItem, card: Rearrange | undefined, parent?: Rea
       requestKey: 's32-eval-key', brief: 'plan', baseVersion: item.case.version,
       mode: 'PLACE_ONLY', allowMoveManual: true, plan: issued.planProposal,
       ...(item.case.heading !== undefined ? { viewHeadingRad: item.case.heading } : {}),
-    } as ProposeDto);
+    } as DesignProposeDto);
     const scene = posesOf(value.scene), start = posesOf(sceneOf(item.case));
     const unauthorizedMovement = Object.keys(start).some(id => !item.case.expect.actions.some(action => action.target === id)
       && JSON.stringify(start[id]) !== JSON.stringify(scene[id]));

@@ -44,7 +44,7 @@ class QuestionsQuery {
   filter?: 'all' | 'unanswered';
 }
 
-class ReplyDto {
+class VendorReviewReplyDto {
   @ApiProperty({ minLength: 10, maxLength: 500, description: 'The single public reply; goes live after admin moderation' })
   @IsString()
   @Length(10, 500)
@@ -98,7 +98,7 @@ export class VendorReviewsController {
   @VendorScoped({ access: 'approved' })
   @Post(':id/reply')
   @ApiOperation({ summary: 'Write the single public reply (PENDING until an admin approves it; a rejected reply can be rewritten)' })
-  reply(@VendorId() vendorId: string, @CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReplyDto) {
+  reply(@VendorId() vendorId: string, @CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VendorReviewReplyDto) {
     return this.reviews.replyToProductReview(vendorId, user.id, id, dto.body);
   }
 
@@ -129,7 +129,7 @@ export class VendorStoreReviewsController {
   @Post(':id/reply')
   @HttpCode(201)
   @ApiOperation({ summary: 'Write the single public reply to a store review' })
-  reply(@VendorId() vendorId: string, @CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReplyDto) {
+  reply(@VendorId() vendorId: string, @CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VendorReviewReplyDto) {
     return this.reviews.replyToStoreReview(vendorId, user.id, id, dto.body);
   }
 

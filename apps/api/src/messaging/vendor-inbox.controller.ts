@@ -71,7 +71,7 @@ class RouteDto {
   routed!: boolean;
 }
 
-class NoteDto {
+class VendorInquiryNoteDto {
   @ApiProperty({ maxLength: 2000, description: 'Empty clears the note' })
   @IsString()
   @MaxLength(2000)
@@ -181,7 +181,7 @@ export class VendorInboxController {
   async note(
     @VendorId() vendorId: string,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: NoteDto,
+    @Body() dto: VendorInquiryNoteDto,
     @CurrentUser() user: AuthUser,
     @Req() req: Request,
   ) {

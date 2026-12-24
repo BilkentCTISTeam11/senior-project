@@ -55,7 +55,7 @@ class UpdateCategoryDto extends PartialType(CreateCategoryDto, { skipNullPropert
   status?: CategoryStatus;
 }
 
-class ReorderDto {
+class AdminCategoryReorderDto {
   @ApiProperty({ type: [String], description: 'Sibling ids in their new order' })
   @IsArray()
   @ArrayMaxSize(200)
@@ -260,7 +260,7 @@ export class AdminCategoriesController {
   @Post('reorder')
   @HttpCode(200)
   @ApiOperation({ summary: 'Set the order of siblings (all ids must share one parent)' })
-  async reorder(@Body() dto: ReorderDto, @CurrentUser() admin: AuthUser) {
+  async reorder(@Body() dto: AdminCategoryReorderDto, @CurrentUser() admin: AuthUser) {
     const rows = await this.prisma.category.findMany({ where: { id: { in: dto.ids } }, select: { id: true, parentId: true } });
     const parents = new Set(rows.map((r) => r.parentId));
     if (rows.length !== dto.ids.length || parents.size > 1) {

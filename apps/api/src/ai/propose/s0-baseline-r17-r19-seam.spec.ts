@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { uuid, World } from './__fixtures__/world';
 import { AiAlternativesService } from './alternatives.service';
 import type { PipelineInput } from './pipeline';
-import type { ProposeDto } from './propose.dto';
+import type { DesignProposeDto } from './propose.dto';
 import { AiProposeService } from './propose.service';
 import type { ProposalCore, StoredProposal } from './propose.types';
 import type { CompactCandidate } from '../candidate-query.types';
@@ -58,7 +58,7 @@ function makeService() {
   );
   return { service, pipeline };
 }
-const dto = (lang: (typeof LANGS)[number], over: Partial<ProposeDto> = {}): ProposeDto => ({ requestKey: 'key-1', baseVersion: 3, brief: `${R19_PROMPT[lang]}\nBütçe: en çok 90000 TL`, mode: 'FULL_ROOM', ...over });
+const dto = (lang: (typeof LANGS)[number], over: Partial<DesignProposeDto> = {}): DesignProposeDto => ({ requestKey: 'key-1', baseVersion: 3, brief: `${R19_PROMPT[lang]}\nBütçe: en çok 90000 TL`, mode: 'FULL_ROOM', ...over });
 
 describe.each(LANGS)('R17/R19 outbound priceBand at AiProposeService (%s)', (lang) => {
   it('a body without priceBand (what the chat room design card sends today) reaches the pipeline with priceBand null even though the brief text names 90 000 TL', async () => {
