@@ -84,15 +84,19 @@ test('feature on: the admin resets it, the vendor signs in with the password alo
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('+90 212 000 00 00');
   await expect(dialog).toContainText('Kodu başkası kurduysa');
-  // The whole dialog can be reached on a phone.
-  await dialog.getByRole('heading').scrollIntoViewIfNeeded();
-  await expect(dialog.getByRole('heading')).toBeInViewport({ ratio: 1 });
   await shot(page, 'onay-penceresi');
   await dialog.getByRole('button', { name: 'Sıfırla' }).click();
   await expect(dialog).toContainText('En az 3');
   await dialog.getByRole('textbox').fill('Telefonunu kaybetti, kayıtlı numaradan arandı');
-  await dialog.getByRole('button', { name: 'Sıfırla' }).scrollIntoViewIfNeeded();
-  await expect(dialog.getByRole('button', { name: 'Sıfırla' })).toBeInViewport({ ratio: 1 });
+  // On a short phone the dialog scrolls, so its first and last lines can both be reached.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: 560 });
+  for (const part of [dialog.getByRole('heading'), dialog.getByRole('button', { name: 'Sıfırla' })]) {
+    await part.scrollIntoViewIfNeeded();
+    await expect(part).toBeInViewport({ ratio: 1 });
+  }
+  await shot(page, 'onay-penceresi-kisa-ekran');
+  await page.setViewportSize(size);
   await dialog.getByRole('button', { name: 'Sıfırla' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(card).toContainText('Bu mağazada iki adımlı doğrulama kullanan hesap yok.');

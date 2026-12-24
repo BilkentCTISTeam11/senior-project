@@ -97,7 +97,7 @@ export function DecisionModal({
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         aria-describedby={description ? `${id}-desc` : undefined}
-        className="w-full max-w-[560px] space-y-4 rounded-[14px] border border-ink-200 bg-white p-5 shadow-xl"
+        className="max-h-full w-full max-w-[560px] space-y-4 overflow-y-auto rounded-[14px] border border-ink-200 bg-white p-5 shadow-xl"
       >
         <h2 id={`${id}-title`} className="text-[17px] font-semibold text-ink-950">
           {title}

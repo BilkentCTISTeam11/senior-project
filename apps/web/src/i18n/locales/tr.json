@@ -3114,7 +3114,7 @@
         "MEMBER": "Ekip üyesi"
       },
       "reset": "Sıfırla",
-      "done": "{{name}} için sıfırlandı. Artık şifresiyle giriş yapabilir; kendisine e-posta gönderildi.",
+      "done": "{{name}} için sıfırlandı. Artık şifresiyle giriş yapabilir; hesabına e-posta gider.",
       "dialogTitle": "{{name}} için iki adımlı doğrulama sıfırlansın mı?",
       "dialogBody": "Kod ve kurtarma kodları silinir, kişinin bütün oturumları kapanır. Sonra yalnız şifresiyle girer ve yeniden kurabilir. Hesabına e-posta gider.",
       "checkTitle": "Önce kişiyi doğrulayın",

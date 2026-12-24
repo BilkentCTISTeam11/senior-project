@@ -53,7 +53,7 @@ recorded as `SESSION_CLOSED` with reason `mfa_set_up` or `mfa_reset` (and the ad
 - Roles, targets, reason, step-up, flag off, two resets at once, a mail server that fails or hangs (`test/vendor-mfa-reset.e2e.ts`).
 - After the reset: the old refresh token is refused without closing the new session, recovery codes are gone, the password alone signs in, a new
   set-up works.
-- The card is on the store's page (application and account view) only while the flag is on and only for a role that may use it
+- The card is on the store's page (application and account view) only while the flag is on; the read-only role sees it with the button disabled
   (`VendorTwoStep.test.tsx`).
 - The vendor's set-up page names the way back: `info@renoda.app`, identity check, reset.
 

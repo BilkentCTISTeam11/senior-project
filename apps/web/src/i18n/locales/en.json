@@ -3115,7 +3115,7 @@
         "MEMBER": "Team member"
       },
       "reset": "Reset",
-      "done": "Reset for {{name}}. They can now sign in with their password; an e-mail was sent to them.",
+      "done": "Reset for {{name}}. They can now sign in with their password; their account gets an e-mail.",
       "dialogTitle": "Reset two-step verification for {{name}}?",
       "dialogBody": "The code and the recovery codes are removed and all sessions of this person are closed. They then sign in with the password alone and can set it up again. Their account gets an e-mail.",
       "checkTitle": "Check who is asking first",
