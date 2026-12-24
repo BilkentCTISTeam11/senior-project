@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { InquiryStatus, Prisma } from '../generated/prisma/client';
+import { AppConfigService } from '../config/app-config.service';
+import { InquiryStatus, Prisma, SampleOutcome } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProfessionalService } from '../professional/professional.service';
+import { closeSampleParts } from '../projects/sample-requests.close';
 
 export type InboxFilter = 'all' | 'unread' | 'awaiting' | 'closed' | 'routed' | 'priority';
 /** PRO-V1-6: QUOTE = opened by a project quote request ("teklif iste"). */
@@ -26,6 +28,8 @@ export interface InboxItem {
   customer: { id: string; name: string; verifiedProfessional: boolean };
   /** PRO-V1-6 D8: "Profesyonel talep", frozen when the thread was opened (the badge above is live). */
   professionalRequest: boolean;
+  /** PRO-V1-25: carries a sample request; `source` stays STORE so installed apps can label it. */
+  sampleRequest: boolean;
   lastMessage: { body: string; sentAt: string; fromCustomer: boolean } | null;
   unreadCount: number;
   createdAt: string;
@@ -45,6 +49,11 @@ export interface InboxMetrics {
   requestsThisMonthProfessional: number;
   requestsLastMonth: number;
   requestsTotal: number;
+  /** PRO-V1-25: the sample counter (one per sample, not per thread); absent while the flag is off and the vendor has none. */
+  samplesThisMonth?: number;
+  samplesThisMonthCancelled?: number;
+  samplesLastMonth?: number;
+  samplesTotal?: number;
 }
 
 const startOfToday = (): Date => {
@@ -53,12 +62,26 @@ const startOfToday = (): Date => {
   return d;
 };
 
+/**
+ * The customer wrote last in an open conversation. PRO-V1-25: a finished sample request waits only for what the customer wrote after it
+ * ended (the message about the close itself carries exactly `closedAt`), and for nothing once the team restricted the conversation.
+ * The overview's SQL holds the same rule.
+ */
+const awaitsVendor = (
+  t: { status: InquiryStatus; restrictedAt: Date | null; lastMessageAt: Date; samplePart: { closedAt: Date | null } | null },
+  fromCustomer: boolean,
+): boolean =>
+  t.status === InquiryStatus.OPEN &&
+  fromCustomer &&
+  (!t.samplePart || (!t.restrictedAt && (!t.samplePart.closedAt || t.lastMessageAt > t.samplePart.closedAt)));
+
 /** V08/V09/V12/V13/V24 [FR-VND-12, FR-MSG-04]: the vendor's view of its inquiry threads. */
 @Injectable()
 export class VendorInboxService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly professional: ProfessionalService,
+    private readonly config: AppConfigService,
   ) {}
 
   /**
@@ -70,6 +93,7 @@ export class VendorInboxService {
     filter: InboxFilter,
     q?: string,
     limit = DEFAULT_PAGE_SIZE,
+    now = new Date(),
   ): Promise<{
     items: InboxItem[];
     metrics: InboxMetrics;
@@ -85,15 +109,18 @@ export class VendorInboxService {
 
     const flags = Prisma.sql`
       select th.id, th.number, th.status::text as status, th.routed_at, th.created_at, th.last_message_at,
-             lower(u.name) as customer_name, lower(p.name) as product_name,
+             lower(u.name) as customer_name, lower(p.name) as product_name, 
+             sp.closed_at as sample_closed_at, (sp.id is not null and th.restricted_at is not null) as sample_restricted,
              coalesce((select m.sender_id = th.user_id from messages m where m.thread_id = th.id order by m.sent_at desc limit 1), true) as from_customer,
              (select count(*)::int from messages m where m.thread_id = th.id and m.read_at is null and m.sender_id = th.user_id) as unread
       from inquiry_threads th
       join users u on u.id = th.user_id
       left join products p on p.id = th.product_id
+      left join sample_request_parts sp on sp.thread_id = th.id
       where th.vendor_id = ${vendorId}`;
 
-    const awaiting = Prisma.sql`(f.status = 'OPEN' and f.from_customer)`;
+    const awaiting = Prisma.sql`(f.status = 'OPEN' and f.from_customer
+      and not f.sample_restricted and (f.sample_closed_at is null or f.last_message_at > f.sample_closed_at))`; // as `awaitsVendor`
     const filterSql = (() => {
       switch (filter) {
         case 'unread':
@@ -115,7 +142,7 @@ export class VendorInboxService {
           or ('tlp-' || lpad(f.number::text, 5, '0')) like ${like} escape '\\' or f.number::text like ${like} escape '\\')`
       : Prisma.sql`true`;
 
-    const [metricRows, countRows, pageRows, meterRows] = await Promise.all([
+    const [metricRows, countRows, pageRows, meterRows, samples] = await Promise.all([
       this.prisma.$queryRaw<
         {
           total: number;
@@ -153,6 +180,7 @@ export class VendorInboxService {
                (count(*) filter (where e.created_at < b.m0 and e.created_at >= b.m0 - interval '1 month'))::int as last_month,
                count(*)::int as total
         from vendor_request_events e cross join b where e.vendor_id = ${vendorId}`,
+      this.sampleMeter(vendorId, now),
     ]);
 
     const ids = pageRows.map((r) => r.id);
@@ -169,6 +197,7 @@ export class VendorInboxService {
               },
             },
             user: { select: { id: true, name: true } },
+            samplePart: { select: { closedAt: true } },
             messages: {
               orderBy: { sentAt: 'desc' },
               take: 1,
@@ -185,7 +214,7 @@ export class VendorInboxService {
       const t = byId.get(row.id);
       if (!t) continue;
       const last = t.messages[0];
-      const awaitingReply = t.status === InquiryStatus.OPEN && row.from_customer;
+      const awaitingReply = awaitsVendor(t, row.from_customer);
       items.push({
         id: t.id,
         number: t.number,
@@ -210,6 +239,7 @@ export class VendorInboxService {
           : null,
         customer: { ...t.user, verifiedProfessional: verified.has(t.user.id) },
         professionalRequest: t.professional,
+        sampleRequest: t.samplePart !== null,
         lastMessage: last
           ? { body: last.body, sentAt: last.sentAt.toISOString(), fromCustomer: row.from_customer }
           : null,
@@ -235,9 +265,40 @@ export class VendorInboxService {
       requestsThisMonthProfessional: meter?.this_month_pro ?? 0,
       requestsLastMonth: meter?.last_month ?? 0,
       requestsTotal: meter?.total ?? 0,
+      ...samples,
     };
     const total = countRows[0]?.n ?? 0;
     return { items, metrics: m, total, limit: pageSize, hasMore: total > items.length };
+  }
+
+  /**
+   * PRO-V1-25 (section 8): the vendor's sample counter. Calendar months in Europe/Istanbul: the month is stepped in local time and only
+   * then turned into an instant (created_at is a UTC timestamp without a zone). A cancelled sample stays counted in the month it was
+   * asked for and is also shown on its own.
+   */
+  private async sampleMeter(
+    vendorId: string,
+    now: Date,
+  ): Promise<Pick<InboxMetrics, 'samplesThisMonth' | 'samplesThisMonthCancelled' | 'samplesLastMonth' | 'samplesTotal'>> {
+    const [row] = await this.prisma.$queryRaw<
+      { this_month: number; cancelled: number; last_month: number; total: number }[]
+    >`
+      with l as (select date_trunc('month', ${now.toISOString()}::timestamptz at time zone 'Europe/Istanbul') as m),
+           b as (select (l.m - interval '1 month') at time zone 'Europe/Istanbul' at time zone 'UTC' as last0,
+                        l.m at time zone 'Europe/Istanbul' at time zone 'UTC' as this0,
+                        (l.m + interval '1 month') at time zone 'Europe/Istanbul' at time zone 'UTC' as next0 from l)
+      select (count(*) filter (where e.created_at >= b.this0 and e.created_at < b.next0))::int as this_month,
+             (count(*) filter (where e.created_at >= b.this0 and e.created_at < b.next0 and e.outcome = 'CANCELLED'))::int as cancelled,
+             (count(*) filter (where e.created_at >= b.last0 and e.created_at < b.this0))::int as last_month,
+             count(*)::int as total
+      from vendor_sample_events e cross join b where e.vendor_id = ${vendorId}`;
+    if (!row?.total && !this.config.get('SAMPLE_REQUESTS_ENABLED')) return {};
+    return {
+      samplesThisMonth: row?.this_month ?? 0,
+      samplesThisMonthCancelled: row?.cancelled ?? 0,
+      samplesLastMonth: row?.last_month ?? 0,
+      samplesTotal: row?.total ?? 0,
+    };
   }
 
   /** Everything the context column shows for one thread; the caller has already checked ownership. */
@@ -246,6 +307,7 @@ export class VendorInboxService {
       where: { id: threadId },
       include: {
         user: { select: { id: true, name: true } },
+        samplePart: { select: { closedAt: true } },
         product: {
           select: {
             id: true,
@@ -350,7 +412,7 @@ export class VendorInboxService {
         routedAt: thread.routedAt?.toISOString() ?? null,
         vendorNote: thread.vendorNote,
         createdAt: thread.createdAt.toISOString(),
-        awaitingReply: thread.status === InquiryStatus.OPEN && fromCustomer,
+        awaitingReply: awaitsVendor(thread, fromCustomer),
         source: (thread.quoteRequestId
           ? 'QUOTE'
           : snapshot
@@ -359,6 +421,7 @@ export class VendorInboxService {
               ? 'PRODUCT'
               : 'STORE') as InquirySource,
         professionalRequest: thread.professional,
+        sampleRequest: thread.samplePart !== null,
       },
       customer: { id: thread.user.id, name: thread.user.name, inquiryCount, verifiedProfessional },
       product: p
@@ -404,8 +467,13 @@ export class VendorInboxService {
     };
   }
 
+  /** PRO-V1-25: closing a conversation also ends its open sample request, in the same transaction; reopening does not bring it back. */
   async setStatus(threadId: string, status: InquiryStatus): Promise<void> {
-    await this.prisma.inquiryThread.update({ where: { id: threadId }, data: { status } });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.inquiryThread.update({ where: { id: threadId }, data: { status } });
+      if (status === InquiryStatus.CLOSED)
+        await closeSampleParts(tx, { threadId }, SampleOutcome.VENDOR_CLOSED);
+    });
   }
 
   async setRouted(threadId: string, routed: boolean): Promise<Date | null> {

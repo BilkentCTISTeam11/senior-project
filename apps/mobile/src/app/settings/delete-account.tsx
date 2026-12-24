@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Modal, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { deleteAccount } from '../../account/account.api';
-import { clearPendingWipe, markPendingWipe, wipeLocalData } from '../../account/pendingWipe';
+import { wipeDeletedAccount } from '../../account/pendingWipe';
 import { useSession } from '../../auth/session';
 import { colors, spacing } from '../../theme';
 import { AppBar, Button, Card, Field, Screen, toast } from '../../ui';
@@ -12,8 +12,8 @@ import { AppBar, Button, Card, Field, Screen, toast } from '../../ui';
 /**
  * M9-3D: account deletion. The password is the re-authentication; a confirmation sheet makes the irreversible step deliberate.
  * Only after the server accepted the request does this phone wipe its own copies (scans, object-crop sidecars, detector model)
- * and sign out, so a wrong password never costs the person any data. The owner is written down before the request
- * (`pendingWipe`), so a kill between the server's answer and the wipe is finished on the next launch.
+ * and sign out, so a wrong password never costs the person any data. When the answer never arrives, the next refresh of the
+ * session says whether the account is gone, and `account/pendingWipe` wipes then.
  */
 export default function DeleteAccountSettings() {
   const { t } = useTranslation();
@@ -27,15 +27,13 @@ export default function DeleteAccountSettings() {
     setBusy(true);
     setError('');
     const ownerKey = useSession.getState().principal?.id;
-    if (ownerKey) await markPendingWipe(ownerKey);
     try {
-      await deleteAccount(password);
+      await deleteAccount(password).catch((reason: unknown) => {
+        // An earlier try went through, only its answer was lost.
+        if (!(reason instanceof ApiError && reason.code === 'ACCOUNT_DELETED')) throw reason;
+      });
     } catch (reason) {
       setConfirm(false);
-      // A definite answer from the server (4xx) means nothing was deleted: the mark goes. A network or 5xx failure keeps it,
-      // because the account may have been deleted although the answer never arrived.
-      const refused = reason instanceof ApiError && reason.statusCode >= 400 && reason.statusCode < 500;
-      if (refused && ownerKey) await clearPendingWipe(ownerKey);
       if (reason instanceof ApiError && reason.code === 'PASSWORD_INCORRECT') setError(t('settings.delete.wrongPassword'));
       else if (reason instanceof ApiError && reason.code === 'ACCOUNT_DELETE_UNSUPPORTED') setError(t('settings.delete.unsupported'));
       else setError(t('common.error'));
@@ -43,10 +41,7 @@ export default function DeleteAccountSettings() {
       return;
     }
     // The account is gone on the server. Everything below is best effort and never undoes that.
-    if (ownerKey) {
-      await wipeLocalData(ownerKey);
-      await clearPendingWipe(ownerKey);
-    }
+    if (ownerKey) await wipeDeletedAccount(ownerKey);
     await useSession.getState().logout().catch(() => {});
     setConfirm(false);
     setBusy(false);

@@ -30,6 +30,7 @@ import {
 import { ExternalProductsCard } from '../projects/ExternalProductsCard';
 import { PresentationCard } from '../projects/PresentationCard';
 import { QuoteRequestCard } from '../projects/QuoteRequestCard';
+import { SampleRequestCard } from '../projects/SampleRequestCard';
 import { useHomes } from '../rooms/homes.api';
 
 /** PRO-V1-2: one client project — its details, client, linked homes with their designs, and the client's read-only links. */
@@ -40,7 +41,8 @@ export function ProjectPage() {
   if (project.isPending) return <p className="text-ink-500">{t('common.loading')}</p>;
   // B11: 400 (invalid id format) is also not found
   const notFound = project.isError && isApiError(project.error) && (project.error.statusCode === 404 || project.error.statusCode === 400);
-  if (project.data && !notFound) return <ProjectBody project={project.data} />;
+  // Keyed: a project that is already cached opens without a loading state, and nothing typed for one project may stay for the next.
+  if (project.data && !notFound) return <ProjectBody key={project.data.id} project={project.data} />;
   return (
     <Alert tone="danger">
       {notFound ? t('projects.errors.NOT_FOUND') : t('projects.loadFailed')}
@@ -62,6 +64,7 @@ function ProjectBody({ project }: { project: ProjectDetail }) {
       <SharesCard projectId={project.id} />
       <PresentationCard project={project} />
       <QuoteRequestCard project={project} />
+      <SampleRequestCard project={project} />
       <DeleteCard project={project} />
     </div>
   );

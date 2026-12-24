@@ -84,6 +84,7 @@ model User {
   designs                       Design[]
   inquiries                     InquiryThread[]
   quoteRequests                 ProjectQuoteRequest[]       @relation("ProjectQuoteRequestCreatedBy")
+  sampleRequests                SampleRequest[]
   messages                      Message[]
   interactions                  InteractionEvent[]
   favorites                     Favorite[]
@@ -807,6 +808,8 @@ model VendorProfile {
   locations     StoreLocation[]
   products      Product[]
   inquiries     InquiryThread[]
+  sampleParts   SampleRequestPart[]
+  sampleEvents  VendorSampleEvent[]
   requestEvents VendorRequestEvent[]
   members       VendorMember[]
   imports       VendorImport[]
@@ -1381,6 +1384,8 @@ model Product {
   /// A bundle has no 3D model of its own — `addBundle` places each `BundleMember` as its own
   /// independent `PlacedItem` (task 19); width/depth/height are informational only.
   isBundle         Boolean                  @default(false) @map("is_bundle")
+  /// PRO-V1-25: the vendor sends samples of this product (or finish). Not part of the content version: ticking it needs no review.
+  offersSamples    Boolean                  @default(false) @map("offers_samples")
   averageScore     Decimal                  @default(0) @map("average_score") @db.Decimal(3, 2)
   reviewCount      Int                      @default(0) @map("review_count")
   viewCount        Int                      @default(0) @map("view_count")
@@ -1430,6 +1435,7 @@ model Product {
   campaigns            CampaignProduct[]
   questions            ProductQuestion[]
   inquiries            InquiryThread[]
+  sampleItems          SampleRequestItem[]
   interactions         InteractionEvent[]
   favoritedBy          Favorite[]
   /// This product's own members, when `isBundle` (task 19).
@@ -2874,6 +2880,7 @@ model Project {
   user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// NO ACTION (checked at the end of the statement): a client in use cannot be deleted, while the account cascade deletes both.
   client Client?        @relation(fields: [clientId, userId], references: [id, userId], onDelete: NoAction)
+  sampleRequests SampleRequest[]
   homes         ProjectHome[]
   shares        ProjectShare[]
   presentations ProjectPresentation[]
@@ -3269,6 +3276,8 @@ model InquiryThread {
   vendor       VendorProfile         @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   product      Product?              @relation(fields: [productId], references: [id], onDelete: SetNull)
   quoteRequest ProjectQuoteRequest?  @relation(fields: [quoteRequestId], references: [id], onDelete: SetNull)
+  /// PRO-V1-25: set when this conversation carries a vendor's part of a sample request.
+  samplePart   SampleRequestPart?
   messages     Message[]
   reports      MessageReport[]
   requestEvents VendorRequestEvent[]
@@ -3322,6 +3331,112 @@ model VendorRequestEvent {
   @@index([vendorId, createdAt])
   @@index([threadId])
   @@map("vendor_request_events")
+}
+
+/// PRO-V1-25: how a vendor's part of a sample request ended. An open part has none.
+enum SampleOutcome {
+  SENT
+  DECLINED
+  VENDOR_CLOSED
+  CANCELLED
+  RESTRICTED
+  EXPIRED
+}
+
+/// PRO-V1-25 (docs/tasks/pro/PRO-V1-25-sample-requests.md): one "numune iste" of a designer, split into one part per vendor.
+model SampleRequest {
+  id            String   @id @default(uuid(7))
+  /// Null once the project is deleted; the limits of the person still count the request.
+  projectId     String?  @map("project_id")
+  createdById   String   @map("created_by_id")
+  /// Made by the client; the same key answers with this request instead of sending again.
+  requestKey    String   @map("request_key") @db.Uuid
+  /// Which text about the delivery address the form showed.
+  noticeVersion Int      @map("notice_version")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  project   Project?            @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  createdBy User                @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  parts     SampleRequestPart[]
+
+  @@unique([createdById, requestKey])
+  @@index([projectId, createdAt])
+  @@index([createdById, createdAt])
+  @@map("sample_requests")
+}
+
+/// One vendor's part and its conversation. Closing it (once, never undone) deletes the address row in the same transaction.
+/// CHECK: closed_at and outcome are both set or both null.
+model SampleRequestPart {
+  id        String         @id @default(uuid(7))
+  requestId String         @map("request_id")
+  vendorId  String         @map("vendor_id")
+  threadId  String         @unique @map("thread_id")
+  expiresAt DateTime       @map("expires_at")
+  closedAt  DateTime?      @map("closed_at")
+  outcome   SampleOutcome?
+
+  request SampleRequest         @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  vendor  VendorProfile         @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  thread  InquiryThread         @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  items   SampleRequestItem[]
+  address SampleRequestAddress?
+
+  @@unique([requestId, vendorId])
+  @@index([vendorId])
+  @@index([closedAt, expiresAt])
+  @@map("sample_request_parts")
+}
+
+/// Names and stock code as they were when the sample was asked for.
+model SampleRequestItem {
+  id          String      @id @default(uuid(7))
+  partId      String      @map("part_id")
+  productId   String?     @map("product_id")
+  /// No FK: a vendor's edit may replace the variant row.
+  variantId   String?     @map("variant_id")
+  productName String      @map("product_name")
+  variantName String?     @map("variant_name")
+  sku         String?
+  kind        ProductKind
+
+  part    SampleRequestPart @relation(fields: [partId], references: [id], onDelete: Cascade)
+  product Product?          @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([partId])
+  @@index([productId])
+  @@map("sample_request_items")
+}
+
+/// The delivery address of ONE vendor's part. Personal data: read in one function only (messaging/vendor-samples.service.ts), written
+/// with a parameterised raw statement, deleted when the part closes. Never `include` it.
+model SampleRequestAddress {
+  partId        String  @id @map("part_id")
+  recipientName String  @map("recipient_name") @db.VarChar(120)
+  phone         String? @db.VarChar(20)
+  addressLine   String  @map("address_line") @db.VarChar(300)
+  district      String  @db.VarChar(80)
+  city          String  @db.VarChar(80)
+
+  part SampleRequestPart @relation(fields: [partId], references: [id], onDelete: Cascade)
+
+  @@map("sample_request_addresses")
+}
+
+/// The sample counter: one row per requested sample, written with the request. Rows are never added or removed later; `outcome` is set
+/// once. Holds no customer, project, product or address. `itemId` has no FK, so deleting an account or project does not lower the count.
+model VendorSampleEvent {
+  id           String         @id @default(uuid(7))
+  vendorId     String         @map("vendor_id")
+  itemId       String         @unique @map("item_id")
+  professional Boolean
+  createdAt    DateTime       @default(now()) @map("created_at")
+  outcome      SampleOutcome?
+
+  vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, createdAt])
+  @@map("vendor_sample_events")
 }
 
 model Message {

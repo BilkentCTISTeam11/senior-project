@@ -5,10 +5,12 @@ import { InquiriesController, VendorInquiriesController } from './messaging.cont
 import { MessagingService } from './messaging.service';
 import { VendorInboxController } from './vendor-inbox.controller';
 import { VendorInboxService } from './vendor-inbox.service';
+import { VendorSamplesController } from './vendor-samples.controller';
+import { VendorSamplesService } from './vendor-samples.service';
 
 @Module({
   imports: [RoomsModule, ProfessionalModule],
-  controllers: [InquiriesController, VendorInquiriesController, VendorInboxController],
-  providers: [MessagingService, VendorInboxService],
+  controllers: [InquiriesController, VendorInquiriesController, VendorInboxController, VendorSamplesController],
+  providers: [MessagingService, VendorInboxService, VendorSamplesService],
 })
 export class MessagingModule {}

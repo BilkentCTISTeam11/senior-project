@@ -2,7 +2,7 @@ import { publicContactPrefs } from '../catalog/contact-prefs';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { SceneDocumentSchema } from '@keyif/scene-schema';
 import { type AuthUser } from '../auth/auth.types';
-import { InquiryStatus, InteractionType, type MessageReportReason, Prisma, ReportSide, Role, VendorStatus } from '../generated/prisma/client';
+import { InquiryStatus, InteractionType, type MessageReportReason, Prisma, ReportSide, Role, SampleOutcome, VendorStatus } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DesignsService } from '../rooms/designs.service';
@@ -10,6 +10,9 @@ import { assertPurchasable, assertVendorSells, DISPLAY_ONLY_PRODUCT_SELECT, disp
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_VENDOR_INPUT } from '../catalog/public-where';
 import { buildDesignSnapshot } from './design-snapshot';
 import { type QuoteSnapshot, QuoteSnapshotSchema } from '../projects/quote-request.snapshot';
+import { closeSampleParts } from '../projects/sample-requests.close';
+import type { SampleViewResponse } from './vendor-samples.dto';
+import { sampleView } from './vendor-samples.service';
 import { VendorRequestSource } from '../generated/prisma/client';
 import { ProfessionalService } from '../professional/professional.service';
 
@@ -35,6 +38,8 @@ export interface ThreadSummary {
   professionalRequest: boolean;
   /** PRO-V1-6: opened by a project quote request ("teklif iste"). */
   quoteRequest: boolean;
+  /** PRO-V1-25: carries a vendor's part of a sample request ("numune iste"). */
+  sampleRequest: boolean;
 }
 
 export interface MessageView {
@@ -201,7 +206,7 @@ export class MessagingService {
   async threadDetail(
     user: AuthUser,
     threadId: string,
-  ): Promise<{ thread: ThreadSummary; messages: MessageView[] }> {
+  ): Promise<{ thread: ThreadSummary; messages: MessageView[]; sample: SampleViewResponse | null }> {
     const thread = await this.prisma.inquiryThread.findUnique({
       where: { id: threadId },
       include: this.summaryInclude(),
@@ -226,6 +231,8 @@ export class MessagingService {
         : null;
     return {
       thread: await this.summarize(thread, user.id, designName),
+      // PRO-V1-25: this vendor's items and the state; the address has its own endpoint and is never in here.
+      sample: thread.samplePart ? await sampleView(this.prisma, threadId, thread.userId === user.id ? 'customer' : 'vendor') : null,
       messages: messages.map((m) => ({
         id: m.id,
         body: m.body,
@@ -345,13 +352,17 @@ export class MessagingService {
 
   /**
    * TF-11 (App Review 1.2): the customer blocks (or unblocks) the store in this conversation. Only the thread's own customer;
-   * the store side already has close/reopen and the team has restrict. Idempotent.
+   * the store side already has close/reopen and the team has restrict. Idempotent. PRO-V1-25: a block also cancels an open sample
+   * request, in the same transaction; an unblock does not bring it back.
    */
   async setBlocked(user: AuthUser, threadId: string, blocked: boolean): Promise<{ blocked: boolean }> {
     const thread = await this.prisma.inquiryThread.findUnique({ where: { id: threadId }, select: { id: true, userId: true, blockedByUserAt: true } });
     if (!thread || thread.userId !== user.id) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
     if (blocked !== (thread.blockedByUserAt !== null)) {
-      await this.prisma.inquiryThread.update({ where: { id: threadId }, data: { blockedByUserAt: blocked ? new Date() : null } });
+      await this.prisma.$transaction(async (tx) => {
+        await tx.inquiryThread.update({ where: { id: threadId }, data: { blockedByUserAt: blocked ? new Date() : null } });
+        if (blocked) await closeSampleParts(tx, { threadId }, SampleOutcome.CANCELLED);
+      });
     }
     return { blocked };
   }
@@ -390,6 +401,7 @@ export class MessagingService {
    * GENEL-03: the open conversation a question without a product continues, the most recently active one, or null when a new
    * one must be opened. Never a closed, restricted or blocked one (nobody can write there), and never one a project quote
    * request opened: the request event still says so after the project is deleted and `quote_request_id` is cleared.
+   * PRO-V1-25: nor one that carries a sample request, also after that request ended.
    *
    * The advisory lock makes simultaneous questions of one customer to one vendor wait for each other, so the second finds
    * what the first opened. The row lock does the same against a close, restriction or block of the found conversation.
@@ -402,6 +414,7 @@ export class MessagingService {
         AND th.status = 'OPEN' AND th.restricted_at IS NULL AND th.blocked_by_user_at IS NULL
         AND th.quote_request_id IS NULL
         AND NOT EXISTS (SELECT 1 FROM vendor_request_events e WHERE e.thread_id = th.id AND e.source = 'PROJECT_QUOTE')
+        AND NOT EXISTS (SELECT 1 FROM sample_request_parts sp WHERE sp.thread_id = th.id)
       ORDER BY th.last_message_at DESC, th.id DESC
       LIMIT 1
       FOR NO KEY UPDATE OF th
@@ -471,6 +484,7 @@ export class MessagingService {
       },
       vendor: { select: { id: true, slug: true, companyName: true, status: true } },
       user: { select: { id: true, name: true } },
+      samplePart: { select: { id: true } },
       messages: {
         orderBy: { sentAt: 'desc' as const },
         take: 1,
@@ -502,6 +516,7 @@ export class MessagingService {
       blockedByUserAt: Date | null;
       professional: boolean;
       quoteRequestId: string | null;
+      samplePart?: { id: string } | null;
       lastMessageAt: Date;
       createdAt: Date;
       product: { id: string; slug: string; name: string; images: { url: string }[] } | null;
@@ -522,6 +537,7 @@ export class MessagingService {
       designName: t.product ? null : designName,
       professionalRequest: t.professional,
       quoteRequest: t.quoteRequestId !== null,
+      sampleRequest: !!t.samplePart,
       product: t.product
         ? {
             id: t.product.id,

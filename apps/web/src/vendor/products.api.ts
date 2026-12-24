@@ -136,6 +136,8 @@ export interface ProductInput {
   variants?: ProductVariantInput[];
   isBundle?: boolean;
   bundleMembers?: BundleMemberInput[];
+  /** PRO-V1-25: the seller sends samples of it. The API refuses to turn it on while the feature is off. */
+  offersSamples?: boolean;
 }
 
 export interface ProductImage {
@@ -279,6 +281,8 @@ export interface VendorProductsPage {
   total: number;
   counts: { all: number; DRAFT: number; ACTIVE: number; INACTIVE: number };
   entitlements: VendorEntitlements;
+  /** What this environment has switched on; optional for older API builds. PRO-V1-25: sample requests. */
+  features?: { sampleRequests?: boolean };
 }
 
 export interface VendorProductQuery {

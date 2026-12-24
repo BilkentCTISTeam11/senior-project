@@ -45,13 +45,24 @@ let retryStoredSession = false;
 let lastAdoptedAt = 0;
 /** `deleted`: the server said ACCOUNT_DELETED (the only signal that lets the phone wipe local data). */
 export type SessionEndReason = 'expired' | 'suspended' | 'deleted';
-const expiredListeners = new Set<(reason: SessionEndReason) => void>();
+const expiredListeners = new Set<(reason: SessionEndReason, ownerKey: string | null) => void>();
 let sessionVersion = 0;
 const installedKey = 'keyif.installed';
 
-export function onSessionExpired(listener: (reason: SessionEndReason) => void) {
+/** `ownerKey`: the account whose session ended, when it is known. */
+export function onSessionExpired(listener: (reason: SessionEndReason, ownerKey: string | null) => void) {
   expiredListeners.add(listener);
   return () => { expiredListeners.delete(listener); };
+}
+
+/** The account a refresh token belongs to; at a cold start nothing else names it. */
+function refreshTokenOwner(token: string): string | null {
+  try {
+    const claims = JSON.parse(atob(token.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/'))) as Record<string, unknown>;
+    return typeof claims.sub === 'string' && claims.sub ? claims.sub : null;
+  } catch {
+    return null;
+  }
 }
 
 function decodePrincipal(token: string): Principal {
@@ -122,7 +133,7 @@ function setPair(pair: TokenPair, set: (state: Partial<SessionState>) => void, i
   return expiresAt;
 }
 
-async function clearSession(emitExpired: boolean, set: (state: Partial<SessionState>) => void, reason: SessionEndReason = 'expired') {
+async function clearSession(emitExpired: boolean, set: (state: Partial<SessionState>) => void, reason: SessionEndReason = 'expired', ownerKey: string | null = null) {
   sessionVersion += 1;
   cancelRefreshTimer();
   latestRefreshToken = null;
@@ -134,7 +145,7 @@ async function clearSession(emitExpired: boolean, set: (state: Partial<SessionSt
   void forgetDeviceKey();
   if (emitExpired && !expiredEmitted) {
     expiredEmitted = true;
-    expiredListeners.forEach((listener) => listener(reason));
+    expiredListeners.forEach((listener) => listener(reason, ownerKey));
   }
   try {
     await tokenStorage.clear();
@@ -256,6 +267,7 @@ export const useSession = create<SessionState>((set, get) => ({
     if (loggingIn) return refreshFlight ?? Promise.resolve(null);
     if (!refreshFlight) refreshFlight = (async () => {
       let version = sessionVersion;
+      let ownerKey: string | null = null;
       try {
         const hadPending = !!pendingPair;
         await persistPending(set);
@@ -264,6 +276,7 @@ export const useSession = create<SessionState>((set, get) => ({
           await clearSession(false, set);
           return null;
         }
+        ownerKey = refreshTokenOwner(token);
         const state = get();
         if (hadPending && state.accessToken && state.accessExpiresAt && state.accessExpiresAt - Date.now() >= 60_000) {
           return state.accessToken;
@@ -288,7 +301,7 @@ export const useSession = create<SessionState>((set, get) => ({
           return null;
         }
         if (error instanceof ApiError && error.statusCode === 401) {
-          await clearSession(!loggingOut, set, error.code === 'ACCOUNT_DELETED' ? 'deleted' : 'expired');
+          await clearSession(!loggingOut, set, error.code === 'ACCOUNT_DELETED' ? 'deleted' : 'expired', ownerKey);
           return null;
         }
         transientRefreshFailure = true;

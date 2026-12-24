@@ -22,9 +22,20 @@ const make = (prisma: object) => {
   return { service, mail };
 };
 
+/** The block runs in a transaction and ends an open sample request with it (PRO-V1-25); this conversation has none. */
+const block = () => {
+  const prisma = {
+    inquiryThread: { findUnique: vi.fn(), update: vi.fn() },
+    sampleRequestPart: { findMany: vi.fn().mockResolvedValue([]) },
+    $transaction: vi.fn(),
+  };
+  prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(prisma));
+  return prisma;
+};
+
 describe('TF-11 customer block', () => {
   it('blocks and unblocks the own conversation, idempotently', async () => {
-    const prisma = { inquiryThread: { findUnique: vi.fn(), update: vi.fn() } };
+    const prisma = block();
     const { service } = make(prisma);
     prisma.inquiryThread.findUnique.mockResolvedValueOnce({ id: 'thread', userId: 'user', blockedByUserAt: null });
     await expect(service.setBlocked(customer, 'thread', true)).resolves.toEqual({ blocked: true });
