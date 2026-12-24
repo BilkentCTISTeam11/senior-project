@@ -1217,7 +1217,8 @@
         "vendor_reinstate": "Suspension lifted",
         "vendor_reopen": "Application reopened",
         "vendor_checklist": "Review checklist updated",
-        "vendor_request_documents": "Documents requested"
+        "vendor_request_documents": "Documents requested",
+        "vendor_mfa_reset": "Two-step verification reset"
       },
       "documents": {
         "title": "Application Documents and Location",
@@ -1533,6 +1534,7 @@
         "vendor_plan": "Vendor plan changed",
         "vendor_credits_grant": "Credits given to vendor",
         "vendor_credits_takeback": "Credits taken back from vendor",
+        "vendor_mfa_reset": "Two-step verification of a vendor reset",
         "commerce_commission_set": "Commission rate set",
         "commerce_commission_reset": "Commission rate reset to the default"
       },
@@ -2316,6 +2318,7 @@
       "ADMIN_SELF": "Another super admin has to change your own account.",
       "ADMIN_LAST_SUPER": "The last active super admin cannot be demoted or disabled.",
       "ADMIN_TRANSITION": "This member's status already changed; reload the page.",
+      "MFA_NOT_SET_UP": "Two-step verification is not on for this account; another admin may have reset it.",
       "ADMIN_INVITE_OPEN": "This e-mail already has an open invitation.",
       "ADMIN_INVITE_EMAIL_TAKEN": "This e-mail already has a Renoda account; an invitation only creates new accounts.",
       "ADMIN_INVITE_CLOSED": "This invitation is no longer open.",
@@ -3110,6 +3113,26 @@
       },
       "lift": "{{change}} views",
       "groupLine": "{{products}} products · avg {{views}}"
+    },
+    "vendorTwoStep": {
+      "title": "Two-step verification",
+      "subtitle": "Accounts that also use the code of an app on their phone to sign in. Reset it for someone who lost the phone and the recovery codes, or whose code somebody else set up.",
+      "none": "No account of this store uses two-step verification.",
+      "role": {
+        "OWNER": "Store owner",
+        "MEMBER": "Team member"
+      },
+      "reset": "Reset",
+      "done": "Reset for {{name}}. They can now sign in with their password; their account gets an e-mail.",
+      "dialogTitle": "Reset two-step verification for {{name}}?",
+      "dialogBody": "The code and the recovery codes are removed and all sessions of this person are closed. They then sign in with the password alone and can set it up again. Their account gets an e-mail.",
+      "checkTitle": "Check who is asking first",
+      "check": "Call the store’s phone number on record ({{phone}}) and compare the details with the application documents. An answer by e-mail is not enough: the mailbox may be taken over, and the number may have been changed from the store account.",
+      "noPhone": "no number on record",
+      "checkMember": "For a team member, ask the store owner too.",
+      "stolenTitle": "If somebody else set the code up",
+      "stolen": "The person first chooses a new password with “Forgot password?” on the sign-in page, then you reset. Otherwise whoever knows the password can sign in and set the code up again.",
+      "reason": "Reason, and how you checked the person (no ID or phone numbers)"
     },
     "vendorCredits": {
       "title": "Credits",
@@ -9522,7 +9545,8 @@
     "recoveryBody": "If you lose your phone, these codes let you in. Each works once and they are not shown again: save them somewhere safe now.",
     "saved": "I've saved them",
     "isOn": "Two-step verification is on. Sign-in asks for the code from your authenticator app.",
-    "codesNotShown": "If you did not see your recovery codes, the connection was cut and we could not show them: contact support. Do not delete the Renoda entry in your authenticator app: you will use it to sign in.",
+    "codesNotShown": "If you did not see your recovery codes, the connection was cut and we could not show them. Do not delete the Renoda entry in your authenticator app: you will use it to sign in. For new recovery codes, write to info@renoda.app: we check who you are and reset two-step verification, then you set it up again.",
+    "lost": "If you lose your phone and your recovery codes, write to info@renoda.app: we check who you are and reset two-step verification, then you sign in with your password and set it up again.",
     "leave": {
       "body": "If you leave now, you will not see your recovery codes again.",
       "stay": "Stay here",
@@ -13047,6 +13071,7 @@
       "label": "Six-digit code",
       "recoveryLabel": "Recovery code",
       "submit": "Verify",
+      "lost": "No recovery codes either? Write to info@renoda.app.",
       "useRecovery": "My phone isn't with me: use a recovery code",
       "useApp": "Use the code from the authenticator app"
     },

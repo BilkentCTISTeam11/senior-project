@@ -442,6 +442,54 @@ export class MailService {
     );
   }
 
+  /**
+   * GENEL-17: the sign-in code of an account was set up, or our team reset it. Same rule as {@link sendAccountDeleted} outside
+   * production. Carries no code and no link that signs anyone in; the link opens the page that asks for a new password. That comes
+   * first when it was somebody else: they know the password, and could set the code up again.
+   */
+  async sendTwoStepChanged(to: string, name: string, info: { change: 'set_up' | 'reset'; at: Date; role: Role }, locale: string): Promise<void> {
+    if (!this.localOrProduction()) return;
+    const en = locale === 'en';
+    const setUp = info.change === 'set_up';
+    const when = info.at.toLocaleString(en ? 'en-GB' : 'tr-TR', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Istanbul' });
+    const action = { label: en ? 'Choose a new password' : 'Yeni şifre belirle', url: `${this.base(audienceForRole(info.role))}/forgot-password` };
+    await this.deliver(
+      setUp ? 'two-step-on' : 'two-step-reset',
+      en
+        ? this.compose(
+            to,
+            setUp ? 'Renoda — two-step verification was turned on' : 'Renoda — your two-step verification was reset',
+            {
+              name,
+              paragraphs: setUp
+                ? [
+                    `Two-step verification was turned on for your Renoda account: ${when} (Istanbul time). Signing in now also asks for the code from the authenticator app, and your other sessions were closed.`,
+                    `If this was you, there is nothing to do. If not, somebody knows your password: choose a new one now, then write to ${SUPPORT_ADDRESS}. We check that the account is yours and remove the code.`,
+                  ]
+                : [
+                    `The Renoda team reset the two-step verification of your account: ${when} (Istanbul time). The code and the recovery codes no longer work, and you were signed out everywhere. Sign in with your password and set it up again.`,
+                    `If you did not ask for this, choose a new password now and write to ${SUPPORT_ADDRESS}.`,
+                  ],
+              action,
+            },
+            'en',
+          )
+        : this.compose(to, setUp ? 'Renoda — iki adımlı doğrulama açıldı' : 'Renoda — iki adımlı doğrulaman sıfırlandı', {
+            name,
+            paragraphs: setUp
+              ? [
+                  `Renoda hesabında iki adımlı doğrulama açıldı: ${when} (İstanbul saati). Girişte artık doğrulama uygulamasındaki kod da sorulur; diğer oturumların kapatıldı.`,
+                  `Bu sensen bir şey yapmana gerek yok. Sen değilsen şifreni bilen biri var: hemen yeni bir şifre belirle, sonra ${SUPPORT_ADDRESS} adresine yaz. Hesabın sana ait olduğunu doğrulayıp kodu kaldırırız.`,
+                ]
+              : [
+                  `Renoda ekibi hesabının iki adımlı doğrulamasını sıfırladı: ${when} (İstanbul saati). Kod ve kurtarma kodları artık çalışmaz, tüm oturumların kapatıldı. Şifrenle giriş yapıp yeniden kurabilirsin.`,
+                  `Bunu sen istemediysen hemen yeni bir şifre belirle ve ${SUPPORT_ADDRESS} adresine yaz.`,
+                ],
+            action,
+          }),
+    );
+  }
+
   /** The link base for a mail audience; unset partner/admin URLs fall back to WEB_PUBLIC_URL (today's links). */
   private base(audience: MailAudience): string {
     return this.config.publicUrlFor(audience);
