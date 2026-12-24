@@ -1,4 +1,3 @@
-import qrcode from 'qrcode-generator';
 import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type TokenPair } from '../../api/client';
@@ -6,29 +5,9 @@ import { cleanCode, ticketLifetimeMs, useMfaEnrollConfirm, useMfaEnrollStart, us
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
+import { QrCode } from '../../components/ui/QrCode';
 import { downloadTextFile } from '../../lib/downloadFile';
 import { toErrorText } from '../../lib/errorText';
-
-/** Inline SVG QR code of the otpauth:// link (qrcode-generator, MIT); one path, no innerHTML. */
-function SetupQr({ value, label }: { value: string; label: string }) {
-  const { size, path } = useMemo(() => {
-    const code = qrcode(0, 'M');
-    code.addData(value);
-    code.make();
-    const count = code.getModuleCount();
-    const margin = 4;
-    let d = '';
-    for (let row = 0; row < count; row++)
-      for (let col = 0; col < count; col++) if (code.isDark(row, col)) d += `M${col + margin} ${row + margin}h1v1h-1z`;
-    return { size: count + margin * 2, path: d };
-  }, [value]);
-  return (
-    <svg role="img" aria-label={label} data-testid="mfa-setup-qr" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" className="mx-auto size-44 rounded-lg bg-white">
-      <rect width={size} height={size} fill="#fff" />
-      <path d={path} fill="#000" />
-    </svg>
-  );
-}
 
 export interface MfaStepProps {
   ticket: string;
@@ -88,7 +67,8 @@ export function MfaSetup({ setup, manual, code, onCode }: { setup: { secret: str
   const { t } = useTranslation();
   return (
     <>
-      <SetupQr value={setup.otpauthUri} label={t('mfa.enroll.qrLabel')} />
+      {/* The otpauth:// link for the authenticator app. */}
+      <QrCode value={setup.otpauthUri} label={t('mfa.enroll.qrLabel')} data-testid="mfa-setup-qr" className="mx-auto size-44 rounded-lg bg-white" />
       <p className="text-sm text-ink-700">{manual}</p>
       <p className="break-all rounded-xl bg-ink-50 p-3 text-center font-mono text-sm" data-testid="mfa-setup-key">
         {setup.secret.replace(/(.{4})/g, '$1 ').trim()}

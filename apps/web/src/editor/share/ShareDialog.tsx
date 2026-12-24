@@ -6,6 +6,7 @@ import { showToast } from '../../components/ui/Toast';
 import { useEditorStore } from '../editor.store';
 import { imageErrorKey } from './hostImage';
 import { captureImage, deliverImage } from './image';
+import { ShareQr } from './ShareQr';
 import { shareStatus, useSharing } from './share.api';
 
 type Tab = 'link' | 'invite' | 'image';
@@ -31,7 +32,8 @@ export function ShareDialog({
   const dialog = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<Tab>('link');
   const [expiry, setExpiry] = useState('');
-  const [link, setLink] = useState('');
+  // The created link is kept with its row id: once that row is revoked or expired, neither the URL nor its QR is shown.
+  const [link, setLink] = useState<{ id: string; url: string } | null>(null);
   const [invite, setInvite] = useState('');
   const [error, setError] = useState('');
   const [capturing, setCapturing] = useState(false);
@@ -98,7 +100,9 @@ export function ShareDialog({
     });
   const date = (value: string | null) =>
     value ? new Date(value).toLocaleDateString(i18n.language) : t('share.forever');
-  const url = tab === 'link' ? link : invite;
+  const linkDead = data.shares.data?.some((row) => row.id === link?.id && !row.active) ?? false;
+  const shareUrl = link && !linkDead ? link.url : '';
+  const url = tab === 'link' ? shareUrl : invite;
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center bg-ink-950/40 p-4"
@@ -191,7 +195,7 @@ export function ShareDialog({
                     const created = await data.createShare.mutateAsync(
                       expiry ? Number(expiry) : undefined,
                     );
-                    setLink(created.url);
+                    setLink({ id: created.id, url: created.url });
                   })
                 }
               >
@@ -229,6 +233,9 @@ export function ShareDialog({
               <Button onClick={() => void copy(url)}>{t('share.copy')}</Button>
             </div>
           )}
+          {tab === 'link' && shareUrl && (
+            <ShareQr url={shareUrl} name={name} onError={() => setError(t('share.qr.failed'))} />
+          )}
           {tab !== 'image' && (
             <>
               <h3 className="mt-4 font-semibold">{t('share.existing')}</h3>
@@ -260,11 +267,11 @@ export function ShareDialog({
                         variant="ghost"
                         disabled={data.revokeShare.isPending || data.revokeInvite.isPending}
                         onClick={() =>
-                          void act(() =>
-                            tab === 'link'
-                              ? data.revokeShare.mutateAsync(row.id)
-                              : data.revokeInvite.mutateAsync(row.id),
-                          )
+                          void act(async () => {
+                            if (tab !== 'link') return data.revokeInvite.mutateAsync(row.id);
+                            await data.revokeShare.mutateAsync(row.id);
+                            setLink((current) => (current?.id === row.id ? null : current));
+                          })
                         }
                       >
                         {t(tab === 'link' ? 'share.revoke' : 'share.cancelInvite')}

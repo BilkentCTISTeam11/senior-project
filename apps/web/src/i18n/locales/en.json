@@ -10136,6 +10136,12 @@
     "openingInvalid": "Check the door/window size fields."
   },
   "share": {
+    "qr": {
+      "label": "QR code of the sharing link",
+      "hint": "Scan it with a phone camera to open the design.",
+      "download": "Download QR code (PNG)",
+      "failed": "The QR image could not be created. Try again."
+    },
     "tabs": {
       "link": "Link",
       "invite": "Copy to account",

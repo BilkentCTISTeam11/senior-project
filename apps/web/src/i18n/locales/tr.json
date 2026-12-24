@@ -10128,6 +10128,12 @@
     "openingInvalid": "Kapı/pencere ölçü alanlarında hata var."
   },
   "share": {
+    "qr": {
+      "label": "Paylaşım bağlantısının QR kodu",
+      "hint": "Telefonun kamerasıyla okutunca tasarım açılır.",
+      "download": "QR kodunu indir (PNG)",
+      "failed": "QR görseli oluşturulamadı. Tekrar deneyin."
+    },
     "tabs": {
       "link": "Bağlantı",
       "invite": "Hesaba kopya",
