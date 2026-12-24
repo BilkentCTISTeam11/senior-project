@@ -1,4 +1,3 @@
-import { displayOnlyIds, PRODUCT_DISPLAY_ONLY } from '../catalog/display-only';
 import { isObjectProduct } from '../catalog/object-product';
 import {
   BadRequestException,
@@ -231,10 +230,6 @@ export class VendorCampaignsController {
         code: 'CAMPAIGN_PRODUCT_NOT_LIVE',
         message: `Only published products can be promoted: ${notLive.map((p) => p.product.name).join(', ')}.`,
       });
-    }
-    // S5/GENEL-16: a display product is shown, never sold and never promoted (docs/legal/abo-display-only.md).
-    if ((await displayOnlyIds(this.prisma, campaign.products.map((p) => p.productId))).size > 0) {
-      throw new ConflictException({ code: PRODUCT_DISPLAY_ONLY, message: 'Display products cannot be promoted.' });
     }
     const updated = await this.prisma.campaign.update({
       where: { id },

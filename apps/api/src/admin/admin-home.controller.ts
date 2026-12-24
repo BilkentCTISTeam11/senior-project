@@ -4,7 +4,6 @@ import { ArrayMaxSize, IsArray, IsDateString, IsEnum, IsObject, IsOptional, IsSt
 import { AdminAreas } from './admin-access';
 import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
-import { DISPLAY_ONLY_PRODUCT_SELECT, isDisplayOnly, isDisplayOnlyVendorSlug } from '../catalog/display-only';
 import { HomeService, stateOf, validateConfig } from '../catalog/home.service';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -110,20 +109,19 @@ export class AdminHomeController {
       productIds.length
         ? this.prisma.product.findMany({
             where: { id: { in: productIds } },
-            select: { id: true, name: true, status: true, deletedAt: true, takenDownAt: true, vendor: { select: { slug: true, status: true } }, ...DISPLAY_ONLY_PRODUCT_SELECT, _count: { select: { images: true } } },
+            select: { id: true, name: true, status: true, deletedAt: true, takenDownAt: true, vendor: { select: { status: true } }, _count: { select: { images: true } } },
           })
         : [],
-      vendorIds.length ? this.prisma.vendorProfile.findMany({ where: { id: { in: vendorIds } }, select: { id: true, slug: true, companyName: true, status: true } }) : [],
+      vendorIds.length ? this.prisma.vendorProfile.findMany({ where: { id: { in: vendorIds } }, select: { id: true, companyName: true, status: true } }) : [],
     ]);
-    // A display product (ABO) and the open catalogue are never promoted: the page leaves them out (HomeService), so they count here.
-    const offline = (p: (typeof products)[number]) => isDisplayOnly(p) || p.status !== 'ACTIVE' || p.deletedAt || p.takenDownAt || p.vendor.status !== 'APPROVED';
+    const offline = (p: (typeof products)[number]) => p.status !== 'ACTIVE' || p.deletedAt || p.takenDownAt || p.vendor.status !== 'APPROVED';
     return {
       modules: [...shown, ...modules.filter((m) => m.status === HomeModuleStatus.ARCHIVED)].map((m) => ({ ...m, state: stateOf(m, now) })),
       // Names for the editors' pickers; ids that no longer exist are missing here.
-      lookup: { products: products.map((p) => ({ id: p.id, name: p.name, live: !offline(p) })), vendors: vendors.map(({ slug: _slug, ...v }) => v) },
+      lookup: { products: products.map((p) => ({ id: p.id, name: p.name, live: !offline(p) })), vendors },
       checks: {
         missingImages: products.filter((p) => p._count.images === 0).length,
-        offlineProducts: products.filter(offline).length + vendors.filter((v) => v.status !== 'APPROVED' || isDisplayOnlyVendorSlug(v.slug)).length,
+        offlineProducts: products.filter(offline).length + vendors.filter((v) => v.status !== 'APPROVED').length,
         expiredModules: shown.filter((m) => stateOf(m, now) === 'EXPIRED').length,
       },
     };
