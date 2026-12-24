@@ -44,8 +44,9 @@ describe('GENEL-12 at most ten open sessions per account', () => {
   const listed = async (pair: Pair) => (await t.http().get('/api/v1/auth/sessions').set(bearer(pair.accessToken)).expect(200)).body.sessions as Listed[];
   const live = (userId: string) => t.prisma.refreshToken.findMany({ where: { userId, revokedAt: null, expiresAt: { gt: new Date() } } });
   const eventsOf = (userId: string, type: 'SESSION_CLOSED' | 'TOKEN_REUSE') => t.prisma.authEvent.findMany({ where: { userId, type } });
-  /** The sign-in time has whole seconds; tests that sign in several times a second say who came when. */
-  const signedInAt = (pair: Pair, at: number) => t.prisma.refreshToken.updateMany({ where: { sessionId: sid(pair) }, data: { signedInAt: new Date(at) } });
+  /** Tests that sign in several times a second say who came when; not used since then. */
+  const signedInAt = (pair: Pair, at: number) =>
+    t.prisma.refreshToken.updateMany({ where: { sessionId: sid(pair) }, data: { signedInAt: new Date(at), createdAt: new Date(at) } });
 
   /** An account with `count` web sessions, the first one (the registration) the oldest, all signed in one minute apart in the past. */
   async function account(count: number) {
@@ -58,7 +59,7 @@ describe('GENEL-12 at most ten open sessions per account', () => {
     return { email: first.email, userId, sessions };
   }
 
-  it('keeps ten; the eleventh sign-in closes only the oldest and records it', async () => {
+  it('keeps ten; the eleventh sign-in closes only the longest unused and records it', async () => {
     const { email, userId, sessions } = await account(10);
     expect(await live(userId)).toHaveLength(10);
     expect(await eventsOf(userId, 'SESSION_CLOSED')).toHaveLength(0);
@@ -81,7 +82,7 @@ describe('GENEL-12 at most ten open sessions per account', () => {
     expect(await eventsOf(userId, 'TOKEN_REUSE')).toHaveLength(0);
   });
 
-  it('a refresh is not a sign-in: it closes nothing, and it does not make an old session young', async () => {
+  it('a refresh is not a sign-in: it closes nothing, but it is a use, so the computer in daily use stays open', async () => {
     const { email, userId, sessions } = await account(10);
     let oldest = sessions[0]!;
     for (let i = 0; i < 3; i++) oldest = (await refresh(oldest).expect(200)).body as Pair;
@@ -89,10 +90,11 @@ describe('GENEL-12 at most ten open sessions per account', () => {
     expect(await live(userId)).toHaveLength(10);
     expect(await eventsOf(userId, 'SESSION_CLOSED')).toHaveLength(0);
 
-    // The token carries the real sign-in time, so the others are moved after it instead.
-    for (const [i, s] of sessions.slice(1).entries()) await signedInAt(s, Date.now() + (i + 1) * MINUTE);
+    // Still the oldest sign-in by far, used a moment ago.
+    await t.prisma.refreshToken.updateMany({ where: { sessionId: sid(oldest) }, data: { signedInAt: new Date(Date.now() - 600 * MINUTE) } });
     await signIn(email);
-    expect((await refresh(oldest).expect(401)).body.code).toBe('REFRESH_INVALID');
+    expect((await live(userId)).map((r) => r.sessionId)).not.toContain(sid(sessions[1]!));
+    await refresh(oldest).expect(200);
     expect(await live(userId)).toHaveLength(10);
   });
 
@@ -171,6 +173,24 @@ describe('GENEL-12 at most ten open sessions per account', () => {
     expect((await live(userId)).map((r) => r.sessionId)).toEqual([sid(other)]);
     expect((await refresh(victim).expect(401)).body.code).toBe('REFRESH_INVALID');
     await refresh(other).expect(200);
+  });
+
+  it('an older token of a closed session, kept because an answer got lost, is no theft either', async () => {
+    const { userId, sessions } = await account(2);
+    const [victim, other] = sessions as [Pair, Pair];
+    await refresh(victim).expect(200); // the device never got this answer
+    await t.http().post(`/api/v1/auth/sessions/${sid(victim)}/close`).set(bearer(other.accessToken)).expect(200);
+    expect((await refresh(victim).expect(401)).body.code).toBe('REFRESH_INVALID');
+    expect(await eventsOf(userId, 'TOKEN_REUSE')).toHaveLength(0);
+    await refresh(other).expect(200);
+  });
+
+  it('a rotated token of an open session still sets off the theft alarm', async () => {
+    const { userId, sessions } = await account(2);
+    await refresh(sessions[0]!).expect(200);
+    await refresh(sessions[0]!).expect(401);
+    expect(await live(userId)).toHaveLength(0);
+    await vi.waitFor(async () => expect(await eventsOf(userId, 'TOKEN_REUSE')).toHaveLength(1));
   });
 
   it('a password change leaves only the session that made it', async () => {

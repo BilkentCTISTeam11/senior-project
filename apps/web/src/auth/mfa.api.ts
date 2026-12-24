@@ -89,8 +89,13 @@ async function enrollAsMe<T>(step: 'start' | 'confirm', body: { password: string
   }
 }
 
-export const useMyMfaEnrollStart = () =>
-  useMutation({ mutationFn: (vars: { password: string }) => enrollAsMe<{ secret: string; otpauthUri: string }>('start', vars) });
+export function useMyMfaEnrollStart() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { password: string }) => enrollAsMe<{ secret: string; otpauthUri: string }>('start', vars),
+    onError: () => qc.invalidateQueries({ queryKey: mfaStatusKey }), // it may have been set up in another tab
+  });
+}
 
 /** The server closes every session of the account and answers with a new one, which this browser goes on with. */
 export function useMyMfaEnrollConfirm() {

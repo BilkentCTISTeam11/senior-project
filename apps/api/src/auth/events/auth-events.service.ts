@@ -9,6 +9,8 @@ import { type ClientInfo, deviceKey, deviceLabel } from './client-info';
 export const AUTH_EVENTS_RETENTION_DAYS = 90;
 const DAY_MS = 86_400_000;
 export const REVOKE_REMOTE = 'remote';
+/** The session that set the sign-in code up, followed by a new one: over, but nobody closed it (its access token may finish its minutes). */
+export const REVOKE_REPLACED = 'replaced';
 
 /**
  * For code that deletes an account's refresh-token rows (password change or reset, owner rebind): keep the rows of sessions that
@@ -175,8 +177,8 @@ export class AuthEventsService {
   }
 
   /**
-   * GENEL-12 (AUTH_MAX_SESSIONS): called for a sign-in only, in the transaction that wrote its row. Closes the oldest sign-ins of the
-   * same kind (phone app or web) until the limit holds, never `sessionId` itself, and returns their ids for {@link recordLimit}.
+   * GENEL-12 (AUTH_MAX_SESSIONS): called for a sign-in only, in the transaction that wrote its row. Closes the longest unused sessions of
+   * the same kind (phone app or web; a refresh is a use) until the limit holds, never `sessionId` itself, and returns their ids for {@link recordLimit}.
    * The lock makes sign-ins of one account wait for each other, so each one counts those before it; it is held to commit.
    */
   async closeOverLimit(tx: Prisma.TransactionClient, userId: string, sessionId: string, surface: string | undefined): Promise<string[]> {
@@ -185,6 +187,7 @@ export class AuthEventsService {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`auth-sessions:${userId}`}, 0))`;
     const app = surface === 'app';
     const others = (await this.openSessions(userId, tx)).filter((s) => s.id !== sessionId && (s.surface === 'app') === app);
+    others.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     const over = others.slice(limit - 1).map((s) => s.id);
     if (over.length) await this.close(userId, { sessionId: over }, tx);
     return over;
@@ -219,6 +222,11 @@ export class AuthEventsService {
   async closedRemotely(sessionId: string): Promise<boolean> {
     const row = await this.prisma.refreshToken.findFirst({ where: { sessionId, revokeReason: REVOKE_REMOTE }, select: { id: true } });
     return row !== null;
+  }
+
+  /** For a refresh with a revoked token: the session had ended in an ordinary way, so this is no sign of theft. */
+  async endedOrdinarily(row: { sessionId: string | null; revokeReason: string | null }): Promise<boolean> {
+    return row.revokeReason !== null || (row.sessionId !== null && (await this.closedRemotely(row.sessionId)));
   }
 
   // ───────────────────────── retention ─────────────────────────

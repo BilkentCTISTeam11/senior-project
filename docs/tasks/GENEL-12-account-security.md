@@ -7,7 +7,7 @@ Status: implemented, waiting for review.
 
 1. In the vendor settings, "Güvenlik" shows only what works. Two-step verification and the signed-in devices appear when the server
    offers them, and are not mentioned at all when it does not. No "Yakında" row.
-2. An account has at most ten open sessions. The next sign-in closes the oldest one, and the list of devices stays short.
+2. An account has at most ten open sessions. The next sign-in closes the one unused for the longest time, and the list of devices stays short.
 
 ## Cause
 
@@ -26,18 +26,24 @@ Status: implemented, waiting for review.
 - No "switch off" and no "new recovery codes": the API has neither. The set-up page says so before the start.
 - The phone app cannot enter the code at sign-in (M2c is not built), so a vendor who sets it up cannot sign in to the app. The set-up
   page says so first. Inside the app's web view there is no set-up, because the app holds the session it would replace.
-- When the set-up is confirmed, the account's other sessions are closed with reason `remote`. Before, a phone that later refreshed its
+- From sending the first code until "Kodları kaydettim", leaving the page asks first, because the codes are shown once. When the answer got
+  lost, the page says that the set-up is on and that the codes could not be shown.
+- When the set-up is confirmed, the account's other sessions are closed with reason `remote` and the one doing it with `replaced`. Before, a phone that later refreshed its
   old session set off the theft alarm, which closed the new session as well.
 
 **Session limit (API)**
 
 - `AUTH_MAX_SESSIONS`, default 10, `0` = no limit. It works whatever `AUTH_EVENTS` says; only the record needs that flag.
-- The phone app (surface `app`) and everything else (web) are counted separately: up to ten each.
-- "Oldest" is the oldest **sign-in**, not the longest unused. The list has the same order, newest sign-in first.
+- The phone app (surface `app`) and everything else (web) are counted separately: up to ten each. That needs the proxy to name the app
+  (`MOBILE_SURFACE=app`); otherwise phone and web share the ten.
+- It closes the session **unused for the longest time**, so the computer in daily use stays open and a forgotten one goes. The last use is
+  the newest refresh (the "Son etkinlik" of the list). The list itself stays in the order of the sign-ins, newest first.
 - Only a sign-in (password, code, registration, invitation) counts and closes. A refresh or a password change continues a session.
 - The new row and the closing are one transaction under an advisory lock per account, so sign-ins at the same moment count each other.
 - A closed session gets the existing reason `remote`: its next refresh is an ordinary `REFRESH_INVALID`, without the theft alarm. A
-  refresh that was already under way when its session was closed is refused too.
+  refresh that was already under way when its session was closed is refused too. An older, rotated token of a closed session (its device
+  lost an answer) is no theft either; a rotated token of an open session still is.
+- A sign-in in the very moment of another session's refresh can leave eleven until the next sign-in.
 - Recorded as `SESSION_CLOSED` with reason `session_limit` and the closed session's id. No new event type, no migration.
 - An account that has more than ten today is brought down at its next sign-in, not at the deploy.
 - With `AUTH_EVENTS=off` the access token of a closed session still works until it expires (at most 15 minutes), as after a password
@@ -59,7 +65,7 @@ so closes none. The owner can always sign in again, and `auth_events` shows the 
 - Flags off: no row for either feature and no "Yakında" (`VendorTwoStep.test.tsx`, `e2e/vendor-account-security.spec.ts`).
 - Flags on: a vendor sets the code up from the settings, sees the ten recovery codes once, stays signed in, and is asked for the code at
   the next sign-in. A wrong code is sent once and does not end the session.
-- The eleventh sign-in closes only the oldest and records it; refreshes never close anything; fifteen sign-ins at once leave ten; app
+- The eleventh sign-in closes only the longest unused and records it; refreshes never close anything; fifteen sign-ins at once leave ten; app
   and web are separate; closed, expired and signed-out sessions do not count (`test/session-limit.e2e.ts`).
 - The list has each open session once, newest first, this device marked, "Diğer tüm oturumları kapat" above it.
 
@@ -70,8 +76,12 @@ Prisma schema, migrations, OpenAPI and the API client, `packages/*`, the phone a
 
 ## Follow-ups
 
-- **Before `MFA_VENDOR=optional` goes live:** a way back in for a vendor who lost the phone and the recovery codes. Today only admin
-  accounts can be reset (team page and `--reset-mfa`).
+- **Before `MFA_VENDOR=optional` goes live:** a way back in for a vendor who lost the phone and the recovery codes, or whose code
+  somebody else set up with the stolen password (a password reset does not remove it). Today only admin accounts can be reset (team
+  page and `--reset-mfa`). With it: a mail and a record when a vendor's code is set up, the code step in the phone app, and a hint to
+  upload waiting phone scans first.
+- **Before `AUTH_EVENTS=on` goes live:** the privacy paragraph the architecture document asks for.
+- The sessions closed by the set-up get no `SESSION_CLOSED` record.
 - Switching the code off and making new recovery codes from the settings (new endpoints, so an API contract change).
 - The code step in the phone app (M2c).
 - Other places that revoke sessions without the reason `remote` (an admin's reset of a code, suspension) still set off the theft alarm

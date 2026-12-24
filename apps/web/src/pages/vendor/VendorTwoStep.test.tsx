@@ -4,7 +4,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type * as AccountApi from '../../vendor/account.api';
 import { useAuthStore } from '../../auth/auth.store';
@@ -35,7 +35,7 @@ const status = (over: object = {}) => json(200, { mode: 'optional', enabled: fal
 const CODES = Array.from({ length: 10 }, (_, i) => `AAAA${i}-BBBB${i}`);
 const SETUP = { secret: 'JBSWY3DPEHPK3PXP', otpauthUri: 'otpauth://totp/Renoda:a?secret=JBSWY3DPEHPK3PXP&issuer=Renoda' };
 
-type Answer = (init: RequestInit) => Response;
+type Answer = (init: RequestInit) => Response | Promise<Response>;
 /** What each endpoint answers; a list is used up in order, its last entry stays. */
 let answers: Record<string, Answer | Answer[]>;
 let calls: { path: string; body: unknown; auth: string | undefined }[];
@@ -76,16 +76,29 @@ async function open(path: string) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   host = document.createElement('div');
   document.body.append(host);
+  const router = createMemoryRouter(
+    [
+      {
+        element: (
+          <>
+            <Link to="/vendor">Genel Bakış</Link>
+            <Outlet />
+          </>
+        ),
+        children: [
+          { path: '/vendor', element: <p>panel ana sayfa</p> },
+          { path: '/vendor/settings', element: <VendorSettingsPage /> },
+          { path: '/vendor/settings/two-step', element: <VendorTwoStepPage /> },
+        ],
+      },
+    ],
+    { initialEntries: [path] },
+  );
   await act(async () => {
     root = createRoot(host);
     root.render(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[path]}>
-          <Routes>
-            <Route path="/vendor/settings" element={<VendorSettingsPage />} />
-            <Route path="/vendor/settings/two-step" element={<VendorTwoStepPage />} />
-          </Routes>
-        </MemoryRouter>
+        <RouterProvider router={router} />
       </QueryClientProvider>,
     );
   });
@@ -212,4 +225,49 @@ it('the answer to the confirm got lost: the page finds out that it is on', async
   await submit('123456');
   expect(host.querySelector('input')).toBeNull();
   expect(host.textContent).toContain('İki adımlı doğrulama açık.');
+  expect(host.textContent).toContain('kurtarma kodlarınızı gösteremedik');
+});
+
+const link = (text: string) => [...host.querySelectorAll('a')].find((a) => a.textContent?.includes(text))!;
+const click = async (el: Element) => {
+  await act(async () => (el as HTMLElement).click());
+  await turn();
+};
+const leavesPage = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+
+it('does not let the person leave unknowingly while the code is checked or the recovery codes are on screen', async () => {
+  let answer!: (r: Response) => void;
+  answers['/auth/mfa'] = () => status();
+  answers['/auth/mfa/enroll/start'] = () => json(200, SETUP);
+  answers['/auth/mfa/enroll/confirm'] = () => new Promise<Response>((resolve) => (answer = resolve));
+  await open('/vendor/settings/two-step');
+  await submit('password123');
+  expect(leavesPage()).toBe(false); // nothing to lose yet
+
+  await submit('123456'); // on its way
+  await click(link('Geri'));
+  expect(host.textContent).toContain('kurtarma kodlarınızı bir daha göremezsiniz');
+  expect(leavesPage()).toBe(true);
+  await click(button('Burada kal')!);
+  expect(host.textContent).not.toContain('bir daha göremezsiniz');
+
+  await act(async () => answer(json(200, { accessToken: tokenOf('second'), refreshToken: 'r', expiresIn: 900, recoveryCodes: CODES })));
+  await flush();
+  expect(host.textContent).toContain(CODES[0]);
+  expect(leavesPage()).toBe(true);
+  await click(link('Genel Bakış')); // the menu, not only the page's own link
+  expect(host.textContent).toContain(CODES[0]);
+  await click(button('Yine de çık')!);
+  expect(host.textContent).toContain('panel ana sayfa');
+  expect(leavesPage()).toBe(false);
+});
+
+it('already set up in another tab: says so instead of asking for the password again', async () => {
+  answers['/auth/mfa'] = [() => status(), () => status({ enabled: true, recoveryCodesLeft: 10 })];
+  answers['/auth/mfa/enroll/start'] = () => refusal(409, 'MFA_ALREADY_ENABLED');
+  await open('/vendor/settings/two-step');
+  await submit('password123');
+  expect(host.querySelector('input')).toBeNull();
+  expect(host.textContent).toContain('İki adımlı doğrulama açık.');
+  expect(host.textContent).not.toContain('gösteremedik'); // that tab showed them
 });

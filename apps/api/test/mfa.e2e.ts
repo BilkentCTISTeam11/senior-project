@@ -309,6 +309,8 @@ describe('M2 second factor at sign-in', () => {
     const done = await t.http().post('/api/v1/auth/mfa/enroll/confirm').set(bearer(here.body.accessToken)).send({ code: codeAt(start.body.secret) }).expect(200);
     // The phone knows nothing of it and refreshes as usual: refused, but not a theft that closes the new session too.
     expect((await t.http().post('/api/v1/auth/refresh').set(APP).send({ refreshToken: phone.body.refreshToken }).expect(401)).body.code).toBe('REFRESH_INVALID');
+    // So does another tab of this browser that still sends the cookie from before the set-up.
+    await t.http().post('/api/v1/auth/refresh').send({ refreshToken: here.body.refreshToken }).expect(401);
     await t.http().post('/api/v1/auth/refresh').send({ refreshToken: done.body.refreshToken }).expect(200);
     const status = await t.http().get('/api/v1/auth/mfa').set(bearer(done.body.accessToken)).expect(200);
     expect(status.body).toEqual({ mode: 'optional', enabled: true, required: false, recoveryCodesLeft: 10 });

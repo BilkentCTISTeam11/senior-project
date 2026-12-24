@@ -49,7 +49,7 @@ import {
   wrongSurfaceError,
 } from '../common/surface';
 import { type Amr, MfaService } from './mfa/mfa.service';
-import { AuthEventsService, NOT_CLOSED_REMOTELY, REVOKE_REMOTE } from './events/auth-events.service';
+import { AuthEventsService, NOT_CLOSED_REMOTELY } from './events/auth-events.service';
 import { type ClientInfo } from './events/client-info';
 import { LoginBackoff } from './events/login-backoff';
 import { DeviceService } from './device/device.service';
@@ -444,8 +444,9 @@ export class AuthService {
     }
     if (!row || row.revokedAt || row.expiresAt < new Date() || row.tokenHash !== sha256(refreshToken)) {
       // Reuse of a revoked token means theft: revoke the whole family for this user. M3: a session closed remotely is not a theft
-      // signal (the closed device simply presents its last token); it is refused without touching the other sessions.
-      if (row?.revokedAt && row.revokeReason !== REVOKE_REMOTE) {
+      // signal (the closed device simply presents its last token, or an older one when an answer got lost); it is refused without
+      // touching the other sessions.
+      if (row?.revokedAt && !(await this.events.endedOrdinarily(row))) {
         await this.prisma.refreshToken.updateMany({
           where: { userId: row.userId, revokedAt: null },
           data: { revokedAt: new Date() },

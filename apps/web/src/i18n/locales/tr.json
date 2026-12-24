@@ -9441,7 +9441,7 @@
       "digest": "Günlük özet"
     },
     "security": "Güvenlik",
-    "sessionsHint": "Hesabınızın açık olduğu yerler. Tanımadığınız bir oturum varsa kapatın, sonra şifrenizi değiştirin.",
+    "sessionsHint": "Hesabınızın açık olduğu yerler. Tanımadığınız bir oturum varsa kapatın, sonra şifrenizi değiştirin. Çok sayıda cihazda giriş yaparsanız en uzun süredir kullanılmayan oturum kendiliğinden kapanır.",
     "errors": {
       "EMAIL_TAKEN": "Bu e-posta adresiyle zaten bir hesap var.",
       "INVITE_PENDING": "Bu adrese bekleyen bir davet zaten var."
@@ -9466,11 +9466,18 @@
     "recoveryBody": "Telefonunuzu kaybederseniz bu kodlarla girersiniz. Her biri bir kez çalışır ve bir daha gösterilmez: şimdi güvenli bir yere kaydedin.",
     "saved": "Kodları kaydettim",
     "isOn": "İki adımlı doğrulama açık. Girişte doğrulama uygulamanızdaki kod sorulur.",
+    "codesNotShown": "Yanıt bize ulaşırken kesildi, bu yüzden kurtarma kodlarınızı gösteremedik. Doğrulama uygulamasındaki Renoda kaydını silmeyin; girişte onu kullanacaksınız. Kurtarma kodlarınız için destek ekibiyle iletişime geçin.",
+    "leave": {
+      "body": "Şimdi çıkarsanız kurtarma kodlarınızı bir daha göremezsiniz.",
+      "stay": "Burada kal",
+      "go": "Yine de çık"
+    },
     "errors": {
       "PASSWORD_INCORRECT": "Mevcut şifre yanlış.",
       "MFA_CODE_INVALID": "Kod doğru değil. Uygulamadaki güncel kodu yazın.",
       "MFA_TOO_MANY_ATTEMPTS": "Çok fazla yanlış kod denendi. Birkaç dakika sonra yeniden deneyin.",
-      "MFA_ENROLL_NOT_STARTED": "Kurulum yarıda kaldı. Geri dönüp baştan başlayın.",
+      "MFA_ENROLL_NOT_STARTED": "Kurulum yarıda kaldı. Geri dönüp baştan başlayın; uygulamada eski bir Renoda kaydı kaldıysa silin.",
+      "MFA_ALREADY_ENABLED": "İki adımlı doğrulama zaten açık.",
       "MFA_DISABLED": "İki adımlı doğrulama şu anda kurulamıyor."
     }
   },
@@ -13018,7 +13025,7 @@
   },
   "mySessions": {
     "title": "Oturum açık cihazlar",
-    "hint": "Hesabının açık olduğu yerler. Tanımadığın bir oturum varsa kapat, sonra şifreni değiştir.",
+    "hint": "Hesabının açık olduğu yerler. Tanımadığın bir oturum varsa kapat, sonra şifreni değiştir. Çok sayıda cihazda giriş yaparsan en uzun süredir kullanılmayan oturum kendiliğinden kapanır.",
     "thisDevice": "Bu cihaz",
     "signedIn": "Giriş: {{date}}",
     "lastActive": "Son etkinlik: {{date}}",
@@ -13165,7 +13172,7 @@
     "createShare": "Link oluştur",
     "copy": "Kopyala",
     "copied": "Link kopyalandı",
-    "copyFailed": "Kopyalanamadı. Kodlar elle seçilip kopyalanabilir ya da dosya olarak indirilebilir.",
+    "copyFailed": "Kopyalanamadı; linki elle seç.",
     "shareRow": "Oluşturma: {{created}} · Bitiş: {{expires}}",
     "revokeShare": "İptal et",
     "inactiveShares_one": "{{count}} geçersiz link",

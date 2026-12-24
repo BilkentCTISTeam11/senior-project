@@ -1,6 +1,6 @@
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, Navigate, useNavigate } from 'react-router';
+import { Link, Navigate, useBlocker, useNavigate } from 'react-router';
 import { cleanCode, useMfaStatus, useMyMfaEnrollConfirm, useMyMfaEnrollStart } from '../../auth/mfa.api';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
@@ -25,15 +25,23 @@ export function VendorTwoStepPage() {
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
 
+  // The recovery codes are shown once: from the moment the code is sent until they are saved, leaving asks first.
+  const saved = useRef(false);
+  const leaving = useLeaveGuard(confirm.isPending || !!confirm.data, saved);
+
   if (confirm.data)
     return (
       <Frame>
+        {leaving}
         <MfaRecoveryCodes
           codes={confirm.data.recoveryCodes}
           title={t('vendorTwoStep.recoveryTitle')}
           body={t('vendorTwoStep.recoveryBody')}
           saved={t('vendorTwoStep.saved')}
-          onSaved={() => void navigate(SETTINGS)}
+          onSaved={() => {
+            saved.current = true;
+            void navigate(SETTINGS);
+          }}
         />
       </Frame>
     );
@@ -54,6 +62,7 @@ export function VendorTwoStepPage() {
       <Frame>
         <FocusedHeading>{t('vendorTwoStep.title')}</FocusedHeading>
         <Alert tone="success">{t('vendorTwoStep.isOn')}</Alert>
+        {confirm.isError && <Alert tone="warning">{t('vendorTwoStep.codesNotShown')}</Alert>}
         <BackToSettings />
       </Frame>
     );
@@ -92,12 +101,43 @@ export function VendorTwoStepPage() {
             />
           </>
         )}
+        {leaving}
         <Button type="submit" block loading={step.isPending}>
           {t(start.data ? 'mfa.enroll.submit' : 'vendorTwoStep.start')}
         </Button>
         <BackToSettings />
       </form>
     </Frame>
+  );
+}
+
+/** While `active`, closing the tab and following a link ask first; returns the question when a link was followed. `passed` lets one through. */
+function useLeaveGuard(active: boolean, passed: { readonly current: boolean }): ReactNode {
+  const { t } = useTranslation();
+  const blocker = useBlocker(() => active && !passed.current);
+  const asked = blocker.state === 'blocked';
+  useEffect(() => {
+    if (!active) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [active]);
+  useEffect(() => {
+    if (asked && !active) blocker.reset();
+  }, [asked, active, blocker]);
+  if (!asked || !active) return null;
+  return (
+    <div className="space-y-2">
+      <Alert tone="warning">{t('vendorTwoStep.leave.body')}</Alert>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" size="sm" autoFocus onClick={() => blocker.reset()}>
+          {t('vendorTwoStep.leave.stay')}
+        </Button>
+        <Button type="button" size="sm" variant="secondary" onClick={() => blocker.proceed()}>
+          {t('vendorTwoStep.leave.go')}
+        </Button>
+      </div>
+    </div>
   );
 }
 
