@@ -24,7 +24,7 @@ Status: implemented, waiting for review.
   recovery codes. It uses the parts of the sign-in screens (`MfaSetup`, `MfaRecoveryCodes` in `MfaSteps.tsx`).
 - The recovery codes had no copy or download anywhere. Both were added to the shared view, so admins get them too.
 - No "switch off" and no "new recovery codes": the API has neither. The set-up page says so before the start.
-- The phone app cannot enter the code at sign-in (M2c is not built), so a vendor who sets it up cannot sign in to the app. The set-up
+- The phone app asks for the code only from the build with GENEL-18 on; a vendor who sets it up cannot sign in to an older one. The set-up
   page says so first. Inside the app's web view there is no set-up, because the app holds the session it would replace.
 - From sending the first code until "Kodları kaydettim", leaving the page asks first, because the codes are shown once. When the answer got
   lost, the page says that the set-up is on and that the codes could not be shown. Signing out asks nothing.
@@ -78,10 +78,10 @@ Prisma schema, migrations, OpenAPI and the API client, `packages/*`, the phone a
 
 - **Before `MFA_VENDOR=optional` goes live:** a way back in for a vendor who lost the phone and the recovery codes, or whose code
   somebody else set up with the stolen password (a password reset does not remove it). Today only admin accounts can be reset (team
-  page and `--reset-mfa`). The reset, the mail and the record: GENEL-17. Still open: the code step in the phone app, and a hint to
+  page and `--reset-mfa`). The reset, the mail and the record: GENEL-17. Still open: the store build with the phone app's code step, and a hint to
   upload waiting phone scans first.
 - **Before `AUTH_EVENTS=on` goes live:** the privacy paragraph the architecture document asks for.
 - Switching the code off and making new recovery codes from the settings (new endpoints, so an API contract change).
-- The code step in the phone app (M2c).
+- The store build with the phone app's code step (M2c, GENEL-18).
 - Other places that revoke sessions without the reason `remote` (suspension, closing an admin's sessions) still set off the theft alarm
   when an old device refreshes later.
