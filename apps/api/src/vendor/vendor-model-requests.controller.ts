@@ -5,6 +5,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  HttpException,
   NotFoundException,
   Param,
   ParseUUIDPipe,
@@ -18,10 +19,12 @@ import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiProperty, ApiProp
 import { Throttle } from '@nestjs/throttler';
 import { IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { type Request } from 'express';
+import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { type AuthUser } from '../auth/auth.types';
 import { withVendorLock } from '../billing/vendor-scan-credits.service';
 import { isObjectProduct } from '../catalog/object-product';
+import { isCommerceSerializationConflict } from '../commerce/payments/payment-transactions';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
@@ -142,27 +145,15 @@ export class VendorModelRequestsController {
     // Asked before the upload, so a refused request stores nothing; the answer that counts is the one under the lock below.
     await this.assertAllowed(vendorId, product.id, this.prisma);
 
+    const id = randomUUID();
     const stored: StoredPhoto[] = [];
-    for (const file of photos) {
-      try {
-        const data = await sharp(file.buffer, { failOn: 'error' })
-          .rotate()
-          .resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true })
-          .jpeg({ quality: 88, mozjpeg: true })
-          .toBuffer();
-        const key = this.storage.newKey(`products/${product.id}/model-requests`, 'jpg');
-        stored.push({ key, url: await this.storage.put(key, data, 'image/jpeg') });
-      } catch {
-        throw new BadRequestException({ code: 'IMAGE_INVALID', message: `${file.originalname} is not a valid image.` });
-      }
-    }
-
-    try {
-      // GENEL-13: checked again under the store's lock, held to commit, so requests sent at once cannot share the last free place.
-      return await withVendorLock(this.prisma, vendorId, this.prisma, async (tx) => {
+    // GENEL-13: checked again under the store's lock, held to commit, so requests sent at once cannot share the last free place.
+    const open = () =>
+      withVendorLock(this.prisma, vendorId, this.prisma, async (tx) => {
         await this.assertAllowed(vendorId, product.id, tx);
         return tx.modelRequest.create({
           data: {
+            id,
             vendorId,
             productId: product.id,
             note: dto.note?.trim() ?? '',
@@ -171,8 +162,29 @@ export class VendorModelRequestsController {
           include: { product: { select: { id: true, name: true, slug: true } } },
         });
       });
+    try {
+      for (const file of photos) {
+        try {
+          const data = await sharp(file.buffer, { failOn: 'error' })
+            .rotate()
+            .resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true })
+            .jpeg({ quality: 88, mozjpeg: true })
+            .toBuffer();
+          const key = this.storage.newKey(`products/${product.id}/model-requests`, 'jpg');
+          stored.push({ key, url: await this.storage.put(key, data, 'image/jpeg') });
+        } catch {
+          throw new BadRequestException({ code: 'IMAGE_INVALID', message: `${file.originalname} is not a valid image.` });
+        }
+      }
+      return await open().catch((err: unknown) => {
+        // A photo model start locks the product first; when the two cross, Postgres ends one of them. Nothing was written: once more.
+        if (!isCommerceSerializationConflict(err)) throw err;
+        return open();
+      });
     } catch (err) {
-      await Promise.all(stored.map(({ key }) => this.storage.delete(key)));
+      // An answer can be lost after the commit: the photos of a saved request stay. Unsure means keep.
+      const saved = !(err instanceof HttpException) && (await this.prisma.modelRequest.count({ where: { id } }).catch(() => 1)) > 0;
+      if (!saved) await Promise.all(stored.map(({ key }) => this.storage.delete(key)));
       throw err;
     }
   }

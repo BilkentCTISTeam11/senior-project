@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MailService } from '../src/mail/mail.service';
 import { StorageService } from '../src/storage/storage.service';
 import { adminToken, bearer, createTestApp, loginAs, registerVendor, type TestApp, unique } from './helpers/app';
@@ -8,6 +8,8 @@ import { adminToken, bearer, createTestApp, loginAs, registerVendor, type TestAp
  * GENEL-13 (docs/tasks/GENEL-13-vendor-limits-at-once.md): the vendor limits that were checked first and written later hold for
  * requests sent at the same moment, and no lock is held while a photo is stored or an e-mail is sent.
  */
+process.env.RATE_LIMIT_ENABLED = 'false'; // more invitations a minute than a person sends
+
 describe('vendor limits under simultaneous requests', () => {
   let t: TestApp;
   let admin: string;
@@ -126,6 +128,82 @@ describe('vendor limits under simultaneous requests', () => {
     });
   });
 
+  describe('a model request that meets trouble', () => {
+    const until = async (done: () => boolean | Promise<boolean>) => {
+      for (let i = 0; i < 200 && !(await done()); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(await done()).toBe(true);
+    };
+    const product = async (label: string) =>
+      (await t.prisma.product.create({ data: { vendorId: a.id, categoryId, name: `${label} ${stamp}`, slug: `${stamp}-${label}`, price: 10, width: 1, height: 1, depth: 1 } })).id;
+    const request = async (productId: string, second = photo) =>
+      t.http().post(`${api}/model-requests`).set(bearer(a.token)).field('productId', productId).attach('photos', photo, '1.jpg').attach('photos', second, '2.jpg');
+    const stored = async (id: string) => (await t.app.get(StorageService).listKeys(`products/${id}/model-requests/`)).sort();
+    /** Backends of this database that wait for a lock now. */
+    const waiting = async () => {
+      const [row] = await t.prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+      return row!.n;
+    };
+    beforeEach(() => t.prisma.modelRequest.deleteMany({ where: { vendorId: a.id } }));
+
+    it('the check under the lock decides: both requests passed the first check and stored their photos', async () => {
+      const ids = [await product('bekle1'), await product('bekle2')];
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const holder = t.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM vendor_profiles WHERE id = ${a.id} FOR NO KEY UPDATE`;
+        await gate;
+      });
+      const both = Promise.all(ids.map((id) => request(id)));
+      try {
+        await until(async () => (await waiting()) === 2);
+        expect((await Promise.all(ids.map(stored))).map((keys) => keys.length)).toEqual([2, 2]);
+      } finally {
+        release();
+        await holder;
+      }
+      expect(statuses(await both)).toEqual([201, 403]);
+      expect((await Promise.all(ids.map(stored))).map((keys) => keys.length).sort()).toEqual([0, 2]);
+    });
+
+    it('a lock cycle with a photo model start (product first, then the store) costs a second try, not an error', async () => {
+      const id = await product('kilit');
+      let sent!: Promise<{ status: number }>;
+      await t.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM products WHERE id = ${id} FOR UPDATE`;
+        sent = request(id);
+        await until(async () => (await waiting()) === 1);
+        // The request waits longest, so Postgres ends it and not this one.
+        await tx.$queryRaw`SELECT id FROM vendor_profiles WHERE id = ${a.id} FOR NO KEY UPDATE`;
+      });
+      expect((await sent).status).toBe(201);
+      expect(await stored(id)).toHaveLength(2);
+    });
+
+    it('keeps the photos of a request that was saved although its answer was lost', async () => {
+      const id = await product('kayip');
+      const run = t.prisma.$transaction.bind(t.prisma) as (work: unknown) => Promise<unknown>;
+      const spy = vi.spyOn(t.prisma, '$transaction').mockImplementationOnce((async (work: unknown) => {
+        await run(work);
+        throw new Error('Connection terminated unexpectedly');
+      }) as never);
+      try {
+        expect((await request(id)).status).toBe(500);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await t.prisma.modelRequest.count({ where: { productId: id } })).toBe(1);
+      expect(await stored(id)).toHaveLength(2);
+    });
+
+    it('an invalid photo leaves none of the others behind', async () => {
+      const id = await product('bozuk');
+      const res = await request(id, Buffer.from('not a picture'));
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('IMAGE_INVALID');
+      expect(await stored(id)).toEqual([]);
+    });
+  });
+
   describe('the last store location', () => {
     const add = async (name: string) =>
       (await t.prisma.storeLocation.create({ data: { vendorId: a.id, name, address: 'Moda Cad. 2', city: 'İstanbul', latitude: 40.98, longitude: 29.03 } })).id;
@@ -180,6 +258,41 @@ describe('vendor limits under simultaneous requests', () => {
         expect(await open(email)).toBe(1);
         expect(t.mail.sent.filter((m) => m.to === email)).toHaveLength(1);
       }
+    });
+
+    describe('sending an expired one again', () => {
+      const resend = async (token: string, id: string) => t.http().post(`${api}/team/invites/${id}/resend`).set(bearer(token));
+      const valid = (email: string) => t.prisma.vendorInvite.count({ where: { email, status: 'PENDING', expiresAt: { gt: new Date() } } });
+      const expired = async (email: string) => {
+        const { body } = await invite(a.token, email);
+        await t.prisma.vendorInvite.update({ where: { id: body.id as string }, data: { expiresAt: new Date(Date.now() - 1000) } });
+        return body.id as string;
+      };
+
+      it('goes out when the address has no other open invitation', async () => {
+        const email = `${unique('tekrar')}@test.local`;
+        expect((await resend(a.token, await expired(email))).status).toBe(201);
+        expect(await valid(email)).toBe(1);
+      });
+
+      it.each([['the same store', () => a], ['another store', () => b]])('is refused while a newer one of %s is open', async (_label, sender) => {
+        const email = `${unique('tekrar')}@test.local`;
+        const old = await expired(email);
+        expect((await invite(sender().token, email)).status).toBe(201);
+        const refused = await resend(a.token, old);
+        expect(refused.status).toBe(409);
+        expect(refused.body.code).toBe('INVITE_PENDING');
+        expect(await valid(email)).toBe(1);
+      });
+
+      it('at the same moment as a new one: one of the two', async () => {
+        for (let round = 0; round < 5; round++) {
+          const email = `${unique('tekrar')}@test.local`;
+          const old = await expired(email);
+          expect(statuses(await Promise.all([resend(a.token, old), invite(b.token, email)])), `round ${round}`).toEqual([201, 409]);
+          expect(await valid(email)).toBe(1);
+        }
+      });
     });
 
     it('invitations to different addresses at once all go out', async () => {

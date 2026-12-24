@@ -22,7 +22,7 @@ import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
-import { Role, VendorInviteStatus, VendorMemberRole } from '../generated/prisma/client';
+import { type Prisma, Role, VendorInviteStatus, VendorMemberRole } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { emailReserved, isReservedEmail } from '../common/reserved-identity';
@@ -147,11 +147,7 @@ export class VendorTeamController {
     const invite = await this.prisma.$transaction(async (tx) => {
       // GENEL-13: an address has one open invitation across all stores, so the lock is on the address, not on the store's row.
       // The e-mail goes out after the commit.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`vendor-invite:${email}`}, 0))`;
-      const pending = await tx.vendorInvite.findFirst({
-        where: { email, status: VendorInviteStatus.PENDING, expiresAt: { gt: new Date() } },
-      });
-      if (pending) throw new ConflictException({ code: 'INVITE_PENDING', message: 'This e-mail already has a pending invitation.' });
+      await this.claimAddress(tx, email);
       return tx.vendorInvite.create({
         data: {
           vendorId,
@@ -188,12 +184,27 @@ export class VendorTeamController {
       throw new ConflictException({ code: 'INVITE_CLOSED', message: 'This invitation is no longer open.' });
     }
     const raw = randomBytes(32).toString('base64url');
-    const updated = await this.prisma.vendorInvite.update({
-      where: { id },
-      data: { tokenHash: sha256(raw), expiresAt: new Date(Date.now() + INVITE_TTL_MS) },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      // An expired invitation comes alive again, and the address may have a newer one by now.
+      await this.claimAddress(tx, invite.email, id);
+      const [row] = await tx.vendorInvite.updateManyAndReturn({
+        where: { id, status: VendorInviteStatus.PENDING },
+        data: { tokenHash: sha256(raw), expiresAt: new Date(Date.now() + INVITE_TTL_MS) },
+      });
+      if (!row) throw new ConflictException({ code: 'INVITE_CLOSED', message: 'This invitation is no longer open.' });
+      return row;
     });
     await this.sendInvite(updated, raw, vendorId, user.id);
     return { id: updated.id, expiresAt: updated.expiresAt };
+  }
+
+  /** Holds the address to the end of the transaction; refuses when an open invitation (other than `own`) exists in any store. */
+  private async claimAddress(tx: Prisma.TransactionClient, email: string, own?: string): Promise<void> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`vendor-invite:${email}`}, 0))`;
+    const pending = await tx.vendorInvite.findFirst({
+      where: { email, status: VendorInviteStatus.PENDING, expiresAt: { gt: new Date() }, ...(own && { id: { not: own } }) },
+    });
+    if (pending) throw new ConflictException({ code: 'INVITE_PENDING', message: 'This e-mail already has a pending invitation.' });
   }
 
   @VendorScoped({ access: 'draft', ownerOnly: true })
