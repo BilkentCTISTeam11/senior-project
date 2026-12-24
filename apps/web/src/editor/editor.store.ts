@@ -241,6 +241,7 @@ import {
 } from './runs';
 import { capturedPermissions, clampCapturedMove, withCapturedEdit } from './capturedEdits';
 import { type EditorProduct } from './editor.api';
+import { differsFromSaved, type SavedContent } from './savedContent';
 import { withSpotStamp } from './spotStamp';
 import { editorProductIds } from './surfaceProducts';
 import { isPickerMember } from '../catalog/family';
@@ -663,6 +664,8 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   /** Center of the selection toolbar in viewport pixels; null uses the bottom-center default. */
   toolbarPosition: { x: number; y: number } | null;
   dirty: boolean;
+  /** GENEL-15: what the last load or save held; `null` when the server rewrote the design and its content is not known here. */
+  savedContent: SavedContent | null;
   dragging: boolean;
   /** CV2-04g: while a recessed ceiling spot is dragged, the candidate position and whether its ceiling rules refuse it (preview ring colour). */
   ceilingDragProbe: { x: number; z: number; refused: boolean } | null;
@@ -914,9 +917,9 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   /**
    * Task 61-H: saves the open design now (EditorPage's save, the same as Ctrl+S); resolves to an error text, or null when
    * it saved. The room form awaits it before a room PATCH, so the server checks every design of the room from its
-   * stored copy. Undefined outside EditorPage (tests, read-only views).
+   * stored copy. Undefined outside EditorPage (tests, read-only views). `noNavigate`: a refused quota is a plain failure, no trip to /plans.
    */
-  flushDesignSave: (() => Promise<string | null>) | undefined;
+  flushDesignSave: ((options?: { noNavigate?: boolean }) => Promise<string | null>) | undefined;
   /** Task 61-H review 5: a room save (design flush + room PATCH) is running; design autosave waits for it. */
   roomSavePending: boolean;
   /** CV2-19 C: a counter, > 0 while a default-door sequence of a new room runs; autosave waits (a save would race the door POSTs' `baseVersion`). */
@@ -1101,7 +1104,8 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   /**
    * CV2-16d0b: the room PATCH rewrote this design on the server (rails and curtains followed a moved window). The editor keeps its own
    * scene (already reconciled by `setRoom`, with any edit made meanwhile) and takes only the new version, so the next autosave does
-   * not conflict. History is untouched.
+   * not conflict. History is untouched. GENEL-15: only the next version is taken. A jump means another device saved in between; its
+   * work would be overwritten by the next save, so the version stays and that save is a conflict.
    */
   adoptDesignVersion: (version: number) => void;
   /**
@@ -4814,6 +4818,7 @@ const state: EditorState = {
   guestMarkId: null,
   toolbarPosition: null,
   dirty: false,
+  savedContent: null,
   dragging: false,
   ceilingDragProbe: null,
   dragPointerId: null,
@@ -5042,6 +5047,7 @@ const state: EditorState = {
       storageSelection: null,
       storageTool: null,
       dirty: false,
+      savedContent: { scene, name },
       past: [],
       future: [],
       validationBaseline,
@@ -5683,6 +5689,8 @@ const state: EditorState = {
       surfaceDragSpots: [],
       placementHint: null,
       ...(changed ? { past: [...past.slice(-(UNDO_DEPTH - 1)), dragStartScene!], future: [] } : {}),
+      // GENEL-15: a drag that ends where it began changed nothing.
+      ...(!changed && dragStartScene && scene !== dragStartScene ? { dirty: differsFromSaved(get().savedContent, scene, get().name) } : {}),
       // Full validation (including walkway) runs on the settled scene.
       validation:
         room && scene
@@ -5708,7 +5716,7 @@ const state: EditorState = {
       placementHint: null,
       dragPointerId: null,
       dragStartScene: null,
-      ...(changed ? { dirty: true, lastChangeAt: Date.now() } : {}),
+      ...(changed ? { dirty: differsFromSaved(get().savedContent, restored, get().name), lastChangeAt: Date.now() } : {}),
       validation: room
         ? validateEditorScene(room, restored, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline)
         : get().validation,
@@ -7642,7 +7650,7 @@ const state: EditorState = {
       placementPick: null,
       past: past.slice(0, -1),
       future: [scene, ...get().future].slice(0, UNDO_DEPTH),
-      dirty: true,
+      dirty: differsFromSaved(get().savedContent, prev, get().name),
       lastChangeAt: Date.now(),
       validation: validateEditorScene(room, prev, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline),
     });
@@ -7664,7 +7672,7 @@ const state: EditorState = {
       placementPick: null,
       future: future.slice(1),
       past: [...get().past, scene].slice(-UNDO_DEPTH),
-      dirty: true,
+      dirty: differsFromSaved(get().savedContent, next, get().name),
       lastChangeAt: Date.now(),
       validation: validateEditorScene(room, next, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline),
     });
@@ -7683,6 +7691,7 @@ const state: EditorState = {
         version,
         // Anything changed since the request left (a move, a replace, the name) is not on the server yet.
         dirty: sent ? s.scene !== sent.scene || s.name !== sent.name : false,
+        savedContent: sent ?? (s.scene ? { scene: s.scene, name: s.name } : null),
         lastSavedAt: Date.now(),
         validationBaseline,
         surfaceValidationBaseline,
@@ -7699,7 +7708,8 @@ const state: EditorState = {
         issueBaselineSeq: s.issueBaselineSeq + 1,
       };
     }),
-  adoptDesignVersion: (version) => set({ version }),
+  adoptDesignVersion: (version) =>
+    set((s) => (version === s.version + 1 ? { version, savedContent: null, dirty: true, lastChangeAt: Date.now() } : s)),
   takeExternalProducts: (products) => {
     const { products: known, scene, addProducts } = get();
     // A product that is only in the undo history is checked when an undo brings it back.

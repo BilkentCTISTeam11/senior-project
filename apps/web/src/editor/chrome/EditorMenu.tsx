@@ -12,6 +12,8 @@ import { useUpdateRoom } from '../../rooms/rooms.api';
 import { useRoom } from '../editor.api';
 import { HiddenCapturedList } from '../CapturedObjectToolbar';
 import { useEditorStore } from '../editor.store';
+import { takeRoom } from '../refreshRoom';
+import { sameContent } from '../savedContent';
 import { Fab, FLOAT_SHADOW } from './Fab';
 
 const itemClass =
@@ -47,8 +49,10 @@ function RoomNameField({ roomId }: { roomId: string }) {
     committing.current = true;
     try {
       const result = await update.mutateAsync({ id: roomId, input: { name } });
-      // Captured id and query client survive disclosure unmount; never replace editor geometry.
-      qc.setQueryData(['room', roomId], result);
+      // Captured id and query client survive disclosure unmount. The answer is the whole room: when another device changed its geometry the
+      // editor takes that too (GENEL-15); in the cache alone it would let the next room save write the old geometry over it.
+      if (sameContent(result.document, roomQuery.data.document)) qc.setQueryData(['room', roomId], result);
+      else takeRoom(qc, roomId, result);
       setDraft(null);
       setSaved(true);
     } catch (error) {

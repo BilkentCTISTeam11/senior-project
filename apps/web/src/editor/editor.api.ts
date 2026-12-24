@@ -404,18 +404,21 @@ export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'k
   ...undeclarableSceneCapabilities(scene),
 ];
 
+interface SaveDesignBody {
+  scene: SceneDocument;
+  baseVersion: number;
+  name?: string;
+  autosave?: boolean;
+}
+export const putDesign = (id: string | undefined, body: SaveDesignBody) =>
+  api<DesignWithEvaluation>(`/designs/${id}`, { method: 'PUT', body, headers: sceneCapabilityHeaders() });
+
 export function useSaveDesign(id: string | undefined) {
   const qc = useQueryClient();
   return useMutation({
     // Task 68: `designId` (the design the scene belongs to) wins over the hook's route id, so a request never targets a
     // different design than the scene it carries; it is not part of the request body.
-    mutationFn: ({ designId: target, ...body }: {
-      scene: SceneDocument;
-      baseVersion: number;
-      name?: string;
-      autosave?: boolean;
-      designId?: string;
-    }) => api<DesignWithEvaluation>(`/designs/${target ?? id}`, { method: 'PUT', body, headers: sceneCapabilityHeaders() }),
+    mutationFn: ({ designId: target, ...body }: SaveDesignBody & { designId?: string }) => putDesign(target ?? id, body),
     onSuccess: (data, variables) => {
       // Merged, so fields only the read carries (an older API's save had no `features`) stay in the cache.
       qc.setQueryData<DesignWithEvaluation>(['design', variables.designId ?? id], (previous) => ({ ...previous, ...data }));

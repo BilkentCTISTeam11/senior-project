@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -31,6 +32,7 @@ vi.mock('./editor.api', () => ({
 vi.mock('./sheets/CostSheet', () => ({ CostSheet: () => null, useCostSummary: () => ({}) }));
 vi.mock('./usePlaceProduct', () => ({ useEditorIntents: () => ({}) }));
 vi.mock('./three/Viewport', () => ({ Viewport: () => null }));
+const queryClient = new QueryClient();
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: ReturnType<typeof createRoot>;
 const product: EditorProduct = {
@@ -102,7 +104,7 @@ beforeEach(() => {
   useEditorStore.setState({ cameraMode: 'ORBIT', sheet: null });
   root = createRoot(document.createElement('div'));
   // Keep the page on its loading view: the real page keyboard effect still mounts.
-  act(() => root.render(<EditorPage />));
+  act(() => root.render(<QueryClientProvider client={queryClient}><EditorPage /></QueryClientProvider>));
 });
 afterEach(() => act(() => root.unmount()));
 const escape = () =>

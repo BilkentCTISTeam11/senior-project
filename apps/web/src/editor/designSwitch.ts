@@ -37,7 +37,7 @@ export async function flushBeforeSwitch(expectedDesignId: string): Promise<Switc
     const busy = i18n.t('editor.roomHeight.designSaveBusy');
     for (let attempt = 0; ; attempt++) {
       if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 150 * 3 ** (attempt - 1)));
-      const answer = await flush();
+      const answer = await flush({ noNavigate: true });
       if (answer === null) break;
       if (answer !== busy || attempt >= 3) return fail(answer);
     }

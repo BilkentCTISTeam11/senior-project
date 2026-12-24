@@ -52,6 +52,7 @@ import { applyLook, applyRunParts, isRefusal, lookOfItems, membersOfRun, neighbo
 import type { EditorProduct } from './editor.api';
 import type { EditorState } from './editor.store';
 import { withCurrentCameras } from './savedCameraSource';
+import { differsFromSaved } from './savedContent';
 import type { BayPreset, InteriorEdit, InteriorView } from './storageInterior';
 import { applyCreationPreset, applyPresetWithTopBox, applyRunInterior, applyStorageRun, availablePresets, engineSpan, fitInteriorOf, STORAGE_PRESETS, storageTemplateCandidates, type StorageDraft, type StorageRunPatch } from './storage';
 import {
@@ -1312,7 +1313,7 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       if (!s.room || !s.scene || s.scene === d.start || (was !== undefined && now !== undefined && Math.abs(was - now) <= EPS)) {
         if (s.scene && s.scene !== d.start) {
           const start = withCurrentCameras(d.start, s.scene); // S1-01 D2: cameras live outside the drag snapshot
-          set({ ...clear, scene: start, validation: validate(s.room!, start) });
+          set({ ...clear, scene: start, dirty: differsFromSaved(s.savedContent, start, s.name), validation: validate(s.room!, start) });
           return { ok: true, changed: false };
         }
         set(clear);
@@ -1322,7 +1323,7 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       const result = check(d.start, s.scene);
       if (isRefusal(result)) {
         const start = withCurrentCameras(d.start, s.scene); // S1-01 D2
-        set({ ...clear, scene: start, validation: validate(s.room, start) });
+        set({ ...clear, scene: start, dirty: differsFromSaved(s.savedContent, start, s.name), validation: validate(s.room, start) });
         return failWith(result);
       }
       write(d.start, result.next, result.validation!, { ...clear, ...reseatPatch(result) });
@@ -1341,6 +1342,7 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
         dragStartScene: null,
         runDrag: null,
         scene: start,
+        dirty: differsFromSaved(get().savedContent, start, get().name),
         ...(room ? { validation: validate(room, start) } : {}),
       });
     },
