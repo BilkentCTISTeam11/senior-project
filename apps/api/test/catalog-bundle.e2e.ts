@@ -106,8 +106,22 @@ describe('CV2-03b2 OBJECT bundle own/public/editor contracts', () => {
     expect(active.body.status).toBe('ACTIVE');
     expect(membership(active.body.bundleMembers as MemberView[])).toEqual(expected);
     const detail = await t!.http().get(`/api/v1/products/${bundleSlug}`).expect(200);
-    expect(membership(detail.body.bundleMembers as MemberView[])).toEqual(expected);
-    for (const member of detail.body.bundleMembers as MemberView[]) expect(member.product).toMatchObject({ width: 1, depth: 0.5, height: 0.5 });
+    // The pieces are drafts: the public page counts them and tells nothing else about them.
+    expect(detail.body).toMatchObject({ bundleItemCount: 2, bundleMembers: [] });
+    expect(JSON.stringify(detail.body)).not.toContain(expected[0]!.productId);
+    const [first, second] = expected.map((m) => m.productId);
+    const page = async () => (await t!.http().get(`/api/v1/products/${bundleSlug}`).expect(200)).body as { bundleItemCount: number; bundleMembers: MemberView[] };
+    await t!.prisma.product.updateMany({ where: { id: { in: [first!, second!] } }, data: { status: 'ACTIVE' } });
+    const open = await page();
+    expect(membership(open.bundleMembers)).toEqual(expected);
+    for (const member of open.bundleMembers) expect(member.product).toMatchObject({ width: 1, depth: 0.5, height: 0.5 });
+    for (const hidden of [{ takenDownAt: new Date() }, { deletedAt: new Date() }, { isTestListing: true }, { status: 'INACTIVE' as const }]) {
+      await t!.prisma.product.update({ where: { id: first! }, data: { status: 'ACTIVE', takenDownAt: null, deletedAt: null, isTestListing: false, ...hidden } });
+      const partly = await page();
+      expect(partly.bundleItemCount).toBe(2);
+      expect(membership(partly.bundleMembers)).toEqual([expected[1]]);
+    }
+    await t!.prisma.product.updateMany({ where: { id: { in: [first!, second!] } }, data: { status: 'DRAFT' } });
     const batch = await t!.http().get('/api/v1/products/batch').query({ ids: [bundleId, expected[0]!.productId].join(',') }).expect(200);
     expect(batch.body).toHaveLength(2);
     const bundle = batch.body.find((p: { id: string }) => p.id === bundleId);
@@ -132,11 +146,46 @@ describe('CV2-03b2 OBJECT bundle own/public/editor contracts', () => {
     await t!.http().post(`/api/v1/vendor/products/${bundleId}/activate`).set(bearer(token)).expect(201);
     const page = await t!.http().get(`/api/v1/products/${four.body.slug as string}`).expect(200);
     expect(page.body.price).toBe(180);
-    expect(membership(page.body.bundleMembers as MemberView[])).toEqual([expected[0]!, ...repeated]);
+    expect(page.body).toMatchObject({ bundleItemCount: 5, bundleMembers: [] }); // draft pieces, as above
     const card = await t!.http().get('/api/v1/products').query({ category: `bundle-leaf-${stamp}` }).expect(200);
     expect(card.body.items).toEqual([expect.objectContaining({ id: bundleId, price: 180, bundleItemCount: 5 })]);
     const editor = await t!.http().get('/api/v1/products/batch').query({ ids: bundleId }).expect(200);
     expect(membership(editor.body[0].bundleMembers as MemberView[])).toEqual([expected[0]!, ...repeated]);
+    // OC-43: no saving while a piece is a draft; the vendor form learns why per piece.
+    const offers = async () => {
+      const [list, detail, batch] = await Promise.all([
+        t!.http().get('/api/v1/products').query({ category: `bundle-leaf-${stamp}` }).expect(200),
+        t!.http().get(`/api/v1/products/${four.body.slug as string}`).expect(200),
+        t!.http().get('/api/v1/products/batch').query({ ids: bundleId }).expect(200),
+      ]);
+      return [list.body.items.find((i: { id: string }) => i.id === bundleId).setOffer, detail.body.setOffer, batch.body[0].setOffer] as unknown[];
+    };
+    const pieceIds = expected.map((m) => m.productId);
+    expect(await offers()).toEqual([null, null, null]);
+    const own = await t!.http().get(`/api/v1/vendor/products/${bundleId}`).set(bearer(token)).expect(200);
+    expect(own.body.setPiecePrices).toEqual({ [pieceIds[0]!]: null, [pieceIds[1]!]: null });
+    // Published pieces: 100 + 4 x 100 against 180. A cheaper available variant lowers the claim; an unavailable one does not.
+    await t!.prisma.product.updateMany({ where: { id: { in: pieceIds } }, data: { status: 'ACTIVE' } });
+    expect(await offers()).toEqual(Array(3).fill({ partsTotal: 500, saving: 320, savingPercent: 64 }));
+    await t!.prisma.productVariant.createMany({ data: [
+      { productId: pieceIds[1]!, name: 'Cheap', type: 'COLOUR', value: '#ffffff', priceDelta: -10 },
+      { productId: pieceIds[1]!, name: 'Gone', type: 'COLOUR', value: '#000000', priceDelta: -50, available: false },
+    ] });
+    expect(await offers()).toEqual(Array(3).fill({ partsTotal: 460, saving: 280, savingPercent: 60 }));
+    const listed = await t!.http().get('/api/v1/vendor/products').query({ pageSize: 100 }).set(bearer(token)).expect(200);
+    const piecePrice = (id: string) => (listed.body.items as { id: string; setPiecePrice: number | null }[]).find((i) => i.id === id)?.setPiecePrice;
+    expect([...pieceIds, bundleId].map(piecePrice)).toEqual([100, 90, null]);
+    // OC-43: a sold-out piece cannot be bought singly, so the set claims nothing.
+    await t!.prisma.product.update({ where: { id: pieceIds[0]! }, data: { stock: 0 } });
+    expect(await offers()).toEqual([null, null, null]);
+    const sold = await t!.http().get(`/api/v1/vendor/products/${bundleId}`).set(bearer(token)).expect(200);
+    expect(sold.body.setPiecePrices).toEqual({ [pieceIds[0]!]: 'SOLD_OUT', [pieceIds[1]!]: 90 });
+    await t!.prisma.product.update({ where: { id: pieceIds[0]! }, data: { stock: null } });
+    await t!.prisma.product.update({ where: { id: pieceIds[0]! }, data: { takenDownAt: new Date() } });
+    expect(await offers()).toEqual([null, null, null]);
+    await t!.prisma.product.update({ where: { id: pieceIds[0]! }, data: { takenDownAt: null } });
+    await t!.prisma.product.updateMany({ where: { id: { in: pieceIds } }, data: { status: 'DRAFT' } });
+    await t!.prisma.productVariant.deleteMany({ where: { productId: { in: pieceIds } } });
     const send = (bundleMembers: object[]) => t!.http().patch(`/api/v1/vendor/products/${bundleId}`).set(bearer(token)).send({ bundleMembers });
     // Two overlapping saves leave exactly one of the two lists, never both and never a mix.
     const [listA, listB] = [0, 10].map((base) => Array.from({ length: 6 }, (_, i) => ({ ...expected[1]!, offsetX: base + i })));

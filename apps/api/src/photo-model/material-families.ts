@@ -208,6 +208,8 @@ export function namedMaterial(name: string, answer: string | undefined, glassy =
   let said = answer ? familyOfName(answer, glassy) : null;
   // A name that says the species or weave beats an answer that says several things (`walnut_top`, answered `brass trimmed walnut`); `sofa_fabric` does not.
   if (settle && !own.family?.specific && !said?.family) { own = familyOfName(name, glassy, true); said = answer ? familyOfName(answer, glassy, true) : null; }
+  // OC-44: `mirror glass` is a mirror, not a pane.
+  if (settle) { own = mirrored(own, name); said = said && mirrored(said, answer!); }
   if (!said) return { ...own, by: own.family ? 'name' : 'none' };
   const read = said.family ? said : own;
   const grain = said.finishes.some((finish) => GRAIN_WORDS.has(finish)) ? [] : own.finishes.filter((finish) => GRAIN_WORDS.has(finish));
@@ -217,6 +219,9 @@ export function namedMaterial(name: string, answer: string | undefined, glassy =
   };
 }
 
+const MIRROR_WORDS: ReadonlySet<string> = new Set(['mirror', 'mirrored', 'ayna', 'aynali']);
+const mirrored = (named: NamedMaterial, text: string): NamedMaterial => (named.family?.class === 'glass' && some(wordsOfName(text), MIRROR_WORDS) ? { ...named, family: BY_WORD.get('mirror')! } : named);
+
 /** Whether a build's material looks like glass: some alpha, or very smooth. Settles the word `cam`, glass and pine. */
 export const looksGlassy = (alpha: number, roughness: number): boolean => alpha < 1 || roughness <= GLASSY_ROUGHNESS;
 const GLASSY_ROUGHNESS = 0.2;
@@ -225,6 +230,8 @@ const GLASSY_ROUGHNESS = 0.2;
 export const NAMELESS_METALLIC = 0.4;
 /** What a material whose name says nothing is when its metallic factor says metal. */
 export const METAL_FAMILY: MaterialFamily = BY_WORD.get('metal')!;
+/** The family of one table word. */
+export const familyOfWord = (word: string): MaterialFamily | null => BY_WORD.get(word) ?? null;
 
 /** The longest answer kept: a species, a pattern, a finish and two grain directions. */
 export const ANSWER_MAX = 96;

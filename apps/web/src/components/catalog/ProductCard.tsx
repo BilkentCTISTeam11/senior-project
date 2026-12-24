@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import {
   formatPrice,
+  offerPriceFormat,
   priceUnitSuffix,
   type ProductCard as ProductCardData,
   type ProductModularSeries,
@@ -15,6 +16,7 @@ import { cn } from '../../lib/cn';
 import { FavoriteIconButton } from './FavoriteButton';
 import { DisplayOnlyBadge } from './DisplayOnlyBadge';
 import { IndicativeBadge } from './IndicativeBadge';
+import { SetSaving } from './SetSaving';
 
 /** Visible swatch size (px) is 24; the touch/click target around it is 44 (`size-11`). */
 const SWATCH_LIMIT = 6;
@@ -295,10 +297,11 @@ export function ProductCardView({
                   price: formatPrice(product.family.priceMin, product.currency),
                   suffix: trAblativeSuffix(product.family.priceMin),
                 })
-              : formatPrice(product.price, product.currency)}
+              : offerPriceFormat(product)(product.price)}
             {!series && priceUnitSuffix(product.priceUnit)}
             {product.displayOnly ? <DisplayOnlyBadge /> : product.priceIndicative && <IndicativeBadge />}
           </p>
+          {!series && <SetSaving product={product} />}
         </div>
       </Link>
       {system && series ? (

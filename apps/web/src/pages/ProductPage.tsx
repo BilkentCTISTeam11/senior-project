@@ -2,11 +2,12 @@ import { Box, ChevronLeft, ChevronRight, ExternalLink, MapPin, Sofa, Star } from
 import { useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
-import { formatDims, formatPrice, priceUnitSuffix, useProduct } from '../catalog/catalog.api';
+import { formatDims, formatPrice, offerPriceFormat, priceUnitSuffix, useProduct } from '../catalog/catalog.api';
 import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
 import { AddToCartButton } from '../components/catalog/AddToCartButton';
 import { DisplayOnlyBadge } from '../components/catalog/DisplayOnlyBadge';
 import { IndicativeBadge } from '../components/catalog/IndicativeBadge';
+import { SetSaving } from '../components/catalog/SetSaving';
 import { MediaViewer } from '../components/catalog/MediaViewer';
 import { ProductCreditsSection, ProductTextureLine } from '../components/catalog/CreditLines';
 import { FamilyPicker } from '../components/catalog/FamilyPicker';
@@ -94,6 +95,9 @@ export function ProductPage() {
   const canInquire = !p.displayOnly && p.vendor.contactPrefs?.inquiry !== false;
   // CV2-16b1a: a surface finish (paint) is applied to a wall in the editor, never placed in a room as an object.
   const canPlace = p.kind !== 'SURFACE';
+  // A set may hold pieces that are not on sale now: they are counted and said so, not described.
+  const setCount = p.bundleItemCount ?? p.bundleMembers.length;
+  const hiddenPieces = setCount - p.bundleMembers.length;
   const configureHref = p.modular
     ? `/configure/${encodeURIComponent(p.modular.slug)}?from=${encodeURIComponent(p.id)}`
     : null;
@@ -193,10 +197,11 @@ export function ProductPage() {
               <FavoriteToggleButton productId={p.id} />
             </div>
             <p className="mt-2 text-lg font-semibold" data-testid="product-price">
-              {formatPrice(price, p.currency)}
+              {offerPriceFormat(p)(price)}
               {p.kind === 'SURFACE' && priceUnitSuffix(p.surface?.priceUnit)}
               {p.displayOnly ? <DisplayOnlyBadge /> : p.priceIndicative && <IndicativeBadge />}
             </p>
+            <SetSaving product={p} className="mt-1 text-sm" />
             <p className="mt-1 text-xs text-ink-500">
               {formatDims(p)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}
               {needsDrop && (
@@ -288,10 +293,10 @@ export function ProductPage() {
 
           <p className="whitespace-pre-line text-sm text-ink-700">{p.description || '—'}</p>
 
-          {p.isBundle && p.bundleMembers.length > 0 && (
+          {p.isBundle && setCount > 0 && (
             <div>
               <p className="mb-2 text-xs font-medium text-ink-500">
-                {t('catalog.bundleContents', { count: p.bundleMembers.length })}
+                {t('catalog.bundleContents', { count: setCount })}
               </p>
               <ul className="space-y-2">
                 {setContents(p.bundleMembers).map(({ member, count }) => (
@@ -319,6 +324,11 @@ export function ProductPage() {
                   </li>
                 ))}
               </ul>
+              {hiddenPieces > 0 && (
+                <p className="mt-2 text-xs text-ink-500" data-testid="set-hidden-pieces">
+                  {t('catalog.bundleHidden', { count: hiddenPieces })}
+                </p>
+              )}
             </div>
           )}
 

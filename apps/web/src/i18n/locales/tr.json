@@ -713,7 +713,14 @@
       "offsetY": "Konum Y (cm)",
       "offsetZ": "Konum Z (cm)",
       "rotation": "Döndürme (°)",
-      "add": "Parça ekle"
+      "add": "Parça ekle",
+      "offer": "Bu fiyatlarla müşteriye gösterilecek avantaj: {{amount}}",
+      "offerDraft": "Takım henüz yayında değil. Yayınlanınca gösterilecek avantaj: {{amount}}",
+      "noOfferPieces": "Avantaj gösterilmez: parçalardan biri yayında değil ya da sabit fiyatı yok.",
+      "noOfferSoldOut": "Avantaj gösterilmez: parçalardan biri tükendi, tek başına satın alınamıyor.",
+      "noOfferStore": "Mağazan henüz onaylı değil; onaylanana kadar müşteriler ürünlerini ve avantajı göremez.",
+      "noOfferPrice": "Avantaj gösterilmez: parçaların toplamı ({{amount}}) takım fiyatını geçmiyor.",
+      "noOfferVariants": "Avantaj gösterilmez: takımın kendi seçenekleri var."
     },
     "samples": {
       "title": "Numune",
@@ -4031,6 +4038,13 @@
     "has3d": "3D model var",
     "bundleBadge": "{{count}} parça",
     "bundleContents": "Bu takımda {{count}} parça var",
+    "bundleHidden_one": "{{count}} parça şu anda yayında değil.",
+    "bundleHidden_other": "{{count}} parça şu anda yayında değil.",
+    "set": {
+      "partsTotal": "Parçalar tek tek: <struck>{{amount}}</struck>",
+      "saving": "Takım olarak {{amount}} daha uygun (%{{percent}})",
+      "savingNoPercent": "Takım olarak {{amount}} daha uygun"
+    },
     "mountable": "Montelenebilir",
     "breadcrumb": "Kategori yolu",
     "subcategory": "Alt kategori",

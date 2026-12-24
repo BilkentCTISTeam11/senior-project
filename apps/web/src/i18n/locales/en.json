@@ -714,7 +714,14 @@
       "offsetY": "Position Y (cm)",
       "offsetZ": "Position Z (cm)",
       "rotation": "Rotation (°)",
-      "add": "Add piece"
+      "add": "Add piece",
+      "offer": "Saving customers will see at these prices: {{amount}}",
+      "offerDraft": "The set is not published yet. Saving shown once it is: {{amount}}",
+      "noOfferPieces": "No saving will be shown: a piece is not published or has no fixed price.",
+      "noOfferSoldOut": "No saving will be shown: a piece is sold out and can not be bought singly.",
+      "noOfferStore": "Your store is not approved yet; until it is, customers see neither your products nor the saving.",
+      "noOfferPrice": "No saving will be shown: the pieces together ({{amount}}) do not cost more than the set.",
+      "noOfferVariants": "No saving will be shown: the set has options of its own."
     },
     "samples": {
       "title": "Samples",
@@ -4032,6 +4039,13 @@
     "has3d": "3D model available",
     "bundleBadge": "{{count}} pieces",
     "bundleContents": "This set includes {{count}} pieces",
+    "bundleHidden_one": "{{count}} piece is not published at the moment.",
+    "bundleHidden_other": "{{count}} pieces are not published at the moment.",
+    "set": {
+      "partsTotal": "Pieces bought singly: <struck>{{amount}}</struck>",
+      "saving": "{{amount}} less as a set ({{percent}}%)",
+      "savingNoPercent": "{{amount}} less as a set"
+    },
     "mountable": "Wall-mountable",
     "breadcrumb": "Category path",
     "subcategory": "Subcategory",

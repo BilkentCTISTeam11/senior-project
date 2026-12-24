@@ -8,7 +8,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { formatPrice } from '../../../catalog/catalog';
+import { offerPriceFormat } from '../../../catalog/catalog';
 import { variantPrice } from '../../../catalog/detail';
 import { useProduct } from '../../../catalog/queries';
 import { ProductViewer } from '../../../product/ProductViewer';
@@ -46,6 +46,6 @@ export default function MediaViewer() {
     </View>}
     {show3d && p ? <View style={{ flex: 1, marginTop: insets.top + 64, marginBottom: insets.bottom }}><ProductViewer key={p.slug} slug={p.slug} /><ARButton product={p} inset /></View>
       : p && !!p.images.length && <FlatList testID="media-photos" ref={list} data={p.images} horizontal pagingEnabled showsHorizontalScrollIndicator={false} keyExtractor={(item) => item.id} initialScrollIndex={Math.min(current, p.images.length - 1)} getItemLayout={(_, itemIndex) => ({ length: width, offset: width * itemIndex, index: itemIndex })} onMomentumScrollEnd={onPage} renderItem={({ item }) => <ZoomPhoto uri={item.url} width={width} height={height} />} />}
-    {p && !show3d && <View pointerEvents="none" style={{ position: 'absolute', bottom: spacing[6], left: spacing.gutter, right: spacing.gutter, gap: spacing[2] }}>{!!p.images.length && <Text style={{ color: '#fff', fontSize: typography.sizes[14] }}>{current + 1} / {p.images.length}</Text>}<Text style={{ color: '#fff', fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>{p.name}</Text><Text style={{ color: '#fff' }}>{formatPrice(variantPrice(p.price, p.variants.find((item) => item.id === variant)?.priceDelta), p.currency, i18n.language)}</Text></View>}
+    {p && !show3d && <View pointerEvents="none" style={{ position: 'absolute', bottom: spacing[6], left: spacing.gutter, right: spacing.gutter, gap: spacing[2] }}>{!!p.images.length && <Text style={{ color: '#fff', fontSize: typography.sizes[14] }}>{current + 1} / {p.images.length}</Text>}<Text style={{ color: '#fff', fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>{p.name}</Text><Text testID="media-price" style={{ color: '#fff' }}>{offerPriceFormat(p, i18n.language)(variantPrice(p.price, p.variants.find((item) => item.id === variant)?.priceDelta))}</Text></View>}
   </View>;
 }

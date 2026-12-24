@@ -79,6 +79,8 @@ export function cardFromDetail(detail: ProductDetail): ProductCard {
     allowedAnchors: detail.allowedAnchors, mountable: detail.mountable, carriesItems: detail.carriesItems, acceptsRecessed: detail.acceptsRecessed,
     // The detail contract does not expose bundle fields yet; the app does not show bundles.
     isBundle: false, bundleItemCount: 0,
+    // OC-43: this card is kept on the device, where a saving would go stale when a piece changes its price.
+    setOffer: null,
     averageScore: detail.averageScore, reviewCount: detail.reviewCount,
     family: cardFamilyFromDetail(detail),
     // MOD-8: the series block exists on list cards only; a card rebuilt from a detail never carries one.
