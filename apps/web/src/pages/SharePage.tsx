@@ -97,7 +97,10 @@ export function SharePage() {
           <div className="min-w-0 flex-1">
             <h1 className="truncate font-semibold">{share.data!.design.name}</h1>
             {/* A guest sees credited catalogue models here (CC BY): the credits stay within reach. */}
-            <Link className="block truncate text-xs text-ink-500 underline" to="/credits">
+            <Link
+              className="-my-1 block truncate py-1 text-xs text-ink-500 underline"
+              to="/credits"
+            >
               {t('credits.title')}
             </Link>
           </div>
