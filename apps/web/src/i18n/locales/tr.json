@@ -717,6 +717,8 @@
       "offer": "Bu fiyatlarla müşteriye gösterilecek avantaj: {{amount}}",
       "offerDraft": "Takım henüz yayında değil. Yayınlanınca gösterilecek avantaj: {{amount}}",
       "noOfferPieces": "Avantaj gösterilmez: parçalardan biri yayında değil ya da sabit fiyatı yok.",
+      "noOfferSoldOut": "Avantaj gösterilmez: parçalardan biri tükendi, tek başına satın alınamıyor.",
+      "noOfferStore": "Mağazan henüz onaylı değil; onaylanana kadar müşteriler ürünlerini ve avantajı göremez.",
       "noOfferPrice": "Avantaj gösterilmez: parçaların toplamı ({{amount}}) takım fiyatını geçmiyor.",
       "noOfferVariants": "Avantaj gösterilmez: takımın kendi seçenekleri var."
     },

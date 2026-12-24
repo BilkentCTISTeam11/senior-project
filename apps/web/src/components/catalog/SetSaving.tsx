@@ -1,5 +1,5 @@
 import { Trans, useTranslation } from 'react-i18next';
-import { formatPrice, type SetOffer } from '../../catalog/catalog.api';
+import { offerPriceFormat, type ProductCard } from '../../catalog/catalog.api';
 import { cn } from '../../lib/cn';
 
 /**
@@ -7,16 +7,18 @@ import { cn } from '../../lib/cn';
  * from the API's `setOffer` and never worked out here. The amount is today's sum of the pieces, not a former price, so its label is
  * part of the sentence and is not struck; the strike is only a style, so a screen reader hears "Parçalar tek tek: ₺113.640".
  */
-export function SetSaving({ offer, currency, className }: { offer: SetOffer | null | undefined; currency: string; className?: string }) {
+export function SetSaving({ product, className }: { product: Pick<ProductCard, 'price' | 'currency' | 'setOffer'>; className?: string }) {
   const { t } = useTranslation();
+  const offer = product.setOffer;
   if (!offer) return null;
-  const amount = formatPrice(offer.saving, currency);
+  const format = offerPriceFormat(product);
+  const amount = format(offer.saving);
   return (
     <div data-testid="set-offer" className={cn('mt-0.5 text-xs', className)}>
-      <p className="font-normal text-ink-600">
+      <p className="font-normal text-ink-500">
         <Trans
           i18nKey="catalog.set.partsTotal"
-          values={{ amount: formatPrice(offer.partsTotal, currency) }}
+          values={{ amount: format(offer.partsTotal) }}
           components={{ struck: <span className="line-through" /> }}
         />
       </p>

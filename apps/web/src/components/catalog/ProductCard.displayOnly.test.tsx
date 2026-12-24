@@ -98,6 +98,15 @@ it('OC-43: a set card shows its own price first, then the struck parts total wit
   expect(en.querySelector('[data-testid="set-offer"]')?.textContent).toBe('Pieces bought singly: ₺113.640₺9.150 less as a set (8%)');
 });
 
+it.each([
+  [999.6, 1000, 0.4, null, ['₺999,60', 'Parçalar tek tek: ₺1.000,00', 'Takım olarak ₺0,40 daha uygun']],
+  [100.5, 200.4, 99.9, 49, ['₺100,50', 'Parçalar tek tek: ₺200,40', 'Takım olarak ₺99,90 daha uygun (%49)']],
+  [100.5, 200.5, 100, 49, ['₺100,50', 'Parçalar tek tek: ₺200,50', 'Takım olarak ₺100,00 daha uygun (%49)']],
+] as const)('OC-43: with kuruş in one amount all three show it (%s of %s)', async (price, partsTotal, saving, savingPercent, texts) => {
+  const el = await mount(card({ isBundle: true, price, setOffer: { partsTotal, saving, savingPercent } }));
+  expect([...el.querySelectorAll('[data-testid="card-price"], [data-testid="set-offer"] p')].map((p) => p.textContent)).toEqual(texts);
+});
+
 it('OC-43: a card without an offer, or from an older API, says nothing about a saving', async () => {
   for (const over of [{ setOffer: null }, {}])
     expect((await mount(card({ isBundle: true, ...over }))).querySelector('[data-testid="set-offer"]')).toBeNull();

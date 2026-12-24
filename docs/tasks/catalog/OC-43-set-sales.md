@@ -62,7 +62,7 @@ A sale also needs a `CommerceApproval` row, written by hand by an operator (no U
 - null for a configurable piece (`configTemplate`) and for a made-to-measure one (`paramSpec`): their price depends on choices the set does not record;
 - otherwise the **lowest price it is offered at**: the "Standart" price or the cheapest available variant. `priceDelta` has no minimum
   (`vendor-product.dto.ts:45`), so a variant can cost less than the base. "Standart" counts because the product page offers it next to the variants;
-- above 0.
+- above 0, and buyable now: a tracked stock of 0, or variants none of which is available and in stock, means no saving. Untracked stock is not sold out.
 
 `setOffer(set, pieces)` returns `{ partsTotal, saving, savingPercent | null }` or null. `partsTotal` is one single price per `BundleMember` row (four
 cushions count four times). Null unless every piece and the set have a single price in one currency, the set has no variants of its own, and
@@ -153,7 +153,7 @@ then drops it, as the OC-42 one does. `sets` lives in the design JSON and needs 
 
 ### 5.5 API (all additive; regenerate `openapi.json` and `schema.d.ts`)
 - Card, product detail, editor batch: `setOffer: { partsTotal, saving, savingPercent | null } | null`.
-- Vendor list and vendor detail (as `setPiecePrices`, by member id): `setPiecePrice: number | null`, the piece's single price by the same function. The form adds
+- Vendor list and vendor detail (as `setPiecePrices`, by member id): `setPiecePrice: number | 'SOLD_OUT' | null`, by the same functions. The form adds
   these up itself, because the vendor needs the answer for the values on the screen, before saving; the server's rule stays the only one.
 - Commit 4b: the set products named in `scene.sets` are loaded for the editor and the share as the slim list of 5.3.
 - Cart quote, buyer order line, vendor order line: `pieces?: [{ productId, productName, sku, quantity, singleMinor }]`.
@@ -162,9 +162,9 @@ then drops it, as the OC-42 one does. `sets` lives in the design JSON and needs 
 - No new endpoint and no new request field on cart or checkout. The client never sends a price, a saving or a list of pieces.
 
 ### 5.6 Web and mobile
-- Order, on cards, the product page and the editor catalogue: the set price first and largest; then "Parçalar tek tek: ~~113.640 TL~~", the amount struck
-  through and its label not; then "Takım olarak 9.150 TL daha uygun (%8)". Never called an old or former price. The strike is only a style on real text, so
-  a screen reader hears the label and the amount.
+- Order, on cards, the product page and the editor catalogue: the set price first and largest; then "Parçalar tek tek: ~~113.640 TL~~", the amount
+  struck through and its label not; then "Takım olarak 9.150 TL daha uygun (%8)". Never called an old or former price. The strike is only a style on real
+  text, so a screen reader hears it. When one of the three amounts has kuruş all three show two decimals, otherwise none does.
 - Vendor form: the saving for the prices and pieces on the screen. A draft set has its own sentence, so it does not blame its pieces.
 - Cart, checkout, buyer order and vendor order list the pieces under the set line, "6 x Sandalye"; quantity is per set, with the line quantity kept visible.
 - Cost sheet: one row for the set with its pieces folded under it, and the saving. Mobile shows the cart button whenever the API says `commerceAvailable`, so its product page must list the pieces **before** sets become orderable.
@@ -182,6 +182,8 @@ then drops it, as the OC-42 one does. `sets` lives in the design JSON and needs 
 | `vendorProducts.bundle.offer` | Bu fiyatlarla müşteriye gösterilecek avantaj: {{amount}} | Saving customers will see at these prices: {{amount}} |
 | `vendorProducts.bundle.offerDraft` | Takım henüz yayında değil. Yayınlanınca gösterilecek avantaj: {{amount}} | The set is not published yet. Saving shown once it is: {{amount}} |
 | `vendorProducts.bundle.noOfferPieces` | Avantaj gösterilmez: parçalardan biri yayında değil ya da sabit fiyatı yok. | No saving will be shown: a piece is not published or has no fixed price. |
+| `vendorProducts.bundle.noOfferSoldOut` | Avantaj gösterilmez: parçalardan biri tükendi, tek başına satın alınamıyor. | No saving will be shown: a piece is sold out and can not be bought singly. |
+| `vendorProducts.bundle.noOfferStore` | Mağazan henüz onaylı değil; onaylanana kadar müşteriler ürünlerini ve avantajı göremez. | Your store is not approved yet; until it is, customers see neither your products nor the saving. |
 | `vendorProducts.bundle.noOfferPrice` | Avantaj gösterilmez: parçaların toplamı ({{amount}}) takım fiyatını geçmiyor. | No saving will be shown: the pieces together ({{amount}}) do not cost more than the set. |
 | `vendorProducts.bundle.noOfferVariants` | Avantaj gösterilmez: takımın kendi seçenekleri var. | No saving will be shown: the set has options of its own. |
 
@@ -203,11 +205,11 @@ there today); coupons, "was" prices, guessing sets in old designs.
 | 7 | Pieces in cart, checkout, buyer and vendor orders (web); activation checklist entries | about 250 | none, commerce off |
 
 Sizes are estimates including tests. 1 to 3, 4a to 5 and 6 to 7 can ship separately; 6 depends on 3 for mobile. Commit 6 needs an API and a security review.
-Evidence for 1 and 2 (2026-12-24): affected unit files pass (API, web, mobile), as do types and lint. **Not run:** the new cases in `catalog-bundle.e2e.ts` (the
-OC-42 test containers were gone) and a look in a browser.
+Evidence for 1 and 2 (2026-12-24): affected unit files (API, web, mobile), types and lint pass; `catalog-bundle.e2e.ts` passes on a throwaway stack; looked at in
+Chromium at 320 px and 1280 px in both languages: cards, product page, editor catalogue, vendor form.
 
 ## 8. Tests
-- `setOffer`: the example; a repeated piece counted each time; a cheaper variant used, an unavailable one ignored; null for a hidden, deleted, display-only,
+- `setOffer`: the example; a repeated piece counted each time; a cheaper variant used, an unavailable one ignored; null for a hidden, sold-out, deleted, display-only,
   estimated, free, configurable, made-to-measure or other-currency piece; null when equal or dearer; percent rounded down, null below 1%. Card list:
   a constant number of queries. Web: only the labelled parts total is struck; the form's figure follows unsaved prices; a draft gets its own sentence.
 - `summarizeCost`: whole set; each row of the table in 5.3; two copies with one broken; two different sets sharing products; an item in two records;

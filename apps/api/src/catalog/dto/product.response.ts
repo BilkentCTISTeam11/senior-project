@@ -159,7 +159,7 @@ export class ProductCardResponse implements ProductCard {
   @ApiProperty({ type: Boolean }) has3d!: boolean;
   @ApiProperty({ type: Boolean }) isBundle!: boolean;
   @ApiProperty({ type: Number }) bundleItemCount!: number;
-  @ApiProperty({ type: SetOfferResponse, nullable: true, description: 'OC-43: the saving of a set; null for any other product, and when a piece is not public or has no fixed price.' }) setOffer!: SetOfferResponse | null;
+  @ApiProperty({ type: SetOfferResponse, nullable: true, description: 'OC-43: the saving of a set; null for any other product, and when a piece is not public, is sold out or has no fixed price.' }) setOffer!: SetOfferResponse | null;
   @ApiProperty({ type: Number }) averageScore!: number;
   @ApiProperty({ type: Number }) reviewCount!: number;
   @ApiProperty({ type: ProductVendorResponse }) vendor!: ProductVendorResponse;
@@ -396,5 +396,5 @@ export class ProductDetailResponse {
   otherFromVendor!: ProductCardResponse[];
   @ApiProperty({ type: ProductFamilyDetailResponse, nullable: true, description: 'Visible members of this product family (the requested one flagged selected), or null.' }) family!: ProductFamilyDetailResponse | null;
   @ApiProperty({ type: ProductModularResponse, nullable: true, description: 'ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off.' }) modular!: ProductModularResponse | null;
-  @ApiProperty({ type: SetOfferResponse, nullable: true, description: 'OC-43: the saving of a set; null for any other product, and when a piece is not public or has no fixed price.' }) setOffer!: SetOfferResponse | null;
+  @ApiProperty({ type: SetOfferResponse, nullable: true, description: 'OC-43: the saving of a set; null for any other product, and when a piece is not public, is sold out or has no fixed price.' }) setOffer!: SetOfferResponse | null;
 }

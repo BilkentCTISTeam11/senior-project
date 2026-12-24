@@ -421,6 +421,20 @@ export const formatPrice = (value: number, currency = 'TRY'): string =>
     value,
   );
 
+/**
+ * OC-43: one format for amounts that are read together (a set's price, its parts total and the saving): when any of them has kuruş,
+ * all show two decimals, so they add up on the screen; whole lira stay without decimals.
+ */
+export function priceFormat(currency: string, ...amounts: number[]): (value: number) => string {
+  const digits = amounts.some((amount) => Math.round(amount * 100) % 100 !== 0) ? 2 : 0;
+  const format = new Intl.NumberFormat('tr-TR', { style: 'currency', currency, minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return (value) => format.format(value);
+}
+
+/** The price of a product and, for a set with a saving, the two amounts beside it, in one format. */
+export const offerPriceFormat = (p: { price: number; currency: string; setOffer?: SetOffer | null }): ((value: number) => string) =>
+  p.setOffer ? priceFormat(p.currency, p.price, p.setOffer.partsTotal, p.setOffer.saving) : (value) => formatPrice(value, p.currency);
+
 /** "/L" or "/m²" after a SURFACE price; empty for an object (priced per piece). */
 export const priceUnitSuffix = (unit: SurfacePriceUnit | null | undefined): string =>
   unit === 'LITRE' ? '/L' : unit === 'M2' ? '/m²' : '';

@@ -20955,7 +20955,7 @@
                 "type": "null"
               }
             ],
-            "description": "OC-43: the saving of a set; null for any other product, and when a piece is not public or has no fixed price."
+            "description": "OC-43: the saving of a set; null for any other product, and when a piece is not public, is sold out or has no fixed price."
           },
           "slug": {
             "type": "string"
@@ -21608,7 +21608,7 @@
                 "type": "null"
               }
             ],
-            "description": "OC-43: the saving of a set; null for any other product, and when a piece is not public or has no fixed price."
+            "description": "OC-43: the saving of a set; null for any other product, and when a piece is not public, is sold out or has no fixed price."
           },
           "slug": {
             "type": "string"

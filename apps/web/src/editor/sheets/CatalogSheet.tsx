@@ -4,7 +4,7 @@ import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { useTranslation } from 'react-i18next';
 import { countedPlacements, effectiveProduct } from '@keyif/scene-engine';
 import { BrickWall, ChefHat, ChevronLeft, Shirt } from 'lucide-react';
-import { formatPrice, type ProductCard, type ProductQuery, useInfiniteProducts, useProducts } from '../../catalog/catalog.api';
+import { formatPrice, offerPriceFormat, type ProductCard, type ProductQuery, useInfiniteProducts, useProducts } from '../../catalog/catalog.api';
 import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { useMe } from '../../auth/auth.api';
@@ -592,9 +592,9 @@ export function CatalogSheet({
                     price: formatPrice(p.family.priceMin, p.currency),
                     suffix: trAblativeSuffix(p.family.priceMin),
                   })
-                : formatPrice(p.price, p.currency)}
+                : offerPriceFormat(p)(p.price)}
             </p>
-            {!series && <SetSaving offer={p.setOffer} currency={p.currency} className="text-[11px]" />}
+            {!series && <SetSaving product={p} className="text-[11px]" />}
             {p.displayOnly && <DisplayOnlyBadge />}
             <p className="text-[11px] text-ink-500" data-testid={series ? 'card-series-modules' : undefined}>
               {series ? (

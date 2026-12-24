@@ -22,7 +22,8 @@ export const SINGLE_PRICE_SELECT = {
   currency: true,
   vendor: { select: { slug: true, ...IMPORT_VENDOR_SELECT } },
   ...DISPLAY_ONLY_PRODUCT_SELECT,
-  variants: { select: { priceDelta: true, available: true } },
+  stock: true,
+  variants: { select: { priceDelta: true, available: true, stock: true } },
   configTemplate: { select: { productId: true } },
   paramSpec: { select: { productId: true } },
 } as const satisfies Prisma.ProductSelect;
@@ -33,6 +34,8 @@ export interface SinglePrice {
   currency: string;
 }
 
+const none = (stock: number | null): boolean => stock !== null && stock <= 0;
+
 /**
  * What one public product costs on its own, or null when no fixed price can be claimed: never sold (display-only), an importer's
  * estimate, configurable, made to measure, or free. The lowest price it is offered at counts: `priceDelta` may be negative, and the
@@ -40,7 +43,7 @@ export interface SinglePrice {
  */
 export function singlePrice(product: SinglePriceRow): SinglePrice | null {
   if (isDisplayOnly(product) || isPriceIndicative(product.vendor) || product.configTemplate || product.paramSpec) return null;
-  const offered = product.variants.filter((v) => v.available).map((v) => product.price.plus(v.priceDelta));
+  const offered = product.variants.filter((v) => v.available && !none(v.stock)).map((v) => product.price.plus(v.priceDelta));
   const price = Prisma.Decimal.min(product.price, ...offered);
   return price.gt(0) ? { price, currency: product.currency } : null;
 }
@@ -59,15 +62,35 @@ export function setOffer(set: SinglePrice | null, pieces: readonly (SinglePrice 
   return { partsTotal: partsTotal.toNumber(), saving: saving.toNumber(), savingPercent: percent >= 1 ? percent : null };
 }
 
+/** How a listing counts as a piece of a set: its single price, sold out, or null when no fixed price can be claimed. */
+export type SetPiecePrice = number | 'SOLD_OUT' | null;
+
+/**
+ * A piece that cannot be bought singly now carries no saving. Stock is kept per variant when there are variants (as `selectionPrice`
+ * reads it) and on the product otherwise; an untracked stock (null) is not sold out.
+ */
+export function isSoldOut(product: Pick<SinglePriceRow, 'stock' | 'variants'>): boolean {
+  return product.variants.length > 0 ? !product.variants.some((v) => v.available && !none(v.stock)) : none(product.stock);
+}
+
 type SetOfferDb = Pick<Prisma.TransactionClient, 'product'>;
 
-/** The single price of each public product of `ids`; an id that is hidden or has no fixed price is absent. One query. */
-export async function singlePrices(db: SetOfferDb, ids: readonly string[]): Promise<Map<string, SinglePrice>> {
+/** The public products among `ids`; a hidden one is absent. One query. */
+async function publicPieces(db: SetOfferDb, ids: readonly string[]): Promise<Map<string, SinglePriceRow>> {
   if (ids.length === 0) return new Map();
   const rows = await db.product.findMany({ where: { id: { in: [...new Set(ids)] }, ...publicProductInput() }, select: SINGLE_PRICE_SELECT });
-  return new Map(rows.flatMap((row) => {
-    const price = singlePrice(row);
-    return price ? [[row.id, price] as const] : [];
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+const piecePrice = (row: SinglePriceRow | undefined): SinglePrice | null => (row && !isSoldOut(row) ? singlePrice(row) : null);
+
+/** What each of `ids` counts for as a piece of a set, for the vendor form: every id is answered. One query. */
+export async function setPiecePrices(db: SetOfferDb, ids: readonly string[]): Promise<Map<string, SetPiecePrice>> {
+  const rows = await publicPieces(db, ids);
+  return new Map(ids.map((id) => {
+    const row = rows.get(id);
+    const single = row ? singlePrice(row) : null;
+    return [id, single && isSoldOut(row!) ? 'SOLD_OUT' : (single?.price.toNumber() ?? null)];
   }));
 }
 
@@ -78,10 +101,10 @@ export async function setOffers(db: SetOfferDb, setIds: readonly string[]): Prom
     where: { id: { in: [...new Set(setIds)] }, isBundle: true, ...publicProductInput() },
     select: { ...SINGLE_PRICE_SELECT, bundleMembers: { select: { memberProductId: true } } },
   });
-  const pieces = await singlePrices(db, sets.flatMap((set) => set.bundleMembers.map((m) => m.memberProductId)));
+  const pieces = await publicPieces(db, sets.flatMap((set) => set.bundleMembers.map((m) => m.memberProductId)));
   return new Map(sets.flatMap((set) => {
     // A set with options of its own has no single price to compare with (§5.2 refuses it at checkout too).
-    const offer = set.variants.length > 0 ? null : setOffer(singlePrice(set), set.bundleMembers.map((m) => pieces.get(m.memberProductId) ?? null));
+    const offer = set.variants.length > 0 ? null : setOffer(singlePrice(set), set.bundleMembers.map((m) => piecePrice(pieces.get(m.memberProductId))));
     return offer ? [[set.id, offer] as const] : [];
   }));
 }

@@ -718,6 +718,8 @@
       "offer": "Saving customers will see at these prices: {{amount}}",
       "offerDraft": "The set is not published yet. Saving shown once it is: {{amount}}",
       "noOfferPieces": "No saving will be shown: a piece is not published or has no fixed price.",
+      "noOfferSoldOut": "No saving will be shown: a piece is sold out and can not be bought singly.",
+      "noOfferStore": "Your store is not approved yet; until it is, customers see neither your products nor the saving.",
       "noOfferPrice": "No saving will be shown: the pieces together ({{amount}}) do not cost more than the set.",
       "noOfferVariants": "No saving will be shown: the set has options of its own."
     },

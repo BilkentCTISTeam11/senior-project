@@ -11,6 +11,7 @@ import { ProductPage } from './ProductPage';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const offer = vi.hoisted(() => ({ current: null as null | { partsTotal: number; saving: number; savingPercent: number | null } }));
+const setPrice = vi.hoisted(() => ({ current: 10 }));
 const piece = vi.hoisted(() => (id: string, name: string) => ({
   offsetX: 0, offsetY: 0, offsetZ: 0, rotationDelta: 0, product: { id, slug: id, name, width: 0.4, depth: 0.2, height: 0.4, price: 1, currency: 'TRY', thumbnailUrl: null },
 }));
@@ -27,7 +28,7 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
     isError: false,
     isPlaceholderData: false,
     data: {
-      id: 'p1', slug: 'bagley-sofa', name: 'Bagley', kind: 'OBJECT', surface: null, description: '', price: 10, currency: 'TRY',
+      id: 'p1', slug: 'bagley-sofa', name: 'Bagley', kind: 'OBJECT', surface: null, description: '', price: setPrice.current, currency: 'TRY',
       width: 1, depth: 1, height: 1, anchorType: 'FLOOR', materials: [], colours: [], externalUrl: null, images: [], variants: [],
       asset: null, isBundle: true, setOffer: offer.current, bundleMembers: [piece('module', 'Orta modül'), ...Array.from({ length: 4 }, () => piece('cushion', 'Kırlent'))], otherFromVendor: [], family: null,
       vendor: { id: 'v1', slug: 'v', companyName: 'V', averageRating: 0, ratingCount: 0, locations: [] },
@@ -76,6 +77,17 @@ it.each([
   expect([...block.querySelectorAll('p')].map((p) => p.textContent)).toEqual(lines);
   expect([...block.querySelectorAll('.line-through')].map((el) => el.textContent)).toEqual(['₺113.640']);
   expect(container.querySelector('[data-testid="product-price"] .line-through')).toBeNull();
+  offer.current = null;
+  await unmount();
+});
+
+it('OC-43: kuruş in one amount shows on the set price too', async () => {
+  setPrice.current = 999.6;
+  offer.current = { partsTotal: 1000, saving: 0.4, savingPercent: null };
+  const { container, unmount } = await mount();
+  expect([...container.querySelectorAll('[data-testid="product-price"], [data-testid="set-offer"] p')].map((p) => p.textContent))
+    .toEqual(['₺999,60', 'Parçalar tek tek: ₺1.000,00', 'Takım olarak ₺0,40 daha uygun']);
+  setPrice.current = 10;
   offer.current = null;
   await unmount();
 });

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import {
   formatPrice,
+  offerPriceFormat,
   priceUnitSuffix,
   type ProductCard as ProductCardData,
   type ProductModularSeries,
@@ -296,11 +297,11 @@ export function ProductCardView({
                   price: formatPrice(product.family.priceMin, product.currency),
                   suffix: trAblativeSuffix(product.family.priceMin),
                 })
-              : formatPrice(product.price, product.currency)}
+              : offerPriceFormat(product)(product.price)}
             {!series && priceUnitSuffix(product.priceUnit)}
             {product.displayOnly ? <DisplayOnlyBadge /> : product.priceIndicative && <IndicativeBadge />}
           </p>
-          {!series && <SetSaving offer={product.setOffer} currency={product.currency} />}
+          {!series && <SetSaving product={product} />}
         </div>
       </Link>
       {system && series ? (

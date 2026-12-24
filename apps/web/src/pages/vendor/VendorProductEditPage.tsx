@@ -35,7 +35,7 @@ import { Checkbox } from '../../components/ui/Checkbox';
 import { ChipsInput } from '../../components/ui/ChipsInput';
 import { NoticeBanner } from '../../components/ui/NoticeBanner';
 import { Field, Select, SteppedNumberField, TextArea } from '../../components/ui/Field';
-import { formatPrice } from '../../catalog/catalog.api';
+import { formatPrice, priceFormat } from '../../catalog/catalog.api';
 import { cn } from '../../lib/cn';
 import { VendorModelLine } from './photoModel/VendorModelStatus';
 import { useVendorAccess } from '../../vendor/access';
@@ -377,6 +377,7 @@ export function VendorProductEditPage() {
           const listed = ownProducts.data?.items.find((p) => p.id === productId)?.setPiecePrice;
           return listed === undefined ? product.data?.setPiecePrices?.[productId] : listed;
         },
+        storeApproved: canPublish,
         published: product.data?.status === 'ACTIVE' && !product.data.takenDownAt,
       })
     : null;
@@ -1235,7 +1236,9 @@ export function VendorProductEditPage() {
                 <p className="text-sm text-ink-700" data-testid="set-offer-preview">
                   {t(
                     `vendorProducts.bundle.${offerPreview.kind}`,
-                    'amount' in offerPreview ? { amount: formatPrice(offerPreview.amount, 'TRY') } : {},
+                    'amount' in offerPreview
+                      ? { amount: priceFormat('TRY', Number(form.price), offerPreview.partsTotal)(offerPreview.amount) }
+                      : {},
                   )}
                 </p>
               )}

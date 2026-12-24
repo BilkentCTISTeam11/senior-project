@@ -14172,7 +14172,7 @@ export interface components {
              */
             priceUnit: "M2" | "LITRE" | null;
             reviewCount: number;
-            /** @description OC-43: the saving of a set; null for any other product, and when a piece is not public or has no fixed price. */
+            /** @description OC-43: the saving of a set; null for any other product, and when a piece is not public, is sold out or has no fixed price. */
             setOffer: components["schemas"]["SetOfferResponse"] | null;
             slug: string;
             thumbnailUrl: string | null;
@@ -14310,7 +14310,7 @@ export interface components {
             /** @description Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled. */
             resolvedRecessDepth: number;
             reviewCount: number;
-            /** @description OC-43: the saving of a set; null for any other product, and when a piece is not public or has no fixed price. */
+            /** @description OC-43: the saving of a set; null for any other product, and when a piece is not public, is sold out or has no fixed price. */
             setOffer: components["schemas"]["SetOfferResponse"] | null;
             slug: string;
             styleTags: string[];

@@ -161,6 +161,12 @@ describe('CV2-03b2 OBJECT bundle own/public/editor contracts', () => {
     const listed = await t!.http().get('/api/v1/vendor/products').query({ pageSize: 100 }).set(bearer(token)).expect(200);
     const piecePrice = (id: string) => (listed.body.items as { id: string; setPiecePrice: number | null }[]).find((i) => i.id === id)?.setPiecePrice;
     expect([...pieceIds, bundleId].map(piecePrice)).toEqual([100, 90, null]);
+    // OC-43: a sold-out piece cannot be bought singly, so the set claims nothing.
+    await t!.prisma.product.update({ where: { id: pieceIds[0]! }, data: { stock: 0 } });
+    expect(await offers()).toEqual([null, null, null]);
+    const sold = await t!.http().get(`/api/v1/vendor/products/${bundleId}`).set(bearer(token)).expect(200);
+    expect(sold.body.setPiecePrices).toEqual({ [pieceIds[0]!]: 'SOLD_OUT', [pieceIds[1]!]: 90 });
+    await t!.prisma.product.update({ where: { id: pieceIds[0]! }, data: { stock: null } });
     await t!.prisma.product.update({ where: { id: pieceIds[0]! }, data: { takenDownAt: new Date() } });
     expect(await offers()).toEqual([null, null, null]);
     await t!.prisma.product.update({ where: { id: pieceIds[0]! }, data: { takenDownAt: null } });

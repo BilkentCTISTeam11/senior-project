@@ -20,7 +20,8 @@ const mocks = vi.hoisted(() => ({
   treeOptions: [] as unknown[],
   product: null as null | { data: unknown },
   features: undefined as undefined | { sampleRequests: boolean },
-  ownProducts: [] as { id: string; name: string; isBundle: boolean; setPiecePrice: number | null }[],
+  ownProducts: [] as { id: string; name: string; isBundle: boolean; setPiecePrice: number | 'SOLD_OUT' | null }[],
+  canPublish: true,
 }));
 vi.mock('../../api/client', async (importOriginal) => ({
   ...await importOriginal<typeof ApiClient>(),
@@ -36,7 +37,7 @@ vi.mock('../../catalog/categories.api', () => ({
     return { data: mocks.tree };
   },
 }));
-vi.mock('../../vendor/access', () => ({ useVendorAccess: () => ({ canWrite: true, canPublish: true }) }));
+vi.mock('../../vendor/access', () => ({ useVendorAccess: () => ({ canWrite: true, canPublish: mocks.canPublish }) }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof ReactI18next>(),
   useTranslation: () => ({ t: (key: string, options?: { amount?: string }) => (options?.amount ? `${key} ${options.amount}` : key) }),
@@ -489,7 +490,16 @@ describe('OC-42: a set with repeated members', () => {
     mocks.ownProducts = [{ id: 'cushion', name: 'cushion', isBundle: false, setPiecePrice: null }];
     edit(sofa(), { setPiecePrices, status: 'ACTIVE' });
     expect(preview()).toBe('vendorProducts.bundle.noOfferPieces');
+    mocks.ownProducts = [{ id: 'cushion', name: 'cushion', isBundle: false, setPiecePrice: 'SOLD_OUT' }];
+    edit(sofa(), { setPiecePrices, status: 'ACTIVE' });
+    expect(preview()).toBe('vendorProducts.bundle.noOfferSoldOut');
+    mocks.canPublish = false;
+    edit(sofa(), { setPiecePrices, status: 'DRAFT' });
+    expect(preview()).toBe('vendorProducts.bundle.noOfferStore');
+    mocks.canPublish = true;
     mocks.ownProducts = [];
+    edit(sofa(), { price: 1200.5, setPiecePrices, status: 'ACTIVE' });
+    expect(preview()).toBe('vendorProducts.bundle.offer ₺399,50');
     // An older API sends no prices: nothing is said.
     edit(sofa(), { status: 'ACTIVE' });
     expect(preview()).toBeUndefined();

@@ -2,7 +2,7 @@ import { Box, ChevronLeft, ChevronRight, ExternalLink, MapPin, Sofa, Star } from
 import { useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
-import { formatDims, formatPrice, priceUnitSuffix, useProduct } from '../catalog/catalog.api';
+import { formatDims, formatPrice, offerPriceFormat, priceUnitSuffix, useProduct } from '../catalog/catalog.api';
 import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
 import { AddToCartButton } from '../components/catalog/AddToCartButton';
 import { DisplayOnlyBadge } from '../components/catalog/DisplayOnlyBadge';
@@ -194,11 +194,11 @@ export function ProductPage() {
               <FavoriteToggleButton productId={p.id} />
             </div>
             <p className="mt-2 text-lg font-semibold" data-testid="product-price">
-              {formatPrice(price, p.currency)}
+              {offerPriceFormat(p)(price)}
               {p.kind === 'SURFACE' && priceUnitSuffix(p.surface?.priceUnit)}
               {p.displayOnly ? <DisplayOnlyBadge /> : p.priceIndicative && <IndicativeBadge />}
             </p>
-            <SetSaving offer={p.setOffer} currency={p.currency} className="mt-1 text-sm" />
+            <SetSaving product={p} className="mt-1 text-sm" />
             <p className="mt-1 text-xs text-ink-500">
               {formatDims(p)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}
               {needsDrop && (
