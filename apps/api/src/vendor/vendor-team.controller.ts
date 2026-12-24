@@ -143,22 +143,26 @@ export class VendorTeamController {
     if (taken && (taken.role !== Role.VENDOR_USER || taken.deletedAt || taken.vendorMembership)) {
       throw new ConflictException({ code: 'EMAIL_TAKEN', message: 'An account with this e-mail already exists.' });
     }
-    const pending = await this.prisma.vendorInvite.findFirst({
-      where: { email, status: VendorInviteStatus.PENDING, expiresAt: { gt: new Date() } },
-    });
-    if (pending) throw new ConflictException({ code: 'INVITE_PENDING', message: 'This e-mail already has a pending invitation.' });
-
     const raw = randomBytes(32).toString('base64url');
-    const invite = await this.prisma.vendorInvite.create({
-      data: {
-        vendorId,
-        email,
-        name: dto.name.trim(),
-        jobTitle: dto.jobTitle?.trim() || null,
-        tokenHash: sha256(raw),
-        expiresAt: new Date(Date.now() + INVITE_TTL_MS),
-        invitedById: user.id,
-      },
+    const invite = await this.prisma.$transaction(async (tx) => {
+      // GENEL-13: an address has one open invitation across all stores, so the lock is on the address, not on the store's row.
+      // The e-mail goes out after the commit.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`vendor-invite:${email}`}, 0))`;
+      const pending = await tx.vendorInvite.findFirst({
+        where: { email, status: VendorInviteStatus.PENDING, expiresAt: { gt: new Date() } },
+      });
+      if (pending) throw new ConflictException({ code: 'INVITE_PENDING', message: 'This e-mail already has a pending invitation.' });
+      return tx.vendorInvite.create({
+        data: {
+          vendorId,
+          email,
+          name: dto.name.trim(),
+          jobTitle: dto.jobTitle?.trim() || null,
+          tokenHash: sha256(raw),
+          expiresAt: new Date(Date.now() + INVITE_TTL_MS),
+          invitedById: user.id,
+        },
+      });
     });
     await this.sendInvite(invite, raw, vendorId, user.id);
     return { id: invite.id, email: invite.email, name: invite.name, jobTitle: invite.jobTitle, expiresAt: invite.expiresAt };
