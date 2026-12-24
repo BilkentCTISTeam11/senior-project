@@ -174,8 +174,11 @@ test('dropped on another opening it goes back and says why', async ({ page, isMo
 test('the card: its numbers follow the drag, and a typed place is saved or refused there', async ({ page, isMobile }) => {
   const { saved } = await setup(page, { openings: [WINDOW, DOOR] });
   await select(page, isMobile, 1.1, 1.4, /Pencere 1/);
-  await inPage(page, "store.getState().openSheet('openings', { target: { kind: 'opening', id: store.getState().room.openings[0].id } });");
+  await page.getByRole('button', { name: 'Ayarlar', exact: true }).click();
   const card = page.getByTestId('opening-card').first();
+  // The dev server runs in StrictMode, whose extra unmount lets go of the card the panel opened on: pick it, as a user can.
+  await card.getByText('Pencere 1').click();
+  await expect(card).toHaveAttribute('aria-current', 'true');
   const left = card.getByLabel('Soldan uzaklık (cm)');
   const sill = card.getByLabel('Yerden yükseklik (cm)');
   await expect(card).toBeVisible();
