@@ -22,8 +22,8 @@ async function logged(path: string, headers: Record<string, string>, answer: Req
   return out;
 }
 
-it('writes no cookie, neither the one that came nor the ones that are set, and no authorization', async () => {
-  const out = await logged('/api/v1/auth/refresh', { cookie: 'keyif_rt=S3CRET1', authorization: 'Bearer S3CRET2' }, (_req, res) => {
+it('writes no cookie, neither the one that came nor the ones that are set, no authorization and no gateway token', async () => {
+  const out = await logged('/api/v1/auth/refresh', { cookie: 'keyif_rt=S3CRET1', authorization: 'Bearer S3CRET2', 'Cf-Access-Jwt-Assertion': 'S3CRET5', 'cf-access-authenticated-user-email': 'S3CRET6', 'svix-signature': 'S3CRET7' }, (_req, res) => {
     res.setHeader('set-cookie', ['keyif_rt=S3CRET3; HttpOnly', 'other=S3CRET4']);
     res.setHeader('x-kept', 'yes');
     res.end();

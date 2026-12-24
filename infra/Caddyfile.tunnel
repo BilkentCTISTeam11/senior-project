@@ -12,6 +12,21 @@
 		trusted_proxies static private_ranges
 		client_ip_headers Cf-Connecting-Ip
 	}
+
+	# There is no access log, but Caddy writes the whole request with some errors (an answer that breaks off). As in the API's own log
+	# (apps/api/src/common/request-log.ts): no Access token, no address of the visitor's account, and no secret of a link.
+	# Cookies and Authorization are left out by Caddy itself.
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "(\?|/(?:shares?|project-shares|invite|copy-invites|vendor-invites|admin-invites)/).*" "${1}REDACTED"
+				request>headers>Referer delete
+				request>headers>Cf-Access-Jwt-Assertion delete
+				request>headers>Cf-Access-Authenticated-User-Email delete
+			}
+		}
+	}
 }
 
 # SEO-02: the SPA shell exactly as the catch-all serves it, for the server-rendered pages' fallbacks.

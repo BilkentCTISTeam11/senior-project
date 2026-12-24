@@ -11,7 +11,18 @@ interface LoggedRequest {
  * header, bodies, and the secrets that links carry in their address: of the request itself and of the page it came from.
  */
 export const requestLogRules = {
-  redact: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-iyz-signature-v3"]', 'req.body', 'req.raw.body', 'res.headers["set-cookie"]'],
+  redact: [
+    'req.headers.authorization',
+    'req.headers.cookie',
+    // Cloudflare Access: the same token as its cookie, and the visitor's address.
+    'req.headers["cf-access-jwt-assertion"]',
+    'req.headers["cf-access-authenticated-user-email"]',
+    'req.headers["x-iyz-signature-v3"]',
+    'req.headers["svix-signature"]',
+    'req.body',
+    'req.raw.body',
+    'res.headers["set-cookie"]',
+  ],
   serializers: {
     req: (req: LoggedRequest) => {
       const url = redactUrl(req.url);
