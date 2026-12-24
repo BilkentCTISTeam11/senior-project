@@ -1,9 +1,9 @@
-import { Body, ConflictException, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiConflictResponse, ApiOkResponse, ApiOperation, ApiProduces, ApiProperty, ApiPropertyOptional, ApiTags, IntersectionType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsDateString, IsEnum, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength } from 'class-validator';
-import { type Response } from 'express';
-import { AdminAreas, NotOnPhone } from './admin-access';
+import { type Request, type Response } from 'express';
+import { AdminAreas, adminMayWrite, NotOnPhone } from './admin-access';
 import { AuditService } from '../audit/audit.service';
 import { REASON_CODES, type ReasonCode } from '../audit/reason-codes';
 import { type AuthUser } from '../auth/auth.types';
@@ -11,6 +11,7 @@ import { claimLost } from '../common/claim';
 import { CSV_BOM, csvLine } from '../common/csv-write';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
+import { requestSurface } from '../common/surface';
 import { PageQueryDto, pageArgs, paged } from '../common/pagination';
 import { type Prisma, Role, VendorStatus } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
@@ -20,6 +21,7 @@ import { AdminVendorBindOwnerService, BindOwnerDto } from './admin-vendor-bind-o
 import { ACTIVE_WINDOW_DAYS, AdminVendorInsightsService } from './admin-vendor-insights.service';
 import { isPanelDemoVendorSlug } from '../common/demo-vendors';
 import { isPlatformVendor, PLATFORM_VENDOR_LOCKED } from '../config-lines/platform-owner';
+import { MfaService } from '../auth/mfa/mfa.service';
 import { StepUp } from '../auth/step-up/step-up.guard';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { AssignPlanDto, assertSuperAdmin } from './admin-users.controller';
@@ -127,6 +129,7 @@ export class AdminVendorsController {
     private readonly insights: AdminVendorInsightsService,
     private readonly bindOwnerService: AdminVendorBindOwnerService,
     private readonly entitlements: EntitlementsService,
+    private readonly mfa: MfaService,
   ) {}
 
   @Get()
@@ -224,7 +227,7 @@ export class AdminVendorsController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Application detail (A02/A27): declared details, locations, documents, checklist, notes' })
-  async detail(@Param('id', ParseUUIDPipe) id: string) {
+  async detail(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin?: AuthUser, @Req() req?: Request) {
     const vendor = await this.prisma.vendorProfile.findUnique({
       where: { id },
       include: {
@@ -255,8 +258,21 @@ export class AdminVendorsController {
       averageRating: Number(vendor.averageRating),
       plan: { ...vendor.plan, price: Number(vendor.plan.price) },
       latestAppeal: appeals[0] ?? null,
+      // Names and addresses only where the reset itself is allowed (KVKK minimum).
+      twoStepAccounts: platform === null && req && requestSurface(req) !== 'app' && adminMayWrite(admin?.adminRole, ['vendors']) ? await this.twoStepAccounts(id) : null,
       notes: notes.map((n) => ({ id: n.id, body: n.body, createdAt: n.createdAt, author: { id: n.authorId, name: authorName.get(n.authorId) ?? null } })),
     };
+  }
+
+  /** GENEL-17: the people of the store whose sign-in code an admin can reset; `null` while vendors cannot have one (MFA_VENDOR=off) and for an admin who may not reset. */
+  private async twoStepAccounts(vendorId: string) {
+    if (this.mfa.modeFor(Role.VENDOR_USER) === 'off') return null;
+    const members = await this.prisma.vendorMember.findMany({
+      where: { vendorId, user: { role: Role.VENDOR_USER, deletedAt: null, mfa: { enabledAt: { not: null } } } },
+      orderBy: { createdAt: 'asc' },
+      select: { role: true, user: { select: { id: true, name: true, email: true } } },
+    });
+    return members.map(({ role, user }) => ({ userId: user.id, name: user.name, email: user.email, role }));
   }
 
   @Post(':id/approve')
