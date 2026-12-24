@@ -22,9 +22,10 @@ const KEY = 'confirmedWipe';
 /** Older versions: accounts that had only tried to delete themselves. Never act on it. */
 const OLD_KEY = 'pendingWipe';
 
+/** Rejects when the storage cannot be read: an unread list must not be written over. */
 async function read(): Promise<string[]> {
+  const raw = await AsyncStorage.getItem(KEY);
   try {
-    const raw = await AsyncStorage.getItem(KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
   } catch {
@@ -59,16 +60,16 @@ function next(work: () => Promise<void>): Promise<void> {
 /** The server said this account is deleted. Never rejects. */
 export function wipeDeletedAccount(ownerKey: string): Promise<void> {
   return next(async () => {
-    const owners = await read();
-    if (!owners.includes(ownerKey)) await write([...owners, ownerKey]);
-    if (await wipeLocalData(ownerKey)) await write((await read()).filter((o) => o !== ownerKey));
+    const owners = await read().catch(() => null);
+    if (owners && !owners.includes(ownerKey)) await write([...owners, ownerKey]);
+    if (await wipeLocalData(ownerKey) && owners) await write(owners.filter((o) => o !== ownerKey));
   });
 }
 
 /** At the start of the app: wipes that did not finish. Never rejects. */
 export function finishWipes(): Promise<void> {
   return next(async () => {
-    await AsyncStorage.removeItem(OLD_KEY);
+    await AsyncStorage.removeItem(OLD_KEY).catch(() => {});
     const left: string[] = [];
     for (const owner of await read()) if (!(await wipeLocalData(owner))) left.push(owner);
     await write(left);

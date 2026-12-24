@@ -109,6 +109,16 @@ it('an answer that never arrived wipes nothing: the next refresh of the session 
   expect(purgeHomeCaptures).not.toHaveBeenCalled();
 });
 
+it('a second try after a lost answer ends like the first: the account is already gone', async () => {
+  (deleteAccount as jest.Mock).mockRejectedValue(new ApiError(401, 'ACCOUNT_DELETED', 'This account was deleted.'));
+  const screen = await renderScreen();
+  await fireEvent.changeText(screen.getByTestId('delete-password'), 'secret-pass');
+  await fireEvent.press(screen.getByTestId('delete-submit'));
+  await fireEvent.press(screen.getByTestId('delete-confirm'));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/'));
+  expect(purgeHomeCaptures).toHaveBeenCalledWith('user-1');
+});
+
 it('speaks English too', async () => {
   await i18n.changeLanguage('en');
   const screen = await renderScreen();

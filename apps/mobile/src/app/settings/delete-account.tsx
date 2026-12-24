@@ -28,7 +28,10 @@ export default function DeleteAccountSettings() {
     setError('');
     const ownerKey = useSession.getState().principal?.id;
     try {
-      await deleteAccount(password);
+      await deleteAccount(password).catch((reason: unknown) => {
+        // An earlier try went through, only its answer was lost.
+        if (!(reason instanceof ApiError && reason.code === 'ACCOUNT_DELETED')) throw reason;
+      });
     } catch (reason) {
       setConfirm(false);
       if (reason instanceof ApiError && reason.code === 'PASSWORD_INCORRECT') setError(t('settings.delete.wrongPassword'));

@@ -86,6 +86,22 @@ it('a token that names nobody wipes nothing', async () => {
   expect(wiped()).toEqual([[], [], []]);
 });
 
+it('a storage error never loses the list of unfinished wipes, and never stops a wipe', async () => {
+  await AsyncStorage.setItem('confirmedWipe', '["user-9"]');
+  const read = jest.spyOn(AsyncStorage, 'getItem').mockRejectedValue(new Error('storage'));
+  await finishWipes();
+  fetchMock.mockResolvedValue(deleted());
+  await useSession.getState().refresh();
+  await waitFor(() => expect(wiped()).toEqual([['user-1'], ['user-1'], ['user-1']]));
+  await settled();
+  read.mockRestore();
+  expect(await list()).toBe('["user-9"]');
+  jest.spyOn(AsyncStorage, 'removeItem').mockRejectedValueOnce(new Error('storage')); // the old key
+  await finishWipes();
+  expect(deleteRoomScans).toHaveBeenLastCalledWith('user-9');
+  expect(await list()).toBeNull();
+});
+
 it('a wipe that failed is finished at the next start, once', async () => {
   (deleteRoomScans as jest.Mock).mockRejectedValueOnce(new Error('locked'));
   fetchMock.mockResolvedValue(deleted());
