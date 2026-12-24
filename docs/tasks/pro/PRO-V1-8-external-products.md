@@ -234,7 +234,7 @@ leaks an off-platform product.
   set explicitly, with a time limit.
   - The source key comes from the owner's own row in **this** project; both keys are built on the server.
   - The copy lies under the project's presentation prefix, so deleting the project or the account clears it. When publishing fails, the
-    copies made so far are deleted with the renders and plans.
+    copies made so far go with the renders and plans (`PRO-PENDING-FILE-DELETIONS.md`, section 3).
   - **A photo that cannot be copied is left out; publishing does not fail** (a missing photo is no reason to lose the version). The answer of
     the publish call says how many were left out (`photosLeftOut`) and the page tells the designer. When the home was moved to another
     project, a product still belongs to the old one and its photo is not taken along; that is counted and explained apart

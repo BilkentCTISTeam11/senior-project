@@ -19,9 +19,10 @@ const mocks = vi.hoisted(() => ({
   fetchFamily: vi.fn(),
   addItem: vi.fn(),
   replaceItem: vi.fn(),
+  me: undefined as unknown,
 }));
 vi.mock('../../catalog/categories.api', () => ({ useCategoryTree: () => ({ data: [] }) }));
-vi.mock('../../auth/auth.api', () => ({ useMe: () => ({ data: undefined }) }));
+vi.mock('../../auth/auth.api', () => ({ useMe: () => ({ data: mocks.me }) }));
 vi.mock('../editor.api', () => ({ fetchProductsBatch: mocks.fetchProductsBatch, fetchFamily: mocks.fetchFamily }));
 vi.mock('../../catalog/catalog.api', async (importOriginal) => ({
   ...(await importOriginal<typeof CatalogApi>()),
@@ -74,6 +75,7 @@ beforeEach(() => {
   root = createRoot(host);
   mocks.fetchProductsBatch.mockReset();
   mocks.fetchFamily.mockReset();
+  mocks.me = undefined;
   mocks.addItem.mockReset().mockReturnValue({ ok: true, value: 'x' });
   mocks.replaceItem.mockReset().mockReturnValue({ ok: true, value: undefined });
   useEditorStore.setState({
@@ -226,4 +228,34 @@ it('leaves a pending placement to the chooser: nothing added, the panel not clos
   expect(mocks.addItem).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
   useEditorStore.getState().cancelPlacement();
+});
+
+it('OC-42: a set that does not fit the plan whole is refused before a piece is placed, with the sentence of a single product', async () => {
+  const addBundle = vi.fn(() => ({ ok: true, value: [] }));
+  useEditorStore.setState({ addBundle: addBundle as never, room: null, scene: { items: [{ id: 'item', productId: 'm-gri' }], lighting: {} } as never });
+  const piece = { offsetX: 0, offsetY: 0, offsetZ: 0, rotationDelta: 0, product: { id: 'p', asset: { glbUrl: 'https://x/y.glb', version: 1 } } };
+  const set = { id: 'set', asset: null, isBundle: true, bundleMembers: [piece, piece, piece] };
+  mocks.cards = [card('set', { isBundle: true, bundleItemCount: 3 })];
+  mocks.fetchProductsBatch.mockResolvedValue([set]);
+  const pick = () => act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Kanepe set'))!.click());
+  const i18n = await testI18n('tr');
+  mocks.me = { entitlements: { placementsPerDesign: { limit: 3 } } }; // one piece is placed already
+  await render();
+  await pick();
+  expect(addBundle).not.toHaveBeenCalled();
+  expect(host.textContent).toContain(i18n.t('editor.placementLimit'));
+  mocks.me = { entitlements: { placementsPerDesign: { limit: 4 } } };
+  await render();
+  await pick();
+  expect(addBundle).toHaveBeenCalledExactlyOnceWith(set);
+});
+
+it('OC-43: a set in the editor catalogue shows what it saves; another product shows nothing', async () => {
+  mocks.cards = [card('set', { isBundle: true, bundleItemCount: 11, price: 104490, setOffer: { partsTotal: 113640, saving: 9150, savingPercent: 8 } }), card('tek', { setOffer: null })];
+  await render();
+  expect([...host.querySelectorAll('[data-testid="set-offer"] p')].map((el) => el.textContent)).toEqual(['Parçalar tek tek: ₺113.640', 'Takım olarak ₺9.150 daha uygun (%8)']);
+  expect([...host.querySelectorAll('.line-through')].map((el) => el.textContent)).toEqual(['₺113.640']);
+  mocks.cards = [card('set', { isBundle: true, price: 100.5, setOffer: { partsTotal: 200.4, saving: 99.9, savingPercent: 49 } })];
+  await render();
+  for (const text of ['₺100,50', '₺200,40', '₺99,90']) expect(host.textContent).toContain(text);
 });

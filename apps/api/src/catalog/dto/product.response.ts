@@ -8,6 +8,7 @@ import { AnchorType, AssetTier, CommerceFulfillmentMode, FamilyAxis, FixtureType
 import { type FamilyChip, type FamilyMember, type FamilySwatch, type ProductCardFamily, type ProductFamilyDetail } from '../product-families.query';
 import { type ProductModularSeries, type ProductModularSeriesFinish } from '../modular-series';
 import { type ProductCard, type ProductCardModular, type ProductPage } from '../products.service';
+import { type SetOffer } from '../set-offer';
 
 export class SurfaceSpecResponse extends SurfaceSpecDto {
   @ApiProperty({ type: String, nullable: true }) declare paintHex: string;
@@ -127,6 +128,13 @@ export class ProductCardModularResponse extends ProductModularResponse implement
   series!: ProductModularSeriesResponse | null;
 }
 
+/** OC-43 §5.1: what a set saves against its pieces bought singly today. */
+export class SetOfferResponse implements SetOffer {
+  @ApiProperty({ type: Number, description: 'The pieces\' current single prices added up, one per piece. Not a former price.' }) partsTotal!: number;
+  @ApiProperty({ type: Number, description: 'partsTotal minus the price of the set; always above 0.' }) saving!: number;
+  @ApiProperty({ type: Number, nullable: true, description: 'Whole percent of partsTotal, rounded down; null below 1%.' }) savingPercent!: number | null;
+}
+
 export class ProductCardResponse implements ProductCard {
   @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
   @ApiProperty({ type: String }) id!: string;
@@ -135,7 +143,7 @@ export class ProductCardResponse implements ProductCard {
   @ApiProperty({ type: Number }) price!: number;
   @ApiProperty({ type: String }) currency!: string;
   @ApiProperty({ type: Boolean, description: 'CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound.' }) priceIndicative!: boolean;
-  @ApiProperty({ type: Boolean, description: 'S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.' }) displayOnly!: boolean;
+  @ApiProperty({ type: Boolean, description: 'S5: a display product (Renoda Açık Katalog, ABO data set, CC BY 4.0): shown, never sold, quoted or inquired about.' }) displayOnly!: boolean;
   @ApiProperty({ enum: SurfacePriceUnit, nullable: true, description: 'CV2-16b1a: a SURFACE price per m² or per litre; null for an object.' })
   priceUnit!: SurfacePriceUnit | null;
   @ApiProperty({ type: Number }) width!: number;
@@ -151,6 +159,7 @@ export class ProductCardResponse implements ProductCard {
   @ApiProperty({ type: Boolean }) has3d!: boolean;
   @ApiProperty({ type: Boolean }) isBundle!: boolean;
   @ApiProperty({ type: Number }) bundleItemCount!: number;
+  @ApiProperty({ type: SetOfferResponse, nullable: true, description: 'OC-43: the saving of a set; null for any other product, and when a piece is not public, is sold out or has no fixed price.' }) setOffer!: SetOfferResponse | null;
   @ApiProperty({ type: Number }) averageScore!: number;
   @ApiProperty({ type: Number }) reviewCount!: number;
   @ApiProperty({ type: ProductVendorResponse }) vendor!: ProductVendorResponse;
@@ -245,7 +254,7 @@ export class ProductBatchResponse {
   @ApiProperty({ type: Number }) price!: number;
   @ApiProperty({ type: String }) currency!: string;
   @ApiProperty({ type: Boolean, description: 'CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound.' }) priceIndicative!: boolean;
-  @ApiProperty({ type: Boolean, description: 'S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.' }) displayOnly!: boolean;
+  @ApiProperty({ type: Boolean, description: 'S5: a display product (Renoda Açık Katalog, ABO data set, CC BY 4.0): shown, never sold, quoted or inquired about.' }) displayOnly!: boolean;
   @ApiProperty({ type: Number }) width!: number;
   @ApiProperty({ type: Number }) depth!: number;
   @ApiProperty({ type: Number }) height!: number;
@@ -279,6 +288,7 @@ export class ProductBatchResponse {
   @ApiProperty({ enum: FamilyAxis, enumName: 'FamilyAxis', nullable: true }) familyAxis!: FamilyAxis | null;
   @ApiProperty({ type: Number, description: 'Visible picker members of the family; 0 without a family.' }) familyMemberCount!: number;
   @ApiProperty({ type: ProductModularResponse, nullable: true, description: 'ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off.' }) modular!: ProductModularResponse | null;
+  @ApiPropertyOptional({ type: SetOfferResponse, nullable: true, description: 'OC-43: the saving of a set; present on sets only.' }) setOffer?: SetOfferResponse | null;
 }
 
 export class ProductDetailImageResponse {
@@ -335,6 +345,26 @@ export class ProductDetailCategoryResponse extends ProductCategoryResponse {
   parent!: CategoryParentResponse | null;
 }
 
+export class SetPieceProductResponse {
+  @ApiProperty({ type: String }) id!: string;
+  @ApiProperty({ type: String }) slug!: string;
+  @ApiProperty({ type: String }) name!: string;
+  @ApiProperty({ type: Number }) width!: number;
+  @ApiProperty({ type: Number }) depth!: number;
+  @ApiProperty({ type: Number }) height!: number;
+  @ApiProperty({ type: Number, description: 'The piece\'s own price; what the set saves is `setOffer`, never a sum of these.' }) price!: number;
+  @ApiProperty({ type: String, nullable: true }) thumbnailUrl!: string | null;
+}
+
+/** OC-43 3b: one piece of a set and where it stands (metres, radians); equal pieces repeat. */
+export class SetPieceResponse {
+  @ApiProperty({ type: Number }) offsetX!: number;
+  @ApiProperty({ type: Number }) offsetY!: number;
+  @ApiProperty({ type: Number }) offsetZ!: number;
+  @ApiProperty({ type: Number }) rotationDelta!: number;
+  @ApiProperty({ type: SetPieceProductResponse }) product!: SetPieceProductResponse;
+}
+
 export class ProductDetailResponse {
   @ApiPropertyOptional({ type: Boolean, description: 'Can be added to a cart when commerce is enabled.' }) commerceAvailable?: boolean;
   @ApiPropertyOptional({ type: [String], description: 'Eligible variant IDs. Empty for an eligible product without variants.' }) commerceVariantIds?: string[];
@@ -353,7 +383,7 @@ export class ProductDetailResponse {
   @ApiProperty({ type: Number }) price!: number;
   @ApiProperty({ type: String }) currency!: string;
   @ApiProperty({ type: Boolean, description: 'CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound.' }) priceIndicative!: boolean;
-  @ApiProperty({ type: Boolean, description: 'S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.' }) displayOnly!: boolean;
+  @ApiProperty({ type: Boolean, description: 'S5: a display product (Renoda Açık Katalog, ABO data set, CC BY 4.0): shown, never sold, quoted or inquired about.' }) displayOnly!: boolean;
   @ApiPropertyOptional({ type: Boolean, description: 'PRO-V1-25: a sample of this product can be asked for from a client project now; always false while SAMPLE_REQUESTS_ENABLED is off.' }) offersSamples?: boolean;
   @ApiProperty({ type: Number }) width!: number;
   @ApiProperty({ type: Number }) depth!: number;
@@ -386,4 +416,8 @@ export class ProductDetailResponse {
   otherFromVendor!: ProductCardResponse[];
   @ApiProperty({ type: ProductFamilyDetailResponse, nullable: true, description: 'Visible members of this product family (the requested one flagged selected), or null.' }) family!: ProductFamilyDetailResponse | null;
   @ApiProperty({ type: ProductModularResponse, nullable: true, description: 'ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off.' }) modular!: ProductModularResponse | null;
+  @ApiProperty({ type: SetOfferResponse, nullable: true, description: 'OC-43: the saving of a set; null for any other product, and when a piece is not public, is sold out or has no fixed price.' }) setOffer!: SetOfferResponse | null;
+  @ApiProperty({ type: Boolean, description: 'The product is a set.' }) isBundle!: boolean;
+  @ApiProperty({ type: Number, description: 'Every piece of the set, also those that are not public; 0 for any other product.' }) bundleItemCount!: number;
+  @ApiProperty({ type: SetPieceResponse, isArray: true, description: 'The public pieces in the set\'s order, one entry per piece; fewer than `bundleItemCount` when some are not public.' }) bundleMembers!: SetPieceResponse[];
 }

@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, apiUpload } from '../api/client';
 import { aiReviewPollInterval } from './aiReview';
+import { type SetPiecePrice } from './setOfferPreview';
 
 export type ProductStatus = 'DRAFT' | 'ACTIVE' | 'INACTIVE';
 export type AssetStatus =
@@ -171,6 +172,8 @@ export interface VendorProduct extends Omit<ProductInput, 'bundleMembers' | 'lig
   takedownReason: string | null;
   /** Present on the detail response; null when the listing is not a family member. */
   family?: VendorFamilyContext | null;
+  /** OC-43, detail response only: `setPiecePrice` of each member of a set, by product id. */
+  setPiecePrices?: Record<string, SetPiecePrice>;
 }
 
 export interface VendorProductListItem {
@@ -184,6 +187,8 @@ export interface VendorProductListItem {
   thumbnailUrl: string | null;
   asset: { id: string; status: AssetStatus; tier: string; rejectionReason: string | null } | null;
   isBundle: boolean;
+  /** OC-43: what it counts for as a piece of a set. Absent from an older API. */
+  setPiecePrice?: SetPiecePrice;
   sku: string | null;
   brand: string | null;
   imageCount: number;

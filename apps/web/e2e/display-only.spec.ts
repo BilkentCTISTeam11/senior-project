@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 /**
- * S5 (Decision 7): the product page of a display product (Renoda Açık Katalog / ABO, CC BY-NC) shows the
+ * S5 (Decision 7): the product page of a display product (Renoda Açık Katalog / ABO, CC BY 4.0) shows the
  * "Gösterim ürünü · satışta değil" badge and no "Satıcıya sor" action (desktop row or phone sticky bar) and no
  * vendor-site link; an ordinary product keeps them. The product detail, its credits (by slug) and its reviews (by
  * product id) are answered by `page.route`, so the spec needs no seeded catalogue; anything else the page asks for

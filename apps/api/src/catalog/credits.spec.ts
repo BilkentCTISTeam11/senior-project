@@ -1,4 +1,4 @@
-import { ABO_ATTRIBUTION } from '@keyif/catalog-manifest/display-only';
+import { ABO_ATTRIBUTION, ABO_PHOTO_CHANGES } from '@keyif/catalog-manifest/display-only';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -63,6 +63,32 @@ describe('credit helpers (CV2-05g)', () => {
   it('shows the one fixed ABO attribution line on an ABO model credit', () => {
     expect(toModelCredit(base, [])?.attribution).toBe(ABO_ATTRIBUTION);
     expect(toModelCredit({ ...base, source: 'renoda-fixture' }, [])?.attribution).toBe('Amazon.com');
+  });
+
+  it('GENEL-16: a seed photo recorded as "unmodified" is credited as changed, unless it is the official file; other notes stay', () => {
+    const image = (changes: string, id: string) =>
+      toImageCredit({
+        role: 'catalogue_photo',
+        licence_id: 'CC-BY-4.0',
+        licence_url: null,
+        author: 'Amazon.com',
+        source_url: `https://amazon-berkeley-objects.s3.amazonaws.com/images/original/${id}.jpg`,
+        changes,
+      });
+    // Smaller than the source, and the same bytes as the source (2560 px).
+    const [resized, same] = ['16/16ecbbcc', '65/65401ce8'];
+    const abo = toModelCredit(base, [
+      image('unmodified', resized),
+      image('unmodified', same),
+      image('texture re-encoding', resized),
+    ]);
+    expect(abo?.images.map((i) => i.changes)).toEqual([
+      ABO_PHOTO_CHANGES,
+      'unmodified',
+      'texture re-encoding',
+    ]);
+    const other = toModelCredit({ ...base, source: 'renoda-fixture' }, [image('unmodified', resized)]);
+    expect(other?.images[0]?.changes).toBe('unmodified');
   });
 
   it('builds a SAM credit with generator terms and the credited source photo, never a private field', () => {

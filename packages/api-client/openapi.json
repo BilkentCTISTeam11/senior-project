@@ -8681,6 +8681,7 @@
             "type": "string"
           },
           "bundleMembers": {
+            "description": "One entry per placed piece; the same product may appear several times (OC-42)",
             "items": {
               "$ref": "#/components/schemas/BundleMemberInputDto"
             },
@@ -20521,7 +20522,7 @@
             "type": "number"
           },
           "displayOnly": {
-            "description": "S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.",
+            "description": "S5: a display product (Renoda Açık Katalog, ABO data set, CC BY 4.0): shown, never sold, quoted or inquired about.",
             "type": "boolean"
           },
           "familyAxis": {
@@ -20648,6 +20649,17 @@
           "resolvedRecessDepth": {
             "description": "Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled.",
             "type": "number"
+          },
+          "setOffer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SetOfferResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "OC-43: the saving of a set; present on sets only."
           },
           "slug": {
             "type": "string"
@@ -20856,7 +20868,7 @@
             "type": "number"
           },
           "displayOnly": {
-            "description": "S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.",
+            "description": "S5: a display product (Renoda Açık Katalog, ABO data set, CC BY 4.0): shown, never sold, quoted or inquired about.",
             "type": "boolean"
           },
           "family": {
@@ -20934,6 +20946,17 @@
           "reviewCount": {
             "type": "number"
           },
+          "setOffer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SetOfferResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "OC-43: the saving of a set; null for any other product, and when a piece is not public, is sold out or has no fixed price."
+          },
           "slug": {
             "type": "string"
           },
@@ -20973,6 +20996,7 @@
           "has3d",
           "isBundle",
           "bundleItemCount",
+          "setOffer",
           "averageScore",
           "reviewCount",
           "vendor",
@@ -21360,6 +21384,17 @@
           "averageScore": {
             "type": "number"
           },
+          "bundleItemCount": {
+            "description": "Every piece of the set, also those that are not public; 0 for any other product.",
+            "type": "number"
+          },
+          "bundleMembers": {
+            "description": "The public pieces in the set's order, one entry per piece; fewer than `bundleItemCount` when some are not public.",
+            "items": {
+              "$ref": "#/components/schemas/SetPieceResponse"
+            },
+            "type": "array"
+          },
           "carriesItems": {
             "type": "boolean"
           },
@@ -21426,7 +21461,7 @@
             "type": "string"
           },
           "displayOnly": {
-            "description": "S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.",
+            "description": "S5: a display product (Renoda Açık Katalog, ABO data set, CC BY 4.0): shown, never sold, quoted or inquired about.",
             "type": "boolean"
           },
           "externalUrl": {
@@ -21472,6 +21507,10 @@
               "$ref": "#/components/schemas/ProductDetailImageResponse"
             },
             "type": "array"
+          },
+          "isBundle": {
+            "description": "The product is a set.",
+            "type": "boolean"
           },
           "kind": {
             "enum": [
@@ -21575,6 +21614,17 @@
           "reviewCount": {
             "type": "number"
           },
+          "setOffer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SetOfferResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "OC-43: the saving of a set; null for any other product, and when a piece is not public, is sold out or has no fixed price."
+          },
           "slug": {
             "type": "string"
           },
@@ -21649,7 +21699,11 @@
           "category",
           "otherFromVendor",
           "family",
-          "modular"
+          "modular",
+          "setOffer",
+          "isBundle",
+          "bundleItemCount",
+          "bundleMembers"
         ],
         "type": "object"
       },
@@ -25643,6 +25697,101 @@
         ],
         "type": "object"
       },
+      "SetOfferResponse": {
+        "properties": {
+          "partsTotal": {
+            "description": "The pieces' current single prices added up, one per piece. Not a former price.",
+            "type": "number"
+          },
+          "saving": {
+            "description": "partsTotal minus the price of the set; always above 0.",
+            "type": "number"
+          },
+          "savingPercent": {
+            "description": "Whole percent of partsTotal, rounded down; null below 1%.",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "partsTotal",
+          "saving",
+          "savingPercent"
+        ],
+        "type": "object"
+      },
+      "SetPieceProductResponse": {
+        "properties": {
+          "depth": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "description": "The piece's own price; what the set saves is `setOffer`, never a sum of these.",
+            "type": "number"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "width",
+          "depth",
+          "height",
+          "price",
+          "thumbnailUrl"
+        ],
+        "type": "object"
+      },
+      "SetPieceResponse": {
+        "properties": {
+          "offsetX": {
+            "type": "number"
+          },
+          "offsetY": {
+            "type": "number"
+          },
+          "offsetZ": {
+            "type": "number"
+          },
+          "product": {
+            "$ref": "#/components/schemas/SetPieceProductResponse"
+          },
+          "rotationDelta": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "offsetX",
+          "offsetY",
+          "offsetZ",
+          "rotationDelta",
+          "product"
+        ],
+        "type": "object"
+      },
       "ShareCreatedResponse": {
         "properties": {
           "createdAt": {
@@ -28140,6 +28289,7 @@
             "type": "string"
           },
           "bundleMembers": {
+            "description": "One entry per placed piece; the same product may appear several times (OC-42)",
             "items": {
               "$ref": "#/components/schemas/BundleMemberInputDto"
             },

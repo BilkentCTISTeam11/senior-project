@@ -336,6 +336,14 @@
     "noStoresInCity": "No stores in {{city}} yet — showing all products."
   },
   "catalog": {
+    "bundleContents": "This set includes {{count}} pieces",
+    "bundleHidden_one": "{{count}} piece is not published at the moment.",
+    "bundleHidden_other": "{{count}} pieces are not published at the moment.",
+    "set": {
+      "partsTotal": "Pieces bought singly: <struck>{{amount}}</struck>",
+      "saving": "{{amount}} less as a set ({{percent}}%)",
+      "savingNoPercent": "{{amount}} less as a set"
+    },
     "indicative": "Estimate",
     "indicativeHint": "Estimated price; ask the vendor for a quote.",
     "displayOnly": "Display product · not for sale",
@@ -3738,6 +3746,7 @@
     "empty": "No credits to show.",
     "error": "Credits could not be loaded.",
     "pageOf": "Page {{page}} of {{pages}}",
+    "aboBuilders": "Dataset built by Matthieu Guillaumin, Thomas Dideriksen, Kenan Deng, Himanshu Arora, Arnab Dhua, Xi (Brian) Zhang, Tomas Yago-Vicente (Amazon.com); Jasmine Collins, Shubham Goel, Jitendra Malik (UC Berkeley).",
     "sources": {
       "abo": "Amazon Berkeley Objects",
       "renoda-fixture": "Renoda fixtures",

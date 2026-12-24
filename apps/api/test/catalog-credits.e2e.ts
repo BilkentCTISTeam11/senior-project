@@ -1,3 +1,4 @@
+import { ABO_PHOTO_CHANGES } from '@keyif/catalog-manifest/display-only';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -335,6 +336,11 @@ describe('catalog credits (CV2-05g)', () => {
     expect(model.images).toHaveLength(2);
     expect(model.images[0].sourceUrl).toMatch(/^https:\/\/amazon-berkeley-objects/);
     expect(model.images[1].sourceUrl).toBeNull();
+    // GENEL-16: recorded as "unmodified", but not on the list of photos kept as they were; the credit says so.
+    expect(model.images.map((i: { changes: string }) => i.changes)).toEqual([
+      ABO_PHOTO_CHANGES,
+      ABO_PHOTO_CHANGES,
+    ]);
     expect(model.images[1].licenceUrl).toBe('https://creativecommons.org/licenses/by/4.0/');
     expect(model.attribution).toBe('Amazon.com — CC BY 4.0');
     const body = JSON.stringify(res.body);
