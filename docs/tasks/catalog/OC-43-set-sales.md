@@ -1,6 +1,6 @@
 # OC-43: selling sets, and showing what a set saves
 
-Status: spec, 2026-12-24, revised the same day after an independent architect review. Commits 1 and 2 are done; 3 to 7 are not started. Builds on OC-42.
+Status: spec, 2026-12-24, revised the same day after an independent architect review. Commits 1, 2 and 3a are done; 3b to 7 are not started. Builds on OC-42.
 
 Goal: a vendor's set (`Product.isBundle` + `BundleMember` rows, own price) is bought like any product, its pieces stay buyable singly, and
 the saving is visible. Example: set 104,490 TL, pieces 113,640 TL singly, saving 9,150 TL (8%).
@@ -52,7 +52,7 @@ A sale also needs a `CommerceApproval` row, written by hand by an operator (no U
 | Editor catalogue | `editor/sheets/CatalogSheet.tsx:580` | saving |
 | Editor and share cost sheet; home cost | `editor/sheets/CostSheet.tsx`, `rooms/HomeDesignCostSheet.tsx`, `homeDesignCostCsv.ts` | set line |
 | Vendor form, set section | `pages/vendor/VendorProductEditPage.tsx:1129` | the saving customers will see, or why there is none |
-| Mobile card and product page | `apps/mobile/src/catalog/ProductCard.tsx:85`, `app/product/[slug].tsx:54` | saving; the page also gets the piece list, which it lacks today |
+| Mobile card and product page | `apps/mobile/src/catalog/ProductCard.tsx:85`, `app/product/[slug].tsx:54` | saving (3a); the page also gets the piece list, which it lacks today (3b) |
 | Search suggestions, inbox, admin, vendor list, assistant, SEO | various | set price only, unchanged |
 
 ## 5. Design
@@ -197,14 +197,15 @@ there today); coupons, "was" prices, guessing sets in old designs.
 | --- | --- | --- | --- |
 | 1 | `setOffer`, API fields, client regeneration | about 350 lines | none visible |
 | 2 | Saving on web cards, product page, editor catalogue, vendor form; sentences | about 350 | **saving visible** |
-| 3 | Saving and piece list on mobile | about 200 | with the next app release |
+| 3a | Saving on the mobile card and product page | about 200 | with the next app release |
+| 3b | Piece list on the mobile product page: needs `bundleMembers` in the detail contract, and `fix/public-set-members` first (hidden pieces) | about 100 | with an app release |
 | 4a | Scene field `sets`, capability key, flag, copy, share, pruning, bake signature | about 300 | none, flag off |
 | 4b | `summarizeCost` option, set loading, snapshots, quote text, home merge, assistant readers | about 450 | none, flag off |
 | 5 | Editor: write the record, notice, cost sheet, home cost and CSV | about 400 | **room total right** once the flag is on |
 | 6 | Order pieces: migration, eligibility, quote v3, checkout, reservation, dispatch and hold comparison | about 600 | none, commerce off |
 | 7 | Pieces in cart, checkout, buyer and vendor orders (web); activation checklist entries | about 250 | none, commerce off |
 
-Sizes are estimates including tests. 1 to 3, 4a to 5 and 6 to 7 can ship separately; 6 depends on 3 for mobile. Commit 6 needs an API and a security review.
+Sizes are estimates including tests. 1 to 3, 4a to 5 and 6 to 7 can ship separately; 6 depends on 3b for mobile. Commit 6 needs an API and a security review.
 Evidence for 1 and 2 (2026-12-24): affected unit files (API, web, mobile), types and lint pass; `catalog-bundle.e2e.ts` passes on a throwaway stack; looked at in
 Chromium at 320 px and 1280 px in both languages: cards, product page, editor catalogue, vendor form.
 
