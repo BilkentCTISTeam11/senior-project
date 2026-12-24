@@ -1,4 +1,4 @@
-import { MapPin, X } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
@@ -201,22 +201,6 @@ export function DiscoverPage() {
           {t('discover.noStoresInCity', { city })}
         </p>
       )}
-      {/* Phones only: the header's location picker, which clears the city from md up, is not shown there. */}
-      {filterCity && (
-        <div className="flex md:hidden">
-          <button
-            type="button"
-            onClick={clearLocationFilter}
-            aria-label={t('discover.clearCity', { city: filterCity })}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 text-sm font-medium text-emerald-700 hover:bg-emerald-100"
-          >
-            <MapPin className="size-3.5" aria-hidden />
-            {t('discover.cityFilter', { city: filterCity })}
-            <X className="size-3.5" aria-hidden />
-          </button>
-        </div>
-      )}
-
       {/* Trendyol-style listing: from md up the filters are a left column (closed until something is filtered); on phones
           the same filters open as a sheet. An auto-detected city does not count as filtering here. */}
       <FilteredListing

@@ -19,13 +19,12 @@ ClickUp z8tj1j54dh, z8tj1j54dj, z8tj1hwxqw. Branch `feat/discover-panels`.
 
 - **Clearing the location.** Both location pickers got "Tüm şehirler" as the first entry, also while the city list
   loads or fails. It cancels a detection in flight and marks auto-detection as done, so it does not run again.
-- **City chip.** "{{city}} mağazaları" is removed from mobile home and from web Discover at md and up. The empty-city
-  state with "show all" and the "no stores in this city" note stay.
-
-## Open (owner)
-
-- **Web phones keep the city chip.** The web location picker is only in the md+ header, so on phones the chip is the
-  only way to see and clear the chosen city. Removing it there needs a picker in the phone header first.
+- **City chip.** "{{city}} mağazaları" is removed from mobile home and web Discover. The empty-city state with "show all" and the
+  "no stores in this city" note stay.
+- **Web phone header.** It got the location picker (`compact`): a pill with the city, green while one is chosen, icon only under
+  360 px, and a list as wide as the header with 44 px rows. Only the md+ picker auto-detects (both are mounted), and a choice in
+  either one beats a detection in flight.
+- **Icons.** The "Mağazalar" button uses the map icon, as in the mobile app: beside the location picker, two pins looked alike.
 
 ## Checked
 

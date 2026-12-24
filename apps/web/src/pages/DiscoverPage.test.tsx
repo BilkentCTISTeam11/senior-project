@@ -176,28 +176,11 @@ it('opens the panel for a manually chosen location that filters, not for a detec
   expect(panelOpen()).toBe(false);
 });
 
-it('filters the product grid by the selected city; phones clear it from the city chip', () => {
+it('filters by the chosen city, and shows all products again when the picker clears it', () => {
   act(() => useLocationStore.getState().setLocation('Ankara', null, 'manual'));
   expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ city: 'Ankara', pageSize: 24 });
-  expect(host.textContent).toContain('discover.cityFilter:Ankara');
-
-  click('discover.cityFilter:Ankara');
-  expect(useLocationStore.getState().city).toBeNull();
-  expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ city: undefined });
-  expect(document.activeElement?.textContent?.trim()).toBe('catalog.all');
-});
-
-it('keeps the city chip to phones: from md up the header picker clears the city', () => {
-  act(() => useLocationStore.getState().setLocation('Ankara', null, 'manual'));
-  const chip = host.querySelector('button[aria-label="discover.clearCity:Ankara"]')!;
-  expect(chip.parentElement!.className).toContain('md:hidden');
-});
-
-it('shows all products again when the location is cleared in the store (the picker)', () => {
-  act(() => useLocationStore.getState().setLocation('Ankara', null, 'manual'));
   act(() => useLocationStore.getState().clear());
   expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ city: undefined });
-  expect(host.textContent).not.toContain('discover.cityFilter');
 });
 
 it('shows a city-specific empty state and can return to all products', () => {
@@ -305,7 +288,6 @@ it('shows the whole catalogue with a note when the chosen city has no store (LOC
   act(() => useLocationStore.getState().setLocation('İzmir', null, 'auto'));
   expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ city: undefined });
   expect(host.textContent).toContain('discover.noStoresInCity:İzmir');
-  expect(host.textContent).not.toContain('discover.cityFilter');
 });
 
 it('filters by the chosen city while the city list is still loading', () => {

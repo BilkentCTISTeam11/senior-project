@@ -158,3 +158,44 @@ it.each([true, false])('offers "all cities" without a city list (loading: %s)', 
   act(() => allCities().click());
   expect(useLocationStore.getState().city).toBeNull();
 });
+
+it('compact: shows and names the city without its district, and clears it', () => {
+  useLocationStore.setState({ district: 'Çankaya' });
+  act(() => root.render(<LocationPicker compact />));
+  expect(trigger().textContent).toBe('Ankara');
+  expect(trigger().getAttribute('aria-label')).toBe('location.choose: Ankara');
+  act(() => trigger().click());
+  act(() => allCities().click());
+  expect(useLocationStore.getState().city).toBeNull();
+  expect(trigger().getAttribute('aria-label')).toBe('location.choose');
+});
+
+it('two pickers on the page detect once, and a choice in the phone one beats that detection', async () => {
+  let resolvePosition: PositionCallback = () => {};
+  const getCurrentPosition = vi.fn((success: PositionCallback) => {
+    resolvePosition = success;
+  });
+  vi.stubGlobal('navigator', { geolocation: { getCurrentPosition } });
+  mocks.reverseGeocode.mockResolvedValue({ city: 'Ankara', district: null });
+  useLocationStore.setState({ city: null, source: null, autoAttempted: false });
+  act(() =>
+    root.render(
+      <>
+        <LocationPicker />
+        <div id="phone">
+          <LocationPicker compact />
+        </div>
+      </>,
+    ),
+  );
+  await settle();
+  expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+  const phone = host.querySelector('#phone')!;
+  act(() => phone.querySelector<HTMLButtonElement>('[aria-expanded]')!.click());
+  const istanbul = [...phone.querySelectorAll('button')].find((b) => b.textContent === 'İstanbul');
+  act(() => istanbul!.click());
+  await act(async () =>
+    resolvePosition({ coords: { latitude: 39.9, longitude: 32.8 } } as GeolocationPosition),
+  );
+  expect(useLocationStore.getState()).toMatchObject({ city: 'İstanbul', source: 'manual' });
+});

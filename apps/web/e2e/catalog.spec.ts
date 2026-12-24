@@ -32,7 +32,7 @@ test.describe('discovery: catalog, search, product, vendor, map', () => {
 
   test('search tolerates dotless i and filters narrow the result (FR-CAT-04/05)', async ({ page }) => {
     await page.goto('/search?q=uclu%20avize');
-    await expect(page.getByText(/sonuç/)).toBeVisible();
+    await expect(page.getByTestId('listing-total')).toBeVisible();
     await expect(page.locator('a[href^="/p/"]').first()).toContainText(/Avize/i);
 
     await page.goto('/search');

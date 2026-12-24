@@ -1,4 +1,4 @@
-import { Compass, Heart, Mail, MapPin, MessageSquare, Sofa, User } from 'lucide-react';
+import { Compass, Heart, Mail, MapIcon, MessageSquare, Sofa, User } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { useIsAuthenticated } from '../auth/auth.store';
@@ -81,7 +81,7 @@ export function AppLayout() {
                 )
               }
             >
-              <MapPin className="size-[18px]" aria-hidden />
+              <MapIcon className="size-[18px]" aria-hidden />
               <span className="hidden xl:inline">{t('nav.stores')}</span>
               {storeCount}
             </NavLink>
@@ -113,27 +113,28 @@ export function AppLayout() {
         </div>
       </header>
 
-      {/* Mobile: compact top bar, logo only — primary nav lives in the bottom tab bar below. */}
+      {/* Mobile: compact top bar, logo, location, stores and favourites — primary nav lives in the bottom tab bar below. */}
       <header className={cn('sticky top-0 z-20 border-b bg-ink-50/90 backdrop-blur md:hidden', fullBleed ? 'border-transparent' : 'border-ink-200')}>
         <div className="mx-auto flex h-14 w-full items-center px-4">
-          <NavLink to="/" aria-label={t('app.name')} onClick={toTop} className="flex items-center">
+          <NavLink to="/" aria-label={t('app.name')} onClick={toTop} className="flex shrink-0 items-center">
             <RenodaLockup size="md" />
           </NavLink>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex min-w-0 items-center gap-2 pl-2">
+            <LocationPicker compact className="min-w-0" />
             <NavLink
               to={stores.href}
               aria-label={storesLabel}
               title={storesLabel}
-              className="relative flex size-9 items-center justify-center rounded-full bg-emerald-600 text-white"
+              className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white before:absolute before:-inset-1 before:content-['']"
             >
-              <MapPin className="size-[18px]" aria-hidden />
+              <MapIcon className="size-[18px]" aria-hidden />
               {storeCount}
             </NavLink>
             <NavLink
               to="/favorites"
               aria-label={t('nav.favorites')}
               title={t('nav.favorites')}
-              className="flex size-9 items-center justify-center rounded-full border border-ink-200 bg-ink-50 text-ink-950"
+              className="relative flex size-9 shrink-0 items-center justify-center rounded-full border border-ink-200 bg-ink-50 text-ink-950 before:absolute before:-inset-1 before:content-['']"
             >
               <Heart className="size-[18px]" aria-hidden />
             </NavLink>
