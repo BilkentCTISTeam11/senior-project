@@ -54,6 +54,7 @@ export function useEditorBridge(send: (message: HostToWeb) => void, options: {
           toast.show(i18n.t('editor.image.failed'));
         }
       },
+      lost: () => toast.show(i18n.t('editor.image.failed')),
       busy: sharingImage,
     });
     images.current = transfer;

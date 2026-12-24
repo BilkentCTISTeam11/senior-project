@@ -116,6 +116,28 @@ describe('reset on a phone shows the whole room in the free part', () => {
     expect(mocks.props.maxDistance).toBeLessThan(placed);
   });
 
+  it.each([
+    ['reset first, then a sheet', null, 'catalog'],
+    ['reset under a sheet, then closed', 'catalog', null],
+  ] as const)('the 2D top view keeps its scale when the canvas changes a little (%s)', (_name, atReset, later) => {
+    const room = makeRoom(rect(3, 5));
+    const size = PHONES[1]!;
+    useEditorStore.setState({ cameraMode: 'TOP_DOWN', sheet: atReset, sheetSnap: 'half' });
+    const ortho = reset(room, 'TOP_DOWN', size) as unknown as OrthographicCamera;
+    const placed = ortho.top;
+    act(() => useEditorStore.setState({ sheet: later }));
+    mocks.size = { ...size, height: size.height + 1 };
+    act(() => root.render(<CameraRig room={room} mode="TOP_DOWN" />));
+    expect(Math.abs(ortho.top / placed - 1)).toBeLessThan(0.01);
+    // A turned phone still shows the whole width.
+    mocks.size = { width: 740, height: 360 };
+    act(() => root.render(<CameraRig room={room} mode="TOP_DOWN" />));
+    act(() => useEditorStore.setState({ sheet: null }));
+    mocks.size = { width: 360, height: 740 };
+    act(() => root.render(<CameraRig room={room} mode="TOP_DOWN" />));
+    expect(ortho.right).toBeGreaterThanOrEqual(1.5);
+  });
+
   it('ends on the default lens without correction, whatever lens was on (PRO-V1-7A D7)', () => {
     const size = PHONES[1]!;
     const camera = reset(ROOMS[0]![1], 'ORBIT', size, 73.7);

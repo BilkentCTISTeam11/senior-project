@@ -193,6 +193,7 @@ test.describe('a picture inside the app', () => {
     const transfer = createImageTransfer({
       send: (message) => void page.evaluate(hostMessageScript(message, origin)).catch(() => {}),
       deliver: async (image) => void images.push(image),
+      lost: () => {},
       busy: () => false,
     });
     await page.exposeBinding('__toApp', (_source, text: string) => {

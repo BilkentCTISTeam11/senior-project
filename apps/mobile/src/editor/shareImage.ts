@@ -28,8 +28,11 @@ function fileSystem(): FileSystemModule | null {
 /** Whether this build can take a picture from the editor page; the page is told through `shareImage` in `__KEYIF_HOST__`. */
 export const canShareImage = (): boolean => fileSystem() !== null;
 
-/** iOS does not promise to report a closed share sheet; after this long a picture no longer blocks the next one. */
-export const SHARING_LIMIT_MS = 5 * 60_000;
+/**
+ * iOS does not promise to report a closed share sheet; after this long a picture no longer blocks the next one. Short, because an open
+ * sheet covers the editor anyway: a user who can press "share" again has closed it.
+ */
+export const SHARING_LIMIT_MS = 60_000;
 /** The picture that is being shared or saved, in whichever editor it began: all of them use the same folder. */
 let current: { since: number } | null = null;
 export const sharingImage = (): boolean => current !== null && Date.now() - current.since < SHARING_LIMIT_MS;

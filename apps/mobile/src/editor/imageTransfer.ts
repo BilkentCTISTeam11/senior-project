@@ -19,10 +19,13 @@ export function createImageTransfer(options: {
   send: (message: HostToWeb) => void;
   /** Hands the picture to the phone, once the page has said `share`. It reports its own errors: the page has no part in it any more. */
   deliver: (image: ReceivedImage) => Promise<void>;
+  /** The page said `share` and believes the picture is here, but it was dropped meanwhile: the user must hear it from the app. */
+  lost: () => void;
   /** The last picture is still being shared. */
   busy: () => boolean;
 }) {
   let active: { id: string; filename: string; totalBytes: number; parts: string[] } | null = null;
+  let delivered: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const answer = (transferId: string, state: 'ready' | 'received' | 'failed' | 'busy') => options.send({ type: 'image/state', transferId, state });
@@ -41,16 +44,20 @@ export function createImageTransfer(options: {
         wait(message.transferId);
         return answer(message.transferId, 'ready');
       }
-      if (!active || active.id !== message.transferId) return;
+      if (!active || active.id !== message.transferId) {
+        if (message.type === 'image/end' && message.action === 'share' && message.transferId !== delivered) options.lost();
+        return;
+      }
       const { id, filename, totalBytes, parts } = active;
       const complete = parts.length * IMAGE_CHUNK_BYTES >= totalBytes;
       if (message.type === 'image/end') {
         if (message.action === 'cancel') return drop();
         if (!complete) return fail(id);
         drop();
+        delivered = id;
         return void options.deliver({ filename, base64: parts.join('') });
       }
-      if (complete) return fail(id);
+      if (complete) return; // the last part once more: the picture is whole
       const expected = base64Shape(Math.min(IMAGE_CHUNK_BYTES, totalBytes - parts.length * IMAGE_CHUNK_BYTES));
       const padding = message.data.length - message.data.replace(/=+$/, '').length;
       if (message.index !== parts.length || message.data.length !== expected.length || padding !== expected.padding) return fail(id);

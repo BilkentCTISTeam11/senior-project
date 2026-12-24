@@ -53,6 +53,8 @@ import {
   withinOrbit,
 } from './lensMath';
 const DEFAULT_FOV = 50;
+/** What decides how much of a phone's canvas an open sheet covers. */
+type OpenSheet = Pick<ReturnType<typeof useEditorStore.getState>, 'sheet' | 'sheetSnap' | 'kitchenSheetHeight'>;
 const CAMERA_TRANSITION_MS = 600;
 
 function prefersReducedMotion(): boolean {
@@ -202,19 +204,20 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     [room, elevationWall, aspect],
   );
   // GENEL-09: the canvas no control or panel covers. The kitchen sheet already shifts the picture (`kitchenOffset`), so its window does too.
-  const roomWindow = useMemo((): VisibleWindow => {
-    const phone = size.width < 768;
-    const covered = !sheet
+  const roomWindowUnder = (open: OpenSheet): VisibleWindow => {
+    const covered = !open.sheet
       ? 0
-      : !phone
+      : size.width >= 768
         ? SIDE_SHEET_INSET_PX
-        : sheet === 'kitchen'
-          ? kitchenSheetHeight
-          : snapHeights(size.height, halfRatioOf(sheet))[sheetSnap] + (sheetSnap === 'small' ? LIFTED_BOTTOM_ROW_PX : 0);
+        : open.sheet === 'kitchen'
+          ? open.kitchenSheetHeight
+          : snapHeights(size.height, halfRatioOf(open.sheet))[open.sheetSnap] + (open.sheetSnap === 'small' ? LIFTED_BOTTOM_ROW_PX : 0);
     const free = freeWindow(size.width, size.height, covered);
-    const shift = kitchenOffset / Math.max(size.height, 1);
+    const shift = kitchenViewOffset(open.sheet, size.width, size.height, open.kitchenSheetHeight) / Math.max(size.height, 1);
     return { ...free, top: free.top + shift, bottom: free.bottom + shift };
-  }, [size.width, size.height, sheet, sheetSnap, kitchenSheetHeight, kitchenOffset]);
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the function reads the canvas size and its argument only
+  const roomWindow = useMemo(() => roomWindowUnder({ sheet, sheetSnap, kitchenSheetHeight }), [size.width, size.height, sheet, sheetSnap, kitchenSheetHeight]);
   // A desktop keeps the usual view as long as the room is on the canvas at all; on a phone the controls take too much of it.
   const keepWindow = size.width < 768 ? roomWindow : WHOLE_CANVAS;
   /** The start pose (first frame, view change, reset) of the 3D views: the usual one, or moved back until the whole room is visible. */
@@ -237,10 +240,12 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     // `bounds` follows the polygon's values (see above), so an equal document does not make a new pose.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, bounds, room.ceilingHeight, top3dDistance, aspect, keepWindow, roomWindow]);
-  const orthoFrame = useMemo(
-    () => fitOrthoTop({ width: bounds.maxX - bounds.minX, depth: bounds.maxZ - bounds.minZ, span: bounds.span }, aspect, keepWindow, roomWindow),
-    [bounds, aspect, keepWindow, roomWindow],
-  );
+  const orthoFrameIn = (window: VisibleWindow) =>
+    fitOrthoTop({ width: bounds.maxX - bounds.minX, depth: bounds.maxZ - bounds.minZ, span: bounds.span }, aspect, size.width < 768 ? window : WHOLE_CANVAS, window);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the function reads these values only
+  const orthoFrame = useMemo(() => orthoFrameIn(roomWindow), [bounds, aspect, size.width, roomWindow]);
+  /** The sheet the 2D top view was last framed under: a new canvas size keeps that frame's scale, whatever sheet is open by then. */
+  const orthoFramedUnder = useRef<OpenSheet | null>(null);
   // The farthest start pose of this view and room so far: an open sheet needs a farther one, and closing it must not pull the camera in.
   const startDistance = startPose ? new Vector3(...startPose.position).distanceTo(new Vector3(...startPose.target)) : 0;
   const [farthest, setFarthest] = useState({ mode, bounds, height: room.ceilingHeight, distance: startDistance });
@@ -495,7 +500,8 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       applyPose(pose);
       setTransitioning(false);
       if ((framed as OrthographicCamera).isOrthographicCamera) framed.zoom = 1;
-      fitOrtho();
+      orthoFramedUnder.current = { sheet, sheetSnap, kitchenSheetHeight };
+      fitOrtho(orthoFrame.half);
       publishZoomLimits();
       return;
     }
@@ -523,12 +529,11 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     flyTo(pose);
   };
 
-  const fitOrtho = () => {
+  const fitOrtho = (half: number) => {
     const cam = mutableCamera.current as PerspectiveCamera | OrthographicCamera;
     if ((cam as OrthographicCamera).isOrthographicCamera) {
       const o = cam as OrthographicCamera;
       const aspect = size.width / size.height;
-      const { half } = orthoFrame;
       o.left = -half * aspect;
       o.right = half * aspect;
       o.top = half;
@@ -952,7 +957,10 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request]);
-  useEffect(fitOrtho, [size]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    fitOrtho(orthoFramedUnder.current ? orthoFrameIn(roomWindowUnder(orthoFramedUnder.current)).half : orthoFrame.half);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [size]);
 
   // ───────────── v1-7a: the lens panel (focal length, camera height, vertical correction), 3D view only ─────────────
   const lensOpen = sheet === 'cameraLens';

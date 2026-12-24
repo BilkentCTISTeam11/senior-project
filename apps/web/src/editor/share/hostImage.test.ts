@@ -37,7 +37,7 @@ let busy = false;
 /** `tamper` stands between page and app: null loses a message, an array repeats or reorders. */
 function host(tamper: (m: WebToHost, i: number) => (WebToHost | string | null)[] = (m) => [m], flag: { shareImage?: boolean } = { shareImage: true }) {
   const send = (message: HostToWeb) => queueMicrotask(() => window.__keyifHostReceive?.(JSON.parse(JSON.stringify(message))));
-  const transfer = createImageTransfer({ send, deliver: async (image) => void delivered.push(image), busy: () => busy });
+  const transfer = createImageTransfer({ send, deliver: async (image) => void delivered.push(image), lost: () => {}, busy: () => busy });
   let count = 0;
   window.__KEYIF_HOST__ = { locale: 'tr', ...flag };
   window.ReactNativeWebView = {

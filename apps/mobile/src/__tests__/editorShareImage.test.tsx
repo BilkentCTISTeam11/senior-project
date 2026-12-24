@@ -237,6 +237,30 @@ describe('the page has the last word', () => {
     expect(share).not.toHaveBeenCalled();
     expect(page.states()).toEqual(['ready', 'received']);
   });
+  it('a last part that arrives twice does no harm', async () => {
+    const data = image(3 * IMAGE_CHUNK_BYTES);
+    const page = await bridge();
+    await page.post([begin(data), ...parts(data), parts(data)[2]!, end('share')]);
+    expect(page.states()).toEqual(['ready', 'received']);
+    expect(share).toHaveBeenCalledTimes(1);
+  });
+  it('a go-ahead for a picture the app has dropped meanwhile tells the user', async () => {
+    jest.useFakeTimers();
+    const data = image(50_000);
+    const page = await bridge();
+    await page.post([begin(data), ...parts(data)]);
+    await act(async () => { jest.advanceTimersByTime(IMAGE_SILENCE_MS); });
+    await page.post([end('share')]);
+    expect(share).not.toHaveBeenCalled();
+    expect(toast.show).toHaveBeenCalledWith(i18n.t('editor.image.failed'));
+  });
+  it('a go-ahead that arrives twice shares once and says nothing', async () => {
+    const data = image(50_000);
+    const page = await bridge();
+    await page.post([begin(data), ...chunks(data), end('share')]);
+    expect(share).toHaveBeenCalledTimes(1);
+    expect(toast.show).not.toHaveBeenCalled();
+  });
   it('a go-ahead before the last part is not taken', async () => {
     const data = image(3 * IMAGE_CHUNK_BYTES);
     const page = await bridge();
