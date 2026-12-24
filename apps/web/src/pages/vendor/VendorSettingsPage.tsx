@@ -22,7 +22,9 @@ import {
   useTeam,
 } from '../../vendor/account.api';
 import { Panel } from '../../vendor/components/ReviewParts';
-import { SessionsList, useMySessions } from '../../auth/SessionsList';
+import { useMfaStatus } from '../../auth/mfa.api';
+import { SessionsList } from '../../auth/SessionsList';
+import { isEmbedded } from '../../embed/host';
 import { toErrorText } from '../../lib/errorText';
 
 const pill = 'inline-flex h-[26px] shrink-0 items-center rounded-full px-3 text-xs font-semibold';
@@ -106,9 +108,9 @@ export function VendorSettingsPage() {
           <NotificationsPanel />
           <SecurityPanel />
           <SessionsList
-            frame={(title, hint, body) => (
+            frame={(title, _hint, body) => (
               <Panel title={title}>
-                <p className="mb-3 text-sm text-ink-500">{hint}</p>
+                <p className="mb-3 text-sm text-ink-500">{t('vendorTeam.sessionsHint')}</p>
                 {body}
               </Panel>
             )}
@@ -374,28 +376,41 @@ function ProfilePanel() {
   );
 }
 
+/**
+ * The password and, only while the server offers it, the two-step verification (GENEL-12). The signed-in devices are a panel of their
+ * own below, shown on the same condition.
+ */
 function SecurityPanel() {
   const { t } = useTranslation();
-  // M3: once the server lists sessions, the "soon" line gives way to the list below.
-  const sessions = useMySessions();
-  const sessionsOn = sessions.data?.off === false;
+  const mfa = useMfaStatus().data;
   return (
     <Panel title={t('vendorTeam.security')}>
-      <ul className="divide-y divide-ink-100 text-sm">
-        <li className="flex items-center justify-between py-2.5">
-          <span className="text-ink-500">{t('vendorTeam.twoFactor')}</span>
-          <span className="font-medium text-ink-500">{t('vendorTeam.soon')}</span>
-        </li>
-        {!sessionsOn && (
-          <li className="flex items-center justify-between py-2.5">
-            <span className="text-ink-500">{t('vendorTeam.sessions')}</span>
-            <span className="font-medium text-ink-500">{t('vendorTeam.soon')}</span>
-          </li>
-        )}
-      </ul>
+      {mfa && mfa.mode !== 'off' && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 border-b border-ink-100 pb-4 text-sm" data-testid="two-step-row">
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold text-ink-950">{t('vendorTwoStep.title')}</p>
+            {mfa.enabled ? (
+              <p className="text-ink-500">{t('vendorTwoStep.codesLeft', { count: mfa.recoveryCodesLeft })}</p>
+            ) : (
+              isEmbedded() && <p className="text-ink-500">{t('vendorTwoStep.inBrowser')}</p>
+            )}
+          </div>
+          <span className={cn(pill, mfa.enabled ? 'bg-emerald-100 text-emerald-600' : 'bg-ink-100 text-ink-700')}>
+            {t(mfa.enabled ? 'vendorTwoStep.on' : 'vendorTwoStep.off')}
+          </span>
+          {!mfa.enabled && !isEmbedded() && (
+            <Link
+              to="/vendor/settings/two-step"
+              className="inline-flex h-10 items-center rounded-[9px] border border-ink-200 bg-white px-4 text-sm font-semibold text-ink-950 hover:bg-ink-100"
+            >
+              {t('vendorTwoStep.setUp')}
+            </Link>
+          )}
+        </div>
+      )}
       <Link
         to="/vendor/settings/password"
-        className="mt-4 inline-flex h-10 items-center rounded-[9px] bg-emerald-500 px-4 text-sm font-semibold text-white hover:bg-emerald-600"
+        className="inline-flex h-10 items-center rounded-[9px] bg-emerald-500 px-4 text-sm font-semibold text-white hover:bg-emerald-600"
       >
         {t('settings.changePassword')}
       </Link>

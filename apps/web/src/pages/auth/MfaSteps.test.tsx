@@ -271,3 +271,24 @@ it('when the time is up the focused button is described by the reason', async ()
   expect(reason?.textContent).toContain('süresi doldu');
   expect(reason?.textContent).toContain(OLD_ENTRY);
 });
+
+it('the recovery codes can be copied and downloaded (GENEL-12)', async () => {
+  const codes = ['AAAAA-BBBBB', 'CCCCC-DDDDD'];
+  const { container } = await mount(MfaEnrollStep, ticketFor(300), [setup(), json(200, { accessToken: 'a', refreshToken: 'r', expiresIn: 900, recoveryCodes: codes })]);
+  await submitCode(container);
+  const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('denied'));
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+  await act(async () => button(container, 'Kodları kopyala')!.click());
+  expect(writeText).toHaveBeenCalledWith(codes.join('\n'));
+  expect(container.querySelector('[role="status"]')!.textContent).toBe('Kodlar kopyalandı.');
+  await act(async () => button(container, 'Kodları kopyala')!.click());
+  expect(container.querySelector('[role="status"]')!.textContent).toContain('Kopyalanamadı');
+
+  const files: Blob[] = [];
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (b: Blob) => (files.push(b), 'blob:x'), revokeObjectURL: vi.fn() }));
+  const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  await act(async () => button(container, 'Dosya olarak indir')!.click());
+  expect(clicked).toHaveBeenCalledTimes(1);
+  expect(files).toHaveLength(1);
+  clicked.mockRestore();
+});
