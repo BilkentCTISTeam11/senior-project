@@ -4,6 +4,18 @@ The repository has no earlier third-party notice file; the catalogue credits (mo
 "Licences and credits" screen and the catalogue API. This file records software and data that the apps use but the catalogue
 credits do not cover. Keep it in step with `apps/mobile/src/capture/detectorCredits.ts`.
 
+## Open catalogue data (GENEL-16)
+
+The app also names this per product and on its "Licences and credits" screen; it stands here because the repository and the landing pages hold files
+made from it (`packages/catalog-manifest/data`, `apps/landing/public/shots`).
+
+- **Amazon Berkeley Objects (ABO)** (3D models, product photos and listing data of the vendor "Renoda Açık Katalog"): **Amazon.com**, licensed under
+  **CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/); https://amazon-berkeley-objects.s3.amazonaws.com/index.html. Dataset built by
+  Matthieu Guillaumin, Thomas Dideriksen, Kenan Deng, Himanshu Arora, Arnab Dhua, Xi (Brian) Zhang, Tomas Yago-Vicente (Amazon.com), Jasmine Collins,
+  Shubham Goel and Jitendra Malik (UC Berkeley). Changed: model origin moved, triangles and textures reduced, mobile versions made; photos resized and
+  encoded again; brand words removed from names. Amazon does not endorse Renoda, and the licence gives no right to trademarks. Rights per file kind and
+  open questions: `docs/legal/abo-display-only.md`.
+
 ## Room detector model (M9-1g)
 
 The on-device room detector (`yolox-final-2026-11-all60-full-pretrained-v1`, downloaded only to accounts with the detector) is a

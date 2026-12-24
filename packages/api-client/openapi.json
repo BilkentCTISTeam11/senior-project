@@ -20522,7 +20522,7 @@
             "type": "number"
           },
           "displayOnly": {
-            "description": "S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.",
+            "description": "S5: a display product (Renoda Açık Katalog, ABO data set, CC BY 4.0): shown, never sold, quoted or inquired about.",
             "type": "boolean"
           },
           "familyAxis": {
@@ -20868,7 +20868,7 @@
             "type": "number"
           },
           "displayOnly": {
-            "description": "S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.",
+            "description": "S5: a display product (Renoda Açık Katalog, ABO data set, CC BY 4.0): shown, never sold, quoted or inquired about.",
             "type": "boolean"
           },
           "family": {
@@ -21450,7 +21450,7 @@
             "type": "string"
           },
           "displayOnly": {
-            "description": "S5: a display product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0): shown, never sold, quoted or inquired about.",
+            "description": "S5: a display product (Renoda Açık Katalog, ABO data set, CC BY 4.0): shown, never sold, quoted or inquired about.",
             "type": "boolean"
           },
           "externalUrl": {

@@ -27,7 +27,7 @@ export interface ProductCard {
   currency: string;
   /** CV2-16b1a: an importer's estimate ("Tahmini"); absent on older payloads. */
   priceIndicative?: boolean;
-  /** S5: a display product (Renoda Açık Katalog / ABO, CC BY-NC): shown, never sold, quoted or inquired about. */
+  /** S5: a display product (Renoda Açık Katalog / ABO, CC BY 4.0): shown, never sold, quoted or inquired about. */
   displayOnly: boolean;
   /** CV2-16b1a: a SURFACE's unit; null for an object, absent on older payloads. */
   priceUnit?: SurfacePriceUnit | null;
@@ -150,7 +150,7 @@ export interface ProductDetail {
   currency: string;
   /** CV2-16b1a: an importer's estimate ("Tahmini"); absent on older payloads. */
   priceIndicative?: boolean;
-  /** S5: a display product (Renoda Açık Katalog / ABO, CC BY-NC): shown, never sold, quoted or inquired about. */
+  /** S5: a display product (Renoda Açık Katalog / ABO, CC BY 4.0): shown, never sold, quoted or inquired about. */
   displayOnly: boolean;
   /** PRO-V1-25: a sample can be requested from a client project now; absent on an older API. */
   offersSamples?: boolean;

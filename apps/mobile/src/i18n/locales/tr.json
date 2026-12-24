@@ -3733,6 +3733,7 @@
     "empty": "Gösterilecek kayıt yok.",
     "error": "Katkılar yüklenemedi.",
     "pageOf": "Sayfa {{page}} / {{pages}}",
+    "aboBuilders": "Veri kümesini hazırlayanlar: Matthieu Guillaumin, Thomas Dideriksen, Kenan Deng, Himanshu Arora, Arnab Dhua, Xi (Brian) Zhang, Tomas Yago-Vicente (Amazon.com); Jasmine Collins, Shubham Goel, Jitendra Malik (UC Berkeley).",
     "sources": {
       "abo": "Amazon Berkeley Objects",
       "renoda-fixture": "Renoda hazır modeller",
