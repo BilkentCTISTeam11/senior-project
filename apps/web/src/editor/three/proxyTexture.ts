@@ -1,5 +1,6 @@
 import { CanvasTexture, SRGBColorSpace, type Texture } from 'three';
 import { type EditorProduct } from '../editor.api';
+import { textureContext } from './textureCanvas';
 
 const SIZE = 512;
 const cache = new Map<string, Promise<Texture>>();
@@ -73,7 +74,7 @@ function draw(product: EditorProduct, image: HTMLImageElement | null): Texture {
   const canvas = document.createElement('canvas');
   canvas.width = SIZE;
   canvas.height = SIZE;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = textureContext(canvas)!;
   ctx.fillStyle = '#ece7df';
   ctx.fillRect(0, 0, SIZE, SIZE);
   if (image) {

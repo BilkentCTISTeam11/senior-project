@@ -83,7 +83,6 @@ describe('the canvas of a texture outlives the GPU process', () => {
         return count(text, 'new CanvasTexture(') > count(text, 'textureContext(');
       })
       .map((path) => path.split(sep).join('/'));
-    // proxyTexture.ts follows on its own; take it out of this list then.
-    expect(without).toEqual(['editor/three/proxyTexture.ts']);
+    expect(without).toEqual([]);
   });
 });
