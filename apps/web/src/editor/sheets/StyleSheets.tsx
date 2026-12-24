@@ -74,6 +74,7 @@ import {
   useEditorStore,
   structureTargetId,
 } from '../editor.store';
+import { showOpeningDraft } from '../replaceRoom';
 import { structureSurfaceRef } from '../surfaceProducts';
 import { availableVariants, hasFamily } from '../variants';
 import { FamilyOptionsSection } from './FamilyOptionsSection';
@@ -828,9 +829,10 @@ function OpeningsTab() {
       ? t('editor.structures.wallN', { n: interiorWalls.findIndex((s) => s.id === o.structureId) + 1 })
       : t('editor.wallN', { n: o.wallIndex + 1 });
 
-  const persist = (openings: AnyOpening[], onError: (message: string) => void = setError): Promise<boolean> => {
+  // Only the draft's own "Onayla" saves it; every other card action leaves it an unsaved draft (GENEL-08).
+  const persist = (openings: AnyOpening[], onError: (message: string) => void = setError, draft: 'keep' | 'confirm' = 'keep'): Promise<boolean> => {
     setError('');
-    return persistOpenings(openings, onError);
+    return persistOpenings(openings, onError, { draft });
   };
 
   // Width/height/sillHeight edit as cm strings, committed by the card's save button (or Enter).
@@ -941,6 +943,7 @@ function OpeningsTab() {
   const pickWall = () => {
     setAdding(false);
     setError('');
+    if (showOpeningDraft()) return; // one came from the wall toolbar while this form was open (GENEL-08)
     startWallPick({ kind: 'opening', type: newType });
   };
   // Task 50-D: the draft (just added) opening's card comes first, so its size, shape and colour are
@@ -959,7 +962,7 @@ function OpeningsTab() {
         <Button
           size="sm"
           variant="secondary"
-          disabled={adding || draftOpeningId !== null}
+          disabled={adding || allOpenings.some((o) => o.id === draftOpeningId)}
           onClick={startAdd}
         >
           {t('editor.addOpening')}
@@ -1196,7 +1199,7 @@ function OpeningsTab() {
                       loading={update.isPending}
                       onClick={() => {
                         const latest = useEditorStore.getState().room;
-                        if (latest) void persist([...latest.openings, ...(latest.structureOpenings ?? [])]);
+                        if (latest) void persist([...latest.openings, ...(latest.structureOpenings ?? [])], setError, 'confirm');
                       }}
                     >
                       {t('editor.openingDraftConfirm')}

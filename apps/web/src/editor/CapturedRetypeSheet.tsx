@@ -11,7 +11,8 @@ import {
   type CapturedObject,
 } from '@keyif/scene-schema';
 import { useEditorStore } from './editor.store';
-import { useRetypeCapturedObject, useRoom } from './editor.api';
+import { useRoom } from './editor.api';
+import { useRetypeCapturedObject } from './useRetypeCapturedObject';
 
 const buildingParts = [
   'structure.wall',

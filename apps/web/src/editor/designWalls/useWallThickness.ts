@@ -5,6 +5,7 @@ import { toErrorText } from '../../lib/errorText';
 import { type RoomView, useUpdateRoom } from '../../rooms/rooms.api';
 import { useEditorStore } from '../editor.store';
 import { refreshRoom } from '../refreshRoom';
+import { replaceRoom } from '../replaceRoom';
 
 export type SetWallThickness = (
   wallId: string,
@@ -33,7 +34,7 @@ export function useSetWallThickness(): { set: SetWallThickness; pending: boolean
         input: { wallThickness: [{ wallId, thickness }], baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt },
       });
       qc.setQueryData(['room', roomId], result);
-      useEditorStore.getState().setRoom(result.document);
+      replaceRoom(result.document);
       return { ok: true, previous: typeof stored === 'number' ? stored : null };
     } catch (e) {
       if (isApiError(e) && e.statusCode === 409) {
