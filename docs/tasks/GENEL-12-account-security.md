@@ -78,11 +78,10 @@ Prisma schema, migrations, OpenAPI and the API client, `packages/*`, the phone a
 
 - **Before `MFA_VENDOR=optional` goes live:** a way back in for a vendor who lost the phone and the recovery codes, or whose code
   somebody else set up with the stolen password (a password reset does not remove it). Today only admin accounts can be reset (team
-  page and `--reset-mfa`). With it: a mail and a record when a vendor's code is set up, the code step in the phone app, and a hint to
+  page and `--reset-mfa`). The reset, the mail and the record: GENEL-17. Still open: the store build with the phone app's code step, and a hint to
   upload waiting phone scans first.
 - **Before `AUTH_EVENTS=on` goes live:** the privacy paragraph the architecture document asks for.
-- The sessions closed by the set-up get no `SESSION_CLOSED` record.
 - Switching the code off and making new recovery codes from the settings (new endpoints, so an API contract change).
 - The store build with the phone app's code step (M2c, GENEL-18).
-- Other places that revoke sessions without the reason `remote` (an admin's reset of a code, suspension) still set off the theft alarm
+- Other places that revoke sessions without the reason `remote` (suspension, closing an admin's sessions) still set off the theft alarm
   when an old device refreshes later.

@@ -162,6 +162,13 @@ it('a set-up that cannot start is not a dead end', async () => {
   expect(button(container, 'Farklı hesapla giriş yap')).toBeDefined();
 });
 
+it('who has no recovery code either is told where to write (GENEL-17)', async () => {
+  const { container } = await mount(MfaCodeStep, ticketFor(300));
+  expect(container.textContent).not.toContain('info@renoda.app');
+  await act(async () => button(container, 'kurtarma kodu kullan')!.click());
+  expect(container.textContent).toContain('info@renoda.app');
+});
+
 it('the recovery codes stay on screen when the ticket time passes: the set-up is done', async () => {
   const { container, onDone } = await mount(MfaEnrollStep, ticketFor(300), [
     setup(),

@@ -15,7 +15,9 @@ import { AppConfigService } from '../../config/app-config.service';
 import { Role } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PerUserRateCounter } from '../../rate-limit/per-user-throttle';
-import { AuthEventsService, REVOKE_REPLACED } from '../events/auth-events.service';
+import { AuthEventsService } from '../events/auth-events.service';
+import { lockSessions } from '../events/close-sessions';
+import { REVOKE_REPLACED } from '../events/revoke-reasons';
 import { openSecret, sealSecret } from './mfa-crypto';
 import { base32Encode, matchTotp, newTotpSecret, otpauthUri } from './totp';
 
@@ -188,6 +190,12 @@ export class MfaService {
     return method;
   }
 
+  /** After a reset: wrong codes typed before it must not hold up the new set-up. In process, like the counters. */
+  clearAttempts(userId: string): void {
+    this.counter.clear(`mfa:u:${userId}`);
+    this.counter.clear(`mfa:t:session:${userId}`);
+  }
+
   /** Starts (or restarts) setting the factor up: a new secret, stored sealed and not yet enabled. Shown to the caller once. */
   async startEnrollment(user: { id: string; email: string; role: Role }, surface: Surface): Promise<{ secret: string; otpauthUri: string }> {
     this.assertMayEnroll(user.role, surface);
@@ -231,6 +239,8 @@ export class MfaService {
       return `${raw.slice(0, 5)}-${raw.slice(5)}`;
     });
     await this.prisma.$transaction(async (tx) => {
+      // First, as in `resetMfa`: the two write the same rows in a different order.
+      await lockSessions(tx, user.id);
       const claimed = await tx.userMfa.updateMany({ where: { userId: user.id, enabledAt: null, secretEnc: row.secretEnc }, data: { enabledAt: new Date(), lastUsedStep: step } });
       if (claimed.count !== 1) throw new ConflictException({ code: 'MFA_ENROLL_NOT_STARTED', message: 'Start the set-up again.' });
       await tx.mfaRecoveryCode.deleteMany({ where: { userId: user.id } });
