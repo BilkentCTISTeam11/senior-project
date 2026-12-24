@@ -5,6 +5,7 @@ import { HttpException } from '@nestjs/common';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { photoQueue } from './image-step';
+import { PendingFileDeletionsService } from './pending-file-deletions.service';
 import { PresentationsService } from './presentations.service';
 
 /** docs/tasks/pro/PRO-PRESENTATION-IMAGE-STEP.md: the renders of a publish go through the shared image step. */
@@ -24,7 +25,7 @@ function setup() {
   const stored = new Map<string, Buffer>();
   const storage = {
     put: vi.fn(async (key: string, body: Buffer) => { stored.set(key, body); return `https://cdn/${key}`; }),
-    delete: vi.fn(async (key: string) => { stored.delete(key); }),
+    deleteStrict: vi.fn(async (key: string) => { stored.delete(key); }),
   };
   const create = vi.fn(async ({ data }: { data: { snapshot: unknown } }) =>
     ({ version: 1, title: 'Sunum', note: null, snapshot: data.snapshot, publishedAt: new Date(0), lastResponseAt: null, designerSeenAt: null }));
@@ -36,9 +37,10 @@ function setup() {
     room: { findMany: vi.fn(async () => []) },
     productImage: { findMany: vi.fn(async () => []) },
     $queryRaw: vi.fn(async () => [{ id: 'p' }]),
+    $executeRaw: vi.fn(async () => 1),
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   };
-  const service = new PresentationsService(prisma as never, { assertUser: vi.fn() } as never, { cost: vi.fn(async () => cost) } as never, storage as never, {} as never, {} as never);
+  const service = new PresentationsService(prisma as never, { assertUser: vi.fn() } as never, { cost: vi.fn(async () => cost) } as never, storage as never, {} as never, {} as never, new PendingFileDeletionsService(prisma as never, storage as never));
   const publish = (renders: Express.Multer.File[], user = 'u') => service.publish(user, 'p', META, { renders });
   /** The refusal of a publish: nothing may be stored and no version made. */
   const refused = async (renders: Express.Multer.File[], user?: string) => {
