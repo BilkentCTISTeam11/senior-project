@@ -12,7 +12,7 @@ Follows S5 (`catalog/S5-display-only-abo.md`) and PR #245.
 
 ## Found on `main`
 
-1. The official README, licence file and site say CC BY 4.0. Six code comments, three API descriptions, the generated client and the
+1. The official README, licence file and site say CC BY 4.0. Eight code comments, three API descriptions, the generated client and the
    strategy document still said CC BY-NC.
 2. All 424 seed photos are recorded as "unmodified", but the importer resized them to at most 1200 px and encoded them again (24 of 24
    sampled photos differ from the official file). The product page therefore said "Değiştirilmedi". CC BY 4.0 section 3(a)(1)(B) asks
@@ -26,16 +26,16 @@ Follows S5 (`catalog/S5-display-only-abo.md`) and PR #245.
 
 ## Changes
 
-| # | Change | Files |
-| - | ------ | ----- |
-| 1 | Licence text corrected; `NON_COMMERCIAL_SOURCES` renamed to `DISPLAY_ONLY_SOURCES` | API DTO and comments, web, mobile, landing test, `display-only.ts`, api-client (descriptions only) |
-| 2 | A photo of an ABO model recorded as "unmodified" is credited with what was done to it. The stored record stays | `apps/api/src/catalog/credits.ts` |
-| 3 | Product credit names the dataset; the credits page names its builders | web and mobile credits, locales |
-| 4 | Editor's pick and featured vendors leave display products out; the admin overview counts them as not shown; a campaign with one is refused at publish | `home.service.ts`, `admin-home.controller.ts`, `vendor-campaigns.controller.ts` |
-| 5 | No preview picture and no stock text for a display product; credit line under the photo | `seo-pages.ts`, `seo-pages.controller.ts` |
-| 6 | Link to the credits in the header of a shared design | `SharePage.tsx` |
-| 7 | Guard test: a file that says ABO is BY-NC fails | `packages/catalog-manifest/src/abo-licence.guard.test.ts` |
-| 8 | ABO entry | `THIRD_PARTY_NOTICES.md` |
+| #   | Change                                                                                                                                                | Files                                                                                              |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 1   | Licence text corrected; `NON_COMMERCIAL_SOURCES` renamed to `DISPLAY_ONLY_SOURCES`                                                                    | API DTO and comments, web, mobile, landing test, `display-only.ts`, api-client (descriptions only) |
+| 2   | A photo of an ABO model recorded as "unmodified" is credited with what was done to it. The stored record stays                                        | `apps/api/src/catalog/credits.ts`                                                                  |
+| 3   | Product credit names the dataset; the credits page names its builders                                                                                 | web and mobile credits, locales                                                                    |
+| 4   | Editor's pick and featured vendors leave display products out; the admin overview counts them as not shown; a campaign with one is refused at publish | `home.service.ts`, `admin-home.controller.ts`, `vendor-campaigns.controller.ts`                    |
+| 5   | No preview picture and no stock text for a display product; credit line under the photo                                                               | `seo-pages.ts`, `seo-pages.controller.ts`                                                          |
+| 6   | Link to the credits in the header of a shared design                                                                                                  | `SharePage.tsx`                                                                                    |
+| 7   | Guard test: a file that says ABO is BY-NC fails                                                                                                       | `packages/catalog-manifest/src/abo-licence.guard.test.ts`                                          |
+| 8   | ABO entry                                                                                                                                             | `THIRD_PARTY_NOTICES.md`                                                                           |
 
 ## Not touched
 
