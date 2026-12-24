@@ -128,6 +128,7 @@ function world(opts: { enabled: boolean; assets?: Row[]; defaultDepth?: number |
     product: {
       findMany: vi.fn(async (args: { where: Row; include: { assets?: never; bundleMembers?: { include: { memberProduct: { include: { assets?: never } } } } } }) => {
         if ((args.where as { vendorId?: string }).vendorId) return []; // "other from vendor"
+        if (!args.include) return []; // OC-43: the set offer lookup, a `select` read
         const root = withAssets(args);
         if (args.include.bundleMembers && Array.isArray(base.bundleMembers) && base.bundleMembers.length > 0)
           root.bundleMembers = (base.bundleMembers as Row[]).map((m) => ({

@@ -10,6 +10,14 @@ import { type ProductCardFamily, type ProductFamilyDetail } from './family';
 /** CV2-16b1a: a SURFACE is priced per m² or per litre. */
 export type SurfacePriceUnit = 'M2' | 'LITRE';
 
+/** OC-43: what a set saves against its pieces bought singly today, worked out by the API. */
+export interface SetOffer {
+  partsTotal: number;
+  saving: number;
+  /** Whole percent, rounded down; null below 1%. */
+  savingPercent: number | null;
+}
+
 export interface ProductCard {
   kind?: 'OBJECT' | 'SURFACE';
   id: string;
@@ -19,7 +27,7 @@ export interface ProductCard {
   currency: string;
   /** CV2-16b1a: an importer's estimate ("Tahmini"); absent on older payloads. */
   priceIndicative?: boolean;
-  /** S5: a display product (Renoda Açık Katalog / ABO, CC BY-NC): shown, never sold, quoted or inquired about. */
+  /** S5: a display product (Renoda Açık Katalog / ABO, CC BY 4.0): shown, never sold, quoted or inquired about. */
   displayOnly: boolean;
   /** CV2-16b1a: a SURFACE's unit; null for an object, absent on older payloads. */
   priceUnit?: SurfacePriceUnit | null;
@@ -36,6 +44,8 @@ export interface ProductCard {
   /** task 19: a set of other products placed together with one click in the editor. */
   isBundle: boolean;
   bundleItemCount: number;
+  /** OC-43: null without a saving; absent on older payloads. */
+  setOffer?: SetOffer | null;
   averageScore: number;
   reviewCount: number;
   vendor: { id: string; slug: string; companyName: string };
@@ -140,7 +150,7 @@ export interface ProductDetail {
   currency: string;
   /** CV2-16b1a: an importer's estimate ("Tahmini"); absent on older payloads. */
   priceIndicative?: boolean;
-  /** S5: a display product (Renoda Açık Katalog / ABO, CC BY-NC): shown, never sold, quoted or inquired about. */
+  /** S5: a display product (Renoda Açık Katalog / ABO, CC BY 4.0): shown, never sold, quoted or inquired about. */
   displayOnly: boolean;
   /** PRO-V1-25: a sample can be requested from a client project now; absent on an older API. */
   offersSamples?: boolean;
@@ -203,6 +213,8 @@ export interface ProductDetail {
   isBundle: boolean;
   /** Every piece of the set; `bundleMembers` holds the public ones only. Absent on older payloads. */
   bundleItemCount?: number;
+  /** OC-43: null without a saving; absent on older payloads. */
+  setOffer?: SetOffer | null;
   bundleMembers: {
     offsetX: number;
     offsetY: number;
@@ -410,6 +422,20 @@ export const formatPrice = (value: number, currency = 'TRY'): string =>
   new Intl.NumberFormat('tr-TR', { style: 'currency', currency, maximumFractionDigits: 0 }).format(
     value,
   );
+
+/**
+ * OC-43: one format for amounts that are read together (a set's price, its parts total and the saving): when any of them has kuruş,
+ * all show two decimals, so they add up on the screen; whole lira stay without decimals.
+ */
+export function priceFormat(currency: string, ...amounts: number[]): (value: number) => string {
+  const digits = amounts.some((amount) => Math.round(amount * 100) % 100 !== 0) ? 2 : 0;
+  const format = new Intl.NumberFormat('tr-TR', { style: 'currency', currency, minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return (value) => format.format(value);
+}
+
+/** The price of a product and, for a set with a saving, the two amounts beside it, in one format. */
+export const offerPriceFormat = (p: { price: number; currency: string; setOffer?: SetOffer | null }): ((value: number) => string) =>
+  p.setOffer ? priceFormat(p.currency, p.price, p.setOffer.partsTotal, p.setOffer.saving) : (value) => formatPrice(value, p.currency);
 
 /** "/L" or "/m²" after a SURFACE price; empty for an object (priced per piece). */
 export const priceUnitSuffix = (unit: SurfacePriceUnit | null | undefined): string =>

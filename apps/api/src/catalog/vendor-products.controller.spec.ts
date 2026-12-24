@@ -26,6 +26,7 @@ function fixture(rows: Row[], gateMode: 'off' | 'watch' | 'on' = 'off') {
     images: [{ url: 'u' }], isBundle: false, sku: null, brand: null, viewCount: 0, placeCount: 0, updatedAt: new Date(0), takenDownAt: null, takedownReason: null,
     _count: { variants: 0, inquiries: 0, images: 1 }, averageScore: 0, variants: [], bundleMembers: [] };
   const findMany = vi.fn(async (args: { include: { assets: { where?: Where; take: number } } }) => {
+    if (!args.include) return []; // OC-43: the single-price lookup, a `select` read
     const spec = args.include.assets;
     const sorted = rows.filter((r) => matches(r, spec.where)).sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent) || b.version - a.version).slice(0, spec.take);
     return [{ ...product, assets: sorted.map(({ id, status, tier, rejectionReason }) => ({ id, status, tier, rejectionReason })) }];

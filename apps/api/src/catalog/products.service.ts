@@ -24,6 +24,7 @@ import {
 import { type ProductModularSeries, seriesForSystems } from './modular-series';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_WHERE } from './public-where';
 import { canOfferSamples } from './sample-offer';
+import { setOffers, type SetOffer } from './set-offer';
 import { demoVendorsBlocked, isHiddenDemoVendorSlug } from '../common/demo-vendors';
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
 import { drapeFieldsOf, type AssetDrapeColumns } from './drape';
@@ -62,6 +63,8 @@ export interface ProductCard {
   /** A bundle (task 19) is placeable — has3d is true for it — even though it has no asset of its own. */
   isBundle: boolean;
   bundleItemCount: number;
+  /** OC-43: what the set saves against its pieces bought singly; null for any other product and for a set without a saving. */
+  setOffer: SetOffer | null;
   averageScore: number;
   reviewCount: number;
   vendor: { id: string; slug: string; companyName: string };
@@ -266,7 +269,11 @@ export class ProductsService {
     // MOD-8 §2.2: the series blocks of the page's systems, two queries for the whole page (none without `series`; with the flag
     // off `modular` is empty, so nothing is read either).
     const byId = new Map(rows.map((r) => [r.id, r]));
-    const seriesBlocks = ctx?.series ? await this.seriesBlocks(ids, byId, modular, ctx.where) : new Map<string, ProductModularSeries>();
+    const [seriesBlocks, offers] = await Promise.all([
+      ctx?.series ? this.seriesBlocks(ids, byId, modular, ctx.where) : new Map<string, ProductModularSeries>(),
+      // OC-43: one batched lookup for the sets of the page (no query without one).
+      setOffers(this.prisma, rows.filter((r) => r.isBundle).map((r) => r.id)),
+    ]);
     return ids
       .flatMap((id) => {
         const row = byId.get(id);
@@ -292,6 +299,7 @@ export class ProductsService {
         has3d: p.kind === 'OBJECT' && (pickCurrentValidated(p.assets) !== null || p.isBundle),
         isBundle: p.isBundle,
         bundleItemCount: p._count.bundleMembers,
+        setOffer: offers.get(p.id) ?? null,
         averageScore: Number(p.averageScore),
         reviewCount: p.reviewCount,
         vendor: { id: p.vendor.id, slug: p.vendor.slug, companyName: p.vendor.companyName },
@@ -524,7 +532,11 @@ export class ProductsService {
       ? rows.filter((p) => !hasCeilingRecess(p.assets) && !p.bundleMembers.some((m) => hasCeilingRecess(m.memberProduct.assets)))
       : rows;
     // CV2-05v-2a: one grouped query for the requested ids; bundle members and non-members carry null/0.
-    const [family, modular] = await Promise.all([editorFamilyInfo(this.prisma, offered.map((r) => r.id)), this.modularByProductIds(offered.map((r) => r.id))]);
+    const [family, modular, offers] = await Promise.all([
+      editorFamilyInfo(this.prisma, offered.map((r) => r.id)),
+      this.modularByProductIds(offered.map((r) => r.id)),
+      setOffers(this.prisma, offered.filter((r) => r.isBundle).map((r) => r.id)),
+    ]);
     // A bundle's members stay OBJECTs (bundle_members_object_parents); a SURFACE id is returned as itself.
     return offered.map((p) => ({
       ...this.toEditorProduct(p, recessOn),
@@ -540,6 +552,7 @@ export class ProductsService {
       modular: modular.get(p.id) ?? null,
       ...(p.isBundle && p.bundleMembers.length > 0
         ? {
+            setOffer: offers.get(p.id) ?? null,
             bundleMembers: p.bundleMembers.map((m) => ({
               offsetX: m.offsetX,
               offsetY: m.offsetY,
@@ -655,10 +668,11 @@ export class ProductsService {
   private async detailOf(p: NonNullable<Awaited<ReturnType<ProductsService['loadDetail']>>>, viewerUserId?: string, recordView = true) {
     // CV2-05v-2b: one card per family, never the product's own family.
     const others = await otherFromVendorIds(this.prisma, p.vendorId, p.id, 6);
-    const [otherCards, family, modular, commerce] = await Promise.all([
+    const [otherCards, family, modular, offers, commerce] = await Promise.all([
       others.length ? this.cardsByIds(others) : [],
       familyForDetail(this.prisma, p.id),
       this.modularByProductIds([p.id]),
+      setOffers(this.prisma, p.isBundle ? [p.id] : []),
       recordView && this.config.get('COMMERCE_ENABLED') === 'on' ? commerceAvailability(this.prisma, p.id) : undefined,
     ]);
 
@@ -748,6 +762,7 @@ export class ProductsService {
       isBundle: p.isBundle,
       /** Every piece of the set, as on the card; `bundleMembers` may hold fewer (the public ones only). */
       bundleItemCount: p.isBundle ? p._count.bundleMembers : 0,
+      setOffer: offers.get(p.id) ?? null,
       bundleMembers: p.isBundle
         ? p.bundleMembers.map((m) => ({
             offsetX: m.offsetX,

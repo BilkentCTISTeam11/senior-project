@@ -167,8 +167,10 @@ export interface SeoProductPage {
   currency: string;
   /** CV2-16b1a: an importer's estimate ("Tahmini"), not the vendor's own quote. */
   priceIndicative: boolean;
-  /** S5: a display product (Açık Katalog / ABO, CC BY-NC): never sold, so never an Offer. */
+  /** S5: a display product (Açık Katalog / ABO, CC BY 4.0): never sold, so never an Offer. */
   displayOnly: boolean;
+  /** GENEL-16: the credit of an ABO photo (CC BY 4.0), shown under it; null for every other product. */
+  photoCredit: string | null;
   unitCode?: 'MTK' | 'LTR';
   availability: Availability;
   materials: string[];
@@ -404,6 +406,10 @@ export function priceText(p: Pick<SeoProductPage, 'price' | 'currency' | 'priceI
   return `${p.priceIndicative ? 'Tahmini fiyat: ' : 'Fiyat: '}${amount}${unit}`;
 }
 
+/** CC BY 4.0 section 3(a): who, which licence with a link, and a change note that is true for every ABO photo; the exact note is in the app. */
+const photoCreditHtml = (credit: string): string =>
+  `<p>Fotoğraf: ${escHtml(credit)}; küçültülmüş veya yeniden kaydedilmiş olabilir. <a href="https://creativecommons.org/licenses/by/4.0/">Lisans</a> · <a href="/credits">Lisanslar ve katkılar</a></p>`;
+
 export function productBody(base: string, p: SeoProductPage): string {
   const price = priceText(p);
   const description = clip(p.description, 5000);
@@ -413,8 +419,9 @@ export function productBody(base: string, p: SeoProductPage): string {
     '<article>',
     `<h1>${escHtml(p.name)}</h1>`,
     imgHtml(base, p.images[0], p.name, 640),
+    p.photoCredit && p.images.length ? photoCreditHtml(p.photoCredit) : '',
     price ? `<p>${escHtml(price)}</p>` : '',
-    `<p>${escHtml(AVAILABILITY_LABEL[p.availability])}</p>`,
+    p.displayOnly ? '' : `<p>${escHtml(AVAILABILITY_LABEL[p.availability])}</p>`,
     `<p>Satıcı: <a href="/v/${escHtml(pathSlug(p.vendor.slug))}">${escHtml(p.vendor.name)}</a></p>`,
     description ? `<p>${escHtml(description)}</p>` : '',
     '</article>',

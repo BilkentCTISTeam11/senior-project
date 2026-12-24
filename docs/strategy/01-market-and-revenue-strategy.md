@@ -117,8 +117,9 @@ Renoda vendor sells and must not be presented as "our products".
 - A consumer does not install an app for three stores' catalogues.
 - The marketplace needs dozens of vendors per category in **one city** before consumer marketing makes sense.
 - Until then the three vendors are the pilot that proves inquiries turn into sales.
-- The Açık Katalog (ABO) products that fill the catalogue meanwhile are display-only (CC BY-NC 4.0) and must **never** appear
-  in marketing, landing pages, VSLs, ads or promotional screenshots: see [`docs/legal/abo-display-only.md`](../legal/abo-display-only.md).
+- The Açık Katalog (ABO) products that fill the catalogue meanwhile are display-only (CC BY 4.0, by catalogue rule). They may
+  appear in marketing pictures with a credit (owner decision, 2026-12-24), but never as something to buy and never with their estimated
+  prices: see [`docs/legal/abo-display-only.md`](../legal/abo-display-only.md), section 5.
 
 ## 4. Proposed positioning
 

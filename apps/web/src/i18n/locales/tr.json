@@ -713,7 +713,14 @@
       "offsetY": "Konum Y (cm)",
       "offsetZ": "Konum Z (cm)",
       "rotation": "Döndürme (°)",
-      "add": "Parça ekle"
+      "add": "Parça ekle",
+      "offer": "Bu fiyatlarla müşteriye gösterilecek avantaj: {{amount}}",
+      "offerDraft": "Takım henüz yayında değil. Yayınlanınca gösterilecek avantaj: {{amount}}",
+      "noOfferPieces": "Avantaj gösterilmez: parçalardan biri yayında değil ya da sabit fiyatı yok.",
+      "noOfferSoldOut": "Avantaj gösterilmez: parçalardan biri tükendi, tek başına satın alınamıyor.",
+      "noOfferStore": "Mağazan henüz onaylı değil; onaylanana kadar müşteriler ürünlerini ve avantajı göremez.",
+      "noOfferPrice": "Avantaj gösterilmez: parçaların toplamı ({{amount}}) takım fiyatını geçmiyor.",
+      "noOfferVariants": "Avantaj gösterilmez: takımın kendi seçenekleri var."
     },
     "samples": {
       "title": "Numune",
@@ -3971,6 +3978,7 @@
     "empty": "Gösterilecek kayıt yok.",
     "error": "Katkılar yüklenemedi.",
     "pageOf": "Sayfa {{page}} / {{pages}}",
+    "aboBuilders": "Veri kümesini hazırlayanlar: Matthieu Guillaumin, Thomas Dideriksen, Kenan Deng, Himanshu Arora, Arnab Dhua, Xi (Brian) Zhang, Tomas Yago-Vicente (Amazon.com); Jasmine Collins, Shubham Goel, Jitendra Malik (UC Berkeley).",
     "sources": {
       "abo": "Amazon Berkeley Objects",
       "renoda-fixture": "Renoda hazır modeller",
@@ -4032,6 +4040,11 @@
     "bundleContents": "Bu takımda {{count}} parça var",
     "bundleHidden_one": "{{count}} parça şu anda yayında değil.",
     "bundleHidden_other": "{{count}} parça şu anda yayında değil.",
+    "set": {
+      "partsTotal": "Parçalar tek tek: <struck>{{amount}}</struck>",
+      "saving": "Takım olarak {{amount}} daha uygun (%{{percent}})",
+      "savingNoPercent": "Takım olarak {{amount}} daha uygun"
+    },
     "mountable": "Montelenebilir",
     "breadcrumb": "Kategori yolu",
     "subcategory": "Alt kategori",
@@ -9646,6 +9659,7 @@
       "CAMPAIGN_DATES": "Bitiş tarihi başlangıçtan sonra olmalı.",
       "CAMPAIGN_PRODUCTS_INVALID": "Seçilen ürünlerden bazıları size ait değil.",
       "CAMPAIGN_PRODUCT_NOT_LIVE": "Yalnızca yayındaki ürünler tanıtılabilir.",
+      "PRODUCT_DISPLAY_ONLY": "Gösterim ürünleri tanıtılamaz. Bu ürünleri kampanyadan çıkarıp yeniden deneyin.",
       "CAMPAIGN_LOCKED": "Bu kampanya bu durumda değiştirilemez."
     }
   },

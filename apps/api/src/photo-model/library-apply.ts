@@ -38,7 +38,9 @@ export interface LibraryReference { origin: LibraryTargetOrigin; linear: readonl
   /** OC-34: a pile's light tone, at least what the sheen shows. */
   pile?: readonly [number, number, number];
   /** OC-34 (R13): the photo's pattern as seen from a room's distance: a cloth's threads and contrast are fitted to it. */
-  view?: number; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' }
+  view?: number;
+  /** OC-44: a warm metal's own base colour, in place of the row's (`metal-tone.ts`). */
+  metal?: readonly [number, number, number]; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' }
 
 export interface LibraryMaterialReport {
   material: string;
@@ -164,7 +166,7 @@ export async function prepareLibrary(material: string, input: AgentFinishLibrary
   } else if (p.takesColour) {
     baseFactor = [...reference.linear] as [number, number, number];
   } else {
-    baseFactor = p.baseLinear ?? [...p.defaultLinear];
+    baseFactor = reference.metal && p.metallic === 1 ? [...reference.metal] : p.baseLinear ?? [...p.defaultLinear];
     report.target = baseFactor.map(round4) as [number, number, number];
   }
   const sheenColour = p.extensions.sheen ? sheenTarget.map((v, c) => Math.min(1, round4(Math.max(v * p.extensions.sheen!.k, reference.pile?.[c] ?? 0)))) as [number, number, number] : null;
