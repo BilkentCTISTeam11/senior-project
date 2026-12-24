@@ -125,11 +125,15 @@ describe('embed protocol: web and mobile copies', () => {
     expect(web.MAX_HOST_MESSAGE_CHARS).toBe(32 * 1024);
   });
 
-  it('use the same page message size limit (web only adds the higher share/image limit)', () => {
+  it('use the same page message size limit', () => {
     const limit = (s: string) => /MAX_WEB_MESSAGE_CHARS = ([^;]+);/.exec(s)?.[1];
     expect(limit(mobileSource)).toBe(limit(webSource));
     expect(web.MAX_WEB_MESSAGE_CHARS).toBe(32 * 1024);
-    expect(mobileSource).not.toContain('share/image');
+  });
+
+  it('are the same code (GENEL-09: the picture messages have no web-only part any more)', () => {
+    const code = (source: string) => source.slice(source.indexOf("import { z }"));
+    expect(code(mobileSource)).toBe(code(webSource));
   });
 
   it('declare identical limits on the free string fields', () => {

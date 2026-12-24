@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
 import { useEditorStore } from '../editor.store';
 import { useBakeStore } from '../bake/bake.store';
+import { imageErrorKey } from '../share/hostImage';
 import { captureImage, deliverImage } from '../share/image';
 import { EV_RANGE, WB_RANGE } from './exposure';
 import type { RenderCapability, RenderCapabilityReason } from './gpuCapability';
@@ -347,8 +348,8 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
         setError('');
         try {
           await services.deliver(stage.blob, `${designName} render`, mode);
-        } catch {
-          setError(t('render.saveFailed'));
+        } catch (cause) {
+          setError(t(imageErrorKey(cause, 'render.saveFailed')));
         } finally {
           setBusy(null);
         }
@@ -359,8 +360,8 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
       setError('');
       try {
         await services.deliver(await handle.current.png(ev, colour), `${designName} render`, mode);
-      } catch {
-        setError(t('render.saveFailed'));
+      } catch (cause) {
+        setError(t(imageErrorKey(cause, 'render.saveFailed')));
       } finally {
         setBusy(null);
       }

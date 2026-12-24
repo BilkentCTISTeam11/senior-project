@@ -1935,6 +1935,10 @@
     "leaveBody": "You have unsaved changes. They will be lost if you leave now.",
     "leave": "Leave",
     "stay": "Stay",
+    "image": {
+      "saved": "Image saved.",
+      "failed": "The image could not be shared. Try again."
+    },
     "planned": {
       "plans": "Next step: pick a plan to raise your limits.",
       "product": "Next step: open product “{{param}}”.",

@@ -57,7 +57,7 @@ export function FloatingSelectionToolbar({ children, label, hint, liftAboveKitch
         aria-label={label}
         title={hint}
         aria-description={hint}
-        className="pointer-events-auto absolute flex w-max -translate-x-1/2 -translate-y-1/2 flex-wrap items-center justify-center gap-1 rounded-lg border border-ink-200 bg-white/95 p-1 shadow-md backdrop-blur"
+        className="pointer-events-auto absolute flex w-max -translate-x-1/2 -translate-y-1/2 items-stretch gap-1 rounded-lg border border-ink-200 bg-white/95 p-1 shadow-md backdrop-blur"
         style={{
           left: position.x,
           top: !storedPosition && sheetLifted ? `calc(${position.y}px - var(--editor-sheet-h, 0px))` : position.y,
@@ -75,7 +75,8 @@ export function FloatingSelectionToolbar({ children, label, hint, liftAboveKitch
           // Not styled as a button (Figma/TradingView toolbar): no rounded hover fill, just the grab
           // cursor and a subtle colour shift; the touch target stays 44×44 (size-11), the visible glyph
           // is smaller. The right border doubles as the separator from the first real button.
-          className="flex size-11 shrink-0 touch-none cursor-grab items-center justify-center border-r border-ink-200 text-ink-500 hover:text-ink-700 active:cursor-grabbing"
+          // GENEL-09: a column of its own, as high as the bar: when the buttons wrap (a door on a phone), it stays at the edge, in the middle.
+          className="flex min-h-11 w-11 shrink-0 touch-none cursor-grab items-center justify-center border-r border-ink-200 text-ink-500 hover:text-ink-700 active:cursor-grabbing"
           onPointerDown={(event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -113,7 +114,7 @@ export function FloatingSelectionToolbar({ children, label, hint, liftAboveKitch
         >
           <GripVertical className="size-3.5" />
         </button>
-        {children}
+        <div className="flex min-w-0 flex-wrap items-center justify-center gap-1">{children}</div>
       </div>
     </div>
   );

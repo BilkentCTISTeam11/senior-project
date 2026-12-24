@@ -10061,7 +10061,11 @@
     "productLink": "Ürüne git",
     "imageInfo": "Görüntü, geçerli 3D görünümünü ve kaydedilmemiş değişiklikleri içerir.",
     "image3dOnly": "Görüntü paylaşımı yalnızca 3D görünümlerde çalışır.",
-    "shareImage": "Görüntü olarak paylaş"
+    "shareImage": "Görüntü olarak paylaş",
+    "appOutdated": "Uygulamanın bu sürümü görüntü paylaşamıyor. Renoda uygulamasını güncelleyip tekrar deneyin.",
+    "imageTooLarge": "Görüntü uygulamaya aktarılmak için çok büyük. Daha küçük bir boyut seçin.",
+    "imageBusy": "Önceki görüntü hâlâ paylaşılıyor. Onu bitirip tekrar deneyin.",
+    "imageFailed": "Görüntü uygulamaya aktarılamadı. Tekrar deneyin."
   },
   "quota": {
     "full": {

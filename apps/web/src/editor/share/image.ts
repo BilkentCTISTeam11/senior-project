@@ -1,4 +1,4 @@
-import { isEmbedded, postToHost } from '../../embed/host';
+import { sendImageToHost } from './hostImage';
 
 export function imageFilename(name: string, date = new Date()): string {
   const slug =
@@ -8,6 +8,7 @@ export function imageFilename(name: string, date = new Date()): string {
       .replace(/\p{M}/gu, '')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
+      .slice(0, 80)
       .replace(/^-|-$/g, '') || 'design';
   return `${slug}-${date.toISOString().slice(0, 10)}.png`;
 }
@@ -32,19 +33,11 @@ export function captureImage(): Promise<Blob> {
   return currentCapture ? currentCapture() : Promise.reject(new Error('CANVAS_UNAVAILABLE'));
 }
 
-/** `download: true` (LV-8i "Kaydet") skips the share sheet and saves a file; inside the app the host gets the same message either way. */
+/** `download: true` (LV-8i "Kaydet") skips the share sheet and saves a file; inside the app the host gets the picture either way. */
 export async function deliverImage(blob: Blob, title: string, options: { download?: boolean } = {}) {
   const filename = imageFilename(title);
-  if (isEmbedded()) {
-    const dataBase64 = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result).split(',')[1]!);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(blob);
-    });
-    postToHost({ type: 'share/image', filename, mimeType: 'image/png', dataBase64 });
-    return;
-  }
+  // Inside the app's WebView neither the share sheet nor a download works: the app does it (GENEL-09). The Expo web build's iframe is a browser.
+  if (window.ReactNativeWebView) return sendImageToHost(blob, filename);
   const file = new File([blob], filename, { type: 'image/png' });
   if (!options.download && navigator.canShare?.({ files: [file] })) {
     try {

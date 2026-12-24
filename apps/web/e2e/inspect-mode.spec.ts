@@ -203,12 +203,11 @@ test.describe('inspect mode in the editor canvas', () => {
     expect(zoomedIn.distance).toBeLessThan(start.distance - 0.02);
     expect(zoomedIn.distance).toBeGreaterThanOrEqual(0.25 - 1e-6);
     expect(near(zoomedIn.target, start.target, 1e-3)).toBe(true);
-    await pinch(page, away, 260, 40);
-    await pinch(page, away, 260, 40);
-    await pinch(page, away, 260, 40);
+    // Both fingers must start on the canvas: 260 apart, the right one was beside a phone screen and nothing zoomed out (GENEL-09).
+    for (let i = 0; i < 3; i++) await pinch(page, away, 200, 40);
     await page.waitForTimeout(700);
     const zoomedOut = (await probe(page))!;
-    expect(zoomedOut.distance).toBeGreaterThan(zoomedIn.distance);
+    expect(zoomedOut.distance).toBeGreaterThan(zoomedIn.distance + 0.02);
     expect(zoomedOut.distance).toBeLessThanOrEqual(3 * start.distance + 1e-3);
     expect(near(zoomedOut.target, start.target, 1e-3)).toBe(true);
     expect(await chairPosition(page, 'c0')).toEqual(beforeItem);

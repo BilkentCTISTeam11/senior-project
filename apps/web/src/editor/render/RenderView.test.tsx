@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as ReactI18next from 'react-i18next';
 import type * as RenderSessionModule from './renderSession';
+import { HostImageError } from '../share/hostImage';
 import { useEditorStore } from '../editor.store';
 import type { RenderSceneReport } from './buildRenderScene';
 import type { RenderCapability } from './gpuCapability';
@@ -318,6 +319,17 @@ describe('render view: a finished render', () => {
     await flush();
     expect(text()).toContain('render.saveFailed');
     expect(button('render.share')!.disabled).toBe(false);
+  });
+
+  it.each(['render.share', 'render.save'])('%s in an app that cannot take pictures says so (GENEL-09)', async (name) => {
+    await mount();
+    await emit({});
+    await finishDone();
+    services.deliver.mockRejectedValueOnce(new HostImageError('APP_OUTDATED'));
+    await act(async () => button(name)!.click());
+    await flush();
+    expect(text()).toContain('share.appOutdated');
+    expect(button(name)!.disabled).toBe(false);
   });
 
   it('says the denoiser did not run when the outcome is undenoised', async () => {

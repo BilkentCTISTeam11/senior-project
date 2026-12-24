@@ -15,7 +15,8 @@ export interface OrbitLimits {
 
 /**
  * FR-DSN-20/22/23/25: the per-mode limits. They are not a function of the mode alone: `maxDistance` is `span*4.5` with the lighting
- * sheet open (or more, to fit its frame) and `span*3` without; the TOP_3D maximum and the ELEVATION minimum follow the canvas aspect.
+ * sheet open (or more, to fit its frame) and `span*3` without (or more, to fit the start pose of a narrow screen); the TOP_3D
+ * maximum and the ELEVATION minimum follow the canvas aspect.
  */
 export function orbitModeLimits(args: {
   mode: CameraMode;
@@ -26,12 +27,15 @@ export function orbitModeLimits(args: {
   top3dDistance: number;
   /** `elevationCamera(...).minDistance` at the current aspect. */
   elevationMinDistance: number;
+  /** GENEL-09: how far the start pose stands from its target; on a narrow screen that can be more than the usual maximum. */
+  startDistance?: number;
 }): OrbitLimits {
-  const { mode, span, lightingDistance, top3dDistance, elevationMinDistance } = args;
-  const maxDistance =
+  const { mode, span, lightingDistance, top3dDistance, elevationMinDistance, startDistance = 0 } = args;
+  const usual =
     lightingDistance !== null
       ? Math.max(span * 4.5, lightingDistance * 1.25)
       : mode === 'TOP_3D' ? Math.max(span * 3, top3dDistance * 1.25) : span * 3;
+  const maxDistance = Math.max(usual, startDistance * 1.25);
   // 3D top-down needs a minimum polar of 0 (not 10°) to be reachable, the wall view a maximum of 90° (not 88°).
   const polar =
     mode === 'DOLLHOUSE'

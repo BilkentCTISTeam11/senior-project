@@ -66,7 +66,7 @@ async function draftDoor(page: Page, isMobile: boolean, where: 'outer' | 'interi
         const s = useEditorStore.getState();
         s.finishStructurePick(s.room.structures[0].id, 1);
       });
-    } else if (isMobile) await page.touchscreen.tap(195, 250);
+    } else if (isMobile) await page.touchscreen.tap(195, 330);
     else await page.mouse.click(735, 250);
     await expect(hint(page)).toBeVisible({ timeout: 5_000 });
   }).toPass({ timeout: 40_000 });

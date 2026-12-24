@@ -51,8 +51,9 @@ export function originGuardedScript(origin: string, script: string): string {
 /**
  * Editor may pre-load a token; panels supply only locale and deliver auth on ready. `stepUp: true` (M4, panels) tells the page
  * that this build answers `auth/stepUp` with a native prompt; a page in an older build tells the person to update instead.
+ * `shareImage: true` (GENEL-09, editor) says the same for `image/begin`.
  */
-export function injectedBootstrap(host: { accessToken?: string; locale: string; stepUp?: boolean }, origin: string): string {
+export function injectedBootstrap(host: { accessToken?: string; locale: string; stepUp?: boolean; shareImage?: boolean }, origin: string): string {
   return originGuardedScript(origin, `window.__KEYIF_HOST__ = ${JSON.stringify(host)};`);
 }
 

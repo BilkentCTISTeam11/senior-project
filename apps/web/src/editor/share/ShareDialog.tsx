@@ -4,6 +4,7 @@ import { isApiError } from '../../api/client';
 import { Button } from '../../components/ui/Button';
 import { showToast } from '../../components/ui/Toast';
 import { useEditorStore } from '../editor.store';
+import { imageErrorKey } from './hostImage';
 import { captureImage, deliverImage } from './image';
 import { shareStatus, useSharing } from './share.api';
 
@@ -86,7 +87,7 @@ export function ShareDialog({
           ? t('share.linkLimit')
           : isApiError(e) && e.code === 'INVITE_LIMIT'
             ? t('share.inviteLimit')
-            : t('share.error'),
+            : t(imageErrorKey(e, 'share.error')),
       );
     }
   };
