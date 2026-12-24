@@ -12,7 +12,7 @@ import i18n from '../i18n';
 import { colors } from '../theme';
 import '../capabilities';
 import { queryClient } from '../api/queryClient';
-import '../account/pendingWipe';
+import { finishWipes } from '../account/pendingWipe';
 import { onSessionExpired, useSession } from '../auth/session';
 import { isCustomer } from '../auth/roles';
 import { useHomeCaptureUploads } from '../capture/useHomeCaptureUploads';
@@ -24,6 +24,8 @@ import { AppLockGate } from '../auth/AppLockGate';
 void SplashScreen.preventAutoHideAsync();
 // Sign-out and account switches remove the detector model, whether or not the capture screen was opened.
 installDetectorModelSessionClear();
+// M9-3D: a wipe of a deleted account's local data that was cut short.
+void finishWipes();
 
 export default function RootLayout() {
   useEffect(() => { void restoreLanguage(); }, []);
