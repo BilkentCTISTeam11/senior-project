@@ -29,7 +29,7 @@ function harness(rows: Row[] = [], stored: string[] = []) {
   const order = (a: Row, b: Row) => a.createdAt.getTime() - b.createdAt.getTime() || a.bucket.localeCompare(b.bucket) || (a.target === b.target ? 0 : a.target < b.target ? -1 : 1);
   const prisma = {
     $transaction: async (run: (tx: unknown) => unknown) => {
-      if (state.dbDown) throw new Error('database away');
+      if (state.dbDown) throw Object.assign(new Error('database away'), { code: 'P1001' });
       return run(prisma);
     },
     // The job's page and its row lock.
@@ -155,6 +155,60 @@ describe('files of one request', () => {
     expect([h.targets(), [...h.objects]]).toEqual([[key(1)], [key(1)]]);
   });
 
+  it('a key is used once: a second write of it is refused, and the file that the row names stays', async () => {
+    const h = harness();
+    const again = vi.fn(put(h, key(1)));
+    expect(await h.service.withNewFiles(async (files) => {
+      await files.store(key(1), put(h, key(1)));
+      await expect(files.store(key(1), again)).rejects.toThrow('once');
+      return files.commit(async () => 'answer');
+    })).toBe('answer');
+    expect([h.targets(), [...h.objects]]).toEqual([[], [key(1)]]);
+    await expect(h.service.withNewFiles(async (files) => {
+      await files.store(key(2), fails).catch(() => files.store(key(2), again));
+      return files.commit(async () => 'answer');
+    })).rejects.toThrow('once');
+    expect(again).not.toHaveBeenCalled();
+    expect([h.targets(), [...h.objects]]).toEqual([[key(2)], [key(1)]]);
+  });
+
+  it('the row is written once: a second commit does not run, and the files of the first one stay', async () => {
+    const h = harness();
+    const second = vi.fn(async () => {
+      throw new ConflictException({ code: 'LIMIT' });
+    });
+    await expect(h.service.withNewFiles(async (files) => {
+      await files.store(key(1), put(h, key(1)));
+      await files.commit(async () => 'row');
+      return files.commit(second);
+    })).rejects.toThrow('once');
+    expect(second).not.toHaveBeenCalled();
+    expect(h.storage.deleteStrict).not.toHaveBeenCalled();
+    expect([h.targets(), [...h.objects]]).toEqual([[key(1)], [key(1)]]);
+  });
+
+  it('writes that run side by side are all waited for: one that lands after another has failed is deleted, one that fails later is recorded', async () => {
+    const h = harness();
+    const later = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+    await expect(h.service.withNewFiles((files) => Promise.all([
+      files.store(key(1), fails),
+      files.store(key(2), async () => (await later(20), put(h, key(2))())),
+      files.store(key(3), async () => (await later(30), fails())),
+    ]))).rejects.toThrow('storage away');
+    expect(h.storage.deleteStrict.mock.calls.flat().sort()).toEqual([key(1), key(2), key(3)]);
+    expect([h.targets(), [...h.objects]]).toEqual([[key(1), key(3)], []]);
+  });
+
+  it('nothing is written after the request has ended', async () => {
+    const h = harness();
+    let files!: Parameters<Parameters<PendingFileDeletionsService['withNewFiles']>[0]>[0];
+    await h.service.withNewFiles(async (f) => void (files = f));
+    const write = vi.fn(put(h, key(1)));
+    await expect(files.store(key(1), write)).rejects.toThrow('ended');
+    await expect(files.commit(async () => 'row')).rejects.toThrow('ended');
+    expect(write).not.toHaveBeenCalled();
+  });
+
   it('the request keeps its own error when the database is away for the record, and the file is still deleted', async () => {
     const h = harness();
     h.state.dbDown = true;
@@ -165,14 +219,15 @@ describe('files of one request', () => {
       });
     })).rejects.toThrow('storage away');
     expect([...h.objects]).toEqual([]);
-    expect(logged.warn).toHaveBeenCalledWith({ event: 'file_deletions.not_recorded', files: 1 });
+    expect(logged.warn).toHaveBeenCalledWith({ event: 'file_deletions.not_recorded', files: 1, error: 'P1001' });
   });
 
   it('a recorded file is deleted at once and its record goes; when storage or the database fails the record stays', async () => {
     const h = harness([old(key(1), 0), old(key(2), 0), old(key(3), 0)], [key(1), key(2), key(3)]);
     await h.service.deleteNow(key(1));
-    h.storage.deleteStrict.mockRejectedValueOnce(new Error('storage away'));
+    h.storage.deleteStrict.mockRejectedValueOnce(Object.assign(new Error(`no access to ${key(2)}`), { name: 'AccessDenied' }));
     await h.service.deleteNow(key(2));
+    expect(logged.warn).toHaveBeenCalledWith({ event: 'file_deletions.left_to_job', files: 1, error: 'AccessDenied' });
     h.state.dbDown = true;
     await h.service.deleteNow(key(3));
     expect([h.targets(), [...h.objects]]).toEqual([[key(2), key(3)], [key(2)]]);
@@ -338,6 +393,6 @@ describe('the daily job', () => {
     const h = harness([old(key(1))]);
     vi.spyOn((h.service as unknown as { prisma: { $queryRaw: () => unknown } }).prisma, '$queryRaw').mockRejectedValue(new Error(`no table for ${key(1)}`));
     await expect(h.service.finish(NOW)).resolves.toBeUndefined();
-    expect(logged.warn).toHaveBeenCalledWith({ event: 'file_deletions.sweep_failed' });
+    expect(logged.warn).toHaveBeenCalledWith({ event: 'file_deletions.sweep_failed', error: 'Error' });
   });
 });

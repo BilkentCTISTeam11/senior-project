@@ -2,8 +2,9 @@ import { FileBucket, Prisma } from '../generated/prisma/client';
 
 /**
  * Files that still have to go (docs/tasks/pro/PRO-PENDING-FILE-DELETIONS.md). This list alone decides what may be recorded and deleted.
- * WHOEVER ADDS A COLUMN OR A JSON FIELD THAT NAMES SUCH A FILE EXTENDS `isNamed` IN THE SAME PR. Another kind of file needs one entry
- * here and a fixture in test/pending-file-deletions.e2e.ts, and no migration.
+ * WHOEVER ADDS A COLUMN OR A JSON FIELD THAT NAMES SUCH A FILE EXTENDS `isNamed` IN THE SAME PR, with a fixture of its own in
+ * test/pending-file-deletions.e2e.ts, also when the entry exists already: the test there only notices an entry that has none at all.
+ * Another kind of file needs one entry here and its fixtures, and no migration.
  */
 export type FileKind = {
   bucket: FileBucket;
@@ -39,8 +40,8 @@ export const kindsAllowing = (bucket: FileBucket, target: string, kinds: readonl
 export async function addPendingFileDeletions(tx: Prisma.TransactionClient, bucket: FileBucket, targets: readonly string[]): Promise<void> {
   if (targets.length === 0) return;
   if (targets.some((target) => kindsAllowing(bucket, target).length === 0)) throw new Error('A pending file deletion outside the allow-list was refused.');
-  const rows = [...new Set(targets)].sort().map((target) => Prisma.sql`(${bucket}::"FileBucket", ${target})`);
+  const rows = [...new Set(targets)].sort().map((target) => Prisma.sql`(${bucket}::"FileBucket", ${target}, statement_timestamp() AT TIME ZONE 'UTC')`);
   await tx.$executeRaw`
-    INSERT INTO pending_file_deletions (bucket, target) VALUES ${Prisma.join(rows)}
+    INSERT INTO pending_file_deletions (bucket, target, created_at) VALUES ${Prisma.join(rows)}
     ON CONFLICT (bucket, target) DO UPDATE SET created_at = pending_file_deletions.created_at`;
 }

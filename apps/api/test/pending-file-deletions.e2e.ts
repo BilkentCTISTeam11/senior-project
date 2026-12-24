@@ -336,7 +336,7 @@ describe('pending file deletions', () => {
       expect(await records(u)).toHaveLength(4); // the old photo, the new one, a render and a plan sheet
       await job();
       expect(await records(u)).toEqual([]);
-const left = await inStorage(u);
+      const left = await inStorage(u);
       expect([left.length, left.filter((k) => /\/(plan-1\.svg|render-1\.webp)$/.test(k)).length]).toEqual([3, 2]);
       expect(await storage.exists(now)).toBe(true);
       expect(await storage.exists(s.key)).toBe(false);
@@ -447,7 +447,8 @@ const left = await inStorage(u);
       const key = target();
       const add = () => t.prisma.$transaction((tx) => addPendingFileDeletions(tx, PUBLIC, [key]));
       await add();
-      const first = (await all())[0]!;
+      // Two hours old, and the job runs now: the record that is added again is too young for the same run.
+      const first = await t.prisma.pendingFileDeletion.update({ where: { bucket_target: { bucket: PUBLIC, target: key } }, data: { createdAt: new Date(Date.now() - 2 * HOUR) } });
       let asked = () => {};
       let answer = () => {};
       const isAsked = new Promise<void>((resolve) => (asked = resolve));
@@ -456,7 +457,7 @@ const left = await inStorage(u);
       const kinds = service.kinds;
       service.kinds = [{ ...kinds[0]!, isNamed: async () => (asked(), await gate, true) }];
       try {
-        const run = job();
+        const run = files.finish();
         await isAsked;
         let added = false;
         const adding = add().then(() => (added = true));
@@ -469,7 +470,19 @@ const left = await inStorage(u);
       }
       const [again] = await all();
       expect(again?.target).toBe(key);
-      expect(again!.createdAt.getTime()).toBeGreaterThan(first.createdAt.getTime());
+      expect(again!.createdAt.getTime()).toBeGreaterThan(first.createdAt.getTime() + HOUR);
+    });
+
+    it('carry the time in UTC and are read in UTC, whatever the time zone of the session is', async () => {
+      const key = target();
+      await t.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SET LOCAL TIME ZONE 'Asia/Tokyo'`;
+        await addPendingFileDeletions(tx, PUBLIC, [key]);
+        const page = (before: number) => (Object.assign(Object.create(files) as object, { prisma: tx }) as unknown as { page(due: Date): Promise<{ target: string }[]> }).page(new Date(Date.now() + before));
+        expect(await page(-60_000)).toEqual([]);
+        expect(await page(60_000)).toMatchObject([{ target: key }]);
+      });
+      expect(Math.abs((await all())[0]!.createdAt.getTime() - Date.now())).toBeLessThan(60_000);
     });
 
     it('the database refuses a target of the wrong shape', async () => {
@@ -493,6 +506,18 @@ const left = await inStorage(u);
       expect(calls.map((c) => c.mock.calls)).toEqual([[[due]], []]);
       vi.restoreAllMocks();
       expect([(await all()).length, await inStorage(u)]).toEqual([odd.length, [s.key]]);
+    });
+
+    it('no record is left out at the end of a page when both buckets have records of the same moment', async () => {
+      const createdAt = new Date(Date.now() - 1000);
+      const [other, ours] = [Array.from({ length: 120 }, target), Array.from({ length: 30 }, target)];
+      await t.prisma.pendingFileDeletion.createMany({
+        data: [...other.map((value) => ({ bucket: FileBucket.PRIVATE, target: value, createdAt })), ...ours.map((value) => ({ bucket: PUBLIC, target: value, createdAt }))],
+      });
+      const deleted = vi.spyOn(storage, 'deleteStrict').mockResolvedValue(undefined);
+      await job();
+      expect(deleted.mock.calls.flat().sort()).toEqual([...ours].sort());
+      expect(said).toContainEqual([{ event: 'file_deletions.swept', deleted: 30, kept: 0, failed: 0, unknown: 120 }]);
     });
 
     it('more than one page is handled, the oldest first', async () => {

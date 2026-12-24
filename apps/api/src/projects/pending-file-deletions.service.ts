@@ -22,13 +22,19 @@ type Outcome = 'deleted' | 'kept' | 'failed' | 'unknown';
 
 /** The files that one request writes before the row that will name them. */
 export interface NewFiles {
-  /** Runs one write (a `put` or a copy) of this key and returns its answer. */
+  /** Runs one write (a `put` or a copy) of this key and returns its answer. A key is used once per request: a retry needs a new one. */
   store<T>(key: string, write: () => Promise<T>): Promise<T>;
-  /** The transaction that names the files. An `HttpException` thrown in `run` is a refusal: nothing was written, and the files go. */
+  /** The transaction that names the files, once per request. An `HttpException` thrown in `run` is a refusal: nothing was written, and the files go. */
   commit<T>(run: (tx: Tx) => Promise<T>): Promise<T>;
 }
 
 class StorageTimeout extends Error {}
+
+/** What a log line may say about an error: its code or name. The message may hold a key. */
+const errorKind = (error: unknown): string => {
+  const { code, name } = (error ?? {}) as { code?: unknown; name?: unknown };
+  return typeof code === 'string' ? code : typeof name === 'string' ? name : 'unknown';
+};
 
 /** The answer of a storage call, or a failure after 30 s; an answer that comes later is ignored. */
 async function answered<T>(call: Promise<T>): Promise<T> {
@@ -67,8 +73,8 @@ export class PendingFileDeletionsService {
     try {
       await this.storage.deleteStrict(key);
       await this.remove({ bucket: FileBucket.PUBLIC, target: key });
-    } catch {
-      this.log.warn({ event: 'file_deletions.left_to_job', files: 1 });
+    } catch (error) {
+      this.log.warn({ event: 'file_deletions.left_to_job', files: 1, error: errorKind(error) });
     }
   }
 
@@ -76,26 +82,41 @@ export class PendingFileDeletionsService {
    * Runs a request that stores files and then names them in a row. A write that failed may still arrive, so its key is deleted and
    * recorded in any case, also when the request goes on without it. When the request fails, the stored files are deleted at once if
    * nothing can name them (it never came to the transaction, or our own code refused in it); after any other error the row may exist:
-   * they are recorded only, and the job asks.
+   * they are recorded only, and the job asks. Writes may run side by side: all of them are waited for before anything is deleted.
    */
   async withNewFiles<T>(work: (files: NewFiles) => Promise<T>): Promise<T> {
     const stored: string[] = [];
     const failed: string[] = [];
+    const writes = new Map<string, Promise<unknown>>();
+    let committed = false;
     let mayBeNamed = false;
+    let ended = false;
+    const open = () => {
+      if (ended) throw new Error('The request that stores these files has ended.');
+    };
+    const write = async <R>(key: string, run: () => Promise<R>): Promise<R> => {
+      try {
+        const answer = await run();
+        stored.push(key);
+        return answer;
+      } catch (error) {
+        failed.push(key);
+        throw error;
+      }
+    };
     const files: NewFiles = {
-      store: async (key, write) => {
-        try {
-          const answer = await write();
-          stored.push(key);
-          return answer;
-        } catch (error) {
-          failed.push(key);
-          throw error;
-        }
+      store: async (key, run) => {
+        open();
+        if (writes.has(key)) throw new Error('A new file is written once: its key was already used in this request.');
+        const written = write(key, run);
+        writes.set(key, written);
+        return written;
       },
       commit: async (run) => {
+        open();
+        if (committed) throw new Error('The files of a request are named once: its transaction was already started.');
         let refusal: HttpException | undefined;
-        mayBeNamed = true;
+        committed = mayBeNamed = true;
         try {
           return await this.prisma.$transaction((tx) =>
             run(tx).catch((error: unknown) => {
@@ -110,19 +131,30 @@ export class PendingFileDeletionsService {
         }
       },
     };
+    /** No write starts after this, and the ones under way have ended. */
+    const end = () => {
+      ended = true;
+      return Promise.allSettled(writes.values());
+    };
     let answer: T;
     try {
       answer = await work(files);
     } catch (error) {
+      await end();
       if (mayBeNamed) await this.settle(failed, [...failed, ...stored]);
       else await this.settle([...failed, ...stored], failed);
       throw error;
     }
+    await end();
     await this.settle(failed, failed);
     return answer;
   }
 
-  /** Deletes the first files and records the second ones, and whatever could not be deleted. The records come first: a stop in between loses nothing. */
+  /**
+   * Deletes the first files and records the second ones, and whatever could not be deleted. The records known by then are written first.
+   * A process that stops during these deletes, or earlier in the request, leaves stored files without a record: they go with their
+   * project or account.
+   */
   private async settle(remove: string[], record: string[]): Promise<void> {
     await this.record(record);
     const left: string[] = [];
@@ -135,8 +167,8 @@ export class PendingFileDeletionsService {
     if (!keys.length) return;
     try {
       await this.prisma.$transaction((tx) => addPendingFileDeletions(tx, FileBucket.PUBLIC, keys));
-    } catch {
-      this.log.warn({ event: 'file_deletions.not_recorded', files: keys.length });
+    } catch (error) {
+      this.log.warn({ event: 'file_deletions.not_recorded', files: keys.length, error: errorKind(error) });
     }
   }
 
@@ -152,8 +184,8 @@ export class PendingFileDeletionsService {
       await this.sweep(new Date(now.getTime() - MIN_AGE_MS), counts);
       const olderThan7Days = await this.prisma.pendingFileDeletion.count({ where: { createdAt: { lt: new Date(now.getTime() - STUCK_AFTER_MS) } } });
       if (olderThan7Days) this.log.error({ event: 'file_deletions.stuck', olderThan7Days });
-    } catch {
-      this.log.warn({ event: 'file_deletions.sweep_failed' });
+    } catch (error) {
+      this.log.warn({ event: 'file_deletions.sweep_failed', error: errorKind(error) });
     }
     if (Object.values(counts).some((n) => n > 0)) this.log.log({ event: 'file_deletions.swept', ...counts });
   }
@@ -178,14 +210,15 @@ export class PendingFileDeletionsService {
     }
   }
 
+  /** Ordered by the enum, as the comparison with the last place is: its text would sort the buckets the other way round. */
   private page(due: Date): Promise<PendingRecord[]> {
     const after = this.place
-      ? Prisma.sql`AND (created_at, bucket, target) > (${this.place.createdAt}::timestamp, ${this.place.bucket}::"FileBucket", ${this.place.target})`
+      ? Prisma.sql`AND (p.created_at, p.bucket, p.target) > (${this.place.createdAt}::timestamp, ${this.place.bucket}::"FileBucket", ${this.place.target})`
       : Prisma.empty;
     return this.prisma.$queryRaw<PendingRecord[]>`
-      SELECT bucket::text AS bucket, target, created_at AS "createdAt" FROM pending_file_deletions
-       WHERE created_at <= ${due}::timestamp ${after}
-       ORDER BY created_at, bucket, target LIMIT ${PAGE}`;
+      SELECT p.bucket::text AS bucket, p.target, p.created_at AS "createdAt" FROM pending_file_deletions p
+       WHERE p.created_at <= ${due}::timestamp ${after}
+       ORDER BY p.created_at, p.bucket, p.target LIMIT ${PAGE}`;
   }
 
   private async finishOne(record: PendingRecord, until: number): Promise<Outcome> {

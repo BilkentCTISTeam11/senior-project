@@ -83,6 +83,7 @@ without the target in the message, before anything is written. A target that is 
 `ProjectsService.remove` has a transaction since v1-25; the record goes into it. `ExternalProductsService.remove` gets one. Its statement stays one `DELETE … RETURNING`, because that waits for an upload that holds the row.
 
 **New files, in a photo upload and in a publish.** No storage call is made inside a transaction. The best-effort records below are written in a transaction of their own.
+Within one request a key is written once and the transaction that names the files runs once; writes may run side by side, and all of them have ended before anything is deleted or recorded.
 
 1. **A `put` or a copy that itself failed or ran out of time:** the write may still arrive. Its key is deleted at once **and always recorded, even when that delete worked.** This includes a product photo that a successful publish left out (`copyPhotos`).
 2. **Files that were stored, and nothing names them:** the request failed before the transaction, or with a **known refusal**, which is an `HttpException` that our own code throws inside the transaction callback (row or project gone, limit reached). They are deleted
@@ -91,7 +92,7 @@ without the target in the message, before anything is written. A target that is 
 
 All deletes in these services use `deleteStrict`, whose failure can be seen, and never `delete`.
 
-**The one exception to B1:** if the database is away when a best-effort record is written, nothing remembers the file. It then goes with its project or account.
+**The one exception to B1:** if the database is away when a best-effort record is written, or the process stops during the request, nothing remembers the file. It then goes with its project or account.
 
 ## 4. The daily job
 
