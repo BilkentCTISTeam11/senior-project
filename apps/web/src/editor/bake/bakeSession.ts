@@ -355,7 +355,8 @@ async function runProbePass(input: ProbePassInput): Promise<boolean> {
     return true;
   } catch (err) {
     if ((err as Error)?.name === 'AbortError' || input.signal.aborted) throw abortErr();
-    console.warn('[bake] reflection probe capture failed; baking without a probe', err);
+    // Text, not the error: the console keeps what it is given, and an error's stack keeps the path tracer.
+    console.warn('[bake] reflection probe capture failed; baking without a probe', (err as Error)?.stack ?? String(err));
     return false;
   }
 }
