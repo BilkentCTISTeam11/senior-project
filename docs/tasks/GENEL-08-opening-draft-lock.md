@@ -34,7 +34,8 @@ Found next to it:
   copy of the text no longer show it. (The editor's alert at the top was tried first: on a desktop the open panel covers it.)
 - When the server's room already has a new opening equal to the draft (same wall, type, offset, width, height, sill height and
   swing), "Onayla" was saved and only its answer was lost: that opening becomes the confirmed one and keeps the look. Nothing is
-  shown. A draft that was changed since is not equal any more: it is dropped with the message, not silently.
+  shown. A draft that was changed since is not equal any more: it is dropped with the message when it overlaps the saved one,
+  and otherwise stays a draft.
 - While a draft waits, adding from a wall's toolbar opens the panel at the draft instead of making a second one.
 - "+ Ekle" is disabled only while the draft is really in the room.
 - The door/window cards save with `draft: 'keep'`. Only "Onayla" sends the draft.
