@@ -4,7 +4,7 @@ import i18n from 'i18next'; // the instance `src/i18n` sets up; importing that m
 import { showToast } from '../components/ui/Toast';
 import { useEditorStore } from './editor.store';
 
-interface ReplaceRoomOptions {
+export interface ReplaceRoomOptions {
   /** Passed on to `setRoom` (a rectangle resize); an unconfirmed door/window follows it too. */
   wallSpanRemap?: WallSpanRemap;
   /** The caller knows the room has the same corners in the same order (it only moved them), so wall numbers still hold. */
@@ -81,7 +81,7 @@ export type DraftOutcome = 'none' | 'kept' | 'confirmed' | 'dropped';
 /**
  * GENEL-08: the one way a room from the server gets into the editor. The server does not know an unconfirmed door/window, so
  * a bare `setRoom` would drop it and leave its id behind, which locked "+ Ekle". Here it stays, still unconfirmed, while its
- * wall can take it; otherwise it is cancelled and a toast (above every panel) says so.
+ * wall can take it; otherwise it is cancelled and a toast (above every panel) says so. Called through `takeRoom` (refreshRoom.ts).
  */
 export function replaceRoom(document: RoomDocument, options: ReplaceRoomOptions = {}): DraftOutcome {
   const store = useEditorStore.getState();
