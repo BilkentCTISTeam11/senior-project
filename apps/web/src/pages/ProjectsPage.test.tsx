@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
+import { Outlet } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type * as Client from '../api/client';
 import { buttonByText, byLabel, click, flush, mount, type } from '../buildings/testkit';
+import { useProject } from '../projects/projects.api';
 import { addToSampleList, readSampleList } from '../projects/sampleList.store';
 import { ProjectPage } from './ProjectPage';
 import { ProjectSharePage } from './ProjectSharePage';
@@ -446,5 +448,41 @@ it('PRO-V1-25: the project page has the sample card; deleting the project drops 
   expect(router.state.location.pathname).toBe('/projects');
   expect(readSampleList('u1', 'p1')).toEqual([]);
   expect(readSampleList('u1', 'p2')).toEqual([sample]);
+  done();
+});
+
+it('PRO-V1-25: an address typed for one project is not in the form of the next one', async () => {
+  const sample = { productId: 'x1', variantId: null, productName: 'Kumaş', variantName: null };
+  const features = { sampleRequests: true };
+  addToSampleList('u1', 'p1', [sample]);
+  addToSampleList('u1', 'p2', [sample]);
+  state.handler = (path, method, body) => {
+    if (path === '/projects/p1' && method === 'GET') return { ...detail, features };
+    if (path === '/projects/p2' && method === 'GET') return { ...detail, id: 'p2', name: 'Kafe', features };
+    if (path.endsWith('/sample-requests/preview')) return { professional: false, vendors: [], refused: [] };
+    if (path.endsWith('/sample-requests')) return [];
+    return baseHandler(path.replace('/p2', '/p1'), method, body);
+  };
+  // Both projects stay in the cache, so the page changes the project without a loading state between them.
+  const Cached = () => {
+    useProject('p1');
+    useProject('p2');
+    return <Outlet />;
+  };
+  const { element, router, done } = await mount([{ Component: Cached, children: routes }], '/projects/p1');
+  const city = () => byLabel(element, 'City') as HTMLInputElement;
+  const open = async (id: string) => {
+    await act(async () => void (await router.navigate(`/projects/${id}`)));
+    await flush();
+    await flush();
+  };
+  await flush();
+  await flush();
+  await open('p2');
+  await type(city(), 'Ankara');
+  expect(city().value).toBe('Ankara');
+  await open('p1');
+  expect(element.textContent).toContain('Çankaya daire');
+  expect(city().value).toBe('');
   done();
 });
