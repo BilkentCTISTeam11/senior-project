@@ -6,18 +6,21 @@ import { deleteObjectCrops } from '../capture/objectCrops';
 import { deleteRoomScans } from '../capture/rawScans';
 import { clearResumeIntents } from '../capture/resumeIntents';
 import { deleteProductDepthRecordings } from '../objectCapture/depthCapture';
-import { onSessionExpired, useSession } from '../auth/session';
+import { onSessionExpired } from '../auth/session';
 
 /**
- * M9-3D: the phone's own copies of an account's data (raw scans, home scans waiting for their upload, product capture
- * recordings, object-crop sidecars, the detector model) must go when the account is deleted, even if the app is killed between
- * the server accepting the request and the wipe. The owner is written down BEFORE the request. A mark is cleared when the server
- * definitely refused (wrong password, unsupported) or when the account turns out to be alive (a later session for that owner
- * started). It is acted on only when the session ends with the server's explicit ACCOUNT_DELETED answer (on refresh); any other
- * expiry, and any network failure, keeps the marker and the data (a live account must never lose scans because a request did
- * not arrive).
+ * M9-3D: the phone's own copies of an account's data (raw scans, home scans waiting for their upload, product capture recordings,
+ * object-crop sidecars, the detector model) must go when the account is deleted. Only the server's word starts that: its answer to
+ * the deletion request, or ACCOUNT_DELETED when that account's session is refreshed (the answer never arrived, the app was killed,
+ * or the account was deleted on the web or another phone). It covers the one account the server named; a network failure and any
+ * other end of a session delete nothing, because a live account must never lose scans that wait for their upload.
+ *
+ * The account is written down first and taken off the list only when every part succeeded, so a wipe that was cut short or failed
+ * (a locked device) is tried again at the next start of the app.
  */
-const KEY = 'pendingWipe';
+const KEY = 'confirmedWipe';
+/** Older versions: accounts that had only tried to delete themselves. Never act on it. */
+const OLD_KEY = 'pendingWipe';
 
 async function read(): Promise<string[]> {
   try {
@@ -28,43 +31,48 @@ async function read(): Promise<string[]> {
     return [];
   }
 }
-const write = (owners: string[]) => (owners.length ? AsyncStorage.setItem(KEY, JSON.stringify(owners)) : AsyncStorage.removeItem(KEY));
+const write = (owners: string[]) =>
+  (owners.length ? AsyncStorage.setItem(KEY, JSON.stringify(owners)) : AsyncStorage.removeItem(KEY)).catch(() => {});
 
-export async function markPendingWipe(ownerKey: string): Promise<void> {
-  const owners = await read();
-  if (!owners.includes(ownerKey)) await write([...owners, ownerKey]).catch(() => {});
-}
-export async function clearPendingWipe(ownerKey: string): Promise<void> {
-  await write((await read()).filter((o) => o !== ownerKey)).catch(() => {});
-}
-
-/** Everything this phone keeps for one account. Best effort: one failing part never stops the others. */
-export async function wipeLocalData(ownerKey: string): Promise<void> {
-  // First, because it also stops the upload queue: nothing may be sent for an account that is gone (z8tj1ht2tn).
-  await purgeHomeCaptures(ownerKey).catch(() => {});
-  await clearResumeIntents(ownerKey).catch(() => {});
-  await deleteRoomScans(ownerKey).catch(() => {});
-  await deleteProductDepthRecordings(ownerKey);
-  await deleteObjectCrops(ownerKey).catch(() => {});
+/** Everything this phone keeps for one account. One failing part never stops the others; false when one failed. */
+async function wipeLocalData(ownerKey: string): Promise<boolean> {
+  let complete = true;
+  const part = (work: Promise<unknown>) => work.catch(() => { complete = false; });
+  // The home scans first, because that also stops the upload queue: nothing may be sent for an account that is gone.
+  await part(purgeHomeCaptures(ownerKey));
+  await part(clearResumeIntents(ownerKey));
+  await part(deleteRoomScans(ownerKey));
+  await deleteProductDepthRecordings(ownerKey); // never rejects; false also means a build without them
+  await part(deleteObjectCrops(ownerKey));
   await clearDetectorModel();
-  await AsyncStorage.removeItem(sweepMarkerKey(ownerKey)).catch(() => {});
+  await part(AsyncStorage.removeItem(sweepMarkerKey(ownerKey)));
+  return complete;
 }
 
-let running: Promise<void> | null = null;
-/** Wipes every marked owner and clears the marks. Safe to call repeatedly. */
-export function runPendingWipes(): Promise<void> {
-  running ??= (async () => {
-    for (const owner of await read()) {
-      await wipeLocalData(owner);
-      await clearPendingWipe(owner);
-    }
-  })().finally(() => { running = null; });
-  return running;
+let last: Promise<void> = Promise.resolve();
+/** One after the other, so two of them never lose each other's entry in the list. */
+function next(work: () => Promise<void>): Promise<void> {
+  last = last.then(work).catch(() => {});
+  return last;
 }
 
-onSessionExpired((reason) => { if (reason === 'deleted') void runPendingWipes().catch(() => {}); });
-// A session that starts for a marked owner means the account still exists: the request never went through.
-useSession.subscribe((state, previous) => {
-  const id = state.principal?.id;
-  if (id && id !== previous.principal?.id) void clearPendingWipe(id);
-});
+/** The server said this account is deleted. Never rejects. */
+export function wipeDeletedAccount(ownerKey: string): Promise<void> {
+  return next(async () => {
+    const owners = await read();
+    if (!owners.includes(ownerKey)) await write([...owners, ownerKey]);
+    if (await wipeLocalData(ownerKey)) await write((await read()).filter((o) => o !== ownerKey));
+  });
+}
+
+/** At the start of the app: wipes that did not finish. Never rejects. */
+export function finishWipes(): Promise<void> {
+  return next(async () => {
+    await AsyncStorage.removeItem(OLD_KEY);
+    const left: string[] = [];
+    for (const owner of await read()) if (!(await wipeLocalData(owner))) left.push(owner);
+    await write(left);
+  });
+}
+
+onSessionExpired((reason, ownerKey) => { if (reason === 'deleted' && ownerKey) void wipeDeletedAccount(ownerKey); });
