@@ -1,17 +1,21 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { sweepMarkerKey } from '../capture/detectorConsent';
 import { clearDetectorModel } from '../capture/detectorState';
+import { purgeHomeCaptures } from '../capture/homeCaptureControl';
 import { deleteObjectCrops } from '../capture/objectCrops';
 import { deleteRoomScans } from '../capture/rawScans';
+import { clearResumeIntents } from '../capture/resumeIntents';
+import { deleteProductDepthRecordings } from '../objectCapture/depthCapture';
 import { onSessionExpired, useSession } from '../auth/session';
 
 /**
- * M9-3D: the phone's own copies of an account's data (raw scans, object-crop sidecars, the detector model) must go when the
- * account is deleted, even if the app is killed between the server accepting the request and the wipe. The owner is written
- * down BEFORE the request. A mark is cleared when the server definitely refused (wrong password, unsupported) or when the
- * account turns out to be alive (a later session for that owner started). It is acted on only when the session ends with
- * the server's explicit ACCOUNT_DELETED answer (on refresh); any other expiry, and any network failure, keeps the
- * marker and the data (a live account must never lose scans because a request did not arrive).
+ * M9-3D: the phone's own copies of an account's data (raw scans, home scans waiting for their upload, product capture
+ * recordings, object-crop sidecars, the detector model) must go when the account is deleted, even if the app is killed between
+ * the server accepting the request and the wipe. The owner is written down BEFORE the request. A mark is cleared when the server
+ * definitely refused (wrong password, unsupported) or when the account turns out to be alive (a later session for that owner
+ * started). It is acted on only when the session ends with the server's explicit ACCOUNT_DELETED answer (on refresh); any other
+ * expiry, and any network failure, keeps the marker and the data (a live account must never lose scans because a request did
+ * not arrive).
  */
 const KEY = 'pendingWipe';
 
@@ -36,7 +40,11 @@ export async function clearPendingWipe(ownerKey: string): Promise<void> {
 
 /** Everything this phone keeps for one account. Best effort: one failing part never stops the others. */
 export async function wipeLocalData(ownerKey: string): Promise<void> {
+  // First, because it also stops the upload queue: nothing may be sent for an account that is gone (z8tj1ht2tn).
+  await purgeHomeCaptures(ownerKey).catch(() => {});
+  await clearResumeIntents(ownerKey).catch(() => {});
   await deleteRoomScans(ownerKey).catch(() => {});
+  await deleteProductDepthRecordings(ownerKey);
   await deleteObjectCrops(ownerKey).catch(() => {});
   await clearDetectorModel();
   await AsyncStorage.removeItem(sweepMarkerKey(ownerKey)).catch(() => {});

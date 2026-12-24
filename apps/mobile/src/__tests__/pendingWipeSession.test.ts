@@ -5,11 +5,13 @@ import { useSession } from '../auth/session';
 import { tokenStorage } from '../auth/tokenStorage';
 import { clearDetectorModel } from '../capture/detectorState';
 import { deleteObjectCrops } from '../capture/objectCrops';
+import { purgeHomeCaptures } from '../capture/homeCaptureControl';
 import { deleteRoomScans } from '../capture/rawScans';
 
 jest.mock('@keyif/api-client', () => jest.requireActual('../../../../packages/api-client/src/index.ts'));
 jest.mock('../auth/tokenStorage', () => ({ tokenStorage: { get: jest.fn(), set: jest.fn(), clear: jest.fn() } }));
 jest.mock('../capture/rawScans', () => ({ deleteRoomScans: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('../capture/homeCaptureControl', () => ({ purgeHomeCaptures: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../capture/objectCrops', () => ({ deleteObjectCrops: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../capture/detectorState', () => ({ clearDetectorModel: jest.fn().mockResolvedValue(undefined) }));
 
@@ -31,7 +33,7 @@ beforeEach(async () => {
   jest.clearAllMocks();
 });
 
-const wiped = () => (deleteRoomScans as jest.Mock).mock.calls.length + (deleteObjectCrops as jest.Mock).mock.calls.length + (clearDetectorModel as jest.Mock).mock.calls.length;
+const wiped = () => (purgeHomeCaptures as jest.Mock).mock.calls.length + (deleteRoomScans as jest.Mock).mock.calls.length + (deleteObjectCrops as jest.Mock).mock.calls.length + (clearDetectorModel as jest.Mock).mock.calls.length;
 
 it('a network failure keeps the marker and every local copy', async () => {
   fetchMock.mockRejectedValue(new TypeError('Network request failed'));
@@ -54,6 +56,7 @@ it('ACCOUNT_DELETED from the server wipes the marked owner and clears the marker
   fetchMock.mockResolvedValue(json(401, { statusCode: 401, code: 'ACCOUNT_DELETED', message: 'This account was deleted.' }));
   await useSession.getState().refresh();
   await waitFor(() => expect(deleteRoomScans).toHaveBeenCalledWith('user-1'));
+  expect(purgeHomeCaptures).toHaveBeenCalledWith('user-1'); // home scans waiting for their upload
   expect(deleteObjectCrops).toHaveBeenCalledWith('user-1');
   expect(clearDetectorModel).toHaveBeenCalled();
   await waitFor(async () => expect(await AsyncStorage.getItem('pendingWipe')).toBeNull());
