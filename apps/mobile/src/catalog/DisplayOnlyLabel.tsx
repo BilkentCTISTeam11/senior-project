@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { colors, typography } from '../theme';
 
 /**
- * S5 "Gösterim ürünü · satışta değil": a display product (Renoda Açık Katalog / ABO data, CC BY-NC) is shown but never
+ * S5 "Gösterim ürünü · satışta değil": a display product (Renoda Açık Katalog / ABO data, CC BY 4.0) is shown but never
  * sold, quoted or inquired about. Replaces the "Tahmini" label (whose hint says "ask the vendor for a quote"); screen
  * readers hear the reason with it.
  */

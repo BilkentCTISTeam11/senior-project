@@ -1,6 +1,6 @@
 // Words the public pages and VSL scripts must never contain (handoff D4, D5, D8, §7):
 // prices/"free" before paid plans open, "buy" while in-app purchase is closed, competitor or vendor brand names, and the
-// open-data catalogue (ABO, CC BY-NC). Matching is Unicode-aware and folded with both Turkish and English casing.
+// open-data catalogue (ABO, CC BY 4.0). Matching is Unicode-aware and folded with both Turkish and English casing.
 
 /** Prefix terms: also match Turkish suffixes (ücretsizdir, satın alın, bedavaya). */
 const PREFIX_TERMS = ['ücretsiz', 'bedava', 'satın al', 'sepete ekle', 'açık katalog'];

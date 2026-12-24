@@ -249,6 +249,7 @@ touched, so no backup is needed for this change, but follow the deploy doc.
 - The app header still shows the old "RENODA" uppercase green mark; the new brand files are a lowercase brown wordmark
   and a green icon. Screenshots taken before the app is rebranded will not match the landing. Rebranding the app is a
   separate task: list it as a follow-up, do not do it here.
+- (Licence out of date: ABO is CC BY 4.0. Current record and the open marketing question: `docs/legal/abo-display-only.md`.)
 - The "Renoda Açık Katalog" items come from the ABO dataset, released under **CC BY-NC 4.0** (non-commercial). Never
   show them on the landing pages or in the VSLs. The owner keeps them in the app for designer demos until paid plans
   start; the licence question is on the lawyer list (ClickUp: "Açık Katalog (ABO) ürünleri…").

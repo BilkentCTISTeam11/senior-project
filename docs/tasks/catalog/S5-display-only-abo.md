@@ -4,6 +4,8 @@ ClickUp: z8tj1j71zr. Branch `feature/s5-display-only` from `origin/main` `0f1eeb
 `~/projects/handoffs/05-katalog-abo/HANDOFF.md`. No push / PR / deploy without the owner's go.
 Architect review (2026-12-08): approve with changes; all required changes are folded in below.
 
+> The licence text below is out of date: ABO is CC BY 4.0. Current record: `docs/legal/abo-display-only.md` (GENEL-16).
+
 ## Why
 
 The ABO dataset is CC BY-NC 4.0 (arXiv 2110.06199). Its products stay in the catalogue so interior designers can
