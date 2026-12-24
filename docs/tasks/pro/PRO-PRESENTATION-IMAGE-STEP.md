@@ -3,7 +3,7 @@
 ClickUp: [v1-7](https://app.clickup.com/t/z8tj1j61xb), parent "İç mimar Pro paketi" (z8tj1j61x2). Branch `chore/presentation-image-step`, from current `main` once part 2 of PRO-V1-8 is merged (same publish code).
 Builds on `PRO-V1-5` (D4) and the image step of `PRO-V1-8`. Used by `PRO-V1-7b-batch-render.md`.
 
-Status: **draft. No product code yet.** One PR, no migration, no flag.
+Status: **built on `chore/presentation-image-step`.** One PR, no migration, no flag.
 
 ## 1. Rule
 
@@ -49,6 +49,6 @@ The first refused file in the order of the request decides. The API document and
 
 ## 5. Files
 
-`apps/api/src/projects/` (new `image-step.*`; `external-product.rules.ts`, `external-products.service.ts`, `presentations.{service,controller}.ts`), `apps/api/test/`, `packages/api-client` (generated), the presentation form in `apps/web/src/projects/`, both locale files.
+`apps/api/src/projects/` (new `image-step.*`; `external-product.rules.ts`, `external-products.service.ts`, `presentations.{service,controller,dto}.ts`), `apps/api/test/`, `packages/api-client` (generated), the presentation form in `apps/web/src/projects/`, both locale files.
 
 **Not touched:** `presentation.snapshot.ts`, `apps/api/src/storage`, the database. **Back:** revert the PR; stored files are the same kind either way.
