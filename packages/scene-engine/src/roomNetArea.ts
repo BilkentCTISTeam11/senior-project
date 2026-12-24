@@ -1,6 +1,6 @@
-import pc from 'polygon-clipping';
 import type { RoomStructure, Vec2 } from '@keyif/scene-schema';
 import { polygonArea } from './polygon';
+import pc from './polygonClip';
 import { structureCorners } from './structures';
 
 type Ring = [number, number][];

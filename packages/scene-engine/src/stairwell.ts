@@ -1,10 +1,10 @@
 import earcut from 'earcut';
-import pc from 'polygon-clipping';
 import { homeToSpace, type Vec2 } from '@keyif/scene-schema';
 import { riserMesh, wallCapMesh, WALL_THICKNESS, type MeshData } from './extrude';
 import { raisedRiserSegments, raisedWallCapSegments } from './floorProfile';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise } from './polygon';
+import pc from './polygonClip';
 import { raisedOutline } from './raisedAreas';
 import { isHangingWall, structureCorners } from './structures';
 import type { StairLayout } from './stairs';

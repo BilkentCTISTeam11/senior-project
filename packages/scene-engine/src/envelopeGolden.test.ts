@@ -22,6 +22,11 @@ import { canonicalHash, canonicalText } from './testing/canonicalHash';
  * `canonical` text of the same function before touching the golden.
  *
  * Recorded on base commit 728c1fdd (feature/p3-next) before any S1 engine edit, and RE-RECORDED at 1e-6 (the review of 44166ed7): the new hashes were produced by the sources of 728c1fdd in a scratch copy AND by the current sources, and are identical. To record again (only for an intended, reviewed change of an existing output): `ENVELOPE_GOLDEN_RECORD=1 pnpm --filter ./packages/scene-engine exec vitest run src/envelopeGolden.test.ts`.
+ *
+ * 2026-12-24: `a-evim/shell` and `b-evim-merged/shell` recorded again when polygon operations became robust against nearly equal edges (`polygonClip.ts`):
+ * the same 336 vertices, 190 faces, 453 edges and rings with the same indices, no coordinate moved by more than 1.5 micrometres. `f-villa/shell` and
+ * `h-stress17/shell` as well: the same vertices (one to one, distance 0) and mesh areas in another order, and one quad
+ * of each split along its other diagonal.
  */
 
 const GOLDEN_URL = new URL('./__golden__/envelopeGolden.hashes.json', import.meta.url);

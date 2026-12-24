@@ -1,8 +1,8 @@
-import pc from 'polygon-clipping';
 import { homeToSpace, type RaisedArea, type Vec2 } from '@keyif/scene-schema';
 import { CEILING_EDGE_THICKNESS, WALL_THICKNESS, type MeshData } from './extrude';
 import type { HomeStair } from './homeStairs';
 import { ceilingFaces, type CeilingRoomLike } from './ceilingSurface';
+import pc from './polygonClip';
 import { boxesApart, boxOf, cutRoomFloor, roomBox, stairwellOpening, stairwellWarn } from './stairwell';
 
 /**

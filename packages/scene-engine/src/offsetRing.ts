@@ -1,7 +1,7 @@
-import pc from 'polygon-clipping';
 import type { Vec2 } from '@keyif/scene-schema';
 import { offsetPolygon } from './offset';
 import { signedArea } from './polygon';
+import pc from './polygonClip';
 
 /**
  * P3-3e C1: robust ring offsets and morphological closing for the home shell (pure).

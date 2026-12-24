@@ -1,7 +1,7 @@
-import pc from 'polygon-clipping';
 import { STAIR_EVIDENCE_MAX_PER_ROOM, StairParamsSchema, spaceToHome, toCaptureKey, type StairEvidence, type StairParams, type Vec2 } from '@keyif/scene-schema';
 import { footprintCorners } from './geometry';
 import { polygonArea } from './polygon';
+import pc from './polygonClip';
 import { STAIR_EVIDENCE_APPLY_DERIVED, STAIR_EVIDENCE_MIN_OVERLAP, STAIR_EVIDENCE_MIN_OVERLAP_POOR, stairEvidenceFitPoor, stairEvidenceSummary, type StairEvidenceSummary } from './stairEvidence';
 import { raisedOutline } from './raisedAreas';
 import { STAIR_DEFAULT_TREAD, STAIR_MAX_RISERS, STAIR_MIN_RISERS, STAIR_TARGET_RISE, defaultStairParams, pointInOrNearPolygon, stairFits } from './stairDefaults';
