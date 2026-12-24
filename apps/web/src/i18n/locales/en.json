@@ -4031,6 +4031,8 @@
     "has3d": "3D model available",
     "bundleBadge": "{{count}} pieces",
     "bundleContents": "This set includes {{count}} pieces",
+    "bundleHidden_one": "{{count}} piece is not published at the moment.",
+    "bundleHidden_other": "{{count}} pieces are not published at the moment.",
     "mountable": "Wall-mountable",
     "breadcrumb": "Category path",
     "subcategory": "Subcategory",

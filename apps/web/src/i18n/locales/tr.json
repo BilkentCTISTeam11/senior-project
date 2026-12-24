@@ -4030,6 +4030,8 @@
     "has3d": "3D model var",
     "bundleBadge": "{{count}} parça",
     "bundleContents": "Bu takımda {{count}} parça var",
+    "bundleHidden_one": "{{count}} parça şu anda yayında değil.",
+    "bundleHidden_other": "{{count}} parça şu anda yayında değil.",
     "mountable": "Montelenebilir",
     "breadcrumb": "Kategori yolu",
     "subcategory": "Alt kategori",

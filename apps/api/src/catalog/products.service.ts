@@ -627,7 +627,10 @@ export class ProductsService {
         images: { orderBy: { sortOrder: 'asc' } },
         variants: { where: { available: true }, orderBy: { sortOrder: 'asc' } },
         assets: { where: { isCurrent: true, status: 'VALIDATED' }, orderBy: { version: 'desc' }, take: 1 },
+        // A piece that is not public (draft, taken down, deleted) is counted, never described.
+        _count: { select: { bundleMembers: true } },
         bundleMembers: {
+          where: { memberProduct: PUBLIC_PRODUCT_INPUT },
           orderBy: { sortOrder: 'asc' },
           include: {
             memberProduct: {
@@ -743,6 +746,8 @@ export class ProductsService {
       family,
       modular: modular.get(p.id) ?? null,
       isBundle: p.isBundle,
+      /** Every piece of the set, as on the card; `bundleMembers` may hold fewer (the public ones only). */
+      bundleItemCount: p.isBundle ? p._count.bundleMembers : 0,
       bundleMembers: p.isBundle
         ? p.bundleMembers.map((m) => ({
             offsetX: m.offsetX,
