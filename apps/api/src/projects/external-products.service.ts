@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { AppConfigService } from '../config/app-config.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
-import { AnchorType, type ExternalProduct, ExternalProductKind, type Prisma } from '../generated/prisma/client';
+import { AnchorType, type ExternalProduct, ExternalProductKind, FileBucket, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { parseLink, PhotoQueueFullError, photoQueue, type PhotoRefusal, preparePhoto } from './external-product.rules';
 import type { CreateExternalProductDto, ExternalAnchor, ExternalProductResponse, UpdateExternalProductDto } from './external-products.dto';
+import { addPendingFileDeletions } from './pending-file-deletions';
+import { PendingFileDeletionsService } from './pending-file-deletions.service';
 import { presentationPrefix } from './presentation.views';
 import { looksPersonal, supplierKey } from './supplier-name';
 
@@ -51,6 +53,7 @@ const PHOTO_REFUSALS: Record<PhotoRefusal, string> = {
  * While `EXTERNAL_PRODUCTS_ENABLED` is off only reading and deleting work.
  *
  * LOCK ORDER: project row FOR NO KEY UPDATE (create); product row FOR UPDATE (edit, photo). No storage call runs inside a transaction.
+ * A photo that has to go is recorded with the change and deleted after it (PRO-PENDING-FILE-DELETIONS).
  */
 @Injectable()
 export class ExternalProductsService {
@@ -59,6 +62,7 @@ export class ExternalProductsService {
     private readonly entitlements: EntitlementsService,
     private readonly config: AppConfigService,
     private readonly storage: StorageService,
+    private readonly fileDeletions: PendingFileDeletionsService,
   ) {}
 
   async list(userId: string, projectId: string): Promise<ExternalProductResponse[]> {
@@ -117,18 +121,25 @@ export class ExternalProductsService {
   }
 
   async remove(userId: string, projectId: string, id: string): Promise<void> {
-    // One statement: it waits for an upload that holds the row and then returns the key that upload wrote.
-    const rows = await this.prisma.$queryRaw<{ photo_key: string | null }[]>`
-      DELETE FROM external_products e USING projects p
-       WHERE e.id = ${id} AND e.project_id = ${projectId} AND p.id = e.project_id AND p.user_id = ${userId}
-      RETURNING e.photo_key`;
-    if (rows.length === 0) throw notFound('External product');
-    if (rows[0]!.photo_key) await this.storage.delete(rows[0]!.photo_key);
+    const photo = await this.prisma.$transaction(
+      async (tx) => {
+        // One statement: it waits for an upload that holds the row and then returns the key that upload wrote.
+        const rows = await tx.$queryRaw<{ photo_key: string | null }[]>`
+          DELETE FROM external_products e USING projects p
+           WHERE e.id = ${id} AND e.project_id = ${projectId} AND p.id = e.project_id AND p.user_id = ${userId}
+          RETURNING e.photo_key`;
+        if (rows.length === 0) throw notFound('External product');
+        return this.dropPhoto(tx, rows[0]!.photo_key);
+      },
+      { timeout: 30_000 },
+    );
+    if (photo) await this.fileDeletions.deleteNow(photo);
   }
 
   /**
    * The new object is stored first, then the row is pointed to it, then the old object goes. When the row is gone by then (a delete
-   * won), the new object is removed instead: neither side leaves a row without its file or a file without its row.
+   * won), the new object is removed instead: neither side leaves a row without its file or a file without its row. When it is not known
+   * whether the row was written, nothing is deleted here (`withNewFiles`).
    */
   async setPhoto(userId: string, projectId: string, id: string, file: Express.Multer.File | undefined): Promise<ExternalProductResponse> {
     this.assertEnabled();
@@ -142,21 +153,18 @@ export class ExternalProductsService {
     });
     if (typeof photo === 'string') throw refuse(photo, 'photo', PHOTO_REFUSALS[photo]);
     const key = `${presentationPrefix(userId, projectId)}product-photos/${randomUUID()}.webp`;
-    let stale: string | null = key;
-    try {
-      const url = await this.storage.put(key, photo, 'image/webp', PHOTO_CACHE);
-      return await this.prisma.$transaction(async (tx) => {
+    const { previous, answer } = await this.fileDeletions.withNewFiles(async (files) => {
+      const url = await files.store(key, () => this.storage.put(key, photo, 'image/webp', PHOTO_CACHE));
+      const saved = await files.commit(async (tx) => {
         const current = await this.lockOwn(tx, userId, projectId, id);
         if (!current) throw notFound('External product');
         const row = await tx.externalProduct.update({ where: { id }, data: { photoKey: key, photoUrl: url } });
-        return { previous: current.photoKey, row };
-      }).then(({ previous, row }) => {
-        stale = previous;
-        return view(row);
+        return { previous: await this.dropPhoto(tx, current.photoKey), row };
       });
-    } finally {
-      if (stale) await this.storage.delete(stale);
-    }
+      return { previous: saved.previous, answer: view(saved.row) };
+    });
+    if (previous) await this.fileDeletions.deleteNow(previous);
+    return answer;
   }
 
   /** Idempotent. */
@@ -165,9 +173,15 @@ export class ExternalProductsService {
       const current = await this.lockOwn(tx, userId, projectId, id);
       if (!current) throw notFound('External product');
       if (current.photoKey) await tx.externalProduct.update({ where: { id }, data: { photoKey: null, photoUrl: null } });
-      return current.photoKey;
+      return this.dropPhoto(tx, current.photoKey);
     });
-    if (previous) await this.storage.delete(previous);
+    if (previous) await this.fileDeletions.deleteNow(previous);
+  }
+
+  /** Records a photo that no row will name after this transaction; the caller deletes it after the commit. */
+  private async dropPhoto(tx: Tx, key: string | null): Promise<string | null> {
+    if (key) await addPendingFileDeletions(tx, FileBucket.PUBLIC, [key]);
+    return key;
   }
 
   private assertEnabled(): void {

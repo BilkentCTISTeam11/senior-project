@@ -3,7 +3,7 @@
 ClickUp: [v1-7](https://app.clickup.com/t/z8tj1j61xb), parent "İç mimar Pro paketi" (z8tj1j61x2). Branch `feat/pending-file-deletions`, from current `main` once v1-25 is merged.
 Builds on `PRO-V1-5` (presentation files) and `PRO-V1-8` (product photos). Used by `PRO-V1-7b-batch-render.md`.
 
-Status: **draft. No product code yet.** One PR, one migration, no flag, no API contract change.
+Status: **built, waiting for review and merge.** The two tests for copies come with Part 2 of PRO-V1-8 (section 6, order). One PR, one migration, no flag, no API contract change.
 
 ## 1. Rule and acceptance
 
@@ -110,7 +110,7 @@ A step after the accounts in `AccountDeletionService.sweepHardDeletes`, under th
 
 **A partial restore by hand** (single projects from a backup): remove the folder records of the restored projects before the API starts. The question above protects the files that restored rows name; the hand step does not depend on it.
 
-**Where:** a service in `ProjectsModule`, which exports it. `AccountDeletionService` calls it in one line.
+**Where:** a service in `ProjectsModule`, which exports it. `AccountDeletionService` calls it in one line, through `ProjectsService.finishFileDeletions`, as it does for the project files of an account.
 
 ## 5. Tests (first)
 

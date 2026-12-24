@@ -18,6 +18,7 @@ import {
   NOTIFY_INTERVAL_MS,
   svgRefusal,
 } from './presentation.snapshot';
+import { PendingFileDeletionsService } from './pending-file-deletions.service';
 import { detailView, feedbackView, presentationPrefix, RESPONSE_SELECT, summaryView } from './presentation.views';
 import type {
   PresentationDetailResponse,
@@ -71,7 +72,7 @@ type Tx = Prisma.TransactionClient;
  * project, set or version answers 404. Publishing needs the plan's Pro tools (D9).
  *
  * LOCK ORDER: project row FOR NO KEY UPDATE (publish); presentation row FOR UPDATE (an answer). Files are written before the
- * transaction and deleted again when it fails.
+ * transaction; when the publish fails they are deleted, or recorded for the daily job (`withNewFiles`).
  */
 @Injectable()
 export class PresentationsService {
@@ -84,6 +85,7 @@ export class PresentationsService {
     private readonly storage: StorageService,
     private readonly mail: MailService,
     private readonly projects: ProjectsService,
+    private readonly fileDeletions: PendingFileDeletionsService,
   ) {}
 
   // ───────────────────────── designer ─────────────────────────
@@ -133,13 +135,8 @@ export class PresentationsService {
     const snapshotRooms = await this.rooms(userId, cost.rooms);
 
     const folder = `${presentationPrefix(userId, projectId)}${randomUUID()}/`;
-    const keys: string[] = [];
-    const store = async (name: string, body: Buffer, type: string) => {
-      const key = `${folder}${name}`;
-      keys.push(key);
-      return this.storage.put(key, body, type);
-    };
-    try {
+    return this.fileDeletions.withNewFiles(async (newFiles) => {
+      const store = (name: string, body: Buffer, type: string) => newFiles.store(`${folder}${name}`, () => this.storage.put(`${folder}${name}`, body, type));
       const renderUrls = [];
       for (const [i, r] of prepared.entries())
         renderUrls.push({ url: await store(`render-${i + 1}.webp`, r.data, 'image/webp'), width: r.width, height: r.height });
@@ -158,7 +155,7 @@ export class PresentationsService {
         rooms: snapshotRooms,
       });
 
-      const created = await this.prisma.$transaction(async (tx) => {
+      const created = await newFiles.commit(async (tx) => {
         await this.lockProject(tx, userId, projectId);
         const agg = await tx.projectPresentation.aggregate({ where: { projectId }, _count: true, _max: { version: true } });
         if (agg._count >= MAX_PRESENTATIONS) throw this.limit();
@@ -177,10 +174,7 @@ export class PresentationsService {
         return p;
       });
       return detailView({ ...created, responses: [] });
-    } catch (err) {
-      await Promise.all(keys.map((k) => this.storage.delete(k)));
-      throw err;
-    }
+    });
   }
 
   async list(userId: string, projectId: string): Promise<PresentationSummaryResponse[]> {
