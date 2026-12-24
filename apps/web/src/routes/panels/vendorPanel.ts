@@ -30,5 +30,6 @@ export { VendorPlanPage } from '../../pages/vendor/VendorPlanPage';
 export { VendorLocationsPage } from '../../pages/vendor/VendorLocationsPage';
 export { VendorStorePage } from '../../pages/vendor/VendorStorePage';
 export { VendorSettingsPage } from '../../pages/vendor/VendorSettingsPage';
+export { VendorTwoStepPage } from '../../pages/vendor/VendorTwoStepPage';
 export { VendorProfilePage } from '../../pages/vendor/VendorProfilePage';
 export { VendorStockPage } from '../../pages/vendor/VendorStockPage';

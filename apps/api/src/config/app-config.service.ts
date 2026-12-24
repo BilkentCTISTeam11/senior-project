@@ -339,12 +339,13 @@ export class AppConfigService {
     };
   }
 
-  /** M3: sign-in records and session list, the new-device mail, and the per-account wait after wrong passwords. */
-  get authEvents(): { enabled: boolean; newDeviceMail: boolean; loginBackoff: boolean } {
+  /** M3: sign-in records and session list, the new-device mail, the per-account wait after wrong passwords; GENEL-12: the session limit (0 = none). */
+  get authEvents(): { enabled: boolean; newDeviceMail: boolean; loginBackoff: boolean; maxSessions: number } {
     return {
       enabled: this.get('AUTH_EVENTS') === 'on',
       newDeviceMail: this.get('AUTH_EVENTS') === 'on' && this.get('AUTH_NEW_DEVICE_MAIL') === 'on',
       loginBackoff: this.get('LOGIN_BACKOFF') === 'on',
+      maxSessions: this.get('AUTH_MAX_SESSIONS'),
     };
   }
 

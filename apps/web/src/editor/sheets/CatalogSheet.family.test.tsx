@@ -19,9 +19,10 @@ const mocks = vi.hoisted(() => ({
   fetchFamily: vi.fn(),
   addItem: vi.fn(),
   replaceItem: vi.fn(),
+  me: undefined as unknown,
 }));
 vi.mock('../../catalog/categories.api', () => ({ useCategoryTree: () => ({ data: [] }) }));
-vi.mock('../../auth/auth.api', () => ({ useMe: () => ({ data: undefined }) }));
+vi.mock('../../auth/auth.api', () => ({ useMe: () => ({ data: mocks.me }) }));
 vi.mock('../editor.api', () => ({ fetchProductsBatch: mocks.fetchProductsBatch, fetchFamily: mocks.fetchFamily }));
 vi.mock('../../catalog/catalog.api', async (importOriginal) => ({
   ...(await importOriginal<typeof CatalogApi>()),
@@ -74,6 +75,7 @@ beforeEach(() => {
   root = createRoot(host);
   mocks.fetchProductsBatch.mockReset();
   mocks.fetchFamily.mockReset();
+  mocks.me = undefined;
   mocks.addItem.mockReset().mockReturnValue({ ok: true, value: 'x' });
   mocks.replaceItem.mockReset().mockReturnValue({ ok: true, value: undefined });
   useEditorStore.setState({
@@ -226,4 +228,24 @@ it('leaves a pending placement to the chooser: nothing added, the panel not clos
   expect(mocks.addItem).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
   useEditorStore.getState().cancelPlacement();
+});
+
+it('OC-42: a set that does not fit the plan whole is refused before a piece is placed, with the sentence of a single product', async () => {
+  const addBundle = vi.fn(() => ({ ok: true, value: [] }));
+  useEditorStore.setState({ addBundle: addBundle as never, room: null, scene: { items: [{ id: 'item', productId: 'm-gri' }], lighting: {} } as never });
+  const piece = { offsetX: 0, offsetY: 0, offsetZ: 0, rotationDelta: 0, product: { id: 'p', asset: { glbUrl: 'https://x/y.glb', version: 1 } } };
+  const set = { id: 'set', asset: null, isBundle: true, bundleMembers: [piece, piece, piece] };
+  mocks.cards = [card('set', { isBundle: true, bundleItemCount: 3 })];
+  mocks.fetchProductsBatch.mockResolvedValue([set]);
+  const pick = () => act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Kanepe set'))!.click());
+  const i18n = await testI18n('tr');
+  mocks.me = { entitlements: { placementsPerDesign: { limit: 3 } } }; // one piece is placed already
+  await render();
+  await pick();
+  expect(addBundle).not.toHaveBeenCalled();
+  expect(host.textContent).toContain(i18n.t('editor.placementLimit'));
+  mocks.me = { entitlements: { placementsPerDesign: { limit: 4 } } };
+  await render();
+  await pick();
+  expect(addBundle).toHaveBeenCalledExactlyOnceWith(set);
 });

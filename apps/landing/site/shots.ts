@@ -67,6 +67,22 @@ export const SLOTS: readonly Slot[] = [
   { id: 'V5', width: 1600, height: 1100, tone: 'clay', sizes: THIRD, inferred: true },
 ];
 
+/**
+ * Shots that show furniture models of Amazon Berkeley Objects (CC BY 4.0, docs/legal/abo-display-only.md section 5). A page
+ * with one of them carries the picture credit. Must match the licence record in public/shots/README.md (a test checks it).
+ */
+export const ABO_SHOTS: ReadonlySet<string> = new Set([
+  'H1',
+  'H2',
+  'H8-1',
+  'H8-2',
+  'H8-3',
+  'H8-4',
+  'H8-5',
+  'H8-6',
+  'S3',
+]);
+
 export function slot(id: string): Slot {
   const found = SLOTS.find((s) => s.id === id);
   if (!found) throw new Error(`unknown shot slot ${id}`);

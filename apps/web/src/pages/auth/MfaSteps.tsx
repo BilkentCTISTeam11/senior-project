@@ -6,6 +6,7 @@ import { cleanCode, ticketLifetimeMs, useMfaEnrollConfirm, useMfaEnrollStart, us
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
+import { downloadTextFile } from '../../lib/downloadFile';
 import { toErrorText } from '../../lib/errorText';
 
 /** Inline SVG QR code of the otpauth:// link (qrcode-generator, MIT); one path, no innerHTML. */
@@ -82,8 +83,77 @@ const ENDS_STEP = new Set(['MFA_TICKET_INVALID', 'MFA_TOO_MANY_ATTEMPTS', 'MFA_E
 /** The answer that ended the step. It stays the reason shown when the time runs out afterwards. */
 const endingOf = (error: unknown) => (ENDS_STEP.has(toErrorCode(error) ?? '') ? error : null);
 
+/** What goes into the authenticator app: the QR code, the same key to type by hand, and the field for the first code. */
+export function MfaSetup({ setup, manual, code, onCode }: { setup: { secret: string; otpauthUri: string }; manual: string; code: string; onCode: (value: string) => void }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <SetupQr value={setup.otpauthUri} label={t('mfa.enroll.qrLabel')} />
+      <p className="text-sm text-ink-700">{manual}</p>
+      <p className="break-all rounded-xl bg-ink-50 p-3 text-center font-mono text-sm" data-testid="mfa-setup-key">
+        {setup.secret.replace(/(.{4})/g, '$1 ').trim()}
+      </p>
+      <Field
+        label={t('mfa.code.label')}
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        required
+        maxLength={7}
+        value={code}
+        onChange={(e) => onCode(e.target.value)}
+      />
+    </>
+  );
+}
+
+/** The recovery codes, seen only here: to write down, copy or download, then `onSaved`. */
+export function MfaRecoveryCodes({ codes, title, body, saved, onSaved }: { codes: string[]; title: string; body: string; saved: string; onSaved: () => void }) {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState<boolean | null>(null);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(codes.join('\n'));
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <div className="space-y-4" data-testid="mfa-recovery-codes">
+      <div>
+        <FocusedHeading>{title}</FocusedHeading>
+        <p className="mt-1 text-sm text-ink-500">{body}</p>
+      </div>
+      <ol className="grid grid-cols-2 gap-2 rounded-xl bg-ink-50 p-4 font-mono text-sm">
+        {codes.map((c) => (
+          <li key={c}>{c}</li>
+        ))}
+      </ol>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="secondary" size="sm" onClick={() => void copy()}>
+          {t('mfa.recovery.copy')}
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => downloadTextFile(`${t('mfa.recovery.file')}.txt`, `Renoda\r\n${codes.join('\r\n')}\r\n`, 'text/plain;charset=utf-8')}
+        >
+          {t('mfa.recovery.download')}
+        </Button>
+      </div>
+      <p role="status" className="text-sm text-ink-700">
+        {copied === null ? '' : t(copied ? 'mfa.recovery.copied' : 'mfa.recovery.copyFailed')}
+      </p>
+      <Button type="button" block onClick={onSaved}>
+        {saved}
+      </Button>
+    </div>
+  );
+}
+
 /** The heading of a view that replaces a form. It takes the focus, which would otherwise be lost with the form's button. */
-function FocusedHeading({ children }: { children: ReactNode }) {
+export function FocusedHeading({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLHeadingElement>(null);
   useEffect(() => ref.current?.focus(), []);
   return (
@@ -227,20 +297,13 @@ export function MfaEnrollStep({ ticket, onDone, onRestart, onBack }: MfaStepProp
   if (confirm.data) {
     const { recoveryCodes, ...pair } = confirm.data;
     return (
-      <div className="space-y-4" data-testid="mfa-recovery-codes">
-        <div>
-          <FocusedHeading>{t('mfa.recovery.title')}</FocusedHeading>
-          <p className="mt-1 text-sm text-ink-500">{t('mfa.recovery.body')}</p>
-        </div>
-        <ol className="grid grid-cols-2 gap-2 rounded-xl bg-ink-50 p-4 font-mono text-sm">
-          {recoveryCodes.map((c) => (
-            <li key={c}>{c}</li>
-          ))}
-        </ol>
-        <Button type="button" block onClick={() => onDone(pair)}>
-          {t('mfa.recovery.saved')}
-        </Button>
-      </div>
+      <MfaRecoveryCodes
+        codes={recoveryCodes}
+        title={t('mfa.recovery.title')}
+        body={t('mfa.recovery.body')}
+        saved={t('mfa.recovery.saved')}
+        onSaved={() => onDone(pair)}
+      />
     );
   }
 
@@ -271,24 +334,7 @@ export function MfaEnrollStep({ ticket, onDone, onRestart, onBack }: MfaStepProp
         <p className="mt-1 text-sm text-ink-500">{t('mfa.enroll.body')}</p>
       </div>
       {confirm.isError && <Alert tone="danger">{toErrorText(t, confirm.error, 'mfa')}</Alert>}
-      {start.data && (
-        <>
-          <SetupQr value={start.data.otpauthUri} label={t('mfa.enroll.qrLabel')} />
-          <p className="text-sm text-ink-700">{t('mfa.enroll.manual')}</p>
-          <p className="break-all rounded-xl bg-ink-50 p-3 text-center font-mono text-sm" data-testid="mfa-setup-key">
-            {start.data.secret.replace(/(.{4})/g, '$1 ').trim()}
-          </p>
-          <Field
-            label={t('mfa.code.label')}
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            required
-            maxLength={7}
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-          />
-        </>
-      )}
+      {start.data && <MfaSetup setup={start.data} manual={t('mfa.enroll.manual')} code={code} onCode={setCode} />}
       <Button type="submit" block loading={start.isPending || confirm.isPending} disabled={!start.data}>
         {t('mfa.enroll.submit')}
       </Button>

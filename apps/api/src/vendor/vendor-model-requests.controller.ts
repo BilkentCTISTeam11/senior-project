@@ -5,6 +5,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  HttpException,
   NotFoundException,
   Param,
   ParseUUIDPipe,
@@ -18,13 +19,16 @@ import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiProperty, ApiProp
 import { Throttle } from '@nestjs/throttler';
 import { IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { type Request } from 'express';
+import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { type AuthUser } from '../auth/auth.types';
+import { withVendorLock } from '../billing/vendor-scan-credits.service';
 import { isObjectProduct } from '../catalog/object-product';
+import { isCommerceSerializationConflict } from '../commerce/payments/payment-transactions';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
-import { ModelRequestStatus, Role } from '../generated/prisma/client';
+import { ModelRequestStatus, type Prisma, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
@@ -138,11 +142,60 @@ export class VendorModelRequestsController {
     if (photos.length < MODEL_REQUEST_MIN_PHOTOS || photos.length > MODEL_REQUEST_MAX_PHOTOS) {
       throw new BadRequestException({ code: 'PHOTOS_COUNT', message: `Attach ${MODEL_REQUEST_MIN_PHOTOS}–${MODEL_REQUEST_MAX_PHOTOS} reference photos.` });
     }
-    const open = await this.prisma.modelRequest.count({ where: { productId: product.id, status: { in: OPEN } } });
+    // Asked before the upload, so a refused request stores nothing; the answer that counts is the one under the lock below.
+    await this.assertAllowed(vendorId, product.id, this.prisma);
+
+    const id = randomUUID();
+    const stored: StoredPhoto[] = [];
+    // GENEL-13: checked again under the store's lock, held to commit, so requests sent at once cannot share the last free place.
+    const open = () =>
+      withVendorLock(this.prisma, vendorId, this.prisma, async (tx) => {
+        await this.assertAllowed(vendorId, product.id, tx);
+        return tx.modelRequest.create({
+          data: {
+            id,
+            vendorId,
+            productId: product.id,
+            note: dto.note?.trim() ?? '',
+            photos: stored as unknown as object,
+          },
+          include: { product: { select: { id: true, name: true, slug: true } } },
+        });
+      });
+    try {
+      for (const file of photos) {
+        try {
+          const data = await sharp(file.buffer, { failOn: 'error' })
+            .rotate()
+            .resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true })
+            .jpeg({ quality: 88, mozjpeg: true })
+            .toBuffer();
+          const key = this.storage.newKey(`products/${product.id}/model-requests`, 'jpg');
+          stored.push({ key, url: await this.storage.put(key, data, 'image/jpeg') });
+        } catch {
+          throw new BadRequestException({ code: 'IMAGE_INVALID', message: `${file.originalname} is not a valid image.` });
+        }
+      }
+      return await open().catch((err: unknown) => {
+        // A photo model start locks the product first; when the two cross, Postgres ends one of them. Nothing was written: once more.
+        if (!isCommerceSerializationConflict(err)) throw err;
+        return open();
+      });
+    } catch (err) {
+      // An answer can be lost after the commit: the photos of a saved request stay. Unsure means keep.
+      const saved = !(err instanceof HttpException) && (await this.prisma.modelRequest.count({ where: { id } }).catch(() => 1)) > 0;
+      if (!saved) await Promise.all(stored.map(({ key }) => this.storage.delete(key)));
+      throw err;
+    }
+  }
+
+  /** One open request per product, and the plan's requests per month. */
+  private async assertAllowed(vendorId: string, productId: string, db: Prisma.TransactionClient): Promise<void> {
+    const open = await db.modelRequest.count({ where: { productId, status: { in: OPEN } } });
     if (open > 0) {
       throw new ConflictException({ code: 'REQUEST_OPEN', message: 'This product already has an open model request.' });
     }
-    const quota = await this.quota(vendorId);
+    const quota = await this.quota(vendorId, db);
     if (quota.remaining !== null && quota.remaining <= 0) {
       throw new ForbiddenException({
         code: 'QUOTA_EXCEEDED',
@@ -152,39 +205,17 @@ export class VendorModelRequestsController {
         message: 'Your plan has no model requests left this month.',
       });
     }
-
-    const stored: StoredPhoto[] = [];
-    for (const file of photos) {
-      try {
-        const data = await sharp(file.buffer, { failOn: 'error' })
-          .rotate()
-          .resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true })
-          .jpeg({ quality: 88, mozjpeg: true })
-          .toBuffer();
-        const key = this.storage.newKey(`products/${product.id}/model-requests`, 'jpg');
-        stored.push({ key, url: await this.storage.put(key, data, 'image/jpeg') });
-      } catch {
-        throw new BadRequestException({ code: 'IMAGE_INVALID', message: `${file.originalname} is not a valid image.` });
-      }
-    }
-
-    return this.prisma.modelRequest.create({
-      data: {
-        vendorId,
-        productId: product.id,
-        note: dto.note?.trim() ?? '',
-        photos: stored as unknown as object,
-      },
-      include: { product: { select: { id: true, name: true, slug: true } } },
-    });
   }
 
   /** limit null = unlimited; rejected requests do not count against the period. */
-  private async quota(vendorId: string): Promise<{ used: number; limit: number | null; remaining: number | null; periodStart: Date }> {
+  private async quota(
+    vendorId: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<{ used: number; limit: number | null; remaining: number | null; periodStart: Date }> {
     const start = periodStart();
     const [vendor, used] = await Promise.all([
-      this.prisma.vendorProfile.findUniqueOrThrow({ where: { id: vendorId }, select: { plan: { select: { modelQuota: true } } } }),
-      this.prisma.modelRequest.count({
+      db.vendorProfile.findUniqueOrThrow({ where: { id: vendorId }, select: { plan: { select: { modelQuota: true } } } }),
+      db.modelRequest.count({
         where: { vendorId, createdAt: { gte: start }, status: { not: ModelRequestStatus.REJECTED } },
       }),
     ]);

@@ -1,3 +1,4 @@
+import { ABO_ATTRIBUTION } from '@keyif/catalog-manifest/display-only';
 import { Controller, Get, Param, Res, ServiceUnavailableException } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -205,6 +206,7 @@ export class SeoPagesController {
       currency: p.currency,
       priceIndicative: isPriceIndicative(p.vendor),
       displayOnly: isDisplayOnly(p),
+      photoCredit: (p.catalogSourceProduct ?? p.catalogSourceModel?.sourceProduct)?.source === 'abo' ? ABO_ATTRIBUTION : null,
       ...(unit === 'M2' ? { unitCode: 'MTK' as const } : unit === 'LITRE' ? { unitCode: 'LTR' as const } : {}),
       availability: availabilityOf(units),
       materials: p.materials,

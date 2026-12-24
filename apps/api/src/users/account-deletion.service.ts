@@ -286,6 +286,7 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
           this.log.warn({ event: 'account_deletion.sweep_failed', step: 'bakes_retry', err: redact(error.message) }),
         );
         const hard = await this.hardDeleteDue(now);
+        await this.projects.finishFileDeletions(now); // never throws; counts on its own
         return { deleted: hard.deleted, deferred: hard.deferred, failed: resumed.failed + hard.failed, resumed: resumed.resumed };
       } finally {
         await lockClient.query('SELECT pg_advisory_unlock($1::bigint)', [HARD_DELETE_LOCK_KEY]).catch(() => undefined);

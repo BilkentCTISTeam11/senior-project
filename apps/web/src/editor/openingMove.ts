@@ -7,11 +7,12 @@ import {
   type StructureIssue,
 } from '@keyif/scene-engine';
 import type { RoomDocument, RoomOpening, StructureOpening } from '@keyif/scene-schema';
+import type { EditorState } from './editor.store';
 
 /**
  * GENEL-11: moving a door or window that is already saved. The place it is being dragged to lives here and not in the room, as
  * `structureDrafts` does for a column: the viewport draws `live` over the saved room, and only the server's answer changes the room.
- * View state of the open editor: never saved, never in undo.
+ * View state of the open editor: never saved, never in undo. GENEL-14: dragging one of its edges is the same move with a new size.
  */
 export interface OpeningPlace {
   /** Metres from the wall's start to the opening's near edge. */
@@ -19,7 +20,19 @@ export interface OpeningPlace {
   /** Metres from the floor to its lower edge. */
   sillHeight: number;
 }
-export type OpeningMove = OpeningPlace & { id: string };
+export type OpeningEdge = 'left' | 'right' | 'top' | 'bottom';
+/** The size a drag of an edge asks for. Metres. */
+export interface OpeningResize extends OpeningPlace {
+  width: number;
+  height: number;
+}
+export interface OpeningMove extends OpeningPlace {
+  id: string;
+  /** Set, with the size, when an edge is dragged. */
+  edge?: OpeningEdge;
+  width?: number;
+  height?: number;
+}
 
 interface OpeningMoveState {
   /** Where the opening is drawn while it is dragged and until the save has answered. */
@@ -30,10 +43,12 @@ interface OpeningMoveState {
   refusal: { id: string; message: string } | null;
   /** Door/window saves that run now, of any kind. */
   saving: number;
+  /** The edge handle under the mouse (its cursor). */
+  hoveredEdge: OpeningEdge | null;
 }
 
 const IDLE = { live: null, request: null, refusal: null };
-export const useOpeningMove = create<OpeningMoveState>()(() => ({ ...IDLE, saving: 0 }));
+export const useOpeningMove = create<OpeningMoveState>()(() => ({ ...IDLE, saving: 0, hoveredEdge: null }));
 /** The page goes, or another design comes: a move left here would be saved again by the next page. */
 export const resetOpeningMove = () => useOpeningMove.setState(IDLE);
 /** Marks a door/window save as running, so that no drag starts on a room that is about to change. Returns what ends it. */
@@ -46,7 +61,10 @@ export function openingSaveStarted(): () => void {
   };
 }
 
-export const previewOpeningMove = (live: OpeningMove) => useOpeningMove.setState({ live, refusal: null });
+const sameMove = (a: OpeningMove | null, b: OpeningMove) =>
+  a !== null && (['id', 'edge', 'offset', 'sillHeight', 'width', 'height'] as const).every((field) => a[field] === b[field]);
+/** The live place; the same place again changes nothing, so the walls are not built anew for every pixel. */
+export const previewOpeningMove = (live: OpeningMove) => useOpeningMove.setState((s) => (sameMove(s.live, live) && !s.refusal ? s : { live, refusal: null }));
 export const cancelOpeningMove = () => useOpeningMove.setState({ live: null, request: null });
 export const requestOpeningMove = (move: OpeningMove) => useOpeningMove.setState({ live: move, request: move, refusal: null });
 /** Ends the move `request`, and only that one; false when the page it came from is gone, so that there is nobody to tell either. */
@@ -58,13 +76,25 @@ export function finishOpeningMove(request: OpeningMove, refusal: OpeningMoveStat
 /** Another action starts: the reason an earlier drag was refused must not stand next to its result. */
 export const clearOpeningRefusal = () => useOpeningMove.setState((s) => (s.refusal ? { refusal: null } : s));
 
+/** GENEL-14: the edge handles of the 3D view, on only in a build with `VITE_OPENING_RESIZE_3D=1`. */
+export const openingResize3dEnabled = (flag: string | undefined = import.meta.env.VITE_OPENING_RESIZE_3D as string | undefined): boolean => flag === '1';
+
+/** The openings panel shows an opening's numbers in its card; a phone sheet lowered to its smallest height does not show the card. */
+export const openingCardVisible = ({ sheet, sheetSnap }: Pick<EditorState, 'sheet' | 'sheetSnap'>): boolean =>
+  sheet === 'openings' && (sheetSnap !== 'small' || window.matchMedia?.('(min-width: 768px)').matches === true);
+
+/** The opening as the move leaves it. */
+export const movedOpening = <T extends OpeningResize>(o: T, { offset, sillHeight, width = o.width, height = o.height }: OpeningMove): T => ({
+  ...o, offset, sillHeight, width, height,
+});
+
 /** The room with the opening at the moved place; the same object when there is nothing to move. */
 export function withOpeningMove(room: RoomDocument, move: OpeningMove | null): RoomDocument {
   if (!move) return room;
-  const { id, offset, sillHeight } = move;
-  if (room.openings.some((o) => o.id === id)) return { ...room, openings: room.openings.map((o) => (o.id === id ? { ...o, offset, sillHeight } : o)) };
+  const { id } = move;
+  if (room.openings.some((o) => o.id === id)) return { ...room, openings: room.openings.map((o) => (o.id === id ? movedOpening(o, move) : o)) };
   if (!room.structureOpenings?.some((o) => o.id === id)) return room;
-  return { ...room, structureOpenings: room.structureOpenings.map((o) => (o.id === id ? { ...o, offset, sillHeight } : o)) };
+  return { ...room, structureOpenings: room.structureOpenings.map((o) => (o.id === id ? movedOpening(o, move) : o)) };
 }
 
 /** `INTERIOR`: a junction or the fit in an interior wall. `STRUCTURE`: a column or interior wall would cover it or its swing. */

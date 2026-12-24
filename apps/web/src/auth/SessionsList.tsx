@@ -4,6 +4,7 @@ import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../api/client';
 import { Button } from '../components/ui/Button';
+import { cn } from '../lib/cn';
 
 /** M3 (docs/architecture/mobile-admin-vendor-access.md O6): one open session of the signed-in account. */
 export interface MySession {
@@ -36,8 +37,8 @@ export function useMySessions() {
 }
 
 /**
- * "Signed-in devices": every open session with its device, where it came from and when it was last used, and a sign-out per
- * session plus "sign out everywhere else". The current session is marked and has no button of its own (signing out here is
+ * "Signed-in devices": every open session, newest sign-in first, with its device, where it came from and when it was last used, a
+ * sign-out per session and, above the list, "sign out everywhere else". The current session is marked and has no button of its own (signing out here is
  * the ordinary sign-out; inside the phone app the app owns that session). Renders nothing while the server has it switched off.
  * `frame` wraps the list in the host page's own card.
  */
@@ -79,25 +80,27 @@ export function SessionsList({ frame }: { frame?: (title: string, hint: string, 
           {t('mySessions.error')}
         </p>
       )}
+      {others.length > 0 && (
+        <Button variant="secondary" size="sm" loading={closeOthers.isPending} disabled={closeOne.isPending} onClick={() => closeOthers.mutate()}>
+          {t('mySessions.closeOthers')}
+        </Button>
+      )}
       {sessions.length > 0 && (
-        <ul className="divide-y divide-ink-200 rounded-[12px] border border-ink-200 bg-white">
+        <ul className="divide-y divide-ink-200 overflow-hidden rounded-[12px] border border-ink-200 bg-white">
           {sessions.map((s) => (
-            <li key={s.id} className="flex items-start gap-3 px-4 py-3">
-              <MonitorSmartphone className="mt-0.5 size-4 shrink-0 text-ink-500" aria-hidden />
-              <div className="min-w-0 flex-1 text-sm">
-                <p className="font-semibold text-ink-950">
-                  {s.device}
-                  {s.surface && s.surface !== 'all' && <span className="font-normal text-ink-500"> · {t(`mySessions.surface.${s.surface}`, { defaultValue: s.surface })}</span>}
-                  {s.current && (
-                    <span className="ml-2 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">{t('mySessions.thisDevice')}</span>
-                  )}
-                </p>
-                <p className="text-ink-500">
-                  {s.signedInAt && <span>{t('mySessions.signedIn', { date: fmt(s.signedInAt) })} · </span>}
-                  <span>{t('mySessions.lastActive', { date: fmt(s.lastActiveAt) })}</span>
-                  {s.country && <span> · {t('mySessions.country', { country: s.country })}</span>}
-                </p>
-              </div>
+            <li
+              key={s.id}
+              aria-current={s.current || undefined}
+              className={cn('grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3 text-sm', s.current && 'bg-emerald-100/50')}
+            >
+              <MonitorSmartphone className="size-4 text-ink-500" aria-hidden />
+              <p className="font-semibold text-ink-950">
+                {s.device}
+                {s.surface && s.surface !== 'all' && <span className="font-normal text-ink-500"> · {t(`mySessions.surface.${s.surface}`, { defaultValue: s.surface })}</span>}
+                {s.current && (
+                  <span className="ml-2 inline-block rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white">{t('mySessions.thisDevice')}</span>
+                )}
+              </p>
               {!s.current && (
                 <Button
                   variant="secondary"
@@ -110,16 +113,16 @@ export function SessionsList({ frame }: { frame?: (title: string, hint: string, 
                   {t('mySessions.close')}
                 </Button>
               )}
+              <p className="col-span-2 col-start-2 mt-1 text-ink-500">
+                {s.signedInAt && <span>{t('mySessions.signedIn', { date: fmt(s.signedInAt) })} · </span>}
+                <span>{t('mySessions.lastActive', { date: fmt(s.lastActiveAt) })}</span>
+                {s.country && <span> · {t('mySessions.country', { country: s.country })}</span>}
+              </p>
             </li>
           ))}
         </ul>
       )}
       {query.isSuccess && others.length === 0 && <p className="text-sm text-ink-500">{t('mySessions.onlyThis')}</p>}
-      {others.length > 0 && (
-        <Button variant="secondary" size="sm" loading={closeOthers.isPending} disabled={closeOne.isPending} onClick={() => closeOthers.mutate()}>
-          {t('mySessions.closeOthers')}
-        </Button>
-      )}
       {notice && !failed && (
         <p role="status" className="text-sm text-emerald-700">
           {notice}

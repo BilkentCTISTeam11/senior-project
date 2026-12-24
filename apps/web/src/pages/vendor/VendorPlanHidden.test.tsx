@@ -63,7 +63,8 @@ vi.mock('../../vendor/products.api', async (importOriginal) => ({
   useDeleteProduct: () => mutation(),
 }));
 vi.mock('../../catalog/categories.api', () => ({ useCategoryName: () => () => '' }));
-vi.mock('../../auth/SessionsList', () => ({ SessionsList: () => null, useMySessions: () => query(undefined) }));
+vi.mock('../../auth/SessionsList', () => ({ SessionsList: () => null }));
+vi.mock('../../auth/mfa.api', () => ({ useMfaStatus: () => query(undefined) }));
 vi.mock('../../messaging/messaging.api', () => ({ useUnreadCount: () => ({ data: { unread: 0 } }) }));
 vi.mock('../../vendor/components/VendorDocumentsCard', () => ({ VendorDocumentsCard: () => null }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

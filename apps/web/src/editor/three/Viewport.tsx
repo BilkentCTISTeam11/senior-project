@@ -9,6 +9,7 @@ import { MathUtils } from 'three';
 import { effectiveRoom, fixtureOn, renderLights, sceneBackground } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
 import { useOpeningMove, withOpeningMove } from '../openingMove';
+import { OpeningResizeHandles } from './OpeningResizeHandles';
 import { sameShell } from '../shellSelection';
 import { useFrozenDuringRunDrag } from '../useFrozenDuringRunDrag';
 import { groupMemberIds } from '../modularEditing';
@@ -242,6 +243,8 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       {/* P3-6i: the home's stairs (read-only, no pointer, no fade); already stale-frame checked. */}
       <HomeStairsLayer view={stairView} />
       <CapturedObjectsMesh objects={captured} editable={canvasInteractive} />
+      {/* GENEL-14: the edge handles of the selected door/window (flag default off: draws nothing). */}
+      <OpeningResizeHandles room={shellRoom} editable={canvasInteractive} />
       {/* LV-8b step 4: the 3D "Düzenle" handles of the selected zone (flags default off: nothing is mounted). */}
       {areaEdit3d && !presenting && <AreaEditHandles3D />}
       {/* LV-8e-3: the zone adapter of the same 3D handles (needs the zone flag as well). */}
@@ -316,7 +319,9 @@ function CursorController({ editable, mode }: { editable: boolean; mode: CameraM
   });
   // GENEL-11: the selected door/window can be dragged.
   const hoveredOpeningMovable = useEditorStore((s) => s.hoveredShell?.kind === 'opening' && sameShell(s.hoveredShell, s.selectedShell));
-  const hoveredHandle = useEditorStore((s) => s.hoveredHandle);
+  const hoveredEdge = useOpeningMove((s) => s.hoveredEdge && (s.hoveredEdge === 'left' || s.hoveredEdge === 'right' ? 'width' : 'height'));
+  const hoveredItemHandle = useEditorStore((s) => s.hoveredHandle);
+  const hoveredHandle = hoveredEdge ?? hoveredItemHandle;
   const wallPick = useEditorStore((s) => s.wallPick);
   const hoveredWall = useEditorStore((s) => s.hoveredWall);
   const presenting = useEditorStore((s) => s.presenting);

@@ -311,6 +311,11 @@ export const envSchema = z.object({
   AUTH_NEW_DEVICE_MAIL: z.enum(['off', 'on']).default('off'),
   LOGIN_BACKOFF: z.enum(['off', 'on']).default('off'),
   /**
+   * GENEL-12: how many sessions an account may have open, the phone app and the web counted separately. A sign-in over the limit
+   * closes the session with the oldest sign-in. 0 = no limit. Works whatever AUTH_EVENTS says (the record needs it).
+   */
+  AUTH_MAX_SESSIONS: z.preprocess((v) => (typeof v === 'string' ? v.trim() || undefined : v), z.coerce.number().int().min(0).max(100).default(10)),
+  /**
    * M4 (docs/architecture/mobile-admin-vendor-access.md O5): a fresh check before risky actions (routes marked `@StepUp()`).
    * `off` (default, today's behaviour): nothing is asked and `/auth/step-up` answers 404. `log`: nothing is asked; a risky request
    * without a fresh check is let through and recorded (an auth_events row while AUTH_EVENTS=on, else a log line). `enforce`: such a

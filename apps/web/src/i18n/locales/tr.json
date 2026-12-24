@@ -861,7 +861,8 @@
       "variant": "Ad ve değer zorunludur; fiyat farkı sayı olmalıdır.",
       "photoRequired": "Yayınlamadan önce en az bir fotoğraf ekle. Taslağın kaydedildi.",
       "curtainType": "Perde türünü seçin.",
-      "bundleMembersRequired": "Takım en az bir parça içermeli."
+      "bundleMembersRequired": "Takım en az bir parça içermeli.",
+      "bundleMembersLimit": "Bir takıma en fazla 40 parça eklenebilir."
     },
     "tabs": {
       "label": "Ürün düzenleme sekmeleri",
@@ -3970,6 +3971,7 @@
     "empty": "Gösterilecek kayıt yok.",
     "error": "Katkılar yüklenemedi.",
     "pageOf": "Sayfa {{page}} / {{pages}}",
+    "aboBuilders": "Veri kümesini hazırlayanlar: Matthieu Guillaumin, Thomas Dideriksen, Kenan Deng, Himanshu Arora, Arnab Dhua, Xi (Brian) Zhang, Tomas Yago-Vicente (Amazon.com); Jasmine Collins, Shubham Goel, Jitendra Malik (UC Berkeley).",
     "sources": {
       "abo": "Amazon Berkeley Objects",
       "renoda-fixture": "Renoda hazır modeller",
@@ -4980,6 +4982,7 @@
     "openingOffset": "Soldan uzaklık (cm)",
     "openingOffsetInterior": "Duvar başından (cm)",
     "openingMoveHint": "Yerini değiştirmek için seçip duvarda sürükleyin veya kartına yazın.",
+    "openingResizeHint": "Ölçüsünü değiştirmek için seçip kenarındaki noktaları sürükleyin.",
     "openingPlaceInvalid": "Bu konum geçerli değil: boş ya da eksi olamaz, tavanı da aşamaz.",
     "openingPlaceOutside": "Bu konumda duvara sığmıyor.",
     "openingPlaceOverlap": "Bu konum aynı duvardaki başka bir açıklıkla çakışıyor.",
@@ -9466,12 +9469,44 @@
       "digest": "Günlük özet"
     },
     "security": "Güvenlik",
-    "twoFactor": "İki adımlı doğrulama",
-    "sessions": "Aktif oturumlar",
-    "soon": "Yakında",
+    "sessionsHint": "Hesabınızın açık olduğu yerler. Tanımadığınız bir oturum varsa kapatın, sonra şifrenizi değiştirin. Çok sayıda cihazda giriş yaparsanız en uzun süredir kullanılmayan oturum kendiliğinden kapanır.",
     "errors": {
       "EMAIL_TAKEN": "Bu e-posta adresiyle zaten bir hesap var.",
       "INVITE_PENDING": "Bu adrese bekleyen bir davet zaten var."
+    }
+  },
+  "vendorTwoStep": {
+    "title": "İki adımlı doğrulama",
+    "on": "Açık",
+    "off": "Kapalı",
+    "setUp": "Kur",
+    "codesLeft_one": "{{count}} kurtarma kodunuz kaldı",
+    "codesLeft_other": "{{count}} kurtarma kodunuz kaldı",
+    "inBrowser": "Kurmak için satıcı panelini tarayıcıda açın.",
+    "intro": "Girişte şifrenizden sonra, telefonunuzdaki doğrulama uygulamasının (Google Authenticator, Microsoft Authenticator, 1Password gibi) gösterdiği kod da sorulur. Şifrenizi bilen biri bu kod olmadan giremez.",
+    "beforeApp": "Renoda telefon uygulaması bu kodu henüz sormuyor: kurduktan sonra bu hesapla uygulamaya giremezsiniz, satıcı panelini tarayıcıda kullanırsınız.",
+    "beforeOff": "Kurduktan sonra buradan kapatamazsınız.",
+    "beforeSessions": "Kurulum bitince diğer cihazlardaki oturumlarınız kapanır.",
+    "start": "Kuruluma başla",
+    "scan": "Bu kare kodu telefonunuzdaki doğrulama uygulamasıyla okutun, sonra uygulamanın gösterdiği kodu yazın.",
+    "manual": "Okutamıyorsanız bu anahtarı uygulamaya elle yazın:",
+    "recoveryTitle": "Kurtarma kodlarınız",
+    "recoveryBody": "Telefonunuzu kaybederseniz bu kodlarla girersiniz. Her biri bir kez çalışır ve bir daha gösterilmez: şimdi güvenli bir yere kaydedin.",
+    "saved": "Kodları kaydettim",
+    "isOn": "İki adımlı doğrulama açık. Girişte doğrulama uygulamanızdaki kod sorulur.",
+    "codesNotShown": "Kurtarma kodlarınızı görmediyseniz bağlantı koptuğu için gösteremedik; destek ekibiyle iletişime geçin. Doğrulama uygulamasındaki Renoda kaydını silmeyin: girişte onu kullanacaksınız.",
+    "leave": {
+      "body": "Şimdi çıkarsanız kurtarma kodlarınızı bir daha göremezsiniz.",
+      "stay": "Burada kal",
+      "go": "Yine de çık"
+    },
+    "errors": {
+      "PASSWORD_INCORRECT": "Mevcut şifre yanlış.",
+      "MFA_CODE_INVALID": "Kod doğru değil. Uygulamadaki güncel kodu yazın.",
+      "MFA_TOO_MANY_ATTEMPTS": "Çok fazla yanlış kod denendi. Birkaç dakika sonra yeniden deneyin.",
+      "MFA_ENROLL_NOT_STARTED": "Kurulum yarıda kaldı. Geri dönüp baştan başlayın; uygulamada eski bir Renoda kaydı kaldıysa silin.",
+      "MFA_ALREADY_ENABLED": "İki adımlı doğrulama zaten açık.",
+      "MFA_DISABLED": "İki adımlı doğrulama şu anda kurulamıyor."
     }
   },
   "vendorProfile": {
@@ -9635,6 +9670,7 @@
       "CAMPAIGN_DATES": "Bitiş tarihi başlangıçtan sonra olmalı.",
       "CAMPAIGN_PRODUCTS_INVALID": "Seçilen ürünlerden bazıları size ait değil.",
       "CAMPAIGN_PRODUCT_NOT_LIVE": "Yalnızca yayındaki ürünler tanıtılabilir.",
+      "PRODUCT_DISPLAY_ONLY": "Gösterim ürünleri tanıtılamaz. Bu ürünleri kampanyadan çıkarıp yeniden deneyin.",
       "CAMPAIGN_LOCKED": "Bu kampanya bu durumda değiştirilemez."
     }
   },
@@ -12999,7 +13035,12 @@
     "recovery": {
       "title": "Kurtarma kodların",
       "body": "Telefonunu kaybedersen bu kodlarla girersin. Her biri bir kez çalışır ve bir daha gösterilmez: şimdi güvenli bir yere yaz ya da kaydet.",
-      "saved": "Kodları kaydettim, devam et"
+      "saved": "Kodları kaydettim, devam et",
+      "copy": "Kodları kopyala",
+      "copied": "Kodlar kopyalandı.",
+      "copyFailed": "Kopyalanamadı. Kodlar elle seçilip kopyalanabilir ya da dosya olarak indirilebilir.",
+      "download": "Dosya olarak indir",
+      "file": "renoda-kurtarma-kodlari"
     },
     "errors": {
       "MFA_CODE_INVALID": "Kod doğru değil. Uygulamadaki güncel kodu yaz.",
@@ -13013,7 +13054,7 @@
   },
   "mySessions": {
     "title": "Oturum açık cihazlar",
-    "hint": "Hesabının açık olduğu yerler. Tanımadığın bir oturum varsa kapat, sonra şifreni değiştir.",
+    "hint": "Hesabının açık olduğu yerler. Tanımadığın bir oturum varsa kapat, sonra şifreni değiştir. Çok sayıda cihazda giriş yaparsan en uzun süredir kullanılmayan oturum kendiliğinden kapanır.",
     "thisDevice": "Bu cihaz",
     "signedIn": "Giriş: {{date}}",
     "lastActive": "Son etkinlik: {{date}}",

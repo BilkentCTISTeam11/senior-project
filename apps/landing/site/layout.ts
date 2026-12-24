@@ -4,6 +4,7 @@ import { attrs, esc } from './html.ts';
 import { type Flags } from './flags.ts';
 import { type Dict } from './i18n.ts';
 import { type Lang, OTHER_LANG, type PageId, routeFor } from './routes.ts';
+import { ABO_SHOTS } from './shots.ts';
 
 export const CONTACT_EMAIL = 'info@renoda.app';
 
@@ -14,6 +15,8 @@ export interface PageContext {
   flags: Flags;
   /** Absolute path of the Open Graph image, or null. */
   ogImage: string | null;
+  /** Id of the shot the Open Graph image is cut from, or null. */
+  ogShot: string | null;
 }
 
 export type CtaKind = 'header' | 'primary';
@@ -123,7 +126,24 @@ function header(ctx: PageContext): string {
   );
 }
 
-function footer(ctx: PageContext): string {
+/** The credit CC BY 4.0 asks for: owner, dataset, licence, what was changed. Says that the furniture is not for sale. */
+export function pictureCredit(t: Dict): string {
+  const c = t.common.pictureCredit;
+  const link = (href: string, text: string, rel?: string) =>
+    `<a${attrs({ href, rel })}>${esc(text)}</a>`;
+  return (
+    `<p class="credit">${esc(c.lead)} Amazon.com, ` +
+    `${link('https://amazon-berkeley-objects.s3.amazonaws.com/index.html', 'Amazon Berkeley Objects')} ${esc(c.builders)}, ` +
+    `${link('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0', 'license')}. ${esc(c.changes)}</p>`
+  );
+}
+
+/** True when the page shows an ABO shot that exists, in its content or as its social preview. */
+function showsAbo(ctx: PageContext, main: string): boolean {
+  return [...ABO_SHOTS].some((id) => id === ctx.ogShot || main.includes(`/shots/${id}-`));
+}
+
+function footer(ctx: PageContext, main: string): string {
   const { page, lang, t } = ctx;
   const others = (['homeowner', 'studio', 'vendor'] as const).filter((p) => p !== page);
   return (
@@ -137,6 +157,7 @@ function footer(ctx: PageContext): string {
       )
       .join('') +
     `</ul></nav>` +
+    (showsAbo(ctx, main) ? pictureCredit(t) : '') +
     `</footer>`
   );
 }
@@ -144,7 +165,7 @@ function footer(ctx: PageContext): string {
 export function documentHtml(ctx: PageContext, main: string): string {
   return (
     `<!doctype html>\n<html${attrs({ lang: ctx.lang })}>\n<head>\n${head(ctx)}\n</head>\n` +
-    `<body${attrs({ class: THEME[ctx.page].body })}>\n${header(ctx)}\n<main id="main" tabindex="-1">\n${main}\n</main>\n${footer(ctx)}\n</body>\n</html>\n`
+    `<body${attrs({ class: THEME[ctx.page].body })}>\n${header(ctx)}\n<main id="main" tabindex="-1">\n${main}\n</main>\n${footer(ctx, main)}\n</body>\n</html>\n`
   );
 }
 

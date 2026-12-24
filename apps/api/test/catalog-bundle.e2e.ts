@@ -125,6 +125,30 @@ describe('CV2-03b2 OBJECT bundle own/public/editor contracts', () => {
     const replaced = await t!.http().patch(`/api/v1/vendor/products/${bundleId}`).set(bearer(token)).send({ bundleMembers: replacement }).expect(200);
     expect(membership(replaced.body.bundleMembers as MemberView[])).toEqual(replacement);
     expect(await t!.prisma.bundleMember.count({ where: { bundleProductId: bundleId } })).toBe(1);
+    // OC-42: the same product several times, each copy with its own place, in the order sent.
+    const repeated = [0, 0.4, 0.8, 1.2].map((offsetX, i) => ({ ...expected[1]!, offsetX, rotationDelta: i * 0.5 }));
+    const four = await t!.http().patch(`/api/v1/vendor/products/${bundleId}`).set(bearer(token)).send({ bundleMembers: [expected[0]!, ...repeated] }).expect(200);
+    expect(membership(four.body.bundleMembers as MemberView[])).toEqual([expected[0]!, ...repeated]);
+    await t!.http().post(`/api/v1/vendor/products/${bundleId}/activate`).set(bearer(token)).expect(201);
+    const page = await t!.http().get(`/api/v1/products/${four.body.slug as string}`).expect(200);
+    expect(page.body.price).toBe(180);
+    expect(membership(page.body.bundleMembers as MemberView[])).toEqual([expected[0]!, ...repeated]);
+    const card = await t!.http().get('/api/v1/products').query({ category: `bundle-leaf-${stamp}` }).expect(200);
+    expect(card.body.items).toEqual([expect.objectContaining({ id: bundleId, price: 180, bundleItemCount: 5 })]);
+    const editor = await t!.http().get('/api/v1/products/batch').query({ ids: bundleId }).expect(200);
+    expect(membership(editor.body[0].bundleMembers as MemberView[])).toEqual([expected[0]!, ...repeated]);
+    const send = (bundleMembers: object[]) => t!.http().patch(`/api/v1/vendor/products/${bundleId}`).set(bearer(token)).send({ bundleMembers });
+    // Two overlapping saves leave exactly one of the two lists, never both and never a mix.
+    const [listA, listB] = [0, 10].map((base) => Array.from({ length: 6 }, (_, i) => ({ ...expected[1]!, offsetX: base + i })));
+    for (let round = 0; round < 8; round++) {
+      const answers = await Promise.all([send(listA!), send(listB!)]);
+      expect(answers.map((a) => a.status)).toEqual([200, 200]);
+      const kept = await t!.prisma.bundleMember.findMany({ where: { bundleProductId: bundleId }, orderBy: { sortOrder: 'asc' }, select: { offsetX: true } });
+      expect([listA, listB].map((l) => JSON.stringify(l!.map((m) => m.offsetX)))).toContain(JSON.stringify(kept.map((m) => m.offsetX)));
+    }
+    await send(Array.from({ length: 40 }, () => expected[0]!)).expect(200);
+    await send(Array.from({ length: 41 }, () => expected[0]!)).expect(400);
+    await send([expected[0]!, { ...expected[0]!, productId: bundleId }]).expect(400); // a set is never inside a set, itself included
     const cleared = await t!.http().patch(`/api/v1/vendor/products/${bundleId}`).set(bearer(token)).send({ isBundle: false }).expect(200);
     expect(cleared.body.isBundle).toBe(false); expect(cleared.body.bundleMembers).toEqual([]);
     expect(await t!.prisma.bundleMember.count({ where: { bundleProductId: bundleId } })).toBe(0);
