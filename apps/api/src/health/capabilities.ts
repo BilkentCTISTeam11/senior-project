@@ -38,6 +38,10 @@ export const HOME_DESIGN_APPLY_CAPABILITY_PUBLISHED = true; // P3-7 S6: the web 
 export const HOME_DESIGN_FURNITURE_CAPABILITY = 'home-design-furniture@1';
 export const HOME_DESIGN_FURNITURE_CAPABILITY_PUBLISHED = true;
 
+/** PRO-V2-11: `GET /homes/:id/plan-rooms` and `GET /home-designs/:id/plan-rooms` (the data of the ceiling plan). The web shows the sheet only with it. */
+export const HOME_PLAN_ROOMS_CAPABILITY = 'home-plan-rooms@1';
+export const HOME_PLAN_ROOMS_CAPABILITY_PUBLISHED = true;
+
 /** The capability string of P3-2m. Defined, never published until the native ARKit step exists. */
 export const AREA_OUTLINE_CAPABILITY = 'area-outline@1';
 export const AREA_OUTLINE_CAPABILITY_PUBLISHED = false;
@@ -52,6 +56,7 @@ export const CATALOG_CAPABILITIES: readonly string[] = [
   ...(HOME_DESIGN_CAPABILITY_PUBLISHED ? ['home-design@1'] : []),
   ...(HOME_DESIGN_APPLY_CAPABILITY_PUBLISHED ? [HOME_DESIGN_APPLY_CAPABILITY] : []),
   ...(HOME_DESIGN_FURNITURE_CAPABILITY_PUBLISHED ? [HOME_DESIGN_FURNITURE_CAPABILITY] : []),
+  ...(HOME_PLAN_ROOMS_CAPABILITY_PUBLISHED ? [HOME_PLAN_ROOMS_CAPABILITY] : []),
   ...(BUILDING_EXTERIOR_CAPABILITY_PUBLISHED ? ['building-exterior@1'] : []),
   ...(AREA_OUTLINE_CAPABILITY_PUBLISHED ? [AREA_OUTLINE_CAPABILITY] : []),
   AUTH_MFA_CAPABILITY,

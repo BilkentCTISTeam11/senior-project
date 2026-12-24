@@ -2,7 +2,7 @@
 
 ClickUp: v2-11, parent "İç mimar Pro paketi" (z8tj1j61x2).
 
-Status: **spec, reviewed (architect review, §10); PR 1 of 3 in progress.** Decisions Q3–Q6 (§9) await the owner's sign-off.
+Status: **spec, reviewed (architect review, §10); PRs 1 and 2 of 3 done.** Decisions Q3–Q6 (§9) await the owner's sign-off.
 
 | PR | Content | Visible change |
 | -- | ------- | -------------- |
@@ -27,28 +27,31 @@ A plan export has no ceiling today: `GET /homes/:id` returns only the flat `ceil
 - `GET /home-designs/:id/plan-rooms?levelId=`: the rooms with the designs of this set.
 - `GET /homes/:id/plan-rooms?levelId=`: the rooms as they are, without a scene.
 
-`levelId` is optional; without it the answer holds all levels. The capability is `home-plan-rooms@1`; the web shows the entry only when the
-server publishes it.
+`levelId` is optional; without it the answer holds all levels. The web always calls without it, because an upper
+sheet needs the height of a tall room below. The capability is `home-plan-rooms@1`; the web shows the entry only when the server publishes it.
 
 ```
-{ format: 'home-plan-rooms@1', rooms: [...], products: [...] }
+{ format: 'home-plan-rooms@1',
+  rooms: [{ spaceId, roomId, designId, invalid, document, scene, skipped: { unknownProduct, child } }],
+  products: [{ productId, fixtureType, categorySlug }] }
 ```
 
 | Field of a room | Content |
 | --------------- | ------- |
 | `spaceId`, `roomId` | ids |
 | `designId` | the member design; null on the home route and for a room without one |
-| `invalid` | null, `'DOCUMENT'` or `'SCENE'`: which stored part does not parse. That part is null in the answer |
-| `document` | passes `RoomDocumentSchema`: outline, ceiling height, `walls`, `openings`, `structures`, `structureOpenings`, `raisedAreas`, `ceilingAreas`, `ceilingFrame` and the captured lighting; every other field at its empty default. Captured lighting is chosen by `toCaptureKey(category, undefined, rawCategory)`, not by the prefix of the stored text |
-| `scene` | `designZones`, `capturedEdits`, the `CEILING` items without a `parentItemId`, and `itemIds`: the ids of **all** items. Null without a design |
-| `skipped` | the number of ceiling items whose product is unknown |
+| `invalid` | null, `'DOCUMENT'` or `'SCENE'`: which stored part does not parse. That part is null in the answer. `'DOCUMENT'` when neither part parses |
+| `document` | passes `RoomDocumentSchema`: outline, ceiling height, `walls`, `openings`, `structures`, `structureOpenings`, `raisedAreas`, `ceilingAreas`, `ceilingFrame` and the captured lighting; every other field at its empty default. Captured lighting is chosen by `toCaptureKey(category, undefined, rawCategory)`, not by the prefix of the stored text. Without the `origin` of areas and frames and the `captureConfidence` of openings, which no drawing reads |
+| `scene` | `designZones` without the zone's `name`; the `capturedEdits` of the lights in `document`; `items`: the `CEILING` items without a `parentItemId`, each with its size `w`, `d`, `h` in metres; `itemIds`: the ids of **all** items. Null without a design |
+| `skipped` | the numbers of ceiling items that are not in `items`: `unknownProduct` (no longer in the catalogue) and `child` (with a `parentItemId`) |
 
-- `products` holds each product once: size, `fixtureType`, `categorySlug`; also the owner's off-platform products. Sizes are exactly those of the
-  furniture read: the listed size, the size of the 3D file as fallback, configured and stretched sizes on top. A deleted off-platform product
-  keeps the size saved with the item.
-- One SQL statement, or a `REPEATABLE READ` transaction. Only the owner's live, placed rooms that are not templates. A foreign or unknown home,
-  set or level is a 404.
-- No prices, no product or vendor names, no photos.
+- **The size belongs to the item,** because two items of one product can differ: the listed size, with a configured or stretched size on top. There is no
+  fallback to the size of the 3D file: the database guarantees a listed size (`products_dims_positive_finite`). An off-platform item has the size of
+  its product, and the size saved with the item once that product is deleted.
+- `products` holds each product of the items once, also the owner's off-platform products (`fixtureType` `NONE`, `categorySlug` null).
+- One `REPEATABLE READ` transaction. Only the owner's live, placed rooms that are not templates. An unplaced room is absent, which is no error; the web
+  notes it as today. A foreign or unknown home, set or level is a 404.
+- No prices, no product, vendor, supplier or room names, no links, no photos.
 
 **In the web and the engine**
 
@@ -56,7 +59,7 @@ server publishes it.
   placement, the levels and the connections, and the name and kind of each room, which the answer does not have.
 - The web fetches it on every download, like the furniture. If it fails, nothing is downloaded and the dialog shows the error. If an outline
   differs from the home's, the existing "home changed" error is shown, because the placement belongs to the other outline.
-- A room with `invalid` set, a room that is missing from the answer, or an unknown `format`: the web refuses the sheet, and for a room it names
+- A room with `invalid` set, a placed room that is missing from the answer, or an unknown `format`: the web refuses the sheet, and for a room it names
   it. A sheet with a missing ceiling is never produced.
 - `itemIds` is merged with the items before `effectiveCapturedObjects` is called, so a scanned light that an item replaced stays hidden, also
   when that item is not on the ceiling.
@@ -113,7 +116,7 @@ server publishes it.
 - **D7. Nothing that is left out vanishes silently.** The notes name, per room and kind:
   - what the design holds but the engine refuses (`designOf(room).conflicts`): "Çizilmeyen tavan öğesi: 1 Salon, 1 ışık hattı.";
   - every room for which `validateCeilingAreas` reports something: "Tavan ölçüleri tutarsız, yerinde kontrol edin: 2 Hol.";
-  - ceiling products that are no longer in the catalogue (`skipped`) or have no known size.
+  - ceiling products that are no longer in the catalogue (`skipped.unknownProduct`).
 
 ## 5. Elements, symbols and layers
 
