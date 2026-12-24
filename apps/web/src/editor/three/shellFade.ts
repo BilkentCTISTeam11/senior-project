@@ -44,6 +44,23 @@ export const SHELL_FADE_PRIORITY = -0.5;
 export const CEILING_ITEM_GHOST = 0.3;
 /** Below this an item no longer takes clicks (a faded wall's items; never a ceiling ghost). */
 const PICKABLE_FROM = 0.25;
+
+/**
+ * The alpha an item fixed to a wall or the ceiling should have; 1 for anything else. CV3-03 D10: `fadeWall` (from
+ * `RunsLayout.fadeWall`) makes a run module, its slot guests and the SURFACE guests on it fade with the run's room wall,
+ * whatever its anchor; interior-wall runs and free furniture have none.
+ */
+export function itemFadeAlpha(
+  item: { anchor: string; wallIndex?: number },
+  fade: { walls: readonly number[]; ceiling: number } = shellFade,
+  fadeWall?: number,
+): number {
+  if (fadeWall !== undefined) return fade.walls[fadeWall] ?? 1;
+  if (item.anchor === 'CEILING') return Math.max(CEILING_ITEM_GHOST, fade.ceiling);
+  if (item.anchor === 'WALL' && item.wallIndex !== undefined) return fade.walls[item.wallIndex] ?? 1;
+  return 1;
+}
+
 /**
  * How far a curtain on a ceiling korniş fades at most: the korniş only ghosts with the ceiling, so its fabric must not vanish with
  * the wall. Deliberately below `PICKABLE_FROM`: the ghost is seen but takes no clicks, so furniture behind it stays selectable.
@@ -64,22 +81,6 @@ export function curtainFadeFloor(
   if (cameraMode !== 'ORBIT' && cameraMode !== 'DOLLHOUSE' && cameraMode !== 'TOP_3D') return 0;
   const rail = railAt(rails, wallIndex, along);
   return rail && railMount(rail) === 'CEILING' ? CURTAIN_KORNIS_GHOST : 0;
-}
-
-/**
- * The alpha an item fixed to a wall or the ceiling should have; 1 for anything else. CV3-03 D10: `fadeWall` (from
- * `RunsLayout.fadeWall`) makes a run module, its slot guests and the SURFACE guests on it fade with the run's room wall,
- * whatever its anchor; interior-wall runs and free furniture have none.
- */
-export function itemFadeAlpha(
-  item: { anchor: string; wallIndex?: number },
-  fade: { walls: readonly number[]; ceiling: number } = shellFade,
-  fadeWall?: number,
-): number {
-  if (fadeWall !== undefined) return fade.walls[fadeWall] ?? 1;
-  if (item.anchor === 'CEILING') return Math.max(CEILING_ITEM_GHOST, fade.ceiling);
-  if (item.anchor === 'WALL' && item.wallIndex !== undefined) return fade.walls[item.wallIndex] ?? 1;
-  return 1;
 }
 
 type FadingMaterial = Material & {
