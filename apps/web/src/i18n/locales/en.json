@@ -4957,6 +4957,7 @@
     "openingOffset": "Distance from left (cm)",
     "openingOffsetInterior": "From wall start (cm)",
     "openingMoveHint": "To move one, select it and drag it on the wall, or type in its card.",
+    "openingResizeHint": "To resize one, select it and drag the dots on its edges.",
     "openingPlaceInvalid": "That position isn't valid: it can't be empty, negative or above the ceiling.",
     "openingPlaceOutside": "It doesn't fit the wall at that position.",
     "openingPlaceOverlap": "That position overlaps another opening on the same wall.",

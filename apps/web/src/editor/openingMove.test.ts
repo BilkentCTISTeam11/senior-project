@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { RoomDocumentSchema, type RoomDocument, type RoomOpening, type StructureOpening } from '@keyif/scene-schema';
 import { openingFitContext } from './newRoomDefaults';
-import { cancelOpeningMove, finishOpeningMove, resetOpeningMove, openingProblem, openingProblemKey, previewOpeningMove, requestOpeningMove, useOpeningMove, withOpeningMove } from './openingMove';
+import { cancelOpeningMove, finishOpeningMove, resetOpeningMove, openingProblem, openingProblemKey, openingResize3dEnabled, previewOpeningMove, requestOpeningMove, useOpeningMove, withOpeningMove } from './openingMove';
 
 const room: RoomDocument = RoomDocumentSchema.parse({
   schemaVersion: 1, source: 'CAPTURE', originClass: 'A', ceilingHeight: 2.7, floorPolygon: [[0, 0], [5, 0], [5, 4], [0, 4]],
@@ -32,6 +32,10 @@ describe('withOpeningMove', () => {
     const within = withOpeningMove(room, { id: 'inner', offset: 0.6, sillHeight: 0 });
     expect(within.structureOpenings).toEqual([{ ...room.structureOpenings![0], offset: 0.6 }]);
     expect(within.openings).toBe(room.openings);
+  });
+  it('draws a new size too (GENEL-14)', () => {
+    const sized = withOpeningMove(room, { id: 'win', edge: 'left', offset: 0.3, sillHeight: 0.9, width: 1.2, height: 1.2 });
+    expect(sized.openings[0]).toEqual({ ...room.openings[0], offset: 0.3, width: 1.2 });
   });
   it('returns the same room without a move, or for an opening that is gone', () => {
     expect(withOpeningMove(room, null)).toBe(room);
@@ -83,4 +87,11 @@ it('keeps the live place until the save has answered, and drops an old refusal w
   expect(useOpeningMove.getState().refusal).toBeNull();
   cancelOpeningMove();
   expect(useOpeningMove.getState().live).toBeNull();
+});
+
+it('the edge handles are there only in a build with VITE_OPENING_RESIZE_3D=1', () => {
+  expect(openingResize3dEnabled(undefined)).toBe(false);
+  expect(openingResize3dEnabled('')).toBe(false);
+  expect(openingResize3dEnabled('0')).toBe(false);
+  expect(openingResize3dEnabled('1')).toBe(true);
 });
