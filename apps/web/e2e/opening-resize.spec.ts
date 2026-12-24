@@ -232,7 +232,26 @@ test('a second finger, or the phone taking the finger away, puts the size back',
   expect(await saved()).toEqual(before);
 });
 
-test('no handles in the other views, for a viewer, or with a fitted product', async ({ page, isMobile }) => {
+test('a door with a catalogue product has a locked size, so it has no handles', async ({ page }) => {
+  const list = await page.request.get('/api/v1/products?category=kapi&has3d=true&pageSize=1');
+  const door = ((await list.json()) as { items: { name: string; width: number; height: number }[] }).items[0]!;
+  await setup(page, { openings: [{ ...DOOR, width: door.width, height: door.height }] });
+  const pick = () => inPage(page, 'const s = store.getState(); s.selectShell({ kind: "opening", id: s.room.openings[0].id }); return null;');
+  const count = async () => Object.keys(await handles(page)).length;
+  await pick();
+  await expect.poll(count).toBe(3);
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  await page.getByRole('menuitem', { name: 'Kapı & pencere' }).click();
+  const panel = page.getByRole('dialog', { name: 'Kapı & pencere' });
+  await panel.getByRole('button', { name: 'Ürünle değiştir' }).click();
+  await panel.getByRole('button', { name: new RegExp(door.name) }).click();
+  await expect.poll(() => inPage<number>(page, 'return (store.getState().scene.openings ?? []).filter((o) => o.productId).length;'), { timeout: 15_000 }).toBe(1);
+  await pick();
+  await expect.poll(count).toBe(0);
+  expect(await inPage(page, 'return store.getState().selectedShell?.kind ?? null;')).toBe('opening');
+});
+
+test('no handles in the other views, while a wall is picked, or for a viewer', async ({ page, isMobile }) => {
   await setup(page, { openings: [WINDOW, DOOR] });
   await select(page, isMobile, 1.1, 1.4, /Pencere 1/);
   const count = async () => Object.keys(await handles(page)).length;
@@ -256,13 +275,6 @@ test('no handles in the other views, for a viewer, or with a fitted product', as
   await inPage(page, 'store.getState().exitPresentation(); return null;');
   await inPage(page, 'const s = store.getState(); s.selectShell({ kind: "opening", id: s.room.openings[0].id }); return null;');
   await expect.poll(count).toBe(4);
-  // A product in the window: its card locks the size, so there is nothing to drag either.
-  await set(`(s) => ({
-    products: { ...s.products, fit: { id: 'fit', name: 'Fit', available: true, kind: 'OPENING', width: 1.2, height: 1, depth: 0.1, opening: { openingType: 'WINDOW' }, asset: null, variants: [] } },
-    scene: { ...s.scene, openings: [{ openingId: s.room.openings[0].id, productId: 'fit' }] },
-  })`);
-  await expect.poll(count).toBe(0);
-
   // A viewer: the shared link of this design, with the same window selected.
   const { token, id } = await inPage<{ token: string; id: string }>(page, 'const s = store.getState(); return { token: JSON.parse(localStorage.getItem("keyif.auth")).state.accessToken, id: s.designId };');
   const share = await page.request.post(`/api/v1/designs/${id}/shares`, { headers: { Authorization: `Bearer ${token}` }, data: {} });
