@@ -16,6 +16,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags, PartialType } from '@nestjs/swagg
 import { type Request } from 'express';
 import { StoreLocationInputDto } from '../auth/dto/auth.dto';
 import { type AuthUser } from '../auth/auth.types';
+import { withVendorLock } from '../billing/vendor-scan-credits.service';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
@@ -215,15 +216,19 @@ export class VendorLocationsController {
       method: req.method,
       path: req.originalUrl,
     });
-    const count = await this.prisma.storeLocation.count({ where: { vendorId } });
-    if (count <= 1) {
-      // FR-ACC-02 requires at least one location per vendor.
-      throw new BadRequestException({
-        code: 'LAST_LOCATION',
-        message: 'A vendor must keep at least one store location.',
-      });
-    }
-    await this.prisma.storeLocation.delete({ where: { id: owned.id } });
+    // GENEL-13: counted under the store's lock, so removals sent at once cannot take the last one. The location itself is left out
+    // of the count: one that a simultaneous request has just removed is simply gone.
+    await withVendorLock(this.prisma, vendorId, this.prisma, async (tx) => {
+      const others = await tx.storeLocation.count({ where: { vendorId, id: { not: owned.id } } });
+      if (others === 0) {
+        // FR-ACC-02 requires at least one location per vendor.
+        throw new BadRequestException({
+          code: 'LAST_LOCATION',
+          message: 'A vendor must keep at least one store location.',
+        });
+      }
+      await tx.storeLocation.deleteMany({ where: { id: owned.id, vendorId } });
+    });
   }
 
   private async resolveCoords(dto: {
