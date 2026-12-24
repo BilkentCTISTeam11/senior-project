@@ -6,7 +6,7 @@ import { AiModule } from './ai/ai.module';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
-import { redactUrl } from './common/redact-url';
+import { requestLogRules } from './common/request-log';
 import { AdminModule } from './admin/admin.module';
 import { AssetsModule } from './assets/assets.module';
 import { CaptureEvidenceModule } from './capture-evidence/capture-evidence.module';
@@ -58,13 +58,7 @@ import { VendorModule } from './vendor/vendor.module';
           transport: config.isProduction
             ? undefined
             : { target: 'pino-pretty', options: { singleLine: true, colorize: true } },
-          redact: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-iyz-signature-v3"]', 'req.body', 'req.raw.body'],
-          serializers: {
-            req: (req) => {
-              const url = redactUrl(req.url);
-              return { ...req, url, ...(url !== req.url ? { params: undefined, query: undefined } : {}) };
-            },
-          },
+          ...requestLogRules,
           autoLogging: { ignore: (req) => req.url?.startsWith('/api/v1/health') ?? false },
         },
       }),
