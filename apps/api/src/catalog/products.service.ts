@@ -23,6 +23,7 @@ import {
 } from './product-families.query';
 import { type ProductModularSeries, seriesForSystems } from './modular-series';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_WHERE } from './public-where';
+import { canOfferSamples } from './sample-offer';
 import { demoVendorsBlocked, isHiddenDemoVendorSlug } from '../common/demo-vendors';
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
 import { drapeFieldsOf, type AssetDrapeColumns } from './drape';
@@ -693,6 +694,8 @@ export class ProductsService {
       currency: p.currency,
       priceIndicative: isPriceIndicative(p.vendor),
       displayOnly,
+      // PRO-V1-25: the same rule as at the send; both loaders of this method already ask for a public product.
+      offersSamples: this.config.get('SAMPLE_REQUESTS_ENABLED') && contactPrefs.inquiry && canOfferSamples(p),
       ...commerce,
       width: p.width,
       depth: p.depth,

@@ -19,6 +19,7 @@ import { Chip } from '../components/ui/Chip';
 import { familyIsEffective, familyPickerHidden } from '../catalog/family';
 import { cityWithStores, locationForCity } from '../geo/locationForCity';
 import { useLocationStore } from '../geo/location.store';
+import { SampleButton } from '../projects/SampleButton';
 import { RECESS_FLAT_CEILING_ALLOWANCE } from '@keyif/scene-engine';
 import { registerMobileActionBar } from '../assistant/launcherLayout';
 import { cn } from '../lib/cn';
@@ -376,6 +377,10 @@ export function ProductPage() {
               </Button>
             )}
           </div>
+
+          {p.offersSamples && (
+            <SampleButton key={p.id} product={p} variant={variant} disabled={switching} />
+          )}
 
           {p.commerceAvailable && !p.displayOnly && (
             <div className="space-y-2">

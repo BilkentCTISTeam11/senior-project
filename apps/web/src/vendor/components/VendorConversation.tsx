@@ -6,6 +6,9 @@ import { cn } from '../../lib/cn';
 import { useMarkRead, useReply, useThread } from '../../messaging/messaging.api';
 import { DesignCard, QuoteCard, ReportDialog } from '../../pages/messages/ThreadPage';
 import { useVendorAccess } from '../access';
+import { Alert } from '../../components/ui/Alert';
+import { Button } from '../../components/ui/Button';
+import { SampleRequestPanel } from './SampleRequestPanel';
 import { type InquiryContext, useCloseInquiry, useReopenInquiry } from '../inbox.api';
 import { toErrorText } from '../../lib/errorText';
 
@@ -33,6 +36,10 @@ export function VendorConversation({
   const [error, setError] = useState<string | null>(null);
   // FR-MSG-06: the vendor side may report too; a suspended account still can (it only cannot write).
   const [reporting, setReporting] = useState(false);
+  // PRO-V1-25: closing also ends an open sample request, so that is asked first (for this conversation only).
+  const [askingToClose, setAskingToClose] = useState<string | null>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const sampleHeading = useRef<HTMLHeadingElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
   const unread = thread.data?.thread.unreadCount ?? 0;
@@ -48,13 +55,15 @@ export function VendorConversation({
   if (thread.isError || !thread.data)
     return <p className="p-6 text-sm text-danger-600">{toErrorText(t, thread.error)}</p>;
 
-  const { thread: th, messages } = thread.data;
+  const { thread: th, messages, sample } = thread.data;
   const closed = th.status === 'CLOSED';
   const canWrite = canPublish && !closed;
   const time = (iso: string) =>
     new Date(iso).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' });
-  const subject =
-    th.product?.name ??
+  const openSample = Boolean(sample && sample.closedAt === null);
+  const subject = th.sampleRequest
+    ? t('vendorInbox.sampleSubject')
+    : th.product?.name ??
     (context?.design
       ? t('vendorInbox.designSubject', { name: context.design.name })
       : t('vendorInbox.storeSubject'));
@@ -91,9 +100,14 @@ export function VendorConversation({
           </span>
         )}
         <button
+          ref={closeButton}
           type="button"
           disabled={!canPublish || close.isPending || reopen.isPending}
-          onClick={() => (closed ? reopen.mutate(threadId) : close.mutate(threadId))}
+          onClick={() => {
+            if (closed) reopen.mutate(threadId);
+            else if (openSample) setAskingToClose(threadId);
+            else close.mutate(threadId);
+          }}
           className="rounded-full bg-ink-100 px-3.5 py-1.5 text-[11px] font-semibold text-ink-700 hover:bg-ink-200 disabled:opacity-50"
         >
           {closed ? t('vendorInbox.reopen') : t('vendorInbox.close')}
@@ -109,6 +123,42 @@ export function VendorConversation({
         </button>
       </header>
       {reporting && <ReportDialog threadId={threadId} onClose={() => setReporting(false)} />}
+      {askingToClose === threadId && openSample && !closed && (
+        <Alert tone="danger" className="m-3 shrink-0">
+          <p>{t('vendorInbox.closeSample')}</p>
+          {close.isError && <p className="mt-1 font-semibold">{toErrorText(t, close.error)}</p>}
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="danger"
+              loading={close.isPending}
+              onClick={() =>
+                close.mutate(threadId, {
+                  onSuccess: () => {
+                    setAskingToClose(null);
+                    sampleHeading.current?.focus();
+                  },
+                })
+              }
+            >
+              {t('vendorInbox.closeSampleYes')}
+            </Button>
+            <Button
+              autoFocus
+              size="sm"
+              variant="secondary"
+              disabled={close.isPending}
+              onClick={() => {
+                setAskingToClose(null);
+                closeButton.current?.focus();
+              }}
+            >
+              {t('common.cancel')}
+            </Button>
+          </div>
+        </Alert>
+      )}
+      {sample && <SampleRequestPanel key={threadId} threadId={threadId} sample={sample} headingRef={sampleHeading} />}
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
         {messages.map((m) => (

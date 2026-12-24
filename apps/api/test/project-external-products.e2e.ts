@@ -73,7 +73,7 @@ describe('external products of a project (PRO-V1-8)', () => {
   it('adds, lists, edits and deletes a product; the link and the supplier can be cleared', async () => {
     const u = await user();
     const p = await project(u);
-    expect(p.features).toEqual({ externalProducts: true });
+    expect(p.features).toMatchObject({ externalProducts: true });
     expect(await list(u, p.id)).toEqual([]);
     const made = (
       await create(u, p.id, { name: '  Kadife   koltuk ', width: 2.10049, price: 45_999.9, supplierName: 'İKEA', link: 'https://www.ikea.example/koltuk?r=1' }).expect(201)
@@ -189,7 +189,7 @@ describe('external products of a project (PRO-V1-8)', () => {
     flag = false;
     const refused = [await create(u, p.id), await t.http().patch(`${base(p.id)}/${a.id}`).set(as(u)).send({ name: 'X' }), await upload(u, p.id, a.id, photo)];
     for (const res of refused) expect([res.status, res.body.code, res.body.details]).toEqual([422, 'FEATURE_DISABLED', { feature: 'EXTERNAL_PRODUCTS_ENABLED' }]);
-    expect((await t.http().get(`${api}/projects/${p.id}`).set(as(u)).expect(200)).body.features).toEqual({ externalProducts: false });
+    expect((await t.http().get(`${api}/projects/${p.id}`).set(as(u)).expect(200)).body.features).toMatchObject({ externalProducts: false });
     expect(await list(u, p.id)).toEqual([withPhoto]);
     await t.http().delete(`${base(p.id)}/${a.id}/photo`).set(as(u)).expect(204);
     expect(await storage.exists(keyOf(withPhoto.photoUrl!))).toBe(false);

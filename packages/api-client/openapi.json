@@ -6034,6 +6034,21 @@
         ],
         "type": "object"
       },
+      "CloseSampleDto": {
+        "properties": {
+          "outcome": {
+            "enum": [
+              "SENT",
+              "DECLINED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "type": "object"
+      },
       "CommerceClaimEvidenceSide": {
         "enum": [
           "BUYER",
@@ -8760,6 +8775,11 @@
           "name": {
             "example": "Nordic üçlü kanepe",
             "type": "string"
+          },
+          "offersSamples": {
+            "default": false,
+            "description": "PRO-V1-25: the vendor sends samples of this product. Turning it on is refused (422 FEATURE_DISABLED) while samples are switched off; turning it off always works.",
+            "type": "boolean"
           },
           "opening": {
             "anyOf": [
@@ -13442,6 +13462,10 @@
               "null"
             ]
           },
+          "sampleRequest": {
+            "description": "PRO-V1-25: carries a sample request",
+            "type": "boolean"
+          },
           "source": {
             "enum": [
               "DESIGN",
@@ -13660,6 +13684,10 @@
               "null"
             ]
           },
+          "sampleRequest": {
+            "description": "PRO-V1-25: carries a sample request (its `source` stays STORE)",
+            "type": "boolean"
+          },
           "source": {
             "enum": [
               "DESIGN",
@@ -13743,6 +13771,20 @@
             "type": "number"
           },
           "routed": {
+            "type": "number"
+          },
+          "samplesLastMonth": {
+            "type": "number"
+          },
+          "samplesThisMonth": {
+            "description": "PRO-V1-25: samples asked for this calendar month (Europe/Istanbul), whatever became of them. The four sample numbers are absent while samples are switched off and none was ever asked for.",
+            "type": "number"
+          },
+          "samplesThisMonthCancelled": {
+            "description": "PRO-V1-25: of those, cancelled by the customer",
+            "type": "number"
+          },
+          "samplesTotal": {
             "type": "number"
           },
           "today": {
@@ -20261,6 +20303,22 @@
         ],
         "type": "object"
       },
+      "PreviewSampleRequestDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SampleLineDto"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "PriceBandDto": {
         "properties": {
           "max": {
@@ -21359,6 +21417,10 @@
           "name": {
             "type": "string"
           },
+          "offersSamples": {
+            "description": "PRO-V1-25: a sample of this product can be asked for from a client project now; always false while SAMPLE_REQUESTS_ENABLED is off.",
+            "type": "boolean"
+          },
           "opening": {
             "anyOf": [
               {
@@ -22137,10 +22199,15 @@
           "externalProducts": {
             "description": "PRO-V1-8: off-platform products can be added and edited; while false they can only be read and deleted",
             "type": "boolean"
+          },
+          "sampleRequests": {
+            "description": "PRO-V1-25: samples can be asked for; while false stored requests can still be read and cancelled",
+            "type": "boolean"
           }
         },
         "required": [
-          "externalProducts"
+          "externalProducts",
+          "sampleRequests"
         ],
         "type": "object"
       },
@@ -23344,6 +23411,51 @@
         ],
         "type": "object"
       },
+      "RefusedSampleResponse": {
+        "properties": {
+          "productId": {
+            "type": "string"
+          },
+          "productName": {
+            "description": "Null when the product is not public",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "enum": [
+              "PRODUCT_UNAVAILABLE",
+              "NO_SAMPLES",
+              "VARIANT_UNAVAILABLE",
+              "INQUIRY_DISABLED",
+              "ALREADY_REQUESTED",
+              "VENDOR_LIMIT"
+            ],
+            "type": "string"
+          },
+          "variantId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vendorName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "productId",
+          "variantId",
+          "productName",
+          "vendorName",
+          "reason"
+        ],
+        "type": "object"
+      },
       "RegisterUserDto": {
         "properties": {
           "email": {
@@ -24535,6 +24647,382 @@
         ],
         "type": "object"
       },
+      "SampleAddressDto": {
+        "properties": {
+          "addressLine": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "city": {
+            "maxLength": 80,
+            "type": "string"
+          },
+          "district": {
+            "maxLength": 80,
+            "type": "string"
+          },
+          "phone": {
+            "maxLength": 20,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipientName": {
+            "maxLength": 120,
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipientName",
+          "addressLine",
+          "district",
+          "city"
+        ],
+        "type": "object"
+      },
+      "SampleAddressResponse": {
+        "properties": {
+          "addressLine": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "district": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipientName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipientName",
+          "phone",
+          "addressLine",
+          "district",
+          "city"
+        ],
+        "type": "object"
+      },
+      "SampleItemResponse": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "OBJECT",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
+          "productId": {
+            "description": "Null once the product is gone",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "productName": {
+            "type": "string"
+          },
+          "variantId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variantName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "productId",
+          "variantId",
+          "productName",
+          "variantName",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "SampleLineDto": {
+        "properties": {
+          "productId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "variantId": {
+            "description": "The chosen variant; without one the standard version",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "productId"
+        ],
+        "type": "object"
+      },
+      "SampleOutcome": {
+        "description": "Null while open",
+        "enum": [
+          "SENT",
+          "DECLINED",
+          "VENDOR_CLOSED",
+          "CANCELLED",
+          "RESTRICTED",
+          "EXPIRED"
+        ],
+        "type": "string"
+      },
+      "SamplePartResponse": {
+        "properties": {
+          "closedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiresAt": {
+            "description": "An open request ends then and its address is deleted",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SampleItemResponse"
+            },
+            "type": "array"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SampleOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while open"
+          },
+          "threadId": {
+            "type": "string"
+          },
+          "vendorAvailable": {
+            "description": "False while the store is suspended: it cannot read the address or answer",
+            "type": "boolean"
+          },
+          "vendorName": {
+            "type": "string"
+          },
+          "vendorSlug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "threadId",
+          "vendorName",
+          "vendorSlug",
+          "vendorAvailable",
+          "items",
+          "expiresAt",
+          "closedAt",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "SamplePreviewResponse": {
+        "properties": {
+          "professional": {
+            "description": "The requests would carry the professional label",
+            "type": "boolean"
+          },
+          "refused": {
+            "description": "While any is left, nothing can be sent",
+            "items": {
+              "$ref": "#/components/schemas/RefusedSampleResponse"
+            },
+            "type": "array"
+          },
+          "vendors": {
+            "description": "One request each",
+            "items": {
+              "$ref": "#/components/schemas/SamplePreviewVendorResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "professional",
+          "vendors",
+          "refused"
+        ],
+        "type": "object"
+      },
+      "SamplePreviewVendorResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SampleItemResponse"
+            },
+            "type": "array"
+          },
+          "vendorName": {
+            "type": "string"
+          },
+          "vendorSlug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "vendorName",
+          "vendorSlug",
+          "items"
+        ],
+        "type": "object"
+      },
+      "SampleRequestResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "parts": {
+            "description": "One per vendor",
+            "items": {
+              "$ref": "#/components/schemas/SamplePartResponse"
+            },
+            "type": "array"
+          },
+          "requestKey": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "requestKey",
+          "createdAt",
+          "parts"
+        ],
+        "type": "object"
+      },
+      "SampleViewItemResponse": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "OBJECT",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
+          "productId": {
+            "description": "Null once the product is gone",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "productName": {
+            "description": "As it was when the sample was asked for",
+            "type": "string"
+          },
+          "sku": {
+            "description": "The vendor’s stock code; always null for the customer",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variantId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variantName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "productId",
+          "variantId",
+          "productName",
+          "variantName",
+          "sku",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "SampleViewResponse": {
+        "properties": {
+          "closedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiresAt": {
+            "description": "The address is deleted then at the latest",
+            "format": "date-time",
+            "type": "string"
+          },
+          "hasAddress": {
+            "description": "The vendor can read the address now (GET /vendor/inquiries/{id}/sample/address)",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SampleViewItemResponse"
+            },
+            "type": "array"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SampleOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while open"
+          },
+          "requestedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "requestedAt",
+          "expiresAt",
+          "closedAt",
+          "outcome",
+          "hasAddress"
+        ],
+        "type": "object"
+      },
       "SaveAppealDto": {
         "properties": {
           "message": {
@@ -24854,6 +25342,70 @@
         },
         "required": [
           "homeDesignId"
+        ],
+        "type": "object"
+      },
+      "SendSampleRequestDto": {
+        "properties": {
+          "address": {
+            "$ref": "#/components/schemas/SampleAddressDto"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SampleLineDto"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array"
+          },
+          "noticeVersion": {
+            "description": "Version of the text about the delivery address the form showed",
+            "type": "number"
+          },
+          "requestKey": {
+            "description": "Made by the client. The same key returns the stored request instead of sending again; renew it whenever the list or the address changes.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "requestKey",
+          "address",
+          "noticeVersion"
+        ],
+        "type": "object"
+      },
+      "SentSampleRequestResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "parts": {
+            "description": "One per vendor",
+            "items": {
+              "$ref": "#/components/schemas/SamplePartResponse"
+            },
+            "type": "array"
+          },
+          "replayed": {
+            "description": "The key was used before: this is the stored request as it is now, and nothing was sent",
+            "type": "boolean"
+          },
+          "requestKey": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "requestKey",
+          "createdAt",
+          "parts",
+          "replayed"
         ],
         "type": "object"
       },
@@ -25867,6 +26419,17 @@
             },
             "type": "array"
           },
+          "sample": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SampleViewResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "PRO-V1-25: the sample request in this conversation, without the address; null for an ordinary one"
+          },
           "thread": {
             "$ref": "#/components/schemas/ThreadSummaryResponse"
           }
@@ -25930,6 +26493,10 @@
           },
           "restricted": {
             "description": "A28: the team restricted the conversation; it stays readable, nobody can write.",
+            "type": "boolean"
+          },
+          "sampleRequest": {
+            "description": "PRO-V1-25: carries a sample request",
             "type": "boolean"
           },
           "status": {
@@ -27571,6 +28138,11 @@
           "name": {
             "example": "Nordic üçlü kanepe",
             "type": "string"
+          },
+          "offersSamples": {
+            "default": false,
+            "description": "PRO-V1-25: the vendor sends samples of this product. Turning it on is refused (422 FEATURE_DISABLED) while samples are switched off; turning it off always works.",
+            "type": "boolean"
           },
           "opening": {
             "anyOf": [
@@ -47729,6 +48301,319 @@
         ]
       }
     },
+    "/api/v1/projects/{id}/sample-requests": {
+      "get": {
+        "operationId": "SampleRequestsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SampleRequestResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The project's newest 50 sample requests and every older one that is still open, with each vendor's state; never the address",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "operationId": "SampleRequestsController_send_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendSampleRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SentSampleRequestResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "FEATURE_NOT_IN_PLAN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "SAMPLES_CHANGED (details.refused: each refused sample with its reason; nothing was sent), SAMPLE_DAILY_LIMIT, REQUEST_KEY_REUSED (the key belongs to other samples or another project) or NOTICE_OUTDATED (details.noticeVersion)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "FEATURE_DISABLED"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ask for samples: one inquiry thread per vendor, all or nothing. The address goes to the receiving vendors only.",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/sample-requests/preview": {
+      "post": {
+        "operationId": "SampleRequestsController_preview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewSampleRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SamplePreviewResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "FEATURE_NOT_IN_PLAN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "FEATURE_DISABLED"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Which vendors these samples would be asked from, and which samples cannot be asked for (changes nothing)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/sample-requests/{partId}/cancel": {
+      "post": {
+        "operationId": "SampleRequestsController_cancel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "partId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleRequestResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "SAMPLE_REQUEST_CLOSED"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cancel one vendor's part; its copy of the address is deleted at once",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/v1/projects/{id}/shares": {
       "get": {
         "operationId": "ProjectsController_listShares_v1",
@@ -51739,6 +52624,138 @@
           }
         ],
         "summary": "Record (or undo) that the customer was handed over to the vendor’s own store",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/inquiries/{id}/sample/address": {
+      "get": {
+        "operationId": "VendorSamplesController_address_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleAddressResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "VENDOR_NOT_APPROVED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "SAMPLE_ADDRESS_GONE once the request ended; NOT_FOUND for any other conversation"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The delivery address of an open sample request; a call of its own, never part of the conversation",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/inquiries/{id}/sample/close": {
+      "post": {
+        "operationId": "VendorSamplesController_close_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseSampleDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleViewResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "VENDOR_NOT_APPROVED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "SAMPLE_REQUEST_CLOSED"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Samples sent, or cannot be sent: ends the request and deletes the address; the conversation stays open",
         "tags": [
           "vendor"
         ]

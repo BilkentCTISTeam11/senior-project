@@ -5,6 +5,7 @@ import { isEmbedded } from '../embed/host';
 import { purgeAllResume } from '../editor/ai/aiResume';
 import { clearAllPendingTrays } from '../editor/pendingPlacements';
 import i18n from '../i18n';
+import { clearSampleLists } from '../projects/sampleList.store';
 import { clearRoomDraft } from '../rooms/roomDraft';
 import { useAuthStore } from './auth.store';
 
@@ -246,6 +247,7 @@ export function useLogout() {
       purgeAllResume();
       clearAllPendingTrays(); // M9-1f N5: the per-design tray records of the previous user
       clearRoomDraft(); // GENEL-02: the drawing kept after a full room quota
+      clearSampleLists(); // PRO-V1-25: the samples collected for a project
       clear();
       qc.clear();
     },

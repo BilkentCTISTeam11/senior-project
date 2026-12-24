@@ -217,6 +217,13 @@ export const envSchema = z.object({
    */
   SAVED_CAMERAS_ENABLED: bool.default(false),
   /**
+   * PRO-V1-25 sample requests of a client project (docs/tasks/pro/PRO-V1-25-sample-requests.md). While false no new request is sent
+   * and no product shows that it offers samples (422 FEATURE_DISABLED); stored requests stay readable and closable, and the hourly
+   * deletion of delivery addresses keeps running. Keep false until the new privacy text and seller agreement are in force and the
+   * vendor notice period of seller agreement 15.1 is over (PRO-V1-25 section 9).
+   */
+  SAMPLE_REQUESTS_ENABLED: bool.default(false),
+  /**
    * S7-02 light profiles (`light-profiles-v1`: `FixtureLight.profileId`). Enabled by default; if turned off, new or changed
    * `profileId` values are refused (422 FEATURE_DISABLED) while existing ones remain saveable and removal is always allowed.
    */

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { useAuthStore } from '../auth/auth.store';
+import type { SampleItem, SampleOutcome } from '../projects/sampleRequests.api';
 
 export interface ThreadSummary {
   id: string;
@@ -18,6 +19,8 @@ export interface ThreadSummary {
   professionalRequest: boolean;
   /** PRO-V1-6: opened by a project's bulk quote request. */
   quoteRequest: boolean;
+  /** PRO-V1-25: opened by a project's sample request; optional for older API builds. */
+  sampleRequest?: boolean;
 }
 
 export type ReportReason = 'SPAM' | 'MISLEADING' | 'ABUSIVE' | 'OFF_PLATFORM' | 'PERSONAL_DATA' | 'OTHER';
@@ -72,9 +75,23 @@ export interface QuoteSnapshot {
   note: string | null;
 }
 
+/** PRO-V1-25: what one seller was asked for. The delivery address is never part of it. */
+export interface SampleView {
+  /** `sku` only for the seller. */
+  items: (SampleItem & { sku: string | null })[];
+  requestedAt: string;
+  expiresAt: string;
+  closedAt: string | null;
+  /** Null while open. */
+  outcome: SampleOutcome | null;
+  /** The seller can read the address now. */
+  hasAddress: boolean;
+}
+
 export interface ThreadDetail {
   thread: ThreadSummary;
   messages: MessageView[];
+  sample?: SampleView | null;
 }
 
 const POLL_MS = 8000; // SRS 5.11: periodic polling, no sockets

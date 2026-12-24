@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { InquiryStatus, MessageReportStatus } from '../generated/prisma/client';
 import type { MessageView, MessagingService, ThreadSummary } from './messaging.service';
+import { SampleViewResponse } from './vendor-samples.dto';
 
 class InquiryProductResponse {
   @ApiProperty() id!: string;
@@ -49,6 +50,8 @@ export class ThreadSummaryResponse implements ThreadSummary {
   professionalRequest!: boolean;
   @ApiProperty({ required: false, description: 'PRO-V1-6: opened by a project quote request' })
   quoteRequest!: boolean;
+  @ApiProperty({ required: false, description: 'PRO-V1-25: carries a sample request' })
+  sampleRequest!: boolean;
 }
 
 class DesignSnapshotVendorResponse {
@@ -147,6 +150,13 @@ type ThreadDetail = Awaited<ReturnType<MessagingService['threadDetail']>>;
 export class ThreadDetailResponse implements ThreadDetail {
   @ApiProperty({ type: ThreadSummaryResponse }) thread!: ThreadSummary;
   @ApiProperty({ type: [MessageResponse] }) messages!: MessageView[];
+  @ApiProperty({
+    type: SampleViewResponse,
+    nullable: true,
+    required: false,
+    description: 'PRO-V1-25: the sample request in this conversation, without the address; null for an ordinary one',
+  })
+  sample!: SampleViewResponse | null;
 }
 
 export class InquiryUnreadResponse {

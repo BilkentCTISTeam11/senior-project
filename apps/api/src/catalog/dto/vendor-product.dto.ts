@@ -239,6 +239,15 @@ export class CreateProductDto {
   @IsBoolean()
   isBundle?: boolean;
 
+  @ApiPropertyOptional({
+    description:
+      'PRO-V1-25: the vendor sends samples of this product. Turning it on is refused (422 FEATURE_DISABLED) while samples are switched off; turning it off always works.',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  offersSamples?: boolean;
+
   @ApiPropertyOptional({ type: [BundleMemberInputDto] })
   @IsOptional()
   @IsArray()
