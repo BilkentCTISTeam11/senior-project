@@ -62,7 +62,11 @@ export function VendorTwoStepPage() {
       <Frame>
         <FocusedHeading>{t('vendorTwoStep.title')}</FocusedHeading>
         <Alert tone="success">{t('vendorTwoStep.isOn')}</Alert>
-        {confirm.isError && <Alert tone="warning">{t('vendorTwoStep.codesNotShown')}</Alert>}
+        {confirm.isError ? (
+          <Alert tone="warning">{t('vendorTwoStep.codesNotShown')}</Alert>
+        ) : (
+          <p className="text-sm text-ink-700">{t('vendorTwoStep.lost')}</p>
+        )}
         <BackToSettings />
       </Frame>
     );

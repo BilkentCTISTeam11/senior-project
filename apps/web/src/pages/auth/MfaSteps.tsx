@@ -267,6 +267,7 @@ export function MfaCodeStep({ ticket, onDone, onRestart, onBack }: MfaStepProps)
       >
         {useRecovery ? t('mfa.code.useApp') : t('mfa.code.useRecovery')}
       </button>
+      {useRecovery && <p className="text-sm text-ink-500">{t('mfa.code.lost')}</p>}
       <BackLink onBack={onBack} disabled={verify.isPending && !slow} />
     </form>
   );

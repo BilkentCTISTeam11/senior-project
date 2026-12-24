@@ -94,6 +94,15 @@ export interface AdminVendorDetail {
   /** CV3-01b: the platform line owner (always SUSPENDED; its status never changes from the console). */
   isPlatform?: boolean;
   planAssignmentAllowed: boolean;
+  /** GENEL-17: who has the sign-in code on; `null` while the server does not offer it to vendors. */
+  twoStepAccounts?: TwoStepAccount[] | null;
+}
+
+export interface TwoStepAccount {
+  userId: string;
+  name: string;
+  email: string;
+  role: 'OWNER' | 'MEMBER';
 }
 
 export type AccountHealth = 'GOOD' | 'ATTENTION' | 'RISK';
@@ -167,6 +176,11 @@ export const useVendorDecision = () =>
   useVendorMutation(
     ({ id, action, reasonCode, note }: { id: string; action: VendorAction; reasonCode?: ReasonCode; note: string }) =>
       api(`/admin/vendors/${id}/${action}`, { method: 'POST', body: { reason: note || undefined, reasonCode } }),
+  );
+
+export const useResetVendorMfa = (id: string) =>
+  useVendorMutation(({ userId, reason }: { userId: string; reason: string }) =>
+    api<{ sessionsClosed: number }>(`/admin/vendors/${id}/members/${userId}/mfa/reset`, { method: 'POST', body: { reason } }),
   );
 
 export const useChecklist = (id: string) =>
