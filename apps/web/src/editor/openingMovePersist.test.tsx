@@ -355,11 +355,14 @@ describe('a drop of an edge (GENEL-14)', () => {
     useEditorStore.setState({ scene: { ...state().scene!, curtainRails: [] } as never });
     state().addCurtainRail('win', 'CEILING');
     const rail = () => state().scene!.curtainRails![0]!;
-    const { id } = rail();
+    const before = rail();
     await mount(false);
     await resized(wider);
-    expect(rail().id).toBe(id);
-    expect(railOverOpening(state().scene!.curtainRails, opening('win') as RoomOpening, state().room!.openings)?.id).toBe(id);
+    expect(rail().id).toBe(before.id);
+    // As when a size is typed: it grows with the window and stays over its middle.
+    expect(rail().length - before.length).toBeCloseTo(1.4 - 1.234, 6);
+    expect(rail().offset + rail().length / 2 - (before.offset + before.length / 2)).toBeCloseTo(0.29 + 0.7 - (0.456 + 0.617), 6);
+    expect(railOverOpening(state().scene!.curtainRails, opening('win') as RoomOpening, state().room!.openings)?.id).toBe(before.id);
   });
   it('a size on another opening is refused with the text for a size', async () => {
     await mount(false);

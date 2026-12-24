@@ -235,6 +235,7 @@ test('a second finger, or the phone taking the finger away, puts the size back',
 test('a door with a catalogue product has a locked size, so it has no handles', async ({ page }) => {
   const list = await page.request.get('/api/v1/products?category=kapi&has3d=true&pageSize=1');
   const door = ((await list.json()) as { items: { name: string; width: number; height: number }[] }).items[0]!;
+  expect(door, 'the seeded catalogue has no door with a 3D model').toBeTruthy();
   await setup(page, { openings: [{ ...DOOR, width: door.width, height: door.height }] });
   const pick = () => inPage(page, 'const s = store.getState(); s.selectShell({ kind: "opening", id: s.room.openings[0].id }); return null;');
   const count = async () => Object.keys(await handles(page)).length;
@@ -244,7 +245,7 @@ test('a door with a catalogue product has a locked size, so it has no handles', 
   await page.getByRole('menuitem', { name: 'Kapı & pencere' }).click();
   const panel = page.getByRole('dialog', { name: 'Kapı & pencere' });
   await panel.getByRole('button', { name: 'Ürünle değiştir' }).click();
-  await panel.getByRole('button', { name: new RegExp(door.name) }).click();
+  await panel.getByRole('button', { name: new RegExp(door.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }).click();
   await expect.poll(() => inPage<number>(page, 'return (store.getState().scene.openings ?? []).filter((o) => o.productId).length;'), { timeout: 15_000 }).toBe(1);
   await pick();
   await expect.poll(count).toBe(0);

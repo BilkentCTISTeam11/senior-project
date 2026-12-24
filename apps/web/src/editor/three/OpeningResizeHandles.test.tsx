@@ -3,13 +3,13 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PerspectiveCamera, Vector3 } from 'three';
+import { CircleGeometry, Group, Mesh, PerspectiveCamera, Raycaster, Vector2, Vector3 } from 'three';
 import { interiorWallFaces, wallsOf } from '@keyif/scene-engine';
 import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
-import { HIT_PX } from '../areaEdit/areaEdit3d';
+import { HIT_PX, metresPerPxAt } from '../areaEdit/areaEdit3d';
 import { useEditorStore } from '../editor.store';
 import { previewOpeningMove, resetOpeningMove, useOpeningMove, withOpeningMove } from '../openingMove';
-import { MIN_REACH_PX, OpeningResizeHandles, openingEdges, placeHandle } from './OpeningResizeHandles';
+import { MIN_REACH_PX, OpeningResizeHandles, openingEdges, placeHandles, raycastHandle } from './OpeningResizeHandles';
 
 const mocks = vi.hoisted(() => ({ camera: null as unknown }));
 vi.mock('@react-three/fiber', () => ({
@@ -28,6 +28,8 @@ const room = RoomDocumentSchema.parse({
   structures: [{ id: 'iw', kind: 'WALL', shape: 'RECT', x: 2, z: 2.5, width: 3, depth: 0.1, rotationY: 0 }],
   structureOpenings: [{ id: 'inner', structureId: 'iw', type: 'DOOR', width: 0.8, height: 2, offset: 0.2, swing: 'NONE' }],
 });
+/** A small window on the wall to the left. */
+const small = { id: 'small', wallIndex: 3, type: 'WINDOW' as const, width: 0.5, height: 0.5, sillHeight: 1.2, offset: 1.5 };
 const state = () => useEditorStore.getState();
 let root: Root;
 let host: HTMLDivElement;
@@ -125,16 +127,15 @@ describe('the live size', () => {
 });
 
 describe('where the handles stand', () => {
-  const view = { width: 390, height: 844 };
-  const cameraAt = (from: [number, number, number], to: [number, number, number]) => {
+  const cameraAt = (from: [number, number, number], to: [number, number, number], view = { width: 390, height: 844 }) => {
     const camera = new PerspectiveCamera(50, view.width / view.height, 0.05, 200);
     camera.position.set(...from);
     camera.lookAt(new Vector3(...to));
     camera.updateMatrixWorld(true);
     return camera;
   };
-  const place = (camera: PerspectiveCamera, id: 'win' | 'door' | 'inner') => {
-    const opening = [...room.openings, ...room.structureOpenings!].find((o) => o.id === id)!;
+  const place = (camera: PerspectiveCamera, id: 'win' | 'door' | 'inner' | 'small', view = { width: 390, height: 844 }) => {
+    const opening = [...room.openings, ...room.structureOpenings!, small].find((o) => o.id === id)!;
     const interior = 'structureId' in opening;
     const wall = interior ? interiorWallFaces(room.structures![0]!)[0]! : wallsOf(room.floorPolygon)[opening.wallIndex]!;
     const { centre, edges } = openingEdges(opening, wall, interior ? 0.1 : 0);
@@ -142,11 +143,9 @@ describe('where the handles stand', () => {
       const q = p.clone().project(camera);
       return new Vector3(((q.x + 1) * view.width) / 2, ((1 - q.y) * view.height) / 2, 0);
     };
-    return edges.map((item) => {
-      const at = new Vector3();
-      const shown = placeHandle(at, item, centre, wall, camera, view);
-      return { edge: item.edge, shown, moved: at.distanceTo(item.at), px: px(at), reach: px(at).distanceTo(px(centre)) };
-    });
+    return placeHandles(edges, centre, wall, camera, view).map(({ edge, at, shown }, i) => ({
+      edge, at, shown, moved: at.distanceTo(edges[i]!.at), px: px(at), reach: px(at).distanceTo(px(centre)),
+    }));
   };
 
   it('near by they are on the edges', () => {
@@ -160,6 +159,47 @@ describe('where the handles stand', () => {
       expect(spot.reach).toBeGreaterThan(MIN_REACH_PX - 1);
       for (const other of spots) if (other !== spot) expect(spot.px.distanceTo(other.px)).toBeGreaterThan(2 * HIT_PX);
     }
+  });
+  describe('from anywhere around the room', () => {
+    const screens = [{ width: 390, height: 844 }, { width: 1280, height: 800 }];
+    const poses = screens.flatMap((view) =>
+      [2, 5, 9, 14].flatMap((far) =>
+        [5, 20, 35, 45, 55, 62].flatMap((pitch) =>
+          Array.from({ length: 24 }, (_, i) => {
+            const [turn, down] = [(i * 15 * Math.PI) / 180, (pitch * Math.PI) / 180];
+            const from: [number, number, number] = [2.5 + far * Math.cos(down) * Math.sin(turn), 1.3 + far * Math.sin(down), 2 + far * Math.cos(down) * Math.cos(turn)];
+            return { view, camera: cameraAt(from, [2.5, 1.3, 2], view) };
+          }),
+        ),
+      ),
+    );
+    it.each(['win', 'small', 'door', 'inner'] as const)('no dot of %s stands on another handle, and a press on a dot takes that one', (id) => {
+      for (const { view, camera } of poses) {
+        const shown = place(camera, id, view).filter((s) => s.shown);
+        for (const s of shown) for (const other of shown) if (other !== s) expect(s.px.distanceTo(other.px)).toBeGreaterThanOrEqual(HIT_PX);
+        const all = new Group();
+        for (const { edge, at } of shown) {
+          const group = new Group();
+          group.name = `opening-handle-${edge}`;
+          group.position.copy(at);
+          group.quaternion.copy(camera.quaternion);
+          group.scale.setScalar(metresPerPxAt(camera, at, view.height));
+          const disc = new Mesh(new CircleGeometry(HIT_PX, 24));
+          disc.raycast = raycastHandle;
+          group.add(disc);
+          all.add(group);
+        }
+        all.updateMatrixWorld(true);
+        for (const { edge, at } of shown) {
+          const q = at.clone().project(camera);
+          if (Math.abs(q.x) > 1 || Math.abs(q.y) > 1) continue; // off the screen
+          const raycaster = new Raycaster();
+          raycaster.setFromCamera(new Vector2(q.x, q.y), camera);
+          // The middle of the disc belongs to several triangles.
+          expect([...new Set(raycaster.intersectObject(all).map((hit) => hit.object.parent!.name))]).toEqual([`opening-handle-${edge}`]);
+        }
+      }
+    });
   });
   it('from above only the sides; none for a wall seen from its end', () => {
     const shown = (camera: PerspectiveCamera) => place(camera, 'win').filter((s) => s.shown).map((s) => s.edge);

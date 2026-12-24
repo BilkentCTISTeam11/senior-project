@@ -1,7 +1,7 @@
 # GENEL-14: Resize a door or window by dragging its edges
 
 ClickUp: z8tj1htfka. Branch `feat/genel-aciklik-boyut`, from `main` 2ffbfaa68. Builds on GENEL-11 (moving a saved opening). Status:
-implemented behind the flag, not reviewed or merged yet.
+implemented behind the flag, reviewed.
 
 ## Goal
 
@@ -19,7 +19,8 @@ the missing part: dragging the edges of a door/window in the 3D view.
   the look of the area handles. They show on the selected opening, over the room, and only while its wall is drawn. While one is dragged
   the others are hidden.
 - **Small openings.** The middle 44 px of the opening always stay free for moving it: when an edge is nearer to the middle than 44 px on
-  the screen, its handle stands further out. So all handles stay usable on a phone and do not cover each other.
+  the screen, its handle stands further out. Where two press areas overlap, the nearer dot takes the press. On a wall seen from the side a top or
+  bottom handle that would stand inside a side handle's press area is not shown; another view, or the card, changes the height.
 - **What a drag changes.** Only the dragged edge. The size becomes a whole centimetre and the opposite edge keeps its exact place, so
   after a drag of the left edge the distance is whole only if the right edge was at a whole centimetre.
 - **Limits.** The engine's `validateOpeningResize` is asked for the nearest size that it accepts: smallest and largest size, the wall's
@@ -29,15 +30,16 @@ the missing part: dragging the edges of a door/window in the 3D view.
 - **Fitted product.** The size is locked in the card (`resolveOpeningProduct`), so there are no handles.
 - **The numbers.** All four card fields follow. When the card is not visible, the existing `DimensionLine` shows the width or the height
   that is being changed; for the bottom edge also the height above the floor.
-- **Curtain rail.** It keeps its length and place along the wall, as when a size is typed.
+- **Curtain rail.** It grows or shrinks with its window and stays over its middle, as when a size is typed (the engine's
+  `reconcileOpeningBindings`). It follows when the save has answered, not during the drag.
 - **Unconfirmed opening.** It has the same handles; the drop changes it locally and it stays unconfirmed.
 - **Flag.** `VITE_OPENING_RESIZE_3D`, `1` = on, empty = off, baked in at build time like `VITE_CAMERA_LENS`. Off: nothing is mounted.
 
-## Areas (not changed here)
+## Areas (only their build flags)
 
 Edge handles for raised/dropped areas exist (LV-8b): in the 2D plan with `VITE_AREA_LISTS=1` and `VITE_AREA_EDIT=1`, in 3D with
-`VITE_AREA_EDIT_3D=1` too, after pressing "Düzenle" in the area's panel. The web image can only be built with `VITE_AREA_LISTS`: the other
-two have no `ARG` in `infra/docker/web.Dockerfile` and no line in `infra/docker-compose.tunnel.yml`.
+`VITE_AREA_EDIT_3D=1` too, after pressing "Düzenle" in the area's panel. The web image could only be built with `VITE_AREA_LISTS`; this
+change passes the other two as well, both off.
 
 ## Files
 
@@ -68,5 +70,6 @@ the api-client.
 ## Follow-ups (not in this change)
 
 - A live label for the move when the card is closed.
-- The area flags in the web image, and whether to turn them on (owner).
+- Whether to turn the area flags on (owner).
+- "Görseli paylaş" draws the selection outline and the handles of a selected opening into the picture.
 - Dragging edges in the 2D plan.

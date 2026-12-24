@@ -61,7 +61,10 @@ export function openingSaveStarted(): () => void {
   };
 }
 
-export const previewOpeningMove = (live: OpeningMove) => useOpeningMove.setState({ live, refusal: null });
+const sameMove = (a: OpeningMove | null, b: OpeningMove) =>
+  a !== null && (['id', 'edge', 'offset', 'sillHeight', 'width', 'height'] as const).every((field) => a[field] === b[field]);
+/** The live place; the same place again changes nothing, so the walls are not built anew for every pixel. */
+export const previewOpeningMove = (live: OpeningMove) => useOpeningMove.setState((s) => (sameMove(s.live, live) && !s.refusal ? s : { live, refusal: null }));
 export const cancelOpeningMove = () => useOpeningMove.setState({ live: null, request: null });
 export const requestOpeningMove = (move: OpeningMove) => useOpeningMove.setState({ live: move, request: move, refusal: null });
 /** Ends the move `request`, and only that one; false when the page it came from is gone, so that there is nobody to tell either. */

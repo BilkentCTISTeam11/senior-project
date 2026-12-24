@@ -83,6 +83,17 @@ describe('resizing by an edge', () => {
     expect(resize(win, 'top', [1.5, 2.1], [1.9, 2.3])).toEqual({ offset: 1, sillHeight: 0.9, width: 1, height: 1.4 });
     expect(resize(win, 'bottom', [1.5, 0.9], [1.5, 0.5])).toEqual({ offset: 1, sillHeight: 0.5, width: 1, height: 1.6 });
   });
+  it('on every wall, also a slanted one: the pointer takes the edge with it and the opposite one stays', () => {
+    const walls = wallsOf([[0, 0], [5, 0.7], [4.2, 4], [0, 4]]);
+    for (const slanted of walls) {
+      const point = (along: number, y: number): [number, number, number] => [slanted.start[0] + slanted.dir[0] * along, y, slanted.start[1] + slanted.dir[1] * along];
+      const seen = (along: number, y: number) => ray([2.2, 1.6, 2], point(along, y));
+      const pull = (edge: 'left' | 'right', from: number, to: number) => resizeOpening(grabOpening(seen(from, 1.5), slanted, win, 1.5)!, edge, seen(to, 1.5), 2.7)!;
+      expect(pull('right', 2, 2.3)).toMatchObject({ offset: 1, width: 1.3 });
+      const left = pull('left', 1, 0.7);
+      expect(left).toMatchObject({ offset: 0.7, width: 1.3 });
+    }
+  });
   it('an opposite edge that is not on a whole centimetre keeps its exact place', () => {
     const scanned = { ...win, offset: 0.456, width: 1.2345 };
     const next = resize(scanned, 'left', [0.456, 1.5], [0.7, 1.5]);
@@ -120,5 +131,10 @@ describe('resizing by an edge', () => {
     const grab = grabOpening(down(2), wall, win, 2.1)!;
     expect(resizeOpening(grab, 'right', down(2.5), 2.7)).toMatchObject({ offset: 1, width: 1.5 });
     expect(resizeOpening(grab, 'top', down(2.5), 2.7)).toBeNull();
+  });
+  it('a top handle that is shown next to that limit works, although the pointer is a little steeper', () => {
+    const steep = (y: number) => ray([1.5, 4.1, 0.9], [1.5, y, 0]);
+    expect(Math.abs(steep(2.1).direction.y)).toBeGreaterThan(0.9);
+    expect(resizeOpening(grabOpening(steep(2.1), wall, win, 2.1, 'top')!, 'top', steep(2.3), 2.7)).toMatchObject({ sillHeight: 0.9, height: 1.4 });
   });
 });

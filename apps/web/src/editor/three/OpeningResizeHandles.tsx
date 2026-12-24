@@ -1,6 +1,6 @@
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
-import { Mesh, Vector3, type Camera, type Group, type Intersection, type Raycaster } from 'three';
+import { Mesh, Vector3, type Camera, type Group, type Intersection, type Object3D, type OrthographicCamera, type Raycaster } from 'three';
 import { interiorWallFaces, wallsOf, type WallSegment } from '@keyif/scene-engine';
 import type { RoomDocument, RoomOpening, StructureOpening } from '@keyif/scene-schema';
 import { DOT_PX, HIT_PX, metresPerPxAt } from '../areaEdit/areaEdit3d';
@@ -16,7 +16,7 @@ import { useOpeningDrag } from './useOpeningDrag';
 
 /** The colour of the area handles. */
 const BLUE = '#2563eb';
-/** Screen px from the opening's middle to a handle, at least: the middle 44 px stay free for moving it, and no two handles overlap. */
+/** Screen px from the opening's middle to a handle, at least: the middle 44 px stay free for moving it. */
 export const MIN_REACH_PX = 2 * HIT_PX;
 /** Under this many screen px per metre along its edge's way (a wall seen from its end) a handle would jump, so it is not shown. */
 const MIN_PX_PER_METRE = 10;
@@ -26,6 +26,8 @@ const MIN_FACING = 0.1;
 const LINE_GAP_PX = 18;
 // `heightHandle` is the tag `handlePriority` reads: a handle takes the press before whatever stands in front of it.
 const HANDLES_DATA = renderTag('exclude', { heightHandle: 'opening', editorInteraction: 'handle' }, 'handle');
+
+const HANDLE_NAME = 'opening-handle-';
 
 type Edge = { edge: OpeningEdge; at: Vector3 };
 
@@ -53,13 +55,14 @@ const [a, b, right, up, view] = [new Vector3(), new Vector3(), new Vector3(), ne
 
 /**
  * Puts a handle at its edge, further out when that is nearer than `MIN_REACH_PX` to the middle on the screen. False when the edge cannot
- * be dragged from here. Pure but for `out`.
+ * be dragged from here (`out` is then the edge itself, or anywhere).
  */
-export function placeHandle(out: Vector3, { edge, at }: Edge, centre: Vector3, wall: WallSegment, camera: Camera, screen: { width: number; height: number }): boolean {
-  camera.getWorldDirection(view);
+function placeHandle(out: Vector3, { edge, at }: Edge, centre: Vector3, wall: WallSegment, camera: Camera, screen: { width: number; height: number }): boolean {
   if (edge === 'top' || edge === 'bottom') {
+    // The way of the ray that will take it (`grabOpening` asks the same).
+    if ((camera as OrthographicCamera).isOrthographicCamera) camera.getWorldDirection(view);
+    else view.copy(at).sub(camera.position).normalize();
     if (isFromAbove(view.y)) return false;
-    view.copy(at).sub(camera.position).normalize();
     if (Math.abs(view.x * wall.inwardNormal[0] + view.z * wall.inwardNormal[1]) < MIN_FACING) return false;
   }
   a.copy(centre).project(camera);
@@ -78,9 +81,46 @@ export function placeHandle(out: Vector3, { edge, at }: Edge, centre: Vector3, w
   return true;
 }
 
-/** three.js raycasts invisible meshes too: a handle that is not shown must not take the press. */
-function raycastShown(this: Mesh, raycaster: Raycaster, hits: Intersection[]) {
-  if (this.parent?.visible) Mesh.prototype.raycast.call(this, raycaster, hits);
+export interface PlacedHandle {
+  edge: OpeningEdge;
+  at: Vector3;
+  shown: boolean;
+}
+
+/**
+ * Where every handle stands and which are shown. On a wall seen from the side the way up and the way along run nearly together on the
+ * screen: a top or bottom handle that would stand inside the press area of a side one is not shown there.
+ */
+export function placeHandles(edges: Edge[], centre: Vector3, wall: WallSegment, camera: Camera, screen: { width: number; height: number }): PlacedHandle[] {
+  const placed = edges.map((item) => {
+    const at = item.at.clone();
+    return { edge: item.edge, at, shown: placeHandle(at, item, centre, wall, camera, screen) };
+  });
+  const sides = placed.filter((p) => p.shown && (p.edge === 'left' || p.edge === 'right'));
+  for (const p of placed) {
+    if (!p.shown || p.edge === 'left' || p.edge === 'right') continue;
+    a.copy(p.at).project(camera);
+    p.shown = !sides.some((side) => {
+      b.copy(side.at).project(camera);
+      return Math.hypot(((b.x - a.x) * screen.width) / 2, ((b.y - a.y) * screen.height) / 2) < HIT_PX;
+    });
+  }
+  return placed;
+}
+
+/** Screen px from the pointer's ray to the middle of a handle (its scale is metres per px). */
+const pxFromRay = (raycaster: Raycaster, handle: Object3D) => raycaster.ray.distanceToPoint(handle.getWorldPosition(a)) / handle.scale.x;
+
+/**
+ * Two press areas may overlap: the nearer dot takes the press. three.js raycasts invisible meshes too, and a handle that is not shown must
+ * not take it.
+ */
+export function raycastHandle(this: Mesh, raycaster: Raycaster, hits: Intersection[]) {
+  const handle = this.parent;
+  if (!handle?.visible) return;
+  const mine = pxFromRay(raycaster, handle);
+  if (handle.parent?.children.some((other) => other !== handle && other.visible && other.name.startsWith(HANDLE_NAME) && pxFromRay(raycaster, other) < mine)) return;
+  Mesh.prototype.raycast.call(this, raycaster, hits);
 }
 
 /**
@@ -122,14 +162,13 @@ function Handles({ opening, wall, depth }: { opening: RoomOpening | StructureOpe
     if (!width || !height) return;
     // A wall the camera looks through takes no press, and neither do the handles of its doors and windows.
     const solid = wallIndex === null || (shellFade.walls[wallIndex] ?? 1) >= 0.5;
-    for (const item of edges) {
-      const group = groups.current[item.edge];
+    for (const { edge, at, shown } of placeHandles(edges, centre, wall, camera, { width, height })) {
+      const group = groups.current[edge];
       if (!group) continue;
-      const placed = placeHandle(group.position, item, centre, wall, camera, { width, height });
       // The one in the hand stays, wherever it is dragged to; the others would be in the way of the numbers.
-      group.visible = active ? active === item.edge : placed && solid;
+      group.visible = active ? active === edge : shown && solid;
       if (!group.visible) continue;
-      if (!placed) group.position.copy(item.at);
+      group.position.copy(at);
       group.quaternion.copy(camera.quaternion);
       group.scale.setScalar(metresPerPxAt(camera, group.position, height));
     }
@@ -140,11 +179,11 @@ function Handles({ opening, wall, depth }: { opening: RoomOpening | StructureOpe
       {edges.map(({ edge, at }) => {
         const handlers = drag(opening, wall, edge);
         return (
-          <group key={edge} name={`opening-handle-${edge}`} ref={(el: Group | null) => void (groups.current[edge] = el)} position={at} visible={false} {...renderExclude('handle')}>
+          <group key={edge} name={`${HANDLE_NAME}${edge}`} ref={(el: Group | null) => void (groups.current[edge] = el)} position={at} visible={false} {...renderExclude('handle')}>
             <mesh
               name="opening-handle-hit"
               renderOrder={40}
-              raycast={raycastShown}
+              raycast={raycastHandle}
               {...handlers}
               onPointerDown={(event: ThreeEvent<PointerEvent>) => {
                 handlers.onPointerDown(event);

@@ -33,9 +33,12 @@ function hit(ray: Ray, wall: WallSegment, level: number | null): { along: number
   return { along: x * wall.dir[0] + z * wall.dir[1], y: level };
 }
 
-/** The start of a drag, or null when the pointer's ray says nothing about a place on the wall. */
-export function grabOpening(ray: Ray, wall: WallSegment, opening: OpeningGrab['opening'], height: number): OpeningGrab | null {
-  const level = isFromAbove(ray.direction.y) ? height : null;
+/**
+ * The start of a drag, or null when the pointer's ray says nothing about a place on the wall. A top or bottom `edge` is always followed on
+ * the wall: its handle is not shown from above, and next to that limit it must not be one that does nothing.
+ */
+export function grabOpening(ray: Ray, wall: WallSegment, opening: OpeningGrab['opening'], height: number, edge?: OpeningEdge): OpeningGrab | null {
+  const level = edge !== 'top' && edge !== 'bottom' && isFromAbove(ray.direction.y) ? height : null;
   const at = hit(ray, wall, level);
   return at && { wall, opening, level, ...at };
 }

@@ -91,7 +91,7 @@ export function useOpeningDrag() {
     onPointerDown: (event: ThreeEvent<PointerEvent>) => {
       if (event.button !== 0 || !frontmost(event) || !(edge ? openingResizeAllowed(opening) : openingDragAllowed(opening.id))) return;
       if (event.pointerType === 'touch' && isMultiTouchGesture()) return;
-      const grab = grabOpening(event.ray, wall, opening, event.point.y);
+      const grab = grabOpening(event.ray, wall, opening, event.point.y, edge);
       if (!grab) return;
       const store = useEditorStore.getState();
       store.setDragging(true, event.pointerId);
