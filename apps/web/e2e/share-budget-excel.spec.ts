@@ -68,7 +68,6 @@ test('a new share link shows its QR code; it goes away when the link is revoked,
   const bytes = readFileSync(await png.path());
   expect(bytes.readUInt32BE(16)).toBeGreaterThanOrEqual(1000);
   await page.screenshot({ path: test.info().outputPath('qr.png') });
-  if (process.env.E2E_KEEP) await png.saveAs(`${process.env.E2E_KEEP}/qr-${test.info().project.name}.png`), (await import('node:fs')).writeFileSync(`${process.env.E2E_KEEP}/qr-url-${test.info().project.name}.txt`, url);
 
   const guest = await (await browser.newContext()).newPage();
   const path = new URL(url).pathname;
@@ -104,5 +103,4 @@ test('the cost list downloads as an Excel file (task 74)', async ({ page }) => {
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByTestId('cost-excel').click()]);
   expect(file.suggestedFilename()).toBe('cigdem-isik-maliyet.xlsx');
   expect(readFileSync(await file.path()).subarray(0, 4).toString('latin1')).toBe('PK\u0003\u0004');
-  if (process.env.E2E_KEEP) await file.saveAs(`${process.env.E2E_KEEP}/list-${test.info().project.name}.xlsx`);
 });
