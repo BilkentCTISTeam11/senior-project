@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { Card, SectionLabel } from '../components/ui/Card';
@@ -48,6 +48,10 @@ export function ProjectSharePage() {
                 date: new Date(project.data.updatedAt).toLocaleDateString(i18n.language),
               })}
             </p>
+            {/* The pictures below may show credited catalogue models and photos (CC BY): the credits stay within reach. */}
+            <Link className="block w-fit py-1 text-xs text-ink-500 underline" to="/credits">
+              {t('credits.title')}
+            </Link>
           </header>
           {token && project.data.presentation && <PublicPresentation token={token} presentation={project.data.presentation} />}
           {project.data.homes.length === 0 && <p className="text-sm text-ink-500">{t('projects.public.empty')}</p>}
