@@ -188,7 +188,7 @@ function materialsOf(scene: Object3D): Set<Material> {
  * A renderer puts a `dispose` listener on every texture it uploads, and three's `Renderer.dispose()` does not take it back. The hand-over's
  * materials are clones, but their maps are the live editor's. The tracer therefore gets its own texture objects, which it can dispose; the
  * image data stays shared. `clone()` marks the shared source as changed, and that is put back here; the path tracer's own atlas clones the copies
- * once more, so the source's counter still goes up by one per session, as it always did. The live textures' own version stays as it is.
+ * once more each time it is built, so the source's counter still goes up, as it always did. The live textures' own version stays as it is.
  */
 function isolateTextures(materials: Iterable<Material>): Texture[] {
   const copies = new Map<Texture, Texture>();

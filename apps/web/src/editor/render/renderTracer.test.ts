@@ -14,6 +14,7 @@ import type { BakeAtlasTextures, BakeTracerApi } from './renderTracerTypes';
  * tracer uploads what it is given.
  */
 const gpu = vi.hoisted(() => ({
+  onInit: null as (() => void) | null,
   onBuild: null as (() => void) | null,
   onSample: null as (() => void) | null,
   uploaded: [] as { texture: Texture; held: Set<unknown> }[],
@@ -42,7 +43,9 @@ vi.mock('three/webgpu', async (original) => {
     setPixelRatio() {}
     setSize() {}
     setClearColor() {}
-    async init() {}
+    async init() {
+      gpu.onInit?.();
+    }
     dispose() {
       this.textures.dispose();
     }
@@ -125,7 +128,7 @@ let held: Set<unknown>[];
 // The first import of three's WebGPU build takes seconds on a busy machine.
 beforeAll(() => import('./renderTracer'), 60_000);
 beforeEach(() => {
-  Object.assign(gpu, { onBuild: null, onSample: null, uploaded: [], kept: [], tracers: [] });
+  Object.assign(gpu, { onInit: null, onBuild: null, onSample: null, uploaded: [], kept: [], tracers: [] });
   const fake: GpuLike = { requestAdapter: async () => ({ features: new Set(), limits: {}, requestDevice: async () => device() }) as never };
   Object.defineProperty(navigator, 'gpu', { value: fake, configurable: true });
   map = new DataTexture(new Uint8Array(4), 1, 1);
@@ -283,5 +286,23 @@ describe('a light bake and the live editor', () => {
     expect(gpu.tracers).toHaveLength(tracers);
     expect(gpu.kept).toHaveLength(2);
     await expectTracersFreed();
+  });
+});
+
+describe.each(['openTracer', 'openBakeTracer'] as const)('%s, when the renderer cannot start', (open) => {
+  it('lets go of its handlers on the device and on the renderer, which the libraries may keep', async () => {
+    gpu.onInit = () => {
+      throw new Error('no renderer');
+    };
+    const opened = await (await import('./renderTracer'))[open]({ width: 2, height: 2 });
+    expect(opened).toMatchObject({ ok: false, reason: 'DEVICE_FAILED', detail: 'no renderer' });
+    const [device, renderer] = gpu.kept as [EventTarget, { onError: (info: object) => void }];
+    // A handler that is still there reads the message of what it is given.
+    const read = vi.fn(() => 'late');
+    const late = () => Object.defineProperty({}, 'message', { get: read });
+    device.dispatchEvent(Object.assign(new Event('uncapturederror'), { error: late() }));
+    expect(read, 'device').not.toHaveBeenCalled();
+    renderer.onError(late());
+    expect(read, 'renderer').not.toHaveBeenCalled();
   });
 });
