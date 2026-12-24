@@ -90,6 +90,7 @@ function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; 
   const projects = {
     purgeForAccount: vi.fn(async () => { calls.push('projects.purge'); }),
     purgePresentationFiles: vi.fn(async (_userId: string): Promise<'done' | 'pending'> => { calls.push('projects.files'); return 'done'; }),
+    finishFileDeletions: vi.fn(async (_now: Date): Promise<void> => { calls.push('projects.pending'); }),
   };
   // S9: the public bake objects under `bakes/<designId>/`.
   const storage = {
@@ -329,6 +330,17 @@ describe('AccountDeletionService S9 bake purge (KVKK)', () => {
 });
 
 describe('AccountDeletionService.sweepHardDeletes', () => {
+  it('finishes the recorded file deletions after the accounts, under the same lock', async () => {
+    const h = harness({ due: [USER] });
+    h.projects.finishFileDeletions.mockImplementation(async () => { h.calls.push('projects.pending'); expect(lock.queries).toHaveLength(1); });
+    await h.service.sweepHardDeletes(NOW);
+    expect(h.projects.finishFileDeletions.mock.calls).toEqual([[NOW]]);
+    expect(idx(h.calls, 'projects.pending')).toBeGreaterThan(idx(h.calls, 'user.delete'));
+    lock.locked = false;
+    await h.service.sweepHardDeletes(NOW);
+    expect(h.projects.finishFileDeletions).toHaveBeenCalledTimes(1);
+  });
+
   it('deletes a due shell after a clean purge, evidence first, with no interactive transaction around the storage call', async () => {
     const h = harness({ due: [USER] });
     expect(await h.service.sweepHardDeletes(NOW)).toEqual({ deleted: 1, deferred: 0, failed: 0, resumed: 0 });

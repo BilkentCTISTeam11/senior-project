@@ -1,12 +1,14 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '../config/app-config.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
-import { InquiryStatus, type Prisma, ProjectStatus, SampleOutcome } from '../generated/prisma/client';
+import { FileBucket, InquiryStatus, type Prisma, ProjectStatus, SampleOutcome } from '../generated/prisma/client';
 import { LIVE_SPACE } from '../homes/homes.service';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { hashToken, newToken } from '../sharing/sharing.views';
-import { PresentationViews } from './presentation.views';
+import { addPendingFileDeletions } from './pending-file-deletions';
+import { PendingFileDeletionsService } from './pending-file-deletions.service';
+import { presentationPrefix, PresentationViews } from './presentation.views';
 import { announceSampleClose, closeSampleParts, sendSampleNotices } from './sample-requests.close';
 import type {
   ClientInputDto,
@@ -121,6 +123,7 @@ export class ProjectsService {
     private readonly config: AppConfigService,
     private readonly presentations: PresentationViews,
     private readonly mail: MailService,
+    private readonly fileDeletions: PendingFileDeletionsService,
   ) {}
 
   // ───────────────────────── clients ─────────────────────────
@@ -274,7 +277,8 @@ export class ProjectsService {
     });
   }
 
-  /** A10: the project, its home links and share links; homes and designs are not touched. PRO-V1-5 D10: presentations (and PRO-V1-8 external products) cascade, their files go best effort.
+  /** A10: the project, its home links and share links; homes and designs are not touched. PRO-V1-5 D10: presentations (and PRO-V1-8 external products) cascade. Their folder is recorded with them and
+   * cleared at once, best effort; the record stays for the daily job, which also finds a file that lands meanwhile (PRO-PENDING-FILE-DELETIONS).
    * PRO-V1-25: its open sample requests are cancelled first, in the same transaction and under the same project lock a send takes, so no
    * open request (and no delivery address) is left without a project. The request rows stay without one. */
   async remove(userId: string, id: string): Promise<void> {
@@ -284,6 +288,7 @@ export class ProjectsService {
         const closed = await closeSampleParts(tx, { request: { projectId: id } }, SampleOutcome.CANCELLED);
         const told = await announceSampleClose(tx, closed, SampleOutcome.CANCELLED, userId);
         await tx.project.delete({ where: { id } });
+        await addPendingFileDeletions(tx, FileBucket.PUBLIC, [presentationPrefix(userId, id)]);
         return told;
       },
       { timeout: 30_000 },
@@ -458,6 +463,11 @@ export class ProjectsService {
     await tx.projectShare.deleteMany({ where: { OR: [{ createdById: userId }, { project: { userId } }] } });
     await tx.project.deleteMany({ where: { userId } }); // cascades project_homes
     await tx.client.deleteMany({ where: { userId } });
+  }
+
+  /** PRO-PENDING-FILE-DELETIONS: the step of the daily job that deletes recorded files. Never throws. */
+  finishFileDeletions(now: Date): Promise<void> {
+    return this.fileDeletions.finish(now);
   }
 
   /** PRO-V1-5 D10: the account's stored presentation files and PRO-V1-8 product photos, which share the folder (outside any transaction: it talks to storage). */

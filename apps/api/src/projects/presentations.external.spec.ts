@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { PendingFileDeletionsService } from './pending-file-deletions.service';
 import { presentationPrefix } from './presentation.views';
-import { PresentationsService } from './presentations.service';
+import { MAX_PRESENTATIONS, PresentationsService } from './presentations.service';
 
 /** PRO-V1-8 part 2 (docs/tasks/pro/PRO-V1-8-external-products.md section 7): publishing a design with off-platform products. */
 const PREFIX = presentationPrefix('u', 'p');
@@ -10,11 +11,13 @@ const uuidOf = (id: string) => id.slice('external:'.length);
 const META = JSON.stringify({ homeDesignId: '0a8f3f0e-6a0b-4c1d-8e2f-0000000000aa', title: 'Sunum' });
 type Row = { id: string; photoKey: string | null; projectId: string };
 
-function setup({ rows, copy, failCreate }: { rows: Row[]; copy?: (source: string, destination: string) => Promise<string>; failCreate?: boolean }) {
+function setup({ rows, copy, failCreate, versions = 0 }: { rows: Row[]; copy?: (source: string, destination: string) => Promise<string>; failCreate?: boolean; versions?: number }) {
   const stored = new Set<string>();
+  const recorded: unknown[] = [];
   const storage = {
     put: vi.fn(async (key: string) => { stored.add(key); return `https://cdn/${key}`; }),
     delete: vi.fn(async (key: string) => { stored.delete(key); }),
+    deleteStrict: vi.fn(async (key: string) => { stored.delete(key); }),
     copyPresentationObject: vi.fn(async (source: string, destination: string) => {
       if (copy) return copy(source, destination);
       stored.add(destination);
@@ -31,7 +34,7 @@ function setup({ rows, copy, failCreate }: { rows: Row[]; copy?: (source: string
     project: { findFirst: vi.fn(async () => ({ id: 'p' })), update: vi.fn() },
     homeDesign: { findFirst: vi.fn(async () => ({ id: 'set', name: 'Set', home: { name: 'Ev', spaces: [] } })) },
     projectPresentation: {
-      count: vi.fn(async () => 0), aggregate: vi.fn(async () => ({ _count: 0, _max: { version: null } })),
+      count: vi.fn(async () => 0), aggregate: vi.fn(async () => ({ _count: versions, _max: { version: null } })),
       create: vi.fn(async ({ data }: { data: { snapshot: Record<string, unknown> } }) => {
         if (failCreate) throw new Error('database down');
         snapshot = data.snapshot;
@@ -42,14 +45,16 @@ function setup({ rows, copy, failCreate }: { rows: Row[]; copy?: (source: string
     productImage: { findMany: vi.fn(async () => []) },
     externalProduct: { findMany: find },
     $queryRaw: vi.fn(async () => [{ id: 'p' }]),
+    // The records of files that still have to go: (bucket, target) for each.
+    $executeRaw: vi.fn(async (_sql: unknown, rows: { values: unknown[] }) => { recorded.push(...rows.values.filter((v) => v !== 'PUBLIC')); return 1; }),
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   };
   const service = new PresentationsService(
     prisma as never, { assertUser: vi.fn() } as never,
     { cost: vi.fn(async () => ({ currency: 'TRY', total: 200, external, rooms: [{ roomId: 'r1', total: 200, cost: roomCost }] })) } as never,
-    storage as never, {} as never, {} as never,
+    storage as never, {} as never, {} as never, new PendingFileDeletionsService(prisma as never, storage as never),
   );
-  return { service, storage, stored, find, snapshot: () => snapshot };
+  return { service, storage, stored, recorded, find, snapshot: () => snapshot };
 }
 const photo = (id: string, over: Partial<Row> = {}): Row => ({ id: uuidOf(id), photoKey: `${PREFIX}product-photos/${uuidOf(id)}.webp`, projectId: 'p', ...over });
 
@@ -68,12 +73,14 @@ describe('PRO-V1-8: publishing off-platform products', () => {
     for (const secret of ['product-photos', uuidOf(A), uuidOf(B)]) expect(text).not.toContain(secret);
   });
 
-  it('a photo that cannot be copied is left out and counted, its half-made copy is deleted, and the version is published', async () => {
+  it('a photo that cannot be copied is left out and counted, its half-made copy is deleted and recorded, and the version is published', async () => {
     const s = setup({ rows: [photo(A), photo(B)], copy: async (source, destination) => { if (source.includes(uuidOf(A))) throw new Error('gone'); return `https://cdn/${destination}`; } });
     const view = await s.service.publish('u', 'p', META, {});
     expect(view.photosLeftOut).toBe(1);
     expect(view.rooms[0]!.items.map((i) => i.imageUrl)).toEqual([null, expect.stringMatching(/product-2\.webp$/)]);
-    expect(s.storage.delete).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/product-1\.webp$/));
+    expect(s.storage.deleteStrict).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/product-1\.webp$/));
+    expect(s.storage.delete).not.toHaveBeenCalled();
+    expect(s.recorded).toEqual([expect.stringMatching(/product-1\.webp$/)]);
     expect(s.snapshot()).not.toHaveProperty('photosLeftOut');
   });
 
@@ -87,10 +94,19 @@ describe('PRO-V1-8: publishing off-platform products', () => {
     expect(s.storage.copyPresentationObject).not.toHaveBeenCalled();
   });
 
-  it('a failed publish leaves no copy behind', async () => {
+  it('a refused publish deletes its copies at once', async () => {
+    const s = setup({ rows: [photo(A), photo(B)], versions: MAX_PRESENTATIONS });
+    await expect(s.service.publish('u', 'p', META, {})).rejects.toMatchObject({ response: { code: 'PRESENTATION_LIMIT' } });
+    expect(s.storage.copyPresentationObject).toHaveBeenCalledTimes(2);
+    expect([[...s.stored], s.recorded]).toEqual([[], []]);
+  });
+
+  it('a publish whose end is not known keeps its copies and records them for the daily job', async () => {
     const s = setup({ rows: [photo(A), photo(B)], failCreate: true });
     await expect(s.service.publish('u', 'p', META, {})).rejects.toThrow('database down');
     expect(s.storage.copyPresentationObject).toHaveBeenCalledTimes(2);
-    expect([...s.stored]).toEqual([]);
+    expect(s.storage.deleteStrict).not.toHaveBeenCalled();
+    expect([...s.stored]).toEqual([expect.stringMatching(/product-1\.webp$/), expect.stringMatching(/product-2\.webp$/)]);
+    expect(s.recorded).toEqual([...s.stored]);
   });
 });
