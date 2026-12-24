@@ -6,8 +6,10 @@ import { roomWithExternal, withExternal } from '../editor/external/externalCost'
 import { ExternalCostGroup } from '../editor/sheets/ExternalCostGroup';
 import { formatSurfaceRate } from '../editor/sheets/SurfaceCostLines';
 import { buildCostCsv } from './homeDesignCostCsv';
+import { buildCostXlsx } from './homeDesignCostXlsx';
+import { XLSX_MIME } from '../lib/xlsx';
 import type { HomeDesignCost } from './homeDesigns.api';
-import { downloadTextFile } from './planExport';
+import { downloadBytesFile, downloadTextFile } from './planExport';
 
 /**
  * P3-7 S4: the cost of the chosen scope of a home design set — per room, the home total, the merged product lines per vendor with the
@@ -30,9 +32,14 @@ export function HomeDesignCostSheet({ cost, roomName, csvName }: { cost: HomeDes
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="home-design-cost-title" className="text-base font-semibold">{t('homeDesigns.cost.title')}</h2>
         {cost.rooms.length > 0 && csvName && (
+          <div className="flex gap-2">
           <Button size="sm" variant="secondary" data-testid="home-design-cost-csv" onClick={() => downloadTextFile(csvName, buildCostCsv(cost, roomName, t, runLabel), 'text/csv;charset=utf-8')}>
             {t('homeDesigns.cost.csv')}
           </Button>
+          <Button size="sm" variant="secondary" data-testid="home-design-cost-excel" onClick={() => downloadBytesFile(csvName.replace(/\.csv$/, '.xlsx'), buildCostXlsx(cost, roomName, t, runLabel), XLSX_MIME)}>
+            {t('homeDesigns.cost.excel')}
+          </Button>
+          </div>
         )}
       </div>
 

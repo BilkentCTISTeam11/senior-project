@@ -4532,6 +4532,29 @@
     }
   },
   "editor": {
+    "costExcel": {
+      "download": "Download Excel",
+      "sheet": "Cost list",
+      "estimateSheet": "Estimates (not in total)",
+      "piece": "pcs",
+      "range": "Estimated range",
+      "estimateNote": "Indicative and not binding; VAT included, not part of the grand total.",
+      "cols": {
+        "section": "Section",
+        "name": "Name",
+        "variant": "Option",
+        "vendor": "Vendor",
+        "detail": "Details",
+        "quantity": "Quantity",
+        "unit": "Unit",
+        "unitPrice": "Unit price",
+        "total": "Amount",
+        "group": "Group",
+        "estimate": "Estimated amount",
+        "low": "Low",
+        "high": "High"
+      }
+    },
     "cost": {
       "lighting": {
         "title": "Concealed lighting (estimate)",
@@ -12524,6 +12547,7 @@
       "opening": "Opening…"
     },
     "cost": {
+      "excel": "Download Excel",
       "title": "Cost",
       "loading": "Calculating the cost…",
       "empty": "No priced products in the chosen rooms yet.",
