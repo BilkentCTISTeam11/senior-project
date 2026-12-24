@@ -26,7 +26,8 @@ the missing part: dragging the edges of a door/window in the 3D view.
 - **Limits.** The engine's `validateOpeningResize` is asked for the nearest size that it accepts: smallest and largest size, the wall's
   ends (5 cm before them, as the move, or nearer if it already stood nearer), floor and ceiling. Another opening, a junction or a column
   does not stop the drag; there the drop goes back with the reason, as for the move (`openingProblem`).
-- **From above** a wall is a line: only the sides can be dragged there.
+- **From above** a wall is a line: only the sides can be dragged there. What counts is the way from the camera to the handle, so on a wide
+  screen an opening far from the middle can still show its top.
 - **Fitted product.** The size is locked in the card (`resolveOpeningProduct`), so there are no handles.
 - **The numbers.** All four card fields follow. When the card is not visible, the existing `DimensionLine` shows the width or the height
   that is being changed; for the bottom edge also the height above the floor.
@@ -73,3 +74,4 @@ the api-client.
 - Whether to turn the area flags on (owner).
 - "Görseli paylaş" draws the selection outline and the handles of a selected opening into the picture.
 - Dragging edges in the 2D plan.
+- A test that a faded wall hides its handles.
