@@ -27498,7 +27498,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
-            /** @description UPLOAD_UNAVAILABLE: the files cannot be received right now; nothing was stored, try again shortly */
+            /** @description Nothing was stored. UPLOAD_UNAVAILABLE: the files cannot be received right now, try again shortly; PREPARATION_TIMEOUT: the renders took more than 60 s to prepare, try again with fewer or smaller files */
             503: {
                 headers: {
                     [name: string]: unknown;
