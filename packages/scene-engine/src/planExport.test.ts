@@ -1,43 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { RoomOpening, RoomStructure, RoomZone, Vec2 } from '@keyif/scene-schema';
+import type { RoomStructure, RoomZone, Vec2 } from '@keyif/scene-schema';
 import type { DollhouseInput, DollhouseSpace } from './homeDollhouse';
 import { homePlan } from './homePlan';
 import { areaTableToCsv, homeAreaTable } from './homeAreaTable';
 import { homePlanDrawing, PLAN_LAYER, PLAN_LAYERS, PLAN_NOTE_LINE_SPACING, type PlanDrawing, type PlanEntity } from './planDrawing';
 import { dxfText, planDrawingToDxf, planDxfFileName } from './planDxf';
 import { PLAN_EXPORT_NOTICE } from './planCommon';
-import { LEVELS, STRAIGHT, rect, space, stairConn } from './roomStairTestKit';
-
-const ID = (n: string) => `3f6a9c1e-77b2-4d0a-9e51-${n.padEnd(12, '0')}`;
-const SALON = ID('a1'), KITCHEN = ID('b2'), NISH = ID('c3'), LOOSE = ID('d4'), BAD = ID('e5'), UPPER = ID('f6');
-const op = (o: Partial<RoomOpening> & { id: string }): RoomOpening =>
-  ({ wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1, swing: 'NONE', ...o }) as RoomOpening;
-const column = { id: 'col-1', kind: 'COLUMN', shape: 'RECT', x: 2.5, z: 2, width: 0.4, depth: 0.4, rotationY: 0 } as RoomStructure;
-const wall = { id: 'wall-1', kind: 'WALL', shape: 'RECT', x: 2, z: 1.5, width: 2, depth: 0.1, rotationY: 0 } as RoomStructure;
-
-function golden(): DollhouseInput {
-  const spaces: DollhouseSpace[] = [
-    space(SALON, 'L0', { room: { name: 'Salon', floorPolygon: rect(5, 4), structures: [column], openings: [
-      op({ id: 'door-s', wallIndex: 1, offset: 1 }),
-      op({ id: 'slide-s', wallIndex: 0, offset: 1, kind: 'SLIDING_DOOR', width: 1.8 }),
-      op({ id: 'win-s', wallIndex: 2, offset: 1, type: 'WINDOW', kind: 'WINDOW', width: 1.2, height: 1.35, sillHeight: 0.9 }),
-    ] } }),
-    space(KITCHEN, 'L0', { x: 5.2, roomType: 'KITCHEN', room: { name: 'Mutfak', floorPolygon: rect(3, 4), openings: [op({ id: 'door-k', wallIndex: 3, offset: 2.1, swing: 'INWARD_RIGHT' })] } }),
-    space(NISH, 'L0', { x: 0.5, z: 0.5, room: { name: 'Niş', floorPolygon: rect(1.5, 1.5) } }),
-    space(LOOSE, 'L0', { placed: false, room: { name: 'Depo', floorPolygon: rect(2, 2) } }),
-    space(BAD, 'L0', { room: { name: 'Bozuk', floorPolygon: rect(2, 2), invalid: true } }),
-    space(UPPER, 'L1', { room: { name: 'Çalışma Odası', floorPolygon: rect(5, 4), structures: [wall] } }),
-  ];
-  return {
-    levels: [{ ...LEVELS[0]!, name: 'Zemin' }, { ...LEVELS[1]!, name: 'Birinci kat' }],
-    spaces,
-    connections: [
-      { id: 'c-door', spaceAId: SALON, spaceBId: KITCHEN, openingAId: 'door-s', openingBId: 'door-k', stale: false },
-      { id: 'c-ent', spaceAId: SALON, spaceBId: null, openingAId: 'slide-s', openingBId: null, stale: false },
-      stairConn(STRAIGHT, { id: 'c-stair', spaceAId: SALON, spaceBId: UPPER }),
-    ],
-  } as DollhouseInput;
-}
+import { LEVELS, rect, space } from './roomStairTestKit';
+import { BAD, KITCHEN, LOOSE, NISH, op, planTestHome as golden, SALON, UPPER, wall } from './__fixtures__/planTestHomes';
 
 type Rec = { type: string; g: [number, string][] };
 function parseDxf(dxf: string): Map<string, Rec[]> {
