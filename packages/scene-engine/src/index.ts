@@ -143,6 +143,7 @@ export * from './layout';
 export * from './openingCasters';
 
 export * from './itemDims';
+export * from './externalItems';
 export * from './paramQuant';
 export * from './paramValidation';
 export * from './customFurniture';

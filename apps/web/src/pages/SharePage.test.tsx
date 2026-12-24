@@ -163,6 +163,23 @@ it('never refreshes an anonymous public request on 401', async () => {
   expect(useAuthStore.getState().accessToken).toBe('stale.token');
 });
 
+it('draws an off-platform product from its size alone, with a neutral name and no cost group (PRO-V1-8)', async () => {
+  const id = 'external:3f0c1c55-7d3e-4a4c-9f1d-0d6a5b1c2e3f';
+  const item = {
+    id: 'e1', productId: id, variantId: null, assetVersion: 1, position: { x: 2, y: 0, z: 1.5 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL',
+    external: { kind: 'TABLE', width: 1.2, depth: 0.6, height: 0.4 },
+  };
+  const { container, fetcher } = await mount({ ...fallback, design: { ...fallback.design, scene: { ...emptyScene('shared-room'), items: [item] } } });
+  await vi.waitFor(() => expect(container.querySelector('[data-testid="editor"]')).not.toBeNull());
+  expect(useEditorStore.getState().products[id]).toMatchObject({ name: 'Platform dışı ürün', width: 1.2, thumbnailUrl: null, external: { row: null } });
+  act(() => useEditorStore.getState().setCameraMode('FLOOR_PLAN'));
+  expect(container.textContent).toContain('120×60');
+  act(() => useEditorStore.getState().openSheet('cost'));
+  expect(container.querySelector('[data-testid="cost-external"]')).toBeNull();
+  // Only the share itself was asked for: a visitor never reads the owner's products.
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
 it('renders a shared kitchen narrowed by filterSceneItems (CV3-01a)', async () => {
   const module = {
     id: 'm1', productId: 'module', variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0,

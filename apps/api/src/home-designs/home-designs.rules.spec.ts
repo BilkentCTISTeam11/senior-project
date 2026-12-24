@@ -71,3 +71,27 @@ describe('mergeCosts', () => {
     expect(mergeCosts([])).toMatchObject({ currency: 'TRY', total: 0, itemCount: 0, vendors: [], lines: [], surfaceLines: [] });
   });
 });
+
+describe('mergeCosts: off-platform products (PRO-V1-8)', () => {
+  const cost = (external?: CostSummary['external']): CostSummary =>
+    ({ currency: 'TRY', surfaceLines: [], lines: [], configuredLines: [], runLines: [], vendors: [], total: 100, itemCount: 1, unpriced: [], ...(external ? { external } : {}) });
+  const line = (productId: string, quantity: number, unitPrice: number | null) => ({ productId, name: productId, quantity, unitPrice, total: unitPrice === null ? null : unitPrice * quantity });
+  const input = (roomId: string, c: CostSummary) => ({ roomId, spaceId: `s-${roomId}`, designId: `d-${roomId}`, cost: c });
+
+  it('merges the group by product with its rooms, and leaves the Renoda figures alone', () => {
+    const m = mergeCosts([
+      input('r1', cost({ lines: [line('a', 2, 10.1), line('b', 1, null)], subtotal: 20.2, unpricedCount: 1 })),
+      input('r2', cost({ lines: [line('a', 1, 10.1), line('b', 2, null)], subtotal: 10.1, unpricedCount: 2 })),
+      input('r3', cost()),
+    ]);
+    expect(m.external).toEqual({
+      lines: [{ ...line('a', 3, 10.1), total: 30.3, roomIds: ['r1', 'r2'] }, { ...line('b', 3, null), roomIds: ['r1', 'r2'] }],
+      subtotal: 30.3, unpricedCount: 3,
+    });
+    expect(m).toMatchObject({ total: 300, itemCount: 3, vendors: [], lines: [], unpriced: [] });
+  });
+
+  it('has no group when no room has one', () => {
+    expect(mergeCosts([input('r1', cost())])).not.toHaveProperty('external');
+  });
+});

@@ -1,5 +1,5 @@
 import type { Tool } from '@anthropic-ai/sdk/resources/messages';
-import { COMPARATIVE_AMOUNTS, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, effectiveRoom, floorArea, blockedPoses, itemDims, openingGeo, oppositeBlockedBy, wallBehindGapM, oppositeFeasible, wallBlockedBy, reachesSill, openingProductRefs, placedItemRotationY, freeBesideSides, resolveAgainstWall, resolveBesideSide, resolveOpeningSide, roomOpenings, summarizeCost, wallsOf, type CanonicalDestination, type ProductDims, type SpatialDestination } from '@keyif/scene-engine';
+import { COMPARATIVE_AMOUNTS, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, effectiveRoom, floorArea, blockedPoses, isExternalItem, itemDims, openingGeo, oppositeBlockedBy, wallBehindGapM, oppositeFeasible, wallBlockedBy, reachesSill, openingProductRefs, placedItemRotationY, freeBesideSides, resolveAgainstWall, resolveBesideSide, resolveOpeningSide, roomOpenings, summarizeCost, wallsOf, type CanonicalDestination, type ProductDims, type SpatialDestination } from '@keyif/scene-engine';
 import { effectiveAnchor, RoomDocumentSchema, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { z } from 'zod';
@@ -256,6 +256,9 @@ const LOOSE_MAX_OPTIONAL_PARAMS = 20;
 /** S2.3: the nested per-action fields (clauses, references, links) count as optional properties; the loose rearrange tool compiles no grammar, so its ceiling is raised only while `actions` is advertised (flag off: unchanged 20). */
 const LOOSE_MAX_OPTIONAL_PARAMS_PLAN = 40;
 export const LOOSE_TOOLS: ReadonlySet<string> = new Set(['propose_rearrange', 'propose_wall_finish', 'propose_opening_product', 'propose_remove', 'propose_room_design', 'search_products', 'plan_budget']);
+
+/** PRO-V1-8: what the chat calls an off-platform product; the name the designer typed is never sent to the AI provider. */
+const EXTERNAL_ITEM_NAME = 'Platform dışı ürün';
 
 /** Owner-scoped tools (reads, and propose_* tools that only prepare pending cards); no user identity is ever accepted from a model argument. */
 @Injectable()
@@ -1009,7 +1012,7 @@ export class ChatDesignTools {
         } catch { /* a card without pictures is still correct */ }
         const card = (item: (typeof roots)[number]): RemoveItemCard => {
           const line = before.lines.find((candidate) => candidate.itemId === item.id);
-          return { itemId: item.id, name: text(catalogue.priced.get(item.productId)?.name ?? 'Unavailable product'), image: images.get(item.productId) ?? null, ...(line ? { price: line.unitPrice } : {}) };
+          return { itemId: item.id, name: text(catalogue.priced.get(item.productId)?.name ?? (isExternalItem(item) ? EXTERNAL_ITEM_NAME : 'Unavailable product')), image: images.get(item.productId) ?? null, ...(line ? { price: line.unitPrice } : {}) };
         };
         const placement: Placement = { designId, kind: 'remove', items: roots.map(card), ...(children.length ? { alsoRemoved: children.slice(0, 40).map(card) } : {}),
           ...(saving > 0 ? { saving, currency: before.currency } : {}) };
@@ -1027,7 +1030,7 @@ export class ChatDesignTools {
         if (product.kind !== 'OBJECT' || product.isBundle || !product.currentValidatedAsset || !product.asset?.glbUrl || !isValidSize(product))
           return { content: untrustedData({ error: 'PRODUCT_NOT_PLACEABLE' }), is_error: true };
         const catalogue = await this.designs.catalogFor(design.scene);
-        const itemName = catalogue.priced.get(item.productId)?.name;
+        const itemName = catalogue.priced.get(item.productId)?.name ?? (isExternalItem(item) ? EXTERNAL_ITEM_NAME : undefined);
         // What the item is today: its priced line (list price plus its variant, by the shared cost rule) and size, so the card can show the price and size change.
         const line = summarizeCost({ ...design.scene, items: [item] }, catalogue.priced, undefined, undefined, catalogue.dims, { runLines: false }).lines.find((candidate) => candidate.itemId === itemId);
         const currentDims = catalogue.dims.get(item.productId);
@@ -1095,7 +1098,7 @@ export class ChatDesignTools {
           const dims = catalogue.dims.get(item.productId);
           const where = layout ? { atM: { x: round(item.position.x), z: round(item.position.z) }, rotDeg: Math.round((item.rotationY * 180) / Math.PI), ...(item.parentItemId ? { parentItemId: item.parentItemId } : {}),
             ...(doors.length ? { nearestDoorM: nearestDoorM(item, doors) } : {}) } : {};
-          return { itemId: item.id, productId: item.productId, name: text(catalogue.priced.get(item.productId)?.name ?? 'Unavailable product'), category: text(dims?.categorySlug ?? 'unknown'),
+          return { itemId: item.id, productId: item.productId, name: text(catalogue.priced.get(item.productId)?.name ?? (isExternalItem(item) ? EXTERNAL_ITEM_NAME : 'Unavailable product')), category: text(dims?.categorySlug ?? 'unknown'),
             dimsCm: dims ? { width: dims.width * 100, depth: dims.depth * 100, height: dims.height * 100 } : null, ...where };
         };
         const items = design.scene.items.slice(0, 40).map(describeItem);

@@ -132,7 +132,10 @@ export function scan(text: string, fileName = 'x.ts'): Scan {
   return out;
 }
 
-/** The options argument must be absent or an object literal whose only property is `runLines`. */
+/**
+ * The options argument must be absent or an object literal with no other property than `runLines` and `external` (PRO-V1-8: the owner's
+ * off-platform products, facts the designer typed, no estimate).
+ */
 export const optionsAreRunLinesOnly = (options: ts.Expression | undefined): boolean =>
   options === undefined ||
   (ts.isObjectLiteralExpression(options) &&
@@ -140,7 +143,7 @@ export const optionsAreRunLinesOnly = (options: ts.Expression | undefined): bool
       (p) =>
         (ts.isShorthandPropertyAssignment(p) || ts.isPropertyAssignment(p)) &&
         ts.isIdentifier(p.name) &&
-        p.name.text === 'runLines',
+        (p.name.text === 'runLines' || p.name.text === 'external'),
     ));
 
 const rel = (f: string) => f.slice(SRC.length + 1);
@@ -164,7 +167,7 @@ describe('API cost summaries stay estimate-free', () => {
       expect([file, s.estimateNames, s.priceEngine]).toEqual([file, [], []]);
   });
 
-  it('every summarizeCost use is a direct call (through any alias) with an options argument that is absent or exactly `{ runLines }`', () => {
+  it('every summarizeCost use is a direct call (through any alias) with an options argument that is absent or holds only `runLines` and `external`', () => {
     for (const [file, s] of callers) {
       expect([file, s.strays]).toEqual([file, []]);
       expect(s.calls.length, file).toBeGreaterThan(0);

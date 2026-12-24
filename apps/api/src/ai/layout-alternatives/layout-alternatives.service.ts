@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
-  constraintsHash, effectiveRoom, withSnappedLayer,
+  constraintsHash, effectiveRoom, withExternalDims, withSnappedLayer,
   type LayoutAlternativesInput, type LayoutAlternativesResult, type ProductDims,
 } from '@keyif/scene-engine';
 import { SceneDocumentSchema, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
@@ -264,7 +264,7 @@ export class LayoutAlternativesService {
    * What still runs on the event loop here: `evaluate`, `assertProductRules`, `prepareSave` and `commitPrepared`, i.e. the costs of the existing
    * manual save path. The pipeline and the verification run on the dedicated solver pool.
    */
-  async approve(userId: string, designId: string, proposalId: string, candidateId: string) {
+  async approve(userId: string, designId: string, proposalId: string, candidateId: string, capabilities: ReadonlySet<string> = new Set()) {
     const row = await this.load(userId, designId, proposalId);
     if (this.gate !== 'open') throw err(409, 'ALT_APPLY_BLOCKED', 'Applying layout alternatives is blocked while the layout rules are under review.');
     if (row.status !== 'open') throw err(409, 'ALT_NOT_OPEN', 'This proposal is no longer open.', { status: row.status });
@@ -335,7 +335,7 @@ export class LayoutAlternativesService {
     }
 
     // the versioned save path: prepareSave (CAS base = the current version), then commit + the proposal + the audit event in ONE transaction
-    const prepared = await this.designs.prepareSave(userId, design, { scene, baseVersion: design.version });
+    const prepared = await this.designs.prepareSave(userId, design, { scene, baseVersion: design.version }, externalOnly(capabilities));
     if (sceneDigestOf(prepared.scene) !== candidate.sceneDigest) {
       throw err(422, 'ALT_UNSAFE', 'The save path would change the verified scene.', { failedChecks: ['save-normalisation'] });
     }
@@ -379,7 +379,7 @@ export class LayoutAlternativesService {
    * written (ALT_UNDO_BLOCKED) rather than writing something other than the baseline. Limitation: `prepareSave` also runs the placement-quota
    * check (`design.place`); there is no narrower option on the shared save path, so an unrelated quota change can block an undo (then undo in the editor).
    */
-  async undo(userId: string, designId: string, proposalId: string) {
+  async undo(userId: string, designId: string, proposalId: string, capabilities: ReadonlySet<string> = new Set()) {
     const row = await this.load(userId, designId, proposalId);
     if (row.status !== 'accepted') throw err(409, 'ALT_NOT_ACCEPTED', 'Only an accepted proposal can be undone.', { status: row.status });
     const design = await this.designs.owned(userId, designId);
@@ -388,7 +388,7 @@ export class LayoutAlternativesService {
     }
     if (sha256(row.baselineScene) !== row.baselineSceneDigest) throw err(422, 'ALT_TAMPERED', 'The stored proposal does not match its digests.', { what: 'baseline' });
     const baseline = SceneDocumentSchema.parse(row.baselineScene);
-    const prepared = await this.designs.prepareSave(userId, design, { scene: baseline, baseVersion: design.version });
+    const prepared = await this.designs.prepareSave(userId, design, { scene: baseline, baseVersion: design.version }, externalOnly(capabilities));
     if (sceneDigestOf(prepared.scene) !== sceneDigestOf(baseline)) throw err(409, 'ALT_UNDO_BLOCKED', 'The baseline cannot be restored exactly through the save path; undo it in the editor.');
     const saved = await this.prisma.$transaction(async (tx) => {
       const written = await this.designs.commitPrepared(tx, userId, prepared, { baseVersion: design.version });
@@ -421,7 +421,7 @@ export class LayoutAlternativesService {
     const roomDoc = await this.designs.roomDocument(design.roomId);
     const scene = withSnappedLayer(SceneDocumentSchema.parse(design.scene), roomDoc.floorPolygon, roomDoc.walls);
     const { dims } = await this.designs.catalogForProductIds(scene.items.map((i) => i.productId));
-    return { scene, room: effectiveRoom(roomDoc, scene), products: dims };
+    return { scene, room: effectiveRoom(roomDoc, scene), products: withExternalDims(dims, scene.items) };
   }
 
   private view(row: AiLayoutProposal, api?: ApiTimings): LayoutAlternativesView {
@@ -440,6 +440,12 @@ export class LayoutAlternativesService {
     };
   }
 }
+
+/**
+ * PRO-V1-8: of what the client declared, only the capability of off-platform items is passed on to the save, so a design that holds some can be
+ * arranged. Designs with other gated content keep today's answer of this development-only route (409 SCENE_CAPABILITY_REQUIRED).
+ */
+const externalOnly = (capabilities: ReadonlySet<string>): ReadonlySet<string> => new Set([...capabilities].filter((key) => key === 'external-products-v1'));
 
 const entryView = (e: { id: string; kind: 'floor' | 'circulation'; ruleId: string; unit: string; baseline?: number; candidate?: number }): AdvisoryEntryView =>
   ({ id: e.id, kind: e.kind, ruleId: e.ruleId, unit: e.unit, ...(e.baseline !== undefined ? { baseline: e.baseline } : {}), ...(e.candidate !== undefined ? { candidate: e.candidate } : {}) });

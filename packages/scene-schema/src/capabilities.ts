@@ -5,6 +5,7 @@
  * submitted scene needs a key the client did not declare. CV2-04 and CV2-10 add their keys here.
  */
 import { designZoneFamilies, designZoneFinish, hasUnknownDesignZone, sceneUsesLightLines, sceneUsesWallTreatments } from './designZones';
+import { isExternalProductId } from './externalItems';
 import { isLegacyBaseboard, type SceneDocument } from './index';
 
 /** LV-8 ADR-1 §4.3: true when any material-like value of the scene carries a free `colorHex`. */
@@ -22,7 +23,7 @@ export function sceneUsesColorHex(
   );
 }
 
-export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'custom-furniture-v3', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'design-wall-openings-v1', 'match-origin-v1', 'storage-shelf-v1', 'wall-treatments-v1', 'saved-cameras-v1', 'light-profiles-v1', 'light-lines-v1', 'bedding-fold-v1', 'bedding-drape-v1', 'saved-cameras-v2'] as const;
+export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'custom-furniture-v3', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'design-wall-openings-v1', 'match-origin-v1', 'storage-shelf-v1', 'wall-treatments-v1', 'saved-cameras-v1', 'light-profiles-v1', 'light-lines-v1', 'bedding-fold-v1', 'bedding-drape-v1', 'saved-cameras-v2', 'external-products-v1'] as const;
 export type SceneCapability = (typeof SCENE_CAPABILITIES)[number];
 
 /**
@@ -35,7 +36,7 @@ export const undeclarableSceneCapabilities = (scene: Partial<Pick<SceneDocument,
   hasUnknownDesignZone(scene) ? [DESIGN_ZONES_FUTURE] : [];
 
 /** The server and web feature flags that gate new or changed scene content, one per feature (MOD-1a §2.3). */
-export type FeatureFlagKey = 'CUSTOM_FURNITURE_ENABLED' | 'CUSTOM_STORAGE_ENABLED' | 'MODULAR_ENABLED' | 'RECESS_ENABLED' | 'ITEM_PARAMS_ENABLED' | 'CURTAIN_LAYERS_ENABLED' | 'SKIRTING_ENABLED' | 'MATERIAL_COLOR_ENABLED' | 'DESIGN_ZONES_ENABLED' | 'DESIGN_WALLS_ENABLED' | 'DESIGN_OPENINGS_ENABLED' | 'DESIGN_WALL_OPENINGS_ENABLED' | 'ROOM_MATCH_ENABLED' | 'WALL_TREATMENTS_ENABLED' | 'SAVED_CAMERAS_ENABLED' | 'LIGHT_PROFILES_ENABLED' | 'LIGHT_LINES_ENABLED' | 'BEDDING_DRAPE_ENABLED';
+export type FeatureFlagKey = 'CUSTOM_FURNITURE_ENABLED' | 'CUSTOM_STORAGE_ENABLED' | 'MODULAR_ENABLED' | 'RECESS_ENABLED' | 'ITEM_PARAMS_ENABLED' | 'CURTAIN_LAYERS_ENABLED' | 'SKIRTING_ENABLED' | 'MATERIAL_COLOR_ENABLED' | 'DESIGN_ZONES_ENABLED' | 'DESIGN_WALLS_ENABLED' | 'DESIGN_OPENINGS_ENABLED' | 'DESIGN_WALL_OPENINGS_ENABLED' | 'ROOM_MATCH_ENABLED' | 'WALL_TREATMENTS_ENABLED' | 'SAVED_CAMERAS_ENABLED' | 'LIGHT_PROFILES_ENABLED' | 'LIGHT_LINES_ENABLED' | 'BEDDING_DRAPE_ENABLED' | 'EXTERNAL_PRODUCTS_ENABLED';
 
 /** The flag each capability's content is gated by; every capability has one (a test asserts it). */
 export const SCENE_CAPABILITY_FLAGS: Readonly<Record<SceneCapability, FeatureFlagKey>> = {
@@ -63,6 +64,7 @@ export const SCENE_CAPABILITY_FLAGS: Readonly<Record<SceneCapability, FeatureFla
   'bedding-fold-v1': 'BEDDING_DRAPE_ENABLED',
   'bedding-drape-v1': 'BEDDING_DRAPE_ENABLED',
   'saved-cameras-v2': 'SAVED_CAMERAS_ENABLED',
+  'external-products-v1': 'EXTERNAL_PRODUCTS_ENABLED',
 };
 
 /** Request header carrying the client's comma-separated capability keys. */
@@ -101,6 +103,7 @@ export const SCENE_CAPABILITIES_HEADER = 'X-Scene-Capabilities';
  * them has `verticalShift` (an older client would keep the camera and strip its shift).
  * CV3-11: `light-lines-v1` when the layer holds a LIGHT_LINE or STAIR_LIGHT, or a recess with `ledSides` / `ledShelves` / `backGlow` (`sceneUsesLightLines`);
  * a recess extra also needs `design-walls-v1` and `wall-treatments-v1` (it is a WALL_ZONE recess). A light line alone needs only this key.
+ * PRO-V1-8: `external-products-v1` when an item has an `external:` product id or an `external` block (an older client strips the block).
  */
 export function requiredSceneCapabilities(
   scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'> &
@@ -133,6 +136,7 @@ export function requiredSceneCapabilities(
   const lightLines = sceneUsesLightLines(scene);
   const fold = scene.items.some((item) => item.fold !== undefined);
   const draped = scene.items.some((item) => drapedBeddingItemIds.has(item.id));
+  const external = scene.items.some((item) => item.external !== undefined || isExternalProductId(item.productId));
   const needed = new Set<SceneCapability>([
     ...(custom ? (['custom-furniture-v1'] as const) : []),
     ...(worktop ? (['custom-furniture-v2'] as const) : []),
@@ -158,6 +162,7 @@ export function requiredSceneCapabilities(
     ...(lightLines ? (['light-lines-v1'] as const) : []),
     ...(fold ? (['bedding-fold-v1'] as const) : []),
     ...(draped ? (['bedding-drape-v1'] as const) : []),
+    ...(external ? (['external-products-v1'] as const) : []),
   ]);
   return SCENE_CAPABILITIES.filter((key) => needed.has(key));
 }

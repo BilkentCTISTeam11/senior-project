@@ -66,3 +66,48 @@ describe('subdomains P3b: the bucket CORS rule', () => {
     });
   });
 });
+
+describe('PRO-V1-8: copyPresentationObject', () => {
+  const project = `presentations/${'u'.repeat(22)}/${'p'.repeat(22)}`;
+  const source = `${project}/product-photos/0a8f3f0e-6a0b-7c1d-8e2f-000000000001.webp`;
+  const destination = `${project}/0a8f3f0e-6a0b-7c1d-8e2f-000000000009/product-1.webp`;
+  const make = (answer: () => unknown = () => ({})) => {
+    const service = new StorageService(config);
+    const send = vi.spyOn(service.client, 'send').mockImplementation((async () => answer()) as never);
+    return { service, send };
+  };
+
+  it('copies inside the public bucket with its own content type, cache control and a time limit', async () => {
+    const { service, send } = make();
+    expect(await service.copyPresentationObject(source, destination, 'image/webp', 'public, max-age=86400')).toBe(`https://cdn.invalid/${destination}`);
+    const [command, options] = send.mock.calls[0] as unknown as [{ constructor: { name: string }; input: unknown }, { abortSignal: AbortSignal }];
+    expect(command.constructor.name).toBe('CopyObjectCommand');
+    expect(command.input).toEqual({
+      Bucket: 'public', CopySource: `public/${source}`, Key: destination, MetadataDirective: 'REPLACE', ContentType: 'image/webp', CacheControl: 'public, max-age=86400',
+    });
+    expect(options.abortSignal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('refuses every key that is not a file of one and the same project, before any request', async () => {
+    const other = `presentations/${'u'.repeat(22)}/${'q'.repeat(22)}/x/product-1.webp`;
+    const bad = [
+      'products/a/images/b.webp', `/${source}`, `${project}/../x/a.webp`, `${project}//a.webp`, `${project}/a.webp`, `${project}/x/..`, `${project}/x/a.svg`,
+      `${project}/x/y/a.webp`, `${project}/x/a%2Fb.webp`, `${project}/x/a.webp?versionId=1`, `${project}/x/a.webp\n`, 'presentations/', '', other,
+    ];
+    for (const key of bad) {
+      const { service, send } = make();
+      await expect(service.copyPresentationObject(key, destination, 'image/webp', 'x')).rejects.toThrow('invalid presentation key');
+      await expect(service.copyPresentationObject(source, key, 'image/webp', 'x')).rejects.toThrow('invalid presentation key');
+      expect(send).not.toHaveBeenCalled();
+    }
+    await expect(make().service.copyPresentationObject(source, source, 'image/webp', 'x')).rejects.toThrow('invalid presentation key');
+  });
+
+  it('throws when storage fails, and aborts a copy that takes too long', async () => {
+    await expect(make(() => { throw new Error('NoSuchKey'); }).service.copyPresentationObject(source, destination, 'image/webp', 'x')).rejects.toThrow('NoSuchKey');
+    const service = new StorageService(config);
+    vi.spyOn(service.client, 'send').mockImplementation(((_c: unknown, o: { abortSignal: AbortSignal }) =>
+      new Promise((_, reject) => { o.abortSignal.addEventListener('abort', () => reject(new Error('aborted'))); })) as never);
+    await expect(service.copyPresentationObject(source, destination, 'image/webp', 'x', 20)).rejects.toThrow('aborted');
+  });
+});

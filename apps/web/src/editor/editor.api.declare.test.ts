@@ -14,7 +14,7 @@ describe('LV-8f-3: design-walls-v1 declaration (spec section 6)', () => {
     // M9-4 P1c: the matcher's origin key follows the LV list.
     // LV-8f-4: design-wall-openings-v1 is declared by default too (after the walls key).
     // CV3-09s-4: storage-shelf-v1, then CV3-10-2 wall-treatments-v1, declared last.
-    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual([...declaredSceneCapabilities(true, false, true), 'match-origin-v1', 'storage-shelf-v1', 'wall-treatments-v1', 'saved-cameras-v1', 'saved-cameras-v2', 'light-profiles-v1', 'light-lines-v1']);
+    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual([...declaredSceneCapabilities(true, false, true), 'match-origin-v1', 'storage-shelf-v1', 'wall-treatments-v1', 'saved-cameras-v1', 'saved-cameras-v2', 'light-profiles-v1', 'light-lines-v1', 'external-products-v1']);
     expect(missingSceneCapabilities(withWall())).toEqual([]);
   });
 
@@ -110,13 +110,13 @@ describe('CV3-10-2: wall-treatments-v1 declaration', () => {
 });
 
 describe('CV3-11: light-lines-v1 declaration', () => {
-  it('is declared (last), so a design holding a light line opens editable', () => {
+  it('is declared , so a design holding a light line opens editable', () => {
     const scene = {
       ...emptyScene('r'),
       designZones: [{ id: 'll', kind: 'LIGHT_LINE', type: 'COVE', host: { kind: 'FRAME' } }],
     } as unknown as SceneDocument;
     expect(requiredSceneCapabilities(scene)).toEqual(['light-lines-v1']);
-    expect(SUPPORTED_SCENE_CAPABILITIES.at(-1)).toBe('light-lines-v1');
+    expect(SUPPORTED_SCENE_CAPABILITIES.at(-2)).toBe('light-lines-v1');
     expect(missingSceneCapabilities(scene)).toEqual([]);
   });
 });
