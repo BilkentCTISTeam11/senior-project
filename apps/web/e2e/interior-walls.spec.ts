@@ -23,6 +23,9 @@ async function setup(page: Page, room: { openings?: unknown[]; structures?: unkn
   const { id: roomId } = (await created.json()) as { id: string };
   const patched = await page.request.patch(`/api/v1/rooms/${roomId}`, { headers, data: room });
   expect(patched.ok()).toBeTruthy();
+  // CV3-01a-1: the API gives new structures its own ids; the ones sent only link the openings of the same request.
+  const { document } = (await patched.json()) as { document: { structures?: { id: string; kind: string }[] } };
+  const idOf = (kind: 'WALL' | 'COLUMN') => document.structures?.find((x) => x.kind === kind)?.id ?? '';
   const design = await page.request.post('/api/v1/designs', { headers, data: { roomId, name: 'Opening products design' } });
   expect(design.ok()).toBeTruthy();
   const { id: designId } = (await design.json()) as { id: string };
@@ -32,7 +35,7 @@ async function setup(page: Page, room: { openings?: unknown[]; structures?: unkn
   }, accessToken);
   await page.goto(`/editor/${designId}`);
   await expect(page.getByTestId('editor')).toBeVisible();
-  return { roomId, designId, headers };
+  return { roomId, designId, headers, wallId: idOf('WALL'), columnId: idOf('COLUMN') };
 }
 
 async function r3f(page: Page) {
@@ -50,7 +53,7 @@ const column = { id: 'col', kind: 'COLUMN', shape: 'RECT', x: 1, z: 2.8, width: 
 test('a column is dragged in 3D, saved and kept after reload (53-A)', async ({ page }) => {
   test.skip(test.info().project.name !== 'desktop', 'Mouse drag in the 3D view');
   test.setTimeout(120_000);
-  const { roomId, headers } = await setup(page, { structures: [wall, column] });
+  const { roomId, headers, columnId } = await setup(page, { structures: [wall, column] });
   await expect.poll(() => r3f(page)).toBe(true);
   // Project the column's centre and a point 1.5 m along +x, 1 m up, through the live camera.
   const [from, to] = await page.evaluate(async () => {
@@ -72,7 +75,7 @@ test('a column is dragged in 3D, saved and kept after reload (53-A)', async ({ p
   const read = async () => {
     const res = await page.request.get(`/api/v1/rooms/${roomId}`, { headers });
     const { document } = (await res.json()) as { document: { structures: { id: string; x: number; z: number }[] } };
-    return document.structures.find((s) => s.id === 'col');
+    return document.structures.find((s) => s.id === columnId);
   };
   // Perspective: the floor-plane move under a ray grabbed 1.2 m up is not exactly 1.5 m.
   await expect.poll(async () => (await read())?.x ?? 0, { timeout: 15_000 }).toBeGreaterThan(1.6);
@@ -85,7 +88,7 @@ test('a column is dragged in 3D, saved and kept after reload (53-A)', async ({ p
 
 test('the baseboard runs round columns and interior walls (53-B)', async ({ page }) => {
   test.setTimeout(120_000);
-  const { designId, headers } = await setup(page, { structures: [wall, column] });
+  const { designId, headers, wallId, columnId } = await setup(page, { structures: [wall, column] });
   const d = (await (await page.request.get(`/api/v1/designs/${designId}`, { headers })).json()) as {
     version: number;
     scene: Record<string, unknown>;
@@ -98,46 +101,49 @@ test('the baseboard runs round columns and interior walls (53-B)', async ({ page
   await page.reload();
   await expect.poll(() => r3f(page)).toBe(true);
   const names = () =>
-    page.evaluate(async () => {
+    page.evaluate(async (ids) => {
       const resources = performance.getEntriesByType('resource').map((e) => e.name);
       const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
       const root = _roots.get(document.querySelector('canvas')).store.getState();
-      return ['iw', 'col'].map((id) => !!root.scene.getObjectByName(`structure-baseboard-${id}`));
-    });
+      return ids.map((id) => !!root.scene.getObjectByName(`structure-baseboard-${id}`));
+    }, [wallId, columnId]);
   await expect.poll(names).toEqual([true, true]);
 });
 
 test('the wall sheet lists interior walls and columns and paints them (53-C)', async ({ page }) => {
   test.setTimeout(120_000);
-  const { designId, headers } = await setup(page, { structures: [wall, column] });
+  const { designId, headers, wallId } = await setup(page, { structures: [wall, column] });
   await page.getByRole('button', { name: 'Özelleştir' }).click();
   await page.getByRole('menuitem', { name: 'Duvar ve tavan', exact: true }).click();
   const panel = page.getByRole('dialog', { name: 'Duvar ve tavan', exact: true });
   await expect(panel.getByRole('button', { name: 'Kolon 1', exact: true })).toBeVisible();
   await panel.getByRole('button', { name: 'İç duvar 1', exact: true }).click();
-  await panel.getByRole('button', { name: 'Adaçayı', exact: true }).click();
+  // CV2-19 C: with catalogue products for walls the built-in colours are hidden, so a seeded paint is picked.
+  await panel.getByRole('button', { name: /Beyaz iç cephe boya/ }).click();
   await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   await page.getByRole('button', { name: 'Kaydet' }).click();
   await expect
     .poll(async () => {
       const body = (await (await page.request.get(`/api/v1/designs/${designId}`, { headers })).json()) as {
-        scene: { structureFinishes?: { structureId: string; material: { key: string } }[]; walls: unknown[] };
+        scene: { structureFinishes?: { structureId: string; material: { productId?: string } }[]; walls: unknown[] };
       };
-      return { finishes: body.scene.structureFinishes, walls: body.scene.walls };
+      return {
+        painted: body.scene.structureFinishes?.map((f) => [f.structureId, typeof f.material.productId]),
+        walls: body.scene.walls,
+      };
     })
-    .toEqual({ finishes: [{ structureId: 'iw', material: { key: 'wall/paint-sage' } }], walls: [] });
+    .toEqual({ painted: [[wallId, 'string']], walls: [] });
 });
 
-// P3-2g-e: NOT RUN against the isolated e2e stack when written (no servers in that session); run it before relying on it.
 test('a kept interior-wall passage is drawn on the 2D plan and its card shows the kind label (P3-2g-e)', async ({ page }) => {
   test.setTimeout(120_000);
-  const passage = { id: 'ip', structureId: 'iw', type: 'DOOR', kind: 'PASSAGE', width: 0.9, height: 2.1, sillHeight: 0, offset: 0.5, swing: 'NONE' };
-  await setup(page, { structures: [wall], structureOpenings: [passage] });
+  const passage = { id: 'ip', structureId: 'iw', type: 'OPENING', kind: 'PASSAGE', width: 0.9, height: 2.1, sillHeight: 0, offset: 0.5, swing: 'NONE' };
+  const { wallId } = await setup(page, { structures: [wall], structureOpenings: [passage] });
   await page.getByRole('button', { name: 'Kamera', exact: true }).click();
   await page.getByRole('menuitemradio', { name: '2D üstten', exact: true }).click();
   const drawn = page.getByTestId('floor-plan').getByTestId('structure-opening-plan');
   await expect(drawn).toHaveCount(1);
-  await expect(drawn).toHaveAttribute('data-structure-id', 'iw');
+  await expect(drawn).toHaveAttribute('data-structure-id', wallId);
   // The wall axis runs x 1.1..3.1 at z 1.8, so the passage spans x 1.6..2.5 on it.
   const line = drawn.locator('line').last();
   expect(Number(await line.getAttribute('x1'))).toBeCloseTo(1.6, 2);
