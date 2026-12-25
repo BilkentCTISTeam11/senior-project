@@ -65,7 +65,7 @@ function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; 
   });
   const prisma: Record<string, unknown> = new Proxy({}, {
     get: (_t, name: string) => {
-      if (name === '$executeRaw') return async (strings: TemplateStringsArray, ...values: unknown[]) => { raw.push({ sql: strings.join('?'), values }); calls.push('$executeRaw'); return 1; };
+      if (name === '$executeRaw') return async (strings: TemplateStringsArray, ...values: unknown[]) => { if (strings[0]!.includes('pg_advisory_xact_lock')) { calls.push('lock'); return 1; } raw.push({ sql: strings.join('?'), values }); calls.push('$executeRaw'); return 1; };
       if (name === '$transaction') return async (arg: unknown) => (typeof arg === 'function' ? (arg as (tx: unknown) => unknown)(prisma) : Promise.all(arg as Promise<unknown>[]));
       return model(name);
     },
@@ -276,7 +276,11 @@ describe('AccountDeletionService.request', () => {
     verifyPassword.mockResolvedValue(true);
     const h = harness({ marks: { sessionsRevokedAt: NOW, dataPurgedAt: NOW, contentRemovedAt: NOW, notifiedAt: NOW } });
     await h.service.request(USER, 'pw', NOW);
-    expect(h.calls).not.toContain('refreshToken.updateMany');
+    expect(h.calls).not.toContain('accountDeletion.update'); // no step is marked again
+    // GENEL-20: the last step closes what was opened since the first one, under the account's lock, before the account is anonymised.
+    expect(idx(h.calls, 'lock')).toBeGreaterThanOrEqual(0);
+    expect(idx(h.calls, 'lock')).toBeLessThan(idx(h.calls, 'refreshToken.updateMany'));
+    expect(idx(h.calls, 'refreshToken.updateMany')).toBeLessThan(idx(h.calls, 'user.update'));
     expect(h.calls).not.toContain('purge');
     expect(h.calls).not.toContain('room.updateMany');
     expect(h.evidence).toEqual(['account_deleted', 'purge_request']); // the anonymisation step itself was still open

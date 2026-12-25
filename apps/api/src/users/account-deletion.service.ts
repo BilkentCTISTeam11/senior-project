@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import { ThrottlerException } from '@nestjs/throttler';
 import { Client } from 'pg';
+import { closeAllSessions, replaceSessions } from '../auth/events/close-sessions';
 import { verifyPassword } from '../auth/password';
 import { redact } from '../capture/generated-models-purge';
 import { ObjectCropsService } from '../capture/object-crops.service';
@@ -129,16 +130,14 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
 
     // 1. Sessions: every refresh token is revoked and the single-use mail tokens are dropped. The access token in hand stops
-    //    at once in step 5 (the guard reads `deleted_at` on every request) and expires within minutes anyway.
+    //    at once in step 5 (the guard reads `deleted_at` on every request) and expires within minutes anyway; so do the ones of other
+    //    devices (GENEL-20: not closed as `remote` yet), and their next request learns that the account was deleted.
     if (!row.sessionsRevokedAt) {
-      await this.prisma.$transaction([
-        this.prisma.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } }),
-        this.prisma.userToken.deleteMany({ where: { userId } }),
-        // M3: the sign-in records and the coarse address on the session rows go with the sessions.
-        this.prisma.authEvent.deleteMany({ where: { userId } }),
-        this.prisma.refreshToken.updateMany({ where: { userId }, data: { ipPrefix: null, country: null } }),
-        this.prisma.accountDeletion.update({ where: { userId }, data: { sessionsRevokedAt: now } }),
-      ]);
+      await this.prisma.$transaction(async (tx) => {
+        await replaceSessions(tx, userId);
+        await this.dropSignInTraces(tx, userId);
+        await tx.accountDeletion.update({ where: { userId }, data: { sessionsRevokedAt: now } });
+      });
     }
 
     // 2. Object data: every crop and generated 3D model, through the 3W purge (outside any transaction: it talks to storage).
@@ -224,8 +223,11 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
     // 5. Anonymise, with the evidence, in one transaction: the e-mail becomes unroutable and unique, the name and password go,
     //    `deleted_at` ends every session. The claim on `anonymised_at` makes a concurrent request a no-op.
     await this.prisma.$transaction(async (tx) => {
+      // GENEL-20: the person could still sign in until now, and a refresh may be under way.
+      await closeAllSessions(tx, userId);
       const claim = await tx.accountDeletion.updateMany({ where: { userId, anonymisedAt: null }, data: { anonymisedAt: now } });
       if (claim.count !== 1) return;
+      await this.dropSignInTraces(tx, userId);
       await tx.user.update({
         where: { id: userId },
         data: {
@@ -256,6 +258,13 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
       purge = 'pending';
     }
     return purge;
+  }
+
+  /** The single-use mail tokens, and (M3) the sign-in records and the coarse address on the session rows. */
+  private async dropSignInTraces(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+    await tx.userToken.deleteMany({ where: { userId } });
+    await tx.authEvent.deleteMany({ where: { userId } });
+    await tx.refreshToken.updateMany({ where: { userId }, data: { ipPrefix: null, country: null } });
   }
 
   /** Files written after the object-data step could not be deleted: the step is open again, with its evidence. */

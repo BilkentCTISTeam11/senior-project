@@ -26,6 +26,12 @@ export const FILE_KINDS: readonly FileKind[] = [
       return rows[0]!.named;
     },
   },
+  {
+    // GENEL-21: one proof document of a professional (`ProfessionalService.uploadDocument`). No folder: the account deletion clears it.
+    bucket: FileBucket.PRIVATE,
+    file: /^professionals\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/documents\/[0-9a-z]{8,9}-[0-9a-f]{12}\.(pdf|jpg|png)$/,
+    isNamed: async (tx, target) => (await tx.professionalDocument.count({ where: { key: target } })) > 0,
+  },
 ];
 
 /** The entries that allow this target, or none. */

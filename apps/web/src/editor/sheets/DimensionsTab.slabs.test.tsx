@@ -51,6 +51,8 @@ const choose = (select: HTMLSelectElement, value: string) => act(() => {
   Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, value);
   select.dispatchEvent(new Event('change', { bubbles: true }));
 });
+/** Makes the 10 m room wider. An unchanged room sends nothing (PRO-V2-14); with a new outline the areas go out, as stored. */
+const widen = () => setValue([...container.querySelectorAll<HTMLInputElement>('input[type="number"]')].find((i) => i.value === '1000')!, '1010');
 const input = (id: string) => (q(id)!.matches('input') ? (q(id) as HTMLInputElement) : q(id)!.querySelector<HTMLInputElement>('input')!);
 const save = async () => { await flush(200); await click(q('room-save')!); await flush(); };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -154,6 +156,7 @@ describe('a stored cove', () => {
     expect(toggle().checked).toBe(true);
     expect([input('frame-lip-run').value, input('frame-lip-thickness').value]).toEqual(['7', '3']);
     expect(container.querySelectorAll<HTMLInputElement>('[data-testid="area-frame-row"] input')[0]!.value).toBe('50');
+    await widen();
     await save();
     expect(body().ceilingFrame.profile).toEqual(COVE);
   });
@@ -492,6 +495,7 @@ describe('a thickness that cannot stay can always be emptied', () => {
   it('an untouched stored lip under 15 cm saves (the save is not held back)', async () => {
     mount(withRoom([], frameOf([step(0, 0.12), step(0.5, 0.12), step(0.07, 0.12, 0.03)])));
     expect(q('frame-lip-drop')).toBeNull();
+    await widen();
     await save();
     expect(body().ceilingFrame.profile[2]).toMatchObject({ thickness: 0.03 });
   });

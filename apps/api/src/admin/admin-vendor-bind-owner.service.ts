@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { NOT_CLOSED_REMOTELY } from '../auth/events/auth-events.service';
+import { closeAllSessions, lockSessions } from '../auth/events/close-sessions';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsEmail, IsString, MaxLength } from 'class-validator';
@@ -85,6 +85,8 @@ export class AdminVendorBindOwnerService {
             'Only a vendor created by the catalogue importer can be bound.',
           );
         const owner = vendor.user;
+        // Before the first write; the claim below still holds against what was read above.
+        await lockSessions(tx, owner.id);
         const placeholder = IMPORTER_PLACEHOLDER_EMAILS[vendor.catalogImportVendor.slug];
         let rebind = false;
         if (placeholder === undefined || owner.email !== placeholder) {
@@ -121,7 +123,7 @@ export class AdminVendorBindOwnerService {
           },
           data: { usedAt: new Date() },
         });
-        await tx.refreshToken.deleteMany({ where: { userId: owner.id, ...NOT_CLOSED_REMOTELY } });
+        await closeAllSessions(tx, owner.id);
         // The new link, created after the revocation above, commits with the binding.
         const resetToken = await this.auth.issuePasswordResetToken(tx, owner.id);
         await this.audit.record(

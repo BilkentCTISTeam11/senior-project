@@ -105,7 +105,7 @@ describe('LV-4m-3: raised side in the Ölçüler tab', () => {
     expect(area!.elevation).toBeCloseTo(0.2);
   });
 
-  it('opens a stored side in side mode with the line kept, and a name or ceiling change re-sends it unchanged', async () => {
+  it('opens a stored side in side mode with the line kept, and a name or ceiling change leaves it out of the request', async () => {
     mount(withSide);
     expect(container.querySelector('[data-testid="ceiling-step-picker"]')).not.toBeNull();
     expect(container.querySelector<HTMLInputElement>('[data-testid="raised-mode-side"]')!.checked).toBe(true);
@@ -115,9 +115,7 @@ describe('LV-4m-3: raised side in the Ölçüler tab', () => {
     await save();
     expect(body().ceilingHeight).toBe(3);
     expect(body().name).toBe('Yeni ad');
-    expect(body().raisedAreas).toHaveLength(1);
-    expect(body().raisedAreas[0]!.split).toEqual(split);
-    expect(body().raisedAreas[0]!.polygon).toEqual(sideArea.polygon);
+    expect(body()).not.toHaveProperty('raisedAreas'); // PRO-V2-14: unchanged, so not sent; the server keeps it
   });
 
   it('a wall resize that the line no longer fits shows the gone alert with move/remove and blocks the save', async () => {
@@ -157,6 +155,7 @@ describe('LV-4m-3: raised side in the Ölçüler tab', () => {
       statusCode: 400, code: 'RAISED_AREA_INVALID', message: 'raw server text',
       details: [{ code: 'RAISED_POLYGON_INVALID', message: 'raw server text', areaId: 'side1' }],
     }));
+    setValue(input('270'), '300');
     await save();
     expect(container.textContent).toContain('editor.raisedArea.errors.RAISED_POLYGON_INVALID');
     expect(container.textContent).not.toContain('raw server text');
@@ -165,6 +164,7 @@ describe('LV-4m-3: raised side in the Ölçüler tab', () => {
       statusCode: 400, code: 'RAISED_AREA_INVALID', message: 'raw server text',
       details: [{ code: 'RAISED_SPLIT_INVALID', message: 'raw server text', areaId: 'side1' }],
     }));
+    setValue(input('270'), '300');
     await save();
     expect(container.textContent).toContain('editor.raisedSide.gone');
     expect(container.textContent).not.toContain('raw server text');
@@ -180,7 +180,7 @@ describe('LV-4m-3: raised side in the Ölçüler tab', () => {
     const [sent] = body().openings!;
     expect(sent).toMatchObject({ id: 'door1', height: 2.1 });
     expect(sent!.sillHeight).toBeCloseTo(0.15);
-    expect(body().raisedAreas[0]!.split).toEqual(split);
+    expect(body()).not.toHaveProperty('raisedAreas'); // the side itself was not changed
   });
 
   it('shows no door note without a door on the raised side', async () => {
@@ -232,20 +232,20 @@ describe('LV-4m-3: raised side in the Ölçüler tab', () => {
     expect(picker().contains(document.activeElement)).toBe(true);
   });
 
-  it('a rename-only edit sends the stored side and the stored rectangle untouched (no float noise, no re-rounded height)', async () => {
+  it('a rename-only edit sends neither the stored side nor the stored rectangle (float noise and an odd height are no change)', async () => {
     const noisy: RaisedArea = {
       ...sideArea, elevation: 0.155, polygon: sideArea.polygon!.map(([x, z]) => [x + 1e-6, z - 1e-6] as [number, number]),
     };
     mount({ ...base, document: { ...base.document, raisedAreas: [noisy] } });
     setValue(container.querySelector<HTMLInputElement>('input[maxlength="80"]')!, 'Yeni ad');
     await save();
-    expect(body().raisedAreas).toEqual([noisy]);
+    expect(body()).not.toHaveProperty('raisedAreas');
     act(() => root.unmount());
     const rect: RaisedArea = { id: 'rect1', x: 0.123, z: 0.2, width: 1.004, depth: 1, elevation: 0.155 };
     mount({ ...base, document: { ...base.document, raisedAreas: [rect] } });
     setValue(container.querySelector<HTMLInputElement>('input[maxlength="80"]')!, 'Yeni ad 2');
     await save();
-    expect(body().raisedAreas).toEqual([{ ...rect, split: null }]);
+    expect(body()).not.toHaveProperty('raisedAreas');
   });
 
   it('keeps the previous rectangle when switching rect, side, rect in one session', async () => {
@@ -282,10 +282,12 @@ describe('LV-4m-3: raised side in the Ölçüler tab', () => {
     await save();
     expect(container.textContent).not.toContain('editor.raisedSide.doorsPending');
     expect(container.querySelector('[data-testid="ceiling-step-picker"]')).not.toBeNull();
+    setValue(input('270'), '300');
     await save();
     const last = vi.mocked(api).mock.calls.at(-1)![1]?.body as Body;
+    expect(last.ceilingHeight).toBe(3);
     expect(last.openings).toBeUndefined();
-    expect(last.raisedAreas[0]!.split).toEqual(split);
+    expect(last).not.toHaveProperty('raisedAreas');
   });
 
   it('has the same raisedSide keys in tr and en (plural forms aside) and the new error texts', () => {

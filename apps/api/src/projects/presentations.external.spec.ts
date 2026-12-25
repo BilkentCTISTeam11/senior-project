@@ -52,7 +52,7 @@ function setup({ rows, copy, failCreate, versions = 0 }: { rows: Row[]; copy?: (
   const service = new PresentationsService(
     prisma as never, { assertUser: vi.fn() } as never,
     { cost: vi.fn(async () => ({ currency: 'TRY', total: 200, external, rooms: [{ roomId: 'r1', total: 200, cost: roomCost }] })) } as never,
-    storage as never, {} as never, {} as never, new PendingFileDeletionsService(prisma as never, storage as never),
+    storage as never, {} as never, {} as never, new PendingFileDeletionsService(prisma as never, storage as never, {} as never),
   );
   return { service, storage, stored, recorded, find, snapshot: () => snapshot };
 }

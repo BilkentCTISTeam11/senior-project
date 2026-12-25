@@ -30,6 +30,14 @@ export type RaisedDraft =
 
 const RECT_KEYS = ['x', 'z', 'width', 'depth', 'elevation'] as const;
 export const cmText = (metres: number) => String(Math.round(metres * 100));
+/**
+ * PRO-V2-14: the metres a cm text stands for. A text that is still the one shown for `stored` means nobody changed the field: the
+ * stored value comes back with its millimetres. NaN for an empty text or one that is not a number.
+ */
+export const metresOf = (text: string, stored?: number): number => {
+  if (stored !== undefined && text === cmText(stored)) return stored;
+  return text.trim() === '' ? NaN : Number(text) / 100;
+};
 /** LV-8d-3: a slab thickness in cm to one decimal (3.5 stays 3.5; 3 stays 3), so a stored 35 mm survives an edit of a neighbour field. */
 export const cmText1 = (metres: number) => String(Math.round(metres * 1000) / 10);
 
@@ -79,9 +87,8 @@ export function toRaisedDraft(area: RaisedArea): RaisedDraft {
 function parseRect(draft: RectDraft): RaisedArea | null {
   const { stored } = draft;
   if (stored && RECT_KEYS.every((key) => draft[key] === cmText(stored[key]))) return stored;
-  const values = RECT_KEYS.map((key) => Number(draft[key]) / 100);
+  const values = RECT_KEYS.map((key) => metresOf(draft[key], stored?.[key]));
   if (
-    RECT_KEYS.some((key) => draft[key].trim() === '') ||
     values.some((value) => !Number.isFinite(value)) ||
     values[2]! <= 0 ||
     values[3]! <= 0 ||

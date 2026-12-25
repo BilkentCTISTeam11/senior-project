@@ -16,3 +16,11 @@ export async function resetMfa(tx: Prisma.TransactionClient, userId: string): Pr
   await tx.mfaRecoveryCode.deleteMany({ where: { userId } });
   return { hadFactor: removed.count > 0, sessionsClosed };
 }
+
+/**
+ * GENEL-20: with every new password. A set-up that was started with the old one and is not switched on yet goes, so nobody can finish it. The
+ * account's lock is held already; `startEnrollment` writes under the same lock and checks the password again.
+ */
+export async function dropStartedSetUp(tx: Pick<Prisma.TransactionClient, 'userMfa'>, userId: string): Promise<void> {
+  await tx.userMfa.deleteMany({ where: { userId, enabledAt: null } });
+}

@@ -10,10 +10,12 @@ import {
   applyStepResult,
   commit,
   detachGroup,
+  frameRowFromFrame,
   HISTORY_LIMIT,
   listDraftFromRoom,
   listItems,
   newHistory,
+  parseFrameRow,
   parseLists,
   previewStep,
   removeRow,
@@ -132,6 +134,25 @@ describe('rows: byte-identical round trip and wire shape', () => {
     expect(wire.ceilingAreas[0]).toEqual({ ...c, transition: null });
     expect(wire.ceilingFrame).toBeNull();
     expect(toWire(parseLists(addFrameRow(draft), floor), false).ceilingFrame).toEqual({ width: 0.3, elevation: 0.15, transition: null });
+  });
+
+  it('PRO-V2-14: one changed number leaves the others as stored (rectangle, frame, frame profile)', () => {
+    const r: RaisedArea = { id: 'r', x: 0.013, z: 0.027, width: 1.234, depth: 0.996, elevation: 0.153 };
+    const draft = listDraftFromRoom(room([r]));
+    const edited = updateRow(draft, 'raised', 'r', { rect: { ...draft.raised[0]!.rect!, width: '130' } });
+    expect(parseLists(edited, floor).raised).toEqual([{ ...r, width: 1.3 }]);
+
+    const frame = { width: 0.304, elevation: 0.153, transition: { kind: 'CHAMFER' as const, run: 0.104 } };
+    const row = frameRowFromFrame(frame);
+    expect(parseFrameRow({ ...row, elevation: '20' })).toEqual({ ...frame, elevation: 0.2 });
+    expect(parseFrameRow({ ...row, width: '30.4' })).toEqual({ ...frame, width: 0.304 });
+
+    const profile = [{ run: 0.404, drop: 0.203 }, { run: 0.297, drop: 0.203 }];
+    const salon = frameRowFromFrame({ width: 0.701, elevation: 0.203, profile });
+    expect(parseFrameRow(salon)).toEqual({ width: 0.701, elevation: 0.203, profile });
+    expect(parseFrameRow({ ...salon, salon: ['50', '30', '20'] })).toEqual({ width: 0.797, elevation: 0.203, profile: [{ run: 0.5, drop: 0.203 }, { run: 0.297, drop: 0.203 }] });
+    // 40.2 is typed: a change, although it rounds to the shown 40.
+    expect(parseFrameRow({ ...salon, salon: ['40.2', '30', '20'] })).toMatchObject({ profile: [{ run: 0.402 }, { run: 0.297 }] });
   });
 
   it('an invalid text names the row and keeps it out of the lists', () => {

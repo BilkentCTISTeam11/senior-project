@@ -4,6 +4,7 @@ import { UUID_LOWER } from '../capture/object-crops';
 import { MAX_DOCUMENT_BYTES, sniffDocument } from '../common/document-file';
 import { uploadFileName } from '../common/upload-name';
 import {
+  FileBucket,
   type Prisma,
   ProfessionalStatus,
   type ProfessionalTitle,
@@ -11,6 +12,8 @@ import {
   UserStatus,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { addPendingFileDeletions } from '../projects/pending-file-deletions';
+import { PendingFileDeletionsService } from '../projects/pending-file-deletions.service';
 import { PrivateStorageService } from '../storage/private-storage.service';
 
 /** KVKK minimum: a few proof files per application, deleted when it is decided or withdrawn. */
@@ -88,6 +91,7 @@ export class ProfessionalService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: PrivateStorageService,
+    private readonly fileDeletions: PendingFileDeletionsService,
   ) {}
 
   /** Verified = an APPROVED profile of a live END_USER account (not deleted, no suspension in force). */
@@ -185,12 +189,9 @@ export class ProfessionalService {
   /** The user removes the profile and its documents entirely (any status): the badge goes with it. */
   async withdraw(userId: string): Promise<void> {
     const keys = await this.prisma.$transaction(async (tx) => {
-      // Lock first: an upload holding the row commits before the keys are read, so its file is collected too.
-      const [row] = await tx.$queryRaw<{ user_id: string }[]>`SELECT user_id FROM professional_profiles WHERE user_id = ${userId} FOR UPDATE`;
-      if (!row) throw new NotFoundException({ code: 'NOT_FOUND', message: 'No professional profile.' });
-      const docs = await tx.professionalDocument.findMany({ where: { userId }, select: { key: true } });
-      await tx.professionalProfile.delete({ where: { userId } });
-      return docs.map((d) => d.key);
+      const removed = await this.removeProfile(tx, userId);
+      if (!removed) throw new NotFoundException({ code: 'NOT_FOUND', message: 'No professional profile.' });
+      return removed;
     });
     await this.deleteObjects(keys);
   }
@@ -203,9 +204,10 @@ export class ProfessionalService {
     await this.assertEditableExists(userId);
     this.assertStorage();
     const key = `${documentsPrefix(userId)}${Date.now().toString(36)}-${randomBytes(6).toString('hex')}.${type.ext}`;
-    await this.storage.put(key, file.buffer, type.contentType);
-    try {
-      return await this.prisma.$transaction(async (tx) => {
+    // GENEL-21: a refused upload deletes its file, or records it; after a lost answer the daily job asks whether the row is there.
+    return this.fileDeletions.withNewFiles(async (files) => {
+      await files.store(key, () => this.storage.put(key, file.buffer, type.contentType));
+      return files.commit(async (tx) => {
         await this.lockEditable(tx, userId);
         const count = await tx.professionalDocument.count({ where: { userId } });
         if (count >= MAX_PROFESSIONAL_DOCUMENTS) {
@@ -216,10 +218,7 @@ export class ProfessionalService {
           select: DOCUMENT_SELECT,
         });
       });
-    } catch (err) {
-      await this.storage.delete(key).catch(() => undefined);
-      throw err;
-    }
+    }, FileBucket.PRIVATE);
   }
 
   async removeDocument(userId: string, id: string): Promise<void> {
@@ -228,6 +227,7 @@ export class ProfessionalService {
       const doc = await tx.professionalDocument.findFirst({ where: { id, userId } });
       if (!doc) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Document not found.' });
       await tx.professionalDocument.delete({ where: { id } });
+      await addPendingFileDeletions(tx, FileBucket.PRIVATE, [doc.key]);
       return doc;
     });
     await this.deleteObjects([removed.key]);
@@ -255,7 +255,7 @@ export class ProfessionalService {
   /**
    * An admin decision. The claim (`updateMany` on the expected status) makes concurrent decisions safe; the audit callback
    * runs in the same transaction. KVKK: every decision deletes the proof documents; reject and revoke also clear the
-   * registration number. Returns the storage keys deleted with the rows (objects are removed after the commit).
+   * registration number. The files are recorded with the rows' removal and deleted after the commit.
    */
   async decide(
     userId: string,
@@ -301,23 +301,26 @@ export class ProfessionalService {
           ...(action === 'approve' ? {} : { registrationNo: null }),
         },
       });
-      const docs = await tx.professionalDocument.findMany({ where: { userId }, select: { key: true } });
+      const keys = await this.recordDocuments(tx, userId);
       await tx.professionalDocument.deleteMany({ where: { userId } });
       const row = await tx.professionalProfile.findUniqueOrThrow({
         where: { userId },
         select: { userId: true, status: true, decidedAt: true, user: { select: { name: true, email: true } } },
       });
       await record(tx, row.user.name);
-      return { row, keys: docs.map((d) => d.key) };
+      return { row, keys };
     });
     await this.deleteObjects(keys);
     return row;
   }
 
-  /** Account deletion (M9-3D): the profile goes, its document rows cascade; the files go through `purgeDocuments`. */
+  /**
+   * Account deletion (M9-3D): the profile goes, its document rows cascade; the files go through `purgeDocuments`, and the daily job
+   * finishes them if the deletion stops before that.
+   */
   async purgeForAccount(tx: Prisma.TransactionClient, userId: string): Promise<void> {
-    // Waits for an upload that holds the row; one that comes later finds no row and removes its own file.
-    await tx.professionalProfile.deleteMany({ where: { userId } });
+    // Waits for an upload that holds the row; one that comes later finds no row and removes or records its own file.
+    await this.removeProfile(tx, userId);
   }
 
   /**
@@ -340,11 +343,26 @@ export class ProfessionalService {
     }
   }
 
+  /** Removes the profile and its document rows and records the files. Returns their keys, or null without a profile. */
+  private async removeProfile(tx: Prisma.TransactionClient, userId: string): Promise<string[] | null> {
+    // Lock first: an upload holding the row commits before the keys are read, so its file is recorded too.
+    const [row] = await tx.$queryRaw<{ user_id: string }[]>`SELECT user_id FROM professional_profiles WHERE user_id = ${userId} FOR UPDATE`;
+    if (!row) return null;
+    const keys = await this.recordDocuments(tx, userId);
+    await tx.professionalProfile.delete({ where: { userId } });
+    return keys;
+  }
+
+  /** GENEL-21: records every document of the account as a file that has to go. Call it with the profile row locked, before the document rows go. */
+  private async recordDocuments(tx: Prisma.TransactionClient, userId: string): Promise<string[]> {
+    const keys = (await tx.professionalDocument.findMany({ where: { userId }, select: { key: true } })).map((d) => d.key);
+    await addPendingFileDeletions(tx, FileBucket.PRIVATE, keys);
+    return keys;
+  }
+
+  /** After the commit that recorded them. Never throws: the daily job deletes what is left. */
   private async deleteObjects(keys: readonly string[]): Promise<void> {
-    // Best effort: a leftover object sits in the private bucket under an unguessable key with no row pointing at it, until
-    // `purgeDocuments` clears the account's folder.
-    if (!this.storage.enabled) return;
-    await Promise.all(keys.map((k) => this.storage.delete(k).catch(() => undefined)));
+    await Promise.all(keys.map((key) => this.fileDeletions.deleteNow(key, FileBucket.PRIVATE)));
   }
 
   private async assertEditableExists(userId: string): Promise<void> {

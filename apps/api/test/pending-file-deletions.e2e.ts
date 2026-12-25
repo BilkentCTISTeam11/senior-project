@@ -7,9 +7,11 @@ import { addPendingFileDeletions, FILE_KINDS, type FileKind } from '../src/proje
 import { PendingFileDeletionsService } from '../src/projects/pending-file-deletions.service';
 import { PresentationViews, presentationPrefix, presentationTag } from '../src/projects/presentation.views';
 import { MAX_PRESENTATIONS } from '../src/projects/presentations.service';
+import { ProfessionalService } from '../src/professional/professional.service';
+import { PrivateStorageService } from '../src/storage/private-storage.service';
 import { StorageService } from '../src/storage/storage.service';
 import { AccountDeletionService } from '../src/users/account-deletion.service';
-import { assignPlan, bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { adminToken, assignPlan, bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
 
 // Registers several accounts; the registration throttle is not what this suite tests.
 vi.hoisted(() => {
@@ -21,13 +23,14 @@ vi.hoisted(() => {
 describe('pending file deletions', () => {
   let t: TestApp;
   let storage: StorageService;
+  let priv: PrivateStorageService;
   let files: PendingFileDeletionsService;
   let deletion: AccountDeletionService;
   let photo: Buffer;
   const api = '/api/v1';
   const HOUR = 3_600_000;
   const users: string[] = [];
-  const PUBLIC = FileBucket.PUBLIC;
+  const { PUBLIC, PRIVATE } = FileBucket;
   const SVG = '<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297"><path d="M10 10H400V280H10Z"/></svg>';
 
   type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
@@ -120,10 +123,52 @@ describe('pending file deletions', () => {
     return spy;
   }
 
+  // ── GENEL-21: a professional's documents, in the private bucket ──
+  const PDF = Buffer.from('%PDF-1.4\n% professional proof\n');
+  const professional = `${api}/users/me/professional`;
+  const documentKey = (userId: string, time: string = Date.now().toString(36)) => `professionals/${userId}/documents/${time}-${randomUUID().replace(/-/g, '').slice(0, 12)}.pdf`;
+  const apply = (u: User) => t.http().put(professional).set(as(u)).send({ title: 'INTERIOR_ARCHITECT', registrationNo: 'IMO-1' });
+  const addDocument = (u: User) => t.http().post(`${professional}/documents`).set(as(u)).attach('file', PDF, 'diploma.pdf');
+  /** Somebody who applied with `n` documents. */
+  async function applicant(n: number): Promise<User> {
+    const u = await user();
+    await t.prisma.user.update({ where: { id: u.id }, data: { emailVerified: true } });
+    await apply(u).expect(200);
+    for (let i = 0; i < n; i++) await addDocument(u).expect(201);
+    expect(await documents(u)).toHaveLength(n);
+    return u;
+  }
+  const documents = async (u: { id: string }) => (await priv.list(`professionals/${u.id}/`)).sort();
+  const documentRows = (u: User) => t.prisma.professionalDocument.findMany({ where: { userId: u.id }, orderBy: { key: 'asc' } });
+  const documentRecords = async (u: User) =>
+    (await t.prisma.pendingFileDeletion.findMany({ where: { bucket: PRIVATE, target: { startsWith: `professionals/${u.id}/` } } })).map((r) => r.target).sort();
+  const decide = async (u: User, action: 'approve' | 'reject') => {
+    const { updatedAt } = await t.prisma.professionalProfile.findUniqueOrThrow({ where: { userId: u.id } });
+    const body = action === 'approve' ? { updatedAt } : { updatedAt, reason: 'Belge okunamıyor', reasonCode: 'DOCUMENTS_INVALID' };
+    return t.http().post(`${api}/admin/professionals/${u.id}/${action}`).set(bearer(await adminToken(t))).send(body);
+  };
+  /** The private bucket does not list or delete the files of this account, and its error text names the key. */
+  async function whilePrivateDown<T>(u: User, run: () => Promise<T>): Promise<T> {
+    const [list, remove] = [priv.list.bind(priv), priv.delete.bind(priv)];
+    const check = (key: string) => {
+      if (key.startsWith(`professionals/${u.id}/`)) throw new Error(`private bucket down for ${key}`);
+    };
+    const spies = [
+      vi.spyOn(priv, 'list').mockImplementation(async (prefix, max) => (check(prefix), list(prefix, max))),
+      vi.spyOn(priv, 'delete').mockImplementation(async (key) => (check(key), remove(key))),
+    ];
+    try {
+      return await run();
+    } finally {
+      spies.forEach((s) => s.mockRestore());
+    }
+  }
+
   const said: unknown[] = [];
   beforeAll(async () => {
     t = await createTestApp();
     storage = t.app.get(StorageService);
+    priv = t.app.get(PrivateStorageService);
     files = t.app.get(PendingFileDeletionsService);
     deletion = t.app.get(AccountDeletionService);
     photo = await sharp({ create: { width: 50, height: 40, channels: 3, background: '#a08060' } }).png().toBuffer();
@@ -137,11 +182,13 @@ describe('pending file deletions', () => {
     vi.restoreAllMocks();
     const text = JSON.stringify(said, (_k, v: unknown) => (v instanceof Error ? `${v.message} ${v.stack}` : v));
     for (const id of users) expect(text).not.toContain(presentationTag(id));
+    for (const word of ['professionals/', 'diploma']) expect(text).not.toContain(word); // GENEL-21: neither key nor name of a document
   });
   afterAll(async () => {
     if (!t) return;
     await t.prisma.pendingFileDeletion.deleteMany({});
     for (const id of users) for (const key of await storage.listKeys(presentationPrefix(id))) await storage.deleteStrict(key);
+    for (const id of users) for (const key of await documents({ id })) await priv.delete(key);
     await t.prisma.user.deleteMany({ where: { id: { in: users } } });
     await t.close();
   });
@@ -439,38 +486,54 @@ describe('pending file deletions', () => {
      * One fixture or more per entry of the allow-list: a row that names a file, and the way to remove it. An entry without one fails
      * below: a new kind of file cannot be added without its proof.
      */
-    interface Fixture { what: string; kind: number; plant(key: string, u: User): Promise<() => Promise<unknown>> }
+    interface Fixture { what: string; kind: number; example: () => Example; plant(key: string, u: User): Promise<() => Promise<unknown>> }
+    /** A file of the kind, its folder when the kind has one, and a key that is almost the same but names another file. */
+    interface Example { key: string; folder?: string; other: string }
+    /** Every tag holds `_`, which matches any character in a LIKE. */
+    const tag = () => `_${randomUUID().replace(/-/g, '').slice(0, 20)}_`;
+    const presentation = (): Example => {
+      const folder = `presentations/${tag()}/${tag()}/`;
+      const key = `${folder}a_b/render_1.webp`;
+      return { key, folder, other: key.replace(/_/g, 'x') };
+    };
+    const document = (): Example => {
+      const key = documentKey(randomUUID());
+      return { key, other: key.replace(/pdf$/, 'png') };
+    };
     const fixtures: Fixture[] = [
-      { what: 'a product photo', kind: 0, plant: async (key, u) => {
+      { what: 'a product photo', kind: 0, example: presentation, plant: async (key, u) => {
         const projectId = await project(u);
         const id = await product(u, projectId);
         await t.prisma.externalProduct.update({ where: { id }, data: { photoKey: key, photoUrl: storage.publicUrlFor(key) } });
         return () => t.prisma.externalProduct.delete({ where: { id } });
       } },
-      { what: 'a presentation', kind: 0, plant: async (key, u) => {
+      { what: 'a presentation', kind: 0, example: presentation, plant: async (key, u) => {
         const projectId = await project(u);
         const row = await t.prisma.projectPresentation.create({
           data: { projectId, version: 1, homeDesignId: randomUUID(), title: 'x', snapshot: { renders: [{ url: storage.publicUrlFor(key), width: 1, height: 1 }] }, createdById: u.id },
         });
         return () => t.prisma.projectPresentation.delete({ where: { id: row.id } });
       } },
+      { what: 'a professional’s document', kind: 1, example: document, plant: async (key, u) => {
+        await t.prisma.professionalProfile.upsert({ where: { userId: u.id }, create: { userId: u.id, title: 'OTHER' }, update: {} });
+        const row = await t.prisma.professionalDocument.create({ data: { userId: u.id, key, name: 'x.pdf', size: 1, contentType: 'application/pdf' } });
+        return () => t.prisma.professionalDocument.delete({ where: { id: row.id } });
+      } },
     ];
-    /** Every tag holds `_`, which matches any character in a LIKE. */
-    const tag = () => `_${randomUUID().replace(/-/g, '').slice(0, 20)}_`;
 
     it('every entry of the allow-list has a fixture', () => {
       expect(FILE_KINDS.map((_k, i) => i).filter((i) => !fixtures.some((f) => f.kind === i))).toEqual([]);
     });
 
-    it.each(fixtures)('$what: the file and its folder are named until the row is gone; a key that differs only at an underscore is not', async (f) => {
+    it.each(fixtures)('$what: the file and its folder are named until the row is gone; a key that is almost the same is not', async (f) => {
       const u = await user();
       const entry: FileKind = FILE_KINDS[f.kind]!;
-      const folder = `presentations/${tag()}/${tag()}/`;
-      const key = `${folder}a_b/render_1.webp`;
-      const targets = [...(entry.file ? [key] : []), ...(entry.folder ? [folder] : [])];
+      const { key, folder, other } = f.example();
+      expect(folder !== undefined).toBe(entry.folder !== undefined);
+      const targets = [...(entry.file ? [key] : []), ...(folder ? [folder] : [])];
       for (const target of targets) expect((target.endsWith('/') ? entry.folder : entry.file)!.test(target)).toBe(true);
       const ask = (target: string) => t.prisma.$transaction((tx) => entry.isNamed(tx, target));
-      const removeOther = await f.plant(key.replace(/_/g, 'x'), u);
+      const removeOther = await f.plant(other, u);
       for (const target of targets) expect(await ask(target)).toBe(false);
       await removeOther();
       const remove = await f.plant(key, u);
@@ -624,6 +687,170 @@ describe('pending file deletions', () => {
     });
   });
 
+  describe('the documents of a professional (GENEL-21)', () => {
+    /** Each way that removes document rows while the account stays: how many files go, and the request with its usual answer. */
+    const ways: [string, number, (u: User) => Promise<unknown>][] = [
+      ['a document that is removed', 1, async (u) => t.http().delete(`${professional}/documents/${(await documentRows(u))[0]!.id}`).set(as(u)).expect(204)],
+      ['an application that is withdrawn', 2, (u) => t.http().delete(professional).set(as(u)).expect(204)],
+      ['an approval', 2, async (u) => expect((await decide(u, 'approve')).status).toBe(201)],
+      ['a rejection', 2, async (u) => expect((await decide(u, 'reject')).status).toBe(201)],
+    ];
+
+    it.each(ways)('%s while storage fails: the answer is the same, and the job deletes the files and nobody else’s', async (_what, going, act) => {
+      const [u, neighbour] = [await applicant(2), await applicant(1)];
+      const [before, theirs] = [await documents(u), await documents(neighbour)];
+      await whilePrivateDown(u, async () => {
+        await act(u);
+        expect(await documentRecords(u)).toHaveLength(going);
+        await job(); // still down: the records wait
+        expect(await documentRecords(u)).toHaveLength(going);
+      });
+      const [gone, named] = [await documentRecords(u), (await documentRows(u)).map((r) => r.key)];
+      expect([...gone, ...named].sort()).toEqual(before);
+      expect(await documents(u)).toEqual(before);
+      await files.finish(); // not an hour old yet
+      expect(await documents(u)).toEqual(before);
+      const publicCalls = vi.spyOn(storage, 'deleteStrict');
+      await job();
+      expect([await documentRecords(u), await documents(u), await documents(neighbour)]).toEqual([[], named, theirs]);
+      expect(publicCalls).not.toHaveBeenCalled();
+    });
+
+    it.each(ways)('%s while storage works: neither file nor record is left', async (_what, going, act) => {
+      const u = await applicant(2);
+      await act(u);
+      expect([await documentRecords(u), (await documents(u)).length]).toEqual([[], 2 - going]);
+      expect(await documents(u)).toEqual((await documentRows(u)).map((r) => r.key));
+    });
+
+    it.each(ways)('%s, and the process stops before the delete: the job finishes it', async (_what, going, act) => {
+      const u = await applicant(2);
+      const stopped = vi.spyOn(files, 'deleteNow').mockResolvedValue(undefined);
+      await act(u);
+      expect(stopped).toHaveBeenCalledTimes(going);
+      expect([(await documents(u)).length, (await documentRecords(u)).length]).toEqual([2, going]);
+      await job();
+      expect([await documentRecords(u), (await documents(u)).length]).toEqual([[], 2 - going]);
+    });
+
+    it('a decision that is rolled back keeps the rows and the files, and leaves no record', async () => {
+      const u = await applicant(1);
+      const deleted = vi.spyOn(priv, 'delete');
+      await expect(t.app.get(ProfessionalService).decide(u.id, 'reject', u.id, 'x', async () => {
+        throw new Error('no audit row');
+      })).rejects.toThrow('no audit row');
+      expect(deleted).not.toHaveBeenCalled();
+      expect([await documentRecords(u), await documents(u)]).toEqual([[], (await documentRows(u)).map((r) => r.key)]);
+      expect(await documents(u)).toHaveLength(1);
+    });
+
+    it('a recorded document that a row names, or names again: only the record goes', async () => {
+      const u = await applicant(2);
+      const [first, second] = await documentRows(u);
+      await t.prisma.$transaction((tx) => addPendingFileDeletions(tx, PRIVATE, [first!.key]));
+      await whilePrivateDown(u, () => t.http().delete(`${professional}/documents/${second!.id}`).set(as(u)).expect(204));
+      await t.prisma.professionalDocument.create({ data: second! }); // a row that came back, as after a restore by hand
+      expect(await documentRecords(u)).toEqual([first!.key, second!.key]);
+      const deleted = vi.spyOn(priv, 'delete');
+      await job();
+      expect(deleted).not.toHaveBeenCalled();
+      expect([await documentRecords(u), await documents(u)]).toEqual([[], [first!.key, second!.key]]);
+    });
+
+    it('a record of a file that is gone already ends quietly', async () => {
+      const u = await applicant(0);
+      await t.prisma.$transaction((tx) => addPendingFileDeletions(tx, PRIVATE, [documentKey(u.id)]));
+      said.length = 0;
+      await job();
+      expect(await documentRecords(u)).toEqual([]);
+      expect(said).toEqual([[{ event: 'file_deletions.swept', deleted: 1, kept: 0, failed: 0, unknown: 0 }]]);
+    });
+
+    it('private storage off: removing still works, the records wait and are counted, and public ones are handled; on again, they go', async () => {
+      const [u, other] = [await applicant(2), await user()];
+      const s = await withPhoto(other);
+      await whileDown(other, () => t.http().delete(`${base(s.projectId)}/${s.id}/photo`).set(as(other)).expect(204));
+      const off = vi.spyOn(priv, 'enabled', 'get').mockReturnValue(false);
+      const deleted = vi.spyOn(priv, 'delete').mockRejectedValue(new Error('called while off'));
+      await t.http().delete(professional).set(as(u)).expect(204);
+      expect(await documentRecords(u)).toHaveLength(2);
+      deleted.mockClear();
+      said.length = 0;
+      await job();
+      expect(deleted).not.toHaveBeenCalled();
+      expect(said).toEqual([
+        [{ event: 'file_deletions.private_storage_off', waiting: 2 }],
+        [{ event: 'file_deletions.swept', deleted: 1, kept: 0, failed: 0, unknown: 0 }],
+      ]);
+      expect([(await documentRecords(u)).length, await records(other)]).toEqual([2, []]);
+      off.mockRestore();
+      deleted.mockRestore();
+      await job();
+      expect([await documentRecords(u), await documents(u)]).toEqual([[], []]);
+    });
+
+    describe('an upload', () => {
+      /** The next `put` in the private bucket is answered by `then`, which gets the real one. */
+      const onNextPut = (then: (real: () => Promise<string>) => Promise<string>) => {
+        const real = priv.put.bind(priv);
+        vi.spyOn(priv, 'put').mockImplementationOnce(async (...args) => then(() => real(...args)));
+      };
+      const withdrawnMeanwhile = (u: User) => onNextPut(async (real) => {
+        const key = await real();
+        await t.prisma.professionalProfile.delete({ where: { userId: u.id } });
+        return key;
+      });
+
+      it('that is refused after its file is stored: the file goes at once; one that cannot be deleted is recorded', async () => {
+        const [u, unlucky] = [await applicant(0), await applicant(0)];
+        withdrawnMeanwhile(u);
+        await addDocument(u).expect(404);
+        expect([await documentRecords(u), await documents(u)]).toEqual([[], []]);
+        withdrawnMeanwhile(unlucky);
+        await whilePrivateDown(unlucky, () => addDocument(unlucky).expect(404));
+        expect(await documents(unlucky)).toHaveLength(1);
+        expect(await documentRecords(unlucky)).toEqual(await documents(unlucky));
+        await job();
+        expect([await documentRecords(unlucky), await documents(unlucky)]).toEqual([[], []]);
+      });
+
+      it('that fails in storage but arrives later goes with the job', async () => {
+        const u = await applicant(1);
+        const kept = await documents(u);
+        let arrives: () => Promise<string> = async () => '';
+        onNextPut(async (real) => {
+          arrives = real;
+          throw new Error('timed out');
+        });
+        await addDocument(u).expect(500);
+        await arrives();
+        expect(await documents(u)).toHaveLength(2);
+        await job();
+        expect([await documentRecords(u), await documents(u)]).toEqual([[], kept]);
+      });
+
+      it.each([['was committed: the row keeps its file', true], ['was not committed: the job deletes the file', false]])('whose answer was lost and that %s', async (_what, committed) => {
+        const u = await applicant(0);
+        onNextPut(async (put) => {
+          const key = await put();
+          const real = t.prisma.$transaction.bind(t.prisma) as unknown as (run: (tx: Prisma.TransactionClient) => Promise<unknown>) => Promise<unknown>;
+          vi.spyOn(t.prisma, '$transaction').mockImplementationOnce((async (run: (tx: Prisma.TransactionClient) => Promise<unknown>) => {
+            if (committed) await real(run);
+            throw new Error('connection lost');
+          }) as never);
+          return key;
+        });
+        await addDocument(u).expect(500);
+        expect(await documents(u)).toHaveLength(1);
+        expect(await documentRecords(u)).toEqual(await documents(u));
+        await job();
+        expect(await documentRecords(u)).toEqual([]);
+        expect(await documents(u)).toHaveLength(committed ? 1 : 0);
+        expect(await documentRows(u)).toHaveLength(committed ? 1 : 0);
+      });
+    });
+  });
+
   describe('with the account deletion', () => {
     const erase = async (u: User) => {
       await t.http().post(`${api}/users/me/delete`).set(as(u)).send({ password: u.password }).expect(202);
@@ -646,6 +873,21 @@ describe('pending file deletions', () => {
       await erase(b);
       await deletion.sweepHardDeletes(new Date());
       expect([await exists(b), await inStorage(b)]).toEqual([false, []]);
+    });
+
+    it('a professional’s documents (GENEL-21): the job finishes a deletion that could not remove them, or that stopped before it tried', async () => {
+      const [down, stopped] = [await applicant(2), await applicant(1)];
+      await whilePrivateDown(down, () => erase(down));
+      const service = t.app.get(ProfessionalService);
+      vi.spyOn(service, 'purgeDocuments').mockResolvedValue('done'); // nothing was tried, and nobody knows
+      await erase(stopped);
+      vi.mocked(service.purgeDocuments).mockRestore();
+      for (const [u, n] of [[down, 2], [stopped, 1]] as const) {
+        expect(await documents(u)).toHaveLength(n);
+        expect(await documentRecords(u)).toEqual(await documents(u));
+      }
+      await job();
+      for (const u of [down, stopped]) expect([await documentRecords(u), await documents(u)]).toEqual([[], []]);
     });
 
     it('a record that keeps failing does not stop an account, and its result is the same', async () => {
