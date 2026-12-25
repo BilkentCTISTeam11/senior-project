@@ -12,6 +12,8 @@ import { validatePolygon } from './polygon';
 export const MIN_DRAWN_WALL_MM = 100;
 /** Directions that differ by at most this over the length of the shorter wall are parallel: rounded corners cannot do better. */
 const PARALLEL_MM = 2;
+/** Two neighbouring walls with less than this between them lie almost on top of each other: a spike (D5a), in degrees. */
+export const MIN_CORNER_ANGLE = 5;
 /** So many lines of `near` at most are crossed with each other for one pointer: the nearest ones. */
 const CROSSED_LINES = 32;
 /** The grid of the free pointer. */
@@ -72,6 +74,22 @@ export function headingTo(from: Vec2, pointer: Vec2, { ortho = false, angle }: {
   return ((Math.atan2(-dz, dx) * 180) / Math.PI + 360) % 360;
 }
 
+/** The angle between the two walls of each corner, 0 to 180 degrees; NaN where a wall has no length or the corner is an end of an open outline. */
+function cornerAngles(corners: readonly Vec2[], closed: boolean): number[] {
+  const n = corners.length;
+  return corners.map((p, i) => {
+    if (!closed && (i === 0 || i === n - 1)) return Number.NaN;
+    const [a, b] = [minus(corners[(i + n - 1) % n]!, p), minus(corners[(i + 1) % n]!, p)];
+    return size(a) === 0 || size(b) === 0 ? Number.NaN : (Math.atan2(Math.abs(cross(a, b)), dot(a, b)) * 180) / Math.PI;
+  });
+}
+
+/** The corners (their index) with less than `MIN_CORNER_ANGLE` between their walls. The two ends of an open outline are no corners. */
+export function sharpCorners(outline: readonly Vec2[], { closed }: { closed: boolean }): number[] {
+  if (outline.length < 3) return [];
+  return cornerAngles(outline, closed).flatMap((angle, i) => (angle < MIN_CORNER_ANGLE ? [i] : []));
+}
+
 export type WallLengthResult =
   | { ok: true; outline: Vec2[] }
   /**
@@ -79,7 +97,8 @@ export type WallLengthResult =
    * `TOO_LONG` over 1000 m, `NO_AREA` when the room would have no floor area, `INVALID` when the wall has no direction or a corner is no place.
    */
   | { ok: false; reason: 'REVERSES' | 'TOO_SHORT' | 'TOO_LONG' | 'NO_AREA' | 'INVALID'; wallIndex: number }
-  | { ok: false; reason: 'CROSSES'; wallIndex: number; otherWallIndex: number };
+  /** Two walls that would cross, or that would leave less than 5 degrees between them. */
+  | { ok: false; reason: 'CROSSES' | 'SPIKE'; wallIndex: number; otherWallIndex: number };
 
 /**
  * Whether a wall and the next one lie in one line: their corner is at most 2 mm beside the line through both. Measured there and not by the angle,
@@ -90,7 +109,8 @@ const isStraight = (a: Vec2, b: Vec2) => dot(a, b) > 0 && Math.abs(cross(a, b)) 
 /**
  * Gives a wall of a closed outline another length (metres). Its start stays. The next wall moves along as a whole when the wall after it is
  * parallel to the changed one, so right angles stay (D5); beside a slanted neighbour only the corner moves. A length that turns a wall around,
- * leaves a moved wall under 100 mm, or gives the outline a fault it did not have (`validatePolygon`, as the server) is refused, with the wall (D5a).
+ * leaves a moved wall under 100 mm, gives the outline a fault it did not have (`validatePolygon`, as the server) or makes a spike of a corner that
+ * was none is refused, with the wall (D5a). The first of these reasons is given.
  *
  * `keep` has no default (D5b). `'minCorner'`: the outline comes back with the same minimum corner, for a room with furniture in it. `'walls'`:
  * the walls that were not changed keep their coordinates, and the outline may grow to the left, up and below 0. Doors, windows and rails follow
@@ -101,7 +121,7 @@ export function setWallLength(outline: readonly Vec2[], wall: number, length: nu
   if (n < 3 || !Number.isInteger(wall) || wall < 0 || wall >= n) throw new RangeError(`setWallLength: no wall ${wall} in an outline of ${n} corners`);
   const before = outline.map(mmPoint);
   const vector = (corners: readonly Vec2[], i: number) => minus(corners[(i + 1) % n]!, corners[i % n]!);
-  const no = (reason: Exclude<WallLengthResult, { ok: true } | { reason: 'CROSSES' }>['reason'], wallIndex = wall): WallLengthResult => ({ ok: false, reason, wallIndex });
+  const no = (reason: Exclude<WallLengthResult, { ok: true } | { otherWallIndex: number }>['reason'], wallIndex = wall): WallLengthResult => ({ ok: false, reason, wallIndex });
   if (!(mmOf(length) >= MIN_DRAWN_WALL_MM)) return no('TOO_SHORT');
   if (mmOf(length) > MAX_LENGTH_M * 1000) return no('TOO_LONG');
   const changed = vector(before, wall);
@@ -128,6 +148,10 @@ export function setWallLength(outline: readonly Vec2[], wall: number, length: nu
     if (issue.code === 'SELF_INTERSECTING') return { ok: false, reason: 'CROSSES', wallIndex: issue.edgeA, otherWallIndex: issue.edgeB };
     return no(issue.code === 'ZERO_AREA' ? 'NO_AREA' : 'INVALID');
   }
+  const angles = cornerAngles(before, true);
+  // Every corner: in a triangle the one that gets too sharp can be the far one.
+  const spike = sharpCorners(after, { closed: true }).find((i) => !(angles[i]! < MIN_CORNER_ANGLE));
+  if (spike !== undefined) return { ok: false, reason: 'SPIKE', wallIndex: (spike + n - 1) % n, otherWallIndex: spike };
 
   const corner = (corners: readonly Vec2[], axis: 0 | 1) => Math.min(...corners.map((p) => p[axis]));
   const back: Vec2 = keep === 'walls' ? [0, 0] : [corner(before, 0) - corner(after, 0), corner(before, 1) - corner(after, 1)];

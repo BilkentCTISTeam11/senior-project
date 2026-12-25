@@ -98,6 +98,14 @@ export interface PlanDrawingReport {
   /** PRO-V1-3: furniture items whose room is not a drawn room of the home (unknown, unplaced or invalid). */
   furnitureNotDrawn: number;
 }
+/** PRO-V2-11: a row of a legend of symbols and line types. */
+export interface PlanSymbolLegendRow {
+  /** Lines and polylines around (0, 0), in millimetres at 1/50, at most 500 × 250. */
+  symbol: PlanEntity[];
+  text: string;
+  /** Pieces or metres as printed; empty for a kind of line that is not counted. */
+  quantity: string;
+}
 export interface PlanDrawing {
   units: 'mm';
   title: string;
@@ -120,6 +128,8 @@ export interface PlanDrawing {
   furniture: PlanDrawingFurniture[];
   /** PRO-V1-3: the legend rows of the drawn products, by number (numbers are over the whole home, see `furnitureNumbers`). */
   furnitureLegend: PlanFurnitureLegendRow[];
+  /** PRO-V2-11: the rows of the ceiling plan's legend; only a ceiling plan has it. */
+  symbolLegend?: PlanSymbolLegendRow[];
   /** PRO-V1-4: the relative level mark and name of each shown level, as the level marks write them (also in sheet mode). */
   levelMarks: { kot: string; name: string }[];
   /** PRO-V1-4: the options the in-plan annotation was built with (see PlanDrawingOptions). */

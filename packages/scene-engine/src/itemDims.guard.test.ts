@@ -116,6 +116,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ["packages/scene-engine/src/kitchenFromScan/lineInfo.ts", "const entry = ref ? catalog.templates.get(ref.productId) : undefined;", "template entry of a seed key (M9-1e-A); module sizes come from the revision payload, never from a product"],
   ["packages/scene-engine/src/itemDims.ts", "...geometricSize(product),", "the resolver itself (CV2-16e0b): a stretched effective product keeps the default size on its other axes"],
   ["packages/scene-engine/src/paramValidation.ts", "const dims = products.get(item.productId);", "reads the stretch spec (axes, kit, host kinds) of the item's product, not a size (CV2-16e0b)"],
+  ["packages/scene-engine/src/planCeiling.ts", "const symbol = symbolOfProduct(products.get(item.productId));", "reads the kind of light (fixture type, category) for its symbol; the size is on the item itself, `CeilingPlanItem` (PRO-V2-11)"],
   ["packages/scene-engine/src/mountRules.ts", "return Math.max(0, Math.min(CEILING_EDGE_THICKNESS, geometricSize(subject).height - 0.002));", "the product passed in is effective (pinFixedItems wraps it in effectiveProduct)"],
   ["packages/scene-engine/src/mountRules.ts", "if (rail) return Math.max(0, railHeight(rail, room) - geometricSize(product).height);", "the product passed in is effective (pinFixedItems wraps it in effectiveProduct)"],
   ["packages/scene-engine/src/mountRules.ts", "geometricSize(product).height +", "the product passed in is effective (pinFixedItems wraps it in effectiveProduct)"],

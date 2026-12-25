@@ -60,22 +60,21 @@ export function AiRoomDraftCard({
     if (autoFocus) textRef.current?.focus();
   }, [autoFocus]);
 
-  useEffect(() => {
-    onPendingChange?.(draft.isPending);
-  }, [draft.isPending, onPendingChange]);
-
   const trimmed = text.trim();
   const validLength = trimmed.length >= AI_TEXT_MIN && trimmed.length <= AI_TEXT_MAX;
 
   const send = async (input: AiRoomDraftInput) => {
     setFailure(undefined);
     setConfirming(false);
+    onPendingChange?.(true);
     try {
       const response = await draft.mutateAsync(input);
       setResult(response);
       onApply(response);
     } catch (error) {
       setFailure(aiDraftError(t, error));
+    } finally {
+      onPendingChange?.(false);
     }
   };
 

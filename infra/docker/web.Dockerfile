@@ -38,9 +38,15 @@ ENV VITE_RENDER=$VITE_RENDER
 # v1-7a lens panel (default off; `1` shows it, only with an API that knows `verticalShift`). Baked in: rebuild the web image to change it.
 ARG VITE_CAMERA_LENS=
 ENV VITE_CAMERA_LENS=$VITE_CAMERA_LENS
+# v2-11 ceiling plan in the plan export dialog (default off; `1` shows it). Baked in: rebuild the web image to change it.
+ARG VITE_CEILING_PLAN=
+ENV VITE_CEILING_PLAN=$VITE_CEILING_PLAN
 # GENEL-14 edge handles of a door/window in the 3D view (default off; `1` shows them). Baked in: rebuild the web image to change it.
 ARG VITE_OPENING_RESIZE_3D=
 ENV VITE_OPENING_RESIZE_3D=$VITE_OPENING_RESIZE_3D
+# PRO-V2-14 room lengths in mm for Pro (default off; `1` turns them on). Baked in: rebuild the web image to change it.
+ARG VITE_MM_INPUT=
+ENV VITE_MM_INPUT=$VITE_MM_INPUT
 # OC-19 iPhone scan buttons on the vendor model page (default off; `1` shows them, test stack only). Pairs with the API's
 # OBJECT_CAPTURE_SCAN_ENABLED and the app build's EXPO_PUBLIC_OBJECT_CAPTURE_SCAN.
 ARG VITE_OBJECT_CAPTURE_SCAN=

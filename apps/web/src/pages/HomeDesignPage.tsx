@@ -17,6 +17,7 @@ import { useHome, type HomeDetail } from '../rooms/homes.api';
 import { pageOverviewHome } from '../rooms/overviewHome';
 import { areaCsvFileName } from '../rooms/planExport';
 import { PlanExportDialog } from '../rooms/PlanExportDialog';
+import { useCeilingPlanLoader } from '../rooms/planRooms.api';
 import { mergeStageParams, parseStageParams, type OverviewState } from '../rooms/overviewStage';
 import { leaveWalkParams, walkChangeParams, walkFromParams, type WalkRequest } from '../rooms/homeWalkUrl';
 
@@ -85,6 +86,7 @@ function SetView({ home, setId, name, members }: { home: HomeDetail; setId: stri
   const [error, setError] = useState<unknown>();
   // PRO-V1-3: the furniture layout plan (the P3-8c export dialog with this set's products).
   const furnitureSupported = useHomeDesignFurnitureSupported().supported;
+  const loadCeiling = useCeilingPlanLoader(`/home-designs/${setId}`);
   const [planOpen, setPlanOpen] = useState(false);
   const [zeroLevelId, setZeroLevelId] = useState<string | null>(null);
 
@@ -166,7 +168,7 @@ function SetView({ home, setId, name, members }: { home: HomeDetail; setId: stri
           </Button>
         )}
       </header>
-      {planOpen && <PlanExportDialog home={home} zeroLevelId={zeroLevelId} onZeroLevelChange={setZeroLevelId} onClose={() => setPlanOpen(false)} loadFurniture={() => loadHomeDesignFurniture(setId, t)} projectName={name} />}
+      {planOpen && <PlanExportDialog home={home} zeroLevelId={zeroLevelId} onZeroLevelChange={setZeroLevelId} onClose={() => setPlanOpen(false)} loadFurniture={() => loadHomeDesignFurniture(setId, t)} loadCeiling={loadCeiling} projectName={name} />}
 
       {hasOverview && (
         <div data-testid="home-design-stage" aria-label={t('homeDesigns.stageTitle')}>
