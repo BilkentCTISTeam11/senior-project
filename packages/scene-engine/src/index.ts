@@ -53,6 +53,8 @@ export * from './wallIds';
 export * from './wallThickness';
 export * from './curtainRails';
 export * from './wallSpans';
+export * from './length';
+export * from './wallDraft';
 export * from './curtainLayers';
 export * from './skirting';
 export * from './elevation';

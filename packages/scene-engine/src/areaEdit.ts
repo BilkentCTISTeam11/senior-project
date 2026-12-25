@@ -84,7 +84,8 @@ export interface SnapResult {
 export type SnapOptions =
   | { snap: false; metresPerPx?: number; tolPx?: number }
   | { snap?: true; metresPerPx: number; tolPx?: number };
-const SNAP_TOL_PX = 12;
+/** The snap radius of a mouse, also for the wall drawing (`wallDraft.ts`). */
+export const SNAP_TOL_PX = 12;
 const GRID = 0.05;
 const ANGLE_TOL_DEG = 3;
 
@@ -205,7 +206,7 @@ export function createSnapIndex(room: EditRoom, kind: AreaEditKind, excludeId: s
   return { room: poly as Vec2[], walls, zones };
 }
 
-function nearestOnSegment(p: Vec2, a: Vec2, b: Vec2): { at: Vec2; d: number } {
+export function nearestOnSegment(p: Vec2, a: Vec2, b: Vec2): { at: Vec2; d: number } {
   const dx = b[0] - a[0];
   const dz = b[1] - a[1];
   const len2 = dx * dx + dz * dz;
