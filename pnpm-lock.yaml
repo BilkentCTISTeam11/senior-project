@@ -105,6 +105,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  polygon-clipping@0.15.7: 3a040a610704358e181e6f3a963450b767fc0f0d43b40a4ab52159806c32d0a4
+
 importers:
 
   .:
@@ -838,6 +841,9 @@ importers:
       clipper2-ts:
         specifier: 3.0.0
         version: 3.0.0
+      polygon-clipping:
+        specifier: 0.15.7
+        version: 0.15.7(patch_hash=3a040a610704358e181e6f3a963450b767fc0f0d43b40a4ab52159806c32d0a4)
       zod:
         specifier: 4.6.1
         version: 4.6.1
@@ -845,9 +851,6 @@ importers:
       earcut:
         specifier: 3.0.2
         version: 3.0.2
-      polygon-clipping:
-        specifier: 0.15.7
-        version: 0.15.7
       tsup:
         specifier: 8.5.1
         version: 8.5.1(@swc/core@1.16.2)(jiti@2.7.0)(postcss@8.5.28)(supports-color@10.2.2)(tsx@4.23.13)(typescript@5.9.3)(yaml@2.9.0)
@@ -18443,7 +18446,7 @@ snapshots:
 
   pngjs@7.0.0: {}
 
-  polygon-clipping@0.15.7:
+  polygon-clipping@0.15.7(patch_hash=3a040a610704358e181e6f3a963450b767fc0f0d43b40a4ab52159806c32d0a4):
     dependencies:
       robust-predicates: 3.0.3
       splaytree: 3.2.3

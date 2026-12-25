@@ -1,4 +1,3 @@
-import pc from 'polygon-clipping';
 import {
   homeToSpace,
   spaceToHome,
@@ -18,6 +17,7 @@ import { distanceToBoundary } from './geometry';
 import { NESTED_OVERLAP_SHARE } from './nestedPairs';
 import { differenceMulti, offsetMulti, type MultiPoly2 } from './offsetRing';
 import { ensureCounterClockwise, minAreaRect, pointInPolygon, polygonArea } from './polygon';
+import pc from './polygonClip';
 import { reconcileWallIds } from './wallIds';
 import { isGardenSpace } from './outdoorSpaces';
 import { SHARED_D_MAX, SHARED_OPENING_MERGE_RATIO, SHARED_PARALLEL_DEG } from './sharedWalls';

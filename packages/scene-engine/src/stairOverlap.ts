@@ -1,7 +1,7 @@
-import pc from 'polygon-clipping';
 import { StairParamsSchema, type Vec2 } from '@keyif/scene-schema';
 import type { HomePlanLevel, HomePlanSpace } from './homePlan';
 import { polygonArea } from './polygon';
+import pc from './polygonClip';
 import { stairLayout, type StairLayout } from './stairs';
 import { stairwellOpening } from './stairwell';
 import { stairWellGeometry } from './stairWellGeometry';

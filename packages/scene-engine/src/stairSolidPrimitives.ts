@@ -1,5 +1,5 @@
-import pc from 'polygon-clipping';
 import type { Vec2 } from '@keyif/scene-schema';
+import pc from './polygonClip';
 
 /** Numerical model contact tolerance, metres. It is not a measurement uncertainty. */
 export const STAIR_SOLID_EPSILON = 0.001;

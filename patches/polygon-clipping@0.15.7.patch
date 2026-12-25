@@ -1,0 +1,48 @@
+diff --git a/dist/polygon-clipping.cjs.js b/dist/polygon-clipping.cjs.js
+index 02c2ab1a6d2fe4ed9137309b33cee23518305f60..f1e73207023670fb53a21e4ff9a186ce63dd84a7 100644
+--- a/dist/polygon-clipping.cjs.js
++++ b/dist/polygon-clipping.cjs.js
+@@ -1555,15 +1555,19 @@ class SweepLine {
+     let nextNode = node;
+     let prevSeg = undefined;
+     let nextSeg = undefined;
++    let steps = 0;
++    const maxSteps = 2 * this.tree.size + 2;
+ 
+     // skip consumed segments still in tree
+     while (prevSeg === undefined) {
++      if (++steps > maxSteps) throw new Error("Unable to order the segments of the SweepLine tree.");
+       prevNode = this.tree.prev(prevNode);
+       if (prevNode === null) prevSeg = null;else if (prevNode.key.consumedBy === undefined) prevSeg = prevNode.key;
+     }
+ 
+     // skip consumed segments still in tree
+     while (nextSeg === undefined) {
++      if (++steps > maxSteps) throw new Error("Unable to order the segments of the SweepLine tree.");
+       nextNode = this.tree.next(nextNode);
+       if (nextNode === null) nextSeg = null;else if (nextNode.key.consumedBy === undefined) nextSeg = nextNode.key;
+     }
+diff --git a/dist/polygon-clipping.esm.js b/dist/polygon-clipping.esm.js
+index c824ce612ffa84b1d84375ae3455cc2dcb0570d2..67287261c6d099fdf9d06aae9158299f79b35a75 100644
+--- a/dist/polygon-clipping.esm.js
++++ b/dist/polygon-clipping.esm.js
+@@ -1284,15 +1284,19 @@ class SweepLine {
+     let nextNode = node;
+     let prevSeg = undefined;
+     let nextSeg = undefined;
++    let steps = 0;
++    const maxSteps = 2 * this.tree.size + 2;
+ 
+     // skip consumed segments still in tree
+     while (prevSeg === undefined) {
++      if (++steps > maxSteps) throw new Error("Unable to order the segments of the SweepLine tree.");
+       prevNode = this.tree.prev(prevNode);
+       if (prevNode === null) prevSeg = null;else if (prevNode.key.consumedBy === undefined) prevSeg = prevNode.key;
+     }
+ 
+     // skip consumed segments still in tree
+     while (nextSeg === undefined) {
++      if (++steps > maxSteps) throw new Error("Unable to order the segments of the SweepLine tree.");
+       nextNode = this.tree.next(nextNode);
+       if (nextNode === null) nextSeg = null;else if (nextNode.key.consumedBy === undefined) nextSeg = nextNode.key;
+     }

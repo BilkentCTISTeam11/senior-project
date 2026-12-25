@@ -1,9 +1,10 @@
-import pc from 'polygon-clipping';
 import { homeToSpace, type Vec2 } from '@keyif/scene-schema';
 import type { MeshData } from './extrude';
 import { isDollhouseDrawable, stairMeshes, type DollhouseInput } from './homeDollhouse';
 import { homeStairs, planStairsFor, type HomeStair, type PlanStair } from './homeStairs';
 import type { LightStair } from './lightLines';
+import { pointInPolygon } from './polygon';
+import pc from './polygonClip';
 import { stairwellRingsFor } from './roomStairwell';
 
 /**
@@ -70,11 +71,16 @@ export const roomPolygonKey = (polygon: readonly (readonly number[])[]): string 
 
 const nz = (n: number): number => (n === 0 ? 0 : n);
 
-/** Overlap of two polygons (any winding) above `min` m². */
+/** Overlap of two polygons (any winding) above `min` m²; when the overlap cannot be computed, whether one has a corner inside the other. */
 function polygonsMeet(a: readonly Vec2[], b: readonly Vec2[], min = 1e-3): boolean {
   if (a.length < 3 || b.length < 3) return false;
   const ring = (r: readonly Vec2[]): [number, number][] => r.map((p) => [p[0], p[1]] as [number, number]);
-  const hit = pc.intersection([ring(a)], [ring(b)]);
+  let hit: ReturnType<typeof pc.intersection>;
+  try {
+    hit = pc.intersection([ring(a)], [ring(b)]);
+  } catch {
+    return a.some((p) => pointInPolygon(p, b)) || b.some((p) => pointInPolygon(p, a));
+  }
   let area = 0;
   for (const poly of hit)
     poly.forEach((r, i) => {
