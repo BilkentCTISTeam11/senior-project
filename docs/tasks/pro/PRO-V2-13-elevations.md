@@ -2,7 +2,7 @@
 
 ClickUp: v2-13, parent "İç mimar Pro paketi" (z8tj1j61x2).
 
-Status: **spec, reviewed (§12), the findings are worked in. No product code yet.** The recommendations of §11 are the defaults; the owner signs them off later, Q1 together with v2-14 Q4.
+Status: **PR 1 in work: the engine is written, the web part follows.** The spec was reviewed (§12). The recommendations of §11 are the defaults; the owner signs them off later, Q1 together with v2-14 Q4.
 
 | PR | Content | Visible change |
 | -- | ------- | -------------- |
@@ -137,10 +137,11 @@ Not of this sheet, with the reason in the table and without a note: ceiling lamp
 - Free products have no dimension; their size is in the legend.
 - **Text:** `length.ts` in cm, with one decimal only where the size has one (`1,8` for an end panel); v2-14 decides about mm for all sheets (Q1). The parts of a row may differ from the total by rounding, at most 0.05 cm per part; the total is measured, not added.
 - **D7. A width is never left out.** The fit rule is that of `roomDimensions`: text width and one tick must fit between the ends. "60" needs 60.4 cm at 1/100 and half of that at 1/50, so at 1/100 even a module of 60 cm does not fit. Such a text goes outside the row on a leader,
-  at as many heights as are needed for no text to touch another. This dimension is written as lines and one text, not as a `dimension` with an empty text, which would put an empty TEXT into the DXF.
+  moved apart so that no text touches another and no two leaders cross. This dimension is written as lines and one text, not as a `dimension` with an empty text, which would put an empty TEXT into the DXF.
 - **Levels:** `±0,00` is the room's finished floor, and the sheet says so: "Kotlar odanın bitmiş zemininden." Marks at the worktop, the underside and top of wall units, sill, lintel and the ceiling, with both ends
   where it is sloped. A raised floor has its own mark. Level marks are whole centimetres (`formatKot`); the exact number is in the chain.
 - **Numbers and legend:** products and modules are numbered by `furnitureNumbers` over this sheet and listed in the present furniture legend. It rounds sizes to whole centimetres, so an end panel is `2×…` there and `1,8` in the chain; a note says so. The numbers can differ from the furniture plan; a note says that too.
+  A number stands in its object. Without room there it stands beside it on the free wall, never on another object, and without room there in a row above everything else, on a leader.
 - **Layers,** written only for this sheet: `A-ELEV--E-` (wall, openings, zones), `A-ELEVCASE-` (modules and run pieces), `A-ELEV--T-` (text); products on `I-FURN--E-` / `I-FURN--T-`, dimensions on
   `A-DIMS--T-`, levels on `A-LEVL--T-`. Every present DXF, SVG and sheet stays the same byte for byte (the goldens of v2-11 prove it).
 
@@ -222,11 +223,11 @@ base modules of the standard line are 0.86 m high with the worktop.
 - **D5:** a test over all kinds, codes and reasons, and one case for every line of the three lists.
 - **Goldens:** hashes of drawing, DXF and SVG for both kitchen walls and the small rooms; the present goldens are unchanged.
 - **DXF read back** with `dxf-parser` in `apps/web`, and once with `tools/dxf-check`. **Web:** flag off and on, both languages, the line for unsaved changes, the entry disabled with its reason in a draft and an AI proposal, a refused drawing downloads nothing, the refusal on A4 with what to try, title block parts in both dialogs, axe.
-- **Pictures:** both kitchen walls at A3 1/50, one at A4 1/100, menu and dialog at 1440×900 and 390 px.
+- **Pictures:** both kitchen walls at A3 1/50, one at 1/100 on A3 (with its legend and notes a kitchen wall does not fit on A4), menu and dialog at 1440×900 and 390 px.
 
 ## 10. Files, limits and later work
 
-**Engine:** `wallUnfolding.ts` (frame, choice, rectangles, covering), `planUnfolding.ts` (drawing, rows, levels, notes), `planUnfoldingLeftOut.ts` (D5). `planSheet.ts` and `planDxf.ts` are unchanged in PR 1.
+**Engine:** `wallUnfolding.ts` (frame, choice, rectangles, covering), `planUnfoldingChains.ts` (rows of dimensions), `planUnfolding.ts` (drawing, labels, levels, notes), `planUnfoldingLeftOut.ts` (D5). `planSheet.ts` and `planDxf.ts` are unchanged in PR 1.
 **Web:** `UnfoldingDialog.tsx`, the shared title block parts, one row in `SHEETS`, `CameraMenu.tsx` (the entry and the dialog), locales, the flag.
 **Not touched:** schema, API, `EditorShell.tsx`, `Viewport.tsx`, `WallStrip.tsx`, `CameraRig.tsx`, the presentation snapshot.
 
