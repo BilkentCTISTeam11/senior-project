@@ -243,12 +243,17 @@ test('a kept drawing with a door width the page does not take shows it at the fi
     sessionStorage.setItem('keyif.rooms.draft.v1', JSON.stringify({ userId, draft: { mode: 'quick', name: 'Oda', ceilingCm: '270', widthCm: '400', depthCm: '300', quickOpenings: [door], points: [], closed: false, freeformOpenings: [], structures: null } }));
   }, id);
   await page.reload();
-  const width = page.getByLabel('Açıklık genişliği (mm)', { exact: true });
-  await expect(width).toHaveValue('10 cm');
-  await expect(page.getByText('300 ile 6000 mm arasında bir değer yaz.')).toBeVisible();
+  // Until the plan of the account is known the page is in cm, and a refused text keeps the unit it was shown in, with its label.
+  const width = page.getByLabel('Açıklık genişliği (cm)', { exact: true });
+  await expect(page.getByLabel('Genişlik (mm)', { exact: true })).toHaveValue('4000');
+  await expect(width).toHaveValue('10');
+  await expect(page.getByText('30 ile 600 cm arasında bir değer yaz.')).toBeVisible();
   await page.getByRole('button', { name: SAVE }).click();
   await expect(width).toBeFocused();
   await shot(page, 'kept-door-width-tr');
+  await width.fill('90');
+  await width.press('Enter');
+  await expect(page.getByLabel('Açıklık genişliği (mm)', { exact: true })).toHaveValue('900');
 });
 
 test('every small control of the page is at least 44 x 44 px, and the pictures in both languages', async ({ page }) => {
