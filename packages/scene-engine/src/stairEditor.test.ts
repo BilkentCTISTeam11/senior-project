@@ -698,11 +698,13 @@ describe('P3-6f f1 radial stairs (editor, fit, neutral engine)', () => {
     expect(s.draft.origin[0]).toBeCloseTo(2, 6); // centred in the 4 x 4 lower space
     expect(s.draft.origin[1]).toBeCloseTo(2, 6);
     expect(stairEditorPlacement(s, big).fitsLower).toBe(true);
+    // The direction is kept within one turn, so the difference can be off by a full turn.
+    const turned = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
     const d0 = s.draft.direction;
     s = run(s, big, { type: 'rotate', quarterTurns: 1 });
-    expect(s.draft.direction - d0).toBeCloseTo(Math.PI / 12, 9);
+    expect(turned(s.draft.direction - d0)).toBeCloseTo(Math.PI / 12, 9);
     s = run(s, big, { type: 'rotate', quarterTurns: -2 });
-    expect(s.draft.direction - d0).toBeCloseTo(-Math.PI / 12, 9);
+    expect(turned(s.draft.direction - d0)).toBeCloseTo(-Math.PI / 12, 9);
     expect(s.draft.origin).toEqual([s.draft.origin[0], s.draft.origin[1]]);
     s = run(s, big, { type: 'flip' });
     expect(s.draft.radial!.rotation).toBe('CW');

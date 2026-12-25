@@ -5,6 +5,8 @@ ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=true
 RUN corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+# The patches pnpm applies at install (patchedDependencies in pnpm-workspace.yaml).
+COPY patches ./patches
 COPY apps/web/package.json apps/web/
 COPY apps/landing/package.json apps/landing/
 COPY packages/api-client/package.json packages/api-client/

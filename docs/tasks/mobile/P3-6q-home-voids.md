@@ -1,6 +1,6 @@
 # P3-6q — Home voids: double-height spaces and galleries (spec)
 
-Status: spec **rev 2, 2026-11-15**: architect-reviewed against the code; §16 holds the build decisions and wins over the rev 1 text wherever they differ. Part of [P3-6-stairs.md](P3-6-stairs.md) (the "Not built" item: P3-0 §3 `HomeVoid`,
+Status: spec **rev 3, 2026-12-24** (§17, nearly equal edges); rev 2, 2026-11-15: architect-reviewed against the code; §16 holds the build decisions and wins over the rev 1 text wherever they differ. Part of [P3-6-stairs.md](P3-6-stairs.md) (the "Not built" item: P3-0 §3 `HomeVoid`,
 P3-6 §d1/D4) and vision §3.3 ([P3-00-vision.md](P3-00-vision.md): "vertical voids are first-class", linked to the space or stair that
 causes them). Not started. Scene-engine first; API only in the last milestone. Paths below are in `packages/scene-engine/src`
 unless noted.
@@ -301,3 +301,39 @@ existing stair-opening layer (no new DXF layer).
 | S5 | web and phone plan marks, the info line |
 
 **Owner, 2026-11-15:** the gallery guard is 1.10 m (asked again after the 0.9 m premise was corrected).
+
+## 17. Rev 3: nearly equal edges (2026-12-24)
+
+Rooms that share a wall have the same edge twice. Once each room is turned by its own scan frame the two copies differ in the last digits, and
+positions are saved in whole or tenth millimetres, so edges on one line can lie up to about a millimetre apart. Polygon operations are made
+robust against both; the outlines of stored homes keep their shape.
+
+**One module for polygon operations.** `polygonClip.ts` in the scene engine is the only one that imports `polygon-clipping` (a test checks it;
+tests and fixtures may import the library). It has the library's calls. Where no corner is near another corner or an edge without being exactly
+on it, and no edge runs almost along an axis, the library's result is returned unchanged. Where the only such differences are float noise along an
+axis (up to 1e-12 m), these coordinates are made equal and the operation runs once. Otherwise it runs on the input as given and on the input with
+near-equal corners and edges joined on a grid of one micrometre. Where both give the same rings by area and perimeter, the result of the input as given is returned; where
+they do not, the result of the joined input, in which corners of the input keep their coordinates and only new corners are on the grid. An
+error on the input as given is answered from the joined input. When both fail the error is thrown and
+the callers' fallbacks apply (`polygonClip.fallback.test.ts` runs the functions the API calls in that state).
+
+**The library is patched.** `patches/polygon-clipping@0.15.7.patch` adds a step limit to
+both builds. The version is pinned; pnpm fails the install when the patch does not apply or no longer matches a used version. It is a
+production dependency of the engine although the build bundles it: an install without dev dependencies (the API image) would otherwise not use the
+package, and pnpm refuses a patch that nothing uses. The Dockerfiles copy `patches/` before the install.
+
+**Voids** (`homeVoids.ts`). The pieces of a void are closed over gaps, and slivers are taken off voids and cuts, both by `SAVED_STEP` (1 mm:
+gaps and parts narrower than 2 mm go). A void or cut without a sliver is not touched. A change of area of 0.1 m2 or more is refused.
+
+**Acceptance.**
+- The gallery homes of the corpus and an L-shaped tall room (both ways), a U-shaped upper room, a mezzanine and a ring of upper rooms, turned, with
+  positions not rounded, in 1 mm and in 0.1 mm: no part of an outline thinner than 3 mm, every void and cut has the area of the stored home, no void
+  is smaller than one of its cuts (`homeVoidsFrame.test.ts`).
+- For clean input the numbers are the library's own, for the floors of the stored homes to 1e-12 m (`polygonClip.test.ts`).
+- Four recorded shell hashes changed. `a-evim` and `b-evim-merged`: the same number of vertices, faces, edges and rings, no coordinate moved by more
+  than 1.5 micrometres. `f-villa` and `h-stress17`: the same vertices, one to one, and the same mesh areas; the order of the vertices differs, and in
+  each home one quad is split along its other diagonal.
+- The time limits of the building massing hold (`buildingPerfProxies.test.ts`, web `buildingPerf.test.ts`). No limit and no tolerance of an existing
+  test changed.
+
+**Not touched:** the thresholds of §5, the schema, the editor.

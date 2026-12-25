@@ -17,7 +17,8 @@ export const OLD_VENDOR_FILES_PREFIX = 'vendors/';
 export const UNREFERENCED_AFTER_MS = 3_600_000;
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-const NEW_KEY = new RegExp(`^vendor-files/${UUID}/(?:documents|appeals)/(?:m-[0-9a-f]{40}|([0-9a-z]{8,9})-[0-9a-f]{12})\\.[a-z0-9]{1,5}$`);
+/** An object of the private bucket: a new file, or the copy of an old one (`m-…`). Also the allow-list of the files that still have to go. */
+export const PRIVATE_VENDOR_FILE = new RegExp(`^vendor-files/${UUID}/(?:documents|appeals)/(?:m-[0-9a-f]{40}|([0-9a-z]{8,9})-[0-9a-f]{12})\\.[a-z0-9]{1,5}$`);
 const OLD_KEY = new RegExp(`^vendors/(${UUID})/(documents|appeals)/(?:([0-9a-z]{8,9})-[0-9a-f]{12}|[A-Za-z0-9][A-Za-z0-9_-]{0,199})\\.([a-z0-9]{1,5})$`);
 
 export interface VendorFileKey {
@@ -34,7 +35,7 @@ export function newVendorFileKey(vendorId: string, area: VendorFileArea, ext: st
 
 /** Null for anything that is not a vendor file: callers treat it as "no such file" and never touch the object. */
 export function parseVendorFileKey(key: string): VendorFileKey | null {
-  const fresh = NEW_KEY.exec(key);
+  const fresh = PRIVATE_VENDOR_FILE.exec(key);
   if (fresh) return { old: false, privateKey: key, createdAt: fresh[1] ? parseInt(fresh[1], 36) : null };
   const old = OLD_KEY.exec(key);
   if (!old) return null;
@@ -73,10 +74,13 @@ export async function moveOldVendorFile(asset: AssetSide & Pick<StorageService, 
   return 'moved';
 }
 
-/** Every key a document or appeal row holds. All in memory: at most five per vendor and appeal. */
-export async function referencedVendorFileKeys(prisma: Pick<PrismaService, 'vendorDocument' | 'vendorAppeal'>): Promise<string[]> {
-  const documents = await prisma.vendorDocument.findMany({ select: { key: true } });
-  const appeals = await prisma.vendorAppeal.findMany({ where: { documents: { not: [] } }, select: { documents: true } });
+/**
+ * Every key a document or appeal row holds, of everybody or of one vendor. All in memory: at most five per vendor and appeal. The
+ * sweep and the daily job (`FILE_KINDS`) delete what is not in here: WHOEVER ADDS A PLACE THAT HOLDS SUCH A KEY ADDS IT HERE.
+ */
+export async function referencedVendorFileKeys(prisma: Pick<PrismaService, 'vendorDocument' | 'vendorAppeal'>, vendorId?: string): Promise<string[]> {
+  const documents = await prisma.vendorDocument.findMany({ where: { vendorId }, select: { key: true } });
+  const appeals = await prisma.vendorAppeal.findMany({ where: { vendorId, documents: { not: [] } }, select: { documents: true } });
   return [...documents.map((d) => d.key), ...appeals.flatMap((a) => (a.documents as unknown as { key: string }[]).map((d) => d.key))];
 }
 

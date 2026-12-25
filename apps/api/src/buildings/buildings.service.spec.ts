@@ -557,6 +557,35 @@ describe('detail and schedule read slim data only (R3-4)', () => {
     expect(f.has("document -> 'structures'")).toBe(2); // the entry of the old version does not serve the new one
   });
 
+  it('a gallery home turned by 135 degrees gets its area, and the unit beside it keeps its own', async () => {
+    const G = 'home-2';
+    const levels = [{ id: 'gl0', homeId: G, name: 'Zemin', sortOrder: 0, elevation: 0 }, { id: 'gl1', homeId: G, name: 'Birinci kat', sortOrder: 1, elevation: 2.8 }];
+    const gallery = [
+      spaceRow({ id: 'R', homeId: G, levelId: 'gl0', roomId: 'g-R', name: 'R', roomType: 'LIVING', x: 0, z: 0, rotationY: 2.5061944901923447, ceilingHeight: 5.6,
+        floorPolygon: [[0, 0], [5.932626467616253, 0.8966287948415954], [5.334873937721857, 4.851713106585764], [-0.597752529894397, 3.955084311744169]] }),
+      spaceRow({ id: 'S', homeId: G, levelId: 'gl0', roomId: 'g-S', name: 'S', roomType: 'KITCHEN', x: 3.6204, z: 3.6204, rotationY: 2.206194490192345, ceilingHeight: 2.6,
+        floorPolygon: [[0, 0], [4.943855389680211, -0.7471906623679963], [5.5416079195746075, 3.2078936493761727], [0.597752529894397, 3.955084311744169]] }),
+      spaceRow({ id: 'U1', homeId: G, levelId: 'gl1', roomId: 'g-U1', name: 'U1', roomType: 'BEDROOM', x: 1.4142, z: 1.4142, rotationY: 2.2561944901923447, ceilingHeight: 2.6,
+        floorPolygon: [[0, 0], [4.9750208263901285, -0.4991670832341408], [5.374354492977441, 3.480849577877962], [0.3993336665873126, 3.980016661112103]] }),
+      spaceRow({ id: 'U2', homeId: G, levelId: 'gl1', roomId: 'g-U2', name: 'U2', roomType: 'BEDROOM', x: -0.7071, z: -0.7071, rotationY: 2.306194490192345, ceilingHeight: 2.6,
+        floorPolygon: [[0, 0], [3.995001041579865, -0.19991667708271332], [4.344855226474613, 6.7913351456820505], [0.3498541848947483, 6.991251822764764]] }),
+    ];
+    const own = areaOpts();
+    const f = readSetup({
+      ...own,
+      units: [...own.units, placedUnitRow({ homeId: G, unitNo: '2', bx: 40, levels: [{ homeLevelId: 'gl0', buildingLevelId: 'L0' }, { homeLevelId: 'gl1', buildingLevelId: 'L1' }] })],
+      infos: [{ id: H, name: 'Daire A', deletedAt: null, updatedAt: date(100) }, { id: G, name: 'Daire B', deletedAt: null, updatedAt: date(100) }],
+      areaLevels: [...own.areaLevels, ...levels],
+      areaSpaces: [...own.areaSpaces, ...gallery],
+    });
+    const view = await f.service.get(U, B);
+    const net = Object.fromEntries(view.schedule.rows.map((r) => [r.homeId, r.netArea]));
+    expect(net[H]).toBe(21);
+    // 24 + 20 m2 below; above, 20 and 28 m2 less the 12 and 16 m2 the tall room opens in them.
+    expect(net[G]).toBeCloseTo(64, 1);
+    expect(await f.service.scheduleCsv(U, B)).toContain('Daire B');
+  });
+
   it('a home whose area table throws costs that unit its area (a note), never the building detail, and is not cached', async () => {
     const f = readSetup(areaOpts());
     const real = f.service.areaCache.getOrCompute.bind(f.service.areaCache);

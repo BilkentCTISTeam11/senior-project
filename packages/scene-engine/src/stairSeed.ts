@@ -1,8 +1,8 @@
-import pc from 'polygon-clipping';
 import { CONNECTION_PARAMS_MAX_BYTES, spaceToHome, StairParamsSchema, type StairParams, type Vec2 } from '@keyif/scene-schema';
 import type { HomePlanLevel, HomePlanSpace } from './homePlan';
 import { stairFloorMismatches } from './levelFloor';
 import { minAreaRect, signedArea } from './polygon';
+import pc from './polygonClip';
 import { defaultStairParams, fitStair, rotateStair, stairFits, stairFootprintCentre, stairWithCentre, type StairType } from './stairDefaults';
 import { stairPresetDraft } from './stairPresets';
 import { stairLayout, stairWarnings } from './stairs';

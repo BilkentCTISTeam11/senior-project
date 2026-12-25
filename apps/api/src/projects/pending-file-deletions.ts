@@ -1,4 +1,5 @@
 import { FileBucket, Prisma } from '../generated/prisma/client';
+import { findUnreferenced, PRIVATE_VENDOR_FILE, referencedVendorFileKeys } from '../storage/vendor-files';
 
 /**
  * Files that still have to go (docs/tasks/pro/PRO-PENDING-FILE-DELETIONS.md). This list alone decides what may be recorded and deleted.
@@ -31,6 +32,13 @@ export const FILE_KINDS: readonly FileKind[] = [
     bucket: FileBucket.PRIVATE,
     file: /^professionals\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/documents\/[0-9a-z]{8,9}-[0-9a-f]{12}\.(pdf|jpg|png)$/,
     isNamed: async (tx, target) => (await tx.professionalDocument.count({ where: { key: target } })) > 0,
+  },
+  {
+    // GENEL-23: one document or appeal file of a vendor. Asked as VendorFilesSweep asks: a row with an old key names its private copy.
+    // The second part of the key is the vendor whose rows name it.
+    bucket: FileBucket.PRIVATE,
+    file: PRIVATE_VENDOR_FILE,
+    isNamed: async (tx, target) => findUnreferenced([target], await referencedVendorFileKeys(tx, target.split('/')[1]), Date.now(), 0).length === 0,
   },
 ];
 

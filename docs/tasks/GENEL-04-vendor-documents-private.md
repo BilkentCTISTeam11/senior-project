@@ -31,7 +31,7 @@ address, and a failed object deletion was swallowed and never retried.
    also `moderation`, which decides them) but not read-only roles (ANALYST), as for professional documents (PRO-V1-1).
 6. **Audit.** `appeal.document_view` is new (actor, appeal, document number, time); `vendor.document_view` existed. The link
    is made first: an opening that could not happen leaves no record. File names never go into the record.
-7. **Deletion.** Removing a document deletes the private object after the row. An old file's original is deleted inside the
+7. **Deletion** (completed by `GENEL-23-vendor-upload-lost-answer.md`). Removing a document deletes the private object after the row. An old file's original is deleted inside the
    transaction: if that fails, the row stays, the vendor sees an error and can try again.
 8. **Retry.** `VendorFilesSweep` follows the repo's sweeps (in-process timer, hourly, `runOnce` in tests): it lists
    `vendor-files/` and deletes every object no row points at, once it has had no row for a day (counted by the

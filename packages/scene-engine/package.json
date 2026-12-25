@@ -32,11 +32,11 @@
   "dependencies": {
     "@keyif/scene-schema": "workspace:*",
     "clipper2-ts": "3.0.0",
+    "polygon-clipping": "0.15.7",
     "zod": "4.6.1"
   },
   "devDependencies": {
     "earcut": "3.0.2",
-    "polygon-clipping": "0.15.7",
     "tsup": "8.5.1",
     "typescript": "5.9.3",
     "vitest": "5.0.0"

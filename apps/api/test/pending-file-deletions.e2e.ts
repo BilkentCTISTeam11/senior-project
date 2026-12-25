@@ -10,6 +10,7 @@ import { MAX_PRESENTATIONS } from '../src/projects/presentations.service';
 import { ProfessionalService } from '../src/professional/professional.service';
 import { PrivateStorageService } from '../src/storage/private-storage.service';
 import { StorageService } from '../src/storage/storage.service';
+import { newVendorFileKey, parseVendorFileKey } from '../src/storage/vendor-files';
 import { AccountDeletionService } from '../src/users/account-deletion.service';
 import { adminToken, assignPlan, bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
 
@@ -500,6 +501,20 @@ describe('pending file deletions', () => {
       const key = documentKey(randomUUID());
       return { key, other: key.replace(/pdf$/, 'png') };
     };
+    /** What the row holds for the private copy of an old vendor file. */
+    const rowKeys = new Map<string, string>();
+    const vendorFile = (area: 'documents' | 'appeals', old: boolean): Example => {
+      const vendorId = randomUUID();
+      const make = (): string => {
+        const fresh = newVendorFileKey(vendorId, area, 'pdf');
+        if (!old) return fresh;
+        const named = fresh.replace(/^vendor-files/, 'vendors');
+        const { privateKey } = parseVendorFileKey(named)!;
+        rowKeys.set(privateKey, named);
+        return privateKey;
+      };
+      return { key: make(), other: make() };
+    };
     const fixtures: Fixture[] = [
       { what: 'a product photo', kind: 0, example: presentation, plant: async (key, u) => {
         const projectId = await project(u);
@@ -514,6 +529,21 @@ describe('pending file deletions', () => {
         });
         return () => t.prisma.projectPresentation.delete({ where: { id: row.id } });
       } },
+      ...([['documents', 'a vendor’s document'], ['appeals', 'a vendor’s appeal file']] as const).flatMap(([area, what]) =>
+        [false, true].map((old): Fixture => ({
+          what: old ? `${what}, named by its key from before GENEL-04` : what,
+          kind: 2,
+          example: () => vendorFile(area, old),
+          plant: async (key, u) => {
+            const vendorId = key.split('/')[1]!;
+            const named = rowKeys.get(key) ?? key;
+            const { id: planId } = await t.prisma.planDefinition.findFirstOrThrow();
+            await t.prisma.vendorProfile.create({ data: { id: vendorId, userId: u.id, companyName: 'Satıcı Test', slug: vendorId, taxId: '1', planId } });
+            if (area === 'documents') await t.prisma.vendorDocument.create({ data: { vendorId, kind: 'OTHER', key: named, name: 'x.pdf', size: 1, contentType: 'application/pdf', uploadedById: u.id } });
+            else await t.prisma.vendorAppeal.create({ data: { vendorId, status: 'REJECTED', documents: [{ key: 'vendor-files/x', name: 'y.pdf' }, { key: named, name: 'x.pdf', size: 1, contentType: 'application/pdf' }] } });
+            return () => t.prisma.vendorProfile.delete({ where: { id: vendorId } });
+          },
+        }))),
       { what: 'a professional’s document', kind: 1, example: document, plant: async (key, u) => {
         await t.prisma.professionalProfile.upsert({ where: { userId: u.id }, create: { userId: u.id, title: 'OTHER' }, update: {} });
         const row = await t.prisma.professionalDocument.create({ data: { userId: u.id, key, name: 'x.pdf', size: 1, contentType: 'application/pdf' } });
