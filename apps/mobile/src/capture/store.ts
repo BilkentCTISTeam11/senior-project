@@ -358,7 +358,7 @@ export function setSurfacePick(cls: string, pick: SurfacePick): boolean {
   const state = useCaptureStore.getState();
   if (state.roomId || state.saving || !pick.productId || !surfaceRows(state).some((row) => row.cls === cls)) return false;
   if (!(cls in state.surfacePicks) && Object.keys(state.surfacePicks).length >= SURFACE_PICK_MAX) return false;
-  useCaptureStore.setState({ surfacePicks: { ...state.surfacePicks, [cls]: { productId: pick.productId, name: pick.name } } });
+  useCaptureStore.setState({ surfacePicks: { ...state.surfacePicks, [cls]: { productId: pick.productId, name: pick.name, ...(pick.category ? { category: pick.category } : {}) } } });
   return true;
 }
 /** "Kaldır" on a picked row's product: the row stays, the pick goes. */

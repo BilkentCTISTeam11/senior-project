@@ -2880,6 +2880,11 @@
       "pickLimit": "You can pick at most 8 products.",
       "object": {
         "table": { "on": "on the table", "beside": "next to the table" },
+      "pickedType": "Type: {{type}}",
+      "noneInCategory": "Nothing found in {{category}}.",
+      "noneInCategoryBody": "You can try the same search in the whole catalogue.",
+      "searchEverywhere": "Search everywhere",
+      "breadcrumb": "Catalogue path",
         "sofa": { "on": "on the sofa", "beside": "next to the sofa" },
         "bed": { "on": "on the bed", "beside": "next to the bed" },
         "chair": { "on": "on the chair", "beside": "next to the chair" },

@@ -2878,6 +2878,11 @@
       "pickLimit": "En fazla 8 ürün seçebilirsin.",
       "object": {
         "table": { "on": "masanın üstünde", "beside": "masanın yanında" },
+      "pickedType": "Tür: {{type}}",
+      "noneInCategory": "{{category}} içinde sonuç yok.",
+      "noneInCategoryBody": "Aynı aramayı tüm katalogda deneyebilirsin.",
+      "searchEverywhere": "Her yerde ara",
+      "breadcrumb": "Katalog yolu",
         "sofa": { "on": "kanepenin üstünde", "beside": "kanepenin yanında" },
         "bed": { "on": "yatağın üstünde", "beside": "yatağın yanında" },
         "chair": { "on": "sandalyenin üstünde", "beside": "sandalyenin yanında" },

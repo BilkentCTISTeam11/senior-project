@@ -46,6 +46,12 @@ const PRODUCTS: Record<string, ReturnType<typeof product>[]> = {
   dekorasyon: [],
   kirlent: [],
 };
+const category = (slug: string, name: string, children: unknown[] = [], productCount = 3) => ({ id: slug, slug, name, productCount, children });
+const CATEGORIES = [
+  category('aydinlatma', 'Aydınlatma', [category('masa-lambasi', 'Masa lambası'), category('calisma-lambasi', 'Çalışma lambası'), category('avize', 'Avize', [], 0)]),
+  category('mutfak', 'Mutfak', [category('ocak', 'Ocak')]),
+];
+const productCalls = () => (client.GET as jest.Mock).mock.calls.filter((c) => c[0] === '/api/v1/products').map((c) => queryString(c[1]) as ReturnType<typeof queryString> & { q?: string });
 const queryString = (opts: unknown) => (opts as { params: { query: { category: string; has3d?: boolean; pageSize: number } } }).params.query;
 function wrapper() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
@@ -59,7 +65,8 @@ beforeEach(async () => {
   jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
   jest.spyOn(AccessibilityInfo, 'setAccessibilityFocus').mockImplementation(() => {});
   (readSurfaceCrop as jest.Mock).mockResolvedValue(null);
-  (client.GET as jest.Mock).mockImplementation(async (_path: string, opts: unknown) => {
+  (client.GET as jest.Mock).mockImplementation(async (path: string, opts: unknown) => {
+    if (path === '/api/v1/categories') return { response: { ok: true }, data: CATEGORIES };
     const q = queryString(opts);
     // The card asks for page size 1 (a count); the similar list for full pages.
     let items = PRODUCTS[q.category] ?? [];
@@ -199,11 +206,10 @@ describe('capture-similar screen', () => {
   it('lists only the products of the class slug that have a 3D model, and asks the server the same', async () => {
     mockParams.cls = 'table_lamp';
     const screen = await render(<CaptureSimilar />, { wrapper: wrapper() });
-    await waitFor(() => expect(screen.getByTestId('capture-similar-list')).toBeTruthy());
-    expect(screen.getByText('Lamp One')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('Lamp One')).toBeTruthy());
     expect(screen.getByText('Lamp Three')).toBeTruthy();
     expect(screen.queryByText(/no model/)).toBeNull();
-    const asked = (client.GET as jest.Mock).mock.calls.map((c) => queryString(c[1]));
+    const asked = productCalls();
     expect(asked.every((q) => q.category === 'masa-lambasi' && q.has3d === true)).toBe(true);
   });
   it('leaves bundles out of the list (the editor refuses a product without a glb)', async () => {
@@ -245,6 +251,53 @@ describe('capture-similar screen', () => {
     discardCapture();
     const screen = await render(<CaptureSimilar />, { wrapper: wrapper() });
     expect(screen.getByTestId('redirect')).toBeTruthy();
+  });
+  it('shows the breadcrumb and the type chips, and moving between them changes the listed category', async () => {
+    mockParams.cls = 'table_lamp';
+    PRODUCTS['calisma-lambasi'] = [{ ...product('p-desk', 'desk-lamp', 'Desk Lamp'), category: { id: 'c', slug: 'calisma-lambasi', name: 'Çalışma lambası' } } as never];
+    const screen = await render(<CaptureSimilar />, { wrapper: wrapper() });
+    await waitFor(() => expect(screen.getByTestId('capture-similar-crumb-masa-lambasi')).toBeTruthy());
+    expect(screen.getByTestId('capture-similar-crumb-all')).toBeTruthy();
+    expect(screen.getByTestId('capture-similar-crumb-aydinlatma')).toBeTruthy();
+    expect(screen.getByTestId('capture-similar-crumb-masa-lambasi').props.accessibilityState.selected).toBe(true);
+    // A leaf offers its siblings (not the empty one): the type can be switched at once.
+    expect(screen.queryByTestId('capture-similar-category-avize')).toBeNull();
+    await fireEvent.press(screen.getByTestId('capture-similar-category-calisma-lambasi'));
+    await waitFor(() => expect(screen.getByText('Desk Lamp')).toBeTruthy());
+    // A product of another category than the detected class is accepted, with its type.
+    await fireEvent.press(screen.getByTestId('capture-similar-add-desk-lamp'));
+    expect(useCaptureStore.getState().surfacePicks.table_lamp).toEqual({ productId: 'p-desk', name: 'Desk Lamp', category: 'Çalışma lambası' });
+    await fireEvent.press(screen.getByTestId('capture-similar-crumb-all'));
+    expect(screen.queryByTestId('capture-similar-crumb-aydinlatma')).toBeNull();
+    expect(screen.getByTestId('capture-similar-category-mutfak')).toBeTruthy();
+    await waitFor(() => expect(productCalls().some((q) => !q.category && q.has3d)).toBe(true));
+    delete PRODUCTS['calisma-lambasi'];
+  });
+  it('searches inside the category and offers "search everywhere" when it finds nothing', async () => {
+    mockParams.cls = 'table_lamp';
+    (client.GET as jest.Mock).mockImplementation(async (path: string, opts: unknown) => {
+      if (path === '/api/v1/categories') return { response: { ok: true }, data: CATEGORIES };
+      const q = queryString(opts) as { category?: string; q?: string };
+      const items = q.q && q.category ? [] : [product('p-lamp-1', 'lamp-one', q.q ? 'Found Anywhere' : 'Lamp One')];
+      return { response: { ok: true }, data: { items, total: items.length, page: 1, pageSize: 24 } };
+    });
+    const screen = await render(<CaptureSimilar />, { wrapper: wrapper() });
+    await waitFor(() => expect(screen.getByText('Lamp One')).toBeTruthy());
+    await fireEvent.changeText(screen.getByTestId('capture-similar-search'), 'lotus');
+    await waitFor(() => expect(screen.getByTestId('capture-similar-everywhere')).toBeTruthy());
+    expect(productCalls().some((q) => q.q === 'lotus' && q.category === 'masa-lambasi')).toBe(true);
+    await fireEvent.press(screen.getByTestId('capture-similar-everywhere'));
+    await waitFor(() => expect(screen.getByText('Found Anywhere')).toBeTruthy());
+    expect(productCalls().some((q) => q.q === 'lotus' && !q.category)).toBe(true);
+    // The field kept the text.
+    expect(screen.getByTestId('capture-similar-search').props.value).toBe('lotus');
+  });
+  it('shows the picked type on the review row', async () => {
+    const screen = await render(<SurfaceSuggestions ownerKey="owner" rawScanId="scan-1" disabled={false} />, { wrapper: wrapper() });
+    await waitFor(() => expect(screen.getByTestId('capture-surface-row-table_lamp')).toBeTruthy());
+    await act(async () => { setSurfacePick('table_lamp', { productId: 'p-desk', name: 'Desk Lamp', category: 'Çalışma lambası' }); });
+    expect(screen.getByTestId('capture-surface-pick-category-table_lamp').props.children).toBe('Tür: Çalışma lambası');
+    expect(screen.getByTestId('capture-surface-text-table_lamp').props.accessibilityLabel).toContain('Çalışma lambası');
   });
   it('shows an empty state when the category has no model in it', async () => {
     mockParams.cls = 'table_lamp';
@@ -365,7 +418,7 @@ describe('where the items stood (rev 3)', () => {
   it('the similar list asks for kirlent for any cushion carrier (bed only, sofa only, mixed), never yastik, and kutu-sepet for a box', async () => {
     PRODUCTS.kirlent = [product('p-k-1', 'kirlent-one', 'Kirlent One')];
     PRODUCTS['kutu-sepet'] = [product('p-b-1', 'box-one', 'Box One')];
-    const asked = () => (client.GET as jest.Mock).mock.calls.map((call) => queryString(call[1]).category);
+    const asked = () => productCalls().map((q) => q.category);
     for (const where of [[8, 2], [5, 2], [2, 2]] as const) {
       jest.clearAllMocks();
       await setScene([lane('cushion', 'textiles.cushion', 2, { count: 1, items: [at(1, [...where])] })]);

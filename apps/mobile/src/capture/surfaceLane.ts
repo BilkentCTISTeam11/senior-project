@@ -157,7 +157,11 @@ export function surfaceMarkers(row: Pick<SurfaceSuggestion, 'items'> | undefined
   return (row?.items ?? []).flatMap((item, i) => item.at ? [{ n: i + 1, x: item.at[0], z: item.at[1] }] : []);
 }
 
-export interface SurfacePick { productId: string; name: string }
+export interface SurfacePick {
+  productId: string; name: string;
+  /** The picked product's category name, shown on the review row (it may differ from the detected class). */
+  category?: string;
+}
 export interface SurfaceState {
   meta: Pick<CaptureMeta, 'surfaceSuggestions'> | null;
   surfacePicks: Readonly<Record<string, SurfacePick>>;
