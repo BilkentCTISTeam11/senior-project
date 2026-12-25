@@ -2740,6 +2740,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/vendors/{id}/members/{userId}/mfa/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove the sign-in code and recovery codes of a store's owner or member; their sessions are closed and they get a mail (audited) */
+        post: operations["AdminVendorMfaController_reset_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/vendors/{id}/notes": {
         parameters: {
             query?: never;
@@ -4817,6 +4834,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/home-designs/{id}/plan-rooms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The placed rooms of the set’s home with the ceiling part of the set’s member designs (PRO-V2-11)
+         * @description The rooms of `GET /homes/:id/plan-rooms`, each with the design zones (without the zone’s `name`), the edits of the scanned lights and the ceiling items of its member design in this set (`scene` is null without one), each with its size, and once per product the fixture type and category, off-platform products included. No product, vendor, supplier or room names, no prices, pictures or links. A document or scene that cannot be read is null, its room says so in `invalid`, and the answer stays 200. Owner only; a foreign set and a foreign or unknown level are 404.
+         */
+        get: operations["HomeDesignsController_planRooms_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/homes": {
         parameters: {
             query?: never;
@@ -5036,6 +5073,26 @@ export interface paths {
          * @description P3-3d. Body: { baseUpdatedAt (required), spaces: [{ id, x, z, rotationY }] } (1 to 200 live spaces of this home, each at most once). The server compares each pose with the stored one (never trusts a client delta): a pose equal within 1e-6 is not a move and keeps captureManaged; every moved space becomes placed and captureManaged false, and a placed, capture-managed one records its scan pose (scanPose) the first time. A STAIR whose lower space moved (placed before or not: it was authored against the stored pose) is re-based so it keeps its place in the room (origin and direction only; the source stays); a moved upper space does not move the stair. Only the stair overlap rule is checked, only for the re-written stairs and not between two stairs of one lower space. E22d: every STAIR is also checked against the walls, columns and shared walls of the home on the final state; the write is refused when a stair whose endpoint moved, a stair that was clear before, or one whose conflict involves a moved room now runs into a solid (an unchanged legacy conflict elsewhere does not block). Sending a space’s scanPose back (within 1e-6; rotations compared as angles) restores it: the space gets exactly that pose, scanPose null and captureManaged true again. A write that moves nothing answers the current home without taking the lock or bumping updatedAt, also with a stale baseUpdatedAt (a retry after a lost response succeeds). Answers the home detail.
          */
         put: operations["HomesController_updatePlacements_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/plan-rooms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The placed rooms of the home as a ceiling plan needs them, without any design (PRO-V2-11)
+         * @description Per placed live room the parts of its document that a plan draws: outline, ceiling, walls, openings, structures, raised and dropped areas, and of the scanned objects only the lights. No room names, prices, pictures or links. A room whose document cannot be read comes with `invalid` and the answer stays 200. Owner only; a foreign home and a foreign or unknown level are 404.
+         */
+        get: operations["HomesController_planRooms_v1"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -11932,6 +11989,14 @@ export interface components {
             /** @description Stacking order, 0 = lowest */
             sortOrder: number;
         };
+        HomePlanRoomsResponse: {
+            /** @enum {string} */
+            format: "home-plan-rooms@1";
+            /** @description Each product of the ceiling items once */
+            products: components["schemas"]["PlanProductResponse"][];
+            /** @description The placed live rooms, by creation; a room that is not placed is not in the list */
+            rooms: components["schemas"]["PlanRoomResponse"][];
+        };
         HomeProjectResponse: {
             id: string;
             name: string;
@@ -13889,6 +13954,13 @@ export interface components {
             };
             plans: components["schemas"]["PlanResponse"][];
         };
+        PlanProductResponse: {
+            categorySlug: string | null;
+            /** @description NONE, PENDANT, CHANDELIER, SPOT, …; NONE for an off-platform product */
+            fixtureType: string;
+            /** @description uuid, or `external:<uuid>` for an off-platform product (PRO-V1-8) */
+            productId: string;
+        };
         PlanResponse: {
             captureEnabled: boolean;
             code: string;
@@ -13911,6 +13983,40 @@ export interface components {
             /** @description Rooms; null = unlimited */
             roomQuota: number | null;
             sortOrder: number;
+        };
+        PlanRoomResponse: {
+            /**
+             * Format: uuid
+             * @description The set’s member design of the room; null without one, and always on the home’s own read
+             */
+            designId: string | null;
+            /** @description A room document (`RoomDocumentSchema`) with only floorPolygon, ceilingHeight, walls, openings, structures, structureOpenings, raisedAreas, ceilingAreas and ceilingFrame, and in capturedObjects only the lights, without where a scan found an area and how sure it was of an opening; everything else is empty or absent */
+            document: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * @description What is stored but could not be read, and is null here (DOCUMENT when neither half can be read); null = the room is complete
+             * @enum {string|null}
+             */
+            invalid: "DOCUMENT" | "SCENE" | null;
+            /** Format: uuid */
+            roomId: string;
+            /** @description The ceiling part of the member design: designZones (without the zone’s `name`), capturedEdits (only of the lights in `document`), items (`PlacedItem`s with the anchor CEILING and no parent, each with its size `w`, `d`, `h` in metres: listed, configured, stretched or, for a deleted off-platform product, saved) and itemIds (of ALL items, for `effectiveCapturedObjects`). null without a member design */
+            scene: {
+                [key: string]: unknown;
+            } | null;
+            skipped: components["schemas"]["PlanSkippedResponse"];
+            /**
+             * Format: uuid
+             * @description The home space; its level and pose are in `GET /homes/:id`
+             */
+            spaceId: string;
+        };
+        PlanSkippedResponse: {
+            /** @description Ceiling items that belong to another item (`parentItemId`; not in `scene.items`) */
+            child: number;
+            /** @description Ceiling items whose product is no longer in the catalogue (not in `scene.items`) */
+            unknownProduct: number;
         };
         PresentationCommentResponse: {
             authorName: string | null;
@@ -16623,6 +16729,13 @@ export interface components {
             slug: string;
             /** @enum {string} */
             status: "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
+        };
+        VendorMfaResetDto: {
+            /** @description Why, and how the person was checked. For the audit log; not shown to the vendor. */
+            reason: string;
+        };
+        VendorMfaResetResponse: {
+            sessionsClosed: number;
         };
         VendorModelResponse: {
             /** @enum {string} */
@@ -21060,6 +21173,50 @@ export interface operations {
             };
         };
     };
+    AdminVendorMfaController_reset_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorMfaResetDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorMfaResetResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description MFA_NOT_SET_UP or PLATFORM_VENDOR_LOCKED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     AdminVendorReviewController_addNote_v1: {
         parameters: {
             query?: never;
@@ -25173,6 +25330,38 @@ export interface operations {
             };
         };
     };
+    HomeDesignsController_planRooms_v1: {
+        parameters: {
+            query?: {
+                /** @description A level of this home; without it, the rooms of all levels */
+                levelId?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomePlanRoomsResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     HomesController_list_v1: {
         parameters: {
             query?: never;
@@ -25868,6 +26057,38 @@ export interface operations {
             };
             /** @description RATE_LIMITED */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomesController_planRooms_v1: {
+        parameters: {
+            query?: {
+                /** @description A level of this home; without it, the rooms of all levels */
+                levelId?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomePlanRoomsResponse"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

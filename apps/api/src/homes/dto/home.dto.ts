@@ -244,3 +244,7 @@ export class UpdatePlacementsDto {
 export class ContentsQuery {
   @ApiProperty({ format: 'uuid', description: 'A level of this home' }) @IsUUID() levelId!: string;
 }
+
+export class PlanRoomsQuery {
+  @ApiPropertyOptional({ format: 'uuid', description: 'A level of this home; without it, the rooms of all levels' }) @IsOptional() @IsUUID() levelId?: string;
+}

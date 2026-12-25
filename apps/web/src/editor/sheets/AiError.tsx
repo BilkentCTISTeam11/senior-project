@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/Button';
 import { useMe } from '../../auth/auth.api';
 import { aiErrorView } from '../ai/aiErrors';
 import { useAiStore } from '../ai/ai.store';
+import { checkDesignVersion } from '../conflict/versionCheck';
 import { AiUpsell, useAiAllowance, usePlansCta } from './AiUpsell';
 
 /** The error state: the text, one primary action and, for unknown outcomes, "Sonra getir". The editor is unlocked here. */
@@ -22,6 +23,11 @@ export function AiError({ onClose }: { onClose?: () => void } = {}) {
   if (!failure) return null;
   const view = aiErrorView(t, failure.error, failure.klass, limit);
   const { action } = view;
+  // GENEL-15: a design that was saved elsewhere is loaded, or its conflict notice opens; a page reload would drop the unsaved work here.
+  const reload = () => {
+    if (view.code === 'VERSION_CONFLICT' && checkDesignVersion()) backToForm();
+    else window.location.reload();
+  };
   const keepsEntry = view.kind !== 'definitive' || action === 'retry';
 
   return (
@@ -44,7 +50,7 @@ export function AiError({ onClose }: { onClose?: () => void } = {}) {
           </Button>
         )}
         {action === 'reload' && (
-          <Button type="button" className="min-h-11" onClick={() => window.location.reload()}>
+          <Button type="button" className="min-h-11" onClick={reload}>
             {t('editor.reload')}
           </Button>
         )}

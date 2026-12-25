@@ -8,6 +8,7 @@ import { EntitlementsService } from '../entitlements/entitlements.service';
 import { etagMatches } from '../buildings/buildings.rules';
 import { HomesService, LIVE_SPACE, limit, notFound } from '../homes/homes.service';
 import { buildContents, type ContentsSpaceRow, type HomeContentsBody } from '../homes/homes.contents';
+import type { PlanRoomsBody } from '../homes/homes.plan-rooms';
 import { DesignsService, type PreparedSave } from '../rooms/designs.service';
 import { DesignBakesService } from '../rooms/design-bakes.service';
 import {
@@ -539,6 +540,14 @@ export class HomeDesignsService {
     const [{ dims, priced, fixtures }, external] = await Promise.all([this.designs.catalogForProductIds(productIds), this.designs.externalProductsOf(userId, productIds)]);
     const result = buildFurniture(rows.map((r) => ({ spaceId: r.space_id, floorPolygon: r.floor_polygon, ceilingHeight: Number(r.ceiling_height), items: r.items })), dims, priced, fixtures, external);
     return { homeDesignId: setId, ...result };
+  }
+
+  /** GET /home-designs/:id/plan-rooms (PRO-V2-11 §2): the placed rooms of the set's home with the designs of THIS set. */
+  async planRooms(userId: string, setId: string, levelId?: string): Promise<PlanRoomsBody> {
+    return this.homes.inSnapshot(async (tx) => {
+      const set = await this.liveSet(tx, userId, setId);
+      return this.homes.planRoomsIn(tx, userId, set.homeId, set.id, levelId);
+    });
   }
 
   // ───────────────────────── cost (S4) ─────────────────────────

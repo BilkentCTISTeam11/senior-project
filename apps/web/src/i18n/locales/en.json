@@ -1217,7 +1217,8 @@
         "vendor_reinstate": "Suspension lifted",
         "vendor_reopen": "Application reopened",
         "vendor_checklist": "Review checklist updated",
-        "vendor_request_documents": "Documents requested"
+        "vendor_request_documents": "Documents requested",
+        "vendor_mfa_reset": "Two-step verification reset"
       },
       "documents": {
         "title": "Application Documents and Location",
@@ -1533,6 +1534,7 @@
         "vendor_plan": "Vendor plan changed",
         "vendor_credits_grant": "Credits given to vendor",
         "vendor_credits_takeback": "Credits taken back from vendor",
+        "vendor_mfa_reset": "Two-step verification of a vendor reset",
         "commerce_commission_set": "Commission rate set",
         "commerce_commission_reset": "Commission rate reset to the default"
       },
@@ -2316,6 +2318,7 @@
       "ADMIN_SELF": "Another super admin has to change your own account.",
       "ADMIN_LAST_SUPER": "The last active super admin cannot be demoted or disabled.",
       "ADMIN_TRANSITION": "This member's status already changed; reload the page.",
+      "MFA_NOT_SET_UP": "Two-step verification is not on for this account; another admin may have reset it.",
       "ADMIN_INVITE_OPEN": "This e-mail already has an open invitation.",
       "ADMIN_INVITE_EMAIL_TAKEN": "This e-mail already has a Renoda account; an invitation only creates new accounts.",
       "ADMIN_INVITE_CLOSED": "This invitation is no longer open.",
@@ -3110,6 +3113,26 @@
       },
       "lift": "{{change}} views",
       "groupLine": "{{products}} products · avg {{views}}"
+    },
+    "vendorTwoStep": {
+      "title": "Two-step verification",
+      "subtitle": "Accounts that also use the code of an app on their phone to sign in. Reset it for someone who lost the phone and the recovery codes, or whose code somebody else set up.",
+      "none": "No account of this store uses two-step verification.",
+      "role": {
+        "OWNER": "Store owner",
+        "MEMBER": "Team member"
+      },
+      "reset": "Reset",
+      "done": "Reset for {{name}}. They can now sign in with their password; their account gets an e-mail.",
+      "dialogTitle": "Reset two-step verification for {{name}}?",
+      "dialogBody": "The code and the recovery codes are removed and all sessions of this person are closed. They then sign in with the password alone and can set it up again. Their account gets an e-mail.",
+      "checkTitle": "Check who is asking first",
+      "check": "Call the store’s phone number on record ({{phone}}) and compare the details with the application documents. An answer by e-mail is not enough: the mailbox may be taken over, and the number may have been changed from the store account.",
+      "noPhone": "no number on record",
+      "checkMember": "For a team member, ask the store owner too.",
+      "stolenTitle": "If somebody else set the code up",
+      "stolen": "The person first chooses a new password with “Forgot password?” on the sign-in page, then you reset. Otherwise whoever knows the password can sign in and set the code up again.",
+      "reason": "Reason, and how you checked the person (no ID or phone numbers)"
     },
     "vendorCredits": {
       "title": "Credits",
@@ -4807,9 +4830,37 @@
     "unsaved": "Unsaved changes",
     "saved": "Saved · v{{v}}",
     "conflict": "This design was changed elsewhere.",
+    "conflictNotice": {
+      "title": "This design was changed on another device",
+      "body": "Your latest changes here are not saved yet. How do you want to continue?",
+      "copy": "Save mine as a copy",
+      "open": "Open the other version",
+      "openAsk": "Opening the other version deletes your unsaved changes here for good.",
+      "openYes": "Delete my changes and open",
+      "replace": "Replace the other one with mine",
+      "replaceAsk": "The version saved on the other device on {{time}} ({{n}} products) will be deleted and replaced with the design here. This cannot be undone.",
+      "replaceYes": "Delete the other version, save mine",
+      "copyName": "{{name}} (copy)",
+      "copied": "Your design was saved as “{{name}}”.",
+      "copyRefused": "The copy could not be saved because your plan's limit is reached.",
+      "copyFailed": "The copy could not be saved; your changes are still here. {{reason}}",
+      "copyLeft": "The unfinished copy “{{name}}” could not be deleted; you can delete it in My Rooms.",
+      "copyMaybe": "The copy may exist all the same; check My Rooms.",
+      "wait": "Something else is still running. Try again when it has finished or you have closed it.",
+      "unfinished": "You have something unfinished (an unconfirmed door or window, an area being drawn, an open form). It would not be in the copy; finish or cancel it first.",
+      "designTaken": "The design had been changed on another device; the latest version is open.",
+      "roomTaken": "The room had been changed on another device; the latest version is open."
+    },
+    "leaveGuard": {
+      "title": "Your changes could not be saved",
+      "body": "If you leave now you may lose these changes.",
+      "noAnswer": "The server did not answer.",
+      "stay": "Stay in the design",
+      "leave": "Leave without saving"
+    },
     "switch": {
-      "notReady": "The design is not loaded yet",
-      "unsaved": "There are unsaved changes"
+      "notReady": "The design is not loaded yet.",
+      "unsaved": "There are unsaved changes."
     },
     "reload": "Reload",
     "blockedSave": "Could not save: {{reason}}",
@@ -9481,7 +9532,7 @@
     "codesLeft_other": "{{count}} recovery codes left",
     "inBrowser": "To set it up, open the partner portal in a browser.",
     "intro": "At sign-in, after your password, you also enter the code shown by an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password and the like). Someone who knows your password cannot get in without it.",
-    "beforeApp": "The Renoda phone app does not ask for this code yet: after the set-up you cannot sign in to the app with this account and use the partner portal in a browser.",
+    "beforeApp": "The Renoda phone app asks for this code only in its newest version: if you also use the app, update it first; an older version cannot sign in to this account.",
     "beforeOff": "Once set up, you cannot turn it off here.",
     "beforeSessions": "When you finish, you are signed out on your other devices.",
     "start": "Start the set-up",
@@ -9491,7 +9542,8 @@
     "recoveryBody": "If you lose your phone, these codes let you in. Each works once and they are not shown again: save them somewhere safe now.",
     "saved": "I've saved them",
     "isOn": "Two-step verification is on. Sign-in asks for the code from your authenticator app.",
-    "codesNotShown": "If you did not see your recovery codes, the connection was cut and we could not show them: contact support. Do not delete the Renoda entry in your authenticator app: you will use it to sign in.",
+    "codesNotShown": "If you did not see your recovery codes, the connection was cut and we could not show them. Do not delete the Renoda entry in your authenticator app: you will use it to sign in. For new recovery codes, write to info@renoda.app: we check who you are and reset two-step verification, then you set it up again.",
+    "lost": "If you lose your phone and your recovery codes, write to info@renoda.app: we check who you are and reset two-step verification, then you sign in with your password and set it up again.",
     "leave": {
       "body": "If you leave now, you will not see your recovery codes again.",
       "stay": "Stay here",
@@ -13016,6 +13068,7 @@
       "label": "Six-digit code",
       "recoveryLabel": "Recovery code",
       "submit": "Verify",
+      "lost": "No recovery codes either? Write to info@renoda.app.",
       "useRecovery": "My phone isn't with me: use a recovery code",
       "useApp": "Use the code from the authenticator app"
     },

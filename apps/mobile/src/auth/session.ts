@@ -5,7 +5,7 @@ import { create } from 'zustand';
 import { API_URL } from '../config';
 import { queryClient } from '../api/queryClient';
 import { tokenStorage } from './tokenStorage';
-import { fetchWithoutNativeCacheBuster } from '../api/nativeFetch';
+import { CLIENT_TIMEOUT_HEADER, fetchWithoutNativeCacheBuster } from '../api/nativeFetch';
 import { bindDeviceKey, deviceMarker, deviceSignatureFor, forgetDeviceKey, loadDeviceMarker, retryPendingBind } from './deviceKey';
 
 export interface Principal {
@@ -16,6 +16,9 @@ export interface Principal {
   vendorStatus?: string;
 }
 
+/** Six digits from the authenticator app, or one of the recovery codes. */
+export type MfaAnswer = { code: string } | { recoveryCode: string };
+
 interface SessionState {
   status: 'booting' | 'guest' | 'authenticated';
   accessToken: string | null;
@@ -23,7 +26,10 @@ interface SessionState {
   principal: Principal | null;
   bootstrap: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
-  adoptTokens: (pair: TokenPair) => Promise<void>;
+  /** M2c (GENEL-18): the code after the password. Aborting `signal` means the person left: nobody is signed in then. */
+  verifyMfa: (ticket: string, answer: MfaAnswer, signal: AbortSignal) => Promise<void>;
+  /** `signal`: the person may leave while the tokens are being stored; no device key is made for that session then. */
+  adoptTokens: (pair: TokenPair, signal?: AbortSignal) => Promise<void>;
   logout: () => Promise<void>;
   getValidAccessToken: () => Promise<string | null>;
   refresh: () => Promise<string | null>;
@@ -86,15 +92,16 @@ function decodePrincipal(token: string): Principal {
   }
 }
 
-export async function postAuth<T>(path: string, body: object): Promise<T> {
+export async function postAuth<T>(path: string, body: object, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<T> {
   let response: Response;
   try {
     response = await fetchWithoutNativeCacheBuster(authUrl(path), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(options.timeoutMs ? { [CLIENT_TIMEOUT_HEADER]: String(options.timeoutMs) } : {}) },
       credentials: 'omit',
       cache: 'no-store',
       body: JSON.stringify(body),
+      ...(options.signal ? { signal: options.signal } : {}),
     });
   } catch (error) {
     throw new ApiError(0, 'NETWORK_ERROR', error instanceof Error ? error.message : 'Network request failed');
@@ -103,7 +110,7 @@ export async function postAuth<T>(path: string, body: object): Promise<T> {
   const bodyError: unknown = await response.json().catch(() => null);
   const detail = bodyError && typeof bodyError === 'object' ? bodyError as Record<string, unknown> : {};
   throw new ApiError(response.status, typeof detail.code === 'string' ? detail.code : `HTTP_${response.status}`,
-    typeof detail.message === 'string' ? detail.message : response.statusText || `HTTP ${response.status}`);
+    typeof detail.message === 'string' ? detail.message : response.statusText || `HTTP ${response.status}`, detail.details);
 }
 
 function cancelRefreshTimer() {
@@ -183,6 +190,64 @@ async function prepareFirstInstall() {
   await AsyncStorage.setItem(installedKey, '1');
 }
 
+/** A code check may take longer than other requests: after 20 seconds the screen says so and goes on waiting. */
+const MFA_TIMEOUT_MS = 60_000;
+
+/** Nobody uses this session: it does not stay open on the server. Best effort. */
+const closeOnServer = (pair: TokenPair) => { void postAuth<void>('logout', { refreshToken: pair.refreshToken }).catch(() => {}); };
+const left = () => new ApiError(0, 'NETWORK_ERROR', 'Aborted');
+
+/**
+ * GENEL-18: the tokens of a code check are adopted completely or not at all. When the person leaves while they are being stored, or
+ * the secure store refuses them, that session is closed and everything is as before the check: nothing is left that the next return
+ * to the foreground would sign in (the code is used up, so the person starts from a new one either way).
+ */
+async function adoptUnlessLeft(pair: TokenPair, signal: AbortSignal): Promise<void> {
+  // A refresh of the account that is signed in ends first: its old token is used up, and putting that one back would look like a theft.
+  while (refreshFlight) await refreshFlight.catch(() => null);
+  if (signal.aborted) {
+    closeOnServer(pair);
+    throw left();
+  }
+  const before = { token: latestRefreshToken, adoptedAt: lastAdoptedAt };
+  const drop = () => { if (pendingPair?.pair === pair) pendingPair = null; };
+  signal.addEventListener('abort', drop);
+  try {
+    await useSession.getState().adoptTokens(pair, signal);
+    if (signal.aborted) throw left();
+  } catch (error) {
+    drop();
+    if (useSession.getState().accessToken === pair.accessToken) await clearSession(false, useSession.setState);
+    else if (latestRefreshToken === pair.refreshToken) { // else another sign-in has stored its own meanwhile
+      latestRefreshToken = before.token;
+      lastAdoptedAt = before.adoptedAt;
+      await (before.token ? tokenStorage.set(before.token) : tokenStorage.clear()).catch(() => {});
+    }
+    closeOnServer(pair); // last: an app that is killed in between must not keep a closed session's token
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', drop);
+  }
+}
+
+/** A sign-in: no refresh runs beside it, and the tokens it brings are adopted. */
+async function signInWith(
+  request: () => Promise<TokenPair>, adopt: (pair: TokenPair) => Promise<void> = (pair) => useSession.getState().adoptTokens(pair),
+): Promise<void> {
+  const get = useSession.getState;
+  loggingIn = true;
+  cancelRefreshTimer();
+  try {
+    if (refreshFlight) await refreshFlight.catch(() => null);
+    const pair = await request();
+    await adopt(pair);
+  } finally {
+    loggingIn = false;
+    const expiry = get().accessExpiresAt;
+    if (get().status === 'authenticated' && expiry && !refreshTimer) scheduleRefresh(expiry);
+  }
+}
+
 export const useSession = create<SessionState>((set, get) => ({
   status: 'booting', accessToken: null, accessExpiresAt: null, principal: null,
   bootstrap: () => {
@@ -203,20 +268,20 @@ export const useSession = create<SessionState>((set, get) => ({
     })().finally(() => { bootstrapFlight = null; });
     return bootstrapFlight;
   },
-  login: async (email, password) => {
-    loggingIn = true;
-    cancelRefreshTimer();
-    try {
-      if (refreshFlight) await refreshFlight.catch(() => null);
-      const pair = await postAuth<TokenPair>('login', { email, password });
-      await get().adoptTokens(pair);
-    } finally {
-      loggingIn = false;
-      const expiry = get().accessExpiresAt;
-      if (get().status === 'authenticated' && expiry && !refreshTimer) scheduleRefresh(expiry);
-    }
-  },
-  adoptTokens: async (pair) => {
+  login: (email, password) => signInWith(() => postAuth<TokenPair>('login', { email, password }).catch((error: unknown) => {
+    // The password was right and a code is asked: the return from the authenticator app must not bring an older stored session back.
+    if (error instanceof ApiError && error.code === 'MFA_REQUIRED') retryStoredSession = false;
+    throw error;
+  })),
+  verifyMfa: (ticket, answer, signal) => signInWith(async () => {
+    const pair = await postAuth<TokenPair>('mfa/verify', { ticket, ...answer }, { signal, timeoutMs: MFA_TIMEOUT_MS })
+      // An answer that breaks off while it is read is as lost as one that never came.
+      .catch((error: unknown) => { throw error instanceof ApiError ? error : new ApiError(0, 'NETWORK_ERROR', 'Unreadable answer'); });
+    if (!signal.aborted) return pair;
+    closeOnServer(pair); // the answer crossed the way out
+    throw left();
+  }, (pair) => adoptUnlessLeft(pair, signal)),
+  adoptTokens: async (pair, signal) => {
     if (refreshFlight) await refreshFlight.catch(() => null);
     cancelRefreshTimer();
     latestRefreshToken = pair.refreshToken;
@@ -225,6 +290,7 @@ export const useSession = create<SessionState>((set, get) => ({
     lastAdoptedAt = Date.now();
     const expiresAt = await persistPending(set, false);
     if (expiresAt !== undefined) scheduleRefresh(expiresAt);
+    if (signal?.aborted) return;
     // M5: a new session binds a fresh device key (best effort, in the background; the same session keeps its key).
     void bindDeviceKey(pair.accessToken);
   },

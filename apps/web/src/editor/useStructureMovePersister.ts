@@ -2,9 +2,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isApiError } from '../api/client';
-import { useUpdateRoom } from '../rooms/rooms.api';
+import { toErrorText } from '../lib/errorText';
+import { type RoomView, useUpdateRoom } from '../rooms/rooms.api';
 import { useEditorStore } from './editor.store';
-import { roomIsOpen, takeRoom } from './refreshRoom';
+import { refreshRoom, roomIsOpen, takeRoom } from './refreshRoom';
 
 /**
  * 53-A: saves a column or interior wall dropped after a drag in the 3D view. The drag itself
@@ -30,12 +31,17 @@ export function useStructureMovePersister() {
       if (store.structureMove === move) store.finishStructureMove(roomIsOpen(roomId) ? error : null);
     };
     update
-      .mutateAsync({ id: roomId, input: { structures: move.structures } })
+      // GENEL-15: the list replaces every column and wall, so a room that was changed elsewhere must refuse it.
+      .mutateAsync({ id: roomId, input: { structures: move.structures, baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt } })
       .then((result) => {
         takeRoom(qc, roomId, result);
         finish();
       })
-      .catch((e: unknown) => finish(isApiError(e) ? e.message : t('common.error')));
+      .catch(async (e: unknown) => {
+        if (!isApiError(e) || e.statusCode !== 409) return finish(isApiError(e) ? e.message : t('common.error'));
+        await refreshRoom(qc, roomId).catch(() => undefined);
+        finish(toErrorText(t, e));
+      });
     // Only a new move request starts a save; `update` and `t` are stable enough for this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [move]);

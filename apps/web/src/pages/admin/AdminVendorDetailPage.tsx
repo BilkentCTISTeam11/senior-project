@@ -26,6 +26,7 @@ import { LocationMap } from '../../vendor/components/LocationMap';
 import { AdminWrite } from '../../admin/components/AdminWrite';
 import { PlanAssignment } from '../../admin/components/PlanAssignment';
 import { VendorCredits } from '../../admin/components/VendorCredits';
+import { VendorTwoStep } from '../../admin/components/VendorTwoStep';
 
 const HEALTH_TONE: Record<AccountHealth, ChipTone> = { GOOD: 'success', ATTENTION: 'warning', RISK: 'danger' };
 
@@ -136,6 +137,7 @@ function ApplicationView({ vendor }: { vendor: AdminVendorDetail }) {
             <InternalNotes vendorId={vendor.id} notes={vendor.notes} />
           </div>
         </AdminCard>
+        <VendorTwoStep key={`two-step-${vendor.id}`} vendor={vendor} />
       </div>
     </AdminPage>
   );
@@ -222,6 +224,7 @@ function AccountView({
 
       {vendor.planAssignmentAllowed && <PlanAssignment key={vendor.id} id={vendor.id} audience="VENDOR" current={vendor.plan} />}
       <VendorCredits key={`credits-${vendor.id}`} vendor={vendor} />
+      <VendorTwoStep key={`two-step-${vendor.id}`} vendor={vendor} />
 
       {overview.isPending ? (
         <p className="text-ink-500" role="status">

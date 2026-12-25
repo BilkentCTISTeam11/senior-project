@@ -156,41 +156,50 @@ const keepAll = () => allOpeningsOf(useEditorStore.getState().room).filter((o) =
 
 it('adopts only the returned version when the design was clean and untouched (CV2-16d0b)', async () => {
   await mount(<Probe />);
-  answerWith([{ id: 'd', version: 9 }]);
+  answerWith([{ id: 'd', version: 2 }]);
   const scene = useEditorStore.getState().scene;
   await act(async () => {
     await holder.api!.persist(keepAll(), vi.fn(), { draft: 'keep' });
   });
-  expect(useEditorStore.getState().version).toBe(9);
+  expect(useEditorStore.getState().version).toBe(2);
   expect(useEditorStore.getState().scene).not.toBeNull();
   expect(scene).not.toBeNull();
 });
 
-it('an edit made while the PATCH is in flight survives and keeps the local version', async () => {
+it('GENEL-15: a version further on means another device saved in between: it is not adopted, so the next save is a conflict', async () => {
+  await mount(<Probe />);
+  answerWith([{ id: 'd', version: 3 }]);
+  await act(async () => {
+    await holder.api!.persist(keepAll(), vi.fn(), { draft: 'keep' });
+  });
+  expect(useEditorStore.getState()).toMatchObject({ version: 1, dirty: true });
+});
+
+it('an edit made while the PATCH is in flight survives on the new version', async () => {
   await mount(<Probe />);
   let edited: ReturnType<typeof useEditorStore.getState>['scene'] = null;
   mutateAsync.mockImplementation(async ({ input }: { input: { openings: RoomOpening[] } }) => {
     useEditorStore.setState((s) => ({ scene: { ...s.scene!, name: undefined, floor: { key: 'floor/in-flight' } }, dirty: true }));
     edited = useEditorStore.getState().scene;
-    return { updatedAt: 'now', document: { ...room, openings: input.openings }, designVersions: [{ id: 'd', version: 9 }] };
+    return { updatedAt: 'now', document: { ...room, openings: input.openings }, designVersions: [{ id: 'd', version: 2 }] };
   });
   await act(async () => {
     await holder.api!.persist(keepAll(), vi.fn(), { draft: 'keep' });
   });
   const state = useEditorStore.getState();
-  expect(state.version).toBe(1);
+  expect(state).toMatchObject({ version: 2, dirty: true });
   expect(state.scene!.floor).toEqual(edited!.floor);
   expect(state.scene!.floor).toEqual({ key: 'floor/in-flight' });
 });
 
-it('a design that was already dirty keeps its version', async () => {
+it('GENEL-15: unsaved work takes the version too and stays unsaved: a window moved here is no conflict with oneself', async () => {
   await mount(<Probe />);
-  useEditorStore.setState({ dirty: true });
-  answerWith([{ id: 'd', version: 9 }]);
+  useEditorStore.setState((s) => ({ scene: { ...s.scene!, floor: { key: 'floor/unsaved' } }, dirty: true }));
+  answerWith([{ id: 'd', version: 2 }]);
   await act(async () => {
     await holder.api!.persist(keepAll(), vi.fn(), { draft: 'keep' });
   });
-  expect(useEditorStore.getState().version).toBe(1);
+  expect(useEditorStore.getState()).toMatchObject({ version: 2, dirty: true, scene: { floor: { key: 'floor/unsaved' } } });
 });
 
 it('ignores a PATCH that did not rewrite the open design', async () => {
