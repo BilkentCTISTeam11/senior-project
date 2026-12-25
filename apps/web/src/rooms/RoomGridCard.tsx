@@ -19,7 +19,9 @@ export function RoomGridCard({ room, roomDesigns, meta, actions, openReady, onOp
   onOpen: () => void;
 }) {
   const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(false);
+  const [chosen, setExpanded] = useState<boolean | null>(null);
+  // While placing a product, a room with several designs shows them at once, as the list view does.
+  const expanded = chosen ?? (Boolean(actions.place) && roomDesigns.length > 1);
   const toggle = useRef<HTMLButtonElement>(null);
   const id = useId();
   const openLabel = t(actions.place ? 'placement.here' : 'rooms.list.open');

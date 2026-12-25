@@ -148,7 +148,8 @@ describe('grid card', () => {
   it('keeps the placement intent on the picture and the design links', async () => {
     const id = '0192f0a1-7c3e-7000-8000-000000000000';
     await render(`/rooms?place=${id}&compose=abc`);
-    await click(button('rooms.list.manage', card('r1')));
+    // Several designs to choose from: shown at once.
+    expect(button('rooms.list.manage', card('r1')).getAttribute('aria-expanded')).toBe('true');
     const hrefs = [...element.querySelector('[role="region"]')!.querySelectorAll('a')];
     expect(hrefs.every((a) => a.getAttribute('href')!.endsWith(`?place=${id}&compose=abc`) && a.textContent === 'placement.here')).toBe(true);
     await click(button('placement.here: Salon'));
