@@ -147,9 +147,9 @@ describe('rectangle', () => {
     await enter(field('Derinlik (mm)'));
     expect(labels()[1]).toBe('2400 mm');
     expect(sent).toEqual([]); // Enter only commits
-    await put('Tavan yüksekliği (mm)', '2655');
+    await put('Tavan yüksekliği (mm)', '3857'); // 385.7 / 100 is not 3.857
     await save();
-    expect(sent[0]).toMatchObject({ path: '/rooms/rect', body: { width: 3.85, depth: 2.4, ceilingHeight: 2.655 } });
+    expect(sent[0]).toMatchObject({ path: '/rooms/rect', body: { width: 3.85, depth: 2.4, ceilingHeight: 3.857 } });
   });
 
   it('every whole millimetre that a division by 100 misses is exact in the request', async () => {
@@ -308,7 +308,7 @@ describe('refused fields', () => {
 
   it('an old kept text stays, says why, blocks, is kept as it was, and a good value repairs it', async () => {
     for (const [text, sentence] of [['', 'Bir uzunluk yaz.'], ['38', '1000 ile 30000 mm arasında bir değer yaz.'], ['1e2', 'Yalnız sayı yaz, örneğin 3850.'], ['385.55', 'En küçük ölçü 1 mm. Daha az basamak yaz.']] as const) {
-      await open({ widthCm: text, quickOpenings: [win('a', 1, 0.5)] });
+      await open({ widthCm: text, quickOpenings: [win('a', 2, 0.5)] });
       const shown = text ? `${text} cm` : '';
       expect([field('Genişlik (mm)').value, errorOf(field('Genişlik (mm)'))]).toEqual([shown, sentence]);
       await save();
@@ -404,6 +404,14 @@ describe('wall length', () => {
     expect(container.querySelector('[data-testid="openings-moved"]')).not.toBeNull();
     await save();
     expect(sent[0]!.body).toMatchObject({ floorPolygon: [[0, 0], [2.5, 0], [2.5, 2], [2, 2], [2, 4], [0, 4]], openings: [{ offset: 1.6, width: 0.9 }, { offset: 1 }] });
+  });
+
+  it('a wall that runs to the left grows to the left; the walls and doors nobody touched stay on the sheet', async () => {
+    await outline(L, [win('a', 0, 1), win('b', 5, 1)]);
+    await write(container.querySelector('[data-testid="wall-tools"] select')!, '4');
+    await put('Uzunluk (mm)', '2500');
+    await save();
+    expect(sent[0]!.body).toMatchObject({ floorPolygon: [[-0.5, 0], [4, 0], [4, 2], [2, 2], [2, 4], [-0.5, 4]], openings: [{ wallIndex: 0, offset: 1.5 }, { wallIndex: 5, offset: 1 }] });
   });
 
   it('a tap on a number in the plan chooses the wall', async () => {
