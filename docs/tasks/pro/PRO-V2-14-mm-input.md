@@ -259,7 +259,7 @@ What is not marked **2b** belongs to 2a.
 | `web/src/components/ui/LengthUnitSwitch.tsx` | new | two `Chip`s in a group named "Uzunluk birimi" |
 | `web/src/rooms/draw/WallTools.tsx` | new | after closing: the wall list, its length, "Bu duvara ekle", one below the other: half a column is too narrow for "1. duvar, 3857 mm" |
 | `web/src/rooms/draw/limits.ts` | new | the limits of D9 in metres, in one place |
-| `web/src/rooms/draw/usePress.ts` | new | a press right after typing counts, by mouse and by finger, also when leaving the field moves the button (§6a, "State") |
+| `web/src/rooms/draw/usePress.ts` | new | for "Kaydet" and "Bu duvara ekle": the press keeps the focus in the field, so nothing moves under the pointer; the click leaves the field, then acts |
 | `web/src/rooms/draw/drawState.ts` | **2b**, new | a pure reducer: outline, typed length and angle, direction, ortho, snap, the refusal to show, the sentence for the live region. Every rule of §6 that is not geometry is here, so it is tested without a browser |
 | `web/src/rooms/draw/drawView.ts` | **2b**, new | the view: pixels to metres (null without a size), zoom around a point, pan, fit, "bring this corner into view" |
 | `web/src/rooms/draw/WallDrawing.tsx` | **2b**, new | the SVG group in metres with its layers, pointer, wheel, two fingers, keys |
@@ -280,9 +280,10 @@ What is not marked **2b** belongs to 2a.
 - **A refused text never becomes a number.** The field shows its error; the page keeps the **last good value** and notes the field as refused. "Kaydet" then sends nothing, shows the error and moves the focus to the first refused field on the screen. The field then stands clear of the pinned plan and the save bar (scroll margins).
 - **Only fields on the screen count.** A field that goes (other mode, removed door, other wall chosen, "Baştan başla") takes its note with it; when it comes back it shows the last good value. **Filling the form** (AI draft, start over, kept draft) resets every field, its text and its note, also when the new value equals the last good one: the page counts the fillings and passes the count to the fields.
 - **A refused text is an edit** for the question of the AI card "your changes will be replaced": the page compares the stored values as today, and asks as well when a field is refused.
+- **A kept door or window width outside 30 to 600 cm** is shown with its error in the same way.
 - **A kept draft of the old page** can hold `""`, `"38"`, `"1e2"` or `"385.55"`. The last good value is what `parseLength(text, 'cm')` accepts within the limits of the field. If it accepts nothing, **there is no last good value**: the field shows the text as it was, with " cm" behind it if it is not empty and the page shows mm (so it is not read as another unit), and its error; saving is blocked; the plan uses its present stand-in of 1 m, or 2.7 m for the ceiling; and the draft keeps the old text until a good value is typed. Otherwise the draft always holds the last good value, never a refused text.
 - **When an error shows on this page:** on Enter or when the field is left, not while typing ("Ölçüler" goes on showing it while typing, §5). An error that is already there goes as soon as the text is good.
-- **The plan follows on Enter or on leaving,** not on each key, for all fields of this page (D8a). A press on "Kaydet", "Bu duvara ekle" or the AI button leaves the field first, so the typed length counts and the press is not lost, even if the page moves by a line.
+- **The plan follows on Enter or on leaving,** not on each key, for all fields of this page (D8a). A press on "Kaydet" or "Bu duvara ekle" leaves the field first, so the typed length counts and the press is not lost, even if the page moves by a line. While a save or an AI request runs, "Kaydet" does nothing.
 - **Drawing (2b):** `open` (0 to 40 corners) → "Kapat" or a tap on the first corner → `closed`. "Geri al" on a closed outline → `open`, without doors and windows, as today. The outline is turned counter-clockwise when it is closed, as today, so the numbers of the walls can change there and nowhere else.
 - **A corner is placed in one step (2b)** from pointer, fields or keys: point or null → range → existing corner → spike → 40 corners → add. The first rule that fails gives the sentence; the outline and the typed text stay.
 - **A new length on a closed outline:** `setWallLength(…, { keep: 'walls' })`, then `resizeOpenings(…, { anchor: 'sheet' })`. Refused: sentence at the field, the wall it is about marked in the plan, nothing moves.
@@ -331,7 +332,7 @@ Order of Tab: back, AI card, mode tabs, unit switch, **drawing, "Uzunluk", "Aç�
 | +, −, 0 with Ctrl or Cmd | not taken: the browser's own zoom |
 | Escape | clears the typed text, then leaves the drawing for "Uzunluk" |
 
-In "Uzunluk" and "Açı" Enter places the wall and the focus stays, so the next length can be typed at once; ↑ and ↓ give a direction there too, ← and → move the cursor in the text. After closing the focus goes to the wall list. The sentences are said by one polite live region.
+In "Uzunluk" and "Açı" Enter places the wall and the focus stays, so the next length can be typed at once; ↑ and ↓ give a direction there too, ← and → move the cursor in the text. After closing the focus goes to the wall list. The sentences are said by one polite live region, the refusals of the length fields of 2a included.
 
 ### Texts
 
@@ -399,6 +400,7 @@ Only **2b**:
 13. **`drawState`:** place, refuse and undo with each rule in order; null from `resolvePoint` and `cornerFrom` changes nothing; no doubled corner by pointer, key, typed length or a loaded draft; only an angle, only a length, both; ortho with F8 and Shift; an arrow clears the angle; 40 corners; closing with 2, 3, crossing walls and a spike.
 14. **`drawView`:** pixels to metres and back at three zooms and two sheet shapes; null without a size; the point under the fingers stays; a corner outside the view comes in.
 15. **`WallDrawing` and `DrawBar`:** each guide drawn with its name; radius 12 px for a mouse, 24 px for a finger; two fingers place nothing; the two states of the bar at 390 px; one bar at a time; Tab order; live region.
+16. **Refusals are said:** the error of a length field and the refusal of a wall length go to the live region of 2b as well, once each, also when the focus moves on at the same moment; today only the field names its error.
 
 ## 7. The editor (PR 3)
 

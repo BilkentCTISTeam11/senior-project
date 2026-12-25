@@ -35,6 +35,8 @@ let container: HTMLElement;
 let sent: { path: string; body: Record<string, unknown> }[];
 let answer: AiRoomDraftResponse;
 let quotaFull: boolean;
+/** Milliseconds until the API answers. */
+let slow: number;
 
 const json = (payload: unknown, status = 200) => new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } });
 
@@ -43,6 +45,7 @@ async function mount() {
   sent = [];
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace('/api/v1', '');
+    if (slow) await new Promise((resolve) => setTimeout(resolve, slow));
     if (path === '/rooms/ai/draft') return json(answer);
     sent.push({ path, body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {} });
     if (quotaFull) return json({ statusCode: 403, code: 'QUOTA_EXCEEDED', message: 'full', details: { quota: 'rooms' } }, 403);
@@ -104,6 +107,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = () => undefined; // not in jsdom
   me.proTools = true;
   quotaFull = false;
+  slow = 0;
   answer = rect(4, 3);
   engine.setWallLength.mockClear();
   useAuthStore.setState({ accessToken: 'test.token', principal: { id: USER, email: 'mm@test.local', role: 'USER' } as never });
@@ -327,6 +331,67 @@ describe('refused fields', () => {
   });
 });
 
+describe('a press on "Kaydet"', () => {
+  const wait = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
+  const paths = () => sent.map((x) => x.path);
+  const button = () => byText('Kaydet ve düzenleyiciyi aç');
+
+  it('that does not move the focus, as assistive tools do it, saves the length that was typed', async () => {
+    await open({});
+    await write(field('Genişlik (mm)'), '3857');
+    await act(async () => button().click());
+    await flush();
+    expect(sent[0]!.body.width).toBe(3.857);
+  });
+
+  it('with a refused text sends nothing and shows the field', async () => {
+    await open({});
+    await write(field('Genişlik (mm)'), '3.850');
+    await act(async () => button().click());
+    await flush();
+    expect(sent).toEqual([]);
+    expect(errorOf(field('Genişlik (mm)'))).toBe('Milimetreyi ayraçsız yaz: 3850.');
+    expect(document.activeElement).toBe(field('Genişlik (mm)'));
+  });
+
+  it('twice makes one room: at once, and while the answer is on its way', async () => {
+    slow = 40;
+    await open({});
+    await act(async () => { button().click(); button().click(); });
+    await wait(10);
+    expect(button().disabled).toBe(true);
+    await act(async () => button().click());
+    await wait(150);
+    expect(paths()).toEqual(['/rooms/rect', '/designs']);
+  });
+
+  it('counts again after a refused save', async () => {
+    quotaFull = true;
+    await open({});
+    await save();
+    await save();
+    expect(paths()).toEqual(['/rooms/rect', '/rooms/rect']);
+  });
+
+  it('while an AI draft is written does nothing, also in the moment it starts; "Bu duvara ekle" neither', async () => {
+    slow = 40;
+    await outline(L);
+    await write(container.querySelector('textarea')!, 'bir oda');
+    await click(byText('AI ile doldur')); // asks: a kept drawing is an edit
+    await act(async () => { byText('Üzerine yaz').click(); button().click(); });
+    await wait(10);
+    expect(button().disabled).toBe(true);
+    await act(async () => { button().click(); byText('Bu duvara ekle').click(); });
+    expect(cards()).toHaveLength(0);
+    await wait(150);
+    expect(sent).toEqual([]);
+    expect(field('Genişlik (mm)').value).toBe('4000');
+    await save();
+    await wait(150);
+    expect(paths()).toEqual(['/rooms/rect', '/designs']);
+  });
+});
+
 describe('doors and windows: one check on what is there now', () => {
   it('a fault made by a typed width, a typed place or another wall blocks, names the opening, and goes when it is put right', async () => {
     await outline(L, [win('a', 0, 0.5), win('b', 0, 2.5)]);
@@ -363,6 +428,24 @@ describe('doors and windows: one check on what is there now', () => {
     expect(faults()).toBe('Duvara sığmıyor: 1. Pencere. Daralt, taşı ya da kaldır.');
     await save();
     expect(sent).toEqual([]);
+  });
+
+  it('a kept width the page does not take is said at its field, blocks the save and leads there; a good one repairs it', async () => {
+    for (const [width, text] of [[0, '0 cm'], [0.1, '10 cm'], [0.2996, '29.96 cm'], [7, '700 cm']] as const) {
+      await open({ widthCm: '1000', quickOpenings: [win('a', 0, 0.5), win('b', 2, 0.5, width)] });
+      const wrong = () => field('Açıklık genişliği (mm)', 1);
+      expect(wrong().value).toBe(text);
+      expect(errorOf(wrong())).toBe(width === 0.2996 ? 'En küçük ölçü 1 mm. Daha az basamak yaz.' : '300 ile 6000 mm arasında bir değer yaz.');
+      expect(errorOf(field('Açıklık genişliği (mm)'))).toBeNull();
+      await save();
+      expect(sent).toEqual([]);
+      expect(document.activeElement).toBe(wrong());
+      await put('Açıklık genişliği (mm)', '900', 1);
+      await save();
+      expect(sent[0]!.body.openings).toMatchObject([{ width: 1.2 }, { width: 0.9, offset: 0.5 }]);
+      unmount();
+      clearRoomDraft();
+    }
   });
 
   it('with 20 openings "Bu duvara ekle" says why nothing is added, and so does a tap on the wall', async () => {

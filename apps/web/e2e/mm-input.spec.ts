@@ -156,6 +156,101 @@ test('a length typed and "Kaydet" pressed at once: the room has the new length, 
   expect(room.document.openings).toMatchObject([{ wallIndex: 4, width: 0.9, offset: 0.55 }]);
 });
 
+/** Counts the rooms that are asked for, and lets the API answer late. */
+async function slowRooms(page: Page) {
+  const asked: string[] = [];
+  await page.route('**/api/v1/rooms/rect', async (route) => {
+    asked.push(route.request().postData()!);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue();
+  });
+  return asked;
+}
+
+test('two quick presses on "Kaydet" with a slow answer, and a third one on the locked button, make one room', async ({ page, isMobile }) => {
+  await user(page, { pro: true });
+  const asked = await slowRooms(page);
+  await page.getByLabel('Genişlik (mm)', { exact: true }).fill('3857');
+  const save = page.getByRole('button', { name: SAVE });
+  const box = (await save.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  const press = () => (isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+  if (isMobile) await Promise.all([press(), press()]);
+  else await page.mouse.dblclick(x, y);
+  await expect(save).toBeDisabled();
+  await press();
+  await page.getByLabel('Oda adı').focus(); // a text field in use, as while typing
+  await press();
+  await expect(page).toHaveURL(/\/editor\//, { timeout: 30_000 });
+  expect(asked).toHaveLength(1);
+  expect(JSON.parse(asked[0]!)).toMatchObject({ width: 3.857 });
+});
+
+test('a press while an AI draft is written, or let go beside the button, does nothing; the next one counts', async ({ page, isMobile }) => {
+  await user(page, { pro: true });
+  const asked = await slowRooms(page);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route('**/api/v1/rooms/ai/draft', async (route) => {
+    await held;
+    await route.fulfill({ json: { operationId: 'op', document: {}, summary: 'Taslak', assumptions: [], warnings: [], notes: [], draft: { kind: 'RECT', body: { name: 'Salon', ceilingHeight: 2.655, width: 4.123, depth: 3.004, openings: [] } } } });
+  });
+  const save = page.getByRole('button', { name: SAVE });
+  const press = async () => {
+    const box = (await save.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await (isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+  };
+  await page.locator('textarea').fill('bir oda');
+  await page.getByRole('button', { name: 'AI ile doldur' }).click();
+  await expect(save).toBeDisabled();
+  await press();
+  await press();
+  answer();
+  await expect(page.getByLabel('Genişlik (mm)', { exact: true })).toHaveValue('4123');
+  expect(asked).toHaveLength(0);
+
+  await drawL(page);
+  const length = page.getByLabel('Uzunluk (mm)', { exact: true });
+  const add = page.getByRole('button', { name: 'Bu duvara ekle' });
+  const cards = page.getByTestId('opening-card');
+  await length.fill('3857');
+  if (!isMobile) {
+    await add.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    const box = (await add.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y - 150, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForTimeout(200);
+    await expect(cards).toHaveCount(0);
+  }
+  await (isMobile ? add.tap() : add.click());
+  await expect(cards).toHaveCount(1);
+  await expect(page.getByTestId('wall-tools').getByRole('combobox')).toContainText('1. duvar, 3857 mm');
+  // A click that moves no focus, as assistive tools send it, takes the typed length along too.
+  await length.fill('4123');
+  await add.evaluate((e) => (e as HTMLElement).click());
+  await expect(cards).toHaveCount(2);
+  await expect(page.getByTestId('wall-tools').getByRole('combobox')).toContainText('1. duvar, 4123 mm');
+});
+
+test('a kept drawing with a door width the page does not take shows it at the field', async ({ page }) => {
+  const { headers } = await user(page, { pro: true });
+  const { id } = (await (await page.request.get('/api/v1/users/me', { headers })).json()) as { id: string };
+  await page.evaluate((userId) => {
+    const door = { id: 'a', wallIndex: 0, type: 'DOOR', width: 0.1, height: 2.1, sillHeight: 0, offset: 0.9, swing: 'INWARD_LEFT' };
+    sessionStorage.setItem('keyif.rooms.draft.v1', JSON.stringify({ userId, draft: { mode: 'quick', name: 'Oda', ceilingCm: '270', widthCm: '400', depthCm: '300', quickOpenings: [door], points: [], closed: false, freeformOpenings: [], structures: null } }));
+  }, id);
+  await page.reload();
+  const width = page.getByLabel('Açıklık genişliği (mm)', { exact: true });
+  await expect(width).toHaveValue('10 cm');
+  await expect(page.getByText('300 ile 6000 mm arasında bir değer yaz.')).toBeVisible();
+  await page.getByRole('button', { name: SAVE }).click();
+  await expect(width).toBeFocused();
+  await shot(page, 'kept-door-width-tr');
+});
+
 test('every small control of the page is at least 44 x 44 px, and the pictures in both languages', async ({ page }) => {
   for (const locale of ['tr', 'en']) {
     await user(page, { pro: true, locale });

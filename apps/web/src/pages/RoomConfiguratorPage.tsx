@@ -164,6 +164,13 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
   const [draftStructures, setDraftStructures] = useState<DraftStructures | null>(restored?.structures ?? null);
   // A draft request is running: the form is locked so its answer can never overwrite edits made meanwhile.
   const [aiPending, setAiPending] = useState(false);
+  // The same two at once, not with the next render: a second press in between must not create a second room.
+  const aiRunning = useRef(false);
+  const saving = useRef(false);
+  const noteAiPending = useCallback((pending: boolean) => {
+    aiRunning.current = pending;
+    setAiPending(pending);
+  }, []);
   const formSignature = JSON.stringify([
     mode,
     name,
@@ -481,6 +488,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
   };
 
   const save = async () => {
+    if (saving.current || aiRunning.current) return;
     setError(undefined);
     setFieldError('');
     // PRO-V2-14: a refused text is never saved as something else. Its field already says why.
@@ -541,6 +549,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
       setFieldError(t('rooms.validation.openings'));
       return;
     }
+    saving.current = true;
     try {
       const room =
         mode === 'quick'
@@ -568,6 +577,8 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
       if (isApiError(value) && value.code === 'QUOTA_EXCEEDED' && signedIn && current.current) setDraftKept(writeRoomDraft(userId, current.current));
       setError(value);
       mapPolygonError(value);
+    } finally {
+      saving.current = false;
     }
   };
 
@@ -593,7 +604,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
           droppedStructures={structureState.dropped}
           hiddenStructures={structureState.hidden}
           structuresMode={draftStructures?.mode ?? mode}
-          onPendingChange={setAiPending}
+          onPendingChange={noteAiPending}
         />
       )}
       <fieldset
@@ -1213,7 +1224,9 @@ function OpeningEditors({
                     key={`width-${lengthFields.filled}`}
                     name={`${opening.id}-width`}
                     label={(shown) => t('rooms.lengths.openingWidth', { unit: shown })}
-                    value={opening.width}
+                    // The page before PRO-V2-14 took any number: a kept draft can hold a width no room is saved with. It is said here.
+                    value={opening.width >= OPENING_WIDTH_M.min && opening.width <= OPENING_WIDTH_M.max ? opening.width : null}
+                    text={String(Number((opening.width * 100).toFixed(4)))}
                     unit={lengthFields.unit}
                     {...OPENING_WIDTH_M}
                     onCommit={(metres) => {
