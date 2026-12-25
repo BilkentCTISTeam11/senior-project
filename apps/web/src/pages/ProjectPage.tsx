@@ -30,6 +30,7 @@ import {
 import { ExternalProductsCard } from '../projects/ExternalProductsCard';
 import { PresentationCard } from '../projects/PresentationCard';
 import { QuoteRequestCard } from '../projects/QuoteRequestCard';
+import { RendersCard } from '../projects/RendersCard';
 import { SampleRequestCard } from '../projects/SampleRequestCard';
 import { useHomes } from '../rooms/homes.api';
 
@@ -61,6 +62,7 @@ function ProjectBody({ project }: { project: ProjectDetail }) {
       <ClientCard key={project.client?.id ?? 'none'} project={project} />
       <HomesCard project={project} />
       <ExternalProductsCard project={project} />
+      <RendersCard project={project} />
       <SharesCard projectId={project.id} />
       <PresentationCard project={project} />
       <QuoteRequestCard project={project} />

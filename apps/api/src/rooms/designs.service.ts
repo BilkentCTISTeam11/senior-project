@@ -438,6 +438,8 @@ export class DesignsService {
       lightLines: this.config.get('LIGHT_LINES_ENABLED'),
       // PRO-V1-8: sent only when on, so the answer is unchanged while the flag is off.
       ...(this.config.get('EXTERNAL_PRODUCTS_ENABLED') ? { externalProducts: true } : {}),
+      // PRO-V1-7b: the same.
+      ...(this.config.get('PROJECT_RENDERS_ENABLED') ? { projectRenders: true } : {}),
     };
   }
 

@@ -14,10 +14,15 @@ export class PublishPresentationMetaDoc {
   @ApiProperty({ minLength: 1, maxLength: 120 }) title!: string;
   @ApiPropertyOptional({ maxLength: 2000 }) note?: string;
   @ApiPropertyOptional({ type: String, isArray: true, description: 'The level name of each `plans` file, in order' }) planLevels?: string[];
+  @ApiPropertyOptional({
+    type: String, isArray: true, format: 'uuid', maxItems: 12, uniqueItems: true,
+    description: 'PRO-V1-7b: stored renders of this project, in order; they come before the `renders` files, and there are at most 12 of both together',
+  })
+  renderIds?: string[];
 }
 
 export class PublishPresentationBodyDoc {
-  @ApiProperty({ description: 'JSON of PublishPresentationMetaDoc' }) meta!: string;
+  @ApiProperty({ description: 'JSON of PublishPresentationMetaDoc: homeDesignId, title, note, planLevels, renderIds' }) meta!: string;
   @ApiPropertyOptional({ type: 'array', items: { type: 'string', format: 'binary' }, description: 'JPEG, PNG or WebP by content, at most 12 files of 10 MB and 40 megapixels' })
   renders?: unknown[];
   @ApiPropertyOptional({ type: 'array', items: { type: 'string', format: 'binary' }, description: 'SVG plan sheets, at most 8 files of 2 MB' })

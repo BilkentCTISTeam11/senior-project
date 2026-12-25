@@ -241,6 +241,12 @@ export const envSchema = z.object({
    */
   EXTERNAL_PRODUCTS_ENABLED: bool.default(false),
   /**
+   * PRO-V1-7b renders kept in a client project (docs/tasks/pro/PRO-V1-7b-batch-render.md). While false an upload is refused (422
+   * FEATURE_DISABLED); stored renders stay readable, deletable and usable in a presentation. Off until both parts of the task (the
+   * project page, then the batch in the editor) are live.
+   */
+  PROJECT_RENDERS_ENABLED: bool.default(false),
+  /**
    * S9 audit: S7-03 bake uploads kill switch. While false (the default), the POST /designs/:id/bakes endpoint returns
    * 422 FEATURE_DISABLED; GET (listing) and DELETE remain available. Turn on only after KVKK R2 purge is implemented
    * (should-fix S2). Once on, users may upload bakes to R2.
