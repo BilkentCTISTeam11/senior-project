@@ -1,9 +1,9 @@
 # PRO-V2-14: Millimetre input and precise wall drawing
 
-ClickUp: v2-14 (z8tj1j61xj), parent "İç mimar Pro paketi" (z8tj1j61x2). Branch `feat/pro-v2-14-mm-input`, from `main` 9c637143c.
+ClickUp: v2-14 (z8tj1j61xj), parent "İç mimar Pro paketi" (z8tj1j61x2). Branch of PR 1: `feat/pro-v2-14-lengths`.
 
-Status: **reviewed independently (2026-12-25), the findings are worked in. PR 1 (helper, `wallDraft`) is on branch `feat/pro-v2-14-lengths`; no screen uses it yet.** Its first step, the forms that keep untouched
-millimetres, is a fix of its own and goes ahead of everything here (PR 0, §8). The owner decided Q1, Q3 and Q7 on 2026-12-25; Q4 is open and only PR 4 waits for it (§11).
+Status: **reviewed independently (2026-12-25), the findings are worked in. PR 0, the forms that keep untouched millimetres, is on `main` (#339). PR 1 (helper, `wallDraft`) brings this spec; no
+screen uses it yet.** The owner decided Q1, Q3 and Q7 on 2026-12-25; Q4 is open and only PR 4 waits for it (§11).
 
 ## 1. Goal and acceptance (from ClickUp)
 
@@ -61,9 +61,9 @@ change and no migration are needed.**
 When a changed outline has another minimum corner than the stored one, the whole room frame moves. Areas, columns and interior walls are moved along; the furniture of the designs is not, and a room whose designs hold floor or
 ceiling zones is refused with 409. So an edit in the editor must never move that corner (D5b).
 
-**What moved silently.** "Ölçüler" sent the whole outline and the ceiling height on every save, read back from its whole-cm fields. Seen with the real form, nothing typed, "save" pressed: a room of 3855 × 2998 mm with a ceiling of 2753 mm
+**What moved silently, until #339.** "Ölçüler" sent the whole outline and the ceiling height on every save, read back from its whole-cm fields. Seen with the real form, nothing typed, "save" pressed: a room of 3855 × 2998 mm with a ceiling of 2753 mm
 went out as 3860 × 3000 / 2750 mm, and a free-form wall of 3855 mm became 3860 mm by walking through its field with Tab. The areas of the same form, columns, interior walls and the wall length on the drawing page did the
-same. PR 0 fixes it for everyone, without a flag: a field nobody changed is not sent, or is sent as stored. "Changed" means that the text differs from the text that was shown. The mm fields build on that rule.
+same. PR 0 (#339) fixed it for everyone, without a flag: a field nobody changed is not sent, or is sent as stored. "Changed" means that the text differs from the text that was shown. The mm fields build on that rule.
 
 ## 3. Decisions
 
@@ -74,7 +74,7 @@ same. PR 0 fixes it for everyone, without a flag: a field nobody changed is not 
 | D3 | **Rounding happens where a person enters a value and where a value is shown.** Never when a room is loaded, and never on a value that was not touched. | A4. |
 | D4 | **Corners lie on whole millimetres,** as the server stores them. A wall along the grid is exact. For a slanted wall the corner is chosen among the millimetre points next to the exact end (at most 1 mm away) so that the length fits best. The price is the angle: on a wall of 100 mm it can be off by up to 0.6°, on one of 1 m by 0.06°. | Measured on 400,000 random walls of 0.1 to 10 m: the length is off by 0.14 mm in the middle case and by 0.5 mm at most (0.7 mm with plain rounding), so the label always shows the typed number. A wall at 45° cannot be exactly 3850.0 on this grid. Looking 1.5 mm around instead of 1 mm would not make the length better and would cost up to 0.9° at 100 mm. |
 | D5 | **A changed wall length keeps right angles.** The next wall moves along with the corner when the wall after it is parallel to the changed one; otherwise only the corner moves, as today. **Parallel** has a tolerance by distance, because corners are rounded: the directions may differ by at most 2 mm over the length of the shorter of the two walls. Both ends of the next wall move by the same whole-millimetre vector, so a room at 30° keeps its right angles too. | Typing 3850 into a rectangular room must give a rectangular room. |
-| D5a | **A length that turns a wall around, or leaves a wall it moves under 100 mm, is refused,** also when no walls cross. Crossing walls are refused when they did not cross before; a crossing that is already there does not block the change that removes it. | A check for crossings alone misses it: in an L-shaped room whose first wall goes from 4 m to 1.5 m, the inner wall reverses and nothing crosses. |
+| D5a | **A length that turns a wall around, or leaves a wall it moves under 100 mm, is refused,** also when no walls cross. Refused is every fault the server's check would find and that was not there before: crossing walls, a room without a floor area. A fault that is already there does not block the change that removes it. A next wall that goes **straight on** (the corner at most 2 mm beside the line through both) would run back over a longer wall: that is a turned wall too, also in a turned room. | A check for crossings alone misses it: in an L-shaped room whose first wall goes from 4 m to 1.5 m, the inner wall reverses and nothing crosses. |
 | D5b | **What stays in place is an option of `setWallLength`.** `keep: 'minCorner'` (editor): the outline comes back with the same minimum corner, as `resizeRectangleKeepingVertices` does, so a wall that runs left or up grows the room to the right or down. `keep: 'walls'` (drawing): the walls that were not changed stay where they are on the sheet, and the outline may grow to the left or up. | In the editor furniture stands in the room's frame: with another minimum corner the server would shift that frame, or refuse the save (§2). On the sheet there is no furniture, but a plan drawing will lie below, and the walls already traced must not slide off it. |
 | D5c | **Doors and windows are carried along, never deleted,** on the drawing page as in the editor (`resizeOpenings`). One that runs off a shorter wall is moved back onto it. One that is wider than its wall, or now overlaps another, stays in the list with the editor's message, and saving is off until it is changed, moved or removed. | Today the drawing page keeps only fitting openings of an AI draft and drops the others without a word. |
 | D6 | **Angles as in AutoCAD:** 0° to the right, counter-clockwise, 90° up. Stored z points down, so `dir = (cos a, −sin a)`. | DXF Y is −z, so the number is the same there, unless the plan is turned to its main walls. |
@@ -105,7 +105,7 @@ products. v2-14 uses it:
 | --- | --- |
 | `mmOf(metres)` | whole millimetres, as an integer |
 | `roundToMm(metres)` | `mmOf / 1000`: always the same number for the same millimetre, so 3850 mm is stored as `3.85`, never as `3.8499999999999996` |
-| `parseLength(text, unit)` | `{ ok: true, metres }` on the mm grid, or `{ ok: false, reason }`: `EMPTY`, `NOT_A_NUMBER`, `SEPARATOR_IN_MM`, `TOO_PRECISE`. cm take one decimal and m three; more digits (`385.55` in cm, `3,8505 m`) are `TOO_PRECISE`: refused, not rounded. Behind a written `m` or `cm` the separator is always the decimal one, whatever the unit of the field. `385,` is 385, half typed. No signs, exponents or hex |
+| `parseLength(text, unit)` | `{ ok: true, metres }` on the mm grid, or `{ ok: false, reason }`: `EMPTY`, `NOT_A_NUMBER`, `SEPARATOR_IN_MM`, `TOO_PRECISE`, `TOO_LARGE` (over 1000 m, the width the API allows a room; narrower limits belong to the form). cm take one decimal and m three; more digits (`385.55` in cm, `3,8505 m`) are `TOO_PRECISE`: refused, not rounded. Behind a written `m` or `cm` the separator is always the decimal one, whatever the unit of the field. `385,` is 385, half typed. No signs, exponents or hex |
 | `formatLength(metres, unit, locale)` | `3850` or `385,5`; the unit is added by the label |
 
 `apps/web/src/components/ui/LengthField.tsx` wraps it: stored metres in, metres out.
@@ -128,11 +128,11 @@ products. v2-14 uses it:
 
 **Engine,** `packages/scene-engine/src/wallDraft.ts`, pure, metres in and out, every corner on a whole millimetre:
 
-- `cornerFrom(start, length, angle)` (D4). The angle is in **degrees**, counted as in D6.
+- `cornerFrom(start, length, angle)` (D4). The angle is in **degrees**, counted as in D6. Null when a number is not finite, or too large for whole millimetres.
 - `headingTo(from, pointer, { ortho, angle })`: the angle in degrees for a wall whose length was typed. A typed angle wins over ortho. Null when the pointer gives no direction.
-- `setWallLength(outline, wall, length, { keep })` (D5, D5a) gives `{ ok: true, outline }` or `{ ok: false, reason, wallIndex }`. `REVERSES` and `TOO_SHORT` name the wall; `CROSSES` gives both walls, `wallIndex` and `otherWallIndex`. `keep` says what
+- `setWallLength(outline, wall, length, { keep })` (D5, D5a) gives `{ ok: true, outline }` or `{ ok: false, reason, wallIndex }`. `REVERSES` and `TOO_SHORT` name the wall; `CROSSES` gives both walls, `wallIndex` and `otherWallIndex`. `TOO_LONG` (over 1000 m), `NO_AREA` and `INVALID` (the wall has no direction, or a corner is not a usable number) name the wall that was asked for. `keep` says what
   stays in place (D5b); it has no default, so each caller has to choose.
-- `resolvePoint(outline, pointer, options)` gives the next corner of an open outline.
+- `resolvePoint(outline, pointer, options)` gives the next corner of an open outline, or null when the pointer, a corner or the angle is not a finite number.
 
 | Option | Meaning |
 | --- | --- |
@@ -140,7 +140,7 @@ products. v2-14 uses it:
 | `angle` | a typed angle in degrees, or nothing; it wins over `ortho` |
 | `snap` | `false` leaves only the millimetre grid; `ortho` and `angle` go on |
 | `radius` | **metres**: the 12 or 24 px of the caller at the present zoom |
-| `near(point, radius)` | optional; returns `{ points: { at, kind: 'end' or 'middle' }[], lines: [a, b][] }`. The lines are segments and are not caught past their ends |
+| `near(point, radius)` | optional; returns `{ points: { at, kind: 'end' or 'middle' }[], lines: [a, b][] }`. The lines are segments and are not caught past their ends. At most the **32 nearest lines** within the radius are crossed with each other and with the guides; the nearest line itself is caught whatever their number |
 
 | Result | Meaning |
 | --- | --- |
@@ -149,7 +149,7 @@ products. v2-14 uses it:
 | `guides` | the lines to draw, each `{ kind, through, dir }`: none for a point or the grid, one for a line or for a direction that meets a line, two where two guides cross. The kind `wall` is the extension of an earlier wall |
 | `closes` | the first corner was caught, from the third corner on |
 
-With a direction (`ortho`, `angle`) the distance is measured from the place of the pointer on that direction, never behind its start, and the free length moves in steps of 10 cm. The first corner under the pointer itself beats ortho, but not a typed angle. Nothing on an earlier wall is caught except the first corner.
+With a direction (`ortho`, `angle`) the distance is measured from the place of the pointer on that direction, never behind its start, and the free length moves in steps of 10 cm. A point of `near` up to 1 mm beside the direction is caught on the direction. The first corner under the pointer itself beats ortho, but not a typed angle. Nothing on an earlier wall is caught except the first corner.
 The caller still checks the wall: length, crossings, 40 corners.
 
 Extra snap points and lines come in through `options.near(point, radius)`, a function that gives only what lies near the pointer (or near its place on the direction) and is asked once. A plan drawing under the sheet can have tens of thousands of lines, so `resolvePoint` never takes the full list; who has many brings
@@ -231,6 +231,9 @@ that "Uzunluk" has the focus or holds text.
 that corner can move, and a door on a wall nobody touched would slide by the added length. So `remapWallSpans` (PR 1) and `resizeOpenings` (PR 2) get the same choice as an option, `{ anchor: 'minCorner' }` (as today, the default) or `'sheet'` (the coordinates as they are).
 "Geri al" on a closed outline opens it again and removes the doors and windows, as today: their wall may no longer exist.
 
+**Known point, for PR 2:** `remapWallSpans` treats a wall as turned when its direction changes by more than about 1.4 mrad. In a room that is not along the grid, rounding alone can turn a wall of 0.6 to 1 m by more, and a door on it then keeps its distance from the wall's
+start instead of its place. This is so on `main` today and older than this task. PR 2 gives the check a limit by distance, together with `resizeOpenings`.
+
 **Where the underlay goes** (v2-10, v2-9). The drawing is one SVG group in metres with one view transform. Its layers, from the bottom: paper, **underlay**, grid, guides, walls, corners. An underlay is a child of that group, so it moves
 and zooms with the walls, and its points and lines go into `resolvePoint` as extra snaps. The server moves a saved room to (0, 0), so an underlay that outlives the drawing needs the same shift: **the drawing therefore gives back, with the
 outline, where its minimum corner lies on the sheet** (`{ outline, origin }`). Nothing else of this is built here.
@@ -254,7 +257,7 @@ ordinary rooms. Only PR 0 changes something with the flag off.
 
 | PR | Content | Files | After | Size with tests |
 | --- | --- | --- | --- | --- |
-| 0 | **A fix of its own, branch `fix/pro-v2-14-keep-exact-sizes`, no flag. A4 for the cm fields.** "Ölçüler" sends the outline, the wall ids and the ceiling only when they were changed, so a rename is a rename; areas, frames and steps keep the numbers nobody touched; columns and interior walls ask "was a field changed" instead of a tolerance of 5 mm; a selected wall on the drawing page that is left alone changes nothing; areas nobody edited follow a room that was changed on another device; switching an interior wall that stands on a room wall between "Duvardan çıkan" and "Serbest" moves nothing. No helper, no unit store | `editor/sheets/{DimensionsTab.tsx,raisedSideDraft,areaListDraft,frameProfileDraft,ceilingTransitionDraft}`, `editor/structures.ts`, `pages/RoomConfiguratorPage.tsx` | – | about 1050 lines, mostly tests |
+| 0 | **On `main` as #339. A fix of its own, branch `fix/pro-v2-14-keep-exact-sizes`, no flag. A4 for the cm fields.** "Ölçüler" sends the outline, the wall ids and the ceiling only when they were changed, so a rename is a rename; areas, frames and steps keep the numbers nobody touched; columns and interior walls ask "was a field changed" instead of a tolerance of 5 mm; a selected wall on the drawing page that is left alone changes nothing; areas nobody edited follow a room that was changed on another device; switching an interior wall that stands on a room wall between "Duvardan çıkan" and "Serbest" moves nothing. No helper, no unit store | `editor/sheets/{DimensionsTab.tsx,raisedSideDraft,areaListDraft,frameProfileDraft,ceilingTransitionDraft}`, `editor/structures.ts`, `pages/RoomConfiguratorPage.tsx` | – | about 1050 lines, mostly tests |
 | 1 | The helper and `wallDraft` with their tests, the `anchor` of `remapWallSpans`. No screen uses them yet, so no flag | `scene-engine/src/{length,wallDraft,wallSpans,index}.ts`, two exports in `areaEdit.ts` | – | about 700 lines |
 | 2 | The drawing screen and the rectangle fields, `LengthField`, the unit store, the flag. **A1, A3.** | `web/src/components/ui/LengthField.tsx`, `web/src/lib/lengthUnit.ts`, `web/src/rooms/draw/`, `pages/RoomConfiguratorPage.tsx`, `rooms/{FloorPlanSvg.tsx,roomDraft.ts}`, `editor/resizeOpenings.ts` (`anchor`), the four flag files, locales, Playwright config and spec | 1 | about 1500 lines |
 | 3 | The editor's room forms and labels, switch included. **A2.** | `editor/sheets/{DimensionsTab,StyleSheets,StructuresTab}.tsx`, `editor/{structures,measure}.ts`, `editor/FloorPlanView.tsx`, `editor/three/{MeasurementOverlay,OpeningResizeHandles}.tsx`, locales | 0, 2 | about 800 lines |
