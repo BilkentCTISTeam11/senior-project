@@ -1,5 +1,5 @@
-import { Box, ImageOff, Pencil, Plus, Power, PowerOff, Trash2, Upload } from 'lucide-react';
-import { useState } from 'react';
+import { Box, ImageOff, Pencil, Plus, Power, PowerOff, Search, Trash2, Upload, X } from 'lucide-react';
+import { type RefObject, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { planName } from '../../lib/localNames';
 import { useCategoryName } from '../../catalog/categories.api';
@@ -16,6 +16,7 @@ import { cn } from '../../lib/cn';
 import { useVendorAccess } from '../../vendor/access';
 import { familyLineText } from '../../vendor/components/FamilyContext';
 import { toErrorText } from '../../lib/errorText';
+import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { assetReasonText } from '../../lib/assetReason';
 import {
   type AssetStatus,
@@ -59,12 +60,22 @@ export function VendorProductsPage() {
   const navigate = useNavigate();
   const [status, setStatus] = useState<StatusFilter>('ALL');
   const [page, setPage] = useState(1);
+  const [typed, setTyped] = useState('');
+  const q = useDebouncedValue(typed.trim(), 250);
+  // A new search starts on the first page (adjusted during render, so the old page is never asked for the new words).
+  const [pageQuery, setPageQuery] = useState(q);
+  if (pageQuery !== q) {
+    setPageQuery(q);
+    setPage(1);
+  }
+  const searchInput = useRef<HTMLInputElement>(null);
   const [deleteTarget, setDeleteTarget] = useState<VendorProductListItem | null>(null);
   const [actionError, setActionError] = useState<unknown>();
   const products = useVendorProducts({
     status: status === 'ALL' ? undefined : status,
     page,
     pageSize: 30,
+    q: q || undefined,
   });
   const { canWrite, canPublish } = useVendorAccess();
   const activate = useActivateProduct();
@@ -93,10 +104,19 @@ export function VendorProductsPage() {
   };
 
   const data = products.data;
+  // The words the rows on screen belong to: while the next answer loads, the previous one stays and keeps its own label.
+  const [shownQuery, setShownQuery] = useState('');
+  if (data && !products.isPlaceholderData && shownQuery !== q) setShownQuery(q);
   // OC-37: the models from photos of the products on this page, in one request; nothing for a store that is not approved.
   const models = useVendorModelStatuses(data?.items.map((product) => product.id) ?? [], VENDOR_MODEL_JOURNEY_SENTENCES_RELEASED && canPublish);
   const limit = data?.entitlements.activeListings.limit ?? null;
   const catalogueEmpty = data !== undefined && data.counts.all === 0;
+  // Kept while a search is loading or failed without rows, so the field never loses focus.
+  const showSearch = data ? !catalogueEmpty : typed !== '';
+  const clearSearch = () => {
+    setTyped('');
+    searchInput.current?.focus();
+  };
   const compact = new Intl.NumberFormat(i18n.language, {
     notation: 'compact',
     maximumFractionDigits: 1,
@@ -151,6 +171,8 @@ export function VendorProductsPage() {
         <NoticeBanner tone="warning">{t('vendorProducts.list.approvalRequired')}</NoticeBanner>
       )}
 
+      {showSearch && <ProductSearch inputRef={searchInput} value={typed} onChange={setTyped} onClear={clearSearch} />}
+
       <div className="flex flex-wrap items-center gap-2">
         {STATUSES.map((value) => (
           <Chip
@@ -200,7 +222,33 @@ export function VendorProductsPage() {
         </div>
       )}
 
-      {data && data.items.length === 0 && (
+      {data && shownQuery !== '' && data.items.length > 0 && (
+        <p className="text-[13px] text-ink-500" role="status">
+          {t('vendorProducts.list.searchCount', { count: data.total })}
+        </p>
+      )}
+
+      {data && data.items.length === 0 && shownQuery !== '' && !catalogueEmpty && (
+        <div
+          className="flex flex-col items-center gap-4 rounded-[var(--radius-card)] border border-ink-200 bg-white px-5 py-20 text-center"
+          role="status"
+        >
+          <div className="flex size-[72px] items-center justify-center rounded-[18px] bg-ink-100">
+            <Search className="size-8 text-ink-300" aria-hidden />
+          </div>
+          <h2 className="max-w-full text-xl font-semibold text-ink-950 [overflow-wrap:anywhere]">
+            {t('vendorProducts.list.searchEmpty', { q: shownQuery })}
+          </h2>
+          <p className="max-w-lg text-sm text-ink-500">
+            {status === 'ALL' ? t('vendorProducts.list.searchEmptyHint') : t('vendorProducts.list.searchEmptyStatusHint')}
+          </p>
+          <Button variant="secondary" className="min-h-11" onClick={clearSearch}>
+            {t('vendorProducts.list.searchClear')}
+          </Button>
+        </div>
+      )}
+
+      {data && data.items.length === 0 && (shownQuery === '' || catalogueEmpty) && (
         <div className="flex flex-col items-center gap-4 rounded-[var(--radius-card)] border border-ink-200 bg-white px-5 py-20 text-center">
           <div className="flex size-[72px] items-center justify-center rounded-[18px] bg-ink-100">
             <Box className="size-8 text-ink-300" aria-hidden />
@@ -306,6 +354,59 @@ export function VendorProductsPage() {
         </div>
       )}
     </section>
+  );
+}
+
+function ProductSearch({
+  inputRef,
+  value,
+  onChange,
+  onClear,
+}: {
+  inputRef: RefObject<HTMLInputElement | null>;
+  value: string;
+  onChange: (value: string) => void;
+  onClear: () => void;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  return (
+    <div className="space-y-1.5 sm:max-w-sm">
+      <label htmlFor={id} className="block text-sm font-medium text-ink-700">
+        {t('vendorProducts.list.searchLabel')}
+      </label>
+      <div className="relative">
+        <input
+          ref={inputRef}
+          id={id}
+          type="search"
+          value={value}
+          maxLength={120}
+          autoComplete="off"
+          enterKeyHint="search"
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && value) {
+              event.preventDefault();
+              onClear();
+            }
+          }}
+          placeholder={t('vendorProducts.list.searchPlaceholder')}
+          // 16px on phones so iOS does not zoom; the native clear cross is replaced by the button below.
+          className="h-11 w-full rounded-xl border border-ink-200 bg-white pl-3 pr-11 text-base focus:outline-none focus:ring-2 focus:ring-emerald-500/40 sm:text-sm [&::-webkit-search-cancel-button]:appearance-none"
+        />
+        {value && (
+          <button
+            type="button"
+            onClick={onClear}
+            aria-label={t('vendorProducts.list.searchClear')}
+            className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-xl text-ink-500 hover:text-ink-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 

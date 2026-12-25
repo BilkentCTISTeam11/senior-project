@@ -143,3 +143,33 @@ describe('GENEL-06: the listing limit and the activation share one transaction',
     expect(f.prisma.product.update).not.toHaveBeenCalled();
   });
 });
+
+describe('vendor product list search (z8tj1j0h0j)', () => {
+  type Args = { where: Record<string, unknown>; skip?: number; take?: number };
+  const spies = () => {
+    const f = fixture([]);
+    const queryRaw = vi.fn(async (sql: { sql: string }) => (sql.sql.includes('count(*)') ? [{ total: 41 }] : [{ id: 'p' }]));
+    (f.prisma as unknown as { $queryRaw: unknown }).$queryRaw = queryRaw;
+    const product = f.prisma.product as unknown as { count: ReturnType<typeof vi.fn>; groupBy: ReturnType<typeof vi.fn> };
+    return { ...f, queryRaw, product };
+  };
+
+  it('reads the matched ids under the vendor filter, takes total from the search and keeps the status counts whole', async () => {
+    const f = spies();
+    const result = await f.controller.list('vendor', { q: 'kol', page: 2 } as never);
+    const args = f.findMany.mock.calls[0]![0] as unknown as Args;
+    expect(args.where).toEqual({ vendorId: 'vendor', deletedAt: null, id: { in: ['p'] } });
+    // The database already cut the page.
+    expect(args.skip).toBeUndefined();
+    expect(result.total).toBe(41);
+    expect(f.product.count).not.toHaveBeenCalled();
+    expect((f.product.groupBy.mock.calls[0]![0] as Args).where).toEqual({ vendorId: 'vendor', deletedAt: null });
+  });
+
+  it('without a search runs no raw query and pages as before', async () => {
+    const f = spies();
+    await f.controller.list('vendor', { q: '', page: 2 } as never);
+    expect(f.queryRaw).not.toHaveBeenCalled();
+    expect(f.findMany.mock.calls[0]![0]).toMatchObject({ skip: 30, take: 30 });
+  });
+});

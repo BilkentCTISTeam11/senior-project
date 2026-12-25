@@ -294,6 +294,8 @@ export interface VendorProductQuery {
   status?: ProductStatus;
   page?: number;
   pageSize?: number;
+  /** Words of the product name; absent or empty = no filter. */
+  q?: string;
 }
 
 const productsKey = ['vendor', 'products'] as const;
@@ -302,7 +304,7 @@ const productKey = (id: string) => [...productsKey, id] as const;
 function queryString(query: VendorProductQuery): string {
   const params = new URLSearchParams();
   Object.entries(query).forEach(([key, value]) => {
-    if (value !== undefined) params.set(key, String(value));
+    if (value !== undefined && value !== '') params.set(key, String(value));
   });
   const value = params.toString();
   return value ? `?${value}` : '';

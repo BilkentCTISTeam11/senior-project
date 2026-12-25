@@ -31043,6 +31043,8 @@ export interface operations {
     VendorProductsController_list_v1: {
         parameters: {
             query?: {
+                /** @description Words of the product name; Turkish letters and accents are folded */
+                q?: string;
                 status?: "DRAFT" | "ACTIVE" | "INACTIVE";
                 page?: number;
                 pageSize?: number;
