@@ -27,7 +27,7 @@ import { normalizeCapture } from '../capture/normalizeCapture';
 import { captureTransform, sampleScan, sampleScanV2 } from '../capture/sample';
 import { createDesign } from '../rooms/rooms.api';
 import { queryClient } from '../api/queryClient';
-import { AccessibilityInfo, AppState, Platform, ScrollView, Share, type AppStateStatus } from 'react-native';
+import { Dimensions, AccessibilityInfo, AppState, Platform, ScrollView, Share, type AppStateStatus } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as summaryStorage from '../capture/summaryStorage';
 import { captureSummaryKey, readCaptureSummaries } from '../capture/summaryStorage';
@@ -805,7 +805,7 @@ it.each(['en', 'tr'])('renders translated hints and object names in %s, keeps hi
       expect(icon.props.importantForAccessibility).toBe('no-hide-descendants');
       expect(icon.props['aria-hidden']).toBe(true);
     }
-    expect(screen.getByTestId('capture-object-0').props.accessibilityLabel).toMatch(language === 'tr' ? /^Dolap/ : /^Cabinet/);
+    expect(screen.getByTestId('capture-object-0').props.accessibilityLabel).toMatch(language === 'tr' ? /^\d+, Dolap/ : /^\d+, Cabinet/);
     await fireEvent.press(screen.getByTestId('capture-object-0'));
     await fireEvent.press(screen.getByTestId('capture-object-visible'));
     await fireEvent.press(screen.getByTestId('capture-object-done'));
@@ -839,8 +839,8 @@ it('localizes attribute-specific object names and preserves unknown raw categori
   raw.objects[1]!.category = 'future furniture';
   reviewCapture(raw, true, 'Names');
   const screen = await renderScreen(CaptureReview);
-  expect(screen.getByTestId('capture-object-0').props.accessibilityLabel).toMatch(/^Corner sofa/);
-  expect(screen.getByTestId('capture-object-1').props.accessibilityLabel).toMatch(/^future furniture/);
+  expect(screen.getByTestId('capture-object-0').props.accessibilityLabel).toMatch(/^\d+, Corner sofa/);
+  expect(screen.getByTestId('capture-object-1').props.accessibilityLabel).toMatch(/^\d+, future furniture/);
   expect(screen.queryByTestId('capture-hints')).toBeNull();
 });
 
@@ -1132,8 +1132,8 @@ it('edits a draft only on Done, preserves Cancel, exposes modal/header/labels an
   expect(row.props.accessibilityRole).toBe('button');
   const visible = i18n.t('capture.openings.row', { kind: i18n.t(`capture.openings.kinds.${effectiveOpeningKind(original)}`), wall: original.wallIndex + 1,
     width: original.width.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) });
-  expect(row.props.accessibilityLabel.startsWith(visible)).toBe(true);
-  expect(screen.getByText(visible)).toBeTruthy();
+  expect(row.props.accessibilityLabel.startsWith(`1, ${visible}`)).toBe(true);
+  expect(screen.getByText(`1 · ${visible}`)).toBeTruthy();
   await fireEvent.press(row);
   expect(screen.getByTestId('capture-opening-modal').props.accessibilityViewIsModal).toBe(true);
   expect(screen.getByRole('header', { name: i18n.t('capture.openings.editTitle') })).toBeTruthy();
@@ -1302,8 +1302,8 @@ it('marks retained low confidence and notes an entrance change without blocking'
 });
 
 it.each([
-  ['en', /^Open passage · Wall/, 'Open passage, Type', 'Unknown, Hinge side and opening direction'],
-  ['tr', /^Kapısız geçiş · Duvar/, 'Kapısız geçiş, Tür', 'Bilinmiyor, Menteşe tarafı ve açılış yönü'],
+  ['en', /^1, Open passage · Wall/, 'Open passage, Type', 'Unknown, Hinge side and opening direction'],
+  ['tr', /^1, Kapısız geçiş · Duvar/, 'Kapısız geçiş, Tür', 'Bilinmiyor, Menteşe tarafı ve açılış yönü'],
 ] as const)('renders literal opening and unknown swing labels in %s', async (language, rowName, typeLabel, swingLabel) => {
   await act(() => i18n.changeLanguage(language));
   try {
@@ -1495,7 +1495,7 @@ describe('P3-2f3 add and merge in the single-room review', () => {
     const { long } = withOpenings([{ type: 'WINDOW', wallIndex: 1, offset: 0.2, width: 0.8, height: 1, sillHeight: 1, swing: 'NONE' }]);
     const screen = await renderScreen(CaptureReview);
     expect(reviewPlan(canvas())![0]).toMatchObject({ wallNumbers: true, wallStart: undefined });
-    expect(screen.getByTestId('capture-openings-plan-help').props.children).toBe(i18n.t('capture.openings.planHelp'));
+    expect(screen.getByTestId('capture-openings-plan-help').props.children).toBe(i18n.t('capture.openings.reviewPlanHelp'));
     await fireEvent.press(screen.getByTestId('capture-opening-add'));
     // One picker, rendered by the screen between the plan help and the openings card.
     expect(screen.getAllByTestId('capture-opening-add-step')).toHaveLength(1);
@@ -2365,6 +2365,8 @@ describe('detected suggestions (M9-1a)', () => {
     expect(canvas.mock.calls.at(-1)![0].highlightObjectId).toBeUndefined();
   });
   it('B1: no auto-scroll; a Show on plan button appears for the focused row only while the plan is out of view', async () => {
+    // The plan scrolls away only in landscape; in portrait it is pinned above the scroll view.
+    jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 844, height: 390, scale: 3, fontScale: 1 });
     reviewCapture(detectedScan(), true, 'Detected');
     const screen = await renderScreen(CaptureReview);
     const up = (start: ReturnType<typeof screen.getByTestId>, test: (props: Record<string, unknown>) => boolean) => {
@@ -2397,6 +2399,7 @@ describe('detected suggestions (M9-1a)', () => {
     await fireEvent.scroll(scroller, { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
     expect(screen.queryByTestId('capture-suggestion-showplan-3')).toBeNull();
     scrollTo.mockRestore();
+    jest.mocked(Dimensions.get).mockRestore();
   });
   it('B1: selecting an opening clears the suggestion focus, so the plan shows one highlight', async () => {
     reviewCapture(detectedScan(), true, 'Detected');
@@ -2437,6 +2440,8 @@ describe('detected suggestions (M9-1a)', () => {
     queued.mockRestore();
   });
   it('B1: the Show on plan button also appears when less than half of the plan is in view', async () => {
+    // The plan scrolls away only in landscape; in portrait it is pinned above the scroll view.
+    jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 844, height: 390, scale: 3, fontScale: 1 });
     reviewCapture(detectedScan(), true, 'Detected');
     const screen = await renderScreen(CaptureReview);
     const up = (start: ReturnType<typeof screen.getByTestId>, test: (props: Record<string, unknown>) => boolean) => {
@@ -2454,6 +2459,7 @@ describe('detected suggestions (M9-1a)', () => {
     expect(screen.queryByTestId('capture-suggestion-showplan-3')).toBeNull();
     await fireEvent.scroll(scroller, { nativeEvent: { contentOffset: { x: 0, y: 260 } } });
     expect(screen.getByTestId('capture-suggestion-showplan-3')).toBeTruthy();
+    jest.mocked(Dimensions.get).mockRestore();
   });
   it('B1: selecting an object clears the suggestion focus; the announcement names the item', async () => {
     reviewCapture(detectedScan(), true, 'Detected');

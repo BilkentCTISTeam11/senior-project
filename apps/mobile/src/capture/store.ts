@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { useSession } from '../auth/session';
+import { firstPlanNumbers, NO_PLAN_NUMBERS, withAddedOpening, withoutNumber, withOpeningParts, type PlanNumbers } from './planNumbers';
 import { normalizeCapture } from './normalizeCapture';
 import { scanHints, type ScanHint } from './scanHints';
 import type { CaptureMeta, CaptureResult, CaptureRoomInput, CaptureWarning } from './types';
@@ -46,6 +47,8 @@ interface CaptureState {
   detectionSent: boolean;
   /** M9-1f rev 3: the class whose items the review plan shows as numbered dots (one at a time). Memory only. */
   surfaceFocus: string | null;
+  /** The review plan's shared numbering (`planNumbers.ts`). Memory only. */
+  planNumbers: PlanNumbers;
 }
 const empty: CaptureState = {
   level: null,
@@ -71,6 +74,7 @@ const empty: CaptureState = {
   surfaceShown: [],
   detectionSent: false,
   surfaceFocus: null,
+  planNumbers: NO_PLAN_NUMBERS,
 };
 /** Every meta rebuild below keeps the memory-only surface-lane rows (M9-1f): they are not part of an object or opening edit. */
 const keepSurface = (meta: CaptureMeta | null | undefined) => meta?.surfaceSuggestions ? { surfaceSuggestions: meta.surfaceSuggestions } : {};
@@ -89,6 +93,7 @@ export function reviewCapture(
   useCaptureStore.setState({
     ...empty,
     ...normalized,
+    planNumbers: firstPlanNumbers(normalized.input, normalized.meta),
     level: deriveLevelCandidate(normalized.input, normalized.meta)?.level ?? null,
     rawHasColors: rawScanHasColors(raw),
     openingEdited: normalized.input.openings.map(() => false),
@@ -173,6 +178,7 @@ export function removeObject(index: number): boolean {
       ? { ...level, sourceIndex: undefined, enabled: false } : { ...level, sourceIndex: level.sourceIndex > index ? level.sourceIndex - 1 : level.sourceIndex },
     structureOptOut: input.capturedObjects.flatMap((_, i) => i === index ? [] : [!!structureOptOut[i]]),
     typeConfirmed: input.capturedObjects.flatMap((_, i) => i === index ? [] : [!!typeConfirmed[i]]),
+    planNumbers: withoutNumber(useCaptureStore.getState().planNumbers, 'objects', index),
   });
   return true;
 }
@@ -220,6 +226,7 @@ export function removeOpening(index: number): boolean {
     input: { ...input, openings: input.openings.filter((_, i) => i !== index) },
     meta: { ...(meta?.frame ? { frame: meta.frame } : {}), ...keepSurface(meta), objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) => i === index ? [] : [meta?.openings[i] ?? {}]) },
     openingEdited: input.openings.flatMap((_, i) => i === index ? [] : [!!openingEdited[i]]),
+    planNumbers: withoutNumber(useCaptureStore.getState().planNumbers, 'openings', index),
   });
   return true;
 }
@@ -236,6 +243,7 @@ export function splitOpening(index: number, split: OpeningSplit): boolean {
     meta: { ...(meta?.frame ? { frame: meta.frame } : {}), ...keepSurface(meta), objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
       i === index ? [{ ...meta?.openings[i] }, { ...meta?.openings[i] }] : [meta?.openings[i] ?? {}]) },
     openingEdited: input.openings.flatMap((_, i) => i === index ? [true, true] : [!!openingEdited[i]]),
+    planNumbers: withOpeningParts(useCaptureStore.getState().planNumbers, index, 2),
   });
   return true;
 }
@@ -270,6 +278,7 @@ export function applyOpeningParts(index: number, parts: readonly CapturedOpening
     meta: { ...(meta?.frame ? { frame: meta.frame } : {}), ...keepSurface(meta), objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
       i === index ? parts.map(() => ({ ...meta?.openings[i] })) : [meta?.openings[i] ?? {}]) },
     openingEdited: input.openings.flatMap((_, i) => i === index ? parts.map(() => changed || !!openingEdited[i]) : [!!openingEdited[i]]),
+    planNumbers: withOpeningParts(useCaptureStore.getState().planNumbers, index, parts.length),
   });
   return true;
 }
@@ -290,6 +299,7 @@ export function addOpening(opening: CapturedOpening): boolean {
     input: { ...input, openings: candidate },
     meta: { objects: meta?.objects ?? [], openings: [...input.openings.map((_, i) => meta?.openings[i] ?? {}), {}] },
     openingEdited: [...input.openings.map((_, i) => !!openingEdited[i]), true],
+    planNumbers: withAddedOpening(useCaptureStore.getState().planNumbers, input.openings.length),
   });
   return true;
 }
@@ -321,6 +331,7 @@ export function mergeOpenings(a: number, b: number, edited?: CapturedOpening & {
     meta: { objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
       i === result.index ? [kept] : i === result.removed ? [] : [meta?.openings[i] ?? {}]) },
     openingEdited: input.openings.flatMap((_, i) => i === result.index ? [true] : i === result.removed ? [] : [!!openingEdited[i]]),
+    planNumbers: withoutNumber(useCaptureStore.getState().planNumbers, 'openings', result.removed),
   });
   return true;
 }

@@ -2,6 +2,7 @@ import type { RoomDocument } from '@keyif/scene-schema';
 import { useState } from 'react';
 import type { CapturedOpeningIssue } from '../rooms/configurator';
 import { addStateOnWall, OpeningEditor, OpeningList, OpeningWallPicker, type AddState } from './OpeningList';
+import type { PlanRows } from './PlanRow';
 import { addOpening, applyOpeningParts, mergeOpenings, removeOpening } from './store';
 import type { CaptureMeta, CaptureRoomInput } from './types';
 
@@ -20,14 +21,16 @@ interface Props {
   renderPicker?: 'inline' | 'none';
   /** The objects the review plan shows, for the editor preview and its object warning (P3-2f6b, 2f6g). */
   objects?: RoomDocument['capturedObjects'];
+  /** The review plan's numbers and highlight. */
+  planRows?: PlanRows;
 }
 
 /** The single-room review's openings card: the shared list and editor bound to the capture store (P3-2f §5.1, §5.3). */
-export function OpeningCorrections({ input, meta, edited, disabled, selected, onSelect, issues, adding, onAdding, renderPicker = 'inline', objects }: Props) {
+export function OpeningCorrections({ input, meta, edited, disabled, selected, onSelect, issues, adding, onAdding, renderPicker = 'inline', objects, planRows }: Props) {
   const [status, setStatus] = useState('');
   const confidences = input.openings.map((_, index) => meta?.openings[index]?.confidence);
   return <>
-    <OpeningList openings={input.openings} confidences={confidences} edited={edited} disabled={disabled} issues={issues}
+    <OpeningList planRows={planRows} openings={input.openings} confidences={confidences} edited={edited} disabled={disabled} issues={issues}
       status={status} adding={!!adding}
       onSelect={(index) => { setStatus(''); onSelect(index); }}
       onAddStart={(mode) => { setStatus(''); onSelect(null); onAdding({ mode }); }} />

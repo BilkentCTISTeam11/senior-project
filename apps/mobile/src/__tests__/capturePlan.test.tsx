@@ -2,7 +2,7 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 import { wallsOf } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import { processColor } from 'react-native';
-import { FloorPlanCanvas } from '../rooms/FloorPlanCanvas';
+import { FloorPlanCanvas, markAt } from '../rooms/FloorPlanCanvas';
 import { formatLength, roomDocument, rectangle, wallHitAtPoint } from '../rooms/configurator';
 import {
   animationLog, fakeStateManager, resetAnimatedProps, flushScheduledOnRN, lastGesture, lastGestureWith, resetAnimationLog, resetGestures, resetSharedValues,
@@ -879,4 +879,22 @@ test('draws numbered dots for the focused surface-lane row at their room-local p
   expect(screen.queryByTestId('plan-surface-marker-2')).toBeNull();
   await screen.rerender(<FloorPlanCanvas document={document} />);
   expect(screen.queryByTestId('plan-surface-marker-1')).toBeNull();
+});
+
+test('item marks keep their screen size, tap in a 44 pt circle with the nearest winning, and walk through stacked ones', async () => {
+  resetGestures();
+  const document = roomDocument(rectangle(4, 3), 2.7, []);
+  const onMarkPress = jest.fn();
+  const marks = [{ n: 4, x: 2, z: 1.5 }, { n: 5, x: 2, z: 1.5 }, { n: 6, x: 3, z: 1.5, area: [[2.5, 1], [3.5, 1], [3.5, 2], [2.5, 2]] as Vec2[] }];
+  const screen = await render(<FloorPlanCanvas document={document} wallNumbers wallLabelPrefix="W" zoomable marks={marks} onMarkPress={onMarkPress} />);
+  expect(screen.getByTestId('plan-mark-4')).toBeTruthy();
+  // 11 pt on a 360 pt wide canvas.
+  expect(screen.getByTestId('plan-mark-dot-4').props.r).toBeCloseTo(11 * 600 / 360, 9);
+  expect(screen.getByTestId('wall-number-0').props.children.props.children).toBe('W1');
+  expect(markAt(marks, [2.1, 1.5], 0.3, 0.05)).toBe(4);
+  expect(markAt(marks.map((mark) => ({ ...mark, selected: mark.n === 4 })), [2, 1.5], 0.3, 0.05)).toBe(5);
+  expect(markAt(marks, [2.8, 1.5], 0.5, 0.05)).toBe(6);
+  // Outside every circle, the footprint still counts.
+  expect(markAt(marks, [3.4, 1.9], 0.1, 0.05)).toBe(6);
+  expect(markAt(marks, [0.2, 0.2], 0.1, 0.05)).toBeUndefined();
 });
