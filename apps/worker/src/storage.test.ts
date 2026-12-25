@@ -4,7 +4,7 @@ vi.mock('./config.js', () => ({ config: { S3_BUCKET: 'public', S3_ENDPOINT: 'htt
 vi.mock('@aws-sdk/client-s3', () => ({ S3Client: class { send = send; }, PutObjectCommand: class { constructor(readonly input: unknown) {} }, GetObjectCommand: class { constructor(readonly input: unknown) {} } }));
 import { createHash } from 'node:crypto';
 import { photoModelBuildKey, photoModelSculptOutputKey, photoModelSculptSourceKey, photoModelTranscriptKey } from '@keyif/jobs/photo-model';
-import { getObjectCapped, getPhotoModelBuild, getSculptSource, putPhotoModelObject, putReviewObject, putSculptOutput } from './storage.js';
+import { getObjectCapped, getPhotoModelBuild, getSculptSource, putPhotoModelObject, putReviewObject, putSculptOutput, reviewBucket } from './storage.js';
 const key = `review/scan-repair/asset/before/${'a'.repeat(64)}-front.png`;
 beforeEach(() => { send.mockReset(); });
 afterEach(() => vi.unstubAllEnvs());
@@ -18,6 +18,12 @@ describe('private scan previews', () => {
     vi.stubEnv('S3_REVIEW_BUCKET', 'private-review');
     await expect(putReviewObject(key, Buffer.from('png'), 'image/png')).resolves.toBeUndefined();
     expect(send.mock.calls[0]?.[0].input).toMatchObject({ Bucket: 'private-review', Key: key, CacheControl: 'private, max-age=31536000, immutable' });
+  });
+  it('the public asset bucket and a blank value count as not configured; spaces around the name do not', () => {
+    for (const [value, bucket] of [['public', undefined], ['  ', undefined], [' private-review ', 'private-review']] as const) {
+      vi.stubEnv('S3_REVIEW_BUCKET', value);
+      expect(reviewBucket()).toBe(bucket);
+    }
   });
   it('refuses paths outside controlled review prefix', async () => {
     vi.stubEnv('S3_REVIEW_BUCKET', 'private-review');

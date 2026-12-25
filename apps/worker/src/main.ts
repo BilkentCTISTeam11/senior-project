@@ -53,7 +53,7 @@ void startBlenderBootCheck({
 }, log);
 
 if (config.BLENDER_MODE !== 'off' && !reviewBucket()) {
-  log.warn('S3_REVIEW_BUCKET is not set: scan analysis still runs, but before/after review previews are skipped (they never go to the public bucket)');
+  log.warn('S3_REVIEW_BUCKET is not set (or is the public S3_BUCKET): scan analysis still runs, but before/after review previews are skipped (they never go to the public bucket)');
 }
 
 const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
