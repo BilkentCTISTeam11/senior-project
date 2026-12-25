@@ -4,7 +4,7 @@ import { BadRequestException, ConflictException, HttpException, HttpStatus, Inje
 import { z } from 'zod';
 import { externalProductId, externalProductUuid } from '@keyif/scene-schema';
 import { EntitlementsService } from '../entitlements/entitlements.service';
-import { type Prisma, PresentationResponseKind } from '../generated/prisma/client';
+import { type Prisma, PresentationResponseKind, type ProjectRender } from '../generated/prisma/client';
 import { HomeDesignsService } from '../home-designs/home-designs.service';
 import { LIVE_SPACE } from '../homes/homes.service';
 import { MailService } from '../mail/mail.service';
@@ -41,7 +41,7 @@ export const MAX_RENDER_BYTES = 10 * 1024 * 1024;
 export const RENDER_MAX_SIDE = 2400;
 /** D5. */
 export const MAX_PLANS = 8;
-/** PRO-V1-8: product photos copied at a time, and how long a publish goes on starting copies; the rest are left out. */
+/** PRO-V1-8 and PRO-V1-7b: pictures copied at a time, and how long a publish goes on starting copies. Product photos that are not copied by then are left out; a chosen render never is: the publish ends. */
 const PHOTO_COPIES = 5;
 const PHOTO_COPY_BUDGET_MS = 30_000;
 
@@ -67,15 +67,23 @@ const MetaSchema = z.object({
     .nullish()
     .transform((v) => (v ? v : null)),
   planLevels: z.array(z.string().trim().min(1).max(80)).max(MAX_PLANS).optional(),
+  // PRO-V1-7b: the project's own renders, in the order of the presentation.
+  renderIds: z
+    .array(z.string().uuid().toLowerCase())
+    .max(MAX_RENDERS)
+    .refine((ids) => new Set(ids).size === ids.length)
+    .optional(),
 });
 
 const RUN_LABELS: Record<string, string> = { BASE: 'Alt dolap tezgâhı ve süpürgeliği', WALL: 'Üst dolap kornişi' };
 
 const notFound = (what: string) => new NotFoundException({ code: 'NOT_FOUND', message: `${what} not found.` });
+const renderGone = () => new NotFoundException({ code: 'NOT_FOUND', message: 'A chosen render was not found.', field: 'renderIds' });
 const invalid = (message: string, extra: Record<string, unknown> = {}) =>
   new BadRequestException({ code: 'VALIDATION_FAILED', message, ...extra });
 
 type Tx = Prisma.TransactionClient;
+type ChosenRender = Pick<ProjectRender, 'id' | 'imageKey' | 'width' | 'height'>;
 
 /**
  * PRO-V1-5 (docs/tasks/pro/PRO-V1-5-client-presentation.md): publishing a frozen presentation of one design set (D1-D5) and the
@@ -114,7 +122,8 @@ export class PresentationsService {
     const meta = this.parseMeta(rawMeta);
     const renders = files.renders ?? [];
     const plans = files.plans ?? [];
-    if (renders.length > MAX_RENDERS) throw invalid(`At most ${MAX_RENDERS} renders.`);
+    const renderIds = meta.renderIds ?? [];
+    if (renderIds.length + renders.length > MAX_RENDERS) throw invalid(`At most ${MAX_RENDERS} renders, chosen and uploaded ones together.`);
     if (plans.length > MAX_PLANS) throw invalid(`At most ${MAX_PLANS} plan sheets.`);
     const levels = meta.planLevels ?? [];
     if (levels.length !== plans.length) throw invalid('planLevels must name each plans file, in order.');
@@ -141,6 +150,7 @@ export class PresentationsService {
     if (!set) throw notFound('Design set');
 
     // Check every file before anything is stored.
+    const chosen = await this.chosenRenders(userId, projectId, renderIds);
     const prepared = await this.prepareRenders(userId, renders, left);
     const sheets: Buffer[] = [];
     for (const [index, f] of plans.entries()) {
@@ -155,9 +165,9 @@ export class PresentationsService {
     const folder = `${presentationPrefix(userId, projectId)}${randomUUID()}/`;
     return this.fileDeletions.withNewFiles(async (newFiles) => {
       const store = (name: string, body: Buffer, type: string) => newFiles.store(`${folder}${name}`, () => this.storage.put(`${folder}${name}`, body, type));
-      const renderUrls = [];
-      for (const [i, r] of prepared.entries())
-        renderUrls.push({ url: await store(`render-${i + 1}.webp`, r.data, 'image/webp'), width: r.width, height: r.height });
+      const renderUrls = await this.copyRenders(projectId, folder, newFiles, chosen);
+      for (const r of prepared)
+        renderUrls.push({ url: await store(`render-${renderUrls.length + 1}.webp`, r.data, 'image/webp'), width: r.width, height: r.height });
       const planUrls = [];
       for (const [i, sheet] of sheets.entries())
         planUrls.push({ level: levels[i]!, url: await store(`plan-${i + 1}.svg`, sheet, 'image/svg+xml') });
@@ -349,6 +359,43 @@ export class PresentationsService {
       if (error instanceof PhotoQueueFullError)
         throw new HttpException({ code: 'PHOTO_BUSY', message: 'Too many images are being processed. Try again shortly.' }, HttpStatus.TOO_MANY_REQUESTS);
       throw error;
+    }
+  }
+
+  /** PRO-V1-7b: the owner's renders in this project, in the chosen order. */
+  private async chosenRenders(userId: string, projectId: string, ids: string[]): Promise<ChosenRender[]> {
+    if (!ids.length) return [];
+    const rows = await this.prisma.projectRender.findMany({
+      where: { id: { in: ids }, projectId, project: { userId } },
+      select: { id: true, imageKey: true, width: true, height: true },
+    });
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return ids.map((id) => {
+      const row = byId.get(id);
+      if (!row) throw renderGone();
+      return row;
+    });
+  }
+
+  /**
+   * PRO-V1-7b D12: the version's own copies of the chosen renders, so deleting a render never changes a published version. Unlike a product
+   * photo, a render is never left out: a copy that fails ends the publish, and `withNewFiles` removes what was copied.
+   */
+  private async copyRenders(projectId: string, folder: string, newFiles: NewFiles, chosen: ChosenRender[]): Promise<PresentationSnapshot['renders']> {
+    const copy = async ({ imageKey, width, height }: ChosenRender, n: number) => {
+      const key = `${folder}render-${n}.webp`;
+      return { url: await newFiles.store(key, () => this.storage.copyPresentationObject(imageKey, key, 'image/webp', PHOTO_CACHE)), width, height };
+    };
+    const copied: PresentationSnapshot['renders'] = [];
+    try {
+      for (let i = 0; i < chosen.length; i += PHOTO_COPIES)
+        copied.push(...(await Promise.all(chosen.slice(i, i + PHOTO_COPIES).map((r, j) => copy(r, i + j + 1)))));
+      return copied;
+    } catch (err) {
+      this.log.warn({ event: 'presentations.render_copy_failed', err: (err as Error).name });
+      const left = await this.prisma.projectRender.count({ where: { id: { in: chosen.map((r) => r.id) }, projectId } });
+      if (left < chosen.length) throw renderGone();
+      throw new ServiceUnavailableException({ code: 'RENDER_COPY_FAILED', message: 'The chosen renders could not be copied. Try again shortly.' });
     }
   }
 

@@ -43,6 +43,10 @@ describe.each(['.env.example', 'infra/.env.production.example'])('%s', (file) =>
   it('EXTERNAL_PRODUCTS_ENABLED is present and false', () => {
     expect(text.split('\n').find((l) => l.startsWith('EXTERNAL_PRODUCTS_ENABLED='))).toBe('EXTERNAL_PRODUCTS_ENABLED=false');
   });
+  // PRO-V1-7b: stored renders are off in every example until both parts of the task are live.
+  it('PROJECT_RENDERS_ENABLED is present and false', () => {
+    expect(text.split('\n').find((l) => l.startsWith('PROJECT_RENDERS_ENABLED='))).toBe('PROJECT_RENDERS_ENABLED=false');
+  });
 });
 
 /** A `VITE_*` line in the server's env file does nothing unless compose passes it to the web image and the Dockerfile takes it. */
