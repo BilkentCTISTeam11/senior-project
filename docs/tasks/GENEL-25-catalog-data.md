@@ -64,6 +64,9 @@ reads them from the public answers.
    stored design and not placed in it before is unknown: 400 `PLACEMENT_BLOCKED` with `UNKNOWN_PRODUCT`, the same answer as for an id that
    does not exist, without name or price. The web names the item, so the person knows what to remove. Configured kitchen modules keep their
    own rules.
+   - A product that its vendor deleted is still given to the owner's design by the batch, but saving that design is refused with the
+     product's name until the item is removed, as before this branch.
+   - `POST /designs/:id/opening-product` writes without the save rules and asks the same `offered` rule.
    - Remove, save, undo: an item whose product was withdrawn in between can be saved again in the same design.
    - A new finish, door or window must name an offered product, also at a wall, structure or opening that the room does not have (such a
      reference is ignored, but stored). An id that does not exist is refused alike (the existing 422 codes), so the answer tells nothing.

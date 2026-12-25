@@ -754,6 +754,7 @@ export class DesignsService {
   /**
    * Task 50-A: a door/window product fitted into an opening must be an active product of the opening's own type (and a variant
    * of it). Shared by the save rules and the atomic pick (CV2-16d0c); callers pass only the refs that are new or changed.
+   * GENEL-25: the pick writes without `prepareSave`, so the whole `offered` rule is here.
    */
   async assertOpeningProducts(
     refs: { openingId: string; productId: string; variantId?: string }[],
@@ -763,16 +764,13 @@ export class DesignsService {
     const types = new Map(roomOpenings(roomDoc).map((o) => [o.id, o.type]));
     const openingRows = await this.prisma.product.findMany({
       where: { id: { in: refs.map((r) => r.productId) } },
-      include: { opening: true, variants: { select: { id: true } }, vendor: { select: { status: true } } },
+      include: { opening: true, variants: { select: { id: true } }, vendor: { select: { status: true, slug: true, isTest: true } } },
     });
     for (const ref of refs) {
       const p = openingRows.find((row) => row.id === ref.productId);
       if (
         !p ||
-        p.status !== 'ACTIVE' ||
-        p.deletedAt ||
-        p.takenDownAt ||
-        p.vendor.status !== 'APPROVED' ||
+        !offered(p) ||
         p.opening?.openingType !== types.get(ref.openingId) ||
         (ref.variantId && !p.variants.some((v) => v.id === ref.variantId))
       )

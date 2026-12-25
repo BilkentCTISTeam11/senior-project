@@ -97,7 +97,7 @@ function blocksOf(details: unknown): PlacementIssue[] {
   );
 }
 
-/** GENEL-25: refused only for products withdrawn meanwhile. The editor still holds them as available, so its issues panel has nothing to show. */
+/** GENEL-25: every reason sent is a product that is not available. One withdrawn meanwhile is still fine to the editor, so its issues panel may be empty. */
 export function onlyWithdrawn(details: unknown): boolean {
   const blocks = blocksOf(details);
   return blocks.length > 0 && blocks.every((issue) => issue.code === 'UNKNOWN_PRODUCT');

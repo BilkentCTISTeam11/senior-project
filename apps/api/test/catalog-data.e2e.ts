@@ -178,6 +178,15 @@ describe('GENEL-25 catalogue data', () => {
         data: { ...fields, name, slug: unique('p'), description: '', status: 'ACTIVE', anchorType: 'FLOOR', vendorId: profile.id }, select: { id: true, name: true },
       }));
       await t.prisma.vendorProfile.update({ where: { id: profile.id }, data: { status: 'SUSPENDED' } });
+      // A product of an approved test store.
+      const testStore = await registerVendor(t, `Test store ${stamp}`);
+      emails.push(testStore.email);
+      const testProfile = await t.prisma.vendorProfile.findFirstOrThrow({ where: { user: { email: testStore.email } } });
+      vendorIds.push(testProfile.id);
+      await t.prisma.vendorProfile.update({ where: { id: testProfile.id }, data: { status: 'APPROVED', isTest: true } });
+      hidden.set('test store', await t.prisma.product.create({
+        data: { ...listing(), slug: unique('p'), description: '', status: 'ACTIVE', anchorType: 'FLOOR', vendorId: testProfile.id }, select: { id: true, name: true },
+      }));
     });
 
     it('batch: a visitor and an account without them get only the public product', async () => {
@@ -262,6 +271,38 @@ describe('GENEL-25 catalogue data', () => {
       }
     });
 
+    it('the opening product route: a door that is not public is refused, a public one is taken', async () => {
+      const user = await buyer();
+      const pick = async (productId: string) =>
+        t.http().post(`${api}/designs/${user.id}/opening-product`).set(bearer(user.as))
+          .send({ openingId: user.openingId, productId, baseVersion: (await t.prisma.design.findUniqueOrThrow({ where: { id: user.id } })).version });
+      const asDoor = (productId: string) => t.prisma.productOpeningSpec.create({ data: { productId, openingType: 'DOOR', operation: 'SINGLE_LEAF' } });
+      for (const [why, product] of hidden) {
+        await asDoor(product.id);
+        const res = await pick(product.id);
+        expect([why, res.status, res.body.code]).toEqual([why, 422, 'OPENING_PRODUCT_INVALID']);
+        expect(JSON.stringify(res.body)).not.toContain(product.name);
+        expect(await batch([product.id], user.as, 'saved')).toEqual([]);
+      }
+      const door = await make();
+      await asDoor(door.id);
+      expect((await pick(door.id)).status).toBeLessThan(300);
+    });
+
+    it('a stored design with unknown ids at a missing wall, a missing opening and the floor still saves with a new item', async () => {
+      const user = await buyer();
+      const base = user.scene([]);
+      const old = {
+        floor: { ...base.floor, productId: randomUUID() },
+        walls: [{ wallIndex: 40, material: { ...base.defaultWall, productId: randomUUID() } }],
+        openings: [{ openingId: 'gone', style: 'PANEL', color: 'oak', productId: randomUUID() }],
+      };
+      await user.store({ ...base, ...old } as SceneDocument);
+      const saved = await user.put(user.scene([open.id], old));
+      expect([saved.status, saved.body.scene?.items.length]).toEqual([200, 1]);
+      expect(saved.body.scene.floor.productId).toBe(old.floor.productId);
+    });
+
     it('home design apply and restore: a finish cannot carry one in either', async () => {
       const user = await registerUser(t);
       emails.push(user.email);
@@ -316,6 +357,12 @@ describe('GENEL-25 catalogue data', () => {
       const moved = user.scene([product.id, product.id]);
       expect((await user.put(moved)).status).toBe(200);
       expect(await batch([product.id], user.as, 'saved')).toMatchObject([{ id: product.id, available: false }]);
+      // Deleted by its vendor: still drawn, but the item must go before the next save (as before GENEL-25).
+      await t.prisma.product.update({ where: { id: product.id }, data: { status: 'DELETED', deletedAt: new Date() } });
+      expect(await batch([product.id], user.as, 'saved')).toMatchObject([{ id: product.id, available: false }]);
+      const refused = await user.put(moved);
+      expect([refused.status, refused.body.details?.issues?.[0]?.code]).toEqual([400, 'UNKNOWN_PRODUCT']);
+      expect((await user.put(user.scene([]))).status).toBe(200);
     });
 
     it('reviews: none for a product that is not public', async () => {

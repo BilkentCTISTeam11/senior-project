@@ -321,7 +321,8 @@ export function EditorPage() {
           message = t('apiErrors.PAYLOAD_TOO_LARGE');
         }
         else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED') {
-          blocked = !onlyWithdrawn(e.details);
+          // The panel opens when it has something to show: a reason besides withdrawn products, or a BLOCK the editor finds itself.
+          blocked = !onlyWithdrawn(e.details) || Boolean(useEditorStore.getState().validation?.issues.some((issue) => issue.severity === 'BLOCK'));
           // PRO-V1-8: a size changed on the project page may be the reason; the new rows make the issues panel show it.
           if (holdsExternalItems(sent.scene)) void external.refetch();
           message = t('editor.blockedSave', { reason: blockedSaveReason(t, e.details, placedProductName) ?? t('apiErrors.PLACEMENT_BLOCKED') });
