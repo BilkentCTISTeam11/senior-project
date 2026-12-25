@@ -258,7 +258,7 @@ Which designs a set holds is read from `GET /home-designs/:id`, only when the pr
 - **Real GPU (opt-in, not CI):** 4 cameras in one batch, two of them corrected: 4 pictures, straight verticals measured as in v1-7a. The memory loop of section 7 passes, also with the finished batch.
 - **Real GPU, a loss without a live canvas (opt-in, part 2):** take a picture in the 3D view, open the floor plan, end the browser's GPU process, go back to 3D and take the picture again. Both pictures and both live views are the same within the noise of the render, and
   no mark is set. If they differ, the rule in section 5 is wrong and the floor plan needs a mark too.
-  **Measured 25 December 2026** with five loaded models: the live view was the same (mean difference below 0.001 of 255), the render within its noise (0.1; two renders of one camera differ by 0.4), and no mark was set.
+  **Measured 25 December 2026** with five loaded models: the live view was the same (mean difference below 0.001 of 255), the render within its noise (0.1; a batch picture and the single render of its camera differ by 0.4), and no mark was set.
 
 ## 7. Memory, storage and time
 
