@@ -378,13 +378,6 @@
     "noPhoto": "No photo",
     "has3d": "3D model available",
     "modelViewerHint": "Drag to rotate · scroll to zoom",
-    "anchor": "Anchor",
-    "anchors": {
-      "FLOOR": "floor",
-      "WALL": "wall",
-      "CEILING": "ceiling",
-      "SURFACE": "surface"
-    },
     "variants": "Options",
     "standard": "Standard",
     "addToCart": "Add to cart",

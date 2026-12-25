@@ -4125,13 +4125,6 @@
     "modelHdLabel": "HD – yüksek ayrıntılı model",
     "modelHdDone": "Yüksek ayrıntılı model yüklendi",
     "modelHdOff": "Standart model gösteriliyor",
-    "anchor": "Yerleşim",
-    "anchors": {
-      "FLOOR": "zemin",
-      "WALL": "duvar",
-      "CEILING": "tavan",
-      "SURFACE": "yüzey"
-    },
     "variants": "Seçenekler",
     "standard": "Standart",
     "addToCart": "Sepete ekle",

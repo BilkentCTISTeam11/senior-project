@@ -203,7 +203,7 @@ export function ProductPage() {
             </p>
             <SetSaving product={p} className="mt-1 text-sm" />
             <p className="mt-1 text-xs text-ink-500">
-              {formatDims(p)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}
+              {formatDims(p)}
               {needsDrop && (
                 <span data-testid="needs-drop">
                   {' · '}

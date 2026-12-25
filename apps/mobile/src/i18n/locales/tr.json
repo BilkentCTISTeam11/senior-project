@@ -378,13 +378,6 @@
     "noPhoto": "Fotoğraf yok",
     "has3d": "3D model var",
     "modelViewerHint": "Döndürmek için sürükle · yakınlaştırmak için kaydır",
-    "anchor": "Yerleşim",
-    "anchors": {
-      "FLOOR": "zemin",
-      "WALL": "duvar",
-      "CEILING": "tavan",
-      "SURFACE": "yüzey"
-    },
     "variants": "Seçenekler",
     "standard": "Standart",
     "addToCart": "Sepete ekle",

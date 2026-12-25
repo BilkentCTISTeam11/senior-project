@@ -1,4 +1,4 @@
-import { Box, BrickWall, ChevronLeft, ChevronRight, Sofa } from 'lucide-react';
+import { Box, ChevronLeft, ChevronRight, Sofa } from 'lucide-react';
 import { useRef, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -214,16 +214,6 @@ export function ProductCardView({
             {product.has3d && (
               <span className="flex items-center gap-1 rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[11px] font-semibold text-ink-50">
                 <Box className="size-3" aria-hidden /> 3D
-              </span>
-            )}
-            {product.anchorType === 'SURFACE' && (
-              <span className="rounded-md bg-white/90 px-1.5 py-0.5 text-[11px]">
-                {t('catalog.surfaceBadge')}
-              </span>
-            )}
-            {product.mountable && (
-              <span className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[11px] font-semibold text-ink-700">
-                <BrickWall className="size-3" aria-hidden /> {t('catalog.mountableBadge')}
               </span>
             )}
             {product.modular && (

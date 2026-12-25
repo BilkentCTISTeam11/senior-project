@@ -111,3 +111,9 @@ it('OC-43: a card without an offer, or from an older API, says nothing about a s
   for (const over of [{ setOffer: null }, {}])
     expect((await mount(card({ isBundle: true, ...over }))).querySelector('[data-testid="set-offer"]')).toBeNull();
 });
+
+it('shows no mounting wording on a catalogue card (the editor keeps its own badges)', async () => {
+  const el = await mount(card({ anchorType: 'SURFACE', mountable: true }));
+  expect(el.textContent).toContain('Sandalye');
+  expect(el.textContent).not.toMatch(/Duvara monte|Yüzey üstü|catalog\.(mountable|surface)Badge/);
+});
