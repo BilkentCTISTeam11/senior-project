@@ -146,7 +146,7 @@ export function VendorLayout() {
 
       {!embedded && <BottomNav items={sections} />}
       {/* Above the bottom bar, which the portal has at every width. */}
-      <ToastViewport className="md:bottom-20" />
+      <ToastViewport className="md:bottom-[calc(5rem+env(safe-area-inset-bottom))]" />
     </div>
   );
 }

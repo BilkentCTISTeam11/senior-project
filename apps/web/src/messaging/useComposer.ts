@@ -3,8 +3,8 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { create } from 'zustand';
 import { useAuthStore } from '../auth/auth.store';
-import { showToast } from '../components/ui/Toast';
-import { type ThreadDetail, useReply } from './messaging.api';
+import { showToast, useToastStore } from '../components/ui/Toast';
+import { personNow, type ThreadDetail, useReply } from './messaging.api';
 import { isUnclear, readNow, sendErrorText, type Voice } from './sendError';
 
 interface Unsent {
@@ -20,24 +20,22 @@ const EMPTY: Unsent = { body: '', design: null, error: null, sending: false };
  * not lose it. Memory only, and gone when another person, or nobody, is signed in.
  */
 export const useUnsent = create<{ texts: Record<string, Unsent> }>(() => ({ texts: {} }));
+/** The conversation on screen, and the toasts that say something about another one. */
+let onScreen: string | null = null;
+const told = new Map<string, number>();
+const untell = (threadId: string) => {
+  const toast = told.get(threadId);
+  if (toast !== undefined) useToastStore.getState().dismiss(toast);
+  told.delete(threadId);
+};
 useAuthStore.subscribe((now, before) => {
-  if (now.principal?.id !== before.principal?.id) useUnsent.setState({ texts: {} });
+  if (now.principal?.id === before.principal?.id) return;
+  useUnsent.setState({ texts: {} });
+  [...told.keys()].forEach(untell);
 });
 const unsentOf = (threadId: string) => useUnsent.getState().texts[threadId] ?? EMPTY;
 const change = (threadId: string, part: Partial<Unsent>) =>
   useUnsent.setState(({ texts }) => ({ texts: { ...texts, [threadId]: { ...unsentOf(threadId), ...part } } }));
-
-/** `current` is true while the page is on screen: an answer can come after the person left it. */
-export function useHere() {
-  const here = useRef(false);
-  useEffect(() => {
-    here.current = true;
-    return () => {
-      here.current = false;
-    };
-  }, []);
-  return here;
-}
 
 /**
  * The composer of one conversation, for buyer and vendor. `to` is the other side's name; `closed` is true while nobody can write.
@@ -49,7 +47,13 @@ export function useComposer(threadId: string, voice: Voice, to: string, closed: 
   const reply = useReply(threadId);
   const { body, design, error, sending } = useUnsent((state) => state.texts[threadId]) ?? EMPTY;
 
-  const here = useHere();
+  useEffect(() => {
+    onScreen = threadId;
+    untell(threadId);
+    return () => {
+      if (onScreen === threadId) onScreen = null;
+    };
+  }, [threadId]);
   // Open again: the refusal is over.
   const wasClosed = useRef(closed);
   useEffect(() => {
@@ -58,9 +62,10 @@ export function useComposer(threadId: string, voice: Voice, to: string, closed: 
   }, [closed, threadId]);
 
   /** The conversation after a failed send. With a new message of ours like this one in it, only the answer was lost. */
-  const arrivedAfterAll = async (failure: unknown, known: Set<string>, text: string) => {
+  const arrivedAfterAll = async (failure: unknown, known: Set<string>, text: string, me: string | null) => {
+    if (personNow() !== me) return false;
     const now = await readNow<ThreadDetail>(`/inquiries/${threadId}`).catch(() => null);
-    if (!now) return false;
+    if (!now || personNow() !== me) return false;
     client.setQueryData(['inquiry', threadId], now);
     return (
       isUnclear(failure) &&
@@ -72,7 +77,7 @@ export function useComposer(threadId: string, voice: Voice, to: string, closed: 
     // The store, not the render: a second Enter can come before the next one.
     if (!body.trim() || closed || unsentOf(threadId).sending) return;
     const text = body.trim();
-    const me = useAuthStore.getState().principal?.id;
+    const me = personNow();
     const known = new Set(client.getQueryData<ThreadDetail>(['inquiry', threadId])?.messages.map((m) => m.id));
     let failed: string | null = null;
     let kept = 'unsentKept';
@@ -80,12 +85,15 @@ export function useComposer(threadId: string, voice: Voice, to: string, closed: 
     try {
       await reply.mutateAsync({ body: text, designId: design?.id });
     } catch (failure) {
-      if (!(await arrivedAfterAll(failure, known, text))) failed = sendErrorText(t, failure, voice);
+      if (!(await arrivedAfterAll(failure, known, text, me))) failed = sendErrorText(t, failure, voice);
       if (isUnclear(failure)) kept = 'unsentUnsure';
     }
-    if (useAuthStore.getState().principal?.id !== me) return;
+    if (personNow() !== me) return;
     change(threadId, failed ? { sending: false, error: failed } : EMPTY);
-    if (failed && !here.current) showToast(t(`${voice}.${kept}`, { name: to }), 6000);
+    if (failed && onScreen !== threadId) {
+      untell(threadId);
+      told.set(threadId, showToast(t(`${voice}.${kept}`, { name: to }), 6000));
+    }
   };
 
   return {

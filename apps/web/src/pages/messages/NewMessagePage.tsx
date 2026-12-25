@@ -15,7 +15,6 @@ import { TextArea } from '../../components/ui/Field';
 import { CheckoutSafetyNotice } from '../../messaging/CheckoutSafetyNotice';
 import { useOpenThread } from '../../messaging/messaging.api';
 import { isGone, isNotFound, isUnclear, reasonText, sendErrorText } from '../../messaging/sendError';
-import { useHere } from '../../messaging/useComposer';
 import { showToast } from '../../components/ui/Toast';
 import { partitionVendors, sendDesignInquiries } from '../../messaging/designInquiry';
 
@@ -128,7 +127,14 @@ function NewMessageSession({ userId }: { userId: string | null }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
-  const here = useHere();
+  // An answer can come after the person left this page.
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const samePerson = () => (useAuthStore.getState().principal?.id ?? null) === userId;
   /** A send found out that the product or the design is gone. */
   const [gone, setGone] = useState(false);
@@ -158,7 +164,7 @@ function NewMessageSession({ userId }: { userId: string | null }) {
   /** The person left this page before the answer: they are told, and stay where they are. */
   const tellOutcome = (...lists: Parameters<typeof outcome>) => showToast(outcome(...lists).join(' · '), 6000);
 
-  const askProduct = async ({ id, vendor }: { id: string; vendor: { companyName: string } }) => {
+  const askProduct = async ({ id, vendor }: { id: string; vendor: { id: string; companyName: string } }) => {
     try {
       const res = await open.mutateAsync({ productId: id, body, designId });
       if (here.current) navigate(`/messages/${res.thread.id}`, { replace: true });
@@ -167,7 +173,10 @@ function NewMessageSession({ userId }: { userId: string | null }) {
       if (!samePerson()) return;
       if (!here.current) tellOutcome([], isUnclear(err) ? [vendor] : [], isUnclear(err) ? [] : [vendor]);
       else if (isNotFound(err) && (await isGone(`/products/${productSlug}`))) setGone(true);
-      else setError(sendErrorText(t, err));
+      else {
+        setUnsure(isUnclear(err) ? [vendor.id] : []);
+        setError(sendErrorText(t, err));
+      }
     }
   };
 
@@ -323,6 +332,12 @@ function NewMessageSession({ userId }: { userId: string | null }) {
               remaining.filter((v) => !unsure.includes(v.vendorId)),
             ).map((line) => <p key={line} className="font-semibold">{line}</p>)}
           {error && <p>{error}</p>}
+          {unsure.length > 0 && (
+            // A new tab: this page holds the text and the list of who has it.
+            <a href="/messages" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold underline">
+              {t('messages.lookInNewTab')}
+            </a>
+          )}
         </Alert>
       )}
       {canContact && <CheckoutSafetyNotice />}

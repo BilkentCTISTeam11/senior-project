@@ -104,6 +104,9 @@ export interface ThreadDetail {
  */
 const SEND_NOW = { networkMode: 'always' } as const;
 
+/** Who asks: an answer that comes after another person signed in is not put into the cache. */
+export const personNow = () => useAuthStore.getState().principal?.id ?? null;
+
 const POLL_MS = 8000; // SRS 5.11: periodic polling, no sockets
 
 export const useInquiries = (scope: 'user' | 'vendor') =>
@@ -131,7 +134,9 @@ export function useOpenThread() {
   return useMutation({
     ...SEND_NOW,
     mutationFn: (body: { productId?: string; vendorId?: string; body: string; designId?: string }) => api<ThreadDetail>('/inquiries', { method: 'POST', body }),
-    onSuccess: (detail) => {
+    onMutate: personNow,
+    onSuccess: (detail, _body, person) => {
+      if (person !== personNow()) return;
       // GENEL-03: the question may have joined a conversation that is already cached; show it with the new message.
       qc.setQueryData(['inquiry', detail.thread.id], detail);
       void qc.invalidateQueries({ queryKey: ['inquiries'] });
@@ -144,7 +149,13 @@ export function useReply(threadId: string | undefined) {
   return useMutation({
     ...SEND_NOW,
     mutationFn: (body: { body: string; designId?: string }) => api<MessageView>(`/inquiries/${threadId}/messages`, { method: 'POST', body }),
-    onSuccess: () => {
+    onMutate: personNow,
+    onSuccess: (message, _body, person) => {
+      if (person !== personNow()) return;
+      // At once, not with the refresh: the composer tells a lost message from this one by what is known here.
+      qc.setQueryData<ThreadDetail>(['inquiry', threadId], (old) =>
+        old && !old.messages.some((m) => m.id === message.id) ? { ...old, messages: [...old.messages, message] } : old,
+      );
       void qc.invalidateQueries({ queryKey: ['inquiry', threadId] });
       void qc.invalidateQueries({ queryKey: ['inquiries'] });
       // The vendor inbox list and context ("awaiting reply", last message) change with every reply.

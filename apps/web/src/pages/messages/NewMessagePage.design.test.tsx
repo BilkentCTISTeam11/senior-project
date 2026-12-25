@@ -91,7 +91,7 @@ describe('GENEL-24: one question to several shops', () => {
     expect(alertText()).toContain('Mesajın gitti: Mağaza a');
     expect(alertText()).toContain('Gidip gitmediği belli değil: Mağaza b');
     expect(alertText()).toContain('Gitmedi: Mağaza c');
-    expect(alertText()).toContain('Renoda’dan yanıt gelmedi');
+    expect(alertText()).toContain('Mesajının gidip gitmediğini doğrulayamadık');
     expect(box()!.value).toBe('Teklif?');
     expect(page.element.querySelector('label')?.textContent).toBe('Mağaza b, Mağaza c için mesajın');
     expect(buttonByText(page.element, 'Kalanlara gönder')).not.toBeNull();
@@ -106,7 +106,9 @@ describe('GENEL-24: one question to several shops', () => {
     await open('?design=d1');
     await write(box(), 'Teklif?');
     await ask();
-    expect(alertText()).toBe('Gidip gitmediği belli değil: Mağaza aGitmedi: Mağaza b, Mağaza cRenoda’dan yanıt gelmedi; mesajın gitmiş olabilir. Tekrar göndermeden önce mesajlarına bak.');
+    expect(alertText()).toBe('Gidip gitmediği belli değil: Mağaza aGitmedi: Mağaza b, Mağaza cMesajının gidip gitmediğini doğrulayamadık. Bağlantını kontrol et ve tekrar göndermeden önce mesajlarına bak.Mesajlarına yeni sekmede bak');
+    const look = page.element.querySelector<HTMLAnchorElement>('[role="alert"] a')!;
+    expect([look.getAttribute('href'), look.target, look.rel]).toEqual(['/messages', '_blank', 'noopener noreferrer']);
     server.send = async ({ vendorId }) => ({ thread: { id: `t-${vendorId}` }, messages: [] });
     await ask();
     expect(sentTo()).toEqual(['a', 'a', 'b', 'c']);
@@ -232,6 +234,41 @@ describe('GENEL-24: one question to several shops', () => {
     }
     await settle();
     expect(sentTo()).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('GENEL-24: a question about a product', () => {
+  const failures = [
+    ['sent', null, 'Mesajın gitti: Mağaza a'],
+    ['refused', new ApiError({ statusCode: 429, code: 'RATE_LIMITED', message: 'x' }), 'Gitmedi: Mağaza a'],
+    ['no answer', new TypeError('Failed to fetch'), 'Gidip gitmediği belli değil: Mağaza a'],
+  ] as const;
+  it.each(failures)('who left the page before the answer (%s) stays where they are and is told', async (_name, failure, told) => {
+    let answer!: () => void;
+    server.read = () => ({ id: 'p1', slug: 'koltuk', name: 'Koltuk', images: [], vendor: { id: 'a', companyName: 'Mağaza a' } });
+    server.send = () =>
+      new Promise((resolve, reject) => { answer = () => (failure ? reject(failure) : resolve({ thread: { id: 't-a' }, messages: [] })); });
+    await open('?product=koltuk');
+    await write(box(), 'Stokta mı?');
+    await submit(page.element);
+    await act(async () => page.router.navigate('/elsewhere'));
+    await act(async () => answer());
+    await settle();
+    expect(page.router.state.location.pathname).toBe('/elsewhere');
+    expect(toasts()).toBe(told);
+  });
+
+  it('without an answer it offers the messages in a new tab; after a refusal it does not', async () => {
+    server.read = () => ({ id: 'p1', slug: 'koltuk', name: 'Koltuk', images: [], vendor: { id: 'a', companyName: 'Mağaza a' } });
+    server.send = async () => { throw new TypeError('Failed to fetch'); };
+    await open('?product=koltuk');
+    await write(box(), 'Stokta mı?');
+    await ask();
+    expect(page.element.querySelector('[role="alert"] a')?.textContent).toBe('Mesajlarına yeni sekmede bak');
+    server.send = async () => { throw new ApiError({ statusCode: 429, code: 'RATE_LIMITED', message: 'x' }); };
+    await ask();
+    expect(alertText()).toContain('Mesajın gönderilemedi.');
+    expect(page.element.querySelector('[role="alert"] a')).toBeNull();
   });
 });
 

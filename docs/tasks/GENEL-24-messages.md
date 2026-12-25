@@ -35,12 +35,13 @@ A buyer who writes to a shop knows whether the message arrived, never sends it t
    Any other failure offers another try.
 6. **An unsent text belongs to its conversation** (`useComposer.ts`): text, attached design, error and the running send are kept per conversation
    while the app is open, in memory only. They are there again on return, never in another conversation, and go after a successful send and when the
-   signed-in person changes or signs out. A send that fails after the person left tells them with a toast that names the other side; the vendor
-   portal shows toasts now. Before, a text typed for one shop stood in the box of the next one.
+   signed-in person changes or signs out. A send that fails after the person left tells them with a toast that names the other side; it goes
+   when that conversation is opened. The vendor portal shows toasts now, so its locations page says "saved" only after the answers.
+   Nothing of one person is read or cached after another one signed in. Before, a text typed for one shop stood in the box of the next one.
 7. **Width:** the frame's column is `minmax(0,1fr)`, long words break. The controls of both conversations are 44 px high on a phone.
 8. **No answer is not "not sent".** Without an answer, or after a 5xx, the message may be stored. An open conversation is read again: a new own
    message with the same text and design counts as this one. Otherwise, and on `/messages/new`, the page says that it does not know and asks to look
-   before sending again.
+   before sending again; `/messages/new` links to the messages in a new tab, because leaving would drop the text and the list.
 9. **The vendor portal says "siz":** its sentences are under `vendorInbox`.
 
 ## Files

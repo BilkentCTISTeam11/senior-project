@@ -152,7 +152,7 @@ test.describe('GENEL-24 messages', () => {
     await expect(alert).toContainText('Mesajın gitti: ');
     const [first, second] = asked[0] === a.id ? [a, b] : [b, a];
     await expect(alert).toContainText(`Mesajın gitti: ${first.name}`);
-    await expect(alert).toContainText('Renoda’dan yanıt gelmedi; mesajın gitmiş olabilir. Tekrar göndermeden önce mesajlarına bak.');
+    await expect(alert).toContainText('Mesajının gidip gitmediğini doğrulayamadık. Bağlantını kontrol et ve tekrar göndermeden önce mesajlarına bak.');
     await expect(page.getByLabel(`${second.name} için mesajın`)).toHaveValue('Teslimat ne zaman?');
     await shot(page, 'design-partial');
     await page.getByRole('button', { name: 'Kalanlara gönder' }).click();
@@ -229,7 +229,7 @@ test.describe('GENEL-24 messages', () => {
     await page.context().setOffline(true);
     await box(page).fill('Bağlantı yokken');
     await box(page).press('Enter');
-    await expect(page.getByRole('alert')).toHaveText('Renoda’dan yanıt gelmedi; mesajın gitmiş olabilir. Tekrar göndermeden önce mesajlarına bak.');
+    await expect(page.getByRole('alert')).toHaveText('Mesajının gidip gitmediğini doğrulayamadık. Bağlantını kontrol et ve tekrar göndermeden önce mesajlarına bak.');
     await expect(box(page)).toHaveValue('Bağlantı yokken');
     await shot(page, 'buyer-not-sent');
     await page.context().setOffline(false);

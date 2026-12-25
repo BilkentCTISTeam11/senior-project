@@ -74,7 +74,7 @@ describe('GENEL-24: the vendor answers', () => {
     await write(box(), 'Evet, stokta.');
     await enter(box());
     await settle();
-    expect(page.element.querySelector('[role="alert"]')?.textContent).toBe('Renoda’dan yanıt gelmedi; mesajınız gitmiş olabilir. Tekrar göndermeden önce mesajlarınıza bakın.');
+    expect(page.element.querySelector('[role="alert"]')?.textContent).toBe('Mesajınızın gidip gitmediğini doğrulayamadık. Bağlantınızı kontrol edin ve tekrar göndermeden önce mesajlarınıza bakın.');
     expect(box().value).toBe('Evet, stokta.');
   });
 
