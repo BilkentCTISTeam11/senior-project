@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -11,9 +12,10 @@ import { Checkbox } from '../components/ui/Checkbox';
 import { Field, Select, TextArea } from '../components/ui/Field';
 import { showToast } from '../components/ui/Toast';
 import { toErrorText } from '../lib/errorText';
-import { loadHomeDesignFurniture } from '../rooms/homeDesigns.api';
+import { loadHomeDesignFurniture, useHomeDesign } from '../rooms/homeDesigns.api';
 import type { HomeDetail } from '../rooms/homes.api';
 import { buildPresentationPlans } from './presentationPlans';
+import { batchesByDesign, projectRendersKey, useProjectRenders, type RenderBatch } from './projectRenders.api';
 import {
   useMarkPresentationSeen,
   usePresentation,
@@ -24,6 +26,7 @@ import {
   type ProjectDetail,
   type PublishedPresentation,
 } from './projects.api';
+import { BatchHeading } from './RendersCard';
 
 const MAX_RENDERS = 12;
 const MAX_RENDER_BYTES = 10 * 1024 * 1024;
@@ -72,18 +75,26 @@ export function PresentationCard({ project }: { project: ProjectDetail }) {
 function PublishForm({ project, onPublished }: { project: ProjectDetail; onPublished: (version: number) => void }) {
   const { t } = useTranslation();
   const me = useMe();
+  const qc = useQueryClient();
   const publish = usePublishPresentation(project.id);
+  const stored = useProjectRenders(project);
   const sets = project.homes.flatMap((h) => h.designSets.map((s) => ({ ...s, homeId: h.id, homeName: h.name })));
   const [setId, setSetId] = useState(sets[0]?.id ?? '');
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const [renders, setRenders] = useState<File[]>([]);
+  const [chosenIds, setChosenIds] = useState<ReadonlySet<string>>(new Set());
   const [withPlan, setWithPlan] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<string[]>([]);
   const [missing, setMissing] = useState<Pick<PublishedPresentation, 'photosLeftOut' | 'photosOtherProject'>>({});
   const chosen = sets.find((s) => s.id === setId) ?? sets[0];
+  // Which designs the set holds is asked only when there is something to sort by it.
+  const set = useHomeDesign(chosen?.id, Boolean(stored.data?.length));
+  const batches = batchesByDesign(stored.data ?? [], new Set(set.data?.members.map((m) => m.designId)));
+  // From the list, not from the clicks: in the shown order, and without a picture that was deleted meanwhile.
+  const renderIds = batches.flatMap((b) => b.renders).filter((r) => chosenIds.has(r.id)).map((r) => r.id);
 
   if (sets.length === 0) return <p className="mt-3 text-sm text-ink-500">{t('projects.presentation.noSets')}</p>;
 
@@ -92,7 +103,7 @@ function PublishForm({ project, onPublished }: { project: ProjectDetail; onPubli
     const list = [...(files ?? [])];
     const bad = list.find((f) => !RENDER_TYPES.includes(f.type) || f.size > MAX_RENDER_BYTES);
     if (bad) return setError(t('projects.presentation.badRender', { name: bad.name }));
-    if (list.length > MAX_RENDERS) return setError(t('projects.presentation.tooManyRenders', { count: MAX_RENDERS }));
+    if (list.length + renderIds.length > MAX_RENDERS) return setError(t('projects.presentation.tooManyRenders', { count: MAX_RENDERS }));
     setRenders(list);
   };
 
@@ -102,6 +113,21 @@ function PublishForm({ project, onPublished }: { project: ProjectDetail; onPubli
     const index = (e.details as { index?: unknown } | undefined)?.index;
     const file = typeof index === 'number' ? renders[index] : undefined;
     return file ? t(`projects.presentation.refusedRender.${e.code}`, { name: file.name }) : null;
+  };
+
+  const toggle = (id: string) => {
+    setError(null);
+    setChosenIds((ids) => {
+      const next = new Set(ids);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  };
+
+  const chosenRenderGone = (e: unknown): string | null => {
+    if (!isApiError(e) || e.statusCode !== 404 || (e.details as { field?: unknown } | undefined)?.field !== 'renderIds') return null;
+    void qc.invalidateQueries({ queryKey: projectRendersKey(project.id) });
+    return t('projects.presentation.chosenRenderGone');
   };
 
   const submit = async () => {
@@ -123,15 +149,16 @@ function PublishForm({ project, onPublished }: { project: ProjectDetail; onPubli
         plans = built.plans;
         setSkipped(built.skipped);
       }
-      const done = await publish.mutateAsync({ homeDesignId: chosen.id, title: title.trim(), note: note.trim() || undefined, renders, plans });
+      const done = await publish.mutateAsync({ homeDesignId: chosen.id, title: title.trim(), note: note.trim() || undefined, renderIds, renders, plans });
       showToast(t('projects.presentation.published', { version: done.version }));
       setMissing({ photosLeftOut: done.photosLeftOut, photosOtherProject: done.photosOtherProject });
       setTitle('');
       setNote('');
       setRenders([]);
+      setChosenIds(new Set());
       onPublished(done.version);
     } catch (e) {
-      setError(refusedRender(e) ?? toErrorText(t, e, 'projects.presentation'));
+      setError(refusedRender(e) ?? chosenRenderGone(e) ?? toErrorText(t, e, 'projects.presentation'));
     } finally {
       setBusy(false);
     }
@@ -146,6 +173,7 @@ function PublishForm({ project, onPublished }: { project: ProjectDetail; onPubli
       </Select>
       <Field label={t('projects.presentation.titleLabel')} value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} />
       <TextArea label={t('projects.presentation.note')} value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
+      {batches.length > 0 && <StoredRenders batches={batches} chosen={chosenIds} total={renderIds.length + renders.length} onToggle={toggle} />}
       <label className="block text-sm">
         <span className="mb-1 block font-medium">{t('projects.presentation.renders')}</span>
         <input type="file" multiple accept={RENDER_TYPES.join(',')} onChange={(e) => pick(e.target.files)} data-testid="presentation-renders" />
@@ -158,6 +186,44 @@ function PublishForm({ project, onPublished }: { project: ProjectDetail; onPubli
       {error && <Alert tone="danger">{error}</Alert>}
       <Button onClick={() => void submit()} loading={busy} disabled={busy}>{t('projects.presentation.publish')}</Button>
     </div>
+  );
+}
+
+/** PRO-V1-7b: the project's stored renders, by design. The limit holds for them and the files together. */
+function StoredRenders({ batches, chosen, total, onToggle }: { batches: RenderBatch[]; chosen: ReadonlySet<string>; total: number; onToggle: (id: string) => void }) {
+  const { t } = useTranslation();
+  return (
+    <fieldset className="text-sm" data-testid="presentation-project-renders">
+      <legend className="mb-1 font-medium">{t('projects.presentation.projectRenders')}</legend>
+      <div className="max-h-96 space-y-3 overflow-y-auto rounded-xl border border-ink-200 bg-white p-3">
+        {batches.map((batch) => (
+          <div key={batch.key}>
+            <BatchHeading batch={batch} />
+            <ul aria-label={batch.designName} className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {batch.renders.map((r) => (
+                <li key={r.id} className="min-w-0">
+                  <label className="block">
+                    <img src={r.thumbUrl} alt="" loading="lazy" className="aspect-[4/3] w-full rounded-lg border border-ink-200 bg-ink-100 object-contain" />
+                    <span className="mt-1 flex items-start gap-2 py-1">
+                      <input
+                        type="checkbox"
+                        value={r.id}
+                        checked={chosen.has(r.id)}
+                        disabled={!chosen.has(r.id) && total >= MAX_RENDERS}
+                        onChange={() => onToggle(r.id)}
+                        className="mt-0.5 size-4 shrink-0 rounded border-ink-300 accent-emerald-500"
+                      />
+                      <span className="min-w-0 break-words">{r.name}</span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <p className="mt-1 text-xs text-ink-500" role="status">{t('projects.presentation.renderTotal', { chosen: total, max: MAX_RENDERS })}</p>
+    </fieldset>
   );
 }
 
