@@ -10,6 +10,7 @@ const dict: Record<string, string> = {
   'apiErrors.NOT_FOUND': 'Bulunamadı.',
   'apiErrors.FORBIDDEN': 'Yetkin yok.',
   'apiErrors.CONFLICT': 'Değişti.',
+  'editor.alternatives.errors.NETWORK': 'Sunucuya bağlanılamadı.',
   'assetIssues.TRIANGLES_OVER_BUDGET': '{{count}} üçgen; sınır {{limit}}.',
   'assetIssues.SCALE_MISMATCH': 'Model {{model}} m, ilan {{listing}} m.',
   'assetIssues.SCALE_UNITS_HINT': 'Birim hatası olabilir.',
@@ -23,6 +24,10 @@ const apiError = (statusCode: number, code: string) =>
   new ApiError({ statusCode, code, message: 'English server message' });
 
 describe('toErrorText', () => {
+  it('says that the server cannot be reached when the session could not be renewed (GENEL-22)', () => {
+    expect(toErrorText(t, apiError(503, 'SERVER_UNREACHABLE'), 'mfa')).toBe('Sunucuya bağlanılamadı.');
+  });
+
   it('prefers the screen text, then the shared text, and never shows the server message', () => {
     expect(toErrorText(t, apiError(404, 'PLAN_UNKNOWN'), 'vendorPlan')).toBe('Plan yok (ekran).');
     expect(toErrorText(t, apiError(409, 'SKU_TAKEN'), 'vendorProducts')).toBe('Bu SKU kullanılıyor.');
