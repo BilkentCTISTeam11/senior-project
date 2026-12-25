@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
@@ -20,7 +19,6 @@ export function DeleteAccountPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const remove = useDeleteAccount();
-  const qc = useQueryClient();
   const [password, setPassword] = useState('');
   const [understood, setUnderstood] = useState(false);
 
@@ -38,7 +36,6 @@ export function DeleteAccountPage() {
           clearRoomDraft(); // GENEL-02
           clearSampleLists(); // PRO-V1-25
           useAuthStore.getState().clear();
-          qc.clear();
         },
       },
     );
