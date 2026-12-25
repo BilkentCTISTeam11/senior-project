@@ -5788,6 +5788,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/renders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The project’s stored renders, newest first */
+        get: operations["ProjectRendersController_list_v1"];
+        put?: never;
+        /** Store one render of a design of this project (Pro tools: 403 FEATURE_NOT_IN_PLAN; at most 100 per project: 409 RENDER_LIMIT). A repeated `batchId` and `position` answers with the stored one */
+        post: operations["ProjectRendersController_upload_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/renders/{renderId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a stored render and its files; published presentations keep their own copy */
+        delete: operations["ProjectRendersController_remove_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/sample-requests": {
         parameters: {
             query?: never;
@@ -11192,6 +11227,8 @@ export interface components {
             materialColor: boolean;
             /** @description MOD modular furniture (compositions) is enabled in this environment (MODULAR_ENABLED). */
             modular: boolean;
+            /** @description PRO-V1-7b: renders of saved cameras can be stored in the client project of the design’s home (PROJECT_RENDERS_ENABLED); sent only when on. */
+            projectRenders?: boolean;
             /** @description S1-01: saving new or changed camera poses (saved-cameras-v1) is enabled in this environment (SAVED_CAMERAS_ENABLED); off, stored cameras can still be restored, kept and deleted. */
             savedCameras: boolean;
             /** @description CV2-25 skirting presets are enabled in this environment (SKIRTING_ENABLED). */
@@ -14596,8 +14633,12 @@ export interface components {
         ProjectFeaturesResponse: {
             /** @description PRO-V1-8: off-platform products can be added and edited; while false they can only be read and deleted */
             externalProducts: boolean;
+            /** @description PRO-V1-7b: renders can be stored in the project; while false stored ones can still be read, deleted and put into a presentation */
+            projectRenders: boolean;
             /** @description PRO-V1-25: samples can be asked for; while false stored requests can still be read and cancelled */
             sampleRequests: boolean;
+            /** @description S1-01: camera poses can be saved in a design (SAVED_CAMERAS_ENABLED) */
+            savedCameras: boolean;
         };
         ProjectHomeResponse: {
             /** @description Live home design sets */
@@ -14612,6 +14653,25 @@ export interface components {
             name: string;
             primaryRoomId: string | null;
             spaceCount: number;
+        };
+        ProjectRenderResponse: {
+            batchId: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The design may be deleted meanwhile */
+            designId: string;
+            designName: string;
+            height: number;
+            id: string;
+            /** @description The camera’s name when it was rendered */
+            name: string;
+            /** @description The place of the camera in the batch */
+            position: number;
+            /** @description The same picture with a longest side of at most 480 px */
+            thumbUrl: string;
+            url: string;
+            /** @description Of the stored picture (longest side 2400 px at most) */
+            width: number;
         };
         ProjectShareCreatedResponse: {
             /** Format: date-time */
@@ -14777,7 +14837,7 @@ export interface components {
             updatedAt: string;
         };
         PublishPresentationBodyDoc: {
-            /** @description JSON of PublishPresentationMetaDoc */
+            /** @description JSON of PublishPresentationMetaDoc: homeDesignId, title, note, planLevels, renderIds */
             meta: string;
             /** @description SVG plan sheets, at most 8 files of 2 MB */
             plans?: string[];
@@ -16578,6 +16638,27 @@ export interface components {
         UpdateUnitPlacementsDto: {
             /** @description Each unit at most once; written together in one transaction or not at all */
             units: components["schemas"]["UnitPlacementItemDto"][];
+        };
+        UploadProjectRenderBodyDoc: {
+            /**
+             * Format: uuid
+             * @description Made by the browser, one for each batch. With `position` it is the idempotency key
+             */
+            batchId: string;
+            /**
+             * Format: uuid
+             * @description A live design of a home that is linked to the project
+             */
+            designId: string;
+            /**
+             * Format: binary
+             * @description JPEG by content, at most 10 MB and 10 megapixels
+             */
+            image: string;
+            /** @description The camera’s name */
+            name: string;
+            /** @description The place of the camera in the batch */
+            position: number;
         };
         UserEntitlementsResponse: {
             aiEnabled: boolean;
@@ -27684,7 +27765,7 @@ export interface operations {
                     "application/json": components["schemas"]["PresentationDetailResponse"];
                 };
             };
-            /** @description VALIDATION_FAILED; INVALID_PLAN; for a render, with its place in the request as details.index: INVALID_IMAGE (not a JPEG, PNG or WebP by content, above 40 megapixels or not readable), PHOTO_TOO_COMPLEX (a 16-bit or interlaced PNG above 10 megapixels) */
+            /** @description VALIDATION_FAILED (also for a repeated renderIds entry, or more than 12 chosen and uploaded renders together); INVALID_PLAN; for an uploaded render, with its place among the uploaded ones as details.index: INVALID_IMAGE (not a JPEG, PNG or WebP by content, above 40 megapixels or not readable), PHOTO_TOO_COMPLEX (a 16-bit or interlaced PNG above 10 megapixels) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -27702,7 +27783,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
-            /** @description Unknown project, or a set that is not a live set of a home linked to it */
+            /** @description Unknown project, or a set that is not a live set of a home linked to it; with details.field renderIds: a chosen render that is not in this project (any more) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -27729,7 +27810,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
-            /** @description Nothing was stored. UPLOAD_UNAVAILABLE: the files cannot be received right now, try again shortly; PREPARATION_TIMEOUT: the renders took more than 60 s to prepare, try again with fewer or smaller files */
+            /** @description Nothing was stored. UPLOAD_UNAVAILABLE: the files cannot be received right now, try again shortly; PREPARATION_TIMEOUT: the renders took more than 60 s to prepare, try again with fewer or smaller files; RENDER_COPY_FAILED: a chosen render could not be copied, try again shortly */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -27914,6 +27995,178 @@ export interface operations {
                     "application/json": components["schemas"]["QuotePreviewResponse"];
                 };
             };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectRendersController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRenderResponse"][];
+                };
+            };
+            /** @description NOT_FOUND: unknown or another user’s project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectRendersController_upload_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["UploadProjectRenderBodyDoc"];
+            };
+        };
+        responses: {
+            /** @description Also when it was already stored */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRenderResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED; INVALID_IMAGE: not a JPEG by content, above 10 megapixels or not readable */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description FEATURE_NOT_IN_PLAN */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description NOT_FOUND: unknown or another user’s project, or a design that is not a live design of a home linked to it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description RENDER_LIMIT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description PAYLOAD_TOO_LARGE: a file above 10 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description FEATURE_DISABLED: PROJECT_RENDERS_ENABLED is off (reading and deleting still work) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description PHOTO_BUSY: too many uploads in progress or images in line; try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectRendersController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                renderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND: unknown or another user’s project or render */
             404: {
                 headers: {
                     [name: string]: unknown;

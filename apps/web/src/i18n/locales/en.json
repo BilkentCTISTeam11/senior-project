@@ -13380,6 +13380,9 @@
       "renders": "Renders (JPEG, PNG or WebP; up to 12 files, each at most 10 MB and 40 megapixels)",
       "rendersHint_one": "{{count}} file chosen",
       "rendersHint_other": "{{count}} files chosen",
+      "projectRenders": "Renders in this project",
+      "renderTotal": "Chosen renders and files: {{chosen}} / {{max}}",
+      "chosenRenderGone": "One of the chosen renders was deleted. The list is up to date again; you can publish with the others.",
       "withPlan": "Add the furniture plan (an A3 sheet per level)",
       "planSkipped": "These levels fit neither A3 at 1/50 nor 1/100, so their plan was left out: {{levels}}",
       "badRender": "{{name}} can't be added: it must be JPEG, PNG or WebP, at most 10 MB and 40 megapixels.",
@@ -13441,6 +13444,7 @@
         "PHOTO_BUSY": "Too many images are being processed right now. Try again shortly.",
         "UPLOAD_UNAVAILABLE": "Files can't be received right now. Try again shortly.",
         "PREPARATION_TIMEOUT": "Preparing the images took too long. Try again with fewer or smaller files.",
+        "RENDER_COPY_FAILED": "The chosen renders could not be copied into the presentation. Try again shortly.",
         "INVALID_PLAN": "The furniture plan file wasn't accepted.",
         "PRESENTATION_SUPERSEDED": "Your designer published a new version.",
         "RESPONSE_LIMIT": "This version can't take more answers.",
@@ -13537,6 +13541,19 @@
         "FEATURE_NOT_IN_PLAN": "Requesting samples comes with the Pro plan.",
         "SAMPLE_REQUEST_CLOSED": "This request is already closed.",
         "VALIDATION_FAILED": "The address was not accepted. Check the fields and remove special characters."
+      }
+    },
+    "renders": {
+      "title": "Renders",
+      "hint": "Renders of saved cameras, kept in this project. The client sees them only when you add them to a presentation.",
+      "empty": "No renders yet. Save your cameras in the editor, then make a batch in the Render view. Finished renders are kept here.",
+      "loadFailed": "The renders could not be loaded.",
+      "open": "Open",
+      "openNamed": "Open: {{name}}",
+      "deleteNamed": "Delete: {{name}}",
+      "deleteConfirm": "Delete \"{{name}}\"? This can't be undone. Published presentations keep their own copy. For up to a day, the picture may still open for someone who has its address.",
+      "errors": {
+        "NOT_FOUND": "Render not found. It may have been deleted."
       }
     },
     "external": {
