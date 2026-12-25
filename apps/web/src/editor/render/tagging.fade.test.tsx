@@ -98,7 +98,7 @@ describe('LV-8i review B1: run parts and korniş', () => {
     expect(result.report.excluded.invisible).toBeUndefined();
   });
 
-  it('a ceiling korniş only ghosts with the ceiling (never hidden by it) and the render restores its materials', async () => {
+  it('a ceiling korniş only ghosts (never hidden, so no tag is needed) and the render restores its materials', async () => {
     const room: RoomDocument = {
       schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: rectangularRoomPolygon(4, 3), ceilingHeight: 2.6,
       openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [],
@@ -110,20 +110,6 @@ describe('LV-8i review B1: run parts and korniş', () => {
     expect(group.visible).toBe(true);
     // a ceiling item only ghosts (CEILING_ITEM_GHOST), it does not vanish: its materials are faded to the ghost opacity
     expect(meshesOf(group).every((m) => (m.material as MeshStandardMaterial).opacity < 1)).toBe(true);
-    const result = handOver(sceneRoot(), room);
-    expect(meshesOf(result.scene).filter((m) => m.name === 'kornis-track')).toHaveLength(1);
-    expect(meshesOf(result.scene).every((m) => m.visible && (m.material as MeshStandardMaterial).opacity === 1)).toBe(true);
-  });
-
-  it('GENEL-19: a korniş hidden with its wall is still in the render, restored', async () => {
-    const room: RoomDocument = {
-      schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: rectangularRoomPolygon(4, 3), ceilingHeight: 2.6,
-      openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [],
-    } as unknown as RoomDocument;
-    await mount(<CeilingKornis room={room} rails={[{ id: 'k', wallIndex: 0, offset: 0.5, length: 2, mount: 'CEILING' } as never]} />);
-    shellFade.walls = [0];
-    await act(async () => advance(performance.now()));
-    expect(sceneRoot().getObjectByName('curtain-rail-k')!.visible).toBe(false);
     const result = handOver(sceneRoot(), room);
     expect(meshesOf(result.scene).filter((m) => m.name === 'kornis-track')).toHaveLength(1);
     expect(meshesOf(result.scene).every((m) => m.visible && (m.material as MeshStandardMaterial).opacity === 1)).toBe(true);

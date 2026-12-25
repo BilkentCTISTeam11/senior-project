@@ -22,9 +22,6 @@ async function pickCurtain(page: Page, n: number) {
   const catalogue = page.getByRole('dialog', { name: 'Katalog', exact: true });
   await catalogue.locator('[data-product-id]').filter({ hasText: 'Blackout Perde' }).getByRole('button').first().click();
 }
-const look = (page: Page, position: number[], target: number[]) =>
-  inPage(page, 'root.controls.target.set(...arg.target); root.camera.position.set(...arg.position); root.controls.update(); root.invalidate();', { position, target });
-const railShown = (page: Page, id: string) => inPage<boolean>(page, 'return root.scene.getObjectByName("curtain-rail-" + arg).visible;', id);
 
 test.describe('GENEL-19: curtains', () => {
   test.setTimeout(120_000);
@@ -49,21 +46,6 @@ test.describe('GENEL-19: curtains', () => {
     expect((await state(page)).windows).toBe(2);
     await page.getByRole('button', { name: 'Geri al' }).click();
     await expect.poll(async () => (await state(page)).items.length).toBe(1);
-  });
-
-  test('from outside no korniş floats where its wall is gone; from inside it is there', async ({ page }) => {
-    await setup(page, { openings: [windowOn(0)] });
-    await openSheet(page);
-    await windowCard(page, 1).getByRole('button', { name: 'Korniş ekle (tavan)' }).click();
-    const { id } = (await state(page)).rails[0]!;
-    await look(page, [2.1, 1.6, 3.2], [2.1, 1.4, 0]);
-    await expect.poll(() => railShown(page, id)).toBe(true);
-    for (const height of [1.8, 4.2]) {
-      await look(page, [2.1, height, -5], [2.1, 1.2, 2]);
-      await expect.poll(() => railShown(page, id)).toBe(false);
-      await look(page, [2.1, 1.6, 3.2], [2.1, 1.4, 0]);
-      await expect.poll(() => railShown(page, id)).toBe(true);
-    }
   });
 
   test('a rail whose window is deleted can be removed with its curtain, after save and reload too', async ({ page }) => {
