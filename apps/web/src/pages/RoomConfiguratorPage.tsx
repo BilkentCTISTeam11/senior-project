@@ -68,6 +68,9 @@ const PLAN_SVG_CLASS = 'max-h-[28vh] w-auto lg:max-h-[calc(100vh-14rem)]';
 
 /** PRO-V2-14: a side of 44 px for the small controls of this page, with its flag only. */
 const TAP = 'min-h-11 min-w-11';
+/** PRO-V2-14: a control that gets the focus is scrolled clear of the pinned plan above and the save bar below. */
+const CLEAR_OF_BARS =
+  '[&_:is(input,select,button)]:scroll-mb-40 [&_:is(input,select,button)]:scroll-mt-[calc(32vh+9rem)] lg:[&_:is(input,select,button)]:scroll-mt-28';
 
 /** PRO-V2-14: a kept text in metres on the millimetre grid, or null when it is no length the page takes. `Number(text) / 100` leaves float remainders. */
 function goodLength(cmText: string, { min, max }: { min: number; max: number }): number | null {
@@ -771,7 +774,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
           )}
         </div>
 
-        <div className="space-y-5">
+        <div className={cn('space-y-5', lengths && CLEAR_OF_BARS)}>
           <div className="space-y-4">
             <Field
               label={t('rooms.fields.name')}

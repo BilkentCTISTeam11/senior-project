@@ -36,6 +36,7 @@ async function user(page: Page, { pro, locale = 'tr' }: { pro: boolean; locale?:
 async function shot(page: Page, name: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   if (!shots) return;
+  await page.waitForTimeout(300); // colours fade in
   const path = join(shots, `${name}-${page.viewportSize()!.width}`);
   await page.screenshot({ path: `${path}.png` });
   await page.screenshot({ path: `${path}-whole.png`, fullPage: true });
@@ -57,7 +58,7 @@ async function savedRoom(page: Page, headers: Record<string, string>) {
   return (await (await page.request.get(`/api/v1/rooms/${roomId}`, { headers })).json()) as { homeId: string; document: { floorPolygon: [number, number][]; openings: { wallIndex: number; offset: number; width: number }[] } };
 }
 const pressedAtItsEdge = async (page: Page, button: Locator, edge: 'top' | 'bottom') => {
-  await button.scrollIntoViewIfNeeded();
+  await button.evaluate((e) => e.scrollIntoView({ block: 'center' })); // clear of the save bar
   const box = (await button.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, edge === 'top' ? box.y + 2 : box.y + box.height - 2);
   await page.mouse.down();
@@ -184,6 +185,28 @@ test('every small control of the page is at least 44 x 44 px, and the pictures i
     await expect(page.getByLabel(tr ? 'Uzunluk (cm)' : 'Length (cm)', { exact: true })).toHaveValue('200');
     await page.getByRole('button', { name: 'mm', exact: true }).click(); // the choice stays with the account
   }
+});
+
+test('"Kaydet" with a refused length shows the field, not hidden behind the pinned plan or the save bar', async ({ page, isMobile }) => {
+  await user(page, { pro: true });
+  const uncovered = (target: Locator) =>
+    expect.poll(() => target.evaluate((e) => {
+      const box = e.getBoundingClientRect();
+      return e === document.activeElement && [box.top + 4, box.bottom - 4].every((y) => document.elementFromPoint(box.left + box.width / 2, y) === e);
+    })).toBe(true);
+  const save = page.getByRole('button', { name: SAVE });
+  const press = () => (isMobile ? save.tap() : save.click());
+  for (const [label, scrollTo] of [['Genişlik (mm)', 'end'], ['Tavan yüksekliği (mm)', 'start']] as const) {
+    const field = page.getByLabel(label, { exact: true });
+    await field.fill('3.850');
+    await page.getByLabel('Oda adı').focus();
+    await page.evaluate((at) => window.scrollTo(0, at === 'end' ? document.body.scrollHeight : 0), scrollTo);
+    await press();
+    await uncovered(field);
+    await shot(page, `save-refused-${scrollTo}`);
+    await field.press('Escape');
+  }
+  await expect(page).toHaveURL(/configurator/);
 });
 
 test('without Pro lengths are in cm with one decimal and there is no switch', async ({ page }) => {
