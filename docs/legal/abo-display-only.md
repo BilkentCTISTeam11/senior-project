@@ -106,7 +106,8 @@ allowed the pictures from 2026-12-22 (commit `20d281107`, PR #277), and the two 
 ## 6. Known gaps (not changed by GENEL-16)
 
 1. Landing page: heading and picture texts of the H8 pictures, section 5.
-2. Closed: the client page of a project links to `/credits` (section 2).
+2. Closed: the client page of a project links to `/credits` (section 2). A published presentation is frozen, but `/credits` lists only the products that
+   are public now, so the line of a product taken down later disappears while its picture stays in the presentation.
 3. "Yeni gelenler" on the Discover page (`home.service.ts:168`) lists the newest products, display products with their label included. It
    is a list by date, not a choice; leaving them out could empty the section while few vendors have products. Owner's decision.
 4. Photos of the bulk import carry the change note of the model ("origin translation, triangle and texture reduction …",
