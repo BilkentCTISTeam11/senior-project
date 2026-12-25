@@ -12530,10 +12530,10 @@
       },
       "leave": {
         "title": "Toplu render bitmedi",
-        "body_one": "{{count}} kamera daha var. Şimdi çıkarsan ondan resim kaydedilmez. Kaydedilenler projede kalır.",
-        "body_other": "{{count}} kamera daha var. Şimdi çıkarsan onlardan resim kaydedilmez. Kaydedilenler projede kalır.",
-        "also_one": "Toplu render da bitmedi: {{count}} kamera daha var.",
-        "also_other": "Toplu render da bitmedi: {{count}} kamera daha var.",
+        "body_one": "{{count}} resim henüz projeye kaydedilmedi. Şimdi çıkarsan kaydedilmez. Kaydedilenler projede kalır.",
+        "body_other": "{{count}} resim henüz projeye kaydedilmedi. Şimdi çıkarsan kaydedilmez. Kaydedilenler projede kalır.",
+        "also_one": "Toplu render da bitmedi: {{count}} resim henüz projeye kaydedilmedi.",
+        "also_other": "Toplu render da bitmedi: {{count}} resim henüz projeye kaydedilmedi.",
         "stay": "Render'da kal",
         "leave": "Yine de çık"
       }

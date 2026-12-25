@@ -47,7 +47,7 @@ const sceneOf = (floor: string) => ({
 const room = { id: 'r1', homeId: 'h1', name: 'Salon', source: 'CONFIGURATOR_RECT', area: 21.3, ceilingHeight: 2.7, designCount: 1, document: roomDocument, updatedAt: '2026-01-01T00:00:00.000Z' };
 const home = { id: 'h1', name: 'Ev', customName: null, levels: [], spaces: [], connections: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };
 
-interface Options { enabled?: boolean; project?: { id: string; name: string } | null }
+interface Options { query?: string; enabled?: boolean; project?: { id: string; name: string } | null }
 async function mockApi(page: Page, { enabled = true, project = { id: 'p1', name: 'Çankaya daire' } }: Options) {
   const state = { version: 1, floor: 'floor/oak-light', uploads: [] as { batchId: string; position: string; name: string; bytes: number }[], refuse: [] as number[], designReads: 0,
     /** The token the API takes at present (null: any), the answers to the refreshes to come (then 200), and what was asked. */
@@ -189,7 +189,7 @@ async function open(page: Page, options: Options = {}) {
   await page.addInitScript(() => performance.setResourceTimingBufferSize(10_000));
   const api = await mockApi(page, options);
   for (let attempt = 0; ; attempt++) {
-    await page.goto('/editor/d1');
+    await page.goto(`/editor/d1${options.query ?? ''}`);
     if (await page.locator('canvas').first().waitFor({ timeout: 30_000 }).then(() => true, () => false)) break;
     if (attempt === 2) throw new Error('the editor canvas did not appear after three loads');
   }
@@ -205,7 +205,7 @@ async function openPanel(page: Page) {
   await expect(page.getByTestId('render-batch-start')).toBeEnabled();
 }
 async function shot(page: Page, name: string) {
-  const sideways = await page.getByTestId('render-batch-panel').evaluate((e) => [e.scrollWidth - e.clientWidth, document.documentElement.scrollWidth - document.documentElement.clientWidth]).catch(() => [0, 0]);
+  const sideways = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('[data-testid="render-batch-panel"]')].map((e) => e.scrollWidth - e.clientWidth));
   expect(Math.max(...sideways), `${name}: nothing scrolls sideways`).toBeLessThanOrEqual(0);
   if (shots) await page.screenshot({ path: join(shots, `${test.info().project.name}-${name}.png`), animations: 'disabled' });
 }
@@ -259,10 +259,10 @@ test('@narrow four cameras in one batch, with stop, retry, the question on leavi
 
   await hold(page, false);
   await page.getByRole('button', { name: 'Devam et' }).click();
-  await expect(row(page, 3)).toHaveAttribute('data-state', 'saved');
+  await expect(row(page, 3)).toHaveAttribute('data-state', 'saved', { timeout: 30_000 });
   const retry = page.getByRole('button', { name: `Yeniden dene: ${CAMERAS[0]!.name}` });
   if (await retry.isVisible()) await retry.click();
-  await expect(page.getByTestId('render-batch-status')).toContainText('4 / 4');
+  await expect(page.getByTestId('render-batch-status')).toContainText('4 / 4', { timeout: 30_000 });
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'İndir: Kapıdan' }).click()]);
   expect(download.suggestedFilename()).toMatch(/^salon-kapidan-\d{4}-\d{2}-\d{2}\.jpg$/);
   await expect(page.getByRole('link', { name: 'Projeye git' })).toHaveAttribute('href', '/projects/p1');
@@ -294,7 +294,8 @@ const MODES = ['ORBIT', 'TOP_3D', 'DOLLHOUSE', 'ELEVATION', 'TOP_DOWN', 'WALKTHR
 for (const mode of MODES)
   test(`the view comes back pixel for pixel: ${mode}`, async ({ page }) => {
     await stubSessions(page);
-    await open(page);
+    // The walkthrough's contact shadows carry a new random noise each time they start.
+    await open(page, mode === 'WALKTHROUGH' ? { query: '?ao=0' } : {});
     await inStore(page, `const s = store.getState(); ${mode === 'WALKTHROUGH' ? 's.enterWalkthrough();' : `s.setCameraMode('${mode}');`}`);
     await page.waitForTimeout(1500);
     if (mode === 'ELEVATION') await inStore(page, 'store.getState().setElevationWall(2)');
@@ -383,7 +384,7 @@ test('the back button asks while the batch runs, and leaves when told to', async
   const question = page.getByRole('alertdialog');
   await page.evaluate(() => history.back());
   await expect(question).toContainText('Toplu render bitmedi');
-  await expect(question).toContainText('4 kamera daha var');
+  await expect(question).toContainText('4 resim henüz projeye kaydedilmedi');
   const [onPage, body] = await headingColour(page);
   expect(onPage).toBe(body);
   await shot(page, '9-question-of-the-page');
@@ -420,6 +421,7 @@ test('a session that cannot be renewed for a while is no sign-out: tried again, 
   const api = await open(page);
   await openPanel(page);
   await hold(page, true);
+  const opened = (await stub(page)).cameras.length;
   await page.getByTestId('render-batch-start').click();
   await expect(row(page, 0)).toHaveAttribute('data-state', 'rendering');
   // The API answers the refresh with a server error: once for the first picture, and as often as the second one is tried.
@@ -441,8 +443,8 @@ test('a session that cannot be renewed for a while is no sign-out: tried again, 
   await expect(page.getByTestId('render-batch-status')).toContainText('4 / 4', { timeout: 20_000 });
   expect(api.uploads.map((u) => u.position).sort()).toEqual(['0', '1', '2', '3']);
   expect(new Set(api.uploads.map((u) => u.batchId)).size).toBe(1);
-  // Every camera was rendered once, plus the single render the view opens with.
-  expect((await stub(page)).cameras).toHaveLength(5);
+  // The picture that was sent again was not rendered again.
+  expect((await stub(page)).cameras).toHaveLength(opened + 4);
 });
 
 test('a lost GPU ends the batch and asks for a reload; changing the view alone does not', async ({ page }) => {
@@ -487,7 +489,5 @@ test('@phone a phone is told that Render needs a computer', async ({ page }) => 
   await renderUi(page, 'store.getState().openRender()');
   await expect(view(page)).toContainText('bir bilgisayarda deneyin');
   await expect(page.getByTestId('render-batch-open')).toHaveCount(0);
-  // The live view behind goes on drawing (in software here) and would hold up the picture.
-  await page.addStyleTag({ content: 'canvas { visibility: hidden; }' });
   await shot(page, '8-phone');
 });

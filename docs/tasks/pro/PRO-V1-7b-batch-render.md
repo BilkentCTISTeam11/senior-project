@@ -199,7 +199,7 @@ A retry of an `unsaved` picture only uploads; it is also allowed after `changed`
 
 **Leaving.** While the batch runs or a picture is not stored:
 
-- "Kapat" and Escape ask first in the view ("3 kamera daha var"); Escape in the question means "stay".
+- "Kapat" and Escape ask first in the view ("3 resim henüz projeye kaydedilmedi"; after "Durdur" only finished pictures that are not stored count, and without one it closes at once); Escape in the question means "stay".
 - **A link or the back button:** the guard for unsaved work (`LeaveGuard.tsx`) asks for the batch too. One guard for both, because the router looks only at the blocker that was registered last. Unsaved work is saved first, as before; then the batch is asked about. If the save fails, one
   question names both. `beforeunload` covers closing the tab. If the batch ends while the question is open, the page is left.
 - An upload that is already on its way is not aborted when the view closes.

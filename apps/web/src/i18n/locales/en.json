@@ -12538,10 +12538,10 @@
       },
       "leave": {
         "title": "The batch render is not finished",
-        "body_one": "{{count}} camera is left. If you leave now, no picture of it is saved. Saved pictures stay in the project.",
-        "body_other": "{{count}} cameras are left. If you leave now, no pictures of them are saved. Saved pictures stay in the project.",
-        "also_one": "The batch render is not finished either: {{count}} camera is left.",
-        "also_other": "The batch render is not finished either: {{count}} cameras are left.",
+        "body_one": "{{count}} picture is not in the project yet. If you leave now, it is not saved. Saved pictures stay in the project.",
+        "body_other": "{{count}} pictures are not in the project yet. If you leave now, they are not saved. Saved pictures stay in the project.",
+        "also_one": "The batch render is not finished either: {{count}} picture is not in the project yet.",
+        "also_other": "The batch render is not finished either: {{count}} pictures are not in the project yet.",
         "stay": "Stay in Render",
         "leave": "Leave anyway"
       }

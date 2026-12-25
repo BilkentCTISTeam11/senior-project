@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { type APIRequestContext, type Browser, expect, type Page, test } from '@playwright/test';
 import { assignPlan } from './assignPlan';
 import { jamb, lean, spread } from './verticals';
 
@@ -71,7 +71,8 @@ const difference = (page: Page, a: Buffer, b: Buffer) =>
     return { sizes: [p.size, q.size], mean: sum / p.data.length };
   }, [a.toString('base64'), b.toString('base64')]);
 
-test('four saved cameras in one batch: stored in the project, straight where corrected, the same as a single render, and in a presentation', async ({ browser, request }) => {
+/** A Pro designer with a project, its home and one furnished room with an empty list of cameras. */
+async function furnishedRoom(request: APIRequestContext) {
   const made = await request.post(`${API}/auth/register`, { data: { name: 'E2E Tasarımcı', email: `e2e-batch-${randomUUID()}@test.local`, password: 'password123', privacyConsent: true } });
   expect(made.ok(), await made.text()).toBeTruthy();
   const { accessToken } = (await made.json()) as { accessToken: string };
@@ -98,23 +99,34 @@ test('four saved cameras in one batch: stored in the project, straight where cor
   })));
   const { version, scene } = await call<{ version: number; scene: object }>('get', `/designs/${designId}`);
   await call('put', `/designs/${designId}`, { scene: { ...scene, items }, baseVersion: version });
-
-  const { page, errors } = await open(browser, accessToken);
-  await page.goto(`/editor/${designId}`);
-  await page.locator('canvas').first().waitFor({ timeout: 60_000 });
-  test.skip(!(await hasAdapter(page)), 'no WebGPU adapter on this machine');
-  await page.waitForTimeout(3000);
-  // Placed and named but not saved yet: the start of the batch saves them.
-  await inStore(page, 'const s = store.getState(); store.setState({ scene: { ...s.scene, cameras: arg }, dirty: true, lastChangeAt: null });', CAMERAS);
+  return { accessToken, call, project, share, designId };
+}
+async function openEditor(browser: Browser, token: string, designId: string) {
+  const opened = await open(browser, token);
+  await opened.page.goto(`/editor/${designId}`);
+  await opened.page.locator('canvas').first().waitFor({ timeout: 60_000 });
+  test.skip(!(await hasAdapter(opened.page)), 'no WebGPU adapter on this machine');
+  await opened.page.waitForTimeout(3000);
+  return opened;
+}
+/** The Render view, opened, with the finished single render of a saved camera. */
+async function singleRender(page: Page, camera: string): Promise<Buffer> {
   const view = page.getByTestId('render-view');
-
-  // The single render of the first camera, to compare with.
   await renderUi(page, 'store.getState().openRender()');
   await expect(view).not.toHaveAttribute('data-phase', 'checking', { timeout: 60_000 });
-  await page.getByTestId('render-camera').selectOption({ label: CAMERAS[0]!.name });
+  await page.getByTestId('render-camera').selectOption({ label: camera });
   await expect(view).toHaveAttribute('data-outcome', '');
   await expect(view).toHaveAttribute('data-outcome', 'done', { timeout: 240_000 });
-  const single = Buffer.from(await page.getByTestId('render-image').evaluate((c) => (c as HTMLCanvasElement).toDataURL('image/png').split(',')[1]!), 'base64');
+  return Buffer.from(await page.getByTestId('render-image').evaluate((c) => (c as HTMLCanvasElement).toDataURL('image/png').split(',')[1]!), 'base64');
+}
+
+test('four saved cameras in one batch: stored in the project, straight where corrected, the same as a single render, and in a presentation', async ({ browser, request }) => {
+  const { accessToken, call, project, share, designId } = await furnishedRoom(request);
+  const { page, errors } = await openEditor(browser, accessToken, designId);
+  // Placed and named but not saved yet: the start of the batch saves them.
+  await inStore(page, 'const s = store.getState(); store.setState({ scene: { ...s.scene, cameras: arg }, dirty: true, lastChangeAt: null });', CAMERAS);
+  // The single render of the first camera, to compare with.
+  const single = await singleRender(page, CAMERAS[0]!.name);
   keep('single-1.png', single);
 
   await page.getByTestId('render-batch-open').click();
@@ -180,6 +192,44 @@ test('four saved cameras in one batch: stored in the project, straight where cor
     expect(client.errors).toEqual([]);
     await client.page.context().close();
   }
+  expect(errors).toEqual([]);
+  await page.context().close();
+});
+
+test('a GPU lost while the floor plan is open needs no mark: the 3D view and its render are as before', async ({ browser, request }) => {
+  const { accessToken, designId } = await furnishedRoom(request);
+  const { page, errors } = await openEditor(browser, accessToken, designId);
+  await inStore(page, 'const s = store.getState(); store.setState({ scene: { ...s.scene, cameras: arg } });', CAMERAS);
+  /** The render of the first camera, then the live view on that camera. */
+  const pictures = async (name: string) => {
+    const render = await singleRender(page, CAMERAS[0]!.name);
+    await page.getByRole('button', { name: 'Kapat' }).click();
+    await expect(page.getByTestId('render-view')).toBeHidden();
+    await page.waitForTimeout(3000);
+    const hidden = await page.addStyleTag({ content: '* { visibility: hidden !important; } canvas { visibility: visible !important; }' });
+    const live = await page.locator('canvas').first().screenshot({ animations: 'disabled' });
+    await hidden.evaluate((e) => e.remove());
+    keep(`loss-${name}-render.png`, render);
+    keep(`loss-${name}-live.png`, live);
+    return { render, live };
+  };
+  const before = await pictures('before');
+  await inStore(page, "store.getState().setCameraMode('FLOOR_PLAN')");
+  await page.waitForTimeout(2000); // React Three Fiber ends the old canvas's context 500 ms later
+  const root = await browser.newBrowserCDPSession();
+  const gpuProcess = async () => (await root.send('SystemInfo.getProcessInfo')).processInfo.find((p) => p.type === 'GPU')?.id;
+  const old = await gpuProcess();
+  await root.send('Browser.crashGpuProcess').catch(() => undefined);
+  await expect.poll(async () => { const now = await gpuProcess(); return now !== undefined && now !== old; }, { timeout: 30_000 }).toBe(true);
+  await page.waitForTimeout(2000);
+  await inStore(page, "store.getState().setCameraMode('ORBIT')");
+  await page.waitForTimeout(3000);
+  const after = await pictures('after');
+  expect(await inStore(page, 'return store.getState().gpuLost', undefined, '/src/editor/render/renderUi.store.ts', 'useRenderUi')).toBe(false);
+  const [render, live] = [await difference(page, before.render, after.render), await difference(page, before.live, after.live)];
+  console.log(`[batch-render] after a loss behind the floor plan: render ${JSON.stringify(render)}, live view ${JSON.stringify(live)}`);
+  expect(render.mean).toBeLessThan(2);
+  expect(live.mean).toBeLessThan(1);
   expect(errors).toEqual([]);
   await page.context().close();
 });
