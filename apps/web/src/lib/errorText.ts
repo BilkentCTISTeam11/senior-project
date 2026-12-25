@@ -41,6 +41,8 @@ export function toErrorText(t: (key: string, options?: Record<string, unknown>) 
   }
   const shared = t(`apiErrors.${error.code}`, { defaultValue: '' });
   if (shared) return shared;
+  // GENEL-22 (client.ts): the session could not be renewed right now.
+  if (error.code === 'SERVER_UNREACHABLE') return t('editor.alternatives.errors.NETWORK');
   if (error.statusCode === 404) return t('apiErrors.NOT_FOUND');
   if (error.statusCode === 403) return t('apiErrors.FORBIDDEN');
   if (error.statusCode === 409) return t('apiErrors.CONFLICT');

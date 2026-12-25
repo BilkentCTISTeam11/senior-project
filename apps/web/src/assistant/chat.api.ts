@@ -1,4 +1,4 @@
-import { useAuthStore } from '../auth/auth.store';
+import { endSessionHere, useAuthStore } from '../auth/auth.store';
 import { api, ApiError } from '../api/client';
 import { purgeAllResume } from '../editor/ai/aiResume';
 import { clearSampleLists } from '../projects/sampleList.store';
@@ -130,7 +130,7 @@ export function endChatSessionIfRevoked(code: string): void {
     purgeAllResume();
     clearRoomDraft(); // GENEL-02
     clearSampleLists(); // PRO-V1-25
-    useAuthStore.getState().clear();
+    endSessionHere();
   }
 }
 

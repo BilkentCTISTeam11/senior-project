@@ -153,7 +153,7 @@ describe('Access expiry in the API client', () => {
     fetchMock
       .mockResolvedValueOnce(json({ statusCode: 401, code: 'TOKEN_INVALID', message: 'expired' }, 401))
       .mockResolvedValueOnce(opaqueRedirect());
-    expect((await failure(api('/admin/me'))).code).toBe('TOKEN_INVALID');
+    expect((await failure(api('/admin/me'))).code).toBe('SERVER_UNREACHABLE');
     expect(fetchMock.mock.calls[1]![0]).toBe('/api/v1/auth/refresh');
     expect(useAuthStore.getState().accessToken).not.toBeNull();
     expect(reload).toHaveBeenCalledTimes(1);
