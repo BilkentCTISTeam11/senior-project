@@ -1,6 +1,8 @@
-/** Why a refresh token was revoked, on `refresh_tokens.revoke_reason`. No imports: the bootstrap CLI reads it too. */
+/** Why a refresh token was revoked, on `refresh_tokens.revoke_reason`; empty when a refresh used it up. No imports: the bootstrap CLI reads it too. */
 
-/** Closed from outside (session list, admin, session limit, code set up or reset): refused later without the theft alarm. */
+/** Closed from outside (session list, admin, session limit, new password, code set up or reset): refused later without the theft alarm. */
 export const REVOKE_REMOTE = 'remote';
-/** The session that set the sign-in code up, followed by a new one: over, but nobody closed it (its access token may finish its minutes). */
+/** The session went on with a new token (code set up, password change), or its account is being deleted: over, but nobody closed it (its access token may finish its minutes). */
 export const REVOKE_REPLACED = 'replaced';
+/** GENEL-20: signed out by its holder, or closed by the theft alarm: a refresh under way is refused, and presenting it later is still a sign of theft. */
+export const REVOKE_ENDED = 'ended';

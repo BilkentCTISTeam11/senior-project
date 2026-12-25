@@ -16,6 +16,7 @@ import { AdminMemberStatus, AdminRole, Prisma, Role } from '../generated/prisma/
 import { MailSuppressionService } from '../mail/mail-suppression.service';
 import { MailService } from '../mail/mail.service';
 import { MfaNoticesService } from '../auth/mfa/mfa-notices.service';
+import { closeAllSessions, lockSessions } from '../auth/events/close-sessions';
 import { resetMfa } from '../auth/mfa/mfa-reset';
 import { MfaService } from '../auth/mfa/mfa.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -318,13 +319,13 @@ export class AdminTeamController {
       if (member.role === AdminRole.SUPER_ADMIN) await this.assertAnotherSuperAdmin(tx, userId);
       const claimed = await tx.adminMember.updateMany({ where: { userId, status: AdminMemberStatus.ACTIVE }, data: { status: AdminMemberStatus.DISABLED, disabledAt: new Date() } });
       if (claimed.count === 0) throw new ConflictException({ code: 'ADMIN_TRANSITION', message: 'This member is already disabled.' });
-      const sessions = await tx.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+      const sessionsClosed = await closeAllSessions(tx, userId);
       await this.audit.record(
-        { actorId: admin.id, action: 'admin.disable', targetType: 'admin', targetId: userId, targetLabel: member.user.name, reasonCode: dto.reasonCode, note: dto.note, metadata: { sessionsClosed: sessions.count } },
+        { actorId: admin.id, action: 'admin.disable', targetType: 'admin', targetId: userId, targetLabel: member.user.name, reasonCode: dto.reasonCode, note: dto.note, metadata: { sessionsClosed } },
         tx,
       );
       return tx.adminMember.findUniqueOrThrow({ where: { userId } });
-    });
+    }, userId);
   }
 
   @Post('admins/:userId/enable')
@@ -348,9 +349,9 @@ export class AdminTeamController {
   async revokeSessions(@Param('userId', ParseUUIDPipe) userId: string, @CurrentUser() admin: AuthUser) {
     return this.prisma.$transaction(async (tx) => {
       const member = await this.member(tx, userId);
-      const sessions = await tx.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
-      await this.audit.record({ actorId: admin.id, action: 'admin.sessions_revoke', targetType: 'admin', targetId: userId, targetLabel: member.user.name, metadata: { sessionsClosed: sessions.count } }, tx);
-      return { closed: sessions.count };
+      const closed = await closeAllSessions(tx, userId);
+      await this.audit.record({ actorId: admin.id, action: 'admin.sessions_revoke', targetType: 'admin', targetId: userId, targetLabel: member.user.name, metadata: { sessionsClosed: closed } }, tx);
+      return { closed };
     });
   }
 
@@ -367,7 +368,7 @@ export class AdminTeamController {
       await this.audit.record({ actorId: admin.id, action: 'admin.mfa_reset', targetType: 'admin', targetId: userId, targetLabel: member.user.name, metadata: out }, tx);
       return out;
     });
-    this.mfa.clearAttempts(userId);
+    this.mfa.afterReset(userId);
     if (out.hadFactor) void this.mfaNotices.send('reset', userId, { actorId: admin.id });
     return out;
   }
@@ -387,10 +388,14 @@ export class AdminTeamController {
     if (others === 0) throw new ConflictException({ code: 'ADMIN_LAST_SUPER', message: 'The last active super admin cannot be demoted or disabled.' });
   }
 
-  /** Runs a change under the super-admin lock; the database trigger is the backstop if a check is ever missed. */
-  private async withLastSuperAdminGuard<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  /**
+   * Runs a change under the super-admin lock; the database trigger is the backstop if a check is ever missed. `closesFor`: the account whose
+   * sessions the change ends; its lock comes first, as everywhere.
+   */
+  private async withLastSuperAdminGuard<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>, closesFor?: string): Promise<T> {
     try {
       return await this.prisma.$transaction(async (tx) => {
+        if (closesFor) await lockSessions(tx, closesFor);
         await tx.$executeRaw(SUPER_ADMIN_LOCK);
         return fn(tx);
       });
