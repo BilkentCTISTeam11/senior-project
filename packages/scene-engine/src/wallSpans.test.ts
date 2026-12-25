@@ -103,4 +103,19 @@ describe('remapWallSpans (P3-2f5)', () => {
   it('is identity for the same polygon', () => {
     remapWallSpans(room, room, spans).forEach((span, i) => expect(span).toBe(spans[i]));
   });
+
+  it("anchor 'sheet' reads the coordinates as they are; without it nothing changes for today's callers", () => {
+    const left: Vec2[] = [[-1, 0], [4, 0], [4, 3], [-1, 3]];
+    const door = [{ wallIndex: 0, offset: 0.5 }];
+    expect(remapWallSpans(room, left, door, { anchor: 'sheet' })).toEqual([{ wallIndex: 0, offset: 1.5 }]);
+    expect(remapWallSpans(room, left, door)[0]).toBe(door[0]);
+    expect(remapWallSpans(room, left, door, {})[0]).toBe(door[0]);
+    expect(remapWallSpans(room, left, door, { anchor: 'minCorner' })[0]).toBe(door[0]);
+  });
+
+  it('a span on a wall that turned keeps its distance from the start of the wall, with both anchors', () => {
+    const turnedWall: Vec2[] = [[0, 0], [3.5, 0], [4, 3], [0, 3]];
+    const onTurned = { wallIndex: 1, offset: 1 };
+    for (const anchor of ['sheet', 'minCorner'] as const) expect(remapWallSpans(room, turnedWall, [onTurned], { anchor })[0]).toBe(onTurned);
+  });
 });

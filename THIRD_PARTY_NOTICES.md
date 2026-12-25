@@ -119,3 +119,13 @@ shipped to users' devices or browsers.
 - **Python** (Debian bookworm's `python3`, 3.11): Python Software Foundation License, in the `sculpt` sidecar only, to run the
   sidecar's runner and the DETAILED engine's model-written Python as separate processes. The test stack's sandbox images
   (`python:3.12-slim`, `busybox`, OC-17 local mode) are test tooling only and never shipped.
+
+## Polygon operations (scene engine)
+
+The scene engine bundles these packages into its build, so the web app, the mobile app and the API carry them.
+
+- **polygon-clipping** 0.15.7, **patched**: MIT licence, Copyright (c) 2018 Mike Fogel, Copyright (c) 2016 Alexander Milevski
+  (npm package, https://github.com/mfogel/polygon-clipping; the licence text is its `LICENSE.md` and must accompany any redistribution).
+  `patches/polygon-clipping@0.15.7.patch` adds a step limit to both builds the engine uses
+  (`dist/polygon-clipping.cjs.js`, `dist/polygon-clipping.esm.js`). pnpm applies it at install; the version is pinned.
+- **splaytree** 3.2.3 (MIT licence, Alexander Milevski) and **robust-predicates** 3.0.3 (The Unlicense, public domain), dependencies of polygon-clipping.

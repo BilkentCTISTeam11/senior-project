@@ -1,4 +1,3 @@
-import pc from 'polygon-clipping';
 import type { Vec2 } from '@keyif/scene-schema';
 import type { HomePlanSpace } from './homePlan';
 import { normalisePoly, polyArea, type MultiPoly2, type Poly2 } from './offsetRing';
@@ -22,6 +21,7 @@ import {
   type PlacementSpaceLike,
 } from './placementDraft';
 import { signedArea } from './polygon';
+import pc from './polygonClip';
 
 /**
  * R3-2 (docs/tasks/mobile/P3-8a-building-model.md, Rev 3): the unit drag maths of the building layout mode. Pure; no DOM, no network.

@@ -45,3 +45,6 @@ minimumReleaseAgeExclude:
   - scheduler@0.28.0
   - vite@8.3.0
   - zod@4.6.1
+
+patchedDependencies:
+  polygon-clipping@0.15.7: patches/polygon-clipping@0.15.7.patch

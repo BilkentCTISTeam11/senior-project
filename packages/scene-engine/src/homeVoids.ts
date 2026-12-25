@@ -3,7 +3,7 @@ import { ceilingAreaOutline, ceilingFrameOpenPolygon } from './ceilingAreas';
 import { isDollhouseDrawable, type DollhouseInput } from './homeDollhouse';
 import type { HomeStair } from './homeStairs';
 import { hasFootprint, levelOutline, lowerMedian, roomInfo, TALL_MARGIN, type RoomInfo } from './homeShell';
-import { closeRings, differenceMulti, normalisePoly, offsetMulti, polyArea, unionMulti, type MultiPoly2, type Poly2 } from './offsetRing';
+import { closeRings, differenceMulti, intersectMulti, normalisePoly, offsetMulti, polyArea, unionMulti, type MultiPoly2, type Poly2 } from './offsetRing';
 import { ensureCounterClockwise, minAreaRect } from './polygon';
 import { stairwellRingsFor, type StairwellSpace } from './roomStairwell';
 import { stairwellWarn } from './stairwell';
@@ -135,14 +135,15 @@ function hasNoise(mp: MultiPoly2): boolean {
 }
 
 /**
- * The library has no intersection helper; `a - (a - b)` keeps the snap-and-retry of `differenceMulti`. Review 2: where an edge of `a` coincides
- * with an edge of `b` only up to float noise (a gallery cut shares the upper room's edges), the difference can leave a hole that touches the
- * outline or a ring that runs back over itself, and the ring count then depended on the frame. Such a result is opened by `NOISE_WIDTH`
+ * The library's own intersection. It was `a - (a - b)` before, which computes the shared edges twice: where an edge of `a` coincides with an
+ * edge of `b` only up to float noise (a gallery cut shares the upper room's edges, and every turned home has such noise), the second difference
+ * left spikes in the ring, a line out along the edge and back, up to metres long. Review 2: a result can still have a hole that touches the
+ * outline or a ring that visits a vertex twice, and the ring count then depended on the frame. Such a result is opened by `NOISE_WIDTH`
  * (eroded and grown back: a crack or hair vanishes, a real shape is restored), the plain result is kept when it has none of those marks.
  */
 function intersect(a: MultiPoly2, b: MultiPoly2): MultiPoly2 {
   if (a.length === 0 || b.length === 0) return [];
-  const plain = differenceMulti(a, differenceMulti(a, b));
+  const plain = intersectMulti(a, b);
   if (!hasNoise(plain)) return plain;
   try {
     return offsetMulti(offsetMulti(plain, -NOISE_WIDTH), NOISE_WIDTH);
@@ -167,22 +168,51 @@ function holeFree(poly: Poly2, depth = 0): Ring[] {
 }
 
 /**
- * Gaps narrower than twice this (m, 0.2 mm) between the pieces of a void fill in: two upper rooms that touch with zero gap have cut pieces
- * whose shared edge differs by ~1e-15 once the scan frames are turned, and a plain union merged them in some frames and left two rings in the
- * others (the ids of the plan's voids follow the ring count). Far below the millimetre the rings are rounded to.
+ * Positions are saved in whole or tenth millimetres, so edges that lie on one line in the home can end up to about a millimetre apart, and the
+ * exact result then has a gap or a sliver of that width along them, metres long. Both are taken away by a closing (gaps) and an opening
+ * (slivers) by this distance (m): gaps and parts narrower than 2 mm go, every other corner comes back where it was.
  */
-const PIECE_CLOSE = 1e-4;
+const SAVED_STEP = 1e-3;
 
-/** The union of the pieces of a void, closed over float-noise gaps (a morphological closing); the plain union when the closing fails. */
-function unitePieces(parts: readonly MultiPoly2[]): MultiPoly2 {
-  const united = unionMulti(parts);
+/** What is thinner than this (m) counts as a sliver: twice `SAVED_STEP`, and the millimetre the rings are rounded to. */
+const SLIVER_WIDTH = 3e-3;
+
+/** A closing or an opening by `SAVED_STEP` changes the area by far less than this (m2); one that does not has lost or gained a whole piece. */
+const SAVED_STEP_MAX_AREA = 0.1;
+
+/** `changed()` when it is the same shape as `mp` but for hairs; `mp` when it is not, or when it fails. */
+function ifSameShape(mp: MultiPoly2, changed: () => MultiPoly2): MultiPoly2 {
   try {
-    const closed = closeRings(united, PIECE_CLOSE);
-    return closed.length > 0 ? closed : united;
+    const next = changed();
+    return Math.abs(area(next) - area(mp)) < SAVED_STEP_MAX_AREA ? next : mp;
   } catch {
-    return united;
+    return mp;
   }
 }
+
+/** The union of the pieces of a void, closed over the gaps between them. */
+function unitePieces(parts: readonly MultiPoly2[]): MultiPoly2 {
+  const united = unionMulti(parts);
+  return ifSameShape(united, () => closeRings(united, SAVED_STEP));
+}
+
+/** Whether a ring turns back over (nearly) its own edge: the end of a part thinner than `SLIVER_WIDTH`, whose own short edge is passed over. */
+function hasSliver(ring: Ring): boolean {
+  const corners = ring.filter((p, i) => {
+    const q = ring[(i + 1) % ring.length]!;
+    return Math.hypot(q[0] - p[0], q[1] - p[1]) > SLIVER_WIDTH;
+  });
+  const n = corners.length;
+  return corners.some((p, i) => {
+    const a = corners[(i + n - 1) % n]!, b = corners[(i + 1) % n]!;
+    const ux = p[0] - a[0], uz = p[1] - a[1], vx = b[0] - p[0], vz = b[1] - p[1];
+    return ux * vx + uz * vz < 0 && Math.abs(ux * vz - uz * vx) < SLIVER_WIDTH * Math.max(Math.hypot(ux, uz), Math.hypot(vx, vz));
+  });
+}
+
+/** `mp` without its slivers; `mp` itself when it has none. */
+const withoutSlivers = (mp: MultiPoly2): MultiPoly2 =>
+  mp.some((poly) => poly.some(hasSliver)) ? ifSameShape(mp, () => offsetMulti(offsetMulti(mp, -SAVED_STEP), SAVED_STEP)) : mp;
 
 /** Millimetres; `+ 0` turns -0 into 0. */
 const roundMm = (v: number): number => Math.round(v * 1000) / 1000 + 0;
@@ -199,10 +229,10 @@ function rotateToStart(ring: Ring): Ring {
 
 const byFirstVertex = (a: Ring, b: Ring): number => a[0]![0] - b[0]![0] || a[0]![1] - b[0]![1] || a.length - b.length;
 
-/** A home-frame multi-polygon as output rings: hole-free pieces, millimetres, CCW, deterministic order. */
+/** A home-frame multi-polygon as output rings: without slivers, hole-free pieces, millimetres, CCW, deterministic order. */
 function ringsOf(mp: MultiPoly2): Ring[] {
   const out: Ring[] = [];
-  for (const poly of mp) {
+  for (const poly of withoutSlivers(mp)) {
     for (const piece of holeFree(poly)) {
       const rounded = piece.map((p): Vec2 => [roundMm(p[0]), roundMm(p[1])]);
       const clean = normalisePoly([ensureCounterClockwise(rounded)]);

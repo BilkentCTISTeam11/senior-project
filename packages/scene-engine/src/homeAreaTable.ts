@@ -1,4 +1,3 @@
-import pc from 'polygon-clipping';
 import { spaceToHome, type Vec2 } from '@keyif/scene-schema';
 import { ceilingElevationAt } from './ceilingAreas';
 import { homePlan, homeSpaceVoids, type HomePlanInput, type HomePlanSpace, type PlanRoom } from './homePlan';
@@ -15,6 +14,7 @@ import {
   planLevels,
   planRoomNumbers,
 } from './planCommon';
+import pc from './polygonClip';
 import { raisedOutline } from './raisedAreas';
 
 /**
