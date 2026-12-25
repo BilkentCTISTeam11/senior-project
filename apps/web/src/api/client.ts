@@ -183,7 +183,11 @@ async function withSession<R extends { status: number }>(run: () => Promise<R>, 
     const res = await run();
     if (res.status !== 401 || outcome === 'renewed') return res;
     outcome = await waitWithSignal(tryRefresh(token, who), signal);
-    if (!outcome) return res;
+    if (outcome) continue;
+    // Still signed in: the refresh got no answer that decides. The 401 would read as an ended session.
+    if (token && token === useAuthStore.getState().accessToken && !isEmbedded())
+      throw new ApiError({ statusCode: 503, code: 'SERVER_UNREACHABLE', message: 'The session could not be renewed right now.' });
+    return res;
   }
 }
 

@@ -202,3 +202,35 @@ for (const next of ['nobody', 'somebody else'] as const)
       ).toBeVisible();
     await expect(other.getByText(first)).toHaveCount(0);
   });
+
+test('signed out elsewhere while a product page is loading: the product still shows', async ({
+  context,
+  page,
+}) => {
+  const email = await newCustomer(context, page);
+  const list = await context.request.get('/api/v1/products?pageSize=1');
+  const [product] = ((await list.json()) as { items: { slug: string; name: string }[] }).items;
+  await page.goto('/profile');
+  await expect(profileOf(page, email)).toBeVisible();
+
+  const other = await context.newPage();
+  let signedOut = () => undefined as void;
+  const until = new Promise<void>((resolve) => (signedOut = resolve));
+  await other.route('**/api/v1/inquiries/unread-count', async (route) => {
+    await until;
+    await route.fulfill({ status: 401, json: { statusCode: 401, code: 'TOKEN_INVALID' } });
+  });
+  let asked = 0;
+  // The first answer is still on its way when the session ends; only a second request can bring the product.
+  await other.route(`**/api/v1/products/${product!.slug}`, (route) =>
+    asked++ ? route.continue() : undefined,
+  );
+  await other.goto(`/p/${product!.slug}`);
+  await expect.poll(() => asked).toBe(1);
+
+  await page.getByRole('button', { name: 'Çıkış yap' }).click();
+  await expect(page.getByRole('link', { name: 'Giriş yap' }).first()).toBeVisible();
+  signedOut();
+  await expect(other.getByRole('heading', { name: product!.name, level: 1 })).toBeVisible();
+  expect(asked).toBe(2);
+});

@@ -336,7 +336,10 @@ it.each([502, 429])(
   async (status) => {
     const [a, b] = await tabsOf('ayse', 2);
     api.state.refuse = status;
-    await expect(a!.api('/rooms')).rejects.toMatchObject({ statusCode: 401 });
+    await expect(a!.api('/rooms')).rejects.toMatchObject({
+      statusCode: 503,
+      code: 'SERVER_UNREACHABLE',
+    });
     expect(a!.person()).toBe('ayse');
     api.state.refuse = 0;
     await expect(a!.api('/rooms')).resolves.toEqual({ as: 'ayse' });
@@ -447,7 +450,7 @@ it('the refresh outlives its page and gives up after 30 seconds', async () => {
   expect(init.signal!.aborted).toBe(false);
   await vi.advanceTimersByTimeAsync(30_000);
   expect(init.signal!.aborted).toBe(true);
-  expect(await answer).toMatchObject({ statusCode: 401 });
+  expect(await answer).toMatchObject({ code: 'SERVER_UNREACHABLE' });
   expect(a!.person()).toBe('ayse');
 });
 

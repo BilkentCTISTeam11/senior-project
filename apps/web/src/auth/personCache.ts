@@ -7,5 +7,19 @@ import { useAuthStore } from './auth.store';
  */
 export const dropCacheWithPerson = (qc: QueryClient) =>
   useAuthStore.subscribe(({ principal }, { principal: before }) => {
-    if (before && before.id !== principal?.id) qc.clear();
+    if (!before || before.id === principal?.id) return;
+    const cache = qc.getQueryCache();
+    for (const query of cache.getAll()) {
+      // Not `qc.clear()`: a page on screen would not be told, and show the old answer or "loading" for ever.
+      if (query.getObserversCount()) query.reset();
+      else cache.remove(query);
+    }
+    qc.getMutationCache().clear();
+    // Only after React has taken the pages of the person away: those must not ask without a token.
+    setTimeout(() => {
+      void qc.refetchQueries({
+        type: 'active',
+        predicate: ({ state }) => state.status === 'pending' && state.fetchStatus === 'idle',
+      });
+    });
   });
