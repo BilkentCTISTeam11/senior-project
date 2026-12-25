@@ -119,7 +119,7 @@ function LeaveQuestion({ title, stay, leave, onStay, onLeave, children }: { titl
         aria-describedby="leave-guard-text"
         // The editor's own shortcuts (Delete, Ctrl+Z) stay behind the question.
         onKeyDown={(event) => event.stopPropagation()}
-        className="w-full max-w-sm rounded-[20px] bg-ink-50 p-5 shadow-xl"
+        className="w-full max-w-sm rounded-[20px] bg-ink-50 p-5 text-ink-950 shadow-xl"
       >
         <h2 id="leave-guard-title" className="text-lg font-semibold">{title}</h2>
         <p id="leave-guard-text" className="mt-2 text-sm text-ink-700">{children}</p>

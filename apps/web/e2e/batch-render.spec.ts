@@ -209,6 +209,8 @@ async function shot(page: Page, name: string) {
   expect(Math.max(...sideways), `${name}: nothing scrolls sideways`).toBeLessThanOrEqual(0);
   if (shots) await page.screenshot({ path: join(shots, `${test.info().project.name}-${name}.png`), animations: 'disabled' });
 }
+/** Dark on light, wherever the question is mounted: the Render view is dark, and its text colour is inherited. */
+const headingColour = (page: Page) => page.getByRole('alertdialog').getByRole('heading').evaluate((e) => [getComputedStyle(e).color, getComputedStyle(document.body).color]);
 
 test('@narrow four cameras in one batch, with stop, retry, the question on leaving and the view given back', async ({ page }) => {
   const errors: string[] = [];
@@ -248,6 +250,8 @@ test('@narrow four cameras in one batch, with stop, retry, the question on leavi
   await page.getByRole('button', { name: 'Kapat' }).click();
   const question = page.getByRole('alertdialog');
   await expect(question).toContainText('Toplu render bitmedi');
+  const [inView, body] = await headingColour(page);
+  expect(inView).toBe(body);
   await shot(page, '4-question');
   await page.keyboard.press('Escape');
   await expect(question).toBeHidden();
@@ -380,6 +384,9 @@ test('the back button asks while the batch runs, and leaves when told to', async
   await page.evaluate(() => history.back());
   await expect(question).toContainText('Toplu render bitmedi');
   await expect(question).toContainText('4 kamera daha var');
+  const [onPage, body] = await headingColour(page);
+  expect(onPage).toBe(body);
+  await shot(page, '9-question-of-the-page');
   await page.getByRole('button', { name: "Render'da kal" }).click();
   await expect(question).toBeHidden();
   await expect(page).toHaveURL(/\/editor\/d1$/);
