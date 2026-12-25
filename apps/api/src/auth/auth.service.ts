@@ -49,10 +49,11 @@ import {
   wrongSurfaceError,
 } from '../common/surface';
 import { MfaNoticesService } from './mfa/mfa-notices.service';
-import { type Amr, MfaService } from './mfa/mfa.service';
-import { AuthEventsService, NOT_CLOSED_REMOTELY } from './events/auth-events.service';
+import { dropStartedSetUp } from './mfa/mfa-reset';
+import { type Amr, MfaService, ticketInvalid } from './mfa/mfa.service';
+import { AuthEventsService, sessionClosed } from './events/auth-events.service';
 import { type ClientInfo } from './events/client-info';
-import { closeAllSessions, lockSessions } from './events/close-sessions';
+import { closeAllSessions, closeSessions, endAllSessions, lockSessions, PATIENT_TX, replaceSessions, sessionOver, signOutSession } from './events/close-sessions';
 import { LoginBackoff } from './events/login-backoff';
 import { DeviceService } from './device/device.service';
 
@@ -78,6 +79,17 @@ export interface MintContext {
 interface IssueContext extends MintContext {
   /** `signin`: a password was just verified; `refresh`: rotation; `continue`: a signed-in session changes its password. */
   flow?: 'signin' | 'refresh' | 'continue';
+  /**
+   * GENEL-20, for every sign-in: the hash the password was checked against (or was set to). When it is no longer the account's at the
+   * moment the session is written, `stale` is the answer (default: the caller's refusal).
+   */
+  proof?: { passwordHash: string; stale?: () => Error };
+  /** GENEL-20: the session that a set-up of the code continues; the new one is refused when it was closed meanwhile. */
+  follows?: string;
+  /** GENEL-20: what belongs to the new session in one step (the old token used up, the password changed), under the account's lock. */
+  before?: (tx: Prisma.TransactionClient) => Promise<void>;
+  /** The refresh token being rotated. */
+  tokenId?: string;
 }
 
 const EMAIL_VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
@@ -87,6 +99,8 @@ const INVALID_LINK = { code: 'TOKEN_INVALID', message: 'This link is invalid or 
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
+
+const passwordIncorrect = () => new BadRequestException({ code: 'PASSWORD_INCORRECT', message: 'Current password is incorrect.' });
 
 /** The "no such row" answer of `findUniqueOrThrow` (Prisma P2025), or a Nest 404. */
 function isNotFound(err: unknown): boolean {
@@ -161,7 +175,7 @@ export class AuthService {
     });
 
     await this.issueEmailVerification(user.id, user.email, user.name, user.role, user.locale);
-    return this.issueTokens(await this.principal(user.id), userAgent, undefined, ctx);
+    return this.issueTokens(await this.principal(user.id), userAgent, undefined, { ...ctx, proof: { passwordHash } });
   }
 
   /** FR-ACC-02: vendor application; account usable but vendor profile stays PENDING until FR-ADM-01. */
@@ -216,7 +230,7 @@ export class AuthService {
     if ((await this.settings.get('notify.newVendorApplication')) === 'email') {
       void this.mail.sendVendorApplicationToAdmin(dto.companyName, email);
     }
-    return this.issueTokens(await this.principal(user.id), userAgent, undefined, ctx);
+    return this.issueTokens(await this.principal(user.id), userAgent, undefined, { ...ctx, proof: { passwordHash } });
   }
 
   // ───────────────────────── vendor team invites (V19) ─────────────────────────
@@ -274,7 +288,7 @@ export class AuthService {
       });
       return created;
     });
-    return this.issueTokens(await this.principal(user.id), userAgent, undefined, ctx);
+    return this.issueTokens(await this.principal(user.id), userAgent, undefined, { ...ctx, proof: { passwordHash } });
   }
 
   private async rejoinVendorTeam(
@@ -300,7 +314,7 @@ export class AuthService {
         data: { vendorId: invite.vendorId, userId: user.id, role: VendorMemberRole.MEMBER, jobTitle: invite.jobTitle },
       });
     });
-    return this.issueTokens(await this.principal(user.id), userAgent, undefined, ctx);
+    return this.issueTokens(await this.principal(user.id), userAgent, undefined, { ...ctx, proof: { passwordHash: user.passwordHash } });
   }
 
   private async findOpenInvite(rawToken: string) {
@@ -356,7 +370,7 @@ export class AuthService {
         );
         return created;
       });
-      return this.issueTokens(await this.principal(user.id), userAgent, undefined, ctx);
+      return this.issueTokens(await this.principal(user.id), userAgent, undefined, { ...ctx, proof: { passwordHash } });
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new ConflictException(taken);
       throw err;
@@ -420,7 +434,12 @@ export class AuthService {
       void this.events.record({ userId: user.id, type: 'SIGN_IN_FAILED', reason: 'blocked', surface: ctx.surface, client: ctx.client });
       throw err;
     }
-    return this.issueTokens(await this.principal(user.id), userAgent, () => invalid, { surface: ctx.surface, strictSurface: ctx.strictSurface, client: ctx.client });
+    return this.issueTokens(await this.principal(user.id), userAgent, () => invalid, {
+      surface: ctx.surface,
+      strictSurface: ctx.strictSurface,
+      client: ctx.client,
+      proof: { passwordHash: user.passwordHash },
+    });
   }
 
   /**
@@ -450,10 +469,7 @@ export class AuthService {
       // signal (the closed device simply presents its last token, or an older one when an answer got lost); it is refused without
       // touching the other sessions.
       if (row?.revokedAt && !(await this.events.endedOrdinarily(row))) {
-        await this.prisma.refreshToken.updateMany({
-          where: { userId: row.userId, revokedAt: null },
-          data: { revokedAt: new Date() },
-        });
+        await this.prisma.$transaction((tx) => endAllSessions(tx, row.userId), PATIENT_TX);
         this.log.warn({ userId: row.userId }, 'refresh token reuse detected; sessions revoked');
         void this.events.record({ userId: row.userId, type: 'TOKEN_REUSE', surface: ctx.surface, client: ctx.client, sessionId: row.sessionId ?? undefined });
       }
@@ -489,38 +505,51 @@ export class AuthService {
       });
       if (!principal || (await this.isBlockedDemoAccount(principal, true, ctx.strictSurface ?? null))) throw expired();
     }
-    await this.prisma.refreshToken.update({ where: { id: row.id }, data: { revokedAt: new Date() } });
-    const account = await this.prisma.user.findUnique({ where: { id: row.userId }, include: { adminMember: { select: { status: true } } } });
-    if (!account || account.deletedAt) throw expired();
-    assertMaySignIn(account);
-    // M1: the sign-in time travels through rotation, so a session cap counts from the sign-in, not from the last refresh.
-    return this.issueTokens(principal ?? (await this.principal(row.userId)), userAgent, expired, {
-      surface: ctx.surface,
-      strictSurface: ctx.strictSurface,
-      signedInAt: payload.sat,
-      amr: payload.amr ?? ['pwd'],
-      flow: 'refresh',
-      client: ctx.client,
-      // M3: the session id travels like `sat`; a row or token from before M3 adopts a new one here.
-      sessionId: payload.sid ?? row.sessionId ?? undefined,
-    });
+    // GENEL-20: used up together with writing the new token, so no closing falls between the two. Not conditional: two tabs that refresh
+    // at the same moment both go on, as before.
+    const useUp = async (tx: Prisma.TransactionClient) => void (await tx.refreshToken.update({ where: { id: row.id }, data: { revokedAt: new Date() } }));
+    try {
+      const account = await this.prisma.user.findUnique({ where: { id: row.userId }, include: { adminMember: { select: { status: true } } } });
+      if (!account || account.deletedAt) throw expired();
+      assertMaySignIn(account);
+      // M1: the sign-in time travels through rotation, so a session cap counts from the sign-in, not from the last refresh.
+      return await this.issueTokens(principal ?? (await this.principal(row.userId)), userAgent, expired, {
+        surface: ctx.surface,
+        strictSurface: ctx.strictSurface,
+        signedInAt: payload.sat,
+        amr: payload.amr ?? ['pwd'],
+        flow: 'refresh',
+        client: ctx.client,
+        // M3: the session id travels like `sat`; a row or token from before M3 adopts a new one here.
+        sessionId: payload.sid ?? row.sessionId ?? undefined,
+        tokenId: row.id,
+        before: useUp,
+      });
+    } catch (err) {
+      // A refresh that is refused ends its session, as always; any other failure leaves the token as it was.
+      if (err instanceof HttpException) await this.prisma.refreshToken.updateMany({ where: { id: row.id, revokedAt: null }, data: { revokedAt: new Date() } });
+      throw err;
+    }
   }
 
   async logout(refreshToken: string | undefined): Promise<void> {
     if (!refreshToken) return;
+    let payload: RefreshTokenPayload;
     try {
-      const payload = await this.jwt.verifyAsync<RefreshTokenPayload>(refreshToken, {
+      payload = await this.jwt.verifyAsync<RefreshTokenPayload>(refreshToken, {
         secret: this.config.jwt.refreshSecret,
         ignoreExpiration: true,
       });
-      const revoked = await this.prisma.refreshToken.updateMany({
-        where: { id: payload.jti, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
-      // M5: the session is over; its phone key goes with it (only when this token really ended it).
-      if (revoked.count > 0) await this.devices.forgetSession(payload.sid);
     } catch {
-      /* already invalid */
+      return; // not one of our tokens: nothing to end
+    }
+    try {
+      const ended = await this.prisma.$transaction((tx) => signOutSession(tx, payload.sub, payload.jti), PATIENT_TX);
+      // M5: the session is over; its phone key goes with it (only when this token really ended it).
+      if (ended) await this.devices.forgetSession(payload.sid);
+    } catch (err) {
+      // The browser forgets the session all the same, so the answer stays; only the kind of error, its text may name the row.
+      this.log.warn({ userId: payload.sub, error: (err as Error)?.name ?? 'error', code: (err as { code?: string })?.code }, 'sign-out failed; the session may still be open');
     }
   }
 
@@ -578,6 +607,9 @@ export class AuthService {
     const hash = sha256(rawToken);
     const passwordHash = await hashPassword(password);
     await this.prisma.$transaction(async (tx) => {
+      // The account's lock before anything is read that counts or written.
+      const owner = await tx.userToken.findUnique({ where: { tokenHash: hash }, select: { userId: true } });
+      if (owner) await lockSessions(tx, owner.userId);
       const row = await tx.userToken.findUnique({
         where: { tokenHash: hash },
         include: { user: true },
@@ -605,6 +637,7 @@ export class AuthService {
       });
       // GENEL-17: closed, not deleted, so an access token of somebody else stops now and not after its minutes.
       await closeAllSessions(tx, row.userId);
+      await dropStartedSetUp(tx, row.userId);
       await tx.userToken.updateMany({
         where: { userId: row.userId, type: UserTokenType.PASSWORD_RESET, usedAt: null },
         data: { usedAt: now },
@@ -620,12 +653,7 @@ export class AuthService {
     ctx: MintContext = {},
   ): Promise<TokenPair> {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
-    if (!(await verifyPassword(user.passwordHash, currentPassword))) {
-      throw new BadRequestException({
-        code: 'PASSWORD_INCORRECT',
-        message: 'Current password is incorrect.',
-      });
-    }
+    if (!(await verifyPassword(user.passwordHash, currentPassword))) throw passwordIncorrect();
     if (currentPassword === newPassword) {
       throw new BadRequestException({
         code: 'PASSWORD_UNCHANGED',
@@ -633,10 +661,6 @@ export class AuthService {
       });
     }
     const passwordHash = await hashPassword(newPassword);
-    await this.prisma.$transaction([
-      this.prisma.user.update({ where: { id: userId }, data: { passwordHash } }),
-      this.prisma.refreshToken.deleteMany({ where: { userId, ...NOT_CLOSED_REMOTELY } }),
-    ]);
     // The new session keeps the old one's sign-in time and methods: a password change neither adds the code nor restarts the cap.
     return this.issueTokens(await this.principal(userId), userAgent, undefined, {
       surface: ctx.surface,
@@ -646,6 +670,15 @@ export class AuthService {
       flow: 'continue',
       client: ctx.client,
       sessionId: ctx.sessionId,
+      before: async (tx) => {
+        const changed = await tx.user.updateMany({ where: { id: userId, passwordHash: user.passwordHash }, data: { passwordHash } });
+        if (changed.count !== 1) throw passwordIncorrect();
+        // The password is proven, so the used-up rows are marked too (before GENEL-20 every row was deleted here).
+        await closeSessions(tx, userId, ctx.sessionId ? { keep: ctx.sessionId } : 'all', { usedUp: true });
+        // This session goes on with the new token; its older ones are refused without the alarm.
+        await replaceSessions(tx, userId, { usedUp: true });
+        await dropStartedSetUp(tx, userId);
+      },
     });
   }
 
@@ -696,13 +729,15 @@ export class AuthService {
       signedInAt: t.sat,
       amr: ['pwd', 'otp'],
       client: ctx.client,
+      proof: { passwordHash: t.passwordHash, stale: ticketInvalid },
     });
   }
 
   /** Setting the factor up from an enrollment ticket (sign-in) or from a signed-in session (which re-enters its password). */
   async startMfaEnrollment(input: { ticket?: string; userId?: string; password?: string }, ctx: MintContext = {}) {
-    const { account } = await this.enrollmentAccount(input);
-    return this.mfa.startEnrollment(account, ctx.surface ?? 'all');
+    const { account, ticket } = await this.enrollmentAccount(input);
+    const proof = ticket ? { passwordHash: ticket.passwordHash, stale: ticketInvalid } : { passwordHash: account.passwordHash, stale: passwordIncorrect };
+    return this.mfa.startEnrollment(account, ctx.surface ?? 'all', proof);
   }
 
   async confirmMfaEnrollment(
@@ -711,7 +746,8 @@ export class AuthService {
     ctx: MintContext = {},
   ): Promise<TokenPair & { recoveryCodes: string[] }> {
     const { account, ticket } = await this.enrollmentAccount(input, false);
-    const recoveryCodes = await this.mfa.confirmEnrollment(account, ctx.surface ?? 'all', ticket?.jti ?? `session:${account.id}`, input.code, ctx.sessionId);
+    const passwordHash = ticket?.passwordHash ?? account.passwordHash;
+    const recoveryCodes = await this.mfa.confirmEnrollment({ ...account, passwordHash }, ctx.surface ?? 'all', ticket?.jti ?? `session:${account.id}`, input.code, ctx.sessionId);
     void this.mfaNotices.send('set_up', account.id, { client: ctx.client, surface: ctx.surface });
     const tokens = await this.issueTokens(await this.principal(account.id), userAgent, undefined, {
       surface: ctx.surface,
@@ -719,6 +755,8 @@ export class AuthService {
       signedInAt: ticket?.sat,
       amr: ['pwd', 'otp'],
       client: ctx.client,
+      proof: { passwordHash, stale: ticketInvalid },
+      follows: ctx.sessionId,
     });
     return { ...tokens, recoveryCodes };
   }
@@ -731,7 +769,7 @@ export class AuthService {
     if (!input.userId) throw new UnauthorizedException({ code: 'AUTH_REQUIRED', message: 'Sign in required.' });
     const account = await this.signInAccount(input.userId);
     if (needPassword && !(input.password && (await verifyPassword(account.passwordHash, input.password)))) {
-      throw new BadRequestException({ code: 'PASSWORD_INCORRECT', message: 'Current password is incorrect.' });
+      throw passwordIncorrect();
     }
     return { account, ticket: undefined };
   }
@@ -794,6 +832,8 @@ export class AuthService {
    * M2: before anything is minted, the second-factor gate ({@link MfaService.gate}) decides whether this session needs the
    * code: a sign-in gets a ticket instead of tokens (401, so an old client fails closed and no cookie is set), a refresh or a
    * password change of a session without the code is refused.
+   *
+   * GENEL-20: the row is written under the account's lock, after {@link assertStillAllowed}.
    */
   private async issueTokens(
     user: AuthUser,
@@ -810,7 +850,7 @@ export class AuthService {
     const flow = ctx.flow ?? 'signin';
     const signedInAt = flow === 'refresh' ? ctx.signedInAt : (ctx.signedInAt ?? nowS);
     const amr: readonly Amr[] = ctx.amr ?? ['pwd'];
-    await this.mfa.gate(user, { flow, amr, surface: ctx.surface ?? 'all', signedInAt: signedInAt ?? nowS }, refused);
+    await this.mfa.gate(user, { flow, amr, surface: ctx.surface ?? 'all', signedInAt: signedInAt ?? nowS, passwordHash: ctx.proof?.passwordHash }, refused);
     let accessSeconds = ttlToSeconds(this.config.jwt.accessTtl);
     let refreshSeconds = ttlToSeconds(this.config.jwt.refreshTtl);
     const cap = this.config.appAdmin.sessionTtl;
@@ -823,7 +863,10 @@ export class AuthService {
     }
     // M3: always stamped (whatever AUTH_EVENTS says), so the session list works the moment it is switched on.
     // GENEL-12: a password change can come from a closed session whose access token still lives; its id stays closed for good.
-    const reuseId = flow === 'refresh' || (flow === 'continue' && !!ctx.sessionId && !(await this.events.closedRemotely(ctx.sessionId)));
+    const over = flow === 'continue' && (await sessionOver(this.prisma, { sessionId: ctx.sessionId }));
+    // While the guard refuses closed sessions, this one was closed after the request came in.
+    if (over && this.events.enabled && (await this.events.closedRemotely(ctx.sessionId!))) throw sessionClosed();
+    const reuseId = flow === 'refresh' || (flow === 'continue' && !over);
     const sessionId = (reuseId ? ctx.sessionId : undefined) ?? randomUUID();
     const accessPayload: AccessTokenPayload = {
       sub: user.id,
@@ -870,18 +913,42 @@ export class AuthService {
 
     const closed = await this.prisma.$transaction(async (tx) => {
       await lockSessions(tx, user.id);
-      // GENEL-12: the session may have been closed (by the limit or from the list) while this refresh was under way; it stays closed.
-      if (flow === 'refresh' && (await this.events.closedRemotely(sessionId, tx))) throw refused();
-      // GENEL-17: the code may have been reset since it was accepted; a session that claims it must not outlive it.
-      if (flow !== 'refresh' && amr.includes('otp') && !(await tx.userMfa.findFirst({ where: { userId: user.id, enabledAt: { not: null } }, select: { userId: true } }))) throw refused();
+      await this.assertStillAllowed(tx, user, { ...ctx, flow, amr, sessionId: reuseId ? sessionId : undefined }, refused);
+      await ctx.before?.(tx);
       await tx.refreshToken.create({ data });
       return flow === 'signin' ? this.events.closeOverLimit(tx, user.id, sessionId, ctx.surface) : [];
-      // Patient: a refresh has used its old token up by now, so giving up early would sign the person out.
-    }, { maxWait: 10_000, timeout: 15_000 });
+      // Patient: giving up early would sign the person out.
+    }, PATIENT_TX);
     if (flow !== 'signin') return { accessToken, refreshToken, expiresIn: accessSeconds };
     void this.events.signedIn(user, { surface: ctx.surface, method: amr.join('+'), client: ctx.client, sessionId });
     void this.events.recordLimit(user.id, closed);
     return { accessToken, refreshToken, expiresIn: accessSeconds };
+  }
+
+  /**
+   * GENEL-20: under the account's lock, right before a session is written. What allowed it was read earlier, and a closing may have come
+   * in between: then it finds here what that closing changed. "Close all sessions" changes nothing on the account, so a sign-in (not a
+   * refresh) that finishes after it is simply the next sign-in.
+   */
+  private async assertStillAllowed(tx: Prisma.TransactionClient, user: AuthUser, ctx: IssueContext & { amr: readonly Amr[] }, refused: () => Error): Promise<void> {
+    const account = await tx.user.findUnique({
+      where: { id: user.id },
+      include: { adminMember: { select: { status: true } }, vendorMembership: { select: { vendorId: true } }, mfa: { select: { enabledAt: true } } },
+    });
+    if (!account || account.deletedAt) throw refused();
+    assertMaySignIn(account);
+    const stale = ctx.proof?.stale ?? refused;
+    if (ctx.proof && account.passwordHash !== ctx.proof.passwordHash) throw stale();
+    // The session this one continues was closed or signed out (GENEL-12: by the limit or from the list, too); it stays closed.
+    if (await sessionOver(tx, { sessionId: ctx.follows ?? ctx.sessionId, tokenId: ctx.tokenId })) throw ctx.flow === 'refresh' ? refused() : sessionClosed();
+    if (ctx.flow === 'refresh') return;
+    // Another address (bind-owner) or no longer in the store.
+    if (account.email !== user.email || account.vendorMembership?.vendorId !== user.vendorId) throw refused();
+    const codeOn = !!account.mfa?.enabledAt;
+    // GENEL-17: the code may have been reset since it was accepted; a session that claims it must not outlive it.
+    if (ctx.amr.includes('otp') && !codeOn) throw stale();
+    // The other way round: a code was set up since the password was checked.
+    if (ctx.flow === 'signin' && !ctx.amr.includes('otp') && codeOn && this.mfa.modeFor(user.role) !== 'off') throw refused();
   }
 
   // ───────────────────────── surface rule (subdomains P3a) ─────────────────────────

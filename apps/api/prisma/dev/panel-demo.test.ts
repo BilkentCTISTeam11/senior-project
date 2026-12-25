@@ -39,8 +39,45 @@ import {
   PanelDemoRefusal,
   parsePanelDemoArgs,
 } from './panel-demo-guards';
+import { saveDemoOwner } from './panel-demo-owner';
 
 const repoRoot = path.resolve(__dirname, '../../../..');
+
+describe('the owner of the panel demo store (GENEL-20)', () => {
+  /** What reaches the database, in order; reads left out. */
+  function recorder() {
+    const steps: string[] = [];
+    const write = (name: string) => async (args?: { data?: object }) => {
+      steps.push(`${name}${args?.data ? ` ${Object.keys(args.data).sort().join(',')}` : ''}`);
+      return { id: 'owner-1', count: 0 };
+    };
+    const tx = {
+      $executeRaw: async (sql: TemplateStringsArray) => void steps.push(sql.join('').includes('pg_advisory_xact_lock') ? 'lock' : 'sql'),
+      user: { findUnique: async () => ({ id: 'owner-1' }), findUniqueOrThrow: async () => ({ id: 'owner-1' }), create: write('create'), update: write('update') },
+      refreshToken: { updateMany: write('sessions') },
+      userMfa: { deleteMany: write('set-up') },
+    };
+    return { steps, tx: tx as unknown as Prisma.TransactionClient };
+  }
+  const fields = { role: 'VENDOR_USER' as const, name: 'Demo', emailVerified: true };
+
+  it('takes the lock of the account before it writes the account when the password is reset', async () => {
+    const { steps, tx } = recorder();
+    await saveDemoOwner(tx, 'owner@example.com', fields, { create: null, reset: 'new-hash' });
+    expect(steps[0]).toBe('lock');
+    expect(steps.filter((s) => s.startsWith('sessions')).length).toBeGreaterThan(0);
+    expect(steps).toContain('set-up');
+    expect(steps.filter((s) => s.startsWith('update') && s.includes('passwordHash'))).toHaveLength(1);
+  });
+
+  it('closes nothing without a reset', async () => {
+    for (const create of ['hash', null]) {
+      const { steps, tx } = recorder();
+      await saveDemoOwner(tx, 'owner@example.com', fields, { create, reset: null });
+      expect(steps).toEqual([create ? 'create email,emailVerified,name,passwordHash,role' : 'update emailVerified,name,role']);
+    }
+  });
+});
 
 describe('panel demo guards (S4-01 §3)', () => {
   it('requires --expect-database and --expect-bucket', () => {

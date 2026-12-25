@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swa
 import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
 import { AuthEventsService, sessionsOff } from '../auth/events/auth-events.service';
+import { closeAllSessions } from '../auth/events/close-sessions';
 import { SessionListResponse, SessionsClosedResponse } from '../auth/events/sessions.controller';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -57,7 +58,7 @@ export class AdminAccountSessionsController {
   async closeAll(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthUser): Promise<SessionsClosedResponse> {
     const user = await this.target(id, admin);
     const closed = await this.prisma.$transaction(async (tx) => {
-      const count = await this.events.close(id, {}, tx);
+      const count = await closeAllSessions(tx, id);
       await this.audit.record(
         { actorId: admin.id, action: 'account.sessions_close', targetType: 'user', targetId: id, targetLabel: user.name, metadata: { sessionsClosed: count } },
         tx,

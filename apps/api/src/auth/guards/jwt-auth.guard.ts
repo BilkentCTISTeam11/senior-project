@@ -8,7 +8,7 @@ import { homeSurface, roleAllowedOn, strictRequestSurface, surfaceVerdict, wrong
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { suspendedError, suspendedUntil } from '../account-status';
-import { AuthEventsService } from '../events/auth-events.service';
+import { AuthEventsService, sessionClosed } from '../events/auth-events.service';
 import { type AccessTokenPayload, type AuthUser } from '../auth.types';
 
 /**
@@ -89,7 +89,7 @@ export class JwtAuthGuard implements CanActivate {
     // M3: a session closed from the session list (or by an admin) stops here at once, not when its access token expires.
     if (payload.sid && this.events.enabled && (await this.events.closedRemotely(payload.sid))) {
       if (isPublic) return true;
-      throw new UnauthorizedException({ code: 'SESSION_CLOSED', message: 'This session was closed. Sign in again.' });
+      throw sessionClosed();
     }
     const surface = strictRequestSurface(req);
     if (
