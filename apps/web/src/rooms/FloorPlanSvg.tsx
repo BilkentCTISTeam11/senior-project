@@ -50,14 +50,18 @@ export function FloorPlanSvg({
   const minZ = Math.min(...polygon.map(([, z]) => z));
   const maxZ = Math.max(...polygon.map(([, z]) => z));
   const padding = showDimensions ? 42 : 22;
+  // `30000 mm` beside a wall that runs up or down needs more room than `30.00 m` did, or it would lie on the wall.
+  const sidePadding = showDimensions && lengthUnit ? 76 : padding;
   const spanX = Math.max(maxX - minX, 0.1);
   const spanZ = Math.max(maxZ - minZ, 0.1);
-  const scale = Math.min((width - padding * 2) / spanX, (height - padding * 2) / spanZ);
+  const scale = Math.min((width - sidePadding * 2) / spanX, (height - padding * 2) / spanZ);
   const offsetX = (width - spanX * scale) / 2 - minX * scale;
   const offsetY = (height - spanZ * scale) / 2 - minZ * scale;
   const point = ([x, z]: Vec2): [number, number] => [x * scale + offsetX, z * scale + offsetY];
   const walls = wallsOf(polygon);
   const edgeSet = new Set(highlightEdges);
+  /** Only with a unit: its label stands beside the wall instead of centred on a point next to it. */
+  const upright = (wall: WallSegment) => lengthUnit !== undefined && Math.abs(wall.inwardNormal[0]) > 0.7;
   const marked = (as: 'chosen' | 'refused') => new Set(markedWalls.filter((m) => m.as === as).map((m) => m.index));
   const [chosen, refused] = [marked('chosen'), marked('refused')];
 
@@ -126,9 +130,9 @@ export function FloorPlanSvg({
             )}
             {showDimensions && (
               <text
-                x={mx + wall.inwardNormal[0] * -18}
+                x={mx + wall.inwardNormal[0] * (upright(wall) ? -10 : -18)}
                 y={my + wall.inwardNormal[1] * -18}
-                textAnchor="middle"
+                textAnchor={upright(wall) ? (wall.inwardNormal[0] < 0 ? 'start' : 'end') : 'middle'}
                 dominantBaseline="middle"
                 className={cn(
                   'select-none fill-ink-700 text-[11px]',

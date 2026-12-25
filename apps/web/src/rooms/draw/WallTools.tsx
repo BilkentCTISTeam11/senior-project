@@ -28,26 +28,24 @@ export function WallTools({ outline, wall, onWall, unit, onLength, onRefused, on
   const length = (metres: number) => formatLength(metres, unit, i18n.resolvedLanguage ?? 'tr');
   return (
     <div data-testid="wall-tools" className="space-y-3">
-      <div className="grid grid-cols-2 items-start gap-3">
-        <Select label={t('rooms.wallTools.wall')} value={wall} onChange={(event) => onWall(Number(event.target.value))}>
-          {walls.map((w) => (
-            <option key={w.index} value={w.index}>
-              {t('rooms.wallTools.option', { wall: w.index + 1, length: length(w.length), unit })}
-            </option>
-          ))}
-        </Select>
-        <LengthField
-          key={wall}
-          name="wall"
-          label={(shown) => t('rooms.lengths.wall', { unit: shown })}
-          value={walls[wall]?.length ?? 0}
-          unit={unit}
-          min={MIN_WALL_M}
-          max={MAX_WALL_M}
-          onCommit={(metres) => onLength(wall, metres)}
-          onRefused={onRefused}
-        />
-      </div>
+      <Select label={t('rooms.wallTools.wall')} value={wall} onChange={(event) => onWall(Number(event.target.value))}>
+        {walls.map((w) => (
+          <option key={w.index} value={w.index}>
+            {t('rooms.wallTools.option', { wall: w.index + 1, length: length(w.length), unit })}
+          </option>
+        ))}
+      </Select>
+      <LengthField
+        key={wall}
+        name="wall"
+        label={(shown) => t('rooms.lengths.wall', { unit: shown })}
+        value={walls[wall]?.length ?? 0}
+        unit={unit}
+        min={MIN_WALL_M}
+        max={MAX_WALL_M}
+        onCommit={(metres) => onLength(wall, metres)}
+        onRefused={onRefused}
+      />
       <Button type="button" size="sm" variant="secondary" className="h-11" {...add}>
         {t('rooms.wallTools.add')}
       </Button>

@@ -35,7 +35,10 @@ async function user(page: Page, { pro, locale = 'tr' }: { pro: boolean; locale?:
 }
 async function shot(page: Page, name: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
-  if (shots) await page.screenshot({ path: join(shots, `${name}-${page.viewportSize()!.width}.png`), fullPage: true });
+  if (!shots) return;
+  const path = join(shots, `${name}-${page.viewportSize()!.width}`);
+  await page.screenshot({ path: `${path}.png` });
+  await page.screenshot({ path: `${path}-whole.png`, fullPage: true });
 }
 /** An L of 4 x 4 m on today's grid (2 m squares of 100 px in the drawing's own units), closed. */
 async function drawL(page: Page) {
@@ -179,6 +182,7 @@ test('every small control of the page is at least 44 x 44 px, and the pictures i
     await shot(page, `opening-blocks-${locale}`);
     await page.getByRole('button', { name: 'cm', exact: true }).click();
     await expect(page.getByLabel(tr ? 'Uzunluk (cm)' : 'Length (cm)', { exact: true })).toHaveValue('200');
+    await page.getByRole('button', { name: 'mm', exact: true }).click(); // the choice stays with the account
   }
 });
 
