@@ -60,8 +60,8 @@ export interface ProjectHome {
 }
 export interface ProjectDetail extends ProjectSummary {
   homes: ProjectHome[];
-  /** What this environment has switched on; absent from an older API. PRO-V1-8: external products; PRO-V1-25: sample requests. */
-  features?: { externalProducts?: boolean; sampleRequests?: boolean };
+  /** What this environment has switched on; absent from an older API. PRO-V1-8: external products; PRO-V1-25: sample requests; PRO-V1-7b: stored renders, and saving cameras. */
+  features?: { externalProducts?: boolean; sampleRequests?: boolean; projectRenders?: boolean; savedCameras?: boolean };
 }
 export interface ProjectShare {
   id: string;
@@ -183,6 +183,8 @@ export interface PublishPresentationInput {
   homeDesignId: string;
   title: string;
   note?: string;
+  /** PRO-V1-7b: stored renders of the project; they come before the files. */
+  renderIds?: string[];
   renders: File[];
   plans: { level: string; svg: string }[];
 }
@@ -341,7 +343,7 @@ export function presentationForm(input: PublishPresentationInput): FormData {
   const form = new FormData();
   form.append(
     'meta',
-    JSON.stringify({ homeDesignId: input.homeDesignId, title: input.title, note: input.note, planLevels: input.plans.map((p) => p.level) }),
+    JSON.stringify({ homeDesignId: input.homeDesignId, title: input.title, note: input.note, planLevels: input.plans.map((p) => p.level), renderIds: input.renderIds?.length ? input.renderIds : undefined }),
   );
   for (const file of input.renders) form.append('renders', file, file.name);
   input.plans.forEach((p, i) => form.append('plans', new Blob([p.svg], { type: 'image/svg+xml' }), `plan-${i + 1}.svg`));
