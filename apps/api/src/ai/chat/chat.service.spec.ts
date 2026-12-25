@@ -1524,3 +1524,142 @@ describe('S6 §4.4 chat credits', () => {
     expect(h.events).toEqual([{ event: 'error', data: { code: 'CREDITS_EXHAUSTED', needed: 1, total: 0 } }]);
   });
 });
+
+describe('R-091 request key: a resend is charged once', () => {
+  const KEY = '019a1122-1234-7123-8123-00000000aaaa';
+  /** `setup` plus stored messages that can be read back, request rows and a credit ledger that behaves like `spend`. */
+  function keyed() {
+    const h = setup();
+    const rows = () => h.saved.map((data, i) => ({ truncated: false, createdAt: new Date(), ...data, id: `m${i + 1}` }) as Record<string, unknown>);
+    h.db.aiChatMessage.findMany.mockImplementation(async (args) => (args?.orderBy?.[0]?.createdAt === 'desc' ? rows().reverse() : rows()) as never);
+    const requests: { id: string; userId: string; requestKey: string; operationId: string; inputHash: string; answerMessageId: string | null }[] = [];
+    const find = (where: { userId: string; requestKey: string }) => requests.find((r) => r.userId === where.userId && r.requestKey === where.requestKey);
+    const aiChatRequest = {
+      findUnique: vi.fn(async ({ where }: { where: { userId_requestKey: { userId: string; requestKey: string } } }) => { const row = find(where.userId_requestKey); return row ? { ...row } : null; }),
+      create: vi.fn(async ({ data }: { data: Omit<(typeof requests)[number], 'id' | 'answerMessageId'> }) => { requests.push({ ...data, id: `r${requests.length + 1}`, answerMessageId: null }); }),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: object }) => { Object.assign(requests.find((r) => r.id === where.id)!, data); }),
+      updateMany: vi.fn(async ({ where, data }: { where: { userId: string; requestKey: string }; data: object }) => { Object.assign(find(where)!, data); }),
+    };
+    Object.assign(h.db, { aiChatRequest });
+    Object.assign(h.db.aiChatMessage, { findFirst: vi.fn(async ({ where }: { where: { id: string } }) => rows().find((r) => r.id === where.id) ?? null) });
+    /** operationId → status; its size is the number of charges. */
+    const ledger = new Map<string, string>();
+    h.credits.charge.mockImplementation(async (_user: string, _mode: string, op: string) => { if (!ledger.has(op)) ledger.set(op, 'SPENT'); });
+    h.credits.refundUnbilled.mockImplementation(async (_user: string, op: string) => { ledger.set(op, 'REFUNDED'); return true; });
+    Object.assign(h.credits, { chargeStatus: vi.fn(async (_user: string, op: string) => ledger.get(op) ?? null) });
+    /** No credits and no daily message left: only a turn that is already paid passes. */
+    const exhaust = () => h.credits.assertTurn.mockImplementation(async (_user: string, _mode: string, paid?: boolean) => { if (!paid) throw new ChatError('CREDITS_EXHAUSTED'); return h.credits.status(); });
+    const run = async (dto: Partial<Parameters<ChatService['send']>[2]> = {}, options: { user?: string; conversation?: string; abort?: AbortController } = {}) => {
+      const events: ChatEvent[] = [];
+      await h.service.send(options.user ?? 'u', options.conversation ?? 'c', { text: 'Koltuk', requestKey: KEY, ...dto }, (e) => events.push(e), (options.abort ?? new AbortController()).signal);
+      return events;
+    };
+    const disconnect = () => {
+      const abort = new AbortController();
+      h.ai.streamChat.mockImplementationOnce(async (request) => { request.onText?.('yarım'); abort.abort(); throw new AiError('AI_ABORTED'); });
+      return run({}, { abort });
+    };
+    return { ...h, run, disconnect, exhaust, requests, ledger, aiChatRequest };
+  }
+  const code = (events: ChatEvent[]) => events.flatMap((e) => (e.event === 'error' ? [e.data.code] : []));
+
+  it('without a key every send is a new charged turn and no request row is touched', async () => {
+    const h = keyed();
+    await h.run({ requestKey: undefined }); await h.run({ requestKey: undefined });
+    expect(h.ledger.size).toBe(2);
+    expect(h.aiChatRequest.findUnique).not.toHaveBeenCalled(); expect(h.aiChatRequest.create).not.toHaveBeenCalled(); expect(h.aiChatRequest.updateMany).not.toHaveBeenCalled();
+  });
+  it('a disconnect mid-turn and a resend: one charge, one operation, also with no credits left; the partial answer does not count', async () => {
+    const h = keyed();
+    await h.disconnect();
+    expect(h.requests[0]?.answerMessageId).toBeNull();
+    h.exhaust();
+    const events = await h.run();
+    expect(events.at(-1)?.event).toBe('done');
+    expect(h.ledger.size).toBe(1);
+    expect(new Set(h.ai.streamChat.mock.calls.map(([r]) => r.operationId))).toEqual(new Set(h.ledger.keys()));
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(2);
+  });
+  it('a finished answer is replayed: no provider call, charge, new row or turn check', async () => {
+    const h = keyed();
+    h.ai.streamChat.mockResolvedValueOnce(result([call()], 'tool_use'));
+    h.ai.streamChat.mockResolvedValueOnce(result([text(`Önerim ${card.id}`)]));
+    const first = await h.run();
+    const messageId = (first.at(-1)!.data as { messageId: string }).messageId;
+    const stored = h.saved.length;
+    h.credits.assertTurn.mockClear(); h.credits.charge.mockClear(); h.exhaust();
+    const events = await h.run();
+    expect(events.map((e) => e.event)).toEqual(['tier', 'delta', 'products', 'usage', 'done']);
+    expect(events[1]).toEqual({ event: 'delta', data: { text: `Önerim ${card.id}` } });
+    expect(events[2]).toEqual({ event: 'products', data: { items: [card] } });
+    expect(events.at(-1)).toEqual({ event: 'done', data: { messageId } });
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(2); expect(h.saved).toHaveLength(stored);
+    expect(h.credits.charge).not.toHaveBeenCalled(); expect(h.credits.assertTurn).not.toHaveBeenCalled();
+  });
+  it('an answer completed just as the connection dropped is replayed', async () => {
+    const h = keyed(); const abort = new AbortController();
+    h.ai.streamChat.mockImplementationOnce(async () => { abort.abort(); return result([text('Tam yanıt')]); });
+    expect((await h.run({}, { abort })).some((e) => e.event === 'done')).toBe(false);
+    const events = await h.run();
+    expect(events).toContainEqual({ event: 'delta', data: { text: 'Tam yanıt' } }); expect(events.at(-1)?.event).toBe('done');
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(1); expect(h.ledger.size).toBe(1);
+  });
+  it('a refusal is a final answer and replays as one', async () => {
+    const h = keyed(); h.ai.streamChat.mockResolvedValueOnce(result([], 'refusal'));
+    await h.run();
+    const events = await h.run();
+    expect(events).toContainEqual({ event: 'notice', data: { code: 'refusal' } }); expect(events.at(-1)?.event).toBe('done');
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(1);
+  });
+  it('a finished key whose answer is no longer stored runs again under the same charge', async () => {
+    const h = keyed(); await h.run(); h.saved.length = 0;
+    expect((await h.run()).at(-1)?.event).toBe('done');
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(2); expect(h.ledger.size).toBe(1);
+  });
+  it.each([
+    ['text', { text: 'Masa' }, 'c'],
+    ['mode', { mode: 'balanced' as const }, 'c'],
+    ['design', { designId: card.id }, 'c'],
+    ['image', { image: { mediaType: 'image/png', data: 'AAAA' }, imageConsent: true }, 'c'],
+    ['conversation', {}, 'c2'],
+  ])('the same key with a changed %s answers AI_IDEMPOTENCY_CONFLICT: nothing charged or stored', async (_name, dto, conversation) => {
+    const h = keyed(); await h.run();
+    const stored = h.saved.length; h.credits.charge.mockClear();
+    expect(await h.run(dto, { conversation })).toEqual([{ event: 'error', data: { code: 'AI_IDEMPOTENCY_CONFLICT' } }]);
+    expect(h.credits.charge).not.toHaveBeenCalled(); expect(h.saved).toHaveLength(stored); expect(h.ai.streamChat).toHaveBeenCalledTimes(1);
+  });
+  it('a changed interaction, surrounding spaces or a spelled-out auto mode are the same request', async () => {
+    const h = keyed(); await h.run({ designId: card.id });
+    const events = await h.run({ text: ' Koltuk ', mode: 'auto', designId: card.id, interaction: { designId: card.id } as never });
+    expect(code(events)).toEqual([]); expect(events.at(-1)?.event).toBe('done');
+  });
+  it('a refunded turn retried is charged once under a new operation', async () => {
+    const h = keyed();
+    h.router.choose.mockRejectedValueOnce(new AiError('AI_PROVIDER_ERROR'));
+    expect(code(await h.run())).toEqual(['CHAT_FAILED']);
+    const refunded = h.requests[0]!.operationId;
+    expect(h.ledger.get(refunded)).toBe('REFUNDED');
+    expect((await h.run()).at(-1)?.event).toBe('done');
+    expect(h.requests[0]!.operationId).not.toBe(refunded);
+    expect([...h.ledger.values()]).toEqual(['REFUNDED', 'SPENT']);
+    expect(h.credits.assertTurn).toHaveBeenLastCalledWith('u', 'auto');
+  });
+  it('a stop between the request row and the charge: the resend passes every turn check and is charged exactly once', async () => {
+    const h = keyed(); h.credits.charge.mockRejectedValueOnce(new Error('process stopped'));
+    await h.run();
+    expect(h.requests).toHaveLength(1); expect(h.ledger.size).toBe(0);
+    expect((await h.run()).at(-1)?.event).toBe('done');
+    expect(h.credits.assertTurn).toHaveBeenLastCalledWith('u', 'auto');
+    expect([...h.ledger.keys()]).toEqual([h.requests[0]!.operationId]);
+  });
+  it('a turn refused by its checks stores no request row', async () => {
+    const h = keyed(); h.exhaust();
+    expect(code(await h.run())).toEqual(['CREDITS_EXHAUSTED']);
+    expect(h.requests).toHaveLength(0);
+  });
+  it('another user with the same key is independent', async () => {
+    const h = keyed(); await h.run(); await h.run({ text: 'Masa' }, { user: 'u2' });
+    expect(h.requests.map((r) => r.userId)).toEqual(['u', 'u2']); expect(h.ledger.size).toBe(2);
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(2);
+  });
+});

@@ -38,3 +38,15 @@ describe('chat DTO interaction context (S1.3)', () => {
     await expect(run(ChatMessageDto, { text: 'x', interaction })).rejects.toBeInstanceOf(BadRequestException);
   });
 });
+
+describe('chat DTO request key (R-091)', () => {
+  const requestKey = '019a1122-1234-7123-8123-123456789abc';
+  it('is optional, keeps a UUID and is accepted (and unused) on anonymous chat', async () => {
+    expect(((await run(ChatMessageDto, { text: 'x' })) as { requestKey?: string }).requestKey).toBeUndefined();
+    await expect(run(ChatMessageDto, { text: 'x', requestKey })).resolves.toMatchObject({ requestKey });
+    await expect(run(AnonymousChatDto, { text: 'x', requestKey })).resolves.toMatchObject({ requestKey });
+  });
+  it.each([['abc'], [''], [5]])('rejects %j', async (value) => {
+    await expect(run(ChatMessageDto, { text: 'x', requestKey: value })).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
