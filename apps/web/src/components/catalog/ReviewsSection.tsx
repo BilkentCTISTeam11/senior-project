@@ -90,7 +90,12 @@ export function ReviewsSection({
   return (
     <section className="mt-10 space-y-4" aria-labelledby={`reviews-${kind}`}>
       <div className="flex flex-wrap items-center gap-3">
-        <h2 id={`reviews-${kind}`} className="font-semibold">
+        {/* tabIndex and the scroll margin: the product page's rating link jumps here, below its two headers. */}
+        <h2
+          id={`reviews-${kind}`}
+          tabIndex={-1}
+          className="scroll-mt-32 rounded font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 md:scroll-mt-36"
+        >
           {t(`reviews.title.${kind}`)}
         </h2>
         {count > 0 && (
@@ -99,7 +104,8 @@ export function ReviewsSection({
             data-testid="reviews-average"
           >
             <Stars value={Math.round(average)} />
-            {average.toFixed(1)} · {t('reviews.count', { count })}
+            {average.toLocaleString(i18n.language, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ·{' '}
+            {t('reviews.count', { count })}
           </span>
         )}
       </div>

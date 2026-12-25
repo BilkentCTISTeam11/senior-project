@@ -360,7 +360,14 @@
     "showAll": "Tümünü göster",
     "noStoresInCity": "{{city}} için henüz mağaza yok; tüm ürünler gösteriliyor."
   },
+  "reviews": {
+    "ratingLabel_one": "{{score}} / 5, {{count}} değerlendirme",
+    "ratingLabel_other": "{{score}} / 5, {{count}} değerlendirme",
+    "ratingCount_one": "{{count}} değerlendirme",
+    "ratingCount_other": "{{count}} değerlendirme"
+  },
   "catalog": {
+    "categoryLink": "{{name}} kategorisi",
     "bundleContents": "Bu takımda {{count}} parça var",
     "bundleHidden_one": "{{count}} parça şu anda yayında değil.",
     "bundleHidden_other": "{{count}} parça şu anda yayında değil.",

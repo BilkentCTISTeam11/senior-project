@@ -26,6 +26,8 @@ import { hasProduct3d } from '../../product/viewer';
 import { locationForCity } from '../../location/locationForCity';
 import { useLocationStore } from '../../location/location.store';
 import { ARButton } from '../../product/ARButton';
+import { ProductCategoryLink } from '../../product/ProductCategoryLink';
+import { ProductRating } from '../../product/ProductRating';
 import { colors, radii, spacing, typography } from '../../theme';
 import { AppBar, Button, Chip, IconButton, Screen } from '../../ui';
 
@@ -79,7 +81,7 @@ export default function ProductScreen() {
             {p.images.length > 1 && <View pointerEvents="none" style={{ position: 'absolute', bottom: spacing[3], alignSelf: 'center', flexDirection: 'row', gap: spacing[2] }}>{p.images.map((image, index) => <View key={image.id} testID={`product-photo-dot-${index}`} accessibilityState={{ selected: index === photoIndex }} style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: index === photoIndex ? colors.emerald[500] : colors.white }} />)}</View>}
           </View>
           <View style={{ padding: spacing.gutter, gap: spacing[5] }}>
-            <View style={{ gap: spacing[2] }}><Text accessibilityRole="header" style={{ fontSize: typography.sizes[24], fontWeight: typography.weights.bold, color: colors.ink[950] }}>{p.name}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: spacing[2] }}><Text testID="product-price" style={{ fontSize: typography.sizes[20], fontWeight: typography.weights.semibold, color: colors.ink[950] }}>{price}</Text>{p.displayOnly ? <DisplayOnlyLabel /> : p.priceIndicative && <IndicativeLabel />}</View><SetSaving product={p} /><Text style={{ color: colors.ink[500] }}>{dimensions(p, i18n.language)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}{needsDrop ? ` · ${t('catalog.family.needsDrop')}` : ''}</Text></View>
+            <View style={{ gap: spacing[2] }}>{p.category && <ProductCategoryLink slug={p.category.slug} name={p.category.name} />}<Text accessibilityRole="header" style={{ fontSize: typography.sizes[24], fontWeight: typography.weights.bold, color: colors.ink[950] }}>{p.name}</Text><ProductRating slug={p.slug} average={p.averageScore} count={p.reviewCount} /><View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: spacing[2] }}><Text testID="product-price" style={{ fontSize: typography.sizes[20], fontWeight: typography.weights.semibold, color: colors.ink[950] }}>{price}</Text>{p.displayOnly ? <DisplayOnlyLabel /> : p.priceIndicative && <IndicativeLabel />}</View><SetSaving product={p} /><Text style={{ color: colors.ink[500] }}>{dimensions(p, i18n.language)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}{needsDrop ? ` · ${t('catalog.family.needsDrop')}` : ''}</Text></View>
             <SetContents product={p} />
             {sizeInEditor && <Text testID="family-size-in-editor" style={{ color: colors.ink[700] }}>{t('catalog.family.sizeInEditor')}</Text>}
             {family && !sizeInEditor && <FamilyPicker family={family} selectedId={p.id} busy={product.isFetching} onSelect={(member) => {

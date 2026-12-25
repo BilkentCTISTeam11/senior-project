@@ -1,13 +1,17 @@
 import { Box, ChevronLeft, ChevronRight, ExternalLink, MapPin, Sofa, Star } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { formatDims, formatPrice, offerPriceFormat, priceUnitSuffix, useProduct } from '../catalog/catalog.api';
 import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
 import { AddToCartButton } from '../components/catalog/AddToCartButton';
 import { DisplayOnlyBadge } from '../components/catalog/DisplayOnlyBadge';
 import { IndicativeBadge } from '../components/catalog/IndicativeBadge';
 import { SetSaving } from '../components/catalog/SetSaving';
+import { ProductBreadcrumb } from '../components/catalog/ProductBreadcrumb';
+import { ProductMiniHeader } from '../components/catalog/ProductMiniHeader';
+import { ProductRatingLink } from '../components/catalog/ProductRatingLink';
+import { goToProductReviews, PRODUCT_REVIEWS_ID } from '../components/catalog/reviewsJump';
 import { MediaViewer } from '../components/catalog/MediaViewer';
 import { ProductCreditsSection, ProductTextureLine } from '../components/catalog/CreditLines';
 import { FamilyPicker } from '../components/catalog/FamilyPicker';
@@ -69,6 +73,13 @@ export function ProductPage() {
     setImageIndex((i) => (photoCount > 1 ? (i + delta + photoCount) % photoCount : i));
   const [gallery, setGallery] = useState<HTMLDivElement | null>(null);
   useWheelSwipe(gallery, stepImage);
+  const [titleBlock, setTitleBlock] = useState<HTMLDivElement | null>(null);
+  // A link from elsewhere (the mobile app) lands on the reviews: the section only exists once the product has loaded.
+  const { hash } = useLocation();
+  const loaded = Boolean(product.data);
+  useEffect(() => {
+    if (loaded && hash === `#${PRODUCT_REVIEWS_ID}`) goToProductReviews();
+  }, [loaded, hash]);
 
   if (product.isPending) return <p className="text-ink-500">{t('common.loading')}</p>;
   if (product.isError || !product.data)
@@ -109,6 +120,7 @@ export function ProductPage() {
     p.categorySlug === 'spot' &&
     p.currentValidatedAsset?.recessShape === 'CIRCLE' &&
     (p.resolvedRecessDepth ?? 0) > RECESS_FLAT_CEILING_ALLOWANCE + 1e-7;
+  const placeable = canPlace && Boolean(p.asset || p.isBundle);
   // The previous product stays on screen (marked busy) while a chosen sibling loads.
   const switching = product.isPlaceholderData || (slug !== undefined && slug !== p.slug);
 
@@ -117,6 +129,7 @@ export function ProductPage() {
       className={cn(configureHref ? 'pb-48' : 'pb-28', 'md:pb-8')}
       aria-busy={switching || undefined}
     >
+      <ProductBreadcrumb name={p.name} category={p.category} />
       <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] md:gap-8">
         <div>
           <div
@@ -191,7 +204,7 @@ export function ProductPage() {
         </div>
 
         <div className="space-y-4">
-          <div>
+          <div ref={setTitleBlock}>
             <div className="flex items-start justify-between gap-3">
               <h1 className="text-2xl font-semibold tracking-tight">{p.name}</h1>
               <FavoriteToggleButton productId={p.id} />
@@ -200,6 +213,7 @@ export function ProductPage() {
               {offerPriceFormat(p)(price)}
               {p.kind === 'SURFACE' && priceUnitSuffix(p.surface?.priceUnit)}
               {p.displayOnly ? <DisplayOnlyBadge /> : p.priceIndicative && <IndicativeBadge />}
+            <ProductRatingLink average={p.averageScore} count={p.reviewCount} />
             </p>
             <SetSaving product={p} className="mt-1 text-sm" />
             <p className="mt-1 text-xs text-ink-500">
@@ -497,6 +511,35 @@ export function ProductPage() {
         <MediaViewer
           images={p.images}
           index={imageIndex}
+      <ProductMiniHeader
+        watch={titleBlock}
+        image={p.images[0]?.url}
+        name={p.name}
+        price={
+          <>
+            {offerPriceFormat(p)(price)}
+            {p.kind === 'SURFACE' && priceUnitSuffix(p.surface?.priceUnit)}
+          </>
+        }
+        action={
+          (placeable || canInquire) && (
+            <Button
+              size="sm"
+              className="h-9 rounded-lg"
+              disabled={switching}
+              data-testid="product-mini-action"
+              onClick={() =>
+                placeable
+                  ? navigate('/rooms', { state: { placeProductId: p.id } })
+                  : navigate(`/messages/new?product=${p.slug}`)
+              }
+            >
+              {t(placeable ? 'catalog.placeInRoom' : 'catalog.askVendor')}
+            </Button>
+          )
+        }
+      />
+
           alt={p.name}
           onIndex={setImageIndex}
           onClose={() => setViewerOpen(false)}

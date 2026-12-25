@@ -4082,6 +4082,7 @@
     "subcategory": "Subcategory",
     "placedOf": "{{count}} / {{limit}} items in the design",
     "filters": {
+    "home": "Home",
       "maxSize": "Largest size (cm)",
       "width": "Width",
       "depth": "Depth",
@@ -4285,7 +4286,6 @@
     "products": "Products"
   },
   "rooms": {
-    "unlimited": "Unlimited",
     "view": {
       "label": "View",
       "list": "List view",
@@ -4295,6 +4295,7 @@
     "units": {
       "metres": "{{value}} m"
     },
+    "unlimited": "Unlimited",
     "onboarding": {
       "title": "Start designing your room",
       "body": "Choose how you want to start.",
@@ -4332,13 +4333,13 @@
       "collapse": "Collapse",
       "designs": "Saved designs",
       "noDesigns": "There are no saved designs in this room yet.",
-      "designMeta": "v{{version}} · {{items}} items",
       "gridMeta": "{{area}} m² · {{designs}} designs",
       "manage": "Manage",
       "new": "New room",
       "open": "Open"
     },
     "sources": {
+      "designMeta": "v{{version}} · {{items}} items",
       "CONFIGURATOR_RECT": "Quick configurator",
       "CONFIGURATOR_POLYGON": "Freeform drawing",
       "TEMPLATE": "Ready-made template",
@@ -10100,6 +10101,11 @@
       "confirmDelete": "Delete your review for good?",
       "deleted": "Your review is deleted.",
       "hidden": "A moderator hid this review: others can't see it and it can't be edited. You can still delete it.",
+    "ratingLabel_one": "{{score}} / 5, {{count}} rating",
+    "ratingLabel_other": "{{score}} / 5, {{count}} ratings",
+    "ratingCount_one": "{{count}} rating",
+    "ratingCount_other": "{{count}} ratings",
+    "ratingNone": "No reviews yet",
       "removed": "This review was removed for breaking the community rules."
     },
     "report": {

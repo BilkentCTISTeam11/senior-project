@@ -360,7 +360,14 @@
     "showAll": "Show all",
     "noStoresInCity": "No stores in {{city}} yet — showing all products."
   },
+  "reviews": {
+    "ratingLabel_one": "{{score}} / 5, {{count}} rating",
+    "ratingLabel_other": "{{score}} / 5, {{count}} ratings",
+    "ratingCount_one": "{{count}} rating",
+    "ratingCount_other": "{{count}} ratings"
+  },
   "catalog": {
+    "categoryLink": "Category: {{name}}",
     "bundleContents": "This set includes {{count}} pieces",
     "bundleHidden_one": "{{count}} piece is not published at the moment.",
     "bundleHidden_other": "{{count}} pieces are not published at the moment.",

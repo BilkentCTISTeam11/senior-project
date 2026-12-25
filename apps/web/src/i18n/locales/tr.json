@@ -4081,6 +4081,7 @@
     "subcategory": "Alt kategori",
     "placedOf": "Tasarımda {{count}} / {{limit}} ürün",
     "filters": {
+    "home": "Ana sayfa",
       "maxSize": "En fazla ölçü (cm)",
       "width": "Genişlik",
       "depth": "Derinlik",
@@ -4284,7 +4285,6 @@
     "products": "Ürünler"
   },
   "rooms": {
-    "unlimited": "Sınırsız",
     "view": {
       "label": "Görünüm",
       "list": "Liste görünümü",
@@ -4294,6 +4294,7 @@
     "units": {
       "metres": "{{value}} m"
     },
+    "unlimited": "Sınırsız",
     "onboarding": {
       "title": "Odanı tasarlamaya başla",
       "body": "Nasıl başlamak istediğini seç.",
@@ -4331,13 +4332,13 @@
       "collapse": "Daralt",
       "designs": "Kayıtlı tasarımlar",
       "noDesigns": "Bu odada henüz kayıtlı tasarım yok.",
-      "designMeta": "v{{version}} · {{items}} ürün",
       "gridMeta": "{{area}} m² · {{designs}} tasarım",
       "manage": "Yönet",
       "new": "Yeni oda",
       "open": "Aç"
     },
     "sources": {
+      "designMeta": "v{{version}} · {{items}} ürün",
       "CONFIGURATOR_RECT": "Hızlı düzenleyici",
       "CONFIGURATOR_POLYGON": "Serbest çizim",
       "TEMPLATE": "Hazır şablon",
@@ -10092,6 +10093,11 @@
       "confirmDelete": "Yorumun kalıcı olarak silinsin mi?",
       "deleted": "Yorumun silindi.",
       "hidden": "Bu yorum bir moderatör tarafından gizlendi; başkaları göremiyor ve düzenlenemiyor. İstersen silebilirsin.",
+    "ratingLabel_one": "{{score}} / 5, {{count}} değerlendirme",
+    "ratingLabel_other": "{{score}} / 5, {{count}} değerlendirme",
+    "ratingCount_one": "{{count}} değerlendirme",
+    "ratingCount_other": "{{count}} değerlendirme",
+    "ratingNone": "Henüz yorum yok",
       "removed": "Bu yorum topluluk kurallarına aykırı bulunduğu için kaldırıldı."
     },
     "report": {
