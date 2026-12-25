@@ -1,6 +1,7 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { FileBucket, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { PrivateStorageService } from '../storage/private-storage.service';
 import { StorageService } from '../storage/storage.service';
 import { addPendingFileDeletions, FILE_KINDS, type FileKind, kindsAllowing } from './pending-file-deletions';
 
@@ -18,7 +19,7 @@ interface PendingRecord {
   target: string;
   createdAt: Date;
 }
-type Outcome = 'deleted' | 'kept' | 'failed' | 'unknown';
+type Outcome = 'deleted' | 'kept' | 'failed' | 'unknown' | 'waiting';
 
 /** The files that one request writes before the row that will name them. */
 export interface NewFiles {
@@ -65,15 +66,23 @@ export class PendingFileDeletionsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    private readonly privateStorage: PrivateStorageService,
   ) {}
+
+  /** The storage calls of one bucket. Both throw when they fail, and the private ones also while private storage is off. */
+  private storageOf(bucket: FileBucket): { list(folder: string): Promise<string[]>; delete(key: string): Promise<unknown> } {
+    return bucket === FileBucket.PRIVATE
+      ? { list: (folder) => this.privateStorage.list(folder), delete: (key) => this.privateStorage.delete(key) }
+      : { list: (folder) => this.storage.listKeys(folder), delete: (key) => this.storage.deleteStrict(key) };
+  }
 
   // ───────────────────────── requests ─────────────────────────
 
   /** After the commit: deletes a file that the transaction recorded, and its record. Never throws; what fails is left to the job. */
-  async deleteNow(key: string): Promise<void> {
+  async deleteNow(key: string, bucket: FileBucket = FileBucket.PUBLIC): Promise<void> {
     try {
-      await answered(this.storage.deleteStrict(key));
-      await this.remove({ bucket: FileBucket.PUBLIC, target: key });
+      await answered(this.storageOf(bucket).delete(key));
+      await this.remove({ bucket, target: key });
     } catch (error) {
       this.log.warn({ event: 'file_deletions.left_to_job', files: 1, error: errorKind(error) });
     }
@@ -85,7 +94,7 @@ export class PendingFileDeletionsService {
    * nothing can name them (it never came to the transaction, or our own code refused in it); after any other error the row may exist:
    * they are recorded only, and the job asks. Writes may run side by side: all of them are waited for before anything is deleted.
    */
-  async withNewFiles<T>(work: (files: NewFiles) => Promise<T>): Promise<T> {
+  async withNewFiles<T>(work: (files: NewFiles) => Promise<T>, bucket: FileBucket = FileBucket.PUBLIC): Promise<T> {
     const stored: string[] = [];
     const failed: string[] = [];
     const writes = new Map<string, Promise<unknown>>();
@@ -142,12 +151,12 @@ export class PendingFileDeletionsService {
       answer = await work(files);
     } catch (error) {
       await end();
-      if (mayBeNamed) await this.settle(failed, [...failed, ...stored]);
-      else await this.settle([...failed, ...stored], failed);
+      if (mayBeNamed) await this.settle(bucket, failed, [...failed, ...stored]);
+      else await this.settle(bucket, [...failed, ...stored], failed);
       throw error;
     }
     await end();
-    await this.settle(failed, failed);
+    await this.settle(bucket, failed, failed);
     return answer;
   }
 
@@ -156,18 +165,18 @@ export class PendingFileDeletionsService {
    * A process that stops during these deletes, or earlier in the request, leaves stored files without a record: they go with their
    * project or account.
    */
-  private async settle(remove: string[], record: string[]): Promise<void> {
-    await this.record(record);
+  private async settle(bucket: FileBucket, remove: string[], record: string[]): Promise<void> {
+    await this.record(bucket, record);
     const left: string[] = [];
-    await Promise.all(remove.map((key) => answered(this.storage.deleteStrict(key)).catch(() => left.push(key))));
-    await this.record(left.filter((key) => !record.includes(key)));
+    await Promise.all(remove.map((key) => answered(this.storageOf(bucket).delete(key)).catch(() => left.push(key))));
+    await this.record(bucket, left.filter((key) => !record.includes(key)));
   }
 
   /** Best effort, in a transaction of its own. With the database away nothing remembers the files; they go with their project or account. */
-  private async record(keys: string[]): Promise<void> {
+  private async record(bucket: FileBucket, keys: string[]): Promise<void> {
     if (!keys.length) return;
     try {
-      await this.prisma.$transaction((tx) => addPendingFileDeletions(tx, FileBucket.PUBLIC, keys));
+      await this.prisma.$transaction((tx) => addPendingFileDeletions(tx, bucket, keys));
     } catch (error) {
       this.log.warn({ event: 'file_deletions.not_recorded', files: keys.length, error: errorKind(error) });
     }
@@ -180,7 +189,7 @@ export class PendingFileDeletionsService {
    * are handled or the time is up. Never throws. Safe to repeat and beside requests: ids and keys are never used again.
    */
   async finish(now = new Date()): Promise<void> {
-    const counts: Record<Outcome, number> = { deleted: 0, kept: 0, failed: 0, unknown: 0 };
+    const counts: Record<Outcome, number> = { deleted: 0, kept: 0, failed: 0, unknown: 0, waiting: 0 };
     try {
       await this.sweep(new Date(now.getTime() - MIN_AGE_MS), counts);
       const olderThan7Days = await this.prisma.pendingFileDeletion.count({ where: { createdAt: { lt: new Date(now.getTime() - STUCK_AFTER_MS) } } });
@@ -188,7 +197,9 @@ export class PendingFileDeletionsService {
     } catch (error) {
       this.log.warn({ event: 'file_deletions.sweep_failed', error: errorKind(error) });
     }
-    if (Object.values(counts).some((n) => n > 0)) this.log.log({ event: 'file_deletions.swept', ...counts });
+    const { waiting, ...handled } = counts;
+    if (waiting) this.log.warn({ event: 'file_deletions.private_storage_off', waiting });
+    if (Object.values(handled).some((n) => n > 0)) this.log.log({ event: 'file_deletions.swept', ...handled });
   }
 
   private async sweep(due: Date, counts: Record<Outcome, number>): Promise<void> {
@@ -223,14 +234,14 @@ export class PendingFileDeletionsService {
   }
 
   private async finishOne(record: PendingRecord, until: number): Promise<Outcome> {
-    // The storage calls below reach the public bucket only; the task that adds the first private kind connects them for the other one.
-    const kinds = record.bucket === FileBucket.PUBLIC ? kindsAllowing(record.bucket, record.target, this.kinds) : [];
+    const kinds = kindsAllowing(record.bucket, record.target, this.kinds);
     if (!kinds.length) return 'unknown';
+    if (record.bucket === FileBucket.PRIVATE && !this.privateStorage.enabled) return 'waiting';
     try {
       if (await this.dropIfNamed(record, kinds)) return 'kept';
       if (record.target.endsWith('/')) {
-        if (!(await this.clearFolder(record.target, until))) return 'failed';
-      } else await answered(this.storage.deleteStrict(record.target));
+        if (!(await this.clearFolder(record, until))) return 'failed';
+      } else await answered(this.storageOf(record.bucket).delete(record.target));
       await this.remove(record);
       return 'deleted';
     } catch {
@@ -258,18 +269,19 @@ export class PendingFileDeletionsService {
   }
 
   /** True when the folder was found empty. */
-  private async clearFolder(folder: string, until: number): Promise<boolean> {
-    const keys = await answered(this.storage.listKeys(folder));
+  private async clearFolder({ bucket, target: folder }: PendingRecord, until: number): Promise<boolean> {
+    const storage = this.storageOf(bucket);
+    const keys = await answered(storage.list(folder));
     if (!keys.length) return true;
     let failed = 0;
     for (const key of keys) {
       if (Date.now() >= until) return false;
-      await answered(this.storage.deleteStrict(key)).catch((error: unknown) => {
+      await answered(storage.delete(key)).catch((error: unknown) => {
         if (error instanceof StorageTimeout) throw error;
         failed++;
       });
     }
-    return failed === 0 && (await answered(this.storage.listKeys(folder))).length === 0;
+    return failed === 0 && (await answered(storage.list(folder))).length === 0;
   }
 
   private async remove({ bucket, target }: Pick<PendingRecord, 'bucket' | 'target'>, db: Pick<Tx, 'pendingFileDeletion'> = this.prisma): Promise<void> {

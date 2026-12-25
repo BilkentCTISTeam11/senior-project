@@ -42,7 +42,41 @@ const refused: [string, string][] = [
   ['a full address', `https://cdn.example.test/${folder}${ID}/render-1.webp`],
 ];
 
+// GENEL-21: a professional's proof document, as ProfessionalService.uploadDocument names it.
+const documents = `professionals/${USER}/documents/`;
+const at = (ms: number) => ms.toString(36);
+const TIME = at(Date.UTC(2026, 11, 25));
+const privateAllowed = [`${documents}${TIME}-0123456789ab.pdf`, `${documents}${TIME}-0123456789ab.jpg`, `${documents}${TIME}-0123456789ab.png`, `${documents}${at(Date.UTC(2060, 0, 1))}-0123456789ab.pdf`];
+const privateRefused: [string, string][] = [
+  ['all professionals', 'professionals/'],
+  ["an account's whole folder", `professionals/${USER}/`],
+  ["an account's documents folder", documents],
+  ['an empty account', `professionals//documents/${TIME}-0123456789ab.pdf`],
+  ['an account in upper case', `professionals/${USER.toUpperCase()}/documents/${TIME}-0123456789ab.pdf`],
+  ['another folder of the account', `professionals/${USER}/other/${TIME}-0123456789ab.pdf`],
+  ['a deeper file', `${documents}a/${TIME}-0123456789ab.pdf`],
+  ['a parent folder', `${documents}../documents/${TIME}-0123456789ab.pdf`],
+  ['a prefix', `x${documents}${TIME}-0123456789ab.pdf`],
+  ['a leading slash', `/${documents}${TIME}-0123456789ab.pdf`],
+  ['a suffix', `${documents}${TIME}-0123456789ab.pdf.bak`],
+  ['a line break at the end', `${documents}${TIME}-0123456789ab.pdf\n`],
+  ['another ending', `${documents}${TIME}-0123456789ab.webp`],
+  ['a short name', `${documents}${TIME}-0123456789a.pdf`],
+  ['a name without its time', `${documents}0123456789ab.pdf`],
+  ['a vendor document', `vendor-files/${ID}/documents/${TIME}-0123456789ab.pdf`],
+  ['a photo of a room object', `u/${USER}/rooms/${ID}/objects/${ID}/0.jpg`],
+];
+
 describe('the allow-list of pending file deletions', () => {
+  it.each(privateAllowed)('allows %s in the private bucket only', (target) => {
+    expect(kindsAllowing(FileBucket.PRIVATE, target)).toHaveLength(1);
+    expect(kindsAllowing(FileBucket.PUBLIC, target)).toEqual([]);
+  });
+
+  it.each(privateRefused)('refuses %s in the private bucket', (_what, target) => {
+    for (const bucket of Object.values(FileBucket)) expect(kindsAllowing(bucket, target)).toEqual([]);
+  });
+
   it.each(allowed)('allows %s in the public bucket only', (target) => {
     expect(kindsAllowing(FileBucket.PUBLIC, target)).toHaveLength(1);
     expect(kindsAllowing(FileBucket.PRIVATE, target)).toEqual([]);

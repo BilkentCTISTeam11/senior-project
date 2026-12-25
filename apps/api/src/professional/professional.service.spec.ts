@@ -29,7 +29,7 @@ describe('ProfessionalService.purgeDocuments', () => {
       return { Contents: all.slice(from, from + 2).map((Key) => ({ Key })), IsTruncated: from + 2 < all.length, NextContinuationToken: String(from + 2) };
     });
     (storage as unknown as { client: { send: unknown } }).client.send = send;
-    return { held, send, service: new ProfessionalService({} as never, storage) };
+    return { held, send, service: new ProfessionalService({} as never, storage, {} as never) };
   }
 
   it('clears every page of one account and nothing else; a second run has nothing to do and is done too', async () => {
@@ -69,6 +69,6 @@ describe('ProfessionalService.purgeDocuments', () => {
   });
 
   it('has nothing to do without a private bucket: documents are refused there', async () => {
-    expect(await new ProfessionalService({} as never, new PrivateStorageService(null)).purgeDocuments(USER)).toBe('done');
+    expect(await new ProfessionalService({} as never, new PrivateStorageService(null), {} as never).purgeDocuments(USER)).toBe('done');
   });
 });

@@ -40,7 +40,7 @@ function setup() {
     $executeRaw: vi.fn(async () => 1),
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   };
-  const service = new PresentationsService(prisma as never, { assertUser: vi.fn() } as never, { cost: vi.fn(async () => cost) } as never, storage as never, {} as never, {} as never, new PendingFileDeletionsService(prisma as never, storage as never));
+  const service = new PresentationsService(prisma as never, { assertUser: vi.fn() } as never, { cost: vi.fn(async () => cost) } as never, storage as never, {} as never, {} as never, new PendingFileDeletionsService(prisma as never, storage as never, {} as never));
   const publish = (renders: Express.Multer.File[], user = 'u', left?: AbortSignal) => service.publish(user, 'p', META, { renders }, left);
   /** The refusal of a publish: nothing may be stored and no version made. */
   const refused = async (renders: Express.Multer.File[], user?: string) => {

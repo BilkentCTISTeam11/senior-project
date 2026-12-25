@@ -64,7 +64,8 @@ file    ^presentations/[A-Za-z0-9_-]{22}/[A-Za-z0-9_-]{22}/[A-Za-z0-9_-]{1,64}/[
   where `_` in a key would match any character. PRO-V1-7b adds the stored renders to this entry.
 - If several entries of a bucket allow a target, all of them are asked, and one yes keeps the file.
 - **Whoever adds a column or a JSON field that names such a file extends `isNamed` in the same PR.**
-- **Another kind of file needs one reviewed entry and no migration.** The job's storage calls (`listKeys`, `deleteStrict`) work on the public bucket; the task that adds the first private kind connects them for the private one.
+- **Another kind of file needs one reviewed entry and no migration.** The job's storage calls (`listKeys`, `deleteStrict`) work on the public bucket; the task that adds the first private kind connects them for the private one
+  (done in `GENEL-21`, a professional's documents: private records use the private storage, and wait while it is off).
 
 **One function adds records:** `addPendingFileDeletions(tx, bucket, targets)`. It takes the caller's Prisma transaction client, so the record is written in the caller's own transaction. A target that no entry of its bucket allows is refused: it throws,
 without the target in the message, before anything is written. A target that is already recorded keeps its date: `ON CONFLICT DO UPDATE SET created_at = pending_file_deletions.created_at`. The update changes nothing, but it waits for the job when that has the record locked
