@@ -1384,7 +1384,7 @@ describe('adding a bundle (task 19)', () => {
     asset: null,
     bundleMembers: [
       { offsetX: 0, offsetY: 0, offsetZ: -0.5, rotationDelta: 0, product: sofaProduct },
-      { offsetX: 0.8, offsetY: 0, offsetZ: 0.2, rotationDelta: Math.PI / 4, product: tableProduct },
+      { offsetX: 1.2, offsetY: 0, offsetZ: 0.2, rotationDelta: Math.PI / 4, product: tableProduct },
     ],
   };
 
@@ -1413,7 +1413,7 @@ describe('adding a bundle (task 19)', () => {
     expect(state.scene!.items[1]).toMatchObject({
       id: ids[1],
       productId: 'table-product',
-      position: { x: 2.8, z: 1.7 },
+      position: { x: 3.2, z: 1.7 },
       rotationY: Math.PI / 4,
     });
     // Each member is registered as an ordinary product — the bundle carries no memory in the scene.

@@ -714,6 +714,10 @@
       }
     },
     "bundle": {
+      "previewTitle": "How it will arrive (top view)",
+      "previewArranged": "The offsets put pieces inside each other, so they will be arranged automatically when the set is added to a room.",
+      "previewError": "Some piece sizes could not be loaded, so the preview is incomplete.",
+      "previewFloorOnly": "Wall, ceiling and surface pieces are not shown in the preview.",
       "hint": "Make this product a set of other products (e.g. a sofa set) that gets added to the room together with one click.",
       "isBundle": "This product is a bundle",
       "empty": "No pieces added yet.",
@@ -6525,6 +6529,7 @@
       "dropLabel": "Drop (cm)",
       "dropHint": "{{min}}–{{max}} cm",
       "dropClamped": "The drop can be at most {{max}} cm; it was set to {{max}} cm",
+    "setDidNotFit": "The set did not fit in the room. Arrange its pieces by hand.",
       "dropAdjusted": "Drop set to {{cm}} cm",
       "dropReadout": "Drop {{cm}} cm",
       "reasonRecessSlab": "the panel above it is now thin, so a recessed spot cannot stay there; move the spot to the flat ceiling or the solid part, or remove it"

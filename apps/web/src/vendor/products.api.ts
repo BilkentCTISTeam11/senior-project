@@ -299,7 +299,7 @@ export interface VendorProductQuery {
 }
 
 const productsKey = ['vendor', 'products'] as const;
-const productKey = (id: string) => [...productsKey, id] as const;
+export const productKey = (id: string) => [...productsKey, id] as const;
 
 function queryString(query: VendorProductQuery): string {
   const params = new URLSearchParams();

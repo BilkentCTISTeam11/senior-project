@@ -197,3 +197,4 @@ export * from './buildingExterior';
 export * from './buildingSynthetic';
 export * from './bakeSignature';
 export * from './drape';
+export * from './setLayout';

@@ -38,6 +38,7 @@ import { Field, Select, SteppedNumberField, TextArea } from '../../components/ui
 import { formatPrice, priceFormat } from '../../catalog/catalog.api';
 import { cn } from '../../lib/cn';
 import { VendorModelLine } from './photoModel/VendorModelStatus';
+import { SetLayoutPreview } from './SetLayoutPreview';
 import { useVendorAccess } from '../../vendor/access';
 import { toErrorText } from '../../lib/errorText';
 import { assetReasonText } from '../../lib/assetReason';
@@ -1232,6 +1233,7 @@ export function VendorProductEditPage() {
               {errors.bundleMembers && (
                 <p className="text-sm text-danger-600">{errors.bundleMembers}</p>
               )}
+              <SetLayoutPreview members={form.bundleMembers} candidates={bundleCandidates} />
               {offerPreview && (
                 <p className="text-sm text-ink-700" data-testid="set-offer-preview">
                   {t(

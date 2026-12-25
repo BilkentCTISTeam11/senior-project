@@ -713,6 +713,10 @@
       }
     },
     "bundle": {
+      "previewTitle": "Odaya böyle yerleşecek (üstten görünüm)",
+      "previewArranged": "Konumlar parçaları üst üste getiriyor; set odaya eklenirken parçalar otomatik dizilecek.",
+      "previewError": "Parça ölçüleri yüklenemedi; önizleme eksik.",
+      "previewFloorOnly": "Duvar, tavan ve yüzey parçaları önizlemede gösterilmez.",
       "hint": "Bu ürün, başka ürünlerinle birlikte tek tıkla odaya eklenen bir takım (ör. koltuk takımı) olsun.",
       "isBundle": "Bu ürün bir takım (bundle)",
       "empty": "Henüz parça eklenmedi.",
@@ -6521,6 +6525,7 @@
       "dropAdjusted": "Sarkma {{cm}} cm yapıldı",
       "dropReadout": "Sarkma {{cm}} cm",
       "reasonRecessSlab": "altındaki panel ince olduğu için gömme spot orada duramaz; spotu düz tavana ya da kalın kısma taşıyın ya da kaldırın"
+    "setDidNotFit": "Takım odaya sığmadı, parçaları elle yerleştirin.",
     },
     "run": {
       "locked": "Mutfak dizisindeki modüller şimdilik yalnızca silinebilir.",

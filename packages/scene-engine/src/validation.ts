@@ -335,6 +335,40 @@ export function productKind(dims: ProductDims, anchor: AnchorType = dims.anchorT
   return 'solid';
 }
 
+/**
+ * The overlap rule of two floor items: null when they may share the floor like this (no contact, a rug, a chair tucked under a
+ * table with its seat clear), otherwise what `ITEM_OVERLAP` says about the pair. `validateScene` and the set layout both use it.
+ */
+export function floorPairConflict(
+  a: PlacedEntry,
+  b: PlacedEntry,
+  kindA: ProductKind,
+  kindB: ProductKind,
+  tableObstacles?: ValidationOptions['tableObstacles'],
+): Pick<PlacementIssue, 'itemIds' | 'message' | 'details'> | null {
+  if (kindA === 'rug' || kindB === 'rug' || !convexPolygonsOverlap(a.corners, b.corners)) return null;
+  // A chair may tuck under a table as long as its centre (the seat) stays outside the table top.
+  if ((kindA === 'table' && kindB === 'chair') || (kindA === 'chair' && kindB === 'table')) {
+    const chair = kindA === 'chair' ? a : b;
+    const table = kindA === 'table' ? a : b;
+    const seatUnder = pointInPolygon([chair.fp.cx, chair.fp.cz], table.corners);
+    // A tucked chair that still hits a leg or the base is just as wrong (z8tj1hyzyf): the seat clears the top, they do not.
+    const zones = tableObstacles?.get(table.id)?.[chair.dims.categorySlug as ChairCategory];
+    const hitsLeg =
+      !seatUnder &&
+      (zones?.length ? placedZones(zones, table.fp) : tableLegZones(table.corners)).some((zone) =>
+        convexPolygonsOverlap(chair.corners, zone),
+      );
+    if (!seatUnder && !hitsLeg) return null;
+    return {
+      itemIds: [chair.id, table.id],
+      message: seatUnder ? 'The chair is pushed too far under the table.' : 'The chair hits a leg or the base of the table.',
+      details: { kind: seatUnder ? 'chair-under-table' : 'chair-table-leg' },
+    };
+  }
+  return { itemIds: [a.id, b.id], message: 'Two items overlap.' };
+}
+
 export type Severity = 'BLOCK' | 'WARNING';
 
 export type IssueCode =
@@ -1670,44 +1704,9 @@ export function validateScene(
       if (!convexPolygonsOverlap(a.corners, b.corners)) continue;
       const scanB = scanFootprints.get(b.id);
       if (scanB && noWorseThanScan(scanFootprints.get(a.id), scanB, a.corners, b.corners)) continue;
-      // A chair may tuck under a table as long as its centre (the seat) stays outside the table top.
-      if ((eA.kind === 'table' && eB.kind === 'chair') || (eA.kind === 'chair' && eB.kind === 'table')) {
-        const chair = eA.kind === 'chair' ? a : b;
-        const table = eA.kind === 'table' ? a : b;
-        const seatUnder = pointInPolygon([chair.fp.cx, chair.fp.cz], table.corners);
-        // A tucked chair that still hits a leg or the base is just as wrong (z8tj1hyzyf): the seat clears the top, they do not.
-        const zones = opt.tableObstacles?.get(table.id)?.[chair.dims.categorySlug as ChairCategory];
-        const hitsLeg =
-          !seatUnder &&
-          (zones?.length ? placedZones(zones, table.fp) : tableLegZones(table.corners)).some((zone) =>
-            convexPolygonsOverlap(chair.corners, zone),
-          );
-        if (!seatUnder && !hitsLeg) continue;
-        if (overlapTracker.guard.recordMatch())
-          floorOverlapList.push({
-            i: eA.idx,
-            j: eB.idx,
-            issue: {
-              code: 'ITEM_OVERLAP',
-              severity: 'WARNING',
-              itemIds: [chair.id, table.id],
-              message: seatUnder ? 'The chair is pushed too far under the table.' : 'The chair hits a leg or the base of the table.',
-              details: { kind: seatUnder ? 'chair-under-table' : 'chair-table-leg' },
-            },
-          });
-        continue;
-      }
-      if (overlapTracker.guard.recordMatch())
-        floorOverlapList.push({
-          i: eA.idx,
-          j: eB.idx,
-          issue: {
-            code: 'ITEM_OVERLAP',
-            severity: 'WARNING',
-            itemIds: [a.id, b.id],
-            message: 'Two items overlap.',
-          },
-        });
+      const conflict = floorPairConflict(a, b, eA.kind, eB.kind, opt.tableObstacles);
+      if (!conflict || !overlapTracker.guard.recordMatch()) continue;
+      floorOverlapList.push({ i: eA.idx, j: eB.idx, issue: { code: 'ITEM_OVERLAP', severity: 'WARNING', ...conflict } });
     }
   }
   floorOverlapList.sort((a, b) => a.i - b.i || a.j - b.j);
