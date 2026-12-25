@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { structureCorners, wallAttachmentOf } from '@keyif/scene-engine';
+import { interiorWallFromAttachment, structureCorners, wallAttachmentOf } from '@keyif/scene-engine';
 import { rectangularRoomPolygon, type RoomStructure } from '@keyif/scene-schema';
 import {
   draggedStructure,
@@ -106,6 +106,71 @@ describe('structure drafts', () => {
     // Only the way it is edited changed, so there is nothing to save.
     expect(draftChanged(free, before, polygon)).toBe(false);
     expect(draftChanged({ ...free, angle: '30' }, before, polygon)).toBe(true);
+  });
+});
+
+// PRO-V2-14: the fields show whole centimetres and degrees; a number nobody touched keeps the stored one.
+describe('a draft keeps the stored numbers of the fields nobody changed', () => {
+  const column: RoomStructure = { id: 'c', kind: 'COLUMN', shape: 'RECT', x: 1.234, z: 0.807, width: 0.303, depth: 0.498, rotationY: 0.3 };
+  const attached = interiorWallFromAttachment(polygon, { wallIndex: 0, offset: 1.403 }, { length: 1.257, thickness: 0.104 }, 'w')!;
+  const free: RoomStructure = { id: 'f', kind: 'WALL', shape: 'RECT', x: 2.503, z: 1.497, width: 1.204, depth: 0.096, rotationY: 0.3, drop: 0.403 };
+
+  it.each([['column', column], ['attached wall', attached], ['free wall', free]] as const)('an untouched %s is the stored one, number by number', (_name, s) => {
+    expect(structureOf(draftOf(s, polygon), polygon, s)).toEqual(s);
+    expect(draftChanged(draftOf(s, polygon), s, polygon)).toBe(false);
+  });
+
+  it('a change of 3 mm or of 0.3 degrees is a change', () => {
+    const exact: RoomStructure = { ...column, x: 1.2, rotationY: Math.PI / 6 };
+    expect(draftChanged({ ...draftOf(exact, polygon), x: '120.3' }, exact, polygon)).toBe(true);
+    expect(draftChanged({ ...draftOf(exact, polygon), angle: '30.3' }, exact, polygon)).toBe(true);
+    expect(structureOf({ ...draftOf(exact, polygon), x: '120.3' }, polygon, exact)!.x).toBeCloseTo(1.203, 9);
+  });
+
+  it('one changed field leaves the others exact', () => {
+    expect(structureOf({ ...draftOf(column, polygon), width: '40' }, polygon, column)).toEqual({ ...column, width: 0.4 });
+    expect(structureOf({ ...draftOf(free, polygon), x: '200' }, polygon, free)).toEqual({ ...free, x: 2 });
+    expect(structureOf({ ...draftOf(attached, polygon), depth: '20' }, polygon, attached)).toEqual({ ...attached, depth: 0.2 });
+    const longer = structureOf({ ...draftOf(attached, polygon), width: '150' }, polygon, attached)!;
+    expect(longer).toMatchObject({ width: 1.5, depth: 0.104 });
+    expect(wallAttachmentOf(longer, polygon)!.offset).toBeCloseTo(1.403, 9);
+  });
+
+  it('switching the placement moves nothing, there and back', () => {
+    for (const s of [attached, structureOf({ ...draftOf(attached, polygon), width: '150.3' }, polygon, attached)!]) {
+      const asFree = withPlacement(draftOf(s, polygon), 'free', polygon);
+      expect(structureOf(asFree, polygon, s)).toEqual(s);
+      const back = structureOf(withPlacement(asFree, 'attached', polygon), polygon, s)!;
+      expect(back.x).toBeCloseTo(s.x, 9);
+      expect(back.z).toBeCloseTo(s.z, 9);
+      expect(draftChanged(withPlacement(asFree, 'attached', polygon), s, polygon)).toBe(false);
+    }
+  });
+
+  it('switching a stored wall that is a little off its room wall moves it by nothing', () => {
+    // Up to 3 mm off the room wall still counts as attached; the switch used to put its end exactly on that wall.
+    const off: RoomStructure = { ...attached, z: attached.z + 0.0021 };
+    // 2.995 m from wall to wall, its centre stored on a whole millimetre.
+    const across: RoomStructure = { id: 'a', kind: 'WALL', shape: 'RECT', x: 1.403, z: 1.4985, width: 2.995, depth: 0.1, rotationY: attached.rotationY };
+    for (const s of [off, across]) {
+      const draft = draftOf(s, polygon);
+      expect(draft.placement).toBe('attached');
+      const asFree = withPlacement(draft, 'free', polygon, s);
+      expect(structureOf(asFree, polygon, s)).toEqual(s);
+      expect(draftChanged(asFree, s, polygon)).toBe(false);
+      const back = withPlacement(asFree, 'attached', polygon, s);
+      expect(structureOf(back, polygon, s)).toEqual(s);
+      expect(draftChanged(back, s, polygon)).toBe(false);
+    }
+  });
+
+  it('switching the placement of an edited wall keeps the typed millimetres', () => {
+    const typed = { ...draftOf(attached, polygon), offset: '150.7', width: '130.3' };
+    const before = structureOf(typed, polygon, attached)!;
+    const after = structureOf(withPlacement(typed, 'free', polygon), polygon, attached)!;
+    expect(after.x).toBeCloseTo(before.x, 9);
+    expect(after.z).toBeCloseTo(before.z, 9);
+    expect(after.width).toBeCloseTo(1.303, 9);
   });
 });
 

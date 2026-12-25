@@ -575,6 +575,58 @@ it('W4: editing one edge length keeps AI openings that still fit and drops the o
   ]);
 });
 
+it('PRO-V2-14: selecting a wall and leaving its length alone changes nothing: hand-placed openings and the millimetres stay', async () => {
+  const exact = structuredClone(windowedPolygon);
+  if (exact.draft.kind !== 'POLYGON') throw new Error('polygon fixture');
+  exact.draft.body.floorPolygon = [[0, 0], [5.004, 0], [5.004, 2], [3, 2], [3, 4], [0, 4]];
+  routes['POST /rooms/ai/draft'] = () => json(exact);
+  routes['POST /rooms/polygon'] = () => json({ id: 'room-2', name: 'L oda' }, 201);
+  routes['POST /designs'] = () => json({ id: 'design-2' }, 201);
+  await mount();
+  await askAi();
+  // One more door by hand, on wall 1's hit line.
+  await click(buttonByText('Kapı'));
+  const hits = container.querySelectorAll('[data-testid="plan-panel"] line.cursor-pointer');
+  await act(async () => { hits[3]!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  const cards = () => container.querySelectorAll('[data-testid="opening-card"]').length;
+  expect(cards()).toBe(4);
+
+  const dimension = [...container.querySelectorAll('svg text')].find((x) => /^5[.,]00/.test(x.textContent ?? ''))!;
+  await act(async () => { dimension.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  const input = inputByLabel('1. duvar uzunluğu (cm)');
+  expect(input.value).toBe('500');
+  await act(async () => { input.focus(); input.blur(); });
+  expect(cards()).toBe(4);
+
+  // Typing a length applies it once; leaving the field again with the same text is no second change.
+  await setValue(input, '520.4');
+  await act(async () => { input.focus(); input.blur(); });
+  const after = cards();
+  await act(async () => { hits[3]!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  expect(cards()).toBe(after + 1);
+  await act(async () => { input.focus(); input.blur(); });
+  expect(cards()).toBe(after + 1);
+});
+
+it('PRO-V2-14: an untouched wall length saves the drawn outline as it is', async () => {
+  const exact = structuredClone(windowedPolygon);
+  if (exact.draft.kind !== 'POLYGON') throw new Error('polygon fixture');
+  exact.draft.body.floorPolygon = [[0, 0], [5.004, 0], [5.004, 2], [3, 2], [3, 4], [0, 4]];
+  routes['POST /rooms/ai/draft'] = () => json(exact);
+  routes['POST /rooms/polygon'] = () => json({ id: 'room-2', name: 'L oda' }, 201);
+  routes['POST /designs'] = () => json({ id: 'design-2' }, 201);
+  await mount();
+  await askAi();
+  const dimension = [...container.querySelectorAll('svg text')].find((x) => /^5[.,]00/.test(x.textContent ?? ''))!;
+  await act(async () => { dimension.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  const input = inputByLabel('1. duvar uzunluğu (cm)');
+  await act(async () => { input.focus(); input.blur(); });
+  await click(buttonByText('Kaydet ve düzenleyiciyi aç'));
+  await flush();
+  const body = JSON.parse(String(calls('POST /rooms/polygon')[0]![1]!.body)) as { floorPolygon: number[][] };
+  expect(body.floorPolygon[1]).toEqual([5.004, 0]);
+});
+
 it('W4: "Pencereyi kaldır" removes one window at a time and each window card can be removed alone', async () => {
   routes['POST /rooms/ai/draft'] = () => json(rectDraft());
   await mount();

@@ -337,7 +337,7 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
                           setActive(id);
                           setDrafts((prev) => ({
                             ...prev,
-                            [id]: withPlacement(prev[id] ?? draft, placement, polygon),
+                            [id]: withPlacement(prev[id] ?? draft, placement, polygon, saved.find((s) => s.id === id)),
                           }));
                         }}
                       >

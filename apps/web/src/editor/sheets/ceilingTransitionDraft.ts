@@ -48,6 +48,7 @@ export function applyTransition<T extends { transition?: CeilingTransition }>(
 ): T | null {
   const parsed = parseTransition(draft);
   if (parsed === 'invalid') return null;
+  if (JSON.stringify(area.transition ?? null) === JSON.stringify(parsed)) return area;
   const next = { ...area };
   delete next.transition;
   if (parsed) next.transition = parsed;

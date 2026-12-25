@@ -17,8 +17,8 @@ import {
   withTransitionKey,
   type TransitionDraft,
 } from './ceilingTransitionDraft';
-import { cmText, cmText1, parseRaisedSide } from './raisedSideDraft';
-import { fieldsFromProfile, frameFromSection, sameProfileCm, type ProfileFields } from './frameProfileDraft';
+import { cmText, cmText1, metresOf, parseRaisedSide } from './raisedSideDraft';
+import { fieldsFromProfile, frameFromSection, sameProfile, type ProfileFields } from './frameProfileDraft';
 
 /**
  * LV-8a step 3: the draft of the raised-floor and ceiling LISTS of the Ölçüler tab, kept apart from DimensionsTab. Pure (no
@@ -156,8 +156,8 @@ export function parseRow(row: AreaRow, floorPolygon: readonly Vec2[]): AnyArea |
     if (same) {
       area = keepHeight ? base : { ...base, elevation };
     } else {
-      const v = RECT_KEYS.map((k) => Number(texts[k]) / 100);
-      if (RECT_KEYS.some((k) => texts[k].trim() === '') || v.some((n) => !Number.isFinite(n)) || v[2]! <= 0 || v[3]! <= 0) return 'numbers';
+      const v = RECT_KEYS.map((k) => metresOf(texts[k], base[k]));
+      if (v.some((n) => !Number.isFinite(n)) || v[2]! <= 0 || v[3]! <= 0) return 'numbers';
       area = { id: base.id, x: v[0]!, z: v[1]!, width: v[2]!, depth: v[3]!, elevation };
       if (base.groupId !== undefined) area.groupId = base.groupId;
       if (base.preset) area.preset = base.preset;
@@ -206,22 +206,18 @@ export function parseRow(row: AreaRow, floorPolygon: readonly Vec2[]): AnyArea |
 
 export function parseFrameRow(frame: FrameRow): CeilingFrame | RowError {
   // LV-8d: a profile option parses from its own texts; width and elevation are derived (the server derives them again).
+  const { stored } = frame;
   const profiled = frameFromSection(frame);
   if (typeof profiled === 'string') return profiled;
-  if (profiled) {
-    const { stored } = frame;
-    if (stored?.profile && sameProfileCm(profiled.profile!, stored.profile)) return stored;
-    return profiled;
-  }
-  const width = Number(frame.width) / 100;
-  const elevation = Number(frame.elevation) / 100;
-  if (frame.width.trim() === '' || frame.elevation.trim() === '') return 'numbers';
+  if (profiled) return stored?.profile && sameProfile(profiled.profile!, stored.profile) ? stored : profiled;
+  // The stored `width` of a frame with a profile is a sum its fields do not show: only a plain frame has exact values to keep.
+  const kept = stored?.profile ? undefined : stored;
+  const width = metresOf(frame.width, kept?.width);
+  const elevation = metresOf(frame.elevation, kept?.elevation);
   if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(elevation) || elevation <= 0) return 'numbers';
   const transition = parseTransition(frame.transition);
   if (transition === 'invalid') return 'run';
-  const { stored } = frame;
-  const same = stored && !stored.profile && frame.width === cmText(stored.width) && frame.elevation === cmText(stored.elevation) && sameTransition(stored.transition, transition ?? undefined);
-  if (same) return stored;
+  if (kept && width === kept.width && elevation === kept.elevation && sameTransition(kept.transition, transition ?? undefined)) return kept;
   return { width, elevation, ...(transition ? { transition } : {}) };
 }
 

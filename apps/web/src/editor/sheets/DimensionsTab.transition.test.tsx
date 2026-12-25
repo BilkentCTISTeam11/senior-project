@@ -61,6 +61,8 @@ const radio = (kind: string) => container.querySelector<HTMLInputElement>(`[data
 const choose = (kind: string) => act(() => radio(kind)!.click());
 const runField = () => container.querySelector<HTMLInputElement>('[data-testid="ceiling-transition"] input[type="number"]')!;
 const errorKey = () => container.querySelector('[data-testid="ceiling-transition-error"]')?.getAttribute('data-error') ?? null;
+/** Makes the 4 m room wider: with a new outline the stored areas go out as they are (an unchanged room sends nothing, PRO-V2-14). */
+const widen = () => setValue([...container.querySelectorAll<HTMLInputElement>('input[type="number"]')].find((i) => i.value === '400')!, '410');
 const heightInput = () => [...container.querySelectorAll<HTMLInputElement>('input[type="number"]')].find((i) => i.value === '270')!;
 
 function mount(room: RoomView) {
@@ -90,6 +92,7 @@ describe('LV-5e-m2: the Geçiş control in the Ölçüler tab', () => {
     mount(withRect);
     expect(radio('NONE')!.checked).toBe(true);
     expect(radio('FULL')).toBeNull();
+    await widen();
     await save();
     expect(body().ceilingAreas[0]).toHaveProperty('transition', null);
 
@@ -122,6 +125,7 @@ describe('LV-5e-m2: the Geçiş control in the Ölçüler tab', () => {
 
   it('frame: Eğimli and Tamamen eğimli save on ceilingFrame, Dik sends null', async () => {
     mount(withFrame);
+    await widen();
     await save();
     expect(body().ceilingFrame).toHaveProperty('transition', null);
 
@@ -138,13 +142,13 @@ describe('LV-5e-m2: the Geçiş control in the Ölçüler tab', () => {
     expect(body().ceilingFrame!.transition).toEqual({ kind: 'FULL' });
   });
 
-  it('shows a stored transition, and changing only the ceiling height re-sends it unchanged, a run of 0.237 included', async () => {
+  it('shows a stored transition, and a wider room re-sends it unchanged, a run of 0.237 included', async () => {
     mount(withDoc({ ceilingAreas: [{ ...rectArea, transition: { kind: 'CHAMFER', run: 0.237 } }] }));
     expect(radio('CHAMFER')!.checked).toBe(true);
     expect(runField().value).toBe('24');
-    setValue(heightInput(), '300');
+    await widen();
     await save();
-    expect(body().ceilingHeight).toBe(3);
+    expect(body()).not.toHaveProperty('ceilingHeight');
     expect(body().ceilingAreas[0]!.transition).toEqual({ kind: 'CHAMFER', run: 0.237 });
 
     // An untouched field sends the stored metres; once the text is edited the stored value is forgotten (30, then 24 is 0.24).
@@ -159,7 +163,7 @@ describe('LV-5e-m2: the Geçiş control in the Ölçüler tab', () => {
     expect(body().ceilingAreas[0]!.transition).toEqual({ kind: 'CHAMFER', run: 0.25 });
   });
 
-  it('keeps a stored FULL step and a stored frame slope through a name / height change', async () => {
+  it('keeps a stored FULL step and a stored frame slope through a height or width change', async () => {
     mount(withDoc({ ceilingAreas: [{ ...stepArea, transition: { kind: 'FULL' } }] }));
     expect(radio('FULL')!.checked).toBe(true);
     setValue(heightInput(), '280');
@@ -169,7 +173,7 @@ describe('LV-5e-m2: the Geçiş control in the Ölçüler tab', () => {
 
     mount(withDoc({ ceilingFrame: { width: 0.3, elevation: 0.15, transition: { kind: 'CHAMFER', run: 0.123 } } }));
     expect(runField().value).toBe('12');
-    setValue(heightInput(), '280');
+    await widen();
     await save();
     expect(body().ceilingFrame!.transition).toEqual({ kind: 'CHAMFER', run: 0.123 });
   });
@@ -178,6 +182,7 @@ describe('LV-5e-m2: the Geçiş control in the Ölçüler tab', () => {
     const outline = [[1, 0.5], [3, 0.5], [3, 2], [1, 2]] as [number, number][];
     mount(withDoc({ ceilingAreas: [{ ...rectArea, polygon: outline, transition: { kind: 'CHAMFER', run: 0.2 } }] }));
     expect(radio('FULL')).toBeNull();
+    await widen();
     await save();
     expect(body().ceilingAreas[0]!.transition).toEqual({ kind: 'CHAMFER', run: 0.2 });
   });
@@ -265,6 +270,7 @@ describe('LV-5e-m2: the Geçiş control in the Ölçüler tab', () => {
     vi.mocked(api).mockReset()
       .mockRejectedValueOnce(new ApiError({ statusCode: 409, code: 'ROOM_CHANGED', message: 'changed' }))
       .mockResolvedValue(changed);
+    await widen();
     await save();
     expect(radio('CHAMFER')!.checked).toBe(true);
     expect(runField().value).toBe('24');
@@ -279,6 +285,7 @@ describe('LV-5e-m2: the Geçiş control in the Ölçüler tab', () => {
       statusCode: 400, code: 'CEILING_AREA_INVALID', message: 'invalid',
       details: [{ code: 'CEILING_TRANSITION_INVALID', message: 'The slope does not fit this room shape.' }],
     }));
+    await widen();
     await save();
     expect(errorKey()).toBe('full');
     expect(container.textContent).not.toContain('The slope does not fit');
@@ -294,6 +301,7 @@ describe('LV-5e-m2: the Geçiş control in the Ölçüler tab', () => {
         statusCode: 400, code: 'CEILING_AREA_INVALID', message: 'invalid',
         details: [{ code: 'CEILING_TRANSITION_INVALID', message: 'x', areaId: id }],
       }));
+      await widen();
       await save();
       expect(errorKey()).toBe(id === 'rect1' ? 'chamfer' : 'full');
       act(() => root.unmount());
@@ -307,7 +315,9 @@ describe('LV-5e-m2: the Geçiş control in the Ölçüler tab', () => {
       statusCode: 400, code: 'CEILING_AREA_INVALID', message: 'invalid',
       details: [{ code: 'CEILING_TRANSITION_INVALID', message: 'x' }],
     }));
+    await widen();
     await save();
+    expect(api).toHaveBeenCalledTimes(1);
     expect(errorKey()).toBeNull();
   });
 });

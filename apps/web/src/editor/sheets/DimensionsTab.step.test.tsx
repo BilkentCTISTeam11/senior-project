@@ -235,6 +235,8 @@ describe('LV-5c-m2: diagonal ceiling step in the Ölçüler tab', () => {
       statusCode: 400, code: 'CEILING_AREA_INVALID', message: 'invalid',
       details: [{ code: 'CEILING_POLYGON_INVALID', message: 'x' }],
     }));
+    const inputs = [...container.querySelectorAll<HTMLInputElement>('input[type="number"]')];
+    setValue(inputs.find((i) => i.value === '270')!, '300');
     await save();
     expect(container.textContent).toContain('editor.ceilingArea.outlineGone');
     vi.mocked(api).mockClear();

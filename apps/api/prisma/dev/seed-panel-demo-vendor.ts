@@ -23,7 +23,6 @@ import path from 'node:path';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { config as loadEnv } from 'dotenv';
 import { SCHEMA_VERSION } from '@keyif/scene-schema';
-import { NOT_CLOSED_REMOTELY } from '../../src/auth/events/auth-events.service';
 import { hashPassword } from '../../src/auth/password';
 import { isPanelDemoCustomerEmail } from '../../src/common/demo-vendors';
 import { displayOnlyIds, isDisplayOnlyVendorSlug } from '../../src/catalog/display-only';
@@ -79,6 +78,7 @@ import {
   PanelDemoRefusal,
   parsePanelDemoArgs,
 } from './panel-demo-guards';
+import { saveDemoOwner } from './panel-demo-owner';
 import { randomSeedPassword, type SeedPassword } from './seed-credentials';
 
 loadEnv({ path: ['.env', '../../.env'], quiet: true });
@@ -455,15 +455,7 @@ async function apply(
   // would otherwise refuse every rerun).
   const { owner, vendor } = await prisma.$transaction(async (tx) => {
     // Create-only password: an existing owner keeps the password it has unless the operator asked for a reset.
-    const owner = newOwnerHash
-      ? await tx.user.create({ data: { email: plan.ownerEmail, passwordHash: newOwnerHash, ...ownerFields } })
-      : await tx.user.update({ where: { email: plan.ownerEmail }, data: ownerFields });
-    if (resetHash) {
-      // Operator-requested reset (--reset-owner-password): as a password change (AuthService.changePassword), every
-      // session of the owner ends; rows closed remotely stay, so their access tokens remain refused by JwtAuthGuard.
-      await tx.user.update({ where: { id: owner.id }, data: { passwordHash: resetHash } });
-      await tx.refreshToken.deleteMany({ where: { userId: owner.id, ...NOT_CLOSED_REMOTELY } });
-    }
+    const owner = await saveDemoOwner(tx, plan.ownerEmail, ownerFields, { create: newOwnerHash, reset: resetHash });
     // `userId` only on create: readPlan refused any other owner, and an update never reassigns it.
     const vendor = await tx.vendorProfile.upsert({
       where: { slug: PANEL_DEMO_SLUG },

@@ -62,7 +62,7 @@ errors. After a failure no row held the keys, so nothing could try again, and th
 
 ## Follow-ups (not in this change)
 
-- **Leftovers of live accounts.** A failed delete at a withdrawal, a removed document or an admin decision stays until the account is
+- **Leftovers of live accounts** (done in GENEL-21, with the table of pending file deletions instead of a sweep). A failed delete at a withdrawal, a removed document or an admin decision stays until the account is
   deleted. A sweep like `VendorFilesSweep` (GENEL-04) fits: list `professionals/`, compare with `professional_documents.key`, wait 24
   hours, refuse when too many files have no row. The code is specific to vendor files today; sharing its core is the main work.
 - **Accounts erased before this change.** Their documents, if a delete failed, have no account left to trigger a purge. The same

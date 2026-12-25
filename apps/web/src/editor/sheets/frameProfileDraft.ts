@@ -143,15 +143,29 @@ export function derivedOf(profile: readonly FrameStep[]): { width: number; eleva
   };
 }
 
-/** Two profiles equal at whole-centimetre precision (what the row shows), so an untouched row returns the stored object. */
-export const sameProfileCm = (a: readonly FrameStep[], b: readonly FrameStep[]) =>
-  a.length === b.length &&
-  a.every(
-    (s, i) =>
-      Math.round(s.run * 100) === Math.round(b[i]!.run * 100) &&
-      Math.round(s.drop * 100) === Math.round(b[i]!.drop * 100) &&
-      (typeof s.thickness === 'number' ? Math.round(s.thickness * 1000) : null) === (typeof b[i]!.thickness === 'number' ? Math.round(b[i]!.thickness! * 1000) : null),
-  );
+/** Two profiles with the same numbers, so an untouched row returns the stored object. */
+export const sameProfile = (a: readonly FrameStep[], b: readonly FrameStep[]) =>
+  a.length === b.length && a.every((s, i) => s.run === b[i]!.run && s.drop === b[i]!.drop && s.thickness === b[i]!.thickness);
+
+/**
+ * PRO-V2-14: the row shows whole centimetres (a thickness to 1 mm). Every number of `typed` whose text is still the one shown for the
+ * `stored` profile gets the stored value back; only a number the person changed is read from its text.
+ */
+function keepStoredSteps(typed: FrameStep[], stored: readonly FrameStep[] | null | undefined): FrameStep[] {
+  if (!Array.isArray(stored)) return typed;
+  const { plain, ...fields } = fieldsFromProfile(stored);
+  const shown = profileFromFields(fields, plain && { width: plain.width, elevation: plain.drop });
+  if (shown === 'numbers') return typed;
+  return typed.map((step, i) => {
+    const [was, exact] = [shown[i], stored[i] as FrameStep | undefined];
+    if (!was || !exact) return step;
+    return {
+      run: step.run === was.run ? exact.run : step.run,
+      drop: step.drop === was.drop ? exact.drop : step.drop,
+      ...(step.thickness === undefined ? {} : { thickness: step.thickness === was.thickness ? exact.thickness! : step.thickness }),
+    };
+  });
+}
 
 /**
  * Switching the option: the target keeps the texts it already had; otherwise the table defaults. "Özel" starts from the profile the
@@ -193,11 +207,12 @@ export function frameFromSection(
   if (!fields.section || (fields.section === 'PLAIN' && !fields.lip?.on)) return null;
   // The cove lip needs a flat solid ledge before it: a plain frame with a slope has none.
   if (fields.section === 'PLAIN' && fields.transition && fields.transition.kind !== 'NONE') return 'lipSlope';
-  const profile = profileFromFields(fields, { width: fields.width ?? '', elevation: fields.elevation ?? '' });
-  if (profile === 'numbers') return 'numbers';
+  const typed = profileFromFields(fields, { width: fields.width ?? '', elevation: fields.elevation ?? '' });
+  if (typed === 'numbers') return 'numbers';
+  const profile = keepStoredSteps(typed, fields.stored?.profile);
   const slab = profile.find((s) => typeof s.thickness === 'number' && s.thickness > 0);
-  // C3: a gap of 15 to 25 cm; a NEW or changed lip needs at least 15 cm of drop. An untouched stored lip (same profile at the row's precision) saves as it is.
-  const untouched = Array.isArray(fields.stored?.profile) && sameProfileCm(profile, fields.stored!.profile!);
+  // C3: a gap of 15 to 25 cm; a NEW or changed lip needs at least 15 cm of drop. An untouched stored lip (same profile) saves as it is.
+  const untouched = Array.isArray(fields.stored?.profile) && sameProfile(profile, fields.stored!.profile!);
   if (slab && slab.drop < LIP_MIN_DROP_CM / 100 - 1e-9 && !untouched) return 'lipDrop';
   return { ...derivedOf(profile), profile };
 }
