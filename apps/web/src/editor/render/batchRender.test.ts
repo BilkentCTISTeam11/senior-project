@@ -336,7 +336,7 @@ describe('batch of saved cameras', () => {
 
   describe('upload', () => {
     it.each([
-      [refused(503), [2000, 8000], 'NETWORK'], [new TypeError('Failed to fetch'), [2000, 8000], 'NETWORK'], [new SyntaxError('no JSON'), [2000, 8000], 'NETWORK'],
+      [refused(503), [2000, 8000], 'NETWORK'], [refused(503, 'SERVER_UNREACHABLE'), [2000, 8000], 'NETWORK'], [new TypeError('Failed to fetch'), [2000, 8000], 'NETWORK'], [new SyntaxError('no JSON'), [2000, 8000], 'NETWORK'],
       [refused(429), [15_000, 15_000], 'BUSY'], [refused(429, 'PHOTO_BUSY', 7), [7000, 7000], 'BUSY'], [refused(429, 'X', 900), [60_000, 60_000], 'BUSY'],
       [refused(400, 'UPLOAD_ABORTED'), [], 'INVALID'], [refused(413), [], 'TOO_LARGE'],
     ] as const)('%s: tried again after %j, then not stored, and the batch goes on', async (error, delays, problem) => {
