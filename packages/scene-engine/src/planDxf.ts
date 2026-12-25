@@ -93,7 +93,7 @@ export function planDrawingToDxf(drawing: PlanDrawing): string {
   // ---- blocks and entities ------------------------------------------------------------------------------------------
   const ext = emptyExtents();
 
-  const entity = (w: Dxf, type: string, owner: string, layer: string, sub: string, inBlock: boolean, linetype?: string): void => {
+  const entity = (w: Dxf, type: string, owner: string, layer: string, sub: string, inBlock: boolean, linetype?: string, patternScale?: number): void => {
     w.g(0, type);
     w.g(5, handle());
     w.g(330, owner);
@@ -101,6 +101,7 @@ export function planDrawingToDxf(drawing: PlanDrawing): string {
     w.g(8, inBlock ? '0' : dxfName(layer));
     if (linetype) w.g(6, linetype);
     if (inBlock) w.int(62, 0); // BYBLOCK: the block takes the colour of the layer it is inserted on
+    if (patternScale !== undefined) w.g(48, patternScale);
     w.g(100, sub);
   };
 
@@ -116,11 +117,11 @@ export function planDrawingToDxf(drawing: PlanDrawing): string {
       }
       case 'polyline': {
         const dashdot = e.linetype === 'dashdot';
-        entity(w, 'LWPOLYLINE', owner, e.layer, 'AcDbPolyline', inBlock, dashdot ? 'DASHDOT' : e.dashed || e.linetype === 'dashed' ? 'DASHED' : undefined);
+        entity(w, 'LWPOLYLINE', owner, e.layer, 'AcDbPolyline', inBlock, dashdot ? 'DASHDOT' : e.dashed || e.linetype === 'dashed' ? 'DASHED' : undefined, e.patternScale);
         w.int(90, e.points.length);
-        // 128 (PLINEGEN): the dash-dot pattern runs on through the vertices instead of starting anew at each.
-        w.int(70, (e.closed ? 1 : 0) + (dashdot ? 128 : 0));
-        w.g(43, 0);
+        // 128 (PLINEGEN): the pattern runs on through the vertices instead of starting anew at each.
+        w.int(70, (e.closed ? 1 : 0) + (dashdot || e.patternScale !== undefined ? 128 : 0));
+        w.g(43, e.width ?? 0);
         for (const p of e.points) {
           const f = flip(p);
           w.g(10, f[0]); w.g(20, f[1]);

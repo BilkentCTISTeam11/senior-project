@@ -58,8 +58,9 @@ sheet needs the height of a tall room below. The capability is `home-plan-rooms@
 - **Every room field used in the drawing comes from this answer**: outline, height, walls, openings and all the rest. The home gives only the
   placement, the levels and the connections, and the name and kind of each room, which the answer does not have.
 - The web fetches it on every download, like the furniture. If it fails, nothing is downloaded and the dialog shows the error. If an outline
-  differs from the home's, the existing "home changed" error is shown, because the placement belongs to the other outline.
-- A room with `invalid` set, a placed room that is missing from the answer, or an unknown `format`: the web refuses the sheet, and for a room it names
+  differs from the home's, or a placed room of the one is not in the other, the existing "home changed" error is shown and the home is loaded
+  again, because the placement belongs to the home as it was.
+- A room with `invalid` set, or an unknown `format`: the web refuses the sheet, and for a room it names
   it. A sheet with a missing ceiling is never produced.
 - `itemIds` is merged with the items before `effectiveCapturedObjects` is called, so a scanned light that an item replaced stays hidden, also
   when that item is not on the ceiling.
@@ -84,7 +85,7 @@ sheet needs the height of a tall room below. The capability is `home-plan-rooms@
   openings at 1/100, the legend has the row "Merdiven boşluğu (döşeme)" instead.
 - **A gallery void** is not an opening in the ceiling below it: the tall room has its normal ceiling at its full height, so the lower sheet shows
   that ceiling with its labels and nothing else. Only the upper sheet has the thin dashed outline, with "BOŞLUK".
-- An outdoor space (terrace, garden) has its outline and name, and no ceiling.
+- An outdoor space (balcony, terrace, garden) has its outline, name, walls and raised floors, and no ceiling. What hangs there is in a note (D7).
 
 ## 4. Levels
 
@@ -119,13 +120,19 @@ sheet needs the height of a tall room below. The capability is `home-plan-rooms@
   heights are placed first and the name after them: over a border if need be, or as one small line ("Z-02 Mutfak"), rather than over a wall. In a
   room with a single height the name goes first, and the height beside it on a leader.
 - **D7. Nothing that is left out vanishes silently.** The notes name, per room and kind:
-  - what the design holds but the engine refuses (`designOf(room).conflicts`): "Çizilmeyen tavan öğesi: 1 Salon, 1 ışık hattı.";
+  - what the design holds for this sheet but the engine refuses (`designOf(room).conflicts`), on the ceiling and also walls, linings from floor to
+    ceiling, doors, windows and raised floors: "Çizilmeyen öğe: 1 Salon, 1 ışık hattı, 1 sarkan duvar."; and an element of a kind that this
+    build does not know;
+  - what hangs in an open space: "Açık alan, tavanı çizilmedi: 5 Balkon, 2 tavan ürünü.";
   - every room for which `validateCeilingAreas` reports something: "Tavan ölçüleri tutarsız, yerinde kontrol edin: 2 Hol.";
   - ceiling products that are no longer in the catalogue (`skipped.unknownProduct`), and those that belong to another product (`skipped.child`);
   - in a design set, the rooms without a design.
 
-  Only the conflicts that leave something out of **this** sheet are named. `planCeilingConflicts.ts` holds every code of the engine in one of two
-  lists; a new code that is in neither does not compile.
+  Only what is missing on **this** sheet is named. `planCeilingConflicts.ts` holds every code of the engine in one of two lists; a new code that is
+  in neither does not compile. What is left out without a word stands there too, with its reason. `planCeilingConflicts.test.ts` goes through every
+  kind of zone, every code and every skipped reason: each one leads to a drawing, a legend row or a note, or is in a list. Not named besides:
+  scanned lamps that hide or that hang on a wall, a hanging wall above a lower ceiling (as in 3D), and openings that a designed wall holds in
+  itself (reserved; nothing draws them yet).
 
 ## 5. Elements, symbols and layers
 
@@ -142,7 +149,7 @@ sheet needs the height of a tall room below. The capability is `home-plan-rooms@
 | Off-platform product on the ceiling | plain outline with its size in cm, "Tavan ürünü (tür belirsiz)": nothing says whether it is a light | `A-CLNG--E-` |
 | Level labels, leaders, key letters, sizes | text | `A-CLNG--T-` |
 | Hidden LED: cove, shadow gap at the ceiling | **dash-dot line** along the strip | `E-LITELDE-` |
-| Visible LED: slot, wall washer | solid line along the strip | `E-LITELDE-` |
+| Visible LED: slot, wall washer | broad solid line along the strip, 0.70 mm on paper | `E-LITELDE-` |
 | Placed ceiling light | symbol at the product's size and yaw, at least 2.5 mm on paper | `E-LITE--E-` |
 | Existing (scanned) ceiling light | the same symbol **dashed**, with an "M" beside it on the plan | `E-LITE--E-` |
 
@@ -155,7 +162,10 @@ sheet needs the height of a tall room below. The capability is `home-plan-rooms@
 - **Dash-dot (D8):** on paper 4, 1, 0.5, 1 mm; in the DXF a line type `DASHDOT` with 200, −50, 25, −50 at `$LTSCALE` 1, on polylines with flag
   128, so that the pattern runs through the corners. A line shorter than one pattern (6.5 mm on paper) is drawn solid between two short end
   ticks, so it is not mistaken for a border.
-- **Line weights:** cut walls 0.50 mm as today, ceiling borders and LED lines 0.25 mm, fixtures 0.18 mm, text 0.13 mm.
+- **Existing lights in the DXF** are dashed at a quarter of the scale of `DASHED`, with flag 128 on their polylines: the sides of a circle are
+  shorter than a dash, so without the flag the lamp would look solid. Both are written in these blocks and their legend rows only.
+- **Line weights:** cut walls 0.50 mm as today, ceiling borders and hidden LED 0.25 mm, visible LED 0.70 mm (in the DXF a polyline width), so
+  that it is no border on a black print, fixtures 0.18 mm, text 0.13 mm.
 - **Legend.** "TAVAN LEJANDI" lists only what is on the sheet: each symbol or line type, its name and the number of pieces, or metres for LED;
   existing lights have their own rows. On the PDF it takes the place of the furniture legend; in the DXF it stands right of the plan,
   with its symbols as plain lines, so that counting the inserted blocks gives the numbers of the legend. On an A4 the legend and the notes share the

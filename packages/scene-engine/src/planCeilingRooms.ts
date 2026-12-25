@@ -37,20 +37,23 @@ export interface CeilingPlanRooms {
 }
 
 /**
- * Why there is no sheet: the answer has another `FORMAT`; a placed `ROOM` is not in it or could not be read; its `OUTLINE` is not the home's, so
- * the home changed in between; the borders of its ceiling could not be computed (`DRAW`).
+ * Why there is no sheet: the answer has another `FORMAT`; the home `CHANGED` in between: a placed room of the one is not in the other, or its
+ * outline is not the same (`roomName` is null for a room that the home does not have); a placed `ROOM` could not be read; the borders of its
+ * ceiling could not be computed (`DRAW`).
  */
 export class CeilingPlanError extends Error {
   override readonly name = 'CeilingPlanError';
-  constructor(readonly code: 'FORMAT' | 'ROOM' | 'OUTLINE' | 'DRAW', readonly roomName: string | null, options?: ErrorOptions) {
+  constructor(readonly code: 'FORMAT' | 'CHANGED' | 'ROOM' | 'DRAW', readonly roomName: string | null, options?: ErrorOptions) {
     super(`ceiling plan: ${code}${roomName === null ? '' : ` (${roomName})`}`, options);
   }
 }
 
-export interface CeilingRoom {
+export interface CeilingSpace {
   space: DollhouseSpace;
   answer: CeilingPlanRoom;
   room: DesignRoom;
+}
+export interface CeilingRoom extends CeilingSpace {
   /** The openings of stairs in this ceiling, room frame. */
   wells: Vec2[][];
   regions: CeilingRegion[];
@@ -60,6 +63,8 @@ export interface CeilingHomeModel {
   input: DollhouseInput;
   /** The placed rooms of the level, in the order of the home. */
   rooms: CeilingRoom[];
+  /** Its placed open spaces, which have no ceiling. */
+  outdoor: CeilingSpace[];
 }
 
 /** Outlines this near are the same (m): both come from one stored document. */
@@ -81,12 +86,16 @@ function hangsBelowCeiling(structure: Parameters<typeof structureCorners>[0], ce
 export function ceilingHomeModel(home: DollhouseInput, answer: CeilingPlanRooms, levelId: string, isOutdoor: (s: DollhouseSpace) => boolean): CeilingHomeModel {
   if (answer.format !== CEILING_PLAN_FORMAT) throw new CeilingPlanError('FORMAT', null);
   const answers = new Map(answer.rooms.map((r) => [r.spaceId, r]));
+  // Placed after the home was read: the sheet would go without it.
+  const placed = new Set(home.spaces.filter((s) => s.placed).map((s) => s.id)), added = answer.rooms.find((r) => !placed.has(r.spaceId));
+  if (added) throw new CeilingPlanError('CHANGED', home.spaces.find((s) => s.id === added.spaceId)?.room.name ?? null);
   const effective = new Map<string, DesignRoom>();
   const merged = home.spaces.map((s): DollhouseSpace => {
     if (!s.placed) return s;
     const found = answers.get(s.id);
-    if (!found || found.invalid !== null || !found.document || !hasPlanPolygon(s)) throw new CeilingPlanError('ROOM', s.room.name);
-    if (!sameOutline(found.document.floorPolygon, s.room.floorPolygon)) throw new CeilingPlanError('OUTLINE', s.room.name);
+    if (!found) throw new CeilingPlanError('CHANGED', s.room.name);
+    if (found.invalid !== null || !found.document || !hasPlanPolygon(s)) throw new CeilingPlanError('ROOM', s.room.name);
+    if (!sameOutline(found.document.floorPolygon, s.room.floorPolygon)) throw new CeilingPlanError('CHANGED', s.room.name);
     const room = effectiveRoom(found.document, found.scene ?? undefined);
     effective.set(s.id, room);
     const { zones: _zones, ceilingFrame: _frame, ...own } = s.room;
@@ -97,10 +106,11 @@ export function ceilingHomeModel(home: DollhouseInput, answer: CeilingPlanRooms,
   });
   const whole: DollhouseInput = { ...home, spaces: merged };
 
-  const rooms: CeilingRoom[] = [];
+  const rooms: CeilingRoom[] = [], outdoor: CeilingSpace[] = [];
   const spaces = merged.map((space): DollhouseSpace => {
     const room = effective.get(space.id);
-    if (!room || space.levelId !== levelId || isOutdoor(space)) return space;
+    if (!room || space.levelId !== levelId) return space;
+    if (isOutdoor(space)) { outdoor.push({ space, answer: answers.get(space.id)!, room }); return space; }
     try {
       const wells = roomStairView(whole, space.id).ceilingRings;
       const regions = ceilingRegions(room, wells);
@@ -114,5 +124,5 @@ export function ceilingHomeModel(home: DollhouseInput, answer: CeilingPlanRooms,
       throw new CeilingPlanError('DRAW', space.room.name, { cause });
     }
   });
-  return { input: { ...home, spaces }, rooms };
+  return { input: { ...home, spaces }, rooms, outdoor };
 }

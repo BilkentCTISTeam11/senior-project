@@ -64,6 +64,12 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 
 const cmText = (m: number | null | undefined): string => (m == null ? '' : String(Math.round(m * 1000) / 10));
 
+/** Until the browser has painted what React just rendered; a tab in the background gets no frames, so there it goes on by itself. */
+const painted = () => new Promise<void>((done) => {
+  const timer = setTimeout(done, 250);
+  requestAnimationFrame(() => { clearTimeout(timer); setTimeout(done, 0); });
+});
+
 /** P3-8c-1: the export dialog: levels, ±0,00, outer wall thickness, the acknowledgement and the DXF download. */
 export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose, loadFurniture, loadCeiling, projectName }: Props) {
   const { t } = useTranslation();
@@ -164,6 +170,8 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
           setError('ceilingLoad');
           return;
         }
+        // The borders and labels of many ceiling areas can take seconds, and the page stands still meanwhile: first show that it is busy.
+        await painted();
       }
       let save: () => Promise<void>;
       if (pdf) {
@@ -193,8 +201,8 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
       }
       await save();
     } catch (e) {
-      // The outline of a room is not the one of this home: the home changed after it was read.
-      if (e instanceof CeilingPlanError && e.code === 'OUTLINE') {
+      // The rooms of the answer are not those of this home: the home changed after it was read.
+      if (e instanceof CeilingPlanError && e.code === 'CHANGED') {
         void queryClient.invalidateQueries({ queryKey: homeKey(home.id) });
         setError('changed');
       } else setError(e);

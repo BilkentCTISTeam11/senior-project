@@ -119,7 +119,7 @@ const polyD = (points: readonly PlanPoint[], closed: boolean): string =>
 // ----- model primitives (inserts and dimensions expanded) --------------------------------------------------------------------
 
 type Prim =
-  | { kind: 'poly'; layer: string; points: PlanPoint[]; closed: boolean; dashed: boolean; dashdot?: boolean }
+  | { kind: 'poly'; layer: string; points: PlanPoint[]; closed: boolean; dashed: boolean; dashdot?: boolean; width?: number }
   | { kind: 'arc'; layer: string; centre: PlanPoint; radius: number; from: PlanPoint; to: PlanPoint }
   | { kind: 'hatch'; layer: string; loops: PlanPoint[][] }
   | { kind: 'text'; layer: string; t: PlanTextBoxInput };
@@ -131,7 +131,7 @@ const ID: Xf = (p) => p;
 function flatten(e: PlanEntity, blocks: ReadonlyMap<string, PlanBlock>, out: Prim[], xf: Xf = ID, scale = 1, rot = 0, layer?: string): void {
   const L = layer ?? e.layer;
   switch (e.kind) {
-    case 'polyline': out.push({ kind: 'poly', layer: L, points: e.points.map(xf), closed: e.closed, dashed: e.dashed === true || e.linetype === 'dashed', ...(e.linetype === 'dashdot' ? { dashdot: true } : {}) }); return;
+    case 'polyline': out.push({ kind: 'poly', layer: L, points: e.points.map(xf), closed: e.closed, dashed: e.dashed === true || e.linetype === 'dashed', ...(e.linetype === 'dashdot' ? { dashdot: true } : {}), ...(e.width ? { width: e.width } : {}) }); return;
     case 'line': out.push({ kind: 'poly', layer: L, points: [xf(e.a), xf(e.b)], closed: false, dashed: e.dashed === true }); return;
     // Block arcs are only drawn with a uniform scale (the door leaf, scale [w, ±w]), so the radius scales by |sx|.
     case 'arc': out.push({ kind: 'arc', layer: L, centre: xf(e.centre), radius: e.radius * scale, from: xf(e.from), to: xf(e.to) }); return;
@@ -256,7 +256,7 @@ function symbolLegendBlock(rows: NonNullable<PlanDrawing['symbolLegend']>, layer
     for (const e of r.symbol) {
       if (e.kind !== 'polyline' && e.kind !== 'line') continue;
       const points = e.kind === 'line' ? [e.a, e.b] : e.points, dash = e.kind === 'polyline' && e.linetype === 'dashdot' ? DASHDOT : e.dashed ? DASH : null;
-      strokes.push({ kind: 'path', d: polyD(points.map(at), e.kind === 'polyline' && e.closed), stroke: { width: widthOf.get(e.layer) ?? MIN_STROKE, ...(dash ? { dash: [...dash] } : {}) }, layer: L });
+      strokes.push({ kind: 'path', d: polyD(points.map(at), e.kind === 'polyline' && e.closed), stroke: { width: e.kind === 'polyline' && e.width ? e.width / 50 : widthOf.get(e.layer) ?? MIN_STROKE, ...(dash ? { dash: [...dash] } : {}) }, layer: L });
     }
     texts.push(text([textX, y], size, r.text, L));
     if (r.quantity) texts.push(text([quantityX, y], size, r.quantity, L));
@@ -478,7 +478,7 @@ export function planSheet(drawing: PlanDrawing, options: PlanSheetOptions): Plan
   for (const p of prims) {
     switch (p.kind) {
       case 'poly':
-        if (p.points.length >= 2) strokes.push({ kind: 'path', d: polyD(p.points.map(P), p.closed), stroke: strokeOf(p.layer, p.dashed, p.dashdot), layer: p.layer });
+        if (p.points.length >= 2) strokes.push({ kind: 'path', d: polyD(p.points.map(P), p.closed), stroke: { ...strokeOf(p.layer, p.dashed, p.dashdot), ...(p.width ? { width: p.width / s } : {}) }, layer: p.layer });
         break;
       case 'hatch': {
         const d = p.loops.filter((l) => l.length >= 3).map((l) => polyD(l.map(P), true)).join(' ');

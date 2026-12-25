@@ -53,10 +53,16 @@ export const CEILING_SYMBOLS: Readonly<Record<CeilingSymbol, SymbolDef>> = {
   BILINMEYEN: { block: 'TAVAN_URUN', name: 'Tavan ürünü (tür belirsiz)', entities: [rect(0.5, 0.5)], size: square },
 };
 
+/**
+ * In a DXF at 1/50 a dash of 1 mm and a gap of 0.5 mm on paper, so that a spot at its smallest size (2.5 mm) still shows them. The sides of a
+ * circle are much shorter than a dash: the pattern has to run through the corners, or the lamp looks solid.
+ */
+const EXISTING_PATTERN = 0.25;
+
 /** The block of a symbol; a scanned light, which exists already, has the same one dashed. */
 export function symbolBlock(symbol: CeilingSymbol, existing: boolean): PlanBlock {
   const { block, entities } = CEILING_SYMBOLS[symbol];
-  return existing ? { name: `${block}_M`, entities: entities.map((e) => ({ ...e, dashed: true }) as PlanEntity) } : { name: block, entities };
+  return existing ? { name: `${block}_M`, entities: entities.map((e) => ({ ...e, dashed: true, patternScale: EXISTING_PATTERN }) as PlanEntity) } : { name: block, entities };
 }
 
 // ----- which symbol -----------------------------------------------------------------------------------------------------------

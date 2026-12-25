@@ -43,6 +43,28 @@ describe('the DXF of a ceiling plan', () => {
     expect(led.map((e) => [e.get(0), e.get(70)])).toEqual([1, 2, 3, 4, 5].map(() => ['LWPOLYLINE', '128']));
   });
 
+  it('a scanned light has a fine dash that runs through its corners, in its block and in the legend', () => {
+    const { pairs, entities } = read(planDrawingToDxf(drawing('zemin', 1, false)));
+    const from = pairs.findIndex(([c, v], i) => c === 0 && v === 'BLOCK' && pairs.slice(i, i + 12).some(([k, n]) => k === 2 && n === 'TAVAN_PLAFONYER_M'));
+    const block = pairs.slice(from, pairs.findIndex(([c, v], i) => i > from && c === 0 && v === 'ENDBLK'));
+    const value = (code: number) => block.filter(([c]) => c === code).map(([, v]) => v);
+    expect(value(0).slice(1)).toEqual(['LWPOLYLINE', 'LWPOLYLINE']);
+    expect([value(6), value(48), value(70).slice(1)]).toEqual([['DASHED', 'DASHED'], ['0.25', '0.25'], ['129', '129']]);
+    // The scale stands in the common part of the entity.
+    const codes = block.map(([c]) => c);
+    expect(codes.indexOf(48)).toBeLessThan(codes.indexOf(90));
+    expect(entities.filter((e) => e.get(8) === 'E-LITE--E-' && e.get(0) === 'LWPOLYLINE').map((e) => [e.get(48), e.get(70)])).toContainEqual(['0.25', '129']);
+    // The other dashed lines stay as on the floor plan.
+    expect(entities.filter((e) => e.get(6) === 'DASHED' && e.get(8) !== 'E-LITE--E-' && (e.has(48) || Number(e.get(70) ?? 0) > 1))).toEqual([]);
+  });
+
+  it('a visible LED has a width in the file, a border none', () => {
+    const { entities } = read(planDrawingToDxf(drawing('kat1', 1, false)));
+    const widths = (layer: string) => new Set(entities.filter((e) => e.get(0) === 'LWPOLYLINE' && e.get(8) === layer && !e.has(6)).map((e) => e.get(43)));
+    expect(widths('E-LITELDE-')).toEqual(new Set(['35.0']));
+    expect(widths('A-CLNG--E-')).toEqual(new Set(['0.0']));
+  });
+
   it('a floor plan has no DASHDOT line type', () => {
     expect(planDrawingToDxf(homePlanDrawing(home.input, 'zemin'))).not.toContain('DASHDOT');
   });
@@ -89,6 +111,20 @@ describe('the printed sheet of a ceiling plan', () => {
     expect(legend.map((t) => t.text)).toEqual(['TAVAN LEJANDI', 'Sembol', 'Açıklama', 'Miktar', ...rows.flatMap((r) => [r.text, ...(r.quantity ? [r.quantity] : [])])]);
     const symbols = pathsOf(s).filter((p) => p.layer === 'SHEET-LEGEND');
     expect(symbols).toHaveLength(1 + rows.reduce((n, r) => n + r.symbol.length, 0));
+  });
+
+  it('without colour every row of the legend with a line only has another line, as on the plan', () => {
+    for (const [paper, scale] of [['A3', 50], ['A4', 100]] as const) {
+      const s = sheetOf('zemin', paper, scale), rows = drawing('zemin', scale === 50 ? 1 : 2).symbolLegend!;
+      const drawn = pathsOf(s).filter((p) => p.layer === 'SHEET-LEGEND').slice(1);
+      const strokes = new Map(rows.map((r) => [r.text, drawn.splice(0, r.symbol.length).map((p) => JSON.stringify(p.stroke))]));
+      const lines = ['Tavan kotu sınırı', 'Sarkan duvar (h: alt kotu)', 'Gizli LED', 'Görünür LED (kanal, duvar yıkama)'].map((t) => strokes.get(t)![0]!);
+      expect(new Set(lines).size).toBe(4);
+      const led = pathsOf(s).filter((p) => p.layer === 'E-LITELDE-' && !p.stroke!.dash);
+      expect(led.map((p) => p.stroke!.width)).toEqual([0.7]);
+      expect(strokes.get('Görünür LED (kanal, duvar yıkama)')).toEqual([JSON.stringify(led[0]!.stroke)]);
+      expect(pathsOf(s).filter((p) => p.layer === 'A-CLNG--E-').every((p) => p.stroke!.width === 0.25)).toBe(true);
+    }
   });
 
   it('draws the hidden LED dash-dot, a scanned light dashed, and the dot of a leader black', () => {

@@ -81,8 +81,11 @@ export const PLAN_NAME_MAX = 60;
 export const clipName = (s: string): string => [...s].slice(0, PLAN_NAME_MAX).join('');
 
 export type PlanEntity =
-  /** `linetype`: PRO-V2-11, next to `dashed`: the dash-dot line of a hidden LED; `dashed` draws the same as `'dashed'`. */
-  | { kind: 'polyline'; layer: string; points: PlanPoint[]; closed: boolean; dashed?: boolean; linetype?: 'dashed' | 'dashdot' }
+  /**
+   * PRO-V2-11. `linetype`, next to `dashed`: the dash-dot line of a hidden LED; `dashed` draws the same as `'dashed'`. `width` (mm of the
+   * drawing): a broad line in place of the layer's line weight. `patternScale`: in the DXF the pattern has this scale and runs through the corners.
+   */
+  | { kind: 'polyline'; layer: string; points: PlanPoint[]; closed: boolean; dashed?: boolean; linetype?: 'dashed' | 'dashdot'; width?: number; patternScale?: number }
   | { kind: 'hatch'; layer: string; loops: PlanPoint[][] }
   | { kind: 'line'; layer: string; a: PlanPoint; b: PlanPoint; dashed?: boolean }
   /** Centre and two points on the circle; the arc runs the short way (at most 180 degrees) from `from` to `to`. */

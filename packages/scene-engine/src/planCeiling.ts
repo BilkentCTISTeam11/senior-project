@@ -1,4 +1,4 @@
-import { effectiveAnchor, spaceToHome, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
+import { effectiveAnchor, spaceToHome, type CapturedObject, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
 import { effectiveCapturedObjects } from './capturedEdits';
 import { validateCeilingAreas } from './ceilingAreas';
 import { ceilingBorders, type CeilingRegion } from './ceilingRegions';
@@ -9,8 +9,8 @@ import { homePlan, homeSpaceVoids } from './homePlan';
 import { levelFloorReference } from './levelFloor';
 import { isOutdoorSpace } from './outdoorSpaces';
 import { PLAN_TEXT_DESCENDER } from './planAnnotation';
-import { ceilingConflictKind } from './planCeilingConflicts';
-import { ceilingHomeModel, type CeilingPlanItem, type CeilingPlanRooms, type CeilingRoom } from './planCeilingRooms';
+import { ceilingLeftOut, ceilingZoneName, isCeilingZone } from './planCeilingConflicts';
+import { ceilingHomeModel, type CeilingPlanItem, type CeilingPlanRooms, type CeilingRoom, type CeilingSpace } from './planCeilingRooms';
 import { CEILING_SYMBOLS, PLAN_CEILING_LAYER, PLAN_CEILING_LAYERS, PLAN_SYMBOL_LEGEND, symbolBlock, symbolOfCaptured, symbolOfProduct, type CeilingSymbol } from './planCeilingSymbols';
 import { commaNumber, formatArea, formatKot, hasPlanPolygon, PLAN_EXPORT_KOT_NOTE, PLAN_EXPORT_NOTICE, PLAN_EXPORT_OUTER_WALL_NOTE, PLAN_EXPORT_TOLERANCE_NOTE } from './planCommon';
 import type { PlanDrawing, PlanDrawingOptions, PlanDrawingReport, PlanDrawingRoom, PlanSymbolLegendRow } from './planDrawing';
@@ -38,7 +38,7 @@ export type CeilingDrawingOptions = Pick<PlanDrawingOptions, 'homeName' | 'zeroL
 
 const E = PLAN_CEILING_LAYER;
 /** Millimetres on paper; times 50·k they are millimetres of the drawing. */
-const PAPER = { symbolMin: 2.5, gapFromWall: 1, patternMin: 6.5, tick: 1.5, arrow: 8, arrowHead: 2, dot: 0.8 } as const;
+const PAPER = { symbolMin: 2.5, gapFromWall: 1, patternMin: 6.5, tick: 1.5, visibleLed: 0.7, arrow: 8, arrowHead: 2, dot: 0.8 } as const;
 /** Longest way from a region to its label (mm). */
 const LEADER_REACH = 1000;
 const UPRIGHT = [0, -Math.PI / 2] as const;
@@ -162,7 +162,7 @@ class Legend {
     ], () => pieces(this.seen.skylights));
     add(STAIR_BELOW, [sample(PLAN_LAYER.stair, { points: [[-150, -100], [150, -100], [150, 100], [-150, 100]], closed: true, dashed: true })], () => plain(this.seen.stairBelow));
     add('Gizli LED', [sample(E.led, { linetype: 'dashdot' })], () => metres(this.seen.hidden));
-    add('Görünür LED (kanal, duvar yıkama)', [sample(E.led)], () => metres(this.seen.visible));
+    add('Görünür LED (kanal, duvar yıkama)', [sample(E.led, { width: PAPER.visibleLed * 50 })], () => metres(this.seen.visible));
   }
   mark(what: 'border' | 'zone' | 'slope' | 'stairBelow'): void { this.seen[what] = true; }
   count(what: 'hanging' | 'skylights' | 'hidden' | 'visible', by = 1): void { this.seen[what] += by; }
@@ -209,7 +209,7 @@ export function homeCeilingDrawing(home: DollhouseInput, planRooms: CeilingPlanR
   // The frame, the levels and the numbers of the floor plan: they depend on the outlines and the placement alone.
   const { angle, origin, levelInfo, numbers, P, D } = planFrame(home, levelId, options.zeroLevelId);
   const level = levelInfo.get(levelId);
-  const { input, rooms: ceilings } = ceilingHomeModel(home, planRooms, levelId, isOutdoorSpace);
+  const { input, rooms: ceilings, outdoor } = ceilingHomeModel(home, planRooms, levelId, isOutdoorSpace);
   const products = new Map(planRooms.products.map((p) => [p.productId, p]));
 
   const entities: PlanEntity[] = [];
@@ -249,7 +249,6 @@ export function homeCeilingDrawing(home: DollhouseInput, planRooms: CeilingPlanR
     field.addLine(polygon, true);
     rooms.push({ spaceId: s.id, levelId, number, name, polygon, area: r.area, netArea: r.netArea, overlaps: r.overlaps });
     if (r.overlaps) report.overlapping.push({ spaceId: s.id, number, name });
-    if (isOutdoorSpace(s)) continue;
     const raised: PlanEntity[] = [];
     drawRaisedAreas(s, kotOf(s), P, textHeight, raised);
     for (const e of raised) {
@@ -294,6 +293,10 @@ export function homeCeilingDrawing(home: DollhouseInput, planRooms: CeilingPlanR
     marks.push({ ring, text: { text: 'BOŞLUK', height: textHeight, layer: PLAN_LAYER.stair }, room: ring });
   }
 
+  // An open space has no ceiling, but its walls are drawn like those of a room.
+  const hanging = [...ceilings, ...outdoor].flatMap(({ space, room }) => space.room.structures.filter(isHangingWall).map((wall) => ({ wall, space, height: structureBottom(wall, room.ceilingHeight) })));
+  legend.count('hanging', hanging.length);
+
   // ----- the ceilings: borders, zones, skylights, LED, lights ---------------------------------------------------------------------
   const besideSymbols: { line: TextLine; ring: PlanPoint[] }[] = [];
   for (const { space, answer, room, wells, regions } of ceilings) {
@@ -304,7 +307,6 @@ export function homeCeilingDrawing(home: DollhouseInput, planRooms: CeilingPlanR
       field.addLine(points, border.closed);
       legend.mark('border');
     }
-    legend.count('hanging', space.room.structures.filter(isHangingWall).length);
     for (const zone of design.ceilingZones) for (const ring of [zone.polygon, ...zone.holes]) {
       const points = ring.map(at);
       entities.push({ kind: 'polyline', layer: E.outline, points, closed: true, dashed: true });
@@ -328,7 +330,7 @@ export function homeCeilingDrawing(home: DollhouseInput, planRooms: CeilingPlanR
         const off = Math.max((run.box.d[0] + run.box.d[1]) / 2, l.type === 'SHADOW_GAP' ? (PAPER.gapFromWall * paper) / 1000 : -Infinity);
         const [a, b] = run.box.s.map((s) => at([o[0] + dir[0] * s + normal[0] * off, o[1] + dir[1] * s + normal[1] * off])) as [PlanPoint, PlanPoint];
         const pattern = hidden && length(a, b) >= PAPER.patternMin * paper;
-        entities.push({ kind: 'polyline', layer: E.led, points: [a, b], closed: false, ...(pattern ? { linetype: 'dashdot' as const } : {}) });
+        entities.push({ kind: 'polyline', layer: E.led, points: [a, b], closed: false, ...(pattern ? { linetype: 'dashdot' as const } : hidden ? {} : { width: PAPER.visibleLed * paper }) });
         if (hidden && !pattern) {
           const n: PlanPoint = [(-(b[1] - a[1]) / length(a, b)) * (PAPER.tick / 2) * paper, ((b[0] - a[0]) / length(a, b)) * (PAPER.tick / 2) * paper];
           for (const p of [a, b]) entities.push({ kind: 'line', layer: E.led, a: [p[0] - n[0], p[1] - n[1]], b: [p[0] + n[0], p[1] + n[1]] });
@@ -353,10 +355,8 @@ export function homeCeilingDrawing(home: DollhouseInput, planRooms: CeilingPlanR
       const ring = put(symbol, false, { x: item.position.x, z: item.position.z, w: item.w, d: item.d, r: item.rotationY });
       if (symbol === 'BILINMEYEN') besideSymbols.push({ line: { text: sizeOf(item), height: textHeight, layer: E.text }, ring });
     }
-    const scene = { capturedEdits: answer.scene?.capturedEdits, items: (answer.scene?.itemIds ?? []).map((id) => ({ id })) as SceneDocument['items'] };
-    for (const o of effectiveCapturedObjects(room, scene)) {
-      const symbol = o.visible && effectiveAnchor(o) === 'CEILING' ? symbolOfCaptured(o) : null;
-      if (symbol) besideSymbols.push({ line: { text: 'M', height: textHeight, layer: E.light }, ring: put(symbol, true, { x: o.position.x, z: o.position.z, w: o.width, d: o.depth, r: o.rotationY }) });
+    for (const { o, symbol } of existingLights({ answer, room })) {
+      besideSymbols.push({ line: { text: 'M', height: textHeight, layer: E.light }, ring: put(symbol, true, { x: o.position.x, z: o.position.z, w: o.width, d: o.depth, r: o.rotationY }) });
     }
   }
   for (const { line, ring } of besideSymbols) labels.next(line, ring);
@@ -390,9 +390,9 @@ export function homeCeilingDrawing(home: DollhouseInput, planRooms: CeilingPlanR
     if (!regions.some((region) => labels.inside(lines, region)) && !labels.within(lines, room) && !labels.within(small, room)) labels.force(lines, room);
   }
   for (const m of marks) if (!labels.inside([m.text], [m.ring]) && !labels.beside([m.text], [m.ring], m.room)) labels.force([m.text], [m.ring]);
-  for (const c of placed) for (const s of c.space.room.structures.filter(isHangingWall)) {
-    const ring = structureCorners(s).map(toPlan(c.space)), line: TextLine = { text: heightText(structureBottom(s, c.room.ceilingHeight)), height: textHeight, layer: E.text };
-    if (!labels.beside([line], [ring], c.polygon)) labels.next(line, ring);
+  for (const { wall, space, height } of hanging) {
+    const ring = structureCorners(wall).map(toPlan(space)), line: TextLine = { text: heightText(height), height: textHeight, layer: E.text };
+    if (!labels.beside([line], [ring], planRoomById.get(space.id)!.polygon.map(P))) labels.next(line, ring);
   }
   // Last, so that it takes no place from a name or a height, and never over a line: rather in the legend.
   for (const rings of stairsBelow) {
@@ -404,7 +404,7 @@ export function homeCeilingDrawing(home: DollhouseInput, planRooms: CeilingPlanR
   // ----- notes, legend, header ---------------------------------------------------------------------------------------------------------
   report.unplaced.sort((a, b) => a.name.localeCompare(b.name, 'tr') || byId(a.spaceId, b.spaceId));
   report.overlapping.sort((a, b) => byId(a.number, b.number) || byId(a.spaceId, b.spaceId));
-  const notes = ceilingNotes(report, options, ceilings, labels.keys, (c) => labelOf(c.space.id, c.space.room.name));
+  const notes = ceilingNotes(report, options, { ceilings, outdoor, designed: planRooms.rooms.some((r) => r.designId !== null) }, labels.keys, (c) => labelOf(c.space.id, c.space.room.name));
   const symbolLegend = legend.result();
   const noteLines = notes.flatMap((n) => wrapText(n, 110));
   if (!sheet) {
@@ -467,27 +467,54 @@ function drawWell(ring: PlanPoint[], labels: Labels, out: PlanEntity[], textHeig
   labels.field.addSolid(ring);
 }
 
+/** The scanned lights on the ceiling that 3D shows: those that the design hides or replaces, and lamps on a wall, are none of them. */
+function existingLights({ answer, room }: Pick<CeilingSpace, 'answer' | 'room'>): { o: CapturedObject; symbol: CeilingSymbol }[] {
+  const scene = { capturedEdits: answer.scene?.capturedEdits, items: (answer.scene?.itemIds ?? []).map((id) => ({ id })) as SceneDocument['items'] };
+  return effectiveCapturedObjects(room, scene).flatMap((o) => {
+    const symbol = o.visible && effectiveAnchor(o) === 'CEILING' ? symbolOfCaptured(o) : null;
+    return symbol ? [{ o, symbol }] : [];
+  });
+}
+
+/** "2 a, 1 b" in the order of the first of each; null for none. */
+function tally(names: readonly string[]): string | null {
+  const counts = new Map<string, number>();
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return counts.size === 0 ? null : [...counts].map(([name, n]) => `${n} ${name}`).join(', ');
+}
+
+/** All that is on the ceiling of an open space, drawn nowhere: products, scanned lights, and what the room and its design say of the ceiling. */
+function onOpenCeiling(c: CeilingSpace): string | null {
+  const { answer, room } = c, { items = [], designZones = [] } = answer.scene ?? {};
+  const times = (n: number, name: string): string[] => Array.from({ length: n }, () => name);
+  return tally([
+    ...times(items.length + answer.skipped.unknownProduct + answer.skipped.child, 'tavan ürünü'), ...existingLights(c).map(() => 'mevcut aydınlatma'),
+    ...times(answer.document!.ceilingAreas.length, 'asma tavan'), ...times(answer.document!.ceilingFrame ? 1 : 0, 'tavan çerçevesi'),
+    ...designZones.filter(isCeilingZone).map((z) => ceilingZoneName(z, room.ceilingHeight)!),
+  ]);
+}
+
 /** §3, D2, D4 and D7: what the sheet is, and everything that it leaves out. */
-function ceilingNotes(report: PlanDrawingReport, options: CeilingDrawingOptions, ceilings: readonly CeilingRoom[], keys: readonly string[], labelOf: (c: CeilingRoom) => string): string[] {
+function ceilingNotes(
+  report: PlanDrawingReport, options: CeilingDrawingOptions, { ceilings, outdoor, designed }: { ceilings: readonly CeilingRoom[]; outdoor: readonly CeilingSpace[]; designed: boolean }, keys: readonly string[],
+  labelOf: (c: CeilingSpace) => string,
+): string[] {
   const notes = [PLAN_EXPORT_NOTICE, PLAN_EXPORT_TOLERANCE_NOTE, DIRECTION_NOTE, HEIGHT_NOTE, ...keys];
   if (typeof options.outerWallThickness === 'number' && options.outerWallThickness > 0) notes.push(PLAN_EXPORT_OUTER_WALL_NOTE);
-  const list = (start: string, of: (c: CeilingRoom) => string | null, between = ', ') => {
-    const found = ceilings.flatMap((c) => of(c) ?? []);
+  const list = <C extends CeilingSpace>(start: string, spaces: readonly C[], of: (c: C) => string | null, between = ', ') => {
+    const found = spaces.flatMap((c) => of(c) ?? []);
     if (found.length > 0) notes.push(`${start}: ${found.join(between)}.`);
   };
-  list('Çizilmeyen tavan öğesi', (c) => {
-    const kinds = new Map<string, number>();
-    for (const conflict of designOf(c.room).conflicts) {
-      const kind = ceilingConflictKind(conflict, c.answer.scene?.designZones ?? []);
-      if (kind) kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
-    }
-    return kinds.size === 0 ? null : `${labelOf(c)}, ${[...kinds].map(([kind, n]) => `${n} ${kind}`).join(', ')}`;
-  }, '; ');
-  list('Tavan ölçüleri tutarsız, yerinde kontrol edin', (c) => (validateCeilingAreas(c.room).length > 0 ? labelOf(c) : null));
+  const all = [...ceilings, ...outdoor], open = new Set<CeilingSpace>(outdoor);
+  const named = (what: (c: CeilingSpace) => string | null) => (c: CeilingSpace) => { const text = what(c); return text === null ? null : `${labelOf(c)}, ${text}`; };
+  list('Çizilmeyen öğe', all, named((c) =>
+    tally([...ceilingLeftOut(c.answer.scene?.designZones ?? [], designOf(c.room).conflicts, c.room.ceilingHeight)].filter(([zone]) => !open.has(c) || !isCeilingZone(zone)).map(([, name]) => name))), '; ');
+  list('Açık alan, tavanı çizilmedi', outdoor, named(onOpenCeiling), '; ');
+  list('Tavan ölçüleri tutarsız, yerinde kontrol edin', ceilings, (c) => (validateCeilingAreas(c.room).length > 0 ? labelOf(c) : null));
   // Without any design it is the home as it is, and there is nothing to say.
-  if (ceilings.some((c) => c.answer.designId !== null)) list('Tasarımı olmayan oda, mevcut haliyle çizildi', (c) => (c.answer.designId === null ? labelOf(c) : null));
-  list('Katalogda artık bulunmayan tavan ürünü, çizilmedi', (c) => (c.answer.skipped.unknownProduct > 0 ? `${labelOf(c)}, ${c.answer.skipped.unknownProduct}` : null), '; ');
-  list('Başka bir ürüne bağlı tavan ürünü, çizilmedi', (c) => (c.answer.skipped.child > 0 ? `${labelOf(c)}, ${c.answer.skipped.child}` : null), '; ');
+  if (designed) list('Tasarımı olmayan oda, mevcut haliyle çizildi', all, (c) => (c.answer.designId === null ? labelOf(c) : null));
+  list('Katalogda artık bulunmayan tavan ürünü, çizilmedi', ceilings, (c) => (c.answer.skipped.unknownProduct > 0 ? `${labelOf(c)}, ${c.answer.skipped.unknownProduct}` : null), '; ');
+  list('Başka bir ürüne bağlı tavan ürünü, çizilmedi', ceilings, (c) => (c.answer.skipped.child > 0 ? `${labelOf(c)}, ${c.answer.skipped.child}` : null), '; ');
   if (report.unplaced.length > 0) notes.push(`Planda yer almayan odalar: ${report.unplaced.map((u) => (u.invalid ? `${u.name} (geçersiz)` : `${u.name} (${formatArea(u.netArea)})`)).join(', ')}.`);
   if (report.overlapping.length > 0) notes.push(`Üst üste binen odalar: ${report.overlapping.map((o) => `${o.number} ${o.name}`).join(', ')}.`);
   if (report.unmatchedDoors.length > 0) notes.push(`Eşlenmemiş kapı: ${report.unmatchedDoors.map((d) => `${d.keptNumber} / ${d.droppedNumber}`).join(', ')} (iki odanın kapısı tek çizildi).`);

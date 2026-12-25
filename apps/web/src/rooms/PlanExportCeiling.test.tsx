@@ -196,14 +196,45 @@ describe('the ceiling plan in the export dialog', () => {
     done();
   });
 
-  it('an outline that is not the home’s: the home changed, and it is loaded again', async () => {
-    const { element, client, done } = await open({ loadCeiling: async () => ({ ...answer.rooms, rooms: answer.rooms.rooms.map((r) => (r.spaceId === 'hol' ? { ...r, document: { ...r.document!, floorPolygon: [[0, 0], [5, 0], [5, 2.4], [0, 2.4]] } } : r)) }) });
+  it.each<[string, (rooms: CeilingPlanRooms['rooms']) => CeilingPlanRooms['rooms']]>([
+    ['an outline is not the home’s', (all) => all.map((r) => (r.spaceId === 'hol' ? { ...r, document: { ...r.document!, floorPolygon: [[0, 0], [5, 0], [5, 2.4], [0, 2.4]] } } : r))],
+    ['a placed room is missing', (all) => all.filter((r) => r.spaceId !== 'hol')],
+    ['there is a room more', (all) => [...all, { ...all[0]!, spaceId: 'new' }]],
+  ])('%s: the home changed, and it is loaded again', async (_name, change) => {
+    const { element, client, done } = await open({ loadCeiling: async () => ({ ...answer.rooms, rooms: change(answer.rooms.rooms) }) });
     const refresh = vi.spyOn(client, 'invalidateQueries');
     await pick(element, 'ceiling');
     await download(element, 'dxf');
     await vi.waitFor(() => expect(alert(element)).toBe('homes.changed'));
     expect(refresh).toHaveBeenCalledWith({ queryKey: homeKey('h1') });
     expect(downloads).toEqual([]);
+    done();
+  });
+
+  it('the button shows that it is busy before the drawing starts, which holds the page', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f));
+    const { element, done } = await open({ loadCeiling: async () => answer.rooms });
+    const button = () => [...element.querySelectorAll('button')].find((b) => b.textContent?.includes('homes.export.dxf'))!;
+    await pick(element, 'ceiling');
+    await download(element, 'dxf');
+    // The rooms are there; the work waits for a frame with the busy button.
+    expect(frames).toHaveLength(1);
+    expect(button().disabled).toBe(true);
+    expect(button().querySelector('.animate-spin')).not.toBeNull();
+    expect(downloads).toEqual([]);
+    await act(async () => { frames[0]!(0); });
+    await vi.waitFor(() => expect(downloads).toHaveLength(2));
+    await vi.waitFor(() => expect(button().disabled).toBe(false));
+    done();
+  });
+
+  it('a tab in the background gets no frames, and the file is made all the same', async () => {
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    const { element, done } = await open({ loadCeiling: async () => answer.rooms });
+    await pick(element, 'ceiling');
+    await download(element, 'dxf');
+    await vi.waitFor(() => expect(downloads).toHaveLength(2));
     done();
   });
 

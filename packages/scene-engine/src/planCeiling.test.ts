@@ -266,6 +266,13 @@ describe('what the sheet shows of a room', () => {
     expect(of(homeCeilingDrawing(floor.input, floor.rooms, 'kat1', { sheet: true }), 'polyline', E.led)).toEqual([]);
   });
 
+  it('a visible LED is a broad line, on paper 0.7 mm at both scales, so it is no border without its colour', () => {
+    const line = (k: 1 | 2) => of(only('cati', k), 'polyline', E.led).map((l) => [l.width, l.linetype]);
+    expect([line(1), line(2)]).toEqual([[[35, undefined]], [[70, undefined]]]);
+    expect(of(only('salon'), 'polyline', E.led).map((l) => l.width)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(only('cati').symbolLegend!.find((r) => r.text.startsWith('Görünür LED'))!.symbol).toEqual([expect.objectContaining({ width: 35 })]);
+  });
+
   it('a hidden LED shorter than its pattern is solid between two end ticks', () => {
     const short = ceilingHome({ only: ['yemek'], edit: (r) => ({ ...r, zones: [{ ...r.zones![0]!, host: { kind: 'WALL', wallId: 'yemek-w0', from: 0.5, to: 0.8, edge: 'CEILING' } } as DesignZone] }) });
     const d = homeCeilingDrawing(short.input, short.rooms, 'kat1', { sheet: true });
@@ -309,13 +316,43 @@ describe('what the sheet shows of a room', () => {
     expect(d.symbolLegend!.map((r) => r.text)).toContain('Tavan kaplaması sınırı');
   });
 
-  it('an outdoor space has its outline and name only', () => {
-    const h = ceilingHome({ only: ['hol', 'koridor'] });
-    h.input = { ...h.input, spaces: h.input.spaces.map((s) => (s.id === 'koridor' ? { ...s, kind: 'OUTDOOR' } : s)) };
-    const d = homeCeilingDrawing(h.input, h.rooms, 'zemin', { sheet: true });
+  it('an outdoor space has its outline, its name and its floor, and a note says what hangs there', () => {
+    const outdoor = (change: Partial<Parameters<NonNullable<NonNullable<Parameters<typeof ceilingHome>[0]>['edit']>>[0]> = {}, roomType: string | null = null) => {
+      const h = ceilingHome({ only: ['hol', 'koridor'], edit: (r) => (r.id === 'koridor' ? { ...r, ...change } : r) });
+      h.input = { ...h.input, spaces: h.input.spaces.map((s) => (s.id === 'koridor' ? { ...s, ...(roomType ? { roomType } : { kind: 'OUTDOOR' }) } : s)) };
+      return homeCeilingDrawing(h.input, h.rooms, 'zemin', { sheet: true });
+    };
+    const OPEN = 'Açık alan, tavanı çizilmedi';
+    const d = outdoor();
     expect(heights(d)).toEqual(['h=2,60']);
     expect(texts(d)).toContain('Koridor');
     expect(of(d, 'insert', E.light).map((i) => i.block)).toEqual(['TAVAN_PLAFONYER_M']);
+    // The invisible scanned light of Koridor is not in 3D either.
+    expect(note(d, OPEN)).toEqual([`${OPEN}: Z-02 Koridor, 1 tavan ürünü, 1 asma tavan.`]);
+    for (const roomType of ['OUTDOOR', 'TERRACE', 'GARDEN']) expect(note(outdoor({}, roomType), OPEN)).toHaveLength(1);
+
+    const [spot, vent] = [ceilingItem('p-spot', 1, 1, 0.1, 0.1), ceilingItem('p-vent', 2, 1, 0.1, 0.1)];
+    expect(note(outdoor({ document: {}, items: [spot, vent] }), OPEN)).toEqual([`${OPEN}: Z-02 Koridor, 2 tavan ürünü.`]);
+    const lamp = (id: string, visible: boolean) => ({ id, category: 'lighting.ceiling', anchor: 'CEILING', width: 0.3, depth: 0.3, height: 0.1, position: { x: 1, y: 2.4, z: 1 }, rotationY: 0, visible });
+    expect(note(outdoor({ document: { capturedObjects: [lamp('a', true), lamp('b', false), lamp('c', true)], ceilingFrame: { width: 0.3, elevation: 0.1 } }, items: [], edits: [{ capturedId: 'c', hidden: true }] }), OPEN))
+      .toEqual([`${OPEN}: Z-02 Koridor, 1 mevcut aydınlatma, 1 tavan çerçevesi.`]);
+    // Nothing hangs there: nothing to say.
+    expect(note(outdoor({ document: {}, items: [] }), OPEN)).toEqual([]);
+
+    // Its raised floor and a hanging wall are drawn as in a room, the wall with its height and its row in the legend.
+    const beam = { id: 'beam', kind: 'WALL', shape: 'RECT', x: 2, z: 1, width: 1.4, depth: 0.12, rotationY: 0, drop: 0.3 };
+    const open = outdoor({ document: { structures: [beam], raisedAreas: [{ id: 'deck', x: 0, z: 0, width: 1, depth: 1, elevation: 0.15 }] }, items: [] });
+    expect(of(open, 'polyline', PLAN_LAYER.raisedFloor)).toHaveLength(1);
+    expect(texts(open)).toContain('+0,15');
+    expect(heights(open)).toEqual(['h=2,30', 'h=2,60']);
+    expect(open.symbolLegend!.map((r) => `${r.text}: ${r.quantity}`)).toContain('Sarkan duvar (h: alt kotu): 1');
+  });
+
+  it('a designed wall that the engine refuses is named, a hanging one and one to the floor', () => {
+    const refused = (zones: object[], document = {}) => { const h = ceilingHome({ only: ['hol'], edit: (r) => ({ ...r, document, zones: zones.map((z, i) => ({ id: `n${i}`, kind: 'NEW_WALL', z: 1, width: 1, depth: 0.1, rotationY: 0, ...z })) as unknown as DesignZone[] }) }); return note(homeCeilingDrawing(h.input, h.rooms, 'zemin', { sheet: true }), 'Çizilmeyen'); };
+    const column = { structures: [{ id: 'c', kind: 'COLUMN', shape: 'RECT', x: 2, z: 1, width: 0.3, depth: 0.3, rotationY: 0 }] };
+    expect(refused([{ x: 2, drop: 0.35 }], column)).toEqual(['Çizilmeyen öğe: Z-01 Hol, 1 sarkan duvar.']);
+    expect(refused([{ x: 2 }, { x: 9, drop: 0.35 }, { x: 8, drop: 0.35 }], column)).toEqual(['Çizilmeyen öğe: Z-01 Hol, 1 bölme duvar, 2 sarkan duvar.']);
   });
 
   it('a hanging wall that the 3D ceiling hides is not drawn; one that shows in part is', () => {
@@ -392,7 +429,7 @@ describe('the notes', () => {
   it('say what the sheet is, how heights count, and everything that is left out', () => {
     expect(note(whole('zemin'), 'Tavan planı:')).toEqual(['Tavan planı: yukarıdan bakış, kat planı ile aynı yönde (aynalanmamış).']);
     expect(note(whole('zemin'), 'h:')).toHaveLength(1);
-    expect(note(whole('zemin'), 'Çizilmeyen tavan öğesi')).toEqual(['Çizilmeyen tavan öğesi: Z-01 Salon, 1 ışık hattı.']);
+    expect(note(whole('zemin'), 'Çizilmeyen öğe')).toEqual(['Çizilmeyen öğe: Z-01 Salon, 1 ışık hattı.']);
     expect(note(whole('zemin'), 'Tavan ölçüleri tutarsız')).toEqual([expect.stringMatching(/^Tavan ölçüleri tutarsız, yerinde kontrol edin: Z-\d\d Giriş\.$/)]);
     expect(note(whole('zemin'), 'Tasarımı olmayan oda')).toEqual([expect.stringMatching(/: Z-\d\d Giriş\.$/)]);
     expect(note(whole('zemin'), 'Başka bir ürüne bağlı tavan ürünü')).toEqual([expect.stringMatching(/: Z-\d\d Banyo, 1\.$/)]);
@@ -411,11 +448,19 @@ describe('the notes', () => {
     expect(note(d, 'Tasarımı olmayan oda')).toEqual([]);
   });
 
-  it('a conflict of the floor or a wall is not named', () => {
+  it('a level without any design is named while another level has one, an open space too', () => {
+    const h = ceilingHome();
+    const rooms = h.rooms.rooms.map((r) => (r.spaceId === 'salon' ? r : { ...r, designId: null, scene: null }));
+    h.input = { ...h.input, spaces: h.input.spaces.map((s) => (s.id === 'cati' ? { ...s, kind: 'OUTDOOR' } : s)) };
+    const [text] = note(homeCeilingDrawing(h.input, { ...h.rooms, rooms }, 'kat1'), 'Tasarımı olmayan oda');
+    for (const name of ['Çatı odası', 'Ebeveyn', 'Yemek', 'Yatak odası']) expect(text).toContain(name);
+  });
+
+  it('a conflict of a floor finish is not named', () => {
     const h = ceilingHome({ only: ['hol'], edit: (r) => ({ ...r, zones: [
       { id: 'f', kind: 'FLOOR_ZONE', polygon: [[3, 1], [9, 1], [9, 2]], finish: { key: 'floor/oak' } }, { id: 'c', kind: 'CEILING_ZONE', polygon: [[3, 1], [9, 1], [9, 2]], finish: { key: 'ceiling/oak' } },
     ] as unknown as DesignZone[] }) });
-    expect(note(homeCeilingDrawing(h.input, h.rooms, 'zemin', { sheet: true }), 'Çizilmeyen')).toEqual(['Çizilmeyen tavan öğesi: Z-01 Hol, 1 tavan kaplaması.']);
+    expect(note(homeCeilingDrawing(h.input, h.rooms, 'zemin', { sheet: true }), 'Çizilmeyen')).toEqual(['Çizilmeyen öğe: Z-01 Hol, 1 tavan kaplaması.']);
   });
 });
 
@@ -462,15 +507,22 @@ describe('a sheet that cannot be made', () => {
   };
   it.each<[string, unknown, (all: CeilingPlanRoom[]) => CeilingPlanRoom[], string?]>([
     ['another format', ['FORMAT', null], (all) => all, 'home-plan-rooms@2'],
-    ['a placed room that is not in the answer', ['ROOM', 'Mutfak'], (all) => all.filter((r) => r.spaceId !== 'mutfak')],
+    ['a placed room that is not in the answer', ['CHANGED', 'Mutfak'], (all) => all.filter((r) => r.spaceId !== 'mutfak')],
     ['a document that could not be read, also on another level', ['ROOM', 'Yemek'], (all) => all.map((r) => (r.spaceId === 'yemek' ? { ...r, invalid: 'DOCUMENT', document: null } : r))],
     ['a design that could not be read', ['ROOM', 'Salon'], (all) => all.map((r) => (r.spaceId === 'salon' ? { ...r, invalid: 'SCENE', scene: null } : r))],
-    ['an outline that is not the home’s', ['OUTLINE', 'Hol'], (all) => all.map((r) => (r.spaceId === 'hol' ? { ...r, document: { ...r.document!, floorPolygon: [[0, 0], [4.1, 0], [4.1, 2.4], [0, 2.4]] } } : r))],
+    ['an outline that is not the home’s', ['CHANGED', 'Hol'], (all) => all.map((r) => (r.spaceId === 'hol' ? { ...r, document: { ...r.document!, floorPolygon: [[0, 0], [4.1, 0], [4.1, 2.4], [0, 2.4]] } } : r))],
+    ['a room that the home does not have', ['CHANGED', null], (all) => [...all, { ...all[0]!, spaceId: 'new' }]],
   ])('%s', (_name, expected, rooms, format) => { expect(failure(rooms, format)).toEqual(expected); });
 
   it('a failure of the polygon library names the room and gives no drawing', () => {
     vi.spyOn(clip.default, 'difference').mockImplementation(() => { throw new Error('no result'); });
     expect(failure((all) => all)).toEqual(['DRAW', 'Salon']);
+  });
+
+  it('a room that is placed in the answer only, or in the home only: the home changed', () => {
+    const h = ceilingHome({ only: ['hol', 'koridor'] });
+    const unplaced = { ...h.input, spaces: h.input.spaces.map((s) => (s.id === 'koridor' ? { ...s, placed: false } : s)) };
+    expect(() => homeCeilingDrawing(unplaced, h.rooms, 'zemin')).toThrow(expect.objectContaining({ code: 'CHANGED', roomName: 'Koridor' }));
   });
 
   it('an unplaced room is not needed: it is in the note, as on the floor plan', () => {
