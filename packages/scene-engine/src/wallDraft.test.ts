@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mmOf, parseLength } from './length';
 import { ensureCounterClockwise, isCounterClockwise, validatePolygon, wallsOf } from './polygon';
 import * as draft from './wallDraft';
-import { headingTo, setWallLength, type DraftNear, type DraftPoint, type DraftPointOptions, type WallLengthResult } from './wallDraft';
+import { headingTo, setWallLength, sharpCorners, type DraftNear, type DraftPoint, type DraftPointOptions, type WallLengthResult } from './wallDraft';
 import { remapWallSpans, resizeRectangleKeepingVertices } from './wallSpans';
 
 /** docs/tasks/pro/PRO-V2-14-mm-input.md, D4 to D6 and section 6. */
@@ -202,7 +202,7 @@ describe('setWallLength', () => {
     expect(outlineOf(setWallLength([[0, 0], [4, 0], [4, 3], [0, 3.002]], 0, 3.5, { keep: 'walls' }))[2]).toEqual([3.5, 3]);
     expect(outlineOf(setWallLength([[0, 0], [4, 0], [4, 3], [0, 3.01]], 0, 3.5, { keep: 'walls' }))[2]).toEqual([4, 3]);
     // A triangle may turn its next wall by more than a right angle: nothing is reversed.
-    expect(outlineOf(setWallLength([[0, 0], [10, 0], [5, 1]], 0, 1, { keep: 'walls' }))).toEqual([[0, 0], [1, 0], [5, 1]]);
+    expect(outlineOf(setWallLength([[0, 0], [10, 0], [5, 4]], 0, 1, { keep: 'walls' }))).toEqual([[0, 0], [1, 0], [5, 4]]);
   });
 
   it('refuses a length that turns a wall around, and names the wall, although nothing crosses', () => {
@@ -247,7 +247,7 @@ describe('setWallLength', () => {
     expect(setWallLength(lShape, 0, 2, { keep: 'walls' })).toEqual({ ok: false, reason: 'TOO_SHORT', wallIndex: 2 });
     for (const bad of [0.099, 0, -4, Number.NaN]) expect(setWallLength(rectangle, 1, bad, { keep: 'walls' })).toEqual({ ok: false, reason: 'TOO_SHORT', wallIndex: 1 });
     // On a slanted wall the corner next to 100 mm may lie at 99.9: the typed number counts.
-    for (let a = 1; a < 90; a++) expect(setWallLength(turned([[0, 0], [4, 0], [0, 3]], a), 0, 0.1, { keep: 'walls' }).ok).toBe(true);
+    for (let a = 1; a < 90; a++) expect(setWallLength(turned([[0, 0], [1, 0], [0, 0.3]], a), 0, 0.1, { keep: 'walls' }).ok).toBe(true);
     // A short wall that was there before and is not touched does not block the others.
     expect(setWallLength([[0, 0], [4, 0], [4, 3], [0.05, 3], [0.05, 3.05], [0, 3.05]], 1, 2, { keep: 'walls' }).ok).toBe(true);
   });
@@ -258,6 +258,43 @@ describe('setWallLength', () => {
     const crossing: Vec2[] = [[0, 0], [6, 0], [6, 4], [4, 4], [4, -1], [2, -1], [2, 4], [0, 4]];
     expect(setWallLength(crossing, 3, 4.5, { keep: 'walls' }).ok).toBe(true);
     expect(validatePolygon(outlineOf(setWallLength(crossing, 3, 3, { keep: 'walls' })))).toEqual([]);
+  });
+
+  it('refuses a spike, a corner under 5 degrees that was wider before, and names both walls', () => {
+    const slanted: Vec2[] = [[0, 0], [2, 0], [3, 0.01], [3, 3], [0, 3]];
+    const spike = { ok: false, reason: 'SPIKE', wallIndex: 0, otherWallIndex: 1 };
+    for (const keep of ['walls', 'minCorner'] as const) expect(setWallLength(slanted, 0, 4, { keep })).toEqual(spike);
+    for (let angle = 0; angle < 360; angle++) expect(setWallLength(turned(slanted, angle), 0, 4, { keep: 'walls' })).toEqual(spike);
+    // The corner at the far end of a triangle, which is not at the changed wall at all.
+    expect(setWallLength([[0, 0], [10, 0], [5, 1]], 0, 1, { keep: 'walls' })).toEqual({ ok: false, reason: 'SPIKE', wallIndex: 1, otherWallIndex: 2 });
+    for (let a = 1; a < 90; a++) expect(setWallLength(turned([[0, 0], [4, 0], [0, 3]], a), 0, 0.1, { keep: 'walls' })).toEqual({ ok: false, reason: 'SPIKE', wallIndex: 1, otherWallIndex: 2 });
+  });
+
+  it('5.5 degrees are allowed, 4.5 are not', () => {
+    // Wall 1 leaves the end of wall 0 at this angle and runs back over it.
+    const back = (degrees: number) => setWallLength([[0, 0], [2, 0], [3, 2 * Math.tan((degrees * Math.PI) / 180)], [3, 3], [0, 3]], 0, 5, { keep: 'walls' });
+    expect(back(5.5).ok).toBe(true);
+    expect(back(4.5)).toMatchObject({ ok: false, reason: 'SPIKE' });
+  });
+
+  it('a room that already has a spike can still change its walls', () => {
+    const spiked: Vec2[] = [[0, 0], [4, 0], [3, 0.01], [3, 3], [0, 3]];
+    expect(sharpCorners(spiked, { closed: true })).toEqual([1]);
+    expect(setWallLength(spiked, 2, 3.5, { keep: 'walls' }).ok).toBe(true);
+    expect(setWallLength(spiked, 0, 4.2, { keep: 'walls' }).ok).toBe(true); // sharper, but not new
+    expect(sharpCorners(outlineOf(setWallLength(spiked, 0, 2, { keep: 'walls' })), { closed: true })).toEqual([]);
+  });
+
+  it('gives one reason, in this order: REVERSES, TOO_SHORT, the faults of the server, SPIKE', () => {
+    // 1. The straight neighbour is turned around and only 50 mm long.
+    expect(setWallLength([[0, 0], [4, 0], [6, 0], [6, 4], [0, 4]], 0, 6.05, { keep: 'walls' })).toMatchObject({ reason: 'REVERSES' });
+    // 2. The neighbour comes out at 50 mm, and the corner behind it is a spike.
+    const short: Vec2[] = [[0, 0], [2, 0], [3, 0.05], [3, 0.4], [0, 0.4]];
+    expect(setWallLength(short, 0, 3, { keep: 'walls' })).toMatchObject({ reason: 'TOO_SHORT', wallIndex: 1 });
+    // 3. The turned neighbour crosses a wall and is a spike as well.
+    const crossed: Vec2[] = [[0, 0], [2, 0], [3, 0.1], [3, 3], [5, 3], [5, 0.02], [5.2, 0.02], [5.2, 3.5], [0, 3.5]];
+    expect(validatePolygon([crossed[0]!, [6, 0], ...crossed.slice(2)]).map((issue) => issue.code)).toContain('SELF_INTERSECTING');
+    expect(setWallLength(crossed, 0, 6, { keep: 'walls' })).toMatchObject({ reason: 'CROSSES' });
   });
 
   it('does not touch what it was given, and an unknown wall is an error of the caller', () => {
@@ -285,6 +322,28 @@ describe('setWallLength', () => {
       const far = (wall + 3) % 4; // stands on the side the room grows to
       for (const i of [0, 1, 2, 3].filter((k) => k !== far)) expect(at(room, inRoom[i]!)).toEqual(at(rectangle, doors[i]!));
     }
+  });
+});
+
+describe('sharpCorners', () => {
+  const rectangle: Vec2[] = [[0, 0], [4, 0], [4, 3], [0, 3]];
+  const sharp: Vec2[] = [[0, 0], [4, 0], [1, 0.1], [1, 3]];
+
+  it('names the corners under 5 degrees, in both windings', () => {
+    expect(sharpCorners(rectangle, { closed: true })).toEqual([]);
+    expect(sharpCorners(sharp, { closed: true })).toEqual([1]);
+    expect(sharpCorners([...sharp].reverse(), { closed: true })).toEqual([2]);
+    // A wall that goes straight on is no spike; one that runs back over the last is.
+    expect(sharpCorners([[0, 0], [1, 0], [2, 0], [2, 2]], { closed: true })).toEqual([]);
+    expect(sharpCorners([[0, 0], [2, 0], [1, 0]], { closed: false })).toEqual([1]);
+  });
+
+  it('an open outline has no corner at its ends, and a doubled corner has no angle', () => {
+    const atStart: Vec2[] = [[0, 0], [4, 0], [4, 3], [3, 0.1]];
+    expect(sharpCorners(atStart, { closed: true })).toEqual([0]);
+    expect(sharpCorners(atStart, { closed: false })).toEqual([]);
+    for (const few of [[], [[0, 0]], [[0, 0], [1, 0]]] as Vec2[][]) for (const closed of [true, false]) expect(sharpCorners(few, { closed })).toEqual([]);
+    expect(sharpCorners([[0, 0], [1, 0], [1, 0], [1, 1]], { closed: true })).toEqual([]);
   });
 });
 

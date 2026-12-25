@@ -118,4 +118,30 @@ describe('remapWallSpans (P3-2f5)', () => {
     const onTurned = { wallIndex: 1, offset: 1 };
     for (const anchor of ['sheet', 'minCorner'] as const) expect(remapWallSpans(room, turnedWall, [onTurned], { anchor })[0]).toBe(onTurned);
   });
+
+  // PRO-V2-14: corners lie on whole millimetres, so in a turned room the opposite wall of a changed one turns a little by rounding alone.
+  it('a wall that rounding turned is no turned wall: its door stays in its place', () => {
+    const mm = (v: number) => Math.round(v * 1000) / 1000;
+    for (let tenth = 0; tenth < 900; tenth++) {
+      const a = (tenth / 10) * (Math.PI / 180);
+      const turnedRoom = (w: number, d: number): Vec2[] => ([[0, 0], [w, 0], [w, d], [0, d]] as Vec2[]).map(([x, z]) => [mm(x * Math.cos(a) - z * Math.sin(a)), mm(x * Math.sin(a) + z * Math.cos(a))]);
+      for (const [from, to] of [[0.6, 0.9], [0.8, 1.4], [1, 0.7]] as const) {
+        const [before, after] = [turnedRoom(from, 0.7), turnedRoom(to, 0.7)];
+        const door = { wallIndex: 2, offset: 0.1 };
+        const [moved] = remapWallSpans(before, after, [door], { anchor: 'sheet' });
+        const at = (outline: Vec2[], offset: number) => { const w = wallsOf(outline)[2]!; return [w.start[0] + w.dir[0] * offset, w.start[1] + w.dir[1] * offset] as const; };
+        const [p, q] = [at(before, door.offset), at(after, moved!.offset)];
+        expect(Math.hypot(p[0] - q[0], p[1] - q[1]), `${tenth / 10}° ${from} to ${to}`).toBeLessThan(0.003);
+      }
+    }
+  });
+
+  it('a wall that turned by more than rounding can, or was turned around, keeps the distance from its start', () => {
+    const door = { wallIndex: 0, offset: 0.4 };
+    const lean = (by: number): Vec2[] => [[0, 0], [1, by], [1, 2], [0, 2]];
+    const from: Vec2[] = [[-0.5, 0], [1, 0], [1, 2], [0, 2]];
+    expect(remapWallSpans(from, lean(0.002), [door], { anchor: 'sheet' })[0]).not.toBe(door);
+    expect(remapWallSpans(from, lean(0.004), [door], { anchor: 'sheet' })[0]).toBe(door);
+    expect(remapWallSpans([[0, 0], [1, 0], [1, 2], [0, 2]], [[1, 0], [0, 0], [1, 2], [0, 2]], [door], { anchor: 'sheet' })[0]).toBe(door);
+  });
 });
