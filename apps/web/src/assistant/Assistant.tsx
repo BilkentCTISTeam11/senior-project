@@ -235,7 +235,8 @@ function AssistantSession({
   const [stopped, setStopped] = useState(false);
   const [stoppedMessageId, setStoppedMessageId] = useState<string | null>(null);
   const [resend, setResend] = useState<{ text: string; code: string | null } | null>(null);
-  const lastSend = useRef<{ text: string } | null>(null);
+  /** R-091: the last message with its request key and what it was sent with; a retry reuses the key only for the same request. */
+  const lastSend = useRef<{ text: string; mode: ChatMode; designId?: string; conversation: string | null; requestKey: string } | null>(null);
   const turnRow = useRef<string | null>(null);
   const currentMessages = useRef(messages);
   useEffect(() => { currentMessages.current = messages; }, [messages]);
@@ -521,7 +522,14 @@ function AssistantSession({
       setError('CHAT_TOO_LONG');
       return;
     }
-    lastSend.current = attachedPhoto ? null : { text };
+    // Only the error "Tekrar dene" (it carries the code) reuses the key; a resend after Stop is a new paid turn.
+    const previous = retry && resend?.code ? lastSend.current : null;
+    const sent = {
+      text, mode, designId, conversation,
+      requestKey: previous && previous.mode === mode && previous.designId === designId && previous.conversation === conversation
+        ? previous.requestKey : crypto.randomUUID(),
+    };
+    lastSend.current = attachedPhoto ? null : sent;
     turnRow.current = assistantId;
     setBusy(true);
     setError(null);
@@ -552,6 +560,7 @@ function AssistantSession({
         if (run.signal.aborted) return;
         id = created.id;
         rememberConversation(id);
+        sent.conversation = id;
       }
       if (run.signal.aborted) return;
       // The tools read the saved design: save what the editor still holds unsaved (a card just applied) before the message goes out.
@@ -586,6 +595,7 @@ function AssistantSession({
           ? {
               text,
               mode,
+              requestKey: sent.requestKey,
               ...(designId ? { designId } : {}),
               // S1.3: read now, after the save above: the version that holds the applied moves, the selection and the last 5 move operations.
               ...(interaction ? { interaction } : {}),
@@ -742,6 +752,7 @@ function AssistantSession({
       'CHAT_BUSY',
       'CHAT_RATE_LIMITED',
       'CHAT_TIMEOUT',
+      'AI_IDEMPOTENCY_CONFLICT',
       'CHAT_DISABLED',
       'AI_RATE_LIMITED',
       'TOKEN_INVALID',
