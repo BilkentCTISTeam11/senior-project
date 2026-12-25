@@ -1,69 +1,30 @@
-import {
-  BadRequestException, Body, type CallHandler, Controller, Delete, type ExecutionContext, Get, HttpCode, HttpException, HttpStatus, Injectable, type NestInterceptor, Param,
-  ParseUUIDPipe, Post, UploadedFile, UseInterceptors,
-} from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { Body, Controller, Delete, Get, HttpCode, Injectable, Param, ParseUUIDPipe, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
 import {
   ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiConflictResponse, ApiConsumes, ApiCreatedResponse, ApiDefaultResponse, ApiForbiddenResponse, ApiNoContentResponse,
   ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiPayloadTooLargeResponse, ApiTags, ApiTooManyRequestsResponse, ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { type Request, type Response } from 'express';
-import { lastValueFrom, type Observable, of } from 'rxjs';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
 import { ProjectRenderResponse, UploadProjectRenderBodyDoc, UploadProjectRenderDto } from './project-renders.dto';
 import { MAX_RENDER_UPLOAD_BYTES, ProjectRendersService } from './project-renders.service';
-
-const uuid = new ParseUUIDPipe();
+import { PictureUpload, UploadPlaces } from './upload-places';
 
 /** Uploads in progress, from the first byte of the form to the answer, for each API process. */
 export const MAX_RENDER_UPLOADS = 6;
 export const MAX_RENDER_UPLOADS_PER_USER = 2;
 
-const busy = () => new HttpException({ code: 'PHOTO_BUSY', message: 'Too many images are being processed. Try again shortly.' }, HttpStatus.TOO_MANY_REQUESTS);
-
-/** The connection closed before the whole form was read. `req.destroyed` alone is also true after a body that was read to its end. */
-const hasGone = (req: Request, res: Response) => res.destroyed || (req.destroyed && !req.readableEnded);
-
-/**
- * The flag, the plan and the project are checked first, then the limit for uploads in progress; only then is the form read into memory:
- * one file and four short texts.
- */
+/** The flag, the plan and the project are checked first, then the limit for uploads in progress; only then is the form read: one file and four short texts. */
 @Injectable()
-export class ProjectRenderUpload implements NestInterceptor {
-  private readonly owners: string[] = [];
-  private readonly form = new (FileInterceptor('image', { limits: { fileSize: MAX_RENDER_UPLOAD_BYTES, files: 1, fields: 4, fieldSize: 1024 } }))();
-
-  constructor(private readonly renders: ProjectRendersService) {}
-
-  async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
-    const req = context.switchToHttp().getRequest<Request & { user: AuthUser }>();
-    const res = context.switchToHttp().getResponse<Response>();
-    const owner = req.user.id;
-    const projectId = (await uuid.transform(String(req.params.id), { type: 'param' }))!;
-    await this.renders.assertMayUpload(owner, projectId);
-    if (this.owners.length >= MAX_RENDER_UPLOADS || this.owners.filter((o) => o === owner).length >= MAX_RENDER_UPLOADS_PER_USER) throw busy();
-    this.owners.push(owner);
-    try {
-      return of(await lastValueFrom(await this.read(req, res, context, next)));
-    } finally {
-      this.owners.splice(this.owners.indexOf(owner), 1);
-    }
+export class ProjectRenderUpload extends PictureUpload {
+  constructor(private readonly renders: ProjectRendersService) {
+    super({ field: 'image', maxBytes: MAX_RENDER_UPLOAD_BYTES, texts: 4 }, new UploadPlaces(MAX_RENDER_UPLOADS, MAX_RENDER_UPLOADS_PER_USER));
   }
 
-  /** A client that went away in the middle of the upload reads no answer, and it is not an error of the server. */
-  private async read(req: Request, res: Response, context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
-    const aborted = () => new BadRequestException({ code: 'UPLOAD_ABORTED', message: 'The upload was not completed.' });
-    // multer hears only of a connection that closes while it listens. No `await` between this line and the form.
-    if (hasGone(req, res)) throw aborted();
-    try {
-      return await this.form.intercept(context, next);
-    } catch (error) {
-      throw hasGone(req, res) ? aborted() : error;
-    }
+  protected assertMayUpload(userId: string, projectId: string): Promise<void> {
+    return this.renders.assertMayUpload(userId, projectId);
   }
 }
 
