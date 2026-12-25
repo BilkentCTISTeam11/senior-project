@@ -14,7 +14,8 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { TextArea } from '../../components/ui/Field';
 import { CheckoutSafetyNotice } from '../../messaging/CheckoutSafetyNotice';
 import { useOpenThread } from '../../messaging/messaging.api';
-import { isNotFound, notSentText, reasonText } from '../../messaging/sendError';
+import { isGone, isNotFound, isUnclear, reasonText, sendErrorText } from '../../messaging/sendError';
+import { useHere } from '../../messaging/useComposer';
 import { showToast } from '../../components/ui/Toast';
 import { partitionVendors, sendDesignInquiries } from '../../messaging/designInquiry';
 
@@ -90,7 +91,10 @@ function NewMessageSession({ userId }: { userId: string | null }) {
     });
   }
   const { draft, editedBody } = draftState;
-  const setBody = (value: string) => setDraftState((old) => ({ ...old, editedBody: value }));
+  const setBody = (value: string) => {
+    setDraftState((old) => ({ ...old, editedBody: value }));
+    setError(null);
+  };
   const body =
     editedBody ??
     (draft &&
@@ -124,9 +128,14 @@ function NewMessageSession({ userId }: { userId: string | null }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
-  // GENEL-24: who has this message already (with the conversation it opened) and who turned out to take none, so that another
-  // try goes to the rest only.
+  const here = useHere();
+  const samePerson = () => (useAuthStore.getState().principal?.id ?? null) === userId;
+  /** A send found out that the product or the design is gone. */
+  const [gone, setGone] = useState(false);
+  // GENEL-24: who has this message already (with the conversation it opened), who may have it because no answer came, and who
+  // turned out to take none, so that another try goes to the rest only.
   const [sent, setSent] = useState<{ vendorId: string; companyName: string; threadId: string }[]>([]);
+  const [unsure, setUnsure] = useState<string[]>([]);
   const [raceSkipped, setRaceSkipped] = useState<string[]>([]);
   const vendors = design.data?.cost.vendors ?? [];
   const { sendable, skipped: skippedUpFront } = partitionVendors(vendors);
@@ -139,44 +148,74 @@ function NewMessageSession({ userId }: { userId: string | null }) {
     ...sendable.filter((v) => raceSkipped.includes(v.vendorId)),
   ]);
 
-  const askProduct = async (productId: string) => {
+  /** Who has the message, who may have it, and who does not. */
+  const outcome = (has: { companyName: string }[], may: { companyName: string }[], not: { companyName: string }[]) =>
+    [
+      ['messages.sentTo', has] as const,
+      ['messages.unsureTo', may] as const,
+      ['messages.notSentTo', not] as const,
+    ].flatMap(([key, list]) => (list.length > 0 ? [t(key, { names: names(list) })] : []));
+  /** The person left this page before the answer: they are told, and stay where they are. */
+  const tellOutcome = (...lists: Parameters<typeof outcome>) => showToast(outcome(...lists).join(' · '), 6000);
+
+  const askProduct = async ({ id, vendor }: { id: string; vendor: { companyName: string } }) => {
     try {
-      const res = await open.mutateAsync({ productId, body, designId });
-      navigate(`/messages/${res.thread.id}`, { replace: true });
+      const res = await open.mutateAsync({ productId: id, body, designId });
+      if (here.current) navigate(`/messages/${res.thread.id}`, { replace: true });
+      else if (samePerson()) tellOutcome([vendor], [], []);
     } catch (err) {
-      // No longer public: the page says so itself once it has read the product again.
-      if (isNotFound(err) && isNotFound((await product.refetch()).error)) return;
-      setError(notSentText(t, err));
+      if (!samePerson()) return;
+      if (!here.current) tellOutcome([], isUnclear(err) ? [vendor] : [], isUnclear(err) ? [] : [vendor]);
+      else if (isNotFound(err) && (await isGone(`/products/${productSlug}`))) setGone(true);
+      else setError(sendErrorText(t, err));
     }
   };
 
   // One thread per vendor so each store receives only the question relevant to it. Vendors that do not accept messages are
   // skipped up front; one that stopped meanwhile (409), or is gone (404), is skipped the same way.
   const askVendors = async () => {
-    const result = await sendDesignInquiries(remaining, (v) =>
-      open.mutateAsync({ vendorId: v.vendorId, body, designId }),
-    );
-    // The API answers 404 for a deleted design as well.
-    const designGone = result.skipped.length > 0 && isNotFound((await design.refetch()).error);
+    const result = await sendDesignInquiries(remaining, (v) => {
+      // The loop outlives the page: it must not go on in another person's name.
+      if (!samePerson()) throw new Error('signed out');
+      return open.mutateAsync({ vendorId: v.vendorId, body, designId });
+    });
+    if (!samePerson()) return;
     const reached = [
       ...sent,
       ...result.sent.map(({ vendorId, companyName }, i) => ({ vendorId, companyName, threadId: result.threadIds[i]! })),
     ];
+    const may = result.failed.filter((v, i) => (i === 0 && isUnclear(result.error)) || unsure.includes(v.vendorId));
+    const without = vendors.filter((v) => ![...reached, ...may].some((r) => r.vendorId === v.vendorId));
+    // Before the read below: whatever comes of it, these shops have the message.
     setSent(reached);
+    setUnsure(may.map((v) => v.vendorId));
+    // The API answers 404 for a deleted design as well. Null = it could not be read, so nothing is said about these shops.
+    const designGone = result.notFound.length > 0 ? await isGone(`/designs/${designId}`) : false;
+    if (!here.current) {
+      if (samePerson()) tellOutcome(reached, may, without);
+      return;
+    }
     if (designGone) {
-      if (reached[0]) {
-        showToast(`${t('messages.designGone')} ${t('messages.notSentTo', { names: names([...result.skipped, ...result.failed]) })}`, 4000);
+      if (!reached[0]) setGone(true);
+      else {
+        showToast([t('messages.designGone'), ...outcome([], may, without)].join(' '), 6000);
         navigate(`/messages/${reached[0].threadId}`, { replace: true });
       }
       return;
     }
-    setRaceSkipped((old) => [...old, ...result.skipped.map((v) => v.vendorId)]);
+    const skipped = designGone === null ? result.skipped : [...result.skipped, ...result.notFound];
+    setRaceSkipped((old) => [...old, ...skipped.map((v) => v.vendorId)]);
     if (result.failed.length > 0) {
-      setError(reached.length > 0 ? reasonText(t, result.error) : notSentText(t, result.error));
+      const plain = reached.length > 0 && !isUnclear(result.error);
+      setError(plain ? reasonText(t, result.error) : sendErrorText(t, result.error));
+      return;
+    }
+    if (designGone === null) {
+      setError(`${reached.length > 0 ? '' : `${t('messages.notSent')} `}${t('messages.unreachable')}`);
       return;
     }
     if (!reached[0]) return;
-    const left = names([skippedUpFront, sendable.filter((v) => raceSkipped.includes(v.vendorId)), result.skipped].flat());
+    const left = names([skippedUpFront, sendable.filter((v) => raceSkipped.includes(v.vendorId)), skipped].flat());
     if (left) showToast(t('messages.vendorsSkipped', { names: left }), 4000);
     navigate(`/messages/${reached[0].threadId}`, { replace: true });
   };
@@ -193,13 +232,15 @@ function NewMessageSession({ userId }: { userId: string | null }) {
     setBusy(true);
     setError(null);
     try {
-      await (product.data ? askProduct(product.data.id) : askVendors());
+      await (product.data ? askProduct(product.data) : askVendors());
     } finally {
       sending.current = false;
       setBusy(false);
     }
   };
 
+  // Some shops have the message, or may have it, and others do not: said as long as it is so, also while the text is edited.
+  const partly = remaining.length > 0 && (sent.length > 0 || (unsure.length > 0 && remaining.length > 1));
   const target = product.data
     ? product.data.vendor.companyName
     : design.data
@@ -207,9 +248,10 @@ function NewMessageSession({ userId }: { userId: string | null }) {
       : '';
 
   const asked = productSlug ? product : designId ? design : null;
-  if (!asked || isNotFound(asked.error))
+  if (!asked || gone || isNotFound(asked.error))
     return (
       <Notice
+        focus={gone}
         text={t(!asked ? 'apiErrors.VENDOR_REQUIRED' : productSlug ? 'messages.productGone' : 'messages.designGone')}
         action={
           <Link to={asked && !productSlug ? '/rooms' : '/search'} className={wayOn}>
@@ -272,11 +314,15 @@ function NewMessageSession({ userId }: { userId: string | null }) {
           <Alert tone="warning">{t('apiErrors.INQUIRY_DISABLED')}</Alert>
         )
       )}
-      {error && (
+      {!busy && (error || partly) && (
         <Alert tone="danger" className="space-y-1">
-          {sent.length > 0 && <p>{t('messages.sentTo', { names: names(sent) })}</p>}
-          {sent.length > 0 && <p className="font-semibold">{t('messages.notSentTo', { names: names(remaining) })}</p>}
-          <p>{error}</p>
+          {partly &&
+            outcome(
+              sent,
+              remaining.filter((v) => unsure.includes(v.vendorId)),
+              remaining.filter((v) => !unsure.includes(v.vendorId)),
+            ).map((line) => <p key={line} className="font-semibold">{line}</p>)}
+          {error && <p>{error}</p>}
         </Alert>
       )}
       {canContact && <CheckoutSafetyNotice />}
@@ -306,14 +352,19 @@ const wayOn =
   'inline-flex min-h-11 items-center text-sm font-semibold text-emerald-600 underline-offset-2 hover:underline';
 
 /** Nothing to write about: the reason and a way on, instead of an empty form (GENEL-24). */
-function Notice({ text, action, alert }: { text: string; action: ReactNode; alert?: boolean }) {
+function Notice({ text, action, alert, focus }: { text: string; action: ReactNode; alert?: boolean; focus?: boolean }) {
   const { t } = useTranslation();
+  const line = useRef<HTMLParagraphElement>(null);
+  // In the place of the form that was just sent: the focus was in it, and a screen reader reads what it lands on.
+  useEffect(() => {
+    if (focus) line.current?.focus();
+  }, [focus]);
   return (
     <div className="mx-auto max-w-lg">
       <PageHeader title={t('messages.newTitle')} back />
       <div className="flex flex-col items-center gap-3 py-12 text-center">
         <MessageSquare className="size-8 text-ink-300" aria-hidden />
-        <p role={alert ? 'alert' : 'status'} className="text-ink-700">{text}</p>
+        <p ref={line} tabIndex={-1} role={alert ? 'alert' : 'status'} className="text-ink-700 focus:outline-none">{text}</p>
         {action}
       </div>
     </div>

@@ -5,6 +5,8 @@ import type * as Client from '../../api/client';
 import { ApiError } from '../../api/client';
 import { mount } from '../../buildings/testkit';
 import { enter, settle, submit, write } from '../../messaging/composerTestkit';
+import { useToastStore } from '../../components/ui/Toast';
+import { useUnsent } from '../../messaging/useComposer';
 import { VendorConversation } from './VendorConversation';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -33,6 +35,8 @@ const open = async () => {
 const box = () => page.element.querySelector('textarea')!;
 
 beforeEach(() => {
+  useUnsent.setState({ texts: {} });
+  useToastStore.setState({ toasts: [] });
   server.posts = 0;
   server.down = false;
   server.reply = async () => ({});
@@ -54,6 +58,8 @@ describe('GENEL-24: the vendor answers', () => {
     await enter(box());
     await submit(page.element);
     expect(server.posts).toBe(1);
+    const quick = page.element.querySelector<HTMLButtonElement>('form button[type="button"]')!;
+    expect(quick.disabled).toBe(true);
     await act(async () => answer({}));
     await settle();
     expect(box().value).toBe('');
@@ -68,8 +74,34 @@ describe('GENEL-24: the vendor answers', () => {
     await write(box(), 'Evet, stokta.');
     await enter(box());
     await settle();
-    expect(page.element.querySelector('[role="alert"]')?.textContent).toContain('Mesajın gönderilemedi. Renoda’ya ulaşılamadı.');
+    expect(page.element.querySelector('[role="alert"]')?.textContent).toBe('Renoda’dan yanıt gelmedi; mesajınız gitmiş olabilir. Tekrar göndermeden önce mesajlarınıza bakın.');
     expect(box().value).toBe('Evet, stokta.');
+  });
+
+  it('an answer that fails after the vendor left: they are told in the portal, and the text is there on return', async () => {
+    let fail!: (reason: unknown) => void;
+    server.reply = () => new Promise((_resolve, reject) => { fail = reject; });
+    page = await mount(
+      [
+        { path: '/', Component: () => <VendorConversation threadId="t1" /> },
+        { path: '/else', Component: () => null },
+      ],
+      '/',
+      'tr',
+    );
+    await settle();
+    await write(box(), 'Evet, stokta.');
+    await enter(box());
+    await act(async () => page.router.navigate('/else'));
+    await act(async () => fail(new ApiError({ statusCode: 403, code: 'THREAD_BLOCKED', message: 'x' })));
+    await settle();
+    expect(useToastStore.getState().toasts.map((x) => x.message)).toEqual([
+      'Alıcı için yazdığınız mesaj gitmedi. Metin o görüşmede duruyor.',
+    ]);
+    await act(async () => page.router.navigate('/'));
+    await settle();
+    expect(box().value).toBe('Evet, stokta.');
+    expect(page.element.querySelector('[role="alert"]')?.textContent).toBe('Mesajınız gönderilemedi. Bu görüşme engellendi.');
   });
 
   it.each([
@@ -91,6 +123,6 @@ describe('GENEL-24: the vendor answers', () => {
     await write(box(), 'Merhaba');
     await enter(box());
     await settle();
-    expect(page.element.querySelector('[role="alert"]')?.textContent).toBe('Mesajın gönderilemedi. Bu görüşme engelli.');
+    expect(page.element.querySelector('[role="alert"]')?.textContent).toBe('Mesajınız gönderilemedi. Bu görüşme engellendi.');
   });
 });

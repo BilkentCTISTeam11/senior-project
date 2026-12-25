@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { cn } from '../../lib/cn';
 
 interface ToastItem {
   id: number;
@@ -32,13 +33,13 @@ export const showToast = (message: string, ms?: number) => useToastStore.getStat
  * Mounted once at the app shell; renders whatever's currently queued, bottom-centred. The empty region stays mounted: screen
  * readers announce text put into a live region they know, not a region that appears together with its text.
  */
-export function ToastViewport() {
+export function ToastViewport({ className }: { className?: string }) {
   const toasts = useToastStore((s) => s.toasts);
   return (
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex flex-col items-center gap-2 px-3 md:bottom-6"
+      className={cn('pointer-events-none fixed inset-x-0 bottom-20 z-50 flex flex-col items-center gap-2 px-3 md:bottom-6', className)}
     >
       {toasts.map((t) => (
         <div

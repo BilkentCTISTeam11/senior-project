@@ -20,7 +20,7 @@ describe('design inquiry vendors (CV2-05g F15)', () => {
   it('opens a thread per vendor in order', async () => {
     const open = vi.fn(async (v: { vendorId: string }) => ({ thread: { id: `t-${v.vendorId}` } }));
     const result = await sendDesignInquiries([vendor('a'), vendor('b')], open);
-    expect(result).toEqual({ threadIds: ['t-a', 't-b'], sent: [vendor('a'), vendor('b')], skipped: [], failed: [] });
+    expect(result).toEqual({ threadIds: ['t-a', 't-b'], sent: [vendor('a'), vendor('b')], skipped: [], notFound: [], failed: [] });
   });
 
   it('marks a vendor skipped on a mid-loop 409 INQUIRY_DISABLED and continues with the rest', async () => {
@@ -55,19 +55,21 @@ describe('design inquiry vendors (CV2-05g F15)', () => {
       threadIds: ['t-a'],
       sent: [vendor('a')],
       skipped: [],
+      notFound: [],
       failed: [vendor('b'), vendor('c')],
       error: boom,
     });
   });
 
-  it('GENEL-24: a vendor that is gone (closed or suspended, 404) is skipped like the others', async () => {
+  it('GENEL-24: a vendor that is gone (closed or suspended, 404) does not stop the loop and is reported apart', async () => {
     const open = vi.fn(async (v: { vendorId: string }) => {
       if (v.vendorId === 'a') throw new ApiError({ statusCode: 404, code: 'NOT_FOUND', message: 'Vendor not found.' });
       return { thread: { id: `t-${v.vendorId}` } };
     });
     const result = await sendDesignInquiries([vendor('a'), vendor('b')], open);
     expect(result.threadIds).toEqual(['t-b']);
-    expect(result.skipped).toEqual([vendor('a')]);
+    expect(result.skipped).toEqual([]);
+    expect(result.notFound).toEqual([vendor('a')]);
   });
 
   it.each(['VENDOR_DISPLAY_ONLY', 'PRODUCT_DISPLAY_ONLY'])('S5: a mid-loop 409 %s skips that vendor like INQUIRY_DISABLED', async (code) => {

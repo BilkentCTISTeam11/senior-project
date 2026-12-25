@@ -8469,7 +8469,11 @@
     "vendorsSkipped": "{{names}} şu anda mesaj almıyor, bu yüzden atlandı.",
     "notSent": "Mesajın gönderilemedi.",
     "unreachable": "Renoda’ya ulaşılamadı. Bağlantını kontrol edip tekrar dene.",
+    "unconfirmed": "Renoda’dan yanıt gelmedi; mesajın gitmiş olabilir. Tekrar göndermeden önce mesajlarına bak.",
+    "unsentKept": "{{name}} için yazdığın mesaj gitmedi. Metin o görüşmede duruyor.",
+    "unsentUnsure": "{{name}} için yazdığın mesajın gidip gitmediği belli değil. Metin o görüşmede duruyor.",
     "sentTo": "Mesajın gitti: {{names}}",
+    "unsureTo": "Gidip gitmediği belli değil: {{names}}",
     "notSentTo": "Gitmedi: {{names}}",
     "sendRest": "Kalanlara gönder",
     "productGone": "Bu ürün artık yayında değil, bu yüzden satıcısına buradan soru soramazsın.",
@@ -8500,7 +8504,7 @@
     "blocked": "Bu satıcıyı engelledin, bu yüzden buraya yazamazsın. Engeli Renoda telefon uygulamasından kaldırabilirsin.",
     "errors": {
       "VENDOR_UNAVAILABLE": "Bu mağaza şu anda mesaj almıyor.",
-      "THREAD_BLOCKED": "Bu görüşme engelli."
+      "THREAD_BLOCKED": "Bu görüşme engellendi."
     },
     "report": {
       "open": "Raporla",
@@ -9073,6 +9077,10 @@
     "reopen": "Yeniden aç",
     "closedNote": "Bu konuşma kapalı; yanıt yazmak için yeniden açın.",
     "blockedNote": "Müşteri bu görüşmeyi engelledi; okuyabilirsiniz ama yanıt yazamazsınız.",
+    "notSent": "Mesajınız gönderilemedi.",
+    "unconfirmed": "Renoda’dan yanıt gelmedi; mesajınız gitmiş olabilir. Tekrar göndermeden önce mesajlarınıza bakın.",
+    "unsentKept": "{{name}} için yazdığınız mesaj gitmedi. Metin o görüşmede duruyor.",
+    "unsentUnsure": "{{name}} için yazdığınız mesajın gidip gitmediği belli değil. Metin o görüşmede duruyor.",
     "composer": "Yanıtınızı yazın…",
     "openDetail": "#{{number}} ayrıntılarını aç",
     "quick": {

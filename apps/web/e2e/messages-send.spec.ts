@@ -77,7 +77,7 @@ async function makeDesign(request: APIRequestContext, buyer: string, products: P
     scene: {
       ...design.scene,
       items: products.map((p, i) => ({
-        id: `i${i}`, productId: p.id, variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 + i * 2 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL',
+        id: `i${i}`, productId: p.id, variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 + i * 1.5 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL',
       })),
     },
   });
@@ -152,7 +152,7 @@ test.describe('GENEL-24 messages', () => {
     await expect(alert).toContainText('Mesajın gitti: ');
     const [first, second] = asked[0] === a.id ? [a, b] : [b, a];
     await expect(alert).toContainText(`Mesajın gitti: ${first.name}`);
-    await expect(alert).toContainText(`Gitmedi: ${second.name}`);
+    await expect(alert).toContainText('Renoda’dan yanıt gelmedi; mesajın gitmiş olabilir. Tekrar göndermeden önce mesajlarına bak.');
     await expect(page.getByLabel(`${second.name} için mesajın`)).toHaveValue('Teslimat ne zaman?');
     await shot(page, 'design-partial');
     await page.getByRole('button', { name: 'Kalanlara gönder' }).click();
@@ -227,7 +227,7 @@ test.describe('GENEL-24 messages', () => {
     await page.context().setOffline(true);
     await box(page).fill('Bağlantı yokken');
     await box(page).press('Enter');
-    await expect(page.getByRole('alert')).toHaveText('Mesajın gönderilemedi. Renoda’ya ulaşılamadı. Bağlantını kontrol edip tekrar dene.');
+    await expect(page.getByRole('alert')).toHaveText('Renoda’dan yanıt gelmedi; mesajın gitmiş olabilir. Tekrar göndermeden önce mesajlarına bak.');
     await expect(box(page)).toHaveValue('Bağlantı yokken');
     await shot(page, 'buyer-not-sent');
     await page.context().setOffline(false);
@@ -271,6 +271,95 @@ test.describe('GENEL-24 messages', () => {
     await expect(page.locator('textarea')).toHaveCount(0);
     await shot(page, 'buyer-shop-closed');
     await page.context().close();
+  });
+
+  test('one shop closed, then the connection drops: the page answers, and the rest can be sent later', async ({ request, browser }, info) => {
+    const shops = [await makeShop(request, `Bir ${stamp()}`), await makeShop(request, `İki ${stamp()}`), await makeShop(request, `Üç ${stamp()}`)];
+    const buyer = await makeBuyer(request);
+    const products: Product[] = [];
+    for (const shop of shops) products.push(await makeProduct(request, shop));
+    const design = await makeDesign(request, buyer, products);
+    const { cost } = await call<{ cost: { vendors: { vendorId: string }[] } }>(request, 'get', `/designs/${design}`, buyer);
+    const [first, closed, last] = cost.vendors.map((v) => shops.find((s) => s.id === v.vendorId)!) as [Shop, Shop, Shop];
+    await suspend(request, closed);
+
+    const page = await browse(browser, info.project.name, buyer);
+    let drop = true;
+    await page.route('**/api/v1/inquiries', async (route) => {
+      const body = route.request().method() === 'POST' ? (route.request().postDataJSON() as { vendorId: string }) : null;
+      if (!drop || body?.vendorId !== last.id) return route.continue();
+      drop = false;
+      await page.context().setOffline(true);
+      await route.abort('internetdisconnected');
+    });
+    await page.goto(`/messages/new?design=${design}`);
+    await page.getByLabel(/için mesajın/).fill('Teslimat ne zaman?');
+    await send(page).click();
+    const alert = page.getByRole('alert');
+    await expect(alert).toContainText(`Mesajın gitti: ${first.name}`);
+    await expect(alert).toContainText(`Gidip gitmediği belli değil: ${last.name}`);
+    await expect(alert).toContainText(`Gitmedi: ${closed.name}`);
+    await shot(page, 'design-offline');
+    await page.context().setOffline(false);
+    await page.getByRole('button', { name: 'Kalanlara gönder' }).click();
+    await expect(page).toHaveURL(/\/messages\/[0-9a-f-]+$/);
+    expect(await messagesTo(request, buyer, first)).toEqual(['Teslimat ne zaman?']);
+    expect(await messagesTo(request, buyer, last)).toEqual(['Teslimat ne zaman?']);
+    await page.context().close();
+  });
+
+  test('a send that fails after the person left tells them, and the text waits in that conversation', async ({ request, browser }, info) => {
+    const [one, two] = [await makeShop(request, `Terk ${stamp()}`), await makeShop(request, `Öteki ${stamp()}`)];
+    const buyer = await makeBuyer(request);
+    const thread = await ask(request, buyer, { vendorId: one.id, body: 'Merhaba' });
+    const other = await ask(request, buyer, { vendorId: two.id, body: 'Selam' });
+    /** The answer comes only after the writer has left, and it is a refusal. */
+    const refuseLater = async (writer: Page) => {
+      let refuse!: () => void;
+      const left = new Promise<void>((resolve) => { refuse = resolve; });
+      await writer.route(`**/api/v1/inquiries/${thread}/messages`, async (route) => {
+        await left;
+        await route.fulfill({ status: 429, json: { statusCode: 429, code: 'RATE_LIMITED', message: 'x' } });
+      });
+      return refuse;
+    };
+
+    const page = await browse(browser, info.project.name, buyer);
+    const refuse = await refuseLater(page);
+    await page.goto(`/messages/${thread}`);
+    await box(page).fill('Önemli bir soru');
+    await box(page).press('Enter');
+    await expect(page.getByRole('button', { name: 'Tasarım ekle' })).toBeDisabled();
+    if (info.project.name === 'mobile') await page.getByRole('link', { name: 'Geri' }).click();
+    await page.locator(`a[href="/messages/${other}"]`).click();
+    await expect(box(page)).toHaveValue('');
+    refuse();
+    await expect(page.getByText(`${one.name} için yazdığın mesaj gitmedi. Metin o görüşmede duruyor.`)).toBeVisible();
+    await expect(box(page)).toHaveValue('');
+    await shot(page, 'buyer-left');
+    if (info.project.name === 'mobile') await page.getByRole('link', { name: 'Geri' }).click();
+    await page.locator(`a[href="/messages/${thread}"]`).click();
+    await expect(box(page)).toHaveValue('Önemli bir soru');
+    await expect(page.getByRole('alert')).toContainText('Mesajın gönderilemedi.');
+    await shot(page, 'buyer-back');
+    await page.context().close();
+
+    const vendor = await browse(browser, info.project.name, one.token);
+    const refuseVendor = await refuseLater(vendor);
+    await vendor.goto('/vendor/products');
+    await vendor.goto(`/vendor/inbox/${thread}`);
+    await box(vendor).fill('Yanıtım');
+    await box(vendor).press('Enter');
+    await expect(vendor.getByRole('button', { name: 'Stok' }).first()).toBeDisabled();
+    await vendor.locator('nav a[href="/vendor/products"]').first().click();
+    refuseVendor();
+    await expect(vendor.getByText('Alıcı için yazdığınız mesaj gitmedi. Metin o görüşmede duruyor.')).toBeVisible();
+    await shot(vendor, 'vendor-left');
+    await vendor.goBack();
+    await expect(box(vendor)).toHaveValue('Yanıtım');
+    await expect(vendor.getByRole('alert')).toContainText('Mesajınız gönderilemedi.');
+    await shot(vendor, 'vendor-back');
+    await vendor.context().close();
   });
 
   test('a product that is no longer public says so and leads on', async ({ request, browser }, info) => {

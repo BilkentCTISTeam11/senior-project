@@ -1,9 +1,9 @@
 import { ChevronLeft, Flag } from 'lucide-react';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { cn } from '../../lib/cn';
-import { useMarkRead, useReply, useThread } from '../../messaging/messaging.api';
+import { useMarkRead, useThread } from '../../messaging/messaging.api';
 import { DesignCard, QuoteCard, ReportDialog } from '../../pages/messages/ThreadPage';
 import { useVendorAccess } from '../access';
 import { Alert } from '../../components/ui/Alert';
@@ -11,7 +11,8 @@ import { Button } from '../../components/ui/Button';
 import { SampleRequestPanel } from './SampleRequestPanel';
 import { type InquiryContext, useCloseInquiry, useReopenInquiry } from '../inbox.api';
 import { toErrorText } from '../../lib/errorText';
-import { isNotFound, notSentText } from '../../messaging/sendError';
+import { isNotFound } from '../../messaging/sendError';
+import { useComposer } from '../../messaging/useComposer';
 
 const QUICK_REPLIES = ['stock', 'design', 'returns'] as const;
 
@@ -29,13 +30,9 @@ export function VendorConversation({
   const { t, i18n } = useTranslation();
   const { canPublish } = useVendorAccess();
   const thread = useThread(threadId);
-  const reply = useReply(threadId);
   const markRead = useMarkRead();
   const close = useCloseInquiry();
   const reopen = useReopenInquiry();
-  const [body, setBody] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const sending = useRef(false);
   // FR-MSG-06: the vendor side may report too; a suspended account still can (it only cannot write).
   const [reporting, setReporting] = useState(false);
   // PRO-V1-25: closing also ends an open sample request, so that is asked first (for this conversation only).
@@ -53,6 +50,18 @@ export function VendorConversation({
     bottom.current?.scrollIntoView({ block: 'end' });
   }, [thread.data?.messages.length]);
 
+  const state = thread.data?.thread;
+  // The API refuses an answer in each of these; the box is off and the reason stands above it.
+  const note = state?.status === 'CLOSED'
+    ? 'vendorInbox.closedNote'
+    : state?.restricted
+      ? 'messages.restricted'
+      : state?.blockedByUser
+        ? 'vendorInbox.blockedNote'
+        : null;
+  const canWrite = canPublish && note === null;
+  const { body, error, sending, send, setBody } = useComposer(threadId, 'vendorInbox', state?.user.name ?? '', !canWrite);
+
   if (thread.isPending) return <p className="p-6 text-sm text-ink-500">{t('common.loading')}</p>;
   // A failed refresh does not take the open conversation, and the text in its box, away (GENEL-24).
   if (!thread.data || isNotFound(thread.error))
@@ -60,15 +69,6 @@ export function VendorConversation({
 
   const { thread: th, messages, sample } = thread.data;
   const closed = th.status === 'CLOSED';
-  // The API refuses an answer in each of these; the box is off and the reason stands above it.
-  const note = closed
-    ? 'vendorInbox.closedNote'
-    : th.restricted
-      ? 'messages.restricted'
-      : th.blockedByUser
-        ? 'vendorInbox.blockedNote'
-        : null;
-  const canWrite = canPublish && note === null;
   const time = (iso: string) =>
     new Date(iso).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' });
   const openSample = Boolean(sample && sample.closedAt === null);
@@ -78,23 +78,6 @@ export function VendorConversation({
     (context?.design
       ? t('vendorInbox.designSubject', { name: context.design.name })
       : t('vendorInbox.storeSubject'));
-
-  const send = async (event: FormEvent) => {
-    event.preventDefault();
-    // The ref, not `isPending`: a second Enter can come before the next render.
-    if (!body.trim() || !canWrite || sending.current) return;
-    sending.current = true;
-    setError(null);
-    try {
-      await reply.mutateAsync({ body: body.trim() });
-      setBody('');
-    } catch (e) {
-      setError(notSentText(t, e));
-      void thread.refetch();
-    } finally {
-      sending.current = false;
-    }
-  };
 
   return (
     <div className="flex h-full min-h-[480px] flex-col break-words">
@@ -205,18 +188,20 @@ export function VendorConversation({
         <div ref={bottom} />
       </div>
 
-      <form onSubmit={send} className="space-y-3 border-t border-ink-200 p-4">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send();
+        }}
+        className="space-y-3 border-t border-ink-200 p-4"
+      >
         <div className="flex flex-wrap gap-2" aria-label={t('vendorInbox.quick.label')}>
           {QUICK_REPLIES.map((key) => (
             <button
               key={key}
               type="button"
-              disabled={!canWrite}
-              onClick={() =>
-                setBody(
-                  (current) => (current ? `${current}\n` : '') + t(`vendorInbox.quick.${key}Text`),
-                )
-              }
+              disabled={!canWrite || sending}
+              onClick={() => setBody((body ? `${body}\n` : '') + t(`vendorInbox.quick.${key}Text`))}
               className="h-11 rounded-full border border-ink-200 bg-white px-3.5 lg:h-[34px] text-xs font-semibold text-ink-700 hover:bg-ink-100 disabled:opacity-50"
             >
               {t(`vendorInbox.quick.${key}`)}
@@ -232,21 +217,21 @@ export function VendorConversation({
             onChange={(event) => setBody(event.target.value)}
             rows={2}
             disabled={!canWrite}
-            readOnly={reply.isPending}
+            readOnly={sending}
             placeholder={t('vendorInbox.composer')}
             aria-label={t('messages.placeholder')}
             className="w-full resize-none bg-transparent text-[13px] placeholder:text-ink-500 focus:outline-none disabled:opacity-60"
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault();
-                void send(event as unknown as FormEvent);
+                void send();
               }
             }}
           />
           <div className="flex justify-end">
             <button
               type="submit"
-              disabled={!canWrite || !body.trim() || reply.isPending}
+              disabled={!canWrite || !body.trim() || sending}
               className="h-11 rounded-full bg-emerald-500 px-5 lg:h-[30px] text-[11px] font-semibold text-white hover:bg-emerald-600 disabled:bg-ink-300"
             >
               {t('messages.send')}

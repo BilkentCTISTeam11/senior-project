@@ -4,7 +4,9 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Client from '../../api/client';
 import { ApiError } from '../../api/client';
-import { mount } from '../../buildings/testkit';
+import { useAuthStore } from '../../auth/auth.store';
+import { buttonByText, click, mount } from '../../buildings/testkit';
+import { useToastStore } from '../../components/ui/Toast';
 import { enter, settle, submit, write } from '../../messaging/composerTestkit';
 import { ThreadPage } from './ThreadPage';
 
@@ -12,7 +14,7 @@ import { ThreadPage } from './ThreadPage';
 Element.prototype.scrollIntoView ??= () => undefined;
 
 const at = '2026-12-20T09:00:00.000Z';
-const server = vi.hoisted(() => ({ thread: {} as Record<string, unknown>, reply: null as unknown as () => Promise<unknown>, posts: [] as unknown[], read: null as null | (() => never) }));
+const server = vi.hoisted(() => ({ thread: {} as Record<string, unknown>, reply: null as unknown as () => Promise<unknown>, posts: [] as unknown[], read: null as null | (() => never), messages: [] as object[] }));
 vi.mock('../../api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof Client>()),
   api: async (path: string, options?: { method?: string; body?: unknown }) => {
@@ -21,21 +23,35 @@ vi.mock('../../api/client', async (importOriginal) => ({
       server.posts.push(options.body);
       return server.reply();
     }
+    if (path === '/designs') return [{ id: 'd9', name: 'Mutfak', itemCount: 2 }];
     server.read?.();
-    return { thread: { ...server.thread, id: path.split('/').pop() }, messages: [] };
+    return { thread: { ...server.thread, id: path.split('/').pop() }, messages: server.messages };
   },
 }));
+const lost = () => new TypeError('Failed to fetch');
+const mine = (id: string, body: string) => ({ id, body, senderId: 'u1', senderName: 'Alıcı', mine: true, sentAt: at, readAt: null, attachedDesign: null, quote: null });
+const goTo = async (id: string) => {
+  await act(async () => page.router.navigate(`/messages/${id}`));
+  await settle();
+};
+const toasts = () => useToastStore.getState().toasts.map((x) => x.message).join('|');
+const signIn = (id: string | null) =>
+  act(async () => useAuthStore.setState({ principal: id ? { id, email: 'x@example.test', role: 'END_USER' } : null }));
 const refused = (code: string, statusCode = 403) => new ApiError({ statusCode, code, message: 'x' });
 let page: Awaited<ReturnType<typeof mount>>;
 const open = async () => {
-  page = await mount([{ path: '/messages/:id', Component: () => <ThreadPage scope="user" /> }], '/messages/t1', 'tr');
+  page = await mount([{ path: '/messages/:id', Component: ThreadPage }], '/messages/t1', 'tr');
   await settle();
 };
 const box = () => page.element.querySelector('textarea');
 const alertText = () => page.element.querySelector('[role="alert"]')?.textContent ?? null;
 const status = () => [...page.element.querySelectorAll('[role="status"]')].map((e) => e.textContent).join(' ');
 
-beforeEach(() => {
+beforeEach(async () => {
+  await signIn(null);
+  await signIn('u1');
+  useToastStore.setState({ toasts: [] });
+  server.messages = [];
   server.posts = [];
   server.read = null;
   server.reply = async () => ({});
@@ -76,7 +92,7 @@ describe('GENEL-24: the buyer sends a message', () => {
     await write(box(), 'Stokta mı?');
     await enter(box()!);
     await settle();
-    expect(alertText()).toBe('Mesajın gönderilemedi. Renoda’ya ulaşılamadı. Bağlantını kontrol edip tekrar dene.');
+    expect(alertText()).toBe('Renoda’dan yanıt gelmedi; mesajın gitmiş olabilir. Tekrar göndermeden önce mesajlarına bak.');
     expect(box()!.value).toBe('Stokta mı?');
     server.reply = async () => ({});
     await enter(box()!);
@@ -92,7 +108,7 @@ describe('GENEL-24: the buyer sends a message', () => {
     await write(box(), 'Stokta mı?');
     await enter(box()!);
     await settle();
-    expect(alertText()).toContain('Mesajın gönderilemedi.');
+    expect(alertText()).toContain('Renoda’dan yanıt gelmedi');
   });
 
   it('keeps the conversation and the text when only the refresh fails', async () => {
@@ -102,7 +118,7 @@ describe('GENEL-24: the buyer sends a message', () => {
     server.read = () => { throw refused('INTERNAL_ERROR', 500); };
     await enter(box()!);
     await settle();
-    expect(alertText()).toContain('Beklenmeyen bir hata oluştu');
+    expect(alertText()).toContain('Renoda’dan yanıt gelmedi');
     expect(box()?.value).toBe('Stokta mı?');
   });
 
@@ -136,12 +152,142 @@ describe('GENEL-24: the buyer sends a message', () => {
     expect(page.element.querySelector('button[type="submit"]')).toBeNull();
   });
 
-  it('a text for one shop does not stand in the box of the next one', async () => {
+  it('a text for one shop does not stand in the box of the next one, and is there again on return', async () => {
     await open();
     await write(box(), 'Yalnız t1 için');
-    await act(async () => page.router.navigate('/messages/t2'));
+    await goTo('t2');
+    expect(box()!.value).toBe('');
+    await goTo('t1');
+    expect(box()!.value).toBe('Yalnız t1 için');
+  });
+
+  it.each([
+    [lost(), 'Dokuma Evi için yazdığın mesajın gidip gitmediği belli değil. Metin o görüşmede duruyor.', 'Renoda’dan yanıt gelmedi'],
+    [refused('THREAD_RESTRICTED'), 'Dokuma Evi için yazdığın mesaj gitmedi. Metin o görüşmede duruyor.', 'Mesajın gönderilemedi.'],
+  ])('a send that fails after the buyer left tells them, and the text waits in that conversation only', async (failure, told, reason) => {
+    let fail!: (reason: unknown) => void;
+    server.reply = () => new Promise((_resolve, reject) => { fail = reject; });
+    await open();
+    await write(box(), 'Önemli');
+    await enter(box()!);
+    await goTo('t2');
+    await act(async () => fail(failure));
+    await settle();
+    expect(toasts()).toBe(told);
+    expect(box()!.value).toBe('');
+    expect(alertText()).toBeNull();
+    await goTo('t1');
+    expect(box()!.value).toBe('Önemli');
+    expect(alertText()).toContain(reason);
+  });
+
+  it('a running send stays guarded when the buyer leaves and comes back', async () => {
+    let answer!: (value: unknown) => void;
+    server.reply = () => new Promise((resolve) => { answer = resolve; });
+    await open();
+    await write(box(), 'Bir kez');
+    await enter(box()!);
+    await goTo('t2');
+    await goTo('t1');
+    await enter(box()!);
+    expect(server.posts).toHaveLength(1);
+    await act(async () => answer({}));
     await settle();
     expect(box()!.value).toBe('');
+    expect(toasts()).toBe('');
+  });
+
+  it('unsent texts go when the signed-in person changes, also one whose send is still running', async () => {
+    let fail!: (reason: unknown) => void;
+    server.reply = () => new Promise((_resolve, reject) => { fail = reject; });
+    await open();
+    await write(box(), 'Gizli');
+    await enter(box()!);
+    await signIn('u2');
+    expect(box()!.value).toBe('');
+    await act(async () => fail(lost()));
+    await settle();
+    expect(box()!.value).toBe('');
+    expect(alertText()).toBeNull();
+    expect(toasts()).toBe('');
+    await write(box(), 'Yarım');
+    await signIn(null);
+    expect(box()!.value).toBe('');
+  });
+
+  it('a message that was stored although its answer got lost counts as sent', async () => {
+    server.messages = [mine('m0', 'Bir kez')];
+    server.reply = async () => {
+      server.messages = [mine('m0', 'Bir kez'), mine('m1', 'Bir kez')];
+      throw lost();
+    };
+    await open();
+    await write(box(), 'Bir kez');
+    await enter(box()!);
+    await settle();
+    expect(alertText()).toBeNull();
+    expect(box()!.value).toBe('');
+    expect(page.element.querySelectorAll('p.whitespace-pre-wrap')).toHaveLength(2);
+  });
+
+  it('an older message with the same text is not taken for the lost one', async () => {
+    server.messages = [mine('m0', 'Bir kez')];
+    server.reply = async () => { throw lost(); };
+    await open();
+    await write(box(), 'Bir kez');
+    await enter(box()!);
+    await settle();
+    expect(alertText()).toContain('Renoda’dan yanıt gelmedi');
+    expect(box()!.value).toBe('Bir kez');
+  });
+
+  it('no design can be attached or taken away while a send runs', async () => {
+    let answer!: (value: unknown) => void;
+    server.reply = () => new Promise((resolve) => { answer = resolve; });
+    await open();
+    const attach = () => page.element.querySelector<HTMLButtonElement>('[aria-label="Tasarım ekle"]')!;
+    await click(attach());
+    await settle();
+    await click(buttonByText(page.element, 'Mutfak · 2'));
+    await click(attach());
+    await write(box(), 'Bak');
+    await enter(box()!);
+    for (const button of [attach(), buttonByText(page.element, 'Mutfak · 2'), buttonByText(page.element, 'Vazgeç')])
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => answer({}));
+    await settle();
+    expect(server.posts).toEqual([{ body: 'Bak', designId: 'd9' }]);
+    expect(page.element.querySelector('form')!.textContent).not.toContain('Ekli tasarım');
+  });
+
+  it('the reason goes when the text is edited, and when the conversation is open again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    server.reply = async () => { throw refused('INTERNAL', 400); };
+    await open();
+    await write(box(), 'x');
+    await enter(box()!);
+    await settle();
+    expect(alertText()).not.toBeNull();
+    await write(box(), 'xy');
+    expect(alertText()).toBeNull();
+
+    server.reply = async () => {
+      server.thread.status = 'CLOSED';
+      throw refused('THREAD_CLOSED');
+    };
+    await enter(box()!);
+    await settle();
+    expect(alertText()).toContain('Bu görüşme kapatıldı.');
+    server.thread.status = 'OPEN';
+    try {
+      await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
+      await settle();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(box()!.readOnly).toBe(false);
+    expect(alertText()).toBeNull();
+    expect(box()!.value).toBe('xy');
   });
 
   it('an older API without the new fields still offers the box', async () => {

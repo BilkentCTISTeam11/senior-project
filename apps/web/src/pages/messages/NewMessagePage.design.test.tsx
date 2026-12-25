@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { onlineManager } from '@tanstack/react-query';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Client from '../../api/client';
@@ -58,6 +59,7 @@ beforeEach(() => {
   useAuthStore.setState({ accessToken: 'token', principal: { id: 'u', email: 'u@example.test', role: 'END_USER' } });
 });
 afterEach(() => {
+  onlineManager.setOnline(true);
   page.done();
   useAuthStore.setState({ principal: null, accessToken: null });
 });
@@ -87,8 +89,9 @@ describe('GENEL-24: one question to several shops', () => {
     await ask();
     expect(sentTo()).toEqual(['a', 'b']);
     expect(alertText()).toContain('Mesajın gitti: Mağaza a');
-    expect(alertText()).toContain('Gitmedi: Mağaza b, Mağaza c');
-    expect(alertText()).toContain('Renoda’ya ulaşılamadı');
+    expect(alertText()).toContain('Gidip gitmediği belli değil: Mağaza b');
+    expect(alertText()).toContain('Gitmedi: Mağaza c');
+    expect(alertText()).toContain('Renoda’dan yanıt gelmedi');
     expect(box()!.value).toBe('Teklif?');
     expect(page.element.querySelector('label')?.textContent).toBe('Mağaza b, Mağaza c için mesajın');
     expect(buttonByText(page.element, 'Kalanlara gönder')).not.toBeNull();
@@ -103,7 +106,7 @@ describe('GENEL-24: one question to several shops', () => {
     await open('?design=d1');
     await write(box(), 'Teklif?');
     await ask();
-    expect(alertText()).toBe('Mesajın gönderilemedi. Renoda’ya ulaşılamadı. Bağlantını kontrol edip tekrar dene.');
+    expect(alertText()).toBe('Gidip gitmediği belli değil: Mağaza aGitmedi: Mağaza b, Mağaza cRenoda’dan yanıt gelmedi; mesajın gitmiş olabilir. Tekrar göndermeden önce mesajlarına bak.');
     server.send = async ({ vendorId }) => ({ thread: { id: `t-${vendorId}` }, messages: [] });
     await ask();
     expect(sentTo()).toEqual(['a', 'a', 'b', 'c']);
@@ -132,6 +135,89 @@ describe('GENEL-24: one question to several shops', () => {
     expect(page.element.textContent).toContain('Bu tasarım bulunamadı');
     expect(page.element.textContent).not.toContain('mesaj almıyor');
     expect(box()).toBeNull();
+    expect(document.activeElement?.textContent).toContain('Bu tasarım bulunamadı');
+  });
+
+  it('one shop gone, then the connection drops: the page answers and still knows who has the message', async () => {
+    server.send = async ({ vendorId }) => {
+      if (vendorId === 'a') return { thread: { id: 't-a' }, messages: [] };
+      server.read = () => { throw new TypeError('Failed to fetch'); };
+      if (vendorId === 'b') throw notFound();
+      onlineManager.setOnline(false);
+      throw new TypeError('Failed to fetch');
+    };
+    await open('?design=d1');
+    await write(box(), 'Teklif?');
+    await ask();
+    expect(alertText()).toContain('Mesajın gitti: Mağaza a');
+    expect(alertText()).toContain('Gidip gitmediği belli değil: Mağaza c');
+    expect(alertText()).toContain('Gitmedi: Mağaza b');
+    expect(box()!.readOnly).toBe(false);
+    onlineManager.setOnline(true);
+    server.read = () => design(shop('a'), shop('b'), shop('c'));
+    server.send = async ({ vendorId }) => ({ thread: { id: `t-${vendorId}` }, messages: [] });
+    await ask();
+    expect(sentTo()).toEqual(['a', 'b', 'c', 'b', 'c']);
+  });
+
+  it('when nobody can tell why the shops answered 404, they count as not sent and can be tried again', async () => {
+    server.send = async () => {
+      server.read = () => { throw new ApiError({ statusCode: 500, code: 'INTERNAL_ERROR', message: 'x' }); };
+      throw notFound();
+    };
+    await open('?design=d1');
+    await write(box(), 'Teklif?');
+    await ask();
+    expect(page.element.textContent).not.toContain('mesaj almıyor');
+    expect(alertText()).toContain('Mesajın gönderilemedi.');
+    server.send = async ({ vendorId }) => ({ thread: { id: `t-${vendorId}` }, messages: [] });
+    await ask();
+    expect(sentTo()).toEqual(['a', 'b', 'c', 'a', 'b', 'c']);
+  });
+
+  it('who has the message stays on the page while the text is edited', async () => {
+    server.send = async ({ vendorId }) => {
+      if (vendorId === 'b') throw new ApiError({ statusCode: 429, code: 'RATE_LIMITED', message: 'x' });
+      return { thread: { id: `t-${vendorId}` }, messages: [] };
+    };
+    await open('?design=d1');
+    await write(box(), 'Teklif?');
+    await ask();
+    await write(box(), 'Teklif lütfen');
+    expect(alertText()).toBe('Mesajın gitti: Mağaza aGitmedi: Mağaza b, Mağaza c');
+  });
+
+  it('leaving during the loop: the rest is sent, the person stays where they are and is told', async () => {
+    const answers: (() => void)[] = [];
+    server.read = () => design(shop('a'), shop('b'));
+    server.send = ({ vendorId }) =>
+      new Promise((resolve, reject) => {
+        answers.push(() => (vendorId === 'a' ? resolve({ thread: { id: 't-a' }, messages: [] }) : reject(notFound())));
+      });
+    await open('?design=d1');
+    await write(box(), 'Teklif?');
+    await submit(page.element);
+    await act(async () => page.router.navigate('/elsewhere'));
+    await act(async () => answers[0]!());
+    await settle();
+    await act(async () => answers[1]!());
+    await settle();
+    expect(page.router.state.location.pathname).toBe('/elsewhere');
+    expect(toasts()).toBe('Mesajın gitti: Mağaza a · Gitmedi: Mağaza b');
+  });
+
+  it('signing out during the loop ends it, without a word to the next person', async () => {
+    let answer!: () => void;
+    server.send = () => new Promise((resolve) => { answer = () => resolve({ thread: { id: 't-a' }, messages: [] }); });
+    await open('?design=d1');
+    await write(box(), 'Teklif?');
+    await submit(page.element);
+    await act(async () => useAuthStore.setState({ principal: { id: 'u2', email: 'u2@example.test', role: 'END_USER' } }));
+    await act(async () => answer());
+    await settle();
+    expect(sentTo()).toEqual(['a']);
+    expect(page.router.state.location.pathname).toBe('/messages/new');
+    expect(toasts()).toBe('');
   });
 
   it('sends once per shop when the form is sent again while the answers are slow', async () => {
@@ -182,5 +268,6 @@ describe('GENEL-24: nothing to ask about', () => {
     await write(box(), 'Stokta mı?');
     await ask();
     expect(page.element.textContent).toContain('Bu ürün artık yayında değil');
+    expect(document.activeElement?.textContent).toContain('Bu ürün artık yayında değil');
   });
 });
