@@ -233,6 +233,8 @@ export class ProjectsService {
       features: {
         externalProducts: this.config.get('EXTERNAL_PRODUCTS_ENABLED'),
         sampleRequests: this.config.get('SAMPLE_REQUESTS_ENABLED'),
+        projectRenders: this.config.get('PROJECT_RENDERS_ENABLED'),
+        savedCameras: this.config.get('SAVED_CAMERAS_ENABLED'),
       },
       createdAt: p.createdAt.toISOString(),
       updatedAt: p.updatedAt.toISOString(),

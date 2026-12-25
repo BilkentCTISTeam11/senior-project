@@ -13344,6 +13344,9 @@
       "renders": "Renderlar (JPEG, PNG ya da WebP; en çok 12 dosya, her biri en fazla 10 MB ve 40 megapiksel)",
       "rendersHint_one": "{{count}} dosya seçildi",
       "rendersHint_other": "{{count}} dosya seçildi",
+      "projectRenders": "Projedeki renderlar",
+      "renderTotal": "Seçilen render ve dosya: {{chosen}} / {{max}}",
+      "chosenRenderGone": "Seçtiğin renderlardan biri silinmiş. Liste yenilendi; kalanlarla yeniden yayınlayabilirsin.",
       "withPlan": "Mobilya planını ekle (her kat için A3 pafta)",
       "planSkipped": "Şu katların planı A3'e 1/50 ya da 1/100 sığmadığı için eklenmedi: {{levels}}",
       "badRender": "{{name}} eklenemedi: JPEG, PNG ya da WebP olmalı; en fazla 10 MB ve 40 megapiksel olabilir.",
@@ -13405,6 +13408,7 @@
         "PHOTO_BUSY": "Şu an çok fazla görsel işleniyor. Biraz sonra tekrar dene.",
         "UPLOAD_UNAVAILABLE": "Dosyalar şu an alınamıyor. Biraz sonra tekrar dene.",
         "PREPARATION_TIMEOUT": "Görsellerin hazırlanması çok uzun sürdü. Daha az ya da daha küçük dosyayla tekrar dene.",
+        "RENDER_COPY_FAILED": "Seçtiğin renderlar sunuma kopyalanamadı. Biraz sonra tekrar dene.",
         "INVALID_PLAN": "Mobilya planı dosyası kabul edilmedi.",
         "PRESENTATION_SUPERSEDED": "Tasarımcı yeni bir sürüm yayınladı.",
         "RESPONSE_LIMIT": "Bu sürüme daha fazla yanıt eklenemiyor.",
@@ -13501,6 +13505,19 @@
         "FEATURE_NOT_IN_PLAN": "Numune istemek Pro planla açılır.",
         "SAMPLE_REQUEST_CLOSED": "Bu talep zaten kapanmış.",
         "VALIDATION_FAILED": "Adres kabul edilmedi. Alanları kontrol et; özel karakterleri çıkar."
+      }
+    },
+    "renders": {
+      "title": "Renderlar",
+      "hint": "Kayıtlı kameralardan alınıp bu projede saklanan renderlar. Müşteri bunları yalnız bir sunuma eklediğinde görür.",
+      "empty": "Henüz render yok. Editörde kameralarını kaydet, sonra Render görünümünde toplu render al. Biten renderlar burada durur.",
+      "loadFailed": "Renderlar yüklenemedi.",
+      "open": "Aç",
+      "openNamed": "Aç: {{name}}",
+      "deleteNamed": "Sil: {{name}}",
+      "deleteConfirm": "\"{{name}}\" silinsin mi? Geri alınamaz. Yayınladığın sunumlar kendi kopyasını korur. Resim, adresini bilen biri için bir güne kadar daha açılabilir.",
+      "errors": {
+        "NOT_FOUND": "Render bulunamadı. Silinmiş olabilir."
       }
     },
     "external": {

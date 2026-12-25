@@ -56,14 +56,14 @@ export class PresentationsController {
   @ApiBadRequestResponse({
     type: ApiErrorDto,
     description:
-      'VALIDATION_FAILED; INVALID_PLAN; for a render, with its place in the request as details.index: INVALID_IMAGE (not a JPEG, PNG or WebP by content, above 40 megapixels or not readable), PHOTO_TOO_COMPLEX (a 16-bit or interlaced PNG above 10 megapixels)',
+      'VALIDATION_FAILED (also for a repeated renderIds entry, or more than 12 chosen and uploaded renders together); INVALID_PLAN; for an uploaded render, with its place among the uploaded ones as details.index: INVALID_IMAGE (not a JPEG, PNG or WebP by content, above 40 megapixels or not readable), PHOTO_TOO_COMPLEX (a 16-bit or interlaced PNG above 10 megapixels)',
   })
   @ApiPayloadTooLargeResponse({ type: ApiErrorDto, description: 'PAYLOAD_TOO_LARGE: a file above 10 MB' })
   @ApiTooManyRequestsResponse({ type: ApiErrorDto, description: 'PHOTO_BUSY: too many images in line, also after a wait of at most 30 s; nothing was stored, try again shortly' })
   @ApiServiceUnavailableResponse({ type: ApiErrorDto, description: 
-      'Nothing was stored. UPLOAD_UNAVAILABLE: the files cannot be received right now, try again shortly; PREPARATION_TIMEOUT: the renders took more than 60 s to prepare, try again with fewer or smaller files' })
+      'Nothing was stored. UPLOAD_UNAVAILABLE: the files cannot be received right now, try again shortly; PREPARATION_TIMEOUT: the renders took more than 60 s to prepare, try again with fewer or smaller files; RENDER_COPY_FAILED: a chosen render could not be copied, try again shortly' })
   @ApiForbiddenResponse({ type: ApiErrorDto, description: 'FEATURE_NOT_IN_PLAN (action presentation.publish)' })
-  @ApiNotFoundResponse({ type: ApiErrorDto, description: 'Unknown project, or a set that is not a live set of a home linked to it' })
+  @ApiNotFoundResponse({ type: ApiErrorDto, description: 'Unknown project, or a set that is not a live set of a home linked to it; with details.field renderIds: a chosen render that is not in this project (any more)' })
   publish(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,

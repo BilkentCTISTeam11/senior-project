@@ -155,6 +155,8 @@ export class DesignFeaturesResponse {
   lightLines!: boolean;
   @ApiPropertyOptional({ description: 'PRO-V1-8: off-platform products (external-products-v1) can be placed in this environment (EXTERNAL_PRODUCTS_ENABLED); sent only when on.' })
   externalProducts?: boolean;
+  @ApiPropertyOptional({ description: 'PRO-V1-7b: renders of saved cameras can be stored in the client project of the design’s home (PROJECT_RENDERS_ENABLED); sent only when on.' })
+  projectRenders?: boolean;
 }
 
 export class DesignExternalProjectResponse {

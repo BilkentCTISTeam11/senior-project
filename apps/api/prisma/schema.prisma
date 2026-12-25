@@ -2909,6 +2909,7 @@ model Project {
   presentations ProjectPresentation[]
   quoteRequests ProjectQuoteRequest[]
   externalProducts ExternalProduct[]
+  renders       ProjectRender[]
 
   @@index([userId, updatedAt])
   @@index([clientId])
@@ -2952,6 +2953,34 @@ model ExternalProduct {
   @@index([projectId, createdAt])
   @@index([supplierKey])
   @@map("external_products")
+}
+
+/// PRO-V1-7b (docs/tasks/pro/PRO-V1-7b-batch-render.md): a render of a design's saved camera, kept in the client project.
+model ProjectRender {
+  id         String   @id @default(uuid(7))
+  projectId  String   @map("project_id")
+  /// The design it shows. No foreign key: the picture outlives the design (as ProjectPresentation.homeDesignId).
+  designId   String   @map("design_id")
+  designName String   @map("design_name")
+  /// Made by the browser; with the position it is the idempotency key.
+  batchId    String   @map("batch_id")
+  position   Int
+  /// The camera's name when it was rendered.
+  name       String
+  /// Size of the stored picture.
+  width      Int
+  height     Int
+  /// Both files together.
+  bytes      Int
+  imageKey   String   @map("image_key")
+  thumbKey   String   @map("thumb_key")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, batchId, position])
+  @@index([projectId, createdAt])
+  @@map("project_renders")
 }
 
 enum FileBucket {
