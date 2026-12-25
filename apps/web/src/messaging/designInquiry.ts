@@ -18,28 +18,39 @@ export function partitionVendors<T extends DesignInquiryVendor>(
   return { sendable, skipped };
 }
 
-/** F15 + S5: a vendor that takes no inquiry, or whose lines hold a display product (Açık Katalog / ABO), is skipped. */
-const SKIP_CODES: readonly string[] = ['INQUIRY_DISABLED', 'VENDOR_DISPLAY_ONLY', 'PRODUCT_DISPLAY_ONLY'];
+/**
+ * F15 + S5: a vendor that takes no inquiry, or whose lines hold a display product (Açık Katalog / ABO), is skipped.
+ * GENEL-24: so is one that is gone (closed or suspended). The API answers 404 for a deleted design too; the page tells them apart.
+ */
+const SKIP_CODES: readonly string[] = ['INQUIRY_DISABLED', 'VENDOR_DISPLAY_ONLY', 'PRODUCT_DISPLAY_ONLY', 'NOT_FOUND'];
+
+export interface DesignInquiryResult<T> {
+  threadIds: string[];
+  /** The vendors that have the message now, in the order of `threadIds`. */
+  sent: T[];
+  skipped: T[];
+  /** After `error`: the vendor whose request failed and those that were not asked any more. */
+  failed: T[];
+  error?: unknown;
+}
 
 /**
- * One thread per vendor. A 409 `INQUIRY_DISABLED` (the vendor switched inquiries off after the page loaded) marks
- * that vendor as skipped and the loop continues, as does S5's `VENDOR_DISPLAY_ONLY` (a display-only catalogue vendor);
- * any other failure still aborts and is shown to the user.
+ * One thread per vendor. A vendor that takes no message is skipped and the loop goes on. Any other error ends the loop
+ * (CV2-05g); the result still says who has the message, so another try can go to the rest only (GENEL-24).
  */
 export async function sendDesignInquiries<T extends DesignInquiryVendor>(
   vendors: readonly T[],
   open: (vendor: T) => Promise<{ thread: { id: string } }>,
-): Promise<{ threadIds: string[]; skipped: T[] }> {
-  const threadIds: string[] = [];
-  const skipped: T[] = [];
-  for (const vendor of vendors) {
+): Promise<DesignInquiryResult<T>> {
+  const result: DesignInquiryResult<T> = { threadIds: [], sent: [], skipped: [], failed: [] };
+  for (const [index, vendor] of vendors.entries()) {
     try {
-      threadIds.push((await open(vendor)).thread.id);
+      result.threadIds.push((await open(vendor)).thread.id);
+      result.sent.push(vendor);
     } catch (error) {
-      if (isApiError(error) && SKIP_CODES.includes(error.code))
-        skipped.push(vendor);
-      else throw error;
+      if (isApiError(error) && SKIP_CODES.includes(error.code)) result.skipped.push(vendor);
+      else return { ...result, failed: vendors.slice(index), error };
     }
   }
-  return { threadIds, skipped };
+  return result;
 }

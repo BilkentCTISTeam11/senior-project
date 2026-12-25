@@ -166,7 +166,7 @@ export function VendorInboxPage() {
         {id ? (
           <>
             <section className="min-w-0 rounded-xl border border-ink-200 bg-white lg:h-[calc(100dvh-14rem)]">
-              <VendorConversation threadId={id} context={context.data} />
+              <VendorConversation key={id} threadId={id} context={context.data} />
             </section>
             <div className="min-w-0 lg:col-span-2 xl:col-span-1">
               {context.isPending && <p className="text-sm text-ink-500">{t('common.loading')}</p>}

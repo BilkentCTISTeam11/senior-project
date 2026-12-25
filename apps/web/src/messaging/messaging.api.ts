@@ -13,6 +13,10 @@ export interface ThreadSummary {
   unreadCount: number;
   lastMessageAt: string;
   createdAt: string;
+  /** False while the store is not approved (closed or suspended): it takes no message. Optional for older API builds. */
+  vendorAvailable?: boolean;
+  /** The customer blocked the store (in the phone app): nobody can write. Optional for older API builds. */
+  blockedByUser?: boolean;
   /** The Renoda team restricted the conversation (A28): readable, nobody can write. */
   restricted: boolean;
   /** PRO-V1-6: sent by a verified professional (frozen when the conversation started). */
@@ -94,6 +98,12 @@ export interface ThreadDetail {
   sample?: SampleView | null;
 }
 
+/**
+ * GENEL-24: without a connection a message fails at once, and the composer says so. React Query's default would hold it
+ * back in silence and send it whenever the connection returns.
+ */
+const SEND_NOW = { networkMode: 'always' } as const;
+
 const POLL_MS = 8000; // SRS 5.11: periodic polling, no sockets
 
 export const useInquiries = (scope: 'user' | 'vendor') =>
@@ -119,6 +129,7 @@ export function useUnreadCount() {
 export function useOpenThread() {
   const qc = useQueryClient();
   return useMutation({
+    ...SEND_NOW,
     mutationFn: (body: { productId?: string; vendorId?: string; body: string; designId?: string }) => api<ThreadDetail>('/inquiries', { method: 'POST', body }),
     onSuccess: (detail) => {
       // GENEL-03: the question may have joined a conversation that is already cached; show it with the new message.
@@ -131,6 +142,7 @@ export function useOpenThread() {
 export function useReply(threadId: string | undefined) {
   const qc = useQueryClient();
   return useMutation({
+    ...SEND_NOW,
     mutationFn: (body: { body: string; designId?: string }) => api<MessageView>(`/inquiries/${threadId}/messages`, { method: 'POST', body }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['inquiry', threadId] });

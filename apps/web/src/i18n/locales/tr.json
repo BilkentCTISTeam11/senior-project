@@ -8467,6 +8467,15 @@
   "messages": {
     "checkoutSafety": "Satın almaya açık ürünler için Renoda’nın ödeme ekranını kullanın. Kart bilgilerinizi, şifrenizi veya doğrulama kodlarınızı mesajla paylaşmayın.",
     "vendorsSkipped": "{{names}} şu anda mesaj almıyor, bu yüzden atlandı.",
+    "notSent": "Mesajın gönderilemedi.",
+    "unreachable": "Renoda’ya ulaşılamadı. Bağlantını kontrol edip tekrar dene.",
+    "sentTo": "Mesajın gitti: {{names}}",
+    "notSentTo": "Gitmedi: {{names}}",
+    "sendRest": "Kalanlara gönder",
+    "productGone": "Bu ürün artık yayında değil, bu yüzden satıcısına buradan soru soramazsın.",
+    "designGone": "Bu tasarım bulunamadı; silinmiş olabilir.",
+    "toProducts": "Diğer ürünlere bak",
+    "toRooms": "Odalarıma git",
     "emptyUser": "Henüz bir satıcıya soru sormadın. Ürün sayfasından ya da tasarımının maliyet özetinden başlayabilirsin.",
     "emptyVendor": "Henüz soru gelmedi.",
     "you": "Sen",
@@ -8486,6 +8495,13 @@
     "total": "Toplam",
     "restricted": "Bu görüşme Renoda ekibi tarafından kısıtlandı; mesajlar okunabilir ancak yeni mesaj yazılamaz.",
     "restrictedPlaceholder": "Bu görüşme kısıtlandı",
+    "closed": "Bu görüşme kapatıldı; mesajlar okunabilir ancak yeni mesaj yazılamaz.",
+    "shopClosed": "Bu mağaza şu anda mesaj almıyor; mesajlar okunabilir ancak yeni mesaj yazılamaz.",
+    "blocked": "Bu satıcıyı engelledin, bu yüzden buraya yazamazsın. Engeli Renoda telefon uygulamasından kaldırabilirsin.",
+    "errors": {
+      "VENDOR_UNAVAILABLE": "Bu mağaza şu anda mesaj almıyor.",
+      "THREAD_BLOCKED": "Bu görüşme engelli."
+    },
     "report": {
       "open": "Raporla",
       "title": "Görüşmeyi raporla",
@@ -9056,6 +9072,7 @@
     "closeSampleYes": "Kapat ve adresi sil",
     "reopen": "Yeniden aç",
     "closedNote": "Bu konuşma kapalı; yanıt yazmak için yeniden açın.",
+    "blockedNote": "Müşteri bu görüşmeyi engelledi; okuyabilirsiniz ama yanıt yazamazsınız.",
     "composer": "Yanıtınızı yazın…",
     "openDetail": "#{{number}} ayrıntılarını aç",
     "quick": {

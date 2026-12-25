@@ -20,7 +20,7 @@ describe('design inquiry vendors (CV2-05g F15)', () => {
   it('opens a thread per vendor in order', async () => {
     const open = vi.fn(async (v: { vendorId: string }) => ({ thread: { id: `t-${v.vendorId}` } }));
     const result = await sendDesignInquiries([vendor('a'), vendor('b')], open);
-    expect(result).toEqual({ threadIds: ['t-a', 't-b'], skipped: [] });
+    expect(result).toEqual({ threadIds: ['t-a', 't-b'], sent: [vendor('a'), vendor('b')], skipped: [], failed: [] });
   });
 
   it('marks a vendor skipped on a mid-loop 409 INQUIRY_DISABLED and continues with the rest', async () => {
@@ -34,19 +34,40 @@ describe('design inquiry vendors (CV2-05g F15)', () => {
     expect(result.skipped.map((v) => v.vendorId)).toEqual(['b']);
   });
 
-  it('returns no thread when every vendor refuses, and still aborts on any other error', async () => {
+  it('returns no thread when every vendor refuses', async () => {
     const all = await sendDesignInquiries([vendor('a'), vendor('b')], async () => {
       throw disabled();
     });
     expect(all.threadIds).toEqual([]);
     expect(all.skipped).toHaveLength(2);
+    expect(all.failed).toEqual([]);
+  });
+
+  it('GENEL-24: any other error still stops the loop, and says which vendors have the message and which do not', async () => {
     const boom = new ApiError({ statusCode: 500, code: 'INTERNAL', message: 'x' });
     const open = vi
       .fn()
       .mockResolvedValueOnce({ thread: { id: 't-a' } })
       .mockRejectedValueOnce(boom);
-    await expect(sendDesignInquiries([vendor('a'), vendor('b'), vendor('c')], open)).rejects.toBe(boom);
+    const result = await sendDesignInquiries([vendor('a'), vendor('b'), vendor('c')], open);
     expect(open).toHaveBeenCalledTimes(2);
+    expect(result).toEqual({
+      threadIds: ['t-a'],
+      sent: [vendor('a')],
+      skipped: [],
+      failed: [vendor('b'), vendor('c')],
+      error: boom,
+    });
+  });
+
+  it('GENEL-24: a vendor that is gone (closed or suspended, 404) is skipped like the others', async () => {
+    const open = vi.fn(async (v: { vendorId: string }) => {
+      if (v.vendorId === 'a') throw new ApiError({ statusCode: 404, code: 'NOT_FOUND', message: 'Vendor not found.' });
+      return { thread: { id: `t-${v.vendorId}` } };
+    });
+    const result = await sendDesignInquiries([vendor('a'), vendor('b')], open);
+    expect(result.threadIds).toEqual(['t-b']);
+    expect(result.skipped).toEqual([vendor('a')]);
   });
 
   it.each(['VENDOR_DISPLAY_ONLY', 'PRODUCT_DISPLAY_ONLY'])('S5: a mid-loop 409 %s skips that vendor like INQUIRY_DISABLED', async (code) => {

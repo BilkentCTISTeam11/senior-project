@@ -8475,6 +8475,15 @@
   "messages": {
     "checkoutSafety": "Use Renoda checkout for eligible products. Keep card details, passwords and verification codes out of messages.",
     "vendorsSkipped": "{{names}} do not accept messages right now, so they were skipped.",
+    "notSent": "Your message was not sent.",
+    "unreachable": "Renoda could not be reached. Check your connection and try again.",
+    "sentTo": "Your message went to: {{names}}",
+    "notSentTo": "Not sent to: {{names}}",
+    "sendRest": "Send to the rest",
+    "productGone": "This product is no longer listed, so you cannot ask its vendor from here.",
+    "designGone": "This design was not found; it may have been deleted.",
+    "toProducts": "See other products",
+    "toRooms": "Go to my rooms",
     "emptyUser": "You haven't asked a vendor anything yet. Start from a product page or from your design's cost summary.",
     "emptyVendor": "No inquiries yet.",
     "you": "You",
@@ -8494,6 +8503,13 @@
     "total": "Total",
     "restricted": "The Renoda team restricted this conversation; messages stay readable but no new ones can be written.",
     "restrictedPlaceholder": "This conversation is restricted",
+    "closed": "This conversation is closed; messages stay readable but no new ones can be written.",
+    "shopClosed": "This vendor is not taking messages right now; messages stay readable but no new ones can be written.",
+    "blocked": "You blocked this vendor, so you cannot write here. You can lift the block in the Renoda phone app.",
+    "errors": {
+      "VENDOR_UNAVAILABLE": "This vendor is not taking messages right now.",
+      "THREAD_BLOCKED": "This conversation is blocked."
+    },
     "report": {
       "open": "Report",
       "title": "Report this conversation",
@@ -9064,6 +9080,7 @@
     "closeSampleYes": "Close and delete the address",
     "reopen": "Reopen",
     "closedNote": "This conversation is closed; reopen it to reply.",
+    "blockedNote": "The customer blocked this conversation; you can read it but not reply.",
     "composer": "Write your reply…",
     "openDetail": "Open #{{number}} details",
     "quick": {
