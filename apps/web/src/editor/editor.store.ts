@@ -1411,17 +1411,17 @@ export function curtainsOnRail(
     .map((item) => item.id);
 }
 
-/** GENEL-19: where the curtains of a rail hang along their wall, and how wide each is. */
-function curtainSpansOnRail(
+/** GENEL-19: where the curtains of a wall hang along it and how wide they are, whichever rail holds them (rails may lie over each other). */
+function curtainSpansOnWall(
   scene: SceneDocument,
-  room: Pick<RoomDocument, 'floorPolygon'>,
   products: Record<string, EditorProduct>,
-  railId: string,
   wall: WallSegment,
 ): { along: number; width: number }[] {
-  const ids = new Set(curtainsOnRail(scene, room, products, railId));
   return scene.items
-    .filter((i) => ids.has(i.id))
+    .filter((i) => {
+      const product = effectiveProduct(i, products[i.productId]);
+      return i.wallIndex === wall.index && !!product && isCurtain({ anchor: i.anchor, categorySlug: product.categorySlug });
+    })
     .map((i) => ({ along: alongWall(wall, i.position.x, i.position.z), width: geometricSize(effectiveProduct(i, products[i.productId])!).width }));
 }
 
@@ -2886,8 +2886,8 @@ export function findDuplicatePlacement(
       layeredCopy = { railId: choice.railId, layer: choice.layer ?? 0 };
       proposals.push({ ...base, position: { x: hung.x, y: hung.y, z: hung.z } });
     }
-    // GENEL-19: a copy takes a free place of the rail: over no curtain that hangs there, not only not over the original.
-    const taken = rail && !rail.layers ? curtainSpansOnRail(scene, room, products, rail.id, wall) : [];
+    // GENEL-19: a copy takes a free place of the rail: over no curtain of this wall, not only not over the original.
+    const taken = rail && !rail.layers ? curtainSpansOnWall(scene, products, wall) : [];
     const targets = rail?.layers ? [] : steps.map((k) => along + k * (size.width + DUPLICATE_GAP));
     // …and a free place that lies on no step from the original: right beside another curtain or at an end of the rail, the nearest first.
     if (rail && !rail.layers)

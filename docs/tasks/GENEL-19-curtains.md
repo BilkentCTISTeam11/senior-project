@@ -47,6 +47,7 @@ Files: `editor.store.ts`, `curtainRailOwner.ts` (new), `PlacementNotice.tsx`, `s
 Known limit (engine, not changed here): a rail has no stored owner. A leftover rail that a living window was moved over counts as that window's
 from then on, so it follows the window's next move; where the two rails overlap, a curtain counts as the first one's
 (`railAt`) and moves onto it at the next re-hang. With #326 that re-hang comes with the add itself when it raises the rail.
+On a phone, where the catalogue stays open, a second curtain picked in the same visit for such a window may then land on the first one.
 
 ## 3. Acceptance
 

@@ -322,6 +322,23 @@ describe('duplicateItem (58-A)', () => {
     expect(state().placementNotice).toBe('editor.duplicateNoSpace');
   });
 
+  it('a copy does not cover a curtain that another rail of the wall holds', () => {
+    // The neighbour's 1 m curtain sticks out 25 cm past its 0.5 m rail, over the start of the long one.
+    load({
+      ...emptyScene('r'),
+      curtainRails: [
+        { id: 'short', wallIndex: 0, offset: 0.5, length: 0.5, height: 2.4 },
+        { id: 'long', wallIndex: 0, offset: 1, length: 2.1, height: 2.4 },
+      ],
+      items: [
+        placed('near', 'curtain', { x: 0.75, y: 0.3, z: 0.22 }, { anchor: 'WALL', wallIndex: 0 }),
+        placed('cu', 'curtain', { x: 2.6, y: 0.3, z: 0.22 }, { anchor: 'WALL', wallIndex: 0 }),
+      ],
+    });
+    expect(duplicate('cu')).toEqual({ ok: false, reason: 'NO_SPACE' });
+    expect(state().scene!.items).toHaveLength(2);
+  });
+
   it('refuses a configured free-standing module and a run member, changing nothing (main c2d8d123 merge review)', () => {
     const config = { templateRev: 1, width: 0.6, depth: 0.6, height: 0.86, options: {} };
     load({
