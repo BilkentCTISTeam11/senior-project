@@ -43,7 +43,13 @@ export interface StructureDraft {
   z: string;
   /** degrees (rectangular columns and free walls). */
   angle: string;
+  /**
+   * PRO-V2-14: the exact value (metres, radians) behind each text the form filled in. While a text is still the one shown, nobody
+   * changed that field and the exact value counts, not the rounded text.
+   */
+  exact?: Partial<Record<NumberField, { text: string; value: number }>>;
 }
+type NumberField = 'offset' | 'width' | 'depth' | 'x' | 'z' | 'angle';
 
 const cm = (m: number) => String(Math.round(m * 100));
 const degrees = (radians: number) => {
@@ -51,10 +57,25 @@ const degrees = (radians: number) => {
   return String(d < 0 ? d + 360 : d);
 };
 
-function fromCm(value: string): number | null {
-  if (value.trim() === '') return null;
-  const n = Number(value) / 100;
+/** The value of one field: the exact one while its text is as shown, else what was typed (cm or degrees); null when not a number. */
+function valueOf(draft: StructureDraft, field: NumberField): number | null {
+  const text = draft[field];
+  const exact = draft.exact?.[field];
+  if (exact && exact.text === text) return exact.value;
+  if (text.trim() === '') return field === 'angle' ? 0 : null;
+  const n = field === 'angle' ? (Number(text) * Math.PI) / 180 : Number(text) / 100;
   return Number.isFinite(n) ? n : null;
+}
+
+/** The texts of these fields for exact values, with the values kept behind them. */
+function shown<K extends NumberField>(values: Record<K, number>): Record<K, string> & { exact: NonNullable<StructureDraft['exact']> } {
+  const fields = (Object.entries(values) as [K, number][]).map(
+    ([key, value]) => [key, { text: key === 'angle' ? degrees(value) : cm(value), value }] as const,
+  );
+  return {
+    ...(Object.fromEntries(fields.map(([key, { text }]) => [key, text])) as Record<K, string>),
+    exact: Object.fromEntries(fields),
+  };
 }
 
 export function draftOf(s: RoomStructure, polygon: readonly Vec2[]): StructureDraft {
@@ -65,13 +86,15 @@ export function draftOf(s: RoomStructure, polygon: readonly Vec2[]): StructureDr
     shape: s.shape,
     placement: attachment ? 'attached' : 'free',
     wallIndex: attachment?.wallIndex ?? 0,
-    offset: cm(attachment?.offset ?? 0),
     ...(attachment?.flipped ? { flipped: true as const } : {}),
-    width: cm(s.width),
-    depth: cm(s.shape === 'ROUND' ? s.width : s.depth),
-    x: cm(s.x),
-    z: cm(s.z),
-    angle: degrees(s.rotationY),
+    ...shown({
+      offset: attachment?.offset ?? 0,
+      width: s.width,
+      depth: s.shape === 'ROUND' ? s.width : s.depth,
+      x: s.x,
+      z: s.z,
+      angle: s.rotationY,
+    }),
   };
 }
 
@@ -85,12 +108,16 @@ export function structureOf(
   base?: RoomStructure,
 ): RoomStructure | null {
   const kept = base && base.id === draft.id ? base : undefined;
-  const width = fromCm(draft.width);
-  const depth = draft.shape === 'ROUND' ? width : fromCm(draft.depth);
+  const width = valueOf(draft, 'width');
+  const depth = draft.shape === 'ROUND' ? width : valueOf(draft, 'depth');
   if (width === null || depth === null || width <= 0 || depth <= 0) return null;
   if (draft.kind === 'WALL' && draft.placement === 'attached') {
-    const offset = fromCm(draft.offset);
+    const offset = valueOf(draft, 'offset');
     if (offset === null) return null;
+    // Neither the place nor the length was changed: the centre and the angle stay as stored too (only the thickness may differ).
+    const at = kept && wallAttachmentOf(kept, polygon);
+    if (at && at.wallIndex === draft.wallIndex && at.flipped === draft.flipped && at.offset === offset && kept.width === width)
+      return { ...kept, depth };
     return interiorWallFromAttachment(
       polygon,
       { wallIndex: draft.wallIndex, offset, ...(draft.flipped ? { flipped: true as const } : {}) },
@@ -99,10 +126,10 @@ export function structureOf(
       kept,
     );
   }
-  const x = fromCm(draft.x);
-  const z = fromCm(draft.z);
-  const angle = draft.angle.trim() === '' ? 0 : Number(draft.angle);
-  if (x === null || z === null || !Number.isFinite(angle)) return null;
+  const x = valueOf(draft, 'x');
+  const z = valueOf(draft, 'z');
+  const rotationY = valueOf(draft, 'angle');
+  if (x === null || z === null || rotationY === null) return null;
   return {
     ...kept,
     id: draft.id,
@@ -112,15 +139,15 @@ export function structureOf(
     z,
     width,
     depth,
-    rotationY: draft.shape === 'ROUND' ? 0 : (angle * Math.PI) / 180,
+    rotationY: draft.shape === 'ROUND' ? 0 : rotationY,
   };
 }
 
 /**
  * True when the draft describes a different structure from the saved one (so the save button has
- * something to do). Compared by geometry, not by field text: switching an interior wall between
- * "from a wall" and free placement moves nothing, and the fields round to whole cm and degrees.
- * An unparsable draft counts as changed.
+ * something to do). A field nobody changed gives the stored number back (`StructureDraft.exact`), so any
+ * difference is a change somebody made, however small; switching an interior wall between "from a
+ * wall" and free placement moves nothing. An unparsable draft counts as changed.
  */
 export function draftChanged(
   draft: StructureDraft,
@@ -129,17 +156,14 @@ export function draftChanged(
 ): boolean {
   const next = structureOf(draft, polygon, saved);
   if (!next) return true;
-  const near = (a: number, b: number, tolerance: number) => Math.abs(a - b) <= tolerance;
-  const turn = Math.abs(next.rotationY - saved.rotationY) % Math.PI; // a rectangle repeats every 180°
-  const sameAngle =
-    next.shape === 'ROUND' || Math.min(turn, Math.PI - turn) <= (0.5 * Math.PI) / 180;
+  const same = (a: number, b: number) => Math.abs(a - b) < 1e-9; // arithmetic noise only
   return !(
     next.shape === saved.shape &&
-    near(next.x, saved.x, 0.005) &&
-    near(next.z, saved.z, 0.005) &&
-    near(next.width, saved.width, 0.005) &&
-    near(next.depth, saved.shape === 'ROUND' ? saved.width : saved.depth, 0.005) &&
-    sameAngle
+    same(next.x, saved.x) &&
+    same(next.z, saved.z) &&
+    same(next.width, saved.width) &&
+    same(next.depth, saved.shape === 'ROUND' ? saved.width : saved.depth) &&
+    (next.shape === 'ROUND' || same(next.rotationY, saved.rotationY))
   );
 }
 
@@ -216,24 +240,20 @@ export function withPlacement(
   if (draft.placement === placement) return draft;
   const current = structureOf(draft, polygon);
   if (placement === 'free') {
-    return current
-      ? {
-          ...draft,
-          placement,
-          x: cm(current.x),
-          z: cm(current.z),
-          angle: degrees(current.rotationY),
-        }
-      : { ...draft, placement };
+    if (!current) return { ...draft, placement };
+    const { exact, ...texts } = shown({ x: current.x, z: current.z, angle: current.rotationY });
+    return { ...draft, ...texts, placement, exact: { ...draft.exact, ...exact } };
   }
   const attachment = current ? wallAttachmentOf(current, polygon) : null;
   const wall = wallsOf(ensureCounterClockwise(polygon))[attachment?.wallIndex ?? 0]!;
   const { flipped: _flipped, ...rest } = draft;
+  const { exact, offset } = shown({ offset: attachment?.offset ?? wall.length / 2 });
   return {
     ...rest,
     placement,
     wallIndex: wall.index,
-    offset: cm(attachment?.offset ?? wall.length / 2),
+    offset,
+    exact: { ...draft.exact, ...exact },
     ...(attachment?.flipped ? { flipped: true as const } : {}),
   };
 }

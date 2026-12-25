@@ -4,7 +4,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  deriveSplitRegion,
   openingsBelowRaisedFloor,
   polygonArea,
   resizeRectangleKeepingVertices,
@@ -42,7 +41,7 @@ import { liftOpeningsForAreas, planRoomFrom } from '../areaEdit/areaEditDraft';
 import { useAreaListDraft, useDebounced } from './useAreaListDraft';
 import { frameIssueKey } from './frameProfileDraft';
 import { LIST_CAPS, areaIssueKey, listDraftFromRoom, parseLists, toWire, wireShapes, type ListDraft } from './areaListDraft';
-import { deriveRaisedState, liftOpeningsToRaisedFloor, parseRaised, toRaisedDraft, type RaisedDraft } from './raisedSideDraft';
+import { deriveRaisedState, liftOpeningsToRaisedFloor, metresOf, parseRaised, parseRaisedSide, toRaisedDraft, type RaisedDraft } from './raisedSideDraft';
 import {
   applyDropTransition,
   draftFromTransition,
@@ -147,6 +146,8 @@ const cm = (m: number) => String(Math.round(m * 100));
 type AreaDraft = {
   /** A free outline (no step line) has no rectangle fields: it is kept as saved and only its drop is edited. */
   source?: CeilingArea;
+  /** The stored area behind the texts: a field nobody changed keeps its stored number. */
+  stored?: CeilingArea;
   id: string;
   x: string;
   z: string;
@@ -158,6 +159,7 @@ type AreaDraft = {
 };
 const toDraft = (area: RaisedArea & Partial<Pick<CeilingArea, 'polygon'>>): AreaDraft => ({
   ...(area.polygon ? { source: area as CeilingArea } : {}),
+  stored: area as CeilingArea,
   id: area.id,
   x: cm(area.x),
   z: cm(area.z),
@@ -167,10 +169,11 @@ const toDraft = (area: RaisedArea & Partial<Pick<CeilingArea, 'polygon'>>): Area
 });
 const areaKeys = ['x', 'z', 'width', 'depth', 'elevation'] as const;
 
-function parseArea(draft: AreaDraft): RaisedArea | null {
-  const values = areaKeys.map((key) => Number(draft[key]) / 100);
+function parseArea(draft: AreaDraft): CeilingArea | null {
+  const { stored } = draft;
+  if (stored && areaKeys.every((key) => draft[key] === cm(stored[key]))) return stored;
+  const values = areaKeys.map((key) => metresOf(draft[key], stored?.[key]));
   if (
-    areaKeys.some((key) => draft[key].trim() === '') ||
     values.some((value) => !Number.isFinite(value)) ||
     values[2]! <= 0 ||
     values[3]! <= 0 ||
@@ -190,28 +193,29 @@ function parseArea(draft: AreaDraft): RaisedArea | null {
 /** A rectangle draft parses from its fields; a free outline keeps its polygon and takes only the edited drop. */
 function parseAreaDraft(draft: AreaDraft): CeilingArea | null {
   if (!draft.source) return parseArea(draft);
-  const elevation = Number(draft.elevation) / 100;
-  if (draft.elevation.trim() === '' || !Number.isFinite(elevation) || elevation <= 0) return null;
-  return { ...draft.source, elevation };
+  const elevation = metresOf(draft.elevation, draft.source.elevation);
+  if (!Number.isFinite(elevation) || elevation <= 0) return null;
+  return elevation === draft.source.elevation ? draft.source : { ...draft.source, elevation };
 }
 
 // Whole-room ceiling frame ("asma tavan", task 15 follow-up): a border of `width` around the
 // room's own walls drops by `elevation`, automatically following the room's shape — no position or
 // size of its own, unlike a positioned ceiling/floor area.
-type FrameDraft = { width: string; elevation: string; transition?: TransitionDraft };
+type FrameDraft = { width: string; elevation: string; transition?: TransitionDraft; stored?: CeilingFrame };
 const toFrameDraft = (frame: CeilingFrame): FrameDraft => ({
   width: cm(frame.width),
   elevation: cm(frame.elevation),
   transition: draftFromTransition(frame.transition),
+  stored: frame,
 });
 function parseFrame(draft: FrameDraft): CeilingFrame | null {
-  const width = Number(draft.width) / 100;
-  const elevation = Number(draft.elevation) / 100;
-  if (draft.width.trim() === '' || draft.elevation.trim() === '') return null;
+  const { stored } = draft;
+  const width = metresOf(draft.width, stored?.width);
+  const elevation = metresOf(draft.elevation, stored?.elevation);
   if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(elevation) || elevation <= 0) {
     return null;
   }
-  return { width, elevation };
+  return stored && width === stored.width && elevation === stored.elevation ? stored : { width, elevation };
 }
 
 // One "Alçak tavan alanı" section covers both dropped-ceiling styles (task 15 follow-up, second
@@ -221,7 +225,8 @@ function parseFrame(draft: FrameDraft): CeilingFrame | null {
 type CeilingDropDraft =
   | { mode: 'area'; area: AreaDraft }
   | { mode: 'frame'; frame: FrameDraft }
-  | { mode: 'step'; step: StepDraft };
+  /** `stored`: the saved area this line was loaded from; its height (and all of it, while untouched) is kept exactly. */
+  | { mode: 'step'; step: StepDraft; stored?: CeilingArea };
 const defaultStepDraft = (): StepDraft => ({ id: crypto.randomUUID(), a: null, b: null, side: null, elevation: '15' });
 
 /** The draft for a saved ceiling area: a step line round-trips as a step, everything else as before. */
@@ -229,6 +234,7 @@ function draftFromCeilingArea(area: CeilingArea): CeilingDropDraft {
   if (area.split) {
     return {
       mode: 'step',
+      stored: area,
       step: {
         id: area.id,
         // The saved line is kept exactly: it is only snapped when the user moves a point.
@@ -249,32 +255,12 @@ function initialDropDraft(document: RoomDocument | null | undefined): CeilingDro
 }
 
 /**
- * The area a step draft stands for on `floorPolygon`: the region and bounding rectangle the server derives from the
- * same line. `null` while the draft is incomplete or its drop is not a positive number; `'split'` when the line no
- * longer cuts the room into two pieces.
+ * The area a step draft stands for on `floorPolygon`, by the same rule as a raised side: `null` while the draft is incomplete or its
+ * drop is not a positive number; `'split'` when the line no longer cuts the room into two pieces; the stored area itself while
+ * nothing about it changed.
  */
-function parseStep(draft: StepDraft, floorPolygon: readonly Vec2[]): CeilingArea | null | 'split' {
-  const elevation = Number(draft.elevation) / 100;
-  if (!draft.a || !draft.b) return null;
-  // The line is checked before the side: a line that does not cut the room is reported whether or not a side is chosen.
-  const region = deriveSplitRegion(floorPolygon, { a: draft.a.p, b: draft.b.p, side: draft.side ?? 1 });
-  if (!region.ok) return 'split';
-  if (!draft.side) return null;
-  const split = { a: draft.a.p, b: draft.b.p, side: draft.side };
-  if (draft.elevation.trim() === '' || !Number.isFinite(elevation) || elevation <= 0) return null;
-  const xs = region.polygon.map((p) => p[0]);
-  const zs = region.polygon.map((p) => p[1]);
-  return {
-    id: draft.id,
-    x: Math.min(...xs),
-    z: Math.min(...zs),
-    width: Math.max(...xs) - Math.min(...xs),
-    depth: Math.max(...zs) - Math.min(...zs),
-    elevation,
-    polygon: region.polygon,
-    split,
-  };
-}
+const parseStep = (draft: { step: StepDraft; stored?: CeilingArea }, floorPolygon: readonly Vec2[]): CeilingArea | null | 'split' =>
+  parseRaisedSide(draft.step, floorPolygon, draft.stored);
 const defaultAreaDraft = (xs: number[], zs: number[]): AreaDraft => ({
   id: crypto.randomUUID(),
   x: '0',
@@ -315,10 +301,27 @@ function withWallLength(polygon: Vec2[], index: number, length: number): Vec2[] 
  * index (and so every opening, rail, wall item and wall id) keeps its side.
  */
 function rectPolygon(initial: readonly Vec2[], widthCm: string, depthCm: string): Vec2[] | null {
-  const w = Number(widthCm) / 100;
-  const d = Number(depthCm) / 100;
+  const size = sizeOf(initial);
+  const w = metresOf(widthCm, size.width);
+  const d = metresOf(depthCm, size.depth);
+  // Neither field was changed: the stored outline itself, millimetres and all.
+  if (w === size.width && d === size.depth) return [...initial];
   if (!Number.isFinite(w) || !Number.isFinite(d) || w < 1 || w > 30 || d < 1 || d > 30) return null;
   return resizeRectangleKeepingVertices(initial, w, d);
+}
+
+/** The width and depth of an outline (its bounding rectangle), in metres. */
+function sizeOf(polygon: readonly Vec2[]): { width: number; depth: number } {
+  const xs = polygon.map((p) => p[0]);
+  const zs = polygon.map((p) => p[1]);
+  return { width: Math.max(...xs) - Math.min(...xs), depth: Math.max(...zs) - Math.min(...zs) };
+}
+
+/** The ceiling height a text stands for (the stored one while nobody changed the field), or null when out of range. */
+function ceilingOf(room: RoomDocument, ceilingCm: string): number | null {
+  const height = metresOf(ceilingCm, room.ceilingHeight);
+  if (height === room.ceilingHeight) return height;
+  return Number.isFinite(height) && height >= 2 && height <= 6 ? height : null;
 }
 
 /**
@@ -330,8 +333,6 @@ function draftRoomOf(
   room: RoomDocument | null,
   d: {
     rect: boolean;
-    xs: number[];
-    zs: number[];
     widthCm: string;
     depthCm: string;
     ceilingCm: string;
@@ -345,8 +346,8 @@ function draftRoomOf(
   },
 ): RoomDocument | null {
   if (!room) return null;
-  const ceilingHeight = Number(d.ceilingCm) / 100;
-  if (d.ceilingCm.trim() === '' || !Number.isFinite(ceilingHeight) || ceilingHeight < 2 || ceilingHeight > 6) return null;
+  const ceilingHeight = ceilingOf(room, d.ceilingCm);
+  if (ceilingHeight === null) return null;
   const outline = d.rect ? rectPolygon(room.floorPolygon, d.widthCm, d.depthCm) : d.polygon;
   if (!outline) return null;
   const sameOutline =
@@ -356,7 +357,7 @@ function draftRoomOf(
   if (listed && !listed.ok) return null;
   const raised = d.raisedDraft ? parseRaised(d.raisedDraft, outline) : null;
   if (d.raisedDraft && !raised) return null;
-  const step = d.ceilingDropDraft?.mode === 'step' ? parseStep(d.ceilingDropDraft.step, outline) : null;
+  const step = d.ceilingDropDraft?.mode === 'step' ? parseStep(d.ceilingDropDraft, outline) : null;
   if (d.ceilingDropDraft?.mode === 'step' && (!step || step === 'split')) return null;
   const dropped0 =
     d.ceilingDropDraft?.mode === 'area' ? parseAreaDraft(d.ceilingDropDraft.area) : step && step !== 'split' ? step : null;
@@ -446,11 +447,25 @@ export function DimensionsTab() {
   const xs = initial.map((p) => p[0]);
   const zs = initial.map((p) => p[1]);
   const [name, setName] = useState<string | null>(null);
-  const [widthCm, setWidthCm] = useState(cm(Math.max(...xs) - Math.min(...xs)));
-  const [depthCm, setDepthCm] = useState(cm(Math.max(...zs) - Math.min(...zs)));
-  const [ceilingCm, setCeilingCm] = useState(cm(room?.ceilingHeight ?? 2.7));
-  const [polygon, setPolygon] = useState<Vec2[]>(initial);
-  const [wallCm, setWallCm] = useState<string[]>(() => wallsOf(initial).map((w) => cm(w.length)));
+  // PRO-V2-14: the fields show whole centimetres, the room keeps millimetres. Like the name, a size is a draft only once somebody
+  // edits it (null until then): an untouched field follows the room, and its text is never read back as a size.
+  const size = sizeOf(initial);
+  const [widthDraft, setWidthDraft] = useState<string | null>(null);
+  const [depthDraft, setDepthDraft] = useState<string | null>(null);
+  const [ceilingDraft, setCeilingDraft] = useState<string | null>(null);
+  const [polygonDraft, setPolygonDraft] = useState<Vec2[] | null>(null);
+  const [wallDrafts, setWallDrafts] = useState<Record<number, string>>({});
+  const widthCm = widthDraft ?? cm(size.width);
+  const depthCm = depthDraft ?? cm(size.depth);
+  const ceilingCm = ceilingDraft ?? cm(room?.ceilingHeight ?? 2.7);
+  const polygon = polygonDraft ?? initial;
+  const forgetSizes = () => {
+    setWidthDraft(null);
+    setDepthDraft(null);
+    setCeilingDraft(null);
+    setPolygonDraft(null);
+    setWallDrafts({});
+  };
   const [fieldError, setFieldError] = useState('');
   const [rawRaisedDraft, setRaisedDraft] = useState<RaisedDraft | null>(() =>
     room?.raisedAreas[0] ? toRaisedDraft(room.raisedAreas[0]) : null,
@@ -511,8 +526,6 @@ export function DimensionsTab() {
 
   const draftRoom = draftRoomOf(room, {
     rect,
-    xs,
-    zs,
     widthCm,
     depthCm,
     ceilingCm,
@@ -589,7 +602,7 @@ export function DimensionsTab() {
   const parsedLists = useMemo(() => parseLists(lists.draft, listPolygon), [lists.draft, listPolygon]);
   // LV-8b: the plan editor edits (and the plan draws) the room the PARSED rows describe, published whenever the draft changes.
   const editMode = listMode && areaEditEnabled();
-  const typedCeiling = Number(ceilingCm) / 100;
+  const typedCeiling = metresOf(ceilingCm, room?.ceilingHeight);
   const planCeiling = typedCeiling > 0 ? typedCeiling : (room?.ceilingHeight ?? 2.7);
   useEffect(() => {
     if (!editMode || !room) return;
@@ -630,7 +643,7 @@ export function DimensionsTab() {
   const listCheck = useMemo(() => {
     if (!listMode || !room) return null;
     const outline = rect ? rectPolygon(initial, widthCm, depthCm) : polygon;
-    const height = Number(ceilingCm) / 100;
+    const height = metresOf(ceilingCm, room.ceilingHeight);
     if (!outline || !Number.isFinite(height)) return null;
     const parsed = parseLists(settledList, outline);
     if (!parsed.ok) return { raised: [], ceiling: [], frame: [] };
@@ -652,12 +665,15 @@ export function DimensionsTab() {
   const resizedOpenings = (floorPolygon: Vec2[] | null) =>
     rect && floorPolygon ? resizeOpenings(savedOpenings, room.floorPolygon, floorPolygon) : null;
 
+  const wallLengths = wallsOf(polygon).map((w) => cm(w.length));
   const applyWall = (index: number) => {
-    const length = Number(wallCm[index]) / 100;
+    const typed = wallDrafts[index];
+    // Passing through the field, or putting back what it showed, is no change of the wall.
+    if (typed === undefined || typed === wallLengths[index]) return;
+    const length = Number(typed) / 100;
     if (!Number.isFinite(length) || length < 0.1 || length > 30) return;
-    const next = withWallLength(polygon, index, length);
-    setPolygon(next);
-    setWallCm(wallsOf(next).map((w) => cm(w.length)));
+    setPolygonDraft(withWallLength(polygon, index, length));
+    setWallDrafts({});
   };
 
   const save = async () => {
@@ -667,9 +683,9 @@ export function DimensionsTab() {
     setServerAreaIssues([]);
     setServerCeilingAreaIssues([]);
     setServerFrameIssues([]);
-    const ceiling = Number(ceilingCm) / 100;
+    const ceiling = ceilingOf(room, ceilingCm);
     const floorPolygon = nextPolygon();
-    if (!floorPolygon || !Number.isFinite(ceiling) || ceiling < 2 || ceiling > 6) {
+    if (!floorPolygon || ceiling === null) {
       setFieldError(t('rooms.validation.dimensions'));
       return;
     }
@@ -699,7 +715,7 @@ export function DimensionsTab() {
       }
       return;
     }
-    const step = ceilingDropDraft?.mode === 'step' ? parseStep(ceilingDropDraft.step, floorPolygon) : null;
+    const step = ceilingDropDraft?.mode === 'step' ? parseStep(ceilingDropDraft, floorPolygon) : null;
     const dropped = ceilingDropDraft?.mode === 'area' ? parseAreaDraft(ceilingDropDraft.area) : step && step !== 'split' ? step : null;
     if (ceilingDropDraft?.mode === 'step' && !dropped) {
       setFieldError(t(step === 'split' ? 'editor.ceilingStep.errors.CEILING_SPLIT_INVALID' : 'editor.ceilingStep.invalidNumbers'));
@@ -749,6 +765,23 @@ export function DimensionsTab() {
         : null;
     const sentOpenings = lifted?.changed ? lifted.openings : resized?.changed ? resized.openings : null;
     const fromPolygon = room.floorPolygon;
+    // PRO-V2-14: only what was changed goes out. The server takes any outline as an edit of the walls (interior walls are rebuilt on it,
+    // scanned wall colours go, a scan is checked again), and a rename is only a rename when nothing else comes with it.
+    const newName = name !== null && name.trim() && name.trim() !== roomQuery.data?.name ? name.trim() : undefined;
+    const outlineChanged = JSON.stringify(floorPolygon) !== JSON.stringify(room.floorPolygon);
+    const ceilingChanged = ceiling !== room.ceilingHeight;
+    // The single-area sections show the first raised area and the frame or the first ceiling area: compared with exactly those.
+    const areasChanged = listed
+      ? listsChanged
+      : JSON.stringify([raisedAreas, ceilingAreas, frameToSend ?? null]) !==
+        JSON.stringify([room.raisedAreas.slice(0, 1), room.ceilingFrame ? [] : room.ceilingAreas.slice(0, 1), room.ceilingFrame ?? null]);
+    if (newName === undefined && !outlineChanged && !ceilingChanged && !areasChanged && !sentOpenings) {
+      forgetSizes();
+      setName(null);
+      setSaved(true);
+      setSavedSummary('');
+      return;
+    }
     // 61-C (B3): an interior-wall door/window taller than the new ceiling is rejected by the server; no override.
     if (structureOpeningsTooTall(room, ceiling)) {
       setFieldError(t('editor.roomHeight.structureOpeningTooTall'));
@@ -787,12 +820,12 @@ export function DimensionsTab() {
             baseUpdatedAt: marked ? listBase : qc.getQueryData<RoomView>(['room', roomId])?.updatedAt,
             // LV-8b §7: `3` ("knows ceiling holes") whenever the ring gate is on, the stored room holds a ring or the draft does (so removing an opening is never restored by id), else `2` as in 8a.
             ...(marked ? { shapes: wireShapes(ceilingHolesOn || roomHoldsCeilingRing(room) || listed?.ceiling.some((a) => (a.holes?.length ?? 0) > 0) ? 3 : 2, profileEditor, room.ceilingFrame, listed?.frame, listed ? { stored: room.ceilingAreas, saved: listed.ceiling } : undefined) } : {}),
-            name: name !== null && name.trim() && name.trim() !== roomQuery.data?.name ? name.trim() : undefined,
-            ceilingHeight: ceiling,
-            floorPolygon,
+            name: newName,
+            ...(ceilingChanged ? { ceilingHeight: ceiling } : {}),
+            ...(outlineChanged ? { floorPolygon } : {}),
             // The editor never adds or removes a corner, so the loaded ids still name these walls. Sent
             // only when the room has them: an API without wall ids would reject the field (CV3-01a).
-            ...(room.walls?.length === floorPolygon.length
+            ...(outlineChanged && room.walls?.length === floorPolygon.length
               ? { wallIds: room.walls.map((wall) => wall.id) }
               : {}),
             // LV-4m: `split: null` turns a former raised side into a plain rectangle; a side carries its line.
@@ -802,8 +835,8 @@ export function DimensionsTab() {
                   thickAreaIds: new Set(room.ceilingAreas.filter((a) => typeof a.thickness === 'number').map((a) => a.id)),
                   ...(room.ceilingFrame?.profile ? { profile: room.ceilingFrame.profile } : {}),
                 }), profileLocked)
-              : listed && (room.raisedAreas.length > 1 || room.ceilingAreas.length > 1)
-                ? {} // unchanged lists of a many-area room: leave them out, the server keeps and re-anchors them
+              : (!areasChanged && !outlineChanged) || (listed && (room.raisedAreas.length > 1 || room.ceilingAreas.length > 1))
+                ? {} // unchanged areas (on a new outline: of a many-area room) are left out, the server keeps and re-anchors them
                 : withoutLockedFrame({
                   raisedAreas: raisedAreas.map((r) => ({ ...r, split: r.split ?? null })),
                   // LV-5e: the `transition` key is always sent (the value, or null for "Dik"), so a slope is never kept by accident.
@@ -817,8 +850,7 @@ export function DimensionsTab() {
         // Only the rectangle resize moves the open design's curtain rails with their windows (§5.5 point 4).
         const remap = rect ? { wallSpanRemap: { from: fromPolygon, to: result.document.floorPolygon } } : undefined;
         if (takeRoom(qc, roomId, result, { ...remap, sameCorners: true }) === 'elsewhere') return;
-        setPolygon(result.document.floorPolygon);
-        setWallCm(wallsOf(result.document.floorPolygon).map((w) => cm(w.length)));
+        forgetSizes();
         setRaisedDraft(result.document.raisedAreas[0] ? toRaisedDraft(result.document.raisedAreas[0]) : null);
         setLiftDoors(false);
         setLiftAreas(NO_LIFT);
@@ -849,13 +881,13 @@ export function DimensionsTab() {
           seedBase.current = qc.getQueryData<RoomView>(['room', roomId])?.updatedAt;
           const reset = rect !== isAxisAlignedRect(refreshed.floorPolygon) || room.floorPolygon.length !== refreshed.floorPolygon.length;
           if (reset) {
-            const next = refreshed.floorPolygon;
             setName(null);
-            setWidthCm(cm(Math.max(...next.map(([x]) => x)) - Math.min(...next.map(([x]) => x))));
-            setDepthCm(cm(Math.max(...next.map(([, z]) => z)) - Math.min(...next.map(([, z]) => z))));
-            setCeilingCm(cm(refreshed.ceilingHeight));
-            setPolygon(next);
-            setWallCm(wallsOf(next).map((wall) => cm(wall.length)));
+            forgetSizes();
+            setRaisedDraft(refreshed.raisedAreas[0] ? toRaisedDraft(refreshed.raisedAreas[0]) : null);
+            setCeilingDropDraft(initialDropDraft(refreshed));
+          }
+          // Areas nobody edited here follow the fresh room like the sizes do.
+          if (!reset && !areasChanged) {
             setRaisedDraft(refreshed.raisedAreas[0] ? toRaisedDraft(refreshed.raisedAreas[0]) : null);
             setCeilingDropDraft(initialDropDraft(refreshed));
           }
@@ -918,7 +950,7 @@ export function DimensionsTab() {
 
   const area = polygonArea(nextPolygon() ?? room.floorPolygon);
   const openingPlan = resizedOpenings(nextPolygon());
-  const draftCeiling = Number(ceilingCm) / 100;
+  const draftCeiling = metresOf(ceilingCm, room.ceilingHeight);
   const raisedState = deriveRaisedState({
     room,
     draft: raisedDraft,
@@ -938,7 +970,7 @@ export function DimensionsTab() {
     : raisedState.doorsBelow.length;
   if (liftDoors && doorsBelowCount === 0) setLiftDoors(false);
   if (liftAreas.size > 0 && doorsBelowCount === 0) setLiftAreas(NO_LIFT);
-  const stepResult = ceilingDropDraft?.mode === 'step' ? parseStep(ceilingDropDraft.step, nextPolygon() ?? room.floorPolygon) : null;
+  const stepResult = ceilingDropDraft?.mode === 'step' ? parseStep(ceilingDropDraft, nextPolygon() ?? room.floorPolygon) : null;
   const stepDoesNotFit = stepResult === 'split';
   const parsedCeilingArea =
     ceilingDropDraft?.mode === 'area'
@@ -1034,7 +1066,7 @@ export function DimensionsTab() {
             min="100"
             max="3000"
             value={widthCm}
-            onChange={(e) => setWidthCm(e.target.value)}
+            onChange={(e) => setWidthDraft(e.target.value)}
             aria-describedby={describedBy}
           />
           <Field
@@ -1044,7 +1076,7 @@ export function DimensionsTab() {
             min="100"
             max="3000"
             value={depthCm}
-            onChange={(e) => setDepthCm(e.target.value)}
+            onChange={(e) => setDepthDraft(e.target.value)}
             aria-describedby={describedBy}
           />
         </div>
@@ -1052,7 +1084,7 @@ export function DimensionsTab() {
         <div className="space-y-3">
           <p className="text-xs text-ink-500">{t('editor.polygonNote')}</p>
           <div className="grid grid-cols-2 gap-3">
-            {wallCm.map((value, i) => (
+            {wallLengths.map((length, i) => (
               <Field
                 key={i}
                 label={t('editor.wallLengthN', { n: i + 1 })}
@@ -1060,10 +1092,8 @@ export function DimensionsTab() {
                 inputMode="decimal"
                 min="10"
                 max="3000"
-                value={value}
-                onChange={(e) =>
-                  setWallCm((list) => list.map((v, k) => (k === i ? e.target.value : v)))
-                }
+                value={wallDrafts[i] ?? length}
+                onChange={(e) => setWallDrafts((drafts) => ({ ...drafts, [i]: e.target.value }))}
                 onBlur={() => applyWall(i)}
                 onKeyDown={(e) => {
                   // A wall length is applied on blur; Enter applies it too instead of saving the stale outline.
@@ -1084,7 +1114,7 @@ export function DimensionsTab() {
         min="200"
         max="600"
         value={ceilingCm}
-        onChange={(e) => setCeilingCm(e.target.value)}
+        onChange={(e) => setCeilingDraft(e.target.value)}
         aria-describedby={describedBy}
       />
       {listMode ? (
@@ -1266,7 +1296,7 @@ export function DimensionsTab() {
             showFitError={!isSavedStep}
             onChange={(step) => {
               setServerCeilingAreaIssues([]);
-              setCeilingDropDraft({ mode: 'step', step });
+              setCeilingDropDraft({ ...ceilingDropDraft, step });
             }}
           />
         )}
@@ -1276,7 +1306,7 @@ export function DimensionsTab() {
               // Move: keep the side and the drop, draw the line again (as a new step, so it is not "the saved one").
               setServerCeilingAreaIssues([]);
               setFocusStep(true);
-              setCeilingDropDraft({ mode: 'step', step: { ...ceilingDropDraft.step, id: crypto.randomUUID(), a: null, b: null } });
+              setCeilingDropDraft({ ...ceilingDropDraft, step: { ...ceilingDropDraft.step, id: crypto.randomUUID(), a: null, b: null } });
             }}
             onRemove={() => {
               setServerCeilingAreaIssues([]);

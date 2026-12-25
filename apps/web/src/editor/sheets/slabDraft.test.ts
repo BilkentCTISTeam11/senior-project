@@ -3,7 +3,7 @@ import type { CeilingArea, CeilingFrame, FrameStep, RoomDocument } from '@keyif/
 import en from '../../i18n/locales/en.json';
 import tr from '../../i18n/locales/tr.json';
 import { isFrameIssue, NO_TRANSITION } from './ceilingTransitionDraft';
-import { frameFromSection, fieldsFromProfile, frameIssueKey, lipBlock, profileFromFields, sameProfileCm, switchSection } from './frameProfileDraft';
+import { frameFromSection, fieldsFromProfile, frameIssueKey, lipBlock, profileFromFields, sameProfile, switchSection } from './frameProfileDraft';
 import { addHole, rectToSplit, type EditableArea } from '@keyif/scene-engine';
 import { replaceAreaRow } from '../areaEdit/areaEditDraft';
 import { updateRow, areaIssueKey, frameRowFromFrame, listDraftFromRoom, parseFrameRow, parseLists, parseRow, rowFromArea, toWire, wireShapes } from './areaListDraft';
@@ -74,10 +74,11 @@ describe('cove lip texts', () => {
     expect(plain.steps?.[2]).toEqual({ run: '7', drop: '20', thickness: '3' });
   });
 
-  it('sameProfileCm compares the thickness too', () => {
-    expect(sameProfileCm([step(0.3, 0.2, 0.03)], [step(0.3, 0.2, 0.0304)])).toBe(true);
-    expect(sameProfileCm([step(0.3, 0.2, 0.03)], [step(0.3, 0.2, 0.04)])).toBe(false);
-    expect(sameProfileCm([step(0.3, 0.2, 0.03)], [step(0.3, 0.2)])).toBe(false);
+  it('sameProfile compares the thickness too', () => {
+    expect(sameProfile([step(0.3, 0.2, 0.03)], [step(0.3, 0.2, 0.03)])).toBe(true);
+    expect(sameProfile([step(0.3, 0.2, 0.03)], [step(0.3, 0.2, 0.0304)])).toBe(false);
+    expect(sameProfile([step(0.3, 0.2, 0.03)], [step(0.3, 0.2, 0.04)])).toBe(false);
+    expect(sameProfile([step(0.3, 0.2, 0.03)], [step(0.3, 0.2)])).toBe(false);
   });
 });
 

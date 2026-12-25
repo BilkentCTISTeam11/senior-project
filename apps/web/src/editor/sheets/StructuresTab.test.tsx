@@ -117,3 +117,21 @@ it('a new card follows the id the server gives the saved structure (CV3-01a rule
   // The success message shows in the saved card, not in the panel-level slot for removed cards.
   expect(cards[0]!.textContent).toContain('editor.structures.saved');
 });
+
+it('PRO-V2-14: a 3 mm move is saved, an untouched card is not, and the other numbers go back as stored', async () => {
+  const column: RoomStructure = { id: 'c', kind: 'COLUMN', shape: 'RECT', x: 1.2, z: 0.807, width: 0.303, depth: 0.498, rotationY: 0.3 };
+  act(() => useEditorStore.setState({ room: { ...saved.document, structures: [column] } }));
+  vi.mocked(api).mockImplementation(async (_path, options) => ({
+    ...saved, document: { ...saved.document, structures: (options?.body as { structures: RoomStructure[] }).structures },
+  }));
+  expect((button('editor.structures.save') as HTMLButtonElement).disabled).toBe(true);
+  const x = [...container.querySelectorAll<HTMLInputElement>('input[type="number"]')].find((i) => i.value === '120')!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(x, '120.3');
+    x.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  act(() => button('editor.structures.save').click());
+  await flush();
+  const { structures } = vi.mocked(api).mock.calls[0]![1]?.body as { structures: RoomStructure[] };
+  expect(structures).toEqual([{ ...column, x: 1.203 }]);
+});
