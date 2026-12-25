@@ -238,6 +238,7 @@ test('desktop: the mouse wheel still zooms about the orbit target (zoomed out; t
   await page.mouse.wheel(0, 300);
   await page.waitForTimeout(800);
   const after = await snapshot(page);
-  expect(after.distance).toBeGreaterThan(before.distance * 1.03);
+  // One wheel event is one notch of 3%, whatever its delta (wheelInput.ts).
+  expect(after.distance / before.distance).toBeCloseTo(1.03, 3);
   expect(Math.hypot(...after.target.map((v, i) => v - before.target[i]!))).toBeLessThan(1e-6);
 });
