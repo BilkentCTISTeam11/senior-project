@@ -66,3 +66,10 @@ it('localizes a Turkish plan name by code', async () => {
   expect(screen.getByText(/Free/)).toBeTruthy();
   expect(screen.queryByText(/Ücretsiz/)).toBeNull();
 });
+
+it('offers no way to show the introduction again', async () => {
+  const screen = await render(<ProfileScreen />);
+  expect(screen.getByText(i18n.t('nav.favorites'))).toBeTruthy();
+  expect(screen.queryByText(/introduction/i)).toBeNull();
+  expect(screen.queryByText('rooms.showIntroduction')).toBeNull();
+});

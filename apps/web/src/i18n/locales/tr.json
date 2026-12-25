@@ -4284,8 +4284,7 @@
     "onboarding": {
       "title": "Odanı tasarlamaya başla",
       "body": "İki yoldan birini seç: hızlıca ölç ya da hazır şablon kullan.",
-      "start": "Başla",
-      "reopen": "Tanıtımı tekrar göster"
+      "start": "Başla"
     },
     "routes": {
       "configurator": {

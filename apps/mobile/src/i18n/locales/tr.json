@@ -745,7 +745,7 @@
     "updated": "{{time}} güncellendi",
     "designMeta": "s{{version}} · {{time}} güncellendi",
     "onboardingTitle": "Nasıl başlamak istersin?",
-    "onboardingBody": "İlk odanı oluşturmak için bir yol seç. Daha sonra buraya dönebilirsin.",
+    "onboardingBody": "İlk odanı oluşturmak için bir yol seç.",
     "buildRoom": "Oda oluştur",
     "buildRoomBody": "Ölçülerle kat planını çiz.",
     "useTemplate": "Şablon kullan",
@@ -760,7 +760,6 @@
     "dimensions": "{{width}} × {{depth}} m",
     "noTemplates": "Şablon bulunamadı",
     "useThisTemplate": "Bu şablonu kullan",
-    "showIntroduction": "Tanıtımı tekrar göster",
     "categories": {
       "bedroom": "Yatak odası",
       "living": "Salon",

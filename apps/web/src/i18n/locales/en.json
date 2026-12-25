@@ -4285,8 +4285,7 @@
     "onboarding": {
       "title": "Start designing your room",
       "body": "Pick one of two ways in: measure quickly or use a ready template.",
-      "start": "Start",
-      "reopen": "Show introduction again"
+      "start": "Start"
     },
     "routes": {
       "configurator": {

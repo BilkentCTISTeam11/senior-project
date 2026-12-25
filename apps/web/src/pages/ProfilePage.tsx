@@ -1,4 +1,4 @@
-import { BadgeCheck, Bell, CreditCard, FileText, FolderKanban, LifeBuoy, LogOut, MessageSquare, RotateCcw, Settings, Shield, Sofa } from 'lucide-react';
+import { BadgeCheck, Bell, CreditCard, FileText, FolderKanban, LifeBuoy, LogOut, MessageSquare, Settings, Shield, Sofa } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { planName } from '../lib/localNames';
 import { Link, useNavigate } from 'react-router';
@@ -8,7 +8,6 @@ import { ResendVerificationNotice } from '../auth/ResendVerificationNotice';
 import { RenodaLogo } from '../components/brand/RenodaLogo';
 import { Button } from '../components/ui/Button';
 import { ListGroup, ListRow } from '../components/ui/ListRow';
-import { ONBOARDING_DISMISSED_KEY } from '../rooms/RoomsOnboarding';
 import { VerifiedProfessionalBadge } from '../professional/VerifiedProfessionalBadge';
 
 /**
@@ -125,14 +124,6 @@ export function ProfilePage() {
           icon={<Bell className="size-4" />}
           title={t('profile.notifications')}
           to="/notifications"
-        />
-        <ListRow
-          icon={<RotateCcw className="size-4" />}
-          title={t('rooms.onboarding.reopen')}
-          onClick={() => {
-            sessionStorage.removeItem(ONBOARDING_DISMISSED_KEY);
-            navigate('/rooms/new', { state: { showOnboarding: true } });
-          }}
         />
       </ListGroup>
 

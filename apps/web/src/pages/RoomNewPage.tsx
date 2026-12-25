@@ -20,9 +20,8 @@ export function RoomNewPage() {
   const navigate = useNavigate();
   const me = useMe();
   const aiEnabled = me.data?.entitlements?.aiEnabled === true;
-  const forced = (location.state as { showOnboarding?: boolean } | null)?.showOnboarding === true;
   const dismissed = sessionStorage.getItem(ONBOARDING_DISMISSED_KEY) === 'true';
-  const showOnboarding = forced || (me.data?.onboardingSeen === false && !dismissed);
+  const showOnboarding = me.data?.onboardingSeen === false && !dismissed;
 
   if (showOnboarding) {
     return <RoomsOnboarding onComplete={() => navigate(`/rooms/new${carry}`, { replace: true })} />;

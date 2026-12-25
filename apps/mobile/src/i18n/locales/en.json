@@ -745,7 +745,7 @@
     "updated": "Updated {{time}}",
     "designMeta": "v{{version}} · Updated {{time}}",
     "onboardingTitle": "How do you want to start?",
-    "onboardingBody": "Choose a way to create your first room. You can always return here later.",
+    "onboardingBody": "Choose a way to create your first room.",
     "buildRoom": "Build a room",
     "buildRoomBody": "Draw your floor plan from measurements.",
     "useTemplate": "Use a template",
@@ -760,7 +760,6 @@
     "dimensions": "{{width}} × {{depth}} m",
     "noTemplates": "No templates available",
     "useThisTemplate": "Use this template",
-    "showIntroduction": "Show introduction again",
     "categories": {
       "bedroom": "Bedroom",
       "living": "Living room",
