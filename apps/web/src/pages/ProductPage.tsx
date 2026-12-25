@@ -131,76 +131,80 @@ export function ProductPage() {
     >
       <ProductBreadcrumb name={p.name} category={p.category} />
       <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] md:gap-8">
-        <div>
-          <div
-            ref={setGallery}
-            className="group relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-ink-100 md:aspect-[16/11]"
-          >
-            <button
-              type="button"
-              onClick={() => image && setViewerOpen(true)}
-              aria-label={t('catalog.openMedia')}
-              className="block size-full"
+        {/* md+: the photos stay while the longer text column scrolls; 129px clears the app and slim headers. On windows
+            tall enough only, and the width is capped so the whole photo (and its thumbnails) fits under them. */}
+        <div className="md:self-start [@media(min-width:768px)_and_(min-height:600px)]:sticky [@media(min-width:768px)_and_(min-height:600px)]:top-[129px]">
+          <div className="mx-auto w-full [@media(min-width:768px)_and_(min-height:600px)]:max-w-[calc((100dvh-13rem)*16/11)]">
+            <div
+              ref={setGallery}
+              className="group relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-ink-100 md:aspect-[16/11]"
             >
-              {image ? (
-                <img src={image.url} alt={p.name} className="size-full object-cover" />
-              ) : (
-                <div className="flex size-full items-center justify-center text-ink-500">
-                  {t('catalog.noPhoto')}
-                </div>
-              )}
-            </button>
-            {p.images.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => stepImage(-1)}
-                  aria-label={t('common.previous')}
-                  data-testid="product-photo-prev"
-                  className={cn(photoArrow, 'left-3')}
-                >
-                  <ChevronLeft className="size-5" aria-hidden />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => stepImage(1)}
-                  aria-label={t('common.nextItem')}
-                  data-testid="product-photo-next"
-                  className={cn(photoArrow, 'right-3')}
-                >
-                  <ChevronRight className="size-5" aria-hidden />
-                </button>
-              </>
-            )}
-            {p.asset?.glbUrl && (
               <button
                 type="button"
-                onClick={() => setModelOpen(true)}
-                className="absolute right-3 top-3 flex items-center gap-1 rounded-md bg-ink-950/80 px-2 py-1 text-xs font-semibold text-ink-50 hover:bg-ink-900"
+                onClick={() => image && setViewerOpen(true)}
+                aria-label={t('catalog.openMedia')}
+                className="block size-full"
               >
-                <Box className="size-3.5" aria-hidden /> {t('catalog.has3d')}
+                {image ? (
+                  <img src={image.url} alt={p.name} className="size-full object-cover" />
+                ) : (
+                  <div className="flex size-full items-center justify-center text-ink-500">
+                    {t('catalog.noPhoto')}
+                  </div>
+                )}
               </button>
+              {p.images.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => stepImage(-1)}
+                    aria-label={t('common.previous')}
+                    data-testid="product-photo-prev"
+                    className={cn(photoArrow, 'left-3')}
+                  >
+                    <ChevronLeft className="size-5" aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepImage(1)}
+                    aria-label={t('common.nextItem')}
+                    data-testid="product-photo-next"
+                    className={cn(photoArrow, 'right-3')}
+                  >
+                    <ChevronRight className="size-5" aria-hidden />
+                  </button>
+                </>
+              )}
+              {p.asset?.glbUrl && (
+                <button
+                  type="button"
+                  onClick={() => setModelOpen(true)}
+                  className="absolute right-3 top-3 flex items-center gap-1 rounded-md bg-ink-950/80 px-2 py-1 text-xs font-semibold text-ink-50 hover:bg-ink-900"
+                >
+                  <Box className="size-3.5" aria-hidden /> {t('catalog.has3d')}
+                </button>
+              )}
+            </div>
+            {p.images.length > 1 && (
+              <div className="mt-3 flex gap-2 overflow-x-auto">
+                {p.images.map((img, i) => (
+                  <button
+                    key={img.id}
+                    type="button"
+                    onClick={() => setImageIndex(i)}
+                    aria-label={`${i + 1} / ${p.images.length}`}
+                    aria-current={i === imageIndex}
+                    className={cn(
+                      'size-10 shrink-0 overflow-hidden rounded-lg ring-2',
+                      i === imageIndex ? 'ring-emerald-500' : 'ring-transparent',
+                    )}
+                  >
+                    <img src={img.url} alt="" className="size-full object-cover" />
+                  </button>
+                ))}
+              </div>
             )}
           </div>
-          {p.images.length > 1 && (
-            <div className="mt-3 flex gap-2 overflow-x-auto">
-              {p.images.map((img, i) => (
-                <button
-                  key={img.id}
-                  type="button"
-                  onClick={() => setImageIndex(i)}
-                  aria-label={`${i + 1} / ${p.images.length}`}
-                  aria-current={i === imageIndex}
-                  className={cn(
-                    'size-10 shrink-0 overflow-hidden rounded-lg ring-2',
-                    i === imageIndex ? 'ring-emerald-500' : 'ring-transparent',
-                  )}
-                >
-                  <img src={img.url} alt="" className="size-full object-cover" />
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         <div className="space-y-4">
@@ -209,11 +213,11 @@ export function ProductPage() {
               <h1 className="text-2xl font-semibold tracking-tight">{p.name}</h1>
               <FavoriteToggleButton productId={p.id} />
             </div>
+            <ProductRatingLink average={p.averageScore} count={p.reviewCount} />
             <p className="mt-2 text-lg font-semibold" data-testid="product-price">
               {offerPriceFormat(p)(price)}
               {p.kind === 'SURFACE' && priceUnitSuffix(p.surface?.priceUnit)}
               {p.displayOnly ? <DisplayOnlyBadge /> : p.priceIndicative && <IndicativeBadge />}
-            <ProductRatingLink average={p.averageScore} count={p.reviewCount} />
             </p>
             <SetSaving product={p} className="mt-1 text-sm" />
             <p className="mt-1 text-xs text-ink-500">
@@ -507,10 +511,6 @@ export function ProductPage() {
         </div>
       )}
 
-      {viewerOpen && (
-        <MediaViewer
-          images={p.images}
-          index={imageIndex}
       <ProductMiniHeader
         watch={titleBlock}
         image={p.images[0]?.url}
@@ -540,6 +540,10 @@ export function ProductPage() {
         }
       />
 
+      {viewerOpen && (
+        <MediaViewer
+          images={p.images}
+          index={imageIndex}
           alt={p.name}
           onIndex={setImageIndex}
           onClose={() => setViewerOpen(false)}
