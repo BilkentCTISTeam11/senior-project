@@ -224,6 +224,8 @@ test.describe('GENEL-24 messages', () => {
     const page = await browse(browser, info.project.name, buyer);
     await page.goto(`/messages/${thread}`);
 
+    // The conversation is read before the connection goes.
+    await expect(box(page)).toBeVisible();
     await page.context().setOffline(true);
     await box(page).fill('Bağlantı yokken');
     await box(page).press('Enter');
