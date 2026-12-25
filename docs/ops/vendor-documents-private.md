@@ -52,11 +52,14 @@ No `.env` file is read. A storage address that is not this machine is refused wi
 
 ## Clean-up that runs by itself
 
+A file that a removal or a refused upload could not delete is recorded, and the daily job deletes it
+([GENEL-23](../tasks/GENEL-23-vendor-upload-lost-answer.md), log `file_deletions.swept`, counts only). This does not depend on how many files there are.
+
 Every hour the API looks for objects under `vendor-files/` that no document or appeal points at, and deletes one after it has been so
-for 24 hours without a restart (`vendor_files.swept`, counts only). This finishes deletions that failed and removes the files of a deleted vendor or account.
+for 24 hours without a restart (`vendor_files.swept`, counts only). This removes the files of a deleted vendor or account, and any file without a record.
 It compares the bucket with the database it is connected to, so **two databases must never share one private bucket**, and after
 restoring an older dump the files uploaded since then count as leftovers. If more than 50 files have no row, or more than
 have one, it deletes nothing and logs `vendor_files.sweep_refused` as an error. Check the database first; only when it is the
 right and complete one, clear them with `--delete-unreferenced`. Look for this log line an hour or more after each deploy
 (the first run is one hour after the start): on a store with very few
-documents a single failed deletion also stops here, and a removed document must not stay.
+documents a single file without a row and without a record also stops here, and it must not stay.

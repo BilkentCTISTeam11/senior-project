@@ -23,8 +23,9 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { MAX_DOCUMENT_BYTES, sniffDocument } from '../common/document-file';
 import { uploadFileName } from '../common/upload-name';
-import { type Prisma, Role, VendorDocumentKind, VendorStatus } from '../generated/prisma/client';
+import { FileBucket, type Prisma, Role, VendorDocumentKind, VendorStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { PendingFileDeletionsService } from '../projects/pending-file-deletions.service';
 import { VendorFilesService } from '../storage/vendor-files.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 
@@ -50,6 +51,7 @@ export class VendorDocumentsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly files: VendorFilesService,
+    private readonly fileDeletions: PendingFileDeletionsService,
   ) {}
 
   @Get()
@@ -98,9 +100,11 @@ export class VendorDocumentsController {
     const type = sniffDocument(file.buffer);
     if (!type) throw new BadRequestException({ code: 'FILE_TYPE', message: 'Only PDF, JPG or PNG files are accepted.' });
 
-    const key = await this.files.store(vendorId, 'documents', type, file.buffer);
-    try {
-      return await this.prisma.$transaction(async (tx) => {
+    const key = this.files.newKey(vendorId, 'documents', type);
+    // GENEL-23: a refusal deletes the file at once; after a lost answer the daily job asks whether the row is there.
+    return this.fileDeletions.withNewFiles(async (files) => {
+      await files.store(key, () => this.files.put(key, type, file.buffer));
+      return files.commit(async (tx) => {
         await this.lockPending(tx, vendorId);
         const count = await tx.vendorDocument.count({ where: { vendorId } });
         if (count >= MAX_VENDOR_DOCUMENTS) {
@@ -119,25 +123,21 @@ export class VendorDocumentsController {
           select: { id: true, kind: true, name: true, size: true, contentType: true, createdAt: true },
         });
       });
-    } catch (err) {
-      await this.files.removePrivate(key);
-      throw err;
-    }
+    }, FileBucket.PRIVATE);
   }
 
   @Delete(':id')
   @HttpCode(204)
   @ApiOperation({ summary: 'Remove a document while the application is pending' })
   async remove(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    const removed = await this.prisma.$transaction(async (tx) => {
+    const privateKey = await this.prisma.$transaction(async (tx) => {
       await this.lockPending(tx, vendorId);
       const doc = await tx.vendorDocument.findFirst({ where: { id, vendorId } });
       if (!doc) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Document not found.' });
       await tx.vendorDocument.delete({ where: { id } });
-      await this.files.removeOriginal(doc.key);
-      return doc;
+      return this.files.removeInTransaction(tx, doc.key);
     });
-    await this.files.removePrivate(removed.key);
+    if (privateKey) await this.fileDeletions.deleteNow(privateKey, FileBucket.PRIVATE);
   }
 
   @Get(':id/link')

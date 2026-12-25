@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { ListObjectsV2Command } from '@aws-sdk/client-s3';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hashPassword } from '../src/auth/password';
-import { AdminRole, type Prisma, VendorStatus } from '../src/generated/prisma/client';
+import { AdminRole, FileBucket, type Prisma, VendorStatus } from '../src/generated/prisma/client';
+import { PendingFileDeletionsService } from '../src/projects/pending-file-deletions.service';
 import { defaultDeps, main as move } from '../src/scripts/vendor-files-move';
 import { PrivateStorageService } from '../src/storage/private-storage.service';
 import { StorageService } from '../src/storage/storage.service';
@@ -91,6 +93,7 @@ describe('vendor files are private (GENEL-04)', () => {
       t.prisma.$executeRaw`DELETE FROM admin_audit_logs WHERE actor_id IN (SELECT id FROM users WHERE email = ANY(${emails}))`,
     ]);
     await t.prisma.user.deleteMany({ where: { email: { in: emails } } });
+    for (const id of vendorIds) await t.prisma.pendingFileDeletion.deleteMany({ where: { target: { startsWith: `vendor-files/${id}/` } } });
     await t.close();
   });
 
@@ -302,5 +305,251 @@ describe('vendor files are private (GENEL-04)', () => {
     expect(await inPrivate(v.id)).toHaveLength(2);
     expect(lines.at(-1)).toContain('0 old files left in the asset bucket');
     expect(lines.join('\n')).not.toMatch(/vendors\/|vendor-files\/|kimlik|[0-9a-f]{8}-[0-9a-f]{4}-/);
+  });
+
+  describe('an upload or a removal that goes wrong half-way (GENEL-23)', () => {
+    type Run = (tx: Prisma.TransactionClient) => Promise<unknown>;
+    type Real = (run: Run, options?: object) => Promise<unknown>;
+    type Vendor = Awaited<ReturnType<typeof vendor>>;
+    const HOUR = 3_600_000;
+
+    /** The two places where a vendor stores files: how to start, upload, remove the first one, open the first one, and what makes our code refuse. */
+    interface Place {
+      what: string;
+      start(label: string): Promise<Vendor>;
+      upload(v: Vendor): ReturnType<typeof uploadDocument>;
+      remove(v: Vendor): Promise<{ status: number; body: { code?: string } }>;
+      open(v: Vendor): Promise<{ status: number; body: { url: string } }>;
+      /** The keys that the rows hold, the first one first. */
+      keys(v: Vendor): Promise<string[]>;
+      close(v: Vendor): Promise<unknown>;
+      /** A row and a file as the code before GENEL-04 left them. */
+      plantOld(v: Vendor): Promise<string>;
+    }
+    const firstDocument = (v: Vendor) => t.prisma.vendorDocument.findFirstOrThrow({ where: { vendorId: v.id }, orderBy: { createdAt: 'asc' } });
+    const oldKey = (v: Vendor, area: string) => `vendors/${v.id}/${area}/${newVendorFileKey(v.id, 'documents', 'pdf', Date.now() - DAY).split('/').pop()!}`;
+    const documentsPlace: Place = {
+      what: 'a verification document',
+      start: vendor,
+      upload: (v) => uploadDocument(v.token),
+      remove: async (v) => t.http().delete(`/api/v1/vendor/documents/${(await firstDocument(v)).id}`).set(bearer(v.token)),
+      open: async (v) => t.http().get(`/api/v1/vendor/documents/${(await firstDocument(v)).id}/link`).set(bearer(v.token)),
+      keys: async (v) => (await t.prisma.vendorDocument.findMany({ where: { vendorId: v.id }, orderBy: { createdAt: 'asc' } })).map((d) => d.key),
+      close: (v) => t.prisma.vendorProfile.update({ where: { id: v.id }, data: { status: VendorStatus.APPROVED, decidedAt: new Date() } }),
+      plantOld: async (v) => {
+        const key = oldKey(v, 'documents');
+        await asset.put(key, pdf, 'application/pdf', 'private, no-store');
+        await t.prisma.vendorDocument.create({ data: { vendorId: v.id, kind: 'AUTHORIZED_ID', key, name: 'kimlik.pdf', size: pdf.length, contentType: 'application/pdf', uploadedById: randomUUID() } });
+        return key;
+      },
+    };
+    const appealOf = (v: Vendor) => t.prisma.vendorAppeal.findFirstOrThrow({ where: { vendorId: v.id } });
+    const appealsPlace: Place = {
+      what: 'an appeal file',
+      start: async (label) => {
+        const v = await suspended(label);
+        await t.http().put('/api/v1/vendor/appeal').set(bearer(v.token)).send({ message: 'taslak' }).expect(200);
+        return v;
+      },
+      upload: (v) => uploadAppeal(v.token),
+      remove: async (v) => t.http().delete('/api/v1/vendor/appeal/documents/0').set(bearer(v.token)),
+      open: async (v) => t.http().get(`/api/v1/vendor/appeal/documents/${(await appealOf(v)).id}/0`).set(bearer(v.token)),
+      keys: async (v) => ((await appealOf(v)).documents as unknown as { key: string }[]).map((d) => d.key),
+      close: (v) => t.prisma.vendorAppeal.updateMany({ where: { vendorId: v.id }, data: { status: 'SUBMITTED', submittedAt: new Date() } }),
+      plantOld: async (v) => {
+        const key = oldKey(v, 'appeals');
+        await asset.put(key, pdf, 'application/pdf');
+        await t.prisma.vendorAppeal.updateMany({ where: { vendorId: v.id }, data: { documents: [{ key, name: 'eski.pdf', size: pdf.length, contentType: 'application/pdf' }] } });
+        return key;
+      },
+    };
+    const places = [documentsPlace, appealsPlace];
+
+    const records = async (v: Vendor) =>
+      (await t.prisma.pendingFileDeletion.findMany({ where: { bucket: FileBucket.PRIVATE, target: { startsWith: `vendor-files/${v.id}/` } } })).map((r) => r.target).sort();
+    /** The daily job, two hours from now: what was recorded in the test is due. */
+    const job = () => t.app.get(PendingFileDeletionsService).finish(new Date(Date.now() + 2 * HOUR));
+    /** The next `put` in the private bucket is answered by `then`, which gets the real one. */
+    const onNextPut = (then: (real: () => Promise<string>) => Promise<string>) => {
+      const real = priv.put.bind(priv);
+      vi.spyOn(priv, 'put').mockImplementationOnce(async (...args) => then(() => real(...args)));
+    };
+    /** The next transaction ends like this. */
+    const nextTransaction = (how: (real: Real, run: Run) => Promise<unknown>) => {
+      const real = t.prisma.$transaction.bind(t.prisma) as unknown as Real;
+      vi.spyOn(t.prisma, '$transaction').mockImplementationOnce(((run: Run) => how(real, run)) as never);
+    };
+    /** The upload's own transaction, the first one after its file is stored, ends like this. */
+    const uploadEnds = (how: (real: Real, run: Run) => Promise<unknown>) =>
+      onNextPut(async (put) => {
+        const key = await put();
+        nextTransaction(how);
+        return key;
+      });
+    const lostAnswer = async (real: Real, run: Run) => {
+      await real(run);
+      throw new Error('connection lost');
+    };
+    const notCommitted = (real: Real, run: Run) =>
+      real(async (tx) => {
+        await run(tx);
+        throw new Error('connection lost');
+      });
+    /** Deletes in the private bucket fail, and the error text names the key. */
+    const privateDeletesFail = () => vi.spyOn(priv, 'delete').mockImplementation(async (key) => {
+      throw new Error(`private bucket down for ${key}`);
+    });
+
+    const said: unknown[] = [];
+    beforeEach(() => {
+      said.length = 0;
+      for (const level of ['log', 'warn', 'error', 'debug'] as const) vi.spyOn(Logger.prototype, level).mockImplementation((...args: unknown[]) => void said.push(args));
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      const events = JSON.stringify(said.filter((line) => JSON.stringify(line).includes('"event"')));
+      expect(events).not.toMatch(/vendor-files\/|vendors\/|\.pdf|[0-9a-f]{8}-[0-9a-f]{4}-/);
+    });
+
+    describe.each(places)('$what', (place) => {
+      it('uploaded, committed, answer lost: the file stays, also after the job, and opens', async () => {
+        const v = await place.start('lost');
+        uploadEnds(lostAnswer);
+        await place.upload(v).expect(500);
+        const [key] = await place.keys(v);
+        expect(key).toBeDefined();
+        expect(await inPrivate(v.id)).toEqual([key]);
+        await job();
+        expect([await records(v), await inPrivate(v.id)]).toEqual([[], [key]]);
+        await expectPrivateLink((await place.open(v)).body.url);
+      });
+
+      it('uploaded, not committed: the job deletes the file', async () => {
+        const v = await place.start('rollback');
+        uploadEnds(notCommitted);
+        await place.upload(v).expect(500);
+        expect(await place.keys(v)).toEqual([]);
+        expect(await inPrivate(v.id)).toHaveLength(1);
+        expect(await records(v)).toEqual(await inPrivate(v.id));
+        await job();
+        expect([await records(v), await inPrivate(v.id)]).toEqual([[], []]);
+      });
+
+      it('refused after its file was stored: the file goes at once', async () => {
+        const v = await place.start('refused');
+        onNextPut(async (put) => {
+          const key = await put();
+          await place.close(v);
+          return key;
+        });
+        await place.upload(v).expect(409);
+        expect([await place.keys(v), await records(v), await inPrivate(v.id)]).toEqual([[], [], []]);
+      });
+
+      it('refused, and the file cannot be deleted: the job deletes it', async () => {
+        const v = await place.start('refused-down');
+        onNextPut(async (put) => {
+          const key = await put();
+          await place.close(v);
+          return key;
+        });
+        const down = privateDeletesFail();
+        await place.upload(v).expect(409);
+        await job(); // still down: the record waits
+        down.mockRestore();
+        expect(await inPrivate(v.id)).toHaveLength(1);
+        expect(await records(v)).toEqual(await inPrivate(v.id));
+        await job();
+        expect([await records(v), await inPrivate(v.id)]).toEqual([[], []]);
+      });
+
+      it('storage fails during the upload: no row, and a write that arrives later goes with the job', async () => {
+        const v = await place.start('put-fails');
+        await place.upload(v).expect(201);
+        const kept = await inPrivate(v.id);
+        let arrives: () => Promise<string> = async () => '';
+        onNextPut(async (real) => {
+          arrives = real;
+          throw new Error('timed out');
+        });
+        await place.upload(v).expect(500);
+        expect(await place.keys(v)).toEqual(kept);
+        await arrives();
+        expect(await inPrivate(v.id)).toHaveLength(2);
+        await job();
+        expect([await records(v), await inPrivate(v.id)]).toEqual([[], kept]);
+      });
+
+      it('removed while storage fails, or with a lost answer: the job deletes the file and not the other one', async () => {
+        for (const lost of [false, true]) {
+          const v = await place.start(`remove-${lost ? 'lost' : 'down'}`);
+          await place.upload(v).expect(201);
+          await place.upload(v).expect(201);
+          const [gone, kept] = await place.keys(v);
+          const down = lost ? null : privateDeletesFail();
+          if (lost) nextTransaction(lostAnswer);
+          const { status } = await place.remove(v);
+          if (lost) expect(status).toBe(500);
+          else expect([200, 204]).toContain(status);
+          down?.mockRestore();
+          expect([await place.keys(v), await records(v)]).toEqual([[kept], [gone]]);
+          expect(await inPrivate(v.id)).toHaveLength(2);
+          await job();
+          expect([await records(v), await inPrivate(v.id)]).toEqual([[], [kept]]);
+        }
+      });
+
+      it('removed while storage works: neither file nor record is left', async () => {
+        const v = await place.start('remove');
+        await place.upload(v).expect(201);
+        expect([200, 204]).toContain((await place.remove(v)).status);
+        expect([await place.keys(v), await records(v), await inPrivate(v.id)]).toEqual([[], [], []]);
+      });
+
+      it('an old file whose removal is not committed: the row stays and the file still opens, also after the job', async () => {
+        const v = await place.start('old-rollback');
+        const key = await place.plantOld(v);
+        nextTransaction(notCommitted);
+        expect((await place.remove(v)).status).toBe(500);
+        expect([await place.keys(v), await records(v)]).toEqual([[key], []]);
+        await job();
+        const link = await place.open(v);
+        expect(link.status).toBe(200);
+        await expectPrivateLink(link.body.url, key);
+        expect([200, 204]).toContain((await place.remove(v)).status);
+        expect([await place.keys(v), await records(v), await inPrivate(v.id), await inAsset(v.id)]).toEqual([[], [], [], []]);
+      });
+
+      it('an old file whose removal is committed but the answer is lost: nothing is left after the job', async () => {
+        const v = await place.start('old-lost');
+        await place.plantOld(v);
+        nextTransaction(lostAnswer);
+        expect((await place.remove(v)).status).toBe(500);
+        expect(await place.keys(v)).toEqual([]);
+        await job();
+        expect([await records(v), await inPrivate(v.id), await inAsset(v.id)]).toEqual([[], [], []]);
+      });
+
+      it('private storage off: an upload leaves no record, a new file can be removed and waits for the job, an old one stays', async () => {
+        const [v, old] = [await place.start('off'), await place.start('off-old')];
+        await place.upload(v).expect(201);
+        const [gone] = await place.keys(v);
+        const oldFile = await place.plantOld(old);
+        const off = vi.spyOn(priv, 'enabled', 'get').mockReturnValue(false);
+        const deleted = privateDeletesFail(); // as the service answers while it is off
+        expect((await place.upload(v).expect(503)).body.code).toBe('PRIVATE_STORAGE_OFF');
+        expect(await records(v)).toEqual([]);
+        expect([200, 204]).toContain((await place.remove(v)).status);
+        const refused = await place.remove(old);
+        expect([refused.status, refused.body.code]).toEqual([503, 'PRIVATE_STORAGE_OFF']);
+        await job();
+        off.mockRestore();
+        deleted.mockRestore();
+        expect([await place.keys(v), await records(v)]).toEqual([[], [gone]]);
+        expect([await place.keys(old), await inAsset(old.id)]).toEqual([[oldFile], [oldFile]]);
+        await job();
+        expect([await records(v), await inPrivate(v.id)]).toEqual([[], []]);
+      });
+    });
   });
 });

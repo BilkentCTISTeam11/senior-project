@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FileBucket } from '../generated/prisma/client';
+import { newVendorFileKey, parseVendorFileKey } from '../storage/vendor-files';
 import { addPendingFileDeletions, FILE_KINDS, kindsAllowing } from './pending-file-deletions';
 import { presentationPrefix } from './presentation.views';
 
@@ -47,6 +48,15 @@ const documents = `professionals/${USER}/documents/`;
 const at = (ms: number) => ms.toString(36);
 const TIME = at(Date.UTC(2026, 11, 25));
 const privateAllowed = [`${documents}${TIME}-0123456789ab.pdf`, `${documents}${TIME}-0123456789ab.jpg`, `${documents}${TIME}-0123456789ab.png`, `${documents}${at(Date.UTC(2060, 0, 1))}-0123456789ab.pdf`];
+// GENEL-23: a vendor's document or appeal file, as `newVendorFileKey` names it, and the private copy of an old one.
+const VENDOR = '0198f1a2-0000-7000-8000-0000000000bb';
+const vendorFiles = `vendor-files/${VENDOR}/`;
+const OLD_VENDOR_FILE = `vendors/${VENDOR}/documents/${TIME}-0123456789ab.pdf`;
+privateAllowed.push(
+  newVendorFileKey(VENDOR, 'documents', 'pdf'),
+  newVendorFileKey(VENDOR, 'appeals', 'jpg', Date.UTC(2060, 0, 1)),
+  parseVendorFileKey(OLD_VENDOR_FILE)!.privateKey,
+);
 const privateRefused: [string, string][] = [
   ['all professionals', 'professionals/'],
   ["an account's whole folder", `professionals/${USER}/`],
@@ -63,7 +73,14 @@ const privateRefused: [string, string][] = [
   ['another ending', `${documents}${TIME}-0123456789ab.webp`],
   ['a short name', `${documents}${TIME}-0123456789a.pdf`],
   ['a name without its time', `${documents}0123456789ab.pdf`],
-  ['a vendor document', `vendor-files/${ID}/documents/${TIME}-0123456789ab.pdf`],
+  ['all vendor files', 'vendor-files/'],
+  ["a vendor's whole folder", vendorFiles],
+  ["a vendor's documents folder", `${vendorFiles}documents/`],
+  ['another folder of a vendor', `${vendorFiles}other/${TIME}-0123456789ab.pdf`],
+  ['a deeper vendor file', `${vendorFiles}documents/a/${TIME}-0123456789ab.pdf`],
+  ['a vendor file with a suffix', `${vendorFiles}documents/${TIME}-0123456789ab.pdf.bak`],
+  ['a vendor file with a line break at the end', `${vendorFiles}documents/${TIME}-0123456789ab.pdf\n`],
+  ['the public original of an old vendor file', OLD_VENDOR_FILE],
   ['a photo of a room object', `u/${USER}/rooms/${ID}/objects/${ID}/0.jpg`],
 ];
 

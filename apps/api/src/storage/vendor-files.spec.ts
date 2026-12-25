@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PrivateObjectExistsError } from './private-storage.service';
+import { VendorFilesService } from './vendor-files.service';
 import { copyOldVendorFile, findUnreferenced, moveOldVendorFile, newVendorFileKey, parseVendorFileKey } from './vendor-files';
 
 const VENDOR = '0198f1a2-3b4c-7d5e-8f60-123456789abc';
@@ -94,6 +95,52 @@ describe('moveOldVendorFile (the command)', () => {
       expect(b.asset.deleteStrict).not.toHaveBeenCalled();
       expect(b.a.has(OLD)).toBe(true);
     }
+  });
+});
+
+describe('VendorFilesService.removeInTransaction (GENEL-23)', () => {
+  function harness(asset: Record<string, Buffer> = {}, priv: Record<string, Buffer> = {}) {
+    const b = buckets(asset, priv);
+    const recorded: unknown[] = [];
+    const tx = { $executeRaw: vi.fn(async (_sql: unknown, rows: { values: unknown[] }) => recorded.push(...rows.values)) };
+    const service = new VendorFilesService({ ...b.priv, enabled: true } as never, b.asset as never);
+    return { ...b, tx, recorded, remove: (key: string) => service.removeInTransaction(tx as never, key) };
+  }
+  const copy = parseVendorFileKey(OLD)!.privateKey;
+
+  it('a new file: recorded in the transaction, and nothing is deleted yet', async () => {
+    const key = newVendorFileKey(VENDOR, 'documents', 'pdf');
+    const h = harness({}, { [key]: pdf });
+    expect(await h.remove(key)).toBe(key);
+    expect(h.recorded).toEqual(['PRIVATE', key]);
+    expect([h.p.has(key), h.asset.deleteStrict.mock.calls]).toEqual([true, []]);
+  });
+
+  it('an old file: the private copy is there, and recorded, before the original goes', async () => {
+    const h = harness({ [OLD]: pdf });
+    h.asset.deleteStrict.mockImplementation(async (key) => {
+      expect([h.p.get(copy), h.recorded]).toEqual([pdf, ['PRIVATE', copy]]);
+      h.a.delete(key);
+    });
+    expect(await h.remove(OLD)).toBe(copy);
+    expect(h.a.has(OLD)).toBe(false);
+  });
+
+  it('an old file that cannot be copied, or whose original cannot be deleted: the removal fails and the original stays', async () => {
+    for (const broken of ['put', 'delete'] as const) {
+      const h = harness({ [OLD]: pdf });
+      const fail = async () => { throw new Error(`down for ${OLD}`); };
+      if (broken === 'put') h.priv.put.mockImplementation(fail);
+      else h.asset.deleteStrict.mockImplementation(fail);
+      await expect(h.remove(OLD)).rejects.toMatchObject({ status: 503, response: { code: 'DOCUMENT_DELETE_FAILED' } });
+      expect(h.a.has(OLD)).toBe(true);
+    }
+  });
+
+  it('a key of any other form names no file of ours: its row may go, and nothing is recorded', async () => {
+    const h = harness();
+    expect(await h.remove('products/x/raw/a.glb')).toBeNull();
+    expect(h.tx.$executeRaw).not.toHaveBeenCalled();
   });
 });
 

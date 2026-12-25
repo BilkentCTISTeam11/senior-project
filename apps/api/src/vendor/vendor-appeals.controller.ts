@@ -23,11 +23,12 @@ import { IsString, MaxLength } from 'class-validator';
 import { withVendorLock } from '../billing/vendor-scan-credits.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
-import { AppealStatus, type Prisma, Role, type VendorAppeal, VendorStatus } from '../generated/prisma/client';
+import { AppealStatus, FileBucket, type Prisma, Role, type VendorAppeal, VendorStatus } from '../generated/prisma/client';
 import { MAX_DOCUMENT_BYTES, sniffDocument } from '../common/document-file';
 import { uploadFileName } from '../common/upload-name';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { PendingFileDeletionsService } from '../projects/pending-file-deletions.service';
 import { SettingsService } from '../settings/settings.service';
 import { VendorFilesService } from '../storage/vendor-files.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
@@ -64,6 +65,7 @@ export class VendorAppealsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly files: VendorFilesService,
+    private readonly fileDeletions: PendingFileDeletionsService,
     private readonly mail: MailService,
     private readonly settings: SettingsService,
   ) {}
@@ -125,34 +127,37 @@ export class VendorAppealsController {
     const kind = sniffDocument(file.buffer);
     if (!kind) throw new BadRequestException({ code: 'FILE_TYPE', message: 'Only PDF, JPG or PNG files are accepted.' });
     const appeal = await this.draft(vendorId);
-    const key = await this.files.store(vendorId, 'appeals', kind, file.buffer);
-    try {
-      const updated = await this.changeDocuments(appeal.id, (documents) => {
-        if (documents.length >= APPEAL_MAX_DOCUMENTS) {
-          throw new BadRequestException({ code: 'DOCUMENTS_LIMIT', message: `At most ${APPEAL_MAX_DOCUMENTS} documents.` });
-        }
-        return [...documents, { key, name: uploadFileName(file.originalname).slice(0, 120), size: file.size, contentType: kind.contentType }];
-      });
-      return this.present(updated);
-    } catch (err) {
-      await this.files.removePrivate(key);
-      throw err;
-    }
+    const key = this.files.newKey(vendorId, 'appeals', kind);
+    // GENEL-23: a refusal deletes the file at once; after a lost answer the daily job asks whether the row is there.
+    const updated = await this.fileDeletions.withNewFiles(async (files) => {
+      await files.store(key, () => this.files.put(key, kind, file.buffer));
+      return files.commit((tx) =>
+        this.changeDocuments(tx, appeal.id, (documents) => {
+          if (documents.length >= APPEAL_MAX_DOCUMENTS) {
+            throw new BadRequestException({ code: 'DOCUMENTS_LIMIT', message: `At most ${APPEAL_MAX_DOCUMENTS} documents.` });
+          }
+          return [...documents, { key, name: uploadFileName(file.originalname).slice(0, 120), size: file.size, contentType: kind.contentType }];
+        }),
+      );
+    }, FileBucket.PRIVATE);
+    return this.present(updated);
   }
 
   @Delete('documents/:index')
   @ApiOperation({ summary: 'Remove an attached document from the draft' })
   async removeDocument(@VendorId() vendorId: string, @Param('index', ParseIntPipe) index: number) {
     const appeal = await this.draft(vendorId);
-    let removedKey = '';
-    const updated = await this.changeDocuments(appeal.id, async (documents) => {
-      const removed = documents[index];
-      if (!removed) throw new BadRequestException({ code: 'DOCUMENT_UNKNOWN', message: 'No such document.' });
-      await this.files.removeOriginal(removed.key);
-      removedKey = removed.key;
-      return documents.filter((_, i) => i !== index);
-    });
-    await this.files.removePrivate(removedKey);
+    const gone: string[] = [];
+    const updated = await this.prisma.$transaction((tx) =>
+      this.changeDocuments(tx, appeal.id, async (documents) => {
+        const removed = documents[index];
+        if (!removed) throw new BadRequestException({ code: 'DOCUMENT_UNKNOWN', message: 'No such document.' });
+        const privateKey = await this.files.removeInTransaction(tx, removed.key);
+        if (privateKey) gone.push(privateKey);
+        return documents.filter((_, i) => i !== index);
+      }),
+    );
+    for (const key of gone) await this.fileDeletions.deleteNow(key, FileBucket.PRIVATE);
     return this.present(updated);
   }
 
@@ -197,15 +202,17 @@ export class VendorAppealsController {
    * Changes the file list of a draft with its row locked: two uploads at once would otherwise both write the list they read, and the
    * file that lost its entry could never be seen or deleted. An appeal sent meanwhile is refused.
    */
-  private changeDocuments(id: string, change: (documents: AppealDocument[]) => AppealDocument[] | Promise<AppealDocument[]>): Promise<VendorAppeal> {
-    return this.prisma.$transaction(async (tx) => {
-      const [row] = await tx.$queryRaw<{ status: AppealStatus; documents: AppealDocument[] }[]>`
-        SELECT status, documents FROM vendor_appeals WHERE id = ${id} FOR UPDATE`;
-      if (row?.status !== AppealStatus.DRAFT) {
-        throw new ConflictException({ code: 'APPEAL_OPEN', message: 'Your appeal is already with the Renoda team.' });
-      }
-      return tx.vendorAppeal.update({ where: { id }, data: { documents: (await change(row.documents)) as unknown as Prisma.InputJsonValue } });
-    });
+  private async changeDocuments(
+    tx: Prisma.TransactionClient,
+    id: string,
+    change: (documents: AppealDocument[]) => AppealDocument[] | Promise<AppealDocument[]>,
+  ): Promise<VendorAppeal> {
+    const [row] = await tx.$queryRaw<{ status: AppealStatus; documents: AppealDocument[] }[]>`
+      SELECT status, documents FROM vendor_appeals WHERE id = ${id} FOR UPDATE`;
+    if (row?.status !== AppealStatus.DRAFT) {
+      throw new ConflictException({ code: 'APPEAL_OPEN', message: 'Your appeal is already with the Renoda team.' });
+    }
+    return tx.vendorAppeal.update({ where: { id }, data: { documents: (await change(row.documents)) as unknown as Prisma.InputJsonValue } });
   }
 
   /**
