@@ -247,6 +247,12 @@ export const envSchema = z.object({
    */
   PROJECT_RENDERS_ENABLED: bool.default(false),
   /**
+   * PRO-V1-24 moodboard of a client project (docs/tasks/pro/PRO-V1-24-moodboard.md). While false no tile is added, edited or moved (422
+   * FEATURE_DISABLED); stored tiles stay readable and deletable. Off until all four parts of the task (API, page, editor, presentation)
+   * are live and the legal texts about uploaded pictures were checked (section 13, Q9).
+   */
+  MOODBOARD_ENABLED: bool.default(false),
+  /**
    * S9 audit: S7-03 bake uploads kill switch. While false (the default), the POST /designs/:id/bakes endpoint returns
    * 422 FEATURE_DISABLED; GET (listing) and DELETE remain available. Turn on only after KVKK R2 purge is implemented
    * (should-fix S2). Once on, users may upload bakes to R2.
