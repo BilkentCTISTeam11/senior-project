@@ -351,8 +351,6 @@
     "nextItem": "Sonraki"
   },
   "discover": {
-    "signInTitle": "Odalarını kaydet, satıcılara yaz",
-    "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar.",
     "cityFilter": "{{city}} mağazaları",
     "clearCityFilter": "{{city}} mağazaları, konum filtresini temizle",
     "emptyCity": "{{city}} için henüz mağaza yok",

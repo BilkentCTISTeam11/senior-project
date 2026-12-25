@@ -4022,8 +4022,6 @@
     "apiDown": "API unreachable"
   },
   "discover": {
-    "signInTitle": "Save rooms and message vendors",
-    "signInBody": "Browsing is open to everyone. An account unlocks My Rooms.",
     "cityFilter": "Stores in {{city}}",
     "clearCity": "Remove filter: Stores in {{city}}",
     "emptyCity": "There aren't any stores in {{city}} yet.",

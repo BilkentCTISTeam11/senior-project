@@ -4021,8 +4021,6 @@
     "apiDown": "API'ye ulaşılamıyor"
   },
   "discover": {
-    "signInTitle": "Odalarını kaydet, satıcılara yaz",
-    "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar.",
     "cityFilter": "{{city}} mağazaları",
     "clearCity": "Filtreyi kaldır: {{city}} mağazaları",
     "emptyCity": "{{city}} için henüz mağaza yok.",

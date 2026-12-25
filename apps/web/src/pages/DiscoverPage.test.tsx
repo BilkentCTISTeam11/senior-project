@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   /** MOD-8: the hook options of the grid (infinite) and facet (`useProducts`) queries. */
   gridOptions: vi.fn(),
   facetOptions: vi.fn(),
+  authed: true,
   items: [] as { id: string; name: string }[],
   /** Further pages the mocked infinite query still has (each a list of items). */
   morePages: [] as { id: string; name: string }[][],
@@ -58,7 +59,7 @@ vi.mock('../catalog/categories.api', () => ({
   }),
 }));
 vi.mock('../catalog/home.api', () => ({ useHome: () => ({ data: [{ id: 'module' }] }) }));
-vi.mock('../auth/auth.store', () => ({ useIsAuthenticated: () => true }));
+vi.mock('../auth/auth.store', () => ({ useIsAuthenticated: () => mocks.authed }));
 vi.mock('../components/catalog/HomeModules', () => ({
   HomeModules: () => <div>home-modules</div>,
 }));
@@ -94,6 +95,7 @@ beforeEach(() => {
     },
   );
   mocks.query.mockClear();
+  mocks.authed = true;
   mocks.items = [];
   mocks.morePages = [];
   mocks.hasNextPage = false;
@@ -351,4 +353,19 @@ it('the left filters live in the URL; a new category drops the colour picks and 
   expect(params.get('category')).toBeNull();
   expect(params.get('colour')).toBeNull();
   expect(params.get('sort')).toBe('price_asc');
+});
+
+it.each([false, true])('shows no sign-in card (signed in: %s)', (authed) => {
+  mocks.authed = authed;
+  act(() => root.unmount());
+  root = createRoot(host);
+  act(() =>
+    root.render(
+      <MemoryRouter>
+        <DiscoverPage />
+      </MemoryRouter>,
+    ),
+  );
+  expect(host.textContent).not.toContain('discover.signIn');
+  expect(host.querySelector('a[href="/login"]')).toBeNull();
 });

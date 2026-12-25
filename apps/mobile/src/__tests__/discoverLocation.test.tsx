@@ -4,11 +4,11 @@ import { useLocationStore } from '../location/location.store';
 import i18n from '../i18n';
 
 const mockProducts = jest.fn();
+const mockSession = { status: 'authenticated' };
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('../auth/session', () => ({
-  useSession: (selector: (state: { status: string }) => unknown) =>
-    selector({ status: 'authenticated' }),
+  useSession: (selector: (state: { status: string }) => unknown) => selector(mockSession),
 }));
 jest.mock('../location/LocationPicker', () => ({
   LocationPicker: () => {
@@ -42,6 +42,7 @@ beforeAll(async () => i18n.changeLanguage('tr'));
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockSession.status = 'authenticated';
   Object.assign(mockCities, { data: ['Ankara'], isSuccess: true, isError: false });
   useLocationStore.setState({
     city: 'Ankara',
@@ -79,4 +80,12 @@ it('filters by the chosen city while the city list is still loading', async () =
   const screen = await render(<DiscoverScreen />);
   expect(mockProducts).toHaveBeenLastCalledWith({ category: undefined, city: 'Ankara' });
   expect(screen.queryByTestId('discover-no-stores-in-city')).toBeNull();
+});
+
+it.each(['guest', 'authenticated'])('shows no sign-in card (%s)', async (status) => {
+  mockSession.status = status;
+  const screen = await render(<DiscoverScreen />);
+  expect(screen.getByTestId('discover-products')).toBeTruthy();
+  expect(screen.queryByText(i18n.t('auth.signIn'))).toBeNull();
+  expect(screen.queryByText(/discover\.signIn/)).toBeNull();
 });

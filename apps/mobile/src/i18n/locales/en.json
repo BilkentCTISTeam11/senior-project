@@ -351,8 +351,6 @@
     "nextItem": "Next"
   },
   "discover": {
-    "signInTitle": "Save rooms and message vendors",
-    "signInBody": "Browsing is open to everyone. An account unlocks My Rooms.",
     "cityFilter": "Stores in {{city}}",
     "clearCityFilter": "Stores in {{city}}, clear location filter",
     "emptyCity": "There aren't any stores in {{city}} yet",

@@ -2,7 +2,6 @@ import { MapPin, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
-import { useIsAuthenticated } from '../auth/auth.store';
 import {
   fromSearchParams,
   toSearchParams,
@@ -32,13 +31,12 @@ import { useScrollReveal } from '../lib/useScrollReveal';
 
 /**
  * Screen 03 — Discover. First launch lands here as a guest with no login screen (FR-ACC-07);
- * the emerald sign-in banner disappears once authenticated. Sponsored campaign strip (FR-REC-05)
+ * guests sign in from the header or the Profile tab. Sponsored campaign strip (FR-REC-05)
  * is Second Increment and therefore absent, not disabled (NFR-USE-07). The curated sections from the admin
  * console (A13) show above the catalogue when any are live; with none, the page is unchanged.
  */
 export function DiscoverPage() {
   const { t } = useTranslation();
-  const authed = useIsAuthenticated();
   const city = useLocationStore((state) => state.city);
   const clearLocation = useLocationStore((state) => state.clear);
   // LOC-05: filter only by a city that has a store. A detected city without one (or a failed cities request) shows
@@ -154,21 +152,6 @@ export function DiscoverPage() {
       <h1 className="sr-only">{t('app.name')}</h1>
       {/* Search lives in the desktop header; kept here only for phones. */}
       <SearchBar className="md:hidden" />
-
-      {!authed && (
-        <div className="flex flex-col items-center gap-4 rounded-2xl bg-emerald-100 px-6 py-8 text-center md:flex-row md:justify-center md:gap-8 md:py-14">
-          <div>
-            <p className="text-lg font-semibold text-emerald-600">{t('discover.signInTitle')}</p>
-            <p className="mt-1 text-sm text-ink-700">{t('discover.signInBody')}</p>
-          </div>
-          <Link
-            to="/login"
-            className="flex h-10 shrink-0 items-center rounded-lg bg-emerald-500 px-4 text-sm font-semibold text-white hover:bg-emerald-600"
-          >
-            {t('auth.signIn')}
-          </Link>
-        </div>
-      )}
 
       {!category && activeFilters.length === 0 && home.data && home.data.length > 0 && (
         <HomeModules modules={home.data} />
