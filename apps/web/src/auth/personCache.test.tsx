@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 // GENEL-22: cached answers are stored under keys such as ['me'], which do not say whose they are.
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { act, memo, type ReactNode } from 'react';
+import { act, memo, type ReactNode, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { useLogout } from './auth.api';
 import { useAuthStore } from './auth.store';
 import { dropCacheWithPerson } from './personCache';
 import { RequireAuth } from './RequireAuth';
@@ -115,4 +116,39 @@ it('a page behind the gate is not read without a person', async () => {
   act(() => useAuthStore.getState().follow(null));
   await settle();
   expect([page(), read.mock.calls.length]).toEqual(['gate', 1]);
+});
+
+it('signing out here leaves a public page as it is until it goes, but one that is loading still loads', async () => {
+  const Other = memo(function Other() {
+    return useQuery({ queryKey: ['other'], queryFn: slow }).data ?? '…';
+  });
+  const slow = vi.fn(async () => 'loaded');
+  slow.mockImplementationOnce(() => new Promise(() => undefined));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(null, { status: 204 })),
+  );
+  let signOut = () => undefined as void;
+  function Button() {
+    const logout = useLogout();
+    useEffect(() => {
+      signOut = () => logout.mutate();
+    });
+    return null;
+  }
+  signIn('ayse');
+  read.mockResolvedValueOnce('product');
+  await show(
+    <>
+      <Button />
+      <Reader />
+      <Other />
+    </>,
+  );
+  expect(page()).toBe('product…');
+  act(() => signOut());
+  await settle();
+  expect(useAuthStore.getState().principal).toBeNull();
+  expect([page(), cached(), read.mock.calls.length]).toEqual(['productloaded', undefined, 1]);
+  vi.unstubAllGlobals();
 });

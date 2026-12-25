@@ -8,6 +8,7 @@ import i18n from '../i18n';
 import { clearSampleLists } from '../projects/sampleList.store';
 import { clearRoomDraft } from '../rooms/roomDraft';
 import { useAuthStore } from './auth.store';
+import { logoutKey } from './personCache';
 
 export interface QuotaLine {
   used: number;
@@ -240,6 +241,7 @@ export const useVendorInviteInfo = (token: string | null) =>
 export function useLogout() {
   const clear = useAuthStore((s) => s.clear);
   return useMutation({
+    mutationKey: logoutKey,
     mutationFn: () => api<void>('/auth/logout', { method: 'POST', body: {} }),
     onSettled: () => {
       // AI-06: a stored AI request belongs to the signed-in user and must not outlive the session.

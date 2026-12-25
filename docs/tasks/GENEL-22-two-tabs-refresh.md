@@ -41,7 +41,8 @@ as another person.
   after signing out and after deleting the account. A renewed token and a guest who signs in leave the cache alone. Queries of a page that is on
   screen are reset, not removed (R1): `clear()` does not tell the page, which then keeps the old answer, or stays on "loading" when its request
   was under way. Those pages ask again once React has taken the pages of the person away, so a page behind the gate is not asked for without a
-  token. A public page shows its loading state for that moment, because its data does not say whether it was personal.
+  token. A public page shows its loading state for that moment, because its data does not say whether it was personal. Not when the
+  person signs out in this tab: the page then keeps its picture until it is left, as before, and only what is still loading is asked again.
 - **"Stored: nothing" now means signed out.** Opening a tab with an expired token used to write that too; it now forgets the token in its own
   memory only.
 - **Only a refused refresh (401, 403) signs out.** After a server error (5xx, 429) or no answer the tab keeps its person, and the next request
