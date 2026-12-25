@@ -1,23 +1,30 @@
-import { Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { type sniffDocument } from '../common/document-file';
+import { FileBucket, type Prisma } from '../generated/prisma/client';
+import { addPendingFileDeletions } from '../projects/pending-file-deletions';
 import { PrivateStorageService } from './private-storage.service';
 import { StorageService } from './storage.service';
-import { copyOldVendorFile, newVendorFileKey, parseVendorFileKey, type VendorFileArea } from './vendor-files';
+import { copyOldVendorFile, newVendorFileKey, parseVendorFileKey, type VendorFileArea, type VendorFileKey } from './vendor-files';
+
+type DocumentType = NonNullable<ReturnType<typeof sniffDocument>>;
 
 /** GENEL-04: the only way the controllers store, open and delete vendor documents and appeal files. */
 @Injectable()
 export class VendorFilesService {
-  private readonly log = new Logger(VendorFilesService.name);
-
   constructor(
     private readonly storage: PrivateStorageService,
     private readonly asset: StorageService,
   ) {}
 
-  /** Stores a checked file and returns its key. Without a private bucket the upload is refused, never stored publicly. */
-  async store(vendorId: string, area: VendorFileArea, type: NonNullable<ReturnType<typeof sniffDocument>>, body: Buffer): Promise<string> {
+  /** The key of a new file. Without a private bucket the upload is refused, never stored publicly. */
+  newKey(vendorId: string, area: VendorFileArea, type: DocumentType): string {
     this.assertEnabled();
-    return this.storage.put(newVendorFileKey(vendorId, area, type.ext), body, type.contentType);
+    return newVendorFileKey(vendorId, area, type.ext);
+  }
+
+  /** Stores a checked file. GENEL-23: call it through `withNewFiles`, which knows when the file may be deleted again. */
+  put(key: string, type: DocumentType, body: Buffer): Promise<string> {
+    return this.storage.put(key, body, type.contentType);
   }
 
   /**
@@ -34,23 +41,33 @@ export class VendorFilesService {
   }
 
   /**
-   * Call inside the transaction that removes the row, before it commits. Only a file from before GENEL-04 has something here: its
-   * original in the asset bucket, which nothing would find again without the row. A failure rolls the removal back.
+   * GENEL-23: call before the transaction that removes a row, with the key the row holds now. A file from before GENEL-04 gets its
+   * private copy here, as opening it does: its original goes inside the transaction, and a transaction that fails after that must
+   * lose nothing. No row is locked while the file is copied.
    */
-  async removeOriginal(key: string): Promise<void> {
-    if (!parseVendorFileKey(key)?.old) return;
-    try {
-      await this.asset.deleteStrict(key);
-    } catch {
-      throw new ServiceUnavailableException({ code: 'DOCUMENT_DELETE_FAILED', message: 'The document could not be deleted. Try again.' });
-    }
+  async copyBeforeRemoval(key: string | undefined): Promise<void> {
+    if (!key || !parseVendorFileKey(key)?.old) return;
+    this.assertEnabled();
+    await copyOldVendorFile(this.asset, this.storage, key).catch(() => this.refuseRemoval());
   }
 
-  /** Call after the row is gone. Never throws: what could not be deleted has no row any more, so VendorFilesSweep deletes it. */
-  async removePrivate(key: string): Promise<void> {
+  /**
+   * GENEL-23: call inside the transaction that removes the row, with the key of the locked row and the one given to `copyBeforeRemoval`.
+   * After the commit, `deleteNow` deletes the returned private file, which is only recorded here; for an old file with `keepRecord`,
+   * since another removal or an opening may still be writing the same copy. The original of an old file is deleted here: nothing would
+   * find it again without the row. Whatever fails rolls the removal back.
+   */
+  async removeInTransaction(tx: Prisma.TransactionClient, key: string, copiedKey?: string): Promise<VendorFileKey | null> {
     const file = parseVendorFileKey(key);
-    if (!file || !this.storage.enabled) return;
-    await this.storage.delete(file.privateKey).catch(() => this.log.warn({ event: 'vendor_files.delete_failed' }));
+    if (!file) return null;
+    if (file.old && key !== copiedKey) this.refuseRemoval(); // the row changed meanwhile: this file has no copy yet
+    await addPendingFileDeletions(tx, FileBucket.PRIVATE, [file.privateKey]);
+    if (file.old) await this.asset.deleteStrict(key).catch(() => this.refuseRemoval());
+    return file;
+  }
+
+  private refuseRemoval(): never {
+    throw new ServiceUnavailableException({ code: 'DOCUMENT_DELETE_FAILED', message: 'The document could not be deleted. Try again.' });
   }
 
   private assertEnabled(): void {

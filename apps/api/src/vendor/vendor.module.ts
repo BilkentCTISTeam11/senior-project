@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { VendorScanCreditsService } from '../billing/vendor-scan-credits.service';
+import { ProjectsModule } from '../projects/projects.module';
 import { VendorAnalyticsController } from './vendor-analytics.controller';
 import { VendorAppealsController } from './vendor-appeals.controller';
 import { VendorCampaignsController } from './vendor-campaigns.controller';
@@ -15,6 +16,7 @@ import { VendorStockController } from './vendor-stock.controller';
 import { VendorTeamController } from './vendor-team.controller';
 
 @Module({
+  imports: [ProjectsModule], // GENEL-23: the files that a deletion could not remove yet
   controllers: [
     VendorMeController,
     VendorLocationsController,
