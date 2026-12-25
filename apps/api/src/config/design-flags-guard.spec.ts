@@ -47,6 +47,10 @@ describe.each(['.env.example', 'infra/.env.production.example'])('%s', (file) =>
   it('PROJECT_RENDERS_ENABLED is present and false', () => {
     expect(text.split('\n').find((l) => l.startsWith('PROJECT_RENDERS_ENABLED='))).toBe('PROJECT_RENDERS_ENABLED=false');
   });
+  // PRO-V1-24: the moodboard is off in every example until all four parts of the task are live.
+  it('MOODBOARD_ENABLED is present and false', () => {
+    expect(text.split('\n').find((l) => l.startsWith('MOODBOARD_ENABLED='))).toBe('MOODBOARD_ENABLED=false');
+  });
 });
 
 /** A `VITE_*` line in the server's env file does nothing unless compose passes it to the web image and the Dockerfile takes it. */

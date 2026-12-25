@@ -29,7 +29,7 @@ export interface NewFiles {
   commit<T>(run: (tx: Tx) => Promise<T>): Promise<T>;
 }
 
-class StorageTimeout extends Error {}
+export class StorageTimeout extends Error {}
 
 /** What a log line may say about an error: its code or name. The message may hold a key. */
 const errorKind = (error: unknown): string => {
@@ -38,7 +38,7 @@ const errorKind = (error: unknown): string => {
 };
 
 /** The answer of a storage call, or a failure after 30 s; an answer that comes later is ignored. */
-async function answered<T>(call: Promise<T>): Promise<T> {
+export async function answered<T>(call: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new StorageTimeout('no answer from storage')), STORAGE_CALL_MS);
