@@ -1,6 +1,6 @@
 import { type Vec2 } from '@keyif/scene-schema';
 import { nearestOnSegment } from './areaEdit';
-import { mmOf } from './length';
+import { MAX_LENGTH_M, mmOf } from './length';
 import { validatePolygon } from './polygon';
 
 /**
@@ -12,9 +12,13 @@ import { validatePolygon } from './polygon';
 export const MIN_DRAWN_WALL_MM = 100;
 /** Directions that differ by at most this over the length of the shorter wall are parallel: rounded corners cannot do better. */
 const PARALLEL_MM = 2;
+/** So many lines of `near` at most are crossed with each other for one pointer: the nearest ones. */
+const CROSSED_LINES = 32;
 /** The grid of the free pointer. */
 const GRID_MM = 100;
 
+/** A place on the millimetre grid: neither infinite, nor NaN, nor too far out for whole millimetres. */
+const isPlace = (p: Vec2) => Number.isSafeInteger(Math.round(p[0])) && Number.isSafeInteger(Math.round(p[1]));
 const mmPoint = ([x, z]: Vec2): Vec2 => [mmOf(x), mmOf(z)];
 /** A point in millimetres, on the nearest whole one, as metres. */
 const metres = ([x, z]: Vec2): Vec2 => [(Math.round(x) + 0) / 1000, (Math.round(z) + 0) / 1000];
@@ -33,11 +37,12 @@ function directionOf(angle: number): Vec2 {
 /** All in millimetres. D4: of the whole points within 1 mm of the exact end the one that gives the best length, then the nearest. */
 function endOf(start: Vec2, length: number, dir: Vec2): Vec2 {
   const exact: Vec2 = [start[0] + dir[0] * length, start[1] + dir[1] * length];
-  let best: Vec2 = [Math.round(exact[0]), Math.round(exact[1])];
+  const middle: Vec2 = [Math.round(exact[0]), Math.round(exact[1])];
+  let best = middle;
   const off = (p: Vec2) => Math.abs(size(minus(p, start)) - length);
-  for (let x = Math.ceil(exact[0] - 1); x <= exact[0] + 1; x++)
-    for (let z = Math.ceil(exact[1] - 1); z <= exact[1] + 1; z++) {
-      const p: Vec2 = [x, z];
+  for (const dx of [-1, 0, 1])
+    for (const dz of [-1, 0, 1]) {
+      const p: Vec2 = [middle[0] + dx, middle[1] + dz];
       const away = size(minus(p, exact));
       if (away > 1) continue;
       const gain = off(best) - off(p);
@@ -48,10 +53,11 @@ function endOf(start: Vec2, length: number, dir: Vec2): Vec2 {
 
 /**
  * The end of a wall of this length (metres, taken to the whole millimetre) at this angle (degrees). Exact along the grid; on a slanted wall the
- * length is at most 0.5 mm off and the end at most 1 mm away.
+ * length is at most 0.5 mm off and the end at most 1 mm away. Null when a number is not finite or the end is no place on the millimetre grid.
  */
-export function cornerFrom(start: Vec2, length: number, angle: number): Vec2 {
-  return metres(endOf(mmPoint(start), mmOf(length), directionOf(angle)));
+export function cornerFrom(start: Vec2, length: number, angle: number): Vec2 | null {
+  const end = endOf(mmPoint(start), mmOf(length), directionOf(angle));
+  return isPlace(end) ? metres(end) : null;
 }
 
 /**
@@ -68,17 +74,23 @@ export function headingTo(from: Vec2, pointer: Vec2, { ortho = false, angle }: {
 
 export type WallLengthResult =
   | { ok: true; outline: Vec2[] }
-  /** `REVERSES`: this wall would be turned around. `TOO_SHORT`: this wall would be under 100 mm. */
-  | { ok: false; reason: 'REVERSES' | 'TOO_SHORT'; wallIndex: number }
+  /**
+   * `REVERSES`: this wall would be turned around. `TOO_SHORT`: this wall would be under 100 mm. The others name the wall whose length was asked for:
+   * `TOO_LONG` over 1000 m, `NO_AREA` when the room would have no floor area, `INVALID` when the wall has no direction or a corner is no place.
+   */
+  | { ok: false; reason: 'REVERSES' | 'TOO_SHORT' | 'TOO_LONG' | 'NO_AREA' | 'INVALID'; wallIndex: number }
   | { ok: false; reason: 'CROSSES'; wallIndex: number; otherWallIndex: number };
 
-const crossingsOf = (outline: readonly Vec2[]) =>
-  validatePolygon(outline).flatMap((issue) => (issue.code === 'SELF_INTERSECTING' ? [[issue.edgeA, issue.edgeB] as const] : []));
+/**
+ * Whether a wall and the next one lie in one line: their corner is at most 2 mm beside the line through both. Measured there and not by the angle,
+ * because a short wall makes a large angle of a rounded corner.
+ */
+const isStraight = (a: Vec2, b: Vec2) => dot(a, b) > 0 && Math.abs(cross(a, b)) <= PARALLEL_MM * size([a[0] + b[0], a[1] + b[1]]);
 
 /**
  * Gives a wall of a closed outline another length (metres). Its start stays. The next wall moves along as a whole when the wall after it is
  * parallel to the changed one, so right angles stay (D5); beside a slanted neighbour only the corner moves. A length that turns a wall around,
- * leaves a moved wall under 100 mm, or makes walls cross that did not cross before is refused, with the wall (D5a).
+ * leaves a moved wall under 100 mm, or gives the outline a fault it did not have (`validatePolygon`, as the server) is refused, with the wall (D5a).
  *
  * `keep` has no default (D5b). `'minCorner'`: the outline comes back with the same minimum corner, for a room with furniture in it. `'walls'`:
  * the walls that were not changed keep their coordinates, and the outline may grow to the left, up and below 0. Doors, windows and rails follow
@@ -89,9 +101,12 @@ export function setWallLength(outline: readonly Vec2[], wall: number, length: nu
   if (n < 3 || !Number.isInteger(wall) || wall < 0 || wall >= n) throw new RangeError(`setWallLength: no wall ${wall} in an outline of ${n} corners`);
   const before = outline.map(mmPoint);
   const vector = (corners: readonly Vec2[], i: number) => minus(corners[(i + 1) % n]!, corners[i % n]!);
-  if (!(mmOf(length) >= MIN_DRAWN_WALL_MM)) return { ok: false, reason: 'TOO_SHORT', wallIndex: wall };
-
+  const no = (reason: Exclude<WallLengthResult, { ok: true } | { reason: 'CROSSES' }>['reason'], wallIndex = wall): WallLengthResult => ({ ok: false, reason, wallIndex });
+  if (!(mmOf(length) >= MIN_DRAWN_WALL_MM)) return no('TOO_SHORT');
+  if (mmOf(length) > MAX_LENGTH_M * 1000) return no('TOO_LONG');
   const changed = vector(before, wall);
+  if (!before.every(isPlace) || size(changed) === 0) return no('INVALID');
+
   const start = before[wall]!;
   const next = (wall + 1) % n;
   const opposite = (wall + 2) % n;
@@ -103,16 +118,21 @@ export function setWallLength(outline: readonly Vec2[], wall: number, length: nu
   // Besides the changed wall one other gets a new vector: the opposite one, or the neighbour that turns.
   const affected = parallel ? opposite : next;
   const [was, is] = [vector(before, affected), vector(after, affected)];
-  if (dot(was, is) < 0 && (parallel || cross(was, is) === 0)) return { ok: false, reason: 'REVERSES', wallIndex: affected };
-  if (Math.round(size(is)) < MIN_DRAWN_WALL_MM) return { ok: false, reason: 'TOO_SHORT', wallIndex: affected };
+  // A neighbour that only turns, as in a triangle, is not turned around; one that went straight on and now runs back is.
+  if (dot(was, is) < 0 && (parallel || isStraight(changed, was))) return no('REVERSES', affected);
+  if (Math.round(size(is)) < MIN_DRAWN_WALL_MM) return no('TOO_SHORT', affected);
 
-  const known = new Set(crossingsOf(outline).map(String));
-  const crossing = crossingsOf(after.map(metres)).find((pair) => !known.has(String(pair)));
-  if (crossing) return { ok: false, reason: 'CROSSES', wallIndex: crossing[0], otherWallIndex: crossing[1] };
+  const known = new Set(validatePolygon(before.map(metres)).map((issue) => JSON.stringify(issue)));
+  for (const issue of validatePolygon(after.map(metres))) {
+    if (known.has(JSON.stringify(issue))) continue;
+    if (issue.code === 'SELF_INTERSECTING') return { ok: false, reason: 'CROSSES', wallIndex: issue.edgeA, otherWallIndex: issue.edgeB };
+    return no(issue.code === 'ZERO_AREA' ? 'NO_AREA' : 'INVALID');
+  }
 
   const corner = (corners: readonly Vec2[], axis: 0 | 1) => Math.min(...corners.map((p) => p[axis]));
   const back: Vec2 = keep === 'walls' ? [0, 0] : [corner(before, 0) - corner(after, 0), corner(before, 1) - corner(after, 1)];
-  return { ok: true, outline: after.map(([x, z]) => metres([x + back[0], z + back[1]])) };
+  const placed = after.map(([x, z]): Vec2 => [x + back[0], z + back[1]]);
+  return placed.every(isPlace) ? { ok: true, outline: placed.map(metres) } : no('INVALID');
 }
 
 /** What was caught, in the order that decides between two at the same distance. `line`: a line that came from `near`. */
@@ -213,12 +233,14 @@ const onLine = (p: Vec2, l: Line): Vec2 => {
 /**
  * Where the next corner of an open outline goes for a pointer at `pointer` (metres). A point beats a line, a line beats the 10 cm grid, and within
  * these the nearest wins. The outline may not touch itself, so nothing on an earlier wall is caught except the first corner. The caller still
- * checks the wall itself (length, crossings, 40 corners): the grid and a free direction can lead anywhere.
+ * checks the wall itself (length, crossings, 40 corners): the grid and a free direction can lead anywhere. Null when the pointer, a corner or the
+ * angle is not a finite number, e.g. from a sheet without a size.
  */
-export function resolvePoint(outline: readonly Vec2[], pointer: Vec2, options: DraftPointOptions): DraftPoint {
+export function resolvePoint(outline: readonly Vec2[], pointer: Vec2, options: DraftPointOptions): DraftPoint | null {
   const corners = outline.map(mmPoint);
   const at: Vec2 = [pointer[0] * 1000, pointer[1] * 1000];
   const radius = options.radius * 1000;
+  if (![at, ...corners].every(isPlace) || (options.angle !== undefined && !Number.isFinite(options.angle))) return null;
   const from = corners[corners.length - 1];
   const heading = from && (options.angle !== undefined || options.ortho) ? headingTo(from, at, options) : null;
   const ray: Line | null = from && heading !== null ? { kind: 'line', through: from, dir: directionOf(heading) } : null;
@@ -255,16 +277,19 @@ export function resolvePoint(outline: readonly Vec2[], pointer: Vec2, options: D
   };
   for (const kind of ['end', 'middle'] as const)
     for (const p of near?.points ?? []) {
-      const q: Vec2 = [p.at[0] * 1000, p.at[1] * 1000];
-      if (p.kind === kind && (!ray || size(minus(q, onLine(q, ray))) <= 1)) point(q, kind, []);
+      if (p.kind !== kind) continue;
+      const raw: Vec2 = [p.at[0] * 1000, p.at[1] * 1000];
+      const q = ray ? onLine(raw, ray) : raw; // on the direction, or ortho would no longer be exact
+      if (size(minus(raw, q)) <= 1) point(q, kind, []);
     }
-  const lines: Line[] = [
-    ...guidesOf(corners),
-    ...(near?.lines ?? []).map(([a, b]): Line => {
+  const guides = guidesOf(corners);
+  const given = (near?.lines ?? [])
+    .map(([a, b]): Line => {
       const reach = [[a[0] * 1000, a[1] * 1000], [b[0] * 1000, b[1] * 1000]] as [Vec2, Vec2];
       return { kind: 'line', through: reach[0], dir: unit(minus(reach[1], reach[0])), reach };
-    }).filter((l) => Number.isFinite(l.dir[0])),
-  ];
+    })
+    .filter((l) => Number.isFinite(l.dir[0]));
+  const lines = [...guides, ...given];
   if (ray) {
     const walls = corners.slice(1).map((p, i): Line => ({ kind: 'wall', through: corners[i]!, dir: unit(minus(p, corners[i]!)) }));
     for (const line of [...lines, ...walls]) {
@@ -272,7 +297,9 @@ export function resolvePoint(outline: readonly Vec2[], pointer: Vec2, options: D
       if (p && dot(minus(p, ray.through), ray.dir) > 0) point(p, 'intersection', [line]);
     }
   } else {
-    const close = lines.filter((l) => size(minus(onLine(at, l), at)) <= radius);
+    const away = (l: Line) => size(minus(onLine(at, l), at));
+    const nearby = given.map((l) => ({ l, d: away(l) })).filter(({ d }) => d <= radius).sort((a, b) => a.d - b.d).slice(0, CROSSED_LINES).map(({ l }) => l);
+    const close = [...guides.filter((l) => away(l) <= radius), ...nearby];
     close.forEach((a, i) => close.slice(i + 1).forEach((b) => {
       const p = crossingOf(a, b);
       if (p) point(p, 'intersection', [a, b]);

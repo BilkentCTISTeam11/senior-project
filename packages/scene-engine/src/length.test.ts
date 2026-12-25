@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatLength, mmOf, parseLength, roundToMm, type LengthUnit } from './length';
+import { formatLength, MAX_LENGTH_M, mmOf, parseLength, roundToMm, type LengthUnit } from './length';
 
 /** docs/tasks/pro/PRO-V2-14-mm-input.md section 5. */
 const metres = (text: string, unit: LengthUnit) => {
@@ -66,10 +66,17 @@ describe('parseLength', () => {
     ['38 50', 'mm', 'NOT_A_NUMBER'],
     ['12 inch', 'mm', 'NOT_A_NUMBER'],
     ['٣٨٥٠', 'mm', 'NOT_A_NUMBER'],
-    ['9'.repeat(400), 'mm', 'NOT_A_NUMBER'],
-    ['9'.repeat(16), 'mm', 'NOT_A_NUMBER'],
+    ['1000001', 'mm', 'TOO_LARGE'],
+    ['100000,1', 'cm', 'TOO_LARGE'],
+    ['1000,001 m', 'mm', 'TOO_LARGE'],
+    ['9007199254740991', 'mm', 'TOO_LARGE'],
+    ['9'.repeat(400), 'mm', 'TOO_LARGE'],
   ])('%j in a %s field is refused: %s', (text, unit, reason) => {
     expect(metres(text, unit)).toBe(reason);
+  });
+
+  it('takes up to 1000 m, as wide as a room may be', () => {
+    for (const [text, unit] of [['1000000', 'mm'], ['100000', 'cm'], ['1000 m', 'mm']] as const) expect(metres(text, unit)).toBe(MAX_LENGTH_M);
   });
 
   it('answers a very long text at once', () => {

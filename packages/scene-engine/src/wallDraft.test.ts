@@ -1,12 +1,22 @@
+import vm from 'node:vm';
 import { type Vec2 } from '@keyif/scene-schema';
 import { describe, expect, it, vi } from 'vitest';
 import { mmOf, parseLength } from './length';
 import { ensureCounterClockwise, isCounterClockwise, validatePolygon, wallsOf } from './polygon';
-import { cornerFrom, headingTo, resolvePoint, setWallLength, type DraftNear, type DraftPointOptions, type WallLengthResult } from './wallDraft';
+import * as draft from './wallDraft';
+import { headingTo, setWallLength, type DraftNear, type DraftPoint, type DraftPointOptions, type WallLengthResult } from './wallDraft';
 import { remapWallSpans, resizeRectangleKeepingVertices } from './wallSpans';
 
 /** docs/tasks/pro/PRO-V2-14-mm-input.md, D4 to D6 and section 6. */
 const mmPoint = ([x, z]: Vec2): Vec2 => [mmOf(x), mmOf(z)];
+const there = <T>(answer: T | null): T => {
+  if (answer === null) throw new Error('no answer');
+  return answer;
+};
+const cornerFrom = (...args: Parameters<typeof draft.cornerFrom>): Vec2 => there(draft.cornerFrom(...args));
+const resolvePoint = (...args: Parameters<typeof draft.resolvePoint>): DraftPoint => there(draft.resolvePoint(...args));
+/** A test timeout does not stop a loop that never ends; this does. */
+const atOnce = (f: () => void) => vm.runInNewContext('f()', { f }, { timeout: 2_000 }) as void;
 const isOnGrid = ([x, z]: Vec2) => x === mmOf(x) / 1000 && z === mmOf(z) / 1000;
 const lengthMm = (a: Vec2, b: Vec2) => {
   const [p, q] = [mmPoint(a), mmPoint(b)];
@@ -75,6 +85,30 @@ describe('cornerFrom', () => {
       if (!isOnGrid(end) || Math.abs(got - mm) > 0.5 || Math.round(got) !== mm || off > 1 + 1e-6 || turnedBy > 0.6) throw new Error(`${start} ${mm} ${angle}: ${end} ${got} ${off} ${turnedBy}`);
     }
   });
+});
+
+describe('numbers that are no place', () => {
+  it('get no answer, and at once', () => atOnce(() => {
+    for (const bad of [Number.NaN, Infinity, -Infinity, 1e14, 1e306]) {
+      expect(draft.cornerFrom([0, 0], bad, 0)).toBeNull();
+      expect(draft.cornerFrom([0, 0], bad, 30)).toBeNull();
+      expect(draft.cornerFrom([bad, 0], 1, 30)).toBeNull();
+      for (const ortho of [true, false])
+        for (const snap of [true, false]) {
+          const options = { ortho, snap, radius: 0.1 };
+          expect(draft.resolvePoint([[0, 0]], [bad, 0], options)).toBeNull();
+          expect(draft.resolvePoint([], [1, bad], options)).toBeNull();
+          expect(draft.resolvePoint([[0, 0], [bad, 1]], [1, 1], options)).toBeNull();
+        }
+    }
+    for (const angle of [Number.NaN, Infinity]) {
+      expect(draft.cornerFrom([0, 0], 1, angle)).toBeNull();
+      expect(draft.resolvePoint([[0, 0]], [1, 0], { ortho: false, snap: true, radius: 0.1, angle })).toBeNull();
+    }
+    // From `near` they are left out.
+    const near = (): DraftNear => ({ points: [{ at: [Number.NaN, 1], kind: 'end' }], lines: [[[Infinity, 0], [1, 1]], [[1.02, 0.31], [1.02, 0.31]]] });
+    for (const ortho of [true, false]) expect(draft.resolvePoint([[0, 0]], [1.02, 0.31], { ortho, snap: true, radius: 0.05, near })).toMatchObject({ snap: 'grid' });
+  }));
 });
 
 describe('headingTo', () => {
@@ -178,6 +212,34 @@ describe('setWallLength', () => {
     // The next wall goes straight on: a longer wall would run back over it.
     expect(setWallLength([[0, 0], [4, 0], [6, 0], [6, 4], [0, 4]], 0, 7, { keep: 'walls' })).toEqual({ ok: false, reason: 'REVERSES', wallIndex: 1 });
   });
+
+  it('refuses the same in a turned room, where rounding leaves the two walls not quite in one line', () => {
+    const found: Vec2[] = [[0, 0], [1.999, -0.069], [2.998, -0.104], [2.893, -3.102], [-0.105, -2.997]];
+    expect(setWallLength(found, 0, 4, { keep: 'walls' })).toEqual({ ok: false, reason: 'REVERSES', wallIndex: 1 });
+    for (let tenth = 0; tenth < 3_600; tenth++)
+      for (const [p, q] of [[2, 1], [0.5, 3], [3, 0.5]] as const) {
+        const outline = turned([[0, 0], [p, 0], [p + q, 0], [p + q, 3], [0, 3]], tenth / 10);
+        for (const over of [0.15, 1, 3]) {
+          const r = setWallLength(outline, 0, p + q + over, { keep: 'walls' });
+          if (r.ok || r.reason !== 'REVERSES' || r.wallIndex !== 1) throw new Error(`${tenth / 10}° ${p} ${q} ${over}: ${JSON.stringify(r)}`);
+        }
+      }
+  });
+
+  it('refuses a room without a floor area, but not the way out of one', () => {
+    const narrow: Vec2[] = [[0, 0], [1, 0], [1, 0.05], [0, 0.05]];
+    expect(setWallLength(narrow, 0, 0.15, { keep: 'walls' })).toEqual({ ok: false, reason: 'NO_AREA', wallIndex: 0 });
+    expect(setWallLength([[0, 0], [0.15, 0], [0.15, 0.05], [0, 0.05]], 0, 0.16, { keep: 'walls' }).ok).toBe(true);
+  });
+
+  it('refuses a length without a bound and an outline that cannot be measured', () => atOnce(() => {
+    for (const keep of ['walls', 'minCorner'] as const) {
+      for (const long of [1000.001, 1e14, Infinity]) expect(setWallLength(rectangle, 0, long, { keep })).toEqual({ ok: false, reason: 'TOO_LONG', wallIndex: 0 });
+      const invalid = { ok: false, reason: 'INVALID', wallIndex: 0 };
+      expect(setWallLength([[0, 0], [0, 0], [4, 0], [4, 3]], 0, 1, { keep })).toEqual(invalid); // no direction
+      for (const bad of [Number.NaN, Infinity, 1e14, 1e306]) for (const at of [1, 2, 3]) expect(setWallLength(rectangle.map((p, i): Vec2 => (i === at ? [bad, p[1]] : p)), 0, 1, { keep })).toEqual(invalid);
+    }
+  }));
 
   it('refuses a wall under 100 mm, the changed one or another; 100 mm is allowed', () => {
     expect(setWallLength(lShape, 0, 2.099, { keep: 'walls' })).toEqual({ ok: false, reason: 'TOO_SHORT', wallIndex: 2 });
@@ -355,6 +417,8 @@ describe('resolvePoint', () => {
     expect(resolvePoint(two, [4.86, 5.31], { ...ortho, near: () => ({ points: [{ at: [4.9, 5.3], kind: 'end' }], lines: [] }) })).toMatchObject({ point: [4.85, 5.3], snap: 'grid' });
     expect(resolvePoint(two, [4.86, 5.31], { ...ortho, near: () => ({ points: [{ at: [4.85, 5.333], kind: 'end' }], lines: [] }) })).toMatchObject({ point: [4.85, 5.333], snap: 'end' });
     expect(resolvePoint(two, [4.86, 5.31], { ...ortho, near: line([4.2, 5.33], [4.8, 5.33]) }).snap).toBe('grid');
+    // Less than a millimetre beside it: caught, but the wall stays exactly along the direction.
+    expect(resolvePoint([[0, 0]], [2.98, 0.02], { ...ortho, near: () => ({ points: [{ at: [3, 0.0009], kind: 'end' }], lines: [] }) })).toMatchObject({ point: [3, 0], snap: 'end' });
     expect(resolvePoint(two, [4.86, 5.31], { ...ortho, near: line([4.2, 5.33], [4.9, 5.33]) }).point).toEqual([4.85, 5.33]);
   });
 
@@ -392,6 +456,23 @@ describe('resolvePoint', () => {
     expect(resolvePoint(two, [8.234, 7.234], { ...free, near: line }).snap).toBe('grid');
     const across = () => ({ points: [], lines: [[[4, 5], [6, 5.5]] as [Vec2, Vec2]] });
     expect(resolvePoint(two, [4.9, 5.2], { ...ortho, near: across })).toMatchObject({ point: [4.85, 5.213], snap: 'intersection', guides: [{ kind: 'line' }] });
+  });
+
+  it('of very many lines around the pointer the nearest 32 give intersections, and the nearest one is still caught', () => {
+    const next = random(21);
+    const lines = Array.from({ length: 5_000 }, (_, i): [Vec2, Vec2] => {
+      const a = next() * Math.PI;
+      const [x, z] = [7 + (i === 4_999 ? 0 : 0.01 + next() * 0.08), 6];
+      return [[x - Math.cos(a), z - Math.sin(a)], [x + Math.cos(a), z + Math.sin(a)]];
+    });
+    const start = performance.now();
+    const r = resolvePoint(two, [7, 6], { ...free, near: () => ({ points: [], lines }) });
+    expect(performance.now() - start).toBeLessThan(150);
+    expect(r.snap).toBe('intersection');
+    // The two nearest cross each other within the radius, although they come last.
+    const far = Array.from({ length: 40 }, (_, i): [Vec2, Vec2] => [[6, 6.05 + i / 1000], [8, 6.05 + i / 1000]]);
+    const cross: [Vec2, Vec2][] = [[[7.01, 5], [7.01, 7]], [[6, 6.01], [8, 6.01]]];
+    expect(resolvePoint(two, [7, 6], { ...free, near: () => ({ points: [], lines: [...far, ...cross] }) })).toMatchObject({ point: [7.01, 6.01], snap: 'intersection' });
   });
 
   it('clockwise or counter-clockwise, 40 corners: every answer is on the millimetre and quick', () => {

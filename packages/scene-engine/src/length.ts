@@ -10,9 +10,14 @@ export type LengthRefusal =
   /** "3.850" as millimetres: a thousands separator in Turkish, a decimal one in English. Never guessed. */
   | 'SEPARATOR_IN_MM'
   /** Finer than a millimetre: 385.55 cm. Refused, not rounded. */
-  | 'TOO_PRECISE';
+  | 'TOO_PRECISE'
+  /** Over `MAX_LENGTH_M`. The limits of a wall, a door or a ceiling are narrower and belong to their form. */
+  | 'TOO_LARGE';
 
 export type ParsedLength = { ok: true; metres: number } | { ok: false; reason: LengthRefusal };
+
+/** The longest length there is: a room may be 1000 m wide (the API's limit). */
+export const MAX_LENGTH_M = 1000;
 
 /** Whole millimetres, as an integer (never negative zero). */
 export const mmOf = (metres: number): number => Math.round(metres * 1000) + 0;
@@ -41,7 +46,7 @@ export function parseLength(text: string, unit: LengthUnit): ParsedLength {
   if (decimals.length > DECIMALS[written]) return refused('TOO_PRECISE');
   // Read as a whole number of millimetres, so no float remainder can arise.
   const mm = Number(whole + decimals.padEnd(DECIMALS[written], '0'));
-  return Number.isSafeInteger(mm) ? { ok: true, metres: mm / 1000 } : refused('NOT_A_NUMBER');
+  return mm <= MAX_LENGTH_M * 1000 ? { ok: true, metres: mm / 1000 } : refused('TOO_LARGE');
 }
 
 /** `3850` or `385,5`: rounded to the millimetre, without a thousands separator and without the unit, which stands in the label. */
