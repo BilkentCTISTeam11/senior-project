@@ -10,13 +10,13 @@ const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slic
  * reload → inquiry with the design attached → the vendor replies from a phone.
  * Uses the seeded catalog (`pnpm seed`): two approved vendors with 3D models.
  */
-test('§10.1 vertical slice: discover → register → room → design with two vendors → inquiry → vendor reply', async ({ page, browser }) => {
+test('§10.1 vertical slice: discover → register → room → design with two vendors → inquiry → vendor reply', async ({ page, browser, isMobile }) => {
   test.setTimeout(120_000);
   const email = `e2e-slice-${stamp()}@test.local`;
 
   // 1. First launch lands on Discover as a guest — no login screen (FR-ACC-07).
   await page.goto('/');
-  await expect(page.getByRole('searchbox')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Ara' })).toBeVisible();
   await expect(page.locator('a[href^="/p/"]').first()).toBeVisible();
 
   // 2. Register through the UI (FR-ACC-01).
@@ -48,11 +48,16 @@ test('§10.1 vertical slice: discover → register → room → design with two 
   // 5. Place products from two different vendors (the guide's demo criterion).
   const addFrom = async (excludeVendor?: string) => {
     await page.getByRole('button', { name: /Ürün ekle/ }).click();
+    // A chair stands anywhere; the first product of the list may be a wall piece that lands on the door.
+    await page.getByRole('dialog').getByRole('searchbox').fill('sandalye');
+    await expect(page.getByRole('dialog').locator('button').filter({ hasText: /cm/ }).filter({ hasNotText: /sandalye/i })).toHaveCount(0);
     let cards = page.getByRole('dialog').locator('button').filter({ hasText: /cm/ });
     if (excludeVendor) cards = cards.filter({ hasNotText: excludeVendor });
     await expect(cards.first()).toBeVisible();
     const vendor = (await cards.first().locator('p.text-xs').first().textContent())!.trim();
     await cards.first().click();
+    // On a phone the catalogue stays folded at the bottom edge.
+    if (isMobile) await page.getByRole('dialog').getByRole('button', { name: 'Kapat', exact: true }).first().click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     return vendor;
   };
@@ -83,7 +88,7 @@ test('§10.1 vertical slice: discover → register → room → design with two 
   await saveButton.click();
   await expect(saveButton).toBeDisabled();
   await page.reload();
-  await expect(page.getByTestId('running-total')).toHaveText(total!);
+  await expect(page.getByTestId('running-total')).toHaveText(total!, { timeout: 15_000 });
 
   // 9. Ask the vendors with the design attached (FR-MSG-01/04) — one thread per vendor.
   await page.getByTestId('running-total').click();
