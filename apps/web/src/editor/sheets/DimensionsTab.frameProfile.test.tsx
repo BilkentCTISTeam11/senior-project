@@ -51,6 +51,8 @@ const choose = (select: HTMLSelectElement, value: string) => act(() => {
   Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, value);
   select.dispatchEvent(new Event('change', { bubbles: true }));
 });
+/** Makes the 10 m room wider. An unchanged room sends nothing (PRO-V2-14); with a new outline the areas go out, as stored. */
+const widen = () => setValue([...container.querySelectorAll<HTMLInputElement>('input[type="number"]')].find((i) => i.value === '1000')!, '1010');
 const input = (id: string) => q(id)!.matches('input') ? (q(id) as HTMLInputElement) : q(id)!.querySelector<HTMLInputElement>('input')!;
 const save = async () => { await flush(200); await click(q('room-save')!); await flush(); };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -118,11 +120,12 @@ describe('Kesit select and its fields (flag on)', () => {
       const stored = { ...profileFrame(profile), origin: { source: 'SCAN' as const } };
       mount(withFrame(stored));
       expect(section().value).toBe(option);
-      await click(q('area-frame-row')!); // nothing edited
+      await click(q('area-frame-row')!); // nothing edited in the row
+      await widen();
       await flush(200);
       await click(q('room-save')!);
       await flush();
-      // nothing changed: the dimensions-only save is unmarked and the frame goes back as stored
+      // the row is unchanged: the dimensions-only save is unmarked and the frame goes back as stored
       const sent = vi.mocked(api).mock.calls.at(-1)?.[1]?.body as { shapes?: number; ceilingFrame?: unknown };
       expect(sent.shapes).toBeUndefined();
       expect(sent.ceilingFrame).toMatchObject({ profile });
@@ -247,7 +250,7 @@ describe('flag off: a stored profile is read-only and never sent', () => {
     vi.stubEnv('VITE_AREA_LISTS', '');
     mount(withFrame({ width: 0.4, elevation: 0.2 }));
     expect(q('frame-profile-readonly')).toBeNull();
-    await setValue(container.querySelector<HTMLInputElement>('input[min="200"]')!, '280');
+    await widen();
     await save();
     expect(body().ceilingFrame).toEqual({ width: 0.4, elevation: 0.2, transition: null });
   });

@@ -42,6 +42,8 @@ const setValue = (input: HTMLInputElement, value: string) => act(() => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
   input.dispatchEvent(new Event('input', { bubbles: true }));
 });
+/** Makes the 10 m room wider. An unchanged room sends nothing (PRO-V2-14); with a new outline the areas go out, as stored. */
+const widen = () => setValue([...container.querySelectorAll<HTMLInputElement>('input[type="number"]')].find((i) => i.value === '1000')!, '1010');
 const choose = (select: HTMLSelectElement, value: string) => act(() => {
   Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, value);
   select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -223,6 +225,7 @@ describe('the group row of a preset', () => {
     expect(field('area-preset-drop').value).toBe('95');
     await click(q('area-preset-regenerate')!);
     expect(field('area-preset-drop').value).toBe('20');
+    await widen();
     await save();
     expect(body().ceilingAreas[0]).toMatchObject({ elevation: 0.2, groupId: 'pelmet-1' });
   });
@@ -281,8 +284,9 @@ describe('flag off', () => {
     expect(q('area-group-row')!.textContent).toContain('editor.areaPreset.PELMET'); // the label lookup is the same as before
   });
 
-  it('the unchanged group saves untouched (no ceiling list sent for a one-area room)', async () => {
+  it('the unchanged group saves untouched when the room gets wider', async () => {
     mount(withAreas([storedPelmet()]));
+    await widen();
     await save();
     // a one-area room's unchanged list goes out as stored: the same polygon, group and preset
     expect(JSON.stringify(body().ceilingAreas[0].preset)).toBe(JSON.stringify(storedPelmet().preset));

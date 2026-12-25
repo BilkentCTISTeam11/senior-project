@@ -313,11 +313,13 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
     setServerEdges([]);
   };
 
+  const edgeText = (metres: number) => String(Math.round(metres * 100));
+
   const selectDimension = (edgeIndex: number) => {
     const wall = wallsOf(normalizedPoints)[edgeIndex];
     if (!wall) return;
     setSelectedEdge(edgeIndex);
-    setEdgeLengthCm(String(Math.round(wall.length * 100)));
+    setEdgeLengthCm(edgeText(wall.length));
   };
 
   const applyEdgeLength = () => {
@@ -325,7 +327,9 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
     const value = Number(edgeLengthCm) / 100;
     const walls = wallsOf(normalizedPoints);
     const wall = walls[selectedEdge];
-    if (!wall || !Number.isFinite(value) || value < 0.1 || value > 30) return;
+    // PRO-V2-14: the field shows whole centimetres. Left alone (or already applied) it moves no corner and drops no opening.
+    if (!wall || edgeLengthCm === edgeText(wall.length) || Math.abs(value - wall.length) < 1e-9) return;
+    if (!Number.isFinite(value) || value < 0.1 || value > 30) return;
     const next = [...normalizedPoints] as Vec2[];
     const endpoint = (selectedEdge + 1) % next.length;
     next[endpoint] = [wall.start[0] + wall.dir[0] * value, wall.start[1] + wall.dir[1] * value];

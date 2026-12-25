@@ -39,6 +39,15 @@ const save = async () => {
   act(() => [...container.querySelectorAll('button')].find((b) => b.textContent === 'editor.applyDimensions')!.click());
   await flush();
 };
+/** Types into the first (width) or the last (ceiling) size field. */
+const typeSize = (which: 'width' | 'ceiling', value: string) => {
+  const inputs = [...container.querySelectorAll<HTMLInputElement>('input[type="number"]')];
+  const input = which === 'width' ? inputs[0]! : inputs.at(-1)!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+};
 beforeEach(() => {
   useToastStore.setState({ toasts: [] });
   vi.mocked(api).mockReset().mockResolvedValue({ ...saved, name: 'External name' });
@@ -63,12 +72,14 @@ it('follows an external cache rename and does not send an untouched name on dime
   act(() => qc.setQueryData(['room', saved.id], { ...saved, name: 'External name' }));
   await flush();
   expect(nameInput().value).toBe('External name');
+  typeSize('ceiling', '260');
   await save();
   expect(api).toHaveBeenCalledTimes(1);
   const [path, options] = vi.mocked(api).mock.calls[0]!;
   expect(path).toBe('/rooms/r1');
   expect(options?.method).toBe('PATCH');
-  expect(options?.body).toMatchObject({ ceilingHeight: 2.7, floorPolygon: saved.document.floorPolygon });
+  // PRO-V2-14: the outline was not changed, so it is not sent (the server takes any outline as an edit of the walls).
+  expect(options?.body).toEqual({ baseUpdatedAt: saved.updatedAt, name: undefined, ceilingHeight: 2.6 });
   expect((options?.body as { name?: string }).name).toBeUndefined();
 });
 
@@ -96,11 +107,12 @@ it('clears a saved name draft so a later cache rename survives the next dimensio
   act(() => qc.setQueryData(['room', saved.id], { ...saved, name: 'External name' }));
   await flush();
   expect(nameInput().value).toBe('External name');
+  typeSize('ceiling', '280');
   await save();
   expect(api).toHaveBeenCalledTimes(2);
   const body = vi.mocked(api).mock.calls[1]![1]?.body as { name?: string; ceilingHeight?: number };
   expect(body.name).toBeUndefined();
-  expect(body.ceilingHeight).toBe(2.7);
+  expect(body.ceilingHeight).toBe(2.8);
   expect(qc.getQueryData<RoomView>(['room', saved.id])!.name).toBe('External name');
 });
 
@@ -145,12 +157,15 @@ it.each([[rectangle, freeForm], [freeForm, rectangle], [freeForm, [...freeForm, 
     expect(nameInput().value).toBe('Refreshed name');
     const refreshedNumbers = container.querySelectorAll<HTMLInputElement>('input[type="number"]');
     expect(refreshedNumbers[refreshedNumbers.length - 1]!.value).toBe('290');
+    typeSize('ceiling', '300');
     await save();
-    expect(vi.mocked(api).mock.calls[2]![1]?.body).toMatchObject({ baseUpdatedAt: 'new', floorPolygon: newPolygon, ceilingHeight: 2.9 });
+    // The fresh outline is the room's own: it is not sent back.
+    expect(vi.mocked(api).mock.calls[2]![1]?.body).toEqual({ baseUpdatedAt: 'new', name: undefined, ceilingHeight: 3 });
   },
 );
 it('a failed conflict refresh keeps drafts but asks for a reload without claiming refresh success', async () => {
   vi.mocked(api).mockRejectedValueOnce(new ApiError({ statusCode: 409, code: 'ROOM_CHANGED', message: 'changed' })).mockRejectedValueOnce(Error('offline'));
+  typeSize('width', '450');
   await save();
   expect(container.textContent).toContain('apiErrors.CONFLICT');
   expect(container.textContent).toContain('editor.conflictReloadHint');
@@ -420,6 +435,7 @@ describe('the unconfirmed draft opening (addOpeningDraft)', () => {
 });
 
 it('sends no wallIds for a room loaded without them (an older API would reject the field)', async () => {
+  typeSize('width', '450');
   await save();
   expect(vi.mocked(api).mock.calls[0]![1]?.body).not.toHaveProperty('wallIds');
 });

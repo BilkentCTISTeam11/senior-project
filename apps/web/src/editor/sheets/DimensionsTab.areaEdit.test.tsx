@@ -145,7 +145,8 @@ describe('LV-8b step 3: the plan editor in the Ölçüler tab (flag editor.areaE
     await click(qa('raised-doors-toggle')[0]!);
     await click(qa('raised-doors-toggle')[0]!);
     await save();
-    expect(body()).not.toHaveProperty('openings');
+    // Back to the stored room: there is nothing to send at all (PRO-V2-14).
+    expect(api).not.toHaveBeenCalled();
   });
 });
 

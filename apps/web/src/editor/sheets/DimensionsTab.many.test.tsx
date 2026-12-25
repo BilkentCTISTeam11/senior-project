@@ -39,6 +39,8 @@ const setValue = (input: HTMLInputElement, value: string) => act(() => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
   input.dispatchEvent(new Event('input', { bubbles: true }));
 });
+/** Makes the 10 m room wider. An unchanged room sends nothing (PRO-V2-14); with a new outline the areas go out, as stored. */
+const widen = () => setValue([...container.querySelectorAll<HTMLInputElement>('input[type="number"]')].find((i) => i.value === '1000')!, '1010');
 const save = async () => { await flush(200); await click(q('room-save')!); await flush(); };
 const body = () => vi.mocked(api).mock.calls[0]![1]?.body as Record<string, unknown> & { raisedAreas: Record<string, unknown>[]; ceilingAreas: Record<string, unknown>[] };
 
@@ -64,6 +66,7 @@ describe('LV-8a step 3: the support gate', () => {
     expect(q('area-add-buttons')).toBeNull();
     expect(q('area-list-raised')).toBeNull();
     expect(container.querySelector('[data-testid="raised-mode-rect"]')).not.toBeNull();
+    await widen();
     await save();
     expect(body()).not.toHaveProperty('shapes');
     expect(body().raisedAreas).toHaveLength(1);
@@ -201,8 +204,7 @@ describe('LV-8a step 3: base version, group heights, unmarked saves', () => {
 
   it('a dimensions-only save stays unmarked even in list mode, with today\'s payload', async () => {
     mount(doc([{ id: 'a', x: 0, z: 0, width: 1, depth: 1, elevation: 0.1 }]));
-    const ceiling = [...container.querySelectorAll<HTMLInputElement>('input[type="number"]')].find((i) => i.value === '270')!;
-    setValue(ceiling, '280');
+    await widen();
     await save();
     expect(body()).not.toHaveProperty('shapes');
     expect(body().raisedAreas).toEqual([{ id: 'a', x: 0, z: 0, width: 1, depth: 1, elevation: 0.1, split: null }]);
@@ -296,6 +298,7 @@ describe('LV-3s: the provenance line of a scanned area', () => {
   it('the draft carries origin untouched: an unedited scanned row is sent back as stored', async () => {
     const origin = { source: 'SCAN', scanElevation: 0.304, analysis: 'lv2-1' } as const;
     mount(doc([scanned(origin)]));
+    await widen();
     await save();
     expect(body().raisedAreas[0]).toMatchObject({ id: 'ring', origin });
   });

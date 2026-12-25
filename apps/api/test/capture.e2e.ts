@@ -531,6 +531,26 @@ describe('normalized room capture', () => {
       expect(changed.body.document.capturedObjects[0].colorHex).toBe('#ab1234');
     } else expect(read.body.document).not.toHaveProperty('surfaceColors');
   });
+  // PRO-V2-14: the room form sends only what was changed, and relies on what the server does with each kind of request.
+  it('a rename and a ceiling edit keep the wall colours and the millimetres; the capture check is asked again only for the ceiling', async () => {
+    const user = await premium();
+    const created = await capture(user.accessToken, { ...coloredInput(), consent: true, consentVersion: 3 }).expect(201);
+    const id = created.body.id as string;
+    const patch = (body: object) => t.http().patch(`/api/v1/rooms/${id}`).set(bearer(user.accessToken)).send(body).expect(200);
+    // An outline in millimetres, a wall colour on it, and a finished check: what a scan looks like once it is in use.
+    const outline = [[0, 0], [3.855, 0], [3.855, 2.998], [0, 2.998]];
+    await patch({ floorPolygon: outline, ceilingHeight: 2.753 });
+    const stored = await t.prisma.room.findUniqueOrThrow({ where: { id } });
+    const surfaceColors = { floor: '#aabbcc', walls: [{ wallIndex: 0, colorHex: '#1122aa' }] };
+    await t.prisma.room.update({ where: { id }, data: { captureStatus: 'VALIDATED', document: { ...(stored.document as object), surfaceColors } } });
+
+    const renamed = await patch({ name: 'Renamed scan' });
+    expect(renamed.body).toMatchObject({ name: 'Renamed scan', ceilingHeight: 2.753, document: { floorPolygon: outline, surfaceColors } });
+    expect(renamed.body.captureStatus).not.toBe('PENDING');
+    const lower = await patch({ ceilingHeight: 2.6 });
+    expect(lower.body.document).toMatchObject({ floorPolygon: outline, surfaceColors });
+    expect(lower.body.captureStatus).toBe('PENDING');
+  });
   it('validates hex and unique bounded edge indices without writing room or upgraded consent', async () => {
     const user = await premium();
     const old = await t.prisma.userConsent.create({ data: { userId: user.id, type: 'CAPTURE', textVersion: 2 } });
