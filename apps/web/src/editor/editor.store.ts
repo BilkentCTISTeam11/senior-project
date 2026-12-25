@@ -6262,6 +6262,62 @@ const state: EditorState = {
     if (noWall) return { ok: false, reason: 'editor.mount.noWall' };
     if (layersFull) return { ok: false, reason: CURTAIN_LAYERS_FULL };
     if (noRail) return { ok: false, reason: 'editor.curtainRail.needRail' };
+    /** Every surface guest of `list` seated on a host (only `rootOf`'s one when given); null when one finds no seat. */
+    const seatGuests = (list: PlacedItem[], rootOf?: ReadonlyMap<string, string | undefined>): PlacedItem[] | null => {
+      const seated = [...list];
+      for (let index = 0; index < seated.length; index++) {
+        const guest = seated[index]!;
+        if (guest.anchor !== 'SURFACE') continue;
+        let placed: PlacedItem | null = null;
+        const guestDims = itemDims(guest, dimsOf(bundleProducts));
+        const recessed = isRecessGuest(guestDims);
+        // A recessed member infers its root from the authored XZ offset alone and every fellow root is tried, so the
+        // result never depends on member order; zero or several fitting roots refuse the whole bundle (CV2-09b1).
+        const fitting: PlacedItem[] = [];
+        // The authored offset point must be inside a host; footprint support is the stronger guard.
+        const hosts = seated.filter((host) => {
+          const hostDims = itemDims(host, dimsOf(bundleProducts))!;
+          return (
+            (!rootOf || host.id === rootOf.get(guest.id)) &&
+            hostEligible(host, hostDims, guest, guestDims) &&
+            surfaceContainsPoint(
+              host,
+              recessed ? itemRootGeometry(host, hostDims, recessRootGeometryMapOf(bundleProducts)) : hostDims,
+              guest.position,
+              room.floorPolygon,
+            )
+          );
+        });
+        const on = (host: PlacedItem, rotationY: number, clamp = false) =>
+          supportGuest(room, seated, bundleProducts, { ...guest, parentItemId: host.id, rotationY }, clamp);
+        if (recessed) {
+          for (const host of hosts) {
+            const supported = on(host, placedItemRotationY(host, room.floorPolygon));
+            if (supported) fitting.push(supported);
+          }
+        } else {
+          // OC-42: an authored turn (a cushion along a corner module's side) is kept where it fits; 0 follows the host. A wall host really
+          // stands at its wall's angle, so the turn is carried over from the host's authored angle. For each angle the exact point is tried
+          // first, then the piece is pulled onto the seat it slightly overhangs.
+          const hostAngle = (host: PlacedItem) => placedItemRotationY(host, room.floorPolygon);
+          const angles = [
+            ...(members[index]!.rotationDelta !== 0 ? [(host: PlacedItem) => guest.rotationY + (hostAngle(host) - host.rotationY)] : []),
+            hostAngle,
+          ];
+          for (const angleOf of angles)
+            for (const clamp of [false, true])
+              for (const host of hosts) placed ??= on(host, angleOf(host), clamp);
+        }
+        if (recessed && fitting.length === 1) placed = fitting[0]!;
+        if (!placed) return null;
+        seated[index] = placed;
+      }
+      return seated;
+    };
+    // Which piece each guest stands on is read from the authored layout; it keeps that host wherever the layout puts it.
+    const authored = seatGuests(items);
+    if (!authored) return { ok: false, reason: 'editor.surface.bundleRefused' };
+    const hostOf = new Map(authored.filter((i) => i.anchor === 'SURFACE').map((i) => [i.id, i.parentItemId!]));
     // z8tj1hu2e1: the floor pieces never inside each other or other furniture, the group whole inside the room.
     const memberOf = new Map(items.map((item, i) => [item.id, members[i]!]));
     const laid = layOutSet({
@@ -6270,57 +6326,14 @@ const state: EditorState = {
       products: dimsOf(bundleProducts),
       items,
       at: { x: baseX, z: baseZ },
+      hosts: hostOf,
+      lifts: new Map([...memberOf].map(([id, member]) => [id, member.offsetY])),
       yOf: (item) => restingY(memberOf.get(item.id)!, item.position.x, item.position.z, item.rotationY),
       tableObstacles: tableObstaclesFor({ items: [...scene.items, ...items] }, bundleProducts, dimsOf(bundleProducts)),
     });
-    items.splice(0, items.length, ...laid.items);
-    for (let index = 0; index < items.length; index++) {
-      const guest = items[index]!;
-      if (guest.anchor !== 'SURFACE') continue;
-      let placed: PlacedItem | null = null;
-      const guestDims = itemDims(guest, dimsOf(bundleProducts));
-      const recessed = isRecessGuest(guestDims);
-      // A recessed member infers its root from the authored XZ offset alone and every fellow root is tried, so the
-      // result never depends on member order; zero or several fitting roots refuse the whole bundle (CV2-09b1).
-      const fitting: PlacedItem[] = [];
-      // The authored offset point must be inside a host; footprint support is the stronger guard.
-      const hosts = items.filter((host) => {
-        const hostDims = itemDims(host, dimsOf(bundleProducts))!;
-        return (
-          hostEligible(host, hostDims, guest, guestDims) &&
-          surfaceContainsPoint(
-            host,
-            recessed ? itemRootGeometry(host, hostDims, recessRootGeometryMapOf(bundleProducts)) : hostDims,
-            guest.position,
-            room.floorPolygon,
-          )
-        );
-      });
-      const on = (host: PlacedItem, rotationY: number, clamp = false) =>
-        supportGuest(room, items, bundleProducts, { ...guest, parentItemId: host.id, rotationY }, clamp);
-      if (recessed) {
-        for (const host of hosts) {
-          const supported = on(host, placedItemRotationY(host, room.floorPolygon));
-          if (supported) fitting.push(supported);
-        }
-      } else {
-        // OC-42: an authored turn (a cushion along a corner module's side) is kept where it fits; 0 follows the host. A wall host really
-        // stands at its wall's angle, so the turn is carried over from the host's authored angle. For each angle the exact point is tried
-        // first, then the piece is pulled onto the seat it slightly overhangs.
-        const hostAngle = (host: PlacedItem) => placedItemRotationY(host, room.floorPolygon);
-        const angles = [
-          ...(members[index]!.rotationDelta !== 0 ? [(host: PlacedItem) => guest.rotationY + (hostAngle(host) - host.rotationY)] : []),
-          hostAngle,
-        ];
-        for (const angleOf of angles)
-          for (const clamp of [false, true])
-            for (const host of hosts) placed ??= on(host, angleOf(host), clamp);
-      }
-      // Several roots at the authored point stay ambiguous even when the layout pulled those roots apart.
-      if (recessed && fitting.length === 1 && !laid.shared.includes(guest.id)) placed = fitting[0]!;
-      if (!placed) return { ok: false, reason: 'editor.surface.bundleRefused' };
-      items[index] = placed;
-    }
+    const seated = seatGuests(laid.items, hostOf);
+    if (!seated) return { ok: false, reason: 'editor.surface.bundleRefused' };
+    items.splice(0, items.length, ...seated);
     // One commit for every member: a single undo step removes (or redoing restores) the whole
     // group at once, even though each item is independently movable/replaceable from then on.
     if (newProducts.length) get().addProducts(newProducts);

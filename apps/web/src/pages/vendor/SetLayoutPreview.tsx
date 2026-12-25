@@ -6,7 +6,7 @@ import { Alert } from '../../components/ui/Alert';
 import { productKey, type VendorProduct, type VendorProductListItem } from '../../vendor/products.api';
 
 interface Props {
-  members: readonly { productId: string; offsetXCm: string; offsetZCm: string; rotationDeltaDeg: string }[];
+  members: readonly { productId: string; offsetXCm: string; offsetYCm: string; offsetZCm: string; rotationDeltaDeg: string }[];
   /** The vendor's products as the member picker has them: names and category slugs. */
   candidates: readonly VendorProductListItem[];
 }
@@ -48,7 +48,7 @@ export function SetLayoutPreview({ members, candidates }: Props) {
     };
     const number = index + 1;
     legend.push({ number, name: listed.get(detail.id)?.name ?? detail.name });
-    pieces.push({ id: String(number), dims, x: metres(member.offsetXCm), z: metres(member.offsetZCm), rotationY: (Number(member.rotationDeltaDeg) || 0) * (Math.PI / 180) });
+    pieces.push({ id: String(number), dims, x: metres(member.offsetXCm), z: metres(member.offsetZCm), rotationY: (Number(member.rotationDeltaDeg) || 0) * (Math.PI / 180), lift: metres(member.offsetYCm) });
   });
 
   const loading = details.some((d) => d.isPending);
@@ -59,8 +59,8 @@ export function SetLayoutPreview({ members, candidates }: Props) {
     rug: productKind(p.dims, 'FLOOR') === 'rug',
     corners: footprintCorners({ cx: p.x, cz: p.z, width: p.dims.width, depth: p.dims.depth, rotationY: p.rotationY }),
   }));
-  // Rugs first, so the pieces that stand on them are drawn over them.
-  drawn.sort((a, b) => Number(b.rug) - Number(a.rug));
+  // Rugs first, then from the floor up, so a stacked piece is drawn over the one below it.
+  drawn.sort((a, b) => Number(b.rug) - Number(a.rug) || (a.lift ?? 0) - (b.lift ?? 0));
   const xs = drawn.flatMap((p) => p.corners.map((c) => c[0]));
   const zs = drawn.flatMap((p) => p.corners.map((c) => c[1]));
   const minX = Math.min(...xs) - PADDING;
@@ -83,7 +83,7 @@ export function SetLayoutPreview({ members, candidates }: Props) {
             role="img"
             aria-label={t('vendorProducts.bundle.previewTitle')}
           >
-            {drawn.map((p) => (
+            {drawn.map((p, index) => (
               <g key={p.id}>
                 <polygon
                   points={p.corners.map((c) => `${c[0]},${c[1]}`).join(' ')}
@@ -108,7 +108,8 @@ export function SetLayoutPreview({ members, candidates }: Props) {
                 {/* A rug's number sits in its corner: its middle is usually under another piece. */}
                 <text
                   x={p.rug ? p.corners[0]![0] + font : p.x}
-                  y={p.rug ? p.corners[0]![1] + font : p.z}
+                  // Stacked pieces share a middle: each later number goes one line down.
+                  y={p.rug ? p.corners[0]![1] + font : p.z + font * drawn.slice(0, index).filter((o) => !o.rug && Math.hypot(o.x - p.x, o.z - p.z) < font).length}
                   fontSize={font}
                   textAnchor="middle"
                   dominantBaseline="central"

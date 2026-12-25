@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { rectangularRoomPolygon, type RoomDocument, type Vec2 } from '@keyif/scene-schema';
 import type { EditorProduct } from './editor.api';
+import * as recess from './recessTestKit';
 import { useEditorStore } from './editor.store';
 import { surfaceProduct, surfaceRoom, surfaceScene } from './surfacePlacement.fixtures';
 
@@ -106,5 +107,32 @@ describe('a set arrives in a sound layout', () => {
     expect(Math.hypot(guest!.position.x - moved.position.x, guest!.position.z - moved.position.z)).toBeCloseTo(0.5, 2);
     expect(of(sconce)[0]!.anchor).toBe('WALL');
     expect(bad()).toEqual([]);
+  });
+});
+
+describe('guests and stacked pieces', () => {
+  const setFrom = (...members: { product: EditorProduct; offsetY?: number; offsetZ?: number }[]) =>
+    recess.product('recess-set', {
+      isBundle: true,
+      anchorType: 'FLOOR',
+      bundleMembers: members.map((m) => ({ product: m.product, offsetX: 0, offsetY: m.offsetY ?? 0, offsetZ: m.offsetZ ?? 0, rotationDelta: 0 })),
+    });
+
+  it.each([0, 0.2])('keeps a recessed sink with its counter when a stool is authored under the same point (stool at z %s)', (z) => {
+    recess.loadScene(recess.sceneOf([]), []);
+    const stool = product('stool', 'tabure', 0.4, 0.4, 0.45);
+    expect(state().addBundle(setFrom({ product: stool, offsetZ: z }, { product: recess.counter() }, { product: recess.sink() }), { x: 3, z: 3 }).ok).toBe(true);
+    const counter = items().find((i) => i.productId === 'counter')!;
+    const sink = items().find((i) => i.productId === 'sink')!;
+    expect(sink.parentItemId).toBe(counter.id);
+    expect([sink.position.x, sink.position.z]).toEqual([counter.position.x, counter.position.z]);
+    expect(bad()).toEqual([]);
+  });
+
+  it('keeps a screen standing on its stand', () => {
+    const stand = product('stand', 'tv-unitesi', 1.2, 0.4, 0.5);
+    const screen = product('screen', 'televizyon', 0.9, 0.1, 0.5);
+    expect(state().addBundle(setFrom({ product: stand }, { product: screen, offsetY: 0.5 }), { x: 4, z: 4 }).ok).toBe(true);
+    expect(items().map((i) => [i.position.x, i.position.y, i.position.z])).toEqual([[4, 0, 4], [4, 0.5, 4]]);
   });
 });

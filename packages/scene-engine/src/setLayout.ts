@@ -5,7 +5,7 @@
  */
 import type { PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { effectiveCapturedObjects } from './capturedEdits';
-import { aabbOf, footprintCorners, footprintInsidePolygon, placedItemRotationY } from './geometry';
+import { aabbOf, convexPolygonsOverlap, footprintCorners, footprintInsidePolygon, placedItemRotationY } from './geometry';
 import { itemDims } from './itemDims';
 import { layoutKinds } from './layout/kinds';
 import { ensureCounterClockwise, pointInPolygon } from './polygon';
@@ -28,6 +28,8 @@ export interface SetPiece {
   x: number;
   z: number;
   rotationY: number;
+  /** Height of its underside above the floor the set stands on (the authored `offsetY`). */
+  lift?: number;
 }
 
 type TableObstacles = ValidationOptions['tableObstacles'];
@@ -46,6 +48,8 @@ export const SET_WALKING_GAP = 0.6;
 const CHAIR_GAP = 0.03;
 const COFFEE_GAP = 0.4;
 const EDGE = 0.005;
+/** Height ranges that share no more than this only touch (m). */
+const LEVEL_EPS = 0.01;
 /** At most this many positions per quarter turn are tried. */
 const GRID_POINTS = 1500;
 const MIN_STEP = 0.12;
@@ -92,20 +96,41 @@ function pieceEntry(p: SetPiece): Entry {
 const meet = (a: Entry, b: Entry, tables: TableObstacles) =>
   boxesMeet(a.box, b.box) && floorPairConflict(a, b, a.kind, b.kind, tables) !== null;
 
+const liftOf = (p: SetPiece) => p.lift ?? 0;
+const topOf = (p: SetPiece) => liftOf(p) + p.dims.height;
+/** Two pieces of a set clash only where their height ranges meet: one stacked over the other on purpose does not. */
+const piecesMeet = (a: SetPiece, b: SetPiece, tables: TableObstacles) =>
+  liftOf(a) < topOf(b) - LEVEL_EPS && liftOf(b) < topOf(a) - LEVEL_EPS && meet(pieceEntry(a), pieceEntry(b), tables);
+
+/** Which piece each stacked piece stands over (lowest pieces first). Rugs carry nothing and are never stacked. */
+function stacked(pieces: readonly SetPiece[], tables: TableObstacles): Map<string, SetPiece> {
+  const solid = pieces.filter((p) => productKind(p.dims, 'FLOOR') !== 'rug').sort((a, b) => liftOf(a) - liftOf(b));
+  const out = new Map<string, SetPiece>();
+  for (const p of solid) {
+    const corners = pieceEntry(p).corners;
+    const covers = (q: SetPiece) => Number(pointInPolygon([p.x, p.z], pieceEntry(q).corners));
+    const support = solid
+      .filter((q) => q !== p && liftOf(p) > liftOf(q) && topOf(q) <= liftOf(p) + LEVEL_EPS && convexPolygonsOverlap(corners, pieceEntry(q).corners))
+      .sort((a, b) => covers(b) - covers(a) || topOf(b) - topOf(a))[0];
+    // Two upper pieces inside each other cannot both keep their place on the same support: the later one is arranged.
+    if (support && !solid.some((o) => out.get(o.id) === support && piecesMeet(o, p, tables))) out.set(p.id, support);
+  }
+  return out;
+}
+
 /** The pairs of pieces that may not share the floor as they stand. */
 export function setConflicts(pieces: readonly SetPiece[], tableObstacles?: TableObstacles): [string, string][] {
-  const entries = pieces.map(pieceEntry);
   const out: [string, string][] = [];
-  for (let i = 0; i < entries.length; i++)
-    for (let j = i + 1; j < entries.length; j++)
-      if (meet(entries[i]!, entries[j]!, tableObstacles)) out.push([entries[i]!.id, entries[j]!.id]);
+  for (let i = 0; i < pieces.length; i++)
+    for (let j = i + 1; j < pieces.length; j++)
+      if (piecesMeet(pieces[i]!, pieces[j]!, tableObstacles)) out.push([pieces[i]!.id, pieces[j]!.id]);
   return out;
 }
 
 /**
  * The pieces as the set arrives: the authored offsets and turns when no two pieces overlap (`rearranged: false`), otherwise a
  * layout by category around the set's centre (dining, bedroom, seating, else a grid with a walking gap). Rugs lie under the
- * middle of an arranged set.
+ * middle of an arranged set; a piece stacked over another one (by its `lift`) goes with it.
  */
 export function arrangeSet(
   pieces: readonly SetPiece[],
@@ -115,7 +140,8 @@ export function arrangeSet(
 
   const poses = new Map<string, Pose>();
   const placed: Entry[] = [];
-  const solid = pieces.filter((p) => productKind(p.dims, 'FLOOR') !== 'rug');
+  const riders = stacked(pieces, tableObstacles);
+  const solid = pieces.filter((p) => productKind(p.dims, 'FLOOR') !== 'rug' && !riders.has(p.id));
   const area = (p: SetPiece) => p.dims.width * p.dims.depth;
   const largest = (match: (p: SetPiece) => boolean) =>
     solid.filter((p) => !poses.has(p.id) && match(p)).sort((a, b) => area(b) - area(a))[0];
@@ -238,12 +264,21 @@ export function arrangeSet(
   // Rugs (all that is left): under the group's middle piece, or the middle of the grid.
   const middle = !dining && !bed && !seating && placed.length ? boxOf(placed.flatMap((e) => e.corners)) : null;
   for (const p of pieces)
-    if (!poses.has(p.id))
+    if (!poses.has(p.id) && !riders.has(p.id))
       poses.set(p.id, {
         x: middle ? (middle.x0 + middle.x1) / 2 : 0,
         z: middle ? (middle.z0 + middle.z1) / 2 : 0,
         rotationY: p.rotationY,
       });
+
+  // Lowest first, so a support has its place before what stands over it.
+  for (const [id, support] of riders) {
+    const p = pieces.find((piece) => piece.id === id)!;
+    const to = poses.get(support.id)!;
+    const angle = to.rotationY - support.rotationY;
+    const [dx, dz] = turn(p.x - support.x, p.z - support.z, angle);
+    poses.set(id, { x: to.x + dx, z: to.z + dz, rotationY: angle ? wrap(p.rotationY + angle) : p.rotationY });
+  }
 
   const arranged = pieces.map((p) => ({ ...p, ...poses.get(p.id)! }));
   const bounds = boxOf(arranged.flatMap((p) => pieceEntry(p).corners));
@@ -264,6 +299,10 @@ export interface SetLayoutInput {
   at: { x: number; z: number };
   /** The height of a floor or ceiling item of the set at its (new) pose. */
   yOf: (item: PlacedItem) => number;
+  /** Authored height of each floor item above the floor (`offsetY`), by item id. */
+  lifts?: ReadonlyMap<string, number>;
+  /** The item each surface guest stands on in the authored layout, by guest id: it goes with that item. */
+  hosts?: ReadonlyMap<string, string>;
   tableObstacles?: TableObstacles;
 }
 
@@ -272,23 +311,22 @@ export interface SetLayout {
   items: PlacedItem[];
   /** False when no free place in the room holds the set. */
   fits: boolean;
-  /** Surface guests that stood over several floor pieces at once in the authored layout (no single host to go with). */
-  shared: string[];
 }
 
 /**
  * Lays a set out in a room. Floor items are arranged (`arrangeSet`) and moved as one rigid body to the free place nearest the
- * authored one, quarter turns allowed. Ceiling items and surface guests that stand over one of them go with that piece.
+ * authored one, quarter turns allowed. When there is no such place the rugs may stick out. Ceiling items over a piece and surface
+ * guests on one go with it.
  */
 export function layOutSet(input: SetLayoutInput): SetLayout {
   const { room, scene, products, items, at, yOf, tableObstacles } = input;
   const polygon = ensureCounterClockwise(room.floorPolygon);
   const dimsOfItem = (item: PlacedItem) => itemDims(item, products);
   const floor = items.filter((i) => i.anchor === 'FLOOR' && dimsOfItem(i));
-  if (!floor.length) return { items: [...items], fits: true, shared: [] };
+  if (!floor.length) return { items: [...items], fits: true };
 
   const arranged = arrangeSet(
-    floor.map((i) => ({ id: i.id, dims: dimsOfItem(i)!, x: i.position.x - at.x, z: i.position.z - at.z, rotationY: i.rotationY })),
+    floor.map((i) => ({ id: i.id, dims: dimsOfItem(i)!, x: i.position.x - at.x, z: i.position.z - at.z, rotationY: i.rotationY, lift: input.lifts?.get(i.id) })),
     tableObstacles,
   );
   const group = arranged.pieces;
@@ -334,8 +372,14 @@ export function layOutSet(input: SetLayoutInput): SetLayout {
     );
   }
 
-  const ids = floor.map((i) => i.id);
   const check = itemRoomChecker(room, scene, products);
+  /** Through the ceiling or under the floor wherever it stands: no position cures it, so it must not decide the search. */
+  const incurable = new Set(
+    floor.filter((i, n) => {
+      const lift = input.lifts?.get(i.id) ?? 0;
+      return lift < -LEVEL_EPS || lift + group[n]!.dims.height > room.ceilingHeight + LEVEL_EPS;
+    }).map((i) => i.id),
+  );
   // Each piece around the group's centre, per quarter turn: a candidate is only a translation of these.
   const turned = [0, 1, 2, 3].map((quarter) =>
     posesAt(pivot[0], pivot[1], quarter).map((pose, i) =>
@@ -364,87 +408,116 @@ export function layOutSet(input: SetLayoutInput): SetLayout {
     return count;
   };
 
-  // Candidate centres of the group, nearest first. Per quarter turn: the wanted point, a grid, and flush against the room's box.
   const roomBox = boxOf(polygon);
-  const candidates: { x: number; z: number; quarter: number; cost: number }[] = [{ x: pivot[0], z: pivot[1], quarter: 0, cost: -1 }];
-  for (let quarter = 0; quarter < 4; quarter++) {
-    const halfX = (quarter % 2 ? bounds.z1 - bounds.z0 : bounds.x1 - bounds.x0) / 2;
-    const halfZ = (quarter % 2 ? bounds.x1 - bounds.x0 : bounds.z1 - bounds.z0) / 2;
-    const [minX, maxX] = [roomBox.x0 + halfX + EDGE, roomBox.x1 - halfX - EDGE];
-    const [minZ, maxZ] = [roomBox.z0 + halfZ + EDGE, roomBox.z1 - halfZ - EDGE];
-    if (minX > maxX || minZ > maxZ) continue;
-    const step = Math.max(MIN_STEP, Math.sqrt(((maxX - minX) * (maxZ - minZ)) / GRID_POINTS));
-    const axis = (want: number, min: number, max: number) => {
-      const start = Math.min(max, Math.max(min, want));
-      const values = [min, max, start];
-      for (let v = start - step; v > min; v -= step) values.push(v);
-      for (let v = start + step; v < max; v += step) values.push(v);
-      return values;
-    };
-    const zs = axis(pivot[1], minZ, maxZ);
-    for (const x of axis(pivot[0], minX, maxX))
-      for (const z of zs)
-        candidates.push({ x, z, quarter, cost: Math.hypot(x - pivot[0], z - pivot[1]) + TURN_PENALTY[quarter]! });
-  }
-  candidates.sort((a, b) => a.cost - b.cost || a.quarter - b.quarter);
+  /** What a rug moves by to lie in the room's box as far as it can. */
+  const inBox = (from: number, to: number, min: number, max: number) =>
+    to - from > max - min ? (min + max - from - to) / 2 : from < min ? min - from : to > max ? max - to : 0;
+  const rugsInRoom = (poses: Pose[], loose: readonly boolean[]) =>
+    poses.map((pose, i) => {
+      if (!loose[i] || turned[0]![i]!.kind !== 'rug') return pose;
+      const { width, depth } = group[i]!.dims;
+      const box = boxOf(footprintCorners({ cx: pose.x, cz: pose.z, width, depth, rotationY: pose.rotationY }));
+      const dx = inBox(box.x0, box.x1, roomBox.x0 + EDGE, roomBox.x1 - EDGE);
+      const dz = inBox(box.z0, box.z1, roomBox.z0 + EDGE, roomBox.z1 - EDGE);
+      return dx || dz ? { ...pose, x: r3(pose.x + dx), z: r3(pose.z + dz) } : pose;
+    });
 
-  let warned: PlacedItem[] | null = null;
-  let crowded: { items: PlacedItem[]; count: number } | null = null;
-  let found: PlacedItem[] | null = null;
-  for (const c of candidates) {
-    const pieces = turned[c.quarter]!;
-    // Cheapest first: what is in the way, then whether the group is inside the floor polygon.
-    const count = conflicts(pieces, c.x, c.z, warned ? 1 : (crowded?.count ?? Infinity));
-    if (count && (warned || (crowded && count >= crowded.count))) continue;
-    if (!pieces.every((e) => footprintInsidePolygon(shifted(e, c.x, c.z).corners, polygon))) continue;
-    const poses = posesAt(c.x, c.z, c.quarter);
-    const next = moved(poses);
-    const issues = check({ ...scene, items: next }, ids);
-    if (issues.some((i) => i.severity === 'BLOCK')) continue;
-    if (count) {
-      crowded = { items: next, count };
-      continue;
+  /**
+   * Candidate centres of the group, nearest first (per quarter turn: the wanted point, a grid, and flush against the room's box).
+   * `loose` pieces need not be inside the room.
+   */
+  const search = (loose: readonly boolean[]) => {
+    const held = floor.flatMap((_, i) => (loose[i] ? [] : [i]));
+    const ids = held.map((i) => floor[i]!.id);
+    const candidates: { x: number; z: number; quarter: number; cost: number }[] = [{ x: pivot[0], z: pivot[1], quarter: 0, cost: -1 }];
+    for (let quarter = 0; quarter < 4; quarter++) {
+      const box = boxOf(held.flatMap((i) => turned[quarter]![i]!.corners));
+      const [minX, maxX] = [roomBox.x0 - box.x0 + EDGE, roomBox.x1 - box.x1 - EDGE];
+      const [minZ, maxZ] = [roomBox.z0 - box.z0 + EDGE, roomBox.z1 - box.z1 - EDGE];
+      if (minX > maxX || minZ > maxZ) continue;
+      const step = Math.max(MIN_STEP, Math.sqrt(((maxX - minX) * (maxZ - minZ)) / GRID_POINTS));
+      const axis = (want: number, min: number, max: number) => {
+        const start = Math.min(max, Math.max(min, want));
+        const values = [min, max, start];
+        for (let v = start - step; v > min; v -= step) values.push(v);
+        for (let v = start + step; v < max; v += step) values.push(v);
+        return values;
+      };
+      const zs = axis(pivot[1], minZ, maxZ);
+      for (const x of axis(pivot[0], minX, maxX))
+        for (const z of zs)
+          candidates.push({ x, z, quarter, cost: Math.hypot(x - pivot[0], z - pivot[1]) + TURN_PENALTY[quarter]! });
     }
-    const nextEntries = next.map((item, i) => entryOf(item, group[i]!.dims, poses[i]!.rotationY));
-    if (issues.length || wallFloorIssues(walls, nextEntries, (e) => productKind(e.dims, e.anchor) === 'rug', () => false).length) {
-      warned ??= next;
-      continue;
+    candidates.sort((a, b) => a.cost - b.cost || a.quarter - b.quarter);
+
+    let warned: PlacedItem[] | null = null;
+    let crowded: { items: PlacedItem[]; count: number } | null = null;
+    for (const c of candidates) {
+      const pieces = turned[c.quarter]!;
+      // Cheapest first: what is in the way, then whether the group is inside the floor polygon.
+      const count = conflicts(pieces, c.x, c.z, warned ? 1 : (crowded?.count ?? Infinity));
+      if (count && (warned || (crowded && count >= crowded.count))) continue;
+      if (!held.every((i) => footprintInsidePolygon(shifted(pieces[i]!, c.x, c.z).corners, polygon))) continue;
+      const poses = rugsInRoom(posesAt(c.x, c.z, c.quarter), loose);
+      const next = moved(poses);
+      const issues = check({ ...scene, items: next }, ids).filter(
+        (i) => !((i.code === 'VERTICAL_BOUNDARY' || i.code === 'TOO_TALL_FOR_ROOM') && incurable.has(i.itemIds[0]!)),
+      );
+      if (issues.some((i) => i.severity === 'BLOCK')) continue;
+      if (count) {
+        crowded = { items: next, count };
+        continue;
+      }
+      const nextEntries = next.map((item, i) => entryOf(item, group[i]!.dims, poses[i]!.rotationY));
+      if (issues.length || wallFloorIssues(walls, nextEntries, (e) => productKind(e.dims, e.anchor) === 'rug', () => false).length) {
+        warned ??= next;
+        continue;
+      }
+      return { clean: next, crowded };
     }
-    found = next;
-    break;
-  }
+    return { clean: warned, crowded };
+  };
+
+  const none = floor.map(() => false);
+  const whole = search(none);
+  // Rugs, and pieces wider than the room, give up their claim to be inside it so that the others still find free floor.
+  const loose = turned[0]!.map((e, i) => {
+    const { width, depth } = group[i]!.dims;
+    const [w, d] = [roomBox.x1 - roomBox.x0, roomBox.z1 - roomBox.z0];
+    return e.kind === 'rug' || !((width <= w && depth <= d) || (depth <= w && width <= d));
+  });
+  const eased = !whole.clean && loose.some(Boolean) && !loose.every(Boolean) ? search(loose) : null;
 
   const clampCentre = () => {
     const inside = (want: number, half: number, min: number, max: number) =>
       min + half > max - half ? (min + max) / 2 : Math.min(max - half, Math.max(min + half, want));
-    return posesAt(
-      inside(pivot[0], (bounds.x1 - bounds.x0) / 2, roomBox.x0, roomBox.x1),
-      inside(pivot[1], (bounds.z1 - bounds.z0) / 2, roomBox.z0, roomBox.z1),
-      0,
+    return rugsInRoom(
+      posesAt(
+        inside(pivot[0], (bounds.x1 - bounds.x0) / 2, roomBox.x0, roomBox.x1),
+        inside(pivot[1], (bounds.z1 - bounds.z0) / 2, roomBox.z0, roomBox.z1),
+        0,
+      ),
+      loose,
     );
   };
-  const chosen = found ?? warned ?? crowded?.items ?? moved(clampCentre());
+  const crowded = [whole.crowded, eased?.crowded].flatMap((c) => (c ? [c] : [])).sort((a, b) => a.count - b.count)[0];
+  const chosen = whole.clean ?? eased?.clean ?? crowded?.items ?? moved(clampCentre());
+  const allInside = () =>
+    chosen.every((item, i) => footprintInsidePolygon(entryOf(item, group[i]!.dims, item.rotationY).corners, polygon));
+  const fits = !incurable.size && (whole.clean !== null || (!!eased?.clean && allInside()));
 
-  // Guests and ceiling pieces go with the floor piece they stand over, by the authored layout.
-  const before = floor.map((i) => entryOf(i, dimsOfItem(i)!, i.rotationY));
+  // Ceiling pieces go with the floor piece they stand over, surface guests with their authored host.
   const after = new Map(chosen.map((i) => [i.id, i]));
-  const standsOver = (item: PlacedItem) =>
-    before
-      .map((entry, index) => ({ entry, index }))
-      .filter(({ entry }) => entry.kind !== 'rug' && pointInPolygon([item.position.x, item.position.z], entry.corners));
-  const hostIndex = (item: PlacedItem) => {
-    const dims = dimsOfItem(item);
-    const under = standsOver(item);
-    if (item.anchor === 'CEILING')
-      return under.sort((a, b) => b.entry.dims.width * b.entry.dims.depth - a.entry.dims.width * a.entry.dims.depth)[0]?.index;
-    const soft = under.find(({ entry }) => entry.dims.softHostGuests?.includes(dims?.categorySlug ?? ''));
-    return (soft ?? under.find(({ entry }) => entry.dims.carriesItems) ?? under[0])?.index;
-  };
-  const follow = (item: PlacedItem): PlacedItem => {
-    const index = hostIndex(item);
-    if (index === undefined) return item;
-    const from = floor[index]!;
-    const to = after.get(from.id)!;
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const under = (item: PlacedItem) =>
+    floor
+      .map((host) => entryOf(host, dimsOfItem(host)!, host.rotationY))
+      .filter((e) => e.kind !== 'rug' && pointInPolygon([item.position.x, item.position.z], e.corners))
+      .sort((a, b) => b.dims.width * b.dims.depth - a.dims.width * a.dims.depth)[0]?.id;
+  const follow = (item: PlacedItem, hostId: string | undefined): PlacedItem => {
+    const from = byId.get(hostId ?? '');
+    const to = after.get(hostId ?? '');
+    if (!from || !to) return item;
     const angle = to.rotationY - from.rotationY;
     if (angle === 0 && to.position.x === from.position.x && to.position.z === from.position.z) return item;
     const [dx, dz] = turn(item.position.x - from.position.x, item.position.z - from.position.z, angle);
@@ -457,10 +530,9 @@ export function layOutSet(input: SetLayoutInput): SetLayout {
     };
     return item.anchor === 'CEILING' ? { ...next, position: { ...next.position, y: yOf(next) } } : next;
   };
+  // Ceiling first: a guest may stand on a ceiling piece.
+  for (const item of items) if (item.anchor === 'CEILING') after.set(item.id, follow(item, under(item)));
+  for (const item of items) if (item.anchor === 'SURFACE') after.set(item.id, follow(item, input.hosts?.get(item.id)));
 
-  return {
-    items: items.map((i) => after.get(i.id) ?? (i.anchor === 'CEILING' || i.anchor === 'SURFACE' ? follow(i) : i)),
-    fits: found !== null || warned !== null,
-    shared: items.filter((i) => i.anchor === 'SURFACE' && standsOver(i).length > 1).map((i) => i.id),
-  };
+  return { items: items.map((i) => after.get(i.id) ?? i), fits };
 }

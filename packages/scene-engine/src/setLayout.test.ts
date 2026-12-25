@@ -94,6 +94,22 @@ describe('arrangeSet', () => {
   });
 });
 
+describe('pieces stacked on purpose (by their height)', () => {
+  const tvStand = piece('stand', stand);
+  const tv = { ...piece('tv', dims('tv', 'televizyon', 0.4, 0.1, 0.4)), lift: stand.height };
+
+  it('are not pulled apart', () => {
+    expect(arrangeSet([tvStand, tv])).toEqual({ pieces: [tvStand, tv], rearranged: false });
+  });
+
+  it('move with the piece below when the set is rearranged', () => {
+    const { pieces, rearranged } = arrangeSet([tvStand, tv, piece('p', plant)]);
+    expect(rearranged).toBe(true);
+    expect([pieces[1]!.x, pieces[1]!.z]).toEqual([pieces[0]!.x, pieces[0]!.z]);
+    expect(setConflicts(pieces)).toEqual([]);
+  });
+});
+
 describe('layOutSet', () => {
   it('leaves a sound set exactly at its authored place when it is free', () => {
     const r = drop(seedSet, roomOf(rect(8, 8)), sceneOf(), { x: 4, z: 4 });
@@ -147,6 +163,36 @@ describe('layOutSet', () => {
     expect(r.issues).toEqual([]);
   });
 
+  const wardrobeAt = (x: number, z: number): PlacedItem => ({
+    id: 'wardrobe', productId: 'wardrobe', assetVersion: 1, variantId: null, anchor: 'FLOOR', origin: 'MANUAL', position: { x, y: 0, z }, rotationY: 0,
+  });
+  catalogue.set('wardrobe', dims('wardrobe', 'gardirop', 1, 0.6, 2));
+
+  it('keeps the furniture off what stands there when only the rug cannot fit', () => {
+    const r = drop([piece('rug', rug), piece('coffee', coffee)], roomOf(rect(2.9, 1.9)), sceneOf([wardrobeAt(1.45, 0.95)]), { x: 1.45, z: 0.95 });
+    expect(r.fits).toBe(false);
+    expect(r.issues.filter((i) => i.code === 'ITEM_OVERLAP')).toEqual([]);
+    expect(r.issues.flatMap((i) => i.itemIds)).not.toContain('a-coffee');
+    // The rug lies as much inside as it can: centred on the axis it is too long for, within the room on the other.
+    const carpet = r.items[0]!;
+    expect(carpet.position.z).toBeCloseTo(0.95, 2);
+    expect(carpet.position.x).toBeGreaterThanOrEqual(1);
+    expect(carpet.position.x).toBeLessThanOrEqual(1.9);
+  });
+
+  it('still avoids overlaps when one piece goes through the ceiling wherever it stands', () => {
+    const set = [piece('coffee', coffee), piece('high', plant, 1.2, 0)];
+    const room = roomOf(rect(5, 4));
+    const items: PlacedItem[] = set.map((p) => ({
+      id: p.id, productId: p.dims.productId, assetVersion: 1, variantId: null, anchor: 'FLOOR', origin: 'MANUAL', position: { x: 2 + p.x, y: 0, z: 2 }, rotationY: 0,
+    }));
+    const scene = sceneOf([wardrobeAt(2, 2)]);
+    const r = layOutSet({ room, scene, products: catalogue, items, at: { x: 2, z: 2 }, lifts: new Map([['high', 2.5]]), yOf: (i) => (i.id === 'high' ? 2.5 : 0) });
+    expect(r.fits).toBe(false);
+    const after = validateScene(room, { ...scene, items: [...scene.items, ...r.items] }, catalogue, { skipWalkway: true }).issues;
+    expect(after.filter((i) => i.code === 'ITEM_OVERLAP')).toEqual([]);
+  });
+
   it('stays fast for eight pieces among sixty items, free or full', () => {
     const items: PlacedItem[] = Array.from({ length: 60 }, (_, i) => ({
       id: `p${i}`, productId: 'plant', assetVersion: 1, variantId: null, anchor: 'FLOOR',
@@ -157,11 +203,14 @@ describe('layOutSet', () => {
       const set: PlacedItem[] = diningSet(7).map((p) => ({
         id: `a-${p.id}`, productId: p.dims.productId, assetVersion: 1, variantId: null, anchor: 'FLOOR', position: { x: at.x, y: 0, z: at.z }, rotationY: 0,
       }));
-      const started = performance.now();
-      layOutSet({ room: roomOf(rect(w, d)), scene: sceneOf(items), products: catalogue, items: set, at, yOf: () => 0 });
-      const ms = performance.now() - started;
-      console.info(`set layout ${w}x${d}: ${ms.toFixed(1)} ms`);
-      expect(ms).toBeLessThan(perfBudget(500));
+      // With a rug a full room is searched twice (the second time without holding the rug inside).
+      for (const [label, extra] of [['plain', []], ['rug', [{ ...set[0]!, id: 'a-rug', productId: 'rug' }]]] as const) {
+        const started = performance.now();
+        layOutSet({ room: roomOf(rect(w, d)), scene: sceneOf(items), products: catalogue, items: [...set.slice(0, set.length - extra.length), ...extra], at, yOf: () => 0 });
+        const ms = performance.now() - started;
+        console.info(`set layout ${w}x${d} ${label}: ${ms.toFixed(1)} ms`);
+        expect(ms).toBeLessThan(perfBudget(500));
+      }
     }
   });
 });
