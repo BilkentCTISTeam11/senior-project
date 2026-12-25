@@ -36,17 +36,21 @@ export function resizeRectangleKeepingVertices(polygon: readonly Vec2[], width: 
  * result may lie off a shorter wall; fitting it back is the caller's rule. A span whose wall is missing or changed
  * direction, or any span when the vertex count differs, is returned as it is; an unchanged span keeps its object
  * (moves under 1e-7 m are not applied).
+ *
+ * `anchor` says what stands still: the room's min corner (the default), or the `'sheet'`, where the coordinates count as they are and the
+ * outline may grow to the left or up (PRO-V2-14 D5b).
  */
 export function remapWallSpans<T extends { wallIndex: number; offset: number }>(
   from: readonly Vec2[],
   to: readonly Vec2[],
   spans: readonly T[],
+  { anchor = 'minCorner' }: { anchor?: 'minCorner' | 'sheet' } = {},
 ): T[] {
   if (from.length !== to.length || from.length < 3) return [...spans];
   const oldWalls = wallsOf(from);
   const newWalls = wallsOf(to);
-  const [ox, oz] = minCorner(from);
-  const [nx, nz] = minCorner(to);
+  const [ox, oz] = anchor === 'sheet' ? [0, 0] : minCorner(from);
+  const [nx, nz] = anchor === 'sheet' ? [0, 0] : minCorner(to);
   return spans.map((span) => {
     const before = oldWalls[span.wallIndex];
     const after = newWalls[span.wallIndex];
