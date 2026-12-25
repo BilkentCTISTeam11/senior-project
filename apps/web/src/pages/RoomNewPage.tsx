@@ -25,7 +25,8 @@ export function RoomNewPage() {
   const showOnboarding = forced || (me.data?.onboardingSeen === false && !dismissed);
 
   if (showOnboarding) {
-    return <RoomsOnboarding onComplete={() => navigate(`/rooms/new${carry}`, { replace: true })} />;
+    // Skipped: this page without the introduction. A reopened introduction (`forced`) is not left behind in the history.
+    return <RoomsOnboarding search={carry} onComplete={(to) => navigate(to ?? `/rooms/new${carry}`, { replace: !to || forced })} />;
   }
 
   return (

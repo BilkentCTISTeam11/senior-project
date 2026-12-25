@@ -4297,8 +4297,8 @@
     },
     "onboarding": {
       "title": "Start designing your room",
-      "body": "Pick one of two ways in: measure quickly or use a ready template.",
-      "start": "Start",
+      "body": "Choose how you want to start.",
+      "skip": "Skip for now",
       "reopen": "Show introduction again"
     },
     "routes": {

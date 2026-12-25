@@ -4296,8 +4296,8 @@
     },
     "onboarding": {
       "title": "Odanı tasarlamaya başla",
-      "body": "İki yoldan birini seç: hızlıca ölç ya da hazır şablon kullan.",
-      "start": "Başla",
+      "body": "Nasıl başlamak istediğini seç.",
+      "skip": "Şimdilik geç",
       "reopen": "Tanıtımı tekrar göster"
     },
     "routes": {

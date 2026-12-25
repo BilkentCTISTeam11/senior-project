@@ -113,7 +113,8 @@ export function RoomsPage() {
 
   if (me.isPending) return <p className="text-ink-500">{t('common.loading')}</p>;
   if (!place && me.data?.onboardingSeen === false && !dismissed) {
-    return <RoomsOnboarding onComplete={() => navigate(`/rooms/new${editorSearch}`)} />;
+    // Skipped: the same address again shows My Rooms, as the introduction is now dismissed.
+    return <RoomsOnboarding search={editorSearch} onComplete={(to) => navigate(to ?? `/rooms${editorSearch}`, { replace: !to })} />;
   }
 
   /** Opens or closes a dialog; an earlier action's error does not follow into it. */
@@ -171,7 +172,6 @@ export function RoomsPage() {
       maximumFractionDigits: 1,
     }).format(n);
 
-  const renderRoom = (room: RoomView) => {
   const chooseView = (next: RoomsView) => {
     setView(next);
     saveRoomsView(next);
@@ -186,8 +186,8 @@ export function RoomsPage() {
   };
   const gridClass = 'grid grid-flow-row-dense grid-cols-2 gap-3 lg:grid-cols-3';
 
+  const renderRoom = (room: RoomView) => {
     const roomDesigns = designs.data?.filter((design) => design.roomId === room.id) ?? [];
-    return (
     const meta = { area: fmtArea(room.area), designs: roomDesigns.length };
     if (view === 'grid') {
       return (
@@ -202,6 +202,7 @@ export function RoomsPage() {
         />
       );
     }
+    return (
       <details key={room.id} open={Boolean(place)} className="group rounded-xl border border-ink-200 bg-ink-50">
         {/* <summary> must be the first child of <details>; the whole row toggles, "Aç" opens the editor. */}
         <summary className="flex cursor-pointer list-none items-center gap-3 p-3 marker:hidden md:gap-4 [&::-webkit-details-marker]:hidden">

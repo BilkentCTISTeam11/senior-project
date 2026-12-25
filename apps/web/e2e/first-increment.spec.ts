@@ -34,10 +34,9 @@ test('§10.1 vertical slice: discover → register → room → design with two 
   await page.goto('/rooms');
   await expect(page.getByRole('heading', { name: 'Odanı tasarlamaya başla' })).toBeVisible();
   await expect(page.getByText(/Oda taraması/)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Başla' }).click();
 
   // 4. Quick configurator (FR-ROOM-01) → editor.
-  await page.getByRole('link', { name: /Oda düzenleyici/ }).click();
+  await page.getByRole('button', { name: /Oda düzenleyici/ }).click();
   await page.getByLabel('Oda adı').fill('Yatak Odam');
   await page.getByLabel('Genişlik (cm)').fill('420');
   await page.getByLabel('Derinlik (cm)').fill('360');
