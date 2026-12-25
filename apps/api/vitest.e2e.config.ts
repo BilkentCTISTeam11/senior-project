@@ -5,6 +5,10 @@ import { defineConfig } from 'vitest/config';
 const scale = Number(process.env.PERF_BUDGET_SCALE);
 const PERF_BUDGET_SCALE = Number.isFinite(scale) && scale >= 1 ? scale : 1;
 
+// The suites share one database, and some handle whole tables (the job of pending-file-deletions), so the files run one after another.
+// VITEST_MAX_WORKERS, which a shell may have set for the unit tests, would beat `fileParallelism: false` below.
+delete process.env.VITEST_MAX_WORKERS;
+
 // Integration tests hit a real Postgres (DATABASE_URL) — run `pnpm infra:up` first.
 export default defineConfig({
   test: {

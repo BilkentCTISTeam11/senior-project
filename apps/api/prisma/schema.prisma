@@ -1459,6 +1459,7 @@ model Product {
   questions            ProductQuestion[]
   inquiries            InquiryThread[]
   sampleItems          SampleRequestItem[]
+  moodboardItems       MoodboardItem[]
   interactions         InteractionEvent[]
   favoritedBy          Favorite[]
   /// This product's own members, when `isBundle` (task 19).
@@ -2910,6 +2911,7 @@ model Project {
   quoteRequests ProjectQuoteRequest[]
   externalProducts ExternalProduct[]
   renders       ProjectRender[]
+  moodboardItems MoodboardItem[]
 
   @@index([userId, updatedAt])
   @@index([clientId])
@@ -2948,7 +2950,8 @@ model ExternalProduct {
   createdAt    DateTime            @default(now()) @map("created_at")
   updatedAt    DateTime            @updatedAt @map("updated_at")
 
-  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  moodboardItems MoodboardItem[]
 
   @@index([projectId, createdAt])
   @@index([supplierKey])
@@ -2981,6 +2984,50 @@ model ProjectRender {
   @@unique([projectId, batchId, position])
   @@index([projectId, createdAt])
   @@map("project_renders")
+}
+
+enum MoodboardItemKind {
+  PRODUCT
+  EXTERNAL
+  PHOTO
+  COLOR
+  NOTE
+}
+
+/// PRO-V1-24 (docs/tasks/pro/PRO-V1-24-moodboard.md): one tile of a project's moodboard. Its owner is the project's owner. Which columns
+/// a kind has is a CHECK of the migration.
+model MoodboardItem {
+  id                String            @id @default(uuid(7))
+  projectId         String            @map("project_id")
+  kind              MoodboardItemKind
+  sortOrder         Int               @map("sort_order")
+  /// Whether a published concept shows it (PR 4). A note starts hidden.
+  clientVisible     Boolean           @map("client_visible")
+  /// The caption of a picture, the name of a colour, or the note. Never logged.
+  text              String?
+  /// Null once the product is gone; the names are then what is left of it.
+  productId         String?           @map("product_id")
+  productName       String?           @map("product_name")
+  /// No FK: a vendor's edit may replace the variant row. Null is the standard version.
+  variantId         String?           @map("variant_id")
+  variantName       String?           @map("variant_name")
+  externalProductId String?           @map("external_product_id")
+  /// `#rrggbb`, lower case.
+  colorHex          String?           @map("color_hex")
+  photoKey          String?           @map("photo_key")
+  photoWidth        Int?              @map("photo_width")
+  photoHeight       Int?              @map("photo_height")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  project         Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  product         Product?         @relation(fields: [productId], references: [id], onDelete: SetNull)
+  externalProduct ExternalProduct? @relation(fields: [externalProductId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, sortOrder])
+  @@index([productId])
+  @@index([externalProductId])
+  @@map("moodboard_items")
 }
 
 enum FileBucket {
@@ -3049,8 +3096,9 @@ model ProjectPresentation {
   projectId      String    @map("project_id")
   /// 1, 2, … per project (unique with the project).
   version        Int
-  /// The design set it was built from; no foreign key: the snapshot is self-contained and the set may be deleted later.
-  homeDesignId   String    @map("home_design_id")
+  /// The design set it was built from; no foreign key: the snapshot is self-contained and the set may be deleted later. Null: a concept
+  /// without a design (PRO-V1-24). Written for the record only; no answer reads it.
+  homeDesignId   String?   @map("home_design_id")
   title          String
   note           String?
   snapshot       Json
