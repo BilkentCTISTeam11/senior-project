@@ -1,0 +1,201 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import DxfParser from 'dxf-parser';
+import { mkdirSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { assignPlan } from './assignPlan';
+
+/** docs/tasks/pro/PRO-V2-14-mm-input.md, PR 2a: typed lengths on the page "Oda düzenleyici". Run with playwright.mm-input.config.ts. */
+const shots = process.env.MM_INPUT_SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+const SAVE = 'Kaydet ve düzenleyiciyi aç';
+
+async function user(page: Page, { pro, locale = 'tr' }: { pro: boolean; locale?: string }) {
+  const registered = await page.request.post('/api/v1/auth/register', {
+    data: { name: 'E2E Ölçü', email: `e2e-mm-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}@test.local`, password: 'password123', privacyConsent: true },
+  });
+  expect(registered.status(), await registered.text()).toBe(201);
+  const { accessToken } = (await registered.json()) as { accessToken: string };
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  if (pro) await assignPlan(page.request, headers, 'user_pro_monthly');
+  await page.goto('/');
+  await page.evaluate(([token, language]) => {
+    localStorage.setItem('keyif.locale', language!);
+    localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: token }, version: 0 }));
+    sessionStorage.setItem('keyif.rooms.onboardingDismissed', 'true');
+  }, [accessToken, locale]);
+  await page.goto('/rooms/new/configurator');
+  await expect(page.getByTestId('plan-panel')).toBeVisible();
+  return { headers };
+}
+async function shot(page: Page, name: string) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  if (shots) await page.screenshot({ path: join(shots, `${name}-${page.viewportSize()!.width}.png`), fullPage: true });
+}
+/** An L of 4 x 4 m on today's grid (2 m squares of 100 px in the drawing's own units), closed. */
+async function drawL(page: Page) {
+  await page.getByRole('tab', { name: /Serbest çizim|Freeform/ }).click();
+  const grid = page.getByTestId('freeform-grid');
+  const box = (await grid.boundingBox())!;
+  const at = (x: number, y: number) => grid.click({ position: { x: (x * 50 * box.width) / 600, y: (y * 50 * box.height) / 480 } });
+  for (const [x, y] of [[2, 2], [6, 2], [6, 4], [4, 4], [4, 6], [2, 6], [2, 2]] as const) await at(x, y);
+  await expect(page.getByTestId('wall-tools')).toBeVisible();
+}
+/** The room that was just saved, with its home. */
+async function savedRoom(page: Page, headers: Record<string, string>) {
+  await expect(page).toHaveURL(/\/editor\//, { timeout: 30_000 });
+  const rooms = (await (await page.request.get('/api/v1/rooms', { headers })).json()) as { id: string }[];
+  expect(rooms).toHaveLength(1);
+  return (await (await page.request.get(`/api/v1/rooms/${rooms[0]!.id}`, { headers })).json()) as { homeId: string; document: { floorPolygon: [number, number][]; openings: { wallIndex: number; offset: number; width: number }[] } };
+}
+const pressedAtItsEdge = async (page: Page, button: Locator, edge: 'top' | 'bottom') => {
+  await button.scrollIntoViewIfNeeded();
+  const box = (await button.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, edge === 'top' ? box.y + 2 : box.y + box.height - 2);
+  await page.mouse.down();
+  await page.mouse.up();
+};
+
+test('a room typed as 3850 x 2400 mm with the keyboard only is 3850.0 x 2400.0 in the DXF', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a keyboard');
+  const { headers } = await user(page, { pro: true });
+  const reach = async (target: Locator) => {
+    for (let i = 0; i < 40; i++) {
+      if (await target.evaluate((e) => e === document.activeElement)) return;
+      await page.keyboard.press('Tab');
+    }
+    throw new Error('not reached by Tab');
+  };
+  const typeInto = async (label: string, text: string) => {
+    await reach(page.getByLabel(label, { exact: true }));
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type(text);
+    await page.keyboard.press('Enter');
+  };
+  await typeInto('Genişlik (mm)', '3850');
+  await typeInto('Derinlik (mm)', '2400');
+  await typeInto('Tavan yüksekliği (mm)', '2655');
+  await expect(page).toHaveURL(/configurator/); // Enter only commits
+  await expect(page.getByTestId('plan-panel').locator('svg text').first()).toHaveText('3850 mm');
+  await shot(page, 'rectangle-tr');
+  await reach(page.getByRole('button', { name: SAVE }));
+  await page.keyboard.press('Enter');
+  const room = await savedRoom(page, headers);
+  expect(room.document.floorPolygon).toEqual([[0, 0], [3.85, 0], [3.85, 2.4], [0, 2.4]]);
+
+  await page.goto(`/homes/${room.homeId}`);
+  await page.getByRole('tab', { name: 'Plan' }).click();
+  await page.getByRole('button', { name: 'Planı dışa aktar' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Planı dışa aktar' });
+  await dialog.getByRole('checkbox', { name: /resmi bir belge olmadığını anladım/ }).check();
+  const downloading = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'DXF indir' }).click();
+  const text = await readFile((await (await downloading).path())!, 'utf8');
+  const outlines = new DxfParser().parseSync(text)!.entities.filter((e) => e.layer === 'A-SPACE-E-') as unknown as { vertices: { x: number; y: number }[] }[];
+  expect(outlines).toHaveLength(1);
+  const corners = outlines[0]!.vertices;
+  const sides = corners.map((p, i) => { const q = corners[(i + 1) % corners.length]!; return Math.hypot(q.x - p.x, q.y - p.y); });
+  for (const [i, mm] of [3850, 2400, 3850, 2400].entries()) expect(Math.abs(sides[i]! - mm)).toBeLessThan(0.005);
+});
+
+test('a length typed and "Bu duvara ekle" pressed at once: the length counts and the press is not lost', async ({ page, isMobile }) => {
+  await user(page, { pro: true });
+  await drawL(page);
+  const length = page.getByLabel('Uzunluk (mm)', { exact: true });
+  const add = page.getByRole('button', { name: 'Bu duvara ekle' });
+  const cards = page.getByTestId('opening-card');
+  const press = (edge: 'top' | 'bottom') => (isMobile ? add.tap() : pressedAtItsEdge(page, add, edge));
+  await length.fill('3857');
+  await press('bottom');
+  await expect(cards).toHaveCount(1);
+  await expect(page.getByTestId('wall-tools').getByRole('combobox')).toContainText('1. duvar, 3857 mm');
+  await expect(length).toHaveValue('3857');
+  // An error line appears above the button at that moment: the length is refused, the press still counts.
+  await length.fill('3.850');
+  await press('top');
+  await expect(page.getByText('Milimetreyi ayraçsız yaz: 3850.')).toBeVisible();
+  await expect(cards).toHaveCount(2);
+  // And one goes: the refusal of the outline is only taken back when the new length was accepted.
+  await length.fill('1500');
+  await length.press('Enter');
+  await expect(page.getByText(/ters çevirir\. Başka bir uzunluk yaz/)).toBeVisible();
+  await shot(page, 'length-refused-tr');
+  await length.fill('4123');
+  await press('bottom');
+  await expect(cards).toHaveCount(3);
+  await expect(page.getByTestId('wall-tools').getByRole('combobox')).toContainText('1. duvar, 4123 mm');
+  // By keyboard the button counts once per press as well.
+  await page.getByTestId('wall-tools').getByRole('combobox').selectOption('5');
+  await add.focus();
+  await page.keyboard.press('Enter');
+  await expect(cards).toHaveCount(4);
+});
+
+test('a length typed and "Kaydet" pressed at once: the room has the new length, and its door its place', async ({ page, isMobile }) => {
+  const { headers } = await user(page, { pro: true });
+  await drawL(page);
+  await page.getByTestId('wall-tools').getByRole('combobox').selectOption('4'); // 6. duvar is the left one, 5. the lower
+  await page.getByRole('button', { name: 'Bu duvara ekle' }).click();
+  await expect(page.getByTestId('opening-card')).toHaveCount(1);
+  await page.getByTestId('wall-tools').getByRole('combobox').selectOption('0');
+  await page.getByLabel('Uzunluk (mm)', { exact: true }).fill('3857');
+  const save = page.getByRole('button', { name: SAVE });
+  if (isMobile) await save.tap();
+  else await pressedAtItsEdge(page, save, 'top');
+  const room = await savedRoom(page, headers);
+  expect(room.document.floorPolygon).toEqual([[0, 0], [3.857, 0], [3.857, 2], [2, 2], [2, 4], [0, 4]]);
+  expect(room.document.openings).toMatchObject([{ wallIndex: 4, width: 0.9, offset: 0.55 }]);
+});
+
+test('every small control of the page is at least 44 x 44 px, and the pictures in both languages', async ({ page }) => {
+  for (const locale of ['tr', 'en']) {
+    await user(page, { pro: true, locale });
+    const tr = locale === 'tr';
+    const small = async (...found: Locator[]) => {
+      for (const all of found) for (const one of await all.all()) {
+        const box = (await one.boundingBox())!;
+        expect(Math.min(box.width, box.height), await one.evaluate((e) => e.outerHTML.slice(0, 160))).toBeGreaterThanOrEqual(44);
+      }
+    };
+    await page.getByLabel(tr ? 'Genişlik (mm)' : 'Width (mm)', { exact: true }).fill('3.850');
+    await page.getByLabel(tr ? 'Derinlik (mm)' : 'Depth (mm)', { exact: true }).fill('3857');
+    await page.getByLabel(tr ? 'Oda adı' : 'Room name').focus();
+    await expect(page.getByText(tr ? 'Milimetreyi ayraçsız yaz: 3850.' : 'Type millimetres without a separator: 3850.')).toBeVisible();
+    await small(page.getByRole('tab'), page.getByRole('group', { name: tr ? 'Uzunluk birimi' : 'Length unit' }).getByRole('button'), page.getByRole('button', { name: /Pencere ekle|Add window/ }));
+    await shot(page, `field-refused-${locale}`);
+    await drawL(page);
+    await page.getByRole('button', { name: tr ? 'Bu duvara ekle' : 'Add to this wall' }).click();
+    await small(page.getByTestId('plan-panel').getByRole('button'), page.getByTestId('wall-tools').getByRole('button'), page.getByRole('button', { name: /Açıklığı kaldır|Remove opening/ }));
+    await page.getByTestId('wall-tools').getByRole('combobox').selectOption('3');
+    await shot(page, `closed-${locale}`);
+    await page.getByLabel(tr ? 'Açıklık genişliği (mm)' : 'Opening width (mm)', { exact: true }).fill('5000');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('alert')).toContainText(tr ? 'Duvara sığmıyor: 1. Kapı.' : 'Does not fit the wall: Door 1.');
+    await shot(page, `opening-blocks-${locale}`);
+    await page.getByRole('button', { name: 'cm', exact: true }).click();
+    await expect(page.getByLabel(tr ? 'Uzunluk (cm)' : 'Length (cm)', { exact: true })).toHaveValue('200');
+  }
+});
+
+test('without Pro lengths are in cm with one decimal and there is no switch', async ({ page }) => {
+  const { headers } = await user(page, { pro: false });
+  await expect(page.getByRole('group', { name: 'Uzunluk birimi' })).toHaveCount(0);
+  await page.getByLabel('Genişlik (cm)', { exact: true }).fill('385,7');
+  await page.getByLabel('Oda adı').focus();
+  await expect(page.getByTestId('plan-panel').locator('svg text').first()).toHaveText('385,7 cm');
+  await shot(page, 'not-pro-tr');
+  await page.getByRole('button', { name: SAVE }).click();
+  expect((await savedRoom(page, headers)).document.floorPolygon[1]).toEqual([3.857, 0]);
+});
+
+test('without the flag the page is the one of before, also for a Pro account', async ({ page }) => {
+  await user(page, { pro: true });
+  await expect(page.getByRole('group', { name: 'Uzunluk birimi' })).toHaveCount(0);
+  await expect(page.getByLabel('Genişlik (cm)', { exact: true })).toHaveAttribute('type', 'number');
+  await expect(page.getByTestId('plan-panel').locator('svg text').first()).toHaveText('4.20 m');
+  await shot(page, 'flag-off-rectangle');
+  await page.getByRole('tab', { name: 'Serbest çizim' }).click();
+  await expect(page.getByTestId('freeform-grid')).toBeVisible();
+  await expect(page.getByTestId('wall-tools')).toHaveCount(0);
+  await shot(page, 'flag-off-freeform');
+});

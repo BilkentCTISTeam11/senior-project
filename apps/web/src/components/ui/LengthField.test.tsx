@@ -14,7 +14,7 @@ const onCommit = vi.fn<(metres: number) => string | undefined>();
 const onDraft = vi.fn();
 const onRefused = vi.fn();
 
-const show = (props: Partial<LengthFieldProps> = {}) =>
+const show = (props: Partial<LengthFieldProps> & { key?: string } = {}) =>
   act(async () =>
     root.render(
       <LengthField name="w" label={(unit: LengthUnit) => `Genişlik (${unit})`} value={3.85} unit="mm" min={1} max={30} onCommit={onCommit} onDraft={onDraft} onRefused={onRefused} {...props} />,
