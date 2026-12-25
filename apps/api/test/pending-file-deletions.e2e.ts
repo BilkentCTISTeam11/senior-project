@@ -95,6 +95,8 @@ describe('pending file deletions', () => {
   const inStorage = async (u: User) => (await storage.listKeys(presentationPrefix(u.id))).sort();
   const records = async (u: User) =>
     (await t.prisma.pendingFileDeletion.findMany({ where: { target: { startsWith: presentationPrefix(u.id) } } })).map((r) => r.target).sort(); // here, not by the database's collation
+  /** The calls of a storage method about these keys or folders. The job handles the whole table, so a test looks only at what is its own. */
+  const about = (spy: { mock: { calls: unknown[][] } }, ...targets: string[]) => spy.mock.calls.map(([key]) => key as string).filter((key) => targets.some((target) => key.startsWith(target)));
   /** The daily job, two hours from now: what was recorded in the test is due. */
   const job = () => files.finish(new Date(Date.now() + 2 * HOUR));
   /** Storage does not list or delete the files of this account; everything else works. */
@@ -175,7 +177,8 @@ describe('pending file deletions', () => {
     photo = await sharp({ create: { width: 50, height: 40, channels: 3, background: '#a08060' } }).png().toBuffer();
   });
   beforeEach(async () => {
-    await t.prisma.pendingFileDeletion.deleteMany({}); // the suite's own test database: every test starts with an empty table
+    // The test database only: every test starts with an empty table, because the job handles, counts and logs all of it.
+    await t.prisma.pendingFileDeletion.deleteMany({});
     said.length = 0;
     for (const level of ['log', 'warn', 'error', 'debug'] as const) vi.spyOn(Logger.prototype, level).mockImplementation((...args: unknown[]) => void said.push(args));
   });
@@ -553,6 +556,10 @@ describe('pending file deletions', () => {
         });
         return () => t.prisma.projectRender.delete({ where: { id: row.id } });
       } })),
+      { what: 'a picture of a moodboard', kind: 0, example: presentation, plant: async (key, u) => {
+        const row = await t.prisma.moodboardItem.create({ data: { projectId: await project(u), kind: 'PHOTO', sortOrder: 0, clientVisible: true, photoKey: key, photoWidth: 1, photoHeight: 1 } });
+        return () => t.prisma.moodboardItem.delete({ where: { id: row.id } });
+      } },
       { what: 'a professional’s document', kind: 1, example: document, plant: async (key, u) => {
         await t.prisma.professionalProfile.upsert({ where: { userId: u.id }, create: { userId: u.id, title: 'OTHER' }, update: {} });
         const row = await t.prisma.professionalDocument.create({ data: { userId: u.id, key, name: 'x.pdf', size: 1, contentType: 'application/pdf' } });
@@ -605,19 +612,27 @@ describe('pending file deletions', () => {
       await t.prisma.$transaction((tx) => addPendingFileDeletions(tx, PUBLIC, targets));
       const calls = [vi.spyOn(storage, 'deleteStrict'), vi.spyOn(storage, 'listKeys')];
       await job();
-      for (const call of calls) expect(call).not.toHaveBeenCalled();
+      // No delete of these files or of any other file of the account, and no listing of its folders.
+      for (const call of calls) expect(about(call, presentationPrefix(u.id))).toEqual([]);
       expect([await records(u), await inStorage(u)]).toEqual([[], before]);
     });
   });
 
   describe('the records', () => {
-    const target = () => `${presentationPrefix(randomUUID(), randomUUID())}${randomUUID()}/render-1.webp`;
-    const all = () => t.prisma.pendingFileDeletion.findMany({ orderBy: { target: 'asc' } });
+    let made: string[] = [];
+    beforeEach(() => void (made = []));
+    const target = () => {
+      const key = `${presentationPrefix(randomUUID(), randomUUID())}${randomUUID()}/render-1.webp`;
+      made.push(key);
+      return key;
+    };
+    /** The records of these targets; without any, of all that the test has made. */
+    const all = (targets = made) => t.prisma.pendingFileDeletion.findMany({ where: { target: { in: targets } }, orderBy: { target: 'asc' } });
 
     it('are written with the caller’s transaction: a rollback leaves none', async () => {
       await expect(t.prisma.$transaction(async (tx) => {
         await addPendingFileDeletions(tx, PUBLIC, [target()]);
-        expect(await tx.pendingFileDeletion.count()).toBe(1);
+        expect(await tx.pendingFileDeletion.count({ where: { target: { in: made } } })).toBe(1);
         throw new Error('rolled back');
       })).rejects.toThrow('rolled back');
       expect(await all()).toEqual([]);
@@ -680,8 +695,9 @@ describe('pending file deletions', () => {
       const insert = (value: string) => t.prisma.$executeRaw`INSERT INTO pending_file_deletions (bucket, target) VALUES ('PUBLIC', ${value})`;
       for (const bad of ['', '/', '/a/b', 'a', 'a/', 'a//b', 'a/b//', 'a/../b', 'a/b..c', 'a/b\n', 'a\n/b', 'a/\tb', 'a/\u007fb', 'a/\u0085b', `a/${'b'.repeat(511)}`])
         await expect(insert(bad), JSON.stringify(bad)).rejects.toThrow(/pending_file_deletions_target_check/);
-      for (const good of ['a/b', 'a/b/', 'a/b.c/d-e_f.webp', `a/${'b'.repeat(510)}`]) await insert(good);
-      expect(await all()).toHaveLength(4);
+      const good = ['a/b', 'a/b/', 'a/b.c/d-e_f.webp', `a/${'b'.repeat(510)}`];
+      for (const value of good) await insert(value);
+      expect(await all(good)).toHaveLength(4);
     });
 
     it('a record that the allow-list does not know is skipped and stays, also a good target of the other bucket; the others are handled', async () => {
@@ -694,9 +710,10 @@ describe('pending file deletions', () => {
       await t.prisma.$transaction((tx) => addPendingFileDeletions(tx, PUBLIC, [due]));
       const calls = [vi.spyOn(storage, 'deleteStrict'), vi.spyOn(storage, 'listKeys')];
       await job();
-      expect(calls.map((c) => c.mock.calls)).toEqual([[[due]], []]);
+      const own = [presentationPrefix(u.id), `x${s.key}`];
+      expect(calls.map((c) => about(c, ...own))).toEqual([[due], []]);
       vi.restoreAllMocks();
-      expect([(await all()).length, await inStorage(u)]).toEqual([odd.length, [s.key]]);
+      expect([(await all([...odd.map(([, value]) => value), due])).length, await inStorage(u)]).toEqual([odd.length, [s.key]]);
     });
 
     it('no record is left out at the end of a page when both buckets have records of the same moment', async () => {
@@ -707,7 +724,7 @@ describe('pending file deletions', () => {
       });
       const deleted = vi.spyOn(storage, 'deleteStrict').mockResolvedValue(undefined);
       await job();
-      expect(deleted.mock.calls.flat().sort()).toEqual([...ours].sort());
+      expect(about(deleted, ...made).sort()).toEqual([...ours].sort());
       expect(said).toContainEqual([{ event: 'file_deletions.swept', deleted: 30, kept: 0, failed: 0, unknown: 120 }]);
     });
 
@@ -718,10 +735,11 @@ describe('pending file deletions', () => {
       const deleted = vi.spyOn(storage, 'deleteStrict').mockResolvedValue(undefined);
       await job();
       const oldestFirst = [...keys.entries()].sort(([i, a], [j, b]) => Math.floor(j / 3) - Math.floor(i / 3) || (a < b ? -1 : 1));
-      expect(deleted.mock.calls.flat()).toHaveLength(230);
-      expect(new Set(deleted.mock.calls.flat())).toEqual(new Set(keys));
+      const calls = about(deleted, ...keys);
+      expect(calls).toHaveLength(230);
+      expect(new Set(calls)).toEqual(new Set(keys));
       const second = (key: string) => Math.floor(keys.indexOf(key) / 3);
-      expect(deleted.mock.calls.flat().map(second)).toEqual(oldestFirst.map(([i]) => Math.floor(i / 3)));
+      expect(calls.map(second)).toEqual(oldestFirst.map(([i]) => Math.floor(i / 3)));
       expect(await all()).toEqual([]);
     });
   });
@@ -752,7 +770,7 @@ describe('pending file deletions', () => {
       const publicCalls = vi.spyOn(storage, 'deleteStrict');
       await job();
       expect([await documentRecords(u), await documents(u), await documents(neighbour)]).toEqual([[], named, theirs]);
-      expect(publicCalls).not.toHaveBeenCalled();
+      expect(about(publicCalls, 'professionals/')).toEqual([]);
     });
 
     it.each(ways)('%s while storage works: neither file nor record is left', async (_what, going, act) => {
@@ -792,7 +810,7 @@ describe('pending file deletions', () => {
       expect(await documentRecords(u)).toEqual([first!.key, second!.key]);
       const deleted = vi.spyOn(priv, 'delete');
       await job();
-      expect(deleted).not.toHaveBeenCalled();
+      expect(about(deleted, `professionals/${u.id}/`)).toEqual([]);
       expect([await documentRecords(u), await documents(u)]).toEqual([[], [first!.key, second!.key]]);
     });
 

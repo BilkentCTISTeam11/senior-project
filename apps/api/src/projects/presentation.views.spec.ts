@@ -65,6 +65,40 @@ describe('PresentationViews.deleteFiles', () => {
     for (const text of [USER, PROJECT, presentationTag(USER)]) expect(logged).not.toContain(text);
   });
 
+  describe('storage that does not answer in time', () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+    const never = () => new Promise<never>(() => undefined);
+
+    it('a list or a delete without an answer is pending after 30 s, and no further call starts', async () => {
+      const b = bucket(...mine);
+      b.storage.listKeys.mockImplementationOnce(never);
+      const listed = b.views.deleteFiles(USER);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await listed).toBe('pending');
+      expect(b.storage.deleteStrict).not.toHaveBeenCalled();
+      b.storage.deleteStrict.mockImplementationOnce(never);
+      const deleted = b.views.deleteFiles(USER);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await deleted).toBe('pending');
+      expect(b.storage.deleteStrict).toHaveBeenCalledTimes(1);
+      expect(await b.views.deleteFiles(USER)).toBe('done');
+    });
+
+    it.each([['a project stops after 30 s', PROJECT, 'pending', 3], ['an account goes on', undefined, 'done', 5]] as const)('with slow answers %s', async (_name, project, answer, calls) => {
+      const b = bucket(...Array.from({ length: 5 }, (_, i) => `${presentationPrefix(USER, PROJECT)}v1/render-${i}.webp`));
+      b.storage.deleteStrict.mockImplementation(async (key) => {
+        await new Promise((r) => setTimeout(r, 12_000));
+        b.held.delete(key);
+      });
+      const cleared = b.views.deleteFiles(USER, project);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await cleared).toBe(answer);
+      expect(b.storage.deleteStrict).toHaveBeenCalledTimes(calls);
+      expect(b.held.size).toBe(5 - calls);
+    });
+  });
+
   it('touches nothing for an empty id', async () => {
     const b = bucket(...mine, theirs);
     expect(await b.views.deleteFiles('')).toBe('pending');

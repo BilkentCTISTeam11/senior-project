@@ -5,11 +5,8 @@ import { join } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {
-  BadRequestException,
   type CallHandler,
   type ExecutionContext,
-  HttpException,
-  HttpStatus,
   Injectable,
   Logger,
   type NestInterceptor,
@@ -23,6 +20,7 @@ import { lastValueFrom, type Observable, of } from 'rxjs';
 import { type AuthUser } from '../auth/auth.types';
 import { MAX_PLAN_SVG_BYTES } from './presentation.snapshot';
 import { MAX_PLANS, MAX_RENDER_BYTES, MAX_RENDERS, PresentationsService } from './presentations.service';
+import { uploadAborted as aborted, UploadPlaces } from './upload-places';
 
 /**
  * Uploads whose files are on the disk, from the first byte to the answer. One upload is at most 12 renders of 10 MB and 8 plans of 2 MB
@@ -44,8 +42,6 @@ type Stored = (error: Error | null, info?: Partial<Express.Multer.File>) => void
 /** The time for one upload, and the least it has to send in each window. */
 const UPLOAD_PACE = { totalMs: 300_000, windowMs: 30_000, windowBytes: 1024 * 1024 };
 
-const aborted = () => new BadRequestException({ code: 'UPLOAD_ABORTED', message: 'The upload was not completed.' });
-
 /** The connection has closed without an answer. `req.destroyed` alone says less: it is also true after a body that was read to its end. */
 const hasGone = (req: Request, res: Response) => res.destroyed || (req.destroyed && !req.complete);
 
@@ -64,8 +60,6 @@ export function whenClientLeaves(res: Response): AbortSignal {
 const inUse = new Set<string>();
 
 const uuid = new ParseUUIDPipe();
-const busy = () =>
-  new HttpException({ code: 'PHOTO_BUSY', message: 'Too many images are being processed. Try again shortly.' }, HttpStatus.TOO_MANY_REQUESTS);
 const noDisk = () => new ServiceUnavailableException({ code: 'UPLOAD_UNAVAILABLE', message: 'Files cannot be received right now. Try again shortly.' });
 
 /**
@@ -77,7 +71,7 @@ const noDisk = () => new ServiceUnavailableException({ code: 'UPLOAD_UNAVAILABLE
 export class PresentationUploads implements NestInterceptor, OnModuleInit {
   private readonly log = new Logger(PresentationUploads.name);
   readonly pace = { ...UPLOAD_PACE };
-  private readonly owners: string[] = [];
+  private readonly places = new UploadPlaces(MAX_UPLOADS, MAX_UPLOADS_PER_USER);
   private readonly folders = new WeakMap<Request, Folder>();
   /** Nest's own multipart step, for its answers to a wrong form. */
   private readonly form = new (FileFieldsInterceptor(
@@ -113,11 +107,12 @@ export class PresentationUploads implements NestInterceptor, OnModuleInit {
   async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
     const req = context.switchToHttp().getRequest<Request & { user: AuthUser }>();
     const res = context.switchToHttp().getResponse<Response>();
-    const owner = req.user.id;
     const projectId = (await uuid.transform(String(req.params.id), { type: 'param' }))!; // nothing but an id: the pipe is not optional
-    await this.presentations.assertMayPublish(owner, projectId);
-    if (this.owners.length >= MAX_UPLOADS || this.owners.filter((o) => o === owner).length >= MAX_UPLOADS_PER_USER) throw busy();
-    this.owners.push(owner);
+    await this.presentations.assertMayPublish(req.user.id, projectId);
+    return this.places.hold(req.user.id, () => this.receive(req, res, context, next));
+  }
+
+  private async receive(req: Request, res: Response, context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
     let folder: Folder | undefined;
     const watch = this.watch(req, res);
     try {
@@ -147,7 +142,6 @@ export class PresentationUploads implements NestInterceptor, OnModuleInit {
         if (!(await remove(folder.path))) this.log.warn({ event: 'presentations.uploads_left', count: 1 });
         inUse.delete(folder.path);
       }
-      this.owners.splice(this.owners.indexOf(owner), 1);
     }
   }
 
