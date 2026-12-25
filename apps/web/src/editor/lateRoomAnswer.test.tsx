@@ -132,6 +132,12 @@ const SAVES: [string, () => Promise<void>][] = [
   }],
   ['the dimensions panel', async () => {
     await render(<DimensionsTab />);
+    // Only a changed form sends anything.
+    const name = host.querySelector<HTMLInputElement>('form input:not([type="number"])')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'A2');
+      name.dispatchEvent(new Event('input', { bubbles: true }));
+    });
     act(() => [...host.querySelectorAll('button')].find((b) => b.textContent === 'editor.applyDimensions')!.click());
   }],
   ['the category of a scanned object', async () => {
