@@ -8,7 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { PHOTO_CACHE } from './external-product.view';
 import { MAX_IMAGE_PIXELS, PhotoQueueFullError, photoQueue, type PhotoRefusal, prepareImage } from './image-step';
-import { type AddMoodboardItemDto, MAX_BOARD_ITEMS, type MoodboardItemResponse, type UpdateMoodboardItemDto } from './moodboard.dto';
+import { type AddMoodboardItemDto, MAX_BOARD_ITEMS, type MoodboardItemResponse, type MoodboardResponse, type UpdateMoodboardItemDto } from './moodboard.dto';
 import { tileText } from './moodboard.rules';
 import { addPendingFileDeletions } from './pending-file-deletions';
 import { PendingFileDeletionsService } from './pending-file-deletions.service';
@@ -61,9 +61,9 @@ export class MoodboardService {
     private readonly fileDeletions: PendingFileDeletionsService,
   ) {}
 
-  async list(userId: string, projectId: string): Promise<MoodboardItemResponse[]> {
+  async read(userId: string, projectId: string): Promise<MoodboardResponse> {
     await this.ownProject(userId, projectId);
-    return this.tiles(this.prisma, projectId);
+    return this.board(this.prisma, projectId);
   }
 
   async add(userId: string, projectId: string, dto: AddMoodboardItemDto): Promise<MoodboardItemResponse> {
@@ -116,7 +116,7 @@ export class MoodboardService {
   }
 
   /** The new order names every tile once; otherwise the board changed in another tab. */
-  async order(userId: string, projectId: string, ids: string[]): Promise<MoodboardItemResponse[]> {
+  async order(userId: string, projectId: string, ids: string[]): Promise<MoodboardResponse> {
     this.assertEnabled();
     return this.prisma.$transaction(async (tx) => {
       await this.lockProject(tx, userId, projectId);
@@ -127,7 +127,7 @@ export class MoodboardService {
       await tx.$executeRaw`
         UPDATE moodboard_items i SET sort_order = o.place::int FROM unnest(${ids}::text[]) WITH ORDINALITY AS o(id, place)
          WHERE i.id = o.id AND i.project_id = ${projectId}`;
-      return this.tiles(tx, projectId);
+      return this.board(tx, projectId);
     });
   }
 
@@ -233,9 +233,9 @@ export class MoodboardService {
       throw new ConflictException({ code: 'MOODBOARD_PHOTO_LIMIT', message: `At most ${MAX_BOARD_PHOTOS} pictures per board.` });
   }
 
-  private async tiles(db: Tx, projectId: string): Promise<MoodboardItemResponse[]> {
+  private async board(db: Tx, projectId: string): Promise<MoodboardResponse> {
     const rows = await db.moodboardItem.findMany({ where: { projectId }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }], include: EXTERNAL });
-    return rows.map((row) => this.view(row));
+    return { items: rows.map((row) => this.view(row)) };
   }
 
   private view(r: Row): MoodboardItemResponse {

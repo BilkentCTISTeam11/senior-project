@@ -49,7 +49,7 @@ describe('moodboard of a project (PRO-V1-24)', () => {
   const edit = (s: Place, id: string, body: Record<string, unknown>) => t.http().patch(`${base(s.projectId)}/items/${id}`).set(as(s.u)).send(body);
   const remove = (s: Place, id: string) => t.http().delete(`${base(s.projectId)}/items/${id}`).set(as(s.u));
   const order = (s: Place, ids: unknown) => t.http().put(`${base(s.projectId)}/order`).set(as(s.u)).send({ ids });
-  const board = async (s: Place) => (await t.http().get(base(s.projectId)).set(as(s.u)).expect(200)).body as Tile[];
+  const board = async (s: Place) => ((await t.http().get(base(s.projectId)).set(as(s.u)).expect(200)).body as { items: Tile[] }).items;
   const upload = (s: Place, text?: string, file: Buffer | null = png) => {
     let req = t.http().post(`${base(s.projectId)}/photos`).set(as(s.u));
     if (text !== undefined) req = req.field('text', text);
@@ -212,7 +212,10 @@ describe('moodboard of a project (PRO-V1-24)', () => {
   it('a new order names every tile once; anything else changes nothing', async () => {
     const s = await setup();
     const [a, b, c] = [await added(s, colour), await added(s, colour), await uploaded(s)];
-    expect((await order(s, [c.id, a.id, b.id]).expect(200)).body.map((x: Tile) => x.id)).toEqual([c.id, a.id, b.id]);
+    const moved = (await order(s, [c.id, a.id, b.id]).expect(200)).body as { items: Tile[] };
+    expect(moved.items.map((x) => x.id)).toEqual([c.id, a.id, b.id]);
+    // The same body as a read: the page puts it into its cache.
+    expect((await t.http().get(base(s.projectId)).set(as(s.u)).expect(200)).body).toEqual(moved);
     for (const ids of [[], [a.id, b.id], [a.id, b.id, c.id, randomUUID()], [a.id, b.id, b.id], [a.id, a.id, b.id, c.id]]) expect(code(await order(s, ids))).toEqual([409, 'MOODBOARD_CHANGED']);
     for (const ids of [undefined, 'x', ['x'], Array.from({ length: MAX_BOARD_ITEMS + 1 }, () => randomUUID())]) expect(code(await order(s, ids))).toEqual([400, 'VALIDATION_FAILED']);
     await remove(s, a.id).expect(204);

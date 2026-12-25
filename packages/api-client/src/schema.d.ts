@@ -5709,7 +5709,7 @@ export interface paths {
             cookie?: never;
         };
         /** The tiles of the project’s moodboard, in order */
-        get: operations["MoodboardController_list_v1"];
+        get: operations["MoodboardController_read_v1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -13272,6 +13272,10 @@ export interface components {
             url: string;
             /** @description Of the stored picture (longest side 1600 px at most) */
             width: number;
+        };
+        MoodboardResponse: {
+            /** @description Every tile, in order */
+            items: components["schemas"]["MoodboardItemResponse"][];
         };
         MoveSpaceDto: {
             /**
@@ -27888,7 +27892,7 @@ export interface operations {
             };
         };
     };
-    MoodboardController_list_v1: {
+    MoodboardController_read_v1: {
         parameters: {
             query?: never;
             header?: never;
@@ -27904,7 +27908,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MoodboardItemResponse"][];
+                    "application/json": components["schemas"]["MoodboardResponse"];
                 };
             };
             /** @description NOT_FOUND: unknown or another user’s project or tile */
@@ -28122,7 +28126,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MoodboardItemResponse"][];
+                    "application/json": components["schemas"]["MoodboardResponse"];
                 };
             };
             /** @description VALIDATION_FAILED */

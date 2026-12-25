@@ -102,3 +102,8 @@ export class MoodboardItemResponse {
   @ApiProperty({ type: String, nullable: true, description: 'COLOR: #rrggbb, lower case' }) colorHex!: string | null;
   @ApiProperty({ type: MoodboardPhotoResponse, nullable: true, description: 'PHOTO' }) photo!: MoodboardPhotoResponse | null;
 }
+
+/** The answer of a read and of a new order: one shape, so the page can put either into its cache. */
+export class MoodboardResponse {
+  @ApiProperty({ type: MoodboardItemResponse, isArray: true, description: 'Every tile, in order' }) items!: MoodboardItemResponse[];
+}

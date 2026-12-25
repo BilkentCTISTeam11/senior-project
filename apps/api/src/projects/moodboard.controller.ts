@@ -8,7 +8,7 @@ import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
-import { AddMoodboardItemDto, MoodboardItemResponse, MoodboardOrderDto, UpdateMoodboardItemDto, UploadMoodboardPhotoBodyDoc, UploadMoodboardPhotoDto } from './moodboard.dto';
+import { AddMoodboardItemDto, MoodboardItemResponse, MoodboardOrderDto, MoodboardResponse, UpdateMoodboardItemDto, UploadMoodboardPhotoBodyDoc, UploadMoodboardPhotoDto } from './moodboard.dto';
 import { MAX_BOARD_PHOTO_BYTES, MoodboardService } from './moodboard.service';
 import { PictureUpload, UploadPlaces } from './upload-places';
 
@@ -44,9 +44,9 @@ export class MoodboardController {
 
   @Get()
   @ApiOperation({ summary: 'The tiles of the project’s moodboard, in order' })
-  @ApiOkResponse({ type: MoodboardItemResponse, isArray: true })
-  list(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.board.list(user.id, id);
+  @ApiOkResponse({ type: MoodboardResponse })
+  read(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.board.read(user.id, id);
   }
 
   @Post('items')
@@ -91,7 +91,7 @@ export class MoodboardController {
   @Put('order')
   @Throttle(WRITES)
   @ApiOperation({ summary: 'Set the order of all tiles' })
-  @ApiOkResponse({ type: MoodboardItemResponse, isArray: true })
+  @ApiOkResponse({ type: MoodboardResponse })
   @ApiBadRequestResponse({ type: ApiErrorDto, description: 'VALIDATION_FAILED' })
   @ApiConflictResponse({ type: ApiErrorDto, description: 'MOODBOARD_CHANGED: the ids are not every tile of the board once; load it again' })
   @ApiUnprocessableEntityResponse({ type: ApiErrorDto, description: FLAG_OFF })

@@ -17208,6 +17208,21 @@
         ],
         "type": "object"
       },
+      "MoodboardResponse": {
+        "properties": {
+          "items": {
+            "description": "Every tile, in order",
+            "items": {
+              "$ref": "#/components/schemas/MoodboardItemResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "MoveSpaceDto": {
         "properties": {
           "baseUpdatedAt": {
@@ -48929,7 +48944,7 @@
     },
     "/api/v1/projects/{id}/moodboard": {
       "get": {
-        "operationId": "MoodboardController_list_v1",
+        "operationId": "MoodboardController_read_v1",
         "parameters": [
           {
             "in": "path",
@@ -48945,10 +48960,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/MoodboardItemResponse"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/MoodboardResponse"
                 }
               }
             },
@@ -49269,10 +49281,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/MoodboardItemResponse"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/MoodboardResponse"
                 }
               }
             },

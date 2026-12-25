@@ -135,18 +135,18 @@ The board's pictures are the third user of this limit. `ProjectRenderUpload` and
 ### 5b. Time limits for clearing a project's folder (PR 1)
 
 `PresentationViews.deleteFiles` waits for each storage call as the other file deletions do (`answered`, 30 s, exported for it). It stops at the first call without an answer and says `pending`. When a **project** is deleted it also starts no
-further call after 30 s: the record written in the same transaction stays, and the daily job clears the rest. The deletion of an **account** has no such total; its own daily retry goes on after `pending`. The answer of the project deletion
+further call after 30 s (so it takes at most about 60 s: a list may be answered just before that, and one delete then waits its own 30 s): the record written in the same transaction stays, and the daily job clears the rest. The deletion of an **account** has no such total; its own daily retry goes on after `pending`. The answer of the project deletion
 stays 204. About ten lines and three tests (a list without an answer, a delete without an answer, the total); no contract change.
 
 ## 6. API (PR 1)
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| `GET` | `/projects/:id/moodboard` | All tiles in order. An `EXTERNAL` tile carries name and photo of its product. Works with the flag off. |
+| `GET` | `/projects/:id/moodboard` | `{ items }`: all tiles in order; PR 4 adds `concept` beside it. An `EXTERNAL` tile carries name and photo of its product. Works with the flag off. |
 | `POST` | `/projects/:id/moodboard/items` | One tile of any kind but `PHOTO`. Flag, Pro gate, limits. |
 | `POST` | `/projects/:id/moodboard/photos` | Multipart: one `photo`, optional `text`. 413 above 10 MB, 429 `PHOTO_BUSY` (uploads in progress or a full image line), 400 `INVALID_IMAGE` or `PHOTO_TOO_COMPLEX`. |
 | `PATCH` | `/projects/:id/moodboard/items/:itemId` | `text`, `clientVisible`, `colorHex` (colour), `variantId` (product). Flag. |
-| `PUT` | `/projects/:id/moodboard/order` | `{ ids }`: every tile once, else 409 `MOODBOARD_CHANGED` and the page reads the board again. Flag. |
+| `PUT` | `/projects/:id/moodboard/order` | `{ ids }`: every tile once, else 409 `MOODBOARD_CHANGED` and the page reads the board again. Answers like the `GET`. Flag. |
 | `DELETE` | `/projects/:id/moodboard/items/:itemId` | Works with the flag off. |
 | `GET` | `/projects/:id` | `features.moodboard`. |
 
