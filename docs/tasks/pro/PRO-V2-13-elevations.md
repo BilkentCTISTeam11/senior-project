@@ -51,7 +51,7 @@ does not exist and is not added.
 - **What is on the screen is drawn,** saved or not, like the cost sheet; with unsaved changes (`dirty`) the dialog says so. The entry is disabled, with its reason, while an AI proposal is open, a drag is running, or a
   kitchen or storage draft is open (`aiPhase`, `kitchenDraft`, `storageDraft`, as in `presentationBlockReason`): a draft is not in the scene.
 - **Two rules for `runPartsFor`.** Its answer is memoised by the runs and their members, so its `scene` can hold free products at an earlier place: only `layout` and `result` are taken from it, the items always from the store's scene. And
-  `moduleCarcassPlan` always answers `inRun: false`: the flag is set from `result.inRun`, as `ConfiguredItemMesh.tsx` does, or plinth and worktop would be drawn by the module and by the run.
+  `moduleCarcassPlan` always answers `inRun: false`: for a member of a run on this wall the flag is set from `result.inRun`, as `ConfiguredItemMesh.tsx` does, or plinth and worktop would be drawn by the module and by the run. Every other module keeps `false` (D8).
 - The engine function is pure: `wallUnfolding(input, wallIndex, options): PlanDrawing`. `input` holds the effective room, the scene, the sizes, the templates,
   the run layout and the run parts. The web passes the room's name and, for a room in a home, the stairs and their ceiling openings (`roomStairView`, already used by the editor).
 - **Sizes** as on the furniture plan (`home-designs.furniture.ts`): a module or a stretched product has its own size, every other product its listed size.
@@ -86,10 +86,17 @@ does not exist and is not added.
 | Off-platform product, or a module whose template or parts cannot be built | the box of its size, with number and legend row, for a module also its width, height and a note |
 | Scanned furniture (`effectiveCapturedObjects`, without what is hidden or replaced) | dashed box with "M", as existing things on the ceiling plan (Q5) |
 | Product built into an open niche (oven) | its box in the module |
-| Product behind a full front (dishwasher, fridge) | the front; the product has a legend row with "ankastre" (built in) and is not in the note of hidden products |
+| Product behind a full front (dishwasher, fridge) | the front; the product has a legend row that begins with "Ankastre" (built in), put before the name is clipped to its column, and is not in the note of hidden products |
 | Column, interior wall that meets this wall | outline of the part at the wall |
 | Hanging wall that meets this wall | outline below the ceiling |
 | Wall zone, lining, niche, recess with its shelves, joinery | outline |
+
+**D8. Worktop, plinth and cornice.** They belong to a run, and a run belongs to one wall, so a corner has to be closed from both sides:
+
+- a run on this wall: its members without their own plinth and worktop where `result.inRun` has them, and the pieces of the run;
+- a module that is not a member of a run on this wall (the other leg of a corner module, a module seen from the side): drawn with `inRun: false`, so it brings its own plinth and worktop;
+- a module never draws a cornice: the piece of the neighbouring run's cornice over such a module is drawn, where no cornice of a run on this wall lies already;
+- every other piece of the neighbouring run is not of this sheet.
 
 **D4. What covers what.** Every part is a rectangle in (`u`, `y`) with a depth range. A part hides whatever lies behind it: the one that reaches further into the room is in front, and ties go by
 id. Only visible pieces of outlines are drawn, computed by cutting rectangles; there are no white areas over hidden lines, because CAD users would find the lines beneath them.
@@ -117,15 +124,14 @@ In a note of PR 1:
 - elements that the engine refuses (`designOf(room).conflicts`), and products that are no longer in the catalogue;
 - standing notes: finishes and tile joints are not named; levels are from the finished floor of this room; legend sizes are whole centimetres; the export notice and the scan tolerance note.
 
-Not of this sheet, with the reason in the table and without a note: ceiling lamps further away and ceiling zones (the ceiling plan has them), floor finishes, worktop, plinth and cornice of the neighbouring wall's run (its modules are seen from the side; the pieces are on
-that wall's sheet), scanned furniture that the design hides or replaces.
+Not of this sheet, with the reason in the table and without a note: ceiling lamps further away and ceiling zones (the ceiling plan has them), floor finishes, the pieces of the neighbouring wall's run that D8 does not draw, scanned furniture that the design hides or replaces.
 
 ## 6. Dimensions and levels
 
 - **Below the wall,** row 1: base and tall modules and the gaps; row 2: the length of the wall. **Above the wall,** row 1: wall units, tall modules and the gaps; row 2: the edges of the openings. Rows without content are left out.
 - **D6. How a row is made.** All intervals of the row on [0, wall length] are collected: the members of **every** run on this wall (`alongInterval`), single modules without a run, a corner module on its other wall from its footprint, and the sides of modules of
   the neighbouring wall. Sorted by `u`; what remains between them and up to both ends of the wall are the gaps. `RunLayout.gaps` is **not** used: it starts at the run's own zero, has no gap after the last member and leaves out the first one at a linked corner.
-  If two intervals overlap, the second goes into one more row, so no width is cut.
+  If two intervals overlap, the second goes into one more row, so no width is cut. The first row adds up to the wall; a further row has only its widths and no gaps.
 - **Left:** the heights of base and wall units: plinth, front, worktop, space, wall unit, rest up to the ceiling. **Right:** the same for tall modules. Modules of other heights get one more column for each different set of heights, so **every module height is a
   dimension**, never only a level mark. On a raised floor the height of the platform is the first part of the chain.
 - Free products have no dimension; their size is in the legend.
@@ -140,7 +146,7 @@ that wall's sheet), scanned furniture that the design hides or replaces.
 
 ## 7. Where the wall is chosen
 
-- **In the editor, in the "Kamera" menu** (`chrome/CameraMenu.tsx`), which already holds "Duvar görünümü": the entry **"Duvar açınımını indir"**, built like `LensItem`. `EditorShell.tsx` is not touched. The menu keeps the open state itself and shows the dialog through
+- **In the editor, in the "Kamera" menu** (`chrome/CameraMenu.tsx`), which already holds "Duvar görünümü": the entry **"Duvar açınımını indir"**, placed like `LensItem`; disabled with its reason as in `PresentationItems` (`disabled`, `describedBy`), which `LensItem` does not have. `EditorShell.tsx` is not touched. The menu keeps the open state itself and shows the dialog through
   `createPortal` to the body, so it does not go when the menu closes.
 - The dialog opens with the wall of "Duvar görünümü" (`elevationWall`) and its select changes the wall, with the names of the chips ("Duvar 2"). If a run stands on an interior wall, the dialog says that its unfolding is not available yet.
 - It has: wall, DXF or PDF, and for the PDF paper (**A3** first), scale and the title block (project, client, drawn by, revision), with the acknowledgement and the "does not fit" answer of `PlanExportDialog.tsx`. The title block fields and the focus handling
@@ -204,14 +210,15 @@ base modules of the standard line are 0.86 m high with the worktop.
 | left | plinth, front, worktop, space, wall unit, rest | `10` `72` `4` `59` `72` `43`; total `260` |
 | right | plinth, tall unit, rest | `10` `207` `43`; total `260` |
 
-- **Second wall of the same kitchen:** the corner module appears with its other leg, and the first wall's run is not drawn twice.
+- **Second wall of the same kitchen,** 3.00 m long: the corner module appears with its other leg, and worktop and plinth run through to the corner without a gap (from 210 to 300 cm they come from the module). On the first wall nothing is drawn twice at the
+  corner. The same for a module of the neighbouring run seen from the side, and for a cornice over a wall corner module.
 - **Small rooms, one property each:** a slanted wall with hand-written end points; a sloped and a dropped ceiling; a jog; a raised floor under half a run; a column at the wall and one 1 m away; an interior wall that meets the wall; a wall between two rooms; a sofa at 9 and at 11 cm; a turned chair;
   an off-platform product; scanned furniture, hidden and replaced; a wardrobe in front of a window; a run with fixed end `END`; a run that starts 40 cm from the corner and ends 25 cm before the other;
   two runs on one wall; a linked corner with a gap; a run closed by an end panel (`1,8`); a filler of 3 cm; wall units of two heights; a module of 59.7 cm, which the line's 1 cm step refuses: the case "parts cannot be built".
 - **Drawn once:** plinth and worktop of a run appear once; a free product moved after the runs were derived stands at its new place.
 - **Built in:** dishwasher and fridge have their legend row and are not in the note of hidden products; the oven's box is visible.
 - **Orientation:** one wall without symmetry, with coordinates written by hand in the drawing and in the DXF, so that a mirrored result cannot pass.
-- **Properties:** the row adds up to the wall in every fixture; every module has a width and a height text; no text covers another at 1/50 and 1/100, also with six narrow modules side by side; the DXF has no empty TEXT; a hidden rectangle leaves no line.
+- **Properties:** the first row adds up to the wall in every fixture; every module has a width and a height text; no text covers another at 1/50 and 1/100, also with six narrow modules side by side; the DXF has no empty TEXT; a hidden rectangle leaves no line.
 - **D5:** a test over all kinds, codes and reasons, and one case for every line of the three lists.
 - **Goldens:** hashes of drawing, DXF and SVG for both kitchen walls and the small rooms; the present goldens are unchanged.
 - **DXF read back** with `dxf-parser` in `apps/web`, and once with `tools/dxf-check`. **Web:** flag off and on, both languages, the line for unsaved changes, the entry disabled with its reason in a draft and an AI proposal, a refused drawing downloads nothing, the refusal on A4 with what to try, title block parts in both dialogs, axe.
@@ -251,4 +258,4 @@ For information: the word on the sheet is "Duvar açınımı", so that it is not
 
 Architect review of the first version: the design is sound; the L corner module was probed and is exact on both walls. Changed after it: the heights of the test kitchen and the case of a module that cannot be built (§9); rows from intervals instead of the
 run's gaps (D6); the two rules for `runPartsFor`, unsaved changes and drafts (§3); built-in appliances behind full fronts (§5); the entry in the "Kamera" menu (§7); the fit rule and leaders (D7); every module height as a dimension (§6); complete lists of what is left out (D5);
-texts of its own (§7); the licence of `clipper2-js` (§8).
+texts of its own (§7); the licence of `clipper2-js` (§8). Second look: worktop, plinth and cornice at a corner (D8).
