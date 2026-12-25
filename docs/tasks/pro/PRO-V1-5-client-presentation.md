@@ -58,7 +58,9 @@ An item: `{ key, kind: 'product' | 'surface', name, variantName, vendorName, ima
 | `POST` | `/public/project-shares/:token/responses` | `@Public`, throttled. Body: `version`, `itemKey`, `kind`, `body?`, `authorName?`. Answers the item's new status and comments. |
 
 `GET /projects` and `GET /projects/:id` gain `presentationUnseen` (boolean). `GET /public/project-shares/:token` gains
-`presentation` (D6). Client contact data stays out of every public answer.
+`presentation` (D6). Client contact data stays out of every public answer. The client's page and an open
+version on the designer's project page always link to `/credits`, because their pictures may show credited catalogue products
+(`docs/legal/abo-display-only.md`, section 2).
 
 ## 5. Web
 

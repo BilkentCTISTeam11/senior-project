@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { api, isApiError } from '../api/client';
 import { useMe } from '../auth/auth.api';
 import { formatPrice } from '../catalog/catalog.api';
@@ -176,7 +177,15 @@ function VersionView({ projectId, version, unseen }: { projectId: string; versio
   }, [unseen, loaded, version, mutate]);
   if (detail.isPending) return <p className="mt-3 text-sm text-ink-500">{t('common.loading')}</p>;
   if (detail.isError) return <Alert tone="danger" className="mt-3">{toErrorText(t, detail.error)}</Alert>;
-  return <PresentationBody presentation={detail.data} />;
+  return (
+    <>
+      <PresentationBody presentation={detail.data} />
+      {/* As on the client's page: the pictures may show credited catalogue models and photos (CC BY). */}
+      <Link className="mt-3 block w-fit py-1 text-xs text-ink-500 underline" to="/credits">
+        {t('credits.title')}
+      </Link>
+    </>
+  );
 }
 
 /** The parts both the designer and the client see: renders, plan sheets, and the item list per room. */
