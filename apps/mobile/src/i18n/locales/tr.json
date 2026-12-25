@@ -319,7 +319,6 @@
       "user_pro": "Pro",
       "user_studio": "Studio"
     },
-    "comingSoon": "Yakında",
     "downgrade": "Ücretsiz plana geç",
     "confirmDowngrade": "Ücretsiz plana geçmek istiyor musun?",
     "creditCosts": "İşlem başına kredi",
@@ -709,7 +708,6 @@
       "polygon": "En az üç köşeli, kapalı ve kesişmeyen bir oda çiz.",
       "openings": "Kapı ve pencerelerin genişliği ile konumu seçilen duvara sığmalı."
     },
-    "captureSoon": "LiDAR ile oda taraması telefonda yakında.",
     "quota": "{{plan}} planında kullanılan oda: {{used}} / {{limit}}",
     "newRoom": "Yeni oda",
     "yourRooms": "Odaların",
@@ -744,7 +742,6 @@
     "depthNote": "Derinlik sensörlü cihazlar gerçek bir odayı da tarayabilir.",
     "skip": "Şimdilik geç",
     "chooseRoute": "Odanı nasıl oluşturacağını seç.",
-    "nextBuild": "Sonraki sürümde gelecek.",
     "templateIntro": "Tasarımına başlamak için bir kat planı seç.",
     "allTemplates": "Tümü",
     "selectTemplate": "{{name}} şablonunu seç",
@@ -1584,7 +1581,6 @@
         },
         "presets": "Hazır örnekler",
         "undo": "Geri al",
-        "soon": "yakında",
         "preset": {
           "straight-simple": {
             "name": "Düz, basit",
@@ -1933,15 +1929,12 @@
     "favoritesHint": "Buraya kaydetmek için ürünün üzerindeki kalbe dokunun.",
     "mapChip": "Harita",
     "productPhoto": "{{name}}: {{count}} fotoğraftan {{index}}.",
-    "productComing": "Ürün ayrıntıları yakında gelecek.",
-    "searchComing": "Arama sonuçları yakında gelecek.",
     "clearQuery": "Aramayı temizle",
     "removeRecentSearch": "{{term}} aramasını geçmişten kaldır",
     "recentlyViewed": "Son görüntülenenler",
     "clearFilters": "Filtreleri temizle",
     "resetFilters": "Filtreleri sıfırla",
     "applyResults": "Uygula ({{count}} sonuç)",
-    "sectionComing": "Bu bölüm yakında hazır olacak.",
     "showPassword": "Şifreyi göster",
     "hidePassword": "Şifreyi gizle",
     "uiGallery": "Arayüz galerisi",

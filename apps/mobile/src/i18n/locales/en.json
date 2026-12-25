@@ -319,7 +319,6 @@
       "user_pro": "Pro",
       "user_studio": "Studio"
     },
-    "comingSoon": "Coming soon",
     "downgrade": "Switch to Free",
     "confirmDowngrade": "Switch to the Free plan?",
     "creditCosts": "Credits per action",
@@ -709,7 +708,6 @@
       "polygon": "Draw a closed, non-intersecting room with at least three corners.",
       "openings": "Door and window width and position must fit on the selected wall."
     },
-    "captureSoon": "LiDAR room capture is coming to the phone app.",
     "quota": "Homes or single rooms used: {{used}} / {{limit}} on the {{plan}} plan",
     "newRoom": "New room",
     "yourRooms": "Your rooms",
@@ -744,7 +742,6 @@
     "depthNote": "Devices with a depth sensor can also scan a real room.",
     "skip": "Skip for now",
     "chooseRoute": "Choose how to start your room.",
-    "nextBuild": "Coming in the next build.",
     "templateIntro": "Choose a floor plan to start your design.",
     "allTemplates": "All",
     "selectTemplate": "Select {{name}}",
@@ -1584,7 +1581,6 @@
         },
         "presets": "Ready examples",
         "undo": "Undo",
-        "soon": "soon",
         "preset": {
           "straight-simple": {
             "name": "Straight, simple",
@@ -1933,15 +1929,12 @@
     "favoritesHint": "Tap the heart on a product to save it here.",
     "mapChip": "Map",
     "productPhoto": "Photo {{index}} of {{count}}: {{name}}",
-    "productComing": "Full product details are coming soon.",
-    "searchComing": "Search results are coming soon.",
     "clearQuery": "Clear search",
     "removeRecentSearch": "Remove {{term}} from recent searches",
     "recentlyViewed": "Recently viewed",
     "clearFilters": "Clear filters",
     "resetFilters": "Reset filters",
     "applyResults": "Apply ({{count}} results)",
-    "sectionComing": "This section is coming soon.",
     "showPassword": "Show password",
     "hidePassword": "Hide password",
     "uiGallery": "UI gallery",

@@ -167,7 +167,7 @@ it('every help and card text exists in en and tr', () => {
     for (const id of ids) expect(sub(e.help)[id], id).toEqual(expect.any(String));
     for (const id of cards) { expect(sub(e.card)[id], id).toEqual({ name: expect.any(String), hint: expect.any(String) }); }
     for (const id of presets) { expect(sub(e.preset)[id], id).toEqual({ name: expect.any(String), hint: expect.any(String) }); }
-    for (const k of ['soon', 'presets', 'undo', 'presetApplied', 'undone', 'previewLabel', 'viewPlan', 'view3d', 'helpLabel']) expect(sub(e)[k], k).toEqual(expect.any(String));
+    for (const k of ['presets', 'undo', 'presetApplied', 'undone', 'previewLabel', 'viewPlan', 'view3d', 'helpLabel']) expect(sub(e)[k], k).toEqual(expect.any(String));
   }
   expect(tr.homes.stairs.editor.card.LOW_WALL.hint).toBe('arada basamaklarla yükselen alçak duvar');
   expect(tr.homes.stairs.editor.card.U.hint).toBe('geri döner, iki kol yan yana');
