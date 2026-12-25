@@ -286,19 +286,16 @@ describe('surface catalog and design costs', () => {
       .get(`/api/v1/designs/${list.body[0].id}`)
       .set(bearer(user))
       .expect(200);
-    const walls = [
-      { wallIndex: 99, material: { key: 'wall/white', productId } },
-      {
-        wallIndex: 100,
-        material: { key: 'wall/white', productId: '00000000-0000-4000-8000-000000000099' },
-      },
-    ];
-    const saved = await t
-      .http()
-      .put(`/api/v1/designs/${design.body.id}`)
-      .set(bearer(user))
-      .send({ baseVersion: design.body.version, scene: { ...design.body.scene, walls } })
-      .expect(200);
+    const put = (walls: object[]) =>
+      t
+        .http()
+        .put(`/api/v1/designs/${design.body.id}`)
+        .set(bearer(user))
+        .send({ baseVersion: design.body.version, scene: { ...design.body.scene, walls } });
+    // GENEL-25: a new reference must name a product that is offered, also on a wall the room does not have.
+    const unknown = { key: 'wall/white', productId: '00000000-0000-4000-8000-000000000099' };
+    expect((await put([{ wallIndex: 100, material: unknown }]).expect(422)).body.code).toBe('SURFACE_PRODUCT_INVALID');
+    const saved = await put([{ wallIndex: 99, material: { key: 'wall/white', productId } }]).expect(200);
     expect(saved.body.cost.surfaceLines).toHaveLength(1);
     expect(saved.body.cost.surfaceLines[0].target).toBe('FLOOR');
     expect(saved.body.cost.unpriced).toEqual([]);

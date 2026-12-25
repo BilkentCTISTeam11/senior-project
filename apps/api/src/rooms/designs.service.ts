@@ -1,6 +1,6 @@
 import { curtainSpecOf } from '../catalog/curtain-spec';
 import { publicContactPrefs } from '../catalog/contact-prefs';
-import { sceneProductIds } from '../catalog/scene-product-ids';
+import { offered, placedInOwnDesigns, sceneProductIds } from '../catalog/held-products';
 import { displayOnlyIds, isDisplayOnlyVendorSlug } from '../catalog/display-only';
 import { assembleRecess } from '../catalog/recess';
 import { drapeFieldsOf } from '../catalog/drape';
@@ -238,10 +238,16 @@ export interface SceneCatalogue {
   templates: TemplateCatalog;
   modular: ModularCatalog;
   visible: ReadonlySet<string>;
-  /** GENEL-25: the rows that were found and are not public. */
-  hidden: ReadonlySet<string>;
+  /** GENEL-25: the loaded products that anybody may place (`offered`; `visible` still counts test listings, for their price). */
+  offered: ReadonlySet<string>;
   /** PRO-V1-8: the owner's off-platform products of the scene; absent when loaded without an owner. Never in `priced`. */
   external?: ReadonlyMap<string, ExternalCatalogueRow>;
+}
+
+/** GENEL-25: whose earlier placements in which design a save or check may take back. */
+interface PlacedBy {
+  userId: string;
+  designId: string;
 }
 
 /**
@@ -568,7 +574,7 @@ export class DesignsService {
     this.assertRunItems(storedScene, submitted);
     // CV3-01b §6.3: one catalogue load (products, templates, pinned revisions, line options, modular systems) serves the
     // CONFIG_* and COMPOSITION_* checks and the validation below.
-    const catalogue = shared.catalogue ?? (await this.catalogFor(submitted, undefined, { templates: true, stored: storedScene, external: { ownerId: userId } }));
+    const catalogue = shared.catalogue ?? (await this.catalogFor(submitted, undefined, { templates: true, stored: storedScene, placedBy: { userId, designId: design.id }, external: { ownerId: userId } }));
     submitted = await this.withExternalProducts(design, storedScene, submitted, catalogue);
     this.assertRecessCeilingCapability(storedScene, submitted, catalogue, capabilities);
     this.assertBeddingDrapeCapability(storedScene, submitted, catalogue, capabilities);
@@ -585,7 +591,7 @@ export class DesignsService {
     // CV3-03 §7: the server stores derived run poses (and the guests carried with them), never the client's cache.
     const scene = this.normalise(roomDoc, submitted, catalogue, storedScene);
     await this.assertProductRules(roomDoc, scene, storedScene);
-    this.assertUnresolvedReferences(storedScene, scene, catalogue);
+    this.assertReferencesOffered(storedScene, scene, catalogue);
     // FR-SUB-10 placement quota. CV2-16c2: up to the room's default-spot cap, listed default spots do not count; CV3 §9: a
     // kitchen run is one placement, its modules and slotted appliances are free. S6 §4.5: per room and in total, grandfathered
     // (only growth above a limit is refused; `before` is counted from the stored scene, never read from the column).
@@ -779,12 +785,13 @@ export class DesignsService {
   }
 
   /**
-   * GENEL-25: `assertProductRules` judges the walls, zones and openings the room has. A reference to one it does not have is ignored
-   * but stored, and would then count as "this design holds the product", so a new one must not name a product that is not public.
+   * GENEL-25: a new finish, door or window may name only a product that anybody may use. `assertProductRules` judges the walls, zones and
+   * openings the room has; a reference to one it does not have is ignored but stored, and would then count as "this design holds the product".
+   * An id that does not exist is refused alike, so the answer does not tell a hidden product from none.
    */
-  private assertUnresolvedReferences(stored: SceneDocument, scene: SceneDocument, { hidden }: SceneCatalogue): void {
+  private assertReferencesOffered(stored: SceneDocument, scene: SceneDocument, catalogue: SceneCatalogue): void {
     const held = new Set(sceneProductIds(stored));
-    const refused = (id: string) => hidden.has(id) && !held.has(id);
+    const refused = (id: string) => !catalogue.offered.has(id) && !held.has(id);
     if (surfaceProductIds(scene).some(refused))
       throw new UnprocessableEntityException({ code: 'SURFACE_PRODUCT_INVALID', message: 'Choose an active surface product for this target.' });
     if (openingProductIds(scene).some(refused))
@@ -817,7 +824,7 @@ export class DesignsService {
     await this.assertFeatures(stored, parsed);
     this.assertItemCount(parsed);
     this.assertRunItems(stored, parsed);
-    const catalogue = await this.catalogFor(parsed, undefined, { templates: true, stored, external: { ownerId: userId } });
+    const catalogue = await this.catalogFor(parsed, undefined, { templates: true, stored, placedBy: { userId, designId: design.id }, external: { ownerId: userId } });
     parsed = await this.withExternalProducts(design, stored, parsed, catalogue);
     this.assertRecessCeilingCapability(stored, parsed, catalogue, capabilities);
     this.assertBeddingDrapeCapability(stored, parsed, catalogue, capabilities);
@@ -1657,7 +1664,7 @@ export class DesignsService {
   async catalogFor(
     scene: SceneDocument,
     productFilter?: ReadonlySet<string>,
-    options: { templates?: boolean; stored?: SceneDocument; external?: ExternalOwner } = {},
+    options: { templates?: boolean; stored?: SceneDocument; placedBy?: PlacedBy; external?: ExternalOwner } = {},
   ): Promise<SceneCatalogue> {
     const items = [...scene.items, ...(options.stored?.items ?? [])];
     // Every product the scene refers to (items, surfaces, fitted doors/windows), narrowed to
@@ -1729,7 +1736,7 @@ export class DesignsService {
     scene: SceneDocument | undefined,
     items: SceneDocument['items'],
     productFilter: ReadonlySet<string> | undefined,
-    options: { templates?: boolean; stored?: SceneDocument; scenes?: readonly SceneDocument[]; external?: ExternalOwner },
+    options: { templates?: boolean; stored?: SceneDocument; placedBy?: PlacedBy; scenes?: readonly SceneDocument[]; external?: ExternalOwner },
   ): Promise<SceneCatalogue> {
     const ids = allIds.filter((id) => !isExternalProductId(id));
     const external = options.external && options.external !== 'none' ? await this.externalProductsOf(options.external.ownerId, items.map((i) => i.productId)) : undefined;
@@ -1745,16 +1752,19 @@ export class DesignsService {
     const recess = new Map<string, ProductRecessFields>();
     const fixtures = new Map<string, FixtureDims>();
     const shown = new Set<string>();
-    const hidden = new Set<string>();
-    // GENEL-25: what a save or check may name besides public products: what the stored design already holds.
+    // GENEL-25: besides offered products a save or check may name what the stored design holds and what this person placed in it before (an
+    // undo after the removal was saved). Any other is unknown to it, like an id that does not exist (UNKNOWN_PRODUCT, no name, no price).
+    // A template product keeps its own CONFIG_* rules.
     const held = options.stored ? new Set(sceneProductIds(options.stored)) : undefined;
+    const foreign = held ? rows.filter((p) => !offered(p) && !p.configTemplate && !held.has(p.id)).map((p) => p.id) : [];
+    const placed = options.placedBy ? await placedInOwnDesigns(this.prisma, options.placedBy.userId, foreign, options.placedBy.designId) : new Set<string>();
+    const unknown = new Set(foreign.filter((id) => !placed.has(id)));
     for (const p of rows) {
       // Same visibility as the public catalogue (PUBLIC_WHERE): a taken-down product or an unapproved vendor prices
       // nothing new. CV3-01b §3.3: a platform template product of an ACTIVE line is let back in (`placeable`).
       const visible = placeable(p);
-      (visible ? shown : hidden).add(p.id);
-      // Unknown to this design, like an id that does not exist (UNKNOWN_PRODUCT, no name, no price). A template product keeps its own CONFIG_* rules.
-      if (!visible && held && !p.configTemplate && !held.has(p.id)) continue;
+      if (visible) shown.add(p.id);
+      if (unknown.has(p.id)) continue;
       if (p.kind === 'SURFACE') {
         priced.set(p.id, pricedProductOf(p, visible));
         continue;
@@ -1817,7 +1827,7 @@ export class DesignsService {
     return {
       // PRO-V1-8: the sizes of the off-platform items; the stored items first, so a client's own block never decides a size (the save re-stamps it).
       dims: withExternalDims(dims, [...(options.stored?.items ?? []), ...items], external),
-      priced, recess, fixtures, templates, modular, visible: shown, hidden,
+      priced, recess, fixtures, templates, modular, visible: shown, offered: new Set(rows.filter(offered).map((p) => p.id)),
       ...(external ? { external } : {}),
     };
   }

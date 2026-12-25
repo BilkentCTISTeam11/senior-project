@@ -233,7 +233,6 @@ describe('GENEL-25 catalogue data', () => {
     it('save and check: a product that is not public is unknown to a design that does not hold it', async () => {
       const user = await buyer();
       for (const [why, product] of hidden) {
-        if (why === 'test listing') continue; // see the spec's follow-ups
         const scene = user.scene([open.id, product.id]);
         const saved = await user.put(scene);
         expect([why, saved.status, saved.body.code]).toEqual([why, 400, 'PLACEMENT_BLOCKED']);
@@ -245,14 +244,66 @@ describe('GENEL-25 catalogue data', () => {
       expect((await user.put(user.scene([open.id]))).status).toBe(200);
     });
 
-    it('save: a finish or a door the room does not have cannot carry one in either', async () => {
+    it('save: a finish or a door the room does not have cannot carry one in either; an unknown id is answered alike', async () => {
       const user = await buyer();
-      const draft = hidden.get('draft')!.id;
       const base = user.scene([]);
-      const wall = await user.put({ ...base, walls: [{ wallIndex: 40, material: { ...base.defaultWall, productId: draft } }] } as SceneDocument);
-      expect([wall.status, wall.body.code]).toEqual([422, 'SURFACE_PRODUCT_INVALID']);
-      const door = await user.put({ ...base, openings: [{ openingId: 'gone', style: 'PANEL', color: 'oak', productId: draft }] } as SceneDocument);
-      expect([door.status, door.body.code]).toEqual([422, 'OPENING_PRODUCT_INVALID']);
+      const finish = (id: string) => ({ ...base.defaultWall, productId: id });
+      const places: [string, (id: string) => object][] = [
+        ['SURFACE_PRODUCT_INVALID', (id) => ({ walls: [{ wallIndex: 40, material: finish(id) }] })],
+        ['SURFACE_PRODUCT_INVALID', (id) => ({ structureFinishes: [{ structureId: 'gone', material: finish(id) }] })],
+        ['OPENING_PRODUCT_INVALID', (id) => ({ openings: [{ openingId: 'gone', style: 'PANEL', color: 'oak', productId: id }] })],
+      ];
+      for (const [why, id] of [...[...hidden].map(([k, p]) => [k, p.id]), ['no such product', randomUUID()]] as [string, string][]) {
+        for (const [code, over] of places) {
+          const res = await user.put({ ...base, ...over(id) } as SceneDocument);
+          expect([why, res.status, res.body.code]).toEqual([why, 422, code]);
+        }
+        expect(await batch([id], user.as, 'saved')).toEqual([]);
+      }
+    });
+
+    it('home design apply and restore: a finish cannot carry one in either', async () => {
+      const user = await registerUser(t);
+      emails.push(user.email);
+      const as = bearer(user.accessToken);
+      const room = await t.http().post(`${api}/homes/capture/rooms`).set(as).send({
+        captureKey: randomUUID(), name: 'Room', ceilingHeight: 2.6, floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], openings: [], capturedObjects: [],
+        consent: true, consentVersion: 3, levelElevation: 0, levelName: 'Ground', kind: 'ROOM', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0,
+      }).expect(201);
+      const roomId = room.body.room.id as string;
+      const set = await t.http().post(`${api}/homes/${room.body.homeId}/designs`).set(as).send({ name: 'Set' }).expect(201);
+      const member = await t.http().put(`${api}/home-designs/${set.body.id}/members/${roomId}`).set(as).expect(200);
+      const apply = (body: object) =>
+        t.http().post(`${api}/home-designs/${set.body.id}/apply`).set(as).send({ target: { roomIds: [roomId] }, baseVersions: { [member.body.designId]: member.body.version }, ...body });
+      const wall = { key: 'wall/white', productId: hidden.get('deleted')!.id };
+      const value = await apply({ op: 'SET_FLOOR', value: wall }).expect(400);
+      expect(JSON.stringify(value.body)).toContain('SURFACE_PRODUCT_INVALID');
+      const restore = await apply({ op: 'SET_DEFAULT_WALL', restore: { [roomId]: wall } }).expect(400);
+      expect(JSON.stringify(restore.body)).toContain('SURFACE_PRODUCT_INVALID');
+      expect(await batch([wall.productId], user.accessToken, 'saved')).toEqual([]);
+    });
+
+    it('an item removed and brought back: a product withdrawn in between is still this design\'s', async () => {
+      const [user, other] = [await buyer(), await buyer()];
+      const [gone, extra] = [await make(), await make()];
+      expect((await user.put(user.scene([gone.id]))).status).toBe(200);
+      await t.prisma.product.update({ where: { id: gone.id }, data: { status: 'INACTIVE' } });
+      expect((await user.put(user.scene([]))).status).toBe(200);
+      // The design no longer names it; the person who placed it still sees it, so the undone item has its model.
+      expect(await batch([gone.id], user.as, 'saved')).toMatchObject([{ id: gone.id, available: false }]);
+      const undone = user.scene([gone.id, extra.id]);
+      expect((await t.http().post(`${api}/designs/${user.id}/check`).set(bearer(user.as)).send({ scene: undone }).expect(201)).body.validation.ok).toBe(true);
+      expect((await user.put(undone)).status).toBe(200);
+      // Not for another account, and not for another design of the same person.
+      expect((await other.put(other.scene([gone.id]))).body.code).toBe('PLACEMENT_BLOCKED');
+      expect(await batch([gone.id], other.as, 'saved')).toEqual([]);
+      const room = await t.http().post(`${api}/rooms/rect`).set(bearer(user.as)).send({ name: 'Second', width: 8, depth: 8, ceilingHeight: 3 }).expect(201);
+      const second = await t.http().post(`${api}/designs`).set(bearer(user.as)).send({ roomId: room.body.id, name: 'Second' }).expect(201);
+      const res = await t.http().put(`${api}/designs/${second.body.id}`).set(bearer(user.as)).send({ baseVersion: 1, scene: { ...user.scene([gone.id]), roomId: room.body.id } });
+      expect(res.body.code).toBe('PLACEMENT_BLOCKED');
+      // A deleted design gives nothing any more.
+      await t.prisma.design.update({ where: { id: user.id }, data: { deletedAt: new Date() } });
+      expect(await batch([gone.id], user.as, 'saved')).toEqual([]);
     });
 
     it('a design that already holds a withdrawn product opens, names it and saves again', async () => {

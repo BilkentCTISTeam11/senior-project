@@ -4865,6 +4865,7 @@
     },
     "reload": "Yeniden yükle",
     "blockedSave": "Kaydedilemedi: {{reason}}",
+    "withdrawnBeforeSave": "Şu ürünler artık satışta değil: {{names}}. Kaydetmek için tasarımdan kaldırın.",
     "rotateLeft": "Sola döndür",
     "rotateRight": "Sağa döndür",
     "rotationAngle": "Dönüş açısı (derece)",

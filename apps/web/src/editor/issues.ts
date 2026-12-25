@@ -87,11 +87,12 @@ export function groupIssues(
  * Task 61 (S7): the localised text of the first BLOCK in a `PLACEMENT_BLOCKED` response body
  * (`details.issues`, the server's `blockedDetails`), or null when the body carries none, so the save error
  * names the real problem instead of the generic "overlaps a wall, a door or another product".
+ * GENEL-25: products withdrawn before their first save are named (`nameOf` an item), so the person knows what to remove.
  */
-export function blockedSaveReason(t: TFunction, details: unknown): string | null {
+export function blockedSaveReason(t: TFunction, details: unknown, nameOf?: (itemId: string) => string | undefined): string | null {
   const issues = (details as { issues?: unknown } | null | undefined)?.issues;
   if (!Array.isArray(issues)) return null;
-  const block = issues.find(
+  const blocks = issues.filter(
     (issue): issue is PlacementIssue =>
       typeof issue === 'object' &&
       issue !== null &&
@@ -99,6 +100,12 @@ export function blockedSaveReason(t: TFunction, details: unknown): string | null
       typeof (issue as PlacementIssue).code === 'string' &&
       Array.isArray((issue as PlacementIssue).itemIds),
   );
+  const block = blocks[0];
+  if (block?.code === 'UNKNOWN_PRODUCT') {
+    const ids = blocks.filter((issue) => issue.code === 'UNKNOWN_PRODUCT').flatMap((issue) => issue.itemIds);
+    const names = [...new Set(ids.flatMap((id) => nameOf?.(id) ?? []))];
+    if (names.length > 0) return t('editor.withdrawnBeforeSave', { names: names.join(', ') });
+  }
   return block ? issueText(t, { ...block, message: typeof block.message === 'string' ? block.message : '' }) : null;
 }
 

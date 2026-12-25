@@ -3,7 +3,7 @@ import type { TFunction } from 'i18next';
 import type { IssueCode, PlacementIssue } from '@keyif/scene-engine';
 import en from '../i18n/locales/en.json';
 import tr from '../i18n/locales/tr.json';
-import { groupIssues, issueText } from './issues';
+import { blockedSaveReason, groupIssues, issueText } from './issues';
 
 /** A tiny translator: the key, or the default value when the key is the generic issue key. */
 const t = ((key: string, options?: { defaultValue?: string }) => `${key}|${options?.defaultValue ?? ''}`) as unknown as TFunction;
@@ -182,5 +182,22 @@ describe('issue texts (CV3-03c phone round 2)', () => {
     });
     expect(issueText(t, limit(['host']))).toBe('editor.issues.SLOT_LIMIT|limit');
     expect(issueText(t, limit([]))).toBe('editor.issues.SLOT_LIMIT_DESIGN|limit');
+  });
+});
+
+describe('blockedSaveReason (GENEL-25)', () => {
+  const gone = (id: string) => ({ code: 'UNKNOWN_PRODUCT', severity: 'BLOCK', itemIds: [id], message: 'This product is no longer available.' });
+  const names: Record<string, string> = { a: 'Sofa', b: 'Lamp', c: 'Sofa' };
+  const say = ((key: string, options?: { names?: string; defaultValue?: string }) => `${key}|${options?.names ?? options?.defaultValue ?? ''}`) as unknown as TFunction;
+
+  it('names every product that was withdrawn before the save, once', () => {
+    const details = { issues: ['a', 'b', 'c'].map(gone) };
+    expect(blockedSaveReason(say, details, (id) => names[id])).toBe('editor.withdrawnBeforeSave|Sofa, Lamp');
+    expect(tr.editor.withdrawnBeforeSave).toContain('{{names}}');
+    expect(en.editor.withdrawnBeforeSave).toContain('{{names}}');
+  });
+
+  it('keeps the general text when no name is known', () => {
+    expect(blockedSaveReason(say, { issues: [gone('x')] }, (id) => names[id])).toBe('editor.issues.UNKNOWN_PRODUCT|This product is no longer available.');
   });
 });

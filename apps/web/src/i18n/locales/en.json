@@ -4866,6 +4866,7 @@
     },
     "reload": "Reload",
     "blockedSave": "Could not save: {{reason}}",
+    "withdrawnBeforeSave": "These products are no longer available: {{names}}. Remove them from the design to save.",
     "rotateLeft": "Rotate left",
     "rotateRight": "Rotate right",
     "rotationAngle": "Rotation angle (degrees)",

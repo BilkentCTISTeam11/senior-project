@@ -14,6 +14,7 @@ import { DesignConflictNotice } from './conflict/DesignConflictNotice';
 import { useDesignSync, type DesignSave } from './conflict/useDesignSync';
 import { useFrozenDuringRunDrag } from './useFrozenDuringRunDrag';
 import { blockedSaveReason } from './issues';
+import { placedProductName } from './placedProductName';
 import { EditorShell } from './EditorShell';
 import { ShareDialog } from './share/ShareDialog';
 import { editorProductIds } from './surfaceProducts';
@@ -323,7 +324,7 @@ export function EditorPage() {
           blocked = true;
           // PRO-V1-8: a size changed on the project page may be the reason; the new rows make the issues panel show it.
           if (holdsExternalItems(sent.scene)) void external.refetch();
-          message = t('editor.blockedSave', { reason: blockedSaveReason(t, e.details) ?? t('apiErrors.PLACEMENT_BLOCKED') });
+          message = t('editor.blockedSave', { reason: blockedSaveReason(t, e.details, placedProductName) ?? t('apiErrors.PLACEMENT_BLOCKED') });
         } else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') {
           // An idle save must not take the user away mid-edit: it shows the message and stops autosave (like a 413);
           // Kaydet and Ctrl+S still go to the plans page.

@@ -9,6 +9,7 @@ import { toErrorText } from '../../lib/errorText';
 import { putDesign, type DesignWithEvaluation } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { blockedSaveReason } from '../issues';
+import { placedProductName } from '../placedProductName';
 import { writePendingEntries } from '../pendingPlacements';
 import { showsRoom, takeOwnRewrite, takeRoom } from '../refreshRoom';
 import { roomSaveRuns } from '../roomSaves';
@@ -279,7 +280,7 @@ export function useDesignSync(input: SyncInput) {
   /** The text of a refused save, with the reason of a blocked placement. */
   const refusal = (error: unknown): string =>
     isApiError(error) && error.code === 'PLACEMENT_BLOCKED'
-      ? t('editor.blockedSave', { reason: blockedSaveReason(t, error.details) ?? t('apiErrors.PLACEMENT_BLOCKED') })
+      ? t('editor.blockedSave', { reason: blockedSaveReason(t, error.details, placedProductName) ?? t('apiErrors.PLACEMENT_BLOCKED') })
       : toErrorText(t, error);
 
   /** Why a choice cannot be carried out now, shown in the notice; true when it cannot. */
