@@ -1,0 +1,326 @@
+# PRO-V2-14: Millimetre input and precise wall drawing
+
+ClickUp: v2-14 (z8tj1j61xj), parent "İç mimar Pro paketi" (z8tj1j61x2). Branch `feat/pro-v2-14-mm-input`, from `main` 9c637143c.
+
+Status: **reviewed independently (2026-12-25), the findings are worked in. PR 1 (helper, `wallDraft`) is on branch `feat/pro-v2-14-lengths`; no screen uses it yet.** Its first step, the forms that keep untouched
+millimetres, is a fix of its own and goes ahead of everything here (PR 0, §8). Open questions of the owner: §11.
+
+## 1. Goal and acceptance (from ClickUp)
+
+Precision is the first thing a professional looks at. Lengths are typed and shown in millimetres, a wall is drawn with a typed length and
+angle, and the drawing catches ends, middles, right angles and intersections. `scene-schema` is frozen (additions only) and stays in metres;
+rounding to the millimetre happens on input and on output.
+
+- **A1:** a wall typed as 3850 mm is 3850.0 mm in the DXF, without a float remainder. (For walls that are not along the grid: D4.)
+- **A2:** in Pro mode the screen shows mm.
+- **A3:** while a wall is drawn, length and angle can be typed; there are snaps for end, middle, perpendicular and intersection, and ortho.
+- **A4:** a stored room keeps its measurements when a form is opened and saved without touching a length. (PR 0 does this for the cm fields; the mm fields must keep it.)
+
+## 2. What exists (checked in the code)
+
+**There is a free drawing screen on the web.** "Oda düzenleyici" (`/rooms/new/configurator`, `RoomConfiguratorPage.tsx`) has the tabs "Dikdörtgen
+(hızlı)" and "Serbest çizim". The second is a tap-the-corners drawing of a room outline. So v2-14 improves a screen; it does not add one.
+
+| What the drawing has | What it lacks for this task |
+| --- | --- |
+| corners by tap, 10 cm grid, live length, closing on the first corner, undo of the last corner | typed length and angle while drawing, ortho, any snap but the grid and the first corner |
+| the length of a wall can be changed after closing | it moves one corner only, so the next wall becomes slanted; and it removes the doors and windows placed by hand |
+| doors and windows by tap on a wall of the plan | a way to add one with the keyboard |
+| validation of crossing walls, a draft kept when the quota is full, AI draft | zoom and pan: the sheet is fixed at 12.0 × 9.6 m, although a wall may be 30 m |
+
+**Where rooms and walls are made and changed today**
+
+| Path | Shown | Taken from a person | v2-14 |
+| --- | --- | --- | --- |
+| Configurator, rectangle and drawing | cm texts as typed; wall lengths in m with 2 decimals, in the length field whole cm | cm, a decimal with a point works (`385.5`) | **changed** (PR 2) |
+| Editor, "Ölçüler" (`DimensionsTab.tsx`): width, depth, each wall, ceiling | whole cm | cm, a decimal with a point works, but the field shows whole cm again after the save | **changed** (PR 3) |
+| Editor, card of a door or window (`StyleSheets.tsx`) | whole cm | the same | **changed** (PR 3) |
+| Editor, columns and interior walls (`StructuresTab.tsx`, `structures.ts`) | whole cm, whole degrees | the same | **changed** (PR 3) |
+| Curtain rails (`RailCmField.tsx`) | cm with 1 decimal | the same | stays |
+| Dragging areas, design walls and zones | – | whole cm | stays |
+| Dragging a column or an interior wall in 3D | – | not rounded | stays |
+| Raised floors, ceilings, design walls, wall zones, zones, stairs, kitchen, storage | whole cm, a slab thickness with 1 decimal | cm | stays (Q3) |
+| Thickness of a room wall | whole cm | the API stores whole cm | stays |
+| Template, scan, AI draft | – | the API's own values; the page rounds an AI rectangle and an AI ceiling height to cm | the page rounds them to mm (PR 2) |
+| Phone app: its own configurator (metres) and the scan | – | as the API takes it | stays. The phone's editor is the web editor and follows §4. |
+
+**Where lengths leave**
+
+| Output | Now | v2-14 |
+| --- | --- | --- |
+| Labels on the drawing, the plan and in 3D (`FloorPlanSvg`, `FloorPlanView`, `MeasurementOverlay`) | m with 2 decimals or whole cm | the unit of §4 |
+| DXF geometry | mm, at most 3 decimals (`dxfNumber`) | unchanged; exact already for whole millimetres |
+| Dimension, door and window texts on DXF and PDF | whole cm | PR 4 (Q4) |
+| Cost, area table | m² with 2 decimals, computed from the stored metres | unchanged, no unit in the calculation |
+
+**What the API does.** `POST /rooms/rect`, `/rooms/polygon` and `PATCH /rooms/:id` accept finite numbers in metres: a rectangle of 1 to 30 m, 3 to 40 corners, a
+ceiling of 2 to 6 m, openings of 0.3 to 6 m. The server **rounds every corner to the millimetre**, moves the outline so that its minimum corner is (0, 0),
+and refuses crossing walls, walls under 1 mm and a room wider than 1000 m. Ceiling height, openings and columns are stored as sent. **No API
+change and no migration are needed.**
+
+When a changed outline has another minimum corner than the stored one, the whole room frame moves. Areas, columns and interior walls are moved along; the furniture of the designs is not, and a room whose designs hold floor or
+ceiling zones is refused with 409. So an edit in the editor must never move that corner (D5b).
+
+**What moved silently.** "Ölçüler" sent the whole outline and the ceiling height on every save, read back from its whole-cm fields. Seen with the real form, nothing typed, "save" pressed: a room of 3855 × 2998 mm with a ceiling of 2753 mm
+went out as 3860 × 3000 / 2750 mm, and a free-form wall of 3855 mm became 3860 mm by walking through its field with Tab. The areas of the same form, columns, interior walls and the wall length on the drawing page did the
+same. PR 0 fixes it for everyone, without a flag: a field nobody changed is not sent, or is sent as stored. "Changed" means that the text differs from the text that was shown. The mm fields build on that rule.
+
+## 3. Decisions
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D1 | **Improve the existing drawing, do not add a second one.** The drawing moves out of `RoomConfiguratorPage.tsx` (1052 lines) into `apps/web/src/rooms/draw/`. With the flag off the page renders the old component. | One place to draw a room; v2-9 and v2-10 build on it. |
+| D2 | **One helper for lengths,** `packages/scene-engine/src/length.ts` (§5). Every path marked "changed" uses it. | Today each form has its own `cm` and `fromCm`. |
+| D3 | **Rounding happens where a person enters a value and where a value is shown.** Never when a room is loaded, and never on a value that was not touched. | A4. |
+| D4 | **Corners lie on whole millimetres,** as the server stores them. A wall along the grid is exact. For a slanted wall the corner is chosen among the millimetre points next to the exact end (at most 1 mm away) so that the length fits best. The price is the angle: on a wall of 100 mm it can be off by up to 0.6°, on one of 1 m by 0.06°. | Measured on 400,000 random walls of 0.1 to 10 m: the length is off by 0.14 mm in the middle case and by 0.5 mm at most (0.7 mm with plain rounding), so the label always shows the typed number. A wall at 45° cannot be exactly 3850.0 on this grid. Looking 1.5 mm around instead of 1 mm would not make the length better and would cost up to 0.9° at 100 mm. |
+| D5 | **A changed wall length keeps right angles.** The next wall moves along with the corner when the wall after it is parallel to the changed one; otherwise only the corner moves, as today. **Parallel** has a tolerance by distance, because corners are rounded: the directions may differ by at most 2 mm over the length of the shorter of the two walls. Both ends of the next wall move by the same whole-millimetre vector, so a room at 30° keeps its right angles too. | Typing 3850 into a rectangular room must give a rectangular room. |
+| D5a | **A length that turns a wall around, or leaves a wall it moves under 100 mm, is refused,** also when no walls cross. Crossing walls are refused when they did not cross before; a crossing that is already there does not block the change that removes it. | A check for crossings alone misses it: in an L-shaped room whose first wall goes from 4 m to 1.5 m, the inner wall reverses and nothing crosses. |
+| D5b | **What stays in place is an option of `setWallLength`.** `keep: 'minCorner'` (editor): the outline comes back with the same minimum corner, as `resizeRectangleKeepingVertices` does, so a wall that runs left or up grows the room to the right or down. `keep: 'walls'` (drawing): the walls that were not changed stay where they are on the sheet, and the outline may grow to the left or up. | In the editor furniture stands in the room's frame: with another minimum corner the server would shift that frame, or refuse the save (§2). On the sheet there is no furniture, but a plan drawing will lie below, and the walls already traced must not slide off it. |
+| D5c | **Doors and windows are carried along, never deleted,** on the drawing page as in the editor (`resizeOpenings`). One that runs off a shorter wall is moved back onto it. One that is wider than its wall, or now overlaps another, stays in the list with the editor's message, and saving is off until it is changed, moved or removed. | Today the drawing page keeps only fitting openings of an AI draft and drops the others without a word. |
+| D6 | **Angles as in AutoCAD:** 0° to the right, counter-clockwise, 90° up. Stored z points down, so `dir = (cos a, −sin a)`. | DXF Y is −z, so the number is the same there, unless the plan is turned to its main walls. |
+| D7 | **mm fields take whole numbers.** "3.850" and "3,850" are refused with a hint, not guessed: in Turkish the point separates thousands. cm fields take one decimal, with a point or a comma. A unit may be written behind the number: `385 cm`, `3,85 m`. | A silent factor of 1000 is the worst error here. |
+| D8 | **Fields are text fields with a numeric keypad,** not `type="number"`. | A number field gives an empty value for a comma in some browsers. |
+| D9 | **No product limit changes:** a wall of 100 mm to 30 m, 40 corners. | Out of scope. |
+| D10 | **Flag `VITE_MM_INPUT`,** a web build flag, empty by default (§8). | Repo flag rule. |
+
+## 4. Pro mode and the unit
+
+The code has no "Pro mode" switch. It has the entitlement `me.data.entitlements.proTools` (on for the end-user plans Pro and Studio), which already opens projects, samples and off-platform
+products. v2-14 uses it:
+
+- With the flag on and `proTools`, lengths are in **mm**. A switch "mm | cm" on the drawing screen and in the tab "Ölçüler" changes it. Without `proTools` the unit is cm and there is
+  no switch (Q1).
+- The choice is kept in the browser, with the account in its key (`renoda.lengthUnit.v1.<user id>`), so that two people at one computer keep their own. (The switches of the plan measurements, `keyif.editor.measurements`, have one key for the whole browser; they are not the
+  pattern here.) Blocked storage: it holds until the page is reloaded. The account has no field for it, and a new one would need a migration.
+- While `/me` loads, the remembered choice counts, otherwise cm. If `/me` fails: cm. A form keeps metres and shows text, so a change of the unit re-writes the texts and never the values. A
+  field that is being edited keeps its text and its unit until it is left.
+- A downgraded account sees cm again. Its rooms do not change.
+- The unit is only a display. The document, the API and the share page do not know it.
+
+## 5. The helper and existing rooms
+
+`packages/scene-engine/src/length.ts`, pure, without dependencies:
+
+| Function | Contract |
+| --- | --- |
+| `mmOf(metres)` | whole millimetres, as an integer |
+| `roundToMm(metres)` | `mmOf / 1000`: always the same number for the same millimetre, so 3850 mm is stored as `3.85`, never as `3.8499999999999996` |
+| `parseLength(text, unit)` | `{ ok: true, metres }` on the mm grid, or `{ ok: false, reason }`: `EMPTY`, `NOT_A_NUMBER`, `SEPARATOR_IN_MM`, `TOO_PRECISE`. cm take one decimal and m three; more digits (`385.55` in cm, `3,8505 m`) are `TOO_PRECISE`: refused, not rounded. Behind a written `m` or `cm` the separator is always the decimal one, whatever the unit of the field. `385,` is 385, half typed. No signs, exponents or hex |
+| `formatLength(metres, unit, locale)` | `3850` or `385,5`; the unit is added by the label |
+
+`apps/web/src/components/ui/LengthField.tsx` wraps it: stored metres in, metres out.
+
+- **Changed means: the text differs from the text the field showed,** as in the door and window card. There is no tolerance in millimetres: with one, a typed value close to the stored one would be dropped, and a stored 3855.4 would be
+  replaced after all.
+- **`onDraft(metres | null, reason)` runs on every keystroke.** The impact preview, the error lines and the save button of "Ölçüler" work on the text being typed, as they do today.
+- **`onCommit(metres)` runs on Enter and when the field is left,** only after a change. Escape restores the shown text.
+- **Enter commits first and submits after that,** in the same key press, and the save reads the live values (a ref, not the state of the last render). A form can therefore never save the number before last. The wall fields of a free-form room and
+  the bar of the drawing take Enter for themselves and do not submit.
+
+**Existing rooms.** Corners are on whole millimetres, but a slanted wall has an irrational length, and scanned openings, columns and ceilings can carry a remainder.
+
+- Loading, renaming, or saving another field changes none of them. The save leaves them out, or sends the stored numbers, never the shown ones.
+- A field shows the rounded value. Typing a value replaces that measurement alone, on the mm grid.
+- Nothing is "cleaned up" in the background, and there is no data migration.
+- `scene-schema` stays as it is: no new field, no stricter check. Old documents with any decimals stay valid.
+
+## 6. The drawing screen (PR 2)
+
+**Engine,** `packages/scene-engine/src/wallDraft.ts`, pure, metres in and out, every corner on a whole millimetre:
+
+- `cornerFrom(start, length, angle)` (D4). The angle is in **degrees**, counted as in D6.
+- `headingTo(from, pointer, { ortho, angle })`: the angle in degrees for a wall whose length was typed. A typed angle wins over ortho. Null when the pointer gives no direction.
+- `setWallLength(outline, wall, length, { keep })` (D5, D5a) gives `{ ok: true, outline }` or `{ ok: false, reason, wallIndex }`. `REVERSES` and `TOO_SHORT` name the wall; `CROSSES` gives both walls, `wallIndex` and `otherWallIndex`. `keep` says what
+  stays in place (D5b); it has no default, so each caller has to choose.
+- `resolvePoint(outline, pointer, options)` gives the next corner of an open outline.
+
+| Option | Meaning |
+| --- | --- |
+| `ortho` | only 0, 90, 180 or 270 degrees. The caller has already turned it around while Shift is held |
+| `angle` | a typed angle in degrees, or nothing; it wins over `ortho` |
+| `snap` | `false` leaves only the millimetre grid; `ortho` and `angle` go on |
+| `radius` | **metres**: the 12 or 24 px of the caller at the present zoom |
+| `near(point, radius)` | optional; returns `{ points: { at, kind: 'end' or 'middle' }[], lines: [a, b][] }`. The lines are segments and are not caught past their ends |
+
+| Result | Meaning |
+| --- | --- |
+| `point` | on the nearest whole millimetre; with a direction and no catch, by D4 |
+| `snap` | `end`, `middle`, `perpendicular`, `intersection`, `line` (a line of `near`), `grid` or `none` |
+| `guides` | the lines to draw, each `{ kind, through, dir }`: none for a point or the grid, one for a line or for a direction that meets a line, two where two guides cross. The kind `wall` is the extension of an earlier wall |
+| `closes` | the first corner was caught, from the third corner on |
+
+With a direction (`ortho`, `angle`) the distance is measured from the place of the pointer on that direction, never behind its start, and the free length moves in steps of 10 cm. The first corner under the pointer itself beats ortho, but not a typed angle. Nothing on an earlier wall is caught except the first corner.
+The caller still checks the wall: length, crossings, 40 corners.
+
+Extra snap points and lines come in through `options.near(point, radius)`, a function that gives only what lies near the pointer (or near its place on the direction) and is asked once. A plan drawing under the sheet can have tens of thousands of lines, so `resolvePoint` never takes the full list; who has many brings
+an index. The screen passes none now.
+
+**Not `snapPoint` of `areaEdit.ts`.** It serves areas inside a finished room: it catches points *on* walls, puts everything else on a 5 cm grid, its callers round to whole centimetres, and it knows no guides, no crossings and no name of the guide that won. A
+drawing needs the opposite of the first three. Shared are `nearestOnSegment` and the 12 px radius, which `areaEdit.ts` exports for it; its behaviour does not change.
+
+**Direction and length**
+
+- The bar under the drawing has the fields "Uzunluk" and "Açı", the buttons "Ekle" and "Kapat", and the switches "Dik açı" (ortho) and "Yakala" (snap).
+- Typing a digit while the drawing has the focus goes to "Uzunluk". Tab goes to "Açı". Enter places the corner.
+- With only a length typed, the wall takes the direction of the pointer. With only an angle, the pointer gives the length. With both, the pointer does not matter.
+- **Ortho** allows 0, 90, 180 and 270 degrees. It is on at the start, F8 or its switch turns it off, and Shift reverses it while held. A typed angle wins over ortho.
+
+**Snaps.** An outline may not touch itself, so a corner on an earlier wall is not allowed except on the first corner. End, middle, perpendicular and intersection therefore
+work as **guides**: the pointer catches the line through them, and the drawing shows the guide and its name. **Said openly: catching a point on a real wall, as a professional knows it from AutoCAD, does not come with this task.** It needs walls that may end on other
+walls, and those are the interior walls of Q7.
+
+Guides run in the directions of the outline: horizontal and vertical, and, when the first wall is slanted, also along the first wall and at 90° to it. A room drawn at 30° thus gets the same help as a straight one.
+
+| Snap | Guide |
+| --- | --- |
+| Uç (end) | the first corner itself (this closes the room); the guides through every other corner |
+| Orta (middle) | the guides through the middle of an earlier wall |
+| Dik (perpendicular) | the direction at 90° to the previous wall, also when that wall is slanted; **the line through the first corner at 90° to the first wall** |
+| Kesişim (intersection) | where two guides cross, or where the current direction crosses a guide or an earlier wall's extension |
+
+- A point beats a line, and a line beats the grid. Within a kind the nearest wins; ties go in the order of the table. The radius is 12 px with a mouse and 24 px with a finger, at every zoom. The caught point is rounded to the nearest whole millimetre.
+- The 10 cm grid stays for the free pointer. "Yakala" off, or Alt held, leaves only the mm grid.
+- For the last corner of a rectangle the crossing of the line at 90° through the first corner and the current direction is caught, so a room typed with three lengths closes at right angles, slanted or not.
+
+**View.** The drawing gets zoom (wheel, two fingers, buttons +, −, "Sığdır") and pan (two fingers, middle button, Space with drag). It opens as today at 12 × 9.6 m. A typed corner outside the
+view moves the view. After closing, the plan beside the opening cards stays the existing `FloorPlanSvg`.
+
+**Keyboard only:** Tab to the drawing, Enter places the first corner in the middle, an arrow key chooses the direction, digits and Enter add a wall, Backspace removes the last corner, "Kapat" closes. Arrow keys do not scroll
+the page while the drawing has the focus; Escape clears the typed text first and then leaves the drawing. Each new wall, each refusal and the closing are said in a polite live region ("2. duvar, 3850 mm, 90 derece").
+
+**Doors and windows by keyboard:** today they are added by a tap on a wall only. Next to "Kapı" and "Pencere" stands a wall list with "Duvara ekle" ("3. duvara ekle"). It uses the rule of `findFreeOffsetOnWall`: the middle of the wall; if that is taken, the first free gap counted from the
+wall's start; else the present message that the wall is full.
+
+**390 px.** The drawing has 16 controls. The bar has two rows, and "Araçlar" opens a second level of two more rows above it. A finger has no hover, so a typed length has no direction until an arrow is pressed: **while a length is being typed, the arrows are in the bar.** "Being typed" means
+that "Uzunluk" has the focus or holds text.
+
+| Place | No length being typed | A length being typed |
+| --- | --- | --- |
+| Bar, row 1 | "Uzunluk", "Açı", "Ekle" | the same |
+| Bar, row 2 | "Geri al", "Dik açı", "Kapat", "Araçlar" | ←, ↑, ↓, →, "Dik açı", "Araçlar" (icons with a name for screen readers) |
+| Second level, row 1 | "Yakala", +, −, "Sığdır" | "Yakala", +, −, "Sığdır", "Geri al", "Kapat" |
+| Second level, row 2 | the unit switch, "Temizle" | the same |
+
+- All are 44 px high and at least 44 px wide. Six in a row with gaps of 8 px take 304 px; the bar offers 334.
+- The second level uses icons too, as the bar does, each with a name for screen readers.
+- An arrow gives the direction and stays pressed; "Ekle" places the wall. Without an arrow, an angle or a hovering pointer "Ekle" is off, and its hint says that a direction is missing. A press on an arrow leaves the focus in the field, so the on-screen keyboard stays open.
+- "Temizle" removes the whole outline, as today. It stands at the end of the second level, away from "Geri al".
+- **The second level** opens and closes with "Araçlar". It closes by itself in one case: when the on-screen keyboard opens. "Araçlar" then closes the keyboard and opens the level; the typed text stays.
+- **One bar at a time.** The page has a sticky save bar above the bottom navigation (`RoomConfiguratorPage.tsx`, end of the page). While the outline is open the drawing bar stands in that place and the save bar is not shown: an open outline cannot be saved. "Kapat" brings the save bar back and removes the drawing
+  bar. "Geri al" (it opens the outline again) and "Temizle" then stand under the plan, as today. With the on-screen keyboard open the drawing bar sits on its upper edge (`visualViewport`).
+- One finger places a corner, two fingers move the view.
+- From 768 px on all controls stand in one bar under the drawing, nothing changes place while typing, and the save bar stays as it is.
+
+**States**
+
+| State | Text or behaviour |
+| --- | --- |
+| No corner | "Köşe eklemek için alana dokun ya da uzunluk yaz." |
+| Separator in a mm field | "Milimetreyi ayraçsız yaz: 3850." |
+| More digits than a millimetre needs (`385,55` in cm) | refused with a sentence of its own, not rounded |
+| Length out of range | "Duvar 100 ile 30000 mm arasında olmalı." (in cm: 10 and 3000). Without a thousands separator, because the field refuses one |
+| 40 corners | "Bir oda en çok 40 köşe alabilir. Çizimi kapat." |
+| A new length turns a wall around or leaves one under 100 mm (D5a) | the length is refused and the outline stays: "Bu uzunluk 3. duvarı ters çevirir." / "Bu uzunlukla 3. duvar 100 mm'nin altında kalır." |
+| A changed length leaves a door or window wider than its wall, or on top of another (D5c) | the length is applied, the opening stays, the message of the editor names the count; saving is off until it is put right |
+| Crossing walls | both walls red and a sentence under the drawing; saving is refused, as today |
+| Closing with fewer than 3 corners | "Kapat" is off, its hint says why |
+| Closing leaves a slanted last wall | allowed; the last wall shows its length and angle before it is placed |
+| Quota full, save failed, AI draft running | as today. The kept draft stays readable for the old page: its fields stay cm texts, and a decimal in them is written with a **point** (`385.5`), whatever the language: the old page and the loader read them with `Number` |
+
+**Doors and windows** keep their cards. Their fields become `LengthField`s. When a wall length is really changed, they are carried along (D5c); an untouched field changes nothing (PR 0). `remapWallSpans` measures every place from the minimum corner of the room. That is right for `keep: 'minCorner'`; on the sheet
+that corner can move, and a door on a wall nobody touched would slide by the added length. So `remapWallSpans` (PR 1) and `resizeOpenings` (PR 2) get the same choice as an option, `{ anchor: 'minCorner' }` (as today, the default) or `'sheet'` (the coordinates as they are).
+"Geri al" on a closed outline opens it again and removes the doors and windows, as today: their wall may no longer exist.
+
+**Where the underlay goes** (v2-10, v2-9). The drawing is one SVG group in metres with one view transform. Its layers, from the bottom: paper, **underlay**, grid, guides, walls, corners. An underlay is a child of that group, so it moves
+and zooms with the walls, and its points and lines go into `resolvePoint` as extra snaps. The server moves a saved room to (0, 0), so an underlay that outlives the drawing needs the same shift: **the drawing therefore gives back, with the
+outline, where its minimum corner lies on the sheet** (`{ outline, origin }`). Nothing else of this is built here.
+
+## 7. The editor (PR 3)
+
+- Tab "Ölçüler": width, depth, wall lengths and ceiling in the unit; D5, D5a and D5b (`keep: 'minCorner'`) for wall lengths. The impact preview and its errors stay.
+- Because the start of a wall can move now, doors, windows and curtain rails are carried over in free-form rooms too. `DimensionsTab.tsx` does that for rectangles only, in four places, and all four change: the draft room of the preview (`draftRoomOf`), `resizedOpenings`, `previewRemap`, and the
+  remap after the save. If one is missed, the preview and the save disagree.
+- **Beside a slanted neighbour not everything can stay in place.** There only the corner moves, so the next wall turns. What hangs on a turned wall has no old place on it any more: `remapWallSpans` leaves it **at its distance from the wall's start, measured along the wall.** On all other walls it stays where it
+  is in the room. `resizeOpenings` then fits it onto the wall as always.
+- Card of a door or window: width, height, place, sill. Columns and interior walls: place, length, thickness, x, z.
+- Labels for room lengths, spacing, and door and window sizes in the plan and in 3D.
+- The raised floor and ceiling lists in the same tab, and product sizes, stay in cm. Every field and label names its unit, so two units on one screen can be told apart (Q3).
+- **`EditorShell.tsx`, `Viewport.tsx` and `editor.store.ts` are not changed.** The unit comes from a small store of its own.
+
+## 8. Flag, delivery, files
+
+`VITE_MM_INPUT`: empty (default) = today's screens; `1` = on. It goes through `.env.example`, `infra/docker/web.Dockerfile`, `infra/docker-compose.tunnel.yml` and `infra/.env.production.example`. Going back is a rebuild without it: the rooms drawn meanwhile are
+ordinary rooms. Only PR 0 changes something with the flag off.
+
+| PR | Content | Files | After | Size with tests |
+| --- | --- | --- | --- | --- |
+| 0 | **A fix of its own, branch `fix/pro-v2-14-keep-exact-sizes`, no flag. A4 for the cm fields.** "Ölçüler" sends the outline, the wall ids and the ceiling only when they were changed, so a rename is a rename; areas, frames and steps keep the numbers nobody touched; columns and interior walls ask "was a field changed" instead of a tolerance of 5 mm; a selected wall on the drawing page that is left alone changes nothing; areas nobody edited follow a room that was changed on another device; switching an interior wall that stands on a room wall between "Duvardan çıkan" and "Serbest" moves nothing. No helper, no unit store | `editor/sheets/{DimensionsTab.tsx,raisedSideDraft,areaListDraft,frameProfileDraft,ceilingTransitionDraft}`, `editor/structures.ts`, `pages/RoomConfiguratorPage.tsx` | – | about 1050 lines, mostly tests |
+| 1 | The helper and `wallDraft` with their tests, the `anchor` of `remapWallSpans`. No screen uses them yet, so no flag | `scene-engine/src/{length,wallDraft,wallSpans,index}.ts`, two exports in `areaEdit.ts` | – | about 700 lines |
+| 2 | The drawing screen and the rectangle fields, `LengthField`, the unit store, the flag. **A1, A3.** | `web/src/components/ui/LengthField.tsx`, `web/src/lib/lengthUnit.ts`, `web/src/rooms/draw/`, `pages/RoomConfiguratorPage.tsx`, `rooms/{FloorPlanSvg.tsx,roomDraft.ts}`, `editor/resizeOpenings.ts` (`anchor`), the four flag files, locales, Playwright config and spec | 1 | about 1500 lines |
+| 3 | The editor's room forms and labels, switch included. **A2.** | `editor/sheets/{DimensionsTab,StyleSheets,StructuresTab}.tsx`, `editor/{structures,measure}.ts`, `editor/FloorPlanView.tsx`, `editor/three/{MeasurementOverlay,OpeningResizeHandles}.tsx`, locales | 0, 2 | about 800 lines |
+| 4 | mm in the dimension, door and window texts of DXF and PDF (only with Q4) | `scene-engine/src/{planDrawing,planShell}.ts`, `web/src/rooms/{planExport.ts,PlanExportDialog.tsx}`, golden hashes for mm, locales | 3 and **the last PR of v2-11** | about 350 lines |
+
+Each PR can be merged and left alone. PR 4 leaves every cm output the same byte for byte; the hashes of `planDrawing.golden.test.ts` prove it. `planDxf.ts` and `planSheet.ts` need no change.
+
+**Overlaps with open work** (2026-12-25)
+
+| PR | Common files | With |
+| --- | --- | --- |
+| #328, #332, #333 | `apps/web/src/i18n/locales/{tr,en}.json`, different keys | PR 2, 3, 4 |
+| #324, #326 | none (`PlacedItemMesh.tsx`, `shellFade.ts`, `editor.store.ts` are theirs and are not touched here) | – |
+| v2-11, last PR | the flag files (PR 2), locales, and the plan files (PR 4) | PR 2, 4 |
+
+## 9. Tests
+
+- **A1 in the browser** (own config, `--workers=1`): draw a room with the keyboard only, 3850 / 2400 / 3850 mm, close, save; open the home, export the DXF through the dialog, read it with
+  `dxf-parser`; the outline on `A-SPACE-E-` has edges of 3850.0 and 2400.0 mm (difference under 0.005 mm). Then rename the room in "Ölçüler" and export again: the same numbers.
+- **A1 in the engine** (PR 1 up to the outline; the export with PR 2): `cornerFrom` → outline → `homePlanDrawing` → `planDrawingToDxf`, for every whole millimetre from 100 to 30,000 along the grid; the room also placed at a decimal position and turned by 0.3 rad (the file rounds
+  corners to 0.001 mm).
+- **D4:** a fixed set of random slanted walls: never more than 0.5 mm off, the label equals the typed number, the end at most 1 mm from the exact point; at 100 mm the angle at most 0.6° off.
+- **Helper:** tr and en, comma and point, "3.850" refused, units behind the number, empty, sign, exponent, very long; `parseLength(formatLength(x))` gives `roundToMm(x)`.
+- **A4:** the tests of PR 0 stay and run again with mm: rename, Tab through every field, change one field, change the unit back and forth, on the rooms of §2 and a scanned room with long decimals. Only the typed measurement is in the request. Columns and interior walls: the same.
+- **`LengthField`:** the preview follows each keystroke; a number typed and Enter pressed at once is the number that is saved; a value 0.3 mm from the stored one is a change; Escape.
+- **Drawing:** each snap by itself, a rectangle drawn at 30° that closes at right angles, `near` asked only around the pointer, `origin` of an outline that does not start at (0, 0), priorities and radius at three zooms, ortho with Shift and F8, a typed angle over ortho, clockwise and counter-clockwise outlines, 40 corners, undo after closing, a kept draft from the old page and back.
+- **D5, D5b in the editor:** a rectangle and an L: right angles stay; **a wall that runs left and one that runs up: the minimum corner stays, furniture keeps its coordinates, and a room with design zones saves (API e2e);** doors, windows and rails stay where they are in the room.
+- **A slanted neighbour, by itself:** only the corner moves; what hangs on the turned wall keeps its distance from the wall's start, all other openings and rails stay where they are in the room; one that no longer fits is moved back, one that is too wide blocks the save. The preview and the save give the same offsets.
+- **D5b, D5c on the drawing:** a wall that runs left and one that runs up: the unchanged walls keep their coordinates, also below 0; **a door on the changed wall and one on the wall opposite keep their place on the sheet;** a door that runs off is moved back; one that is too wide stays, with the message, and saving is off; none disappears.
+- **D5a:** the L-shaped room, first wall 4 m to 1.5 m: refused with the wall named; a change that leaves 99 mm: refused; crossing walls: refused.
+- **Unit:** without `proTools`, `/me` failing, blocked storage, two accounts in one browser, downgrade.
+- **Flag off:** the present suites of the configurator, "Ölçüler" and `rooms.spec.ts` unchanged; the flag-off page renders the old drawing.
+- **Accessibility and 390 px:** the keyboard path above with a door added to a wall by keyboard, the two states of the bar (a wall drawn with fingers only: length, arrow, "Ekle"), the second level with the on-screen keyboard, the save bar (never both bars), "Duvara ekle" on a wall whose middle is taken, live texts, focus after closing, 44 px targets; pictures at 1440×900 and 390×844 of empty, drawing, guide, error and closed states, in both languages.
+- `pnpm lint`, `typecheck`, `test`, the complete `scene-engine` suite. No API change, so `api-client check` must show no difference.
+
+## 10. Limits and what is not touched
+
+**Not touched:** the API, the database, `scene-schema`, `EditorShell.tsx`, `Viewport.tsx`, `editor.store.ts`, the phone app's own screens, `planDxf.ts`, `planSheet.ts`.
+
+**Known limits**
+
+- The drawing catches guides, not points on real walls (§6); that comes with interior walls (Q7).
+- The angle of a very short slanted wall is only as fine as the millimetre grid (D4).
+- One room outline per drawing, as today. Several rooms are put together on the home page.
+- A closed room cannot get a new corner in the editor.
+- Dragging does not aim at millimetres. An exact place is typed.
+- Scanned rooms are shown in mm too, but the scan is accurate to centimetres. The note on the plan stays.
+- A wall thickness is stored in whole centimetres by the API.
+
+**Out of scope:** arcs, wall thickness while drawing, drawing over an underlay, copying and mirroring walls, commands typed as in AutoCAD.
+
+## 11. Decisions
+
+**Open, for the owner**
+
+| # | Question | Recommendation |
+| --- | --- | --- |
+| Q1 | ClickUp says "in Pro mode the screen shows mm". Are typed length and angle, ortho and snaps also for Pro only? | **For everyone;** only the mm display belongs to Pro. An outline that is right is good for every user, and one drawing screen is less to maintain. |
+| Q3 | Which screens show mm? Dozens of files format centimetres themselves. | **Room geometry now** (outline, ceiling height, doors, windows, columns, interior walls and their labels). Raised floors, ceilings, stairs, kitchen, storage and products as a task of their own, with the same helper. |
+| Q4 | Dimension texts on DXF and PDF: "385" (cm) as today, or "3850"? | **Follow the chosen unit,** with a unit line in the notes; cm stays the default without Pro. Level marks (m) and the furniture list (cm) stay. This is PR 4, and A1 does not need it. Not urgent. |
+| Q7 | Interior walls are entered in a form today. Should they be drawn with the same snaps in the plan? | **Later, as a task of its own.** There the snaps reach real walls, but it changes the plan view of the editor. This task gives their form mm fields. |
+
+**Settled in the review** (technical, or easy to change later)
+
+| # | Question | Decision |
+| --- | --- | --- |
+| Q2 | Remember mm or cm in the browser, or with the account on every device? | In the browser, mm as the Pro default. The account would need a migration and an API field; it can follow. |
+| Q5 | A slanted wall can be off by up to 0.5 mm in the DXF, because corners are stored on whole millimetres. Enough? | Yes. Finer corners would need an API change, and older rooms would compare differently. |
+| Q6 | Should the opposite wall follow when a wall length is changed in a right-angled room? | Yes (D5). It changes how "Ölçüler" works for rooms that are not rectangles. |
