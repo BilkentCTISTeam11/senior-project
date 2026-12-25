@@ -4277,10 +4277,19 @@
     "listings": "{{count}} ürün",
     "products": "Ürünler"
   },
+  "lengthField": {
+    "unit": "Uzunluk birimi",
+    "EMPTY": "Bir uzunluk yaz.",
+    "NOT_A_NUMBER": "Yalnız sayı yaz, örneğin {{example}}.",
+    "SEPARATOR_IN_MM": "Milimetreyi ayraçsız yaz: 3850.",
+    "TOO_PRECISE": "En küçük ölçü 1 mm. Daha az basamak yaz.",
+    "OUT_OF_RANGE": "{{min}} ile {{max}} {{unit}} arasında bir değer yaz."
+  },
   "rooms": {
     "unlimited": "Sınırsız",
     "captureNote": "LiDAR'lı iPhone'larda gerçek bir odayı tarayarak başlamak da mümkündür.",
     "units": {
+      "length": "{{value}} {{unit}}",
       "metres": "{{value}} m"
     },
     "onboarding": {
@@ -4360,6 +4369,25 @@
         "body": "“{{name}}” silinecek."
       }
     },
+    "lengths": {
+      "width": "Genişlik ({{unit}})",
+      "depth": "Derinlik ({{unit}})",
+      "ceiling": "Tavan yüksekliği ({{unit}})",
+      "wall": "Uzunluk ({{unit}})",
+      "openingWidth": "Açıklık genişliği ({{unit}})",
+      "openingOffset": "Duvar başlangıcından uzaklık ({{unit}})"
+    },
+    "wallTools": {
+      "wall": "Duvar",
+      "option": "{{wall}}. duvar, {{length}} {{unit}}",
+      "add": "Bu duvara ekle",
+      "REVERSES": "Bu uzunluk {{wall}}. duvarı ters çevirir.",
+      "TOO_SHORT": "Bu uzunlukla {{wall}}. duvar {{min}} {{unit}} altında kalır.",
+      "CROSSES": "Bu uzunlukla {{wall}}. ve {{other}}. duvar kesişir.",
+      "SPIKE": "{{wall}}. ve {{other}}. duvar neredeyse üst üste gelir.",
+      "INVALID": "Bu uzunlukla geçerli bir oda oluşmaz.",
+      "wayOut": "Başka bir uzunluk yaz ya da önce komşu duvarı değiştir."
+    },
     "fields": {
       "name": "Oda adı",
       "width": "Genişlik (cm)",
@@ -4390,6 +4418,9 @@
       "area": "Alan: {{area}} m²"
     },
     "openings": {
+      "full": "Bir odada en çok 20 kapı ve pencere olabilir. Önce birini kaldır.",
+      "doNotFit": "Duvara sığmıyor: {{list}}. Daralt, taşı ya da kaldır.",
+      "overlap": "Üst üste geliyor: {{list}}. Birini taşı ya da daralt.",
       "title": "Kapı ve pencereler",
       "DOOR": "Kapı",
       "WINDOW": "Pencere",
@@ -4423,6 +4454,7 @@
       "use": "Şablonu kullan"
     },
     "validation": {
+      "crossing": "Kırmızı duvarlar kesişiyor. Kaydetmeden önce düzelt.",
       "basics": "Oda adı 1–80 karakter, tavan yüksekliği 200–600 cm olmalı.",
       "dimensions": "Genişlik ve derinlik 100–3000 cm arasında olmalı.",
       "polygon": "En az üç köşeli, kapalı ve kesişmeyen bir oda çiz.",
@@ -10406,6 +10438,12 @@
       "sheetKind": "Pafta",
       "sheetFurniture": "Mobilya planı",
       "sheetSurvey": "Rölöve planı",
+      "sheetCeiling": "Tavan planı",
+      "ceilingTitle": "Tavan planını dışa aktar",
+      "ceilingHint": "Tavan kotları, asma tavan sınırları, gizli LED ve tavan armatürleri.",
+      "ceilingLoadFailed": "Odaların tavan bilgisi alınamadı. Hiçbir dosya indirilmedi; yeniden dene.",
+      "ceilingRoomInvalid": "\"{{room}}\" odasının kayıtlı bilgisi okunamadı. Hiçbir dosya indirilmedi.",
+      "ceilingDrawFailed": "\"{{room}}\" odasının tavan sınırları hesaplanamadı. Hiçbir dosya indirilmedi.",
       "paper": "Kâğıt",
       "scale": "Ölçek",
       "project": "Proje",

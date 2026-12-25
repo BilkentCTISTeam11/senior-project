@@ -862,6 +862,29 @@ it('P3-8c-1: the page shows the area table and "Planı dışa aktar" opens the e
   done();
 });
 
+it('PRO-V2-11: the export dialog offers the ceiling plan with the flag and a server that has the read', async () => {
+  const requests: string[] = [];
+  const offered = async (capabilities: string[]) => {
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown) => {
+      requests.push(String(url));
+      return String(url).endsWith('/health') ? new Response(JSON.stringify({ capabilities }), { status: 200 }) : new Response('{}', { status: 404 });
+    }));
+    const { element, done } = await render();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await click(button(element, 'homes.export.button'));
+    const option = element.querySelector('[role="dialog"] option[value="ceiling"]');
+    done();
+    return option !== null;
+  };
+  expect(await offered(['home-plan-rooms@1'])).toBe(false);
+  vi.stubEnv('VITE_CEILING_PLAN', '1');
+  expect(await offered(['home-design@1'])).toBe(false);
+  expect(await offered(['home-plan-rooms@1'])).toBe(true);
+  expect(requests.some((url) => url.includes('plan-rooms'))).toBe(false);
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
 // -- P3-3e-3 S3: furniture boxes ---------------------------------------------------------------------------------------------------
 
 describe('furniture boxes: the contents query and the dev switches', () => {

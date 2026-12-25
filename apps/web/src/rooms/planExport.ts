@@ -2,11 +2,15 @@ import { useSyncExternalStore } from 'react';
 import {
   areaTableToCsv,
   homeAreaTable,
+  homeCeilingDrawing,
   homePlanDrawing,
   planDrawingToDxf,
   planDxfFileName,
   planSheet,
   planZeroLevel,
+  type CeilingPlanRooms,
+  type PlanDrawing,
+  type PlanDrawingOptions,
   type PlanFurnitureInput,
   type PlanSheet,
 } from '@keyif/scene-engine';
@@ -74,25 +78,45 @@ export interface DxfFile {
   content: string;
 }
 
-/**
- * One DXF per chosen level, every level drawn in the same frame (see `homePlanDrawing`). File names are made unique per level. With `furniture`
- * (PRO-V1-3, a home design's placed products) each level carries its products and legend and the file is `<home>-<level>-mobilya.dxf`.
- */
-export function buildDxfFiles(home: HomeDetail, levelIds: readonly string[], zeroLevelId: string | null, outerWallThickness: number | null, furniture?: PlanFurnitureInput): DxfFile[] {
+export type SheetKind = 'survey' | 'furniture' | 'ceiling';
+
+/** The kinds of sheet: the name in the title block (the drawing is in Turkish) and the last part of the file names. */
+const SHEETS: Readonly<Record<SheetKind, { label: string; dxf: string; pdf: string }>> = {
+  survey: { label: 'Rölöve planı', dxf: '-rolove-taslak.dxf', pdf: '-rolove-pafta.pdf' },
+  // PRO-V1-3: a home design's placed products and their legend.
+  furniture: { label: 'Mobilya planı', dxf: '-mobilya.dxf', pdf: '-mobilya-pafta.pdf' },
+  // PRO-V2-11: the ceilings of the rooms.
+  ceiling: { label: 'Tavan planı', dxf: '-tavan.dxf', pdf: '-tavan-pafta.pdf' },
+};
+const fileName = (homeName: string, levelName: string | null, suffix: string): string => planDxfFileName(homeName, levelName).replace(/-rolove-taslak\.dxf$/, suffix);
+
+/** PRO-V2-11: the ceiling plan, a web build flag (`.env.example`); empty = today's dialog. */
+export const ceilingPlanEnabled = (flag: string | undefined = import.meta.env.VITE_CEILING_PLAN as string | undefined): boolean => flag === '1';
+
+/** What a sheet is drawn from besides the home; nothing for the survey. */
+export interface SheetData {
+  furniture?: PlanFurnitureInput;
+  /** Throws `CeilingPlanError` while drawing when a room of it cannot be drawn. */
+  ceiling?: CeilingPlanRooms;
+}
+const drawingOf = (home: HomeDetail, levelId: string, data: SheetData, options: PlanDrawingOptions): PlanDrawing =>
+  data.ceiling ? homeCeilingDrawing(home, data.ceiling, levelId, options) : homePlanDrawing(home, levelId, { ...options, furniture: data.furniture });
+
+/** One DXF per chosen level, every level drawn in the same frame (see `homePlanDrawing`). File names are made unique per level. */
+export function buildDxfFiles(home: HomeDetail, levelIds: readonly string[], zeroLevelId: string | null, outerWallThickness: number | null, data: SheetData = {}): DxfFile[] {
+  const suffix = SHEETS[data.ceiling ? 'ceiling' : data.furniture ? 'furniture' : 'survey'].dxf;
   const used = new Set<string>();
   return levelIds.flatMap((levelId) => {
     const level = home.levels.find((l) => l.id === levelId);
     if (!level) return [];
-    const drawing = homePlanDrawing(home, levelId, { homeName: home.name, zeroLevelId, outerWallThickness, furniture });
-    let name = planDxfFileName(home.name, level.name);
-    if (furniture) name = name.replace(/-rolove-taslak\.dxf$/, '-mobilya.dxf');
+    const drawing = drawingOf(home, levelId, data, { homeName: home.name, zeroLevelId, outerWallThickness });
+    let name = fileName(home.name, level.name, suffix);
     if (used.has(name)) name = name.replace(/\.dxf$/, `-${used.size + 1}.dxf`);
     used.add(name);
     return [{ name, content: planDrawingToDxf(drawing) }];
   });
 }
 
-export type SheetKind = 'survey' | 'furniture';
 export type SheetPaper = 'A3' | 'A4';
 export type SheetScale = 50 | 100;
 
@@ -119,7 +143,7 @@ export const sheetDate = (d: Date): string =>
 /**
  * PRO-V1-4: one paper-space sheet per chosen level, at the exact scale (`planSheet` refuses a level that does not fit rather than shrink it).
  * The drawing is built in sheet mode (notes, legend and level marks go to paper space) with the annotation scale of the sheet's scale, so plotted
- * text is the same size at 1/50 and 1/100. The furniture sheet needs `furniture`; the survey sheet ignores it.
+ * text is the same size at 1/50 and 1/100. Of `data` only what the request's kind draws is used.
  */
 export function buildPlanSheets(
   home: HomeDetail,
@@ -127,17 +151,17 @@ export function buildPlanSheets(
   zeroLevelId: string | null,
   outerWallThickness: number | null,
   request: SheetRequest,
-  furniture?: PlanFurnitureInput,
+  data: SheetData = {},
 ): SheetBuild {
   const levels = levelIds.flatMap((id) => home.levels.find((l) => l.id === id) ?? []);
-  const label = request.kind === 'furniture' ? 'Mobilya planı' : 'Rölöve planı';
+  const { label, pdf } = SHEETS[request.kind];
+  const own: SheetData = request.kind === 'survey' ? {} : { [request.kind]: data[request.kind] };
   const sheets: PlanSheet[] = [];
   for (const [i, level] of levels.entries()) {
-    const drawing = homePlanDrawing(home, level.id, {
+    const drawing = drawingOf(home, level.id, own, {
       homeName: home.name,
       zeroLevelId,
       outerWallThickness,
-      furniture: request.kind === 'furniture' ? furniture : undefined,
       sheet: true,
       annotationScale: request.scale === 100 ? 2 : 1,
     });
@@ -158,15 +182,14 @@ export function buildPlanSheets(
     if (!result.ok) return { ok: false, level: level.name, part: result.part, need: result.need, have: result.have };
     sheets.push(result.sheet);
   }
-  const suffix = request.kind === 'furniture' ? '-mobilya-pafta.pdf' : '-rolove-pafta.pdf';
   const only = levels.length === 1 ? levels[0]!.name : null;
-  const name = planDxfFileName(home.name, only).replace(/-rolove-taslak\.dxf$/, suffix);
+  const name = fileName(home.name, only, pdf);
   return { ok: true, sheets, name, title: `${home.name} – ${label}` };
 }
 
 /** `<home>-alan-tablosu.csv`, folded like the DXF names. */
 export function areaCsvFileName(homeName: string): string {
-  return planDxfFileName(homeName).replace(/-rolove-taslak\.dxf$/, '-alan-tablosu.csv');
+  return fileName(homeName, null, '-alan-tablosu.csv');
 }
 
 export function buildAreaCsv(home: HomeDetail, zeroLevelId: string | null): string {

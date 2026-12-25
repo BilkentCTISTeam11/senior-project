@@ -20,6 +20,7 @@ import { exteriorSkinWanted } from '../rooms/exteriorFlag';
 import { AreaTableCard } from '../rooms/AreaTableCard';
 import { OverlapCard } from '../rooms/OverlapCard';
 import { PlanExportDialog } from '../rooms/PlanExportDialog';
+import { useCeilingPlanLoader } from '../rooms/planRooms.api';
 import { HomePlacementPanel, PageLeaveGuard, PlacementConfirm } from '../rooms/HomePlacementPanel';
 import { HomeDesignsCard } from '../rooms/HomeDesignsCard';
 import { HomePlanSvg } from '../rooms/HomePlanSvg';
@@ -73,6 +74,7 @@ export function HomeDetailPage() {
   const [dialog, setDialog] = useState<Dialog>(null);
   /** P3-8c-1: the plan export dialog, and the level marked ±0,00 (null = the entrance level), shared with the area table. */
   const [exportOpen, setExportOpen] = useState(false);
+  const loadCeiling = useCeilingPlanLoader(`/homes/${id ?? ''}`);
   const [zeroLevelId, setZeroLevelId] = useState<string | null>(null);
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
@@ -527,7 +529,7 @@ export function HomeDetailPage() {
       <PageLeaveGuard placementDirty={placing && placingDirty} exteriorDirty={exterior.dirty} onOpenChange={setLeaveOpen} />
       {!placing && <HomeDesignsCard homeId={home.id} />}
       {!placing && <AreaTableCard home={home} zeroLevelId={zeroLevelId} voids={voids} />}
-      {exportOpen && <PlanExportDialog home={home} zeroLevelId={zeroLevelId} onZeroLevelChange={setZeroLevelId} onClose={() => setExportOpen(false)} />}
+      {exportOpen && <PlanExportDialog home={home} zeroLevelId={zeroLevelId} onZeroLevelChange={setZeroLevelId} onClose={() => setExportOpen(false)} loadCeiling={loadCeiling} />}
       {pendingView && (
         <PlacementConfirm
           title={t('homes.placement.discardTitle')}
