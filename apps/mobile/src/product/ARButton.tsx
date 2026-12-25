@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Text } from 'react-native';
 import { Button } from '../ui/Button';
 import { toast } from '../ui/Toast';
-import { spacing } from '../theme';
-import { arErrorKey, cancelARQuickLook, canViewInAR, viewInAR, type ARProduct } from './ar';
+import { colors, spacing, typography } from '../theme';
+import { arAvailability, arErrorKey, cancelARQuickLook, viewInAR, type ARAvailability, type ARProduct } from './ar';
+
+const REASON_KEY = { NO_AR_FILE: 'ar.unavailable.noFile', NO_DEVICE_SUPPORT: 'ar.unavailable.device' } as const;
 
 export function ARButton({ product, inset = false }: { product: ARProduct; inset?: boolean }) {
   const { t } = useTranslation();
-  const [availability, setAvailability] = useState<{ product: ARProduct; supported: boolean } | null>(null);
+  const [availability, setAvailability] = useState<{ product: ARProduct; state: ARAvailability } | null>(null);
   const [busy, setBusy] = useState(false);
   const active = useRef(false);
   const mounted = useRef(false);
@@ -20,10 +23,17 @@ export function ARButton({ product, inset = false }: { product: ARProduct; inset
   }, []);
   useEffect(() => {
     let cancelled = false;
-    void canViewInAR(product).then((supported) => { if (!cancelled) setAvailability({ product, supported }); });
+    void arAvailability(product).then((state) => { if (!cancelled) setAvailability({ product, state }); });
     return () => { cancelled = true; };
   }, [product]);
-  if (availability?.product !== product || !availability.supported) return null;
+  if (availability?.product !== product || availability.state === 'NO_MODEL') return null;
+  if (availability.state !== 'READY') {
+    // Said once, on the product page; the full-screen viewer (`inset`) keeps to the model.
+    if (inset) return null;
+    return <Text testID="ar-unavailable" style={{ color: colors.ink[500], fontSize: typography.sizes[13], textAlign: 'center' }}>
+      {t(REASON_KEY[availability.state])}
+    </Text>;
+  }
   const open = async () => {
     if (active.current) return;
     active.current = true;

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { Linking, Platform } from 'react-native';
 import { ARButton } from '../product/ARButton';
-import { arErrorKey, canViewInAR, sceneViewerUrl, viewInAR, cancelARQuickLook, type ARProduct } from '../product/ar';
+import { arAvailability, arErrorKey, sceneViewerUrl, viewInAR, cancelARQuickLook, type ARProduct } from '../product/ar';
 import * as webAR from '../product/ar.web';
 import i18n from '../i18n';
 import { toast } from '../ui/Toast';
@@ -42,21 +42,28 @@ it('encodes the exact approved HTTPS Scene Viewer entry with occlusion disabled 
 it('shows the accessible iOS button only with USDZ and world tracking', async () => {
   const screen = await render(<ARButton product={product} />);
   expect(screen.getByRole('button', { name: 'View in your room in AR' })).toBeTruthy();
+  expect(screen.queryByTestId('ar-unavailable')).toBeNull();
   native.isARSupported.mockReturnValue(false);
   await screen.rerender(<ARButton product={{ ...product }} />);
   expect(screen.queryByTestId('view-in-ar')).toBeNull();
+  expect(screen.getByTestId('ar-unavailable')).toHaveTextContent('AR is not available on this phone.');
   native.isARSupported.mockReturnValue(true);
   await screen.rerender(<ARButton product={{ ...product, asset: { ...product.asset!, usdzUrl: null } }} />);
   expect(screen.queryByTestId('view-in-ar')).toBeNull();
+  expect(screen.getByTestId('ar-unavailable')).toHaveTextContent('The AR view of this product is not ready yet.');
+  // The full-screen viewer keeps to the model, and a product without any 3D model has nothing to explain.
+  await screen.rerender(<ARButton inset product={{ ...product, asset: { ...product.asset!, usdzUrl: null } }} />);
+  expect(screen.queryByTestId('ar-unavailable')).toBeNull();
   await screen.rerender(<ARButton product={{ ...product, asset: null }} />);
   expect(screen.queryByTestId('view-in-ar')).toBeNull();
+  expect(screen.queryByTestId('ar-unavailable')).toBeNull();
 });
 it('handles older dev clients without AR support', async () => {
   requireOptionalNativeModule.mockReturnValue(null);
-  expect(await canViewInAR(product)).toBe(false);
+  expect(await arAvailability(product)).toBe('NO_DEVICE_SUPPORT');
   await expect(viewInAR(product)).rejects.toMatchObject({ code: 'UNSUPPORTED' });
   requireOptionalNativeModule.mockReturnValue({ getCapabilityClass: () => 'A' });
-  expect(await canViewInAR(product)).toBe(false);
+  expect(await arAvailability(product)).toBe('NO_DEVICE_SUPPORT');
 });
 it('opens the native USDZ once for rapid taps, displays progress, and unlocks on dismissal', async () => {
   let dismiss!: () => void;
@@ -105,7 +112,7 @@ it.each([
 });
 it('checks Android URL availability and opens the approved https link without the native module', async () => {
   platform('android');
-  expect(await canViewInAR(product)).toBe(true);
+  expect(await arAvailability(product)).toBe('READY');
   expect(Linking.canOpenURL).toHaveBeenCalledWith(sceneViewerUrl(product));
   const screen = await render(<ARButton product={product} />);
   await fireEvent.press(screen.getByTestId('view-in-ar'));
@@ -114,14 +121,16 @@ it('checks Android URL availability and opens the approved https link without th
   const noGLB = { ...product, asset: { ...product.asset!, glbUrl: null, mobileGlbUrl: null } };
   await screen.rerender(<ARButton product={noGLB} />);
   expect(screen.queryByTestId('view-in-ar')).toBeNull();
+  expect(screen.getByTestId('ar-unavailable')).toHaveTextContent('The AR view of this product is not ready yet.');
   jest.mocked(Linking.canOpenURL).mockResolvedValue(false);
   await screen.rerender(<ARButton product={{ ...product }} />);
   expect(screen.queryByTestId('view-in-ar')).toBeNull();
+  expect(screen.getByTestId('ar-unavailable')).toHaveTextContent('AR is not available on this phone.');
 });
 it('hides Android AR on a rejected availability check and shows a toast on rejected open', async () => {
   platform('android');
   jest.mocked(Linking.canOpenURL).mockRejectedValueOnce(new Error('no handler'));
-  expect(await canViewInAR(product)).toBe(false);
+  expect(await arAvailability(product)).toBe('NO_DEVICE_SUPPORT');
   jest.mocked(Linking.openURL).mockRejectedValue(new Error('no handler'));
   const screen = await render(<ARButton product={product} />);
   await fireEvent.press(screen.getByTestId('view-in-ar'));
@@ -132,8 +141,9 @@ it('never exposes AR on web and its stub cannot invoke any native module', async
   platform('web');
   const screen = await render(<ARButton product={product} />);
   expect(screen.queryByTestId('view-in-ar')).toBeNull();
-  expect(await canViewInAR(product)).toBe(false);
-  expect(await webAR.canViewInAR(product)).toBe(false);
+  expect(screen.queryByTestId('ar-unavailable')).toBeNull();
+  expect(await arAvailability(product)).toBe('NO_MODEL');
+  expect(await webAR.arAvailability(product)).toBe('NO_MODEL');
   await expect(webAR.viewInAR(product)).rejects.toMatchObject({ code: 'UNSUPPORTED' });
   await expect(viewInAR(product)).rejects.toMatchObject({ code: 'UNSUPPORTED' });
   expect(requireOptionalNativeModule).not.toHaveBeenCalled(); expect(Linking.openURL).not.toHaveBeenCalled();

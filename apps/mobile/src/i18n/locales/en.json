@@ -3060,6 +3060,10 @@
     "opening": "Opening AR…",
     "errors": {
       "unsupported": "AR is not available on this device",
+    "unavailable": {
+      "noFile": "The AR view of this product is not ready yet.",
+      "device": "AR is not available on this phone."
+    },
       "downloadFailed": "The AR model could not be downloaded. Try again.",
       "invalidFile": "This model cannot be opened in AR.",
       "busy": "Close the current preview or room scan, then try again.",
