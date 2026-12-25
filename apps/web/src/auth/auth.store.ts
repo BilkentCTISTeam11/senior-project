@@ -134,6 +134,14 @@ export const useAuthStore = create<AuthState>()(
   ),
 );
 
+let last = useAuthStore.getState().accessToken;
+useAuthStore.subscribe(({ accessToken }) => {
+  if (accessToken) last = accessToken;
+});
+
+/** The token this tab held last. It still says whose tab this is after the person was signed out. */
+export const lastToken = (): string | null => last;
+
 /** The API ended this tab's session. The token another tab stored for somebody else meanwhile stays. */
 export function endSessionHere(): void {
   const { accessToken, clear, follow } = useAuthStore.getState();

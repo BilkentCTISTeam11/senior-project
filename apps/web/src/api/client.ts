@@ -6,7 +6,7 @@
  * - Normalises errors into ApiError { statusCode, code, message, details }.
  * - P6: on the admin host (behind Cloudflare Access), an Access "sign in again" answer reloads the page once (accessExpiry.ts).
  */
-import { endSessionHere, isLive, otherPerson, type Principal, storedToken, useAuthStore } from '../auth/auth.store';
+import { endSessionHere, isLive, lastToken, otherPerson, type Principal, storedToken, useAuthStore } from '../auth/auth.store';
 import { hostSupportsStepUp, requestHostRefresh } from '../embed/bootstrap';
 import { purgeAllResume } from '../editor/ai/aiResume';
 import { clearAllPendingTrays } from '../editor/pendingPlacements';
@@ -104,22 +104,26 @@ const CHANGES_COOKIE = new Set([
   '/auth/change-password',
 ]);
 
-/** What another tab has stored since `seen`: its token, null when nobody or somebody else is signed in now, undefined when nothing changed. */
-function storedElsewhere(mine: string | null, seen: string | null | undefined): string | null | undefined {
-  const stored = storedToken();
-  if (stored === undefined || stored === seen) return undefined;
-  return stored && !otherPerson(stored, mine) ? stored : null;
-}
+/** A refresh takes the server 25 s at most (its wait for the account's lock included). */
+const REFRESH_LIMIT_MS = 30_000;
+const LOGOUT_WAIT_MS = 2_000;
 
 /** Under the lock. True: the API gave a new token. False: look at the store, another tab may have had one. */
 async function refresh(): Promise<boolean> {
   const { accessToken: mine, setTokens, clear, follow } = useAuthStore.getState();
-  const before = storedElsewhere(mine, mine);
-  if (before === null || (before && isLive(before))) {
+  // Also without a token of its own the tab still belongs to the person it was signed in as: their data may be on the page.
+  const who = mine ?? lastToken();
+  const before = storedToken();
+  if (who && before !== undefined && (!before || otherPerson(before, who))) {
+    follow(null); // signed out in another tab, or somebody else is signed in there
+    return false;
+  }
+  if (before && before !== who && isLive(before)) {
     follow(before);
     return false;
   }
-  const seen = storedToken();
+  const limit = new AbortController();
+  const timer = setTimeout(() => limit.abort(), REFRESH_LIMIT_MS);
   try {
     // An Access expiry throws here (caught below): the session itself is kept, the page reloads.
     const res = await send(`${API_BASE}/auth/refresh`, {
@@ -127,26 +131,33 @@ async function refresh(): Promise<boolean> {
       credentials: 'include',
       headers: { 'content-type': 'application/json' },
       body: '{}',
+      keepalive: true, // the new cookie must arrive even when the page goes away meanwhile
+      signal: limit.signal,
     });
     const pair = res.ok ? ((await res.json()) as TokenPair) : null;
     if (useAuthStore.getState().accessToken !== mine) return false; // signed in or out in this tab meanwhile
-    const meanwhile = storedElsewhere(mine, seen);
-    if (meanwhile !== undefined) follow(meanwhile);
-    else if (pair && !otherPerson(pair.accessToken, mine)) {
+    const now = storedToken();
+    if (now !== undefined && now !== before) follow(now && !otherPerson(now, who) ? now : null);
+    else if (pair && otherPerson(pair.accessToken, who ?? before ?? null)) follow(null);
+    else if (pair) {
       setTokens(pair);
       return true;
     } else if (res.status === 401 || res.status === 403) clear();
-    else follow(null);
   } catch {
-    // No answer: the session is kept as it is.
+    // No answer: the session is kept as it is, like after a server error.
+  } finally {
+    clearTimeout(timer);
   }
   return false;
 }
 
 let refreshInFlight: Promise<boolean> | null = null;
 
-/** After a 401 to a request sent with the token `refused`. False: do not send it again. `taken`: again, with a token this request did not fetch. */
-async function tryRefresh(refused: string | null): Promise<false | 'renewed' | 'taken'> {
+/**
+ * After a 401 to a request sent with the token `refused` for the person of the token `who`. False: do not send it again. `taken`: again,
+ * with a token this request did not fetch.
+ */
+async function tryRefresh(refused: string | null, who: string | null): Promise<false | 'renewed' | 'taken'> {
   // Embedded in the mobile app: the app is the only refresher; no cookie request (M0-05).
   if (isEmbedded()) return (await requestHostRefresh()) && 'renewed';
   let renewed = false;
@@ -158,7 +169,7 @@ async function tryRefresh(refused: string | null): Promise<false | 'renewed' | '
   }
   const token = useAuthStore.getState().accessToken;
   // Never sent again as somebody else.
-  if (!token || otherPerson(token, refused)) return false;
+  if (!token || otherPerson(token, who)) return false;
   if (renewed) return 'renewed';
   return token !== refused && 'taken';
 }
@@ -168,9 +179,10 @@ async function withSession<R extends { status: number }>(run: () => Promise<R>, 
   let outcome: Awaited<ReturnType<typeof tryRefresh>> = 'taken';
   for (;;) {
     const token = useAuthStore.getState().accessToken;
+    const who = token ?? lastToken();
     const res = await run();
     if (res.status !== 401 || outcome === 'renewed') return res;
-    outcome = await waitWithSignal(tryRefresh(token), signal);
+    outcome = await waitWithSignal(tryRefresh(token, who), signal);
     if (!outcome) return res;
   }
 }
@@ -265,7 +277,8 @@ async function apiRequest<T>(path: string, options: RequestOptions = {}, read?: 
     }, auth);
   };
 
-  const ask = CHANGES_COOKIE.has(path) && !isEmbedded() ? () => waitWithSignal(withAuthLock(run), scope?.signal ?? signal ?? undefined) : run;
+  const locked = () => withAuthLock(run, path === '/auth/logout' ? LOGOUT_WAIT_MS : undefined);
+  const ask = CHANGES_COOKIE.has(path) && !isEmbedded() ? () => waitWithSignal(locked(), scope?.signal ?? signal ?? undefined) : run;
 
   try {
     let res = anonymous || !auth ? await ask() : await withSession(ask, scope?.signal);

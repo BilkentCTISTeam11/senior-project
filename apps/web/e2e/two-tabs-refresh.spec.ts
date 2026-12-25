@@ -1,23 +1,35 @@
-import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type BrowserContext,
+  type Page,
+  type Route,
+} from '@playwright/test';
 
 /**
  * GENEL-22 (ClickUp z8tj1j2xb0): two tabs of one browser whose access token runs out at the same moment, against the real API. A token with a
  * broken signature stands for one that ran out: the API refuses it in the same way.
  */
 const PASSWORD = 'password123';
+const NAME = 'E2E Sekme';
 /** Milliseconds between the two tabs. The second refresh is lost when it leaves before the first answer has brought the new cookie. */
 const GAPS = [0, 10, 20, 40, 60, 80, 40, 60];
 /** How long the answer to a refresh takes back, as on a phone line; on the local machine the window would be a few milliseconds. */
 const WAY_BACK = 120;
 
-/** A new customer, signed in in this browser: the cookie comes with the answer, the access token goes where the app keeps it. */
-async function newCustomer(context: BrowserContext, page: Page): Promise<string> {
+async function register(request: APIRequestContext, name: string) {
   const email = `e2e-sekme-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}@test.local`;
-  const res = await context.request.post('/api/v1/auth/register', {
-    data: { name: 'E2E Sekme', email, password: PASSWORD, privacyConsent: true },
+  const res = await request.post('/api/v1/auth/register', {
+    data: { name, email, password: PASSWORD, privacyConsent: true },
   });
   expect(res.status()).toBe(201);
-  const { accessToken } = (await res.json()) as { accessToken: string };
+  return { email, accessToken: ((await res.json()) as { accessToken: string }).accessToken };
+}
+
+/** A new customer, signed in in this browser: the cookie comes with the answer, the access token goes where the app keeps it. */
+async function newCustomer(context: BrowserContext, page: Page): Promise<string> {
+  const { email, accessToken } = await register(context.request, NAME);
   if (!page.url().startsWith('http')) await page.goto('/');
   await page.evaluate((token) => {
     localStorage.setItem('keyif.locale', 'tr');
@@ -124,32 +136,69 @@ test('two tabs whose token runs out together stay signed in', async ({ context, 
   expect(refreshes).toBe(GAPS.length);
 });
 
-test('signed out in one tab: the other one does not bring the person back', async ({
-  context,
-  page,
-}) => {
-  const email = await newCustomer(context, page);
-  const other = await context.newPage();
-  for (const tab of [page, other]) {
-    await tab.goto('/profile');
-    await expect(profileOf(tab, email)).toBeVisible();
-  }
-  // The sign-out does not reach the server, so the cookie is still good.
-  await page.route('**/api/v1/auth/logout', (route) => route.abort());
-  await page.getByRole('button', { name: 'Çıkış yap' }).click();
-  await expect(page.getByRole('link', { name: 'Giriş yap' }).first()).toBeVisible();
+for (const next of ['nobody', 'somebody else'] as const)
+  test(`signed out elsewhere, then ${next} is signed in: this tab stays signed out and forgets the person`, async ({
+    context,
+    page,
+    playwright,
+    baseURL,
+  }) => {
+    test.setTimeout(90_000);
+    const theirs = await playwright.request.newContext({ baseURL }); // its own cookies
+    const second = await register(theirs, 'E2E Sonraki');
+    await theirs.dispose();
+    const first = await newCustomer(context, page);
+    const other = await context.newPage();
+    for (const tab of [page, other]) {
+      await tab.goto('/profile');
+      await expect(profileOf(tab, first)).toBeVisible();
+    }
+    await expect(other.getByText(NAME).filter({ visible: true }).first()).toBeVisible();
 
-  // The other tab still has its token. Now that one runs out, too.
-  let token: string | undefined;
-  await other.route('**/api/v1/**', (route) => {
-    const sent = route.request().headers().authorization;
-    token ??= sent;
-    return sent && sent === token
-      ? route.fulfill({ status: 401, json: { statusCode: 401, code: 'TOKEN_INVALID' } })
-      : route.continue();
+    // The first person's token runs out in the other tab (the API itself accepts it for minutes).
+    const old = await page.evaluate(
+      () => JSON.parse(localStorage.getItem('keyif.auth')!).state.accessToken as string,
+    );
+    if (next === 'nobody') await page.route('**/api/v1/auth/logout', (route) => route.abort()); // the cookie stays good
+    await page.getByRole('button', { name: 'Çıkış yap' }).click();
+    await expect(page.getByRole('link', { name: 'Giriş yap' }).first()).toBeVisible();
+    if (next === 'somebody else') {
+      await page.goto('/login');
+      await page.getByLabel('E-posta').fill(second.email);
+      await page.getByLabel('Şifre', { exact: true }).fill(PASSWORD);
+      await page.getByRole('button', { name: 'Giriş yap' }).click();
+      await page.waitForURL((url) => url.pathname === '/');
+    }
+    const sent: string[] = [];
+    other.on('request', (request) =>
+      sent.push(`${new URL(request.url()).pathname} ${request.headers().authorization ?? '-'}`),
+    );
+    const refused = other.waitForResponse(
+      (res) => res.url().endsWith('/inquiries/unread-count') && res.status() === 401,
+    );
+    await other.route('**/api/v1/**', (route) =>
+      route.request().headers().authorization === `Bearer ${old}`
+        ? route.fulfill({ status: 401, json: { statusCode: 401, code: 'TOKEN_INVALID' } })
+        : route.continue(),
+    );
+    await refused; // the layout asks every 15 seconds
+    await other.waitForTimeout(3_000); // React Query asks once more after about a second
+
+    await expect(
+      other.getByRole('link', { name: 'Giriş yap' }).filter({ visible: true }).first(),
+    ).toBeVisible();
+    for (const text of [first, NAME, second.email])
+      await expect(other.getByText(text)).toHaveCount(0);
+    await other.getByRole('link', { name: 'Odalarım' }).filter({ visible: true }).first().click();
+    await expect(signInGate(other)).toBeVisible();
+    expect(sent.filter((line) => line.includes('Bearer') && !line.endsWith(old))).toEqual([]);
+    expect(sent.filter((line) => line.includes('/auth/refresh'))).toEqual([]);
+
+    await other.goto('/profile');
+    if (next === 'somebody else') await expect(profileOf(other, second.email)).toBeVisible();
+    else
+      await expect(
+        other.getByRole('link', { name: 'Giriş yap' }).filter({ visible: true }).first(),
+      ).toBeVisible();
+    await expect(other.getByText(first)).toHaveCount(0);
   });
-  await other.getByRole('link', { name: 'Odalarım' }).filter({ visible: true }).first().click();
-  await expect(signInGate(other)).toBeVisible();
-  await other.reload();
-  await expect(signInGate(other)).toBeVisible();
-});

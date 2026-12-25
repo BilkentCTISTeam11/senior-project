@@ -239,7 +239,6 @@ export const useVendorInviteInfo = (token: string | null) =>
 
 export function useLogout() {
   const clear = useAuthStore((s) => s.clear);
-  const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api<void>('/auth/logout', { method: 'POST', body: {} }),
     onSettled: () => {
@@ -248,8 +247,7 @@ export function useLogout() {
       clearAllPendingTrays(); // M9-1f N5: the per-design tray records of the previous user
       clearRoomDraft(); // GENEL-02: the drawing kept after a full room quota
       clearSampleLists(); // PRO-V1-25: the samples collected for a project
-      clear();
-      qc.clear();
+      clear(); // the cached answers go with it (personCache.ts)
     },
   });
 }

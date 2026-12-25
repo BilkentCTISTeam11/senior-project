@@ -51,7 +51,10 @@ function server() {
     if (path === '/auth/refresh') state.refreshes++;
     await wait(TRIP);
     if (path === '/auth/refresh') {
-      if (state.hang) return new Promise<Response>(() => undefined);
+      if (state.hang)
+        return new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(init.signal!.reason as Error));
+        });
       if (state.refuse) return json(state.refuse, { statusCode: state.refuse, code: 'ERROR' });
       const sub = live.get(cookie);
       if (!sub) {
@@ -310,15 +313,13 @@ it('signing in in this tab while its own refresh is on its way: the new person s
   api.state.slowRefresh = 40;
   const request = a!.api('/rooms').catch((error: unknown) => error);
   await vi.waitFor(() => expect(api.state.refreshes).toBe(1), { interval: 1 });
-  a!.auth
-    .getState()
-    .setTokens(
-      await a!.api<{ accessToken: string }>('/auth/login', {
-        method: 'POST',
-        body: { email: 'burak' },
-        anonymous: true,
-      }),
-    );
+  a!.auth.getState().setTokens(
+    await a!.api<{ accessToken: string }>('/auth/login', {
+      method: 'POST',
+      body: { email: 'burak' },
+      anonymous: true,
+    }),
+  );
   expect(await request).toMatchObject({ statusCode: 401 });
   expect([a!.person(), stored(), api.state.asked]).toEqual(['burak', a!.token(), []]);
 });
@@ -330,14 +331,18 @@ it('signing out with an expired token does not wait for itself', async () => {
   expect(api.state.refreshes).toBe(1);
 });
 
-it('a server error on the refresh signs out only the tab that asked', async () => {
-  const [a, b] = await tabsOf('ayse', 2);
-  api.state.refuse = 502;
-  await expect(a!.api('/rooms')).rejects.toMatchObject({ statusCode: 401 });
-  api.state.refuse = 0;
-  expect(a!.person()).toBeNull();
-  await expect(b!.api('/rooms')).resolves.toEqual({ as: 'ayse' });
-});
+it.each([502, 429])(
+  'a refresh answered with %i signs nobody out: the next try goes through',
+  async (status) => {
+    const [a, b] = await tabsOf('ayse', 2);
+    api.state.refuse = status;
+    await expect(a!.api('/rooms')).rejects.toMatchObject({ statusCode: 401 });
+    expect(a!.person()).toBe('ayse');
+    api.state.refuse = 0;
+    await expect(a!.api('/rooms')).resolves.toEqual({ as: 'ayse' });
+    await expect(b!.api('/rooms')).resolves.toEqual({ as: 'ayse' });
+  },
+);
 
 it('a refused refresh signs every tab out and is not repeated with the same cookie', async () => {
   const [a, b] = await tabsOf('ayse', 2);
@@ -347,11 +352,125 @@ it('a refused refresh signs every tab out and is not repeated with the same cook
   expect([a!.person(), b!.person(), api.state.refreshes]).toEqual([null, null, 1]);
 });
 
+// What React Query does about a second after a refusal: the same request again, by then without a token.
+const again = (tab: Awaited<ReturnType<typeof openTab>>) =>
+  tab.api('/inquiries/unread-count').catch((error: unknown) => error);
+
+it('after somebody else signed in elsewhere, a second request does not turn this tab into them', async () => {
+  const [a, b] = await tabsOf('ayse', 2);
+  a!.auth.getState().setTokens({ accessToken: api.signIn('burak') });
+  await again(b!);
+  expect(await again(b!)).toMatchObject({ statusCode: 401 });
+  expect([b!.person(), api.state.asked, api.state.refreshes]).toEqual([null, [], 0]);
+});
+
+it('after a sign-out elsewhere that never reached the server, a second request does not bring the person back', async () => {
+  const [a, b] = await tabsOf('ayse', 2);
+  a!.auth.getState().clear();
+  await again(b!);
+  expect(await again(b!)).toMatchObject({ statusCode: 401 });
+  expect([b!.person(), stored(), api.state.refreshes]).toEqual([null, null, 0]);
+});
+
+it('a second request does not accept an answer for somebody else either, with nothing stored', async () => {
+  const [a] = await tabsOf('ayse', 1);
+  api.signIn('burak');
+  await again(a!);
+  localStorage.clear();
+  expect(await again(a!)).toMatchObject({ statusCode: 401 });
+  expect([a!.person(), api.state.asked]).toEqual([null, []]);
+});
+
+it('an account suspended here does not turn this tab into the person who signed in elsewhere', async () => {
+  const [a, b] = await tabsOf('ayse', 2);
+  a!.auth.getState().setTokens({ accessToken: api.signIn('burak') });
+  vi.mocked(fetch).mockResolvedValueOnce(
+    json(403, { statusCode: 403, code: 'ACCOUNT_SUSPENDED', message: 'x' }),
+  );
+  await again(b!);
+  expect(await again(b!)).toMatchObject({ statusCode: 401 });
+  expect([b!.person(), api.state.asked]).toEqual([null, []]);
+});
+
+it('the same person signs in again elsewhere: a second request brings them back here', async () => {
+  const [a, b] = await tabsOf('ayse', 2);
+  a!.auth.getState().clear();
+  await again(b!);
+  a!.auth.getState().setTokens({ accessToken: api.signIn('ayse') });
+  expect(await again(b!)).toEqual({ as: 'ayse' });
+  expect([b!.person(), api.state.refreshes]).toEqual(['ayse', 0]);
+});
+
+it('signing in here as somebody else starts afresh', async () => {
+  const [a] = await tabsOf('ayse', 1);
+  a!.auth.getState().clear();
+  a!.auth.getState().setTokens({ accessToken: api.signIn('burak') });
+  api.runOut();
+  expect(await again(a!)).toEqual({ as: 'burak' });
+});
+
+it('a request sent before somebody else signed in here is not sent again as them', async () => {
+  const [a] = await tabsOf('ayse', 1);
+  a!.auth.getState().clear();
+  const late = again(a!);
+  a!.auth.getState().setTokens({ accessToken: api.signIn('burak') });
+  expect(await late).toMatchObject({ statusCode: 401 });
+  expect(api.state.asked).toEqual([]);
+});
+
+it('a page opened with an expired token: a guest request brings the person back', async () => {
+  store(tokenOf('ayse', -5));
+  api.signIn('ayse');
+  const tab = await openTab();
+  expect(tab.person()).toBeNull();
+  expect(await again(tab)).toEqual({ as: 'ayse' });
+});
+
+it('a page opened with an expired token does not become the person a late answer left in the cookie', async () => {
+  store(tokenOf('ayse', -5));
+  api.signIn('burak');
+  const tab = await openTab();
+  expect(await again(tab)).toMatchObject({ statusCode: 401 });
+  expect([tab.person(), api.state.asked]).toEqual([null, []]);
+});
+
+it('the refresh outlives its page and gives up after 30 seconds', async () => {
+  const [a] = await tabsOf('ayse', 1);
+  vi.useFakeTimers();
+  api.state.hang = true;
+  const answer = again(a!);
+  await vi.advanceTimersByTimeAsync(100);
+  const init = vi
+    .mocked(fetch)
+    .mock.calls.find(([url]) => String(url).endsWith('/auth/refresh'))![1]!;
+  expect(init.keepalive).toBe(true);
+  expect(init.signal!.aborted).toBe(false);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(init.signal!.aborted).toBe(true);
+  expect(await answer).toMatchObject({ statusCode: 401 });
+  expect(a!.person()).toBe('ayse');
+});
+
+it('signing out waits two seconds for another tab that hangs, not thirty', async () => {
+  const [a, b] = await tabsOf('ayse', 2);
+  vi.useFakeTimers();
+  api.state.hang = true;
+  void again(a!);
+  await vi.advanceTimersByTimeAsync(100);
+  const sent = () =>
+    vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/auth/logout'));
+  void b!.api('/auth/logout', { method: 'POST', body: {} });
+  await vi.advanceTimersByTimeAsync(1_900);
+  expect(sent()).toBe(false);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(sent()).toBe(true);
+});
+
 it('a refresh that hangs holds the others up for 30 seconds, not for ever', async () => {
   const [a, b] = await tabsOf('ayse', 2);
   vi.useFakeTimers();
   api.state.hang = true;
-  void a!.api('/rooms');
+  void again(a!);
   await vi.advanceTimersByTimeAsync(100);
   api.state.hang = false;
   const answered = vi.fn();
