@@ -196,6 +196,7 @@ it('GENEL-19 review 6: the question is announced and takes the focus; Vazgeç gi
   await act(async () => { store().addItem(CURTAIN); });
   await click('Raili kaldır');
   expect(container.querySelector('[role="alert"]')!.textContent).toContain('Üzerindeki perde de kaldırılacak.');
+  expect(container.querySelector('[role="group"][aria-label="Raili kaldır"]')?.textContent).toBe('KaldırVazgeç');
   expect(document.activeElement?.textContent).toBe('Kaldır');
   await click('Vazgeç');
   expect(document.activeElement?.textContent).toBe('Raili kaldır');

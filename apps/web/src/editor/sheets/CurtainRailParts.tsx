@@ -18,6 +18,7 @@ export function CurtainRailRemove({ rail, onRemoved, describedBy }: { rail: Curt
   const removeButton = useRef<HTMLButtonElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
   const asking = confirming && hanging > 0;
+  const removeText = t(railMount(rail) === 'CEILING' ? 'editor.curtainRail.removeCeiling' : 'editor.curtainRail.removeWall');
   useEffect(() => {
     if (asking) confirmButton.current?.focus();
   }, [asking]);
@@ -36,8 +37,8 @@ export function CurtainRailRemove({ rail, onRemoved, describedBy }: { rail: Curt
         <span className="min-w-0 basis-full text-sm text-ink-700 sm:basis-auto">
           {t('editor.curtainRail.confirmRemove', { count: hanging })}
         </span>
-        {/* The two actions stay on one line, even at phone width. */}
-        <div className="flex shrink-0 flex-nowrap items-center gap-2" data-testid="curtain-rail-confirm-actions">
+        {/* The two actions stay on one line, even at phone width; the group's name says what "Kaldır" removes. */}
+        <div className="flex shrink-0 flex-nowrap items-center gap-2" role="group" aria-label={removeText} data-testid="curtain-rail-confirm-actions">
           <Button ref={confirmButton} size="sm" variant="danger" className="min-h-11" onClick={remove}>
             {t('editor.curtainRail.confirm')}
           </Button>
@@ -56,7 +57,7 @@ export function CurtainRailRemove({ rail, onRemoved, describedBy }: { rail: Curt
       aria-describedby={describedBy}
       onClick={() => (hanging > 0 ? setConfirming(true) : remove())}
     >
-      {t(railMount(rail) === 'CEILING' ? 'editor.curtainRail.removeCeiling' : 'editor.curtainRail.removeWall')}
+      {removeText}
     </Button>
   );
 }
