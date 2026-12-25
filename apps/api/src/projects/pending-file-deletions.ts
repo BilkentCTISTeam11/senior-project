@@ -35,9 +35,10 @@ export const FILE_KINDS: readonly FileKind[] = [
   },
   {
     // GENEL-23: one document or appeal file of a vendor. Asked as VendorFilesSweep asks: a row with an old key names its private copy.
+    // The second part of the key is the vendor whose rows name it.
     bucket: FileBucket.PRIVATE,
     file: PRIVATE_VENDOR_FILE,
-    isNamed: async (tx, target) => findUnreferenced([target], await referencedVendorFileKeys(tx), Date.now(), 0).length === 0,
+    isNamed: async (tx, target) => findUnreferenced([target], await referencedVendorFileKeys(tx, target.split('/')[1]), Date.now(), 0).length === 0,
   },
 ];
 

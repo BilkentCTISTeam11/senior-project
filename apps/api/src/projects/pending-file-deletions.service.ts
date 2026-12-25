@@ -78,11 +78,14 @@ export class PendingFileDeletionsService {
 
   // ───────────────────────── requests ─────────────────────────
 
-  /** After the commit: deletes a file that the transaction recorded, and its record. Never throws; what fails is left to the job. */
-  async deleteNow(key: string, bucket: FileBucket = FileBucket.PUBLIC): Promise<void> {
+  /**
+   * After the commit: deletes a file that the transaction recorded, and its record. Never throws; what fails is left to the job.
+   * `keepRecord`: another request may still write this key, so the job deletes it once more.
+   */
+  async deleteNow(key: string, bucket: FileBucket = FileBucket.PUBLIC, { keepRecord = false } = {}): Promise<void> {
     try {
       await answered(this.storageOf(bucket).delete(key));
-      await this.remove({ bucket, target: key });
+      if (!keepRecord) await this.remove({ bucket, target: key });
     } catch (error) {
       this.log.warn({ event: 'file_deletions.left_to_job', files: 1, error: errorKind(error) });
     }

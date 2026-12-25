@@ -75,12 +75,12 @@ export async function moveOldVendorFile(asset: AssetSide & Pick<StorageService, 
 }
 
 /**
- * Every key a document or appeal row holds. All in memory: at most five per vendor and appeal. The sweep and the daily job
- * (`FILE_KINDS`) delete what is not in here: WHOEVER ADDS A PLACE THAT HOLDS SUCH A KEY ADDS IT HERE.
+ * Every key a document or appeal row holds, of everybody or of one vendor. All in memory: at most five per vendor and appeal. The
+ * sweep and the daily job (`FILE_KINDS`) delete what is not in here: WHOEVER ADDS A PLACE THAT HOLDS SUCH A KEY ADDS IT HERE.
  */
-export async function referencedVendorFileKeys(prisma: Pick<PrismaService, 'vendorDocument' | 'vendorAppeal'>): Promise<string[]> {
-  const documents = await prisma.vendorDocument.findMany({ select: { key: true } });
-  const appeals = await prisma.vendorAppeal.findMany({ where: { documents: { not: [] } }, select: { documents: true } });
+export async function referencedVendorFileKeys(prisma: Pick<PrismaService, 'vendorDocument' | 'vendorAppeal'>, vendorId?: string): Promise<string[]> {
+  const documents = await prisma.vendorDocument.findMany({ where: { vendorId }, select: { key: true } });
+  const appeals = await prisma.vendorAppeal.findMany({ where: { vendorId, documents: { not: [] } }, select: { documents: true } });
   return [...documents.map((d) => d.key), ...appeals.flatMap((a) => (a.documents as unknown as { key: string }[]).map((d) => d.key))];
 }
 

@@ -60,6 +60,7 @@ for 24 hours without a restart (`vendor_files.swept`, counts only). This removes
 It compares the bucket with the database it is connected to, so **two databases must never share one private bucket**, and after
 restoring an older dump the files uploaded since then count as leftovers. If more than 50 files have no row, or more than
 have one, it deletes nothing and logs `vendor_files.sweep_refused` as an error. Check the database first; only when it is the
-right and complete one, clear them with `--delete-unreferenced`. Look for this log line an hour or more after each deploy
+right and complete one and the line still comes a day later, clear them with `--delete-unreferenced`. Look for this log line an hour or more after each deploy
 (the first run is one hour after the start): on a store with very few
-documents a single file without a row and without a record also stops here, and it must not stay.
+documents a single file without a row also stops here. It may be a recorded one that the daily job has not deleted yet, so look again
+after a day. Only when the line is still there, use `--delete-unreferenced`: a file without a row must not stay.

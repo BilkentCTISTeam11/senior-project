@@ -130,14 +130,17 @@ export class VendorDocumentsController {
   @HttpCode(204)
   @ApiOperation({ summary: 'Remove a document while the application is pending' })
   async remove(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    const privateKey = await this.prisma.$transaction(async (tx) => {
+    // Without a lock, so only for the copy. A decided application is refused below, without one.
+    const seen = await this.prisma.vendorDocument.findFirst({ where: { id, vendorId, vendor: { status: VendorStatus.PENDING } }, select: { key: true } });
+    await this.files.copyBeforeRemoval(seen?.key);
+    const gone = await this.prisma.$transaction(async (tx) => {
       await this.lockPending(tx, vendorId);
       const doc = await tx.vendorDocument.findFirst({ where: { id, vendorId } });
       if (!doc) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Document not found.' });
       await tx.vendorDocument.delete({ where: { id } });
-      return this.files.removeInTransaction(tx, doc.key);
+      return this.files.removeInTransaction(tx, doc.key, seen?.key);
     });
-    if (privateKey) await this.fileDeletions.deleteNow(privateKey, FileBucket.PRIVATE);
+    if (gone) await this.fileDeletions.deleteNow(gone.privateKey, FileBucket.PRIVATE, { keepRecord: gone.old });
   }
 
   @Get(':id/link')

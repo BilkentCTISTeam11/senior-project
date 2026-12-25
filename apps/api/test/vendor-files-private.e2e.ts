@@ -325,6 +325,8 @@ describe('vendor files are private (GENEL-04)', () => {
       close(v: Vendor): Promise<unknown>;
       /** A row and a file as the code before GENEL-04 left them. */
       plantOld(v: Vendor): Promise<string>;
+      /** Takes the row lock that a removal holds, or fails at once while somebody has it. */
+      lock(v: Vendor): Promise<unknown>;
     }
     const firstDocument = (v: Vendor) => t.prisma.vendorDocument.findFirstOrThrow({ where: { vendorId: v.id }, orderBy: { createdAt: 'asc' } });
     const oldKey = (v: Vendor, area: string) => `vendors/${v.id}/${area}/${newVendorFileKey(v.id, 'documents', 'pdf', Date.now() - DAY).split('/').pop()!}`;
@@ -342,6 +344,7 @@ describe('vendor files are private (GENEL-04)', () => {
         await t.prisma.vendorDocument.create({ data: { vendorId: v.id, kind: 'AUTHORIZED_ID', key, name: 'kimlik.pdf', size: pdf.length, contentType: 'application/pdf', uploadedById: randomUUID() } });
         return key;
       },
+      lock: (v) => t.prisma.$queryRaw`SELECT 1 AS locked FROM vendor_profiles WHERE id = ${v.id} FOR UPDATE NOWAIT`,
     };
     const appealOf = (v: Vendor) => t.prisma.vendorAppeal.findFirstOrThrow({ where: { vendorId: v.id } });
     const appealsPlace: Place = {
@@ -362,6 +365,7 @@ describe('vendor files are private (GENEL-04)', () => {
         await t.prisma.vendorAppeal.updateMany({ where: { vendorId: v.id }, data: { documents: [{ key, name: 'eski.pdf', size: pdf.length, contentType: 'application/pdf' }] } });
         return key;
       },
+      lock: (v) => t.prisma.$queryRaw`SELECT 1 AS locked FROM vendor_appeals WHERE vendor_id = ${v.id} FOR UPDATE NOWAIT`,
     };
     const places = [documentsPlace, appealsPlace];
 
@@ -373,6 +377,15 @@ describe('vendor files are private (GENEL-04)', () => {
     const onNextPut = (then: (real: () => Promise<string>) => Promise<string>) => {
       const real = priv.put.bind(priv);
       vi.spyOn(priv, 'put').mockImplementationOnce(async (...args) => then(() => real(...args)));
+    };
+    /** The next `put` in the private bucket waits: `started` when it is asked for, and it is written when `arrive` is called. */
+    const holdNextPut = () => {
+      let arrive = () => {};
+      let begun = () => {};
+      const gate = new Promise<void>((resolve) => (arrive = resolve));
+      const started = new Promise<void>((resolve) => (begun = resolve));
+      onNextPut(async (real) => (begun(), await gate, real()));
+      return { started, arrive };
     };
     /** The next transaction ends like this. */
     const nextTransaction = (how: (real: Real, run: Run) => Promise<unknown>) => {
@@ -400,15 +413,28 @@ describe('vendor files are private (GENEL-04)', () => {
       throw new Error(`private bucket down for ${key}`);
     });
 
-    const said: unknown[] = [];
+    /**
+     * Every line of a logger, with its context. Left out: the line that HttpExceptionFilter (context `Http`) has always written for an
+     * answer of 500 or more. It holds the error as it came, so also a storage error's own text.
+     */
+    const said: { context: unknown; args: unknown[] }[] = [];
+    const lines = () => JSON.stringify(said.filter((line) => line.context !== 'Http'), (_key, value: unknown) => (value instanceof Error ? `${value.name}: ${value.message}` : value));
     beforeEach(() => {
       said.length = 0;
-      for (const level of ['log', 'warn', 'error', 'debug'] as const) vi.spyOn(Logger.prototype, level).mockImplementation((...args: unknown[]) => void said.push(args));
+      for (const level of ['log', 'warn', 'error', 'debug'] as const)
+        vi.spyOn(Logger.prototype, level).mockImplementation(function (this: Logger, ...args: unknown[]) {
+          said.push({ context: (this as unknown as { context?: string }).context, args });
+        });
     });
     afterEach(() => {
       vi.restoreAllMocks();
-      const events = JSON.stringify(said.filter((line) => JSON.stringify(line).includes('"event"')));
-      expect(events).not.toMatch(/vendor-files\/|vendors\/|\.pdf|[0-9a-f]{8}-[0-9a-f]{4}-/);
+      expect(lines()).not.toMatch(/vendor-files\/|vendors\/|\.pdf|[0-9a-f]{8}-[0-9a-f]{4}-/);
+    });
+
+    it('the check of the log lines sees the text of an error, whatever the line says', () => {
+      new Logger('Some service').warn(new Error('down for vendor-files/x'));
+      expect(lines()).toContain('down for vendor-files/x');
+      said.length = 0;
     });
 
     describe.each(places)('$what', (place) => {
@@ -517,7 +543,45 @@ describe('vendor files are private (GENEL-04)', () => {
         expect(link.status).toBe(200);
         await expectPrivateLink(link.body.url, key);
         expect([200, 204]).toContain((await place.remove(v)).status);
-        expect([await place.keys(v), await records(v), await inPrivate(v.id), await inAsset(v.id)]).toEqual([[], [], [], []]);
+        expect([await place.keys(v), await inPrivate(v.id), await inAsset(v.id)]).toEqual([[], [], []]);
+        expect(await records(v)).toHaveLength(1); // a copy may still arrive: the job deletes the key once more
+        await job();
+        expect(await records(v)).toEqual([]);
+      });
+
+      it.each([['a removal', 'remove'], ['an opening', 'open']] as const)('an old file: the copy of %s arrives after another removal is done, and goes with the job', async (_what, act) => {
+        const v = await place.start(`old-late-${act}`);
+        await place.plantOld(v);
+        const late = holdNextPut();
+        const first = place[act](v);
+        await late.started;
+        await vi.waitFor(() => place.lock(v), { timeout: 10_000, interval: 100 }); // a removal that holds the row ends by itself first
+        expect([200, 204]).toContain((await place.remove(v)).status);
+        expect([await place.keys(v), await inPrivate(v.id), await inAsset(v.id)]).toEqual([[], [], []]);
+        late.arrive();
+        await first;
+        expect(await inPrivate(v.id)).toHaveLength(1);
+        expect(await records(v)).toEqual(await inPrivate(v.id));
+        await job();
+        expect([await records(v), await inPrivate(v.id)]).toEqual([[], []]);
+      });
+
+      it('an old file is copied before the row is locked; a copy that fails answers 503 and changes nothing', async () => {
+        const v = await place.start('old-copy');
+        const key = await place.plantOld(v);
+        onNextPut(async () => {
+          throw new Error(`private bucket down for ${key}`);
+        });
+        const failed = await place.remove(v);
+        expect([failed.status, failed.body.code]).toEqual([503, 'DOCUMENT_DELETE_FAILED']);
+        expect([await place.keys(v), await inAsset(v.id), await records(v)]).toEqual([[key], [key], []]);
+        let free: unknown = 'not asked';
+        onNextPut(async (real) => {
+          free = await place.lock(v).then(() => 'free', () => 'locked');
+          return real();
+        });
+        expect([200, 204]).toContain((await place.remove(v)).status);
+        expect(free).toBe('free');
       });
 
       it('an old file whose removal is committed but the answer is lost: nothing is left after the job', async () => {
@@ -550,6 +614,33 @@ describe('vendor files are private (GENEL-04)', () => {
         await job();
         expect([await records(v), await inPrivate(v.id)]).toEqual([[], []]);
       });
+    });
+
+    it('an appeal whose list changes while the old file is copied: only the entry in the locked row counts', async () => {
+      const entry = (key: string) => ({ key, name: 'eski.pdf', size: pdf.length, contentType: 'application/pdf' });
+      const setList = (v: Vendor, keys: string[]) => t.prisma.vendorAppeal.updateMany({ where: { vendorId: v.id }, data: { documents: keys.map(entry) } });
+      const v = await appealsPlace.start('old-shift');
+      const first = await appealsPlace.plantOld(v);
+      const second = await appealsPlace.plantOld(v);
+      await setList(v, [first, second]);
+      onNextPut(async (real) => (await setList(v, [second]), real())); // the first one was removed meanwhile
+      const res = await appealsPlace.remove(v);
+      expect([res.status, res.body.code]).toEqual([503, 'DOCUMENT_DELETE_FAILED']); // the second one has no private copy yet
+      expect([await appealsPlace.keys(v), await records(v)]).toEqual([[second], []]);
+      expect((await inAsset(v.id)).sort()).toEqual([first, second].sort());
+      expect((await appealsPlace.remove(v)).status).toBe(200);
+      expect([await appealsPlace.keys(v), await inAsset(v.id)]).toEqual([[], [first]]);
+    });
+
+    it('a decided application: removing an old document is refused as before, without a copy', async () => {
+      const v = await documentsPlace.start('old-decided');
+      const key = await documentsPlace.plantOld(v);
+      await documentsPlace.close(v);
+      const copied = vi.spyOn(priv, 'put');
+      const res = await documentsPlace.remove(v);
+      expect([res.status, res.body.code]).toEqual([409, 'VENDOR_NOT_PENDING']);
+      expect(copied).not.toHaveBeenCalled();
+      expect(await inAsset(v.id)).toEqual([key]);
     });
   });
 });

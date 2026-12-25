@@ -317,6 +317,15 @@ describe('files of the private bucket (GENEL-21)', () => {
     expect(h.storage.deleteStrict).not.toHaveBeenCalled();
   });
 
+  it('one whose record has to stay is deleted at once, and the job deletes the key again', async () => {
+    const h = harness([old(paper(1), 0, PRIVATE)], [], [paper(1)]);
+    await h.service.deleteNow(paper(1), PRIVATE, { keepRecord: true });
+    expect([h.targets(), [...h.papers]]).toEqual([[paper(1)], []]);
+    h.papers.add(paper(1)); // a write that arrived late
+    await h.service.finish(new Date(NOW.getTime() + 2 * 3_600_000));
+    expect([h.targets(), [...h.papers]]).toEqual([[], []]);
+  });
+
   it('new ones of a request that fails are deleted and recorded there', async () => {
     const h = harness();
     // The real allow-list decides what may be recorded, so this key is a real one.

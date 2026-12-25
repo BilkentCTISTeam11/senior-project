@@ -4,7 +4,7 @@ import { FileBucket, type Prisma } from '../generated/prisma/client';
 import { addPendingFileDeletions } from '../projects/pending-file-deletions';
 import { PrivateStorageService } from './private-storage.service';
 import { StorageService } from './storage.service';
-import { copyOldVendorFile, newVendorFileKey, parseVendorFileKey, type VendorFileArea } from './vendor-files';
+import { copyOldVendorFile, newVendorFileKey, parseVendorFileKey, type VendorFileArea, type VendorFileKey } from './vendor-files';
 
 type DocumentType = NonNullable<ReturnType<typeof sniffDocument>>;
 
@@ -41,24 +41,33 @@ export class VendorFilesService {
   }
 
   /**
-   * GENEL-23: call inside the transaction that removes the row, and `deleteNow` with the returned private key after the commit. The
-   * private file is only recorded here. The original of a file from before GENEL-04 is deleted here, since nothing would find it again
-   * without the row; its private copy is made first, so a transaction that fails after this loses nothing. A failure rolls the removal back.
+   * GENEL-23: call before the transaction that removes a row, with the key the row holds now. A file from before GENEL-04 gets its
+   * private copy here, as opening it does: its original goes inside the transaction, and a transaction that fails after that must
+   * lose nothing. No row is locked while the file is copied.
    */
-  async removeInTransaction(tx: Prisma.TransactionClient, key: string): Promise<string | null> {
+  async copyBeforeRemoval(key: string | undefined): Promise<void> {
+    if (!key || !parseVendorFileKey(key)?.old) return;
+    this.assertEnabled();
+    await copyOldVendorFile(this.asset, this.storage, key).catch(() => this.refuseRemoval());
+  }
+
+  /**
+   * GENEL-23: call inside the transaction that removes the row, with the key of the locked row and the one given to `copyBeforeRemoval`.
+   * After the commit, `deleteNow` deletes the returned private file, which is only recorded here; for an old file with `keepRecord`,
+   * since another removal or an opening may still be writing the same copy. The original of an old file is deleted here: nothing would
+   * find it again without the row. Whatever fails rolls the removal back.
+   */
+  async removeInTransaction(tx: Prisma.TransactionClient, key: string, copiedKey?: string): Promise<VendorFileKey | null> {
     const file = parseVendorFileKey(key);
     if (!file) return null;
-    if (file.old) this.assertEnabled();
+    if (file.old && key !== copiedKey) this.refuseRemoval(); // the row changed meanwhile: this file has no copy yet
     await addPendingFileDeletions(tx, FileBucket.PRIVATE, [file.privateKey]);
-    if (file.old) {
-      try {
-        await copyOldVendorFile(this.asset, this.storage, key);
-        await this.asset.deleteStrict(key);
-      } catch {
-        throw new ServiceUnavailableException({ code: 'DOCUMENT_DELETE_FAILED', message: 'The document could not be deleted. Try again.' });
-      }
-    }
-    return file.privateKey;
+    if (file.old) await this.asset.deleteStrict(key).catch(() => this.refuseRemoval());
+    return file;
+  }
+
+  private refuseRemoval(): never {
+    throw new ServiceUnavailableException({ code: 'DOCUMENT_DELETE_FAILED', message: 'The document could not be deleted. Try again.' });
   }
 
   private assertEnabled(): void {

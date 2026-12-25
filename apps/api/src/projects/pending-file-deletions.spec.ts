@@ -111,6 +111,18 @@ describe('the allow-list of pending file deletions', () => {
   });
 });
 
+describe('whether a row names a vendor file (GENEL-23)', () => {
+  it('only the rows of the vendor in the key are read', async () => {
+    const key = newVendorFileKey(VENDOR, 'documents', 'pdf');
+    const findMany = vi.fn(async ({ where }: { where: { vendorId?: string } }) => (where.vendorId === VENDOR ? [{ key, documents: [] }] : []));
+    const tx = { vendorDocument: { findMany }, vendorAppeal: { findMany } };
+    const [kind] = kindsAllowing(FileBucket.PRIVATE, key);
+    expect(await kind!.isNamed(tx as never, key)).toBe(true);
+    expect(await kind!.isNamed(tx as never, newVendorFileKey(VENDOR, 'documents', 'pdf'))).toBe(false);
+    expect(findMany.mock.calls.map(([q]) => q.where.vendorId)).toEqual(Array(4).fill(VENDOR));
+  });
+});
+
 describe('addPendingFileDeletions', () => {
   const fake = () => ({ $executeRaw: vi.fn(async (..._args: unknown[]) => 1) });
 

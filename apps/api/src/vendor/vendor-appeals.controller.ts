@@ -30,6 +30,7 @@ import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PendingFileDeletionsService } from '../projects/pending-file-deletions.service';
 import { SettingsService } from '../settings/settings.service';
+import { type VendorFileKey } from '../storage/vendor-files';
 import { VendorFilesService } from '../storage/vendor-files.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 
@@ -147,17 +148,20 @@ export class VendorAppealsController {
   @ApiOperation({ summary: 'Remove an attached document from the draft' })
   async removeDocument(@VendorId() vendorId: string, @Param('index', ParseIntPipe) index: number) {
     const appeal = await this.draft(vendorId);
-    const gone: string[] = [];
+    // Without a lock, so only for the copy: the entry that goes is the one the locked row holds.
+    const seen = (appeal.documents as unknown as AppealDocument[])[index]?.key;
+    await this.files.copyBeforeRemoval(seen);
+    const gone: VendorFileKey[] = [];
     const updated = await this.prisma.$transaction((tx) =>
       this.changeDocuments(tx, appeal.id, async (documents) => {
         const removed = documents[index];
         if (!removed) throw new BadRequestException({ code: 'DOCUMENT_UNKNOWN', message: 'No such document.' });
-        const privateKey = await this.files.removeInTransaction(tx, removed.key);
-        if (privateKey) gone.push(privateKey);
+        const file = await this.files.removeInTransaction(tx, removed.key, seen);
+        if (file) gone.push(file);
         return documents.filter((_, i) => i !== index);
       }),
     );
-    for (const key of gone) await this.fileDeletions.deleteNow(key, FileBucket.PRIVATE);
+    for (const file of gone) await this.fileDeletions.deleteNow(file.privateKey, FileBucket.PRIVATE, { keepRecord: file.old });
     return this.present(updated);
   }
 
