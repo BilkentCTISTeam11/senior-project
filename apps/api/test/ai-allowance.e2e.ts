@@ -243,8 +243,8 @@ describe('S6 credits on a real database', () => {
     await t.http().post(`/api/v1/admin/users/${id}/plan`).set(bearer(admin)).send({ planCode: 'vendor_pro_monthly' }).expect(403);
     await credits.spend(id, { job: 'chat_message', mode: 'strong', operationKey: 'q' }); // 3 of 400 used
     const cancelled = await t.http().post('/api/v1/users/me/plan').set(bearer(account.accessToken)).send({ planCode: 'user_free' }).expect(201);
-    // Pro $19.99 / 400 = 500 E4 per credit; 397 unused → 1,985 ¢. Display only.
-    expect(cancelled.body).toMatchObject({ plan: { code: 'user_free' }, credits: { total: 17 }, refundQuote: { currency: 'USD', perCreditE4: 500, unusedPlanCredits: 397, refundMinor: 1985, moneyMoves: false } });
+    // 1,999 ¢ × 397 / 400 unused → 1,984 ¢, rounded once. Display only.
+    expect(cancelled.body).toMatchObject({ plan: { code: 'user_free' }, credits: { total: 17 }, refundQuote: { currency: 'USD', perCreditE4: 500, unusedPlanCredits: 397, refundMinor: 1984, moneyMoves: false } });
   });
 
   it('HTTP: GET /plans is the public END_USER list with whitelisted fields and the credit price list', async () => {

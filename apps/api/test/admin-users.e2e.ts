@@ -243,7 +243,7 @@ describe('admin users and reports', () => {
         data: { startedAt: new Date(Date.UTC(year, month - 8, 1)), expiresAt: new Date(Date.UTC(year, month + 4, 1)) },
       });
       const switched = await t.http().post(`${endpoint}/plan`).set(auth).send({ planCode: 'user_free' }).expect(201);
-      const refundQuote = { currency: 'USD', perCreditE4: 415, unusedPlanCredits: 400, refundMinor: 6635, moneyMoves: false };
+      const refundQuote = { currency: 'USD', perCreditE4: 415, unusedPlanCredits: 400, refundMinor: 6633, moneyMoves: false };
       expect(switched.body.refundQuote).toEqual(refundQuote);
       const latest = await t.prisma.adminAuditLog.findFirstOrThrow({
         where: { targetId: user.id, action: 'user.plan' },
