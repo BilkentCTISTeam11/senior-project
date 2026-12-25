@@ -6,6 +6,15 @@ import { create } from 'zustand';
  * that into the Canvas `frameloop` prop, so a re-render of the canvas cannot silently restart the loop in the middle of a render).
  */
 interface RenderUiState {
+  /**
+   * PRO-V1-7b D19: the GPU was lost since this page was opened. What was made on it before may be wrong, so no batch starts any more; only a
+   * reload clears it. In the store and not in a component, because the canvas that sees the loss may be gone by then.
+   */
+  gpuLost: boolean;
+  /** PRO-V1-7b: cameras and pictures of a batch that leaving the page would lose (`LeaveGuard` asks). */
+  batchPending: number;
+  markGpuLost(): void;
+  setBatchPending(count: number): void;
   open: boolean;
   liveLoopPaused: boolean;
   openRender(): void;
@@ -15,6 +24,10 @@ interface RenderUiState {
 
 export const useRenderUi = create<RenderUiState>((set) => ({
   open: false,
+  gpuLost: false,
+  batchPending: 0,
+  markGpuLost: () => set({ gpuLost: true }),
+  setBatchPending: (batchPending) => set({ batchPending }),
   liveLoopPaused: false,
   openRender: () => set({ open: true }),
   closeRender: () => set({ open: false }),

@@ -16,6 +16,29 @@ export function encodePngFromCanvas(picture: RenderPicture): Promise<Blob> {
   return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('CAPTURE_FAILED'))), 'image/png'));
 }
 
+/** The long side of the small picture in the list of a batch. */
+const PREVIEW_SIDE = 240;
+const mainMemoryCanvas = (width: number, height: number) => {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  // Kept in main memory: a canvas on the GPU is emptied when the GPU is lost.
+  return { canvas, context: canvas.getContext('2d', { willReadFrequently: true }) };
+};
+
+/** PRO-V1-7b: the finished picture as it is stored in the project (JPEG, quality 0.95), and a small one for the list. */
+export async function encodeJpegFromCanvas(picture: RenderPicture): Promise<{ jpeg: Blob; preview: HTMLCanvasElement }> {
+  const full = mainMemoryCanvas(picture.width, picture.height);
+  const scale = Math.min(1, PREVIEW_SIDE / Math.max(picture.width, picture.height));
+  const small = mainMemoryCanvas(Math.max(1, Math.round(picture.width * scale)), Math.max(1, Math.round(picture.height * scale)));
+  if (!full.context || !small.context) throw new Error('CAPTURE_FAILED');
+  full.context.putImageData(new ImageData(picture.data as Uint8ClampedArray<ArrayBuffer>, picture.width, picture.height), 0, 0);
+  small.context.drawImage(full.canvas, 0, 0, small.canvas.width, small.canvas.height);
+  const jpeg = await new Promise<Blob | null>((resolve) => full.canvas.toBlob(resolve, 'image/jpeg', 0.95));
+  if (!jpeg) throw new Error('CAPTURE_FAILED');
+  return { jpeg, preview: small.canvas };
+}
+
 const matches = (query: string): boolean => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
 export const currentPhoneLike = (): boolean =>
   isPhoneLike({

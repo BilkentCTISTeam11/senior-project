@@ -5,11 +5,14 @@ import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
 import { useEditorStore } from '../editor.store';
 import { useBakeStore } from '../bake/bake.store';
+import { BatchQuestion } from '../LeaveGuard';
 import { imageErrorKey } from '../share/hostImage';
 import { captureImage, deliverImage } from '../share/image';
 import { EV_RANGE, WB_RANGE } from './exposure';
+import type { RenderSceneReport } from './buildRenderScene';
 import type { RenderCapability, RenderCapabilityReason } from './gpuCapability';
-import { defaultCapability, defaultRenderDeps } from './renderDefaults';
+import { BatchButton, BatchPanel } from './BatchPanel';
+import { defaultCapability, defaultRenderDeps, encodeJpegFromCanvas } from './renderDefaults';
 import { installRenderDevReadout, logFinalExposure } from './renderDevReadout';
 import { renderNotes, type RenderNote } from './renderNotes';
 import { renderableCameras, restoreForRender, type RestoreForRenderResult, type RestoreOptions } from './renderCamera';
@@ -25,7 +28,9 @@ import {
   writeBudgetChoice,
 } from './renderChoices';
 import { type PrepareRefusal, type Prepared, type PrepareResult, prepareRender, type RenderPrepareRequest } from './renderPrepare';
-import { type RenderHandle, type RenderOutcome, type RenderProgress, startRender } from './renderSession';
+import { type RenderHandle, type RenderOutcome, type RenderPicture, type RenderProgress, startRender } from './renderSession';
+import { useRenderUi } from './renderUi.store';
+import { ANNOUNCE_MS, useThrottled } from './useThrottled';
 
 /**
  * LV-8i-1d: the full-screen render view. Flow: device check -> camera guard -> session. While the session runs the picture fills in as it
@@ -47,6 +52,8 @@ export interface RenderServices {
   restoreCamera(id: string, options?: RestoreOptions): Promise<RestoreForRenderResult>;
   /** S7-05: captures the live baked-lightmap WebGL canvas for instant snapshot rendering. */
   captureSnapshot?: () => Promise<Blob>;
+  /** PRO-V1-7b: a finished picture of a batch as it is stored, and a small one for its row. */
+  encodeJpeg?(picture: RenderPicture): Promise<{ jpeg: Blob; preview: HTMLCanvasElement | null }>;
 }
 
 export const defaultServices: RenderServices = {
@@ -72,6 +79,7 @@ export const defaultServices: RenderServices = {
   deliver: (blob, title, mode) => deliverImage(blob, title, mode === 'save' ? { download: true } : {}),
   restoreCamera: (id, options) => restoreForRender(id, options),
   captureSnapshot: captureImage,
+  encodeJpeg: encodeJpegFromCanvas,
 };
 
 /**
@@ -94,26 +102,12 @@ type Stage =
   | { kind: 'unsupported'; reason: RenderCapabilityReason }
   | { kind: 'refused'; reason: Refusal }
   | { kind: 'session' }
+  /** PRO-V1-7b: the panel of a batch, and the view after it was closed: nothing starts by itself. */
+  | { kind: 'batch' }
+  | { kind: 'idle' }
   | { kind: 'baked-snapshot'; blob: Blob; url: string };
 
-/** A value that changes at most once per `ms` (the screen-reader announcement of the progress). */
-function useThrottled<T>(value: T, ms: number): T {
-  const [shown, setShown] = useState(value);
-  const last = useRef(0);
-  useEffect(() => {
-    const wait = Math.max(0, last.current + ms - Date.now());
-    const id = window.setTimeout(() => {
-      last.current = Date.now();
-      setShown(value);
-    }, wait);
-    return () => window.clearTimeout(id);
-  }, [value, ms]);
-  return shown;
-}
-/** At most one progress announcement per this many ms. */
-export const ANNOUNCE_MS = 5000;
-
-const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]';
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]';
 
 /** A placed item's product name for the notes; falls back to the object's own name. */
 function itemName(itemId: string | undefined, fallback: string): string {
@@ -121,6 +115,9 @@ function itemName(itemId: string | undefined, fallback: string): string {
   const item = itemId ? (state.aiPreview ?? state.scene)?.items.find((candidate) => candidate.id === itemId) : undefined;
   return (item && state.products[item.productId]?.name) || fallback;
 }
+
+/** The notes of a batch picture, as under a single render. */
+const batchNotes = ({ report }: { report: RenderSceneReport | null }): RenderNote[] => (report ? renderNotes(report, itemName) : []);
 
 const SIZE_LABEL: Record<RenderSizeChoice, string> = { standard: 'render.sizeStandard', large: 'render.sizeLarge', shot: 'render.sizeShot' };
 const BUDGET_LABEL: Record<RenderBudgetChoice, string> = { fast: 'render.budgetFast', quality: 'render.budgetQuality' };
@@ -142,6 +139,21 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
   }, []);
   useEffect(() => () => revokeSnapshot(), [revokeSnapshot]);
   const cameras = useMemo(() => renderableCameras(room, savedCameras, shownScene), [room, savedCameras, shownScene]);
+  const allCameras = savedCameras ?? [];
+  // PRO-V1-7b D13, D14: the user's own design, no open AI proposal, and a server that stores renders. The plan is looked at in `BatchButton`.
+  const batchOffered = useEditorStore((s) => s.projectRendersEnabled && !s.readOnly && s.aiPhase === 'idle') && cameras.length > 0;
+  const batchPanel = useRef<{ dispose(): Promise<void> } | null>(null);
+  /** What to do when the question about a running batch is answered with "leave". */
+  const [asking, setAsking] = useState<{ run: () => void } | null>(null);
+  const batchPending = useRenderUi((s) => s.batchPending);
+  const guarded = useCallback((run: () => void) => {
+    if (useRenderUi.getState().batchPending > 0) setAsking({ run });
+    else run();
+  }, []);
+  // The batch finished while it was asked about: nothing is lost any more.
+  useEffect(() => {
+    if (asking && batchPending === 0) asking.run();
+  }, [asking, batchPending]);
   const dialog = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const handle = useRef<RenderHandle | null>(null);
@@ -252,6 +264,8 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
         setStage({ kind: 'session' });
         handle.current = started;
         void started.done.then((result) => {
+          // PRO-V1-7b D19: also for a render that nobody waits for any more.
+          if (result.status === 'failed' && result.reason === 'DEVICE_LOST') useRenderUi.getState().markGpuLost();
           if (generation.current !== run) return;
           setOutcome(result);
           // S7-07c dev aid (owner-approved): one console line per final picture, never per preview.
@@ -282,14 +296,32 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
   // S7-07c dev aid (owner-approved): `window.__renodaRender.exposureInfo()` in the console while the view is open, any build.
   useEffect(() => installRenderDevReadout(() => handle.current?.exposureInfo() ?? null), []);
 
-  const close = useCallback(async () => {
+  const closeNow = useCallback(async () => {
+    setAsking(null);
     generation.current++;
     restoreAbort.current?.abort();
     setStopping(true);
-    await handle.current?.cancel();
+    await Promise.all([handle.current?.cancel(), batchPanel.current?.dispose()]);
     handle.current = null;
     onClose();
   }, [onClose]);
+  const close = useCallback(() => guarded(() => void closeNow()), [guarded, closeNow]);
+
+  /** The batch panel in the place of the picture: the single render and everything of it is dropped first. */
+  const openBatch = () => {
+    generation.current++;
+    restoreAbort.current?.abort();
+    const running = handle.current;
+    handle.current = null;
+    clearRun();
+    setStage({ kind: 'batch' });
+    void running?.cancel();
+  };
+  const closeBatch = async () => {
+    setAsking(null);
+    await batchPanel.current?.dispose();
+    setStage({ kind: 'idle' });
+  };
 
   // Focus moves into the view, the editor behind it is inert and hidden from assistive technology, and focus goes back where it was.
   useEffect(() => {
@@ -373,10 +405,12 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
   // Keys: Escape closes, Tab stays inside, Ctrl/Cmd+S saves the picture (and never the browser's "save page").
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // A question over the view (a running batch) has its own Escape and Tab.
+      if ((event.target as Element | null)?.closest?.('[role="alertdialog"]')) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        void close();
+        close();
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's') {
         event.preventDefault();
         event.stopPropagation();
@@ -454,6 +488,7 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
           </select>
         </label>
       )}
+      {batchOffered && <BatchButton onOpen={openBatch} />}
     </>
   );
 
@@ -478,7 +513,7 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
     >
       <div className="flex items-center justify-between gap-3 px-4 py-3">
         <h2 className="text-base font-semibold">{t('render.title')}</h2>
-        <Button variant="ghost" size="sm" className="text-ink-50 hover:bg-ink-900" onClick={() => void close()} aria-label={t('render.close')} disabled={stopping}>
+        <Button variant="ghost" size="sm" className="text-ink-50 hover:bg-ink-900" onClick={close} aria-label={t('render.close')} disabled={stopping}>
           <X className="size-4" aria-hidden />
           {t('render.close')}
         </Button>
@@ -514,6 +549,28 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
             </Button>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-2">{choices}</div>
           </div>
+        )}
+        {stage.kind === 'idle' && (
+          <div className="flex flex-wrap items-center justify-center gap-2" data-testid="render-idle">
+            <Button size="sm" onClick={() => void restart()}>
+              {t('render.batch.single')}
+            </Button>
+            {choices}
+          </div>
+        )}
+        {stage.kind === 'batch' && (
+          <BatchPanel
+            cameras={allCameras}
+            usable={cameras}
+            look={{ size, budget, ev, colour }}
+            services={services}
+            sizeLabel={SIZE_LABEL}
+            budgetLabel={BUDGET_LABEL}
+            notesOf={batchNotes}
+            guarded={guarded}
+            onBack={() => void closeBatch()}
+            control={batchPanel}
+          />
         )}
         {stage.kind === 'refused' && (
           <div className="max-w-xl space-y-3 text-center">
@@ -674,6 +731,7 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
           )}
         </div>
       )}
+      {asking && <BatchQuestion cameras={batchPending} onStay={() => setAsking(null)} onLeave={asking.run} />}
     </div>
   );
 }

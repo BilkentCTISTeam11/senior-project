@@ -34,7 +34,7 @@ export function renderableCameras(room: RoomDocument | null, cameras: readonly S
 const near = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]!) <= POSE_TOLERANCE);
 
 /** The live pose is the saved camera's, at rest (the source answers null while the camera moves). */
-export function poseMatches(live: SavedCameraSourcePose | null, camera: SavedCamera): boolean {
+export function poseMatches(live: SavedCameraSourcePose | null, camera: Pick<SavedCamera, 'mode' | 'position' | 'target' | 'fov' | 'verticalShift'>): boolean {
   if (!live || live.mode !== camera.mode) return false;
   const pose = savedCameraPose(camera);
   const shifts = [live.verticalShift, pose.verticalShift];
