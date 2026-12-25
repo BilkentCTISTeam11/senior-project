@@ -45,7 +45,8 @@ Files: `editor.store.ts`, `curtainRailOwner.ts` (new), `PlacementNotice.tsx`, `s
 (`itemDims.guard.test.ts`) lists the one new reading of a curtain's width.
 
 Known limit (engine, not changed here): a rail has no stored owner. A leftover rail that a living window was moved over counts as that window's
-from then on, so it follows the window's next move; where the two rails overlap, a curtain counts as the first one's (`railAt`).
+from then on, so it follows the window's next move; where the two rails overlap, a curtain counts as the first one's
+(`railAt`) and moves onto it at the next re-hang. With #326 that re-hang comes with the add itself when it raises the rail.
 
 ## 3. Acceptance
 
