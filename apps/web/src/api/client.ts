@@ -1,12 +1,12 @@
 /**
  * Thin fetch wrapper for the versioned REST API (NFR-MNT-07: one shared contract).
  * - Attaches the bearer token from the auth store.
- * - On 401 TOKEN_INVALID, refreshes once via the httpOnly cookie and retries.
+ * - On 401 TOKEN_INVALID, refreshes once via the httpOnly cookie and retries; one tab at a time (GENEL-22).
  * - M4: on 403 STEP_UP_REQUIRED, asks for the fresh check (auth/stepUp.ts) and retries once if it passed.
  * - Normalises errors into ApiError { statusCode, code, message, details }.
  * - P6: on the admin host (behind Cloudflare Access), an Access "sign in again" answer reloads the page once (accessExpiry.ts).
  */
-import { type Principal, useAuthStore } from '../auth/auth.store';
+import { endSessionHere, isLive, otherPerson, type Principal, storedToken, useAuthStore } from '../auth/auth.store';
 import { hostSupportsStepUp, requestHostRefresh } from '../embed/bootstrap';
 import { purgeAllResume } from '../editor/ai/aiResume';
 import { clearAllPendingTrays } from '../editor/pendingPlacements';
@@ -15,6 +15,7 @@ import { clearSampleLists } from '../projects/sampleList.store';
 import { clearRoomDraft } from '../rooms/roomDraft';
 import { methodOf, requestStepUp } from '../auth/stepUp';
 import { ACCESS_EXPIRED, accessAwareFetch } from './accessExpiry';
+import { withAuthLock } from './authLock';
 
 export const API_BASE = '/api/v1';
 
@@ -38,7 +39,7 @@ const endSessionIfRevoked = (code: string | undefined) => {
     clearAllPendingTrays(); // M9-1f N5
     clearRoomDraft(); // GENEL-02
     clearSampleLists(); // PRO-V1-25
-    useAuthStore.getState().clear();
+    endSessionHere();
   }
 };
 
@@ -90,36 +91,88 @@ const accessExpired = () =>
 /** Every credentialed request goes through here; off the admin surface it is plain `fetch`. */
 const send = (url: string, init: RequestInit, credentialed = true) => accessAwareFetch(url, init, credentialed, accessExpired);
 
+/** The requests, besides the refresh, whose answer changes the refresh cookie. */
+const CHANGES_COOKIE = new Set([
+  '/auth/login',
+  '/auth/logout',
+  '/auth/register',
+  '/auth/register-vendor',
+  '/auth/vendor-invites/accept',
+  '/auth/admin-invites/accept',
+  '/auth/mfa/verify',
+  '/auth/mfa/enroll/confirm',
+  '/auth/change-password',
+]);
+
+/** What another tab has stored since `seen`: its token, null when nobody or somebody else is signed in now, undefined when nothing changed. */
+function storedElsewhere(mine: string | null, seen: string | null | undefined): string | null | undefined {
+  const stored = storedToken();
+  if (stored === undefined || stored === seen) return undefined;
+  return stored && !otherPerson(stored, mine) ? stored : null;
+}
+
+/** Under the lock. True: the API gave a new token. False: look at the store, another tab may have had one. */
+async function refresh(): Promise<boolean> {
+  const { accessToken: mine, setTokens, clear, follow } = useAuthStore.getState();
+  const before = storedElsewhere(mine, mine);
+  if (before === null || (before && isLive(before))) {
+    follow(before);
+    return false;
+  }
+  const seen = storedToken();
+  try {
+    // An Access expiry throws here (caught below): the session itself is kept, the page reloads.
+    const res = await send(`${API_BASE}/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    const pair = res.ok ? ((await res.json()) as TokenPair) : null;
+    if (useAuthStore.getState().accessToken !== mine) return false; // signed in or out in this tab meanwhile
+    const meanwhile = storedElsewhere(mine, seen);
+    if (meanwhile !== undefined) follow(meanwhile);
+    else if (pair && !otherPerson(pair.accessToken, mine)) {
+      setTokens(pair);
+      return true;
+    } else if (res.status === 401 || res.status === 403) clear();
+    else follow(null);
+  } catch {
+    // No answer: the session is kept as it is.
+  }
+  return false;
+}
+
 let refreshInFlight: Promise<boolean> | null = null;
 
-async function tryRefresh(): Promise<boolean> {
+/** After a 401 to a request sent with the token `refused`. False: do not send it again. `taken`: again, with a token this request did not fetch. */
+async function tryRefresh(refused: string | null): Promise<false | 'renewed' | 'taken'> {
   // Embedded in the mobile app: the app is the only refresher; no cookie request (M0-05).
-  if (isEmbedded()) return requestHostRefresh();
-  if (!refreshInFlight) {
-    refreshInFlight = (async () => {
-      try {
-        // An Access expiry throws here (caught below): the session itself is kept, the page reloads.
-        const res = await send(`${API_BASE}/auth/refresh`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'content-type': 'application/json' },
-          body: '{}',
-        });
-        if (!res.ok) {
-          useAuthStore.getState().clear();
-          return false;
-        }
-        const pair = (await res.json()) as TokenPair;
-        useAuthStore.getState().setTokens(pair);
-        return true;
-      } catch {
-        return false;
-      } finally {
-        refreshInFlight = null;
-      }
-    })();
+  if (isEmbedded()) return (await requestHostRefresh()) && 'renewed';
+  let renewed = false;
+  if (useAuthStore.getState().accessToken === refused) {
+    refreshInFlight ??= withAuthLock(refresh).finally(() => {
+      refreshInFlight = null;
+    });
+    renewed = await refreshInFlight;
   }
-  return refreshInFlight;
+  const token = useAuthStore.getState().accessToken;
+  // Never sent again as somebody else.
+  if (!token || otherPerson(token, refused)) return false;
+  if (renewed) return 'renewed';
+  return token !== refused && 'taken';
+}
+
+/** Runs a request, and after a 401 once more with a renewed session. A `taken` token may be refused as well: then a refresh of its own follows. */
+async function withSession<R extends { status: number }>(run: () => Promise<R>, signal?: AbortSignal): Promise<R> {
+  let outcome: Awaited<ReturnType<typeof tryRefresh>> = 'taken';
+  for (;;) {
+    const token = useAuthStore.getState().accessToken;
+    const res = await run();
+    if (res.status !== 401 || outcome === 'renewed') return res;
+    outcome = await waitWithSignal(tryRefresh(token), signal);
+    if (!outcome) return res;
+  }
 }
 
 /**
@@ -212,14 +265,11 @@ async function apiRequest<T>(path: string, options: RequestOptions = {}, read?: 
     }, auth);
   };
 
+  const ask = CHANGES_COOKIE.has(path) && !isEmbedded() ? () => waitWithSignal(withAuthLock(run), scope?.signal ?? signal ?? undefined) : run;
+
   try {
-    let res = await run();
+    let res = anonymous || !auth ? await ask() : await withSession(ask, scope?.signal);
     checkScope();
-    if (res.status === 401 && !anonymous && auth) {
-      const refreshed = await waitWithSignal(tryRefresh(), scope?.signal);
-      if (refreshed) res = await run();
-      checkScope();
-    }
     if (!anonymous && auth) res = await passStepUp(res, run, scope?.signal);
     checkScope();
 
@@ -260,12 +310,7 @@ export async function apiUpload<T = unknown>(path: string, formData: FormData): 
     });
   };
 
-  let res = await run();
-  if (res.status === 401) {
-    const refreshed = await tryRefresh();
-    if (refreshed) res = await run();
-  }
-  res = await passStepUp(res, run);
+  const res = await passStepUp(await withSession(run), run);
 
   const text = await res.text();
   const data: unknown = text ? JSON.parse(text) : undefined;
@@ -305,8 +350,7 @@ export async function apiUploadWithProgress<T = unknown>(path: string, formData:
       request.send(formData);
     });
 
-  let res = await run();
-  if (res.status === 401 && (await tryRefresh())) res = await run();
+  const res = await withSession(run);
   let data: unknown;
   try {
     data = res.text ? JSON.parse(res.text) : undefined;
@@ -337,9 +381,7 @@ export async function apiDownload(path: string, fallbackName: string): Promise<v
       headers: token ? { authorization: `Bearer ${token}` } : undefined,
     });
   };
-  let res = await run();
-  if (res.status === 401 && (await tryRefresh())) res = await run();
-  res = await passStepUp(res, run);
+  const res = await passStepUp(await withSession(run), run);
   if (!res.ok) {
     const b = ((await res.json().catch(() => ({}))) ?? {}) as Partial<ApiErrorBody>;
     endSessionIfRevoked(b.code);

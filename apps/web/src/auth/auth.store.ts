@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
 import { clearChatResume } from '../assistant/chatResume';
 
 export type Role = 'END_USER' | 'VENDOR_USER' | 'ADMIN';
@@ -20,22 +20,35 @@ interface AuthState {
   /** Decoded from the access token; hydrated on login and refresh. */
   principal: Principal | null;
   setTokens: (pair: { accessToken: string }) => void;
+  /** Signs the whole browser out: the other tabs find no token stored and follow. */
   clear: () => void;
+  /** GENEL-22: changes this tab only, to a token another tab has stored, or to signed out while that tab's session goes on. */
+  follow: (accessToken: string | null) => void;
+}
+
+interface AccessClaims {
+  sub: string;
+  email: string;
+  role: Role;
+  vendorId?: string;
+  vendorStatus?: VendorStatus;
+  vendorRole?: VendorMemberRole;
+  exp: number;
+}
+
+function claimsOf(token: string): AccessClaims | null {
+  try {
+    const [, payload] = token.split('.');
+    return JSON.parse(atob(payload!.replace(/-/g, '+').replace(/_/g, '/'))) as AccessClaims;
+  } catch {
+    return null;
+  }
 }
 
 function decode(token: string): Principal | null {
   try {
-    const [, payload] = token.split('.');
-    const json = JSON.parse(atob(payload!.replace(/-/g, '+').replace(/_/g, '/'))) as {
-      sub: string;
-      email: string;
-      role: Role;
-      vendorId?: string;
-      vendorStatus?: VendorStatus;
-      vendorRole?: VendorMemberRole;
-      exp: number;
-    };
-    if (json.exp * 1000 < Date.now()) return null;
+    const json = claimsOf(token);
+    if (!json || json.exp * 1000 < Date.now()) return null;
     return {
       id: json.sub,
       email: json.email,
@@ -48,6 +61,31 @@ function decode(token: string): Principal | null {
     return null;
   }
 }
+
+export const isLive = (token: string): boolean => decode(token) !== null;
+
+/** Both tokens name a person, and not the same one. */
+export function otherPerson(a: string | null, b: string | null): boolean {
+  const [one, two] = [a, b].map((token) => token && claimsOf(token)?.sub);
+  return Boolean(one && two && one !== two);
+}
+
+const KEY = 'keyif.auth';
+
+/** The token all tabs share: null once one of them signed out, undefined when there is no telling (never stored, storage blocked). */
+export function storedToken(): string | null | undefined {
+  try {
+    const { state } = JSON.parse(localStorage.getItem(KEY) ?? '{}') as {
+      state?: { accessToken?: string | null };
+    };
+    return state?.accessToken;
+  } catch {
+    return undefined;
+  }
+}
+
+const browserStorage = createJSONStorage<Pick<AuthState, 'accessToken'>>(() => window.localStorage);
+let thisTabOnly = false;
 
 /**
  * Only the short-lived access token is persisted (localStorage); the refresh token
@@ -64,20 +102,44 @@ export const useAuthStore = create<AuthState>()(
         clearChatResume();
         set({ accessToken: null, principal: null });
       },
+      follow: (accessToken) => {
+        if (!accessToken) clearChatResume();
+        thisTabOnly = true;
+        try {
+          set({ accessToken, principal: accessToken ? decode(accessToken) : null });
+        } finally {
+          thisTabOnly = false;
+        }
+      },
     }),
     {
-      name: 'keyif.auth',
+      name: KEY,
+      storage: browserStorage && {
+        ...browserStorage,
+        setItem: (name, value) => (thisTabOnly ? undefined : browserStorage.setItem(name, value)),
+      },
       partialize: (s) => ({ accessToken: s.accessToken }),
       onRehydrateStorage: () => (state) => {
         if (state?.accessToken) {
           const p = decode(state.accessToken);
           if (p) state.principal = p;
-          else state.clear();
+          else {
+            // Not `clear()`: another tab may be renewing this session right now.
+            clearChatResume();
+            state.accessToken = null;
+          }
         }
       },
     },
   ),
 );
+
+/** The API ended this tab's session. The token another tab stored for somebody else meanwhile stays. */
+export function endSessionHere(): void {
+  const { accessToken, clear, follow } = useAuthStore.getState();
+  if (otherPerson(storedToken() ?? null, accessToken)) follow(null);
+  else clear();
+}
 
 export const useIsAuthenticated = (): boolean => useAuthStore((s) => s.principal !== null);
 export const usePrincipal = (): Principal | null => useAuthStore((s) => s.principal);
