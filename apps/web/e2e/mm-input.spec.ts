@@ -10,14 +10,19 @@ const shots = process.env.MM_INPUT_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const SAVE = 'Kaydet ve düzenleyiciyi aç';
 
-async function user(page: Page, { pro, locale = 'tr' }: { pro: boolean; locale?: string }) {
+/** A fresh account. The seed admin gives it the Pro plan, or MM_INPUT_PRO_TOKEN is the access token of one that has it already. */
+async function account(page: Page, pro: boolean): Promise<string> {
+  if (pro && process.env.MM_INPUT_PRO_TOKEN) return process.env.MM_INPUT_PRO_TOKEN;
   const registered = await page.request.post('/api/v1/auth/register', {
     data: { name: 'E2E Ölçü', email: `e2e-mm-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}@test.local`, password: 'password123', privacyConsent: true },
   });
   expect(registered.status(), await registered.text()).toBe(201);
   const { accessToken } = (await registered.json()) as { accessToken: string };
-  const headers = { Authorization: `Bearer ${accessToken}` };
-  if (pro) await assignPlan(page.request, headers, 'user_pro_monthly');
+  if (pro) await assignPlan(page.request, { Authorization: `Bearer ${accessToken}` }, 'user_pro_monthly');
+  return accessToken;
+}
+async function user(page: Page, { pro, locale = 'tr' }: { pro: boolean; locale?: string }) {
+  const accessToken = await account(page, pro);
   await page.goto('/');
   await page.evaluate(([token, language]) => {
     localStorage.setItem('keyif.locale', language!);
@@ -26,7 +31,7 @@ async function user(page: Page, { pro, locale = 'tr' }: { pro: boolean; locale?:
   }, [accessToken, locale]);
   await page.goto('/rooms/new/configurator');
   await expect(page.getByTestId('plan-panel')).toBeVisible();
-  return { headers };
+  return { headers: { Authorization: `Bearer ${accessToken}` } };
 }
 async function shot(page: Page, name: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
@@ -44,9 +49,9 @@ async function drawL(page: Page) {
 /** The room that was just saved, with its home. */
 async function savedRoom(page: Page, headers: Record<string, string>) {
   await expect(page).toHaveURL(/\/editor\//, { timeout: 30_000 });
-  const rooms = (await (await page.request.get('/api/v1/rooms', { headers })).json()) as { id: string }[];
-  expect(rooms).toHaveLength(1);
-  return (await (await page.request.get(`/api/v1/rooms/${rooms[0]!.id}`, { headers })).json()) as { homeId: string; document: { floorPolygon: [number, number][]; openings: { wallIndex: number; offset: number; width: number }[] } };
+  const designId = new URL(page.url()).pathname.split('/').pop();
+  const { roomId } = (await (await page.request.get(`/api/v1/designs/${designId}`, { headers })).json()) as { roomId: string };
+  return (await (await page.request.get(`/api/v1/rooms/${roomId}`, { headers })).json()) as { homeId: string; document: { floorPolygon: [number, number][]; openings: { wallIndex: number; offset: number; width: number }[] } };
 }
 const pressedAtItsEdge = async (page: Page, button: Locator, edge: 'top' | 'bottom') => {
   await button.scrollIntoViewIfNeeded();
