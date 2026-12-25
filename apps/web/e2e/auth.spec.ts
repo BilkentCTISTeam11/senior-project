@@ -75,7 +75,8 @@ test.describe('guest first launch and account flows', () => {
     await expect(page.getByRole('link', { name: 'Giriş yap' })).toHaveCount(0);
 
     await page.goto('/profile');
-    await expect(page.getByText(email)).toBeVisible();
+    // The account menu holds the address as well.
+    await expect(page.getByRole('main').getByText(email)).toBeVisible();
     await expect(page.getByText(/Ücretsiz/).first()).toBeVisible();
     await expect(page.getByText(/doğrulanmadı/)).toBeVisible();
 
@@ -89,7 +90,7 @@ test.describe('guest first launch and account flows', () => {
     await page.getByLabel('E-posta').fill('nobody@test.local');
     await page.getByLabel('Şifre').fill('wrong-password');
     await page.getByRole('button', { name: 'Giriş yap' }).click();
-    await expect(page.getByRole('alert')).toContainText(/incorrect/i);
+    await expect(page.getByRole('alert')).toContainText('E-posta veya şifre yanlış.');
   });
 
   test('vendor applies, lands on pending confirmation, portal shows PENDING (FR-ACC-02)', async ({
@@ -109,8 +110,8 @@ test.describe('guest first launch and account flows', () => {
     await page.getByRole('button', { name: 'Başvuruyu gönder' }).click();
     await expect(page.getByRole('heading', { name: 'Başvurun alındı' })).toBeVisible();
     await page.getByRole('link', { name: 'Satıcı Paneli' }).click();
-    await expect(page.getByText('İnceleme bekliyor')).toBeVisible();
-    await expect(page.getByText('E2E Mobilya')).toBeVisible();
+    await expect(page.getByText(/Başvurunuz inceleniyor/)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'E2E Mobilya' })).toBeVisible();
   });
 
   test('admin approves a pending vendor from the console (FR-ADM-01)', async ({ page }) => {
@@ -134,13 +135,13 @@ test.describe('guest first launch and account flows', () => {
     await page.getByLabel('Şifre').fill(seedAdminPassword());
     await page.getByRole('button', { name: 'Giriş yap' }).click();
     await expect(page).toHaveURL('/admin');
-    const card = page
-      .locator('div', { hasText: email })
-      .filter({ has: page.getByRole('button', { name: 'Onayla' }) })
-      .last();
-    await card.getByRole('button', { name: 'Onayla' }).click();
-    await expect(page.getByText(email)).toHaveCount(0);
+    await page.goto('/admin/vendors');
+    const row = page.getByRole('row').filter({ hasText: email });
+    await row.getByRole('button', { name: 'Onayla' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Onayla' }).click();
+    await expect(row).toHaveCount(0);
     await page.getByRole('button', { name: 'Onaylı' }).click();
-    await expect(page.getByText(email)).toBeVisible();
+    await page.getByRole('searchbox', { name: 'Ara' }).fill(email);
+    await expect(row).toBeVisible();
   });
 });
