@@ -1,6 +1,6 @@
-import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Post, UploadedFiles, UseInterceptors } from '@nestjs/common';
-import { FileFieldsInterceptor } from '@nestjs/platform-express';
+import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Post, Res, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiBody,
   ApiConflictResponse,
@@ -12,9 +12,13 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiPayloadTooLargeResponse,
+  ApiServiceUnavailableResponse,
   ApiTags,
+  ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { type Response } from 'express';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
@@ -27,7 +31,8 @@ import {
   PresentationSummaryResponse,
   PublishPresentationBodyDoc,
 } from './presentations.dto';
-import { MAX_PLANS, MAX_RENDER_BYTES, MAX_RENDERS, type PresentationFiles, PresentationsService } from './presentations.service';
+import { PresentationUploads, whenClientLeaves } from './presentation-uploads';
+import { type PresentationFiles, PresentationsService } from './presentations.service';
 
 /** PRO-V1-5 (docs/tasks/pro/PRO-V1-5-client-presentation.md): client presentations of a project and the client's answers. */
 @ApiTags('projects')
@@ -40,15 +45,7 @@ export class PresentationsController {
   @CustomerOnly()
   @Post('projects/:id/presentations')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @UseInterceptors(
-    FileFieldsInterceptor(
-      [
-        { name: 'renders', maxCount: MAX_RENDERS },
-        { name: 'plans', maxCount: MAX_PLANS },
-      ],
-      { limits: { fileSize: MAX_RENDER_BYTES, files: MAX_RENDERS + MAX_PLANS } },
-    ),
-  )
+  @UseInterceptors(PresentationUploads)
   @ApiConsumes('multipart/form-data')
   @ApiBody({ type: PublishPresentationBodyDoc })
   @ApiOperation({
@@ -56,6 +53,15 @@ export class PresentationsController {
       'Publish a frozen presentation of one design set of a linked home: renders, plan sheets, rooms and items (Pro tools: 403 FEATURE_NOT_IN_PLAN; at most 20: 409 PRESENTATION_LIMIT)',
   })
   @ApiCreatedResponse({ type: PresentationDetailResponse })
+  @ApiBadRequestResponse({
+    type: ApiErrorDto,
+    description:
+      'VALIDATION_FAILED; INVALID_PLAN; for a render, with its place in the request as details.index: INVALID_IMAGE (not a JPEG, PNG or WebP by content, above 40 megapixels or not readable), PHOTO_TOO_COMPLEX (a 16-bit or interlaced PNG above 10 megapixels)',
+  })
+  @ApiPayloadTooLargeResponse({ type: ApiErrorDto, description: 'PAYLOAD_TOO_LARGE: a file above 10 MB' })
+  @ApiTooManyRequestsResponse({ type: ApiErrorDto, description: 'PHOTO_BUSY: too many images in line, also after a wait of at most 30 s; nothing was stored, try again shortly' })
+  @ApiServiceUnavailableResponse({ type: ApiErrorDto, description: 
+      'Nothing was stored. UPLOAD_UNAVAILABLE: the files cannot be received right now, try again shortly; PREPARATION_TIMEOUT: the renders took more than 60 s to prepare, try again with fewer or smaller files' })
   @ApiForbiddenResponse({ type: ApiErrorDto, description: 'FEATURE_NOT_IN_PLAN (action presentation.publish)' })
   @ApiNotFoundResponse({ type: ApiErrorDto, description: 'Unknown project, or a set that is not a live set of a home linked to it' })
   publish(
@@ -63,8 +69,9 @@ export class PresentationsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body('meta') meta: unknown,
     @UploadedFiles() files: PresentationFiles,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<PresentationDetailResponse> {
-    return this.presentations.publish(user.id, id, meta, files ?? {});
+    return this.presentations.publish(user.id, id, meta, files ?? {}, whenClientLeaves(res));
   }
 
   @ApiBearerAuth()

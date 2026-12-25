@@ -36,6 +36,19 @@ describe('S6 §4.4 ChatAccessService', () => {
     expect(h.credits.balanceFor).toHaveBeenCalledWith('u1', 20, h.prisma, expect.any(Date));
   });
 
+  it('R-091: a paid rerun skips the credit and daily checks only; the charge state is read from the credit operation', async () => {
+    await expect(setup({ total: 0, operationsToday: 30 }).service.assertTurn('u1', 'auto', true)).resolves.toMatchObject({ creditsLeft: 0, dailyLeft: 0 });
+    await expect(setup({ plan: { chatEnabled: false } }).service.assertTurn('u1', 'auto', true)).rejects.toMatchObject({ code: 'CHAT_UPGRADE_REQUIRED' });
+    await expect(setup().service.assertTurn('u1', 'balanced', true)).rejects.toMatchObject({ code: 'MODE_NOT_IN_PLAN' });
+    await expect(setup({ customer: false }).service.assertTurn('u1', 'auto', true)).rejects.toMatchObject({ code: 'FEATURE_NOT_IN_PLAN' });
+    const h = setup();
+    const findUnique = vi.fn().mockResolvedValueOnce({ status: 'REFUNDED' }).mockResolvedValueOnce(null);
+    Object.assign(h.prisma, { creditOperation: { findUnique } });
+    expect(await h.service.chargeStatus('u1', 'op')).toBe('REFUNDED');
+    expect(await h.service.chargeStatus('u1', 'op')).toBeNull();
+    expect(findUnique).toHaveBeenCalledWith({ where: { userId_operationKey: { userId: 'u1', operationKey: 'chat:op' } }, select: { status: true } });
+  });
+
   it('a non-customer reads an empty pool and its turn answers FEATURE_NOT_IN_PLAN, not CREDITS_EXHAUSTED', async () => {
     const h = setup({ customer: false, total: 0 });
     await h.service.status('u1');

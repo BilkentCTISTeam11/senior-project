@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { api } from '../api/client';
+import { api, isApiError } from '../api/client';
 import { useMe } from '../auth/auth.api';
 import { formatPrice } from '../catalog/catalog.api';
 import { Alert } from '../components/ui/Alert';
@@ -96,6 +96,14 @@ function PublishForm({ project, onPublished }: { project: ProjectDetail; onPubli
     setRenders(list);
   };
 
+  /** The server names a refused render by its place in the request; the designer knows it by its file name. */
+  const refusedRender = (e: unknown): string | null => {
+    if (!isApiError(e) || (e.code !== 'INVALID_IMAGE' && e.code !== 'PHOTO_TOO_COMPLEX')) return null;
+    const index = (e.details as { index?: unknown } | undefined)?.index;
+    const file = typeof index === 'number' ? renders[index] : undefined;
+    return file ? t(`projects.presentation.refusedRender.${e.code}`, { name: file.name }) : null;
+  };
+
   const submit = async () => {
     if (!chosen || !title.trim()) return setError(t('projects.presentation.titleRequired'));
     setError(null);
@@ -123,7 +131,7 @@ function PublishForm({ project, onPublished }: { project: ProjectDetail; onPubli
       setRenders([]);
       onPublished(done.version);
     } catch (e) {
-      setError(toErrorText(t, e, 'projects.presentation'));
+      setError(refusedRender(e) ?? toErrorText(t, e, 'projects.presentation'));
     } finally {
       setBusy(false);
     }

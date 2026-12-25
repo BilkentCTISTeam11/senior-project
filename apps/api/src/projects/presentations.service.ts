@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import sharp from 'sharp';
+import { readFile } from 'node:fs/promises';
+import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { z } from 'zod';
 import { externalProductId, externalProductUuid } from '@keyif/scene-schema';
 import { EntitlementsService } from '../entitlements/entitlements.service';
@@ -11,6 +11,7 @@ import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { PHOTO_CACHE } from './external-product.view';
+import { MAX_IMAGE_PIXELS, PhotoQueueFullError, photoQueue, type PhotoRefusal, prepareImage, type PreparedImage, PreparationTooLongError } from './image-step';
 import {
   buildRooms,
   countFeedback,
@@ -44,8 +45,13 @@ export const MAX_PLANS = 8;
 const PHOTO_COPIES = 5;
 const PHOTO_COPY_BUDGET_MS = 30_000;
 
-const RENDER_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const RENDER_RULES = { formats: ['jpeg', 'png', 'webp'], maxPixels: MAX_IMAGE_PIXELS, sides: [RENDER_MAX_SIDE] } as const;
+const RENDER_REFUSALS: Record<PhotoRefusal, string> = {
+  INVALID_IMAGE: 'A render must be a JPEG, PNG or WebP of at most 40 megapixels.',
+  PHOTO_TOO_COMPLEX: 'A 16-bit or interlaced PNG can have at most 10 megapixels. Save it as a JPEG.',
+};
 
+/** On the disk (`PresentationUploads`): each file has a `path` and no `buffer`. */
 export interface PresentationFiles {
   renders?: Express.Multer.File[];
   plans?: Express.Multer.File[];
@@ -95,8 +101,16 @@ export class PresentationsService {
 
   // ───────────────────────── designer ─────────────────────────
 
-  async publish(userId: string, projectId: string, rawMeta: unknown, files: PresentationFiles): Promise<PresentationDetailResponse> {
+  /** The rights and the room for one more version, checked before the upload is received and again when it is there. */
+  async assertMayPublish(userId: string, projectId: string): Promise<void> {
     await this.entitlements.assertUser(userId, 'presentation.publish');
+    await this.ownProject(userId, projectId);
+    if ((await this.prisma.projectPresentation.count({ where: { projectId } })) >= MAX_PRESENTATIONS) throw this.limit();
+  }
+
+  /** `left`: the client has gone. Nothing is prepared or stored for it any more; a publish that already stores its files goes on. */
+  async publish(userId: string, projectId: string, rawMeta: unknown, files: PresentationFiles, left?: AbortSignal): Promise<PresentationDetailResponse> {
+    await this.assertMayPublish(userId, projectId);
     const meta = this.parseMeta(rawMeta);
     const renders = files.renders ?? [];
     const plans = files.plans ?? [];
@@ -105,8 +119,6 @@ export class PresentationsService {
     const levels = meta.planLevels ?? [];
     if (levels.length !== plans.length) throw invalid('planLevels must name each plans file, in order.');
 
-    const project = await this.prisma.project.findFirst({ where: { id: projectId, userId }, select: { id: true } });
-    if (!project) throw notFound('Project');
     // D2: a live set of a home that is linked to this project (and still live).
     const set = await this.prisma.homeDesign.findFirst({
       where: {
@@ -127,16 +139,19 @@ export class PresentationsService {
       },
     });
     if (!set) throw notFound('Design set');
-    if ((await this.prisma.projectPresentation.count({ where: { projectId } })) >= MAX_PRESENTATIONS) throw this.limit();
 
     // Check every file before anything is stored.
-    const prepared = await Promise.all(renders.map((f, i) => this.prepareRender(f, i)));
-    plans.forEach((f, index) => {
-      const reason = svgRefusal(f.buffer);
+    const prepared = await this.prepareRenders(userId, renders, left);
+    const sheets: Buffer[] = [];
+    for (const [index, f] of plans.entries()) {
+      const sheet = await readFile(f.path);
+      const reason = svgRefusal(sheet);
       if (reason) throw new BadRequestException({ code: 'INVALID_PLAN', message: 'The plan sheet is not a plain SVG.', reason, index });
-    });
+      sheets.push(sheet);
+    }
 
     const cost = await this.homeDesigns.cost(userId, set.id);
+    left?.throwIfAborted();
     const folder = `${presentationPrefix(userId, projectId)}${randomUUID()}/`;
     return this.fileDeletions.withNewFiles(async (newFiles) => {
       const store = (name: string, body: Buffer, type: string) => newFiles.store(`${folder}${name}`, () => this.storage.put(`${folder}${name}`, body, type));
@@ -144,8 +159,8 @@ export class PresentationsService {
       for (const [i, r] of prepared.entries())
         renderUrls.push({ url: await store(`render-${i + 1}.webp`, r.data, 'image/webp'), width: r.width, height: r.height });
       const planUrls = [];
-      for (const [i, f] of plans.entries())
-        planUrls.push({ level: levels[i]!, url: await store(`plan-${i + 1}.svg`, f.buffer, 'image/svg+xml') });
+      for (const [i, sheet] of sheets.entries())
+        planUrls.push({ level: levels[i]!, url: await store(`plan-${i + 1}.svg`, sheet, 'image/svg+xml') });
 
       const photos = await this.copyPhotos(userId, projectId, folder, newFiles, (cost.external?.lines ?? []).map((l) => l.productId));
       const snapshotRooms = await this.rooms(userId, cost.rooms, photos.urls);
@@ -312,19 +327,28 @@ export class PresentationsService {
     return parsed.data;
   }
 
-  /** D4: JPEG, PNG or WebP, re-encoded to WebP with the longest side at most 2400 px; EXIF and other metadata are dropped. */
-  private async prepareRender(f: Express.Multer.File, index: number): Promise<{ data: Buffer; width: number; height: number }> {
-    if (!RENDER_TYPES.has(f.mimetype) || f.size > MAX_RENDER_BYTES)
-      throw new BadRequestException({ code: 'INVALID_IMAGE', message: 'A render must be a JPEG, PNG or WebP of at most 10 MB.', index });
+  /**
+   * D4, through the shared image step (PRO-PRESENTATION-IMAGE-STEP.md): one place in the line for the whole publish, one file after the
+   * other. The first file that is refused names its place in the request.
+   */
+  private async prepareRenders(userId: string, files: readonly Express.Multer.File[], left?: AbortSignal): Promise<PreparedImage[]> {
+    if (files.length === 0) return [];
     try {
-      const { data, info } = await sharp(f.buffer, { limitInputPixels: 100_000_000 })
-        .rotate()
-        .resize({ width: RENDER_MAX_SIDE, height: RENDER_MAX_SIDE, fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: 85 })
-        .toBuffer({ resolveWithObject: true });
-      return { data, width: info.width, height: info.height };
-    } catch {
-      throw new BadRequestException({ code: 'INVALID_IMAGE', message: 'The render could not be read as an image.', index });
+      return await photoQueue.batch(userId, async (turn) => {
+        const prepared: PreparedImage[] = [];
+        for (const [index, file] of files.entries()) {
+          const image = await turn(() => prepareImage(file.path, RENDER_RULES));
+          if (typeof image === 'string') throw new BadRequestException({ code: image, message: RENDER_REFUSALS[image], index });
+          prepared.push(...image);
+        }
+        return prepared;
+      }, left);
+    } catch (error) {
+      if (error instanceof PreparationTooLongError)
+        throw new ServiceUnavailableException({ code: 'PREPARATION_TIMEOUT', message: 'The renders took too long to prepare. Try again with fewer or smaller files.' });
+      if (error instanceof PhotoQueueFullError)
+        throw new HttpException({ code: 'PHOTO_BUSY', message: 'Too many images are being processed. Try again shortly.' }, HttpStatus.TOO_MANY_REQUESTS);
+      throw error;
     }
   }
 

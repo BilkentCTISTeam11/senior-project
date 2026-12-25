@@ -1,6 +1,6 @@
 import type { ContentBlock, ImageBlockParam, MessageParam, ToolResultBlockParam } from '@anthropic-ai/sdk/resources/messages';
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { decodeComposeDraft } from '@keyif/scene-schema';
 import { COMPARATIVE_AMOUNTS, CanonicalDestinationSchema, destinationInconsistency, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES } from '@keyif/scene-engine';
@@ -25,6 +25,7 @@ import { ChatDelegate } from './delegate';
 import { ChatCommerceTools } from './commerce-tools';
 import { ChatVisualSearch } from './visual-search';
 import { prepareChatImage } from './visual-images';
+import { canonicalJson } from '../propose/input-hash';
 import { InteractionContextSchema, type InteractionContext } from '../propose/interaction-context';
 import { isPlanCardBlock, issuedPlanCardOf, startPlanCardAttempt, storePlanCard, type PlanCardAttempt } from '../propose/plan-card-integrity';
 import { PlanProposalSchema } from '../propose/plan-proposal';
@@ -208,6 +209,18 @@ export function interactionOf(dto: Pick<ChatMessageDto, 'designId' | 'interactio
   return parsed.success && parsed.data.designId === dto.designId ? parsed.data : undefined;
 }
 
+const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
+/**
+ * R-091: what one `requestKey` stands for. `interaction` is deliberately not part of it: it is live editor state that legitimately
+ * changes between two attempts of the same message.
+ */
+export function chatInputHash(conversationId: string, dto: ChatMessageDto): string {
+  return sha256(canonicalJson({
+    conversationId, text: dto.text.trim(), mode: dto.mode ?? 'auto', designId: dto.designId ?? null,
+    image: dto.image ? sha256(Buffer.from(dto.image.data, 'base64')) : null,
+  }));
+}
+
 @Injectable()
 export class ChatService {
   private readonly logger = new Logger(ChatService.name);
@@ -316,7 +329,15 @@ export class ChatService {
       const conversation = await this.owned(userId, id);
       if (dto.designId) await this.tools.assertDesignOwner(userId, dto.designId);
       const mode: ChatMode = dto.mode ?? 'auto';
-      const status = await this.access.assertTurn(userId, mode);
+      // R-091: a known key is a resend. A finished answer is replayed from storage; an unfinished one runs again under the same charge.
+      const requestKey = dto.requestKey;
+      const inputHash = requestKey ? chatInputHash(id, dto) : '';
+      const previous = requestKey ? await this.prisma.aiChatRequest.findUnique({ where: { userId_requestKey: { userId, requestKey } } }) : null;
+      if (previous && previous.inputHash !== inputHash) throw new ChatError('AI_IDEMPOTENCY_CONFLICT');
+      if (previous?.answerMessageId && await this.replay(userId, id, previous.answerMessageId, emit, signal)) return;
+      // Whether it is paid comes from the charge itself, never from the row: the server may have stopped between the two.
+      const chargeStatus = previous ? await this.access.chargeStatus(userId, previous.operationId) : null;
+      const status = chargeStatus === 'SPENT' ? await this.access.assertTurn(userId, mode, true) : await this.access.assertTurn(userId, mode);
       // Newest rows only; whole turns, with a crashed (unmatched tool_use) turn skipped instead of ending the conversation.
       const stored = (await this.prisma.aiChatMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: FETCH_ROW_LIMIT })).reverse();
       const history = usableRows(stored.map((row) => ({ ...row, content: blocks(row.content).filter((block) => !isPlanCardBlock(block) && !isLayoutRequestBlock(block)) })));
@@ -327,7 +348,10 @@ export class ChatService {
       if (signal.aborted) throw new AiError('AI_ABORTED');
       // S6 §4.4: one credit charge per user message, after every turn check, under the lease. Router, tool rounds, delegate
       // and visual_search are included in it.
-      const operationId = `chat-${randomUUID()}`;
+      // A refunded operation is never reused: `spend` would find it and give the turn away.
+      const operationId = previous && chargeStatus !== 'REFUNDED' ? previous.operationId : `chat-${randomUUID()}`;
+      if (requestKey && !previous) await this.prisma.aiChatRequest.create({ data: { userId, requestKey, conversationId: id, inputHash, operationId } });
+      else if (previous && previous.operationId !== operationId) await this.prisma.aiChatRequest.update({ where: { id: previous.id }, data: { operationId, answerMessageId: null } });
       await this.access.charge(userId, mode, operationId);
       charged = operationId;
       let userMessageId: string | undefined;
@@ -361,12 +385,36 @@ export class ChatService {
         messages, lease, emit, signal, designId: dto.designId, image, mode, monthlyCostCapMicroUsd: status.monthlyCostCapMicroUsd,
         ...(ledger ? { ledger } : {}), interaction: interactionOf(dto), userRequest: userRequestOfStored(storedText), ...(prior ? { prior } : {}),
         ...(userMessageId ? { source: { conversationId: id, messageId: userMessageId } } : {}),
+        ...(requestKey ? { answered: async (answerMessageId: string) => { await this.prisma.aiChatRequest.updateMany({ where: { userId, requestKey }, data: { answerMessageId } }); } } : {}),
       });
     } catch (error) {
       // S6 §4.4: refund only a server-side failure before any billed provider call; a client abort is never refunded.
       if (charged && !signal.aborted) await this.access.refundUnbilled(userId, charged);
       if (!signal.aborted) emit(this.errorEvent(error));
     } finally { await lease?.release(); }
+  }
+
+  /**
+   * R-091: send a finished answer again from storage, as the live stream ended it: no charge, provider call, new row or turn
+   * check. Cards and products are the ones `detail` rebuilds. False when the message is no longer stored.
+   */
+  private async replay(userId: string, conversationId: string, messageId: string, emit: (event: ChatEvent) => void, signal: AbortSignal): Promise<boolean> {
+    const row = await this.prisma.aiChatMessage.findFirst({ where: { id: messageId, conversationId } });
+    const message = row ? (await this.detail(userId, conversationId)).messages.find((item) => item.id === messageId) : undefined;
+    if (!row || !message) return false;
+    emit({ event: 'tier', data: { tier: message.tier as ChatTier, model: row.model, reason: 'replay' } });
+    if (message.text === REFUSAL) emit({ event: 'notice', data: { code: 'refusal' } });
+    emit({ event: 'delta', data: { text: message.text } });
+    emit({ event: 'products', data: { items: message.products } });
+    if (message.placement) emit({ event: 'placement', data: message.placement });
+    if (message.layoutAlternativesRequest) emit({ event: 'layout_alternatives_request', data: message.layoutAlternativesRequest });
+    if (message.fit) emit({ event: 'fit', data: message.fit });
+    if (message.budget) emit({ event: 'budget', data: message.budget });
+    for (const inquiry of message.inquiries ?? []) emit({ event: 'inquiry', data: inquiry });
+    if (message.modular) emit({ event: 'modular', data: message.modular });
+    if (message.map?.locations.length) emit({ event: 'map', data: message.map });
+    await this.finish({ userId, emit, signal }, messageId);
+    return true;
   }
 
   /** Authenticated identity never comes from a tool argument. Anonymous history is ephemeral text only. */
@@ -392,6 +440,8 @@ export class ChatService {
     messages: MessageParam[]; designId?: string; interaction?: InteractionContext; /** S1.4: the user's own message of this turn, verbatim (at most 2000 characters); reaches propose_rearrange. */ userRequest?: string; /** FIX-01 R3: the previous user message and the ITEM_AMBIGUOUS candidates it ended with (server-derived from the history). */ prior?: PriorTurn; /** S3.1: the stored user message of this turn; the plan card carries it so the server can read the user's own words back. */ source?: { conversationId: string; messageId: string }; image?: ImageBlockParam; /** S3.3: the per-turn ledger already carrying the routing call. */ ledger?: TurnLedger; lease?: AiLease; emit: (event: ChatEvent) => void; signal: AbortSignal;
     /** Signed-in turns: the chosen mode and the plan's monthly AI cost cap, for the per-call cost budget. */
     mode?: ChatMode; monthlyCostCapMicroUsd?: bigint;
+    /** R-091: records the final answer of a keyed turn, so a resend replays it. */
+    answered?: (messageId: string) => Promise<void>;
   }) {
     const products = new Map<string, ProductCard>();
     for (const message of ctx.messages) for (const product of productsFromHistory(message.content)) products.set(product.id, product);
@@ -812,7 +862,10 @@ export class ChatService {
     await this.prisma.aiConversation.updateMany({ where: { id: ctx.conversationId, deletedAt: null }, data: { updatedAt: new Date() } });
     return row.id;
   }
-  private async finish(ctx: { userId?: string; emit: (event: ChatEvent) => void; signal: AbortSignal }, messageId: string) {
+  private async finish(ctx: { userId?: string; emit: (event: ChatEvent) => void; signal: AbortSignal; answered?: (messageId: string) => Promise<void> }, messageId: string) {
+    // Before the abort check: an answer completed just as the connection dropped is exactly what a resend must replay. Best effort:
+    // without the note a resend runs again under the same charge, so a failed write never turns a delivered answer into an error.
+    await ctx.answered?.(messageId).catch((error: unknown) => this.logger.warn({ code: 'CHAT_ANSWER_NOTE_FAILED', kind: (error as Error)?.constructor?.name }));
     if (ctx.signal.aborted) return;
     if (ctx.userId) {
       // S6: creditsLeft = the whole pool, creditsUsed = plan credits used this month.

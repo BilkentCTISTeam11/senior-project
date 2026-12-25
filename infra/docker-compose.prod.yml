@@ -257,6 +257,7 @@ services:
     volumes:
       - ./vendor/forma/spec-0.4.6.txt:/opt/keyif/forma-spec.txt:ro
     # The API decodes vendor images. A starting value, to be measured on the server.
+    # Uploads of presentations go to /tmp: with a tmpfs there, they count against this limit.
     mem_limit: 1g
     memswap_limit: 1g
     depends_on:

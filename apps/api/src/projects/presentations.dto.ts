@@ -18,7 +18,7 @@ export class PublishPresentationMetaDoc {
 
 export class PublishPresentationBodyDoc {
   @ApiProperty({ description: 'JSON of PublishPresentationMetaDoc' }) meta!: string;
-  @ApiPropertyOptional({ type: 'array', items: { type: 'string', format: 'binary' }, description: 'JPEG, PNG or WebP, at most 12 files of 10 MB' })
+  @ApiPropertyOptional({ type: 'array', items: { type: 'string', format: 'binary' }, description: 'JPEG, PNG or WebP by content, at most 12 files of 10 MB and 40 megapixels' })
   renders?: unknown[];
   @ApiPropertyOptional({ type: 'array', items: { type: 'string', format: 'binary' }, description: 'SVG plan sheets, at most 8 files of 2 MB' })
   plans?: unknown[];
