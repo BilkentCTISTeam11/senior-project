@@ -79,7 +79,9 @@ sheet needs the height of a tall room below. The capability is `home-plan-rooms@
 - **Not drawn:** furniture, room areas, open-plan zone names, room dimensions, stair treads and arrows.
 - **Stairs.** The opening of a stair that goes up from a room is known (`roomStairView(...).ceilingRings`) and cuts the ceiling in 3D. It is
   drawn as an outline with both diagonals and the word "MERDİVEN BOŞLUĞU"; no label is placed in it. On the upper level the ceiling goes on
-  above the stair, so that sheet has only the thin dashed outline of the opening in its floor.
+  above the stair, so that sheet has only the thin dashed outline of the opening in its floor, with the words "MERDİVEN BOŞLUĞU (döşeme)" on one to three
+  lines. They are placed last, inside the opening, and never cross a line, a name, a height or a symbol; where they have no place, as in most
+  openings at 1/100, the legend has the row "Merdiven boşluğu (döşeme)" instead.
 - **A gallery void** is not an opening in the ceiling below it: the tall room has its normal ceiling at its full height, so the lower sheet shows
   that ceiling with its labels and nothing else. Only the upper sheet has the thin dashed outline, with "BOŞLUK".
 - An outdoor space (terrace, garden) has its outline and name, and no ceiling.
@@ -199,6 +201,7 @@ v2-15 needs nothing here: the revision field exists.
   It passes through `.env.example`, `infra/docker/web.Dockerfile`, `infra/docker-compose.tunnel.yml` and `infra/.env.production.example`.
 - With the flag on, the select "Pafta" gets the entry **"Tavan planı"** and is shown on the home page and in a design, for both formats
   (today only for the PDF of a design). The defaults stay: survey on the home page, furniture in a design.
+  The title and the hint of the dialog follow the chosen sheet; with the flag off they stay as they are.
 - Level choice, ±0,00, paper, scale, title block, acknowledgement and "does not fit" work as they do today: one DXF per level, one PDF page
   per level, A3 or A4, 1/50 or 1/100. All levels share one origin. There is no choice of a single room (Q4).
 - Files: `<home>-<level>-tavan.dxf` and `<home>-tavan-pafta.pdf`. Sheet name: "Tavan planı – Zemin".
@@ -207,6 +210,7 @@ v2-15 needs nothing here: the revision field exists.
 | Key (`homes.export.*`) | tr | en |
 | ---------------------- | -- | -- |
 | `sheetCeiling` | Tavan planı | Ceiling plan |
+| `ceilingTitle` | Tavan planını dışa aktar | Export the ceiling plan |
 | `ceilingHint` | Tavan kotları, asma tavan sınırları, gizli LED ve tavan armatürleri. | Ceiling heights, suspended ceiling borders, hidden LED and ceiling fixtures. |
 | `ceilingLoadFailed` | Odaların tavan bilgisi alınamadı. Hiçbir dosya indirilmedi; yeniden dene. | The ceiling data of the rooms could not be loaded. Nothing was downloaded; try again. |
 | `ceilingRoomInvalid` | "{{room}}" odasının kayıtlı bilgisi okunamadı. Hiçbir dosya indirilmedi. | The stored data of the room "{{room}}" could not be read. Nothing was downloaded. |

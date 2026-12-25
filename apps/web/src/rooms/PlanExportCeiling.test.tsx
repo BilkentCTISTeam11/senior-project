@@ -64,6 +64,8 @@ const download = async (el: Element, format: 'dxf' | 'pdf') => {
 };
 const readBlob = (b: Blob) => new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.readAsText(b); });
 const options = (s: HTMLSelectElement | undefined) => [...(s?.options ?? [])].map((o) => [o.value, o.textContent]);
+const title = (el: Element) => el.querySelector('#plan-export-title')?.textContent;
+const hint = (el: Element) => el.querySelector('#plan-export-hint')?.textContent ?? null;
 const alert = (el: Element) => el.querySelector('[role="alert"]')?.textContent ?? null;
 
 describe('the ceiling plan in the export dialog', () => {
@@ -89,13 +91,39 @@ describe('the ceiling plan in the export dialog', () => {
     expect(options(kindSelect(survey.element))).toEqual([['survey', 'homes.export.sheetSurvey'], ['ceiling', 'homes.export.sheetCeiling']]);
     expect(kindSelect(survey.element)!.value).toBe('survey');
     expect(survey.element.textContent).not.toContain('homes.export.ceilingHint');
-    await pick(survey.element, 'ceiling');
-    expect(survey.element.textContent).toContain('homes.export.ceilingHint');
     survey.done();
     const design = await open({ loadCeiling: vi.fn(), loadFurniture: vi.fn() });
     expect(options(kindSelect(design.element)).map(([v]) => v)).toEqual(['furniture', 'survey', 'ceiling']);
     expect(kindSelect(design.element)!.value).toBe('furniture');
     design.done();
+  });
+
+  it('the title and the hint follow the chosen sheet, on the home page and in a design', async () => {
+    const survey = await open({ loadCeiling: vi.fn() });
+    expect([title(survey.element), hint(survey.element)]).toEqual(['homes.export.title', null]);
+    await pick(survey.element, 'ceiling');
+    expect([title(survey.element), hint(survey.element)]).toEqual(['homes.export.ceilingTitle', 'homes.export.ceilingHint']);
+    expect(kindSelect(survey.element)!.getAttribute('aria-describedby')).toBe('plan-export-hint');
+    survey.done();
+    const design = await open({ loadCeiling: vi.fn(), loadFurniture: vi.fn() });
+    const furniture = ['homeDesigns.furniturePlan.title', 'homeDesigns.furniturePlan.hint'];
+    expect([title(design.element), hint(design.element)]).toEqual(furniture);
+    await pick(design.element, 'ceiling');
+    expect([title(design.element), hint(design.element)]).toEqual(['homes.export.ceilingTitle', 'homes.export.ceilingHint']);
+    expect(design.element.textContent).not.toContain('homeDesigns.furniturePlan');
+    await pick(design.element, 'survey');
+    expect([title(design.element), hint(design.element)]).toEqual(['homes.export.title', null]);
+    await pick(design.element, 'furniture');
+    expect([title(design.element), hint(design.element)]).toEqual(furniture);
+    design.done();
+  });
+
+  it('without the ceiling plan the title of a design stays as it was, whatever sheet its PDF is', async () => {
+    const { element, done } = await open({ loadFurniture: vi.fn() });
+    await pick(element, 'pdf');
+    await pick(element, 'survey');
+    expect(title(element)).toBe('homeDesigns.furniturePlan.title');
+    done();
   });
 
   it('the survey does not ask for the rooms, and the ceiling does not ask for the furniture', async () => {
@@ -182,7 +210,7 @@ describe('the ceiling plan in the export dialog', () => {
   it('its texts are in both languages', () => {
     for (const locale of [tr, en]) {
       const own = (locale as unknown as { homes: { export: Record<string, string> } }).homes.export;
-      for (const key of ['sheetCeiling', 'ceilingHint', 'ceilingLoadFailed', 'ceilingRoomInvalid', 'ceilingDrawFailed']) expect(own[key], key).toBeTruthy();
+      for (const key of ['sheetCeiling', 'ceilingTitle', 'ceilingHint', 'ceilingLoadFailed', 'ceilingRoomInvalid', 'ceilingDrawFailed']) expect(own[key], key).toBeTruthy();
       expect(own.ceilingRoomInvalid).toContain('{{room}}');
       expect(own.ceilingDrawFailed).toContain('{{room}}');
     }

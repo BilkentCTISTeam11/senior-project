@@ -10410,6 +10410,7 @@
       "sheetFurniture": "Furniture plan",
       "sheetSurvey": "Survey plan",
       "sheetCeiling": "Ceiling plan",
+      "ceilingTitle": "Export the ceiling plan",
       "ceilingHint": "Ceiling heights, suspended ceiling borders, hidden LED and ceiling fixtures.",
       "ceilingLoadFailed": "The ceiling data of the rooms could not be loaded. Nothing was downloaded; try again.",
       "ceilingRoomInvalid": "The stored data of the room \"{{room}}\" could not be read. Nothing was downloaded.",

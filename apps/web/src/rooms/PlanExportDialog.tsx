@@ -48,6 +48,13 @@ const fitSuggestion = (paper: SheetPaper, scale: SheetScale): 'fitTryBoth' | 'fi
 
 const SHEET_LABEL: Readonly<Record<SheetKind, string>> = { furniture: 'homes.export.sheetFurniture', survey: 'homes.export.sheetSurvey', ceiling: 'homes.export.sheetCeiling' };
 
+/** The dialog's title and hint for each sheet; the survey needs no hint. */
+const SHEET_TEXT: Readonly<Record<SheetKind, { title: string; hint?: string }>> = {
+  furniture: { title: 'homeDesigns.furniturePlan.title', hint: 'homeDesigns.furniturePlan.hint' },
+  survey: { title: 'homes.export.title' },
+  ceiling: { title: 'homes.export.ceilingTitle', hint: 'homes.export.ceilingHint' },
+};
+
 /** Longest value of a title-block field the dialog accepts (the sheet also clips it to its cell). */
 const TITLE_FIELD_MAX = 60;
 type TitleField = 'project' | 'client' | 'drawnBy' | 'revision';
@@ -80,6 +87,8 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
   // With the ceiling plan the sheet is chosen for the DXF too; without it a design's DXF is always the furniture plan.
   const chooseKind = loadCeiling !== undefined || (pdf && kinds.length > 1);
   const sheet: SheetKind = chooseKind ? kind : kinds[0]!;
+  // Without the ceiling plan the dialog keeps the title it opened with.
+  const texts = SHEET_TEXT[loadCeiling ? sheet : kinds[0]!];
   // Title-block prefills, fetched only once the PDF is chosen: the linked project's client, the office name or the user's name.
   const me = useMe(pdf);
   const professional = useQuery({
@@ -213,8 +222,8 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
       ref={dialogRef}
     >
       <Card className="max-h-full w-full max-w-md overflow-y-auto rounded-[20px] bg-ink-50 p-5 shadow-xl">
-        <h2 id="plan-export-title" ref={headingRef} tabIndex={-1} className="text-[17px] font-semibold outline-none">{loadFurniture ? t('homeDesigns.furniturePlan.title') : t('homes.export.title')}</h2>
-        {loadFurniture && <p className="mt-1 text-sm text-ink-500">{t('homeDesigns.furniturePlan.hint')}</p>}
+        <h2 id="plan-export-title" ref={headingRef} tabIndex={-1} className="text-[17px] font-semibold outline-none">{t(texts.title)}</h2>
+        {texts.hint && <p id="plan-export-hint" className="mt-1 text-sm text-ink-500">{t(texts.hint)}</p>}
         <div className="mt-4 space-y-4">
           <label className="block text-sm">
             <span className="mb-1 block font-medium">{t('homes.export.levels')}</span>
@@ -245,15 +254,12 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
             </select>
           </label>
           {chooseKind && (
-            <div className="text-sm">
-              <label className="block">
-                <span className="mb-1 block font-medium">{t('homes.export.sheetKind')}</span>
-                <select className="h-12 w-full rounded-xl border border-ink-200 bg-white px-3" value={kind} aria-describedby={kind === 'ceiling' ? 'plan-export-ceiling-hint' : undefined} onChange={(event) => { setKind(event.target.value as SheetKind); setNotFit(null); }}>
-                  {kinds.map((k) => <option key={k} value={k}>{t(SHEET_LABEL[k])}</option>)}
-                </select>
-              </label>
-              {kind === 'ceiling' && <p id="plan-export-ceiling-hint" className="mt-1 text-ink-500">{t('homes.export.ceilingHint')}</p>}
-            </div>
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium">{t('homes.export.sheetKind')}</span>
+              <select className="h-12 w-full rounded-xl border border-ink-200 bg-white px-3" value={kind} aria-describedby={loadCeiling && texts.hint ? 'plan-export-hint' : undefined} onChange={(event) => { setKind(event.target.value as SheetKind); setNotFit(null); }}>
+                {kinds.map((k) => <option key={k} value={k}>{t(SHEET_LABEL[k])}</option>)}
+              </select>
+            </label>
           )}
           {pdf && (
             <>

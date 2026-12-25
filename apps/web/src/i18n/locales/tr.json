@@ -10402,6 +10402,7 @@
       "sheetFurniture": "Mobilya planı",
       "sheetSurvey": "Rölöve planı",
       "sheetCeiling": "Tavan planı",
+      "ceilingTitle": "Tavan planını dışa aktar",
       "ceilingHint": "Tavan kotları, asma tavan sınırları, gizli LED ve tavan armatürleri.",
       "ceilingLoadFailed": "Odaların tavan bilgisi alınamadı. Hiçbir dosya indirilmedi; yeniden dene.",
       "ceilingRoomInvalid": "\"{{room}}\" odasının kayıtlı bilgisi okunamadı. Hiçbir dosya indirilmedi.",
