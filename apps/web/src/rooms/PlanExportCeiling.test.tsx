@@ -5,8 +5,8 @@ import DxfParser from 'dxf-parser';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CeilingPlanRooms, PlanFurnitureInput, PlanSheet } from '@keyif/scene-engine';
-import { ceilingHome } from '../../../../packages/scene-engine/src/__fixtures__/ceilingHome';
+import type { CeilingPlanRooms, DollhouseInput, PlanFurnitureInput, PlanSheet } from '@keyif/scene-engine';
+import fixture from '../../../../packages/scene-engine/src/__fixtures__/ceilingHome.json';
 import en from '../i18n/locales/en.json';
 import tr from '../i18n/locales/tr.json';
 import type { HomeDetail } from './homes.api';
@@ -26,7 +26,7 @@ vi.mock('react-i18next', async (importOriginal) => ({
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const answer = ceilingHome();
+const answer = fixture as unknown as { input: DollhouseInput; rooms: CeilingPlanRooms };
 const home = { id: 'h1', name: 'Örnek Ev', customName: 'Örnek Ev', updatedAt: '2026-12-25T10:00:00Z', createdAt: '2026-12-01T10:00:00Z', outerWallThickness: null, northAngle: null, ...answer.input } as unknown as HomeDetail;
 
 let downloads: string[] = [];

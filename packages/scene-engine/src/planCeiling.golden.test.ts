@@ -20,6 +20,8 @@ import { planSheetToSvg } from './planSheetSvg';
  * `PLAN_GOLDEN_WRITE=1 pnpm --filter @keyif/scene-engine exec vitest run src/planCeiling.golden.test.ts`
  */
 const FILE = fileURLToPath(new URL('./__fixtures__/planCeiling.golden.json', import.meta.url));
+/** The test home as JSON, for the tests of apps/web, which cannot import the sources of this package. */
+const HOME_FILE = fileURLToPath(new URL('./__fixtures__/ceilingHome.json', import.meta.url));
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 
 function hashes(): Record<string, string> {
@@ -40,6 +42,12 @@ describe('the ceiling plan, frozen', () => {
     const now = hashes();
     if (process.env.PLAN_GOLDEN_WRITE === '1') writeFileSync(FILE, `${JSON.stringify(now, null, 2)}\n`);
     expect(now).toEqual(JSON.parse(readFileSync(FILE, 'utf8')));
+  });
+
+  it('ceilingHome.json is the test home', () => {
+    const now = JSON.stringify(ceilingHome());
+    if (process.env.PLAN_GOLDEN_WRITE === '1') writeFileSync(HOME_FILE, `${now}\n`);
+    expect(JSON.parse(readFileSync(HOME_FILE, 'utf8'))).toEqual(JSON.parse(now));
   });
 
   /** The answer of the read for a home without designs. */

@@ -1,4 +1,4 @@
-import { effectiveAnchor, isDesignZoneOfKind, spaceToHome, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
+import { effectiveAnchor, spaceToHome, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
 import { effectiveCapturedObjects } from './capturedEdits';
 import { validateCeilingAreas } from './ceilingAreas';
 import { ceilingBorders, type CeilingRegion } from './ceilingRegions';
