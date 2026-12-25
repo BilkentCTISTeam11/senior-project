@@ -81,7 +81,7 @@ beforeEach(() => {
   reduced = false;
   vi.spyOn(performance, 'now').mockImplementation(() => now);
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduced && query.includes('reduce'), addEventListener() {}, removeEventListener() {} }));
-  loadGroup(storedGroup());
+  loadGroup(storedGroup().scene);
   useEditorStore.setState({ cameraMode: 'ORBIT', pendingCameraPose: null, inspect: null, cameraRequest: null, sheet: null, dragging: false });
   host = document.createElement('div');
   document.body.appendChild(host);
