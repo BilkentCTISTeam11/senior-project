@@ -30,7 +30,7 @@ export function buildPresentationPlans(
         zero,
         home.outerWallThickness ?? null,
         { kind: 'furniture', paper: 'A3', scale, ...fields, revision: '' },
-        furniture,
+        { furniture },
       );
       if (built.ok && built.sheets[0]) {
         svg = planSheetToSvg(built.sheets[0]);

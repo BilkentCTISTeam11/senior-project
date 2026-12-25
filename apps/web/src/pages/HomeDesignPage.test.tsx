@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client';
 import { I18nextProvider } from 'react-i18next';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { click, flush, mount } from '../buildings/testkit';
+import { PLAN_ACK_KEY, resetPlanExportAck } from '../rooms/planExport';
 import { testI18n } from '../test-i18n';
 import { HomeDesignPage } from './HomeDesignPage';
 
@@ -125,6 +126,32 @@ describe('HomeDesignPage', () => {
     expect(text(element.querySelector('#plan-export-title'))).toBe('Mobilya planını dışa aktar');
     expect(calls.some((c) => c.path.includes('/furniture'))).toBe(false);
     done();
+  });
+
+  it('PRO-V2-11: the ceiling plan is offered with the flag, and read for this set', async () => {
+    const sheets = async () => {
+      const { element, done } = await mountPage();
+      await flush();
+      await click(q(element, 'home-design-furniture-plan'));
+      await flush();
+      const select = [...element.querySelectorAll('select')].find((s) => s.querySelector('option[value="ceiling"]'));
+      return { element, select, done };
+    };
+    const off = await sheets();
+    expect(off.select).toBeUndefined();
+    off.done();
+    window.localStorage.setItem(PLAN_ACK_KEY, '1');
+    resetPlanExportAck();
+    vi.stubEnv('VITE_CEILING_PLAN', '1');
+    const on = await sheets();
+    await act(async () => { on.select!.value = 'ceiling'; on.select!.dispatchEvent(new Event('change', { bubbles: true })); });
+    await click([...on.element.querySelectorAll('button')].find((b) => b.textContent === 'DXF indir') ?? null);
+    await flush();
+    expect(calls.filter((c) => c.path.includes('plan-rooms') || c.path.includes('furniture')).map((c) => c.path)).toEqual(['/home-designs/set1/plan-rooms']);
+    // This server does not answer it: nothing is downloaded, and the dialog says why.
+    expect(text(on.element.querySelector('[role="dialog"] [role="alert"]'))).toBe('Odaların tavan bilgisi alınamadı. Hiçbir dosya indirilmedi; yeniden dene.');
+    on.done();
+    vi.unstubAllEnvs();
   });
 
   it('PRO-V1-3: no "Mobilya planı" button when the server does not publish home-design-furniture@1', async () => {

@@ -1,5 +1,6 @@
 import { dimensionGeometry, planTextBox, type PlanTextBoxInput } from './planAnnotation';
 import { PLAN_BLOCKS, PLAN_NOTE_LINE_SPACING, type PlanBlock, type PlanDrawing, type PlanEntity, type PlanPoint } from './planDrawing';
+import { PLAN_CEILING_LAYER, PLAN_SYMBOL_LEGEND } from './planCeilingSymbols';
 import { PLAN_FURNITURE_LEGEND_COLUMNS, PLAN_FURNITURE_LEGEND_HEADER, PLAN_FURNITURE_LEGEND_TEXT_HEIGHT } from './planFurniture';
 import { clipPlanText, planTextWidth } from './planTextMetrics';
 
@@ -99,6 +100,8 @@ export const PLAN_SHEET_PRINT_NOTE = 'Ölçek yalnızca %100 / gerçek boyut bas
 const HATCH_FILL = '#737373';
 /** D8: dashed entities, 2 mm dash / 1 mm gap on paper at both scales. */
 const DASH = [2, 1];
+/** PRO-V2-11: a hidden LED; the pattern of the DXF's DASHDOT at 1/50. */
+const DASHDOT = [4, 1, 0.5, 1];
 const MIN_STROKE = 0.13;
 const FIELD_MAX = 60;
 
@@ -116,7 +119,7 @@ const polyD = (points: readonly PlanPoint[], closed: boolean): string =>
 // ----- model primitives (inserts and dimensions expanded) --------------------------------------------------------------------
 
 type Prim =
-  | { kind: 'poly'; layer: string; points: PlanPoint[]; closed: boolean; dashed: boolean }
+  | { kind: 'poly'; layer: string; points: PlanPoint[]; closed: boolean; dashed: boolean; dashdot?: boolean }
   | { kind: 'arc'; layer: string; centre: PlanPoint; radius: number; from: PlanPoint; to: PlanPoint }
   | { kind: 'hatch'; layer: string; loops: PlanPoint[][] }
   | { kind: 'text'; layer: string; t: PlanTextBoxInput };
@@ -128,7 +131,7 @@ const ID: Xf = (p) => p;
 function flatten(e: PlanEntity, blocks: ReadonlyMap<string, PlanBlock>, out: Prim[], xf: Xf = ID, scale = 1, rot = 0, layer?: string): void {
   const L = layer ?? e.layer;
   switch (e.kind) {
-    case 'polyline': out.push({ kind: 'poly', layer: L, points: e.points.map(xf), closed: e.closed, dashed: e.dashed === true }); return;
+    case 'polyline': out.push({ kind: 'poly', layer: L, points: e.points.map(xf), closed: e.closed, dashed: e.dashed === true || e.linetype === 'dashed', ...(e.linetype === 'dashdot' ? { dashdot: true } : {}) }); return;
     case 'line': out.push({ kind: 'poly', layer: L, points: [xf(e.a), xf(e.b)], closed: false, dashed: e.dashed === true }); return;
     // Block arcs are only drawn with a uniform scale (the door leaf, scale [w, ±w]), so the radius scales by |sx|.
     case 'arc': out.push({ kind: 'arc', layer: L, centre: xf(e.centre), radius: e.radius * scale, from: xf(e.from), to: xf(e.to) }); return;
@@ -238,6 +241,29 @@ function legendBlock(rows: PlanDrawing['furnitureLegend']): Laid | null {
   return { w, h, fills: [], strokes: [stroke(polyD([[0, ruleY], [w, ruleY]], false), MIN_STROKE, L)], texts };
 }
 
+/** PRO-V2-11: the legend of a ceiling plan: a symbol or a line type, what it is, and how many or how long. */
+function symbolLegendBlock(rows: NonNullable<PlanDrawing['symbolLegend']>, layers: PlanDrawing['layers']): Laid {
+  const L = PLAN_SHEET_LAYER.legend, size = PLAN_SHEET.legendSize;
+  const [middle, textX, quantityX] = PLAN_SYMBOL_LEGEND.columns.map((c) => c / 50) as [number, number, number], pitch = PLAN_SYMBOL_LEGEND.pitch / 50;
+  const headerY = PLAN_SHEET.legendTitleSize + 2 * size, ruleY = headerY + 1.2;
+  const texts: SheetItem[] = [text([0, PLAN_SHEET.legendTitleSize], PLAN_SHEET.legendTitleSize, PLAN_SYMBOL_LEGEND.title, L)];
+  PLAN_SYMBOL_LEGEND.header.forEach((h, c) => texts.push(text([[0, textX, quantityX][c]!, headerY], size, h, L)));
+  const w = quantityX + Math.max(planTextWidth(PLAN_SYMBOL_LEGEND.header[2], size), ...rows.map((r) => planTextWidth(r.quantity, size)));
+  const strokes: SheetItem[] = [stroke(polyD([[0, ruleY], [w, ruleY]], false), MIN_STROKE, L)];
+  const widthOf = new Map(layers.map((l) => [l.name, Math.max(MIN_STROKE, l.lineweight / 100)]));
+  rows.forEach((r, i) => {
+    const y = headerY + 1 + pitch * (i + 1), at = ([x, dy]: PlanPoint): PlanPoint => [middle + x / 50, y - size / 2 + dy / 50];
+    for (const e of r.symbol) {
+      if (e.kind !== 'polyline' && e.kind !== 'line') continue;
+      const points = e.kind === 'line' ? [e.a, e.b] : e.points, dash = e.kind === 'polyline' && e.linetype === 'dashdot' ? DASHDOT : e.dashed ? DASH : null;
+      strokes.push({ kind: 'path', d: polyD(points.map(at), e.kind === 'polyline' && e.closed), stroke: { width: widthOf.get(e.layer) ?? MIN_STROKE, ...(dash ? { dash: [...dash] } : {}) }, layer: L });
+    }
+    texts.push(text([textX, y], size, r.text, L));
+    if (r.quantity) texts.push(text([quantityX, y], size, r.quantity, L));
+  });
+  return { w, h: headerY + 1 + pitch * rows.length + size * 0.4, fills: [], strokes, texts };
+}
+
 /** Greedy word wrap by drawn width; a word wider than the line is clipped with "…". */
 function wrapByWidth(line: string, width: number, size: number): string[] {
   const out: string[] = [];
@@ -333,9 +359,10 @@ interface Attempt { fits: boolean; planFits: boolean; have: { w: number; h: numb
  *   (d) the notes in the band and the legend in that column.
  * (c) and (d) are additions to R1: a 12 × 9 m flat at 1/50 is 250 mm wide with its margin, wider than (a) leaves on A3 (210 mm), and
  * its 15-row legend stacked under the notes is taller than (b) leaves; split between the two places it fits (the R1 acceptance).
+ * PRO-V2-11: a ceiling plan (`stacked`) has one more, (e): both in the column right of the plan. Its legend is short, but too wide for the band of an A4.
  * The plan always sits at the top-left of the frame.
  */
-function layout(W: number, H: number, need: { w: number; h: number }, legend: Laid | null, info: (w: number) => Laid): Attempt[] {
+function layout(W: number, H: number, need: { w: number; h: number }, legend: Laid | null, info: (w: number) => Laid, stacked = false): Attempt[] {
   const fx0 = PLAN_SHEET.frameLeft, fy0 = PLAN_SHEET.frameMargin, fx1 = W - PLAN_SHEET.frameMargin, fy1 = H - PLAN_SHEET.frameMargin;
   const tbx0 = fx1 - PLAN_SHEET.titleWidth, tby0 = fy1 - PLAN_SHEET.titleHeight;
   const g = PLAN_SHEET.gap, pad = PLAN_SHEET.blockInset;
@@ -378,6 +405,7 @@ function layout(W: number, H: number, need: { w: number; h: number }, legend: La
   const colW = bx1 - colX;
   const notesInColumn = { col: () => [info(Math.max(colW, PLAN_SHEET.infoMinWidth))], band: legend ? [legend] : [], colMin: PLAN_SHEET.infoMinWidth };
   const variants = legend ? [notesInColumn, { col: () => [legend], band: [info(Math.max(bandW, PLAN_SHEET.infoMinWidth))], colMin: legend.w }] : [notesInColumn];
+  if (legend && stacked) variants.push({ col: () => [legend, info(Math.max(colW, PLAN_SHEET.infoMinWidth))], band: [], colMin: Math.max(legend.w, PLAN_SHEET.infoMinWidth) });
   for (const v of variants) {
     const colBlocks = v.col(), bandBlocks = v.band, colMin = v.colMin;
     const top = bandBlocks.length > 0 ? by1 - height(bandBlocks) : fy1;
@@ -414,7 +442,7 @@ export function planSheet(drawing: PlanDrawing, options: PlanSheetOptions): Plan
   const m = PLAN_SHEET.planMargin;
   const need = { w: (box.x1 - box.x0) / s + 2 * m, h: (box.y1 - box.y0) / s + 2 * m };
 
-  const legend = legendBlock(drawing.furnitureLegend);
+  const legend = drawing.symbolLegend?.length ? symbolLegendBlock(drawing.symbolLegend, drawing.layers) : legendBlock(drawing.furnitureLegend);
   const info = (w: number) => infoBlock(drawing, options.scale, w);
   const { w: PW, h: PH } = PAPER[options.paper];
   let best: Attempt | null = null;
@@ -422,7 +450,7 @@ export function planSheet(drawing: PlanDrawing, options: PlanSheetOptions): Plan
   let chosen: { W: number; H: number; placement: Placement } | null = null;
   // D3: landscape unless only portrait fits.
   for (const [W, H] of [[PW, PH], [PH, PW]] as const) {
-    for (const a of layout(W, H, need, legend, info)) {
+    for (const a of layout(W, H, need, legend, info, Boolean(drawing.symbolLegend?.length))) {
       if (a.fits && a.placement) { chosen = { W, H, placement: a.placement }; break; }
       if (a.planFits && !planOnly) planOnly = a;
       const over = (x: Attempt) => Math.max(need.w - x.have.w, need.h - x.have.h);
@@ -443,18 +471,19 @@ export function planSheet(drawing: PlanDrawing, options: PlanSheetOptions): Plan
   const ox = placement.plan[0] + m, oy = placement.plan[1] + m;
   const P = (p: PlanPoint): PlanPoint => [ox + (p[0] - box.x0) / s, oy + (p[1] - box.y0) / s];
   const lw = new Map(drawing.layers.map((l) => [l.name, l.lineweight]));
-  const strokeOf = (layer: string, dashed: boolean) => {
+  const strokeOf = (layer: string, dashed: boolean, dashdot = false) => {
     const width = Math.max(MIN_STROKE, (lw.get(layer) ?? 25) / 100);
-    return dashed ? { width, dash: [...DASH] } : { width };
+    return dashdot ? { width, dash: [...DASHDOT] } : dashed ? { width, dash: [...DASH] } : { width };
   };
   for (const p of prims) {
     switch (p.kind) {
       case 'poly':
-        if (p.points.length >= 2) strokes.push({ kind: 'path', d: polyD(p.points.map(P), p.closed), stroke: strokeOf(p.layer, p.dashed), layer: p.layer });
+        if (p.points.length >= 2) strokes.push({ kind: 'path', d: polyD(p.points.map(P), p.closed), stroke: strokeOf(p.layer, p.dashed, p.dashdot), layer: p.layer });
         break;
       case 'hatch': {
         const d = p.loops.filter((l) => l.length >= 3).map((l) => polyD(l.map(P), true)).join(' ');
-        if (d) fills.push({ kind: 'path', d, fill: HATCH_FILL, layer: p.layer });
+        // The dot of a leader is ink, not a cut wall.
+        if (d) fills.push({ kind: 'path', d, fill: p.layer === PLAN_CEILING_LAYER.text ? '#000000' : HATCH_FILL, layer: p.layer });
         break;
       }
       case 'arc': {

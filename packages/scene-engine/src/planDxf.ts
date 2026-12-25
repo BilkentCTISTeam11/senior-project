@@ -93,13 +93,13 @@ export function planDrawingToDxf(drawing: PlanDrawing): string {
   // ---- blocks and entities ------------------------------------------------------------------------------------------
   const ext = emptyExtents();
 
-  const entity = (w: Dxf, type: string, owner: string, layer: string, sub: string, inBlock: boolean, dashed = false): void => {
+  const entity = (w: Dxf, type: string, owner: string, layer: string, sub: string, inBlock: boolean, linetype?: string): void => {
     w.g(0, type);
     w.g(5, handle());
     w.g(330, owner);
     w.g(100, 'AcDbEntity');
     w.g(8, inBlock ? '0' : dxfName(layer));
-    if (dashed) w.g(6, 'DASHED');
+    if (linetype) w.g(6, linetype);
     if (inBlock) w.int(62, 0); // BYBLOCK: the block takes the colour of the layer it is inserted on
     w.g(100, sub);
   };
@@ -108,16 +108,18 @@ export function planDrawingToDxf(drawing: PlanDrawing): string {
     switch (e.kind) {
       case 'line': {
         const a = flip(e.a), b = flip(e.b);
-        entity(w, 'LINE', owner, e.layer, 'AcDbLine', inBlock, e.dashed);
+        entity(w, 'LINE', owner, e.layer, 'AcDbLine', inBlock, e.dashed ? 'DASHED' : undefined);
         w.g(10, a[0]); w.g(20, a[1]); w.g(30, 0);
         w.g(11, b[0]); w.g(21, b[1]); w.g(31, 0);
         if (!inBlock) { grow(ext, a[0], a[1]); grow(ext, b[0], b[1]); }
         return;
       }
       case 'polyline': {
-        entity(w, 'LWPOLYLINE', owner, e.layer, 'AcDbPolyline', inBlock, e.dashed);
+        const dashdot = e.linetype === 'dashdot';
+        entity(w, 'LWPOLYLINE', owner, e.layer, 'AcDbPolyline', inBlock, dashdot ? 'DASHDOT' : e.dashed || e.linetype === 'dashed' ? 'DASHED' : undefined);
         w.int(90, e.points.length);
-        w.int(70, e.closed ? 1 : 0);
+        // 128 (PLINEGEN): the dash-dot pattern runs on through the vertices instead of starting anew at each.
+        w.int(70, (e.closed ? 1 : 0) + (dashdot ? 128 : 0));
         w.g(43, 0);
         for (const p of e.points) {
           const f = flip(p);
@@ -298,7 +300,9 @@ export function planDrawingToDxf(drawing: PlanDrawing): string {
     w.g(40, height * 1.2); w.g(41, 1.5); w.g(42, 50); w.g(43, 0); w.g(44, 0); w.g(50, 0); w.g(51, 0);
     w.int(71, 0); w.int(72, 100); w.int(73, 1); w.int(74, 3); w.int(75, 0); w.int(76, 0); w.int(77, 0); w.int(78, 0);
   });
-  table('LTYPE', 4, (w) => {
+  // Only a drawing that uses it has the dash-dot type: the files of the floor plan stay as they were.
+  const dashdot = [...drawing.entities, ...drawing.blocks.flatMap((b) => b.entities)].some((e) => e.kind === 'polyline' && e.linetype === 'dashdot');
+  table('LTYPE', dashdot ? 5 : 4, (w) => {
     record(w, 'LTYPE', 'BYBLOCK', tableHandle.LTYPE, 'AcDbLinetypeTableRecord');
     w.int(70, 0); w.g(3, ''); w.int(72, 65); w.int(73, 0); w.g(40, 0);
     record(w, 'LTYPE', 'BYLAYER', tableHandle.LTYPE, 'AcDbLinetypeTableRecord');
@@ -309,6 +313,10 @@ export function planDrawingToDxf(drawing: PlanDrawing): string {
     w.int(70, 0); w.g(3, 'Dashed __ __ __ __'); w.int(72, 65); w.int(73, 2); w.g(40, 300);
     w.g(49, 200); w.int(74, 0);
     w.g(49, -100); w.int(74, 0);
+    if (!dashdot) return;
+    record(w, 'LTYPE', 'DASHDOT', tableHandle.LTYPE, 'AcDbLinetypeTableRecord');
+    w.int(70, 0); w.g(3, 'Dash dot __ . __ . __'); w.int(72, 65); w.int(73, 4); w.g(40, 325);
+    for (const part of [200, -50, 25, -50]) { w.g(49, part); w.int(74, 0); }
   });
   table('LAYER', layers.length, (w) => {
     for (const l of layers) {
@@ -392,9 +400,9 @@ function foldAscii(text: string): string {
   return mapped.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase();
 }
 
-/** `<home>-<level>-rolove-taslak.dxf`, ASCII folded; the level segment is left out when there is none. */
-export function planDxfFileName(homeName: string, levelName?: string | null): string {
+/** `<home>-<level>-<sheet>.dxf`, ASCII folded; the level segment is left out when there is none. */
+export function planDxfFileName(homeName: string, levelName?: string | null, sheet: 'rolove-taslak' | 'tavan' = 'rolove-taslak'): string {
   const seg = (t: string) => foldAscii(t).slice(0, 80).replace(/-+$/, '');
-  const parts = [seg(homeName) || 'ev', levelName ? seg(levelName) : '', 'rolove-taslak'].filter(Boolean);
+  const parts = [seg(homeName) || 'ev', levelName ? seg(levelName) : '', sheet].filter(Boolean);
   return `${parts.join('-')}.dxf`;
 }
