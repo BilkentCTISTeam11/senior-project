@@ -185,9 +185,10 @@ it('W1.3 Screen passes keyboardInsets to its ScrollView as automaticallyAdjustKe
   await plain.unmount();
 });
 
-// Follow-up: the keyboard inset stays on the capture form. Only Screen itself (the prop) and GuidedCaptureScreen (its one
-// use) may name `keyboardInsets`; any other screen that wants it is a deliberate change to this list.
-it('W1.3 only the guided capture form opts into Screen keyboardInsets', () => {
+// Follow-up: the keyboard inset stays on the capture form and, since GENEL-18, the sign-in's code step (the number pad has no
+// key to close it, and the ways out are below the field). Only these two and Screen itself (the prop) may name `keyboardInsets`;
+// any other screen that wants it is a deliberate change to this list.
+it('W1.3 only the guided capture form and the code step opt into Screen keyboardInsets', () => {
   const src = resolve(__dirname, '..');
   const files = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
@@ -198,7 +199,7 @@ it('W1.3 only the guided capture form opts into Screen keyboardInsets', () => {
     const count = readFileSync(path, 'utf8').match(/\bkeyboardInsets\b/g)?.length ?? 0;
     return count ? [[relative(src, path), count] as const] : [];
   });
-  expect(uses.map(([path]) => path).sort()).toEqual(['objectCapture/GuidedCaptureScreen.tsx', 'ui/Screen.tsx']);
+  expect(uses.map(([path]) => path).sort()).toEqual(['auth/MfaCodeStep.tsx', 'objectCapture/GuidedCaptureScreen.tsx', 'ui/Screen.tsx']);
   // The form's one use is the Screen prop on its scroll screen.
   const guided = readFileSync(resolve(src, 'objectCapture/GuidedCaptureScreen.tsx'), 'utf8');
   expect(guided.match(/\bkeyboardInsets\b/g)).toHaveLength(1);
