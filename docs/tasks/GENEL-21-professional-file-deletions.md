@@ -1,7 +1,7 @@
 # GENEL-21: a professional's document does not stay in storage when its deletion fails
 
 Follow-up of ClickUp z8tj1j8tg5 (GENEL-10, "leftovers of live accounts"). Branch `fix/genel-meslek-belge-silme`, from `main` 9c637143c.
-Builds on `docs/tasks/pro/PRO-PENDING-FILE-DELETIONS.md`; its author agreed to the private entry. Status: implemented, waiting for review.
+Builds on `docs/tasks/pro/PRO-PENDING-FILE-DELETIONS.md`; its author agreed to the private entry. Status: implemented and reviewed.
 
 ## Goal
 
@@ -34,8 +34,9 @@ but whose answer was lost also deleted its file, and left a row without one.
    not say whether the row was written only records it, and the job asks for the row; a failed write is deleted and recorded.
 5. **The daily job** calls the storage of the record's bucket, for listing too, so a later private folder entry can never reach the public bucket.
 6. **Private storage off:** private records wait, without a storage call. One warning per run says how many (`file_deletions.private_storage_off`);
-   after seven days they also count in `file_deletions.stuck`.
-7. **Answers do not change,** whether storage worked or not. A storage call is waited for at most 30 s; before, a hung one held the request.
+   after seven days they also count in `file_deletions.stuck`. Such a record holds the account id and outlives the account; before the private bucket
+   is given up for good, its files and records have to be cleared.
+7. **Answers do not change,** whether storage worked or not. Each storage call is waited for at most 30 s; before, a hung one held the request.
 8. **Logs** hold counts and the kind of an error, never a key, a name or an id.
 
 ## Files
@@ -58,4 +59,6 @@ Not touched: `account-deletion.service.ts`, migrations, the Prisma schema, OpenA
 
 - Files left behind **before** this change have no record. They go with their account; a one-time comparison of the folder with the rows would find
   them earlier.
-- A process that stops between the upload of a file and its row leaves the file without a record until the account is deleted (as for product photos).
+- A process that stops between the upload of a file and its row, or a database that is away then and when the record is written, leaves the file
+  without a record until the account is deleted (as for product photos). It is not deleted at once, since its row may exist. A record written before
+  the upload and removed with the commit would close both; that is the shared code of `withNewFiles`.
