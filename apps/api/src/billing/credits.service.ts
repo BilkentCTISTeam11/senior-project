@@ -1,12 +1,11 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import {
   CreditBucket, CreditLedgerKind, CreditOperationStatus, PlanAudience, PlanPeriod, type CreditOperation, type PlanDefinition, type Prisma, Role,
-  SubscriptionStatus,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { nextUtcMonth, utcMonth, withUserLock } from '../entitlements/user-lock';
 import { AI_MODES, CREDIT_COSTS, JOB_MODES, type AiMode, type CreditJob } from './catalogue';
-import { annualRefundMinor, annualTermEnd, perCreditPriceE4, refundQuoteOnly, remainingAnnualMonths, spendSplit } from './rules';
+import { currentSubscriptionWhere, refundQuoteOnly, remainingAnnualMonths, spendSplit, subscriptionTermEnd } from './rules';
 
 /** S6 §4.3: the user's credit pool, computed from the ledger (no cached balance). */
 export interface CreditBalance {
@@ -48,7 +47,7 @@ export class CreditsExhaustedException extends ForbiddenException {
 
 type PlanRow = PlanDefinition;
 
-/** `customer` = an END_USER account; `subscriptionId` = its active subscription (null: legacy account or not a customer). */
+/** `customer` = an END_USER account; `subscriptionId` = its current subscription (null: legacy account or not a customer). */
 export interface ResolvedPlan {
   plan: PlanRow;
   customer: boolean;
@@ -70,9 +69,9 @@ export interface ResolvedPlan {
 export class CreditsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** The user's balance; resolves the plan (active subscription, else the default END_USER plan) itself. */
+  /** The user's balance; resolves the plan (current subscription, else the default END_USER plan) itself. */
   async balance(userId: string, db: Prisma.TransactionClient = this.prisma, now = new Date()): Promise<CreditBalance> {
-    const { plan, customer } = await this.planOf(userId, db);
+    const { plan, customer } = await this.planOf(userId, db, now);
     return this.balanceFor(userId, customer ? plan.monthlyCredits : null, db, now);
   }
 
@@ -131,7 +130,7 @@ export class CreditsService {
       if (existing) return { operation: existing, charged: false };
       // One post-lock timestamp for the balance month and the PLAN rows' period.
       const now = new Date();
-      const { plan, customer } = await this.planOf(userId, tx);
+      const { plan, customer } = await this.planOf(userId, tx, now);
       if (!customer) throw new ForbiddenException({ code: 'FEATURE_NOT_IN_PLAN', action: request.job, message: 'This feature is available on paid plans.' });
       this.assertMode(plan.modes, request.job, request.mode);
       const cost = CREDIT_COSTS[request.job][request.mode];
@@ -196,31 +195,26 @@ export class CreditsService {
     const price = plan.priceUsdCents;
     if (!price || price <= 0 || plan.period === PlanPeriod.NONE) return null;
     if (plan.period === PlanPeriod.MONTHLY && plan.monthlyCredits <= 0) return null;
-    const perCreditE4 = plan.monthlyCredits > 0 ? perCreditPriceE4({
-      priceMinor: price, monthlyCredits: plan.monthlyCredits, period: plan.period,
-    }) : 0;
-    const expiry = plan.period === PlanPeriod.ANNUAL && term ? term.expiresAt ?? annualTermEnd(term.startedAt) : null;
+    const expiry = plan.period === PlanPeriod.ANNUAL && term ? subscriptionTermEnd({ ...term, plan }) : null;
     const creditMonthCovered = !expiry || (term && term.startedAt <= now && expiry > utcMonth(now));
-    const credits = creditMonthCovered ? Math.max(0, unusedPlanCredits) : 0;
-    const quote = refundQuoteOnly({ perCreditE4, unusedPlanCredits: credits });
-    if (!expiry || !term) return { currency: 'USD', ...quote };
-    const remainingMonths = term.startedAt <= now ? remainingAnnualMonths(now, expiry) : 0;
-    return {
-      currency: 'USD',
-      ...quote,
-      refundMinor: annualRefundMinor({ priceMinor: price, remainingMonths, currentMonthMinor: quote.refundMinor }),
-    };
+    const quote = refundQuoteOnly({
+      priceMinor: price, monthlyCredits: plan.monthlyCredits, period: plan.period,
+      unusedPlanCredits: creditMonthCovered ? Math.max(0, unusedPlanCredits) : 0,
+      remainingMonths: expiry && term && term.startedAt <= now ? remainingAnnualMonths(now, expiry) : 0,
+    });
+    return { currency: 'USD', ...quote };
   }
 
   /**
-   * The one plan resolution for entitlements, credits and chat: the active subscription's END_USER plan, else the default
-   * END_USER plan (legacy accounts without a subscription, and vendor/admin accounts, which are never customers).
+   * The one plan resolution for entitlements, credits and chat: the newest current subscription's END_USER plan, else the
+   * default END_USER plan (accounts without a subscription or whose term is over, `subscriptionIsCurrent`; and vendor/admin
+   * accounts, which are never customers).
    */
-  async planOf(userId: string, db: Prisma.TransactionClient): Promise<ResolvedPlan> {
+  async planOf(userId: string, db: Prisma.TransactionClient, now = new Date()): Promise<ResolvedPlan> {
     const [user, sub] = await Promise.all([
       db.user.findUniqueOrThrow({ where: { id: userId }, select: { role: true } }),
       db.userSubscription.findFirst({
-        where: { userId, status: SubscriptionStatus.ACTIVE },
+        where: { userId, ...currentSubscriptionWhere(now) },
         orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
         include: { plan: true },
       }),

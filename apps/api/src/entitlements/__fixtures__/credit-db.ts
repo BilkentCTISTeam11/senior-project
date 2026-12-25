@@ -2,6 +2,7 @@ import { vi } from 'vitest';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { CreditsService } from '../../billing/credits.service';
 import { EntitlementsService } from '../entitlements.service';
+import { matchesWhere } from './where';
 
 /**
  * S6 test fixture: an in-memory Prisma double for EntitlementsService and CreditsService (subscriptions, receipts, the
@@ -61,7 +62,8 @@ export function fixture(options: { legacy?: boolean; role?: string; code?: strin
       findFirstOrThrow: vi.fn(async () => (options.code && paid(options.code) ? plan('user_free') : currentPlan)),
     },
     userSubscription: {
-      findFirst: vi.fn(async () => subs.find((s) => s.status === 'ACTIVE') ?? null),
+      findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) => subs.filter((s) => matchesWhere(s, where))
+        .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime() || b.id.localeCompare(a.id))[0] ?? null),
       create: vi.fn(async ({ data }: { data: { userId: string; planId: string } }) => {
         const row = { ...data, id: `s${subs.length + 1}`, status: 'ACTIVE', plan: plan(data.planId), startedAt: new Date(), expiresAt: null };
         subs.unshift(row); return row;

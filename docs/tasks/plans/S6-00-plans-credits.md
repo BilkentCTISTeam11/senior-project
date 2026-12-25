@@ -185,10 +185,15 @@ price; the router's internal cap stays `chat_tiers`. Anonymous chat is unchanged
 - **Per-credit price** in 1/10,000 USD (or TL): `round_half_up(priceMinor × 100 / credits)` for a monthly row,
   `round_half_up(priceMinor × 100 / (12 × credits))` for an annual row, where `priceMinor` is cents (kuruş).
   Plus 999¢/200 → 500 ($0.0500), Pro 1999¢/400 → 500 ($0.0500), Studio 4900¢/1500 → 327 ($0.0327) — the model's
-  figures. Integer maths avoids the 0.04995 tie.
-- **Refund on cancel** includes `round_half_up(unusedPlanCredits × perCredit / 100)` minor units. For annual plans,
-  add the share of the prepaid annual price for full future UTC months. Exclude unused promo and add-on credits.
-  Test: monthly Pro, 150 of 400 used → 250 × 500 / 100 = 1,250¢ = $12.50.
+  figures. Integer maths avoids the 0.04995 tie. It is a display and audit figure only: no amount is computed from it.
+- **Refund on cancel** is computed from the price and rounded once, capped at the price:
+  `round_half_up(priceMinor × unused / monthlyCredits)` for a monthly row and
+  `round_half_up(priceMinor × (months × monthlyCredits + unused) / (12 × monthlyCredits))` for an annual row, where
+  `months` counts the full future UTC months. Exclude unused promo and add-on credits.
+  Test: monthly Pro, 150 of 400 used → 1999 × 250 / 400 = 1,249¢ = $12.49.
+- **Subscription term**: an `ACTIVE` row grants its plan while `now < expiresAt + grace` (UTC instants; unpaid grace
+  is 0 days). Without `expiresAt` it is open ended, except an annual row, which ends on its UTC anniversary.
+  Otherwise the user is on the default plan.
 - **Upgrade mid-period**: credits = new plan's monthly credits − PLAN-bucket credits used this period (already the
   switch behaviour); the price pro-ration is the payment side and is out of scope.
 - **Web usage billing**: overage blocks of 100 at $6 until the user's cap (default $20 → at most 3 blocks / 300
@@ -324,7 +329,7 @@ SELECT code, audience, is_public FROM plan_definitions ORDER BY audience, sort_o
 
 ## 8. Done when
 
-- Tests reproduce the model's examples (refund $12.50; per-credit $0.05 / $0.0327; spend per mode = table; default
+- Tests reproduce the model's examples (refund $12.49; per-credit $0.05 / $0.0327; spend per mode = table; default
   Otomatik; plan before promo before add-on; no rollover; switch never refills).
 - Old values (300 uses, Premium, separate chat credit) gone from code, locales, tests.
 - `pnpm lint`, `pnpm typecheck`, unit tests, API e2e on `keyif_s6_e2e` green (baseline failures listed separately).

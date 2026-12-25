@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { matchesWhere } from '../entitlements/__fixtures__/where';
+import { USER_PLANS, VENDOR_PLANS } from './catalogue';
 import {
-  annualRefundMinor, annualTermEnd, BillingRuleError, assertPaymentsDisabled, cancellationRefundMinor,
-  overageChargeMinor, paymentsEnabled, remainingAnnualMonths,
-  perCreditPriceE4, planCreditsAfterSwitch, refundQuoteOnly, spendSplit, webUsageOverage,
+  annualTermEnd, BillingRuleError, assertPaymentsDisabled, cancellationRefundMinor, currentSubscriptionWhere,
+  overageChargeMinor, paymentsEnabled, remainingAnnualMonths, SUBSCRIPTION_GRACE_DAYS, subscriptionIsCurrent,
+  perCreditPriceE4, planCreditsAfterSwitch, refundQuoteOnly, spendSplit, type SubscriptionTerm, webUsageOverage,
 } from './rules';
 
 describe('annual cancellation quote', () => {
@@ -19,10 +21,12 @@ describe('annual cancellation quote', () => {
     expect(annualTermEnd(new Date('2028-02-29T16:15:00Z')).toISOString()).toBe('2029-02-28T16:15:00.000Z');
   });
 
-  it('adds the once-rounded prepaid months and caps the result at the annual price', () => {
-    expect(annualRefundMinor({ priceMinor: 19900, remainingMonths: 4, currentMonthMinor: 1660 })).toBe(8293);
-    expect(annualRefundMinor({ priceMinor: 19900, remainingMonths: 11, currentMonthMinor: 1660 })).toBe(19900);
-    expect(annualRefundMinor({ priceMinor: 19900, remainingMonths: 3, currentMonthMinor: 0 })).toBe(4975);
+  it('adds the prepaid months and the current credits, rounding the sum once', () => {
+    const pro = { priceMinor: 19900, monthlyCredits: 400, period: 'ANNUAL' } as const;
+    // 19900 × (4 × 400 + 400) / 4800 = 8291.67; rounding the two parts separately on a rounded unit price gave 8293.
+    expect(cancellationRefundMinor({ ...pro, remainingMonths: 4, unusedPlanCredits: 400 })).toBe(8292);
+    expect(cancellationRefundMinor({ ...pro, remainingMonths: 11, unusedPlanCredits: 400 })).toBe(19900);
+    expect(cancellationRefundMinor({ ...pro, remainingMonths: 3, unusedPlanCredits: 0 })).toBe(4975);
   });
 });
 
@@ -69,30 +73,119 @@ describe('perCreditPriceE4 (S6 §4.6)', () => {
 });
 
 describe('cancellationRefundMinor (S6 §4.6)', () => {
-  it('refunds the model example: Pro, 150 of 400 used → 250 × 500 / 100 = 1,250¢', () => {
-    const perCreditE4 = perCreditPriceE4({ priceMinor: 1999, monthlyCredits: 400, period: 'MONTHLY' });
-    expect(cancellationRefundMinor({ perCreditE4, unusedPlanCredits: 400 - 150 })).toBe(1250);
+  const pro = { priceMinor: 1999, monthlyCredits: 400, period: 'MONTHLY' } as const;
+
+  it('refunds the model example from the price itself: Pro, 150 of 400 used → 1999 × 250 / 400 → 1,249¢', () => {
+    expect(cancellationRefundMinor({ ...pro, unusedPlanCredits: 250 })).toBe(1249);
   });
 
-  it('refunds in TL with half-up: Pro 999 TL, 250 unused → 250 × 24,975 / 100 = 62,437.5 → 62,438 kuruş', () => {
-    const perCreditE4 = perCreditPriceE4({ priceMinor: 99900, monthlyCredits: 400, period: 'MONTHLY' });
-    expect(cancellationRefundMinor({ perCreditE4, unusedPlanCredits: 250 })).toBe(62438);
+  it('rounds half up once: Pro 999 TL, 250 unused → 62,437.5 → 62,438 kuruş', () => {
+    expect(cancellationRefundMinor({ priceMinor: 99900, monthlyCredits: 400, period: 'MONTHLY', unusedPlanCredits: 250 })).toBe(62438);
   });
 
-  it('refunds nothing when all plan credits are used', () => {
-    expect(cancellationRefundMinor({ perCreditE4: 500, unusedPlanCredits: 0 })).toBe(0);
+  it('refunds nothing when all plan credits are used, and never more than one month of credits', () => {
+    expect(cancellationRefundMinor({ ...pro, unusedPlanCredits: 0 })).toBe(0);
+    expect(cancellationRefundMinor({ ...pro, unusedPlanCredits: 401 })).toBe(1999);
   });
 
-  it('rejects negative and non-integer inputs', () => {
-    expect(() => cancellationRefundMinor({ perCreditE4: 500, unusedPlanCredits: -1 })).toThrow(BillingRuleError);
-    expect(() => cancellationRefundMinor({ perCreditE4: 500, unusedPlanCredits: 2.5 })).toThrow(BillingRuleError);
-    expect(() => cancellationRefundMinor({ perCreditE4: -500, unusedPlanCredits: 10 })).toThrow(BillingRuleError);
-    expect(() => cancellationRefundMinor({ perCreditE4: Number.NaN, unusedPlanCredits: 10 })).toThrow(BillingRuleError);
+  it('rejects negative, non-integer and out-of-range inputs', () => {
+    for (const bad of [
+      { unusedPlanCredits: -1 }, { unusedPlanCredits: 2.5 }, { priceMinor: -500 }, { priceMinor: Number.NaN },
+      { remainingMonths: 1 }, { period: 'ANNUAL' as const, remainingMonths: 12 }, { priceMinor: Number.MAX_SAFE_INTEGER },
+    ]) {
+      expect(() => cancellationRefundMinor({ ...pro, unusedPlanCredits: 10, ...bad })).toThrow(BillingRuleError);
+    }
   });
 
   it('quotes the refund only: no money moves while payments are off', () => {
-    expect(refundQuoteOnly({ perCreditE4: 500, unusedPlanCredits: 250 }))
-      .toEqual({ perCreditE4: 500, unusedPlanCredits: 250, refundMinor: 1250, moneyMoves: false });
+    expect(refundQuoteOnly({ ...pro, unusedPlanCredits: 250 }))
+      .toEqual({ perCreditE4: 500, unusedPlanCredits: 250, refundMinor: 1249, moneyMoves: false });
+  });
+
+  // Every paid plan of the catalogue, every unused count and month count: exact against BigInt, never above the price.
+  const paid = [...Object.entries(USER_PLANS), ...Object.entries(VENDOR_PLANS).map(([tier, spec]) => [`vendor_${tier}`, spec] as const)]
+    .flatMap(([tier, spec]) => {
+      const monthlyCredits = 'monthlyCredits' in spec ? spec.monthlyCredits : 0;
+      return ([['MONTHLY', spec.monthlyUsdCents], ['ANNUAL', spec.annualUsdCents]] as const).flatMap(([period, priceMinor]) =>
+        priceMinor ? [{ code: `${tier} ${period}`, period, priceMinor, monthlyCredits }] : []);
+    });
+
+  it.each(paid)('$code: full refund is exactly the price, partial refunds are exact and never above it', (row) => {
+    const annual = row.period === 'ANNUAL';
+    const maxMonths = annual ? 11 : 0;
+    const price = BigInt(row.priceMinor);
+    const perMonth = BigInt(Math.max(1, row.monthlyCredits));
+    const term = BigInt(annual ? 12 : 1) * perMonth;
+    for (let months = 0; months <= maxMonths; months += 1) {
+      let previous = 0;
+      for (let unused = 0; unused <= row.monthlyCredits; unused += 1) {
+        const refund = cancellationRefundMinor({ ...row, unusedPlanCredits: unused, remainingMonths: months });
+        const units = BigInt(months) * perMonth + BigInt(unused);
+        expect(refund).toBe(Number((2n * price * units + term) / (2n * term)));
+        expect(refund).toBeLessThanOrEqual(row.priceMinor);
+        expect(refund).toBeGreaterThanOrEqual(previous);
+        previous = refund;
+      }
+    }
+    if (row.monthlyCredits > 0) {
+      expect(cancellationRefundMinor({ ...row, unusedPlanCredits: row.monthlyCredits, remainingMonths: maxMonths })).toBe(row.priceMinor);
+    }
+  });
+
+  it('covers both periods of every paid tier', () => {
+    expect(paid.map((p) => p.code)).toEqual(expect.arrayContaining(
+      ['plus MONTHLY', 'plus ANNUAL', 'pro MONTHLY', 'pro ANNUAL', 'studio MONTHLY', 'studio ANNUAL', 'vendor_pro ANNUAL']));
+  });
+});
+
+describe('subscription term (which ACTIVE rows still grant their plan)', () => {
+  const sub = (over: Partial<SubscriptionTerm> = {}): SubscriptionTerm => ({
+    status: 'ACTIVE', startedAt: new Date('2026-01-15T00:00:00Z'), expiresAt: null, plan: { period: 'MONTHLY' }, ...over,
+  });
+  /** The pure rule, after checking the Prisma filter answers the same. */
+  const current = (row: SubscriptionTerm, now: string | Date): boolean => {
+    const at = new Date(now);
+    const pure = subscriptionIsCurrent(row, at);
+    expect(matchesWhere(row, currentSubscriptionWhere(at)), `where ≠ rule at ${at.toISOString()} for ${JSON.stringify(row)}`).toBe(pure);
+    return pure;
+  };
+
+  it('gives no unpaid grace until the owner decides otherwise', () => {
+    expect(SUBSCRIPTION_GRACE_DAYS).toBe(0);
+  });
+
+  it('is current before the end instant and expired from it on, compared as UTC instants', () => {
+    // Midnight of 1 January in Istanbul is still 31 December in UTC.
+    const row = sub({ expiresAt: new Date('2027-01-01T00:00:00+03:00') });
+    expect(current(row, '2026-12-31T20:59:59.999Z')).toBe(true);
+    expect(current(row, '2026-12-31T21:00:00.000Z')).toBe(false);
+    expect(current(row, '2027-01-01T00:00:00+03:00')).toBe(false);
+    expect(current(row, '2026-12-31T21:00:00.001Z')).toBe(false);
+    // 1 January in Istanbul, but before a UTC end later that day.
+    expect(current(sub({ expiresAt: new Date('2026-12-31T23:00:00Z') }), '2027-01-01T01:59:00+03:00')).toBe(true);
+  });
+
+  it('needs ACTIVE, and keeps a monthly or period-less row without an expiry open ended', () => {
+    for (const status of ['CANCELLED', 'EXPIRED']) expect(current(sub({ status }), '2026-02-01T00:00:00Z')).toBe(false);
+    for (const period of ['MONTHLY', 'NONE']) expect(current(sub({ plan: { period } }), '2040-01-01T00:00:00Z')).toBe(true);
+  });
+
+  it('ends an annual row without an expiry on its anniversary; a recorded expiry wins', () => {
+    const row = sub({ plan: { period: 'ANNUAL' }, startedAt: new Date('2026-03-15T12:00:00Z') });
+    expect(current(row, '2027-03-15T11:59:59.999Z')).toBe(true);
+    expect(current(row, '2027-03-15T12:00:00Z')).toBe(false);
+    expect(current({ ...row, expiresAt: new Date('2027-06-01T00:00:00Z') }, '2027-05-31T23:59:59Z')).toBe(true);
+    expect(current({ ...row, expiresAt: new Date('2026-04-01T00:00:00Z') }, '2026-04-01T00:00:00Z')).toBe(false);
+  });
+
+  it('filters exactly like the rule around 29 February', () => {
+    const instants: Date[] = [];
+    for (const year of [2027, 2028, 2029]) {
+      for (let at = Date.UTC(year, 1, 27); at <= Date.UTC(year, 2, 2); at += 6 * 3_600_000) instants.push(new Date(at - 1), new Date(at), new Date(at + 1));
+    }
+    for (const startedAt of instants) {
+      for (const now of instants) current(sub({ startedAt, plan: { period: 'ANNUAL' } }), now);
+    }
   });
 });
 

@@ -8,7 +8,7 @@
 
 ## Annual cancellation quote
 
-- Preserve the existing USD quote contract and the per-credit rounding rule. Add the annual price divided by 12 for each full, future UTC credit period in the subscription's term, rounded once to cents for the full-month component. Add this month's unused PLAN credits at the annual per-credit rate. Promo and add-on balances are excluded.
+- Preserve the existing USD quote contract. The amount covers each full, future UTC credit period in the subscription's term (the annual price divided by 12) and this month's unused PLAN credits (price × unused / (12 × monthly credits)), computed from the price and rounded once to cents. `perCreditE4` stays in the response for display only. Promo and add-on balances are excluded.
 - Use the active subscription's recorded expiry. When an admin-assigned annual row has no expiry, use 12 months after its start, clamping leap day to February 28 when necessary. A future month qualifies only when both its UTC start and the next month's UTC start are inside the term. Exclude the current and any partial final month. At most 11 future months can be refunded in addition to the current month. Total refund is capped at the annual price.
 - Take one timestamp under the existing per-user switch lock. Use that timestamp for the balance month and the quote. The same quote continues to be returned to the caller and recorded in the admin audit transaction. A repeated switch returns no additional quote. Monthly-plan behavior stays as before.
 - There are no real payments. Subscription funding, invoicing and renewal are beyond this change. An annual row priced in USD remains a simulation of that plan's published terms.
