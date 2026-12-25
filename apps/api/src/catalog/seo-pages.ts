@@ -156,6 +156,8 @@ export interface SeoRating {
 
 export interface SeoProductPage {
   slug: string;
+  /** CV2-05v-8: the family's default member, when this product is another member of a family; absent = its own page. */
+  canonicalSlug?: string;
   name: string;
   description: string;
   brand: string | null;
@@ -457,7 +459,8 @@ export function productDescription(p: SeoProductPage): string {
 }
 
 export function renderProductPage(template: string, base: string, p: SeoProductPage): string {
-  const canonical = productUrl(base, p.slug);
+  // Canonical link and og:url only: the JSON-LD block, its offer and the content stay this member's own.
+  const canonical = productUrl(base, p.canonicalSlug ?? p.slug);
   const offer = productOffers(base, p)[0];
   return renderSpa(
     template,

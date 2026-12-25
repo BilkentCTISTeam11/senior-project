@@ -3,7 +3,9 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import { Public } from '../common/decorators/public.decorator';
 import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { familyCanonicals } from './product-families.query';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_VENDOR_INPUT } from './public-where';
+import { NOT_CEILING_RECESS_INPUT } from './recess';
 
 /** Public pages of the web client that belong in a sitemap (router.tsx). Private areas are never listed. */
 export const SITEMAP_STATIC_PATHS = ['/', '/search', '/map', '/credits', '/privacy'];
@@ -91,10 +93,12 @@ export class SeoController {
   @Header('Cache-Control', 'public, max-age=3600')
   async sitemap(): Promise<string> {
     if (!this.indexing()) return sitemapXml(this.base(), []);
-    const [products, vendors] = await Promise.all([
+    // The product page's own visibility, so the sitemap never lists a 404.
+    const visible = { ...PUBLIC_PRODUCT_INPUT, ...(this.config.get('RECESS_ENABLED') ? {} : NOT_CEILING_RECESS_INPUT) };
+    const [products, vendors, canonicals] = await Promise.all([
       this.prisma.product.findMany({
-        where: PUBLIC_PRODUCT_INPUT,
-        select: { slug: true, updatedAt: true },
+        where: visible,
+        select: { id: true, slug: true, updatedAt: true },
         orderBy: { slug: 'asc' },
         take: 45_000,
       }),
@@ -103,11 +107,17 @@ export class SeoController {
         select: { slug: true, updatedAt: true },
         orderBy: { slug: 'asc' },
       }),
+      familyCanonicals(this.prisma, visible),
     ]);
     return sitemapXml(this.base(), [
       ...SITEMAP_STATIC_PATHS.map((path) => ({ path })),
       ...vendors.filter((v) => v.slug).map((v) => ({ path: `/v/${encodeURIComponent(String(v.slug))}`, lastmod: v.updatedAt })),
-      ...products.map((p) => ({ path: `/p/${encodeURIComponent(p.slug)}`, lastmod: p.updatedAt })),
+      // CV2-05v-8 §3.3: a family is listed once, by its canonical member.
+      ...products.flatMap((p) => {
+        const family = canonicals.get(p.id);
+        if (family && family.slug !== p.slug) return [];
+        return [{ path: `/p/${encodeURIComponent(p.slug)}`, lastmod: family?.lastmod ?? p.updatedAt }];
+      }),
     ]);
   }
 }

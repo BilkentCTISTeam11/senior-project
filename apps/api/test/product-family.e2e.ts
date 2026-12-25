@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { adminToken, bearer, createTestApp, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
+import { SeoPagesController } from '../src/catalog/seo-pages.controller';
+import { AppConfigService } from '../src/config/app-config.service';
 import { perfBudget } from '../src/testing/perfBudget';
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -331,6 +333,32 @@ describe('product family read contract (CV2-05v-2a)', () => {
         if (f40Ids.includes(p.id)) expect(p).toMatchObject({ familyId: f40, familyMemberCount: 40 });
         if (f40bIds.includes(p.id)) expect(p).toMatchObject({ familyId: f40b, familyMemberCount: 40 });
         if (f41Ids.includes(p.id)) expect(p).toMatchObject({ familyId: f41, familyMemberCount: 41 });
+      }
+    });
+  });
+
+  describe('canonical address (CV2-05v-8)', () => {
+    it('a member page points to the default member; the default, an ineffective family and a 41-member one keep their own', async () => {
+      const seo = t.app.get(SeoPagesController);
+      const canonical = async (slug: string) => (await seo.loadProduct(slug))?.canonicalSlug;
+      expect(await canonical(slugs.a3!)).toBe(slugs.a1);
+      expect(await canonical(`${stamp}-f40-7`)).toBe(`${stamp}-f40-1`);
+      for (const own of [slugs.a1!, slugs.s1!, slugs.solo!, `${stamp}-f41-7`]) expect(await canonical(own)).toBeUndefined();
+    });
+
+    it('the sitemap lists a family once, by its default member, and never a hidden sibling', async () => {
+      const config = t.app.get(AppConfigService);
+      const real = config.get.bind(config) as (key: string) => unknown;
+      const spy = vi.spyOn(config, 'get').mockImplementation(((key: string) => (key === 'SEO_INDEXING' ? true : real(key))) as never);
+      try {
+        const res = await get('/seo/sitemap.xml').expect(200);
+        const xml = res.text ?? String(res.body);
+        const listed = [...xml.matchAll(/\/p\/([^<]+)<\/loc>/g)].map((m) => decodeURIComponent(m[1]!)).filter((slug) => slug.startsWith(stamp));
+        const singles = ['a1', 's1', 'solo', 'bundle'].map((k) => slugs[k]!);
+        const over = Array.from({ length: 41 }, (_, i) => `${stamp}-f41-${i + 1}`);
+        expect(listed.sort()).toEqual([...singles, `${stamp}-f40-1`, `${stamp}-f40b-1`, ...over].sort());
+      } finally {
+        spy.mockRestore();
       }
     });
   });

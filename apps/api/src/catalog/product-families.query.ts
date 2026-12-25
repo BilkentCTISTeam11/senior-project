@@ -376,6 +376,36 @@ export async function familyForProductId(db: FamilyReadDb, productId: string): P
   return familyDetailById(db, record.familyId, productId, row.visible ? null : row);
 }
 
+export interface FamilyCanonical {
+  /** The family's default visible member, else its first visible one by `sort_order`. */
+  slug: string;
+  /** The newest content change among the visible members (the sitemap's `lastmod`). */
+  lastmod: Date;
+}
+
+/**
+ * CV2-05v-8 §3.1: the canonical page of each member of an effective family, keyed by member product id; a product that is absent is its
+ * own canonical. One member query whatever the number of families. `visible` is what the caller's pages serve (public, recess gate).
+ */
+export async function familyCanonicals(
+  db: Pick<PrismaService, 'productFamilyMember'>,
+  visible: Prisma.ProductWhereInput,
+  familyId?: string,
+): Promise<Map<string, FamilyCanonical>> {
+  const records = await db.productFamilyMember.findMany({
+    where: { axis: VISIBLE_MEMBER_WHERE.axis, product: visible, ...(familyId ? { familyId } : {}) },
+    select: { ...MEMBER_SELECT, product: { select: { ...MEMBER_PRODUCT_SELECT, contentUpdatedAt: true } } },
+  });
+  const changed = new Map(records.map((r) => [r.productId, r.product.contentUpdatedAt]));
+  const out = new Map<string, FamilyCanonical>();
+  for (const members of effectiveFamilies(compact(records.map(toMemberRow))).values()) {
+    const slug = (members.find((m) => m.isDefault) ?? members[0]!).slug;
+    const lastmod = new Date(Math.max(...members.map((m) => changed.get(m.productId)!.getTime())));
+    for (const m of members) out.set(m.productId, { slug, lastmod });
+  }
+  return out;
+}
+
 export interface EditorFamilyInfo {
   familyId: string;
   /** The member's own axis (the swap guard); can be a non-picker value. */

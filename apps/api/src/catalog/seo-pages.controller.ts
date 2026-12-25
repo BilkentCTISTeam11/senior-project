@@ -9,7 +9,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { IMPORT_VENDOR_SELECT, isPriceIndicative } from './price-indicative';
 import { DISPLAY_ONLY_PRODUCT_SELECT, isDisplayOnly } from './display-only';
-import { newestGroupIds } from './product-families.query';
+import { familyCanonicals, newestGroupIds } from './product-families.query';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_VENDOR_INPUT } from './public-where';
 import { NOT_CEILING_RECESS_INPUT } from './recess';
 import {
@@ -161,8 +161,9 @@ export class SeoPagesController {
   async loadProduct(slug: string): Promise<SeoProductPage | null> {
     const resolved = await resolveVisibleProduct(this.prisma, slug);
     if (!resolved) return null;
+    const visible = { ...PUBLIC_PRODUCT_INPUT, ...(this.config.get('RECESS_ENABLED') ? {} : NOT_CEILING_RECESS_INPUT) };
     const p = await this.prisma.product.findFirst({
-      where: { id: resolved.id, ...PUBLIC_PRODUCT_INPUT, ...(this.config.get('RECESS_ENABLED') ? {} : NOT_CEILING_RECESS_INPUT) },
+      where: { id: resolved.id, ...visible },
       select: {
         slug: true,
         name: true,
@@ -192,11 +193,14 @@ export class SeoPagesController {
       },
     });
     if (!p) return null;
+    const family = await this.prisma.productFamilyMember.findUnique({ where: { productId: resolved.id }, select: { familyId: true } });
+    const canonical = family ? (await familyCanonicals(this.prisma, visible, family.familyId)).get(resolved.id) : undefined;
     const price = p.configTemplate || !p.price.greaterThan(0) ? null : p.price.toFixed(2);
     const unit = p.kind === 'SURFACE' ? p.surface?.priceUnit : undefined;
     const units = p.variants.length ? p.variants : [{ available: true, stock: p.stock, leadTimeDays: p.leadTimeDays }];
     return {
       slug: p.slug,
+      ...(canonical && canonical.slug !== p.slug ? { canonicalSlug: canonical.slug } : {}),
       name: p.name,
       description: p.description,
       brand: p.brand,
