@@ -517,3 +517,57 @@ describe('OC-42: a set with repeated members', () => {
     expect(host.textContent).toContain('vendorProducts.validation.bundleMembersLimit');
   });
 });
+
+describe('GENEL-25: the price of a variant is never below zero', () => {
+  const variant = (id: string, priceDelta: number) => ({ id, name: id, type: 'MATERIAL', value: id, priceDelta, available: true, sortOrder: 0 });
+  beforeEach(() => {
+    act(() => root.unmount());
+    mocks.product = { data: {
+      id: 'p1', slug: 'p1', currency: 'TRY', status: 'DRAFT', kind: 'OBJECT', name: 'Sehpa', description: '',
+      categoryId: 'leaf', price: 3999, width: 1.2, depth: 0.8, height: 0.75, anchorType: 'FLOOR', fixtureType: 'NONE', materials: [],
+      colours: [], styleTags: [], externalUrl: '', brand: '', sku: '', images: [], variants: [variant('v1', 0), variant('v2', 0)],
+      isBundle: false, bundleMembers: [], createdAt: '', updatedAt: '', takenDownAt: null, takedownReason: null,
+    } };
+    mocks.update.mockResolvedValue(mocks.product.data);
+    root = createRoot(host);
+    act(() => root.render(
+      <MemoryRouter initialEntries={['/vendor/products/p1']}>
+        <Routes><Route path="/vendor/products/:id" element={<VendorProductEditPage />} /></Routes>
+      </MemoryRouter>,
+    ));
+  });
+  const inputs = (label: string) =>
+    [...host.querySelectorAll('label')].filter((l) => l.textContent === label).map((l) => document.getElementById(l.htmlFor) as HTMLInputElement);
+  const tab = (name: string) => act(() => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes(`vendorProducts.tabs.${name}`))!.click());
+  const deltas = () => { tab('variants'); return inputs('vendorProducts.variants.priceDelta'); };
+  const price = () => { tab('basic'); return inputs('vendorProducts.fields.price')[0]!; };
+  const type = (input: HTMLInputElement, value: string) => act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const errorOf = (input: HTMLInputElement) => (input.getAttribute('aria-invalid') ? document.getElementById(input.getAttribute('aria-describedby')!)!.textContent : null);
+  const trySave = () => act(async () => save());
+
+  it('says it at the price difference, before sending, with the lowest difference that is possible', async () => {
+    type(deltas()[1]!, '-9000');
+    await trySave();
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(deltas().map(errorOf)).toEqual([null, `vendorProducts.validation.variantPrice ${new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', maximumFractionDigits: 0 }).format(-3999)}`]);
+    type(deltas()[1]!, '-3999');
+    expect(deltas().map(errorOf)).toEqual([null, null]);
+    await trySave();
+    expect(mocks.update).toHaveBeenCalledOnce();
+  });
+
+  it('a lower base price is judged too, and a new price takes the message away', async () => {
+    type(deltas()[0]!, '-3000');
+    type(price(), '2999.5');
+    await trySave();
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(errorOf(deltas()[0]!)).toContain('2.999,50');
+    type(price(), '3000');
+    expect(errorOf(deltas()[0]!)).toBeNull();
+    await trySave();
+    expect(mocks.update).toHaveBeenCalledOnce();
+  });
+});

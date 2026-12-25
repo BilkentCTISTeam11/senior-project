@@ -198,7 +198,8 @@ export const PRODUCTS_BATCH_LIMIT = 100;
 
 /**
  * CV2-04g: the server hides recessed ceiling spots from new placement while its recess flag is off (the default). Ids that
- * are already in a saved design (the editor load, a family swap of a placed item) pass `{ saved: true }` and always resolve.
+ * are already in a saved design (the editor load, a family swap of a placed item) pass `{ saved: true }`.
+ * GENEL-25: a product that is no longer public is answered only to the account whose own design holds it, so that load sends the session.
  */
 export async function fetchProductsBatch(ids: string[], options: { saved?: boolean; signal?: AbortSignal } = {}): Promise<EditorProduct[]> {
   if (ids.length === 0) return [];
@@ -207,7 +208,7 @@ export async function fetchProductsBatch(ids: string[], options: { saved?: boole
   for (let i = 0; i < unique.length; i += PRODUCTS_BATCH_LIMIT) chunks.push(unique.slice(i, i + PRODUCTS_BATCH_LIMIT));
   const pages = await Promise.all(
     chunks.map((chunk) =>
-      api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(chunk.join(','))}${options.saved ? '&placement=saved' : ''}`, { anonymous: true, ...(options.signal ? { signal: options.signal } : {}) }),
+      api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(chunk.join(','))}${options.saved ? '&placement=saved' : ''}`, { ...(options.saved ? {} : { anonymous: true }), ...(options.signal ? { signal: options.signal } : {}) }),
     ),
   );
   return mapEditorAssetUrls(pages.flat());

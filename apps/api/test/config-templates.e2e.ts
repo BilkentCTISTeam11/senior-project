@@ -13,6 +13,7 @@ import {
 } from '@keyif/scene-engine';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppConfigService } from '../src/config/app-config.service';
+import { ProductsService } from '../src/catalog/products.service';
 import { DesignsService } from '../src/rooms/designs.service';
 import { PLATFORM_LINE_OWNER } from '../src/config-lines/platform-owner';
 import { type Prisma } from '../src/generated/prisma/client';
@@ -101,7 +102,7 @@ describe('CV3-01b-2 configurable templates in the editor, save path, cost and sh
    */
   async function webView(as: Record<string, string>, roomId: string, scene: SceneDocument, stored: SceneDocument) {
     const ids = [...new Set([...scene.items, ...stored.items].map((i) => i.productId))];
-    const products = (await t.http().get(`${api}/products/batch`).query({ ids: ids.join(',') }).expect(200)).body as (ProductDimsSource & {
+    const products = (await t.http().get(`${api}/products/batch`).query({ ids: ids.join(','), placement: 'saved' }).set(as).expect(200)).body as (ProductDimsSource & {
       id: string; name: string; price: number; currency: string; available: boolean; vendor: PricedProduct['vendor'];
       configTemplate?: Parameters<typeof templateCatalogOf>[0]['products'][number]['configTemplate'];
     })[];
@@ -166,9 +167,11 @@ describe('CV3-01b-2 configurable templates in the editor, save path, cost and sh
       const batch = (await t.http().get(`${api}/products/batch`).query({ ids: [moduleId, draftModuleId, guest.id].join(',') }).expect(200)).body as Record<string, unknown>[];
       const byId = new Map(batch.map((p) => [p.id, p]));
       expect(byId.get(moduleId)).toMatchObject({ available: true, categoryId: expect.any(String), configTemplate: { lineId, lineStatus: 'ACTIVE', moduleType: 'BASE', currentRev: 1 } });
-      // Review S5: a DRAFT line's id and revision are not served.
-      expect(byId.get(draftModuleId)).toMatchObject({ available: false, configTemplate: null });
-      expect(JSON.stringify(byId.get(draftModuleId))).not.toContain(draftLineId);
+      // GENEL-25: a DRAFT line's module is not given to a visitor at all. Review S5: where it is read, its line id and revision are not served.
+      expect(byId.has(draftModuleId)).toBe(false);
+      const [draft] = await t.app.get(ProductsService).editorBatch([draftModuleId]);
+      expect(draft).toMatchObject({ available: false, configTemplate: null });
+      expect(JSON.stringify(draft)).not.toContain(draftLineId);
       expect(byId.get(guest.id)).toMatchObject({ available: true, categoryId: guest.categoryId });
       expect(byId.get(guest.id)).not.toHaveProperty('configTemplate');
     });

@@ -2,7 +2,7 @@ import { slugBase } from '@keyif/catalog-manifest/tr-fold';
 import { isObjectProduct } from '../catalog/object-product';
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { CONFIG_MODULE_CATEGORY_SLUGS } from '@keyif/scene-schema';
-import { AnchorType, ImportStatus, type Prisma, ProductStatus } from '../generated/prisma/client';
+import { AnchorType, ImportStatus, Prisma, ProductStatus } from '../generated/prisma/client';
 import { uploadFileName } from '../common/upload-name';
 import { isSkuConflict } from './sku';
 import { isSlugTaken } from '../catalog/product-identity';
@@ -233,6 +233,9 @@ export class VendorImportsService {
       if (isSkuConflict(error)) {
         throw new ConflictException({ code: 'SKU_TAKEN', message: 'A stock code in the file was taken by another product while importing. Validate again.' });
       }
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        throw new ConflictException({ code: 'IMPORT_STALE', message: 'A listing in the file changed while importing. Validate again.' });
+      }
       throw error;
     }
   }
@@ -250,6 +253,9 @@ export class VendorImportsService {
     for (let i = 0; i < applicable.length; i += 100) {
       const batch = applicable.slice(i, i + 100);
       const ops: Prisma.PrismaPromise<unknown>[] = [];
+      // GENEL-25: the listings whose price changes are locked first, so each write below sees the variants as they are then.
+      const priced = batch.flatMap((r) => (r.action === 'UPDATE_PRODUCT' && r.apply!.product!.price !== undefined ? [r.apply!.productId!] : []));
+      if (priced.length > 0) ops.push(this.prisma.$queryRaw`SELECT id FROM products WHERE id = ANY(${priced}) ORDER BY id FOR UPDATE`);
       for (const r of batch) ops.push(...(await this.operations(vendorId, r, slugs)));
       await this.prisma.$transaction(ops);
     }
@@ -311,7 +317,8 @@ export class VendorImportsService {
     const [products, variants, categories] = await Promise.all([
       this.prisma.product.findMany({
         where: { vendorId, deletedAt: null, sku: { not: null } },
-        select: { id: true, sku: true, price: true, kind: true },
+        // The cheapest variant bounds the price a row may set (GENEL-25).
+        select: { id: true, sku: true, price: true, kind: true, variants: { orderBy: { priceDelta: 'asc' }, take: 1, select: { priceDelta: true } } },
       }),
       this.prisma.productVariant.findMany({
         where: { product: { vendorId, deletedAt: null }, sku: { not: null } },
@@ -413,6 +420,7 @@ export class VendorImportsService {
       if (priceText !== '') {
         const price = parseNumber(priceText);
         if (Number.isNaN(price) || price < 0 || price > 10_000_000) error('PRICE_INVALID', 'price');
+        else if (existing?.variants.some((v) => Number(v.priceDelta) < -price)) error('PRICE_BELOW_VARIANT', 'price');
         else {
           product.price = price;
           if (existing && Number(existing.price) > 0 && Math.abs(price - Number(existing.price)) / Number(existing.price) > LARGE_PRICE_CHANGE) {
@@ -507,7 +515,9 @@ export class VendorImportsService {
       ...stockData,
     };
     if (r.action === 'UPDATE_PRODUCT') {
-      return [this.prisma.product.update({ where: { id: a.productId! }, data: fields })];
+      // GENEL-25: a variant made cheaper after the plan was built matches no row here (P2025, see `commit`).
+      const where = { id: a.productId!, ...(p.price !== undefined ? { variants: { none: { priceDelta: { lt: -p.price } } } } : {}) };
+      return [this.prisma.product.update({ where, data: fields })];
     }
     return [
       this.prisma.product.create({

@@ -100,7 +100,7 @@ function setup(saved = proposed, enabled = true) {
           assets: id === 'table' ? [{ heightMap: map }] : [],
           price: 10,
           currency: 'TRY',
-          vendor: { id: 'v', slug: 'v', companyName: 'V' },
+          status: 'ACTIVE', vendor: { id: 'v', slug: 'v', companyName: 'V', status: 'APPROVED' },
           variants: [],
         })),
       ),

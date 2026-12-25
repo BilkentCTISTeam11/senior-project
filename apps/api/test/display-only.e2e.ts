@@ -98,15 +98,14 @@ describe('S5 display-only products and hidden test listings (real database)', ()
     await t.http().get(`${api}/vendors/${(await t.prisma.vendorProfile.findUniqueOrThrow({ where: { id: vendors.test } })).slug}`).expect(404);
   });
 
-  it('editor batch: the ABO product is display-only; test rows are not available', async () => {
+  it('editor batch: the ABO product is display-only; test rows are not given to a visitor', async () => {
     const ids = [products.abo.id, products.testListing.id, products.testVendor.id].join(',');
     const res = await t.http().get(`${api}/products/batch`).query({ ids }).expect(200);
     const rows = (Array.isArray(res.body) ? res.body : res.body.items) as { id: string; displayOnly: boolean; available: boolean }[];
     const by = new Map(rows.map((r) => [r.id, r]));
     expect(by.get(products.abo.id)).toMatchObject({ displayOnly: true, available: true });
-    // The batch resolves ids of saved designs too, so the test rows are returned, but never as available.
-    expect(by.get(products.testListing.id)).toMatchObject({ available: false });
-    expect(by.get(products.testVendor.id)).toMatchObject({ available: false });
+    // GENEL-25: only an account whose own design holds them gets them, and never as available.
+    expect([...by.keys()]).toEqual([products.abo.id]);
   });
 
   it('the predicates the sitemap and raw search use leave the test rows out (Prisma and SQL forms, real database)', async () => {

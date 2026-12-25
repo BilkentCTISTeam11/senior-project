@@ -26,7 +26,10 @@ export class VendorsPublicController {
   async profile(@Param('slug') slug: string) {
     const v = await this.prisma.vendorProfile.findFirst({
       where: { slug, ...PUBLIC_VENDOR_INPUT },
-      include: { locations: true },
+      include: {
+        // The contract's fields only: the pin check and the opening hours are for the store and the admins.
+        locations: { select: { id: true, name: true, address: true, city: true, district: true, latitude: true, longitude: true, createdAt: true, updatedAt: true } },
+      },
     });
     if (!v) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Vendor not found.' });
     // CV2-05v-2b: the 48 newest FAMILIES (family age, default member as the card) and the family-distinct count, independent of that limit.
@@ -44,7 +47,7 @@ export class VendorsPublicController {
       averageRating: Number(v.averageRating),
       ratingCount: v.ratingCount,
       productCount: counts.get(v.id) ?? 0,
-      locations: v.locations.map(({ vendorId: _v, ...l }) => l),
+      locations: v.locations,
       products: ids.length ? await this.products.cardsByIds(ids) : [],
     };
   }

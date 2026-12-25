@@ -121,12 +121,15 @@ describe('CV2-03b2 OBJECT bundle own/public/editor contracts', () => {
       expect(partly.bundleItemCount).toBe(2);
       expect(membership(partly.bundleMembers)).toEqual([expected[1]]);
     }
-    await t!.prisma.product.updateMany({ where: { id: { in: [first!, second!] } }, data: { status: 'DRAFT' } });
+    await t!.prisma.product.updateMany({ where: { id: { in: [first!, second!] } }, data: { status: 'ACTIVE' } });
     const batch = await t!.http().get('/api/v1/products/batch').query({ ids: [bundleId, expected[0]!.productId].join(',') }).expect(200);
     expect(batch.body).toHaveLength(2);
     const bundle = batch.body.find((p: { id: string }) => p.id === bundleId);
     expect(membership(bundle.bundleMembers as MemberView[])).toEqual(expected);
-    expect(batch.body.find((p: { id: string }) => p.id === expected[0]!.productId).available).toBe(false);
+    // GENEL-25: with a piece that is not public the set names no piece, and the draft itself is not given to a visitor.
+    await t!.prisma.product.updateMany({ where: { id: { in: [first!, second!] } }, data: { status: 'DRAFT' } });
+    const closed = await t!.http().get('/api/v1/products/batch').query({ ids: [bundleId, first].join(',') }).expect(200);
+    expect(closed.body).toEqual([expect.objectContaining({ id: bundleId, bundleMembers: [] })]);
   });
 
   it('retains members on metadata/status edits and replaces/clears them only by explicit existing contracts', async () => {
@@ -149,8 +152,6 @@ describe('CV2-03b2 OBJECT bundle own/public/editor contracts', () => {
     expect(page.body).toMatchObject({ bundleItemCount: 5, bundleMembers: [] }); // draft pieces, as above
     const card = await t!.http().get('/api/v1/products').query({ category: `bundle-leaf-${stamp}` }).expect(200);
     expect(card.body.items).toEqual([expect.objectContaining({ id: bundleId, price: 180, bundleItemCount: 5 })]);
-    const editor = await t!.http().get('/api/v1/products/batch').query({ ids: bundleId }).expect(200);
-    expect(membership(editor.body[0].bundleMembers as MemberView[])).toEqual([expected[0]!, ...repeated]);
     // OC-43: no saving while a piece is a draft; the vendor form learns why per piece.
     const offers = async () => {
       const [list, detail, batch] = await Promise.all([
@@ -167,6 +168,8 @@ describe('CV2-03b2 OBJECT bundle own/public/editor contracts', () => {
     // Published pieces: 100 + 4 x 100 against 180. A cheaper available variant lowers the claim; an unavailable one does not.
     await t!.prisma.product.updateMany({ where: { id: { in: pieceIds } }, data: { status: 'ACTIVE' } });
     expect(await offers()).toEqual(Array(3).fill({ partsTotal: 500, saving: 320, savingPercent: 64 }));
+    const editor = await t!.http().get('/api/v1/products/batch').query({ ids: bundleId }).expect(200);
+    expect(membership(editor.body[0].bundleMembers as MemberView[])).toEqual([expected[0]!, ...repeated]);
     await t!.prisma.productVariant.createMany({ data: [
       { productId: pieceIds[1]!, name: 'Cheap', type: 'COLOUR', value: '#ffffff', priceDelta: -10 },
       { productId: pieceIds[1]!, name: 'Gone', type: 'COLOUR', value: '#000000', priceDelta: -50, available: false },

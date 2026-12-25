@@ -1,7 +1,7 @@
-import { BadRequestException, Controller, Get, Param, ParseUUIDPipe, Query, Res } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Param, ParseUUIDPipe, Query, Req, Res, UnauthorizedException } from '@nestjs/common';
 import { ApiDefaultResponse, ApiOkResponse, ApiBadRequestResponse, ApiOperation, ApiParam, ApiQuery, ApiTags, getSchemaPath } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { type Response } from 'express';
+import { type Request, type Response } from 'express';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
@@ -51,7 +51,7 @@ export class ProductsController {
       'CV2-04g: `new` (the default) asks for products to place NEW (picker, add, replace, copy): while RECESS_ENABLED is off a product whose current asset has recess shape CIRCLE (a recessed ceiling spot) is left out. Send `saved` to resolve ids already in a saved design or share (always returned, inert while the flag is off).',
   })
   @ApiBadRequestResponse({ type: ApiErrorDto, description: 'IDS_INVALID (ids repeated or not a string)' })
-  batch(@Query('ids') raw: unknown = '', @Query('placement') placement?: unknown) {
+  batch(@Query('ids') raw: unknown = '', @Query('placement') placement: unknown, @CurrentUser() user: AuthUser | undefined, @Req() req: Request) {
     // CV3-01b-2 review S2: Express parses `?ids=a&ids=b` into an array; it is a 400, never a TypeError (500).
     if (typeof raw !== 'string') throw new BadRequestException({ code: 'IDS_INVALID', message: 'Send ids once, comma-separated.' });
     const list = raw
@@ -59,7 +59,10 @@ export class ProductsController {
       .map((s) => s.trim())
       .filter(Boolean)
       .slice(0, 100);
-    return this.products.editorBatch(list, placement === 'saved' ? { placement: 'saved' } : {});
+    // GENEL-25: a saved design's withdrawn products are for its owner. A session that ended says so, and the client renews it and asks
+    // again; as a visitor the owner would silently miss them.
+    if (placement === 'saved' && req.headers.authorization && !user) throw new UnauthorizedException({ code: 'TOKEN_INVALID', message: 'Session expired. Sign in again.' });
+    return this.products.publicBatch(list, placement === 'saved' ? { placement: 'saved' } : {}, user?.id);
   }
 
   @Public()

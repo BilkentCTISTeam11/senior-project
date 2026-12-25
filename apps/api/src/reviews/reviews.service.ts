@@ -246,7 +246,7 @@ export class ReviewsService {
   /** Public product reviews with the vendor's reply, only once an admin approved it. */
   async publicProductReviews(productId: string) {
     const rows = await this.prisma.productReview.findMany({
-      where: { productId, status: ReviewStatus.PUBLISHED },
+      where: { productId, status: ReviewStatus.PUBLISHED, product: PUBLIC_PRODUCT_INPUT },
       orderBy: { createdAt: 'desc' },
       take: 50,
       include: { user: { select: { name: true } }, reply: { select: { body: true, status: true, decidedAt: true } } },

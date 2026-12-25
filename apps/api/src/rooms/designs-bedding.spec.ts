@@ -42,7 +42,7 @@ function setup() {
       findMany: vi.fn(async () => rows.map((r) => ({
         id: r.id, kind: 'OBJECT', isBundle: false, name: r.id, width: r.w, depth: r.d, height: r.h, anchorType: r.anchor,
         category: { slug: r.slug, placementRule: r.rule }, assets: [], price: 10, currency: 'TRY',
-        vendor: { id: 'v', slug: 'v', companyName: 'V' }, variants: [],
+        status: 'ACTIVE', vendor: { id: 'v', slug: 'v', companyName: 'V', status: 'APPROVED' }, variants: [],
       }))),
     },
     interactionEvent: { createMany: vi.fn() },

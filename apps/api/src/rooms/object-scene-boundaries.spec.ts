@@ -17,8 +17,8 @@ const object = () => ({
   status: 'INACTIVE', price: 12, currency: 'TRY', deletedAt: null, vendor: { id: 'vendor', slug: 'vendor', companyName: 'Vendor' },
   category: { slug: 'cabinet' }, variants: [], assets: [],
 });
-function setup(product: unknown) {
-  const design = { id: 'design', roomId: 'room', name: 'Design', version: 1, scene: emptyScene('room'), itemCount: 0,
+function setup(product: unknown, stored = emptyScene('room')) {
+  const design = { id: 'design', roomId: 'room', name: 'Design', version: 1, scene: stored, itemCount: 0,
     createdAt: new Date(), updatedAt: new Date(), thumbnailUrl: null };
   const prisma = {
     productConfigTemplate: { findMany: vi.fn(async () => []) },
@@ -59,8 +59,17 @@ describe('furniture scene identity and numeric boundary', () => {
     }
   });
 
-  it('retains undeleted unavailable OBJECT geometry and ordinary one-item price/save behavior', async () => {
+  it('GENEL-25: an unavailable OBJECT that the stored design does not hold is unknown to it (no name, no price)', async () => {
     const { service, prisma } = setup(object());
+    const checked = await service.check('user', 'design', scene);
+    expect(checked.validation.issues).toContainEqual(expect.objectContaining({ code: 'UNKNOWN_PRODUCT', severity: 'BLOCK' }));
+    expect(checked.cost.total).toBe(0);
+    await expect(service.save('user', 'design', { scene, baseVersion: 1 })).rejects.toMatchObject({ response: { code: 'PLACEMENT_BLOCKED' } });
+    expect(prisma.design.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('retains undeleted unavailable OBJECT geometry and price of a stored item, in reads and saves', async () => {
+    const { service, prisma } = setup(object(), scene);
     const maps = await service.catalogFor(scene);
     expect(maps.dims.get('product')).toMatchObject({ width: 1, depth: 0.5, height: 0.5, anchorType: 'FLOOR' });
     expect(maps.priced.get('product')?.price).toBe(12);
@@ -68,6 +77,6 @@ describe('furniture scene identity and numeric boundary', () => {
     expect(checked.validation.ok).toBe(true); expect(checked.cost.total).toBe(12);
     const saved = await service.save('user', 'design', { scene, baseVersion: 1 });
     expect(saved.version).toBe(2); expect(saved.cost.total).toBe(12);
-    expect(prisma.interactionEvent.createMany).toHaveBeenCalledOnce(); expect(prisma.product.updateMany).toHaveBeenCalledOnce();
+    expect(prisma.design.updateMany).toHaveBeenCalledOnce(); expect(prisma.interactionEvent.createMany).not.toHaveBeenCalled(); // it was placed before
   });
 });

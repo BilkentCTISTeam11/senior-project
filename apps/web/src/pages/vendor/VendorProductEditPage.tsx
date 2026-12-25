@@ -117,7 +117,7 @@ const FIELD_TAB: Partial<Record<keyof ProductFormState | 'form', EditorTab>> = {
 };
 const TabContext = createContext<EditorTab>('basic');
 
-type FormErrors = Partial<Record<keyof ProductFormState | 'form' | `variant-${number}`, string>>;
+type FormErrors = Partial<Record<keyof ProductFormState | 'form' | `variant-${number}` | `variant-price-${number}`, string>>;
 type UploadState = 'uploading' | 'done' | 'error';
 
 const ANCHORS: AnchorType[] = ['FLOOR', 'WALL', 'CEILING', 'SURFACE'];
@@ -457,6 +457,9 @@ export function VendorProductEditPage() {
         !Number.isFinite(Number(variant.priceDelta ?? 0))
       ) {
         next[`variant-${index}`] = t('vendorProducts.validation.variant');
+      } else if (!next.price && Number(variant.priceDelta ?? 0) < -price) {
+        // The variant is sold at the product price plus this difference; the server refuses less than zero as well.
+        next[`variant-price-${index}`] = t('vendorProducts.validation.variantPrice', { amount: priceFormat('TRY', price)(-price) });
       }
     });
     setErrors(next);
@@ -555,7 +558,14 @@ export function VendorProductEditPage() {
     setForm((current) => ({ ...current, [field]: value }));
     // The opening spec's "net ölçü ≤ dış ölçü" error depends on the outer size, so retyping it clears that error too.
     const stale = field === 'widthCm' || field === 'heightCm' ? { opening: undefined } : {};
-    setErrors((current) => ({ ...current, ...stale, [field]: undefined, form: undefined }));
+    // A variant's price error depends on the product price and on the list the variants are in.
+    const judgedVariants = field === 'price' || field === 'variants';
+    setErrors((current) => ({
+      ...(judgedVariants ? Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith('variant-price-'))) : current),
+      ...stale,
+      [field]: undefined,
+      form: undefined,
+    }));
     setSaveStatus('');
   };
 
@@ -1317,6 +1327,7 @@ export function VendorProductEditPage() {
                       inputMode="decimal"
                       step="1"
                       value={variant.priceDelta ?? 0}
+                      error={errors[`variant-price-${index}`]}
                       onChange={(event) =>
                         updateVariant(index, {
                           priceDelta: event.target.value === '' ? 0 : Number(event.target.value),

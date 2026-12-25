@@ -4,6 +4,7 @@ import { assertSurfaceReady, surfaceCategoryEligible } from './surface-readiness
 import { withFreshSlug } from './product-identity';
 import { assertSamplesEnabled } from './sample-offer';
 import { setPiecePrices } from './set-offer';
+import { assertVariantPrices } from './variant-price';
 import {
   BadRequestException,
   Body,
@@ -186,6 +187,7 @@ export class VendorProductsController {
     if (dto.offersSamples) assertSamplesEnabled(this.config);
     const { surface, opening, curtain, lightSpec, paramSpec, variants, bundleMembers, isBundle, ...fields } = dto;
     assertProductSpecs(dto);
+    assertVariantPrices(dto.price, (variants ?? []).map((v) => v.priceDelta ?? 0));
     assertCurtainWritable(dto.kind ?? 'OBJECT', categorySlug, curtain);
     await assertLightSpecWritable(this.prisma, {
       kind: dto.kind ?? 'OBJECT',
@@ -309,7 +311,9 @@ export class VendorProductsController {
 
     const updated = await this.prisma
       .$transaction(async (tx) => {
-      if (syncBundle) {
+      const setsPrice = variants !== undefined || dto.price !== undefined;
+      if (syncBundle || setsPrice) {
+        // GENEL-25: also one price or variant change at a time, so the check below sees what the other save stored.
         // OC-42: one member replacement at a time. Without the row lock two overlapping saves each delete the list they see and
         // both insert, and nothing in the table refuses the doubled set. The flag is read again: the other save may have changed it.
         const [locked] = await tx.$queryRaw<{ is_bundle: boolean }[]>`SELECT is_bundle FROM products WHERE id = ${product.id} FOR UPDATE`;
@@ -355,7 +359,7 @@ export class VendorProductsController {
       } else if (dto.fixtureType !== undefined && dto.fixtureType !== product.fixtureType) {
         await clearIncompatibleLightSpecOnFixtureTypeChange(tx, product.id, nextFixtureType, nextCategorySlug, recessShape);
       }
-      return tx.product.update({
+      const saved = await tx.product.update({
         where: { id: product.id },
         data: { ...data, ...specs },
         include: {
@@ -370,6 +374,9 @@ export class VendorProductsController {
           bundleMembers: this.bundleMembersInclude,
         },
       });
+      // GENEL-25: judged on what is stored now; an edit of other fields leaves an old bad row editable.
+      if (setsPrice) assertVariantPrices(Number(saved.price), saved.variants.map((v) => Number(v.priceDelta)));
+      return saved;
     })
       .catch(this.skuRace);
     return this.serialize(this.shapeBundleMembers(updated));

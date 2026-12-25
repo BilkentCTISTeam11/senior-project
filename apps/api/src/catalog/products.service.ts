@@ -1,4 +1,5 @@
 import { pickCurrentValidated, productPlacement } from '@keyif/scene-engine';
+import { SceneDocumentSchema } from '@keyif/scene-schema';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InteractionType, Prisma, type AnchorType, type FamilyAxis, type CurtainType, type ProductKind, type ProductOpeningSpec, type ProductParamSpec, type ProductSurfaceSpec, type SurfacePriceUnit } from '../generated/prisma/client';
 import { AppConfigService } from '../config/app-config.service';
@@ -24,6 +25,7 @@ import {
 import { type ProductModularSeries, seriesForSystems } from './modular-series';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_WHERE } from './public-where';
 import { canOfferSamples } from './sample-offer';
+import { sceneProductIds } from './scene-product-ids';
 import { setOffers, type SetOffer } from './set-offer';
 import { demoVendorsBlocked, isHiddenDemoVendorSlug } from '../common/demo-vendors';
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
@@ -565,6 +567,34 @@ export class ProductsService {
     }));
   }
 
+  /**
+   * `GET /products/batch` (GENEL-25): what `editorBatch` finds, for a caller who may see it. An available product is for everybody;
+   * any other one (draft, withdrawn, taken down, test, store not approved) only for an account whose own design holds it, so that
+   * design keeps rendering (FR-VND-02). The status cannot tell whether a product was ever public. Server-side callers use `editorBatch`.
+   */
+  async publicBatch(ids: string[], options: { placement?: 'new' | 'saved' }, userId?: string) {
+    const rows = await this.editorBatch(ids, options);
+    const hidden = rows.filter((p) => !p.available).map((p) => p.id);
+    const own = userId && hidden.length > 0 ? await this.idsInOwnDesigns(userId, hidden) : new Set<string>();
+    return rows
+      .filter((p) => p.available || own.has(p.id))
+      // A set is placed whole or not at all: with a piece that is not public it names no piece, and the editor refuses it.
+      .map((p) => (p.bundleMembers?.some((m) => !m.product.available) ? { ...p, bundleMembers: [] } : p));
+  }
+
+  /** Which of `ids` (of existing rows) the caller's live designs refer to: items, finishes, doors and windows. */
+  private async idsInOwnDesigns(userId: string, ids: string[]): Promise<Set<string>> {
+    // The text match only narrows the rows; a design counts by its own references, not by a text that happens to hold an id.
+    const designs = await this.prisma.$queryRaw<{ scene: unknown }[]>`
+      SELECT scene FROM designs WHERE user_id = ${userId} AND deleted_at IS NULL AND scene::text LIKE ANY(${ids.map((id) => `%${id}%`)})`;
+    const held = new Set<string>();
+    for (const { scene } of designs) {
+      const parsed = SceneDocumentSchema.safeParse(scene);
+      if (parsed.success) for (const id of sceneProductIds(parsed.data)) held.add(id);
+    }
+    return new Set(ids.filter((id) => held.has(id)));
+  }
+
   /** `GET /products/:id/family`: the lazy family read (null without an effective family). */
   async familyById(productId: string) {
     // CV2-04g §9.1: no family for a recessed ceiling spot while the flag is off.
@@ -727,7 +757,17 @@ export class ProductsService {
       averageScore: Number(p.averageScore),
       reviewCount: p.reviewCount,
       images: p.images.map((i) => ({ id: i.id, url: i.url, width: i.width, height: i.height })),
-      variants: p.variants.map((v) => ({ ...v, priceDelta: Number(v.priceDelta) })),
+      // The contract's fields only: stock, minimum stock, SKU and lead time are the vendor's.
+      variants: p.variants.map((v) => ({
+        id: v.id,
+        productId: v.productId,
+        name: v.name,
+        type: v.type,
+        value: v.value,
+        priceDelta: Number(v.priceDelta),
+        available: v.available,
+        sortOrder: v.sortOrder,
+      })),
       asset: asset
         ? {
             id: asset.id,

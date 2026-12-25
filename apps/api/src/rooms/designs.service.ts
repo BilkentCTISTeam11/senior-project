@@ -1,5 +1,6 @@
 import { curtainSpecOf } from '../catalog/curtain-spec';
 import { publicContactPrefs } from '../catalog/contact-prefs';
+import { sceneProductIds } from '../catalog/scene-product-ids';
 import { displayOnlyIds, isDisplayOnlyVendorSlug } from '../catalog/display-only';
 import { assembleRecess } from '../catalog/recess';
 import { drapeFieldsOf } from '../catalog/drape';
@@ -237,6 +238,8 @@ export interface SceneCatalogue {
   templates: TemplateCatalog;
   modular: ModularCatalog;
   visible: ReadonlySet<string>;
+  /** GENEL-25: the rows that were found and are not public. */
+  hidden: ReadonlySet<string>;
   /** PRO-V1-8: the owner's off-platform products of the scene; absent when loaded without an owner. Never in `priced`. */
   external?: ReadonlyMap<string, ExternalCatalogueRow>;
 }
@@ -580,6 +583,7 @@ export class DesignsService {
     // CV3-03 §7: the server stores derived run poses (and the guests carried with them), never the client's cache.
     const scene = this.normalise(roomDoc, submitted, catalogue, storedScene);
     await this.assertProductRules(roomDoc, scene, storedScene);
+    this.assertUnresolvedReferences(storedScene, scene, catalogue);
     // FR-SUB-10 placement quota. CV2-16c2: up to the room's default-spot cap, listed default spots do not count; CV3 §9: a
     // kitchen run is one placement, its modules and slotted appliances are free. S6 §4.5: per room and in total, grandfathered
     // (only growth above a limit is refused; `before` is counted from the stored scene, never read from the column).
@@ -770,6 +774,19 @@ export class DesignsService {
           message: 'Choose an active door or window product of the same type for this opening.',
         });
     }
+  }
+
+  /**
+   * GENEL-25: `assertProductRules` judges the walls, zones and openings the room has. A reference to one it does not have is ignored
+   * but stored, and would then count as "this design holds the product", so a new one must not name a product that is not public.
+   */
+  private assertUnresolvedReferences(stored: SceneDocument, scene: SceneDocument, { hidden }: SceneCatalogue): void {
+    const held = new Set(sceneProductIds(stored));
+    const refused = (id: string) => hidden.has(id) && !held.has(id);
+    if (surfaceProductIds(scene).some(refused))
+      throw new UnprocessableEntityException({ code: 'SURFACE_PRODUCT_INVALID', message: 'Choose an active surface product for this target.' });
+    if (openingProductIds(scene).some(refused))
+      throw new UnprocessableEntityException({ code: 'OPENING_PRODUCT_INVALID', message: 'Choose an active door or window product of the same type for this opening.' });
   }
 
   /** Dry run for the editor when it wants the server's opinion without persisting (e.g. before an inquiry). */
@@ -1644,11 +1661,7 @@ export class DesignsService {
     // Every product the scene refers to (items, surfaces, fitted doors/windows), narrowed to
     // `productFilter` when one is given (a public share shows published products only).
     const ids = [
-      ...new Set([
-        ...items.map((i) => i.productId),
-        ...surfaceProductIds(scene),
-        ...openingProductIds(scene),
-      ]),
+      ...new Set([...sceneProductIds(scene), ...items.map((i) => i.productId)]),
     ].filter((id) => !productFilter || productFilter.has(id));
     return this.loadCatalogue(ids, scene, items, productFilter, options);
   }
@@ -1730,11 +1743,16 @@ export class DesignsService {
     const recess = new Map<string, ProductRecessFields>();
     const fixtures = new Map<string, FixtureDims>();
     const shown = new Set<string>();
+    const hidden = new Set<string>();
+    // GENEL-25: what a save or check may name besides public products: what the stored design already holds.
+    const held = options.stored ? new Set(sceneProductIds(options.stored)) : undefined;
     for (const p of rows) {
       // Same visibility as the public catalogue (PUBLIC_WHERE): a taken-down product or an unapproved vendor prices
       // nothing new. CV3-01b §3.3: a platform template product of an ACTIVE line is let back in (`placeable`).
       const visible = placeable(p);
-      if (visible) shown.add(p.id);
+      (visible ? shown : hidden).add(p.id);
+      // Unknown to this design, like an id that does not exist (UNKNOWN_PRODUCT, no name, no price). A template product keeps its own CONFIG_* rules.
+      if (!visible && held && !p.configTemplate && !held.has(p.id)) continue;
       if (p.kind === 'SURFACE') {
         priced.set(p.id, pricedProductOf(p, visible));
         continue;
@@ -1797,7 +1815,7 @@ export class DesignsService {
     return {
       // PRO-V1-8: the sizes of the off-platform items; the stored items first, so a client's own block never decides a size (the save re-stamps it).
       dims: withExternalDims(dims, [...(options.stored?.items ?? []), ...items], external),
-      priced, recess, fixtures, templates, modular, visible: shown,
+      priced, recess, fixtures, templates, modular, visible: shown, hidden,
       ...(external ? { external } : {}),
     };
   }
