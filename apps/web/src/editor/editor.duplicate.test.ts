@@ -215,6 +215,37 @@ describe('duplicateItem (58-A)', () => {
     expect(state().scene!.items).toHaveLength(1);
   });
 
+  it('copies in a row take the free places of the rail and never land on another curtain; then the copy is refused (GENEL-19 review 2)', () => {
+    // The curtain is 1 m wide and hangs in the middle of its rail; each copy is made from the last one, as with the toolbar.
+    for (const [length, copies] of [[3, 2], [4.5, 2]] as const) {
+      load({
+        ...emptyScene('r'),
+        curtainRails: [{ id: 'rail', wallIndex: 0, offset: 0.5, length, height: 2.4 }],
+        items: [placed('cu', 'curtain', { x: 0.5 + length / 2, y: 0.3, z: 0.22 }, { anchor: 'WALL', wallIndex: 0 })],
+      });
+      state().moveItem('cu', itemOf('cu').position, 0);
+      let last = 'cu';
+      for (let n = 0; n < copies; n++) last = duplicated(last);
+      expect(state().duplicateItem(last)).toMatchObject({ ok: false, reason: 'NO_SPACE' });
+      expect(state().placementNotice).toBe('editor.duplicateNoSpace');
+      const xs = state().scene!.items.map((i) => i.position.x).sort((p, q) => p - q);
+      expect(xs).toHaveLength(copies + 1);
+      xs.slice(1).forEach((x, i) => expect(x - xs[i]!, `rail ${length}`).toBeGreaterThanOrEqual(1 - 1e-6));
+      expect(xs[0]!).toBeGreaterThanOrEqual(1 - 1e-6);
+      expect(xs.at(-1)!).toBeLessThanOrEqual(0.5 + length - 0.5 + 1e-6);
+    }
+  });
+
+  it('a free place between two curtains is found even when it is on no step from the original (GENEL-19 review 2)', () => {
+    load({
+      ...emptyScene('r'),
+      curtainRails: [{ id: 'rail', wallIndex: 0, offset: 0.5, length: 4.6, height: 2.4 }],
+      items: [1.2, 2.6, 4.6].map((x, n) => placed(`cu${n}`, 'curtain', { x, y: 0.3, z: 0.22 }, { anchor: 'WALL', wallIndex: 0 })),
+    });
+    const copy = itemOf(duplicated('cu0'));
+    expect(copy.position.x).toBeCloseTo(3.6, 1);
+  });
+
   it('keeps a surface guest on the same host', () => {
     load({
       ...emptyScene('r'),

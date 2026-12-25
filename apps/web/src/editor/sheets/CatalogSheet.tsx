@@ -431,6 +431,9 @@ export function CatalogSheet({
   const [modularChoice, setModularChoice] = useState<{ productId: string; slug: string } | null>(null);
   const add = async (productId: string, plain = false, modular: ProductCard['modular'] = null) => {
     if (atLimit) return;
+    // GENEL-19: the rail this catalogue was opened for; it counts only while the same visit lasts, so it is read again after the fetches.
+    const railTarget = useEditorStore.getState().curtainRailTarget;
+    const onRail = () => (railTarget && useEditorStore.getState().curtainRailTarget === railTarget ? { curtainRailId: railTarget.railId } : null);
     setAdding(productId);
     setNotice(null);
     try {
@@ -478,7 +481,8 @@ export function CatalogSheet({
         if (!full.bundleMembers?.every((m) => m.product.asset?.glbUrl)) {
           setNotice(t('editor.no3dModel'));
         } else {
-          const result = addBundle(full);
+          const rail = onRail();
+          const result = rail ? addBundle(full, undefined, rail) : addBundle(full);
           if (result.ok) afterAdd();
           else setNotice(t(result.reason));
         }
@@ -512,7 +516,8 @@ export function CatalogSheet({
         // family; the siblings are read only for a recessed circle product (any other product is placed as before).
         const siblings = await recessSiblingsOf(full);
         // CV2-12c-2: a product with several mounting modes is asked about first (`pending`: the store closed this panel).
-        const result = siblings.length > 0 ? requestPlacement(full, { fallbackMembers: siblings }) : requestPlacement(full);
+        const options = { ...(siblings.length > 0 ? { fallbackMembers: siblings } : {}), ...onRail() };
+        const result = Object.keys(options).length > 0 ? requestPlacement(full, options) : requestPlacement(full);
         if (result.ok && result.pending) return;
         if (result.ok) {
           // Closing the panel on a wide screen clears the placement notice; the "smaller size was placed" notice must outlive it.

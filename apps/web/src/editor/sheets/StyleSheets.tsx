@@ -17,8 +17,8 @@ import {
   renderExterior,
   renderLights,
   railMount,
-  openingTakesCurtainRail,
   railOverOpening,
+  openingTakesCurtainRail,
   type SlideSide,
   designOf,
   effectiveRoom,
@@ -46,6 +46,7 @@ import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { CurtainLayerControls } from './CurtainLayerControls';
 import { CurtainRailRemove, OrphanRailCards } from './CurtainRailParts';
+import { railOfOpening } from '../curtainRailOwner';
 import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
 import { cctLabelKey } from '../lightOptics';
@@ -651,22 +652,30 @@ function DoorSwingControls({
  */
 function CurtainRailControls({ opening: o }: { opening: RoomOpening }) {
   const { t } = useTranslation();
-  const rails = useEditorStore((s) => s.scene?.curtainRails);
+  const scene = useEditorStore((s) => s.scene);
+  const products = useEditorStore((s) => s.products);
   const addCurtainRail = useEditorStore((s) => s.addCurtainRail);
   const setCurtainRailLength = useEditorStore((s) => s.setCurtainRailLength);
   const setCurtainRailMount = useEditorStore((s) => s.setCurtainRailMount);
   const setCurtainRailHeight = useEditorStore((s) => s.setCurtainRailHeight);
   const openCurtainPicker = useEditorStore((s) => s.openCurtainPicker);
-  const siblings = useEditorStore((s) => s.room?.openings);
   const layersEnabled = useEditorStore((s) => s.curtainLayersEnabled);
   const room = useEditorStore((s) => s.room);
-  const rail = railOverOpening(rails, o, siblings);
+  const rail = scene && room ? railOfOpening(scene, room, products, o) : null;
+  // After "Raili kaldır" the button is gone: the focus stays in this card, on the first button that is there now.
+  const root = useRef<HTMLDivElement>(null);
+  const removed = useRef(false);
+  useEffect(() => {
+    if (!removed.current) return;
+    removed.current = false;
+    root.current?.querySelector('button')?.focus();
+  }, [rail?.id]);
   const hanging = useEditorStore((s) =>
     rail && s.scene && s.room ? curtainsOnRail(s.scene, s.room, s.products, rail.id).length : 0,
   );
   if (!rail)
     return (
-      <div className="mt-3 flex flex-wrap gap-2 border-t border-ink-200 pt-3">
+      <div ref={root} className="mt-3 flex flex-wrap gap-2 border-t border-ink-200 pt-3">
         <Button
           size="sm"
           variant="secondary"
@@ -689,15 +698,20 @@ function CurtainRailControls({ opening: o }: { opening: RoomOpening }) {
   const kind = mount === 'CEILING' ? 'Ceiling' : 'Wall';
   return (
     <div
+      ref={root}
       className="mt-3 border-t border-ink-200 pt-3"
       data-testid="curtain-rail-controls"
       data-mount={mount}
     >
       {/* First in the block: it takes the place of the two buttons that were just pressed, so it is in view (GENEL-19). */}
+      {hanging === 0 && rail.layers && !layersEnabled && (
+        // Saved with empty layers while layers are off: it takes no curtain (CV2-21 N4), and the card says nothing about layers.
+        <p className="mb-3 text-sm text-ink-700">{t('editor.curtainRail.takesNone')}</p>
+      )}
       {hanging === 0 && !rail.layers && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-ink-700">{t('editor.curtainRail.noCurtain')}</p>
-          <Button size="sm" variant="secondary" onClick={() => openCurtainPicker(rail.id)}>
+          <Button size="sm" variant="secondary" className="min-h-11" onClick={() => openCurtainPicker(rail.id, o.id)}>
             {t('editor.curtainRail.pickCurtain')}
           </Button>
         </div>
@@ -732,7 +746,7 @@ function CurtainRailControls({ opening: o }: { opening: RoomOpening }) {
           />
         )}
       </div>
-      <CurtainRailRemove rail={rail} />
+      <CurtainRailRemove key={rail.id} rail={rail} onRemoved={() => { removed.current = true; }} />
       {/* CV2-21c: the layers block, only with the layered-rail flag on (flag off: the card is exactly as before). */}
       {layersEnabled && room && <CurtainLayerControls rail={rail} room={room} />}
     </div>
@@ -774,6 +788,7 @@ function OpeningsTab() {
   const moving = useOpeningMove((s) => s.request !== null);
   const update = { isPending: pending || moving };
   const [adding, setAdding] = useState(false);
+  const heading = useRef<HTMLParagraphElement>(null);
   const [newType, setNewType] = useState<(typeof NEW_OPENING_TYPES)[number]>('DOOR');
   const [error, setError] = useState('');
   /** Only the fields that were typed in, per opening. */
@@ -954,7 +969,7 @@ function OpeningsTab() {
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-semibold">{t('editor.openings')}</p>
+        <p ref={heading} tabIndex={-1} className="text-sm font-semibold outline-none">{t('editor.openings')}</p>
         <Button
           size="sm"
           variant="secondary"
@@ -1244,7 +1259,7 @@ function OpeningsTab() {
         </>
       )}
       <DesignedOpeningCards />
-      <OrphanRailCards />
+      <OrphanRailCards heading={heading} />
     </div>
   );
 }

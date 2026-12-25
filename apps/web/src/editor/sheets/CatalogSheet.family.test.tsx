@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { rectangularRoomPolygon } from '@keyif/scene-schema';
+import { emptyScene, rectangularRoomPolygon } from '@keyif/scene-schema';
 import { act } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createRoot, type Root } from 'react-dom/client';
@@ -258,4 +258,44 @@ it('OC-43: a set in the editor catalogue shows what it saves; another product sh
   mocks.cards = [card('set', { isBundle: true, price: 100.5, setOffer: { partsTotal: 200.4, saving: 99.9, savingPercent: 49 } })];
   await render();
   for (const text of ['₺100,50', '₺200,40', '₺99,90']) expect(host.textContent).toContain(text);
+});
+
+/** GENEL-19: the catalogue opened from a window's card ("Perde seç") passes that card's rail to its add, while the visit lasts. */
+const forRail = () => {
+  const scene = { ...emptyScene('r'), curtainRails: [{ id: 'r2', wallIndex: 0, offset: 1, length: 2, height: 2.6, mount: 'CEILING' as const }] };
+  act(() => {
+    useEditorStore.setState({ scene });
+    useEditorStore.getState().openCurtainPicker('r2', 'w2');
+  });
+};
+const pickCard = () => host.querySelector<HTMLElement>('[data-product-id="solo"] button')!.click();
+
+it('GENEL-19: passes the rail of the card for a curtain and for a set', async () => {
+  mocks.cards = [card('solo')];
+  const addBundle = vi.fn(() => ({ ok: true as const, value: [] }));
+  useEditorStore.setState({ addBundle });
+  forRail();
+  const curtain = { id: 'solo', asset: { glbUrl: 'https://x/y.glb', version: 1 }, isBundle: false, categorySlug: 'perde' };
+  mocks.fetchProductsBatch.mockResolvedValue([curtain]);
+  await render();
+  await act(async () => pickCard());
+  expect(mocks.addItem).toHaveBeenCalledWith(curtain, undefined, { curtainRailId: 'r2' });
+  forRail();
+  const set = { ...curtain, isBundle: true, bundleMembers: [{ product: curtain }] };
+  mocks.fetchProductsBatch.mockResolvedValue([set]);
+  await act(async () => pickCard());
+  expect(addBundle).toHaveBeenCalledWith(set, undefined, { curtainRailId: 'r2' });
+});
+
+it('GENEL-19: a product that arrives after the visit ended, even into a visit for another rail, does not take the rail', async () => {
+  mocks.cards = [card('solo')];
+  forRail();
+  const curtain = { id: 'solo', asset: { glbUrl: 'https://x/y.glb', version: 1 }, isBundle: false, categorySlug: 'perde' };
+  let arrive = (_: unknown[]) => {};
+  mocks.fetchProductsBatch.mockReturnValue(new Promise((done) => { arrive = done; }));
+  await render();
+  await act(async () => pickCard());
+  forRail();
+  await act(async () => arrive([curtain]));
+  expect(mocks.addItem).toHaveBeenCalledWith(curtain);
 });

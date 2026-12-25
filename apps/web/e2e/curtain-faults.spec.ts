@@ -83,10 +83,52 @@ test.describe('GENEL-19: curtains', () => {
     await windowCard(page, 1).getByRole('button', { name: 'Kaldır', exact: true }).click();
     await expect.poll(async () => (await state(page)).windows).toBe(0);
     const orphan = sheet(page).getByTestId('orphan-rail-card');
-    await expect(orphan).toContainText('Bağlı olduğu pencere ya da kapı kaldırılmış.');
+    await expect(orphan).toContainText('Altında pencere ya da kapı yok.');
     await orphan.getByRole('button', { name: 'Kornişi kaldır' }).click();
     await orphan.getByRole('button', { name: 'Kaldır', exact: true }).click();
     await expect.poll(async () => { const s = await state(page); return [s.rails.length, s.items.length]; }).toEqual([0, 0]);
     await expect(orphan).toHaveCount(0);
+  });
+
+  test('a window moved beside a leftover korniş keeps its own korniş and curtain on its card; the empty leftover can go', async ({ page }) => {
+    await setup(page, { openings: [{ ...windowOn(0), offset: 0.3, width: 1 }, { ...windowOn(0), offset: 1.9, width: 1.4 }] });
+    await openSheet(page);
+    for (const n of [1, 2]) await windowCard(page, n).getByRole('button', { name: 'Korniş ekle (tavan)' }).click();
+    await pickCurtain(page, 2);
+    await expect.poll(async () => (await state(page)).items.length).toBe(1);
+    if (!(await sheet(page).isVisible())) await openSheet(page);
+    await windowCard(page, 1).getByRole('button', { name: 'Kaldır', exact: true }).click();
+    await expect.poll(async () => (await state(page)).windows).toBe(1);
+    const card = windowCard(page, 1);
+    await card.getByLabel('Soldan uzaklık (cm)').fill('60');
+    await card.getByRole('button', { name: 'Ölçüleri kaydet' }).click();
+
+    const leftover = sheet(page).getByTestId('orphan-rail-card');
+    await expect(leftover).toContainText('130 cm · soldan 15 cm');
+    await expect(leftover).toContainText('ama kartında gösterilmiyor');
+    await expect(leftover).not.toContainText('Blackout Perde');
+    await expect(card.getByText('Henüz perde yok.')).toHaveCount(0);
+    await leftover.getByRole('button', { name: 'Kornişi kaldır' }).click();
+    await expect(leftover).toHaveCount(0);
+    const left = await state(page);
+    expect([left.rails.length, left.items.length]).toEqual([1, 1]);
+  });
+
+  test('a copy that has no place on the rail is refused, and the notice is seen', async ({ page }) => {
+    await setup(page, { openings: [windowOn(0)] });
+    await openSheet(page);
+    await windowCard(page, 1).getByRole('button', { name: 'Korniş ekle (tavan)' }).click();
+    for (const name of ['Perde seç', 'Kornişi kaldır']) {
+      const box = await windowCard(page, 1).getByRole('button', { name }).boundingBox();
+      expect(box!.height, name).toBeGreaterThanOrEqual(44);
+    }
+    await pickCurtain(page, 1);
+    await page.getByRole('toolbar').getByRole('button', { name: 'Çoğalt' }).click();
+    const notice = page.getByTestId('placement-notice').getByRole('status').filter({ hasText: 'Kopya için yakında boş yer yok.' });
+    await expect(notice).toBeInViewport();
+    expect((await state(page)).items).toHaveLength(1);
+    // Nothing lies over it: its close button takes the press (on the phone the tool rail used to cover it).
+    await notice.getByRole('button', { name: 'Kapat' }).click({ timeout: 4_000 });
+    await expect(notice).toHaveCount(0);
   });
 });
