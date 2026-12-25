@@ -193,7 +193,7 @@ async function noVisibleChrome(page: Page) {
   await page.evaluate(() => window.document.getElementById('s1-planted-badge')?.remove());
 }
 
-/** Pixels of the selection outline's red (#b3261e) in a viewport screenshot, counted in the page (no PNG library here). */
+/** Pixels of the selection outline's green (#47664a) in a viewport screenshot, counted in the page (no PNG library here). */
 async function outlinePixels(page: Page): Promise<number> {
   const png = (await page.screenshot({ animations: 'disabled' })).toString('base64');
   return page.evaluate(async (data) => {
@@ -204,7 +204,7 @@ async function outlinePixels(page: Page): Promise<number> {
     context.drawImage(bitmap, 0, 0);
     const { data: px } = context.getImageData(0, 0, bitmap.width, bitmap.height);
     let count = 0;
-    for (let i = 0; i < px.length; i += 4) if (Math.abs(px[i]! - 179) < 30 && Math.abs(px[i + 1]! - 38) < 30 && Math.abs(px[i + 2]! - 30) < 30) count++;
+    for (let i = 0; i < px.length; i += 4) if (Math.abs(px[i]! - 71) < 16 && Math.abs(px[i + 1]! - 102) < 16 && Math.abs(px[i + 2]! - 74) < 16) count++;
     return count;
   }, png);
 }
@@ -290,7 +290,7 @@ test.describe('presentation mode', () => {
     expect(await presenting(page)).toBe(true);
     await expect(page.getByRole('toolbar')).toHaveCount(0);
 
-    // The two switches: the outline (its red pixels) and the label go away, live.
+    // The two switches: the outline (its green pixels) and the label go away, live.
     await page.mouse.move(5, 5);
     await page.waitForTimeout(300);
     const withOutline = await outlinePixels(page);

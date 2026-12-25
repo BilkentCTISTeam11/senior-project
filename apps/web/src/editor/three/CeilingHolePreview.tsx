@@ -10,7 +10,7 @@ import {
 } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { dimsOf, useEditorStore } from '../editor.store';
-import { HOVERED_OUTLINE_COLOR, SELECTED_OUTLINE_COLOR } from './ItemOutline';
+import { REFUSED_OUTLINE_COLOR, SELECTED_OUTLINE_COLOR } from './ItemOutline';
 
 /**
  * CV2-04g §5.1: while a recessed ceiling spot is dragged its hole is frozen shut and the spot is drawn uncut; this ring marks
@@ -37,8 +37,8 @@ export function CeilingHolePreview({ room, scene }: { room: RoomDocument; scene:
   if (!item || item.anchor !== 'CEILING' || item.parentItemId !== undefined) return null;
   const dims = itemDims(item, dimsOf(products));
   if (!dims || !isCeilingRecessGuest(dims)) return null;
-  // The candidate position of the pointer (the spot itself stops at the last legal place): hovered colour while legal, selected
-  // (red) while the ceiling rules refuse it. The colour is the live cue on touch; the notice is shown once at the drop.
+  // The candidate position of the pointer (the spot itself stops at the last legal place): selection colour while legal, red
+  // while the ceiling rules refuse it. The colour is the live cue on touch; the notice is shown once at the drop.
   const at = probe ?? { x: item.position.x, z: item.position.z, refused: false };
   const { planeY } = ceilingRecessHostAt(room, at.x, at.z);
   return (
@@ -52,7 +52,7 @@ export function CeilingHolePreview({ room, scene }: { room: RoomDocument; scene:
     >
       <ringGeometry args={[ceilingHoleRadius(dims), ceilingRingRadius(dims), 48]} />
       <meshBasicMaterial
-        color={at.refused ? SELECTED_OUTLINE_COLOR : HOVERED_OUTLINE_COLOR}
+        color={at.refused ? REFUSED_OUTLINE_COLOR : SELECTED_OUTLINE_COLOR}
         transparent
         opacity={0.9}
         side={DoubleSide}

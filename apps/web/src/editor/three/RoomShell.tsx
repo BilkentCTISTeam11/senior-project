@@ -53,7 +53,7 @@ import { shellWallThicknesses } from '../wallThicknessGate';
 import { isSlidingDoor, resolveOpeningFinish, resolveOpeningProduct, type ResolvedOpeningFinish } from '../openings';
 import { Line } from '@react-three/drei';
 import { takeClick } from './clickGesture';
-import { ItemOutline, ShellEdgesLine, HOVERED_OUTLINE_COLOR, SELECTED_OUTLINE_COLOR } from './ItemOutline';
+import { ItemOutline, ShellEdgesLine, outlinePasses } from './ItemOutline';
 import { frontmost, shellHandlers } from './shellPointer';
 import { useOpeningDrag } from './useOpeningDrag';
 import { sameShell, type ShellSelection } from '../shellSelection';
@@ -2051,7 +2051,7 @@ function ShellOutline({ geometry, shell }: { geometry: BufferGeometry; shell: Sh
       {...renderExclude('outline')}
     >
       <meshBasicMaterial visible={false} />
-      <ShellEdgesLine selected={selected} />
+      <ShellEdgesLine tone={selected ? 'selected' : 'hovered'} />
     </mesh>
   ) : null;
 }
@@ -2071,20 +2071,25 @@ function WallOutline({ wall, height, index }: { wall: WallSegment; height: numbe
     ];
     return [at(0, 0.005), at(wall.length, 0.005), at(wall.length, height - 0.005), at(0, height - 0.005), at(0, 0.005)];
   }, [wall, height]);
-  return hovered || selected ? (
-    <Line
-      name={`wall-outline-${index}`}
-      {...renderExclude('outline')}
-      points={points}
-      color={selected ? SELECTED_OUTLINE_COLOR : HOVERED_OUTLINE_COLOR}
-      lineWidth={selected ? 2.5 : 2}
-      depthTest={false}
-      toneMapped={false}
-      transparent
-      renderOrder={20}
-      raycast={() => null}
-    />
-  ) : null;
+  return hovered || selected ? <OutlinePolyline name={`wall-outline-${index}`} points={points} selected={selected} /> : null;
+}
+
+/** A room surface's outline through `points`, in the item outline's style. */
+function OutlinePolyline({ name, points, selected }: { name?: string; points: [number, number, number][]; selected: boolean }) {
+  return (
+    <>
+      {outlinePasses(selected ? 'selected' : 'hovered').map(({ key, ...pass }) => (
+        <Line
+          key={key}
+          name={key === 'line' ? name : undefined}
+          {...renderExclude('outline')}
+          points={points}
+          {...pass}
+          raycast={() => null}
+        />
+      ))}
+    </>
+  );
 }
 
 const NO_INSPECTED_ITEMS: ReadonlySet<string> = new Set();
@@ -2123,17 +2128,7 @@ function CeilingOutline({ polygon, height }: { polygon: [number, number][]; heig
   });
   return hovered || selected ? (
     <group ref={group} name="ceiling-outline" {...renderExclude('outline')}>
-      <Line
-        {...renderExclude('outline')}
-        points={points}
-        color={selected ? SELECTED_OUTLINE_COLOR : HOVERED_OUTLINE_COLOR}
-        lineWidth={selected ? 2.5 : 2}
-        depthTest={false}
-        toneMapped={false}
-        transparent
-        renderOrder={20}
-        raycast={() => null}
-      />
+      <OutlinePolyline points={points} selected={selected} />
     </group>
   ) : null;
 }
@@ -2145,18 +2140,5 @@ function FloorOutline({ polygon }: { polygon: [number, number][] }) {
     () => [...polygon, polygon[0]!].map(([x, z]) => [x, 0.005, z] as [number, number, number]),
     [polygon],
   );
-  return hovered || selected ? (
-    <Line
-      name="floor-outline"
-      {...renderExclude('outline')}
-      points={points}
-      color={selected ? SELECTED_OUTLINE_COLOR : HOVERED_OUTLINE_COLOR}
-      lineWidth={selected ? 2.5 : 2}
-      depthTest={false}
-      toneMapped={false}
-      transparent
-      renderOrder={20}
-      raycast={() => null}
-    />
-  ) : null;
+  return hovered || selected ? <OutlinePolyline name="floor-outline" points={points} selected={selected} /> : null;
 }
