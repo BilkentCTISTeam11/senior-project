@@ -141,11 +141,14 @@ class Labels {
   }
 }
 
+/** The legend's row for the opening of a stair in this floor, when the words have no place in the opening itself. */
+const STAIR_BELOW = 'Merdiven boşluğu (döşeme)';
+
 /** What the legend counts. */
 class Legend {
   private readonly pieces = new Map<string, { row: Omit<PlanSymbolLegendRow, 'quantity'>; count: number }>();
   private readonly rows: { row: Omit<PlanSymbolLegendRow, 'quantity'>; value: () => string | null }[] = [];
-  private readonly seen = { border: false, zone: false, slope: false, hanging: 0, skylights: 0, hidden: 0, visible: 0 };
+  private readonly seen = { border: false, zone: false, slope: false, stairBelow: false, hanging: 0, skylights: 0, hidden: 0, visible: 0 };
   constructor() {
     const sample = (layer: string, o: Partial<Extract<PlanEntity, { kind: 'polyline' }>> = {}): PlanEntity => ({ kind: 'polyline', layer, points: [[-250, 0], [250, 0]], closed: false, ...o });
     const metres = (v: number) => (v > 0 ? `${commaNumber(v)} m` : null), pieces = (v: number) => (v > 0 ? String(v) : null), plain = (v: boolean) => (v ? '' : null);
@@ -157,10 +160,11 @@ class Legend {
     add('Çatı penceresi (cm)', [
       sample(E.outline, { points: [[-150, -100], [150, -100], [150, 100], [-150, 100]], closed: true }), sample(E.outline, { points: [[-150, -100], [150, 100]] }), sample(E.outline, { points: [[-150, 100], [150, -100]] }),
     ], () => pieces(this.seen.skylights));
+    add(STAIR_BELOW, [sample(PLAN_LAYER.stair, { points: [[-150, -100], [150, -100], [150, 100], [-150, 100]], closed: true, dashed: true })], () => plain(this.seen.stairBelow));
     add('Gizli LED', [sample(E.led, { linetype: 'dashdot' })], () => metres(this.seen.hidden));
     add('Görünür LED (kanal, duvar yıkama)', [sample(E.led)], () => metres(this.seen.visible));
   }
-  mark(what: 'border' | 'zone' | 'slope'): void { this.seen[what] = true; }
+  mark(what: 'border' | 'zone' | 'slope' | 'stairBelow'): void { this.seen[what] = true; }
   count(what: 'hanging' | 'skylights' | 'hidden' | 'visible', by = 1): void { this.seen[what] += by; }
   symbol(symbol: CeilingSymbol, existing: boolean, layer: string): void {
     const key = `${symbol}${existing ? ' M' : ''}`, known = this.pieces.get(key);
@@ -271,13 +275,16 @@ export function homeCeilingDrawing(home: DollhouseInput, planRooms: CeilingPlanR
   }
 
   // ----- openings of stairs and gallery voids -----------------------------------------------------------------------------------
+  const stairsBelow: PlanPoint[][][] = [];
   for (const st of plan.stairs) {
     // Above the stair the ceiling goes on: only the opening in this floor, thin.
-    if (st.role === 'down') for (const ring of st.stairwell) {
-      const points = ring.map(P);
+    if (st.role !== 'down') continue;
+    const rings = st.stairwell.map((ring) => ring.map(P));
+    for (const points of rings) {
       entities.push({ kind: 'polyline', layer: PLAN_LAYER.stair, points, closed: true, dashed: true });
       field.addLine(points, true);
     }
+    if (rings.length > 0) stairsBelow.push(rings);
   }
   for (const c of ceilings) for (const well of c.wells) drawWell(well.map(toPlan(c.space)), labels, entities, textHeight);
   for (const v of plan.voids) {
@@ -386,6 +393,12 @@ export function homeCeilingDrawing(home: DollhouseInput, planRooms: CeilingPlanR
   for (const c of placed) for (const s of c.space.room.structures.filter(isHangingWall)) {
     const ring = structureCorners(s).map(toPlan(c.space)), line: TextLine = { text: heightText(structureBottom(s, c.room.ceilingHeight)), height: textHeight, layer: E.text };
     if (!labels.beside([line], [ring], c.polygon)) labels.next(line, ring);
+  }
+  // Last, so that it takes no place from a name or a height, and never over a line: rather in the legend.
+  for (const rings of stairsBelow) {
+    const lines = (...t: string[]) => t.map((text): TextLine => ({ text, height: textHeight, layer: PLAN_LAYER.stair }));
+    const ways = [lines('MERDİVEN BOŞLUĞU (döşeme)'), lines('MERDİVEN BOŞLUĞU', '(döşeme)'), lines('MERDİVEN', 'BOŞLUĞU', '(döşeme)')];
+    if (!ways.some((way) => rings.some((ring) => labels.inside(way, [ring])))) legend.mark('stairBelow');
   }
 
   // ----- notes, legend, header ---------------------------------------------------------------------------------------------------------

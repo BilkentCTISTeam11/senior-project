@@ -188,7 +188,50 @@ describe('what the sheet shows of a room', () => {
     expect(of(below, 'line', PLAN_LAYER.stair)).toHaveLength(4);
     expect(of(below, 'text', PLAN_LAYER.stair).map((t) => t.text).join(' ')).toBe('MERDİVEN BOŞLUĞU');
     expect(of(above, 'polyline', PLAN_LAYER.stair).map((p) => [p.closed, p.dashed, p.points.map(at).sort()])).toEqual([[true, true, solid[0]!.points.map(at).sort()]]);
-    expect([...of(above, 'line', PLAN_LAYER.stair), ...of(above, 'text', PLAN_LAYER.stair)]).toEqual([]);
+    expect(of(above, 'line', PLAN_LAYER.stair)).toEqual([]);
+  });
+
+  /** The words of the opening in the floor, their boxes, and its row in the legend. */
+  const floorOpening = (d: PlanDrawing) => {
+    const words = of(d, 'text', PLAN_LAYER.stair);
+    return {
+      text: words.map((t) => t.text).join(' '), ring: of(d, 'polyline', PLAN_LAYER.stair)[0]?.points ?? [],
+      boxes: words.map((t) => planTextBox({ at: t.at, size: t.height, text: t.text, anchor: 'middle', rotation: t.rotation ?? 0 })),
+      legend: d.symbolLegend.filter((r) => r.text === 'Merdiven boşluğu (döşeme)'),
+    };
+  };
+  const upstairs = (o: { k: 1 | 2; sheet?: boolean; bare?: boolean; width?: number }) => {
+    // `bare`: Yemek with a flat ceiling and nothing on it, so that only its name and height take room.
+    const h = ceilingHome({ only: ['hol', 'yemek'], edit: (r) => (o.bare && r.id === 'yemek' ? { ...r, document: {}, zones: [], items: [] } : r) });
+    if (o.width) for (const c of h.input.connections) (c as { params: { width: number } }).params = { ...(c as { params: { width: number } }).params, width: o.width };
+    return homeCeilingDrawing(h.input, h.rooms, 'kat1', { sheet: o.sheet ?? true, annotationScale: o.k });
+  };
+
+  it.each([
+    ['on two lines at 1/50', { k: 1, bare: true }, 2],
+    ['in the DXF', { k: 1, bare: true, sheet: false }, 2],
+    ['on three lines at 1/100 in a wide opening', { k: 2, bare: true, width: 1.3 }, 3],
+  ] as const)('the opening in the floor above says what it is, in the opening: %s', (_name, o, lines) => {
+    const own = floorOpening(upstairs(o));
+    expect(own.text).toBe('MERDİVEN BOŞLUĞU (döşeme)');
+    expect(own.boxes).toHaveLength(lines);
+    expect(own.boxes.flat().every((p) => pointInPolygon(p, own.ring))).toBe(true);
+    expect(own.legend).toEqual([]);
+  });
+
+  it('where the words have no place in the opening, the legend says it, and only then', () => {
+    const d = upstairs({ k: 2 }), own = floorOpening(d);
+    expect(own.text).toBe('');
+    expect(own.legend).toHaveLength(1);
+    expect(own.legend[0]).toMatchObject({ quantity: '', symbol: [{ layer: PLAN_LAYER.stair, dashed: true }] });
+    for (const k of [1, 2] as const) for (const level of LEVELS) {
+      const all = floorOpening(whole(level, k));
+      if (level === 'zemin') expect(all.legend).toEqual([]);
+      else expect([all.text === 'MERDİVEN BOŞLUĞU (döşeme)', all.legend.length === 1].filter(Boolean)).toHaveLength(1);
+      // Never over a line of the ceiling.
+      const borders = of(whole(level, k), 'polyline', E.outline).flatMap((b) => b.points.slice(b.closed ? 0 : 1).map((q, i) => (b.closed ? [q, b.points[(i + 1) % b.points.length]!] : [b.points[i]!, q])));
+      if (level === 'kat1') for (const box of all.boxes) expect(borders.filter((b) => overlap(box, b))).toEqual([]);
+    }
   });
 
   it('a gallery void leaves the lower sheet as it is and is dashed on the upper one, in each room it opens into', () => {
