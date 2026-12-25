@@ -83,16 +83,11 @@ export function groupIssues(
   return result;
 }
 
-/**
- * Task 61 (S7): the localised text of the first BLOCK in a `PLACEMENT_BLOCKED` response body
- * (`details.issues`, the server's `blockedDetails`), or null when the body carries none, so the save error
- * names the real problem instead of the generic "overlaps a wall, a door or another product".
- * GENEL-25: products withdrawn before their first save are named (`nameOf` an item), so the person knows what to remove.
- */
-export function blockedSaveReason(t: TFunction, details: unknown, nameOf?: (itemId: string) => string | undefined): string | null {
+/** The BLOCKs of a `PLACEMENT_BLOCKED` response body (`details.issues`, the server's `blockedDetails`). */
+function blocksOf(details: unknown): PlacementIssue[] {
   const issues = (details as { issues?: unknown } | null | undefined)?.issues;
-  if (!Array.isArray(issues)) return null;
-  const blocks = issues.filter(
+  if (!Array.isArray(issues)) return [];
+  return issues.filter(
     (issue): issue is PlacementIssue =>
       typeof issue === 'object' &&
       issue !== null &&
@@ -100,6 +95,21 @@ export function blockedSaveReason(t: TFunction, details: unknown, nameOf?: (item
       typeof (issue as PlacementIssue).code === 'string' &&
       Array.isArray((issue as PlacementIssue).itemIds),
   );
+}
+
+/** GENEL-25: refused only for products withdrawn meanwhile. The editor still holds them as available, so its issues panel has nothing to show. */
+export function onlyWithdrawn(details: unknown): boolean {
+  const blocks = blocksOf(details);
+  return blocks.length > 0 && blocks.every((issue) => issue.code === 'UNKNOWN_PRODUCT');
+}
+
+/**
+ * Task 61 (S7): the localised text of the first BLOCK in a `PLACEMENT_BLOCKED` response body, or null when the body
+ * carries none, so the save error names the real problem instead of the generic "overlaps a wall, a door or another product".
+ * GENEL-25: products withdrawn before their first save are named (`nameOf` an item), so the person knows what to remove.
+ */
+export function blockedSaveReason(t: TFunction, details: unknown, nameOf?: (itemId: string) => string | undefined): string | null {
+  const blocks = blocksOf(details);
   const block = blocks[0];
   if (block?.code === 'UNKNOWN_PRODUCT') {
     const ids = blocks.filter((issue) => issue.code === 'UNKNOWN_PRODUCT').flatMap((issue) => issue.itemIds);
