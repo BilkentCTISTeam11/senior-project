@@ -9,6 +9,7 @@ import type * as ReactI18next from 'react-i18next';
 import { ApiError, api } from '../../api/client';
 import { type RoomView } from '../editor.api';
 import { useEditorStore } from '../editor.store';
+import { refreshRoom } from '../refreshRoom';
 import { item, resetStore } from '../roomHeight.testFixtures';
 import { DimensionsTab } from './DimensionsTab';
 
@@ -37,6 +38,8 @@ const viewOf = (document: RoomDocument, extra: Partial<RoomView> = {}): RoomView
 let root: Root;
 let container: HTMLDivElement;
 let qc: QueryClient;
+/** The room the API holds. */
+let onServer: RoomDocument;
 const flush = (ms = 10) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 const setValue = (input: HTMLInputElement, value: string) => act(() => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
@@ -52,9 +55,10 @@ const bodyOf = (call = 0) => vi.mocked(api).mock.calls[call]![1]!.body as Record
 /** The tab on a room, with an API that stores what is sent and keeps the rest, as the server does. */
 function mount(document: RoomDocument, items = [] as Parameters<typeof resetStore>[0]) {
   const view = viewOf(document);
+  onServer = document;
   vi.mocked(api).mockReset().mockImplementation(async (_path, options) => {
     const { name, baseUpdatedAt: _base, wallIds: _ids, ...sent } = options!.body as Record<string, unknown>;
-    const next = { ...document, ...JSON.parse(JSON.stringify(sent)) } as RoomDocument;
+    const next = { ...onServer, ...JSON.parse(JSON.stringify(sent)) } as RoomDocument;
     if (!next.ceilingFrame) delete next.ceilingFrame;
     return viewOf(next, { updatedAt: '2026-12-25T00:00:01Z', ...(name ? { name: name as string } : {}) });
   });
@@ -234,6 +238,72 @@ describe('after a conflict', () => {
     expect(field('editor.raisedArea.elevation').value).toBe('30');
     await save();
     expect(defined(bodyOf(2))).toEqual({ name: 'Yeni ad', baseUpdatedAt: '2026-12-25T00:00:05Z' });
+  });
+});
+
+/** Another save of this page was refused because another device had changed the room, and the newer room was taken in. */
+describe('the room was changed on another device and reloaded here', () => {
+  const RELOADED = '2026-12-25T00:00:05Z';
+  const raised: RaisedArea = { id: 'r', x: 0.013, z: 0.027, width: 1.234, depth: 0.996, elevation: 0.153 };
+  const dropped: CeilingArea = { id: 'c', x: 0.503, z: 0.507, width: 1.004, depth: 1.002, elevation: 0.147 };
+  const reload = async (extra: Partial<RoomDocument>) => {
+    onServer = documentOf(RECT, extra);
+    vi.mocked(api).mockResolvedValueOnce(viewOf(onServer, { updatedAt: RELOADED }));
+    await act(async () => { await refreshRoom(qc, 'room'); });
+    vi.mocked(api).mockClear();
+  };
+  const rename = async () => { setValue(nameInput(), 'Yeni ad'); await save(); return defined(bodyOf()); };
+
+  it('the old heights do not go out with a new name', async () => {
+    mount(documentOf(RECT, { raisedAreas: [raised], ceilingAreas: [dropped] }));
+    await reload({ raisedAreas: [{ ...raised, elevation: 0.302 }], ceilingAreas: [{ ...dropped, elevation: 0.253 }] });
+    expect(field('editor.raisedArea.elevation').value).toBe('30');
+    expect(field('editor.ceilingArea.elevation').value).toBe('25');
+    expect(await rename()).toEqual({ name: 'Yeni ad', baseUpdatedAt: RELOADED });
+  });
+
+  it('areas added there survive a rename', async () => {
+    mount(documentOf(RECT));
+    await reload({ raisedAreas: [raised], ceilingAreas: [dropped] });
+    expect(await rename()).toEqual({ name: 'Yeni ad', baseUpdatedAt: RELOADED });
+    expect(useEditorStore.getState().room).toMatchObject({ raisedAreas: [raised], ceilingAreas: [dropped] });
+  });
+
+  it('an area removed there does not come back with a rename', async () => {
+    mount(documentOf(RECT, { raisedAreas: [raised], ceilingFrame: { width: 0.304, elevation: 0.153 } }));
+    await reload({});
+    expect(await rename()).toEqual({ name: 'Yeni ad', baseUpdatedAt: RELOADED });
+  });
+
+  it('an edited draft stays, and the section nobody edited follows the room', async () => {
+    mount(documentOf(RECT, { raisedAreas: [raised], ceilingAreas: [dropped] }));
+    setValue(field('editor.raisedArea.elevation'), '20');
+    await reload({ raisedAreas: [{ ...raised, elevation: 0.302 }], ceilingAreas: [{ ...dropped, elevation: 0.253 }] });
+    expect(field('editor.raisedArea.elevation').value).toBe('20');
+    await save();
+    expect(defined(bodyOf())).toEqual({
+      baseUpdatedAt: RELOADED, raisedAreas: [{ ...raised, elevation: 0.2, split: null }], ceilingAreas: [{ ...dropped, elevation: 0.253, transition: null }], ceilingFrame: null,
+    });
+  });
+
+  it('a height typed and put back to what was shown is not an edit', async () => {
+    mount(documentOf(RECT, { raisedAreas: [raised], ceilingAreas: [dropped] }));
+    for (const label of ['editor.raisedArea.elevation', 'editor.ceilingArea.elevation']) {
+      const input = field(label);
+      const before = input.value;
+      setValue(input, '99');
+      setValue(field(label), before);
+    }
+    await reload({ raisedAreas: [{ ...raised, elevation: 0.302 }], ceilingAreas: [{ ...dropped, elevation: 0.253 }] });
+    expect(await rename()).toEqual({ name: 'Yeni ad', baseUpdatedAt: RELOADED });
+  });
+
+  it('a removed area stays removed', async () => {
+    mount(documentOf(RECT, { ceilingAreas: [dropped] }));
+    act(() => [...container.querySelectorAll('button')].find((b) => b.textContent === 'editor.ceilingArea.remove')!.click());
+    await reload({ ceilingAreas: [{ ...dropped, elevation: 0.253 }] });
+    await save();
+    expect(bodyOf().ceilingAreas).toEqual([]);
   });
 });
 

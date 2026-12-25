@@ -230,15 +230,17 @@ export function newInteriorWallDraft(id: string, polygon: readonly Vec2[]): Stru
 /**
  * Switches an interior wall between "from a wall" and free placement without moving it: the free
  * fields take the current centre/angle; going back to attached snaps it to the first room wall it
- * touches, or the middle of wall 1.
+ * touches, or the middle of wall 1. `saved`: the stored structure being edited, so that a wall nobody
+ * moved keeps its stored centre instead of the one worked out from the room wall.
  */
 export function withPlacement(
   draft: StructureDraft,
   placement: StructureDraft['placement'],
   polygon: readonly Vec2[],
+  saved?: RoomStructure,
 ): StructureDraft {
   if (draft.placement === placement) return draft;
-  const current = structureOf(draft, polygon);
+  const current = structureOf(draft, polygon, saved);
   if (placement === 'free') {
     if (!current) return { ...draft, placement };
     const { exact, ...texts } = shown({ x: current.x, z: current.z, angle: current.rotationY });

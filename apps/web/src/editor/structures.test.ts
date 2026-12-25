@@ -147,6 +147,23 @@ describe('a draft keeps the stored numbers of the fields nobody changed', () => 
     }
   });
 
+  it('switching a stored wall that is a little off its room wall moves it by nothing', () => {
+    // Up to 3 mm off the room wall still counts as attached; the switch used to put its end exactly on that wall.
+    const off: RoomStructure = { ...attached, z: attached.z + 0.0021 };
+    // 2.995 m from wall to wall, its centre stored on a whole millimetre.
+    const across: RoomStructure = { id: 'a', kind: 'WALL', shape: 'RECT', x: 1.403, z: 1.4985, width: 2.995, depth: 0.1, rotationY: attached.rotationY };
+    for (const s of [off, across]) {
+      const draft = draftOf(s, polygon);
+      expect(draft.placement).toBe('attached');
+      const asFree = withPlacement(draft, 'free', polygon, s);
+      expect(structureOf(asFree, polygon, s)).toEqual(s);
+      expect(draftChanged(asFree, s, polygon)).toBe(false);
+      const back = withPlacement(asFree, 'attached', polygon, s);
+      expect(structureOf(back, polygon, s)).toEqual(s);
+      expect(draftChanged(back, s, polygon)).toBe(false);
+    }
+  });
+
   it('switching the placement of an edited wall keeps the typed millimetres', () => {
     const typed = { ...draftOf(attached, polygon), offset: '150.7', width: '130.3' };
     const before = structureOf(typed, polygon, attached)!;

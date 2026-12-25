@@ -135,3 +135,14 @@ it('PRO-V2-14: a 3 mm move is saved, an untouched card is not, and the other num
   const { structures } = vi.mocked(api).mock.calls[0]![1]?.body as { structures: RoomStructure[] };
   expect(structures).toEqual([{ ...column, x: 1.203 }]);
 });
+
+it('PRO-V2-14: switching a stored wall between "from a wall" and "free" leaves nothing to save', () => {
+  // 2.1 mm off the room wall it is attached to.
+  const wall: RoomStructure = { id: 'w', kind: 'WALL', shape: 'RECT', x: 1.4, z: 0.7521, width: 1.5, depth: 0.1, rotationY: -Math.PI / 2 };
+  act(() => useEditorStore.setState({ room: { ...saved.document, structures: [wall] } }));
+  for (const placement of ['free', 'attached']) {
+    act(() => button(`editor.structures.placements.${placement}`).click());
+    expect((button('editor.structures.save') as HTMLButtonElement).disabled).toBe(true);
+    expect(useEditorStore.getState().structureDrafts).toEqual([wall]);
+  }
+});

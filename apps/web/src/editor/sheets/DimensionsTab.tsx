@@ -1,7 +1,7 @@
 import { refreshRoom, takeRoom } from '../refreshRoom';
 import type { RoomView } from '../../rooms/rooms.api';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   openingsBelowRaisedFloor,
@@ -254,6 +254,24 @@ function initialDropDraft(document: RoomDocument | null | undefined): CeilingDro
   return null;
 }
 
+const storedRaisedDraft = (document: RoomDocument | null | undefined): RaisedDraft | null =>
+  document?.raisedAreas[0] ? toRaisedDraft(document.raisedAreas[0]) : null;
+
+/**
+ * PRO-V2-14: the draft of a section, made from the room by `fromRoom` until somebody edits it. An edit is kept when the room changes
+ * under it (another device, another save of this page); a draft that is back to what the room gives is no edit.
+ */
+function useFollowingDraft<T>(room: RoomDocument | null, fromRoom: (room: RoomDocument | null) => T) {
+  const stored = useMemo(() => fromRoom(room), [fromRoom, room]);
+  const [edit, setEdit] = useState<{ draft: T } | null>(null);
+  const set = (next: SetStateAction<T>) =>
+    setEdit((current) => {
+      const draft = typeof next === 'function' ? (next as (before: T) => T)(current ? current.draft : stored) : next;
+      return JSON.stringify(draft) === JSON.stringify(stored) ? null : { draft };
+    });
+  return [edit ? edit.draft : stored, set, () => setEdit(null)] as const;
+}
+
 /**
  * The area a step draft stands for on `floorPolygon`, by the same rule as a raised side: `null` while the draft is incomplete or its
  * drop is not a positive number; `'split'` when the line no longer cuts the room into two pieces; the stored area itself while
@@ -467,15 +485,14 @@ export function DimensionsTab() {
     setWallDrafts({});
   };
   const [fieldError, setFieldError] = useState('');
-  const [rawRaisedDraft, setRaisedDraft] = useState<RaisedDraft | null>(() =>
-    room?.raisedAreas[0] ? toRaisedDraft(room.raisedAreas[0]) : null,
-  );
+  // Like the sizes, a section is a draft of its own only once somebody edits it: until then it follows the room.
+  const [rawRaisedDraft, setRaisedDraft, forgetRaised] = useFollowingDraft(room, storedRaisedDraft);
   // LV-4m-3: "move the openings onto the raised floor" goes into the next save.
   const [liftDoors, setLiftDoors] = useState(false);
   // LV-8b: with the plan editor on, the door lift is per raised area (the ids whose doors go onto THEIR floor); the boolean above stays the fallback.
   const [liftAreas, setLiftAreas] = useState<ReadonlySet<string>>(NO_LIFT);
   const [serverAreaIssues, setServerAreaIssues] = useState<{ code: string; message: string }[]>([]);
-  const [rawCeilingDropDraft, setCeilingDropDraft] = useState<CeilingDropDraft | null>(() => initialDropDraft(room));
+  const [rawCeilingDropDraft, setCeilingDropDraft, forgetCeilingDrop] = useFollowingDraft(room, initialDropDraft);
   // LV-8a: the list editors replace the single-area sections only when the API is known to take the marker (`areaListGate`);
   // until then everything below behaves as before. In list mode the single-area drafts are not used at all.
   // The flag ships only AFTER the API step (caps, marker, old-client table) is deployed: an older API answers 400 to `shapes`.
@@ -851,10 +868,10 @@ export function DimensionsTab() {
         const remap = rect ? { wallSpanRemap: { from: fromPolygon, to: result.document.floorPolygon } } : undefined;
         if (takeRoom(qc, roomId, result, { ...remap, sameCorners: true }) === 'elsewhere') return;
         forgetSizes();
-        setRaisedDraft(result.document.raisedAreas[0] ? toRaisedDraft(result.document.raisedAreas[0]) : null);
+        forgetRaised();
         setLiftDoors(false);
         setLiftAreas(NO_LIFT);
-        setCeilingDropDraft(initialDropDraft(result.document));
+        forgetCeilingDrop();
         lists.reset(listDraftFromRoom(result.document));
         seedJson.current = JSON.stringify([result.document.raisedAreas, result.document.ceilingAreas, result.document.ceilingFrame ?? null]);
         seedBase.current = result.updatedAt;
@@ -883,13 +900,8 @@ export function DimensionsTab() {
           if (reset) {
             setName(null);
             forgetSizes();
-            setRaisedDraft(refreshed.raisedAreas[0] ? toRaisedDraft(refreshed.raisedAreas[0]) : null);
-            setCeilingDropDraft(initialDropDraft(refreshed));
-          }
-          // Areas nobody edited here follow the fresh room like the sizes do.
-          if (!reset && !areasChanged) {
-            setRaisedDraft(refreshed.raisedAreas[0] ? toRaisedDraft(refreshed.raisedAreas[0]) : null);
-            setCeilingDropDraft(initialDropDraft(refreshed));
+            forgetRaised();
+            forgetCeilingDrop();
           }
           setFieldError(reset ? t('editor.roomFieldsReset') : toErrorText(t, error));
           return;
