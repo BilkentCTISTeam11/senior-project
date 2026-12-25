@@ -4285,6 +4285,11 @@
   },
   "rooms": {
     "unlimited": "Sınırsız",
+    "view": {
+      "label": "Görünüm",
+      "list": "Liste görünümü",
+      "grid": "Izgara görünümü"
+    },
     "captureNote": "LiDAR'lı iPhone'larda gerçek bir odayı tarayarak başlamak da mümkündür.",
     "units": {
       "metres": "{{value}} m"
@@ -4327,6 +4332,8 @@
       "designs": "Kayıtlı tasarımlar",
       "noDesigns": "Bu odada henüz kayıtlı tasarım yok.",
       "designMeta": "v{{version}} · {{items}} ürün",
+      "gridMeta": "{{area}} m² · {{designs}} tasarım",
+      "manage": "Yönet",
       "new": "Yeni oda",
       "open": "Aç"
     },
