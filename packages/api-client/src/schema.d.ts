@@ -14781,7 +14781,7 @@ export interface components {
             meta: string;
             /** @description SVG plan sheets, at most 8 files of 2 MB */
             plans?: string[];
-            /** @description JPEG, PNG or WebP, at most 12 files of 10 MB */
+            /** @description JPEG, PNG or WebP by content, at most 12 files of 10 MB and 40 megapixels */
             renders?: string[];
         };
         PutLabelsDto: {
@@ -27684,6 +27684,15 @@ export interface operations {
                     "application/json": components["schemas"]["PresentationDetailResponse"];
                 };
             };
+            /** @description VALIDATION_FAILED; INVALID_PLAN; for a render, with its place in the request as details.index: INVALID_IMAGE (not a JPEG, PNG or WebP by content, above 40 megapixels or not readable), PHOTO_TOO_COMPLEX (a 16-bit or interlaced PNG above 10 megapixels) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description FEATURE_NOT_IN_PLAN (action presentation.publish) */
             403: {
                 headers: {
@@ -27695,6 +27704,33 @@ export interface operations {
             };
             /** @description Unknown project, or a set that is not a live set of a home linked to it */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description PAYLOAD_TOO_LARGE: a file above 10 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description PHOTO_BUSY: too many images in line, also after a wait of at most 30 s; nothing was stored, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Nothing was stored. UPLOAD_UNAVAILABLE: the files cannot be received right now, try again shortly; PREPARATION_TIMEOUT: the renders took more than 60 s to prepare, try again with fewer or smaller files */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

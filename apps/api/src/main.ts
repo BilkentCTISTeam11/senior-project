@@ -8,7 +8,7 @@ import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
-import { configureBodyParsers } from './body-parsers';
+import { configureBodyParsers, REQUEST_TIMEOUT_MS } from './body-parsers';
 import { configureCors } from './common/cors';
 import { HttpExceptionFilter } from './common/http-exception.filter';
 import { AppConfigService } from './config/app-config.service';
@@ -39,6 +39,7 @@ async function bootstrap(): Promise<void> {
   const document = buildOpenApiDocument(app);
   SwaggerModule.setup('docs', app, document, { jsonDocumentUrl: 'docs/openapi.json' });
 
+  app.getHttpServer().requestTimeout = REQUEST_TIMEOUT_MS;
   await app.listen(config.port, '0.0.0.0');
   app.get(Logger).log(`API listening on ${config.publicUrl} (docs at /docs)`);
 }

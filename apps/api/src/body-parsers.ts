@@ -28,6 +28,12 @@ export function isCropBodyRoute(method: string, path: string): boolean {
 
 export const DEFAULT_BODY_LIMIT = 100 * 1024;
 
+/**
+ * How long one request may take to arrive as a whole. No route needs more: the largest bodies are the files of a presentation (136 MB,
+ * with the same limit of their own) and a vendor's 3D file (60 MB). The same as Node's default, so that an update of Node does not change it.
+ */
+export const REQUEST_TIMEOUT_MS = 300_000;
+
 /** Exactly `POST /api/v1/webhooks/resend`: read as raw bytes for the signature check (mail bounce tracking). */
 export const WEBHOOK_BODY_LIMIT = 256 * 1024;
 export const isWebhookBodyRoute = (method: string, path: string): boolean => method === 'POST' && path === '/api/v1/webhooks/resend';
