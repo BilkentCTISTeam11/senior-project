@@ -4081,11 +4081,11 @@
       "savingNoPercent": "Takım olarak {{amount}} daha uygun"
     },
     "mountable": "Montelenebilir",
+    "home": "Ana sayfa",
     "breadcrumb": "Kategori yolu",
     "subcategory": "Alt kategori",
     "placedOf": "Tasarımda {{count}} / {{limit}} ürün",
     "filters": {
-    "home": "Ana sayfa",
       "maxSize": "En fazla ölçü (cm)",
       "width": "Genişlik",
       "depth": "Derinlik",
@@ -4294,11 +4294,11 @@
       "list": "Liste görünümü",
       "grid": "Izgara görünümü"
     },
+    "unlimited": "Sınırsız",
     "captureNote": "LiDAR'lı iPhone'larda gerçek bir odayı tarayarak başlamak da mümkündür.",
     "units": {
       "metres": "{{value}} m"
     },
-    "unlimited": "Sınırsız",
     "onboarding": {
       "title": "Odanı tasarlamaya başla",
       "body": "Nasıl başlamak istediğini seç.",
@@ -4338,11 +4338,11 @@
       "noDesigns": "Bu odada henüz kayıtlı tasarım yok.",
       "gridMeta": "{{area}} m² · {{designs}} tasarım",
       "manage": "Yönet",
+      "designMeta": "v{{version}} · {{items}} ürün",
       "new": "Yeni oda",
       "open": "Aç"
     },
     "sources": {
-      "designMeta": "v{{version}} · {{items}} ürün",
       "CONFIGURATOR_RECT": "Hızlı düzenleyici",
       "CONFIGURATOR_POLYGON": "Serbest çizim",
       "TEMPLATE": "Hazır şablon",
@@ -5224,6 +5224,37 @@
     "tools": "Araçlar",
     "dimensions": "Ölçüler",
     "dimensionsHint": "Ölçüleri değiştirmek odayı günceller; kapı ve pencereler korunur, dışarıda kalan eşyalar uyarı alır.",
+    "dimensionChanges": {
+      "title": "Değişenler",
+      "changed": "Değişti",
+      "before": "önce {{value}}",
+      "undo": "Geri al",
+      "undoField": "{{field}}: geri al",
+      "more": "+{{count}} daha",
+      "less": "Daha az göster",
+      "added": "eklendi",
+      "removed": "kaldırıldı",
+      "edited": "değişti",
+      "name": "Oda adı",
+      "ceiling": "Tavan yüksekliği",
+      "width": "Genişlik",
+      "depth": "Derinlik",
+      "raised": "Yükseltilmiş alan {{n}}",
+      "dropped": "Alçak tavan alanı {{n}}",
+      "frame": "Tavan çerçevesi",
+      "attr": {
+        "width": "genişliği",
+        "depth": "derinliği",
+        "height": "yüksekliği",
+        "sill": "denizlik yüksekliği",
+        "offset": "konumu",
+        "x": "X konumu",
+        "z": "Z konumu",
+        "elevation": "yüksekliği",
+        "drop": "inişi",
+        "border": "kenar genişliği"
+      }
+    },
     "applyDimensions": "Ölçüleri kaydet",
     "dimensionsSaved": "Oda ölçüleri güncellendi.",
     "resizeOpenings": {
@@ -6494,6 +6525,7 @@
       "collapse": "Paneli küçült"
     },
     "tooTallForRoom": "Bu ürün odanın tavanından yüksek, buraya yerleştirilemez.",
+    "setDidNotFit": "Takım odaya sığmadı, parçaları elle yerleştirin.",
     "roomHeight": {
       "impactTitle": "Bu değişiklikle:",
       "impactShortened": "{{count}} avizenin sarkması kısaltılacak: {{names}}",
@@ -6525,7 +6557,6 @@
       "dropAdjusted": "Sarkma {{cm}} cm yapıldı",
       "dropReadout": "Sarkma {{cm}} cm",
       "reasonRecessSlab": "altındaki panel ince olduğu için gömme spot orada duramaz; spotu düz tavana ya da kalın kısma taşıyın ya da kaldırın"
-    "setDidNotFit": "Takım odaya sığmadı, parçaları elle yerleştirin.",
     },
     "run": {
       "locked": "Mutfak dizisindeki modüller şimdilik yalnızca silinebilir.",
@@ -10062,6 +10093,11 @@
     "GARDEN": "Bahçe"
   },
   "reviews": {
+    "ratingLabel_one": "{{score}} / 5, {{count}} değerlendirme",
+    "ratingLabel_other": "{{score}} / 5, {{count}} değerlendirme",
+    "ratingCount_one": "{{count}} değerlendirme",
+    "ratingCount_other": "{{count}} değerlendirme",
+    "ratingNone": "Henüz yorum yok",
     "title": {
       "product": "Yorumlar",
       "store": "Mağaza değerlendirmeleri"
@@ -10098,11 +10134,6 @@
       "confirmDelete": "Yorumun kalıcı olarak silinsin mi?",
       "deleted": "Yorumun silindi.",
       "hidden": "Bu yorum bir moderatör tarafından gizlendi; başkaları göremiyor ve düzenlenemiyor. İstersen silebilirsin.",
-    "ratingLabel_one": "{{score}} / 5, {{count}} değerlendirme",
-    "ratingLabel_other": "{{score}} / 5, {{count}} değerlendirme",
-    "ratingCount_one": "{{count}} değerlendirme",
-    "ratingCount_other": "{{count}} değerlendirme",
-    "ratingNone": "Henüz yorum yok",
       "removed": "Bu yorum topluluk kurallarına aykırı bulunduğu için kaldırıldı."
     },
     "report": {

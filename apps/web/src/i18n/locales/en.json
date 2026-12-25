@@ -4082,11 +4082,11 @@
       "savingNoPercent": "{{amount}} less as a set"
     },
     "mountable": "Wall-mountable",
+    "home": "Home",
     "breadcrumb": "Category path",
     "subcategory": "Subcategory",
     "placedOf": "{{count}} / {{limit}} items in the design",
     "filters": {
-    "home": "Home",
       "maxSize": "Largest size (cm)",
       "width": "Width",
       "depth": "Depth",
@@ -4295,11 +4295,11 @@
       "list": "List view",
       "grid": "Grid view"
     },
+    "unlimited": "Unlimited",
     "captureNote": "On LiDAR-equipped iPhones, you can also start by scanning a real room.",
     "units": {
       "metres": "{{value}} m"
     },
-    "unlimited": "Unlimited",
     "onboarding": {
       "title": "Start designing your room",
       "body": "Choose how you want to start.",
@@ -4339,11 +4339,11 @@
       "noDesigns": "There are no saved designs in this room yet.",
       "gridMeta": "{{area}} m² · {{designs}} designs",
       "manage": "Manage",
+      "designMeta": "v{{version}} · {{items}} items",
       "new": "New room",
       "open": "Open"
     },
     "sources": {
-      "designMeta": "v{{version}} · {{items}} items",
       "CONFIGURATOR_RECT": "Quick configurator",
       "CONFIGURATOR_POLYGON": "Freeform drawing",
       "TEMPLATE": "Ready-made template",
@@ -5225,6 +5225,37 @@
     "tools": "Tools",
     "dimensions": "Dimensions",
     "dimensionsHint": "Changing dimensions updates the room; doors and windows are kept, items left outside get a warning.",
+    "dimensionChanges": {
+      "title": "Changes",
+      "changed": "Changed",
+      "before": "was {{value}}",
+      "undo": "Undo",
+      "undoField": "Undo {{field}}",
+      "more": "+{{count}} more",
+      "less": "Show less",
+      "added": "added",
+      "removed": "removed",
+      "edited": "changed",
+      "name": "Room name",
+      "ceiling": "Ceiling height",
+      "width": "Width",
+      "depth": "Depth",
+      "raised": "Raised area {{n}}",
+      "dropped": "Dropped ceiling area {{n}}",
+      "frame": "Ceiling frame",
+      "attr": {
+        "width": "width",
+        "depth": "depth",
+        "height": "height",
+        "sill": "sill height",
+        "offset": "position",
+        "x": "X offset",
+        "z": "Z offset",
+        "elevation": "elevation",
+        "drop": "drop",
+        "border": "border width"
+      }
+    },
     "applyDimensions": "Save dimensions",
     "dimensionsSaved": "Room dimensions updated.",
     "resizeOpenings": {
@@ -6498,6 +6529,7 @@
       "collapse": "Collapse panel"
     },
     "tooTallForRoom": "This product is taller than the room's ceiling and cannot be placed here.",
+    "setDidNotFit": "The set did not fit in the room. Arrange its pieces by hand.",
     "roomHeight": {
       "impactTitle": "With this change:",
       "impactShortened_one": "the drop of {{count}} chandelier will be shortened: {{names}}",
@@ -6529,7 +6561,6 @@
       "dropLabel": "Drop (cm)",
       "dropHint": "{{min}}–{{max}} cm",
       "dropClamped": "The drop can be at most {{max}} cm; it was set to {{max}} cm",
-    "setDidNotFit": "The set did not fit in the room. Arrange its pieces by hand.",
       "dropAdjusted": "Drop set to {{cm}} cm",
       "dropReadout": "Drop {{cm}} cm",
       "reasonRecessSlab": "the panel above it is now thin, so a recessed spot cannot stay there; move the spot to the flat ceiling or the solid part, or remove it"
@@ -10070,6 +10101,11 @@
     "GARDEN": "Garden"
   },
   "reviews": {
+    "ratingLabel_one": "{{score}} / 5, {{count}} rating",
+    "ratingLabel_other": "{{score}} / 5, {{count}} ratings",
+    "ratingCount_one": "{{count}} rating",
+    "ratingCount_other": "{{count}} ratings",
+    "ratingNone": "No reviews yet",
     "title": {
       "product": "Reviews",
       "store": "Store ratings"
@@ -10106,11 +10142,6 @@
       "confirmDelete": "Delete your review for good?",
       "deleted": "Your review is deleted.",
       "hidden": "A moderator hid this review: others can't see it and it can't be edited. You can still delete it.",
-    "ratingLabel_one": "{{score}} / 5, {{count}} rating",
-    "ratingLabel_other": "{{score}} / 5, {{count}} ratings",
-    "ratingCount_one": "{{count}} rating",
-    "ratingCount_other": "{{count}} ratings",
-    "ratingNone": "No reviews yet",
       "removed": "This review was removed for breaking the community rules."
     },
     "report": {
