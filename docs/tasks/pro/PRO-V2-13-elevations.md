@@ -2,7 +2,7 @@
 
 ClickUp: v2-13, parent "İç mimar Pro paketi" (z8tj1j61x2).
 
-Status: **spec, waits for review. No product code yet.** Decisions Q1–Q8 (§11) await the owner's sign-off.
+Status: **spec, reviewed (§12), the findings are worked in. No product code yet.** The recommendations of §11 are the defaults; the owner signs them off later, Q1 together with v2-14 Q4.
 
 | PR | Content | Visible change |
 | -- | ------- | -------------- |
@@ -24,7 +24,7 @@ levels; (2) a section along a line, a straight one first; (3) written into `Plan
 
 | Subject | Today | For this task |
 | ------- | ----- | ------------- |
-| Wall view | "Duvar görünümü" is a perspective camera pose (`scene-engine/src/elevation.ts`, `CameraRig.tsx`); chips "Duvar 1…n" choose `elevationWall` (`EditorShell.tsx`) | the place to choose the wall; there is no drawing in it |
+| Wall view | "Duvar görünümü" is a perspective camera pose (`scene-engine/src/elevation.ts`, `CameraRig.tsx`); chips "Duvar 1…n" choose `elevationWall` (`EditorShell.tsx`) | gives the dialog its first wall; there is no drawing in it |
 | Flat wall picture | `WallStrip.tsx` ("Tasarım duvarları"): length × ceiling height, with openings, wall zones and joinery, for editing | the same frame (§4). It shows no modules, products or sloped ceiling, and is a screen control, so it is not reused |
 | Kitchen and storage runs | `runs/layout.ts`: members with their interval on the wall (`alongInterval`), gaps, corners, openings; `runs/parts.ts`: worktop, plinth, cornice as pieces with a height band | the source of the width chain and of the run's pieces |
 | Module parts | `carcass/parts.ts` and `storage/parts.ts`: every door, drawer front, panel and shelf as a box, exact to 0.1 mm; `closedStorageFilter` drops what is behind closed doors; `moduleCarcassPlan` (`carcass/plan.ts`) builds the input from the item | real part geometry without any mesh |
@@ -48,7 +48,10 @@ does not exist and is not added.
 - **D1. The sheet is made in the editor, from the open design.** The editor already holds everything: the room, the scene, the product sizes and the
   template catalogue, and `runPartsFor` (`apps/web/src/editor/runs.ts`) already derives the runs. So PR 1 needs **no API change, no migration and no new read**.
   From the home page it would need a new, much larger read with templates; that is worth it only when unfoldings of a whole home are wanted (Q3).
-- What is on the screen is drawn, saved or not, like the cost sheet. While an AI proposal is open or a drag is running the button is disabled.
+- **What is on the screen is drawn,** saved or not, like the cost sheet; with unsaved changes (`dirty`) the dialog says so. The entry is disabled, with its reason, while an AI proposal is open, a drag is running, or a
+  kitchen or storage draft is open (`aiPhase`, `kitchenDraft`, `storageDraft`, as in `presentationBlockReason`): a draft is not in the scene.
+- **Two rules for `runPartsFor`.** Its answer is memoised by the runs and their members, so its `scene` can hold free products at an earlier place: only `layout` and `result` are taken from it, the items always from the store's scene. And
+  `moduleCarcassPlan` always answers `inRun: false`: the flag is set from `result.inRun`, as `ConfiguredItemMesh.tsx` does, or plinth and worktop would be drawn by the module and by the run.
 - The engine function is pure: `wallUnfolding(input, wallIndex, options): PlanDrawing`. `input` holds the effective room, the scene, the sizes, the templates,
   the run layout and the run parts. The web passes the room's name and, for a room in a home, the stairs and their ceiling openings (`roomStairView`, already used by the editor).
 - **Sizes** as on the furniture plan (`home-designs.furniture.ts`): a module or a stretched product has its own size, every other product its listed size.
@@ -80,9 +83,10 @@ does not exist and is not added.
 | Corner that is not a right angle | the outline of the parts as seen from this wall, without front lines, and a note |
 | Turned product | its seen width; the legend has its own size and a note says that it stands turned |
 | Wall-hung | its box at its height |
-| Off-platform product, or one whose template or parts cannot be built | the box of its size, with number and legend row; for a module also a note |
+| Off-platform product, or a module whose template or parts cannot be built | the box of its size, with number and legend row, for a module also its width, height and a note |
 | Scanned furniture (`effectiveCapturedObjects`, without what is hidden or replaced) | dashed box with "M", as existing things on the ceiling plan (Q5) |
-| Product built into a module (oven, dishwasher) | its box in the module |
+| Product built into an open niche (oven) | its box in the module |
+| Product behind a full front (dishwasher, fridge) | the front; the product has a legend row with "ankastre" (built in) and is not in the note of hidden products |
 | Column, interior wall that meets this wall | outline of the part at the wall |
 | Hanging wall that meets this wall | outline below the ceiling |
 | Wall zone, lining, niche, recess with its shelves, joinery | outline |
@@ -98,40 +102,50 @@ or frame lowers it. The outline is 0.50 mm on paper. No wall, floor or ceiling t
 is drawn as far as it is seen.
 
 **D5. Nothing is left out without a word.** As in v2-11, a table in the code sorts every kind of zone, every conflict code, every kind of structure and every reason for skipping a product into "drawn", "in a note" or "not of this sheet, because…";
-a new kind that is in none of them does not compile, and a test goes through all of them. The notes of PR 1:
+a new kind that is in none of them does not compile, and a test goes through every list.
 
-- products further away than 10 cm: "Duvara uzak olduğu için çizilmeyen: 7 ürün.";
+In a note of PR 1:
+
+- products on other walls, and products free in the room, counted apart: "Başka duvarda, çizilmedi: 4 ürün." and "Odada duvardan uzak, çizilmedi: 7 ürün.";
 - things on a worktop, shelf or table (`parentItemId`), sink, hob and tap among them until PR 2: "Ürün üstünde duran, çizilmeyen: 4 ürün.";
-- products completely hidden, by name; an opening completely hidden, by kind and size;
+- products completely hidden, by name; an opening completely hidden, by kind and size; scanned furniture completely hidden, and scanned furniture away from the wall, each by number;
+- columns and interior walls away from the wall, by number;
+- ceiling lamps within 10 cm of the wall, by number: "Tavan armatürü çizilmedi: 2.";
 - curtains, blinds and rails, which would hide the window: "Perde ve korniş çizilmedi: 2.";
 - a stair along this wall: "Bu duvarın önünde merdiven var, çizilmedi.";
 - the relief of wall panels (slats and grooves are under 1 mm on paper; only the border is drawn), hidden LED, skirting;
 - elements that the engine refuses (`designOf(room).conflicts`), and products that are no longer in the catalogue;
-- standing notes: finishes and tile joints are not named; levels are from the finished floor of this room; the export notice and the scan tolerance note of the other sheets.
+- standing notes: finishes and tile joints are not named; levels are from the finished floor of this room; legend sizes are whole centimetres; the export notice and the scan tolerance note.
+
+Not of this sheet, with the reason in the table and without a note: ceiling lamps further away and ceiling zones (the ceiling plan has them), floor finishes, worktop, plinth and cornice of the neighbouring wall's run (its modules are seen from the side; the pieces are on
+that wall's sheet), scanned furniture that the design hides or replaces.
 
 ## 6. Dimensions and levels
 
-- **Below the wall,** row 1: every module and gap from the floor to the worktop and every tall module; row 2: the length of the wall.
-- **Above the wall,** row 1: every wall unit, tall module and gap; row 2: the edges of the openings. Rows without content are left out.
-- **Left:** the heights of base and wall units: plinth, front, worktop, space, wall unit, rest up to the ceiling. **Right:** the same for tall modules. If modules of a row have
-  different heights, the chain has those of the widest group; every other module gets a level mark at its top and its bottom. So each module's height is on the sheet.
-- A module without a run counts like a member. Free products have no dimension; their size is in the legend.
-- **Text:** `length.ts` in cm, with one decimal only where the size has one (`59,7`); v2-14 decides about mm for all sheets (Q1). The sum of a row may differ from the total by rounding, at most
-  0.05 cm per part; the total is measured, not added.
-- **A width is never left out.** Where the text does not fit between the ticks (a filler of 5 cm at 1/50), it goes outside the row on a short leader, alternating between two heights.
+- **Below the wall,** row 1: base and tall modules and the gaps; row 2: the length of the wall. **Above the wall,** row 1: wall units, tall modules and the gaps; row 2: the edges of the openings. Rows without content are left out.
+- **D6. How a row is made.** All intervals of the row on [0, wall length] are collected: the members of **every** run on this wall (`alongInterval`), single modules without a run, a corner module on its other wall from its footprint, and the sides of modules of
+  the neighbouring wall. Sorted by `u`; what remains between them and up to both ends of the wall are the gaps. `RunLayout.gaps` is **not** used: it starts at the run's own zero, has no gap after the last member and leaves out the first one at a linked corner.
+  If two intervals overlap, the second goes into one more row, so no width is cut.
+- **Left:** the heights of base and wall units: plinth, front, worktop, space, wall unit, rest up to the ceiling. **Right:** the same for tall modules. Modules of other heights get one more column for each different set of heights, so **every module height is a
+  dimension**, never only a level mark. On a raised floor the height of the platform is the first part of the chain.
+- Free products have no dimension; their size is in the legend.
+- **Text:** `length.ts` in cm, with one decimal only where the size has one (`1,8` for an end panel); v2-14 decides about mm for all sheets (Q1). The parts of a row may differ from the total by rounding, at most 0.05 cm per part; the total is measured, not added.
+- **D7. A width is never left out.** The fit rule is that of `roomDimensions`: text width and one tick must fit between the ends. "60" needs 60.4 cm at 1/100 and half of that at 1/50, so at 1/100 even a module of 60 cm does not fit. Such a text goes outside the row on a leader,
+  at as many heights as are needed for no text to touch another. This dimension is written as lines and one text, not as a `dimension` with an empty text, which would put an empty TEXT into the DXF.
 - **Levels:** `±0,00` is the room's finished floor, and the sheet says so: "Kotlar odanın bitmiş zemininden." Marks at the worktop, the underside and top of wall units, sill, lintel and the ceiling, with both ends
-  where it is sloped. A raised floor has its own mark.
-- **Numbers and legend:** products and modules are numbered by `furnitureNumbers` over this sheet and listed in the present furniture legend. The numbers can differ from the furniture plan; a note says so.
+  where it is sloped. A raised floor has its own mark. Level marks are whole centimetres (`formatKot`); the exact number is in the chain.
+- **Numbers and legend:** products and modules are numbered by `furnitureNumbers` over this sheet and listed in the present furniture legend. It rounds sizes to whole centimetres, so an end panel is `2×…` there and `1,8` in the chain; a note says so. The numbers can differ from the furniture plan; a note says that too.
 - **Layers,** written only for this sheet: `A-ELEV--E-` (wall, openings, zones), `A-ELEVCASE-` (modules and run pieces), `A-ELEV--T-` (text); products on `I-FURN--E-` / `I-FURN--T-`, dimensions on
   `A-DIMS--T-`, levels on `A-LEVL--T-`. Every present DXF, SVG and sheet stays the same byte for byte (the goldens of v2-11 prove it).
 
 ## 7. Where the wall is chosen
 
-- **In the editor, in "Duvar görünümü".** Beside the chips "Duvar 1…n" stands the button **"Açınımı indir"**. It opens a dialog for the chosen wall; the wall can be changed there too. So the user sees in 3D which wall it is.
-- The dialog has: wall, DXF or PDF, and for the PDF paper, scale and the title block (project, client, drawn by, revision), with the acknowledgement and the "does not fit" answer of `PlanExportDialog.tsx`. The title block fields and the focus handling
+- **In the editor, in the "Kamera" menu** (`chrome/CameraMenu.tsx`), which already holds "Duvar görünümü": the entry **"Duvar açınımını indir"**, built like `LensItem`. `EditorShell.tsx` is not touched. The menu keeps the open state itself and shows the dialog through
+  `createPortal` to the body, so it does not go when the menu closes.
+- The dialog opens with the wall of "Duvar görünümü" (`elevationWall`) and its select changes the wall, with the names of the chips ("Duvar 2"). If a run stands on an interior wall, the dialog says that its unfolding is not available yet.
+- It has: wall, DXF or PDF, and for the PDF paper (**A3** first), scale and the title block (project, client, drawn by, revision), with the acknowledgement and the "does not fit" answer of `PlanExportDialog.tsx`. The title block fields and the focus handling
   move out of that dialog into parts that both use; its behaviour does not change.
-- **1440×900:** the button stands in the row of the chips; the dialog is centred, as on the home page. **390 px:** the chips wrap as today and the button takes a line of its own, at least 44 px high; the dialog fills the width
-  and scrolls. With twelve walls the row must stay clear of the tool rail; this is a picture in the PR.
+- **1440×900:** the dialog is centred, as on the home page. **390 px:** the entry is a row of the menu, at least 44 px high, and the menu scrolls as today; the dialog fills the width and scrolls.
 - Only in the owner's editor: not in a shared view, not in the walkthrough.
 - **Flag `VITE_WALL_UNFOLDING`**, empty by default, in the same four places as `VITE_CEILING_PLAN`. Empty is today's editor exactly.
 - **No Pro gate**, like the other sheets (v1-4 D12): the sheet holds only the owner's own data and is made in the browser, so there is no request that a server could refuse (Q6).
@@ -139,14 +153,21 @@ a new kind that is in none of them does not compile, and a test goes through all
 
 | Key (`editor.unfolding.*`) | tr | en |
 | -------------------------- | -- | -- |
-| `open` | Açınımı indir | Download elevation |
+| `open` | Duvar açınımını indir | Download wall elevation |
 | `title` | Duvar açınımını dışa aktar | Export the wall elevation |
-| `hint` | Seçilen duvar; doğramalar, dolap modülleri, ölçüler ve kotlar. | The chosen wall with its openings, cabinet modules, dimensions and levels. |
+| `hint` | Seçilen duvar; kapı ve pencereler, dolap modülleri, ölçüler ve kotlar. | The chosen wall with its doors and windows, cabinet modules, dimensions and levels. |
 | `wall` | Duvar | Wall |
-| `loading` | Ürün bilgileri yükleniyor. | Product data is loading. |
+| `unsaved` | Ekrandaki tasarım çizilir; kaydedilmemiş değişiklikler de paftadadır. | The design on the screen is drawn; unsaved changes are on the sheet too. |
+| `aiOpen` | Önce yapay zekâ önerisini kabul et ya da kapat. | Accept or close the AI proposal first. |
+| `draftOpen` | Önce açık mutfak ya da dolap taslağını bitir. | Finish the open kitchen or storage draft first. |
+| `interiorRun` | İç duvardaki dolapların açınımı henüz alınamıyor. | Elevations of cabinets on interior walls are not available yet. |
+| `formatDxf` | DXF (CAD çizimi) | DXF (CAD drawing) |
+| `formatPdf` | PDF pafta (ölçekli) | PDF sheet (to scale) |
+| `doesNotFit` | {{wall}} bu kâğıda bu ölçekte sığmıyor ({{needW}} × {{needH}} mm gerekli, {{haveW}} × {{haveH}} mm var). | {{wall}} does not fit this paper at this scale ({{needW}} × {{needH}} mm needed, {{haveW}} × {{haveH}} mm available). |
+| `doesNotFitBlocks` | {{wall}} sığıyor ama lejant ve notlar bu kâğıda sığmıyor. | {{wall}} fits, but the legend and the notes do not fit on this paper. |
 | `failed` | Bu duvar çizilemedi. Hiçbir dosya indirilmedi. | This wall could not be drawn. Nothing was downloaded. |
 
-The other texts are those of `homes.export.*`.
+`homes.export.*` texts that speak of floors or a plan are not used here. Shared are the acknowledgement, paper, scale, title block fields, print hint, what to try when a sheet does not fit, and the two download buttons.
 
 **Personal data:** nothing beyond the other sheets: the title block fields, prefilled as there and editable, and the room's name. Names, sellers and sizes of products are in the legend. No price, link, photo, e-mail, address or id. Nothing is sent or stored.
 
@@ -165,39 +186,42 @@ A straight line on the plan with a direction of view, in one room first.
 | ------- | ------- | ----------- | ----- |
 | `three-mesh-bvh` 0.9.17 | MIT | 63 KB, whole module | used by the render only (`renderTracer.ts`) |
 | `three-edge-projection` 0.0.11, a commit on GitHub | MIT | not measured | in `apps/web/package.json`, **imported nowhere** |
-| `clipper2-js` 0.9.0, which it needs | **the package states none** | 33 KB | comes with Angular 15 as peer packages |
+| `clipper2-js` 0.9.0, which it needs | BSL-1.0 by its source headers; `package.json` has no licence field and the package no licence file | 33 KB | comes with Angular 15 as peer packages |
 
-Using it would need every GLB of the room loaded, work in a worker, a result that depends on each model's quality, and a clear licence of `clipper2-js` first. It could not run in the engine's tests as they are. For contours a drawn front symbol per category is
-the cheaper way. The unused package could be removed in a chore of its own.
+Using it would need every GLB of the room loaded, work in a worker, and a result that depends on each model's quality. It could not run in the engine's tests as they are. For contours a drawn front symbol per category is
+the cheaper way. Removing `three-edge-projection` is a chore of its own; `three-mesh-bvh` and `clipper2-ts` are in use and stay.
 
 ## 9. Tests
 
-**Test kitchen,** `__fixtures__/unfoldingKitchen.ts`: an L kitchen, ceiling 2.60 m, standard line. Wall 1 is 3.60 m long. The numbers are written by hand, not taken from the code; if the engine refuses a module size, the fixture and this
-table change together.
+**Test kitchen,** `__fixtures__/unfoldingKitchen.ts`: an L kitchen, ceiling 2.60 m, standard line. Wall 1 is 3.60 m long. The numbers are written by hand, not taken from the code. `carcassLayout` builds all these sizes without an issue;
+base modules of the standard line are 0.86 m high with the worktop.
 
 | Row | Content of wall 1, from the left | Expected |
 | --- | -------------------------------- | -------- |
 | below | corner, dishwasher, sink, oven, filler, tall fridge unit | `90` `60` `80` `60` `10` `60`; total `360` |
 | above | wall corner, wall unit, window gap, wall unit, gap, tall unit | `60` `90` `80` `60` `10` `60` |
 | openings | window 80 × 100, sill 105, over the sink | `150` `80` `130`; `Pencere 80/100/105`; levels `+1,05` `+2,05` |
-| left | plinth, front, worktop, space, wall unit, rest | `10` `76` `4` `55` `72` `43` |
-| right | plinth, tall unit, rest | `10` `207` `43` |
+| left | plinth, front, worktop, space, wall unit, rest | `10` `72` `4` `59` `72` `43`; total `260` |
+| right | plinth, tall unit, rest | `10` `207` `43`; total `260` |
 
 - **Second wall of the same kitchen:** the corner module appears with its other leg, and the first wall's run is not drawn twice.
 - **Small rooms, one property each:** a slanted wall with hand-written end points; a sloped and a dropped ceiling; a jog; a raised floor under half a run; a column at the wall and one 1 m away; an interior wall that meets the wall; a wall between two rooms; a sofa at 9 and at 11 cm; a turned chair;
-  an off-platform product; scanned furniture, hidden and replaced; a wardrobe in front of a window; a run with fixed end `END`; a module of 59.7 cm; a filler of 3 cm.
+  an off-platform product; scanned furniture, hidden and replaced; a wardrobe in front of a window; a run with fixed end `END`; a run that starts 40 cm from the corner and ends 25 cm before the other;
+  two runs on one wall; a linked corner with a gap; a run closed by an end panel (`1,8`); a filler of 3 cm; wall units of two heights; a module of 59.7 cm, which the line's 1 cm step refuses: the case "parts cannot be built".
+- **Drawn once:** plinth and worktop of a run appear once; a free product moved after the runs were derived stands at its new place.
+- **Built in:** dishwasher and fridge have their legend row and are not in the note of hidden products; the oven's box is visible.
 - **Orientation:** one wall without symmetry, with coordinates written by hand in the drawing and in the DXF, so that a mirrored result cannot pass.
-- **Properties:** the row adds up to the wall in every fixture; every module has a width and a height text; no text covers another at 1/50 and 1/100; a hidden rectangle leaves no line.
-- **D5:** the test over all kinds, codes and reasons.
+- **Properties:** the row adds up to the wall in every fixture; every module has a width and a height text; no text covers another at 1/50 and 1/100, also with six narrow modules side by side; the DXF has no empty TEXT; a hidden rectangle leaves no line.
+- **D5:** a test over all kinds, codes and reasons, and one case for every line of the three lists.
 - **Goldens:** hashes of drawing, DXF and SVG for both kitchen walls and the small rooms; the present goldens are unchanged.
-- **DXF read back** with `dxf-parser` in `apps/web`, and once with `tools/dxf-check`. **Web:** flag off and on, both languages, a refused drawing downloads nothing, title block parts in both dialogs, axe.
-- **Pictures:** both kitchen walls at A3 1/50, one at A4 1/100, editor and dialog at 1440×900 and 390 px.
+- **DXF read back** with `dxf-parser` in `apps/web`, and once with `tools/dxf-check`. **Web:** flag off and on, both languages, the line for unsaved changes, the entry disabled with its reason in a draft and an AI proposal, a refused drawing downloads nothing, the refusal on A4 with what to try, title block parts in both dialogs, axe.
+- **Pictures:** both kitchen walls at A3 1/50, one at A4 1/100, menu and dialog at 1440×900 and 390 px.
 
 ## 10. Files, limits and later work
 
 **Engine:** `wallUnfolding.ts` (frame, choice, rectangles, covering), `planUnfolding.ts` (drawing, rows, levels, notes), `planUnfoldingLeftOut.ts` (D5). `planSheet.ts` and `planDxf.ts` are unchanged in PR 1.
-**Web:** `UnfoldingDialog.tsx`, the shared title block parts, one row in `SHEETS`, `EditorShell.tsx` (the button and the dialog only), locales, the flag.
-**Not touched:** schema, API, `Viewport.tsx`, `WallStrip.tsx`, `CameraRig.tsx`, the presentation snapshot.
+**Web:** `UnfoldingDialog.tsx`, the shared title block parts, one row in `SHEETS`, `CameraMenu.tsx` (the entry and the dialog), locales, the flag.
+**Not touched:** schema, API, `EditorShell.tsx`, `Viewport.tsx`, `WallStrip.tsx`, `CameraRig.tsx`, the presentation snapshot.
 
 **Limits of PR 1:** one wall on a sheet; no wall faces of interior walls (the dialog says so if a run stands on one); no opening marks on fronts; no finish names; boxes instead of contours; covering of turned products follows their box; at 1/50 the 3 mm gap between two doors is one line.
 At 1/100 a kitchen is crowded: 1/50 is the present scale for it.
@@ -222,3 +246,9 @@ At 1/100 a kitchen is crowded: 1/50 is the present scale for it.
 | Q8 | Slab thickness in a section? | Leave slabs out, or let the user type one, as with the outer wall. Needed only for PR 4. |
 
 For information: the word on the sheet is "Duvar açınımı", so that it is not confused with the editor's "Duvar görünümü".
+
+## 12. Review
+
+Architect review of the first version: the design is sound; the L corner module was probed and is exact on both walls. Changed after it: the heights of the test kitchen and the case of a module that cannot be built (§9); rows from intervals instead of the
+run's gaps (D6); the two rules for `runPartsFor`, unsaved changes and drafts (§3); built-in appliances behind full fronts (§5); the entry in the "Kamera" menu (§7); the fit rule and leaders (D7); every module height as a dimension (§6); complete lists of what is left out (D5);
+texts of its own (§7); the licence of `clipper2-js` (§8).
