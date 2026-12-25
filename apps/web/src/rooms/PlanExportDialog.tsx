@@ -10,9 +10,9 @@ import { api } from '../api/client';
 import { useMe } from '../auth/auth.api';
 import { professionalQueryKey, type OwnProfessionalProfile } from '../professional/professional.api';
 import { useProject } from '../projects/projects.api';
-import { handleHomeChanged, invalidateAfterHomeRename, updateHomePlanSettings, type HomeDetail } from './homes.api';
+import { handleHomeChanged, homeKey, invalidateAfterHomeRename, updateHomePlanSettings, type HomeDetail } from './homes.api';
 import { PlanExportAck } from './PlanExportAck';
-import type { PlanFurnitureInput } from '@keyif/scene-engine';
+import { CeilingPlanError, type CeilingPlanRooms, type PlanFurnitureInput } from '@keyif/scene-engine';
 import {
   buildDxfFiles,
   buildPlanSheets,
@@ -22,6 +22,7 @@ import {
   OUTER_WALL_MAX_M,
   OUTER_WALL_MIN_M,
   usePlanExportAck,
+  type SheetData,
   type SheetKind,
   type SheetPaper,
   type SheetScale,
@@ -35,6 +36,8 @@ interface Props {
   onClose: () => void;
   /** PRO-V1-3: opened from a home design: its placed products, fetched fresh on each download and drawn with a legend. */
   loadFurniture?: () => Promise<PlanFurnitureInput>;
+  /** PRO-V2-11: the rooms of the ceiling plan, fetched fresh on each download; without it (`VITE_CEILING_PLAN` off) there is no such sheet. */
+  loadCeiling?: () => Promise<CeilingPlanRooms>;
   /** PRO-V1-4: the title block's "Proje" prefill (the design set's name); the home's name when absent. */
   projectName?: string;
 }
@@ -42,6 +45,15 @@ interface Props {
 /** What to try after a refusal, from the current choice: a smaller scale, a larger paper, both, or the DXF when neither is left. */
 const fitSuggestion = (paper: SheetPaper, scale: SheetScale): 'fitTryBoth' | 'fitTryA3' | 'fitTry100' | 'fitTryDxf' =>
   paper === 'A4' ? (scale === 50 ? 'fitTryBoth' : 'fitTryA3') : scale === 50 ? 'fitTry100' : 'fitTryDxf';
+
+const SHEET_LABEL: Readonly<Record<SheetKind, string>> = { furniture: 'homes.export.sheetFurniture', survey: 'homes.export.sheetSurvey', ceiling: 'homes.export.sheetCeiling' };
+
+/** The dialog's title and hint for each sheet; the survey needs no hint. */
+const SHEET_TEXT: Readonly<Record<SheetKind, { title: string; hint?: string }>> = {
+  furniture: { title: 'homeDesigns.furniturePlan.title', hint: 'homeDesigns.furniturePlan.hint' },
+  survey: { title: 'homes.export.title' },
+  ceiling: { title: 'homes.export.ceilingTitle', hint: 'homes.export.ceilingHint' },
+};
 
 /** Longest value of a title-block field the dialog accepts (the sheet also clips it to its cell). */
 const TITLE_FIELD_MAX = 60;
@@ -52,8 +64,14 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 
 const cmText = (m: number | null | undefined): string => (m == null ? '' : String(Math.round(m * 1000) / 10));
 
+/** Until the browser has painted what React just rendered; a tab in the background gets no frames, so there it goes on by itself. */
+const painted = () => new Promise<void>((done) => {
+  const timer = setTimeout(done, 250);
+  requestAnimationFrame(() => { clearTimeout(timer); setTimeout(done, 0); });
+});
+
 /** P3-8c-1: the export dialog: levels, ±0,00, outer wall thickness, the acknowledgement and the DXF download. */
-export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose, loadFurniture, projectName }: Props) {
+export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose, loadFurniture, loadCeiling, projectName }: Props) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const acknowledged = usePlanExportAck();
@@ -71,6 +89,12 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
   const [edited, setEdited] = useState<Partial<Record<TitleField, string>>>({});
   const [notFit, setNotFit] = useState<{ level: string; part: 'plan' | 'blocks'; need: { w: number; h: number }; have: { w: number; h: number } } | null>(null);
   const pdf = format === 'pdf';
+  const kinds: SheetKind[] = [...(loadFurniture ? ['furniture' as const] : []), 'survey', ...(loadCeiling ? ['ceiling' as const] : [])];
+  // With the ceiling plan the sheet is chosen for the DXF too; without it a design's DXF is always the furniture plan.
+  const chooseKind = loadCeiling !== undefined || (pdf && kinds.length > 1);
+  const sheet: SheetKind = chooseKind ? kind : kinds[0]!;
+  // Without the ceiling plan the dialog keeps the title it opened with.
+  const texts = SHEET_TEXT[loadCeiling ? sheet : kinds[0]!];
   // Title-block prefills, fetched only once the PDF is chosen: the linked project's client, the office name or the user's name.
   const me = useMe(pdf);
   const professional = useQuery({
@@ -137,20 +161,31 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
     try {
       // Every file is built before anything is written or downloaded, so the clicks below follow each other without work in between.
       const ids = choice === 'all' ? levels.map((l) => l.id) : [choice];
-      const furniture = loadFurniture && (!pdf || kind === 'furniture') ? await loadFurniture() : undefined;
+      const data: SheetData = {};
+      if (sheet === 'furniture' && loadFurniture) data.furniture = await loadFurniture();
+      if (sheet === 'ceiling' && loadCeiling) {
+        try {
+          data.ceiling = await loadCeiling();
+        } catch {
+          setError('ceilingLoad');
+          return;
+        }
+        // The borders and labels of many ceiling areas can take seconds, and the page stands still meanwhile: first show that it is busy.
+        await painted();
+      }
       let save: () => Promise<void>;
       if (pdf) {
         const built = buildPlanSheets(home, ids, zeroLevelId, metres, {
-          kind, paper, scale, date: new Date(),
+          kind: sheet, paper, scale, date: new Date(),
           project: titleValue('project'), client: titleValue('client'), drawnBy: titleValue('drawnBy'), revision: titleValue('revision'),
-        }, furniture);
+        }, data);
         if (!built.ok) { setNotFit(built); return; }
         // The writer, pdf-lib, fontkit and the font load only here.
         const { loadPlanFont, planSheetsToPdf } = await import('./planPdf');
         const bytes = await planSheetsToPdf(built.sheets, await loadPlanFont(), { title: built.title, date: new Date() });
         save = async () => downloadBytesFile(built.name, bytes, 'application/pdf');
       } else {
-        const files = buildDxfFiles(home, ids, zeroLevelId, metres, furniture);
+        const files = buildDxfFiles(home, ids, zeroLevelId, metres, data);
         save = () => downloadTextFiles(files, 'application/dxf');
       }
       const stored = home.outerWallThickness ?? null;
@@ -166,10 +201,24 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
       }
       await save();
     } catch (e) {
-      setError(e);
+      // The rooms of the answer are not those of this home: the home changed after it was read.
+      if (e instanceof CeilingPlanError && e.code === 'CHANGED') {
+        void queryClient.invalidateQueries({ queryKey: homeKey(home.id) });
+        setError('changed');
+      } else setError(e);
     } finally {
       setBusy(false);
     }
+  };
+
+  const errorText = (): string => {
+    if (error === 'changed') return t('homes.changed');
+    if (error === 'ceilingLoad') return t('homes.export.ceilingLoadFailed');
+    if (error instanceof CeilingPlanError) {
+      if (error.code === 'FORMAT') return t('homes.export.ceilingLoadFailed');
+      return t(error.code === 'DRAW' ? 'homes.export.ceilingDrawFailed' : 'homes.export.ceilingRoomInvalid', { room: error.roomName?.trim() || t('homes.kind.ROOM') });
+    }
+    return toErrorText(t, error);
   };
 
   return (
@@ -181,8 +230,8 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
       ref={dialogRef}
     >
       <Card className="max-h-full w-full max-w-md overflow-y-auto rounded-[20px] bg-ink-50 p-5 shadow-xl">
-        <h2 id="plan-export-title" ref={headingRef} tabIndex={-1} className="text-[17px] font-semibold outline-none">{loadFurniture ? t('homeDesigns.furniturePlan.title') : t('homes.export.title')}</h2>
-        {loadFurniture && <p className="mt-1 text-sm text-ink-500">{t('homeDesigns.furniturePlan.hint')}</p>}
+        <h2 id="plan-export-title" ref={headingRef} tabIndex={-1} className="text-[17px] font-semibold outline-none">{t(texts.title)}</h2>
+        {texts.hint && <p id="plan-export-hint" className="mt-1 text-sm text-ink-500">{t(texts.hint)}</p>}
         <div className="mt-4 space-y-4">
           <label className="block text-sm">
             <span className="mb-1 block font-medium">{t('homes.export.levels')}</span>
@@ -212,17 +261,16 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
               <option value="pdf">{t('homes.export.formatPdf')}</option>
             </select>
           </label>
+          {chooseKind && (
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium">{t('homes.export.sheetKind')}</span>
+              <select className="h-12 w-full rounded-xl border border-ink-200 bg-white px-3" value={kind} aria-describedby={loadCeiling && texts.hint ? 'plan-export-hint' : undefined} onChange={(event) => { setKind(event.target.value as SheetKind); setNotFit(null); }}>
+                {kinds.map((k) => <option key={k} value={k}>{t(SHEET_LABEL[k])}</option>)}
+              </select>
+            </label>
+          )}
           {pdf && (
             <>
-              {loadFurniture && (
-                <label className="block text-sm">
-                  <span className="mb-1 block font-medium">{t('homes.export.sheetKind')}</span>
-                  <select className="h-12 w-full rounded-xl border border-ink-200 bg-white px-3" value={kind} onChange={(event) => { setKind(event.target.value as SheetKind); setNotFit(null); }}>
-                    <option value="furniture">{t('homes.export.sheetFurniture')}</option>
-                    <option value="survey">{t('homes.export.sheetSurvey')}</option>
-                  </select>
-                </label>
-              )}
               <div className="grid grid-cols-2 gap-3">
                 <label className="block text-sm">
                   <span className="mb-1 block font-medium">{t('homes.export.paper')}</span>
@@ -265,7 +313,7 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
           </Alert>
         )}
         {warning && <Alert tone="warning" className="mt-3">{t('homes.export.saveFailed')}</Alert>}
-        {Boolean(error) && error !== 'thickness' && <Alert tone="danger" className="mt-3">{error === 'changed' ? t('homes.changed') : toErrorText(t, error)}</Alert>}
+        {Boolean(error) && error !== 'thickness' && <Alert tone="danger" className="mt-3">{errorText()}</Alert>}
         <div className="mt-5 flex justify-end gap-2">
           <Button size="sm" variant="secondary" onClick={onClose}>{t('common.close')}</Button>
           <Button size="sm" loading={busy} disabled={!acknowledged} onClick={() => void download()}>{pdf ? t('homes.export.pdf') : t('homes.export.dxf')}</Button>
