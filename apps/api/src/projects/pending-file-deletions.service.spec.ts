@@ -11,11 +11,15 @@ import { PendingFileDeletionsService, RUN_BUDGET_MS, STORAGE_CALL_MS } from './p
 const NOW = new Date('2026-12-24T12:00:00Z');
 const FOLDER = `presentations/${'a'.repeat(22)}/${'b'.repeat(22)}/`;
 const key = (n: number | string) => `${FOLDER}v1/render-${n}.webp`;
+/** A kind of the private bucket (GENEL-21); a folder too, so listing is covered, although no private kind has one yet. */
+const PRIVATE_FOLDER = 'papers/a/';
+const paper = (n: number | string) => `${PRIVATE_FOLDER}${n}.pdf`;
 interface Row { bucket: FileBucket; target: string; createdAt: Date }
 
-function harness(rows: Row[] = [], stored: string[] = []) {
+function harness(rows: Row[] = [], stored: string[] = [], storedPrivately: string[] = []) {
   const table = [...rows];
   const objects = new Set(stored);
+  const papers = new Set(storedPrivately);
   const state = { named: new Set<string>(), dbDown: false, questionFails: new Set<string>() };
   const kind: FileKind = {
     bucket: FileBucket.PUBLIC,
@@ -26,6 +30,7 @@ function harness(rows: Row[] = [], stored: string[] = []) {
       return state.named.has(target);
     },
   };
+  const privateKind: FileKind = { bucket: FileBucket.PRIVATE, folder: /^papers\/a\/$/, file: /^papers\/a\/\w+\.pdf$/, isNamed: kind.isNamed };
   const order = (a: Row, b: Row) => a.createdAt.getTime() - b.createdAt.getTime() || a.bucket.localeCompare(b.bucket) || (a.target === b.target ? 0 : a.target < b.target ? -1 : 1);
   const prisma = {
     $transaction: async (run: (tx: unknown) => unknown) => {
@@ -60,12 +65,17 @@ function harness(rows: Row[] = [], stored: string[] = []) {
     listKeys: vi.fn(async (prefix: string) => [...objects].filter((k) => k.startsWith(prefix)).sort()),
     deleteStrict: vi.fn(async (k: string) => void objects.delete(k)),
   };
+  const priv = {
+    enabled: true,
+    list: vi.fn(async (prefix: string) => [...papers].filter((k) => k.startsWith(prefix)).sort()),
+    delete: vi.fn(async (k: string) => void papers.delete(k)),
+  };
   const make = () => {
-    const s = new PendingFileDeletionsService(prisma as never, storage as never);
-    (s as unknown as { kinds: readonly FileKind[] }).kinds = [kind];
+    const s = new PendingFileDeletionsService(prisma as never, storage as never, priv as never);
+    (s as unknown as { kinds: readonly FileKind[] }).kinds = [kind, privateKind];
     return s;
   };
-  return { service: make(), make, table, objects, state, storage, targets: () => table.map((r) => r.target).sort() };
+  return { service: make(), make, table, objects, papers, state, storage, priv, targets: () => table.map((r) => r.target).sort() };
 }
 const old = (target: string, hours = 2, bucket: FileBucket = FileBucket.PUBLIC): Row => ({ bucket, target, createdAt: new Date(NOW.getTime() - hours * 3_600_000) });
 
@@ -79,7 +89,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
-  expect(lines()).not.toContain('presentations/');
+  for (const word of ['presentations/', 'papers/']) expect(lines()).not.toContain(word);
 });
 
 describe('files of one request', () => {
@@ -294,6 +304,36 @@ describe('files of one request', () => {
   });
 });
 
+describe('files of the private bucket (GENEL-21)', () => {
+  const PRIVATE = FileBucket.PRIVATE;
+
+  it('a recorded one is deleted at once and its record goes; when storage fails the record stays; the public store is not asked', async () => {
+    const h = harness([old(paper(1), 0, PRIVATE), old(paper(2), 0, PRIVATE)], [], [paper(1), paper(2)]);
+    await h.service.deleteNow(paper(1), PRIVATE);
+    h.priv.delete.mockRejectedValueOnce(Object.assign(new Error(`no access to ${paper(2)}`), { name: 'AccessDenied' }));
+    await h.service.deleteNow(paper(2), PRIVATE);
+    expect([h.targets(), [...h.papers]]).toEqual([[paper(2)], [paper(2)]]);
+    expect(logged.warn).toHaveBeenCalledWith({ event: 'file_deletions.left_to_job', files: 1, error: 'AccessDenied' });
+    expect(h.storage.deleteStrict).not.toHaveBeenCalled();
+  });
+
+  it('new ones of a request that fails are deleted and recorded there', async () => {
+    const h = harness();
+    // The real allow-list decides what may be recorded, so this key is a real one.
+    const document = (n: number) => `professionals/0198f1a2-0000-7000-8000-000000000001/documents/mjkq2x00-00000000000${n}.pdf`;
+    await expect(h.service.withNewFiles(async (files) => {
+      await files.store(document(1), async () => void h.papers.add(document(1)));
+      await files.store(document(2), async () => {
+        throw new Error('storage away');
+      });
+    }, PRIVATE)).rejects.toThrow('storage away');
+    expect(h.priv.delete.mock.calls.flat().sort()).toEqual([document(1), document(2)]);
+    expect([...h.papers]).toEqual([]);
+    expect(h.table.map((r) => [r.bucket, r.target])).toEqual([[PRIVATE, document(2)]]);
+    expect(h.storage.deleteStrict).not.toHaveBeenCalled();
+  });
+});
+
 describe('the daily job', () => {
   it('deletes keys and folders, keeps what a row names, and logs counts only', async () => {
     const h = harness([old(key(1), 5), old(key(2), 4), old(FOLDER, 3)], [key(1), key(2), `${FOLDER}product-photos/x.webp`]);
@@ -317,16 +357,49 @@ describe('the daily job', () => {
     expect([h.targets(), [...h.objects]]).toEqual([[key(1)], [key(1)]]);
   });
 
-  it('skips and counts a target that nothing allows, or one of the private bucket, without a storage call; it stays', async () => {
-    const h = harness([old(`x${key(1)}`), old('presentations/', 3), old(FOLDER, 2, FileBucket.PRIVATE)]);
-    // Even with an entry for the private bucket: the storage calls of this job reach the public one only.
-    const kinds = (h.service as unknown as { kinds: readonly FileKind[] }).kinds;
-    (h.service as unknown as { kinds: readonly FileKind[] }).kinds = [...kinds, { ...kinds[0]!, bucket: FileBucket.PRIVATE }];
+  it('skips and counts a target that nothing allows, or only in the other bucket, without a storage call; it stays', async () => {
+    const h = harness([old(`x${key(1)}`), old('presentations/', 3), old(FOLDER, 2, FileBucket.PRIVATE), old(key(1), 2, FileBucket.PRIVATE), old(paper(1))]);
     await h.service.finish(NOW);
-    expect(h.table).toHaveLength(3);
+    expect(h.table).toHaveLength(5);
+    for (const call of [h.storage.listKeys, h.storage.deleteStrict, h.priv.list, h.priv.delete]) expect(call).not.toHaveBeenCalled();
+    expect(logged.log).toHaveBeenCalledWith(expect.objectContaining({ unknown: 5, failed: 0 }));
+  });
+
+  it('deletes and lists each record in the storage of its own bucket (GENEL-21)', async () => {
+    const h = harness([old(key(1), 5), old(paper(1), 4, FileBucket.PRIVATE), old(paper(2), 3, FileBucket.PRIVATE)], [key(1)], [paper(1), paper(2)]);
+    h.state.named.add(paper(2));
+    await h.service.finish(NOW);
+    expect([h.targets(), [...h.objects], [...h.papers]]).toEqual([[], [], [paper(2)]]);
+    expect([h.storage.deleteStrict.mock.calls, h.priv.delete.mock.calls]).toEqual([[[key(1)]], [[paper(1)]]]);
+    h.table.push(old(PRIVATE_FOLDER, 2, FileBucket.PRIVATE));
+    await h.service.finish(NOW);
+    expect([h.targets(), [...h.papers]]).toEqual([[], []]);
     expect(h.storage.listKeys).not.toHaveBeenCalled();
-    expect(h.storage.deleteStrict).not.toHaveBeenCalled();
-    expect(logged.log).toHaveBeenCalledWith(expect.objectContaining({ unknown: 3, failed: 0 }));
+  });
+
+  it('a private record whose delete fails or never answers stays and does not stop the next one', async () => {
+    vi.useFakeTimers();
+    const h = harness([1, 2, 3].map((n) => old(paper(n), 9 - n, FileBucket.PRIVATE)), [], [1, 2, 3].map(paper));
+    h.priv.delete.mockRejectedValueOnce(new Error(`cannot delete ${paper(1)}`)).mockImplementationOnce(() => new Promise<never>(() => undefined));
+    const run = h.service.finish(NOW);
+    await vi.advanceTimersByTimeAsync(STORAGE_CALL_MS);
+    await run;
+    expect([h.targets(), [...h.papers]]).toEqual([[paper(1), paper(2)], [paper(1), paper(2)]]);
+    expect(logged.log).toHaveBeenCalledWith(expect.objectContaining({ deleted: 1, failed: 2 }));
+  });
+
+  it('with private storage off private records wait and are reported by number; public ones are handled (GENEL-21)', async () => {
+    const h = harness([old(paper(1), 200, FileBucket.PRIVATE), old(paper(2), 5, FileBucket.PRIVATE), old(key(1))], [key(1)], [paper(1), paper(2)]);
+    h.priv.enabled = false;
+    await h.service.finish(NOW);
+    expect([h.targets(), [...h.objects]]).toEqual([[paper(1), paper(2)], []]);
+    expect(h.priv.delete).not.toHaveBeenCalled();
+    expect(logged.warn.mock.calls).toEqual([[{ event: 'file_deletions.private_storage_off', waiting: 2 }]]);
+    expect(logged.log.mock.calls).toEqual([[{ event: 'file_deletions.swept', deleted: 1, kept: 0, failed: 0, unknown: 0 }]]);
+    expect(logged.error).toHaveBeenCalledWith({ event: 'file_deletions.stuck', olderThan7Days: 1 });
+    h.priv.enabled = true;
+    await h.service.finish(NOW);
+    expect([h.targets(), [...h.papers]]).toEqual([[], []]);
   });
 
   it('when two entries allow a target, one that says yes keeps the file, whichever comes first', async () => {
