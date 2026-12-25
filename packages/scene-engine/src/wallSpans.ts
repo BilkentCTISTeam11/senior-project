@@ -1,5 +1,5 @@
 import { type Vec2 } from '@keyif/scene-schema';
-import { wallsOf } from './polygon';
+import { wallsOf, type WallSegment } from './polygon';
 
 /**
  * P3-2f §5.5: a vertex-preserving room resize, from the polygon before to the polygon after. Both list the same
@@ -8,6 +8,16 @@ import { wallsOf } from './polygon';
 export interface WallSpanRemap {
   from: readonly Vec2[];
   to: readonly Vec2[];
+}
+
+/**
+ * Whether a wall got another direction. Corners lie on whole millimetres, so in a turned room rounding alone moves the direction of a wall:
+ * by up to 2.4 mm over the shorter of its two lengths, as measured (PRO-V2-14). By distance and not only by angle, because a short wall makes a
+ * large angle of a rounded corner. The distance of the two unit vectors, not their cross product: that is 0 for a wall that was reversed.
+ */
+function isTurned(before: WallSegment, after: WallSegment): boolean {
+  const by = Math.hypot(before.dir[0] - after.dir[0], before.dir[1] - after.dir[1]);
+  return by > Math.SQRT2 * 1e-3 && by * Math.min(before.length, after.length) > 3e-3;
 }
 
 const minCorner = (polygon: readonly Vec2[]): Vec2 => [
@@ -55,7 +65,7 @@ export function remapWallSpans<T extends { wallIndex: number; offset: number }>(
     const before = oldWalls[span.wallIndex];
     const after = newWalls[span.wallIndex];
     if (!before || !after) return span;
-    if (before.dir[0] * after.dir[0] + before.dir[1] * after.dir[1] < 1 - 1e-6) return span;
+    if (isTurned(before, after)) return span;
     const px = before.start[0] + before.dir[0] * span.offset - ox + nx;
     const pz = before.start[1] + before.dir[1] * span.offset - oz + nz;
     const along = (px - after.start[0]) * after.dir[0] + (pz - after.start[1]) * after.dir[1];
