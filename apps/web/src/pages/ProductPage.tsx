@@ -278,18 +278,18 @@ export function ProductPage() {
             </div>
           )}
 
-          <div className="flex items-center gap-3 rounded-xl border border-ink-200 bg-ink-50 p-3">
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-ink-200 bg-ink-50 p-3">
             <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-ink-100 text-base font-semibold text-ink-700">
               {p.vendor.companyName.slice(0, 1)}
             </div>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-[999_1_12rem] break-words">
               <Link
                 to={`/v/${p.vendor.slug}`}
-                className="block truncate text-sm font-semibold hover:underline"
+                className="block text-sm font-semibold hover:underline"
               >
                 {p.vendor.companyName}
               </Link>
-              <p className="truncate text-xs text-ink-500">
+              <p className="text-xs text-ink-500">
                 {primaryLocation?.city}
                 {p.vendor.ratingCount > 0 && (
                   <>
@@ -302,7 +302,7 @@ export function ProductPage() {
             </div>
             <Link
               to={mapHref}
-              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 text-sm font-semibold text-ink-950 hover:bg-ink-100"
+              className="inline-flex h-11 flex-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-ink-200 bg-white px-3 md:h-9 text-sm font-semibold text-ink-950 hover:bg-ink-100"
             >
               <MapPin className="size-4" aria-hidden />
               {t('map.viewStores')}

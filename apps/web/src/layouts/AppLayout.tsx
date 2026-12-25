@@ -49,7 +49,8 @@ export function AppLayout() {
             >
               <RenodaLockup size="lg" />
             </NavLink>
-            <LocationPicker className="[&_button>span]:max-w-16 lg:[&_button>span]:max-w-28 xl:[&_button>span]:max-w-[160px]" />
+            {/* md to lg: the label is for screen readers only, so the search field keeps a usable width (z8tj1he4gq). */}
+            <LocationPicker className="max-lg:[&>button>span]:sr-only lg:[&>button>span]:max-w-28 xl:[&>button>span]:max-w-[160px]" />
           </div>
           <SearchBar className="w-full min-w-0 max-w-lg shrink" size="sm" />
           <div className="flex flex-1 shrink-0 items-center justify-end gap-2 xl:gap-4">
@@ -70,8 +71,15 @@ export function AppLayout() {
               <MapPin className="size-[18px]" aria-hidden />
               <span className="hidden xl:inline">{t('nav.stores')}</span>
             </NavLink>
-            <NavLink to="/rooms" className={({ isActive }) => cn(pill, isActive && 'bg-ink-100')}>
-              {t('nav.rooms')}
+            <NavLink
+              to="/rooms"
+              title={t('nav.rooms')}
+              className={({ isActive }) =>
+                cn(pill, 'max-lg:w-10 max-lg:justify-center max-lg:px-0', isActive && 'bg-ink-100')
+              }
+            >
+              <Sofa className="size-[18px] lg:hidden" aria-hidden />
+              <span className="max-lg:sr-only">{t('nav.rooms')}</span>
             </NavLink>
             <NavLink
               to="/favorites"
