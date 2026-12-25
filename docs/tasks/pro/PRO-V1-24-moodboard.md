@@ -4,7 +4,7 @@ ClickUp: v1-24, parent "İç mimar Pro paketi" (z8tj1j61x2). PR 1 on `feat/pro-v
 Builds on `PRO-V1-2` (projects), `PRO-V1-5` (presentation), `PRO-V1-8` (off-platform products), `PRO-PENDING-FILE-DELETIONS.md`,
 `PRO-PRESENTATION-IMAGE-STEP.md` and part 1 of `PRO-V1-7b-batch-render.md`. All of them are on `main`.
 
-Status: **reviewed independently, the requested changes are in; checked again against `main` f745d88b1 on 2026-12-25. No product code yet.** The owner accepted the recommendations of section 13 on 2026-12-24.
+Status: **PR 1 is built on `feat/pro-v1-24-board-api` (2026-12-25), the flag is off; PR 2 to PR 4 are not started.** Reviewed independently before that and checked against `main` f745d88b1. The owner accepted the recommendations of section 13 on 2026-12-24.
 
 ## 1. Goal and acceptance (from ClickUp)
 

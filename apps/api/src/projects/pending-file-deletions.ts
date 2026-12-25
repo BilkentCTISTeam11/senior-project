@@ -15,7 +15,8 @@ export type FileKind = {
 
 export const FILE_KINDS: readonly FileKind[] = [
   {
-    // PRO-V1-5, PRO-V1-8 and PRO-V1-7b: a project's folder (`presentationPrefix`) with its presentation files, product photos and renders.
+    // PRO-V1-5, PRO-V1-8, PRO-V1-7b and PRO-V1-24: a project's folder (`presentationPrefix`) with its presentation files, product photos, renders
+    // and the pictures of its moodboard.
     bucket: FileBucket.PUBLIC,
     folder: /^presentations\/[A-Za-z0-9_-]{22}\/[A-Za-z0-9_-]{22}\/$/,
     file: /^presentations\/[A-Za-z0-9_-]{22}\/[A-Za-z0-9_-]{22}\/[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_-]{1,64}\.(webp|svg)$/,
@@ -24,6 +25,7 @@ export const FILE_KINDS: readonly FileKind[] = [
       const rows = await tx.$queryRaw<{ named: boolean }[]>`
         SELECT EXISTS (SELECT 1 FROM external_products WHERE starts_with(photo_key, ${target}))
             OR EXISTS (SELECT 1 FROM project_renders WHERE starts_with(image_key, ${target}) OR starts_with(thumb_key, ${target}))
+            OR EXISTS (SELECT 1 FROM moodboard_items WHERE starts_with(photo_key, ${target}))
             OR EXISTS (SELECT 1 FROM project_presentations WHERE strpos(snapshot::text, ${target}) > 0) AS named`;
       return rows[0]!.named;
     },

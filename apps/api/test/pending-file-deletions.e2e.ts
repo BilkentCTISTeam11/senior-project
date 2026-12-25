@@ -553,6 +553,10 @@ describe('pending file deletions', () => {
         });
         return () => t.prisma.projectRender.delete({ where: { id: row.id } });
       } })),
+      { what: 'a picture of a moodboard', kind: 0, example: presentation, plant: async (key, u) => {
+        const row = await t.prisma.moodboardItem.create({ data: { projectId: await project(u), kind: 'PHOTO', sortOrder: 0, clientVisible: true, photoKey: key, photoWidth: 1, photoHeight: 1 } });
+        return () => t.prisma.moodboardItem.delete({ where: { id: row.id } });
+      } },
       { what: 'a professional’s document', kind: 1, example: document, plant: async (key, u) => {
         await t.prisma.professionalProfile.upsert({ where: { userId: u.id }, create: { userId: u.id, title: 'OTHER' }, update: {} });
         const row = await t.prisma.professionalDocument.create({ data: { userId: u.id, key, name: 'x.pdf', size: 1, contentType: 'application/pdf' } });

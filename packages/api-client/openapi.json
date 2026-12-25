@@ -46,6 +46,55 @@
         ],
         "type": "object"
       },
+      "AddMoodboardItemDto": {
+        "properties": {
+          "colorHex": {
+            "description": "COLOR",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "type": "string"
+          },
+          "externalProductId": {
+            "description": "EXTERNAL: an off-platform product of this project",
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Each kind takes its own fields only",
+            "enum": [
+              "PRODUCT",
+              "EXTERNAL",
+              "COLOR",
+              "NOTE"
+            ],
+            "type": "string"
+          },
+          "productId": {
+            "description": "PRODUCT: a product or a material that is offered now",
+            "format": "uuid",
+            "type": "string"
+          },
+          "text": {
+            "description": "A note (1 to 500 characters, line breaks kept), the name of a colour (at most 60) or the caption of a picture (at most 120)",
+            "maxLength": 500,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variantId": {
+            "description": "PRODUCT: an available variant; null is the standard version",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
       "AddonResponse": {
         "properties": {
           "blockCredits": {
@@ -16994,6 +17043,171 @@
         ],
         "type": "object"
       },
+      "MoodboardExternalProductResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "photoUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "photoUrl"
+        ],
+        "type": "object"
+      },
+      "MoodboardItemKind": {
+        "enum": [
+          "PRODUCT",
+          "EXTERNAL",
+          "PHOTO",
+          "COLOR",
+          "NOTE"
+        ],
+        "type": "string"
+      },
+      "MoodboardItemResponse": {
+        "properties": {
+          "clientVisible": {
+            "description": "Whether a published concept shows it; a note starts with false",
+            "type": "boolean"
+          },
+          "colorHex": {
+            "description": "COLOR: #rrggbb, lower case",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "externalProduct": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoodboardExternalProductResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "EXTERNAL: the product as it is now"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MoodboardItemKind"
+              }
+            ]
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoodboardPhotoResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "PHOTO"
+          },
+          "productId": {
+            "description": "PRODUCT; null once the product is gone. Picture, price and availability: GET /products/batch",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "productName": {
+            "description": "The name when it was added",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "description": "The note, the name of the colour or the caption",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variantId": {
+            "description": "Null is the standard version",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variantName": {
+            "description": "The name when it was chosen",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "clientVisible",
+          "text",
+          "productId",
+          "productName",
+          "variantId",
+          "variantName",
+          "externalProduct",
+          "colorHex",
+          "photo"
+        ],
+        "type": "object"
+      },
+      "MoodboardOrderDto": {
+        "properties": {
+          "ids": {
+            "description": "Every tile of the board once, in the new order",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 60,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "MoodboardPhotoResponse": {
+        "properties": {
+          "height": {
+            "type": "number"
+          },
+          "url": {
+            "type": "string"
+          },
+          "width": {
+            "description": "Of the stored picture (longest side 1600 px at most)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "url",
+          "width",
+          "height"
+        ],
+        "type": "object"
+      },
       "MoveSpaceDto": {
         "properties": {
           "baseUpdatedAt": {
@@ -22498,6 +22712,10 @@
             "description": "PRO-V1-8: off-platform products can be added and edited; while false they can only be read and deleted",
             "type": "boolean"
           },
+          "moodboard": {
+            "description": "PRO-V1-24: tiles can be added to the moodboard and edited; while false they can only be read and deleted",
+            "type": "boolean"
+          },
           "projectRenders": {
             "description": "PRO-V1-7b: renders can be stored in the project; while false stored ones can still be read, deleted and put into a presentation",
             "type": "boolean"
@@ -22515,7 +22733,8 @@
           "externalProducts",
           "sampleRequests",
           "projectRenders",
-          "savedCameras"
+          "savedCameras",
+          "moodboard"
         ],
         "type": "object"
       },
@@ -28430,6 +28649,36 @@
         },
         "type": "object"
       },
+      "UpdateMoodboardItemDto": {
+        "properties": {
+          "clientVisible": {
+            "description": "Whether a published concept shows the tile",
+            "type": "boolean"
+          },
+          "colorHex": {
+            "description": "COLOR",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "type": "string"
+          },
+          "text": {
+            "description": "A note (1 to 500 characters, line breaks kept), the name of a colour (at most 60) or the caption of a picture (at most 120)",
+            "maxLength": 500,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variantId": {
+            "description": "PRODUCT: an available variant; null is the standard version",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "UpdatePlacementsDto": {
         "properties": {
           "baseUpdatedAt": {
@@ -29752,6 +30001,24 @@
         },
         "required": [
           "units"
+        ],
+        "type": "object"
+      },
+      "UploadMoodboardPhotoBodyDoc": {
+        "properties": {
+          "photo": {
+            "description": "JPEG, PNG or WebP by content, at most 10 MB and 40 megapixels",
+            "format": "binary",
+            "type": "string"
+          },
+          "text": {
+            "description": "The caption",
+            "maxLength": 120,
+            "type": "string"
+          }
+        },
+        "required": [
+          "photo"
         ],
         "type": "object"
       },
@@ -48655,6 +48922,545 @@
           }
         ],
         "summary": "Link one of my homes (idempotent; a home is in at most one project, at most 10 homes per project)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/moodboard": {
+      "get": {
+        "operationId": "MoodboardController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MoodboardItemResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND: unknown or another user’s project or tile"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The tiles of the project’s moodboard, in order",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/moodboard/items": {
+      "post": {
+        "operationId": "MoodboardController_add_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddMoodboardItemDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoodboardItemResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "FEATURE_NOT_IN_PLAN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND: unknown or another user’s project or tile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MOODBOARD_LIMIT"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MOODBOARD_PRODUCT_INVALID: a product or variant that is unknown, not offered now or not of this project; FEATURE_DISABLED: MOODBOARD_ENABLED is off (reading and deleting still work)"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add a tile at the end: a product, an off-platform product, a colour or a note (Pro tools: 403 FEATURE_NOT_IN_PLAN; at most 60 tiles: 409 MOODBOARD_LIMIT)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/moodboard/items/{itemId}": {
+      "delete": {
+        "operationId": "MoodboardController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND: unknown or another user’s project or tile"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a tile and its picture",
+        "tags": [
+          "projects"
+        ]
+      },
+      "patch": {
+        "operationId": "MoodboardController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMoodboardItemDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoodboardItemResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED, also for a field that this kind does not have"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND: unknown or another user’s project or tile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MOODBOARD_PRODUCT_INVALID: a product or variant that is unknown, not offered now or not of this project; FEATURE_DISABLED: MOODBOARD_ENABLED is off (reading and deleting still work)"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit a tile: its text, whether the client may see it, the colour of a COLOR, the variant of a PRODUCT",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/moodboard/order": {
+      "put": {
+        "operationId": "MoodboardController_order_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoodboardOrderDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MoodboardItemResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND: unknown or another user’s project or tile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MOODBOARD_CHANGED: the ids are not every tile of the board once; load it again"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "FEATURE_DISABLED: MOODBOARD_ENABLED is off (reading and deleting still work)"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the order of all tiles",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/moodboard/photos": {
+      "post": {
+        "operationId": "MoodboardController_addPhoto_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadMoodboardPhotoBodyDoc"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoodboardItemResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED; INVALID_IMAGE; PHOTO_TOO_COMPLEX: a 16-bit or interlaced PNG above 10 megapixels"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "FEATURE_NOT_IN_PLAN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND: unknown or another user’s project or tile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MOODBOARD_LIMIT, MOODBOARD_PHOTO_LIMIT"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: a file above 10 MB"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "FEATURE_DISABLED: MOODBOARD_ENABLED is off (reading and deleting still work)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "PHOTO_BUSY: too many uploads in progress or images in line; try again shortly"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add a picture at the end (Pro tools; at most 30 pictures: 409 MOODBOARD_PHOTO_LIMIT). It is stored as WebP without metadata",
         "tags": [
           "projects"
         ]
