@@ -3,7 +3,7 @@
 ClickUp: v2-14 (z8tj1j61xj), parent "İç mimar Pro paketi" (z8tj1j61x2). Branch `feat/pro-v2-14-mm-input`, from `main` 9c637143c.
 
 Status: **reviewed independently (2026-12-25), the findings are worked in. PR 1 (helper, `wallDraft`) is on branch `feat/pro-v2-14-lengths`; no screen uses it yet.** Its first step, the forms that keep untouched
-millimetres, is a fix of its own and goes ahead of everything here (PR 0, §8). Open questions of the owner: §11.
+millimetres, is a fix of its own and goes ahead of everything here (PR 0, §8). The owner decided Q1, Q3 and Q7 on 2026-12-25; Q4 is open and only PR 4 waits for it (§11).
 
 ## 1. Goal and acceptance (from ClickUp)
 
@@ -308,14 +308,19 @@ Each PR can be merged and left alone. PR 4 leaves every cm output the same byte 
 
 ## 11. Decisions
 
-**Open, for the owner**
+**Decided by the owner on 2026-12-25**
+
+| # | Question | Decision |
+| --- | --- | --- |
+| Q1 | ClickUp says "in Pro mode the screen shows mm". Are typed length and angle, ortho and snaps also for Pro only? | **For everyone.** Only the mm display belongs to Pro (`entitlements.proTools`). |
+| Q3 | Which screens show mm? | **The room geometry first** (outline, ceiling height, doors, windows, columns, interior walls and their labels). Stairs, kitchen, ceilings and raised floors, storage and products follow later, as a task of their own with the same helper. |
+| Q7 | Should interior walls be drawn with the same snaps in the plan? | **A task of its own.** v2-14 covers the room outline; snapping to points on real walls comes with that task. This task gives the form of the interior walls mm fields. |
+
+**Open, for the owner** (only PR 4 waits for it)
 
 | # | Question | Recommendation |
 | --- | --- | --- |
-| Q1 | ClickUp says "in Pro mode the screen shows mm". Are typed length and angle, ortho and snaps also for Pro only? | **For everyone;** only the mm display belongs to Pro. An outline that is right is good for every user, and one drawing screen is less to maintain. |
-| Q3 | Which screens show mm? Dozens of files format centimetres themselves. | **Room geometry now** (outline, ceiling height, doors, windows, columns, interior walls and their labels). Raised floors, ceilings, stairs, kitchen, storage and products as a task of their own, with the same helper. |
 | Q4 | Dimension texts on DXF and PDF: "385" (cm) as today, or "3850"? | **Follow the chosen unit,** with a unit line in the notes; cm stays the default without Pro. Level marks (m) and the furniture list (cm) stay. This is PR 4, and A1 does not need it. Not urgent. |
-| Q7 | Interior walls are entered in a form today. Should they be drawn with the same snaps in the plan? | **Later, as a task of its own.** There the snaps reach real walls, but it changes the plan view of the editor. This task gives their form mm fields. |
 
 **Settled in the review** (technical, or easy to change later)
 
