@@ -81,7 +81,11 @@ export const PLAN_NAME_MAX = 60;
 export const clipName = (s: string): string => [...s].slice(0, PLAN_NAME_MAX).join('');
 
 export type PlanEntity =
-  | { kind: 'polyline'; layer: string; points: PlanPoint[]; closed: boolean; dashed?: boolean }
+  /**
+   * PRO-V2-11. `linetype`, next to `dashed`: the dash-dot line of a hidden LED; `dashed` draws the same as `'dashed'`. `width` (mm of the
+   * drawing): a broad line in place of the layer's line weight. `patternScale`: in the DXF the pattern has this scale and runs through the corners.
+   */
+  | { kind: 'polyline'; layer: string; points: PlanPoint[]; closed: boolean; dashed?: boolean; linetype?: 'dashed' | 'dashdot'; width?: number; patternScale?: number }
   | { kind: 'hatch'; layer: string; loops: PlanPoint[][] }
   | { kind: 'line'; layer: string; a: PlanPoint; b: PlanPoint; dashed?: boolean }
   /** Centre and two points on the circle; the arc runs the short way (at most 180 degrees) from `from` to `to`. */
@@ -404,7 +408,8 @@ function pickDoors(doors: readonly PlanDoor[], input: DollhouseInput, numbers: R
 
 const cm = (m: number) => String(Math.round(m * 100));
 
-export function drawOpening(d: PlanDoor, thickness: number, P: (v: Vec2) => PlanPoint, D: (v: Vec2) => Vec2, out: PlanEntity[], k: 1 | 2): void {
+/** `ceiling`: as a ceiling plan shows it (PRO-V2-11 §3): windows as they are, a door only as its two jambs, and no sizes. */
+export function drawOpening(d: PlanDoor, thickness: number, P: (v: Vec2) => PlanPoint, D: (v: Vec2) => Vec2, out: PlanEntity[], k: 1 | 2, ceiling = false): void {
   const kind: OpeningKind = effectiveOpeningKind(d);
   const aHome = d.a, bHome = d.b;
   const u = unit(sub(D(bHome), D(aHome))); // along the opening, plan frame
@@ -420,12 +425,17 @@ export function drawOpening(d: PlanDoor, thickness: number, P: (v: Vec2) => Plan
   const sideSign = (axis: number) => (dot(n, [-Math.sin(axis), Math.cos(axis)]) >= 0 ? 1 : -1);
   const isWindowLayer = d.type === 'WINDOW' || kind === 'FIXED_GLAZING' || kind === 'FOLDING_GLAZING' || kind === 'WINDOW';
   const text = d.type === 'WINDOW' ? `${cm(d.width)}/${cm(d.height)}/${cm(d.sillHeight)}` : `${cm(d.width)}/${cm(d.height)}`;
-  out.push({ kind: 'text', layer: isWindowLayer ? PLAN_LAYER.windowText : PLAN_LAYER.doorText, at: textAt(330 * k), height: PLAN_TEXT_HEIGHT * k, text, rotation: readable(along), align: 'center' });
+  if (!ceiling) out.push({ kind: 'text', layer: isWindowLayer ? PLAN_LAYER.windowText : PLAN_LAYER.doorText, at: textAt(330 * k), height: PLAN_TEXT_HEIGHT * k, text, rotation: readable(along), align: 'center' });
 
   const tick = (at: PlanPoint, layer: string) => out.push({ kind: 'line', layer, a: [at[0] - n[0] * 100, at[1] - n[1] * 100], b: [at[0] + n[0] * 100, at[1] + n[1] * 100] });
   if (d.type === 'OPENING' || kind === 'PASSAGE') {
     tick(pa, PLAN_LAYER.opening);
     tick(pb, PLAN_LAYER.opening);
+    return;
+  }
+  if (ceiling && !isWindowLayer) {
+    tick(pa, PLAN_LAYER.door);
+    tick(pb, PLAN_LAYER.door);
     return;
   }
   if (isWindowLayer) {

@@ -4276,10 +4276,19 @@
     "listings": "{{count}} products",
     "products": "Products"
   },
+  "lengthField": {
+    "unit": "Length unit",
+    "EMPTY": "Type a length.",
+    "NOT_A_NUMBER": "Type a number only, for example {{example}}.",
+    "SEPARATOR_IN_MM": "Type millimetres without a separator: 3850.",
+    "TOO_PRECISE": "The smallest step is 1 mm. Type fewer digits.",
+    "OUT_OF_RANGE": "Type a value between {{min}} and {{max}} {{unit}}."
+  },
   "rooms": {
     "unlimited": "Unlimited",
     "captureNote": "On LiDAR-equipped iPhones, you can also start by scanning a real room.",
     "units": {
+      "length": "{{value}} {{unit}}",
       "metres": "{{value}} m"
     },
     "onboarding": {
@@ -4359,6 +4368,25 @@
         "body": "“{{name}}” will be deleted."
       }
     },
+    "lengths": {
+      "width": "Width ({{unit}})",
+      "depth": "Depth ({{unit}})",
+      "ceiling": "Ceiling height ({{unit}})",
+      "wall": "Length ({{unit}})",
+      "openingWidth": "Opening width ({{unit}})",
+      "openingOffset": "Distance from wall start ({{unit}})"
+    },
+    "wallTools": {
+      "wall": "Wall",
+      "option": "Wall {{wall}}, {{length}} {{unit}}",
+      "add": "Add to this wall",
+      "REVERSES": "This length would turn wall {{wall}} around.",
+      "TOO_SHORT": "With this length wall {{wall}} would be under {{min}} {{unit}}.",
+      "CROSSES": "With this length walls {{wall}} and {{other}} would cross.",
+      "SPIKE": "Walls {{wall}} and {{other}} would almost lie on top of each other.",
+      "INVALID": "This length does not give a valid room.",
+      "wayOut": "Type another length, or change the neighbouring wall first."
+    },
     "fields": {
       "name": "Room name",
       "width": "Width (cm)",
@@ -4389,6 +4417,9 @@
       "area": "Area: {{area}} m²"
     },
     "openings": {
+      "full": "A room can have 20 doors and windows at most. Remove one first.",
+      "doNotFit": "Does not fit the wall: {{list}}. Make it narrower, move it or remove it.",
+      "overlap": "Overlapping: {{list}}. Move one or make it narrower.",
       "title": "Doors and windows",
       "DOOR": "Door",
       "WINDOW": "Window",
@@ -4422,6 +4453,7 @@
       "use": "Use template"
     },
     "validation": {
+      "crossing": "The red walls cross. Fix this before saving.",
       "basics": "Room name must be 1–80 characters and ceiling height 200–600 cm.",
       "dimensions": "Width and depth must be between 100 and 3000 cm.",
       "polygon": "Draw a closed, non-intersecting room with at least three corners.",
@@ -10409,6 +10441,12 @@
       "sheetKind": "Sheet",
       "sheetFurniture": "Furniture plan",
       "sheetSurvey": "Survey plan",
+      "sheetCeiling": "Ceiling plan",
+      "ceilingTitle": "Export the ceiling plan",
+      "ceilingHint": "Ceiling heights, suspended ceiling borders, hidden LED and ceiling fixtures.",
+      "ceilingLoadFailed": "The ceiling data of the rooms could not be loaded. Nothing was downloaded; try again.",
+      "ceilingRoomInvalid": "The stored data of the room \"{{room}}\" could not be read. Nothing was downloaded.",
+      "ceilingDrawFailed": "The ceiling borders of the room \"{{room}}\" could not be computed. Nothing was downloaded.",
       "paper": "Paper",
       "scale": "Scale",
       "project": "Project",

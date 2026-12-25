@@ -1,14 +1,19 @@
 import { RotateCcw, Trash2, Undo2 } from 'lucide-react';
-import { type MouseEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type MouseEvent, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import {
   ensureCounterClockwise,
   findFreeOffsetOnWall,
+  mmOf,
   offsetAtPoint,
+  parseLength,
   polygonArea,
+  roundToMm,
+  setWallLength,
   validatePolygon,
   wallsOf,
+  type LengthUnit,
   type PolygonIssue,
 } from '@keyif/scene-engine';
 import {
@@ -27,8 +32,15 @@ import { Button } from '../components/ui/Button';
 import { Card, SectionLabel } from '../components/ui/Card';
 import { Chip } from '../components/ui/Chip';
 import { Field, Select } from '../components/ui/Field';
+import { LengthField } from '../components/ui/LengthField';
+import { LengthUnitSwitch } from '../components/ui/LengthUnitSwitch';
 import { PageHeader } from '../components/ui/PageHeader';
+import { openingFaults, resizeOpenings } from '../editor/resizeOpenings';
 import { cn } from '../lib/cn';
+import { mmInputEnabled, useLengthUnit } from '../lib/lengthUnit';
+import { CEILING_M, MAX_OPENINGS, MAX_WALL_M, OPENING_WIDTH_M, ROOM_SIDE_M } from '../rooms/draw/limits';
+import { usePress } from '../rooms/draw/usePress';
+import { WallTools } from '../rooms/draw/WallTools';
 import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
 import { AiRoomDraftCard } from '../rooms/AiRoomDraftCard';
 import {
@@ -54,6 +66,21 @@ const GRID_SCALE = 50;
 /** Keeps the pinned plan compact: about a quarter of the screen on phones/tablets, the viewport minus chrome on desktop. */
 const PLAN_SVG_CLASS = 'max-h-[28vh] w-auto lg:max-h-[calc(100vh-14rem)]';
 
+/** PRO-V2-14: a side of 44 px for the small controls of this page, with its flag only. */
+const TAP = 'min-h-11 min-w-11';
+/** PRO-V2-14: a control that gets the focus is scrolled clear of the pinned plan above and the save bar below. */
+const CLEAR_OF_BARS =
+  '[&_:is(input,select,button)]:scroll-mb-40 [&_:is(input,select,button)]:scroll-mt-[calc(32vh+9rem)] lg:[&_:is(input,select,button)]:scroll-mt-28';
+
+/** PRO-V2-14: a kept text in metres on the millimetre grid, or null when it is no length the page takes. `Number(text) / 100` leaves float remainders. */
+function goodLength(cmText: string, { min, max }: { min: number; max: number }): number | null {
+  const parsed = parseLength(cmText, 'cm');
+  return parsed.ok && parsed.metres >= min && parsed.metres <= max ? parsed.metres : null;
+}
+/** The way back: `385` or `385.5`, always with a point, as the page before PRO-V2-14 reads it. */
+const cmText = (metres: number) => String(mmOf(metres) / 10);
+const rectangleOf = (width: number, depth: number): Vec2[] => [[0, 0], [width, 0], [width, depth], [0, depth]];
+
 function roomDocument(
   floorPolygon: Vec2[],
   ceilingHeight: number,
@@ -71,6 +98,8 @@ function roomDocument(
     ceilingAreas: [],
   };
 }
+
+const newOpeningId = (count: number) => `opening-${Date.now()}-${count}`;
 
 function openingInput(opening: RoomOpening): OpeningInput {
   const { id: _id, ...input } = opening;
@@ -135,6 +164,13 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
   const [draftStructures, setDraftStructures] = useState<DraftStructures | null>(restored?.structures ?? null);
   // A draft request is running: the form is locked so its answer can never overwrite edits made meanwhile.
   const [aiPending, setAiPending] = useState(false);
+  // The same two at once, not with the next render: a second press in between must not create a second room.
+  const aiRunning = useRef(false);
+  const saving = useRef(false);
+  const noteAiPending = useCallback((pending: boolean) => {
+    aiRunning.current = pending;
+    setAiPending(pending);
+  }, []);
   const formSignature = JSON.stringify([
     mode,
     name,
@@ -157,15 +193,28 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
   }, [draftKept, formSignature, draftStructures]);
   const roomDesign = useNewRoomDesign({ title: t('rooms.configurator.title'), onRoomGone: setError });
 
-  const width = Number(widthCm) / 100;
-  const depth = Number(depthCm) / 100;
-  const ceiling = Number(ceilingCm) / 100;
-  const quickPolygon: Vec2[] = [
-    [0, 0],
-    [width || 1, 0],
-    [width || 1, depth || 1],
-    [0, depth || 1],
-  ];
+  // PRO-V2-14: length fields in mm or cm, wall tools and doors that stay in their place. Off: the page as it was.
+  const lengths = mmInputEnabled();
+  const unitChoice = useLengthUnit();
+  const unit = unitChoice.unit;
+  const form = useRef<HTMLFieldSetElement>(null);
+  // Counts how often the form was filled (an AI draft): the length fields then start over, also with the same value.
+  const [filled, setFilled] = useState(0);
+  // The fields on the screen whose text is refused; a field that goes leaves the set.
+  const [refusedFields, setRefusedFields] = useState<ReadonlySet<string>>(new Set());
+  // The walls the refusal of a wall length is about.
+  const [refusedWalls, setRefusedWalls] = useState<number[]>([]);
+  const noteRefused = useCallback((field: string, refused: boolean) => {
+    setRefusedFields((all) => new Set(refused ? [...all, field] : [...all].filter((other) => other !== field)));
+    if (field === 'wall' && !refused) setRefusedWalls([]);
+  }, []);
+  // How many doors and windows the last change of a length moved back onto their wall.
+  const [movedOpenings, setMovedOpenings] = useState(0);
+
+  const width = lengths ? (goodLength(widthCm, ROOM_SIDE_M) ?? 0) : Number(widthCm) / 100;
+  const depth = lengths ? (goodLength(depthCm, ROOM_SIDE_M) ?? 0) : Number(depthCm) / 100;
+  const ceiling = lengths ? (goodLength(ceilingCm, CEILING_M) ?? 0) : Number(ceilingCm) / 100;
+  const quickPolygon = rectangleOf(width || 1, depth || 1);
   const quickDoc = roomDocument(quickPolygon, ceiling || 2.7, quickOpenings);
   const polygonIssues = useMemo(
     () => (points.length >= 3 ? validatePolygon(points) : []),
@@ -192,24 +241,68 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
   );
   // The opening cards exist (and the plan must stay visible beside them) in quick mode and once a freeform room is closed.
   const hasOpeningEditor = mode === 'quick' || (closed && freeformDoc !== null);
+  const shownOpenings = mode === 'quick' ? quickOpenings : closed ? freeformOpenings : [];
+  // One check on the walls and openings as they are now, however they came to be so.
+  const faults = lengths ? openingFaults(shownOpenings, wallsOf(mode === 'quick' ? quickPolygon : normalizedPoints)) : null;
+  const doNotFit = faults ? [...faults.tooWide, ...faults.offWall] : [];
+  const overlapping = faults ? faults.overlapping.filter((id) => !doNotFit.includes(id)) : [];
+  const faulty = new Set([...doNotFit, ...overlapping]);
+  const openingNames = (ids: readonly string[]) =>
+    shownOpenings
+      .flatMap((o, index) => (ids.includes(o.id) ? [t('rooms.openings.numbered', { number: index + 1, type: t(`rooms.openings.${o.type}`) })] : []))
+      .join(', ');
+  const chosenWall = Math.min(selectedEdge ?? 0, Math.max(0, normalizedPoints.length - 1));
   const busy = createRect.isPending || createPolygon.isPending || roomDesign.pending;
 
   const setActiveMode = (next: Mode) => {
     setMode(next);
+    setMovedOpenings(0);
     setError(undefined);
     setFieldError('');
+  };
+
+  /** Doors and windows stay where they are when walls change; none is dropped (PRO-V2-14 D5c). */
+  const carryOpenings = (openings: RoomOpening[], from: Vec2[], to: Vec2[]): RoomOpening[] => {
+    const resized = resizeOpenings(openings, from, to, { anchor: 'sheet' });
+    setMovedOpenings(resized.moved);
+    // One that is too wide blocks the save; it begins at the start of its wall, not before it.
+    return resized.openings.map((opening) => (opening.offset < 0 ? { ...opening, offset: 0 } : opening));
+  };
+
+  const changeSide = (side: 'width' | 'depth', metres: number) => {
+    (side === 'width' ? setWidthCm : setDepthCm)(cmText(metres));
+    // Without a good length before there is no place to keep: the openings stay as they are written down.
+    if (width && depth) setQuickOpenings(carryOpenings(quickOpenings, quickPolygon, side === 'width' ? rectangleOf(metres, depth) : rectangleOf(width, metres)));
+    return undefined;
+  };
+
+  /** A sentence when the length is refused; then nothing has moved. */
+  const changeWallLength = (wall: number, metres: number): string | undefined => {
+    const result = setWallLength(normalizedPoints, wall, metres, { keep: 'walls' });
+    if (!result.ok) {
+      const other = 'otherWallIndex' in result ? result.otherWallIndex : undefined;
+      setRefusedWalls(other === undefined ? [result.wallIndex] : [result.wallIndex, other]);
+      const reason = result.reason === 'NO_AREA' || result.reason === 'TOO_LONG' ? 'INVALID' : result.reason;
+      const why = t(`rooms.wallTools.${reason}`, { wall: result.wallIndex + 1, other: (other ?? 0) + 1, min: unit === 'mm' ? 100 : 10, unit });
+      return `${why} ${t('rooms.wallTools.wayOut')}`;
+    }
+    setPoints(result.outline);
+    setFreeformOpenings(carryOpenings(freeformOpenings, normalizedPoints, result.outline));
+    setServerEdges([]);
+    return undefined;
   };
 
   /** Fills the form from a draft. Nothing is saved: the user edits and presses the normal save button. */
   const applyDraft = ({ draft }: AiRoomDraftResponse) => {
     const body = draft.body;
+    const draftText = (metres: number) => (lengths ? cmText(metres) : String(Math.round(metres * 100)));
     const openings: RoomOpening[] = body.openings.map((opening, index) => ({
       ...opening,
       id: aiOpeningId(index),
     }));
     const next = {
       name: body.name,
-      ceilingCm: String(Math.round(body.ceilingHeight * 100)),
+      ceilingCm: draftText(body.ceilingHeight),
       widthCm,
       depthCm,
       quickOpenings,
@@ -220,8 +313,8 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
     let nextMode: Mode;
     if (draft.kind === 'RECT') {
       nextMode = 'quick';
-      next.widthCm = String(Math.round(draft.body.width * 100));
-      next.depthCm = String(Math.round(draft.body.depth * 100));
+      next.widthCm = draftText(draft.body.width);
+      next.depthCm = draftText(draft.body.depth);
       next.quickOpenings = openings;
       setDraftStructures({
         items: body.structures ?? [],
@@ -244,6 +337,8 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
         polygon: draft.body.floorPolygon,
       });
     }
+    setFilled((count) => count + 1);
+    setMovedOpenings(0);
     setMode(nextMode);
     setName(next.name);
     setCeilingCm(next.ceilingCm);
@@ -299,6 +394,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
   };
 
   const undoPoint = () => {
+    setMovedOpenings(0);
     setFreeformOpenings([]);
     setSelectedEdge(undefined);
     if (closed) setClosed(false);
@@ -306,6 +402,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
   };
 
   const clearPoints = () => {
+    setMovedOpenings(0);
     setPoints([]);
     setClosed(false);
     setFreeformOpenings([]);
@@ -344,13 +441,18 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
    * free gap on the wall, and if the wall has no room left nothing is added (a stacked pair would be refused on save).
    */
   const addOpening = (edgeIndex: number, along?: number) => {
-    if (!freeformDoc || freeformOpenings.length >= 20) return;
+    if (!freeformDoc) return;
+    if (freeformOpenings.length >= MAX_OPENINGS) {
+      if (lengths) setOpeningNotice(t('rooms.openings.full'));
+      return;
+    }
     const wall = wallsOf(freeformDoc.floorPolygon)[edgeIndex];
     if (!wall) return;
-    const openingWidth = Math.min(
+    const toGrid = (metres: number) => (lengths ? roundToMm(metres) : metres);
+    const openingWidth = toGrid(Math.min(
       openingTool === 'DOOR' ? 0.9 : 1.2,
       Math.max(0.3, wall.length - 0.1),
-    );
+    ));
     const onWall = freeformOpenings.filter((existing) => existing.wallIndex === edgeIndex);
     const offset =
       (along === undefined ? null : offsetAtPoint(onWall, wall.length, openingWidth, along)) ??
@@ -361,13 +463,13 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
     }
     setOpeningNotice(null);
     const opening: RoomOpening = {
-      id: `opening-${Date.now()}-${freeformOpenings.length}`,
+      id: newOpeningId(freeformOpenings.length),
       wallIndex: edgeIndex,
       type: openingTool,
       width: openingWidth,
       height: openingTool === 'DOOR' ? 2.1 : 1.2,
       sillHeight: openingTool === 'DOOR' ? 0 : 0.9,
-      offset,
+      offset: toGrid(offset),
       swing: openingTool === 'DOOR' ? 'INWARD_LEFT' : 'NONE',
     };
     setFreeformOpenings((current) => [...current, opening]);
@@ -386,8 +488,15 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
   };
 
   const save = async () => {
+    if (saving.current || aiRunning.current) return;
     setError(undefined);
     setFieldError('');
+    // PRO-V2-14: a refused text is never saved as something else. Its field already says why.
+    const refusedField = lengths ? form.current?.querySelector<HTMLElement>('[data-refused]') : null;
+    if (refusedField) {
+      refusedField.focus();
+      return;
+    }
     if (
       !name.trim() ||
       name.trim().length > 80 ||
@@ -414,7 +523,13 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
       mode === 'freeform' &&
       (!closed || normalizedPoints.length < 3 || polygonIssues.length > 0)
     ) {
-      setFieldError(t('rooms.validation.polygon'));
+      setFieldError(t(lengths && closed && polygonIssues.some((issue) => issue.code === 'SELF_INTERSECTING') ? 'rooms.validation.crossing' : 'rooms.validation.polygon'));
+      return;
+    }
+    // The message above the button says what is wrong; the press leads to the first card it names.
+    const firstFaulty = shownOpenings.find((opening) => faulty.has(opening.id));
+    if (firstFaulty) {
+      focusOpeningCard(firstFaulty.id);
       return;
     }
     const activePolygon = mode === 'quick' ? quickPolygon : normalizedPoints;
@@ -434,6 +549,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
       setFieldError(t('rooms.validation.openings'));
       return;
     }
+    saving.current = true;
     try {
       const room =
         mode === 'quick'
@@ -461,8 +577,12 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
       if (isApiError(value) && value.code === 'QUOTA_EXCEEDED' && signedIn && current.current) setDraftKept(writeRoomDraft(userId, current.current));
       setError(value);
       mapPolygonError(value);
+    } finally {
+      saving.current = false;
     }
   };
+
+  const savePress = usePress(() => void save());
 
   if (roomDesign.retry) return roomDesign.retry;
 
@@ -472,35 +592,38 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
       {restored && !error && (
         <Alert className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <span>{t('rooms.configurator.draftRestored')}</span>
-          <Button size="sm" variant="secondary" disabled={busy || aiPending} onClick={onStartOver}>{t('rooms.configurator.startOver')}</Button>
+          <Button size="sm" variant="secondary" className={cn(lengths && TAP)} disabled={busy || aiPending} onClick={onStartOver}>{t('rooms.configurator.startOver')}</Button>
         </Alert>
       )}
       {aiEnabled && (
         <AiRoomDraftCard
           autoFocus={search.get('ai') === '1'}
-          dirty={formSignature !== filledSignature}
+          dirty={formSignature !== filledSignature || refusedFields.size > 0}
           onApply={applyDraft}
           structures={structureState.items}
           droppedStructures={structureState.dropped}
           hiddenStructures={structureState.hidden}
           structuresMode={draftStructures?.mode ?? mode}
-          onPendingChange={setAiPending}
+          onPendingChange={noteAiPending}
         />
       )}
       <fieldset
+        ref={form}
         disabled={aiPending}
         inert={aiPending}
         aria-busy={aiPending}
         className="m-0 min-w-0 border-0 p-0"
       >
+      <div className={cn(lengths && 'mb-4 flex flex-wrap items-center justify-between gap-3')}>
       <div
-        className="mb-4 flex gap-2"
+        className={cn('flex gap-2', !lengths && 'mb-4')}
         role="tablist"
         aria-label={t('rooms.configurator.modesLabel')}
       >
         <Chip
           role="tab"
           active={mode === 'quick'}
+          className={cn(lengths && TAP)}
           aria-selected={mode === 'quick'}
           onClick={() => setActiveMode('quick')}
         >
@@ -509,11 +632,14 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
         <Chip
           role="tab"
           active={mode === 'freeform'}
+          className={cn(lengths && TAP)}
           aria-selected={mode === 'freeform'}
           onClick={() => setActiveMode('freeform')}
         >
           {t('rooms.configurator.freeform')}
         </Chip>
+      </div>
+      <LengthUnitSwitch choice={unitChoice} />
       </div>
 
       {fieldError && <Alert tone="danger" className="mb-4">{fieldError}</Alert>}
@@ -543,6 +669,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
                 width={600}
                 height={400}
                 showDimensions
+                lengthUnit={lengths ? unit : undefined}
                 numberOpenings
                 activeOpeningId={activeOpening}
                 onOpeningClick={focusOpeningCard}
@@ -557,6 +684,8 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
                 height={GRID_HEIGHT}
                 showDimensions
                 highlightEdges={invalidEdges}
+                markedWalls={lengths ? [{ index: chosenWall, as: 'chosen' }, ...refusedWalls.map((index) => ({ index, as: 'refused' as const }))] : undefined}
+                lengthUnit={lengths ? unit : undefined}
                 onEdgeClick={addOpening}
                 onDimensionClick={selectDimension}
                 numberOpenings
@@ -577,6 +706,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
               <span className="text-sm text-ink-500">{t('rooms.openings.toolLabel')}</span>
               <Chip
                 active={openingTool === 'DOOR'}
+                className={cn(lengths && TAP)}
                 onClick={() => {
                   setOpeningTool('DOOR');
                   setOpeningNotice(null);
@@ -586,6 +716,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
               </Chip>
               <Chip
                 active={openingTool === 'WINDOW'}
+                className={cn(lengths && TAP)}
                 onClick={() => {
                   setOpeningTool('WINDOW');
                   setOpeningNotice(null);
@@ -620,6 +751,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
                   type="button"
                   size="sm"
                   variant="ghost"
+                  className={cn(lengths && TAP)}
                   disabled={points.length === 0}
                   onClick={undoPoint}
                 >
@@ -630,6 +762,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
                   type="button"
                   size="sm"
                   variant="ghost"
+                  className={cn(lengths && TAP)}
                   disabled={points.length === 0}
                   onClick={clearPoints}
                 >
@@ -645,9 +778,14 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
               {openingNotice}
             </p>
           )}
+          {movedOpenings > 0 && (
+            <p data-testid="openings-moved" role="status" className="mt-2 text-sm text-ink-700">
+              {t('editor.resizeOpenings.moved', { count: movedOpenings })}
+            </p>
+          )}
         </div>
 
-        <div className="space-y-5">
+        <div className={cn('space-y-5', lengths && CLEAR_OF_BARS)}>
           <div className="space-y-4">
             <Field
               label={t('rooms.fields.name')}
@@ -655,7 +793,24 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
               maxLength={80}
               onChange={(event) => setName(event.target.value)}
             />
-            {mode === 'quick' && (
+            {lengths && mode === 'quick' && (
+              <div className="grid grid-cols-2 items-start gap-3">
+                {(['width', 'depth'] as const).map((side) => (
+                  <LengthField
+                    key={`${side}-${filled}`}
+                    name={side}
+                    label={(shown) => t(`rooms.lengths.${side}`, { unit: shown })}
+                    value={(side === 'width' ? width : depth) || null}
+                    text={side === 'width' ? widthCm : depthCm}
+                    unit={unit}
+                    {...ROOM_SIDE_M}
+                    onCommit={(metres) => changeSide(side, metres)}
+                    onRefused={noteRefused}
+                  />
+                ))}
+              </div>
+            )}
+            {!lengths && mode === 'quick' && (
               <div className="grid grid-cols-2 gap-3">
                 <Field
                   label={t('rooms.fields.width')}
@@ -677,7 +832,23 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
                 />
               </div>
             )}
-            <Field
+            {lengths && (
+              <LengthField
+                key={`ceiling-${filled}`}
+                name="ceiling"
+                label={(shown) => t('rooms.lengths.ceiling', { unit: shown })}
+                value={ceiling || null}
+                text={ceilingCm}
+                unit={unit}
+                {...CEILING_M}
+                onCommit={(metres) => {
+                  setCeilingCm(cmText(metres));
+                  return undefined;
+                }}
+                onRefused={noteRefused}
+              />
+            )}
+            {!lengths && <Field
               label={t('rooms.fields.ceiling')}
               type="number"
               inputMode="decimal"
@@ -685,8 +856,20 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
               max="600"
               value={ceilingCm}
               onChange={(event) => setCeilingCm(event.target.value)}
-            />
-            {mode === 'freeform' && selectedEdge !== undefined && (
+            />}
+            {lengths && mode === 'freeform' && closed && (
+              <WallTools
+                key={`walls-${filled}`}
+                outline={normalizedPoints}
+                wall={chosenWall}
+                onWall={setSelectedEdge}
+                unit={unit}
+                onLength={changeWallLength}
+                onRefused={noteRefused}
+                onAdd={addOpening}
+              />
+            )}
+            {!lengths && mode === 'freeform' && selectedEdge !== undefined && (
               <Field
                 label={t('rooms.fields.edgeLength', { number: selectedEdge + 1 })}
                 type="number"
@@ -705,6 +888,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
               polygon={quickPolygon}
               openings={quickOpenings}
               setOpenings={setQuickOpenings}
+              lengthFields={lengths ? { unit, filled, faulty, onRefused: noteRefused } : undefined}
               onActiveChange={setActiveOpening}
               allowWindowToggle
             />
@@ -717,6 +901,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
                   polygon={normalizedPoints}
                   openings={freeformOpenings}
                   setOpenings={setFreeformOpenings}
+                  lengthFields={lengths ? { unit, filled, faulty, onRefused: noteRefused } : undefined}
                   onActiveChange={setActiveOpening}
                   embedded
                 />
@@ -729,7 +914,21 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
 
       {/* Below md the bar stays above the fixed bottom navigation (AppLayout: 3.5rem plus the safe area). */}
       <div className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-20 mt-5 rounded-2xl bg-ink-50/95 p-3 shadow-[0_6px_18px_rgba(26,23,20,0.16)] backdrop-blur md:bottom-6">
-        <Button block loading={busy} disabled={aiPending} onClick={() => void save()}>
+        {faulty.size > 0 && (
+          <div id="opening-faults" role="alert" className="mb-2 space-y-1 text-sm text-danger-600">
+            {doNotFit.length > 0 && <p>{t('rooms.openings.doNotFit', { list: openingNames(doNotFit) })}</p>}
+            {overlapping.length > 0 && <p>{t('rooms.openings.overlap', { list: openingNames(overlapping) })}</p>}
+          </div>
+        )}
+        <Button
+          block
+          loading={busy}
+          disabled={aiPending}
+          className={cn(faulty.size > 0 && 'bg-ink-300 hover:bg-ink-300')}
+          aria-disabled={faulty.size > 0 || undefined}
+          aria-describedby={faulty.size > 0 ? 'opening-faults' : undefined}
+          {...(lengths ? savePress : { onClick: () => void save() })}
+        >
           {t('rooms.configurator.save')}
         </Button>
       </div>
@@ -896,6 +1095,7 @@ function OpeningEditors({
   onActiveChange,
   allowWindowToggle = false,
   embedded = false,
+  lengthFields,
 }: {
   polygon: Vec2[];
   openings: RoomOpening[];
@@ -904,6 +1104,8 @@ function OpeningEditors({
   onActiveChange?: (openingId: string | null) => void;
   allowWindowToggle?: boolean;
   embedded?: boolean;
+  /** PRO-V2-14: lengths in the unit of the account, and the cards that block the save. Without it the fields are whole centimetres. */
+  lengthFields?: { unit: LengthUnit; filled: number; faulty: ReadonlySet<string>; onRefused: (field: string, refused: boolean) => void };
 }) {
   const { t } = useTranslation();
   const walls = wallsOf(polygon);
@@ -932,7 +1134,8 @@ function OpeningEditors({
     } else {
       const wall = walls[2] ?? walls[0];
       if (!wall) return;
-      const width = Math.min(1.2, Math.max(0.3, wall.length - 0.1));
+      const exact = Math.min(1.2, Math.max(0.3, wall.length - 0.1));
+      const width = lengthFields ? roundToMm(exact) : exact;
       setOpenings([
         ...openings,
         {
@@ -942,7 +1145,7 @@ function OpeningEditors({
           width,
           height: 1.2,
           sillHeight: 0.9,
-          offset: Math.max(0, (wall.length - width) / 2),
+          offset: lengthFields ? roundToMm(Math.max(0, (wall.length - width) / 2)) : Math.max(0, (wall.length - width) / 2),
           swing: 'NONE',
         },
       ]);
@@ -953,7 +1156,7 @@ function OpeningEditors({
     <>
       {!embedded && <SectionLabel>{t('rooms.openings.title')}</SectionLabel>}
       {allowWindowToggle && (
-        <Button type="button" size="sm" variant="secondary" className="mt-3" onClick={toggleWindow}>
+        <Button type="button" size="sm" variant="secondary" className={cn('mt-3', lengthFields && TAP)} onClick={toggleWindow}>
           {hasWindow ? t('rooms.openings.removeWindow') : t('rooms.openings.addWindow')}
         </Button>
       )}
@@ -970,6 +1173,7 @@ function OpeningEditors({
               opening.id === activeId
                 ? 'border-emerald-600 bg-emerald-100/40 ring-1 ring-emerald-600'
                 : 'border-ink-200',
+              lengthFields?.faulty.has(opening.id) && 'border-danger-600 ring-1 ring-danger-600',
             )}
             onPointerEnter={() => setHoveredId(opening.id)}
             onPointerLeave={() => setHoveredId((current) => (current === opening.id ? null : current))}
@@ -994,7 +1198,7 @@ function OpeningEditors({
                   onClick={() =>
                     setOpenings(openings.filter((_, itemIndex) => itemIndex !== index))
                   }
-                  className="flex size-8 items-center justify-center rounded-lg text-danger-600 hover:bg-danger-600/10"
+                  className={cn('flex size-8 items-center justify-center rounded-lg text-danger-600 hover:bg-danger-600/10', lengthFields && 'size-11')}
                 >
                   <Trash2 className="size-4" aria-hidden />
                 </button>
@@ -1014,7 +1218,41 @@ function OpeningEditors({
                   </option>
                 ))}
               </Select>
-              <Field
+              {lengthFields && (
+                <>
+                  <LengthField
+                    key={`width-${lengthFields.filled}`}
+                    name={`${opening.id}-width`}
+                    label={(shown) => t('rooms.lengths.openingWidth', { unit: shown })}
+                    // The page before PRO-V2-14 took any number: a kept draft can hold a width no room is saved with. It is said here.
+                    value={opening.width >= OPENING_WIDTH_M.min && opening.width <= OPENING_WIDTH_M.max ? opening.width : null}
+                    text={String(Number((opening.width * 100).toFixed(4)))}
+                    unit={lengthFields.unit}
+                    {...OPENING_WIDTH_M}
+                    onCommit={(metres) => {
+                      update(index, { width: metres });
+                      return undefined;
+                    }}
+                    onRefused={lengthFields.onRefused}
+                  />
+                  <LengthField
+                    // Another wall puts the opening at its start: what was typed for the old one goes.
+                    key={`offset-${lengthFields.filled}-${opening.wallIndex}`}
+                    name={`${opening.id}-offset`}
+                    label={(shown) => t('rooms.lengths.openingOffset', { unit: shown })}
+                    value={opening.offset}
+                    unit={lengthFields.unit}
+                    min={0}
+                    max={MAX_WALL_M}
+                    onCommit={(metres) => {
+                      update(index, { offset: metres });
+                      return undefined;
+                    }}
+                    onRefused={lengthFields.onRefused}
+                  />
+                </>
+              )}
+              {!lengthFields && <Field
                 label={t('rooms.openings.width')}
                 type="number"
                 inputMode="decimal"
@@ -1022,15 +1260,15 @@ function OpeningEditors({
                 max="600"
                 value={Math.round(opening.width * 100)}
                 onChange={(event) => update(index, { width: Number(event.target.value) / 100 })}
-              />
-              <Field
+              />}
+              {!lengthFields && <Field
                 label={t('rooms.openings.offset')}
                 type="number"
                 inputMode="decimal"
                 min="0"
                 value={Math.round(opening.offset * 100)}
                 onChange={(event) => update(index, { offset: Number(event.target.value) / 100 })}
-              />
+              />}
               {opening.type === 'DOOR' && (
                 <Select
                   label={t('rooms.openings.swing')}
