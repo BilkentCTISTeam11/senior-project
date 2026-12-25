@@ -887,6 +887,11 @@
             ],
             "type": "string"
           },
+          "requestKey": {
+            "description": "R-091: idempotency key of this message. Repeating it with the same content never charges twice and replays a finished answer; different content answers AI_IDEMPOTENCY_CONFLICT. Ignored in anonymous chat.",
+            "format": "uuid",
+            "type": "string"
+          },
           "text": {
             "maxLength": 4000,
             "minLength": 1,
@@ -5538,6 +5543,11 @@
               "balanced",
               "strong"
             ],
+            "type": "string"
+          },
+          "requestKey": {
+            "description": "R-091: idempotency key of this message. Repeating it with the same content never charges twice and replays a finished answer; different content answers AI_IDEMPOTENCY_CONFLICT. Ignored in anonymous chat.",
+            "format": "uuid",
             "type": "string"
           },
           "text": {

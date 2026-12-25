@@ -51,6 +51,7 @@ model User {
   vendorProfile                 VendorProfile?
   subscriptions                 UserSubscription[]
   aiConversations               AiConversation[]
+  aiChatRequests                AiChatRequest[]
   aiCalls                       AiCall[]
   aiProposalReceipts            AiProposalReceipt[]
   aiLayoutProposals             AiLayoutProposal[]
@@ -550,6 +551,7 @@ model AiConversation {
 
   user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages AiChatMessage[]
+  requests AiChatRequest[]
 
   @@index([userId, updatedAt])
   @@map("ai_conversations")
@@ -575,6 +577,27 @@ model AiChatMessage {
 
   @@index([conversationId, createdAt])
   @@map("ai_chat_messages")
+}
+
+/// R-091: the idempotency key of one chat message. A resend with the same input reuses the turn's charge and replays its answer.
+model AiChatRequest {
+  id              String   @id @default(uuid(7))
+  userId          String   @map("user_id")
+  requestKey      String   @map("request_key")
+  conversationId  String   @map("conversation_id")
+  inputHash       String   @map("input_hash")
+  /// The turn's operation; its charge is the credit operation `chat:<operationId>`.
+  operationId     String   @map("operation_id")
+  /// The final assistant message; null while unfinished. No relation: retention may delete the message first.
+  answerMessageId String?  @map("answer_message_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, requestKey])
+  @@index([conversationId])
+  @@map("ai_chat_requests")
 }
 
 /// A successful proposal and its one-time allowance charge, replayable only by its owner.

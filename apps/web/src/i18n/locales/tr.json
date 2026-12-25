@@ -12733,6 +12733,7 @@
       "CHAT_BUSY": "Önceki mesajın hâlâ yanıtlanıyor. Bitince tekrar gönderebilirsin.",
       "CHAT_RATE_LIMITED": "Renoda AI şu an çok yoğun. Bir dakika sonra tekrar deneyebilirsin.",
       "CHAT_TIMEOUT": "Yanıt çok uzun sürdü. Tekrar deneyebilirsin.",
+      "AI_IDEMPOTENCY_CONFLICT": "Mesaj değiştiği için tekrar gönderilemedi. Yeni bir mesaj olarak gönder.",
       "CHAT_DISABLED": "Planında sohbet kullanılamıyor.",
       "AI_RATE_LIMITED": "Çok fazla istek gönderdin. Biraz sonra tekrar deneyebilirsin.",
       "TOKEN_INVALID": "Oturumun sona erdi. Tekrar giriş yap.",
