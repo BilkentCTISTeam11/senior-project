@@ -41,7 +41,7 @@ export const MAX_RENDER_BYTES = 10 * 1024 * 1024;
 export const RENDER_MAX_SIDE = 2400;
 /** D5. */
 export const MAX_PLANS = 8;
-/** PRO-V1-8 and PRO-V1-7b: pictures copied at a time, and how long a publish goes on starting copies; the rest are left out. */
+/** PRO-V1-8 and PRO-V1-7b: pictures copied at a time, and how long a publish goes on starting copies. Product photos that are not copied by then are left out; a chosen render never is: the publish ends. */
 const PHOTO_COPIES = 5;
 const PHOTO_COPY_BUDGET_MS = 30_000;
 

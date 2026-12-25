@@ -28129,7 +28129,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
-            /** @description PHOTO_BUSY: too many images in line; try again shortly */
+            /** @description PHOTO_BUSY: too many uploads in progress or images in line; try again shortly */
             429: {
                 headers: {
                     [name: string]: unknown;

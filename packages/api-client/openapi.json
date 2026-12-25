@@ -49281,7 +49281,7 @@
                 }
               }
             },
-            "description": "PHOTO_BUSY: too many images in line; try again shortly"
+            "description": "PHOTO_BUSY: too many uploads in progress or images in line; try again shortly"
           },
           "default": {
             "content": {

@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
+import http from 'node:http';
+import { type AddressInfo } from 'node:net';
+import { Logger } from '@nestjs/common';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppConfigService } from '../src/config/app-config.service';
 import { photoQueue } from '../src/projects/image-step';
 import { PendingFileDeletionsService } from '../src/projects/pending-file-deletions.service';
 import { presentationPrefix } from '../src/projects/presentation.views';
-import { MAX_PROJECT_RENDERS } from '../src/projects/project-renders.service';
+import { MAX_PROJECT_RENDERS, ProjectRendersService } from '../src/projects/project-renders.service';
 import { StorageService } from '../src/storage/storage.service';
 import { assignPlan, bearer, createTestApp, registerUser, registerVendor, type TestApp } from './helpers/app';
 
@@ -266,6 +269,29 @@ describe('renders of a project (PRO-V1-7b)', () => {
     open();
     await Promise.all(busy);
     await stored(s);
+  });
+
+  it('PHOTO_BUSY while two uploads of this user are in progress; dropped ones free their places and are no error in the log', async () => {
+    const s = await setup();
+    const server = t.app.getHttpServer() as http.Server;
+    const checked = vi.spyOn(t.app.get(ProjectRendersService), 'assertMayUpload');
+    const logged = vi.spyOn(Logger.prototype, 'error');
+    const open = [1, 2].map(() => {
+      const req = http.request({
+        host: '127.0.0.1', port: (server.address() as AddressInfo).port, path: base(s.projectId), method: 'POST', agent: false,
+        headers: { ...as(s.u), 'content-type': 'multipart/form-data; boundary=b' },
+      });
+      req.on('error', () => undefined);
+      req.write('--b\r\nContent-Disposition: form-data; name="image"; filename="a.jpg"\r\n\r\nabc');
+      return req;
+    });
+    await vi.waitFor(() => expect(checked).toHaveBeenCalledTimes(2), 10_000);
+    await Promise.all(checked.mock.results.map((r) => r.value as Promise<void>));
+    expect((await upload(s).expect(429)).body).toMatchObject({ code: 'PHOTO_BUSY' });
+    for (const req of open) req.destroy();
+    await vi.waitFor(async () => { await upload(s).expect(201); }, 10_000);
+    expect(await list(s)).toHaveLength(1);
+    expect(logged).not.toHaveBeenCalled();
   });
 
   describe('files that have to go', () => {
