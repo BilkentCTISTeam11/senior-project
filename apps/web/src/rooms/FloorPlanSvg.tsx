@@ -1,6 +1,6 @@
 import { type MouseEvent, useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import { doorSwingPolygon, wallsOf, type WallSegment } from '@keyif/scene-engine';
+import { doorSwingPolygon, formatLength, wallsOf, type LengthUnit, type WallSegment } from '@keyif/scene-engine';
 import { type RoomDocument, type Vec2 } from '@keyif/scene-schema';
 import { cn } from '../lib/cn';
 
@@ -9,7 +9,12 @@ interface FloorPlanSvgProps {
   width: number;
   height: number;
   showDimensions?: boolean;
+  /** Walls with a fault: red. */
   highlightEdges?: number[];
+  /** Walls that are being talked about, whether they are right or wrong: the chosen one thick, those of a refused length dashed. */
+  markedWalls?: readonly { index: number; as: 'chosen' | 'refused' }[];
+  /** The unit of the wall lengths, written behind each. Without it they are metres with two decimals. */
+  lengthUnit?: LengthUnit;
   className?: string;
   /** `along` is where on the wall the tap landed, in metres from the wall's start (absent when it cannot be measured). */
   onEdgeClick?: (edgeIndex: number, along?: number) => void;
@@ -28,6 +33,8 @@ export function FloorPlanSvg({
   height,
   showDimensions = false,
   highlightEdges = [],
+  markedWalls = [],
+  lengthUnit,
   className,
   onEdgeClick,
   onDimensionClick,
@@ -35,7 +42,7 @@ export function FloorPlanSvg({
   activeOpeningId = null,
   onOpeningClick,
 }: FloorPlanSvgProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const markerId = useId().replace(/:/g, '');
   const polygon = document.floorPolygon;
   const minX = Math.min(...polygon.map(([x]) => x));
@@ -51,6 +58,8 @@ export function FloorPlanSvg({
   const point = ([x, z]: Vec2): [number, number] => [x * scale + offsetX, z * scale + offsetY];
   const walls = wallsOf(polygon);
   const edgeSet = new Set(highlightEdges);
+  const marked = (as: 'chosen' | 'refused') => new Set(markedWalls.filter((m) => m.as === as).map((m) => m.index));
+  const [chosen, refused] = [marked('chosen'), marked('refused')];
 
   /**
    * Metres from the wall's start where a tap landed, projected onto the wall. The svg letterboxes its viewBox when a
@@ -99,8 +108,11 @@ export function FloorPlanSvg({
               y2={y2}
               className={cn(
                 'stroke-[4] stroke-ink-900',
-                edgeSet.has(wall.index) && 'stroke-danger-600',
+                chosen.has(wall.index) && 'stroke-[8] stroke-emerald-600',
+                (edgeSet.has(wall.index) || refused.has(wall.index)) && 'stroke-danger-600',
               )}
+              strokeDasharray={refused.has(wall.index) ? '10 6' : undefined}
+              data-marked={refused.has(wall.index) ? 'refused' : chosen.has(wall.index) ? 'chosen' : undefined}
             />
             {onEdgeClick && (
               <line
@@ -124,7 +136,9 @@ export function FloorPlanSvg({
                 )}
                 onClick={() => onDimensionClick?.(wall.index)}
               >
-                {t('rooms.units.metres', { value: wall.length.toFixed(2) })}
+                {lengthUnit
+                  ? t('rooms.units.length', { value: formatLength(wall.length, lengthUnit, i18n.resolvedLanguage ?? 'tr'), unit: lengthUnit })
+                  : t('rooms.units.metres', { value: wall.length.toFixed(2) })}
               </text>
             )}
           </g>
