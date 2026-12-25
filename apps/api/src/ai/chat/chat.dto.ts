@@ -31,6 +31,8 @@ export class ChatMessageDto {
   interaction?: InteractionContext;
   @ApiPropertyOptional({ enum: ['auto', 'fast', 'balanced', 'strong'], default: 'auto' })
   @IsOptional() @IsIn(['auto', 'fast', 'balanced', 'strong']) mode?: ChatMode;
+  @ApiPropertyOptional({ format: 'uuid', description: 'R-091: idempotency key of this message. Repeating it with the same content never charges twice and replays a finished answer; different content answers AI_IDEMPOTENCY_CONFLICT. Ignored in anonymous chat.' })
+  @IsOptional() @IsUUID() requestKey?: string;
 }
 export class ChatPageDto {
   @ApiPropertyOptional({ default: 1 }) @IsOptional() @IsInt() @Min(1) page?: number;

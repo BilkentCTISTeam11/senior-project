@@ -30,4 +30,13 @@ describe('AI-25 chat data contract', () => {
     expect(updates[1]).toContain('"chat_monthly_credits" = 3000, "chat_daily_messages" = 200');
     expect(updates[1]).toContain("('user_premium_monthly', 'user_premium_annual') AND \"audience\" = 'END_USER'");
   });
+
+  it('R-091: one request key per user, removed with the user or the conversation', () => {
+    const keys = readFileSync(resolve(__dirname, '../../prisma/migrations/20261226120000_chat_request_key/migration.sql'), 'utf8');
+    expect(keys).toContain('ON "ai_chat_requests"("user_id", "request_key")');
+    expect(keys).toContain('ON "ai_chat_requests"("conversation_id")');
+    expect(keys).toContain('REFERENCES "users"("id") ON DELETE CASCADE');
+    expect(keys).toContain('REFERENCES "ai_conversations"("id") ON DELETE CASCADE');
+    expect(schema).toMatch(/model AiChatRequest \{[\s\S]*?@@unique\(\[userId, requestKey\]\)/);
+  });
 });
