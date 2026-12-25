@@ -107,6 +107,8 @@ async function openEditor(browser: Browser, token: string, designId: string) {
   await opened.page.locator('canvas').first().waitFor({ timeout: 60_000 });
   test.skip(!(await hasAdapter(opened.page)), 'no WebGPU adapter on this machine');
   await opened.page.waitForTimeout(3000);
+  // The storage must allow this page's origin (ASSET_CORS_ORIGINS of the API), else the furniture is drawn as boxes.
+  expect(opened.errors).toEqual([]);
   return opened;
 }
 /** The Render view, opened, with the finished single render of a saved camera. */
@@ -163,6 +165,8 @@ test('four saved cameras in one batch: stored in the project, straight where cor
 
   // The project page, wide and narrow, then a presentation, seen as the client.
   const stored = await call<{ name: string; position: number; width: number; height: number; url: string }[]>('get', `/projects/${project.id}/renders`);
+  // The API lists the newest first.
+  stored.sort((a, b) => a.position - b.position);
   expect(stored.map((r) => [r.position, r.name, r.width, r.height])).toEqual(CAMERAS.map((c, i) => [i, c.name, 1280, 800]));
   for (const r of stored) console.log(`[batch-render] stored ${r.name}: ${Math.round((await (await request.get(r.url)).body()).length / 1024)} KB WebP, sent as ${Math.round(pictures[r.position]!.length / 1024)} KB JPEG`);
   await page.getByRole('link', { name: 'Projeye git' }).click();

@@ -258,6 +258,7 @@ Which designs a set holds is read from `GET /home-designs/:id`, only when the pr
 - **Real GPU (opt-in, not CI):** 4 cameras in one batch, two of them corrected: 4 pictures, straight verticals measured as in v1-7a. The memory loop of section 7 passes, also with the finished batch.
 - **Real GPU, a loss without a live canvas (opt-in, part 2):** take a picture in the 3D view, open the floor plan, end the browser's GPU process, go back to 3D and take the picture again. Both pictures and both live views are the same within the noise of the render, and
   no mark is set. If they differ, the rule in section 5 is wrong and the floor plan needs a mark too.
+  **Measured 25 December 2026** with five loaded models: the live view was the same (mean difference below 0.001 of 255), the render within its noise (0.1; two renders of one camera differ by 0.4), and no mark was set.
 
 ## 7. Memory, storage and time
 
@@ -290,7 +291,8 @@ Once as the code was, and once with the memory fix (`fix/render-session-memory`,
 - **Not covered:** a furnished room with many textures, "Yüksek kalite", other GPUs, drivers and browsers.
 
 - **Time:** one picture at "Yüksek kalite" takes at most 240 s of sampling and 120 s of denoising, so a batch of 20 can take up to 2 hours, plus building and uploading. The panel shows the longest time before the start.
-- **Storage:** the stored WebP is at most 2400 px on its long side. A near-empty test room at 1280×800 took 18 KB; a furnished room will take much more and **must be measured in part 2**. If one
+- **Storage:** the stored WebP is at most 2400 px on its long side. Measured in part 2 (25 December 2026) at 1280×800, "Hızlı", in a room with five models of the demo catalogue: **14 to 31 KB** each
+  (sent as JPEGs of 92 to 140 KB). Those models have plain surfaces; a room with detailed textures and the 2400 px size take more and are not measured. If one
   picture took 1 MB, a full project would take 100 MB and a presentation copy up to 12 MB more. `bytes` is stored so the real use can be added up.
 - No paid service and no server GPU.
 
