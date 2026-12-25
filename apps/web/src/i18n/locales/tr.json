@@ -4220,6 +4220,7 @@
     "searchFor": "“{{q}}” için ara",
     "productsTitle": "Ürünler",
     "didYouMeanShort": "Bunu mu demek istediniz:",
+    "noResultsFor": "“{{q}}” için sonuç bulunamadı.",
     "noResults": "Sonuç bulunamadı."
   },
   "map": {

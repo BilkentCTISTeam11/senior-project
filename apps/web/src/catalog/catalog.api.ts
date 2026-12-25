@@ -87,6 +87,8 @@ export interface ProductPage {
   pageSize: number;
   total: number;
   facets: { colours: string[]; materials: string[]; styles: string[]; cities: string[] };
+  /** The typed query found nothing; these are the results of this near match. */
+  correctedQuery?: string;
 }
 
 export interface ProductQuery {

@@ -28,11 +28,11 @@ export class ProductsController {
   @ApiOperation({ summary: 'Paginated product listing with search, filters and sort (FR-CAT-02/04/05/06)' })
   @ApiOkResponse({ type: ProductPageResponse })
   async list(@Query() query: ProductQueryDto, @CurrentUser() user?: AuthUser) {
-    const page = await this.products.list(query);
+    const page = await this.products.list(query, { nearMatch: true });
     if (user && query.q?.trim()) {
       // FR-REC-06: search events (text only, never images).
       void this.prisma.interactionEvent
-        .create({ data: { userId: user.id, type: InteractionType.SEARCH, metadata: { q: query.q.trim(), results: page.total } } })
+        .create({ data: { userId: user.id, type: InteractionType.SEARCH, metadata: page.correctedQuery ? { q: query.q.trim(), results: 0, correctedQuery: page.correctedQuery } : { q: query.q.trim(), results: page.total } } })
         .catch(() => undefined);
     }
     return page;

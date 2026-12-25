@@ -53,6 +53,8 @@ export function SearchPage() {
 
   const data = products.data;
   const pageCount = data ? Math.ceil(data.total / data.pageSize) : 0;
+  // Kept-previous data still carries the last query's correction.
+  const corrected = products.isPlaceholderData ? undefined : data?.correctedQuery;
   const suggestion =
     data && data.total === 0 && filters.q ? didYouMean(filters.q, categories.data ?? []) : null;
 
@@ -60,7 +62,21 @@ export function SearchPage() {
     <section className="space-y-4">
       <h1 className="sr-only">{t('nav.search')}</h1>
       <SearchBar initial={filters.q ?? ''} autoFocus={!filters.q} className="md:hidden" />
-      {filters.q && (
+      <div role="status">
+        {corrected && (
+          <p className="text-lg text-ink-700">
+            {t('search.noResultsFor', { q: filters.q })} {t('search.didYouMeanShort')}{' '}
+            <Link
+              to={`/search?${toSearchParams({ ...extras, ...filters, q: corrected })}`}
+              className="font-semibold text-emerald-700 underline"
+              data-testid="corrected-query"
+            >
+              {corrected}
+            </Link>
+          </p>
+        )}
+      </div>
+      {filters.q && !corrected && (
         <p className="text-lg font-semibold text-ink-950" data-testid="search-heading">
           {t('search.resultsFor', { q: filters.q })}
         </p>

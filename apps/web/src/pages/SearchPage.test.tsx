@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   /** MOD-8: the hook options of each `useProducts` call, in call order. */
   options: [] as unknown[],
   total: 0,
+  correctedQuery: undefined as string | undefined,
 }));
 vi.mock('../catalog/catalog.api', async (importOriginal) => ({
   // The URL helpers (fromSearchParams / toSearchParams) stay real.
@@ -27,6 +28,7 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
         page: 1,
         pageSize: 24,
         total: mocks.total,
+        correctedQuery: mocks.correctedQuery,
         facets: { colours: ['bej'], materials: [], styles: [], cities: ['Ankara'] },
       },
     };
@@ -89,6 +91,20 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   mocks.total = 0;
+  mocks.correctedQuery = undefined;
+});
+
+it('names the understood word of a near match and links to it, keeping the filters', async () => {
+  mocks.total = 3;
+  mocks.correctedQuery = 'kanepe';
+  await mount('/search?q=kanepr&colour=bej');
+  const note = host.querySelector('[role="status"]')!;
+  expect(note.textContent).toContain('search.noResultsFor:kanepr');
+  const link = note.querySelector<HTMLAnchorElement>('[data-testid="corrected-query"]');
+  expect(link?.textContent).toBe('kanepe');
+  expect(link?.getAttribute('href')).toBe('/search?q=kanepe&colour=bej');
+  // The typed word found nothing, so no "results for" heading claims it did.
+  expect(host.textContent).not.toContain('search.resultsFor');
 });
 
 it('shows the left filters, including cities, and keeps the query text when a filter changes', async () => {

@@ -6,8 +6,9 @@ import { useTranslation } from 'react-i18next';
 import { ProductCard } from '../../catalog/ProductCard';
 import { flattenProductPages, useProductsInfinite } from '../../catalog/catalog';
 import { activeFilterCount, filtersFromParams, paramsFromFilters } from '../../catalog/searchState';
-import { colors, spacing } from '../../theme';
+import { colors, spacing, typography } from '../../theme';
 import { AppBar, Button, EmptyState, Screen, Spinner } from '../../ui';
+import { useAnnouncement } from '../../ui/announce';
 
 const scrollOffsets = new Map<string, number>();
 
@@ -33,6 +34,10 @@ export default function SearchResults() {
     return () => clearTimeout(timer);
   }, [routeKey, restoreOffset]));
   const total = products.data?.pages[0]?.total ?? 0;
+  const corrected = products.data?.pages[0]?.correctedQuery;
+  const noResults = corrected ? t('search.noResultsFor', { q: filters.q }) : null;
+  const didYouMean = corrected ? t('search.didYouMean', { q: corrected }) : null;
+  useAnnouncement(noResults && `${noResults} ${didYouMean}`);
   const renderItem = useCallback(({ item }: { item: Product }) => <ProductCard product={item} />, []);
   const clear = () => router.replace({ pathname: '/search/results', params: paramsFromFilters({ q: filters.q, sort: filters.sort }) });
   return <Screen padded={false}><AppBar title={t('nav.search')} back safeArea={false} /><FlatList
@@ -42,6 +47,10 @@ export default function SearchResults() {
     ListHeaderComponent={<View style={{ gap: spacing[3], paddingBottom: spacing[4] }}>
       <Pressable testID="results-query" onPress={() => router.push({ pathname: '/search', params: { q: filters.q ?? '' } })} accessibilityRole="button" style={{ minHeight: 48, justifyContent: 'center', paddingHorizontal: spacing[4], borderWidth: 1, borderColor: colors.ink[200], backgroundColor: colors.white }}><Text>{filters.q || t('catalog.searchPlaceholder')}</Text></Pressable>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}><Button testID="open-filters" variant="secondary" size="sm" onPress={() => router.push({ pathname: '/search/filters', params: paramsFromFilters(filters) })}>{`${t('search.filters')} (${activeFilterCount(filters)})`}</Button><Button testID="open-sort" variant="secondary" size="sm" onPress={() => router.push({ pathname: '/search/sort', params: paramsFromFilters(filters) })}>{t('search.sort')}</Button><Text style={{ flex: 1, textAlign: 'right', color: colors.ink[500] }}>{t('search.results', { count: total })}</Text></View>
+      {corrected && <View accessibilityLiveRegion="polite">
+        <Text style={{ color: colors.ink[700] }}>{noResults}</Text>
+        <Pressable testID="corrected-query" onPress={() => router.replace({ pathname: '/search/results', params: paramsFromFilters({ ...filters, q: corrected }) })} accessibilityRole="link" style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: colors.ink[950], fontWeight: typography.weights.semibold, textDecorationLine: 'underline' }}>{didYouMean}</Text></Pressable>
+      </View>}
     </View>}
     ListEmptyComponent={products.isPending ? <Spinner /> : products.isError ? <EmptyState title={t('common.error')} body={t('common.error')} action={<Button onPress={() => { void products.refetch(); }}>{t('common.retry')}</Button>} /> : <EmptyState title={t('catalog.empty')} body={t('catalog.empty')} action={<Button onPress={clear}>{t('mobile.clearFilters')}</Button>} />}
     ListFooterComponent={products.isFetchingNextPage ? <Spinner /> : null}

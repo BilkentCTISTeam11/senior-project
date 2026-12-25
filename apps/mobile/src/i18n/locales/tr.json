@@ -420,6 +420,8 @@
     "removed": "Favorilerden çıkarıldı"
   },
   "search": {
+    "noResultsFor": "“{{q}}” için sonuç bulunamadı.",
+    "didYouMean": "Bunu mu demek istediniz: {{q}}",
     "filter": "Filtre",
     "sort": "Sırala",
     "sorts": {
@@ -3053,12 +3055,12 @@
     "viewInRoom": "Odanda gör",
     "accessibilityLabel": "Odanda gör: artırılmış gerçeklikle",
     "opening": "AR açılıyor…",
-    "errors": {
-      "unsupported": "Bu cihazda AR kullanılamıyor",
     "unavailable": {
       "noFile": "Bu ürün için AR görünümü henüz hazır değil.",
       "device": "Bu telefonda AR kullanılamıyor."
     },
+    "errors": {
+      "unsupported": "Bu cihazda AR kullanılamıyor",
       "downloadFailed": "AR modeli indirilemedi. Tekrar dene.",
       "invalidFile": "Bu model AR ile açılamıyor.",
       "busy": "Açık önizlemeyi veya oda taramasını kapatıp tekrar dene.",

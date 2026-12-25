@@ -14522,6 +14522,8 @@ export interface components {
             priceMin: number;
         };
         ProductPageResponse: {
+            /** @description The query found nothing; these are the results of this near match of it. */
+            correctedQuery?: string;
             facets: components["schemas"]["ProductFacetsResponse"];
             items: components["schemas"]["ProductCardResponse"][];
             page: number;

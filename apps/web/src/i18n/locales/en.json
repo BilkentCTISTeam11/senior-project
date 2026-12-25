@@ -4221,6 +4221,7 @@
     "searchFor": "Search for “{{q}}”",
     "productsTitle": "Products",
     "didYouMeanShort": "Did you mean:",
+    "noResultsFor": "No results for “{{q}}”.",
     "noResults": "No results."
   },
   "map": {
