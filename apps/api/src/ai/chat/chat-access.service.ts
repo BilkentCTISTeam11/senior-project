@@ -4,6 +4,7 @@ import { CreditsExhaustedException, CreditsService } from '../../billing/credits
 import { PrismaService } from '../../prisma/prisma.service';
 import { AiUsageService } from '../ai-usage.service';
 import { centsToMicroUsd } from '../ai-user-limits.service';
+import type { CreditOperationStatus } from '../../generated/prisma/client';
 import { ChatError, type ChatMode, type ChatStatus, type ChatTier } from './chat.events';
 
 const tiers: ChatTier[] = ['fast', 'balanced', 'strong'];
@@ -55,8 +56,9 @@ export class ChatAccessService {
   /**
    * The turn checks, in order: chat on the plan (and, for `auto`, a router tier), an explicit mode in the plan's `modes`
    * (MODE_NOT_IN_PLAN), enough credits for the mode's price (CREDITS_EXHAUSTED), the daily message cap.
+   * `paid` (R-091: a rerun of a turn whose charge is SPENT) skips the last two: the message is already paid and counted.
    */
-  async assertTurn(userId: string, mode: ChatMode): Promise<ChatStatus> {
+  async assertTurn(userId: string, mode: ChatMode, paid = false): Promise<ChatStatus> {
     const status = await this.status(userId);
     // Vendor and admin accounts can never spend (the route is customer-only too).
     if (!status.customer) throw new ChatError('FEATURE_NOT_IN_PLAN');
@@ -65,9 +67,17 @@ export class ChatAccessService {
     }
     if (!status.modes.includes(mode)) throw new ChatError('MODE_NOT_IN_PLAN', { currentPlan: status.currentPlan, requiredTier: mode });
     const needed = CREDIT_COSTS.chat_message[mode];
-    if (status.creditsLeft < needed) throw new ChatError('CREDITS_EXHAUSTED', { currentPlan: status.currentPlan, needed, total: status.creditsLeft });
-    if (status.dailyLeft <= 0) throw new ChatError('CHAT_DAILY_LIMIT');
+    if (!paid && status.creditsLeft < needed) throw new ChatError('CREDITS_EXHAUSTED', { currentPlan: status.currentPlan, needed, total: status.creditsLeft });
+    if (!paid && status.dailyLeft <= 0) throw new ChatError('CHAT_DAILY_LIMIT');
     return status;
+  }
+
+  /** R-091: the state of a turn's charge; null when it was never charged. */
+  async chargeStatus(userId: string, operationId: string): Promise<CreditOperationStatus | null> {
+    const operation = await this.prisma.creditOperation.findUnique({
+      where: { userId_operationKey: { userId, operationKey: `chat:${operationId}` } }, select: { status: true },
+    });
+    return operation?.status ?? null;
   }
 
   /** Charge one user message (idempotent by operation id). Call under the user's AI lease, after `assertTurn`. */
