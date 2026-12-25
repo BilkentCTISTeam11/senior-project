@@ -10341,6 +10341,10 @@
             "description": "MOD modular furniture (compositions) is enabled in this environment (MODULAR_ENABLED).",
             "type": "boolean"
           },
+          "projectRenders": {
+            "description": "PRO-V1-7b: renders of saved cameras can be stored in the client project of the design’s home (PROJECT_RENDERS_ENABLED); sent only when on.",
+            "type": "boolean"
+          },
           "savedCameras": {
             "description": "S1-01: saving new or changed camera poses (saved-cameras-v1) is enabled in this environment (SAVED_CAMERAS_ENABLED); off, stored cameras can still be restored, kept and deleted.",
             "type": "boolean"
@@ -22494,14 +22498,24 @@
             "description": "PRO-V1-8: off-platform products can be added and edited; while false they can only be read and deleted",
             "type": "boolean"
           },
+          "projectRenders": {
+            "description": "PRO-V1-7b: renders can be stored in the project; while false stored ones can still be read, deleted and put into a presentation",
+            "type": "boolean"
+          },
           "sampleRequests": {
             "description": "PRO-V1-25: samples can be asked for; while false stored requests can still be read and cancelled",
+            "type": "boolean"
+          },
+          "savedCameras": {
+            "description": "S1-01: camera poses can be saved in a design (SAVED_CAMERAS_ENABLED)",
             "type": "boolean"
           }
         },
         "required": [
           "externalProducts",
-          "sampleRequests"
+          "sampleRequests",
+          "projectRenders",
+          "savedCameras"
         ],
         "type": "object"
       },
@@ -22554,6 +22568,63 @@
           "linkedAt",
           "designSets",
           "designs"
+        ],
+        "type": "object"
+      },
+      "ProjectRenderResponse": {
+        "properties": {
+          "batchId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "designId": {
+            "description": "The design may be deleted meanwhile",
+            "type": "string"
+          },
+          "designName": {
+            "type": "string"
+          },
+          "height": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "description": "The camera’s name when it was rendered",
+            "type": "string"
+          },
+          "position": {
+            "description": "The place of the camera in the batch",
+            "type": "number"
+          },
+          "thumbUrl": {
+            "description": "The same picture with a longest side of at most 480 px",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "width": {
+            "description": "Of the stored picture (longest side 2400 px at most)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "batchId",
+          "position",
+          "name",
+          "designId",
+          "designName",
+          "width",
+          "height",
+          "url",
+          "thumbUrl",
+          "createdAt"
         ],
         "type": "object"
       },
@@ -23185,7 +23256,7 @@
       "PublishPresentationBodyDoc": {
         "properties": {
           "meta": {
-            "description": "JSON of PublishPresentationMetaDoc",
+            "description": "JSON of PublishPresentationMetaDoc: homeDesignId, title, note, planLevels, renderIds",
             "type": "string"
           },
           "plans": {
@@ -29681,6 +29752,45 @@
         },
         "required": [
           "units"
+        ],
+        "type": "object"
+      },
+      "UploadProjectRenderBodyDoc": {
+        "properties": {
+          "batchId": {
+            "description": "Made by the browser, one for each batch. With `position` it is the idempotency key",
+            "format": "uuid",
+            "type": "string"
+          },
+          "designId": {
+            "description": "A live design of a home that is linked to the project",
+            "format": "uuid",
+            "type": "string"
+          },
+          "image": {
+            "description": "JPEG by content, at most 10 MB and 10 megapixels",
+            "format": "binary",
+            "type": "string"
+          },
+          "name": {
+            "description": "The camera’s name",
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          },
+          "position": {
+            "description": "The place of the camera in the batch",
+            "maximum": 19,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "designId",
+          "batchId",
+          "position",
+          "name",
+          "image"
         ],
         "type": "object"
       },
@@ -48639,7 +48749,7 @@
                 }
               }
             },
-            "description": "VALIDATION_FAILED; INVALID_PLAN; for a render, with its place in the request as details.index: INVALID_IMAGE (not a JPEG, PNG or WebP by content, above 40 megapixels or not readable), PHOTO_TOO_COMPLEX (a 16-bit or interlaced PNG above 10 megapixels)"
+            "description": "VALIDATION_FAILED (also for a repeated renderIds entry, or more than 12 chosen and uploaded renders together); INVALID_PLAN; for an uploaded render, with its place among the uploaded ones as details.index: INVALID_IMAGE (not a JPEG, PNG or WebP by content, above 40 megapixels or not readable), PHOTO_TOO_COMPLEX (a 16-bit or interlaced PNG above 10 megapixels)"
           },
           "403": {
             "content": {
@@ -48659,7 +48769,7 @@
                 }
               }
             },
-            "description": "Unknown project, or a set that is not a live set of a home linked to it"
+            "description": "Unknown project, or a set that is not a live set of a home linked to it; with details.field renderIds: a chosen render that is not in this project (any more)"
           },
           "413": {
             "content": {
@@ -48689,7 +48799,7 @@
                 }
               }
             },
-            "description": "Nothing was stored. UPLOAD_UNAVAILABLE: the files cannot be received right now, try again shortly; PREPARATION_TIMEOUT: the renders took more than 60 s to prepare, try again with fewer or smaller files"
+            "description": "Nothing was stored. UPLOAD_UNAVAILABLE: the files cannot be received right now, try again shortly; PREPARATION_TIMEOUT: the renders took more than 60 s to prepare, try again with fewer or smaller files; RENDER_COPY_FAILED: a chosen render could not be copied, try again shortly"
           },
           "default": {
             "content": {
@@ -49007,6 +49117,246 @@
           }
         ],
         "summary": "Which vendors a quote request for this design set would reach (changes nothing)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/renders": {
+      "get": {
+        "operationId": "ProjectRendersController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectRenderResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND: unknown or another user’s project"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The project’s stored renders, newest first",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "operationId": "ProjectRendersController_upload_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadProjectRenderBodyDoc"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRenderResponse"
+                }
+              }
+            },
+            "description": "Also when it was already stored"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED; INVALID_IMAGE: not a JPEG by content, above 10 megapixels or not readable"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "FEATURE_NOT_IN_PLAN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND: unknown or another user’s project, or a design that is not a live design of a home linked to it"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "RENDER_LIMIT"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: a file above 10 MB"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "FEATURE_DISABLED: PROJECT_RENDERS_ENABLED is off (reading and deleting still work)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "PHOTO_BUSY: too many images in line; try again shortly"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Store one render of a design of this project (Pro tools: 403 FEATURE_NOT_IN_PLAN; at most 100 per project: 409 RENDER_LIMIT). A repeated `batchId` and `position` answers with the stored one",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/renders/{renderId}": {
+      "delete": {
+        "operationId": "ProjectRendersController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "renderId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND: unknown or another user’s project or render"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a stored render and its files; published presentations keep their own copy",
         "tags": [
           "projects"
         ]

@@ -544,6 +544,15 @@ describe('pending file deletions', () => {
             return () => t.prisma.vendorProfile.delete({ where: { id: vendorId } });
           },
         }))),
+      ...(['imageKey', 'thumbKey'] as const).map((column) => ({ what: `a render of a project (${column})`, kind: 0, example: presentation, plant: async (key: string, u: User) => {
+        const row = await t.prisma.projectRender.create({
+          data: {
+            projectId: await project(u), designId: randomUUID(), designName: 'x', batchId: randomUUID(), position: 0, name: 'x', width: 1, height: 1, bytes: 1,
+            imageKey: 'other', thumbKey: 'other', [column]: key,
+          },
+        });
+        return () => t.prisma.projectRender.delete({ where: { id: row.id } });
+      } })),
       { what: 'a professional’s document', kind: 1, example: document, plant: async (key, u) => {
         await t.prisma.professionalProfile.upsert({ where: { userId: u.id }, create: { userId: u.id, title: 'OTHER' }, update: {} });
         const row = await t.prisma.professionalDocument.create({ data: { userId: u.id, key, name: 'x.pdf', size: 1, contentType: 'application/pdf' } });
