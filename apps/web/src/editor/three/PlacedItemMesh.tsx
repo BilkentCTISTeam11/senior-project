@@ -103,7 +103,7 @@ import {
   prepareFixturePart,
   syncEmissiveTint,
 } from './fixtureEmission';
-import { applyItemFade, inspectedItemAlpha, itemFadeAlpha, shellFade } from './shellFade';
+import { applyItemFade, fadeHostsOf, inspectedItemAlpha, itemFadeAlpha, shellFade } from './shellFade';
 import { isRunLocked, itemWallOf, RUN_LOCKED, runFade, runLockNotice } from '../runs';
 import { isMultiTouchGesture, onSecondFinger } from './touchGesture';
 import { useRunMemberGesture } from './useRunMemberGesture';
@@ -1614,17 +1614,19 @@ export function Draggable({
   const faded = useRef(1);
   // CV3-03 D10: a run module (and its guests) fades with its run's room wall.
   const fadeWall = useEditorStore((s) => runFade(s.room, s.scene, s.templates).walls.get(item.id));
-  // Review m8: a guest of the selected run module stays as visible as its host.
+  // What stands on a wall or ceiling item fades with it (run guests already do, through `fadeWall`).
+  const fadeHost = useEditorStore((s) => fadeHostsOf(s.scene?.items, item.id).at(-1));
+  // Review m8: a guest of the selected item (or run module) stays as visible as its host.
   const hostSelected = useEditorStore((s) => {
     const root = runFade(s.room, s.scene, s.templates).roots.get(item.id);
-    return root !== undefined && s.selectedId === root;
+    return (root !== undefined && s.selectedId === root) || fadeHostsOf(s.scene?.items, item.id).some((host) => host.id === s.selectedId);
   });
   const ghosted = useEditorStore((s) => layerGhosted(s.scene, s.selectedId, item.id));
   useFrame(() => {
     const g = group.current;
     if (!g) return;
     // INS-00 3.8: the inspected item ignores the wall and ceiling fade (a ceiling pendant stays opaque, a wall shelf stays).
-    const base = inspectedItemAlpha(item.id, itemFadeAlpha(item, shellFade, fadeWall));
+    const base = inspectedItemAlpha(item.id, itemFadeAlpha(fadeHost ?? item, shellFade, fadeWall));
     const shown = selected || hostSelected ? Math.max(0.5, base) : base;
     // CV2-21c: the curtains in front of a selected back curtain fade to a ghost so its outline is visible (render only).
     const alpha = ghosted ? Math.min(shown, CURTAIN_GHOST_ALPHA) : shown;
