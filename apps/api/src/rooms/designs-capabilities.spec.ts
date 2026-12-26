@@ -1914,6 +1914,14 @@ describe('electrical points (PRO-V2-12: electrical-points-v1, ELECTRICAL_PLAN_EN
     expect(await codeOf(save(setup(plain, { electrical: true }).service, withPoints({ points: points(48), controls: [] }), KEYS))).toBe('OK');
   });
 
+  it('a text the database cannot store is a wrong shape', async () => {
+    for (const kind of ['A\0', 'A\ud83d', '\ude00']) {
+      const { service, update } = setup(plain, { electrical: true });
+      expect(await details(save(service, withPoints({ points: [{ ...point, kind }], controls: [] }), KEYS))).toMatchObject({ status: 400, code: 'SCENE_INVALID' });
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
   it('a stored design over a limit is still opened, and a moved sofa or a point less saves; one more point is refused', async () => {
     const points = (n: number): Electrical => ({ points: Array.from({ length: n }, (_, i) => ({ ...point, id: `p${i}` })), controls: [] });
     const over = { ...withPoints(points(60)), items: [item('sofa', 1)] };

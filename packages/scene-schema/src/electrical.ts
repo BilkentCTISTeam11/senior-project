@@ -9,8 +9,10 @@ import { z } from 'zod';
  * error, and one with an unknown prefix is kept.
  */
 
-/** Text of `length` characters at most, without NUL, which the database cannot store in JSON. */
-const text = (length: number) => z.string().min(1).max(length).refine((value) => !value.includes('\0'), 'must not contain NUL');
+// eslint-disable-next-line no-control-regex -- U+0000 is exactly what the database refuses
+const UNSTORABLE = /\u0000|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+/** Text of `length` characters at most, without what the database cannot store in JSON: NUL and half a surrogate pair. */
+const text = (length: number) => z.string().min(1).max(length).refine((value) => !UNSTORABLE.test(value), 'must not contain NUL or half a surrogate pair');
 
 /**
  * The wall a point stands on (the shape of `KitchenRunWallRefSchema`), read with `resolveWall` against the effective room: a room wall, or one side of an interior wall. A lining is

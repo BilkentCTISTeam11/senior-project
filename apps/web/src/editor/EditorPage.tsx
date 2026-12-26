@@ -189,6 +189,7 @@ export function EditorPage() {
         lightLinesEnabled: design.features?.lightLines ?? false,
         savedCamerasEnabled: design.features?.savedCameras ?? false,
         projectRendersEnabled: design.features?.projectRenders ?? false,
+        electricalPlanEnabled: design.features?.electricalPlan ?? false,
         ceilingExposure: design.ceilingExposure ?? null,
         modularCatalog: modular?.catalog ?? null,
         ...(modular ? { modularVisibleProductIds: modular.visibleProductIds } : {}),

@@ -8,7 +8,7 @@ import { subscribeOpenWork } from './openWork';
  * `unfinishedWork` and `gestureRuns` for it. Every state of an editor store that sounds like such work stands in one of the two lists below:
  * it blocks, or it says why it need not. A new kind of draft is in neither and fails here.
  */
-const SOUNDS_OPEN = /draft|move|drag|gesture|point|line|start|live|preview|pending|request|pick|sheet|insert|step|choice|saving|tool/i;
+const SOUNDS_OPEN = /draft|move|drag|gesture|point|line|start|live|preview|pending|request|pick|sheet|insert|step|choice|saving|tool|placing/i;
 /** What was saved, and what the server allows. */
 const SOUNDS_SETTLED = /baseline|enabled$/i;
 type Store = { getState: () => Record<string, unknown>; setState: (patch: Record<string, unknown>) => void };
@@ -19,6 +19,7 @@ const BLOCKS: Record<string, unknown> = {
   'useEditorStore.modularSheet': something, 'useEditorStore.sheet': 'room', 'useEditorStore.aiPreview': something, 'useEditorStore.dragging': true, 'useEditorStore.runDrag': something,
   'useDesignZoneEdit.points': [[0, 0]], 'useDesignZoneEdit.line': something, 'useDesignZoneEdit.gesture': something, 'useDesignWallEdit.start': [0, 0], 'useDesignWallEdit.gesture': something,
   'useDesignOpeningEdit.gesture': something, 'useAreaEdit.gesture': something, 'useOpeningMove.live': something,
+  'useElectricalEdit.placing': 'SOCKET', 'useElectricalEdit.gesture': something,
 };
 const NOT_DRAWN = 'a choice of the tool or a mark on the screen, not of the design', WITH = (what: string) => `set and cleared together with ${what}, which blocks`;
 const SERVER = 'the room on the screen is the saved one until the server has answered';
@@ -38,6 +39,7 @@ const NEED_NOT: Record<string, string> = {
   'useAiStore.request': 'what is asked for; the answer is a proposal', 'useAiStore.pendingNote': NOT_DRAWN, 'useAiStore.pendingSince': NOT_DRAWN, 'useAiStore.previewScene': WITH('aiPhase'), 'useAiStore.previewValidation': WITH('aiPhase'),
   'useAiStore.previewError': NOT_DRAWN, 'useAiStore.previewErrorSuggestion': NOT_DRAWN, 'useAiPanelStore.inlinePlacement': NOT_DRAWN, 'useAlternativesStore.requestId': NOT_DRAWN,
   'useBakeStore.startedAt': NOT_DRAWN, 'useBakeStore.signaturePending': NOT_DRAWN, 'useMatchStore.pickBusy': SERVER, 'useRenderUi.liveLoopPaused': NOT_DRAWN, 'useRenderUi.batchPending': 'rendered pictures that are not saved yet, not the design', 'useWallTool.picking': NOT_DRAWN,
+  'useElectricalEdit.choices': NOT_DRAWN,
   'useOpeningMove.request': WITH('live'), 'useOpeningMove.saving': SERVER,
 };
 // Every file that makes a store, found by its text, so that a new one is here too.

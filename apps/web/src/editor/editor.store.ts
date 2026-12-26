@@ -323,6 +323,8 @@ export type Sheet =
   | 'match'
   /** v1-7a: "Lens ayarları" (focal length, camera height, vertical correction), opened from the Kamera menu. */
   | 'cameraLens'
+  /** PRO-V2-12: "Elektrik", the electrical points of the design; it works in the plan. */
+  | 'electrical'
   /** PRO-V1-8: name, size, price, supplier and link of the selected off-platform product (the owner's editor only). */
   | 'externalInfo'
   | 'ai';
@@ -539,6 +541,8 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   savedCamerasEnabled: boolean;
   /** PRO-V1-7b `features.projectRenders` (PROJECT_RENDERS_ENABLED): the Render view offers the batch into the client project only while it is on. */
   projectRendersEnabled: boolean;
+  /** PRO-V2-12 `features.electricalPlan` (ELECTRICAL_PLAN_ENABLED): the "Elektrik" panel and its points show only while it is on. */
+  electricalPlanEnabled: boolean;
   /** PRO-V1-8: the project whose off-platform products may be placed here; null without one, while the feature is off and in a read-only view. */
   externalProject: { id: string; name: string } | null;
   /** PRO-V1-8: the owner's off-platform products could not be read, so placed ones have no name and price for now. */
@@ -757,6 +761,8 @@ export interface EditorState extends KitchenSlice, StorageSlice {
     savedCamerasEnabled?: boolean;
     /** PRO-V1-7b: `features.projectRenders`. */
     projectRendersEnabled?: boolean;
+    /** PRO-V2-12: `features.electricalPlan`. */
+    electricalPlanEnabled?: boolean;
     ceilingExposure?: CeilingExposure | null;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
@@ -4780,6 +4786,7 @@ const state: EditorState = {
   lightStairs: [],
   savedCamerasEnabled: false,
   projectRendersEnabled: false,
+  electricalPlanEnabled: false,
   externalProject: null,
   externalFailed: false,
   cameraRestore: null,
@@ -4945,6 +4952,7 @@ const state: EditorState = {
     lightLinesEnabled = false,
     savedCamerasEnabled = false,
     projectRendersEnabled = false,
+    electricalPlanEnabled = false,
     ceilingExposure = null,
     modularCatalog = null,
     modularVisibleProductIds,
@@ -5001,6 +5009,7 @@ const state: EditorState = {
       lightStairs: [],
       savedCamerasEnabled,
       projectRendersEnabled,
+      electricalPlanEnabled,
       externalProject: null,
       externalFailed: false,
       cameraRestore: null,

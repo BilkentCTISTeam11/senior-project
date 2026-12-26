@@ -3,6 +3,7 @@ import type { RoomDocument, RoomOpening, StructureOpening } from '@keyif/scene-s
 import i18n from 'i18next'; // the instance `src/i18n` sets up; importing that module would set it up again in tests
 import { showToast } from '../components/ui/Toast';
 import { useEditorStore } from './editor.store';
+import { pointsAfterRoomEdit } from './electrical/electricalRoomEdit';
 
 export interface ReplaceRoomOptions {
   /** Passed on to `setRoom` (a rectangle resize); an unconfirmed door/window follows it too. */
@@ -90,9 +91,15 @@ export function replaceRoom(document: RoomDocument, options: ReplaceRoomOptions 
     store.confirmOpeningDraft(document);
     return hasOpeningDraft(useEditorStore.getState()) ? 'kept' : 'confirmed';
   }
+  const { drifted, lost } = pointsAfterRoomEdit(store, document);
   const kept = draft && store.room ? withDraft(store.room, document, draft, options) : null;
   if (!kept && store.draftOpeningId !== null) store.cancelOpeningDraft();
-  store.setRoom(kept ?? document, options.wallSpanRemap ? { wallSpanRemap: options.wallSpanRemap } : undefined);
+  const next = kept ?? document;
+  store.setRoom(next, options.wallSpanRemap ? { wallSpanRemap: options.wallSpanRemap } : undefined);
+  // The store takes no room while an AI request runs.
+  const taken = useEditorStore.getState().room === next;
+  if (taken && drifted > 0) showToast(i18n.t('editor.electrical.drifted', { count: drifted }), 8000);
+  if (taken && lost > 0) showToast(i18n.t('editor.electrical.lostNow', { count: lost }), 8000);
   if (!draft) return 'none';
   // Asked of the store, not of `kept`: while an AI request runs the store refuses both calls and the draft is still there.
   if (hasOpeningDraft(useEditorStore.getState())) return 'kept';
