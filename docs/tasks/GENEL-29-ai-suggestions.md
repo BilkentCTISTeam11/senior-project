@@ -25,10 +25,10 @@ clarifying questions, and no note next to a product states another price or size
    - rectangular room: exact, over all turns (rectangle in rectangle). `STRAIGHT` (parallel to the walls), `ANGLED` (only turned) or `NO`;
    - any other outline: `NO` when even its bounding rectangle cannot hold the product, `STRAIGHT` when a place parallel to one of its walls is found, else
      `UNKNOWN`.
-   `NO` is "Oda boyutları yetersiz görünüyor". `ANGLED` keeps the tick and adds `ONLY_AT_AN_ANGLE`, because the replace card, which keeps the turn of the old
-   item, may say that it does not fit there. For a product that hangs on a wall `ANGLED` counts as `NO`. `UNKNOWN` gives no tick: "Yerleşim için kontrol
-   gerekiyor" with `ROOM_SHAPE_UNCERTAIN`. The rough-check line stays: columns, other items and clearances are not part of this test.
-   `fitsBound` and `fitsRoomAndMax` stay as they are: the candidate query uses them as a screen and the layout solver decides afterwards.
+     `NO` is "Oda boyutları yetersiz görünüyor". `ANGLED` keeps the tick and adds `ONLY_AT_AN_ANGLE`, because the replace card, which keeps the turn of the old
+     item, may say that it does not fit there. For a product that hangs on a wall `ANGLED` counts as `NO`. `UNKNOWN` gives no tick: "Yerleşim için kontrol
+     gerekiyor" with `ROOM_SHAPE_UNCERTAIN`. The rough-check line stays: columns, other items and clearances are not part of this test.
+     `fitsBound` and `fitsRoomAndMax` stay as they are: the candidate query uses them as a screen and the layout solver decides afterwards.
 2. **Cheaper alternative.** The window of 0.5 to 1.5 stays the first choice. When it holds no more unseen products than one answer shows, a second query reads
    the products below it (spread over their price range, not only the cheapest), and they follow after the window, in the same order (style, then nearest price).
    The products already shown are left out by the query itself, so "Daha fazla" is offered as long as a cheaper one is left (the client
@@ -51,7 +51,7 @@ clarifying questions, and no note next to a product states another price or size
    - The server's own fixed questions (which item, how far, which part of the room) are asked only when it cannot act without the answer. They count as one each and
      are always shown.
    - An answer that brings a result may still end with a question, at most three.
-   It works for signed-in and anonymous chats, because it reads the messages of the request. A question without a question mark is not recognised.
+     It works for signed-in and anonymous chats, because it reads the messages of the request. A question without a question mark is not recognised.
 5. **Notes** (`propose/note-facts.ts`). Every sentence of a model note that states a price or a size is checked; one that is not confirmed is dropped, never rewritten,
    and a note without sentences left is not shown. The rule fails closed: a missing sentence costs less than a wrong size.
    - Note under a product: only that product is meant, the one that is really in the proposal (after a budget change too). A number has to agree with the dimension
@@ -64,7 +64,7 @@ clarifying questions, and no note next to a product states another price or size
    - Title of the proposal: the user's budget and the area of the room, no other number.
    - A number without a unit has to be the price, or the size where a dimension is named. Counts ("3 kişilik", "5 yıl", "2 adet", "%100 pamuk", "2700 K") are left
      alone; a discount rate is not, the catalogue holds none. Numbers in words with a unit ("iki metre") count as unconfirmed.
-   Known limits: a price claim without a number ("bedava") is not recognised; true sizes and other true advice ("halıyı 20 cm öne çekin") are lost in designer notes.
+     Known limits: a price claim without a number ("bedava") is not recognised; true sizes and other true advice ("halıyı 20 cm öne çekin") are lost in designer notes.
 
 ## Files
 
