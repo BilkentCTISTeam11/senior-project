@@ -5241,6 +5241,23 @@
       "wallMissing": "This camera's wall no longer exists.",
       "invalid": "This view could not be saved."
     },
+    "unfolding": {
+      "open": "Download wall elevation",
+      "title": "Export the wall elevation",
+      "hint": "The chosen wall with its doors and windows, cabinet modules, dimensions and levels.",
+      "wall": "Wall",
+      "unsaved": "The design on the screen is drawn; unsaved changes are on the sheet too.",
+      "aiOpen": "Accept or close the open proposal first.",
+      "draftOpen": "There is an unfinished change. Save or cancel it, then try again.",
+      "interiorRun": "Elevations of cabinets on interior walls are not available yet.",
+      "formatDxf": "DXF (CAD drawing)",
+      "formatPdf": "PDF sheet (to scale)",
+      "doesNotFit": "{{wall}} does not fit this paper at this scale ({{needW}} × {{needH}} mm needed, {{haveW}} × {{haveH}} mm available).",
+      "doesNotFitBlocks": "{{wall}} fits, but the legend and the notes do not fit on this paper.",
+      "loadFailed": "The dialog could not be opened. Check your connection and try again; if that does not help, save the design and reload the page.",
+      "writerFailed": "The part that makes the file could not be loaded. Check your connection and try again; if that does not help, save the design and reload the page.",
+      "failed": "This wall could not be drawn. Nothing was downloaded."
+    },
     "lens": {
       "title": "Lens settings",
       "open": "Lens settings",
