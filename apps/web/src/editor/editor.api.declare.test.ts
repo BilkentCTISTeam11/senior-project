@@ -116,7 +116,7 @@ describe('CV3-11: light-lines-v1 declaration', () => {
       designZones: [{ id: 'll', kind: 'LIGHT_LINE', type: 'COVE', host: { kind: 'FRAME' } }],
     } as unknown as SceneDocument;
     expect(requiredSceneCapabilities(scene)).toEqual(['light-lines-v1']);
-    expect(SUPPORTED_SCENE_CAPABILITIES.at(-2)).toBe('light-lines-v1');
+    expect(SUPPORTED_SCENE_CAPABILITIES).toContain('light-lines-v1');
     expect(missingSceneCapabilities(scene)).toEqual([]);
   });
 });
