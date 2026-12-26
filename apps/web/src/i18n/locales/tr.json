@@ -5283,7 +5283,15 @@
       "doesNotFitBlocks": "{{wall}} sığıyor ama lejant ve notlar bu kâğıda sığmıyor.",
       "loadFailed": "Bu ekran açılamadı. Bağlantını denetleyip tekrar dene; olmazsa tasarımı kaydet ve sayfayı yenile.",
       "writerFailed": "Dosyayı hazırlayan bölüm yüklenemedi. Bağlantını denetleyip tekrar dene; olmazsa tasarımı kaydet ve sayfayı yenile.",
-      "failed": "Bu duvar çizilemedi. Hiçbir dosya indirilmedi."
+      "failed": "Bu duvar çizilemedi. Hiçbir dosya indirilmedi.",
+      "cabinetWalls": "Dolaplı duvarlar ({{n}})",
+      "everyWall": "Bütün duvarlar ({{n}})",
+      "hintSeveral": "Seçilen duvarlar aynı ölçekte yan yana; kapı ve pencereler, dolap modülleri, ölçüler ve kotlar.",
+      "pagesUsed_one": "{{count}} sayfa, 1/{{scale}} ölçekle hazırlandı.",
+      "pagesUsed_other": "{{count}} sayfa, 1/{{scale}} ölçekle hazırlandı.",
+      "severalNoMarks": "Bu ölçekte kapak açılışları gösterilmez. 1/20 seçersen duvarlar ayrı sayfalara bölünebilir; bir duvar kendi sayfasına sığmazsa dosya hazırlanmaz.",
+      "mayFitAlone": "Bu duvarı tek başına seçersen sığabilir.",
+      "failedSeveral": "Bu duvarlar çizilemedi. Hiçbir dosya indirilmedi."
     },
     "lens": {
       "title": "Lens ayarları",
