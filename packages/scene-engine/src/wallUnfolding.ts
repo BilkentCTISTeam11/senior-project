@@ -5,14 +5,14 @@ import { effectiveCapturedObjects } from './capturedEdits';
 import { ceilingRegions, regionHeightAt } from './ceilingRegions';
 import { carcassLayout } from './carcass/parts';
 import { FLOOR_TALL_MIN_HEIGHT } from './carcass/constants';
-import { PART_LENGTH_AXIS, PART_UNITS_PER_METRE, PART_WIDTH_AXIS, type Part, type PartAxis } from './carcass/partFormat';
+import type { Part } from './carcass/partFormat';
 import { moduleCarcassPlan } from './carcass/plan';
 import { designOf, type DesignRoom } from './effectiveRoom';
 import { footprintCorners, placedItemRotationY } from './geometry';
 import { itemDims } from './itemDims';
 import { moduleFronts, type FrontOpening } from './moduleFronts';
 import { OPENING_NAME, type UnfoldingLeftOut } from './planUnfoldingLeftOut';
-import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
+import { ensureCounterClockwise, wallsOf } from './polygon';
 import { floorElevationAt, raisedHoles, raisedOutline } from './raisedAreas';
 import { recessPlacement } from './recessPlacement';
 import { itemWallSegment } from './runs/walls';
@@ -21,6 +21,9 @@ import type { RunLayout, RunsLayout } from './runs/types';
 import { interiorWallAxis } from './structureOpenings';
 import { isHangingWall, structureBottom, structureCorners } from './structures';
 import type { TemplateCatalog } from './templateCatalog';
+import { SEEN, visible, type Shape, type UnfoldingLine, type UnfoldingRect } from './unfoldingCover';
+import { clipRing, closeEdges, frameOf, hull, lineIn, metres, TENTHS, tenths, type Local, type Span, type UnfoldingEdge } from './unfoldingFrame';
+import { joinBands, moduleIn, partBox, type Band } from './unfoldingModule';
 import type { ProductDims } from './validation';
 import { WINDOW_DRESSING } from './wallItemChecks';
 import { facedWall } from './wallIds';
@@ -31,7 +34,6 @@ import { recessParts } from './wallTreatments';
  * their lines are visible. Pure; metres. The frame (§4): `u` along the wall from the viewer's left (`facedWall`), `y` up from the main
  * finished floor, `d` into the room. From known sizes and parts only, never from a mesh (D2).
  */
-export type Span = [from: number, to: number];
 
 /** A wall of the room by its index, or one face of an interior wall (§13.4). */
 export type UnfoldingWall = number | { structureId: string; side: 'A' | 'B' };
@@ -65,22 +67,12 @@ export interface WallUnfoldingInput {
 /** D3: what comes this near to the visible face of the wall is at the wall (m), when at least this much of it is in front of the wall's length. */
 export const AT_WALL = 0.1;
 const IN_FRONT = 0.01;
-/** Lengths in tenths of a millimetre, whole numbers: two parts that touch have the same number. */
-const TENTHS = 10_000;
-/** Strips and lines under 5 mm are the gaps between fronts: no part is seen through them. */
-const SEEN = 50;
-/** Lines this near are one line. */
-const SAME = 4;
 /** Depths (m) between a face and what is drawn on it. */
 const ON_FACE = 1e-4;
 /** §13.3: the categories that are drawn on a worktop or let into it. */
 const TAP = 'batarya', SUNK: ReadonlySet<string> = new Set(['evye', 'ocak']);
 /** Within half a degree a product stands straight. */
 const STRAIGHT = Math.cos(Math.PI / 360);
-
-export type UnfoldingLayer = 'WALL' | 'MODULE' | 'PRODUCT';
-export interface UnfoldingLine { layer: UnfoldingLayer; a: Vec2; b: Vec2; existing: boolean }
-export interface UnfoldingRect { u: Span; y: Span }
 
 /** A product or module at the wall. */
 export interface UnfoldingSubject {
@@ -105,8 +97,6 @@ export interface UnfoldingSubject {
 export interface UnfoldingOpening { id: string; kind: OpeningKind; type: 'DOOR' | 'WINDOW' | 'OPENING'; u: Span; y: Span; faces: UnfoldingRect[] }
 /** A front of a module that faces the viewer and opens; `faces`: what is seen of it, a glass door in several pieces. */
 export interface UnfoldingFront { id: string; key: string; opening: FrontOpening; u: Span; y: Span; faces: UnfoldingRect[] }
-/** A piece of the lower or upper line of the wall. */
-export interface UnfoldingEdge { u: Span; y: Span }
 
 export interface UnfoldingView {
   wall: UnfoldingWall;
@@ -134,34 +124,6 @@ export interface UnfoldingView {
 
 // ----- the frame of the wall --------------------------------------------------------------------------------------------------
 
-interface Shape {
-  id: string;
-  layer: UnfoldingLayer;
-  u: Span; y: Span; d: Span;
-  /** Hides what is behind it; false for what is only drawn on a face. */
-  covers: boolean;
-  /** Edges that are not drawn: they lie in the floor or the ceiling. */
-  open?: 'TOP' | 'BOTTOM' | 'BOTH';
-  /** Not drawn above the ceiling or below the floor. */
-  clip?: boolean;
-  existing?: boolean;
-}
-type Local = [u: number, d: number];
-
-const hull = (values: readonly number[]): Span => [Math.min(...values), Math.max(...values)];
-const frameOf = (wall: WallSegment) => ([x, z]: Vec2): Local => {
-  const dx = x - wall.start[0], dz = z - wall.start[1];
-  return [dx * wall.dir[0] + dz * wall.dir[1], dx * wall.inwardNormal[0] + dz * wall.inwardNormal[1]];
-};
-/** The part of a convex ring where axis `i` is at least (`side` 1) or at most (−1) `limit`. */
-function clipRing(ring: readonly Local[], i: 0 | 1, limit: number, side: 1 | -1): Local[] {
-  const inside = (p: Local) => (p[i] - limit) * side >= 0;
-  return ring.flatMap((p, k) => {
-    const q = ring[(k + 1) % ring.length]!, out: Local[] = inside(p) ? [p] : [];
-    if (inside(p) !== inside(q)) { const t = (limit - p[i]) / (q[i] - p[i]); out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); }
-    return out;
-  });
-}
 /** D3, rule 2. `face`: how far the visible face of the wall stands in front of the wall. */
 function isAtWall(ring: readonly Local[], length: number, face = 0): boolean {
   const part = clipRing(clipRing(ring, 0, 0, 1), 0, length, -1);
@@ -170,142 +132,12 @@ function isAtWall(ring: readonly Local[], length: number, face = 0): boolean {
   return u1 - u0 >= IN_FRONT - 1e-9 && d1 > IN_FRONT && d0 <= face + AT_WALL + 1e-9;
 }
 
-/** The parts of the wall's line, 2 mm inside the room, that lie in the region (an outline and its holes). */
-function lineIn(region: readonly (readonly Local[])[], length: number): Span[] {
-  const D = 0.002, cuts = [0, length];
-  for (const ring of region) ring.forEach((p, i) => {
-    const q = ring[(i + 1) % ring.length]!;
-    if ((p[1] > D) !== (q[1] > D)) cuts.push(p[0] + ((q[0] - p[0]) * (D - p[1])) / (q[1] - p[1]));
-  });
-  const at = cuts.filter((c) => c >= 0 && c <= length).sort((a, b) => a - b);
-  return at.slice(1).flatMap((to, i): Span[] => {
-    const from = at[i]!, middle: Vec2 = [(from + to) / 2, D];
-    return to - from > 1e-6 && region.every((ring, k) => pointInPolygon(middle, ring as Vec2[]) === (k === 0)) ? [[from, to]] : [];
-  });
-}
-/** One row of edges from 0 to the length without holes: narrow ones are closed, wide ones filled at `y`; equal neighbours are joined. */
-function closeEdges(edges: readonly UnfoldingEdge[], length: number, y: number): UnfoldingEdge[] {
-  const out: UnfoldingEdge[] = [];
-  const push = (e: UnfoldingEdge) => {
-    const last = out[out.length - 1];
-    const flat = Math.abs(e.y[0] - e.y[1]) < 1e-6;
-    if (last && flat && Math.abs(last.y[0] - last.y[1]) < 1e-6 && Math.abs(last.y[1] - e.y[0]) < 1e-6) last.u[1] = e.u[1];
-    else out.push({ u: [...e.u], y: [...e.y] });
-  };
-  let at = 0;
-  for (const e of [...edges].sort((a, b) => a.u[0] - b.u[0])) {
-    if (e.u[0] - at > 0.005) { push({ u: [at, e.u[0]], y: [y, y] }); push(e); } else push({ u: [at, e.u[1]], y: e.y });
-    at = e.u[1];
-  }
-  if (length - at > 0.005 || out.length === 0) push({ u: [at, length], y: [y, y] });
-  else out[out.length - 1]!.u[1] = length;
-  return out;
-}
-const heightAt = (edges: readonly UnfoldingEdge[], u: number): number => {
-  const e = edges.find((x) => u <= x.u[1]) ?? edges[edges.length - 1]!;
-  return e.y[0] + ((e.y[1] - e.y[0]) * (u - e.u[0])) / (e.u[1] - e.u[0] || 1);
-};
 /** The height of the ceiling over [u0, u1], or null where it is not one height. */
 export function flatCeiling(view: Pick<UnfoldingView, 'ceiling'>, [u0, u1]: Span): number | null {
   const over = view.ceiling.filter((e) => e.u[1] > u0 + 1e-3 && e.u[0] < u1 - 1e-3);
   const y = over[0]?.y[0];
   return y !== undefined && over.every((e) => Math.abs(e.y[0] - y) < 1e-6 && Math.abs(e.y[1] - y) < 1e-6) ? y : null;
 }
-
-// ----- parts of a module ------------------------------------------------------------------------------------------------------
-
-/** The box of a part in the frame of its module (origin at the bottom, in the middle), metres. */
-function partBox(p: Part): Record<PartAxis, Span> {
-  const size: Record<PartAxis, number> = { x: 0, y: 0, z: 0 };
-  size[PART_LENGTH_AXIS[p.thicknessAxis]] = p.sizeMm[0];
-  size[PART_WIDTH_AXIS[p.thicknessAxis]] = p.sizeMm[1];
-  size[p.thicknessAxis] = p.sizeMm[2];
-  const of = (axis: PartAxis, i: 0 | 1 | 2): Span => [(p.positionMm[i] - size[axis] / 2) / PART_UNITS_PER_METRE, (p.positionMm[i] + size[axis] / 2) / PART_UNITS_PER_METRE];
-  return { x: of('x', 0), y: of('y', 1), z: of('z', 2) };
-}
-
-/** D8: a strip of worktop, plinth or cornice. Strips of one height that touch are one, whoever they belong to. */
-type Band = { u: Span; y: Span; d: Span };
-function joinBands(role: string, bands: readonly Band[]): Shape[] {
-  const rows = new Map<string, Band[]>();
-  for (const b of [...bands].sort((p, q) => p.u[0] - q.u[0])) {
-    const key = b.y.map((v) => Math.round(v * TENTHS)).join(':'), row = rows.get(key) ?? [], last = row[row.length - 1];
-    if (last && b.u[0] <= last.u[1] + 1e-3) { last.u[1] = Math.max(last.u[1], b.u[1]); last.d = [Math.min(last.d[0], b.d[0]), Math.min(last.d[1], b.d[1])]; } else row.push({ u: [...b.u], y: b.y, d: [...b.d] });
-    rows.set(key, row);
-  }
-  return [...rows].flatMap(([key, row]) => row.map((b, i): Shape => ({ id: `run:${role}:${key}:${i}`, layer: 'MODULE', covers: true, ...b })));
-}
-
-// ----- what is seen (D4) --------------------------------------------------------------------------------------------------------
-
-interface Tenths { u: Span; y: Span }
-const tenths = ([a, b]: Span): Span => [Math.round(a * TENTHS) + 0, Math.round(b * TENTHS) + 0];
-const metres = ([a, b]: Span): Span => [a / TENTHS, b / TENTHS];
-const subtractSpans = (from: readonly Span[], cuts: readonly Span[]): Span[] =>
-  cuts.reduce<Span[]>((left, [a, b]) => left.flatMap(([x, y]): Span[] => (b <= x || a >= y ? [[x, y]] : [...(a > x ? [[x, a] as Span] : []), ...(b < y ? [[b, y] as Span] : [])])), [...from]);
-const common = (a: readonly Span[], b: readonly Span[]): Span[] =>
-  a.flatMap(([p, q]) => b.flatMap(([r, s]): Span[] => (Math.min(q, s) > Math.max(p, r) ? [[Math.max(p, r), Math.min(q, s)]] : [])));
-const cutRect = (r: Tenths, c: Tenths): Tenths[] => {
-  const u0 = Math.max(r.u[0], c.u[0]), u1 = Math.min(r.u[1], c.u[1]), y0 = Math.max(r.y[0], c.y[0]), y1 = Math.min(r.y[1], c.y[1]);
-  if (u0 >= u1 || y0 >= y1) return [r];
-  const parts: Tenths[] = [
-    { u: [r.u[0], u0], y: r.y }, { u: [u1, r.u[1]], y: r.y }, { u: [u0, u1], y: [r.y[0], y0] }, { u: [u0, u1], y: [y1, r.y[1]] },
-  ];
-  return parts.filter((p) => p.u[1] > p.u[0] && p.y[1] > p.y[0]);
-};
-
-/** The parts of the wall's outline on [u0, u1] that lie beyond the height `y`: above the ceiling, or below the floor. */
-function beyond(edges: readonly UnfoldingEdge[], y: number, side: 1 | -1): Span[] {
-  return edges.flatMap(({ u: [a, b], y: [ya, yb] }): Span[] => {
-    const at = (h: number) => (y - h) * side > 1e-6, fa = at(ya), fb = at(yb);
-    if (!fa && !fb) return [];
-    if (fa && fb) return [tenths([a, b])];
-    const cross = a + ((b - a) * (y - ya)) / (yb - ya);
-    return [tenths(fa ? [a, cross] : [cross, b])];
-  });
-}
-
-/** The visible lines and faces of the shapes. The nearer shape hides the farther one, of two at one depth the first by id. */
-function visible(shapes: readonly Shape[], floor: readonly UnfoldingEdge[], ceiling: readonly UnfoldingEdge[], length: number): { lines: UnfoldingLine[]; faces: Map<string, UnfoldingRect[]> } {
-  const all = shapes.map((s) => ({ s, u: tenths(s.u), y: tenths(s.y), front: Math.round(s.d[1] * TENTHS) })).sort((a, b) => b.front - a.front || (a.s.id < b.s.id ? -1 : 1));
-  const covers = all.filter((s) => s.s.covers);
-  const drawn = { h: new Map<number, Span[]>(), v: new Map<number, Span[]>() };
-  const taken = (map: Map<number, Span[]>, at: number): Span[] => { const out: Span[] = []; for (let i = at - SAME; i <= at + SAME; i++) out.push(...(map.get(i) ?? [])); return out; };
-  const add = (map: Map<number, Span[]>, at: number, span: Span) => map.set(at, [...(map.get(at) ?? []), span]);
-  // The outline of the wall is drawn by the caller; nothing is drawn on it again.
-  for (const e of [...floor, ...ceiling]) if (Math.abs(e.y[0] - e.y[1]) < 1e-6) add(drawn.h, tenths([e.y[0], 0])[0], tenths(e.u));
-  for (const u of [0, length]) add(drawn.v, tenths([u, 0])[0], tenths([heightAt(floor, u), heightAt(ceiling, u)]));
-  for (const row of [floor, ceiling]) row.slice(1).forEach((e, i) => add(drawn.v, tenths([e.u[0], 0])[0], tenths(hull([row[i]!.y[1], e.y[0]]))));
-
-  const lines: UnfoldingLine[] = [], faces = new Map<string, UnfoldingRect[]>();
-  for (const me of all) {
-    const front = covers.filter((c) => c !== me && (c.front > me.front || (c.front === me.front && c.s.id < me.s.id)) && c.u[0] <= me.u[1] && c.u[1] >= me.u[0] && c.y[0] <= me.y[1] && c.y[1] >= me.y[0]);
-    let seen: Tenths[] = [{ u: me.u, y: me.y }];
-    for (const c of front) seen = seen.flatMap((r) => cutRect(r, c));
-    const whole = seen.filter((r) => r.u[1] - r.u[0] >= SEEN && r.y[1] - r.y[0] >= SEEN).sort((a, b) => area(b) - area(a) || a.u[0] - b.u[0] || a.y[0] - b.y[0]);
-    if (whole.length === 0) continue;
-    faces.set(me.s.id, whole.map((r) => ({ u: metres(r.u), y: metres(r.y) })));
-    /** Hidden where both sides of the line are hidden: a line between two shapes that touch is seen by neither. */
-    const edge = (along: 'u' | 'y', at: number) => {
-      const across = along === 'u' ? 'y' : 'u', map = along === 'u' ? drawn.h : drawn.v;
-      const low = front.filter((c) => c[across][0] < at && at <= c[across][1]).map((c) => c[along]), high = front.filter((c) => c[across][0] <= at && at < c[across][1]).map((c) => c[along]);
-      const out: Span[] = !me.s.clip ? [] : along === 'u' ? [...beyond(ceiling, at / TENTHS, 1), ...beyond(floor, at / TENTHS, -1)]
-        : [[-Infinity, Math.round(heightAt(floor, at / TENTHS) * TENTHS)], [Math.round(heightAt(ceiling, at / TENTHS) * TENTHS), Infinity]];
-      for (const span of subtractSpans([me[along]], [...common(low, high), ...out, ...taken(map, at)])) {
-        if (span[1] - span[0] < SEEN) continue;
-        add(map, at, span);
-        const [p, q] = metres(span), c = at / TENTHS;
-        lines.push({ layer: me.s.layer, a: along === 'u' ? [p, c] : [c, p], b: along === 'u' ? [q, c] : [c, q], existing: me.s.existing === true });
-      }
-    };
-    if (me.s.open !== 'BOTTOM' && me.s.open !== 'BOTH') edge('u', me.y[0]);
-    if (me.s.open !== 'TOP' && me.s.open !== 'BOTH') edge('u', me.y[1]);
-    edge('y', me.u[0]);
-    edge('y', me.u[1]);
-  }
-  return { lines, faces };
-}
-const area = (r: Tenths): number => (r.u[1] - r.u[0]) * (r.y[1] - r.y[0]);
 
 // ----- the view -----------------------------------------------------------------------------------------------------------------
 
@@ -471,15 +303,10 @@ export function unfoldingView(input: WallUnfoldingInput, which: UnfoldingWall): 
 
     // D8: only a member of a run on this wall leaves its plinth and worktop to the run.
     const byRun = mountedOn(item) === true && input.parts.inRun.has(item.id);
-    const c = Math.cos(yaw), s = Math.sin(yaw);
-    const inFrame = (x: number, z: number): Local => at([item.position.x + x * c + z * s, item.position.z - x * s + z * c]);
-    const bandOf = (p: Part): Band => {
-      const b = partBox(p), corners = b.x.flatMap((x) => b.z.map((z) => inFrame(x, z)));
-      return { u: hull(corners.map((q) => q[0])), y: [bottom + b.y[0], bottom + b.y[1]], d: hull(corners.map((q) => q[1])) };
-    };
+    const { inFrame, bandOf } = moduleIn(at, item.position, yaw);
     for (const f of moduleFronts(plan!, layout)) {
       // The second leg of a corner has its fronts on the x plane of the module.
-      const out: Vec2 = f.parts[0]!.thicknessAxis === 'x' ? [c, -s] : front;
+      const out: Vec2 = f.parts[0]!.thicknessAxis === 'x' ? [Math.cos(yaw), -Math.sin(yaw)] : front;
       if (out[0] * wall!.inwardNormal[0] + out[1] * wall!.inwardNormal[1] < STRAIGHT) continue;
       const rects = f.parts.map(bandOf);
       fronts.push({ id: item.id, key: f.key, opening: f.opening, u: metres(tenths(hull(rects.flatMap((x) => x.u)))), y: metres(tenths(hull(rects.flatMap((x) => x.y)))), shapes: f.parts.map((p) => `item:${item.id}:${p.key}`) });
@@ -607,4 +434,3 @@ function hullsOf(spans: readonly Span[], length: number): Span[] {
   const at = [...new Set([0, length, ...spans.flat()])].sort((a, b) => a - b);
   return at.slice(1).map((to, i): Span => [at[i]!, to]).filter(([a, b]) => b - a > 1e-3);
 }
-
