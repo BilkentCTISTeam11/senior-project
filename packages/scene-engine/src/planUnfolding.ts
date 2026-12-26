@@ -18,9 +18,10 @@ import { unfoldingView, type UnfoldingRect, type UnfoldingView, type UnfoldingWa
  * Drawing frame: x is the distance from the start of the wall, y is the height, negative (the page grows downwards), so the floor is at 0 and the
  * DXF, which turns y round, has heights upwards. Nothing is mirrored (§4).
  */
+export type UnfoldingTextScale = 0.4 | 1 | 2;
 export interface WallUnfoldingOptions {
   /** 0.4 at 1/20, 1 at 1/50 and in the DXF, 2 at 1/100. */
-  annotationScale?: 0.4 | 1 | 2;
+  annotationScale?: UnfoldingTextScale;
   /** For the paper sheet: title, notes, legend and level mark are data and not entities (as in `PlanDrawingOptions`). */
   sheet?: boolean;
   /** The unit of the dimensions; the levels are always metres. */
@@ -55,8 +56,15 @@ export const wallUnfolding = (input: WallUnfoldingInput, wall: UnfoldingWall, op
 
 /** The drawing of a view of `input`: for a caller that tries more than one scale. */
 export function drawUnfolding(input: WallUnfoldingInput, view: UnfoldingView, options: WallUnfoldingOptions = {}): PlanDrawing {
-  const k = options.annotationScale ?? 1, sheet = options.sheet === true, unit = options.unit ?? 'cm', textHeight = PLAN_TEXT_HEIGHT * k;
-  const { length } = view, top = Math.max(...view.ceiling.flatMap((e) => e.y));
+  const k = options.annotationScale ?? 1, sheet = options.sheet === true, unit = options.unit ?? 'cm', { numbers, legendOf } = unfoldingNumbers(input, [view]);
+  const { entities, marks } = drawWall(view, numbers, { k, unit, marks: options.marks ?? (!sheet || k < 1) });
+  return finishUnfolding({ title: unfoldingName(input.roomName, view.name), entities, marks, notes: unfoldingNotes(input, [view], numbers, unit, marks), furnitureLegend: legendOf([view]), top: topOf(view), k, sheet });
+}
+const topOf = (view: UnfoldingView): number => Math.max(...view.ceiling.flatMap((e) => e.y));
+
+/** One wall with its dimensions, texts and levels: from x = 0, its floor at y = 0. `k` is the `annotationScale`; `marks` are null when none are wanted. */
+export function drawWall(view: UnfoldingView, numbers: ReadonlyMap<string, number>, { k, unit, marks: wanted }: { k: UnfoldingTextScale; unit: LengthUnit; marks: boolean }): { entities: PlanEntity[]; marks: ReadonlySet<OpeningMark> | null } {
+  const { length } = view, top = topOf(view), textHeight = PLAN_TEXT_HEIGHT * k;
   const entities: PlanEntity[] = [];
 
   // The outline: the floor from the left to the right, and back under the ceiling.
@@ -67,7 +75,6 @@ export function drawUnfolding(input: WallUnfoldingInput, view: UnfoldingView, op
   entities.push({ kind: 'polyline', layer: E.wall, points: outline, closed: true, width: OUTLINE * 50 * k });
   for (const l of view.lines) entities.push({ kind: 'line', layer: LAYER_OF[l.layer], a: at(...l.a), b: at(...l.b), ...(l.existing ? { dashed: true } : {}) });
 
-  const { numbers, legendOf } = unfoldingNumbers(input, [view]), furnitureLegend = legendOf([view]);
   const chains = unfoldingChains(view), side = (P: ChainSide['P'], sign: 1 | -1, rotation: number, start: ChainSide['start'] = () => 0): ChainSide => ({ P, sign, rotation, start, length: (rotation === 0 ? length : top) * 1000 });
   const ceilingOver = (t: number): number => { const over = view.ceiling.filter((e) => e.u[0] * 1000 <= t + 0.5 && e.u[1] * 1000 >= t - 0.5).flatMap((e) => (Math.abs(e.u[0] * 1000 - t) < 0.5 ? [e.y[0]] : Math.abs(e.u[1] * 1000 - t) < 0.5 ? [e.y[1]] : [e.y[0] + ((e.y[1] - e.y[0]) * (t / 1000 - e.u[0])) / (e.u[1] - e.u[0])])); return Math.max(...over); };
   drawChains(chains.below, side((t, o) => [t, o], 1, 0), textHeight, unit, entities);
@@ -85,10 +92,14 @@ export function drawUnfolding(input: WallUnfoldingInput, view: UnfoldingView, op
   entities.splice(labelsFrom, 0, ...levels);
 
   // After everything else, so that no text moves for them.
-  const marks = options.marks ?? (!sheet || k < 1) ? drawOpenings(view, textHeight, entities) : null, keyed = marks?.has('HINGE') ?? false;
+  return { entities, marks: wanted ? drawOpenings(view, textHeight, entities) : null };
+}
 
-  const levelMarks = [{ kot: formatKot(0), name: 'Bu odanın bitmiş zemini' }], title = unfoldingName(input.roomName, view.name);
-  const notes = unfoldingNotes(input, [view], numbers, unit, marks), noteLines = notes.flatMap((n) => wrapText(n, 110));
+/** What is drawn, `top` metres high from y = 0, with its title, notes, legend and key: as data for the sheet, otherwise written round it. */
+export function finishUnfolding({ title, entities, marks, notes, furnitureLegend, top, k, sheet }: {
+  title: string; entities: PlanEntity[]; marks: ReadonlySet<OpeningMark> | null; notes: string[]; furnitureLegend: PlanDrawing['furnitureLegend']; top: number; k: UnfoldingTextScale; sheet: boolean;
+}): PlanDrawing {
+  const keyed = marks?.has('HINGE') ?? false, levelMarks = [{ kot: formatKot(0), name: 'Bu odanın bitmiş zemini' }], noteLines = notes.flatMap((n) => wrapText(n, 110)), textHeight = PLAN_TEXT_HEIGHT * k;
   if (!sheet) {
     const points = entities.flatMap(pointsOf), rightEdge = Math.max(...points.map((p) => p[0])), upper = Math.min(...points.map((p) => p[1]));
     entities.push(...furnitureLegendEntities(furnitureLegend, [rightEdge + 1000, -top * 1000], PLAN_TEXT_HEIGHT, PLAN_NAME_TEXT_HEIGHT));
@@ -106,7 +117,8 @@ export function drawUnfolding(input: WallUnfoldingInput, view: UnfoldingView, op
   };
 }
 
-function pointsOf(e: PlanEntity): PlanPoint[] {
+/** The points that hold what is drawn of an entity; of an insert only its place. */
+export function pointsOf(e: PlanEntity): PlanPoint[] {
   switch (e.kind) {
     case 'line': return [e.a, e.b];
     case 'polyline': return e.points;

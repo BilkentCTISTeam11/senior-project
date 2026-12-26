@@ -26,7 +26,7 @@ export const UNFOLDING_LEFT_OUT = {
   CEILING_NEAR: { note: (n) => `Tavan armatürü çizilmedi: ${n}.` },
   CURTAIN: { note: (n) => `Perde ve korniş çizilmedi: ${n}.` },
   SCANNED_FAR: { note: (n) => `Duvardan uzak mevcut eşya, çizilmedi: ${n}.`, face: (n) => `Bu yüzün önünde olmayan mevcut eşya, çizilmedi: ${n}.`, page: (n, { far, here }) => `${far} mevcut eşya, ${here}çizilmedi: ${n}.`, away: true },
-  SCANNED_HIDDEN: { note: (n) => `Tamamen kapalı kalan mevcut eşya: ${n}.` },
+  SCANNED_HIDDEN: { note: (n) => `Tamamen kapalı kalan mevcut eşya: ${n}.`, wall: (wall, names) => `${wall}: tamamen kapalı kalan mevcut eşya: ${names.length}.` },
   STRUCTURE_FAR: { note: (n) => `Duvardan uzak kolon ve iç duvar, çizilmedi: ${n}.`, face: (n) => `Bu yüzün önünde olmayan kolon ve iç duvar, çizilmedi: ${n}.`, page: (n, { far, here }) => `${far} kolon ve iç duvar, ${here}çizilmedi: ${n}.`, away: true },
   STRUCTURE_OPENING: { note: (_n, names) => `Duvarın önündeki iç duvarın açıklığı çizilmedi: ${tally(names)}.`, wall: (wall, names) => `${wall}: önündeki iç duvarın açıklığı çizilmedi: ${tally(names)}.` },
   FIXED_HIDDEN: { note: (_n, names) => `Tamamen kapalı kaldığı için görünmeyen sabit öğe: ${tally(names)}.`, wall: (wall, names) => `${wall}: tamamen kapalı kaldığı için görünmeyen sabit öğe: ${tally(names)}.` },

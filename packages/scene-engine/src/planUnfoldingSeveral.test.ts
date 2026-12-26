@@ -91,7 +91,7 @@ describe('the notes of a page', () => {
   });
   it('name the wall they are about', () => {
     const notes = notesOf(everything(), [0, 2]);
-    expect(notes).toEqual(expect.arrayContaining(['Duvar 1: önünde merdiven var, çizilmedi.', 'Duvar 1: önündeki iç duvarın açıklığı çizilmedi: kapı.', 'Duvar 1: tamamen kapalı kaldığı için görünmeyen ürün: Vazo.']));
+    expect(notes).toEqual(expect.arrayContaining(['Duvar 1: önünde merdiven var, çizilmedi.', 'Duvar 1: önündeki iç duvarın açıklığı çizilmedi: kapı.', 'Duvar 1: tamamen kapalı kaldığı için görünmeyen ürün: Vazo.', 'Duvar 1: tamamen kapalı kalan mevcut eşya: 1.']));
     const turned = SMALL_ROOMS.turned().input;
     expect(notesOf(turned, [0, 1]).filter((n) => n.includes('dönük'))).toEqual([expect.stringMatching(/^Duvar 1: dönük duran ürün, görünen genişliğiyle çizildi: \d, \d\.$/)]);
     const slanted = SMALL_ROOMS.slantedCorner().input;
