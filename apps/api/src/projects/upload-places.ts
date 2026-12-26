@@ -38,6 +38,8 @@ export const uploadAborted = () => new BadRequestException({ code: 'UPLOAD_ABORT
 const hasGone = (req: Request, res: Response) => res.destroyed || (req.destroyed && !req.readableEnded);
 
 const uuid = new ParseUUIDPipe();
+/** An id in the path of a request, checked as the handler's `ParseUUIDPipe` does: 400 for anything else. */
+export const uuidParam = async (req: Request, name: string): Promise<string> => (await uuid.transform(String(req.params[name]), { type: 'param' }))!;
 
 /** What the form of one picture may hold: the name of the file's field, its bytes, and a number of short texts. */
 export interface PictureForm {
@@ -57,14 +59,13 @@ export abstract class PictureUpload implements NestInterceptor {
     this.form = new (FileInterceptor(field, { limits: { fileSize: maxBytes, files: 1, fields: texts, fieldSize: 1024 } }))();
   }
 
-  /** Throws the refusal that this user gets for this project. */
-  protected abstract assertMayUpload(userId: string, projectId: string): Promise<void>;
+  /** Throws the refusal that this user gets for this project. `req` is for a route with more ids in its path. */
+  protected abstract assertMayUpload(userId: string, projectId: string, req: Request): Promise<void>;
 
   async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
     const req = context.switchToHttp().getRequest<Request & { user: AuthUser }>();
     const res = context.switchToHttp().getResponse<Response>();
-    const projectId = (await uuid.transform(String(req.params.id), { type: 'param' }))!;
-    await this.assertMayUpload(req.user.id, projectId);
+    await this.assertMayUpload(req.user.id, await uuidParam(req, 'id'), req);
     return this.places.hold(req.user.id, async () => of(await lastValueFrom(await this.read(req, res, context, next))));
   }
 

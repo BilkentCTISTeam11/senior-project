@@ -29,6 +29,25 @@ export const useProjectRenders = (project: ProjectDetail) =>
     enabled: project.features?.projectRenders !== undefined,
   });
 
+/** The API's limit per project. */
+export const MAX_PROJECT_RENDERS = 100;
+
+/** The same list, asked for by the Render view, which offers it only when the server stores renders. */
+export const useProjectRenderList = (projectId: string) =>
+  useQuery({ queryKey: projectRendersKey(projectId), queryFn: () => api<ProjectRender[]>(base(projectId)) });
+
+/** One picture of a batch. `batchId` and `position` are its key: sent again, it is answered with the stored one. */
+export function storeProjectRender(
+  projectId: string,
+  { image, position, ...fields }: { designId: string; batchId: string; position: number; name: string; image: Blob },
+  signal: AbortSignal,
+): Promise<ProjectRender> {
+  const form = new FormData();
+  for (const [key, value] of Object.entries({ ...fields, position: String(position) })) form.append(key, value);
+  form.append('image', image, 'render.jpg');
+  return api<ProjectRender>(base(projectId), { method: 'POST', body: form, signal });
+}
+
 /** The list is loaded again after a refusal too: another tab may have deleted the picture. */
 export const useDeleteProjectRender = (projectId: string) => {
   const qc = useQueryClient();

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { clearRoomDraft, readRoomDraft, writeRoomDraft, type RoomDraft } from './roomDraft';
+import { type Vec2 } from '@keyif/scene-schema';
+import { clearRoomDraft, readRoomDraft, withoutDoubledCorners, writeRoomDraft, type RoomDraft } from './roomDraft';
 
 const draft: RoomDraft = {
   mode: 'freeform', name: 'Salon', ceilingCm: '260', widthCm: '420', depthCm: '360', quickOpenings: [],
@@ -46,4 +47,23 @@ it('keeps a drawing that is not valid yet: an opening being typed, an unfinished
   const unfinished: RoomDraft = { ...draft, points: [[1, 1]], closed: false, widthCm: '', quickOpenings: [{ id: 'a', wallIndex: 0, type: 'DOOR', width: 0, height: 2.1, sillHeight: 0, offset: -1, swing: 'NONE' }] };
   writeRoomDraft('u1', unfinished);
   expect(readRoomDraft('u1')).toEqual(unfinished);
+});
+
+it('reads no drawing with a corner farther than 10 km', () => {
+  for (const far of [1e17, -1e17, 10_001]) {
+    writeRoomDraft('u1', { ...draft, points: [[0, 0], [far, 0], [4, 3]] });
+    expect(readRoomDraft('u1'), String(far)).toBeNull();
+    writeRoomDraft('u1', { ...draft, points: [[0, 0], [4, far], [4, 3]] });
+    expect(readRoomDraft('u1'), String(far)).toBeNull();
+  }
+  writeRoomDraft('u1', { ...draft, points: [[0, 0], [1200, 0], [4, 3]] });
+  expect(readRoomDraft('u1')).not.toBeNull();
+});
+
+it('takes doubled neighbours out of an outline that is still open, for the drawing that has none; a closed one stays as it is', () => {
+  const doubled: Vec2[] = [[1, 1], [1, 1], [4, 1], [4, 1.0004], [4, 3], [1, 1]];
+  expect(withoutDoubledCorners({ ...draft, points: doubled, closed: false }).points).toEqual([[1, 1], [4, 1], [4, 3]]);
+  expect(withoutDoubledCorners({ ...draft, points: doubled }).points).toBe(doubled);
+  expect(withoutDoubledCorners({ ...draft, points: [[2, 2], [2, 2]], closed: false }).points).toEqual([[2, 2]]);
+  expect(withoutDoubledCorners({ ...draft, points: [], closed: false }).points).toEqual([]);
 });

@@ -22,6 +22,8 @@ export interface LengthFieldProps {
   onDraft?: (metres: number | null, reason: LengthRefusal | 'OUT_OF_RANGE' | null) => void;
   /** Has to be stable. True when the text is refused, false again when it is good or the field goes. */
   onRefused?: (name: string, refused: boolean) => void;
+  /** The sentence of a refusal, once, for a live region: the focus may have moved on already. */
+  onSay?: (sentence: string) => void;
   className?: string;
 }
 
@@ -39,7 +41,7 @@ interface Edit {
  * so a field nobody touched keeps a stored 3855.4 mm. A text that is being edited or was refused keeps its unit and its label until it is good.
  * A new `key` starts over, also when the value is the same.
  */
-export function LengthField({ name, label, value, text = '', unit, min, max, onCommit, onDraft, onRefused, className }: LengthFieldProps) {
+export function LengthField({ name, label, value, text = '', unit, min, max, onCommit, onDraft, onRefused, onSay, className }: LengthFieldProps) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? 'tr';
 
@@ -85,6 +87,7 @@ export function LengthField({ name, label, value, text = '', unit, min, max, onC
     if (edit.text === original) return setEdit(null);
     const answer = read(edit.text, edit.unit);
     const error = answer.metres === null ? sentence(answer.reason, edit.unit) : onCommit(answer.metres);
+    if (error) onSay?.(error);
     setEdit(error ? { ...edit, error, asked: true } : null);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {

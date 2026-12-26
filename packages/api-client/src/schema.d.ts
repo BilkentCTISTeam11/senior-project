@@ -27758,6 +27758,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description PAYLOAD_TOO_LARGE: a file above 10 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description FEATURE_DISABLED: EXTERNAL_PRODUCTS_ENABLED is off (reading and deleting still work) */
             422: {
                 headers: {
@@ -27767,7 +27776,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
-            /** @description PHOTO_BUSY: too many photos in line; try again shortly */
+            /** @description PHOTO_BUSY: too many uploads in progress or images in line; try again shortly */
             429: {
                 headers: {
                     [name: string]: unknown;
