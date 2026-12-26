@@ -78,6 +78,8 @@ whether kitchen and storage modules share that panel.
 - The strip lies at the INNER side, behind the wall-facing face of the next step: `d = [cum_j - 0.016, cum_j]`, top at ceiling height minus drop, metres =
   perimeter of `rings[j]`. What is seen lit is the outer riser and the gap's ceiling, so the wash descriptor gets a height and a riser part
   (`coveWash` in `three/lightLineMeshes.ts` assumes the main ceiling).
+- Refusals reuse `LIGHT_COVE_NEEDS_LIP`; `details.context` picks the words: `gap` (no such gap in the steps) or `fit` (the steps do not fit the room, for
+  the lip too). A stored line is compared with the saved one regardless of key order, so a place that goes away later is a WARNING, never a blocker.
 - One line per (frame, gap) instead of one per frame; `setCove` and `CoveCard` must look at `gap` too.
 - Screen: "Kartonpiyer LED" lists "Son dudak" and "Basamak arası"; without a place the text says which steps make one.
 - It has no flag of its own: it appears wherever `LIGHT_LINES_ENABLED` is on (default off).
