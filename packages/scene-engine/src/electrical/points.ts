@@ -49,9 +49,9 @@ export function electricalFaces(roomIn: RoomDocument, scene: ElectricalScene): E
   return faces;
 }
 
-const sameWall = (a: ElectricalWallRef, b: ElectricalWallRef): boolean =>
+export const sameElectricalWall = (a: ElectricalWallRef, b: ElectricalWallRef): boolean =>
   'wallId' in a ? 'wallId' in b && a.wallId === b.wallId : 'structureId' in b && a.structureId === b.structureId && a.side === b.side;
-const faceOf = (faces: readonly ElectricalFace[], on: ElectricalWallRef): ElectricalFace | null => faces.find((face) => sameWall(face.on, on)) ?? null;
+const faceOf = (faces: readonly ElectricalFace[], on: ElectricalWallRef): ElectricalFace | null => faces.find((face) => sameElectricalWall(face.on, on)) ?? null;
 /** The face a point stands on, or null when its wall is gone (or is only a lining). */
 export const electricalFace = (room: RoomDocument, scene: ElectricalScene, on: ElectricalWallRef): ElectricalFace | null => faceOf(electricalFaces(room, scene), on);
 
@@ -89,7 +89,7 @@ export function moveAlongWall(room: RoomDocument, scene: ElectricalScene, point:
 /** Two plates in one frame are this far apart. */
 export const PLATE_SPACING = 0.071;
 /** Half the width of a plate. */
-const PLATE_HALF = 0.04;
+export const PLATE_HALF = 0.04;
 const EPS = 1e-6;
 
 /** `NO_WALL` and `PAST_END`: the point has no place and is not drawn. `CLOSE` is a warning; with the others a step in the editor is refused. */
@@ -125,4 +125,29 @@ export function electricalPointFindings(roomIn: RoomDocument, scene: ElectricalS
     if (found.length) findings.set(point.id, found);
   }
   return findings;
+}
+
+/** The findings a step in the editor may not bring about. */
+const REFUSED: ReadonlySet<ElectricalPointFinding> = new Set(['NO_WALL', 'PAST_END', 'OUT_OF_HEIGHT', 'NO_WALL_HERE', 'IN_OPENING', 'IN_CORNER']);
+export const isRefusedFinding = (finding: ElectricalPointFinding): boolean => REFUSED.has(finding);
+
+/** The middle of the longest stretch of a wall that is free for a plate at `height`; null when there is none, or no such wall. */
+export function middleOfFreeStretch(room: RoomDocument, scene: ElectricalScene, points: readonly ElectricalPoint[], on: ElectricalWallRef, height: number): number | null {
+  const length = electricalFace(room, scene, on)?.segment.length;
+  if (length === undefined) return null;
+  // Every centimetre of the wall is asked at once, by the rules of a step.
+  const steps = Math.max(1, Math.min(500, Math.floor(length / 0.01)));
+  const places = Array.from({ length: steps + 1 }, (_, i): ElectricalPoint => ({ id: String(i), kind: 'SOCKET', on, along: (length * i) / steps, height }));
+  const findings = electricalPointFindings(room, scene, places);
+  const near = points.filter((p) => sameElectricalWall(p.on, on) && Math.abs(p.height - height) < PLATE_SPACING);
+  const isFree = (p: ElectricalPoint) => !findings.get(p.id)?.some(isRefusedFinding) && !near.some((n) => Math.abs(n.along - p.along) < PLATE_SPACING);
+  let best: [number, number] | null = null, from: number | null = null;
+  for (const p of places) {
+    if (!isFree(p)) from = null;
+    else {
+      from ??= p.along;
+      if (!best || p.along - from > best[1] - best[0]) best = [from, p.along];
+    }
+  }
+  return best && best[1] - best[0] >= 2 * PLATE_HALF ? within((best[0] + best[1]) / 2, length) : null;
 }
