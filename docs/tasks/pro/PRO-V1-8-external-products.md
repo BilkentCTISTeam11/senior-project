@@ -105,8 +105,12 @@ rotation applied, metadata dropped, re-encoded to WebP with the longest side ≤
   container has 1 GB. The libvips cache is emptied after each photo; without that the last six or so decoded photos stay in memory
   and the queue alone changes nothing. A 16-bit image or an interlaced PNG has a limit of 10 megapixels, checked on the header before
   any pixel is decoded: 400 `PHOTO_TOO_COMPLEX`.
-- **Line:** at most 8 photos, 2 of one user; the next gets 429 `PHOTO_BUSY` and the form offers a retry. Processing stops after 10
-  seconds, so a stuck photo does not hold the line.
+- **A limit for uploads in progress:** 2 per user and 6 in all, for each API process, from the first byte of the form to the answer; otherwise 429 `PHOTO_BUSY`. An upload whose
+  connection drops ends as 400 `UPLOAD_ABORTED`. Before the body is read, in this order: session, flag, the product of this user's project, this limit (`upload-places.ts`, shared
+  with the project renders and the moodboard). There is no Pro gate, as D12 says.
+- **Line for the decoding:** at most 8 photos, 2 of one user; the next gets 429 `PHOTO_BUSY` and the form offers a retry. Processing stops after 10
+  seconds, so a stuck photo does not hold the line. The line is one per API process and is shared with the project renders, the moodboard
+  and the publishing of a presentation, so pictures of the same user waiting there count too.
 
 - **Place:** `presentations/<user tag>/<project tag>/product-photos/<uuid>.webp`, inside the project's existing folder
   (`presentationPrefix`). The project and account purges already clear that folder, and local storage already serves it, so
