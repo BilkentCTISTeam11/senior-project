@@ -81,13 +81,17 @@ export interface DxfFile {
 export type SheetKind = 'survey' | 'furniture' | 'ceiling';
 
 /** The kinds of sheet: the name in the title block (the drawing is in Turkish) and the last part of the file names. */
-const SHEETS: Readonly<Record<SheetKind, { label: string; dxf: string; pdf: string }>> = {
+const SHEETS: Readonly<Record<SheetKind | 'unfolding', { label: string; dxf: string; pdf: string }>> = {
   survey: { label: 'Rölöve planı', dxf: '-rolove-taslak.dxf', pdf: '-rolove-pafta.pdf' },
   // PRO-V1-3: a home design's placed products and their legend.
   furniture: { label: 'Mobilya planı', dxf: '-mobilya.dxf', pdf: '-mobilya-pafta.pdf' },
   // PRO-V2-11: the ceilings of the rooms.
   ceiling: { label: 'Tavan planı', dxf: '-tavan.dxf', pdf: '-tavan-pafta.pdf' },
+  // PRO-V2-13: one wall of a room, exported in the editor (`editor/unfolding.ts`).
+  unfolding: { label: 'Duvar açınımı', dxf: '-acinim.dxf', pdf: '-acinim-pafta.pdf' },
 };
+/** `mutfak-duvar-2-acinim.dxf` */
+export const unfoldingFileName = (roomName: string, wall: string, format: 'dxf' | 'pdf'): string => fileName(roomName, wall, SHEETS.unfolding[format]);
 const fileName = (homeName: string, levelName: string | null, suffix: string): string => planDxfFileName(homeName, levelName).replace(/-rolove-taslak\.dxf$/, suffix);
 
 /** PRO-V2-11: the ceiling plan, a web build flag (`.env.example`); empty = today's dialog. */

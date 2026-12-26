@@ -1,0 +1,213 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { i18n } from 'i18next';
+import DxfParser from 'dxf-parser';
+import { I18nextProvider } from 'react-i18next';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { axe } from 'vitest-axe';
+import { wallUnfolding, type PlanSheet } from '@keyif/scene-engine';
+import { PLAN_ACK_KEY, resetPlanExportAck } from '../../rooms/planExport';
+import { testI18n } from '../../test-i18n';
+import { useEditorStore } from '../editor.store';
+import { counter, hostItem, loadScene, sceneOf } from '../recessTestKit';
+import { unfoldingBlockReason, unfoldingInputOf, wallUnfoldingEnabled } from '../unfolding';
+import { CameraMenu } from './CameraMenu';
+
+/** PRO-V2-13 §7: "Duvar açınımını indir" in the "Kamera" menu and its dialog. */
+const state = vi.hoisted(() => ({ pdf: undefined as unknown }));
+vi.mock('../../rooms/planPdf', () => ({
+  loadPlanFont: async () => new Uint8Array([1]),
+  planSheetsToPdf: (...args: unknown[]) => (state.pdf as (...a: unknown[]) => unknown)(...args),
+}));
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const store = () => useEditorStore.getState();
+let root: Root, container: HTMLDivElement, client: QueryClient, downloads: string[], blobs: Blob[];
+
+beforeEach(() => {
+  downloads = []; blobs = [];
+  vi.stubEnv('VITE_WALL_UNFOLDING', '1');
+  window.localStorage.setItem(PLAN_ACK_KEY, '1');
+  resetPlanExportAck();
+  state.pdf = vi.fn().mockResolvedValue(new Uint8Array([37, 80, 68, 70]));
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
+  URL.createObjectURL = vi.fn((b: Blob) => { blobs.push(b); return 'blob:x'; });
+  URL.revokeObjectURL = vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { downloads.push(this.download); });
+  loadScene(sceneOf([hostItem()]), [counter()]);
+  useEditorStore.setState({ readOnly: false, aiPhase: 'idle', kitchenDraft: null, storageDraft: null, cameraMode: 'ELEVATION', elevationWall: 1, dirty: false });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData(['room', store().roomId], { id: store().roomId, name: 'Mutfak', homeId: null, spaceId: null });
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks();
+});
+
+const menu = async (i18n?: i18n) => {
+  const language = i18n ?? await testI18n('tr');
+  await act(async () => root.render(<I18nextProvider i18n={language}><QueryClientProvider client={client}><CameraMenu /></QueryClientProvider></I18nextProvider>));
+  act(() => container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click());
+};
+const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === name);
+const click = (name: string) => act(async () => { button(name)!.click(); });
+/** Clicks the download and waits until the dialog is no longer busy. */
+const download = async (name: string) => { await click(name); await vi.waitFor(async () => { await act(async () => {}); expect(button(name)!.disabled).toBe(false); }); };
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+const alert = () => dialog()?.querySelector('[role="alert"]')?.textContent ?? null;
+const select = (label: string) => [...dialog()!.querySelectorAll('label')].find((l) => l.textContent?.startsWith(label))!.querySelector('select')!;
+const pick = (label: string, value: string) => act(async () => {
+  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select(label), value);
+  select(label).dispatchEvent(new Event('change', { bubbles: true }));
+});
+const text = (b: Blob) => new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.readAsText(b); });
+const open = async () => { await menu(); await click('Duvar açınımını indir'); };
+
+describe('the entry in the camera menu', () => {
+  it('the flag is on with "1" only', () => {
+    expect(['', '0', 'true', '1'].map((v) => wallUnfoldingEnabled(v))).toEqual([false, false, false, true]);
+    vi.unstubAllEnvs();
+    expect(wallUnfoldingEnabled()).toBe(false);
+  });
+  it('is absent without the flag, for a viewer and in the walkthrough', async () => {
+    await menu();
+    expect(button('Duvar açınımını indir')).toBeDefined();
+    act(() => useEditorStore.setState({ readOnly: true }));
+    expect(button('Duvar açınımını indir')).toBeUndefined();
+    act(() => useEditorStore.setState({ readOnly: false, cameraMode: 'WALKTHROUGH' }));
+    expect(button('Duvar açınımını indir')).toBeUndefined();
+    vi.stubEnv('VITE_WALL_UNFOLDING', '');
+    act(() => useEditorStore.setState({ cameraMode: 'ORBIT' }));
+    expect(button('Duvar açınımını indir')).toBeUndefined();
+  });
+  it('is disabled with its reason during a proposal and with an open draft', async () => {
+    await menu();
+    const reason = () => document.getElementById(button('Duvar açınımını indir')!.getAttribute('aria-describedby') ?? '')?.textContent;
+    act(() => useEditorStore.setState({ aiPhase: 'review' }));
+    expect(button('Duvar açınımını indir')!.disabled).toBe(true);
+    expect(reason()).toBe('Önce yapay zekâ önerisini kabul et ya da kapat.');
+    act(() => useEditorStore.setState({ aiPhase: 'idle' }));
+    expect(button('Duvar açınımını indir')!.disabled).toBe(false);
+    const idle = { aiPhase: 'idle' as const, kitchenDraft: null, storageDraft: null };
+    expect(unfoldingBlockReason(idle)).toBeNull();
+    expect(unfoldingBlockReason({ ...idle, kitchenDraft: {} as never })).toBe('editor.unfolding.draftOpen');
+    expect(unfoldingBlockReason({ ...idle, storageDraft: {} as never })).toBe('editor.unfolding.draftOpen');
+  });
+});
+
+describe('the dialog', () => {
+  it('opens on the wall of the elevation, over the closed menu, and Escape closes only it', async () => {
+    await open();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(dialog()!.textContent).toContain('Duvar açınımını dışa aktar');
+    expect(select('Duvar').value).toBe('1');
+    expect([...select('Duvar').options].map((o) => o.textContent)).toEqual(['Duvar 1', 'Duvar 2', 'Duvar 3', 'Duvar 4']);
+    expect(document.activeElement?.id).toBe('unfolding-title');
+    const behind = vi.fn();
+    window.addEventListener('keydown', behind);
+    act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    window.removeEventListener('keydown', behind);
+    expect(dialog()).toBeNull();
+    expect(behind).not.toHaveBeenCalled();
+  });
+  it('downloads the DXF of the chosen wall, which a CAD parser reads', async () => {
+    await open();
+    await pick('Duvar', '0');
+    await download('DXF indir');
+    expect(downloads).toEqual(['mutfak-duvar-1-acinim.dxf']);
+    const dxf = new DxfParser().parseSync(await text(blobs[0]!))!;
+    const texts = dxf.entities.filter((e) => e.type === 'TEXT').map((e) => (e as unknown as { text: string }).text);
+    expect(dxf.entities.some((e) => e.layer === 'A-ELEV--E-')).toBe(true);
+    expect(texts.every((s) => s.trim() !== '')).toBe(true);
+    expect(texts.join('\n')).toContain('Mutfak');
+  });
+  it('downloads the PDF of one page with the title block; A3 and 1/50 come first', async () => {
+    await open();
+    await pick('Biçim', 'pdf');
+    expect([select('Kâğıt').value, select('Ölçek').value]).toEqual(['A3', '50']);
+    await download('PDF indir');
+    expect(downloads).toEqual(['mutfak-duvar-2-acinim-pafta.pdf']);
+    const [sheets, , meta] = (state.pdf as ReturnType<typeof vi.fn>).mock.calls[0] as [PlanSheet[], unknown, { title: string }];
+    expect(sheets).toHaveLength(1);
+    expect(meta.title).toBe('Duvar açınımı – Mutfak, Duvar 2');
+  });
+  it('shows that it is busy before the drawing starts, which can take seconds', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f));
+    await open();
+    await click('DXF indir');
+    expect([button('DXF indir')!.disabled, downloads.length]).toEqual([true, 0]);
+    await act(async () => { frames.forEach((f) => f(0)); await new Promise((done) => setTimeout(done, 5)); });
+    expect([button('DXF indir')!.disabled, downloads.length]).toEqual([false, 1]);
+  });
+  it('a sheet that does not fit downloads nothing and says what to try; another choice takes the answer away', async () => {
+    await open();
+    await pick('Biçim', 'pdf');
+    await pick('Kâğıt', 'A4');
+    await download('PDF indir');
+    expect(downloads).toEqual([]);
+    expect(alert()).toMatch(/^Duvar 2 .* 1\/100 ya da A3 seçin\.$/);
+    await pick('Ölçek', '100');
+    expect(alert()).toBeNull();
+  });
+  it('a wall that cannot be drawn downloads nothing', async () => {
+    await open();
+    act(() => useEditorStore.setState({ scene: { ...store().scene!, items: null } as never }));
+    await download('DXF indir');
+    expect(downloads).toEqual([]);
+    expect(alert()).toBe('Bu duvar çizilemedi. Hiçbir dosya indirilmedi.');
+  });
+  it('says that unsaved changes are drawn, and that interior walls are not', async () => {
+    await open();
+    expect(dialog()!.textContent).not.toContain('kaydedilmemiş');
+    expect(dialog()!.textContent).not.toContain('İç duvardaki');
+    act(() => useEditorStore.setState({ dirty: true, scene: { ...store().scene!, kitchenRuns: [{ id: 'r', kind: 'BASE', wall: { structureId: 's', side: 'A' } }] } as never }));
+    expect(dialog()!.textContent).toContain('Ekrandaki tasarım çizilir; kaydedilmemiş değişiklikler de paftadadır.');
+    expect(dialog()!.textContent).toContain('İç duvardaki dolapların açınımı henüz alınamıyor.');
+  });
+  it('does not download before the acknowledgement', async () => {
+    window.localStorage.removeItem(PLAN_ACK_KEY);
+    resetPlanExportAck();
+    await open();
+    expect(button('DXF indir')!.disabled).toBe(true);
+  });
+  it.each(['dxf', 'pdf'])('axe finds nothing in the dialog (%s)', async (format) => {
+    await open();
+    await pick('Biçim', format);
+    expect((await axe(dialog()!)).violations).toEqual([]);
+  });
+  it('speaks English in the English editor', async () => {
+    await menu(await testI18n('en'));
+    await click('Download wall elevation');
+    expect(dialog()!.textContent).toContain('Export the wall elevation');
+    expect(select('Wall').options[0]!.textContent).toBe('Wall 1');
+    expect(dialog()!.textContent).not.toMatch(/editor\.|homes\./);
+  });
+});
+
+describe('what is drawn', () => {
+  it('takes items from the scene, listed sizes and no seller for a template', () => {
+    const p = counter('counter', { width: 2.1, vendor: { id: 'v', slug: 'v', companyName: 'Örnek Mağaza' } });
+    loadScene(sceneOf([hostItem()]), [p]);
+    const input = unfoldingInputOf(store(), 'Mutfak', { planStairs: [], ceilingRings: [] })!;
+    expect(input.scene).toBe(store().scene);
+    expect(input.dims.get('counter')!.width).toBe(2.1);
+    expect(input.products.get('counter')).toMatchObject({ vendorName: 'Örnek Mağaza' });
+    loadScene(sceneOf([hostItem()]), [{ ...p, configTemplate: { line: 'x' } as never }]);
+    expect(unfoldingInputOf(store(), 'Mutfak', { planStairs: [], ceilingRings: [] })!.products.get('counter')!.vendorName).toBeNull();
+  });
+  it('the design zones of the scene reach the sheet: a light line on the wall is in a note', () => {
+    loadScene(sceneOf([]), []);
+    const room = store().room!, walls = room.floorPolygon.map((_, i) => ({ id: `w${i}` }));
+    const light = { id: 'l', kind: 'LIGHT_LINE', type: 'WASHER', host: { kind: 'WALL', wallId: 'w1', from: 0.5, to: 1.5, edge: 'CEILING' } };
+    const input = unfoldingInputOf({ ...store(), room: { ...room, walls }, scene: { ...store().scene!, designZones: [light] as never } }, 'Mutfak', { planStairs: [], ceilingRings: [] })!;
+    const note = (wall: number) => wallUnfolding(input, wall).notes.includes('Işık hattı ve gizli LED çizilmedi.');
+    expect([note(1), note(3)]).toEqual([true, false]);
+  });
+});
