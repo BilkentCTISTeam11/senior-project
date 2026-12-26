@@ -7,6 +7,7 @@ import { type CurtainRail, RoomDocumentSchema, emptyScene } from '@keyif/scene-s
 import { api } from '../../api/client';
 import i18n from '../../i18n';
 import { useEditorStore } from '../editor.store';
+import { product } from '../recessTestKit';
 import { RoomSheet } from './StyleSheets';
 
 /** CV2-16g1b-3: the curtain-rail buttons of an opening card: windows and outer-wall doors, not interior-wall doors or plain openings. */
@@ -113,4 +114,123 @@ it('a window beside a door rail does not show the door rail, and the door shows 
   expect(windowCard.querySelector('[data-testid="curtain-rail-controls"]')).toBeNull();
   expect(windowCard.textContent).toContain('Rail ekle (duvar)');
   expect(doorCard.querySelector('[data-testid="curtain-rail-controls"]')).not.toBeNull();
+});
+
+const CURTAIN = product('tul', { anchorType: 'WALL', categorySlug: 'perde', name: 'Tül', width: 1.2, depth: 0.1, height: 2.2 });
+const button = (name: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === name);
+const click = async (name: string) => act(async () => button(name)!.click());
+const store = () => useEditorStore.getState();
+
+it('GENEL-19: a rail without a curtain says so and opens the curtains for that rail; with a curtain the line is gone', async () => {
+  await mount(outer(win), true);
+  expect(card()).toContain('Henüz perde yok.');
+  await click('Perde seç');
+  expect([store().sheet, store().catalogBranch, store().curtainRailTarget?.railId]).toEqual(['catalog', 'perde', 'r1']);
+  await act(async () => { store().addItem(CURTAIN); });
+  expect(store().scene!.items).toHaveLength(1);
+  expect(card()).not.toContain('Henüz perde yok.');
+  expect(button('Perde seç')).toBeUndefined();
+});
+
+it('GENEL-19: a rail whose window is gone is listed and can be removed with its curtain in one step', async () => {
+  const room = RoomDocumentSchema.parse({ ...base, openings: [] });
+  await mount(room, [{ id: 'r1', wallIndex: 0, offset: 0.85, length: 1.5, height: 2.55, mount: 'CEILING' }]);
+  await act(async () => { store().addItem(CURTAIN); });
+  const orphan = container.querySelector('[data-testid="orphan-rail-card"]')!;
+  expect(orphan.textContent).toContain('Korniş (tavan)');
+  expect(orphan.textContent).toContain('Duvar 1');
+  const steps = store().past.length;
+  await click('Kornişi kaldır');
+  expect(orphan.textContent).toContain('Üzerindeki perde de kaldırılacak.');
+  await click('Kaldır');
+  expect([store().scene!.curtainRails, store().scene!.items.length, store().past.length]).toEqual([undefined, 0, steps + 1]);
+  expect(container.querySelector('[data-testid="orphan-rail-card"]')).toBeNull();
+});
+
+it('GENEL-19: a rail that is on a card is not listed twice', async () => {
+  await mount(outer(win), true);
+  expect(container.querySelector('[data-testid="orphan-rail-card"]')).toBeNull();
+});
+
+const orphans = () => [...container.querySelectorAll<HTMLElement>('[data-testid="orphan-rail-card"]')];
+const railLength = () => container.querySelector<HTMLInputElement>('[data-testid="opening-card"] [data-testid="curtain-rail-length"]')!.value;
+const korniş = (id: string, offset: number, length: number, extra: Partial<CurtainRail> = {}): CurtainRail =>
+  ({ id, wallIndex: 0, offset, length, height: 2.55, mount: 'CEILING', ...extra });
+
+it('GENEL-19 review 1: a window moved over a leftover rail keeps its own rail on its card; the leftover is listed without a false text', async () => {
+  await mount(outer({ ...win, offset: 1.2, width: 1.4 }), [korniş('gone', 0.2, 1.1), korniş('own', 1.05, 1.7)]);
+  expect(railLength()).toBe('170');
+  expect(orphans()).toHaveLength(1);
+  expect(orphans()[0]!.textContent).toContain('110 cm');
+  expect(orphans()[0]!.textContent).not.toContain('Altında pencere ya da kapı yok.');
+  expect(orphans()[0]!.textContent).toContain('kartında gösterilmiyor');
+});
+
+it('GENEL-19 review 7: two leftover rails on one wall are told apart by length, place and curtain', async () => {
+  const room = RoomDocumentSchema.parse({ ...base, openings: [] });
+  await mount(room, [korniş('a', 0.2, 1.3), korniş('b', 2, 1.3)]);
+  await act(async () => { store().addItem(CURTAIN, { x: 2.6, z: 0 }); });
+  const [a, b] = orphans().map((c) => c.textContent ?? '');
+  expect(a).toContain('130 cm · soldan 20 cm');
+  expect(b).toContain('130 cm · soldan 200 cm');
+  expect(a).not.toContain('Tül');
+  expect(b).toContain('Tül');
+  // The remove buttons share their text, so each one names its rail to a screen reader.
+  const described = orphans().map((c) => document.getElementById(c.querySelector('button')!.getAttribute('aria-describedby')!)?.textContent);
+  expect(described[0]).toContain('soldan 20 cm');
+  expect(described[1]).toContain('soldan 200 cm');
+});
+
+it('GENEL-19 review 4: the buttons of the rail are 44 px high', async () => {
+  await mount(outer(win), true);
+  expect(button('Perde seç')!.className).toContain('min-h-11');
+  expect(button('Raili kaldır')!.className).toContain('min-h-11');
+  await act(async () => { store().addItem(CURTAIN); });
+  await click('Raili kaldır');
+  const [remove, cancel] = container.querySelectorAll('[data-testid="curtain-rail-confirm-actions"] button');
+  expect([remove!.className, cancel!.className].every((c) => c.includes('min-h-11'))).toBe(true);
+});
+
+it('GENEL-19 review 6: the question is announced and takes the focus; Vazgeç gives it back, and after the removal it stays in the card', async () => {
+  await mount(outer(win), true);
+  await act(async () => { store().addItem(CURTAIN); });
+  await click('Raili kaldır');
+  expect(container.querySelector('[role="alert"]')!.textContent).toContain('Üzerindeki perde de kaldırılacak.');
+  expect(container.querySelector('[role="group"][aria-label="Raili kaldır"]')?.textContent).toBe('KaldırVazgeç');
+  expect(document.activeElement?.textContent).toBe('Kaldır');
+  await click('Vazgeç');
+  expect(document.activeElement?.textContent).toBe('Raili kaldır');
+  await click('Raili kaldır');
+  await click('Kaldır');
+  expect(document.activeElement?.textContent).toBe('Korniş ekle (tavan)');
+});
+
+it('GENEL-19 review 6: after a leftover rail the focus goes to the next one, after the last to the heading of the sheet', async () => {
+  const room = RoomDocumentSchema.parse({ ...base, openings: [] });
+  await mount(room, [korniş('a', 0.2, 1.3), korniş('b', 2, 1.3)]);
+  await click('Kornişi kaldır');
+  expect(orphans()).toHaveLength(1);
+  expect(document.activeElement).toBe(orphans()[0]!.querySelector('button'));
+  await click('Kornişi kaldır');
+  expect(orphans()).toHaveLength(0);
+  expect(document.activeElement?.textContent).toBe('Kapı & pencere');
+});
+
+it('GENEL-19 review 8: a rail saved with empty layers says why no curtain can be chosen while layers are off', async () => {
+  const layered = [korniş('r1', 0.85, 1.5, { layers: [{}, {}] })];
+  await mount(outer(win), layered);
+  expect(card()).toContain('Henüz perde yok. Bu askıya perde eklenemiyor; kaldırıp yeniden ekleyin.');
+  expect(button('Perde seç')).toBeUndefined();
+  await act(async () => { useEditorStore.setState({ curtainLayersEnabled: true }); });
+  expect(card()).not.toContain('Henüz perde yok.');
+});
+
+it('GENEL-19 review 6: a removal the locked editor refuses leaves the focus alone, then and later', async () => {
+  await mount(outer(win), true);
+  await act(async () => { useEditorStore.setState({ aiPhase: 'running' as never }); });
+  await click('Raili kaldır');
+  expect(store().scene!.curtainRails).toHaveLength(1);
+  (document.activeElement as HTMLElement | null)?.blur();
+  await act(async () => { useEditorStore.setState((s) => ({ aiPhase: 'idle', scene: { ...s.scene!, curtainRails: [] } })); });
+  expect(document.activeElement).toBe(document.body);
 });

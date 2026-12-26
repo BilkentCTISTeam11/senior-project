@@ -70,7 +70,8 @@ export function PlacementNotice() {
       <Alert
         tone="warning"
         className={
-          notice ? 'pointer-events-auto flex w-full items-center justify-between gap-3' : 'sr-only'
+          // GENEL-19: a solid ground, since the text lies over the room; below md it leaves the tool rail's 60 px free, so its buttons can be tapped.
+          notice ? 'pointer-events-auto flex w-full items-center justify-between gap-3 bg-ink-50 text-warning-700 max-md:mr-[60px] max-md:w-[calc(100%-60px)] max-md:self-start' : 'sr-only'
         }
       >
         <span>
