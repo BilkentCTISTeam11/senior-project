@@ -34,29 +34,29 @@ const CURRENCY = String.raw`(?:₺|\$|€|£|(?:y?tl|try|usd|eur)(?!\p{L})|(?:li
 
 const AREA = re(String.raw`${START}(${NUMBER})\s*(?:m2|m²|metre\s*kare|sqm|square\s+met(?:er|re)s?)\p{L}*`);
 const SIZE = re(String.raw`${START}(${NUMBER}(?:\s*(?:cm|mm|m)?\s*[x×*–-]\s*${NUMBER})*)\s*(${UNIT})|${START}(${NUMBER}(?:\s*[x×]\s*${NUMBER})+)${END}`);
-const PRICE = re(String.raw`(?:₺|\$|€|£|${START}(?:y?tl|try|usd|eur))\s*(${NUMBER})|${START}(${NUMBER})\s*(bin|milyon)?\s*${CURRENCY}`);
+const PRICE = re(String.raw`(?:₺|\$|€|£|${START}(?:y?tl|usd|eur))\s*(${NUMBER})|${START}(${NUMBER})\s*(bin|milyon)?\s*${CURRENCY}`);
 const FOREIGN_MONEY = /[$€£]|usd|eur|dolar|avro/u;
 /** A length or a price in words ("yüz elli santim", "99 bin", "84 inches", "G340 x D90"): it cannot be compared, so it counts as different. */
-const UNREADABLE = re(String.raw`${START}${UNIT}|₺|\$|€|£|${START}(?:y?tl${END}|(?:lira|dolar|euro|avro|kuruş))|\d\s*(?:bin|milyon|inch|feet|foot|ft|yard|["″”′]|['’]\s)|\p{L}\d+\s*[x×]|\p{L}\d{3}`, 'u');
+const UNREADABLE = re(String.raw`${START}${UNIT}|₺|\$|€|£|${START}(?:y?tl${END}|(?:lira|dolar|euro|avro|kuruş))|\d\s*(?:(?:bin(?:e|i|den|lik)?|inch(?:es)?|feet|foot|ft|yards?)(?!\p{L})|milyon|["″”′]|['’]\s)|\p{L}\d+\s*[x×]|\p{L}\d{3}`, 'u');
 /** Numbers that are neither a price nor a size: "%100", "3-4 kişilik", "2700 K". */
-const HARMLESS = re(String.raw`%\s*${NUMBER}|${START}${NUMBER}(?:\s*[–-]\s*${NUMBER})?\s*(?:%|[-\s]?(?:kişi|yil|yaş|adet|parça|gün|ay${END}|person|people|seat|year|piece)\p{L}*|(?:lm|lux|w|v|hz|db|kg|lt|litre)${END})|${START}(?:\d[.,]?\d{3}\s*[–-]\s*)?\d[.,]?\d{3}\s*k${END}`);
+const HARMLESS = re(String.raw`%\s*${NUMBER}|${START}${NUMBER}(?:\s*[–-]\s*${NUMBER})?\s*(?:%|[-\s]?(?:kişi|yil|yaş|adet|parça|gün|ay${END}|derece|degree|kelvin|lümen|lumen|person|people|seat|year|piece)\p{L}*|(?:lm|lux|w|v|hz|db|kg|lt|litre)${END})|${START}(?:\d[.,]?\d{3}\s*[–-]\s*)?\d[.,]?\d{3}\s*k${END}`);
 const DISCOUNT = /indirim|ucuz|tasarruf|discount|cheaper|(?<!\p{L})off(?!\p{L})/u;
-const PRICE_TALK = /(?<!\p{L})(?:fiyat|ücret|tutar|sadece|yalnizca|price|cost|only)/u;
+const PRICE_TALK = /(?<!\p{L})(?:fiyat|ücret|tutar|price|cost)/u;
 
 const DIMENSIONS: readonly [Dimension | 'longest' | 'diameter', RegExp][] = [
-  ['width', /(?<!\p{L})(?:geniş|en(?:i|inde|li)(?!\p{L})|wide|width)/u],
-  ['depth', /(?<!\p{L})(?:derin|deep|depth)/u],
-  ['height', /(?<!\p{L})(?:yükse|tall|high|height)/u],
-  ['longest', /(?<!\p{L})(?:uzun|boy(?:u|unda|lu)?(?!\p{L})|long|length)/u],
-  ['diameter', /(?<!\p{L})(?:çap|diameter)/u],
+  ['width', /(?<!\p{L})(?:geniş|en(?:i|inde|li)(?!\p{L})|(?:wide|width)(?!\p{L}))/u],
+  ['depth', /(?<!\p{L})(?:derin|(?:deep|depth)(?!\p{L}))/u],
+  ['height', /(?<!\p{L})(?:yükse|(?:tall|high|height)(?!\p{L}))/u],
+  ['longest', /(?<!\p{L})(?:uzun|boy(?:u|unda|lu)?(?!\p{L})|(?:long|length)(?!\p{L}))/u],
+  ['diameter', /(?<!\p{L})(?:çap(?:i|inda|li)?|diameter)(?!\p{L})/u],
 ];
 /** Where the words that belong to one number stop. */
 const CLAUSE = /[,;:()]|\d|(?<!\p{L})(?:ve|and)(?!\p{L})/u;
 
-const GAP = /(?<!\p{L})(?:boşlu|mesafe|arasi|araliğ|aralik|uzakli|geçiş|yürüme|gap|clearance|space|distance|between|free|walkway|apart|in front)/u;
-const RECOMMENDS = /(?<!\p{L})(?:(?:birak|tut|koru)(?:in|un|yun|iniz|unuz|yunuz|ilmali|ulmali|nmali|mali|maya)?(?!\p{L})|olsun|olmali|kalsin|kalmali|öner(?:ilir|irim|iyoruz|iriz)|gerek(?:ir|li)|ideal(?:dir)?\s*[.!]?\s*$|ideally|aim|keep(?!s)|leave(?!s)|allow(?!s)|should|recommend)/u;
+const GAP = /(?<!\p{L})(?:boşlu|mesafe|arasi|araliğ|aralik|uzakli|geçiş|yürüme|(?:gap|clearance|space|distance|between|free|walkway|apart|in front)(?!\p{L}))/u;
+const RECOMMENDS = /(?<!\p{L})(?:birak(?:in|iniz)?|olsun|(?:mesafe|boşluk) idealdir|aim for|leave|keep)(?!\p{L})/u;
 /** The gap is said to be there: a measurement of the finished design, which nothing here can check. */
-const EXISTS = /(?<!\p{L})(?:kal(?!sin|mali)|var(?!\p{L})|mevcut|bulun|sağl|there (?:is|are)|has|have|already|(?:the|its|this|that) \d)|[dt][ae]ki(?!\p{L})/u;
+const EXISTS = /(?<!\p{L})(?:(?:kal(?:ir|iyor|di|miş|an|acak|makta)|bulun|mevcut|sağl(?:ar|iyor))|(?:var|vardir|is|are|has|have|already)(?!\p{L})|(?:the|its|this|that) \d)|[dt][ae]ki(?!\p{L})/u;
 
 /** Every value a written number can mean: "1.250" is 1250 or 1.25, "1.250,50" only 1250.5. */
 function readings(raw: string): number[] {
