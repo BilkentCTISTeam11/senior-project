@@ -2,7 +2,7 @@
 
 ClickUp: v2-13, parent "İç mimar Pro paketi" (z8tj1j61x2).
 
-Status: **PR 1 is merged (#356), behind `VITE_WALL_UNFOLDING`. PR 2 (§13) is merged in two parts, 2a (#359) and 2b (#361). PR 3 (§14) is merged (#363). PR 4, the section, is specified in §15; no code yet.** The recommendations of §11 are the defaults; the owner signs them off later, Q1 together with v2-14 Q4.
+Status: **PR 1 is merged (#356), behind `VITE_WALL_UNFOLDING`. PR 2 (§13) is merged in two parts, 2a (#359) and 2b (#361). PR 3 (§14) is merged (#363). PR 4, the section, is specified in §15 and reviewed (§15.13); its first part, 4-0, moves code only.** The recommendations of §11 are the defaults; the owner signs them off later, Q1 together with v2-14 Q4.
 
 | PR | Content | Visible change |
 | -- | ------- | -------------- |
@@ -10,6 +10,7 @@ Status: **PR 1 is merged (#356), behind `VITE_WALL_UNFOLDING`. PR 2 (§13) is me
 | 2a | scale 1/20 and the choice of the scale, opening marks of the fronts (§13.1, §13.2) | only with the flag on |
 | 2b | sink, hob and tap, the faces of interior walls (§13.3, §13.4); a new branch after 2a | only with the flag on |
 | 3 | several walls beside each other, on one page or several (§14) | only with the flag on |
+| 4-0 | the pieces that unfolding and section share get files of their own (§15.10) | none |
 | 4a | the section, engine: what a straight line cuts and what is seen behind it (§15) | none |
 | 4b | the section, engine: its drawing with dimensions, levels, notes and key plan (§15) | none |
 | 4c | the section, web: the dialog and `VITE_ROOM_SECTION` (§15) | only with the flag on |
@@ -547,9 +548,9 @@ Storing is needed as soon as the line has to be marked on the floor plan or a de
 ### 15.2 What the designer sees and does
 
 1. "Kamera" menu, below "Duvar açınımını indir": **"Kesit indir"**. It is disabled with the same reasons (`unfoldingBlockReason`).
-2. The dialog has, from the top: "Bakılan duvar" (the walls of the room), "Duvardan uzaklık" (a `LengthField`), a small plan with the line, its two arrows and the chosen wall, one line that says what is cut ("Kesilen: 2 duvar, 4 dolap, 1 ürün."), then format, paper, scale, title block and acknowledgement as in the unfolding.
-3. It opens with the wall of "Duvar görünümü" and with the line half way between that wall and the farthest point of the room in front of it. Another wall sets the distance to its own half. If the room changes so that the distance is no longer possible, it goes back to the half.
-4. The distance may be from 5 cm to 5 cm less than the depth of the room in front of the wall; `LengthField` says the limits. Its unit is that of `useLengthUnit`; the texts on the sheet stay in cm until v2-14 decides (Q1).
+2. The dialog has, from the top: "Bakılan duvar" (the room walls of `unfoldingWalls`, not the faces of interior walls), "Duvardan uzaklık" (a `LengthField`), a small plan with the line, its two arrows and the chosen wall, one line that says what is cut ("Kesilen: 2 duvar, 5 ürün."; modules count as products, as in the notes), then format, paper, scale, title block and acknowledgement as in the unfolding.
+3. It opens with the wall of "Duvar görünümü" and with the line at half of the depth of point 4. Another wall sets the distance to its own half. If the room changes so that the distance is no longer possible, it goes back to the half.
+4. The distance may be from 5 cm to 5 cm less than the depth of the room. The depth is the largest `d` that the outline has over the length of the wall (`u` from 0 to its end), so the line always runs through the room in front of the wall. A wall with less than 10 cm in front of it cannot be chosen: the dialog says why, and the button is off. `LengthField` says the limits. Its unit is that of `useLengthUnit`; the texts on the sheet stay in cm until v2-14 decides (Q1).
 5. Download. After it the scale is named, as today.
 
 - **1440×900:** the same centred dialog, `max-w-md`; the plan is as wide as the fields and at most 180 px high.
@@ -565,19 +566,26 @@ Storing is needed as soon as the line has to be marked on the floor plan or a de
 | `wall` | Bakılan duvar | Wall you look at |
 | `distance` | Duvardan uzaklık ({{unit}}) | Distance from the wall ({{unit}}) |
 | `cuts` | Kesilen: {{list}}. | Cut: {{list}}. |
+| `tooShallow` | Bu duvarın önünde kesit için yer yok. | There is no room for a section in front of this wall. |
 | `cutsNothing` | Çizgi yalnız odanın duvarlarını kesiyor. | The line cuts only the walls of the room. |
 | `stair` | Bu kesitte merdiven var; paftada çizilmez. | There is a stair in this section; it is not drawn on the sheet. |
 | `failed` | Bu kesit çizilemedi. Hiçbir dosya indirilmedi. | This section could not be drawn. Nothing was downloaded. |
 
-The words of the list ("2 duvar", "4 dolap", "1 ürün", "1 kolon") have a singular and a plural in English. Texts of the unfolding that do not speak of an unfolding (open proposal, draft, unsaved changes, loading, scale) are used again.
+The words of the list ("2 duvar", "5 ürün", "1 kolon") have a singular and a plural in English. Texts of the unfolding that do not speak of an unfolding (open proposal, draft, unsaved changes, loading, scale) are used again.
 
 ### 15.3 The frame
 
 The frame is that of the chosen wall, as in §4: `u` along the wall, `y` up from the finished floor, `d` from the wall into the room. The line is `d = D`; the viewer stands at `D` and looks towards `d = 0`. So left and right are the same as on the unfolding of that wall, and a section of a wall and its unfolding can be laid side by side.
 
 - **What is drawn along the line** is where it runs inside the room. The room can be wider than the wall, so `u` can begin before 0 and end after the wall. In a room with a recess the line can leave the room and come back: then there are several pieces with the walls between them, all in one drawing at their true distance.
-- **Cut** is what has points on both sides of the line, **behind** what lies between the line and the walls that are seen, **in front** what lies on the viewer's side.
+- **Four groups.** A thing with points on both sides of the line, within a piece of it, is **cut**. What lies on the side of the seen wall is **behind**, clipped to the `u` range of the piece it is seen through. What lies wholly on the viewer's side is **in front**. What is behind the line but in the range of no piece is **beside the line**, for example in the other arm of an L room. The room can also go back further than the seen wall, so `d` can be negative.
 - **A line exactly on a face** (a distance equal to the depth of a worktop) is taken 1 mm further from the seen wall. The worktop then lies behind the line and is seen, not cut by a hair.
+- **The line in a board or between two doors.** Joints of modules stand at round distances, so a line often falls into a side panel, which would make the whole cabinet one solid block, or into the gap between two doors, so that the cut has no door. A real section is moved a little there, and so is this one, **for that module only**:
+  - *not allowed* is a place inside a visible board whose thickness runs along `d` (both ends included), and a place in a gap of at most 1 cm between two fronts of the module that overlap in height;
+  - the module is cut at the first allowed place at or after the line, away from the seen wall, 1 mm behind the edge of what was in the way, and **at most 2 cm** from the typed distance;
+  - if that place lies past the module, or there is none within 2 cm, no board of it is cut: its boards on the seen side of the line are drawn as seen, without fill. It still counts as cut in the rows, the heights and the counts, because the line meets it;
+  - everything else (walls, openings, ceiling, runs' worktop and plinth, products) is cut at the line itself.
+  - The sheet keeps the typed distance and says: "Levhaya ya da kapak aralığına denk gelen dolap en çok 2 cm öteden kesildi."
 - **A line lengthways inside an interior wall** cuts it over its whole length and hides everything behind it. That is correct and seldom wanted; the small plan and the counts show it before the download.
 
 ### 15.4 What is cut
@@ -586,15 +594,16 @@ The cut edges of walls, columns, floor and ceiling are 0.50 mm on paper, and wal
 
 | Thing | In the section |
 | ----- | -------------- |
-| Wall of the room | its body from the finished floor to the main ceiling, with the corners of `wallOuterPolygon`; where it is met at an angle the cut is wider than the wall is thick, as it should be |
-| Its thickness | `wallThicknessOf`. **Typed:** outer face solid, thickness dimensioned. **Not typed:** the 10 cm of the model with a dashed outer face, no dimension and a note (S3) |
+| Wall of the room | its body from the finished floor to the main ceiling, with the corners of `wallOuterPolygon`; where it is met at an angle the cut is wider than the wall is thick, as it should be. Only at the ends of a piece: a line that runs lengthways through the body of a wall (L and U rooms) does not fill the sheet with it, the body ends at its thickness |
+| Outline whose bodies cannot be joined | edges without a length are dropped first. If `wallOuterPolygon` still refuses (a narrow pier does that also with walls of the default thickness, which `wallShellFallsBack` does not report), every wall has a square body of 10 cm, dashed, without a dimension, with the note. Bodies that overlap between two pieces are one body |
+| Its thickness | **Typed** means: `walls[i].thickness` is stored and in range and the bodies could be joined; `wallThicknessOf` alone cannot tell, it answers 10 cm for a missing, an invalid and a typed 10. **Typed:** outer face solid, thickness dimensioned. **Not typed:** the 10 cm of the model with a dashed outer face, no dimension and a note (S3) |
 | Door, window, passage in a cut wall | a gap in the body from sill to lintel, both faces as thin lines; a door leaf or a frame profile is not drawn |
 | Interior wall, column | its body, with the openings the line meets; a hanging wall from its lower edge up |
 | Floor | the finished floor with the steps of raised floors; no slab (S2) |
 | Ceiling | the lowest visible surface from `ceilingRegions` along the line: steps, frames, slopes; no slab. Where a stair or a designed opening cuts it, the line is interrupted and a note names the opening |
-| Module of the kitchen or storage system | **board by board** from `carcassLayout`: sides, bottom, rails, back, shelves, fronts, plinth, worktop. The run brings worktop, plinth and cornice for its members, so nothing is there twice (D8) |
+| Module of the kitchen or storage system | **board by board** from `carcassLayout`: sides, bottom, rails, back, shelves, fronts, plinth, worktop. The filter is that of the unfolding, `visible && kind === 'PANEL'`, not `closedStorageFilter`: a cut cabinet shows its inside. The run brings worktop, plinth and cornice for its members, so nothing is there twice (D8) |
 | Module whose parts cannot be built, or that stands at an angle to the line | its outline where the line meets it, and the note of today |
-| Sink and hob | the box as deep as they are let into the worktop, in front of the boards |
+| Sink and hob | the rule of §13.3: only where `recessPlacement` knows how deep they are let in and the stored height agrees, then the whole box in front of the boards; otherwise the present note (`WORKTOP_DEPTH`) |
 | Built-in appliance | its box in the module, with "Ankastre" in the legend |
 | Any other product, joinery | the box of its size, where the line meets it, without fill. A note says that the inside of products is not known |
 | Scanned furniture that stays | the same, dashed, with "M" |
@@ -604,9 +613,11 @@ The cut edges of walls, columns, floor and ceiling are 0.50 mm on paper, and wal
 
 The rectangles, the order and the covering of the unfolding (D2, D4) with two changes: everything **between** the line and the seen walls is drawn, not only what stands within 10 cm of the wall; and a thing that is cut is seen behind the line only with the part that lies there.
 
-- **Walls:** the first wall behind the line at each place. Where the depth changes (a jog, a recess) there is a vertical line. Doors and windows of walls parallel to the line have the text of the unfolding; those of a slanted wall are drawn with their seen width, without a text, and a note says so.
+- **Walls:** the first wall behind the line at each place. Where the depth changes (a jog, a recess) there is a vertical line. **Each seen wall ends at its own upper line,** which the unfolding already computes (`lineIn`, `closeEdges`), and so do its openings; what is between that line and the cut ceiling is the ceiling seen from below. So a ceiling that falls towards the seen wall shows the wall as low as it is. Doors and windows of walls parallel to the line have the text of the unfolding.
+- **A slanted seen wall:** its openings, linings, niches and joinery have their seen width, without a text, and a note says so.
 - **On the seen walls:** linings, niches, recesses and their shelves, joinery, columns, interior walls and hanging walls.
-- **Ceiling and raised floors:** a flat lowered ceiling or a platform behind the line is a rectangle, where it is lower or higher than at the line. A sloped ceiling behind the line is not drawn; a note says so.
+- **Ceiling and raised floors:** a flat lowered ceiling or a platform behind the line is a rectangle, where it is lower or higher than at the line. Folds of a sloped ceiling between the line and the wall are not drawn; a note says so where there are any.
+- **Lamps** on the ceiling behind the line are boxes like the cut ones.
 - **Free products** stand in front of the cabinets behind them and hide them. Nothing is made transparent: the distance decides what is in front of the line (S5).
 
 ### 15.6 What is left out, and how the sheet says so
@@ -616,33 +627,36 @@ The rule is D5: a table for sections beside that of the unfoldings, in which eve
 | Left out | Note on the sheet |
 | -------- | ----------------- |
 | Everything in front of the line | "Bakış yönünün gerisinde kalan, çizilmedi: 6 ürün, 1 kolon." |
+| Beside the line (§15.3) | "Kesit çizgisinin yanında kalan, çizilmedi: 3 ürün." |
 | Completely hidden things | only counted: behind a cut run stand all its other cabinets, and their names would fill the sheet |
 | Walls and openings on the viewer's side | silent: no section shows them, and the key plan shows where the viewer stands |
 | Stairs, cut or behind | "Kesitte görünen merdiven çizilmedi." The dialog says it too, before the download |
 | Niches, recesses and linings **of a cut wall** | "Kesilen duvardaki niş ve kaplama gösterilmedi: 2." until 4d |
 | The hollow over a cove lip or a thin ceiling slab | "Asma tavanın üstündeki boşluk gösterilmedi." where the line meets one, until 4d |
-| Drawer boxes, hinges, runners, handles | one note, when a module is cut |
+| Inside of cut modules | "Çekmece kutuları, raylar, askı boruları ve kulplar gösterilmedi." when a module is cut. Kitchen modules have no drawer boxes in their part list, storage modules have them as not visible, and rails and tracks are hardware |
 | Curtains, rails, skirting, hidden light, relief of wall panels | the notes of the unfolding |
-| Small things on furniture | counted, as on the unfolding; sinks, hobs and taps are drawn |
+| Small things on furniture | counted, as on the unfolding; taps are drawn, sinks and hobs as in §15.4 |
 | Floor and ceiling slabs, what lies above and below | standing note: "Döşeme ve tavan kalınlıkları bilinmiyor; bitmiş yüzeyler çizildi." |
 | The rooms behind the walls | standing note of the unfolding |
 | Finishes of floor, wall and ceiling | silent: they are on other sheets |
+
+**One reason for each thing,** in this order: in front, beside the line, then the others. So a hob on the viewer's side is not also a hob of unknown depth.
 
 The first standing note says what the sheet is: "Duvar 4 yönüne bakış; kesit bu duvara paralel, uzaklığı 270 cm. Ölçüler cm, kotlar metre; kotlar bu odanın bitmiş zemininden." The export notice and the note on scan tolerance come before it as on every sheet.
 
 ### 15.7 Dimensions, levels, key plan, name
 
 - **Below:** row 1 is what the line cuts on the floor, with the free widths between, each with the depth it really has there (for a base unit up to the edge of the worktop, not of the carcass); row 2 the clear width from wall to wall. Each piece of the line has its own. A typed wall thickness is dimensioned in row 2, outside the clear width.
-- **Above:** what the line cuts on the wall, with the free widths. Without such a thing the row is left out.
+- **Above:** the cut wall units, tall units and hanging walls, with the free widths; no clock, picture or lamp. Without such a thing the row is left out.
 - **Left and right:** the heights of the cut modules, those that stand in the left half on the left and the others on the right, with the rest up to the ceiling. A side without a cut module has the clear height at that end.
 - **Not dimensioned** is what is seen behind: the unfolding of that wall has it, and two sets of numbers on one sheet are read as one.
 - **Levels:** finished floor, raised floors, worktop, underside and top of cut wall units, sill and lintel of cut openings, underside of hanging walls, every flat ceiling height along the line and both ends of a slope.
 - `rowsOf`, `columnOf`, `drawChains`, `spread` and the label placement of PR 1 are used; none of them needs to know what a wall is.
 - **Key plan:** the outline of the room, the line, two arrows in the direction of view, the number of the seen wall; turned like the plan view of the editor, at most 30 × 20 mm. On the PDF it stands under the level mark, in the DXF beside the header. Without it nobody could tell where the section is, because the floor plan does not show it before 4e. The picture in the dialog is made from the same entities.
 - **Opening marks of doors** (§13.2) are not in a section.
-- **Scales:** 1/20, 1/50, 1/100 and "Sığan en büyük", as in §13.1. Unfoldings fit A3 at 1/20 up to about 3.9 m; a section has the walls on both sides as well, so a little less is expected. 4b measures it and corrects this line.
-- **Layers:** `A-SECT--E-` for cut edges, `A-SECT--T-` for the key plan, `A-WALL--H-` and `A-COLS--H-` for the fill, those of the unfolding for what is behind. The new layers are written only for this sheet.
-- **Names:** sheet "Kesit – Mutfak, Duvar 4 yönüne, 270 cm"; files `mutfak-kesit-duvar-4-270cm.dxf` and `mutfak-kesit-duvar-4-270cm-pafta.pdf`. A distance with millimetres is rounded in the file name only.
+- **Scales:** 1/20, 1/50, 1/100 and "Sığan en büyük", as in §13.1. Estimate for A3 at 1/20: a clear width of up to about 3.7 m with walls of 10 cm, 3.4 m with 25 cm; the section of A1 is about 230 mm wide. A4 is too small for it. 4b measures it and corrects this line.
+- **Layers:** `A-SECT--E-` for the cut edges of walls, columns, floor, ceiling and products, `A-SECTCASE-` for the outlines of cut boards (thinnest line), `A-SECTPATT-` for their fill, `A-SECT--T-` for the key plan, `A-WALL--H-` and `A-COLS--H-` for the fill of walls and columns, those of the unfolding for what is behind. The new layers are written only for this sheet.
+- **Names:** sheet "Kesit – Mutfak, Duvar 4 yönüne, 270 cm"; files `mutfak-kesit-duvar-4-270cm.dxf` and `mutfak-kesit-duvar-4-270cm-pafta.pdf`. A distance that is no whole centimetre is written in millimetres in the file name (`…-2704mm`), so that 270 and 270,4 cm are two files, and as "270,4 cm" on the sheet.
 
 ### 15.8 Data, rights, old clients, flag
 
@@ -677,19 +691,32 @@ The first standing note says what the sheet is: "Duvar 4 yönüne bakış; kesit
 | left | clear height `260` |
 | behind | the dining table, and the cabinets of wall 4 where the table does not hide them |
 | in front | the wall clock, the filler, the fridge unit and the fridge in it: 4 products in the note |
+| sink and hob | not drawn: neither has a known depth in this fixture; "Tezgâha ne kadar gömüldüğü belli olmayan evye ve ocak, çizilmedi: 2." |
 
-**A2.** The same kitchen at 190 cm, through the sink unit and the window over it: below `60` `80` `98` `62`, total `300`, because the line meets the table; the body of wall 1 has a gap from `+1,05` to `+2,05`; the sink hangs in the worktop.
+**A2.** The same kitchen at 190 cm, through the sink unit and the window over it: below `60` `80` `98` `62`, total `300`, because the line meets the table; the body of wall 1 has a gap from `+1,05` to `+2,05`. In front are 8 products (oven unit, oven, hob, wall unit, filler, fridge unit, fridge, clock); the note on the depth counts only the sink.
+**A2a.** The sink that hangs in the worktop is tested with the fixture `worktop()`, whose products have a depth: its box goes from its underside to its top edge and lies in front of the worktop.
+**A2b. The rule for boards and gaps,** by hand from the part lists of the same kitchen, looking at wall 4. All distances in cm:
+
+| Line | What is in the way | Cut at | Cut there |
+| ---- | ------------------ | ------ | --------- |
+| 150 | side of the sink unit, 150.0 to 151.8 (the dishwasher module ends at 150.0 and is behind) | sink unit at **151.9** | bottom, both rails, `door-1`; no side panel |
+| 190 | gap between the doors of the sink unit, 189.91 to 190.07 | sink unit at **190.17** | bottom, both rails, `door-2` |
+| 230 | sides of the oven unit and of the wall unit over it, 230.0 to 231.8 (the sink unit is behind) | both at **231.9** | oven unit: bottom, back, rail, shelf, `drawer-1`; wall unit: bottom, top, back, `shelf-1`, `door-1` |
+| 229 | right side of the sink unit, 228.2 to 230.0; the next place, 230.1, lies past the unit | no board | its left parts as seen, without fill; the unit still counts as cut |
+
+In the first three `242.0` to `300.0` is never one filled rectangle from `10` to `82`. Worktop and plinth belong to the run and are cut at the line itself in all four, the worktop 62 deep. At 150 the window over the sink begins, at 230 it ends: by the 1 mm rule the first has the gap in wall 1 and the second has not.
 **A3.** DXF and PDF come from one `PlanDrawing`; the DXF opens without an error, 1 unit is 1 mm, the floor is at 0.
-**A4.** Every item, structure, opening, joinery and scanned object of a fixture is drawn, or is in exactly one reason of the table of §15.6. What the line meets or has behind it is never among the silent ones, finishes and what the design hides or replaces excepted.
+**A4.** Every item, structure, opening, joinery and scanned object of a fixture is drawn, or is in exactly one reason of the table of §15.6, "beside the line" among them. What the line meets or has behind it is never among the silent ones, finishes and what the design hides or replaces excepted.
 **A5.** With the flag off the build is the one of today, and every DXF, SVG and sheet of today is the same byte for byte, with the flag on as well.
 
 **Tests**
 
-- **Frame and line:** each of the four walls; a clockwise outline; a slanted wall; an L, a U and a T room, where the line has one or two pieces; a room wider than the wall; a line on a face; the smallest and the largest distance.
+- **Frame and line:** each of the four walls; a clockwise outline; a slanted wall; an L, a U and a T room, where the line has one or two pieces; a room wider than the wall; a line on a face; the smallest and the largest distance, a wall with less than 10 cm before it, a thing beside the line.
 - **Orientation:** one room without symmetry with coordinates by hand in the drawing and in the DXF, so that a mirrored or turned result cannot pass.
-- **Walls:** typed and default thickness, two different ones that meet at a corner, a room where `wallShellFallsBack`, a wall met at 45°; a door, a window and a passage in a cut wall, a line beside an opening and one exactly on its edge.
+- **Boards and gaps:** the table of A2b; a line lengthways through the doors and through the back of a run on the seen wall; a place that is free only after more than 2 cm.
+- **Walls:** a missing, an invalid and a typed thickness of 10 cm; two different ones that meet at a corner; a room where `wallShellFallsBack`; a pier of 15 × 40 cm and one of 20 × 5 cm with default walls; an outline with an edge of no length; a line through the body of a wall lengthways; a wall met at 45°; a door, a window and a passage in a cut wall, a line beside an opening and one exactly on its edge.
 - **Interior walls and columns:** across, lengthways, with an opening, hanging, a round column.
-- **Ceiling and floor:** a frame, a dropped area met and behind, a slope along and across the line, a platform met and behind, an opening over a stair.
+- **Ceiling and floor:** a frame, a dropped area met and behind, a slope along the line, one that falls towards the seen wall (the room of `slopedCeiling`: wall 2 ends at 2.10 m under a ceiling of 2.70 m) and one that rises to it, a platform met and behind, an opening over a stair.
 - **Cabinets:** base, tall, wall and corner units, a storage module with open and closed bays, a run and a single module, an end panel; board thicknesses to 0.1 mm; worktop and plinth once; a module at 30° to the line; a part list that cannot be built.
 - **Property tests:** for random rooms and lines, row 1 adds up to the clear width of its piece, every cut thing lies inside the walls unless it stands outside in the room as well, and moving the line by less than the distance to the next edge changes no cut width of things with right angles.
 - **Left out:** the test over all kinds, codes and reasons, with one case for each note.
@@ -701,29 +728,33 @@ The first standing note says what the sheet is: "Duvar 4 yönüne bakış; kesit
 
 | PR | Content | Files | Estimate |
 | -- | ------- | ----- | -------- |
-| 4a | First commit: the boxes of modules, products, structures and zones move out of `unfoldingView` into functions that take a frame, with every golden unchanged. Then the section as data: line, pieces, what is cut, behind and in front | `scene-engine/src`: `wallUnfolding.ts`, new `unfoldingSolids.ts`, new `roomSection.ts` | about 500 lines and 600 of tests |
+| 4-0 | Only a move: what unfolding and section share (the frame, the edges, the covering, the parts of a module as boxes) goes out of `wallUnfolding.ts` into files of its own. No new behaviour, every golden the same | `scene-engine/src`: `wallUnfolding.ts` and the new files | mostly moved lines |
+| 4a | The section as data: line, pieces, the four groups, boards and gaps, walls | new `roomSection.ts`; the shared files where the section needs another frame | about 450 lines and 600 of tests |
 | 4b | The drawing: rows, columns, levels, labels, notes, key plan, names of layers | new `planSection.ts`, `planSectionLeftOut.ts`; `planSheet.ts` (place for a key plan), small exports in `planUnfolding.ts` and `planUnfoldingChains.ts` | about 400 and 500 |
 | 4c | Entry, dialog, small plan, files, flag | `apps/web/src/editor`: new `section.ts`, `chrome/SectionDialog.tsx`, `chrome/SectionEntry.tsx`; `chrome/CameraMenu.tsx`; one row in `rooms/planExport.ts`; locales; the four flag files | about 300 and 400 |
 | 4d | Stairs cut and behind (`stairLayout` gives steps, flights and landings), niches and linings of cut walls, cove lips | engine, `editor/section.ts` | after 4c, own spec section |
 | 4e | The stored line, several lines, the mark on the floor plan (§15.8) | schema, API, api-client, editor, plan export | after a decision (S1), own spec |
 
-Each part can be merged and left alone. 4a and 4b show nothing to anybody.
+Each part can be merged and left alone. 4-0, 4a and 4b show nothing to anybody. Each begins after the one before is merged.
 
 **Overlaps**
 
 | With | Where | Rule |
 | ---- | ----- | ---- |
 | v2-12 PR 2 (schema, API, editor panel) | nothing in 4a to 4c | can run beside them. 4e waits for it |
-| v2-12 PR 5 (points on the unfolding) | `wallUnfolding.ts`, `planUnfolding.ts` | 4a first: its new functions are where the points become one more source |
+| v2-12 PR 5 (points on the unfolding) | `wallUnfolding.ts`, `planUnfolding.ts` | after 4-0, whose files are where the points become one more source. It need not wait for 4a |
+| v2-12 PR 4 (the electrical sheet) | `planExport.ts`, `PlanExportDialog.tsx`, locales; it also moves shared pieces out of `planCeiling.ts` | meets only 4c, in `planExport.ts` and the locales: whichever is second rebases |
 | v1-24 3a (`editor.store.ts`, locales) | locales in 4c | 4c after it. The store is not changed: wall and distance live in the dialog |
 | v2-14 PR 4 (unit on the sheets) | `planExport.ts` (4c has one row there); `PlanExportDialog.tsx` is not touched | whichever is second rebases. The drawing takes the unit as an option from the start, as the unfolding does |
-| v2-15, v2-26 | the drawing code, `planSheet.ts` | not beside 4b |
+| v2-15, v2-26 | no spec yet; probably the drawing code and `planSheet.ts` | to be checked when they have one; not beside 4b |
 
 **Not touched in 4a to 4c:** `scene-schema`, `apps/api`, `api-client`, `editor.store.ts`, `EditorShell.tsx`, `FloorPlanView.tsx`, `PlanExportDialog.tsx`, `planDrawing.ts`, `planShell.ts`, `planDxf.ts`.
 
-**Limits of the first version:** one room; one straight line parallel to a wall; one section in a file; products are boxes; no slabs; no stairs; no line on the floor plan. A section through several rooms or storeys needs a read that loads the designs of all of them at once and is not planned here.
+**Limits of the first version:** one room; one straight line parallel to a wall; one section in a file; products are boxes; no slabs; no stairs; no line on the floor plan; the faces of interior walls are not offered as the seen wall. A section through several rooms or storeys needs a read that loads the designs of all of them at once and is not planned here.
 
-### 15.11 Open questions
+### 15.11 Questions
+
+Going on as recommended. S1, S2 and S8 are the owner's to change.
 
 | # | Question | Recommendation |
 | - | -------- | -------------- |
@@ -739,3 +770,7 @@ Each part can be merged and left alone. 4a and 4b show nothing to anybody.
 ### 15.12 Later
 
 4d and 4e as in §15.10. Several sections on one page, as the walls of §14, would be a small addition once lines are stored. Real contours of furniture instead of boxes stay out (§8).
+
+### 15.13 Review
+
+Reviewed against the code on 2026-12-26. Corrected in the text above: boards and gaps in the way of the line, sink and hob of the test kitchen, the upper line of the seen walls, wall bodies that cannot be joined, what "typed" means, things beside the line, the depth of the room, and the order of the parts.
