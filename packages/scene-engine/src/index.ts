@@ -171,6 +171,8 @@ export * from './roomNetArea';
 export * from './planCommon';
 export * from './planDrawing';
 export * from './planCeiling';
+export * from './planUnfolding';
+export { unfoldingView, type UnfoldingProduct, type WallUnfoldingInput } from './wallUnfolding';
 export * from './planDxf';
 export * from './planFurniture';
 export * from './planAnnotation';
