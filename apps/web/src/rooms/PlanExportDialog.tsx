@@ -208,6 +208,7 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
             <SheetFields
               paper={paper}
               scale={scale}
+              scales={[{ value: 50 }, { value: 100 }]}
               onPaper={(value) => { setPaper(value); setNotFit(null); }}
               onScale={(value) => { setScale(value); setNotFit(null); }}
               title={title}

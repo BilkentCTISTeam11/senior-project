@@ -6,11 +6,11 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { homeRetry, useHome } from '../../rooms/homes.api';
 import { PlanExportAck } from '../../rooms/PlanExportAck';
-import { downloadBytesFile, downloadTextFile, usePlanExportAck, type SheetPaper, type SheetScale } from '../../rooms/planExport';
-import { fitSuggestion, painted, SheetFields, useDialogFocus, useTitleBlock } from '../../rooms/planSheetForm';
+import { downloadBytesFile, downloadTextFile, usePlanExportAck, type SheetPaper } from '../../rooms/planExport';
+import { painted, SheetFields, useDialogFocus, useTitleBlock } from '../../rooms/planSheetForm';
 import { useRoom } from '../editor.api';
 import { useEditorStore } from '../editor.store';
-import { unfoldingDxf, unfoldingInputOf, unfoldingSheet } from '../unfolding';
+import { UNFOLDING_SCALES, unfoldingDxf, unfoldingInputOf, unfoldingSheet, type UnfoldingScale } from '../unfolding';
 import { unfoldingBlockReason } from '../unfoldingGate';
 import { useEditorHomeStairs } from '../useEditorHomeStairs';
 import { isLoadFailure, retrying } from './importAgain';
@@ -18,6 +18,10 @@ import { isLoadFailure, retrying } from './importAgain';
 const SELECT = 'h-12 w-full rounded-xl border border-ink-200 bg-white px-3';
 // The writer, pdf-lib, fontkit and the font load only for a PDF.
 const loadWriter = retrying(() => import('../../rooms/planPdf'));
+type Scale = 'auto' | UnfoldingScale;
+/** What to try after a refusal. A smaller scale seldom helps on A4: the legend and the notes keep their size. */
+const suggestion = (paper: SheetPaper, scale: Scale): string =>
+  paper === 'A4' ? 'homes.export.fitTryA3' : scale === 20 ? 'editor.unfolding.fitTry50' : scale === 50 ? 'homes.export.fitTry100' : 'homes.export.fitTryDxf';
 type Refusal = Extract<ReturnType<typeof unfoldingSheet>, { ok: false }>;
 
 /** PRO-V2-13 §7: exports the unfolding of one wall as DXF or as a PDF sheet. Opened from the "Kamera" menu, over the whole page. */
@@ -32,7 +36,10 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
   const wall = Math.max(0, Math.min(chosen, walls - 1));
   const [format, setFormat] = useState<'dxf' | 'pdf'>('dxf');
   const [paper, setPaper] = useState<SheetPaper>('A3');
-  const [scale, setScale] = useState<SheetScale>(50);
+  const [scale, setScale] = useState<Scale>('auto');
+  const [made, setMade] = useState<UnfoldingScale | null>(null);
+  // The openings are only on the doors of modules, and only at 1/20.
+  const modules = useEditorStore((s) => s.scene?.items?.some((i) => i.config) ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notFit, setNotFit] = useState<Refusal | null>(null);
@@ -46,10 +53,11 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
   const wallName = t('editor.wallN', { n: wall + 1 });
 
   /** Another choice: what was said about the last one no longer holds. */
-  const choose = (change: () => void) => { change(); setNotFit(null); setError(null); };
+  const choose = (change: () => void) => { change(); setNotFit(null); setError(null); setMade(null); };
   const download = async () => {
     setNotFit(null);
     setError(null);
+    setMade(null);
     setBusy(true);
     try {
       // Many narrow parts can take seconds, and the page stands still meanwhile: first show that it is busy.
@@ -69,6 +77,7 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
       const writer = await loadWriter(), font = await writer.loadPlanFont().catch(() => null);
       if (!font) { setError('editor.unfolding.writerFailed'); return; }
       downloadBytesFile(built.name, await writer.planSheetsToPdf([built.sheet], font, { title: built.title, date }), 'application/pdf');
+      setMade(built.scale);
     } catch (error) {
       setError(isLoadFailure(error) ? 'editor.unfolding.writerFailed' : 'editor.unfolding.failed');
     } finally {
@@ -105,7 +114,12 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
               <option value="pdf">{t('editor.unfolding.formatPdf')}</option>
             </select>
           </label>
-          {pdf && <SheetFields paper={paper} scale={scale} onPaper={(v) => choose(() => setPaper(v))} onScale={(v) => choose(() => setScale(v))} title={title} />}
+          {pdf && <SheetFields
+            paper={paper} scale={scale}
+            scales={[{ value: 'auto', label: t('editor.unfolding.scaleAuto') }, ...UNFOLDING_SCALES.map((value) => ({ value }))]}
+            scaleNote={modules && (scale === 50 || scale === 100) ? t('editor.unfolding.scaleNoMarks') : undefined}
+            onPaper={(v) => choose(() => setPaper(v))} onScale={(v) => choose(() => setScale(v))} title={title}
+          />}
           {dirty && <p className="text-sm text-ink-500">{t('editor.unfolding.unsaved')}</p>}
           <PlanExportAck />
         </div>
@@ -116,11 +130,13 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
               needW: Math.ceil(notFit.need.w), needH: Math.ceil(notFit.need.h),
               haveW: Math.floor(notFit.have.w), haveH: Math.floor(notFit.have.h),
             })}{' '}
-            {/* A smaller scale seldom helps on A4: the legend and the notes keep their size. */}
-            {t(`homes.export.${paper === 'A4' ? 'fitTryA3' : fitSuggestion(paper, scale)}`)}
+            {t(suggestion(paper, scale))}
           </Alert>
         )}
         {error && <Alert tone="danger" className="mt-3">{t(error)}</Alert>}
+        <div role="status" className={made ? 'mt-3 text-sm text-ink-700' : undefined}>
+          {made && t(modules && made !== 20 ? 'editor.unfolding.scaleUsedNoMarks' : 'editor.unfolding.scaleUsed', { scale: made })}
+        </div>
         <div className="mt-5 flex justify-end gap-2">
           <Button size="sm" variant="secondary" onClick={onClose}>{t('common.close')}</Button>
           <Button size="sm" loading={busy} disabled={!acknowledged} onClick={() => void download()}>{pdf ? t('homes.export.pdf') : t('homes.export.dxf')}</Button>

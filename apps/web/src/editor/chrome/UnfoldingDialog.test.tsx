@@ -13,7 +13,7 @@ import { testI18n } from '../../test-i18n';
 import { useEditorStore } from '../editor.store';
 import { cancelOpeningMove, useOpeningMove } from '../openingMove';
 import { counter, hostItem, loadScene, sceneOf } from '../recessTestKit';
-import { unfoldingInputOf } from '../unfolding';
+import { unfoldingInputOf, unfoldingSheet } from '../unfolding';
 import { CameraMenu } from './CameraMenu';
 
 /** PRO-V2-13 §7: "Duvar açınımını indir" in the "Kamera" menu and its dialog. */
@@ -61,6 +61,7 @@ const click = (name: string) => act(async () => { button(name)!.click(); });
 /** Clicks the download and waits until the dialog is no longer busy. */
 const download = async (name: string) => { await click(name); await vi.waitFor(async () => { await act(async () => {}); expect(button(name)!.disabled).toBe(false); }); };
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+const status = () => dialog()?.querySelector('[role="status"]')?.textContent ?? null;
 const alert = () => dialog()?.querySelector('[role="alert"]')?.textContent ?? null;
 const select = (label: string) => [...dialog()!.querySelectorAll('label')].find((l) => l.textContent?.startsWith(label))!.querySelector('select')!;
 const pick = (label: string, value: string) => act(async () => {
@@ -132,10 +133,11 @@ describe('the dialog', () => {
     expect(texts.every((s) => s.trim() !== '')).toBe(true);
     expect(texts.join('\n')).toContain('Mutfak');
   });
-  it('downloads the PDF of one page with the title block; A3 and 1/50 come first', async () => {
+  it('downloads the PDF of one page with the title block; A3 and the largest scale that fits come first', async () => {
     await open();
     await pick('Biçim', 'pdf');
-    expect([select('Kâğıt').value, select('Ölçek').value]).toEqual(['A3', '50']);
+    expect([select('Kâğıt').value, select('Ölçek').value]).toEqual(['A3', 'auto']);
+    expect([...select('Ölçek').options].map((o) => o.textContent)).toEqual(['Sığan en büyük (1/20, 1/50, 1/100)', '1/20', '1/50', '1/100']);
     await download('PDF indir');
     expect(downloads).toEqual(['mutfak-duvar-2-acinim-pafta.pdf']);
     const [sheets, , meta] = (state.pdf as ReturnType<typeof vi.fn>).mock.calls[0] as [PlanSheet[], unknown, { title: string }];
@@ -155,12 +157,60 @@ describe('the dialog', () => {
     await open();
     await pick('Biçim', 'pdf');
     await pick('Kâğıt', 'A4');
+    await pick('Ölçek', '50');
     await download('PDF indir');
     expect(downloads).toEqual([]);
     expect(alert()).toMatch(/^Duvar 2 .* A3 seçin\.$/);
     expect(alert()).not.toContain('1/100');
     await pick('Ölçek', '100');
     expect(alert()).toBeNull();
+  });
+  it('says at which scale the sheet was made, and what that scale does not show', async () => {
+    const module = { config: { templateRev: 1, width: 0.6, height: 0.86, depth: 0.6, options: {} } };
+    const none = 'Bu ölçekte kapak açılışları gösterilmez.';
+    await open();
+    await pick('Biçim', 'pdf');
+    expect(status()).toBe('');
+    await download('PDF indir');
+    expect(status()).toBe('Pafta 1/20 ölçekle hazırlandı.');
+    await pick('Ölçek', '50');
+    // No modules, no openings to speak of.
+    expect([status(), dialog()!.textContent!.includes(none)]).toEqual(['', false]);
+    act(() => useEditorStore.setState({ scene: { ...store().scene!, items: store().scene!.items.map((i) => ({ ...i, ...module })) } as never }));
+    expect(dialog()!.textContent).toContain(none);
+    await download('PDF indir');
+    expect(status()).toBe('Pafta 1/50 ölçekle hazırlandı; bu ölçekte kapak açılışları gösterilmez.');
+    for (const scale of ['20', 'auto']) { await pick('Ölçek', scale); expect(dialog()!.textContent).not.toContain(none); }
+    await download('PDF indir');
+    expect(status()).toBe('Pafta 1/20 ölçekle hazırlandı.');
+    await pick('Biçim', 'dxf');
+    expect(status()).toBe('');
+  });
+  it('what to try when a wall does not fit: one step at a time on A3, the DXF at the end', async () => {
+    const wide = (length: number) => act(() => {
+      const room = store().room!;
+      useEditorStore.setState({ elevationWall: 0, room: { ...room, floorPolygon: [[0, 0], [length, 0], [length, 3], [0, 3]] } });
+    });
+    wide(9);
+    await open();
+    await pick('Biçim', 'pdf');
+    await pick('Ölçek', '20');
+    await download('PDF indir');
+    expect(alert()).toMatch(/ 1\/50 seçin\.$/);
+    await pick('Ölçek', 'auto');
+    await download('PDF indir');
+    expect([alert(), status()]).toEqual([null, 'Pafta 1/50 ölçekle hazırlandı.']);
+    wide(20);
+    await pick('Ölçek', '50');
+    await download('PDF indir');
+    expect(alert()).toMatch(/ 1\/100 seçin\.$/);
+    wide(60);
+    for (const scale of ['100', 'auto']) {
+      await pick('Ölçek', scale);
+      await download('PDF indir');
+      expect(alert()).toMatch(/DXF kullanın\.$/);
+    }
+    expect(downloads).toHaveLength(1);
   });
   it('a wall that cannot be drawn downloads nothing', async () => {
     await open();
@@ -231,7 +281,26 @@ describe('the dialog', () => {
     await click('Download wall elevation');
     expect(dialog()!.textContent).toContain('Export the wall elevation');
     expect(select('Wall').options[0]!.textContent).toBe('Wall 1');
+    await pick('Format', 'pdf');
+    expect(select('Scale').options[0]!.textContent).toBe('Largest that fits (1/20, 1/50, 1/100)');
+    await download('Download PDF');
+    expect(status()).toBe('The sheet was made at 1/20.');
     expect(dialog()!.textContent).not.toMatch(/editor\.|homes\./);
+  });
+});
+
+describe('the largest scale that fits', () => {
+  const sheet = (length: number, scale: 'auto' | 20 | 50 | 100, paper: 'A3' | 'A4' = 'A3') => {
+    loadScene(sceneOf([]), []);
+    const room = store().room!, input = unfoldingInputOf({ ...store(), room: { ...room, floorPolygon: [[0, 0], [length, 0], [length, 3], [0, 3]] } }, 'Mutfak', { planStairs: [], ceilingRings: [] })!;
+    const built = unfoldingSheet(input, 0, { paper, scale, title: { project: 'P', client: '', drawnBy: '', revision: '' }, date: new Date(0) });
+    return built.ok ? built.scale : `${built.part} ${Math.round(built.need.w)}`;
+  };
+  it('goes from 1/20 to 1/50 to 1/100', () => expect([4, 9, 20].map((l) => sheet(l, 'auto'))).toEqual([20, 50, 100]));
+  it('never changes a scale that was chosen by hand', () => expect([sheet(4, 50), sheet(4, 100)]).toEqual([50, 100]));
+  it('says the size at 1/100 when none fits, also for a wall that is longer than the paper at every scale', () => {
+    expect(sheet(60, 'auto')).toBe(sheet(60, 100));
+    expect(sheet(60, 'auto')).toMatch(/^plan 6\d\d$/);
   });
 });
 
