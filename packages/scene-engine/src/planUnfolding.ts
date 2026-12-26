@@ -67,10 +67,13 @@ export function wallUnfolding(input: WallUnfoldingInput, wallIndex: number, opti
   const across = view.lines.flatMap((l) => [l.a[0], l.b[0]]), from = Math.min(0, ...across) * 1000, to = Math.max(length, ...across) * 1000;
   drawChains(chains.left, side((t, o) => [from - o, -t], -1, -Math.PI / 2), textHeight, unit, entities);
   const right = drawChains(chains.right, side((t, o) => [to + o, -t], 1, -Math.PI / 2), textHeight, unit, entities);
-  drawLevels(view, to + right + textHeight, k, textHeight, entities);
-
-  // Last, because the texts of the chains do not move.
+  // After the chains, because their texts do not move.
+  const labelsFrom = entities.length;
   drawLabels(view, numbers, unit, textHeight, outline, entities);
+  // The levels stand right of all of it: more texts than fit side by side over a wall reach past its end.
+  const reach = Math.max(to + right, ...entities.flatMap((e) => (e.kind === 'text' || e.kind === 'dimension' ? pointsOf(e).slice(-4).map((p) => p[0]) : []))), levels: PlanEntity[] = [];
+  drawLevels(view, reach + textHeight, k, textHeight, levels);
+  entities.splice(labelsFrom, 0, ...levels);
 
   const levelMarks = [{ kot: formatKot(0), name: 'Bu odanın bitmiş zemini' }], title = unfoldingName(input.roomName, wallIndex);
   const notes = unfoldingNotes(input, view, numbers, unit), noteLines = notes.flatMap((n) => wrapText(n, 110));

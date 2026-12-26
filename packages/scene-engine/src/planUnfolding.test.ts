@@ -297,8 +297,10 @@ function onTheOutline(d: PlanDrawing): string[] {
 }
 /** Pairs of leaders of the labels that cross. */
 function crossedLeaders(d: PlanDrawing): Segment[][] {
-  const list = segments(d, L.text, 'I-FURN--T-'), side = (u: Vec2, v: Vec2, w: Vec2) => (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0]);
-  return list.flatMap(([a, b], i) => list.slice(i + 1).filter(([p, q]) => side(p, q, a) * side(p, q, b) < 0 && side(a, b, p) * side(a, b, q) < 0).map((o) => [[a, b], o] as Segment[]));
+  const list = segments(d, L.text, 'I-FURN--T-'), side = (u: Vec2, v: Vec2, w: Vec2) => ((v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])) / Math.hypot(v[0] - u[0], v[1] - u[1]);
+  // One that begins on the other touches it; rounding must not make a crossing of that.
+  const apart = (d: number, e: number) => d * e < 0 && Math.min(Math.abs(d), Math.abs(e)) > 0.01;
+  return list.flatMap(([a, b], i) => list.slice(i + 1).filter(([p, q]) => apart(side(p, q, a), side(p, q, b)) && apart(side(a, b, p), side(a, b, q))).map((o) => [[a, b], o] as Segment[]));
 }
 
 function checkAll(input: WallUnfoldingInput, wall: number): void {
@@ -384,6 +386,38 @@ describe('random walls', () => {
   it.each(Array.from({ length: 60 }, (_, i) => i + 1))('seed %i', (seed) => {
     const { input, wall } = randomWall(seed);
     checkAll(input, wall);
+  });
+  /**
+   * An L kitchen with a corner unit below and above and very many narrow parts, whose texts do not fit over the wall and reach past its ends. Doors,
+   * windows, a cornice and wall units of other heights put many level marks near the ceiling, which move each other up to these texts.
+   */
+  function randomKitchen(seed: number): WallUnfoldingInput {
+    const r = rng(seed), pick = <T,>(list: readonly T[]): T => list[Math.floor(r() * list.length)]!, sizes = () => 1.6 + Math.round(r() * 14) / 10;
+    const lengths = [sizes(), sizes()] as const, items = [lineMember('corner', 'q', 0, 'cornerL')], upper = r() < 0.8, wide = r() * 0.3, cornice = r() < 0.5 ? { cornice: { height: 0.06, finish: 'white-matt' as const } } : {};
+    if (upper) items.push(lineMember('upper', 'qu', 0, 'wallCorner'));
+    for (const [id, length, start] of [['q', lengths[0], 0.9], ['p', lengths[1], 0.9], ['qu', lengths[0], 0.6], ['pu', lengths[1], 0.6]] as const) {
+      const above = id.length === 2;
+      if (above && !upper) continue;
+      for (let i = 0, t: number = start; i < 24; i++) {
+        const [product, width] = r() < wide ? ([above ? 'wall' : 'base', pick([0.3, 0.6])] as const) : above ? (['wallFiller', pick([0.03, 0.05, 0.09])] as const) : pick([['filler', 0.03], ['filler', 0.05], ['filler', 0.09], ['endPanel', 0.018]] as const);
+        if (t + width > length) break;
+        items.push(lineMember(`${id}${i}`, id, t, product, { size: { width, ...(product === 'wall' ? { height: pick([0.54, 0.72]) } : {}) } }));
+        t += width;
+      }
+    }
+    const room = rectRoom(lengths[0], lengths[1], { ceilingHeight: 2.3 + Math.round(r() * 4) / 10 });
+    room.openings = [0, 3].flatMap((wall) => [
+      ...(r() < 0.7 ? [opening(`window${wall}`, wall, 'WINDOW', 0.1, 0.6, 1 + Math.round(r() * 20) / 100, 1)] : []), ...(r() < 0.7 ? [opening(`door${wall}`, wall, 'DOOR', 0.8, 0.7, 2 + Math.round(r() * 20) / 100)] : []),
+    ]);
+    return unfoldingInput(room, sceneOf(items, [
+      run('q', 'w0', { corners: { start: 'p' } }), run('p', 'w3', { fixedEnd: 'END', corners: { end: 'q' } }),
+      ...(upper ? [run('qu', 'w0', { kind: 'WALL' as const, corners: { start: 'pu' }, ...cornice }), run('pu', 'w3', { kind: 'WALL' as const, fixedEnd: 'END' as const, corners: { end: 'qu' }, ...cornice })] : []),
+    ]));
+  }
+  // So many texts take seconds; before the levels gave way to them, more than half of these ten had one text on another.
+  it.each(Array.from({ length: 10 }, (_, i) => i + 1))('L kitchen %i', { timeout: 60_000 }, (seed) => {
+    const input = randomKitchen(seed);
+    for (const wall of [0, 3]) checkAll(input, wall);
   });
   it('a room given with a rectangle and the same room turned give the same sheet', () => {
     const items = (turn: number) => [lineMember('a', 'r', 0.3, 'base'), placed('sofa', 'sofa', ...(((x, z) => [x * Math.cos(turn) - z * Math.sin(turn), x * Math.sin(turn) + z * Math.cos(turn)]) as (x: number, z: number) => [number, number])(3, 0.5), { rotationY: -turn })];
