@@ -64,7 +64,7 @@ describe('what is not known is not drawn', () => {
     const withSlot = { ...input, templates: new Map([...input.templates, ['sink', { ...entry, revisions } as never]]) };
     expect(count(withSlot)).toBe('1');
     // Seen from another wall it is only on a product.
-    expect(unfoldingView(withSlot, 1).leftOut).toMatchObject({ ON_PRODUCT: [''] });
+    expect(unfoldingView(withSlot, 1).leftOut).toMatchObject({ ON_PRODUCT: [{ id: 'item:bowl' }] });
     expect(unfoldingView(withSlot, 1).leftOut.WORKTOP_DEPTH).toBeUndefined();
   });
 });
@@ -85,7 +85,7 @@ describe('the host', () => {
     expect(count(input)).toBeNull();
     const other = SMALL_ROOMS.worktop().input;
     expect(unfoldingView(other, 1).subjects).toEqual([]);
-    expect(unfoldingView(other, 1).leftOut).toMatchObject({ ON_PRODUCT: ['', '', ''], OTHER_WALL: ['', '', ''] });
+    expect(unfoldingView(other, 1).leftOut).toMatchObject({ ON_PRODUCT: ['bowl', 'hob', 'tap'].map((id) => ({ id: `item:${id}` })), OTHER_WALL: ['s', 'h', 'p'].map((id) => ({ id: `item:${id}` })) });
   });
   it('a tap behind a tall thing is named as hidden', () => {
     // 1.20 m wide, from 5 to 125 cm in front of the wall.

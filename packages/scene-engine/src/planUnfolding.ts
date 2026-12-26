@@ -1,16 +1,16 @@
 import type { Vec2 } from '@keyif/scene-schema';
-import { designOf } from './effectiveRoom';
 import { formatLength, type LengthUnit } from './length';
 import { dimensionGeometry, PLAN_TEXT_DESCENDER, planTextBox } from './planAnnotation';
-import { formatKot, PLAN_EXPORT_NOTICE, PLAN_EXPORT_TOLERANCE_NOTE } from './planCommon';
+import { formatKot } from './planCommon';
 import type { PlanDrawing } from './planDrawing';
 import { furnitureKey, furnitureLegendEntities, furnitureNumbers, PLAN_FURNITURE_LAYER, PLAN_FURNITURE_LAYERS, type PlanFurnitureItem } from './planFurniture';
 import { boxCorners, LabelField, type LabelBox } from './planLabels';
 import { clipName, drawHeader, PLAN_BLOCKS, PLAN_LAYER, PLAN_LAYERS, PLAN_NAME_TEXT_HEIGHT, PLAN_NOTE_LINE_SPACING, PLAN_TEXT_HEIGHT, wrapText, type PlanEntity, type PlanLayer, type PlanPoint } from './planShell';
 import { planTextWidth } from './planTextMetrics';
 import { drawChains, spread, unfoldingChains, type ChainSide } from './planUnfoldingChains';
-import { leftOutNotes, OPENING_NAME, refusedOnWall, tally } from './planUnfoldingLeftOut';
-import { unfoldingView, type UnfoldingRect, type UnfoldingSubject, type UnfoldingView, type UnfoldingWall, type WallUnfoldingInput } from './wallUnfolding';
+import { OPENING_NAME } from './planUnfoldingLeftOut';
+import { unfoldingNotes, type OpeningMark } from './planUnfoldingNotes';
+import { unfoldingView, type UnfoldingRect, type UnfoldingView, type UnfoldingWall, type WallUnfoldingInput } from './wallUnfolding';
 
 /**
  * PRO-V2-13 (docs/tasks/pro/PRO-V2-13-elevations.md): the unfolding of one wall as a `PlanDrawing` for the writers of the floor plan. Pure.
@@ -18,9 +18,10 @@ import { unfoldingView, type UnfoldingRect, type UnfoldingSubject, type Unfoldin
  * Drawing frame: x is the distance from the start of the wall, y is the height, negative (the page grows downwards), so the floor is at 0 and the
  * DXF, which turns y round, has heights upwards. Nothing is mirrored (§4).
  */
+export type UnfoldingTextScale = 0.4 | 1 | 2;
 export interface WallUnfoldingOptions {
   /** 0.4 at 1/20, 1 at 1/50 and in the DXF, 2 at 1/100. */
-  annotationScale?: 0.4 | 1 | 2;
+  annotationScale?: UnfoldingTextScale;
   /** For the paper sheet: title, notes, legend and level mark are data and not entities (as in `PlanDrawingOptions`). */
   sheet?: boolean;
   /** The unit of the dimensions; the levels are always metres. */
@@ -55,8 +56,15 @@ export const wallUnfolding = (input: WallUnfoldingInput, wall: UnfoldingWall, op
 
 /** The drawing of a view of `input`: for a caller that tries more than one scale. */
 export function drawUnfolding(input: WallUnfoldingInput, view: UnfoldingView, options: WallUnfoldingOptions = {}): PlanDrawing {
-  const k = options.annotationScale ?? 1, sheet = options.sheet === true, unit = options.unit ?? 'cm', textHeight = PLAN_TEXT_HEIGHT * k;
-  const { length } = view, top = Math.max(...view.ceiling.flatMap((e) => e.y));
+  const k = options.annotationScale ?? 1, sheet = options.sheet === true, unit = options.unit ?? 'cm', { numbers, legendOf } = unfoldingNumbers(input, [view]);
+  const { entities, marks } = drawWall(view, numbers, { k, unit, marks: options.marks ?? (!sheet || k < 1) });
+  return finishUnfolding({ title: unfoldingName(input.roomName, view.name), entities, marks, notes: unfoldingNotes(input, [view], numbers, unit, marks), furnitureLegend: legendOf([view]), top: topOf(view), k, sheet });
+}
+const topOf = (view: UnfoldingView): number => Math.max(...view.ceiling.flatMap((e) => e.y));
+
+/** One wall with its dimensions, texts and levels: from x = 0, its floor at y = 0. `k` is the `annotationScale`; `marks` are null when none are wanted. */
+export function drawWall(view: UnfoldingView, numbers: ReadonlyMap<string, number>, { k, unit, marks: wanted }: { k: UnfoldingTextScale; unit: LengthUnit; marks: boolean }): { entities: PlanEntity[]; marks: ReadonlySet<OpeningMark> | null } {
+  const { length } = view, top = topOf(view), textHeight = PLAN_TEXT_HEIGHT * k;
   const entities: PlanEntity[] = [];
 
   // The outline: the floor from the left to the right, and back under the ceiling.
@@ -67,9 +75,9 @@ export function drawUnfolding(input: WallUnfoldingInput, view: UnfoldingView, op
   entities.push({ kind: 'polyline', layer: E.wall, points: outline, closed: true, width: OUTLINE * 50 * k });
   for (const l of view.lines) entities.push({ kind: 'line', layer: LAYER_OF[l.layer], a: at(...l.a), b: at(...l.b), ...(l.existing ? { dashed: true } : {}) });
 
-  const { numbers, furnitureLegend } = numbered(input, view);
   const chains = unfoldingChains(view), side = (P: ChainSide['P'], sign: 1 | -1, rotation: number, start: ChainSide['start'] = () => 0): ChainSide => ({ P, sign, rotation, start, length: (rotation === 0 ? length : top) * 1000 });
-  const ceilingOver = (t: number): number => { const over = view.ceiling.filter((e) => e.u[0] * 1000 <= t + 0.5 && e.u[1] * 1000 >= t - 0.5).flatMap((e) => (Math.abs(e.u[0] * 1000 - t) < 0.5 ? [e.y[0]] : Math.abs(e.u[1] * 1000 - t) < 0.5 ? [e.y[1]] : [e.y[0] + ((e.y[1] - e.y[0]) * (t / 1000 - e.u[0])) / (e.u[1] - e.u[0])])); return Math.max(...over); };
+  /** Past an end of the wall, where a module in a corner that is not square may reach, it is the ceiling at that end. */
+  const ceilingOver = (place: number): number => { const t = Math.min(Math.max(place, 0), length * 1000), over = view.ceiling.filter((e) => e.u[0] * 1000 <= t + 0.5 && e.u[1] * 1000 >= t - 0.5).flatMap((e) => (Math.abs(e.u[0] * 1000 - t) < 0.5 ? [e.y[0]] : Math.abs(e.u[1] * 1000 - t) < 0.5 ? [e.y[1]] : [e.y[0] + ((e.y[1] - e.y[0]) * (t / 1000 - e.u[0])) / (e.u[1] - e.u[0])])); return Math.max(...over); };
   drawChains(chains.below, side((t, o) => [t, o], 1, 0), textHeight, unit, entities);
   drawChains(chains.above, side((t, o) => [t, -top * 1000 - o], -1, 0, (t) => (ceilingOver(t) - top) * 1000), textHeight, unit, entities);
   // A module in a corner that is not square may reach past an end of the wall: the heights stand beside it.
@@ -85,10 +93,14 @@ export function drawUnfolding(input: WallUnfoldingInput, view: UnfoldingView, op
   entities.splice(labelsFrom, 0, ...levels);
 
   // After everything else, so that no text moves for them.
-  const marks = options.marks ?? (!sheet || k < 1) ? drawOpenings(view, textHeight, entities) : null, keyed = marks?.has('HINGE') ?? false;
+  return { entities, marks: wanted ? drawOpenings(view, textHeight, entities) : null };
+}
 
-  const levelMarks = [{ kot: formatKot(0), name: 'Bu odanın bitmiş zemini' }], title = unfoldingName(input.roomName, view.name);
-  const notes = unfoldingNotes(input, view, numbers, unit, marks), noteLines = notes.flatMap((n) => wrapText(n, 110));
+/** What is drawn, `top` metres high from y = 0, with its title, notes, legend and key: as data for the sheet, otherwise written round it. */
+export function finishUnfolding({ title, entities, marks, notes, furnitureLegend, top, k, sheet }: {
+  title: string; entities: PlanEntity[]; marks: ReadonlySet<OpeningMark> | null; notes: string[]; furnitureLegend: PlanDrawing['furnitureLegend']; top: number; k: UnfoldingTextScale; sheet: boolean;
+}): PlanDrawing {
+  const keyed = marks?.has('HINGE') ?? false, levelMarks = [{ kot: formatKot(0), name: 'Bu odanın bitmiş zemini' }], noteLines = notes.flatMap((n) => wrapText(n, 110)), textHeight = PLAN_TEXT_HEIGHT * k;
   if (!sheet) {
     const points = entities.flatMap(pointsOf), rightEdge = Math.max(...points.map((p) => p[0])), upper = Math.min(...points.map((p) => p[1]));
     entities.push(...furnitureLegendEntities(furnitureLegend, [rightEdge + 1000, -top * 1000], PLAN_TEXT_HEIGHT, PLAN_NAME_TEXT_HEIGHT));
@@ -106,7 +118,8 @@ export function drawUnfolding(input: WallUnfoldingInput, view: UnfoldingView, op
   };
 }
 
-function pointsOf(e: PlanEntity): PlanPoint[] {
+/** The points that hold what is drawn of an entity; of an insert only its place. */
+export function pointsOf(e: PlanEntity): PlanPoint[] {
   switch (e.kind) {
     case 'line': return [e.a, e.b];
     case 'polyline': return e.points;
@@ -120,10 +133,15 @@ function pointsOf(e: PlanEntity): PlanPoint[] {
 // ----- numbers and legend -------------------------------------------------------------------------------------------------------
 
 const BUILT_IN = 'Ankastre';
-/** The numbers of everything that is seen or built in, over this sheet, and the rows of the legend. */
-function numbered(input: WallUnfoldingInput, view: UnfoldingView): { numbers: Map<string, number>; furnitureLegend: PlanDrawing['furnitureLegend'] } {
-  const items = view.subjects.filter((s) => s.seen !== 'HIDDEN').map((s): PlanFurnitureItem => {
-    const p = input.products.get(s.item.productId), name = p?.name.trim() || '-', hidden = s.seen === 'BUILT_IN';
+/**
+ * The numbers of everything that is seen or built in, over all walls of the file, and the rows of the legend for the walls of one page. Each item counts
+ * once; one that is drawn on any wall is not among the built-in ones.
+ */
+export function unfoldingNumbers(input: WallUnfoldingInput, views: readonly UnfoldingView[]): { numbers: Map<string, number>; legendOf: (page: readonly UnfoldingView[]) => PlanDrawing['furnitureLegend'] } {
+  const present = (list: readonly UnfoldingView[]) => new Map(list.flatMap((v) => v.subjects.filter((s) => s.seen !== 'HIDDEN').map((s) => [s.id, s] as const)));
+  const drawn = new Set(views.flatMap((v) => v.subjects.filter((s) => s.seen === 'DRAWN').map((s) => s.id)));
+  const items = [...present(views).values()].map((s): PlanFurnitureItem => {
+    const p = input.products.get(s.item.productId), name = p?.name.trim() || '-', hidden = !drawn.has(s.id);
     return {
       spaceId: '', itemId: s.id, variantId: s.item.variantId, x: 0, y: 0, z: 0, r: 0, w: s.size.width, d: s.size.depth, h: s.size.height, vendorName: p?.vendorName ?? null,
       // In a row of its own, also when the same product is seen elsewhere on the sheet; the prefix goes before the name is clipped.
@@ -131,11 +149,14 @@ function numbered(input: WallUnfoldingInput, view: UnfoldingView): { numbers: Ma
       variantName: (s.item.variantId && p?.variants.find((v) => v.id === s.item.variantId)?.name) || null,
     };
   });
-  const all = furnitureNumbers(items, PLAN_TEXT_HEIGHT), counts = new Map<string, number>();
-  for (const it of items) counts.set(furnitureKey(it), (counts.get(furnitureKey(it)) ?? 0) + 1);
+  const all = furnitureNumbers(items, PLAN_TEXT_HEIGHT);
   return {
     numbers: new Map(items.map((it) => [it.itemId, all.get(furnitureKey(it))!.number])),
-    furnitureLegend: [...all].map(([key, { number, row }]) => ({ number, ...row, count: counts.get(key)! })),
+    legendOf: (page) => {
+      const here = present(page), counts = new Map<string, number>();
+      for (const it of items) if (here.has(it.itemId)) counts.set(furnitureKey(it), (counts.get(furnitureKey(it)) ?? 0) + 1);
+      return [...all].flatMap(([key, { number, row }]) => (counts.has(key) ? [{ number, ...row, count: counts.get(key)! }] : []));
+    },
   };
 }
 
@@ -288,10 +309,9 @@ function seenOf([a, b]: [Vec2, Vec2], faces: readonly UnfoldingRect[]): [Vec2, V
   return joined.filter(([from, to]) => (to - from) * length >= SEAM).map(([from, to]) => [point(from), point(to)]);
 }
 
-type Mark = 'HINGE' | 'ARROW' | 'UNKNOWN';
 /** How the fronts of the modules open, on what is seen of them. Returns the kinds of marks that are drawn. */
-function drawOpenings(view: UnfoldingView, height: number, out: PlanEntity[]): ReadonlySet<Mark> {
-  const drawn = new Set<Mark>(), layer = E.opening, unknown: UnfoldingView['fronts'] = [];
+function drawOpenings(view: UnfoldingView, height: number, out: PlanEntity[]): ReadonlySet<OpeningMark> {
+  const drawn = new Set<OpeningMark>(), layer = E.opening, unknown: UnfoldingView['fronts'] = [];
   for (const f of view.fronts) {
     if (f.faces.length === 0) continue;
     const draw = (l: [Vec2, Vec2], dashed: boolean) => { for (const [a, b] of seenOf(l, f.faces)) { drawn.add(dashed ? 'HINGE' : 'ARROW'); out.push({ kind: 'line', layer, a: at(...a), b: at(...b), ...(dashed ? { dashed } : {}) }); } };
@@ -361,38 +381,4 @@ function drawLevels(view: UnfoldingView, x: number, k: number, height: number, o
     out.push({ kind: 'insert', layer: PLAN_LAYER.levelMark, block: 'ROLOVE_LEVELMARK', at: [x + 500 * k, -to], scale: [k, k], rotation: 0 });
     out.push({ kind: 'text', layer: PLAN_LAYER.levelMark, at: [x + 680 * k, -to - 50 * k], height, text });
   });
-}
-
-// ----- notes --------------------------------------------------------------------------------------------------------------------
-
-function unfoldingNotes(input: WallUnfoldingInput, view: UnfoldingView, numbers: ReadonlyMap<string, number>, unit: LengthUnit, marks: ReadonlySet<Mark> | null): string[] {
-  const { room, scene } = input, { wall } = view, notes: string[] = [];
-  const which = (found: readonly UnfoldingSubject[]): string => [...new Set(found.filter((s) => s.seen === 'DRAWN').map((s) => numbers.get(s.id)!))].sort((a, b) => a - b).join(', ');
-  const listed = (start: string, found: readonly UnfoldingSubject[]) => { const text = which(found); if (text) notes.push(`${start}: ${text}.`); };
-  const modules = view.subjects.filter((s) => s.module);
-  listed('Dönük duran ürün, görünen genişliğiyle çizildi', view.subjects.filter((s) => s.turned));
-  listed('Dik olmayan köşedeki modül yalnız dış hattıyla ve görünen genişliğiyle çizildi', modules.filter((s) => s.outlineOnly));
-  listed('Parçaları hesaplanamayan modül yalnız dış hattıyla çizildi', modules.filter((s) => !s.module!.built && !s.outlineOnly));
-  for (const j of view.jogs) notes.push(j.offset === 0 ? `Duvar ${j.side === 'left' ? 'sol' : 'sağ'} uçta aynı hizada sürüyor (Duvar ${j.wallIndex + 1}).` : `Duvar ${j.side === 'left' ? 'sol' : 'sağ'} uçta ${formatLength(Math.abs(j.offset), 'cm', 'tr')} cm ${j.offset > 0 ? 'önde' : 'geride'} sürüyor (Duvar ${j.wallIndex + 1}); o parça ayrı paftadadır.`);
-  const closed = view.openings.filter((o) => o.faces.length === 0).map((o) => `${OPENING_NAME[o.kind].toLocaleLowerCase('tr')} ${[o.u[1] - o.u[0], o.y[1] - o.y[0]].map((v) => formatLength(v, unit, 'tr')).join('/')}`);
-  if (closed.length > 0) notes.push(`Tamamen kapalı kaldığı için görünmeyen açıklık: ${tally(closed)}.`);
-  notes.push(...leftOutNotes(view.leftOut, typeof wall !== 'number'));
-  const refused = refusedOnWall(scene.designZones ?? [], designOf(room).conflicts, typeof wall === 'number' ? room.walls?.[wall]?.id : undefined).sort();
-  if (refused.length > 0) notes.push(`Tasarımda olup uygulanamayan, çizilmeyen: ${[...new Set(refused)].map((n) => `${refused.filter((x) => x === n).length} ${n}`).join(', ')}.`);
-
-  const standing = [
-    `${typeof wall === 'number' ? 'Duvarın içeriden' : `Bölmenin ${wall.side} yüzünün`} görünüşü. Ölçüler ${unit}, kotlar metre; kotlar bu odanın bitmiş zemininden.`,
-    ...(view.hangingFrom === undefined ? [] : ['Bölme tavandan sarkar; alt kenarının altı açıktır.']),
-    ...(modules.length === 0 ? [] : !marks ? ['Kulplar ve kapakların açılış yönleri gösterilmedi.'] : [
-      'Kulplar gösterilmedi.',
-      // What is explained is what is drawn: the lines with the question mark, the question mark alone, or neither.
-      `${marks.has('HINGE') ? 'Kesikli çizgiler modül kapağının menteşeli kenarında birleşir; ? : menteşe yönü belli değil. ' : marks.has('UNKNOWN') ? '? : menteşe yönü belli değil. ' : ''}İşaretsiz modül yüzü çekmecedir ya da sabittir. Cihazların, hazır ürünlerin ve yalnız dış hattıyla çizilen modüllerin açılışı gösterilmedi.`,
-      ...(marks.has('ARROW') ? ['Ok: sürgülü panelin açıldığı yön.'] : []),
-    ]),
-    // Behind an interior wall is the same room.
-    `Kaplama ve derzler adlandırılmadı.${typeof wall === 'number' ? ' Duvarın arkasındaki odanın açıklıkları denetlenmedi.' : ''}`,
-    ...(view.existing.length > 0 ? [marks?.has('HINGE') ? 'M: taramadaki mevcut eşya; kesikli dış hattı kapak işareti değildir.' : 'M: taramadaki mevcut eşya, kesikli çizgi.'] : []),
-    ...(numbers.size > 0 ? ['Lejanttaki ölçüler tam santimetreye yuvarlanmıştır; numaralar bu paftaya aittir, mobilya planındakilerden farklı olabilir.'] : []),
-  ];
-  return [PLAN_EXPORT_NOTICE, PLAN_EXPORT_TOLERANCE_NOTE, ...standing, ...notes];
 }

@@ -113,7 +113,7 @@ describe('the dialog', () => {
     expect(document.querySelector('[role="menu"]')).toBeNull();
     expect(dialog()!.textContent).toContain('Duvar açınımını dışa aktar');
     expect(select('Duvar').value).toBe('1');
-    expect([...select('Duvar').options].map((o) => o.textContent)).toEqual(['Duvar 1', 'Duvar 2', 'Duvar 3', 'Duvar 4']);
+    expect([...select('Duvar').options].map((o) => o.textContent)).toEqual(['Bütün duvarlar (4)', 'Duvar 1', 'Duvar 2', 'Duvar 3', 'Duvar 4']);
     expect(document.activeElement?.id).toBe('unfolding-title');
     const behind = vi.fn();
     window.addEventListener('keydown', behind);
@@ -254,7 +254,7 @@ describe('the dialog', () => {
     });
     it('both faces stand after the walls of the room, and the one with cabinets says so', async () => {
       await open();
-      expect(names()).toEqual(['Duvar 1', 'Duvar 2', 'Duvar 3', 'Duvar 4', 'Bölme 1, A yüzü', 'Bölme 1, B yüzü (dolap var)']);
+      expect(names()).toEqual(['Bütün duvarlar (6)', 'Duvar 1', 'Duvar 2', 'Duvar 3', 'Duvar 4', 'Bölme 1, A yüzü', 'Bölme 1, B yüzü (dolap var)']);
       expect(select('Duvar').value).toBe('1');
       expect((await axe(dialog()!)).violations).toEqual([]);
     });
@@ -273,7 +273,7 @@ describe('the dialog', () => {
       await open();
       await pick('Duvar', 'A:p');
       act(() => useEditorStore.setState({ room: { ...store().room!, structures: [part('q', 1.4)] } as never }));
-      expect(names().slice(4)).toEqual(['Bölme 1, A yüzü', 'Bölme 1, B yüzü']);
+      expect(names().slice(5)).toEqual(['Bölme 1, A yüzü', 'Bölme 1, B yüzü']);
       expect(select('Duvar').value).toBe('0');
       await download('DXF indir');
       expect(downloads).toEqual(['mutfak-duvar-1-acinim.dxf']);
@@ -291,6 +291,131 @@ describe('the dialog', () => {
       expect(downloads).toEqual([]);
     });
   });
+  describe('several walls', () => {
+    const none = 'Bu ölçekte kapak açılışları gösterilmez. 1/20 seçersen duvarlar ayrı sayfalara bölünebilir; bir duvar kendi sayfasına sığmazsa dosya hazırlanmaz.';
+    const run = (id: string, wallId: string) => ({ id, kind: 'BASE', wall: { wallId }, fixedEnd: 'START', inset: 0 });
+    const names = () => [...select('Duvar').options].map((o) => o.textContent);
+    const sheetsOf = (call = 0) => (state.pdf as ReturnType<typeof vi.fn>).mock.calls[call]![0] as PlanSheet[];
+    const written = (sheet: PlanSheet) => sheet.items.flatMap((i) => (i.kind === 'text' ? [i.text] : []));
+    /** A room of 4 × 3 m with a run on wall 4 and on wall 1. */
+    const kitchen = () => {
+      const scene = store().scene!, room = store().room!;
+      const items = ['r', 's'].map((runId, i) => ({ ...scene.items[0]!, id: runId, runId, runOffset: 0, position: { x: 1 + i, y: 0, z: 1 }, config: { templateRev: 1, width: 0.6, height: 0.86, depth: 0.6, options: {} } }));
+      useEditorStore.setState({ room: { ...room, floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], walls: [0, 1, 2, 3].map((i) => ({ id: `w${i}` })) }, scene: { ...scene, items, kitchenRuns: [run('r', 'w3'), run('s', 'w0')] } } as never);
+    };
+    it('the walls with cabinets come first in the list, then all walls; with one such wall only all of them', async () => {
+      kitchen();
+      await open();
+      expect(names()).toEqual(['Dolaplı duvarlar (2)', 'Bütün duvarlar (4)', 'Duvar 1 (dolap var)', 'Duvar 2', 'Duvar 3', 'Duvar 4 (dolap var)']);
+      expect(select('Duvar').value).toBe('1');
+      expect(dialog()!.textContent).toContain('Seçilen duvar; kapı ve pencereler');
+      await pick('Duvar', 'group:cabinets');
+      expect(dialog()!.textContent).toContain('Seçilen duvarlar aynı ölçekte yan yana; kapı ve pencereler');
+      expect((await axe(dialog()!)).violations).toEqual([]);
+      act(() => useEditorStore.setState({ scene: { ...store().scene!, kitchenRuns: [run('s', 'w0')] } } as never));
+      expect(names()).toEqual(['Bütün duvarlar (4)', 'Duvar 1 (dolap var)', 'Duvar 2', 'Duvar 3', 'Duvar 4']);
+      // The group is gone: the first wall, as for a wall that was deleted.
+      expect(select('Duvar').value).toBe('0');
+      await download('DXF indir');
+      expect(downloads).toEqual(['mutfak-duvar-1-acinim.dxf']);
+    });
+    it('one DXF with the walls in the order of the corner', async () => {
+      kitchen();
+      await open();
+      await pick('Duvar', 'group:cabinets');
+      await download('DXF indir');
+      expect(downloads).toEqual(['mutfak-dolapli-duvarlar-acinim.dxf']);
+      const texts = (new DxfParser().parseSync(await text(blobs[0]!))!).entities.flatMap((e) => (e.type === 'TEXT' && e.layer === 'A-ELEV--T-' ? [(e as unknown as { text: string }).text] : []));
+      expect(texts.filter((x) => /^Duvar \d$/.test(x))).toEqual(['Duvar 4', 'Duvar 1']);
+    });
+    it('one page at 1/50 says how to get the openings; at 1/20 there is a page for each wall', async () => {
+      kitchen();
+      await open();
+      await pick('Duvar', 'group:cabinets');
+      await pick('Biçim', 'pdf');
+      await download('PDF indir');
+      expect(downloads).toEqual(['mutfak-dolapli-duvarlar-acinim-pafta.pdf']);
+      expect(sheetsOf()).toHaveLength(1);
+      expect((state.pdf as ReturnType<typeof vi.fn>).mock.calls[0]![2]).toMatchObject({ title: 'Duvar açınımı – Mutfak, dolaplı duvarlar' });
+      expect(status()).toBe(`1 sayfa, 1/50 ölçekle hazırlandı. ${none}`);
+      await pick('Ölçek', '50');
+      expect([status(), dialog()!.textContent!.split(none).length - 1]).toEqual(['', 1]);
+      await download('PDF indir');
+      expect(status()).toBe('1 sayfa, 1/50 ölçekle hazırlandı.');
+      await pick('Ölçek', '20');
+      expect(dialog()!.textContent).not.toContain('açılışları gösterilmez');
+      await download('PDF indir');
+      expect(status()).toBe('2 sayfa, 1/20 ölçekle hazırlandı.');
+      expect(sheetsOf(2).map((s) => written(s).filter((x) => /^\d\/\d$/.test(x)))).toEqual([['1/2'], ['2/2']]);
+    });
+    it('all walls, in English', async () => {
+      await menu(await testI18n('en'));
+      await click('Download wall elevation');
+      await vi.waitFor(async () => { await act(async () => {}); expect(dialog()?.querySelector('select')).toBeTruthy(); }, { timeout: 10_000 });
+      await pick('Wall', 'group:all');
+      await pick('Format', 'pdf');
+      await download('Download PDF');
+      expect(downloads).toEqual(['mutfak-butun-duvarlar-acinim-pafta.pdf']);
+      expect(status()).toMatch(/^1 page was made at 1\/\d+\.$/);
+      await pick('Scale', '20');
+      await download('Download PDF');
+      expect(status()).toMatch(/^[2-4] pages were made at 1\/20\.$/);
+      expect(dialog()!.textContent).toContain('The chosen walls beside each other');
+    });
+    it('a wall that does not fit by itself is named in the language of the editor, and nothing is downloaded', async () => {
+      kitchen();
+      act(() => useEditorStore.setState({ room: { ...store().room!, floorPolygon: [[0, 0], [4, 0], [4, 9], [0, 9]] } } as never));
+      await menu(await testI18n('en'));
+      await click('Download wall elevation');
+      await vi.waitFor(async () => { await act(async () => {}); expect(dialog()?.querySelector('select')).toBeTruthy(); }, { timeout: 10_000 });
+      await pick('Wall', 'group:all');
+      await pick('Format', 'pdf');
+      await pick('Scale', '20');
+      await download('Download PDF');
+      expect(alert()).toMatch(/^Wall 2 does not fit this paper at this scale .* Choose 1\/50\.$/);
+      expect([downloads, status()]).toEqual([[], '']);
+    });
+    it('a wall that is refused only in the group: the dialog says that it may fit alone, and it does', async () => {
+      const refused = async (ceilingHeight: number) => {
+        act(() => useEditorStore.setState({ room: { ...store().room!, ceilingHeight } } as never));
+        await pick('Duvar', 'group:cabinets');
+        await download('PDF indir');
+        expect([downloads, status()]).toEqual([[], '']);
+        return alert();
+      };
+      kitchen();
+      await open();
+      await pick('Duvar', 'group:cabinets');
+      await pick('Biçim', 'pdf');
+      await pick('Ölçek', '20');
+      expect(await refused(4)).toMatch(/^Duvar 1 bu kâğıda bu ölçekte sığmıyor .* 1\/50 seçin\. Bu duvarı tek başına seçersen sığabilir\.$/);
+      // Too high for the paper by itself as well: then nothing is promised.
+      expect(await refused(4.6)).toMatch(/^Duvar 1 bu kâğıda bu ölçekte sığmıyor .* 1\/50 seçin\.$/);
+      await pick('Duvar', '0');
+      await download('PDF indir');
+      expect(alert()).toMatch(/^Duvar 1 bu kâğıda bu ölçekte sığmıyor .* 1\/50 seçin\.$/);
+      act(() => useEditorStore.setState({ room: { ...store().room!, ceilingHeight: 4 } } as never));
+      await download('PDF indir');
+      expect(downloads).toEqual(['mutfak-duvar-1-acinim-pafta.pdf']);
+    });
+    it('an automatic 1/20 says nothing about openings that are not shown', async () => {
+      kitchen();
+      act(() => useEditorStore.setState({ room: { ...store().room!, floorPolygon: [[0, 0], [1.6, 0], [1.6, 1.5], [0, 1.5]] } } as never));
+      await open();
+      await pick('Duvar', 'group:cabinets');
+      await pick('Biçim', 'pdf');
+      await download('PDF indir');
+      expect(status()).toBe('1 sayfa, 1/20 ölçekle hazırlandı.');
+    });
+    it('walls that cannot be drawn: said of all of them', async () => {
+      await open();
+      await pick('Duvar', 'group:all');
+      act(() => useEditorStore.setState({ room: { ...store().room!, capturedObjects: null } as never }));
+      await download('DXF indir');
+      expect(downloads).toEqual([]);
+      expect(alert()).toBe('Bu duvarlar çizilemedi. Hiçbir dosya indirilmedi.');
+    });
+  });
   it('a proposal that arrives while the dialog is open: nothing is downloaded, and the reason is said', async () => {
     await open();
     act(() => useEditorStore.setState({ aiPhase: 'review' }));
@@ -301,6 +426,25 @@ describe('the dialog', () => {
     await download('DXF indir');
     expect(downloads).toHaveLength(1);
     expect(alert()).toBeNull();
+  });
+  it('whoever chooses something else while the PDF writer loads is not told that the earlier sheet failed', async () => {
+    const { font, pdf } = state;
+    try {
+      await open();
+      await pick('Biçim', 'pdf');
+      for (const at of ['font', 'pdf'] as const) {
+        let fail = (_: Error) => {}, asked = false;
+        const waiting = () => new Promise<never>((_, reject) => { asked = true; fail = reject; });
+        state.font = at === 'font' ? waiting : font;
+        state.pdf = at === 'pdf' ? waiting : pdf;
+        await click('PDF indir');
+        await vi.waitFor(async () => { await act(async () => {}); expect(asked).toBe(true); });
+        await pick('Kâğıt', at === 'font' ? 'A4' : 'A3');
+        await act(async () => fail(new TypeError('Failed to fetch')));
+        await vi.waitFor(async () => { await act(async () => {}); expect(button('PDF indir')!.disabled).toBe(false); });
+        expect([alert(), status(), downloads]).toEqual([null, '', []]);
+      }
+    } finally { state.font = font; state.pdf = pdf; }
   });
   it('a part of the PDF writer that does not load is not called a fault of the wall, and the next try works', async () => {
     const missing = 'Dosyayı hazırlayan bölüm yüklenemedi. Bağlantını denetleyip tekrar dene; olmazsa tasarımı kaydet ve sayfayı yenile.', font = state.font, pdf = state.pdf;
@@ -340,7 +484,7 @@ describe('the dialog', () => {
     await menu(await testI18n('en'));
     await click('Download wall elevation');
     expect(dialog()!.textContent).toContain('Export the wall elevation');
-    expect(select('Wall').options[0]!.textContent).toBe('Wall 1');
+    expect([...select('Wall').options].slice(0, 2).map((o) => o.textContent)).toEqual(['All walls (4)', 'Wall 1']);
     await pick('Format', 'pdf');
     expect(select('Scale').options[0]!.textContent).toBe('Largest that fits');
     await download('Download PDF');

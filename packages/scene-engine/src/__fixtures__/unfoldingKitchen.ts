@@ -180,3 +180,31 @@ export const SMALL_ROOMS = {
   },
 } satisfies Record<string, () => { wall: UnfoldingWall; input: WallUnfoldingInput }>;
 export type SmallRoom = keyof typeof SMALL_ROOMS;
+
+/** A room that has everything that the sheet leaves out, and what it says about it. */
+export function everything(): WallUnfoldingInput {
+  const scan = (id: string, x: number, z: number, more = {}) => ({ id, category: 'cabinet', width: 0.4, depth: 0.1, height: 0.5, position: { x, y: 0, z }, rotationY: 0, visible: true, userCorrected: false, ...more });
+  const room = rectRoom(6, 4, {
+    capturedObjects: [scan('near', 5, 0.1), scan('far', 5, 2), scan('behind', 1, 0.05), scan('gone', 4, 0.2, { visible: false }), scan('light', 4, 0.1, { category: 'ceiling_lamp', anchor: 'CEILING' })],
+    structures: [
+      { id: 's', kind: 'COLUMN', shape: 'RECT', x: 4, z: 2, width: 0.3, depth: 0.3, rotationY: 0 },
+      { id: 'front', kind: 'WALL', shape: 'RECT', x: 5.6, z: 0.1, width: 0.7, depth: 0.05, rotationY: 0 }, { id: 'end', kind: 'WALL', shape: 'RECT', x: 2, z: 0.6, width: 1.2, depth: 0.1, rotationY: -Math.PI / 2 },
+    ],
+    structureOpenings: ['front', 'end'].map((structureId) => ({ id: `door-${structureId}`, structureId, type: 'DOOR' as const, offset: 0.1, width: 0.5, height: 2, sillHeight: 0, swing: 'NONE' as const })),
+  });
+  const zones = [
+    { id: 'panel', kind: 'WALL_ZONE', wallId: 'w0', from: 2.5, to: 3.5, top: 2.6, protrusion: 0.12, panel: { style: 'SLAT', led: 'TOP' } },
+    { id: 'paint', kind: 'WALL_ZONE', wallId: 'w0', from: 0.6, to: 1.4, top: 1.5, finish: { key: 'wall/white' } },
+    { id: 'box', kind: 'JOINERY', wallId: 'w2', from: 1, to: 2, depth: 0.3, height: 0.5, baseY: 0, type: 'BOX' },
+  ];
+  const wallItem = (id: string, product: string, x: number, y: number, z: number, wallIndex: number) => placed(id, product, x, z, { position: { x, y, z }, wallIndex });
+  return unfoldingInput(room, {
+    ...sceneOf([
+      placed('wardrobe', 'wardrobe', 1, 0.4), placed('hidden', 'vase', 1, 0.1), placed('top', 'vase', 1, 0.4, { parentItemId: 'wardrobe' }), placed('sink', 'bowl', 1, 0.4, { parentItemId: 'wardrobe' }), placed('free', 'table', 2, 2), wallItem('other', 'clock', 5.975, 1.5, 2, 1),
+      placed('unknown', 'not-in-the-catalogue', 2, 2), placed('lampNear', 'lamp', 4, 0.2), placed('lampFar', 'lamp', 4, 2), wallItem('curtain', 'curtain', 4.5, 0.2, 0.06, 0),
+    ], []),
+    curtainRails: [{ id: 'rail', wallIndex: 0, offset: 4, length: 1, height: 2.4 }, { id: 'rail2', wallIndex: 2, offset: 1, length: 1, height: 2.4 }],
+    baseboard: { height: 0.08, material: { key: 'baseboard/white' } } as unknown as SceneDocument['baseboard'],
+    designZones: zones as unknown as SceneDocument['designZones'],
+  }, { stairs: [[[4, 0.05], [5, 0.05], [5, 1], [4, 1]]] });
+}
