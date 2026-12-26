@@ -161,6 +161,14 @@ describe('borrowEditor', () => {
     expect(state()).toMatchObject({ cameraMode: 'DOLLHOUSE', cameraRestore: null, autosaveHold: 0 });
   });
 
+  it('a view that cannot be read gives the hold back at once', async () => {
+    stop.push(registerRenderSource(() => ({ view: { read: () => { throw new Error('gone'); }, write: () => true } }) as unknown as RenderSource));
+    write({ cameraMode: 'WALKTHROUGH' });
+    await expect(borrowEditor(signal())).rejects.toThrow('gone');
+    expect(state().autosaveHold).toBe(0);
+    expect(check).toHaveBeenCalledTimes(1);
+  });
+
   it('a view that cannot be put back still gives the hold back', async () => {
     stop.push(registerRenderSource(() => ({ view: { read: () => live, write: () => { throw new Error('gone'); } } }) as unknown as RenderSource));
     write({ cameraMode: 'WALKTHROUGH' });

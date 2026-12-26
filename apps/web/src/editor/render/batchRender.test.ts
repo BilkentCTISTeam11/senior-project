@@ -121,6 +121,15 @@ describe('batch of saved cameras', () => {
     expect(w.leave).toHaveBeenCalledTimes(1);
   });
 
+  it('a view that cannot be borrowed fails that camera, and the next one tries again', async () => {
+    const w = world(2);
+    w.deps.enter.mockRejectedValueOnce(new Error('no canvas'));
+    await finish(w);
+    expect(w.batch.view().items.map((i) => [i.state, i.failure])).toEqual([['failed', 'PREPARE_FAILED'], ['saved', null]]);
+    expect(w.batch.view()).toMatchObject({ status: 'finished', busy: false });
+    expect(w.leave).toHaveBeenCalledTimes(1);
+  });
+
   describe('GPU', () => {
     it('two failures in a row pause the batch, one of them a picture without denoising; a stored picture sets the count back', async () => {
       const w = world(6);
@@ -278,6 +287,37 @@ describe('batch of saved cameras', () => {
       expect(w.sessions).toHaveLength(2);
       expect(w.states()).toEqual(['saved', 'rendering']);
     });
+    it('closing after "Devam et" does not wait for that upload', async () => {
+      const w = world(2);
+      w.deps.upload.mockImplementationOnce(() => new Promise(() => {}));
+      await finish(w);
+      w.batch.pause();
+      await settle();
+      w.batch.resume();
+      await settle();
+      const closed = vi.fn();
+      void w.batch.dispose().then(closed);
+      await settle();
+      expect(closed).toHaveBeenCalledTimes(1);
+      expect(w.sessions).toHaveLength(1);
+    });
+    it('"Devam et" sends a picture the server refused after "Durdur" too, and not one it can never take', async () => {
+      const w = world(3);
+      w.deps.upload.mockRejectedValueOnce(refused(413));
+      await finish(w);
+      let answer!: () => void;
+      w.deps.upload.mockImplementationOnce(() => new Promise((_resolve, reject) => (answer = () => reject(refused(403)))));
+      await finish(w);
+      w.batch.pause();
+      await settle();
+      answer();
+      await settle();
+      expect([w.status(), w.states()]).toEqual([['paused', 'user'], ['unsaved', 'unsaved', 'waiting']]);
+      w.batch.resume();
+      await finish(w);
+      expect(w.states()).toEqual(['unsaved', 'saved', 'saved']);
+      expect(w.deps.upload.mock.calls.map(([p]) => p.position)).toEqual([0, 1, 1, 2]);
+    });
     it.each(['restoreCamera', 'prepare'] as const)('while %s runs: nothing starts afterwards', async (step) => {
       const w = world(1);
       let answer!: () => void;
@@ -310,6 +350,18 @@ describe('batch of saved cameras', () => {
       expect(w.states()).toEqual(['saved', 'saved', 'saved']);
       expect(w.deps.upload.mock.calls.at(-1)![0]).toMatchObject({ batchId: 'b1', position: 0 });
       expect(w.leave).toHaveBeenCalledTimes(2);
+    });
+    it('while the view is on its way back it still renders', async () => {
+      const w = world(1);
+      let back!: () => void;
+      w.leave.mockImplementationOnce(() => new Promise<void>((resolve) => (back = resolve)));
+      await finish(w, { status: 'failed', reason: 'BUILD_FAILED', message: '' });
+      w.batch.retry(0);
+      back();
+      await finish(w);
+      expect(w.states()).toEqual(['saved']);
+      expect(w.status()).toEqual(['finished', null]);
+      expect([w.deps.enter.mock.calls.length, w.leave.mock.calls.length]).toEqual([2, 2]);
     });
     it('in a paused batch it renders that camera only', async () => {
       const w = world(3);

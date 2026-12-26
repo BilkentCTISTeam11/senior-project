@@ -12491,8 +12491,8 @@
         "gpuLost": "The connection to the graphics card was lost. New pictures may be wrong; reload the page to batch render. Finished pictures are kept."
       },
       "paused": {
-        "user": "Stopped. Finished pictures are in the project.",
-        "gpu": "The graphics card failed twice in a row. Close other programs and continue.",
+        "user": "Stopped. Saved pictures are in the project.",
+        "gpu": "The graphics card failed. Close other programs and continue.",
         "server": "The server did not accept the picture. The reason is next to it.",
         "session": "Your session could not be renewed. Check your connection and continue."
       },
@@ -12620,6 +12620,7 @@
       "recess": "{{name}}: the counter cut-out was not drawn",
       "unsupported": "{{name}}: could not be drawn exactly",
       "loading": "{{name}}: not drawn because its model has not loaded",
+      "failedModel": "{{name}}: its model could not be loaded, drawn as a box",
       "iesFallback": "IES data was unavailable for {{count}} fixture(s). Their distribution was approximated.",
       "interiorDoors": "Light through interior doors was counted as daylight",
       "more": "and {{count}} more"

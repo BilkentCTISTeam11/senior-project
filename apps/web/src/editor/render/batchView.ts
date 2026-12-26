@@ -60,7 +60,17 @@ async function putBack({ mode, elevationWall, pose, live }: UserView): Promise<v
 export async function borrowEditor(signal: AbortSignal): Promise<() => Promise<void>> {
   const { designId } = useEditorStore.getState();
   useEditorStore.setState((s) => ({ autosaveHold: s.autosaveHold + 1 }));
-  const view = await readView(signal);
+  const giveBack = () => {
+    useEditorStore.setState((s) => ({ autosaveHold: Math.max(0, s.autosaveHold - 1) }));
+    checkDesignVersion();
+  };
+  let view: UserView;
+  try {
+    view = await readView(signal);
+  } catch (error) {
+    giveBack();
+    throw error;
+  }
   let given = false;
   return async () => {
     if (given) return;
@@ -71,8 +81,7 @@ export async function borrowEditor(signal: AbortSignal): Promise<() => Promise<v
     } catch {
       // The canvas is gone: there is no view to put back, and the design must still be given back.
     } finally {
-      useEditorStore.setState((s) => ({ autosaveHold: Math.max(0, s.autosaveHold - 1) }));
-      checkDesignVersion();
+      giveBack();
     }
   };
 }

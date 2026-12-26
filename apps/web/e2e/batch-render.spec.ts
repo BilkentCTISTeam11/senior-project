@@ -233,6 +233,7 @@ test('@narrow four cameras in one batch, with stop, retry, the question on leavi
   const single = (await stub(page)).cameras.length;
   await page.getByTestId('render-batch-start').click();
   await expect(row(page, 0)).toHaveAttribute('data-state', 'rendering');
+  await expect(page.getByRole('heading', { name: 'Toplu render' })).toBeFocused();
   await expect(row(page, 0)).toContainText('%40');
   await shot(page, '2-running');
   await hold(page, false);
@@ -243,6 +244,7 @@ test('@narrow four cameras in one batch, with stop, retry, the question on leavi
   await expect.poll(async () => (await stub(page)).cameras.length).toBeGreaterThanOrEqual(single + 3);
   await page.getByRole('button', { name: 'Durdur' }).click();
   await expect(page.getByTestId('render-batch-status')).toContainText('Durduruldu');
+  await expect(page.getByRole('button', { name: 'Devam et' })).toBeFocused();
   await shot(page, '3-stopped');
   await expect.poll(() => inStore<number>(page, 'return store.getState().autosaveHold')).toBe(0);
 

@@ -171,7 +171,8 @@ upload has ended, so the two never compete for memory.
 - **JPEG:** a new `encodeJpegFromCanvas(picture, 0.95)` beside `encodePngFromCanvas` in `renderDefaults.ts`, fed from the handle's `rgba`. Its canvas is made with `willReadFrequently`, so it stays in main memory and a lost GPU cannot empty it. "İndir" gives this file a `.jpg` name.
 - **Models still loading** (`loading-placeholder` in the report): release what was prepared, wait 1 s with the live view running, prepare again, for at most 20 s (D17). The other notes of the report (a lamp whose model
   failed to load, an estimated light, …) do not stop the picture; they are shown on the row with the texts the single render uses.
-  **Another model that failed to load** is in the picture as the labelled box the editor shows, without a note, as in a single render.
+  **Furniture whose model failed to load** is in the picture as the labelled box the editor shows, and the picture is stored. A note says so ("modeli yüklenemedi, kutu olarak çizildi"), here and under a single render. A product that never had a model is drawn as the same box
+  without a note, and the light bake does not change.
 
 | What happens to one camera | Result |
 | --- | --- |
@@ -214,7 +215,8 @@ A retry of an `unsaved` picture only uploads; it is also allowed after `changed`
 - **Running:** the current picture, then one row per camera: small canvas, name, state or percent, notes, "Yeniden dene", "İndir". "2 / 4" and "Durdur" stay visible.
 - **Finished:** a summary and a link to the project page.
 - **Closing the panel** goes back to the Render view without a picture: it shows "Render al" and the choices. **Nothing starts by itself.**
-- **Texts and announcements:** `render.batch.*` in tr and en. The existing throttled live region tells the camera and its state; focus stays on the control that was used. The view's focus trap also
+- **Texts and announcements:** `render.batch.*` in tr and en. The existing throttled live region tells the camera and its state; focus stays on the control that was used. When that control goes, the focus goes to the heading (on opening, on starting, at the end)
+  or to the button in its place ("Durdur", "Devam et"). The view's focus trap also
   counts links (`a[href]`), because the panel has some.
 - **390 px:** a phone never reaches the panel (`PHONE`): the Render view says that rendering needs a computer. In a narrow desktop window the rows stack, the buttons are 44 px high, and nothing scrolls sideways.
 
@@ -289,7 +291,7 @@ Once as the code was, and once with the memory fix (`fix/render-session-memory`,
 - **A fix of its own keeps these canvases in main memory** (`fix/canvas-textures-after-gpu-loss`, merged as #308). **What is left for D19:** the measurement covers a room with drawn surfaces and boxes only. Loaded models, environment light and reflections,
   baked light and the sky after a loss are not measured, and a machine that lost its GPU once may lose it again. D19 can be relaxed later, with a measurement of a furnished room.
 - To repeat: `RENDER_MEMORY=1 pnpm exec playwright test -c playwright.render-memory.config.ts` in `apps/web` (by hand, needs a GPU).
-- **Repeated for part 2** on 25 December 2026, 5 sessions at 2400×1500: from session 2 to 5 the JS heap went from 106 to 107 MB, the renderer process from 781 to 792 MB, the GPU process from 716 to 729 MB and the driver from 289 to 337 MB. All within the limits above.
+- **Repeated for part 2** (25 December 2026, 5 sessions at 2400×1500): within the limits above.
 - **Not covered:** a furnished room with many textures, "Yüksek kalite", other GPUs, drivers and browsers.
 
 - **Time:** one picture at "Yüksek kalite" takes at most 240 s of sampling and 120 s of denoising, so a batch of 20 can take up to 2 hours, plus building and uploading. The panel shows the longest time before the start.
@@ -316,7 +318,8 @@ Once as the code was, and once with the memory fix (`fix/render-session-memory`,
   `editor.store.ts` (the flag and `restoreView`), `EditorPage.tsx` (one line for the flag), `editor.api.ts`, `editor/LeaveGuard.tsx`, `editor/share/image.ts` (file type of a download), `projects/projectRenders.api.ts` (the upload), `apps/web/e2e/`, both locale files.
 - `Viewport.tsx` mounts `RenderBridge` with and without `VITE_RENDER` (the light bake uses it too); its comment said only with it and is corrected.
 - **The memory fix and the canvas fix (own PRs)** are not part of this task.
-- **Not touched by parts 1 and 2:** `renderSession.ts`, `renderTracer.ts`, `buildRenderScene.ts`, `renderPrepare.ts`, `CameraRig.tsx`, `WalkthroughRig.tsx`, `Viewport.tsx`, `EditorShell.tsx`, `apps/api/src/storage`, `presentation.snapshot.ts`, `packages/scene-schema`, the mobile app.
+- **Not touched by parts 1 and 2:** `renderSession.ts`, `renderTracer.ts`, `renderPrepare.ts`, `CameraRig.tsx`, `WalkthroughRig.tsx`, `Viewport.tsx`, `EditorShell.tsx`, `apps/api/src/storage`, `presentation.snapshot.ts`, `packages/scene-schema`, the mobile app.
+- **A few lines in `three/PlacedItemMesh.tsx` and `buildRenderScene.ts`** for the note of a model that failed to load (section 5), and nothing else there.
 - The memory loop in the dev-only render harness (section 7) comes with part 2. The `render.colour*` texts of the Render view (#299) and the clean-up of project files at account deletion (#298) are merged; this task uses both.
 
 The flag stays off until parts 1 and 2 are both live.

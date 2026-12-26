@@ -12483,8 +12483,8 @@
         "gpuLost": "Ekran kartı bağlantısı koptu. Yeni resimler yanlış çıkabilir; toplu render için sayfayı yenile. Biten resimler duruyor."
       },
       "paused": {
-        "user": "Durduruldu. Biten resimler projede.",
-        "gpu": "Ekran kartı arka arkaya hata verdi. Başka programları kapatıp devam edebilirsin.",
+        "user": "Durduruldu. Kaydedilen resimler projede.",
+        "gpu": "Ekran kartı hata verdi. Başka programları kapatıp devam edebilirsin.",
         "server": "Sunucu resmi kabul etmedi. Nedeni resmin yanında yazıyor.",
         "session": "Oturum yenilenemedi. Bağlantını kontrol edip devam et."
       },
@@ -12612,6 +12612,7 @@
       "recess": "{{name}}: tezgâh oyuğu çizilmedi",
       "unsupported": "{{name}}: tam doğru çizilemedi",
       "loading": "{{name}}: model yüklenmediği için çizilmedi",
+      "failedModel": "{{name}}: modeli yüklenemedi, kutu olarak çizildi",
       "iesFallback": "{{count}} armatürün IES profili okunamadı. Bu armatürlerde yaklaşık ışık dağılımı kullanıldı.",
       "interiorDoors": "İç kapılardan gelen ışık gün ışığı sayıldı",
       "more": "ve {{count}} tane daha"

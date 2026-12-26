@@ -304,6 +304,10 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
         unsupported.push({ kind: 'loading-placeholder', ...(parentItem ? { itemId: parentItem } : {}), name: source.name || source.type, detail: 'the model has not loaded; the placeholder box is not rendered' });
         return skip('loading-placeholder');
       }
+      // Furniture whose model failed is drawn as the box the editor shows; the note says so.
+      if (source.userData.renderPlaceholder === 'failed-model') {
+        unsupported.push({ kind: 'failed-model', ...(parentItem ? { itemId: parentItem } : {}), name: source.name || source.type, detail: 'the model failed to load; its placeholder box is drawn' });
+      }
       // LV-8i: positive polygon offset = pushed behind the wall that lies on the same plane; the opaque wall wins in the render too.
       if (mats.length > 0 && mats.every((m) => m.polygonOffset && m.polygonOffsetFactor > 0)) return skip('behind-wall');
     }

@@ -158,6 +158,9 @@ const aborted = (signal: AbortSignal) =>
     else signal.addEventListener('abort', () => resolve(), { once: true });
   });
 
+/** The server would refuse this picture again, whatever the user does; "Devam et" sends every other one. */
+const refusedForGood = (problem: UploadProblem | null) => problem === 'INVALID' || problem === 'TOO_LARGE';
+
 const modelsLoading = (report: RenderSceneReport) => report.unsupported.some((entry) => entry.kind === 'loading-placeholder');
 
 export function createBatch(input: BatchInput, deps: BatchDeps, onChange: (view: BatchView) => void): Batch {
@@ -391,25 +394,31 @@ export function createBatch(input: BatchInput, deps: BatchDeps, onChange: (view:
     const { signal } = abort;
     queue = positions;
     const work = async () => {
-      let leave: (() => Promise<void>) | null = null;
-      try {
-        await uploading;
+      // An upload can take two minutes: stopping and closing do not wait for it.
+      await Promise.race([uploading, aborted(signal)]);
+      // A camera that is tried again while the view is on its way back is rendered in another round.
+      while (!signal.aborted && queue.length > 0) {
+        let leave: (() => Promise<void>) | null = null;
         while (!signal.aborted && queue.length > 0) {
           const item = items[queue.shift()!]!;
           if (!item.jpeg) {
             if (deps.gpuLost()) end('gpuLost');
             else if (changed()) end('changed');
             if (signal.aborted) break;
-            leave ??= await deps.enter(signal);
-            if (signal.aborted || !(await render(item, signal)) || disposed) continue;
+            try {
+              leave ??= await deps.enter(signal);
+              if (signal.aborted || !(await render(item, signal)) || disposed) continue;
+            } catch {
+              patch(item.position, signal.aborted ? { state: 'waiting', progress: null } : { state: 'failed', failure: 'PREPARE_FAILED', progress: null });
+              continue;
+            }
           }
           await Promise.race([store(item.position), aborted(signal)]);
         }
-      } finally {
         await leave?.();
-        run = null;
-        settle();
       }
+      run = null;
+      settle();
     };
     const current = { abort, done: Promise.resolve() };
     run = current;
@@ -425,10 +434,9 @@ export function createBatch(input: BatchInput, deps: BatchDeps, onChange: (view:
     pause: () => pauseFor('user'),
     resume() {
       if (status !== 'paused' || run) return;
-      const refused = pausedBy === 'server' || pausedBy === 'session';
       status = 'running';
       gpuFailures = 0;
-      go(items.filter((item) => item.state === 'waiting' || (refused && item.state === 'unsaved')).map((item) => item.position));
+      go(items.filter((item) => item.state === 'waiting' || (item.state === 'unsaved' && !refusedForGood(item.problem))).map((item) => item.position));
     },
     retry(position) {
       const item = items[position];

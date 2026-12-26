@@ -45,6 +45,8 @@ let stored: object[];
 let posts: FormData[];
 /** Runs before a picture is stored. */
 let onPost: () => unknown;
+/** The live camera is still moving: the user's view is on its way back. */
+let moving: boolean;
 const closed = vi.fn();
 const s = () => useEditorStore.getState();
 const flush = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 80))));
@@ -86,6 +88,7 @@ beforeEach(() => {
   posts = [];
   onPost = () => undefined;
   closed.mockReset();
+  moving = false;
   vi.mocked(api).mockReset().mockImplementation((async (path: string, init?: { method?: string; body?: FormData }) => {
     if (path !== '/projects/p1/renders') throw new Error(path);
     if (init?.method !== 'POST') return stored;
@@ -101,6 +104,7 @@ beforeEach(() => {
     projectRendersEnabled: true, savedCamerasEnabled: true, cameraMode: 'ORBIT', autosaveHold: 0, inspect: null, cameraRestore: null,
   });
   unregister = registerSavedCameraSource(() => {
+    if (moving) return null;
     const pose = s().cameraRestore?.pose;
     return pose ? { ...POSE, ...pose, mode: s().cameraMode as 'ORBIT' } : POSE;
   });
@@ -301,6 +305,58 @@ describe('running', () => {
   });
 });
 
+describe('focus', () => {
+  const focused = () => document.activeElement?.textContent;
+  it('goes to the heading on opening and on starting, and from "Durdur" to "Devam et" and back', async () => {
+    await mount();
+    get('render-batch-open')!.focus();
+    await openPanel();
+    expect(focused()).toBe('render.batch.title');
+    get('render-batch-start')!.focus();
+    await click(get('render-batch-start'));
+    expect(focused()).toBe('render.batch.title');
+    button('render.stop')!.focus();
+    moving = true;
+    await click(button('render.stop'));
+    expect(focused()).toBe('render.batch.resume');
+    moving = false;
+    await flush();
+    expect(focused()).toBe('render.batch.resume');
+    await click(button('render.batch.resume'));
+    expect(focused()).toBe('render.stop');
+  });
+  it('goes to the heading when "Durdur" goes because the batch is done, and stays on another control', async () => {
+    await mount();
+    await start();
+    button('render.stop')!.focus();
+    await done();
+    expect(focused()).toBe('render.stop');
+    await done();
+    expect(focused()).toBe('render.batch.title');
+    await click(button('render.batch.new'));
+    expect(focused()).toBe('render.batch.title');
+    button('render.batch.back')!.focus();
+    await click(get('render-batch-start'));
+    await click(button('render.stop'));
+    expect(focused()).toBe('render.batch.back');
+  });
+});
+
+it('keeps the project of the start when the home loses it meanwhile', async () => {
+  await mount();
+  await start();
+  await act(async () => void qc.setQueryData(homeKey('h1'), { id: 'h1', project: null }));
+  await flush();
+  expect(sessions[1]!.cancel).not.toHaveBeenCalled();
+  expect(get('render-batch-no-project')).toBeNull();
+  await done();
+  await done();
+  expect(posts).toHaveLength(2);
+  expect(row(1).dataset.state).toBe('saved');
+  await click(button('render.batch.new'));
+  expect(get('render-batch-no-project')).not.toBeNull();
+});
+
 describe('leaving', () => {
   const unload = () => {
     const event = new Event('beforeunload', { cancelable: true });
@@ -324,6 +380,42 @@ describe('leaving', () => {
     expect(closed).toHaveBeenCalledTimes(1);
     expect([s().autosaveHold, useRenderUi.getState().batchPending]).toEqual([0, 0]);
     expect(s().cameraRestore!.pose.position).toEqual(POSE.position);
+  });
+  it('a new batch with pictures that are not stored: the question goes with its answer, and the answer counts once', async () => {
+    onPost = () => { throw new ApiError({ statusCode: 400, code: 'X', message: 'x' }); };
+    await mount();
+    await start();
+    await done();
+    await done();
+    const refetch = vi.spyOn(qc, 'invalidateQueries');
+    await click(button('render.batch.new'));
+    expect(question()!.textContent).toContain('"count":2');
+    await click(question()!.querySelectorAll('button')[1]);
+    expect(question()).toBeNull();
+    expect(get('render-batch-start')).not.toBeNull();
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+  it.each([['render.close', 1], ['render.batch.back', 0]] as const)('%s: a second Escape or "back" waits until the view is back', async (label, closes) => {
+    const escape = () => act(() => void document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    await mount();
+    await start();
+    act(() => (host.querySelector<HTMLElement>(`[aria-label="${label}"]`) ?? button(label))!.click());
+    moving = true;
+    await click(question()!.querySelectorAll('button')[1]);
+    escape();
+    act(() => button('render.batch.back')?.click());
+    await flush();
+    expect(closed).not.toHaveBeenCalled();
+    expect(get('render-batch-panel')).not.toBeNull();
+    expect(s().autosaveHold).toBe(1);
+    moving = false;
+    await flush();
+    expect(s().autosaveHold).toBe(0);
+    expect(closed).toHaveBeenCalledTimes(closes);
+    expect(get('render-idle') !== null).toBe(closes === 0);
+    escape();
+    await flush();
+    expect(closed).toHaveBeenCalledTimes(1);
   });
   it('Escape in the question answers "stay" and does not reach the view', async () => {
     await mount();

@@ -57,6 +57,12 @@ describe('render locale parity', () => {
     expect(wanted.filter((key) => !a[`batch.${key}`] || !b[`batch.${key}`])).toEqual([]);
   });
 
+  it('says after a stop only what is true of every picture, and does not count the failures of the graphics card (PRO-V1-7b)', () => {
+    expect([b['batch.paused.user'], a['batch.paused.user']]).toEqual(['Durduruldu. Kaydedilen resimler projede.', 'Stopped. Saved pictures are in the project.']);
+    expect(b['batch.paused.gpu']).not.toContain('arka arkaya');
+    expect(a['batch.paused.gpu']).not.toContain('in a row');
+  });
+
   // Parity alone passes when a key is missing in both files, so the keys written in this folder's code are looked up too.
   it('has a text in both languages for every literal key this folder uses', () => {
     const files = readdirSync(__dirname).filter((name) => /\.tsx?$/.test(name) && !/\.(test|testkit)\./.test(name));

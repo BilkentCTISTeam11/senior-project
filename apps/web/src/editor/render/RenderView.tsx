@@ -150,10 +150,16 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
     if (useRenderUi.getState().batchPending > 0) setAsking({ run });
     else run();
   }, []);
+  /** The question goes with its answer, so that the action runs once. */
+  const leave = useCallback(() => {
+    setAsking(null);
+    asking?.run();
+  }, [asking]);
   // The batch finished while it was asked about: nothing is lost any more.
   useEffect(() => {
-    if (asking && batchPending === 0) asking.run();
-  }, [asking, batchPending]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (asking && batchPending === 0) leave();
+  }, [asking, batchPending, leave]);
   const dialog = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const handle = useRef<RenderHandle | null>(null);
@@ -296,8 +302,11 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
   // S7-07c dev aid (owner-approved): `window.__renodaRender.exposureInfo()` in the console while the view is open, any build.
   useEffect(() => installRenderDevReadout(() => handle.current?.exposureInfo() ?? null), []);
 
+  /** The session is being released and the user's view put back: closing and "back" wait for it. */
+  const ending = useRef(false);
   const closeNow = useCallback(async () => {
-    setAsking(null);
+    if (ending.current) return;
+    ending.current = true;
     generation.current++;
     restoreAbort.current?.abort();
     setStopping(true);
@@ -318,9 +327,13 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
     void running?.cancel();
   };
   const closeBatch = async () => {
-    setAsking(null);
+    if (ending.current) return;
+    ending.current = true;
     await batchPanel.current?.dispose();
+    ending.current = false;
     setStage({ kind: 'idle' });
+    // The panel's own control is gone with it.
+    dialog.current?.focus();
   };
 
   // Focus moves into the view, the editor behind it is inert and hidden from assistive technology, and focus goes back where it was.
@@ -731,7 +744,7 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
           )}
         </div>
       )}
-      {asking && <BatchQuestion cameras={batchPending} onStay={() => setAsking(null)} onLeave={asking.run} />}
+      {asking && <BatchQuestion cameras={batchPending} onStay={() => setAsking(null)} onLeave={leave} />}
     </div>
   );
 }

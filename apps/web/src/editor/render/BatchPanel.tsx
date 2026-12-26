@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
-import { type ReactNode, type RefObject, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Loader2 } from 'lucide-react';
+import { type FocusEvent, type ReactNode, type RefObject, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { SavedCamera } from '@keyif/scene-schema';
@@ -70,15 +70,24 @@ interface PanelProps {
   control: RefObject<{ dispose(): Promise<void> } | null>;
 }
 
+interface Project {
+  id: string;
+  name: string;
+}
+
 export function BatchPanel(props: PanelProps) {
   const { t } = useTranslation();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  /** The project of a batch: it stays the batch's own when the home leaves the project meanwhile. */
+  const [held, setHeld] = useState<Project | null>(null);
   const roomId = useEditorStore((s) => s.roomId);
   const room = useRoom(roomId ?? undefined);
   const homeId = room.data?.homeId ?? undefined;
   const home = useHome(homeId, true, { retry: homeRetry });
-  const project = home.data?.project ?? null;
-  const failed = room.isError || home.isError;
-  const loading = !failed && (room.isPending || (homeId !== undefined && home.isPending));
+  const project = held ?? home.data?.project ?? null;
+  const failed = !held && (room.isError || home.isError);
+  const loading = !held && !failed && (room.isPending || (homeId !== undefined && home.isPending));
   return (
     <section aria-label={t('render.batch.title')} data-testid="render-batch-panel" className="mx-auto flex size-full max-w-3xl flex-col gap-4 overflow-y-auto overflow-x-hidden pb-6">
       <div className="flex flex-wrap items-center gap-2">
@@ -86,7 +95,7 @@ export function BatchPanel(props: PanelProps) {
           <ArrowLeft className="size-4" aria-hidden />
           {t('render.batch.back')}
         </Button>
-        <h3 className="text-lg font-semibold">{t('render.batch.title')}</h3>
+        <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">{t('render.batch.title')}</h3>
       </div>
       {loading && <p role="status" className="text-sm">{t('render.batch.projectLoading')}</p>}
       {failed && (
@@ -102,7 +111,7 @@ export function BatchPanel(props: PanelProps) {
           <Link to="/projects" className={LINK}>{t('render.batch.toProjects')}</Link>
         </div>
       )}
-      {project && <ProjectBatch key={project.id} {...props} project={project} />}
+      {project && <ProjectBatch key={project.id} {...props} project={project} hold={setHeld} heading={heading} />}
     </section>
   );
 }
@@ -111,7 +120,13 @@ const Problem = ({ children }: { children: ReactNode }) => (
   <div role="alert" className="space-y-1 rounded-lg bg-danger-600/30 p-3 text-sm">{children}</div>
 );
 
-function ProjectBatch({ project, cameras, usable, look, services, sizeLabel, budgetLabel, notesOf, guarded, control }: PanelProps & { project: { id: string; name: string } }) {
+type Heading = RefObject<HTMLHeadingElement | null>;
+
+function ProjectBatch({ project, hold, heading, cameras, usable, look, services, sizeLabel, budgetLabel, notesOf, guarded, control }: PanelProps & {
+  project: Project;
+  hold: (project: Project | null) => void;
+  heading: Heading;
+}) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const stored = useProjectRenderList(project.id);
@@ -123,6 +138,8 @@ function ProjectBatch({ project, cameras, usable, look, services, sizeLabel, bud
   const [refusal, setRefusal] = useState<{ text: string; quota?: boolean } | null>(null);
   const [view, setView] = useState<BatchView | null>(null);
   const batch = useRef<Batch | null>(null);
+  /** The last batch gives the user's view back: everyone who ends it again waits for the same end. */
+  const leaving = useRef<Promise<void>>(Promise.resolve());
   const mounted = useRef(true);
 
   const chosen = useMemo(() => usable.filter((camera) => !off.has(camera.id)), [usable, off]);
@@ -137,10 +154,12 @@ function ProjectBatch({ project, cameras, usable, look, services, sizeLabel, bud
   useEffect(() => useRenderUi.getState().setBatchPending(pending), [pending]);
   const drop = () => {
     const current = batch.current;
+    if (!current) return leaving.current;
     batch.current = null;
     useRenderUi.getState().setBatchPending(0);
     void queryClient.invalidateQueries({ queryKey: projectRendersKey(project.id) });
-    return current?.dispose() ?? Promise.resolve();
+    leaving.current = current.dispose();
+    return leaving.current;
   };
   useImperativeHandle(control, () => ({ dispose: drop }));
   useEffect(() => {
@@ -158,6 +177,11 @@ function ProjectBatch({ project, cameras, usable, look, services, sizeLabel, bud
     if (saved > 0) void queryClient.invalidateQueries({ queryKey: projectRendersKey(project.id) });
   }, [saved, queryClient, project.id]);
   useWakeLock(view?.status === 'running');
+  // The button that was used is gone with the form or the list it stood in.
+  const shown = view !== null;
+  useEffect(() => {
+    if (document.activeElement === document.body) heading.current?.focus();
+  }, [shown, heading]);
 
   const start = async () => {
     setStarting(true);
@@ -188,10 +212,16 @@ function ProjectBatch({ project, cameras, usable, look, services, sizeLabel, bud
       },
       setView,
     );
+    hold(project);
     setView(batch.current.view());
   };
+  const again = () => guarded(() => void drop().then(() => {
+    if (!mounted.current) return;
+    setView(null);
+    hold(null);
+  }));
 
-  if (view) return <BatchProgress view={view} batch={batch} project={project} notesOf={notesOf} deliver={services.deliver} onNew={() => guarded(() => void drop().then(() => mounted.current && setView(null)))} />;
+  if (view) return <BatchProgress view={view} batch={batch} project={project} heading={heading} notesOf={notesOf} deliver={services.deliver} onNew={again} />;
 
   const radio = (selected: boolean) => cn('min-h-11 rounded-lg px-3 text-sm', selected ? 'bg-ink-50 text-ink-950' : 'bg-ink-900 text-ink-50 hover:bg-ink-700');
   const group = <T extends string>(name: 'size' | 'budget', choices: readonly T[], value: T, label: Record<T, string>, set: (choice: T) => void) => (
@@ -267,10 +297,11 @@ function GpuLost() {
   );
 }
 
-function BatchProgress({ view, batch, project, notesOf, deliver, onNew }: {
+function BatchProgress({ view, batch, project, heading, notesOf, deliver, onNew }: {
   view: BatchView;
   batch: RefObject<Batch | null>;
-  project: { id: string; name: string };
+  project: Project;
+  heading: Heading;
   notesOf: PanelProps['notesOf'];
   deliver: BatchServices['deliver'];
   onNew: () => void;
@@ -293,6 +324,22 @@ function BatchProgress({ view, batch, project, notesOf, deliver, onNew }: {
     target.height = picture.height;
     context.putImageData(new ImageData(picture.data as Uint8ClampedArray<ArrayBuffer>, picture.width, picture.height), 0, 0);
   }, [batch, pictureVersion]);
+
+  // "Durdur" and "Devam et" take each other's place: the focus goes with them, and to the heading when neither is left.
+  const main = useRef<HTMLButtonElement>(null);
+  const onMain = useRef(false);
+  const mainControl = {
+    ref: main,
+    size: 'sm' as const,
+    onFocus: () => void (onMain.current = true),
+    // No blur comes from a button that is taken away, and one from a window that loses the focus: the button keeps its place there.
+    onBlur: ({ currentTarget }: FocusEvent) => void (onMain.current = document.activeElement === currentTarget),
+  };
+  useEffect(() => {
+    if (!onMain.current || document.activeElement !== document.body) return;
+    onMain.current = main.current !== null;
+    (main.current ?? heading.current)?.focus();
+  }, [status, heading]);
 
   const percent = (item: BatchItem) => Math.round((item.progress?.fraction ?? 0) * 100);
   const stateText = (item: BatchItem): string => {
@@ -317,8 +364,14 @@ function BatchProgress({ view, batch, project, notesOf, deliver, onNew }: {
     <>
       <div className="sticky top-0 z-10 flex flex-wrap items-center gap-3 bg-ink-950 py-2">
         <span className="text-sm font-semibold" data-testid="render-batch-count">{saved} / {items.length}</span>
-        {status === 'running' && <Button variant="secondary" size="sm" className={BUTTON} onClick={() => batch.current?.pause()}>{t('render.stop')}</Button>}
-        {status === 'paused' && <Button size="sm" className={BUTTON} loading={busy} onClick={() => batch.current?.resume()}>{t('render.batch.resume')}</Button>}
+        {status === 'running' && <Button key="stop" {...mainControl} variant="secondary" className={BUTTON} onClick={() => batch.current?.pause()}>{t('render.stop')}</Button>}
+        {status === 'paused' && (
+          // Not `disabled` while the view is on its way back: a disabled button cannot take the focus.
+          <Button key="resume" {...mainControl} className={cn(BUTTON, 'aria-disabled:cursor-not-allowed aria-disabled:bg-ink-300')} aria-disabled={busy} onClick={() => !busy && batch.current?.resume()}>
+            {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}
+            {t('render.batch.resume')}
+          </Button>
+        )}
         {(over || status === 'finished') && <Link to={`/projects/${project.id}`} className={LINK}>{t('render.batch.toProject')}</Link>}
         {(status === 'changed' || status === 'finished') && !busy && <Button variant="secondary" size="sm" className={BUTTON} onClick={onNew}>{t('render.batch.new')}</Button>}
       </div>
