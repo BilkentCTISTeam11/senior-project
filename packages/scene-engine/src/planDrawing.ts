@@ -130,10 +130,13 @@ export interface PlanDrawing {
   furnitureLegend: PlanFurnitureLegendRow[];
   /** PRO-V2-11: the rows of the ceiling plan's legend; only a ceiling plan has it. */
   symbolLegend?: PlanSymbolLegendRow[];
+  /** PRO-V2-13: what a mark on a cabinet door means, a small drawing of one door from (0, 0) upwards, in millimetres at 1/50; only on the sheet of an unfolding with marks. */
+  openingKey?: PlanEntity[];
   /** PRO-V1-4: the relative level mark and name of each shown level, as the level marks write them (also in sheet mode). */
   levelMarks: { kot: string; name: string }[];
   /** PRO-V1-4: the options the in-plan annotation was built with (see PlanDrawingOptions). */
-  annotationScale: 1 | 2;
+  /** 0.4: at 1/20, which only the unfolding of a wall has. */
+  annotationScale: 0.4 | 1 | 2;
   sheet: boolean;
   report: PlanDrawingReport;
 }

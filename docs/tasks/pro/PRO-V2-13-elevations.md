@@ -2,7 +2,7 @@
 
 ClickUp: v2-13, parent "İç mimar Pro paketi" (z8tj1j61x2).
 
-Status: **PR 1 is merged (#356), behind `VITE_WALL_UNFOLDING`. PR 2 is specified in §13, reviewed (§13.9), and comes in two parts, 2a and 2b.** The recommendations of §11 are the defaults; the owner signs them off later, Q1 together with v2-14 Q4.
+Status: **PR 1 is merged (#356), behind `VITE_WALL_UNFOLDING`. PR 2 is specified in §13, reviewed (§13.9), and comes in two parts: 2a is in review, 2b is not started.** The recommendations of §11 are the defaults; the owner signs them off later, Q1 together with v2-14 Q4.
 
 | PR | Content | Visible change |
 | -- | ------- | -------------- |
@@ -316,7 +316,7 @@ kinds of modules, so that a new one does not compile without an answer.
 | **Lift-up or flap** | **does not exist** in the schema or in any generator | nothing to draw; a later kind has to be added to the table |
 | Appliance, ready-made product, module drawn only as its outline | not known | none; the note says so |
 
-- **Drawing.** Side hinge: two dashed lines from the corners of the opening edge to the middle of the hinge edge. Hinge below: from the upper corners to the middle of the lower edge. Arrow: a short line in the lower quarter of the panel. "?": in the middle of the door, or beside a number that stands there. Glass doors count as one front with
+- **Drawing.** Side hinge: two dashed lines from the corners of the opening edge to the middle of the hinge edge. Hinge below: from the upper corners to the middle of the lower edge. Arrow: a short line in the lower quarter of the panel. "?": in the middle of the door, or well under or over a number that stands there. Glass doors count as one front with
   their frame. Left and right are those of someone who stands in front of the module, which is also the direction of `u`.
 - Only fronts that face the viewer have a mark. It is cut to the part of the front that is seen, so no line crosses a module in front of it.
 - **The numbers do not move for the marks:** the same drawing without the layer of the marks is the drawing without marks. A number stands in the free middle of a door or, elsewhere, on a dashed line.
