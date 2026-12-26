@@ -5086,6 +5086,21 @@
       }
     },
     "removeOpening": "Kaldır",
+    "lengths": {
+      "openingWidth": "Genişlik ({{unit}})",
+      "openingHeight": "Yükseklik ({{unit}})",
+      "openingSillHeight": "Yerden yükseklik ({{unit}})",
+      "openingOffset": "Soldan uzaklık ({{unit}})",
+      "openingOffsetInterior": "Duvar başından ({{unit}})",
+      "width": "Genişlik ({{unit}})",
+      "depth": "Derinlik ({{unit}})",
+      "diameter": "Çap ({{unit}})",
+      "x": "Merkez X (soldan, {{unit}})",
+      "z": "Merkez Z (üstten, {{unit}})",
+      "offsetCm": "Konum ({{unit}})",
+      "length": "Uzunluk ({{unit}})",
+      "thickness": "Kalınlık ({{unit}})"
+    },
     "openingWidth": "Genişlik (cm)",
     "openingHeight": "Yükseklik (cm)",
     "openingSillHeight": "Yerden yükseklik (cm)",

@@ -7,8 +7,8 @@ import { useAuthStore } from '../auth/auth.store';
 import { lengthUnitKey, mmInputEnabled, useLengthUnit } from './lengthUnit';
 
 /** docs/tasks/pro/PRO-V2-14-mm-input.md section 4. */
-const me = vi.hoisted(() => ({ value: {} as { data?: { entitlements: { proTools?: boolean } }; isError?: boolean } }));
-vi.mock('../auth/auth.api', async (importOriginal) => ({ ...(await importOriginal<typeof AuthApi>()), useMe: () => me.value }));
+const me = vi.hoisted(() => ({ asked: 0, value: {} as { data?: { entitlements: { proTools?: boolean } }; isError?: boolean } }));
+vi.mock('../auth/auth.api', async (importOriginal) => ({ ...(await importOriginal<typeof AuthApi>()), useMe: () => { me.asked++; return me.value; } }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let seen: ReturnType<typeof useLengthUnit>[] = [];
@@ -45,6 +45,14 @@ it('the flag: only `1` turns it on', () => {
 });
 
 describe('useLengthUnit', () => {
+  it('with the flag off nobody is asked for the plan', async () => {
+    vi.stubEnv('VITE_MM_INPUT', '');
+    signIn('u-off');
+    me.asked = 0;
+    expect(await show()).toMatchObject({ unit: 'cm', canChoose: false });
+    expect(me.asked).toBe(0);
+  });
+
   it('Pro starts in mm and may choose; others and the flag off get cm and no choice', async () => {
     signIn('u-start');
     expect(await show()).toMatchObject({ unit: 'mm', canChoose: true });
@@ -52,6 +60,7 @@ describe('useLengthUnit', () => {
     expect(await show()).toMatchObject({ unit: 'cm', canChoose: false });
     me.value = pro;
     vi.stubEnv('VITE_MM_INPUT', '');
+    reload();
     expect(await show()).toMatchObject({ unit: 'cm', canChoose: false });
   });
 

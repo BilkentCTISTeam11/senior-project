@@ -18,12 +18,17 @@ export interface LengthFieldProps {
   max: number;
   /** Once per change, on Enter or when the field is left. A sentence in return refuses the length: it is shown and the text stays. */
   onCommit: (metres: number) => string | undefined;
-  /** Every keystroke. Moves no geometry (D8a). */
+  /**
+   * Every keystroke; null for a text that is no good length. A form may keep it and hand it back as `value`: Escape, and the first text typed again,
+   * give the number from before the edit, with its remainder.
+   */
   onDraft?: (metres: number | null, reason: LengthRefusal | 'OUT_OF_RANGE' | null) => void;
   /** Has to be stable. True when the text is refused, false again when it is good or the field goes. */
   onRefused?: (name: string, refused: boolean) => void;
   /** The sentence of a refusal, once, for a live region: the focus may have moved on already. */
   onSay?: (sentence: string) => void;
+  onFocus?: () => void;
+  disabled?: boolean;
   className?: string;
 }
 
@@ -31,6 +36,8 @@ interface Edit {
   text: string;
   /** The unit the text was begun in: a number never changes its meaning under the hand. */
   unit: LengthUnit;
+  /** `value` when the edit was begun. */
+  from: number | null;
   error: string | null;
   /** Committed as it stands and refused: leaving the field does not ask a second time. */
   asked: boolean;
@@ -41,7 +48,7 @@ interface Edit {
  * so a field nobody touched keeps a stored 3855.4 mm. A text that is being edited or was refused keeps its unit and its label until it is good.
  * A new `key` starts over, also when the value is the same.
  */
-export function LengthField({ name, label, value, text = '', unit, min, max, onCommit, onDraft, onRefused, onSay, className }: LengthFieldProps) {
+export function LengthField({ name, label, value, text = '', unit, min, max, onCommit, onDraft, onRefused, onSay, onFocus, disabled, className }: LengthFieldProps) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? 'tr';
 
@@ -62,12 +69,13 @@ export function LengthField({ name, label, value, text = '', unit, min, max, onC
     if (value !== null) return null;
     const shown = unit === 'mm' && text.trim() !== '' ? `${text} cm` : text;
     const answer = read(shown, unit);
-    return { text: shown, unit, error: answer.metres === null ? sentence(answer.reason, unit) : null, asked: false };
+    return { text: shown, unit, from: null, error: answer.metres === null ? sentence(answer.reason, unit) : null, asked: false };
   };
 
   const [edit, setEdit] = useState<Edit | null>(resting);
   const shownUnit = edit?.unit ?? unit;
-  const original = value === null ? null : formatLength(value, shownUnit, language);
+  const from = edit ? edit.from : value;
+  const original = from === null ? null : formatLength(from, shownUnit, language);
   const refused = edit !== null && edit.error !== null;
   useEffect(() => {
     if (!refused) return;
@@ -77,10 +85,11 @@ export function LengthField({ name, label, value, text = '', unit, min, max, onC
 
   const type = (typed: string) => {
     const answer = read(typed, shownUnit);
-    onDraft?.(answer.metres, answer.metres === null ? answer.reason : null);
+    if (typed === original) onDraft?.(from, null);
+    else onDraft?.(answer.metres, answer.metres === null ? answer.reason : null);
     // An error that is there is kept up to date; a new one waits until the field is left.
     const error = refused && answer.metres === null ? sentence(answer.reason, shownUnit) : null;
-    setEdit({ text: typed, unit: shownUnit, error, asked: false });
+    setEdit({ text: typed, unit: shownUnit, from, error, asked: false });
   };
   const commit = (again: boolean) => {
     if (!edit || (edit.asked && !again)) return;
@@ -94,7 +103,9 @@ export function LengthField({ name, label, value, text = '', unit, min, max, onC
     if (event.key === 'Enter') commit(true);
     if (event.key === 'Escape' && edit) {
       event.stopPropagation();
-      setEdit(resting());
+      if (edit.from === null) return setEdit(resting());
+      onDraft?.(edit.from, null);
+      setEdit(null);
     }
   };
 
@@ -108,7 +119,9 @@ export function LengthField({ name, label, value, text = '', unit, min, max, onC
       enterKeyHint="done"
       data-refused={refused || undefined}
       error={edit?.error ?? undefined}
+      disabled={disabled}
       value={edit?.text ?? original ?? ''}
+      onFocus={onFocus}
       onChange={(event) => type(event.target.value)}
       onBlur={() => commit(false)}
       onKeyDown={onKeyDown}

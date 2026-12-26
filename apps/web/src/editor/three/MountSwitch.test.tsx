@@ -15,7 +15,7 @@ import { SelectedItemToolbar } from './PlacedItemMesh';
 // The toolbar lives next to the 3D item meshes; their renderer hooks are not needed here.
 vi.mock('@react-three/drei', () => ({ Edges: () => null, useGLTF: vi.fn() }));
 vi.mock('@react-three/fiber', () => ({ useFrame: vi.fn(), useThree: vi.fn() }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }), initReactI18next: { type: '3rdParty', init: () => {} } }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const room: RoomDocument = {

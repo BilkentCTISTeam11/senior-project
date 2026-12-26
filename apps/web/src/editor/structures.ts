@@ -49,7 +49,7 @@ export interface StructureDraft {
    */
   exact?: Partial<Record<NumberField, { text: string; value: number }>>;
 }
-type NumberField = 'offset' | 'width' | 'depth' | 'x' | 'z' | 'angle';
+export type NumberField = 'offset' | 'width' | 'depth' | 'x' | 'z' | 'angle';
 
 const cm = (m: number) => String(Math.round(m * 100));
 const degrees = (radians: number) => {
@@ -58,13 +58,28 @@ const degrees = (radians: number) => {
 };
 
 /** The value of one field: the exact one while its text is as shown, else what was typed (cm or degrees); null when not a number. */
-function valueOf(draft: StructureDraft, field: NumberField): number | null {
+export function valueOf(draft: StructureDraft, field: NumberField): number | null {
   const text = draft[field];
   const exact = draft.exact?.[field];
   if (exact && exact.text === text) return exact.value;
   if (text.trim() === '') return field === 'angle' ? 0 : null;
   const n = field === 'angle' ? (Number(text) * Math.PI) / 180 : Number(text) / 100;
   return Number.isFinite(n) ? n : null;
+}
+
+/** A field of `LengthField`: the typed metres, exact, or null while the text is no good length (then the draft is no structure). */
+export function withLength(draft: StructureDraft, field: Exclude<NumberField, 'angle'>, metres: number | null): Partial<StructureDraft> {
+  // Without a good length the last one stays behind the empty text (`lastGood`).
+  const value = metres ?? valueOf(draft, field);
+  if (value === null) return { [field]: '' };
+  const text = cm(value);
+  return { [field]: metres === null ? '' : text, exact: { ...draft.exact, [field]: { text, value } } };
+}
+
+/** The draft with the last good length in each field whose text is refused at the moment. */
+export function lastGood(draft: StructureDraft): StructureDraft {
+  const fields = Object.entries(draft.exact ?? {}).filter(([field]) => draft[field as NumberField] === '');
+  return { ...draft, ...Object.fromEntries(fields.map(([field, { text }]) => [field, text])) };
 }
 
 /** The texts of these fields for exact values, with the values kept behind them. */

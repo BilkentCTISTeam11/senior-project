@@ -37,18 +37,26 @@ export interface LengthUnitChoice {
   setUnit: (unit: LengthUnit) => void;
 }
 
+const OFF: LengthUnitChoice = { unit: 'cm', canChoose: false, setUnit: () => undefined };
+
 /** The unit lengths are typed and shown in: mm for Pro unless cm was chosen, cm for everybody else. A display only: rooms are kept in metres. */
 export function useLengthUnit(): LengthUnitChoice {
+  // The flag is fixed when the app is built, so the order of the hooks never changes. With it off the plan of the account is not asked for.
+  if (!mmInputEnabled()) return OFF;
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  return useAccountUnit();
+}
+
+function useAccountUnit(): LengthUnitChoice {
   const userId = usePrincipal()?.id ?? null;
   const me = useMe();
   const chosen = useChoices((choices) => (userId ? choices[userId] : undefined)) ?? (userId ? remembered(userId) : null);
-  const enabled = mmInputEnabled();
   const pro = me.data?.entitlements?.proTools === true;
   // Without an answer yet, what this account chose before is the best guess; without any answer at all it is cm.
   const guess = !me.data && !me.isError ? (chosen ?? 'cm') : 'cm';
   return {
-    unit: !enabled ? 'cm' : pro ? (chosen ?? 'mm') : guess,
-    canChoose: enabled && pro && userId !== null,
+    unit: pro ? (chosen ?? 'mm') : guess,
+    canChoose: pro && userId !== null,
     setUnit: (unit) => {
       if (userId) choose(userId, unit);
     },
