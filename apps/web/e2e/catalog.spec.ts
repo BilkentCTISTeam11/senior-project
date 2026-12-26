@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 test.describe('discovery: catalog, search, product, vendor, map', () => {
   test('Discover lists products from at least two vendors with category chips (FR-CAT-01/02)', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('searchbox')).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Ara' }).first()).toBeVisible();
     const cards = page.locator('a[href^="/p/"]');
     await expect(cards.first()).toBeVisible();
     expect(await cards.count()).toBeGreaterThanOrEqual(8);
@@ -32,7 +32,7 @@ test.describe('discovery: catalog, search, product, vendor, map', () => {
 
   test('search tolerates dotless i and filters narrow the result (FR-CAT-04/05)', async ({ page }) => {
     await page.goto('/search?q=uclu%20avize');
-    await expect(page.getByText(/sonuç/)).toBeVisible();
+    await expect(page.getByTestId('listing-total')).toBeVisible();
     await expect(page.locator('a[href^="/p/"]').first()).toContainText(/Avize/i);
 
     await page.goto('/search');
@@ -80,11 +80,13 @@ test.describe('discovery: catalog, search, product, vendor, map', () => {
   });
 });
 
-/** The listing filters: the left column from md up, the "Filtrele" sheet on phones. */
+/** The listing filters: the left column from md up (closed until opened), the "Filtrele" sheet on phones. */
 async function openFilters(page: Page) {
   if ((page.viewportSize()?.width ?? 1280) < 768) {
     await page.getByRole('button', { name: /^Filtrele/ }).click();
     return page.getByRole('dialog', { name: 'Filtreler' });
   }
+  const toggle = page.getByRole('button', { name: /^Filtrele($| ·)/ });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
   return page.getByRole('complementary', { name: 'Filtreler' });
 }

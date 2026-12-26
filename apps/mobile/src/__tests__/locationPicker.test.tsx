@@ -83,3 +83,31 @@ it('opens the picker with feedback when automatic detection fails', async () => 
   expect(screen.getByTestId('location-picker-sheet')).toBeTruthy();
   expect(permission).toHaveBeenCalledTimes(1);
 });
+
+it('clears the location with "Tüm şehirler", closes, and does not detect again', async () => {
+  useLocationStore.setState({ autoAttempted: false });
+  const screen = await render(<LocationPicker />);
+  await fireEvent.press(screen.getByTestId('location-picker-trigger'));
+  expect(screen.getByRole('button', { name: 'Tüm şehirler' }).props.accessibilityState).toMatchObject({ selected: false });
+  await fireEvent.press(screen.getByRole('button', { name: 'Tüm şehirler' }));
+  expect(useLocationStore.getState()).toMatchObject({ city: null, source: null, autoAttempted: true });
+  expect(screen.queryByTestId('location-picker-sheet')).toBeNull();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(permission).not.toHaveBeenCalled();
+});
+
+it('ignores a detection still in flight after "Tüm şehirler"', async () => {
+  let grant: (value: never) => void = () => {};
+  permission.mockReturnValue(new Promise((resolve) => { grant = resolve; }) as never);
+  services.mockResolvedValue(true);
+  currentPosition.mockResolvedValue({ coords: { latitude: 39.8687, longitude: 32.7483 } } as never);
+  get.mockResolvedValue({ data: { city: 'Ankara', district: null }, response: new Response(null, { status: 200 }) } as never);
+  const screen = await render(<LocationPicker />);
+  await fireEvent.press(screen.getByTestId('location-picker-trigger'));
+  await fireEvent.press(screen.getByTestId('location-detect'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Tüm şehirler' }));
+  grant({ status: ExpoLocation.PermissionStatus.GRANTED } as never);
+  await waitFor(() => expect(get).toHaveBeenCalled());
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(useLocationStore.getState()).toMatchObject({ city: null, source: null });
+});

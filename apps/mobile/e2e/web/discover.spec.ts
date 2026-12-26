@@ -10,6 +10,7 @@ test('guest browses categories, pagination, card, and auth gate', async ({ page,
   await page.goto('http://localhost:8081');
   await expect(page.getByText('Save rooms and message vendors')).toBeVisible();
   await expect(page.getByTestId(`product-card-${slug}`)).toBeVisible();
+  await expect(page.getByTestId('discover-map')).toHaveAccessibleName('Store map');
   const categories = await request.get('http://127.0.0.1:3000/api/v1/categories');
   const category = (await categories.json() as { name: string; slug: string }[]).find((item) => item.name !== 'All')!;
   await page.getByRole('button', { name: category.name, exact: true }).click();

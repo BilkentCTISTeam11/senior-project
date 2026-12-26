@@ -34,8 +34,20 @@ const $ = <T extends Element>(selector: string) => element.querySelector<T>(sele
 const trigger = () => $<HTMLButtonElement>('button[aria-expanded]')!;
 const click = (target: Element) =>
   act(() => target.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })));
+/** React derives pointerenter/leave from pointerover/out. */
+const pointer = (type: 'pointerover' | 'pointerout', target: Element, pointerType: string) =>
+  act(() => {
+    const event = new MouseEvent(type, { bubbles: true, relatedTarget: document.body });
+    Object.defineProperty(event, 'pointerType', { value: pointerType });
+    target.dispatchEvent(event);
+  });
+const enter = (pointerType = 'mouse') => pointer('pointerover', trigger(), pointerType);
+const leave = (pointerType = 'mouse') => pointer('pointerout', trigger(), pointerType);
+const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+const isOpen = () => $('[role="region"]') !== null;
 
 beforeEach(async () => {
+  vi.useFakeTimers();
   onSelect.mockReset();
   element = document.createElement('div');
   document.body.appendChild(element);
@@ -48,6 +60,7 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root.unmount());
   element.remove();
+  vi.useRealTimers();
 });
 
 it('opens on click and lists the first category with its non-empty subcategories', () => {
@@ -80,4 +93,52 @@ it('closes on Escape and returns focus to the trigger', () => {
   act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
   expect($('[role="region"]')).toBeNull();
   expect(document.activeElement).toBe(trigger());
+});
+
+it('opens on mouse hover and closes shortly after the pointer leaves', () => {
+  enter();
+  expect(isOpen()).toBe(true);
+  leave();
+  wait(100);
+  expect(isOpen()).toBe(true);
+  wait(100);
+  expect(isOpen()).toBe(false);
+});
+
+it('keeps the menu open for a click right after the hover opened it', () => {
+  enter();
+  wait(100);
+  click(trigger());
+  expect(isOpen()).toBe(true);
+});
+
+it('closes on a mouse click, and reopens only after the pointer leaves and enters again', () => {
+  enter();
+  wait(400);
+  click(trigger());
+  expect(isOpen()).toBe(false);
+  wait(1000);
+  expect(isOpen()).toBe(false);
+  leave();
+  enter();
+  expect(isOpen()).toBe(true);
+});
+
+it('opens on a touch tap and closes on the next one', () => {
+  const tap = () => {
+    enter('touch');
+    leave('touch');
+    click(trigger());
+  };
+  tap();
+  expect(isOpen()).toBe(true);
+  wait(50);
+  tap();
+  expect(isOpen()).toBe(false);
+});
+
+it('closes on a press outside', () => {
+  click(trigger());
+  act(() => document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })));
+  expect(isOpen()).toBe(false);
 });

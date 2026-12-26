@@ -10,9 +10,8 @@ test('the catalogue map entry opens the vendor map and returns to the catalogue'
   await page.goto('/');
   const allChip = page.getByRole('button', { name: 'Tümü', exact: true });
   await expect(allChip).toBeVisible();
-  const mapLink = page.locator('a[href="/map"]').first();
-  await mapLink.scrollIntoViewIfNeeded();
-  await mapLink.click();
+  // The header's "Mağazalar" link, named with its store count once the list has loaded.
+  await page.getByRole('link', { name: /^Mağazalar, \d+ mağaza$/ }).click();
   await expect(page).toHaveURL(/\/map$/);
   await expect(page.getByRole('heading', { name: 'Mağazalar', level: 1 })).toBeAttached();
   await expect(page.locator('.maplibregl-canvas')).toBeVisible();

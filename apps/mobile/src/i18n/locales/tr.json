@@ -142,6 +142,7 @@
     "admin": "Yönetim"
   },
   "location": {
+    "allCities": "Tüm şehirler",
     "title": "Konum seç",
     "choose": "Konum seç",
     "selected": "Seçili konum: {{city}}",
@@ -353,8 +354,6 @@
   "discover": {
     "signInTitle": "Odalarını kaydet, satıcılara yaz",
     "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar.",
-    "cityFilter": "{{city}} mağazaları",
-    "clearCityFilter": "{{city}} mağazaları, konum filtresini temizle",
     "emptyCity": "{{city}} için henüz mağaza yok",
     "emptyCityBody": "Tüm ürünleri görmek için konum filtresini kaldırabilirsin.",
     "showAll": "Tümünü göster",
@@ -1941,7 +1940,7 @@
     "viewVendor": "Satıcıyı görüntüle",
     "visitVendorStore": "Satıcının mağazasına git",
     "favoritesHint": "Buraya kaydetmek için ürünün üzerindeki kalbe dokunun.",
-    "mapChip": "Harita",
+    "storeMap": "Mağaza haritası",
     "productPhoto": "{{name}}: {{count}} fotoğraftan {{index}}.",
     "productComing": "Ürün ayrıntıları yakında gelecek.",
     "searchComing": "Arama sonuçları yakında gelecek.",

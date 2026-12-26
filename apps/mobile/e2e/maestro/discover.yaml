@@ -9,6 +9,8 @@ appId: com.renoda.app
 - extendedWaitUntil:
     visible: ".*İnce Ahşap Sandalye.*"
     timeout: 15000
+- assertVisible:
+    id: "discover-map"
 - swipe:
     from:
       id: "product-photos-ince-ahsap-sandalye"

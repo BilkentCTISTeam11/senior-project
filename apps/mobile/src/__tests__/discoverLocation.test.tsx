@@ -1,4 +1,5 @@
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import DiscoverScreen from '../app/(tabs)/index';
 import { useLocationStore } from '../location/location.store';
 import i18n from '../i18n';
@@ -51,18 +52,33 @@ beforeEach(() => {
   });
 });
 
-it('passes the selected city to Discover products and shows the city empty state', async () => {
+it('opens the store map from the header button; the category row has no map chip', async () => {
+  const screen = await render(<DiscoverScreen />);
+  const button = screen.getByRole('button', { name: 'Mağaza haritası' });
+  expect(button.props.testID).toBe('discover-map');
+  expect(screen.queryByText('Harita')).toBeNull();
+  fireEvent.press(button);
+  expect(router.push).toHaveBeenCalledWith('/map');
+});
+
+it('passes the selected city to Discover products and shows the city empty state, without a city chip', async () => {
   const screen = await render(<DiscoverScreen />);
   expect(mockProducts).toHaveBeenLastCalledWith({ category: undefined, city: 'Ankara' });
-  expect(screen.getByTestId('discover-city-filter')).toHaveTextContent(/Ankara mağazaları/);
+  expect(screen.queryByTestId('discover-city-filter')).toBeNull();
+  expect(screen.queryByText(/Ankara mağazaları/)).toBeNull();
   expect(screen.getByText('Ankara için henüz mağaza yok')).toBeTruthy();
   expect(screen.getByText('Tümünü göster')).toBeTruthy();
 });
 
-it('clears the city filter and returns the query to all products', async () => {
+it('"show all" in the empty-city state returns the query to all products', async () => {
   const screen = await render(<DiscoverScreen />);
-  fireEvent.press(screen.getByTestId('discover-city-filter'));
-  await waitFor(() => expect(useLocationStore.getState().city).toBeNull());
+  fireEvent.press(screen.getByText('Tümünü göster'));
+  await waitFor(() => expect(mockProducts).toHaveBeenLastCalledWith({ category: undefined, city: undefined }));
+});
+
+it('shows all products again when the location is cleared in the store (the picker)', async () => {
+  await render(<DiscoverScreen />);
+  await act(async () => useLocationStore.getState().clear());
   expect(mockProducts).toHaveBeenLastCalledWith({ category: undefined, city: undefined });
 });
 
@@ -71,7 +87,6 @@ it('shows the whole catalogue with a note when the chosen city has no store (LOC
   const screen = await render(<DiscoverScreen />);
   expect(mockProducts).toHaveBeenLastCalledWith({ category: undefined, city: undefined });
   expect(screen.getByTestId('discover-no-stores-in-city')).toHaveTextContent(/İzmir için henüz mağaza yok; tüm ürünler gösteriliyor/);
-  expect(screen.queryByTestId('discover-city-filter')).toBeNull();
 });
 
 it('filters by the chosen city while the city list is still loading', async () => {

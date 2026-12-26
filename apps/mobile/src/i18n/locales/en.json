@@ -142,6 +142,7 @@
     "admin": "Admin"
   },
   "location": {
+    "allCities": "All cities",
     "title": "Choose location",
     "choose": "Choose location",
     "selected": "Selected location: {{city}}",
@@ -353,8 +354,6 @@
   "discover": {
     "signInTitle": "Save rooms and message vendors",
     "signInBody": "Browsing is open to everyone. An account unlocks My Rooms.",
-    "cityFilter": "Stores in {{city}}",
-    "clearCityFilter": "Stores in {{city}}, clear location filter",
     "emptyCity": "There aren't any stores in {{city}} yet",
     "emptyCityBody": "Clear the location filter to see all products.",
     "showAll": "Show all",
@@ -1941,7 +1940,7 @@
     "viewVendor": "View vendor",
     "visitVendorStore": "Visit vendor's store",
     "favoritesHint": "Tap the heart on a product to save it here.",
-    "mapChip": "Map",
+    "storeMap": "Store map",
     "productPhoto": "Photo {{index}} of {{count}}: {{name}}",
     "productComing": "Full product details are coming soon.",
     "searchComing": "Search results are coming soon.",

@@ -1,4 +1,4 @@
-import { Compass, Heart, Mail, MapPin, MessageSquare, Sofa, User } from 'lucide-react';
+import { Compass, Heart, Mail, MapIcon, MessageSquare, Sofa, User } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { useIsAuthenticated } from '../auth/auth.store';
@@ -10,6 +10,7 @@ import { ToastViewport } from '../components/ui/Toast';
 import { UnreadDot } from '../components/ui/UnreadDot';
 import { cn } from '../lib/cn';
 import { FloatingAssistant } from '../assistant/FloatingAssistant';
+import { useStoreEntry } from '../geo/useStoreEntry';
 import { useUnreadCount } from '../messaging/messaging.api';
 
 // Phone tab bar = the mobile app's tabs (owner, 2026-11-04): Keşfet · Odalarım · Mesajlar · Profil. Search is reached
@@ -32,6 +33,19 @@ export function AppLayout() {
   const { t } = useTranslation();
   const isAuthenticated = useIsAuthenticated();
   const unread = useUnreadCount().data?.unread ?? 0;
+  const stores = useStoreEntry();
+  const storesLabel =
+    stores.count > 0 ? t('nav.storesWithCount', { count: stores.count }) : t('nav.stores');
+  // The count is a corner badge on the icon-only button, so it never widens the header; from xl it sits in the pill.
+  const storeCount = stores.count > 0 && (
+    <span
+      aria-hidden
+      data-store-count
+      className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-emerald-600 bg-ink-50 px-1 text-[11px] font-bold leading-none text-emerald-600 xl:static"
+    >
+      {stores.count}
+    </span>
+  );
   // The full-page Renoda AI is an edge-to-edge surface under the header: no page gutters, only room for the phone tab bar.
   const fullBleed = /^\/assistant\/?$/.test(useLocation().pathname);
   const pill =
@@ -56,19 +70,20 @@ export function AppLayout() {
             {/* Guest: "Giriş yap" opens the sign-in / create-account menu on hover. */}
             {!isAuthenticated && <ProfileMenu pillClassName={pill} />}
             <NavLink
-              to="/map"
-              aria-label={t('nav.stores')}
-              title={t('nav.stores')}
+              to={stores.href}
+              aria-label={storesLabel}
+              title={storesLabel}
               className={({ isActive }) =>
                 cn(
                   pill,
-                  'w-10 justify-center px-0 xl:w-auto xl:gap-2 xl:px-3.5',
-                  isActive && 'bg-ink-100',
+                  'relative w-10 justify-center border-emerald-600 bg-emerald-600 px-0 text-white hover:bg-emerald-500 xl:w-auto xl:gap-2 xl:px-3.5',
+                  isActive && 'ring-2 ring-emerald-400',
                 )
               }
             >
-              <MapPin className="size-[18px]" aria-hidden />
+              <MapIcon className="size-[18px]" aria-hidden />
               <span className="hidden xl:inline">{t('nav.stores')}</span>
+              {storeCount}
             </NavLink>
             <NavLink to="/rooms" className={({ isActive }) => cn(pill, isActive && 'bg-ink-100')}>
               {t('nav.rooms')}
@@ -98,26 +113,28 @@ export function AppLayout() {
         </div>
       </header>
 
-      {/* Mobile: compact top bar, logo only — primary nav lives in the bottom tab bar below. */}
+      {/* Mobile: compact top bar, logo, location, stores and favourites — primary nav lives in the bottom tab bar below. */}
       <header className={cn('sticky top-0 z-20 border-b bg-ink-50/90 backdrop-blur md:hidden', fullBleed ? 'border-transparent' : 'border-ink-200')}>
         <div className="mx-auto flex h-14 w-full items-center px-4">
-          <NavLink to="/" aria-label={t('app.name')} onClick={toTop} className="flex items-center">
+          <NavLink to="/" aria-label={t('app.name')} onClick={toTop} className="flex shrink-0 items-center">
             <RenodaLockup size="md" />
           </NavLink>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex min-w-0 items-center gap-2 pl-2">
+            <LocationPicker compact className="min-w-0" />
             <NavLink
-              to="/map"
-              aria-label={t('nav.stores')}
-              title={t('nav.stores')}
-              className="flex size-9 items-center justify-center rounded-full border border-ink-200 bg-ink-50 text-ink-950"
+              to={stores.href}
+              aria-label={storesLabel}
+              title={storesLabel}
+              className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white before:absolute before:-inset-1 before:content-['']"
             >
-              <MapPin className="size-[18px]" aria-hidden />
+              <MapIcon className="size-[18px]" aria-hidden />
+              {storeCount}
             </NavLink>
             <NavLink
               to="/favorites"
               aria-label={t('nav.favorites')}
               title={t('nav.favorites')}
-              className="flex size-9 items-center justify-center rounded-full border border-ink-200 bg-ink-50 text-ink-950"
+              className="relative flex size-9 shrink-0 items-center justify-center rounded-full border border-ink-200 bg-ink-50 text-ink-950 before:absolute before:-inset-1 before:content-['']"
             >
               <Heart className="size-[18px]" aria-hidden />
             </NavLink>

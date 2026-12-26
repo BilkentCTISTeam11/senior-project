@@ -384,6 +384,8 @@
   "nav": {
     "discover": "Keşfet",
     "stores": "Mağazalar",
+    "storesWithCount_one": "Mağazalar, {{count}} mağaza",
+    "storesWithCount_other": "Mağazalar, {{count}} mağaza",
     "search": "Ara",
     "rooms": "Odalarım",
     "favorites": "Favorilerim",
@@ -393,6 +395,7 @@
     "admin": "Yönetim"
   },
   "location": {
+    "allCities": "Tüm şehirler",
     "choose": "Konum seç",
     "detecting": "Konum algılanıyor…",
     "detect": "Konumumu otomatik algıla",
@@ -4023,8 +4026,6 @@
   "discover": {
     "signInTitle": "Odalarını kaydet, satıcılara yaz",
     "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar.",
-    "cityFilter": "{{city}} mağazaları",
-    "clearCity": "Filtreyi kaldır: {{city}} mağazaları",
     "emptyCity": "{{city}} için henüz mağaza yok.",
     "showAll": "Tüm ürünleri göster",
     "noStoresInCity": "{{city}} için henüz mağaza yok; tüm ürünler gösteriliyor.",
@@ -4239,10 +4240,6 @@
     "subtitleCity_one": "{{city}} · {{count}} mağaza",
     "subtitleCity_other": "{{city}} · {{count}} mağaza",
     "viewStores": "Mağazaları haritada gör",
-    "cityStoreSummary_one": "{{city}} · {{count}} mağaza",
-    "cityStoreSummary_other": "{{city}} · {{count}} mağaza",
-    "allStoreSummary_one": "{{count}} mağaza · {{cityCount}} şehir",
-    "allStoreSummary_other": "{{count}} mağaza · {{cityCount}} şehir",
     "filters": {
       "location": "Konum",
       "vendor": "Satıcı",

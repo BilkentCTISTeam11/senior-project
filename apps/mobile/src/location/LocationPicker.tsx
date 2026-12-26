@@ -21,7 +21,8 @@ const subscribeToHydration = (notify: () => void) => {
 
 export function LocationPicker() {
   const { t } = useTranslation();
-  const { city, source, autoAttempted, setLocation, markAutoAttempted } = useLocationStore();
+  const { city, source, autoAttempted, setLocation, markAutoAttempted, clear } =
+    useLocationStore();
   const [open, setOpen] = useState(false);
   const [detecting, setDetecting] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
@@ -67,6 +68,16 @@ export function LocationPicker() {
     setOpen(false);
   };
 
+  const selectAllCities = () => {
+    requestId.current += 1;
+    setDetecting(false);
+    setFeedback(null);
+    clear();
+    // Choosing "all cities" must not be undone by the automatic detection.
+    markAutoAttempted();
+    setOpen(false);
+  };
+
   return (
     <>
       <Pressable
@@ -78,6 +89,7 @@ export function LocationPicker() {
         style={({ pressed }) => ({
           minHeight: 44,
           maxWidth: 180,
+          flexShrink: 1,
           flexDirection: 'row',
           alignItems: 'center',
           gap: spacing[2],
@@ -89,7 +101,7 @@ export function LocationPicker() {
         })}
       >
         <MapPin size={16} color={colors.emerald[600]} />
-        <Text numberOfLines={1} style={{ color: colors.ink[950], fontSize: typography.sizes[14] }}>
+        <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.ink[950], fontSize: typography.sizes[14] }}>
           {detecting ? t('location.detecting') : (city ?? t('location.choose'))}
         </Text>
       </Pressable>
@@ -156,6 +168,12 @@ export function LocationPicker() {
             </Text>
             <ScrollView keyboardShouldPersistTaps="handled">
               <ListGroup>
+                <ListRow
+                  title={t('location.allCities')}
+                  accessibilityState={{ selected: !city }}
+                  icon={<MapPin size={18} color={colors.emerald[600]} />}
+                  onPress={selectAllCities}
+                />
                 {cities.data?.map((availableCity) => (
                   <ListRow
                     key={availableCity}

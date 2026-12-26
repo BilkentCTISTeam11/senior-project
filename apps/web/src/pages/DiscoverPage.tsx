@@ -1,4 +1,4 @@
-import { MapPin, X } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
@@ -6,7 +6,6 @@ import { useIsAuthenticated } from '../auth/auth.store';
 import {
   fromSearchParams,
   toSearchParams,
-  useAllMapLocations,
   useInfiniteProducts,
   useProducts,
 } from '../catalog/catalog.api';
@@ -41,30 +40,16 @@ export function DiscoverPage() {
   const authed = useIsAuthenticated();
   const city = useLocationStore((state) => state.city);
   const clearLocation = useLocationStore((state) => state.clear);
+  const locationSource = useLocationStore((state) => state.source);
   // LOC-05: filter only by a city that has a store. A detected city without one (or a failed cities request) shows
   // the whole catalogue with a note, never an empty Discover. While the city list loads, the chosen city is used.
   const citiesWithStores = useAvailableCities();
-  const allMapLocations = useAllMapLocations();
   const filterCity = citiesWithStores.data
     ? cityWithStores(city, citiesWithStores.data)
     : citiesWithStores.isError
       ? undefined
       : (city ?? undefined);
   const cityHasNoStores = Boolean(city) && Boolean(citiesWithStores.data) && !filterCity;
-  const mapCity = cityWithStores(
-    city,
-    Array.from(new Set((allMapLocations.data ?? []).map((location) => location.city))),
-  );
-  const mapLocationsInCity = mapCity
-    ? (allMapLocations.data ?? []).filter(
-        (location) =>
-          location.city.trim().localeCompare(mapCity.trim(), 'tr', { sensitivity: 'base' }) === 0,
-      )
-    : [];
-  const mapCityCount = new Set(
-    (allMapLocations.data ?? []).map((location) => location.city.trim().toLocaleLowerCase('tr')),
-  ).size;
-  const mapHref = mapCity ? `/map?city=${encodeURIComponent(mapCity)}` : '/map';
   // Category and filters live in the URL (?category=…&colour=…): the logo / Keşfet link to "/" clears them all,
   // and Back from a product returns to the same filtered feed.
   const [params, setParams] = useSearchParams();
@@ -210,50 +195,14 @@ export function DiscoverPage() {
         </ChipRow>
       </div>
 
-      <Link
-        to={mapHref}
-        className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-ink-950 transition-colors hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
-      >
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white">
-          <MapPin className="size-5" aria-hidden />
-        </span>
-        <span className="min-w-0">
-          <span className="block font-semibold">{t('map.viewStores')}</span>
-          <span className="block text-sm text-ink-600">
-            {allMapLocations.isPending
-              ? t('common.loading')
-              : mapCity
-                ? t('map.cityStoreSummary', { city: mapCity, count: mapLocationsInCity.length })
-                : t('map.allStoreSummary', {
-                    count: allMapLocations.data?.length ?? 0,
-                    cityCount: mapCityCount,
-                  })}
-          </span>
-        </span>
-      </Link>
-
       {cityHasNoStores && (
         <p className="text-sm text-ink-500">
           <MapPin className="mr-1 inline size-3.5 -translate-y-px" aria-hidden />
           {t('discover.noStoresInCity', { city })}
         </p>
       )}
-      {filterCity && (
-        <div className="flex">
-          <button
-            type="button"
-            onClick={clearLocationFilter}
-            aria-label={t('discover.clearCity', { city: filterCity })}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 text-sm font-medium text-emerald-700 hover:bg-emerald-100"
-          >
-            <MapPin className="size-3.5" aria-hidden />
-            {t('discover.cityFilter', { city: filterCity })}
-            <X className="size-3.5" aria-hidden />
-          </button>
-        </div>
-      )}
-
-      {/* Trendyol-style listing: filter column on the left from md up; on phones the same filters open as a sheet. */}
+      {/* Trendyol-style listing: from md up the filters are a left column (closed until something is filtered); on phones
+          the same filters open as a sheet. An auto-detected city does not count as filtering here. */}
       <FilteredListing
         filters={filters}
         onChange={setFilters}
@@ -261,6 +210,7 @@ export function DiscoverPage() {
         categories={topCategories}
         total={total}
         cleared={(f) => ({ category: f.category, sort: f.sort })}
+        locationFiltering={locationSource === 'manual' && Boolean(filterCity)}
       >
         {(products.isPending || cityLoading) && (
           <p className="text-ink-500">{t('common.loading')}</p>

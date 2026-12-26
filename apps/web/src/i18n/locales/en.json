@@ -385,6 +385,8 @@
   "nav": {
     "discover": "Discover",
     "stores": "Stores",
+    "storesWithCount_one": "Stores, {{count}} store",
+    "storesWithCount_other": "Stores, {{count}} stores",
     "search": "Search",
     "rooms": "My Rooms",
     "favorites": "Favorites",
@@ -394,6 +396,7 @@
     "admin": "Admin"
   },
   "location": {
+    "allCities": "All cities",
     "choose": "Choose location",
     "detecting": "Detecting location…",
     "detect": "Auto-detect my location",
@@ -4024,8 +4027,6 @@
   "discover": {
     "signInTitle": "Save rooms and message vendors",
     "signInBody": "Browsing is open to everyone. An account unlocks My Rooms.",
-    "cityFilter": "Stores in {{city}}",
-    "clearCity": "Remove filter: Stores in {{city}}",
     "emptyCity": "There aren't any stores in {{city}} yet.",
     "showAll": "Show all products",
     "noStoresInCity": "No stores in {{city}} yet — showing all products.",
@@ -4240,10 +4241,6 @@
     "subtitleCity_one": "{{city}} · {{count}} store",
     "subtitleCity_other": "{{city}} · {{count}} stores",
     "viewStores": "View stores on map",
-    "cityStoreSummary_one": "{{city}} · {{count}} store",
-    "cityStoreSummary_other": "{{city}} · {{count}} stores",
-    "allStoreSummary_one": "{{count}} store · {{cityCount}} cities",
-    "allStoreSummary_other": "{{count}} stores · {{cityCount}} cities",
     "filters": {
       "location": "Location",
       "vendor": "Vendor",

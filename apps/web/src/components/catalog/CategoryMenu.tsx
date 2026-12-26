@@ -15,6 +15,9 @@ interface CategoryMenuProps {
 /** Delay before a hover-opened menu closes once the pointer leaves it, so crossing a small gap does not close it. */
 const CLOSE_DELAY_MS = 150;
 
+/** A click this soon after the hover opened the menu was aimed at opening it, so it does not close it. */
+const HOVER_CLICK_MS = 300;
+
 /** The pointer behind a click (Chrome/Safari fire clicks as PointerEvents); undefined for keyboard clicks. */
 const pointerTypeOf = (event: React.MouseEvent) =>
   event.detail > 0 ? (event.nativeEvent as Partial<PointerEvent>).pointerType : undefined;
@@ -24,9 +27,11 @@ const isTouch = (event: React.MouseEvent) => {
 };
 
 /**
- * "Kategoriler" mega menu on the Discover category bar (Trendyol-style): top-level categories on the left, the
- * hovered one's subcategories on the right. A mouse opens it by hovering the trigger; touch and keyboard open it with
- * a click. Escape, a click outside or picking a category closes it.
+ * "Kategoriler" dropdown on the Discover category bar, anchored under its button: top-level categories on the left, the
+ * hovered one's subcategories on the right. A mouse opens it by hovering the trigger and it closes shortly after the
+ * pointer leaves; touch and keyboard open it with a click. A click on the trigger toggles it (except right after the
+ * hover opened it); after a click closes it, it stays closed until the pointer leaves and enters again. Escape, a click
+ * outside or picking a category closes it.
  */
 export function CategoryMenu({ categories, selected, onSelect, onOpenChange }: CategoryMenuProps) {
   const { t } = useTranslation();
@@ -34,6 +39,7 @@ export function CategoryMenu({ categories, selected, onSelect, onOpenChange }: C
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const closeTimer = useRef<number | undefined>(undefined);
+  const hoverOpenedAt = useRef(0);
   const [open, setOpenState] = useState(false);
   const selectedTop = categories.find(
     (c) => c.slug === selected || c.children.some((child) => child.slug === selected),
@@ -44,6 +50,7 @@ export function CategoryMenu({ categories, selected, onSelect, onOpenChange }: C
 
   const setOpen = (next: boolean) => {
     window.clearTimeout(closeTimer.current);
+    if (!next) hoverOpenedAt.current = 0;
     setOpenState(next);
     onOpenChange?.(next);
     if (next) setActiveId(selectedTop?.id);
@@ -83,7 +90,7 @@ export function CategoryMenu({ categories, selected, onSelect, onOpenChange }: C
   return (
     <div
       ref={root}
-      className="shrink-0"
+      className="relative shrink-0"
       onPointerEnter={(event) => {
         if (event.pointerType === 'mouse' && open) window.clearTimeout(closeTimer.current);
       }}
@@ -97,11 +104,13 @@ export function CategoryMenu({ categories, selected, onSelect, onOpenChange }: C
         aria-expanded={open}
         aria-controls={panelId}
         onPointerEnter={(event) => {
-          if (event.pointerType === 'mouse') setOpen(true);
+          // Touch fires pointerenter before click, so only a mouse opens on enter.
+          if (event.pointerType !== 'mouse' || open) return;
+          setOpen(true);
+          hoverOpenedAt.current = Date.now();
         }}
-        onClick={(event) => {
-          // A mouse already opened it on hover; a click then must not close it under the pointer.
-          if (open && pointerTypeOf(event) === 'mouse') return;
+        onClick={() => {
+          if (open && Date.now() - hoverOpenedAt.current < HOVER_CLICK_MS) return;
           setOpen(!open);
         }}
         className={cn(
@@ -116,14 +125,16 @@ export function CategoryMenu({ categories, selected, onSelect, onOpenChange }: C
       </button>
 
       {open && (
-        <div
-          id={panelId}
-          role="region"
-          aria-label={t('catalog.categoryMenu.open')}
-          className="absolute inset-x-0 top-full z-10 border-y border-ink-200 bg-ink-50 shadow-lg md:px-16"
-        >
-          <div className="mx-auto grid max-w-[1920px] grid-cols-[9.5rem_minmax(0,1fr)] md:grid-cols-[15rem_minmax(0,1fr)]">
-            <ul className="max-h-[min(70vh,560px)] overflow-y-auto border-r border-ink-200 py-2">
+        // The top padding (not a margin) keeps the pointer inside the menu on its way from the button to the panel.
+        // The widths leave the page gutters (px-4, md:px-16) free on both sides.
+        <div className="absolute left-0 top-full z-10 w-[min(44rem,calc(100vw-2rem))] pt-2 md:w-[min(44rem,calc(100vw-8rem))]">
+          <div
+            id={panelId}
+            role="region"
+            aria-label={t('catalog.categoryMenu.open')}
+            className="grid grid-cols-[9.5rem_minmax(0,1fr)] overflow-hidden rounded-2xl border border-ink-200 bg-ink-50 shadow-lg md:grid-cols-[13rem_minmax(0,1fr)]"
+          >
+            <ul className="max-h-[min(60vh,480px)] overflow-y-auto border-r border-ink-200 py-2">
               {categories.map((c) => (
                 <li key={c.id}>
                   <button
@@ -154,7 +165,7 @@ export function CategoryMenu({ categories, selected, onSelect, onOpenChange }: C
               ))}
             </ul>
             {active && (
-              <div className="max-h-[min(70vh,560px)] overflow-y-auto px-4 py-4 md:px-8">
+              <div className="max-h-[min(60vh,480px)] overflow-y-auto px-4 py-4 md:px-6">
                 <button
                   type="button"
                   data-category-all={active.slug}
@@ -166,7 +177,7 @@ export function CategoryMenu({ categories, selected, onSelect, onOpenChange }: C
                   <ChevronRight className="size-4" aria-hidden />
                 </button>
                 {subcategories.length > 0 && (
-                  <ul className="grid grid-cols-1 gap-x-8 gap-y-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  <ul className="grid grid-cols-1 gap-x-8 gap-y-1 sm:grid-cols-2">
                     {subcategories.map((child) => (
                       <li key={child.id}>
                         <button
