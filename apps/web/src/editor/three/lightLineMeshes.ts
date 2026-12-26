@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry } from 'three';
-import { LED_STRIP, offsetPolygonPerEdge, wallsOf, type LightLineGeometry, type LightRun, type LineFrame, type ResolvedWallZone, type WallBox } from '@keyif/scene-engine';
+import { LED_STRIP, LIGHT_WASH, offsetPolygonPerEdge, wallsOf, type LightLineGeometry, type LightRun, type LineFrame, type ResolvedWallZone, type WallBox } from '@keyif/scene-engine';
 import type { RoomDocument, Vec2 } from '@keyif/scene-schema';
 import { openingRects, wallZonePieces, zoneRect, type Rect } from '../designWalls/wallFrame';
 import { QuadBuilder, WALL_LED_DIFFUSER_LIFT, WALL_LED_SURFACE_LIFT } from './wallTreatmentMeshes';
@@ -11,7 +11,7 @@ import type { WallFrameLike } from './designWallGeometry';
  * - `strips`: every strip (a slot's and a washer's sit inside the ceiling; a shadow gap's inside its channel: the glow is seen, not the strip);
  * - `profile`: the dark shadow-gap channels (closed boxes on the wall) and the thin reveal round every slot and washer face;
  * - `faces`: the flush diffuser faces of slots and washers, just under their ceiling plane (visible, and the Render view's emitters);
- * - `emitters`: hidden live, the Render view's emitters of coves and shadow gaps (whose strips are not seen);
+ * - `emitters`: hidden live, the Render view's emitters of coves (on the lip and between two steps) and shadow gaps (whose strips are not seen);
  * - `wash`: every additive gradient quad, one geometry; the per-line strength is the vertex alpha.
  * Each geometry knows which index range belongs to which wall or to the ceiling (`parts`), so `showShell` hides what stands on a faded surface.
  */
@@ -25,7 +25,7 @@ export const LINE_REVEAL_DROP = 0.002;
 /** The dark reveal round a slot / washer face, metres. */
 export const LINE_REVEAL = 0.006;
 const WASH_END_FADE = 0.12;
-/** A span end this close to a wall's end is in the corner (the engine's own span tolerance). */
+/** The engine's own span tolerance: a span end this close to a wall's end is in the corner. */
 const CORNER_TOLERANCE = 0.001;
 const EPS = 1e-6;
 
@@ -131,26 +131,29 @@ function wallWash(q: QuadBuilder, d: number, piece: Rect, whole: Rect, from: 'to
   }
 }
 
-/** The cove's ceiling wash: a mitred band inward from the lip edge, one quad per side (per piece where an opening breaks the strip). */
-function coveWash(out: Merge, line: LightLineGeometry, room: LightLineMeshOptions['room']): void {
-  const wash = line.wash;
-  const ring = wash?.ring;
-  // The edges are paired with the room's walls by index, so a ring of another vertex count draws no wash.
-  if (!wash || !ring || ring.length !== room.floorPolygon.length || wash.height <= EPS) return;
-  const inset = offsetPolygonPerEdge(ring, ring.map(() => wash.height));
-  if (!inset.ok || inset.polygon.length !== ring.length) return;
-  const y = room.ceilingHeight - COVE_WASH_DROP;
+/** One side of a wash band: a ring of the ceiling frame (vertex `i` on the wall `i`), the height it lies at and the place in the gradient (0 = at the strip). */
+interface BandEdge {
+  ring: readonly Vec2[];
+  y: number;
+  v: number;
+}
+
+/**
+ * A mitred band of a cove's wash between two rings, one quad per wall (per piece where an opening that reaches above `cutAbove` breaks the strip).
+ * It faces down, or with `facing` WALL into the room like the wall it runs along.
+ */
+function washBand(out: Merge, line: LightLineGeometry, room: LightLineMeshOptions['room'], from: BandEdge, to: BandEdge, cutAbove: number, facing: 'DOWN' | 'WALL' = 'DOWN'): void {
   for (const wall of wallsOf(room.floorPolygon)) {
-    const runs = line.runs.filter((r) => r.wallIndex === wall.index);
-    if (!runs.length) continue;
-    const next = (wall.index + 1) % ring.length;
+    const run = line.runs.find((r) => r.wallIndex === wall.index);
+    if (!run) continue;
+    const next = (wall.index + 1) % from.ring.length;
     const along = (p: Vec2) => (p[0] - wall.start[0]) * wall.dir[0] + (p[1] - wall.start[1]) * wall.dir[1];
-    const [p0, p1, q0, q1] = [ring[wall.index]!, ring[next]!, inset.polygon[wall.index]!, inset.polygon[next]!];
+    const [p0, p1, q0, q1] = [from.ring[wall.index]!, from.ring[next]!, to.ring[wall.index]!, to.ring[next]!];
     const [a0, a1, b0, b1] = [along(p0), along(p1), along(q0), along(q1)];
     // The same openings as the strip's (those reaching up to it).
     let spans: [number, number][] = [[a0, a1]];
     for (const o of room.openings) {
-      if (o.wallIndex !== wall.index || o.sillHeight + o.height <= runs[0]!.box.y[0] - 0.05) continue;
+      if (o.wallIndex !== wall.index || o.sillHeight + o.height <= cutAbove) continue;
       spans = spans
         .flatMap(([a, b]): [number, number][] => [
           [a, Math.min(b, o.offset)],
@@ -158,28 +161,64 @@ function coveWash(out: Merge, line: LightLineGeometry, room: LightLineMeshOption
         ])
         .filter(([a, b]) => b - a > 0.001);
     }
-    const at = (edge: [Vec2, Vec2], from: number, to: number, s: number): [number, number, number] => {
-      const t = (s - from) / (to - from);
+    const at = (edge: [Vec2, Vec2], y: number, start: number, end: number, s: number): [number, number, number] => {
+      const t = (s - start) / (end - start);
       return [edge[0][0] + (edge[1][0] - edge[0][0]) * t, y, edge[0][1] + (edge[1][1] - edge[0][1]) * t];
     };
-    const q = new QuadBuilder(asWall(runs[0]!.frame));
+    const { normal } = run.frame;
+    const q = new QuadBuilder(asWall(run.frame));
     for (const [a, b] of spans) {
       // A whole end keeps the mitre; a cut end is square.
       const ia = Math.abs(a - a0) < 1e-6 ? b0 : Math.max(a, b0);
       const ib = Math.abs(b - a1) < 1e-6 ? b1 : Math.min(b, b1);
       q.quad(
-        [at([p0, p1], a0, a1, a), at([p0, p1], a0, a1, b), at([q0, q1], b0, b1, ib), at([q0, q1], b0, b1, ia)],
-        [0, -1, 0],
+        [at([p0, p1], from.y, a0, a1, a), at([p0, p1], from.y, a0, a1, b), at([q0, q1], to.y, b0, b1, ib), at([q0, q1], to.y, b0, b1, ia)],
+        facing === 'DOWN' ? [0, -1, 0] : [normal[0], 0, normal[1]],
         [
-          [0.5, 0],
-          [0.5, 0],
-          [0.5, 1],
-          [0.5, 1],
+          [0.5, from.v],
+          [0.5, from.v],
+          [0.5, to.v],
+          [0.5, to.v],
         ],
       );
     }
-    out.add(q, 'ceiling', wash.opacity);
+    out.add(q, 'ceiling', line.wash!.opacity);
   }
+}
+
+/** The wash of a cove on the lip: on the main ceiling, inward from the lip edge. */
+function coveWash(out: Merge, line: LightLineGeometry, room: LightLineMeshOptions['room']): void {
+  const wash = line.wash;
+  const ring = wash?.ring;
+  // The edges are paired with the room's walls by index, so a ring of another vertex count draws no wash.
+  if (!wash || !ring || !line.runs.length || ring.length !== room.floorPolygon.length || wash.height <= EPS) return;
+  if (wash.between) return gapWash(out, line, room, ring, wash.height, wash.between);
+  const inset = offsetPolygonPerEdge(ring, ring.map(() => wash.height));
+  if (!inset.ok || inset.polygon.length !== ring.length) return;
+  const y = room.ceilingHeight - COVE_WASH_DROP;
+  washBand(out, line, room, { ring, y, v: 0 }, { ring: inset.polygon, y, v: 1 }, line.runs[0]!.box.y[0] - 0.05);
+}
+
+/**
+ * GENEL-28: the wash of a cove between two steps: on the gap's own ceiling from the strip (`ring`) toward the wall, and down the face of the outer
+ * step, which is what one sees from the room. The light reaches as far as that of a lip; in a gap wider than that the face gets less of it.
+ */
+function gapWash(out: Merge, line: LightLineGeometry, room: LightLineMeshOptions['room'], ring: readonly Vec2[], width: number, between: NonNullable<NonNullable<LightLineGeometry['wash']>['between']>): void {
+  const { outer, riser } = between;
+  // The engine's own test of an opening: one that ends at the step's underside does not break the line.
+  const cutAbove = between.underside + CORNER_TOLERANCE;
+  const reach = LIGHT_WASH.cove.maxHeight;
+  if (outer.length !== ring.length) return;
+  const y = between.y - COVE_WASH_DROP;
+  // The two bands meet in front of the step's face and never overlap: together they would draw a bright line there.
+  const face = offsetPolygonPerEdge(outer, outer.map(() => WALL_LED_SURFACE_LIFT));
+  if (!face.ok || face.polygon.length !== ring.length) return;
+  const share = Math.min(1, reach / width);
+  const far = ring.map(([x, z], i): Vec2 => [x + (face.polygon[i]![0] - x) * share, z + (face.polygon[i]![1] - z) * share]);
+  washBand(out, line, room, { ring, y, v: 0 }, { ring: far, y, v: Math.min(1, width / reach) }, cutAbove);
+  const top = Math.max(0, width / reach - 1);
+  const down = Math.min(riser, (1 - top) * reach);
+  if (top < 1 && down > EPS) washBand(out, line, room, { ring: face.polygon, y, v: top }, { ring: face.polygon, y: between.y - down, v: top + down / reach }, cutAbove, 'WALL');
 }
 
 /** The flush face of a slot or washer and its dark reveal, under the ceiling plane the profile body starts at. */
@@ -198,6 +237,8 @@ function ceilingFace(faces: Merge, profile: Merge, frame: LineFrame, box: WallBo
   profile.add(reveal, 'ceiling');
 }
 
+/** Between two steps the strip's top lies on the gap's ceiling and its inner side on the next step: never seen, and they would z-fight. */
+const GAP_STRIP_SKIP: ReadonlySet<string> = new Set(['y+', 'd+']);
 const surfaceOf = (line: LightLineGeometry, run: LightRun): ShellSurface => (line.type === 'SHADOW_GAP' ? run.wallIndex! : 'ceiling');
 
 /** Every merged geometry of the room's light lines. Null members have nothing to draw. */
@@ -211,11 +252,13 @@ export function lightLineGeometry(lines: readonly LightLineGeometry[], { room, w
     if (line.type === 'COVE') {
       for (const run of line.runs) {
         const strip = new QuadBuilder(asWall(run.frame));
-        strip.box(run.box);
+        strip.box(run.box, line.gap ? GAP_STRIP_SKIP : undefined);
         strips.add(strip, 'ceiling');
-        const up = new QuadBuilder(asWall(run.frame));
-        up.face('y', 1, run.box.y[1] + WALL_LED_DIFFUSER_LIFT, run.box.s, run.box.d);
-        emitters.add(up, 'ceiling');
+        const emit = new QuadBuilder(asWall(run.frame));
+        // On the lip the light goes up. Between two steps the strip touches the gap's ceiling, so it goes toward the wall, out of the same 16 mm.
+        if (line.gap) emit.face('d', -1, run.box.d[0] - WALL_LED_DIFFUSER_LIFT, run.box.s, [run.box.y[1] - LED_STRIP.depth, run.box.y[1] - WALL_LED_DIFFUSER_LIFT]);
+        else emit.face('y', 1, run.box.y[1] + WALL_LED_DIFFUSER_LIFT, run.box.s, run.box.d);
+        emitters.add(emit, 'ceiling');
       }
       coveWash(wash, line, room);
       continue;

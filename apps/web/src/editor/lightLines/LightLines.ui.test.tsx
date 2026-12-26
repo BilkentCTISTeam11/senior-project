@@ -4,14 +4,14 @@ import { createRoot, type Root } from 'react-dom/client';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { i18n as I18n } from 'i18next';
-import { emptyScene, type LightLine, type RoomDocument } from '@keyif/scene-schema';
+import { emptyScene, SceneDocumentSchema, type LightLine, type RoomDocument } from '@keyif/scene-schema';
 import { testI18n } from '../../test-i18n';
 import { useEditorStore } from '../editor.store';
 import { zonesOf } from '../designZones/designZoneActions';
 import { PERF_RUNS_ROOM } from '../three/cabinetTestKit';
-import { LIP } from '../three/lightLineTestKit';
+import { LIP, STEPS } from '../three/lightLineTestKit';
 import { LightLinesSection } from './LightLinesSection';
-import { lightLinesOf } from './lightLineActions';
+import { createSlot, lightLinesOf, lineIssues, setCove } from './lightLineActions';
 
 /** CV3-11-5/6: the cove switch, the shadow gap, slot and washer flows of the lights sheet, on the real Turkish copy. */
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -81,10 +81,76 @@ describe('Kartonpiyer LED', () => {
     expect(lines()).toHaveLength(0);
   });
 
+  it('GENEL-28: the lip and the gap between two steps have a switch each; switching one never touches the other line or its id', async () => {
+    await open({ ceilingFrame: STEPS });
+    expect(q('light-lines-cove')!.textContent).toContain('Son dudak');
+    expect(q('light-lines-cove')!.textContent).toContain('Basamak arası');
+    expect([q('light-lines-no-lip'), q('light-lines-no-gap')]).toEqual([null, null]);
+    const before = steps();
+    await click(q('light-lines-cove-switch'));
+    const lip = lines()[0]!;
+    expect('gap' in lip).toBe(false);
+    expect(q('light-lines-cove-gap-switch')!.getAttribute('aria-checked')).toBe('false');
+    await click(q('light-lines-cove-gap-switch'));
+    expect(steps()).toBe(before + 2);
+    expect(lines()[0]).toEqual(lip);
+    const between = lines()[1]!;
+    expect(between).toEqual({ id: between.id, kind: 'LIGHT_LINE', type: 'COVE', gap: 1, host: { kind: 'FRAME' } });
+    expect(between.id).not.toBe(lip.id);
+    expect(q('light-lines-orphan')).toBeNull();
+    expect(q('light-lines-notice')).toBeNull();
+    // On again while on changes nothing: the id stays.
+    act(() => void setCove(undefined, true, 1));
+    expect(lines()).toEqual([lip, between]);
+    await click(q('light-lines-cove-switch'));
+    expect(lines()).toEqual([between]);
+    expect(q('light-lines-cove-gap-switch')!.getAttribute('aria-checked')).toBe('true');
+    act(() => s().undo());
+    expect(lines()).toEqual([lip, between]);
+    await click(q('light-lines-cove-gap-switch'));
+    expect(lines()).toEqual([lip]);
+  });
+
+  it('GENEL-28: without a gap the text says which steps make one; a stored line whose gap is gone can be switched off', async () => {
+    await open({ ceilingFrame: LIP });
+    expect(q('light-lines-no-gap')!.textContent).toMatch(/iki alçak basamağın arasında/);
+    expect((q('light-lines-cove-gap-switch') as HTMLButtonElement).disabled).toBe(true);
+    expect((q('light-lines-cove-switch') as HTMLButtonElement).disabled).toBe(false);
+    act(() => useEditorStore.setState({ scene: { ...s().scene!, designZones: [{ id: 'g', kind: 'LIGHT_LINE', type: 'COVE', gap: 1, host: { kind: 'FRAME' } }] } }));
+    expect(q('light-lines-notice')!.dataset.code).toBe('LIGHT_COVE_NEEDS_LIP');
+    expect(q('light-lines-notice')!.textContent).toMatch(/Basamak arası/);
+    await click(q('light-lines-cove-gap-switch'));
+    expect(lines()).toHaveLength(0);
+  });
+
+  it('GENEL-28: straight after a save, a stored line the room takes the place of is a warning, not a blocker', async () => {
+    await open({ ceilingFrame: STEPS });
+    act(() => void setCove(undefined, true, 1));
+    act(() => void createSlot({ a: [1, 1.6], b: [3, 1.6], width: 0.035 }));
+    expect(lines()).toHaveLength(2);
+    // What a save does: the server's answer becomes the baseline, the scene on screen stays the one the editor wrote.
+    const saved = SceneDocumentSchema.parse(JSON.parse(JSON.stringify(s().scene)));
+    const room = { ...s().room!, ceilingFrame: LIP, ceilingAreas: [{ id: 'a', x: 2, z: 1, width: 1, depth: 1, elevation: 0.2 }] } as RoomDocument;
+    act(() => useEditorStore.setState({ designZonesBaseline: saved.designZones, room }));
+    expect(lineIssues(room, s().scene!, s().designZonesBaseline).map((i) => [i.code, i.severity])).toEqual([
+      ['LIGHT_COVE_NEEDS_LIP', 'WARNING'],
+      ['LIGHT_SLOT_CROSSES_PLANE', 'WARNING'],
+    ]);
+  });
+
+  it('GENEL-28: steps that do not fit the room switch nothing on, and the text says so', async () => {
+    await open({ ceilingFrame: STEPS, floorPolygon: [[0, 0], [1.2, 0], [1.2, 1.2], [0, 1.2]] });
+    for (const id of ['light-lines-cove-switch', 'light-lines-cove-gap-switch']) expect((q(id) as HTMLButtonElement).disabled).toBe(true);
+    for (const id of ['light-lines-no-lip', 'light-lines-no-gap']) expect(q(id)!.textContent).toMatch(/odaya sığmıyor/);
+    act(() => useEditorStore.setState({ scene: { ...s().scene!, designZones: [{ id: 'g', kind: 'LIGHT_LINE', type: 'COVE', gap: 1, host: { kind: 'FRAME' } }] } }));
+    expect(q('light-lines-notice')!.textContent).toMatch(/odaya sığmıyor/);
+  });
+
   it('with no frame at all there is only the hint', async () => {
     await open();
     expect(q('light-lines-no-lip')).not.toBeNull();
     expect(q('light-lines-cove-switch')).toBeNull();
+    expect(q('light-lines-cove-gap-switch')).toBeNull();
   });
 });
 

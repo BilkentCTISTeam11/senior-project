@@ -4,7 +4,7 @@ import type { LightLine } from '@keyif/scene-schema';
 import { cn } from '../../lib/cn';
 import { useEditorStore } from '../editor.store';
 import { PRESS } from '../KitchenControls';
-import { appliedFrame, lightLinesOf, lineIssues, removeLine, setCove, type LineNotice } from './lightLineActions';
+import { appliedFrame, isCoveAt, lightLinesOf, lineIssues, removeLine, setCove, type AppliedFrame, type LineNotice } from './lightLineActions';
 import { cardClass, dangerClass, Refusal } from './lineParts';
 import { SlotCard } from './SlotCard';
 import { StairLightCard } from './StairLightCard';
@@ -41,41 +41,19 @@ export function LightLinesSection({ className }: { className?: string }) {
   );
 }
 
-function CoveCard({ frame, lines, issueOf }: { frame: { zoneId?: string; hasLip: boolean } | null; lines: LightLine[]; issueOf: (id: string) => LineNotice | null }) {
+/** GENEL-28: "Kartonpiyer LED" has two places on a ceiling frame, each with its own switch: the lip at the end and the gap between two steps. */
+function CoveCard({ frame, lines, issueOf }: { frame: AppliedFrame | null; lines: LightLine[]; issueOf: (id: string) => LineNotice | null }) {
   const { t } = useTranslation();
-  const [notice, setNotice] = useState<LineNotice | null>(null);
-  const hostOf = (line: LightLine) => (line.host.kind === 'FRAME' ? line.host.zoneId : undefined);
-  const own = frame ? lines.find((l) => hostOf(l) === frame.zoneId) : undefined;
-  const orphans = lines.filter((l) => l !== own);
+  const at = (gap?: 1) => (frame ? lines.find((l) => isCoveAt(l, frame.zoneId, gap)) : undefined);
+  const lip = at();
+  const between = at(1);
+  const orphans = lines.filter((l) => l !== lip && l !== between);
   return (
     <div className={cardClass} data-testid="light-lines-cove">
-      <div className="flex min-w-0 items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium">{t('editor.lightLines.type.COVE')}</p>
-          {frame && <p className="text-xs text-ink-500">{t(`editor.lightLines.frame.${frame.zoneId === undefined ? 'room' : 'preset'}`)}</p>}
-        </div>
-        {frame && (
-          <button
-            type="button"
-            role="switch"
-            aria-checked={own !== undefined}
-            aria-label={t('editor.lightLines.type.COVE')}
-            data-testid="light-lines-cove-switch"
-            // A stored line can always be switched off, even after the lip is gone.
-            disabled={!frame.hasLip && !own}
-            onClick={() => setNotice(setCove(frame.zoneId, own === undefined))}
-            className={cn('min-h-11 min-w-11 shrink-0 rounded-full px-3 text-xs font-medium disabled:opacity-50', own ? 'bg-amber-400 text-ink-950' : 'bg-ink-200 text-ink-600')}
-          >
-            {own ? t('editor.on') : t('editor.off')}
-          </button>
-        )}
-      </div>
-      {!frame?.hasLip && (
-        <p className="mt-1.5 text-xs text-ink-700" data-testid="light-lines-no-lip">
-          {t('editor.lightLines.coveNoLip')}
-        </p>
-      )}
-      <Refusal notice={notice ?? (own ? issueOf(own.id) : null)} />
+      <p className="text-sm font-medium">{t('editor.lightLines.type.COVE')}</p>
+      {frame && <p className="text-xs text-ink-500">{t(`editor.lightLines.frame.${frame.zoneId === undefined ? 'room' : 'preset'}`)}</p>}
+      <CovePlace place="LIP" frame={frame} own={lip} inSteps={frame?.hasLip ?? false} issueOf={issueOf} />
+      <CovePlace place="GAP" frame={frame} own={between} inSteps={frame?.hasGap ?? false} issueOf={issueOf} />
       {orphans.map((line) => (
         <div key={line.id} className="mt-2" data-testid="light-lines-orphan">
           <p className="text-xs text-ink-700">{t('editor.lightLines.frame.missing')}</p>
@@ -85,6 +63,48 @@ function CoveCard({ frame, lines, issueOf }: { frame: { zoneId?: string; hasLip:
           </button>
         </div>
       ))}
+    </div>
+  );
+}
+
+const PLACES = {
+  LIP: { gap: undefined, switchId: 'light-lines-cove-switch', hintId: 'light-lines-no-lip', hint: 'editor.lightLines.coveNoLip' },
+  GAP: { gap: 1, switchId: 'light-lines-cove-gap-switch', hintId: 'light-lines-no-gap', hint: 'editor.lightLines.coveNoGap' },
+} as const;
+
+/** One place of the cove LED: its name and switch (only with a frame), what the frame needs when it has no such place, and why a stored line is dark. */
+function CovePlace({ place, frame, own, inSteps, issueOf }: { place: keyof typeof PLACES; frame: AppliedFrame | null; own: LightLine | undefined; inSteps: boolean; issueOf: (id: string) => LineNotice | null }) {
+  const { t } = useTranslation();
+  const [notice, setNotice] = useState<LineNotice | null>(null);
+  const { gap, switchId, hintId, hint } = PLACES[place];
+  const name = t(`editor.lightLines.place.${place}`);
+  const possible = inSteps && frame?.fits === true;
+  return (
+    <div className="mt-2">
+      {frame && (
+        <div className="flex min-w-0 items-center justify-between gap-3">
+          <p className="min-w-0 text-[13px]">{name}</p>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={own !== undefined}
+            aria-label={`${t('editor.lightLines.type.COVE')}: ${name}`}
+            data-testid={switchId}
+            // A stored line can always be switched off, even after its place is gone.
+            disabled={!possible && !own}
+            onClick={() => setNotice(setCove(frame.zoneId, own === undefined, gap))}
+            className={cn('min-h-11 min-w-11 shrink-0 rounded-full px-3 text-xs font-medium disabled:opacity-50', own ? 'bg-amber-400 text-ink-950' : 'bg-ink-200 text-ink-600')}
+          >
+            {own ? t('editor.on') : t('editor.off')}
+          </button>
+        </div>
+      )}
+      {!possible && (
+        <p className="mt-1.5 text-xs text-ink-700" data-testid={hintId}>
+          {t(inSteps ? 'editor.lightLines.coveNoRoom' : hint)}
+        </p>
+      )}
+      <Refusal notice={notice ?? (own ? issueOf(own.id) : null)} />
     </div>
   );
 }

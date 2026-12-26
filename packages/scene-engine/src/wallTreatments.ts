@@ -357,8 +357,8 @@ export interface WallTreatmentPriceLine {
   unit: 'M2' | 'PIECE' | 'METRE';
   /** `wallPanel`: the style. */
   style?: WallPanelStyle;
-  /** `lightLine`: the CV3-11 line type. */
-  lightType?: LightLineType;
+  /** `lightLine`: the CV3-11 line type; a cove between two ceiling steps has a name of its own (GENEL-28). */
+  lightType?: LightLineType | 'COVE_GAP';
   /** Components, each an integer: `panel`; `recesses`, `shelves`, `buildout`; `strip`; `backGlow`; `strip`, `profile`. */
   parts: Record<string, number>;
 }

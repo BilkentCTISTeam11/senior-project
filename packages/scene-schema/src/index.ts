@@ -1292,6 +1292,8 @@ export const LightLineSchema = z
     host: LightLineHostSchema,
     /** SLOT only: the visible slot width, metres. */
     width: range(LIGHT_LINE_LIMITS.slotWidth).optional(),
+    /** COVE only (GENEL-28): 1 = in the first gap between two steps of the frame, counted from the wall; absent = on its lip. The place and not an entry's index: a new entry must not move the light. */
+    gap: z.literal(1).optional(),
   })
   .loose()
   .superRefine((line, ctx) => {
@@ -1303,6 +1305,7 @@ export const LightLineSchema = z
       if (line.type === 'WASHER' && line.host.edge !== 'CEILING') ctx.addIssue({ code: 'custom', path: ['host', 'edge'], message: 'LIGHT_LINE_HOST_MISMATCH' });
     }
     if (line.width !== undefined && line.type !== 'SLOT') ctx.addIssue({ code: 'custom', path: ['width'], message: 'LIGHT_LINE_HOST_MISMATCH' });
+    if (line.gap !== undefined && line.type !== 'COVE') ctx.addIssue({ code: 'custom', path: ['gap'], message: 'LIGHT_LINE_HOST_MISMATCH' });
   });
 export type LightLine = z.infer<typeof LightLineSchema>;
 

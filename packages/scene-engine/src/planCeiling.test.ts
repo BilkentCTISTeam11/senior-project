@@ -258,6 +258,26 @@ describe('what the sheet shows of a room', () => {
     expect(lines.map((l) => mm(Math.min(...[l.points[0]!, l.points[1]!].map((p) => Math.min(p[0], p[1], 6000 - p[0], 4000 - p[1])))))).toEqual([1, 1, 1, 1].map(() => mm(inset)));
   });
 
+  it('GENEL-28: a hidden LED between two steps is drawn where it is, beside the one of the lip, and counts in the legend', () => {
+    const profile = [{ run: 0, drop: 0.2 }, { run: 0.2, drop: 0.2 }, { run: 0, drop: 0.05 }, { run: 0.15, drop: 0.05 }, { run: 0, drop: 0.2 }, { run: 0.2, drop: 0.2 }, { run: 0.1, drop: 0.2, thickness: 0.05 }];
+    const home = (zones: object[]) => ceilingHome({ only: ['salon'], edit: (r) => ({ ...r, document: { ...r.document, ceilingFrame: { width: 0.65, elevation: 0.2, profile } }, zones: zones as never }) });
+    const cove = { id: 'cove', kind: 'LIGHT_LINE', type: 'COVE', host: { kind: 'FRAME' } };
+    const drawn = (zones: object[]) => {
+      const h = home(zones), d = homeCeilingDrawing(h.input, h.rooms, 'zemin', { sheet: true });
+      const leds = of(d, 'polyline', E.led);
+      return { leds, insets: leds.map((l) => mm(Math.min(...l.points.map((p) => Math.min(p[0], p[1], 6000 - p[0], 4000 - p[1]))))), legend: d.symbolLegend.map((r) => r.quantity) };
+    };
+    const one = drawn([{ ...cove, id: 'between', gap: 1 }]);
+    expect(one.leds.map((l) => l.linetype)).toEqual(['dashdot', 'dashdot', 'dashdot', 'dashdot']);
+    // 0.342 m from the wall: against the side of the inner step, which begins 0.35 m in.
+    expect(one.insets).toEqual([342, 342, 342, 342]);
+    const both = drawn([cove, { ...cove, id: 'between', gap: 1 }]);
+    expect([...new Set(both.insets)]).toHaveLength(2);
+    expect(both.leds).toHaveLength(8);
+    // 2 x (5.3 + 3.3) m.
+    expect(one.legend.some((q) => q.includes('17,20'))).toBe(true);
+  });
+
   it('a shadow gap at the ceiling is drawn 1 mm on paper inside the wall line, one at the floor not at all', () => {
     const line = (k: 1 | 2) => of(only('yemek', k), 'polyline', E.led);
     expect(line(1).map((l) => [l.linetype, l.points.map(at)])).toEqual([['dashdot', [[500, 50], [3500, 50]]]]);

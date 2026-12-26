@@ -2047,4 +2047,16 @@ describe('light lines (CV3-11: light-lines-v1, LIGHT_LINES_ENABLED)', () => {
     expect((await setup(plain, { lightLines: true }).service.get('u', 'd')).features).toMatchObject({ lightLines: true });
     expect((await setup(plain).service.get('u', 'd')).features).toMatchObject({ lightLines: false });
   });
+
+  it('GENEL-28: a line between two ceiling steps has no flag of its own: saved whole beside the one on the lip, and kept by a save with the flag off', async () => {
+    const profile = [{ run: 0, drop: 0.2 }, { run: 0.2, drop: 0.2 }, { run: 0, drop: 0.05 }, { run: 0.15, drop: 0.05 }, { run: 0, drop: 0.2 }, { run: 0.2, drop: 0.2 }, { run: 0.1, drop: 0.2, thickness: 0.03 }];
+    const steps = { ...room, ceilingFrame: { width: 0.65, elevation: 0.2, profile } };
+    const between = { ...cove, id: 'll2', gap: 1 };
+    const on = setup(plain, { lightLines: true, room: steps });
+    expect(await codeOf(save(on.service, withLayer(cove, between), KEYS))).toBe('OK');
+    expect((on.update.mock.calls[0]![0].data.scene as SceneDocument).designZones).toEqual([cove, between]);
+    const off = setup(withLayer(cove, between), { room: steps });
+    expect(await codeOf(save(off.service, withLayer(cove, between), KEYS))).toBe('OK');
+    expect(await codeOf(save(setup(withLayer(cove), { room: steps }).service, withLayer(cove, between), KEYS))).toBe('422 FEATURE_DISABLED');
+  });
 });

@@ -239,6 +239,17 @@ describe('CV3-11 LIGHT_LINE / STAIR_LIGHT (light-lines-v1 contracts)', () => {
     expect(messages({ ...gap, host: { ...wallHost, edge: 'FLOOR' } })).toEqual([]);
   });
 
+  it('GENEL-28: a COVE may name the gap between two ceiling steps; only 1, only on a COVE, and it is kept over a save', () => {
+    const between = { ...cove, id: 'll5', gap: 1 };
+    expect(messages(between)).toEqual([]);
+    for (const wrong of [0, 2, '1', true, null]) expect(LightLineSchema.safeParse({ ...cove, gap: wrong }).success, String(wrong)).toBe(false);
+    for (const other of [gap, slot, washer]) expect(messages({ ...other, gap: 1 })).toContain('LIGHT_LINE_HOST_MISMATCH');
+    const saved = SceneDocumentSchema.parse(JSON.parse(JSON.stringify(SceneDocumentSchema.parse(scene([cove, between])))));
+    expect(saved.designZones).toEqual([cove, between]);
+    // What a build without the field does with it: a key it does not know stays on the zone (every object here is loose).
+    expect(SceneDocumentSchema.parse(scene([{ ...cove, notYetKnown: 1 }])).designZones).toEqual([{ ...cove, notYetKnown: 1 }]);
+  });
+
   it('a wall span needs from < to; ranges and shapes are bounded; a malformed known kind is never "unknown"', () => {
     expect(messages({ ...gap, host: { ...wallHost, from: 2, to: 1 } })).toContain('DESIGN_ZONE_SPAN');
     for (const bad of [{ ...slot, width: 0.2 }, { ...washer, host: { ...wallHost, offset: 0.1 } }, { ...gap, type: 'RGB' }, { ...stair, every: 4 }, { ...stair, mode: 'SPOT' }, { ...stair, connectionId: '' }, { ...stair, connectionId: 'x'.repeat(65) }, { ...stair, side: 'UP' }])
