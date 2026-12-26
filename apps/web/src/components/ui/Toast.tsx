@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { cn } from '../../lib/cn';
 
 interface ToastItem {
   id: number;
@@ -7,7 +8,7 @@ interface ToastItem {
 
 interface ToastState {
   toasts: ToastItem[];
-  show: (message: string, ms?: number) => void;
+  show: (message: string, ms?: number) => number;
   dismiss: (id: number) => void;
 }
 
@@ -21,24 +22,25 @@ export const useToastStore = create<ToastState>((set) => ({
     const id = ++nextId;
     set((s) => ({ toasts: [...s.toasts, { id, message }] }));
     setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), ms);
+    return id;
   },
   dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 }));
 
-/** `ms`: how long it stays, for a message that takes longer to read than a short confirmation. */
+/** `ms`: how long it stays, for a message that takes longer to read than a short confirmation. Returns the id for `dismiss`. */
 export const showToast = (message: string, ms?: number) => useToastStore.getState().show(message, ms);
 
 /**
  * Mounted once at the app shell; renders whatever's currently queued, bottom-centred. The empty region stays mounted: screen
  * readers announce text put into a live region they know, not a region that appears together with its text.
  */
-export function ToastViewport() {
+export function ToastViewport({ className }: { className?: string }) {
   const toasts = useToastStore((s) => s.toasts);
   return (
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex flex-col items-center gap-2 px-3 md:bottom-6"
+      className={cn('pointer-events-none fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 flex flex-col items-center gap-2 px-3 md:bottom-6', className)}
     >
       {toasts.map((t) => (
         <div

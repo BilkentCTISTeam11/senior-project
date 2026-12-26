@@ -13,6 +13,10 @@ export interface ThreadSummary {
   unreadCount: number;
   lastMessageAt: string;
   createdAt: string;
+  /** False while the store is not approved (closed or suspended): it takes no message. Optional for older API builds. */
+  vendorAvailable?: boolean;
+  /** The customer blocked the store (in the phone app): nobody can write. Optional for older API builds. */
+  blockedByUser?: boolean;
   /** The Renoda team restricted the conversation (A28): readable, nobody can write. */
   restricted: boolean;
   /** PRO-V1-6: sent by a verified professional (frozen when the conversation started). */
@@ -94,6 +98,15 @@ export interface ThreadDetail {
   sample?: SampleView | null;
 }
 
+/**
+ * GENEL-24: without a connection a message fails at once, and the composer says so. React Query's default would hold it
+ * back in silence and send it whenever the connection returns.
+ */
+const SEND_NOW = { networkMode: 'always' } as const;
+
+/** Who asks: an answer that comes after another person signed in is not put into the cache. */
+export const personNow = () => useAuthStore.getState().principal?.id ?? null;
+
 const POLL_MS = 8000; // SRS 5.11: periodic polling, no sockets
 
 export const useInquiries = (scope: 'user' | 'vendor') =>
@@ -119,8 +132,11 @@ export function useUnreadCount() {
 export function useOpenThread() {
   const qc = useQueryClient();
   return useMutation({
+    ...SEND_NOW,
     mutationFn: (body: { productId?: string; vendorId?: string; body: string; designId?: string }) => api<ThreadDetail>('/inquiries', { method: 'POST', body }),
-    onSuccess: (detail) => {
+    onMutate: personNow,
+    onSuccess: (detail, _body, person) => {
+      if (person !== personNow()) return;
       // GENEL-03: the question may have joined a conversation that is already cached; show it with the new message.
       qc.setQueryData(['inquiry', detail.thread.id], detail);
       void qc.invalidateQueries({ queryKey: ['inquiries'] });
@@ -131,8 +147,15 @@ export function useOpenThread() {
 export function useReply(threadId: string | undefined) {
   const qc = useQueryClient();
   return useMutation({
+    ...SEND_NOW,
     mutationFn: (body: { body: string; designId?: string }) => api<MessageView>(`/inquiries/${threadId}/messages`, { method: 'POST', body }),
-    onSuccess: () => {
+    onMutate: personNow,
+    onSuccess: (message, _body, person) => {
+      if (person !== personNow()) return;
+      // At once, not with the refresh: the composer tells a lost message from this one by what is known here.
+      qc.setQueryData<ThreadDetail>(['inquiry', threadId], (old) =>
+        old && !old.messages.some((m) => m.id === message.id) ? { ...old, messages: [...old.messages, message] } : old,
+      );
       void qc.invalidateQueries({ queryKey: ['inquiry', threadId] });
       void qc.invalidateQueries({ queryKey: ['inquiries'] });
       // The vendor inbox list and context ("awaiting reply", last message) change with every reply.

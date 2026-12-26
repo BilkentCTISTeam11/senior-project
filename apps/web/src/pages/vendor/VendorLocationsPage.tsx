@@ -427,20 +427,27 @@ function LocationDetail({
   const setTime = (day: Weekday, key: 'open' | 'close', value: string) =>
     setHoursState((h) => ({ ...h, [day]: { ...(h[day] ?? DEFAULT_DAY), [key]: value } }));
 
-  const saveAll = (event: FormEvent) => {
+  const saveAll = async (event: FormEvent) => {
     event.preventDefault();
+    const saves: Promise<unknown>[] = [];
     if (fieldsDirty)
-      save.mutate({
-        id: location.id,
-        input: {
-          name: fields.name.trim(),
-          address: fields.address.trim(),
-          city: fields.city.trim(),
-          district: fields.district.trim() || undefined,
-        },
-      });
-    if (hoursDirty) setHours.mutate({ id: location.id, openingHours: hours, appointmentOnly });
-    if (fieldsDirty || hoursDirty) showToast(t('vendorLocations.saved'));
+      saves.push(
+        save.mutateAsync({
+          id: location.id,
+          input: {
+            name: fields.name.trim(),
+            address: fields.address.trim(),
+            city: fields.city.trim(),
+            district: fields.district.trim() || undefined,
+          },
+        }),
+      );
+    if (hoursDirty)
+      saves.push(setHours.mutateAsync({ id: location.id, openingHours: hours, appointmentOnly }));
+    if (saves.length === 0) return;
+    const results = await Promise.allSettled(saves);
+    // A refused one shows its reason below.
+    if (results.every((r) => r.status === 'fulfilled')) showToast(t('vendorLocations.saved'));
   };
 
   const failure = save.error ?? setHours.error ?? remove.error;

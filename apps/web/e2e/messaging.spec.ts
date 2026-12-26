@@ -59,10 +59,10 @@ test.describe('inquiry messaging', () => {
         })
       ).json()) as { accessToken: string }
     ).accessToken;
-    const cats = (await (await page.request.get('/api/v1/categories')).json()) as {
-      children: { children: { id: string }[]; id: string }[];
-    }[];
-    const leaf = cats[0]!.children[0]!.children[0]?.id ?? cats[0]!.children[0]!.id;
+    type Category = { id: string; children?: Category[] };
+    let category = ((await (await page.request.get('/api/v1/categories')).json()) as Category[])[0]!;
+    while (category.children?.length) category = category.children[0]!; // the first category may have no children
+    const leaf = category.id;
     const productRes = await page.request.post('/api/v1/vendor/products', {
       headers: { Authorization: `Bearer ${vendorToken}` },
       data: {

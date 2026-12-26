@@ -1,5 +1,5 @@
 import { ChevronLeft, Flag, Paperclip, Send } from 'lucide-react';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { api, isApiError } from '../../api/client';
@@ -12,37 +12,36 @@ import {
   REPORT_REASONS,
   type ReportReason,
   useMarkRead,
-  useReply,
   useReportThread,
   useThread,
 } from '../../messaging/messaging.api';
 import { useQuery } from '@tanstack/react-query';
 import { SampleStatePill, sampleNames } from '../../projects/SampleStatePill';
 import { CheckoutSafetyNotice } from '../../messaging/CheckoutSafetyNotice';
-import { useOptionalVendorAccess } from '../../vendor/access';
+import { isNotFound } from '../../messaging/sendError';
+import { useComposer } from '../../messaging/useComposer';
+import { Alert } from '../../components/ui/Alert';
 
 /**
- * Screen 14 — Inquiry thread [FR-MSG-01/02/04/05], rendered inside the MessagingShell; the same
- * view serves the vendor inbox (FR-VND-12). Own messages are emerald, the counterpart's ink-100.
+ * Screen 14 — Inquiry thread [FR-MSG-01/02/04/05], the buyer's view, rendered inside the MessagingShell (the
+ * vendor's is VendorConversation). Own messages are emerald, the counterpart's ink-100.
  */
-export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
+export function ThreadPage() {
+  const { id = '' } = useParams();
+  return <Conversation key={id} id={id} />;
+}
+
+function Conversation({ id }: { id: string }) {
   const { t, i18n } = useTranslation();
-  const { id } = useParams();
   const thread = useThread(id);
-  const reply = useReply(id);
   const markRead = useMarkRead();
-  const vendorAccess = useOptionalVendorAccess();
-  // Suspended and rejected vendors may read but not write (the API enforces the same rule).
-  const vendorReadOnly = scope === 'vendor' && vendorAccess !== null && !vendorAccess.canPublish;
   const [reporting, setReporting] = useState(false);
-  const [body, setBody] = useState('');
-  const [attachDesignId, setAttachDesignId] = useState<string | null>(null);
   const [showDesigns, setShowDesigns] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
   const designs = useQuery({
     queryKey: ['designs'],
     queryFn: () => api<{ id: string; name: string; itemCount: number }[]>('/designs'),
-    enabled: scope === 'user' && showDesigns,
+    enabled: showDesigns,
   });
 
   const unread = thread.data?.thread.unreadCount ?? 0;
@@ -54,32 +53,46 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
     bottom.current?.scrollIntoView({ block: 'end' });
   }, [thread.data?.messages.length]);
 
-  const send = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!body.trim()) return;
-    await reply.mutateAsync({ body: body.trim(), designId: attachDesignId ?? undefined });
-    setBody('');
-    setAttachDesignId(null);
-  };
+  const state = thread.data?.thread;
+  // Why nobody can write here, in the order in which the API refuses it. The conversation stays readable (A28, GENEL-24).
+  const note = !state
+    ? null
+    : state.vendorAvailable === false
+      ? 'messages.shopClosed'
+      : state.status === 'CLOSED'
+        ? 'messages.closed'
+        : state.restricted
+          ? 'messages.restricted'
+          : state.blockedByUser
+            ? 'messages.blocked'
+            : null;
+  const cannotWrite = note !== null;
+  // A restricted conversation keeps its box, switched off. The others have none, except to keep a text already written in sight.
+  const noBox = note !== null && note !== 'messages.restricted';
+
+  const { body, design, error, sending, send, setBody, setDesign } = useComposer(
+    id,
+    'messages',
+    state?.vendor.companyName ?? '',
+    cannotWrite,
+  );
 
   if (thread.isPending) return <p className="p-4 text-ink-500">{t('common.loading')}</p>;
-  if (thread.isError || !thread.data)
+  // A failed refresh does not take the open conversation, and the text in its box, away.
+  if (!thread.data || isNotFound(thread.error))
     return <p className="p-4 text-danger-600">{t('common.error')}</p>;
   const { thread: th, messages, sample } = thread.data;
-  // A28: a conversation the team restricted stays readable; nobody can write in it.
-  const readOnly = vendorReadOnly || th.restricted;
-  const counterpart = scope === 'vendor' ? th.user.name : th.vendor.companyName;
-  const backTo = scope === 'vendor' ? '/vendor/inbox' : '/messages';
+  const counterpart = th.vendor.companyName;
   const fmtTime = (iso: string) =>
     new Date(iso).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' });
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="flex items-center gap-3 border-b border-ink-200 px-3 py-3 md:px-4">
+    <div className="flex h-full flex-col break-words">
+      <header className="flex items-center gap-2 border-b border-ink-200 px-3 py-2 md:gap-3 md:px-4 md:py-3">
         <Link
-          to={backTo}
+          to="/messages"
           aria-label={t('common.back')}
-          className="-ml-1 flex size-9 items-center justify-center rounded-full hover:bg-ink-100 md:hidden"
+          className="-ml-2 flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-ink-100 md:hidden"
         >
           <ChevronLeft className="size-5" />
         </Link>
@@ -107,13 +120,13 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
           onClick={() => setReporting(true)}
           aria-label={t('messages.report.open')}
           title={t('messages.report.open')}
-          className="flex size-9 items-center justify-center rounded-full text-ink-500 hover:bg-ink-100 hover:text-ink-950"
+          className="flex size-11 shrink-0 items-center justify-center rounded-full text-ink-500 hover:bg-ink-100 hover:text-ink-950 md:size-9"
         >
           <Flag className="size-4" aria-hidden />
         </button>
       </header>
       {reporting && id && <ReportDialog threadId={id} onClose={() => setReporting(false)} />}
-      {sample && scope === 'user' && (
+      {sample && (
         <div className="space-y-1 border-b border-ink-200 px-4 py-2 text-xs text-ink-700" data-testid="thread-sample">
           <p className="flex flex-wrap items-center gap-2 font-semibold text-ink-950">
             {t('projects.samples.thread')}
@@ -122,9 +135,9 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
           <p className="max-h-16 overflow-y-auto break-words">{sampleNames(sample.items)}</p>
         </div>
       )}
-      {th.restricted && (
+      {note && (
         <p role="status" className="border-b border-ink-200 bg-ink-100 px-4 py-2 text-xs text-ink-700">
-          {t('messages.restricted')}
+          {t(note)}
         </p>
       )}
 
@@ -137,12 +150,9 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
                 m.mine ? 'bg-emerald-500 text-white' : 'bg-ink-100 text-ink-950',
               )}
             >
-              {!m.mine && scope === 'vendor' && (
-                <p className="mb-0.5 text-[11px] font-semibold text-ink-500">{m.senderName}</p>
-              )}
               <p className="whitespace-pre-wrap">{m.body}</p>
               {m.attachedDesign && (
-                <DesignCard design={m.attachedDesign} mine={m.mine} scope={scope} />
+                <DesignCard design={m.attachedDesign} mine={m.mine} scope="user" />
               )}
               {m.quote && <QuoteCard quote={m.quote} mine={m.mine} />}
               <p className={cn('mt-1 text-[10px]', m.mine ? 'text-white/70' : 'text-ink-500')}>
@@ -155,80 +165,91 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
         <div ref={bottom} />
       </div>
 
-      <form onSubmit={send} className="space-y-2 border-t border-ink-200 p-3 md:p-4">
-        {scope === 'user' && !readOnly && <CheckoutSafetyNotice />}
-        {attachDesignId && (
-          <p className="text-xs text-ink-700">
-            <Paperclip className="mr-1 inline size-3.5" aria-hidden />
-            {t('messages.attached', {
-              name: designs.data?.find((d) => d.id === attachDesignId)?.name ?? '',
-            })}
-            <button
-              type="button"
-              className="ml-2 underline"
-              onClick={() => setAttachDesignId(null)}
-            >
-              {t('common.cancel')}
-            </button>
-          </p>
-        )}
-        {showDesigns && designs.data && (
-          <div className="flex flex-wrap gap-2">
-            {designs.data.map((d) => (
+      {(!noBox || body !== '') && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send();
+          }}
+          className="space-y-2 border-t border-ink-200 p-3 md:p-4"
+        >
+          {!cannotWrite && <CheckoutSafetyNotice />}
+          {error && <Alert tone="danger">{error}</Alert>}
+          {design && (
+            <p className="text-xs text-ink-700">
+              <Paperclip className="mr-1 inline size-3.5" aria-hidden />
+              {t('messages.attached', { name: design.name })}
               <button
-                key={d.id}
                 type="button"
-                onClick={() => {
-                  setAttachDesignId(d.id);
-                  setShowDesigns(false);
-                }}
-                className="h-8 rounded-full border border-ink-200 bg-ink-50 px-3 text-[13px] font-medium hover:bg-ink-100"
+                disabled={sending}
+                className="ml-1 min-h-11 px-2 underline disabled:opacity-50 md:min-h-0"
+                onClick={() => setDesign(null)}
               >
-                {d.name} · {d.itemCount}
+                {t('common.cancel')}
               </button>
-            ))}
-            {designs.data.length === 0 && (
-              <p className="text-sm text-ink-500">{t('messages.noDesigns')}</p>
-            )}
-          </div>
-        )}
-        <div className="flex items-end gap-2">
-          {scope === 'user' && (
-            <button
-              type="button"
-              aria-label={t('messages.attachDesign')}
-              aria-pressed={showDesigns}
-              onClick={() => setShowDesigns((v) => !v)}
-              className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-ink-200 bg-ink-50 text-ink-500 hover:bg-ink-100 hover:text-ink-950"
-            >
-              <Paperclip className="size-4" />
-            </button>
+            </p>
           )}
-          <textarea
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            rows={1}
-            placeholder={th.restricted ? t('messages.restrictedPlaceholder') : readOnly ? t('vendorPortal.readOnlyReply') : t('messages.placeholder')}
-            aria-label={t('messages.placeholder')}
-            disabled={readOnly}
-            className="max-h-32 min-h-10 flex-1 resize-y rounded-lg border border-ink-200 bg-white px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                void send(e as unknown as FormEvent);
-              }
-            }}
-          />
-          <button
-            type="submit"
-            disabled={readOnly || !body.trim() || reply.isPending}
-            aria-label={t('messages.send')}
-            className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white transition-colors hover:bg-emerald-600 disabled:bg-ink-300"
-          >
-            <Send className="size-4" aria-hidden />
-          </button>
-        </div>
-      </form>
+          {showDesigns && !noBox && designs.data && (
+            <div className="flex flex-wrap gap-2">
+              {designs.data.map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  disabled={sending}
+                  onClick={() => {
+                    setDesign({ id: d.id, name: d.name });
+                    setShowDesigns(false);
+                  }}
+                  className="h-11 max-w-full truncate rounded-full border border-ink-200 bg-ink-50 px-3 text-[13px] font-medium hover:bg-ink-100 disabled:opacity-50 md:h-8"
+                >
+                  {d.name} · {d.itemCount}
+                </button>
+              ))}
+              {designs.data.length === 0 && (
+                <p className="text-sm text-ink-500">{t('messages.noDesigns')}</p>
+              )}
+            </div>
+          )}
+          <div className="flex items-end gap-2">
+            {!noBox && (
+              <button
+                type="button"
+                aria-label={t('messages.attachDesign')}
+                aria-pressed={showDesigns}
+                disabled={sending}
+                onClick={() => setShowDesigns((v) => !v)}
+                className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-ink-200 bg-ink-50 text-ink-500 hover:bg-ink-100 hover:text-ink-950 disabled:opacity-50"
+              >
+                <Paperclip className="size-4" />
+              </button>
+            )}
+            <textarea
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              rows={1}
+              placeholder={t(th.restricted ? 'messages.restrictedPlaceholder' : 'messages.placeholder')}
+              aria-label={t('messages.placeholder')}
+              disabled={cannotWrite && !noBox}
+              readOnly={noBox || sending}
+              className="max-h-32 min-h-11 min-w-0 flex-1 resize-y rounded-lg border border-ink-200 bg-white px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void send();
+                }
+              }}
+            />
+            <button
+              type="submit"
+              disabled={cannotWrite || !body.trim() || sending}
+              aria-label={t('messages.send')}
+              className="flex size-11 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white transition-colors hover:bg-emerald-600 disabled:bg-ink-300"
+            >
+              <Send className="size-4" aria-hidden />
+            </button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }

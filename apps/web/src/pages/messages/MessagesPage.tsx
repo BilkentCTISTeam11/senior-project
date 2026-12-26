@@ -112,7 +112,8 @@ export function MessagingShell({
   return (
     <section
       className={cn(
-        'grid h-[calc(100dvh-8.5rem)] overflow-hidden rounded-2xl border border-ink-200 bg-ink-50 md:h-[calc(100dvh-8rem)] md:grid-cols-[250px_minmax(0,1fr)]',
+        // The column keeps the frame's width: an automatic one grows with a long shop name (GENEL-24).
+        'grid h-[calc(100dvh-8.5rem)] grid-cols-[minmax(0,1fr)] overflow-hidden rounded-2xl border border-ink-200 bg-ink-50 md:h-[calc(100dvh-8rem)] md:grid-cols-[250px_minmax(0,1fr)]',
       )}
     >
       <aside

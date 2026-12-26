@@ -1,4 +1,5 @@
 import { isApiError } from '../api/client';
+import { isNotFound } from './sendError';
 
 /** A vendor of a design as the design-inquiry screen sees it (`acceptsInquiries` comes from `GET /designs/:id`). */
 export interface DesignInquiryVendor {
@@ -18,28 +19,41 @@ export function partitionVendors<T extends DesignInquiryVendor>(
   return { sendable, skipped };
 }
 
-/** F15 + S5: a vendor that takes no inquiry, or whose lines hold a display product (Açık Katalog / ABO), is skipped. */
+/**
+ * F15 + S5: a vendor that takes no inquiry, or whose lines hold a display product (Açık Katalog / ABO), is skipped.
+ */
 const SKIP_CODES: readonly string[] = ['INQUIRY_DISABLED', 'VENDOR_DISPLAY_ONLY', 'PRODUCT_DISPLAY_ONLY'];
 
+export interface DesignInquiryResult<T> {
+  threadIds: string[];
+  /** The vendors that have the message now, in the order of `threadIds`. */
+  sent: T[];
+  skipped: T[];
+  /** GENEL-24: the API answered 404. The vendor is closed or suspended, or the design was deleted; the page finds out which. */
+  notFound: T[];
+  /** After `error`: the vendor whose request failed and those that were not asked any more. */
+  failed: T[];
+  error?: unknown;
+}
+
 /**
- * One thread per vendor. A 409 `INQUIRY_DISABLED` (the vendor switched inquiries off after the page loaded) marks
- * that vendor as skipped and the loop continues, as does S5's `VENDOR_DISPLAY_ONLY` (a display-only catalogue vendor);
- * any other failure still aborts and is shown to the user.
+ * One thread per vendor. A vendor that takes no message, or is not found, is passed over and the loop goes on. Any other error ends the loop
+ * (CV2-05g); the result still says who has the message, so another try can go to the rest only (GENEL-24).
  */
 export async function sendDesignInquiries<T extends DesignInquiryVendor>(
   vendors: readonly T[],
   open: (vendor: T) => Promise<{ thread: { id: string } }>,
-): Promise<{ threadIds: string[]; skipped: T[] }> {
-  const threadIds: string[] = [];
-  const skipped: T[] = [];
-  for (const vendor of vendors) {
+): Promise<DesignInquiryResult<T>> {
+  const result: DesignInquiryResult<T> = { threadIds: [], sent: [], skipped: [], notFound: [], failed: [] };
+  for (const [index, vendor] of vendors.entries()) {
     try {
-      threadIds.push((await open(vendor)).thread.id);
+      result.threadIds.push((await open(vendor)).thread.id);
+      result.sent.push(vendor);
     } catch (error) {
-      if (isApiError(error) && SKIP_CODES.includes(error.code))
-        skipped.push(vendor);
-      else throw error;
+      if (isApiError(error) && SKIP_CODES.includes(error.code)) result.skipped.push(vendor);
+      else if (isNotFound(error)) result.notFound.push(vendor);
+      else return { ...result, failed: vendors.slice(index), error };
     }
   }
-  return { threadIds, skipped };
+  return result;
 }

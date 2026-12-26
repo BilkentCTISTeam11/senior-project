@@ -66,7 +66,7 @@ it.each([
   async (outcome, text) => {
     state.sample = { ...sample, outcome, closedAt: outcome && at };
     const { element, done } = await mount(
-      [{ path: '/messages/:id', Component: () => <ThreadPage scope="user" /> }],
+      [{ path: '/messages/:id', Component: ThreadPage }],
       '/messages/t1',
       'tr',
     );
@@ -80,7 +80,7 @@ it.each([
 it('PRO-V1-25: other conversations have no such strip', async () => {
   state.sample = null;
   const { element, done } = await mount(
-    [{ path: '/messages/:id', Component: () => <ThreadPage scope="user" /> }],
+    [{ path: '/messages/:id', Component: ThreadPage }],
     '/messages/t1',
     'tr',
   );

@@ -157,7 +157,7 @@ export function consumerRoutes(): RouteObject[] {
               <MessagesPage />
             </RequireAuth>
           ),
-          children: [{ path: ':id', element: <ThreadPage scope="user" /> }],
+          children: [{ path: ':id', element: <ThreadPage /> }],
         },
         {
           path: 'messages/new',

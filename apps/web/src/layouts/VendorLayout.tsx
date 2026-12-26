@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, useMatch, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { RenodaLockup } from '../components/brand/RenodaLogo';
 import { Button } from '../components/ui/Button';
+import { ToastViewport } from '../components/ui/Toast';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
 import { UnreadDot } from '../components/ui/UnreadDot';
 import { useUnreadCount } from '../messaging/messaging.api';
@@ -144,6 +145,8 @@ export function VendorLayout() {
       </main>
 
       {!embedded && <BottomNav items={sections} />}
+      {/* Above the bottom bar, which the portal has at every width. */}
+      <ToastViewport className="md:bottom-[calc(5rem+env(safe-area-inset-bottom))]" />
     </div>
   );
 }
