@@ -7,3 +7,4 @@ export const ROOM_SIDE_M = { min: 1, max: 30 } as const;
 export const CEILING_M = { min: 2, max: 6 } as const;
 export const OPENING_WIDTH_M = { min: 0.3, max: 6 } as const;
 export const MAX_OPENINGS = 20;
+export const MAX_CORNERS = 40;
