@@ -158,6 +158,19 @@ describe('AiAlternativesService query and ranking', () => {
       expect(new Set(seen).size).toBe(25);
       expect(seen).toHaveLength(25);
     });
+    it('end before the 40 ids the client remembers are used up: nothing is offered twice', async () => {
+      const h = priced(...Array.from({ length: 60 }, (_, i) => cand(id(i), 1_000 + i * 100)));
+      const seen: string[] = [];
+      let more = true;
+      for (let turn = 0; more && turn < 40; turn++) {
+        const out = await h.service.alternatives('u1', designId, dto({ exclude: seen.slice(-40) }));
+        seen.push(...out.alternatives.map((a) => a.productId));
+        more = out.more;
+      }
+      expect(more).toBe(false);
+      expect(seen).toHaveLength(42);
+      expect(new Set(seen).size).toBe(42);
+    });
     it('are on the first answer when the window has too few', async () => {
       const out = await priced(cand(id(1), 7_000), cand(id(2), 16_000)).service.alternatives('u1', designId, dto());
       expect(out).toEqual({ alternatives: [{ productId: id(2), unitPrice: 16_000 }, { productId: id(1), unitPrice: 7_000 }], more: false });

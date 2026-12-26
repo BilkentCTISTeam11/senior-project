@@ -34,6 +34,9 @@ const invalid = (rule: string, field?: string): BadRequestException =>
  * no AiClient, usage or entitlement dependency. Queries are bounded: the receipt, at most two
  * `candidatesFor` (at most 5 pages each) and one tag read. The response carries product ids and prices only; the client fetches the rest with `fetchProductsBatch`.
  */
+/** The bound of `AlternativesDto.exclude`. */
+const ALTERNATIVES_MAX_SEEN = 40;
+
 @Injectable()
 export class AiAlternativesService {
   constructor(
@@ -92,9 +95,12 @@ export class AiAlternativesService {
       for (const { c } of ranked) skip.add(c.id);
       ranked.push(...rank(cheaper.candidates));
     }
+    const shown = ranked.slice(0, limit);
+    // The client sends back the last `ALTERNATIVES_MAX_SEEN` ids only: with more than that shown, a further query would offer the first ones again.
+    const remembered = (dto.exclude?.length ?? 0) + shown.length <= ALTERNATIVES_MAX_SEEN;
     return {
-      alternatives: ranked.slice(0, limit).map(({ c }) => ({ productId: c.id, unitPrice: c.price })),
-      more: ranked.length > limit || (found !== null && found.candidates.length >= CANDIDATE_MAX_LIMIT && found.truncated),
+      alternatives: shown.map(({ c }) => ({ productId: c.id, unitPrice: c.price })),
+      more: remembered && (ranked.length > limit || (found !== null && found.candidates.length >= CANDIDATE_MAX_LIMIT && found.truncated)),
     };
   }
 
