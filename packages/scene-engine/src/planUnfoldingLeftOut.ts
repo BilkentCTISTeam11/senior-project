@@ -6,26 +6,32 @@ import type { DesignIssueCode, DesignZoneIssue } from './designZones';
  * sheet, or stands here with the reason why the sheet says nothing about it. A new reason, kind of zone or code that is in none of the tables
  * does not compile; `planUnfoldingLeftOut.test.ts` goes through all of them.
  */
-/** `face`: the note on the face of an interior wall, where a wall that joins it or a thing at its narrow end is not away from it, only not in front of it. */
-type Noted = { note: (count: number, names: readonly string[]) => string; face?: (count: number) => string };
+/**
+ * `face`: the note on the face of an interior wall, where a wall that joins it or a thing at its narrow end is not away from it, only not in front of it.
+ * §14.5, in a file of several walls: `page` is said for all walls of a page, `wall` for each wall by its name; without either the note is the same as for one
+ * wall. `away`: the thing is not at the wall, which counts only when no wall of the page has another reason.
+ */
+type Noted = { note: (count: number, names: readonly string[]) => string; face?: (count: number) => string; page?: (count: number, words: PageWords) => string; wall?: (wall: string, names: readonly string[]) => string; away?: true };
+/** `far`: "Çizilen duvarlardan uzak", with a face on the page "… önünde olmayan"; `here`: "bu sayfada " in a file of several pages. */
+interface PageWords { far: string; here: string; faces: boolean }
 type Silent = { why: string };
 
 export const UNFOLDING_LEFT_OUT = {
-  OTHER_WALL: { note: (n) => `Başka duvarda, çizilmedi: ${n} ürün.` },
-  FREE: { note: (n) => `Odada duvardan uzak, çizilmedi: ${n} ürün.`, face: (n) => `Bu yüzün önünde olmayan diğer ürünler, çizilmedi: ${n}.` },
-  ON_PRODUCT: { note: (n) => `Ürün üstünde duran, çizilmeyen: ${n} ürün.` },
+  OTHER_WALL: { note: (n) => `Başka duvarda, çizilmedi: ${n} ürün.`, page: (n, { here }) => `Başka duvarda, ${here}çizilmedi: ${n} ürün.`, away: true },
+  FREE: { note: (n) => `Odada duvardan uzak, çizilmedi: ${n} ürün.`, face: (n) => `Bu yüzün önünde olmayan diğer ürünler, çizilmedi: ${n}.`, page: (n, { far, here, faces }) => (faces ? `${far} diğer ürünler, ${here}çizilmedi: ${n}.` : `Odada duvardan uzak, ${here}çizilmedi: ${n} ürün.`), away: true },
+  ON_PRODUCT: { note: (n) => `Ürün üstünde duran, çizilmeyen: ${n} ürün.`, page: (n, { here }) => `Ürün üstünde duran, ${here}çizilmeyen: ${n} ürün.`, away: true },
   WORKTOP_DEPTH: { note: (n) => `Tezgâha ne kadar gömüldüğü belli olmayan evye ve ocak, çizilmedi: ${n}.` },
-  HIDDEN: { note: (_n, names) => `Tamamen kapalı kaldığı için görünmeyen ürün: ${tally(names)}.` },
+  HIDDEN: { note: (_n, names) => `Tamamen kapalı kaldığı için görünmeyen ürün: ${tally(names)}.`, wall: (wall, names) => `${wall}: tamamen kapalı kaldığı için görünmeyen ürün: ${tally(names)}.` },
   UNKNOWN_PRODUCT: { note: (n) => `Katalogda artık bulunmayan ürün, çizilmedi: ${n}.` },
   CEILING_NEAR: { note: (n) => `Tavan armatürü çizilmedi: ${n}.` },
   CURTAIN: { note: (n) => `Perde ve korniş çizilmedi: ${n}.` },
-  SCANNED_FAR: { note: (n) => `Duvardan uzak mevcut eşya, çizilmedi: ${n}.`, face: (n) => `Bu yüzün önünde olmayan mevcut eşya, çizilmedi: ${n}.` },
+  SCANNED_FAR: { note: (n) => `Duvardan uzak mevcut eşya, çizilmedi: ${n}.`, face: (n) => `Bu yüzün önünde olmayan mevcut eşya, çizilmedi: ${n}.`, page: (n, { far, here }) => `${far} mevcut eşya, ${here}çizilmedi: ${n}.`, away: true },
   SCANNED_HIDDEN: { note: (n) => `Tamamen kapalı kalan mevcut eşya: ${n}.` },
-  STRUCTURE_FAR: { note: (n) => `Duvardan uzak kolon ve iç duvar, çizilmedi: ${n}.`, face: (n) => `Bu yüzün önünde olmayan kolon ve iç duvar, çizilmedi: ${n}.` },
-  STRUCTURE_OPENING: { note: (_n, names) => `Duvarın önündeki iç duvarın açıklığı çizilmedi: ${tally(names)}.` },
-  FIXED_HIDDEN: { note: (_n, names) => `Tamamen kapalı kaldığı için görünmeyen sabit öğe: ${tally(names)}.` },
-  JOINERY_FAR: { note: (n) => `Duvardan uzak sabit mobilya, çizilmedi: ${n}.`, face: (n) => `Bu yüzün önünde olmayan sabit mobilya, çizilmedi: ${n}.` },
-  STAIR: { note: () => 'Bu duvarın önünde merdiven var, çizilmedi.' },
+  STRUCTURE_FAR: { note: (n) => `Duvardan uzak kolon ve iç duvar, çizilmedi: ${n}.`, face: (n) => `Bu yüzün önünde olmayan kolon ve iç duvar, çizilmedi: ${n}.`, page: (n, { far, here }) => `${far} kolon ve iç duvar, ${here}çizilmedi: ${n}.`, away: true },
+  STRUCTURE_OPENING: { note: (_n, names) => `Duvarın önündeki iç duvarın açıklığı çizilmedi: ${tally(names)}.`, wall: (wall, names) => `${wall}: önündeki iç duvarın açıklığı çizilmedi: ${tally(names)}.` },
+  FIXED_HIDDEN: { note: (_n, names) => `Tamamen kapalı kaldığı için görünmeyen sabit öğe: ${tally(names)}.`, wall: (wall, names) => `${wall}: tamamen kapalı kaldığı için görünmeyen sabit öğe: ${tally(names)}.` },
+  JOINERY_FAR: { note: (n) => `Duvardan uzak sabit mobilya, çizilmedi: ${n}.`, face: (n) => `Bu yüzün önünde olmayan sabit mobilya, çizilmedi: ${n}.`, page: (n, { far, here }) => `${far} sabit mobilya, ${here}çizilmedi: ${n}.`, away: true },
+  STAIR: { note: () => 'Bu duvarın önünde merdiven var, çizilmedi.', wall: (wall) => `${wall}: önünde merdiven var, çizilmedi.` },
   PANEL_RELIEF: { note: () => 'Duvar paneli yalnız dış hattıyla çizildi; çıta ve derzler gösterilmedi.' },
   LED: { note: () => 'Işık hattı ve gizli LED çizilmedi.' },
   SKIRTING: { note: () => 'Süpürgelik çizilmedi.' },
@@ -35,8 +41,9 @@ export const UNFOLDING_LEFT_OUT = {
   SCANNED_REMOVED: { why: 'the design hides or replaces it, so it is not in the room of this sheet' },
 } as const satisfies Record<string, Noted | Silent>;
 export type UnfoldingLeftOutReason = keyof typeof UNFOLDING_LEFT_OUT;
-/** The names of what is left out, by reason; the number of names counts. */
-export type UnfoldingLeftOut = Partial<Record<UnfoldingLeftOutReason, string[]>>;
+/** What is left out, by reason; `name` is empty where the note only counts. */
+export type UnfoldingLeftOut = Partial<Record<UnfoldingLeftOutReason, { id: string; name: string }[]>>;
+const REASONS = Object.keys(UNFOLDING_LEFT_OUT) as UnfoldingLeftOutReason[];
 
 /** What becomes of a zone that applies. */
 export const UNFOLDING_ZONES = {
@@ -72,10 +79,10 @@ export const UNFOLDING_CONFLICTS = {
 
 const KINDS: ReadonlySet<string> = new Set(DESIGN_ZONE_KINDS);
 
-/** A refused zone in the words of the note; null when it would not have been on the sheet of this wall. */
-export function unfoldingZoneName(z: DesignZone, wallId: string | undefined): string | null {
+/** A refused zone in the words of the note; null when it would not have been on a sheet of these walls. */
+export function unfoldingZoneName(z: DesignZone, wallIds: readonly string[]): string | null {
   if (!KINDS.has(z.kind)) return 'türü bilinmeyen öğe';
-  const here = (id: string): boolean => wallId !== undefined && id === wallId;
+  const here = (id: string): boolean => wallIds.includes(id);
   if (isDesignZoneOfKind(z, 'WALL_ZONE')) return here(z.wallId) ? 'duvar alanı' : null;
   if (isDesignZoneOfKind(z, 'JOINERY')) return here(z.wallId) ? 'sabit mobilya' : null;
   if (isDesignZoneOfKind(z, 'WALL_OPENING')) return here(z.wallId) ? (z.type === 'DOOR' ? 'kapı' : 'pencere') : null;
@@ -96,8 +103,8 @@ export function tally(names: readonly string[]): string {
   return [...counts].map(([name, n]) => (n === 1 ? name : `${n} ${name}`)).join(', ');
 }
 
-/** The names of the design's elements that are missing on the sheet of this wall because the engine refuses them. */
-export function refusedOnWall(zones: readonly DesignZone[], conflicts: readonly Pick<DesignZoneIssue, 'code' | 'zoneId'>[], wallId: string | undefined): string[] {
+/** The names of the design's elements that are missing on the sheet of these walls because the engine refuses them. */
+export function refusedOnWall(zones: readonly DesignZone[], conflicts: readonly Pick<DesignZoneIssue, 'code' | 'zoneId'>[], wallIds: readonly string[]): string[] {
   const names = new Map<DesignZone, string>(), recesses: string[] = [], twins = new Map<string, number>();
   for (const { code, zoneId } of conflicts) {
     const what: string = UNFOLDING_CONFLICTS[code];
@@ -105,19 +112,42 @@ export function refusedOnWall(zones: readonly DesignZone[], conflicts: readonly 
     // Of the zones with one id the first applies; every later one is refused in its turn.
     const nth = code === 'DESIGN_ZONE_ID_DUPLICATE' ? (twins.get(zoneId) ?? 0) + 1 : 0;
     if (nth > 0) twins.set(zoneId, nth);
-    const zone = zones.filter((z) => z.id === zoneId)[nth], name = zone && unfoldingZoneName(zone, wallId);
+    const zone = zones.filter((z) => z.id === zoneId)[nth], name = zone && unfoldingZoneName(zone, wallIds);
     if (!zone || !name) continue;
     if (what === 'RECESS') recesses.push('duvar nişi');
     else names.set(zone, name);
   }
-  for (const zone of zones) if (!KINDS.has(zone.kind)) names.set(zone, unfoldingZoneName(zone, wallId)!);
+  for (const zone of zones) if (!KINDS.has(zone.kind)) names.set(zone, unfoldingZoneName(zone, wallIds)!);
   return [...names.values(), ...recesses];
 }
 
 /** The notes on what is left out, in the order of the table; `onFace`: of the face of an interior wall. */
 export function leftOutNotes(leftOut: UnfoldingLeftOut, onFace = false): string[] {
-  return (Object.keys(UNFOLDING_LEFT_OUT) as UnfoldingLeftOutReason[]).flatMap((reason) => {
-    const names = leftOut[reason], entry: Noted | Silent = UNFOLDING_LEFT_OUT[reason];
+  return REASONS.flatMap((reason) => {
+    const names = leftOut[reason]?.map((x) => x.name), entry: Noted | Silent = UNFOLDING_LEFT_OUT[reason];
     return names?.length && 'note' in entry ? [onFace && entry.face ? entry.face(names.length) : entry.note(names.length, names)] : [];
+  });
+}
+
+/** What a view says about itself: the part of `UnfoldingView` that these notes need. */
+export interface UnfoldingLeftOutOf { name: string; face: boolean; leftOut: UnfoldingLeftOut; shown: readonly string[] }
+/** §14.5: what the walls of one page leave out, by wall: nothing that one of them shows, and each other thing for one reason only. */
+export function pageLeftOut(walls: readonly UnfoldingLeftOutOf[]): UnfoldingLeftOut[] {
+  const shown = new Set(walls.flatMap((w) => w.shown)), reasonOf = new Map<string, UnfoldingLeftOutReason>();
+  const away = (reason: UnfoldingLeftOutReason) => 'away' in UNFOLDING_LEFT_OUT[reason];
+  for (const reason of [...REASONS.filter((r) => !away(r)), ...REASONS.filter(away)]) for (const w of walls) for (const { id } of w.leftOut[reason] ?? []) if (!shown.has(id) && !reasonOf.has(id)) reasonOf.set(id, reason);
+  return walls.map((w) => Object.fromEntries(REASONS.flatMap((reason) => { const list = w.leftOut[reason]?.filter((x) => reasonOf.get(x.id) === reason); return list?.length ? [[reason, list]] : []; })));
+}
+
+/** The notes on what the walls of one page leave out; `paged`: other walls are on other pages of the file. */
+export function pageLeftOutNotes(walls: readonly UnfoldingLeftOutOf[], paged: boolean): string[] {
+  const left = pageLeftOut(walls), faces = walls.some((w) => w.face), one = walls.length === 1;
+  const words: PageWords = { faces, here: paged ? 'bu sayfada ' : '', far: faces ? `${one ? 'Bu yüzün' : paged ? 'Bu sayfadaki duvarların' : 'Çizilen duvarların'} önünde olmayan` : `${one ? 'Bu duvardan' : paged ? 'Bu sayfadaki duvarlardan' : 'Çizilen duvarlardan'} uzak` };
+  return REASONS.flatMap((reason) => {
+    const entry: Noted | Silent = UNFOLDING_LEFT_OUT[reason], lists = left.map((l) => l[reason] ?? []);
+    if (!('note' in entry) || lists.every((l) => l.length === 0)) return [];
+    if (entry.wall) return lists.flatMap((l, i) => (l.length === 0 ? [] : [entry.wall!(walls[i]!.name, l.map((x) => x.name))]));
+    const all = new Map(lists.flat().map((x) => [x.id, x.name]));
+    return [entry.page ? entry.page(all.size, words) : entry.note(all.size, [...all.values()])];
   });
 }

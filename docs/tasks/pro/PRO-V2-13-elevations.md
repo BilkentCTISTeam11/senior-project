@@ -467,7 +467,7 @@ So the choice is one page for everything at 1/50, without opening marks, or a pa
   2. "away from here" (`OTHER_WALL`, `FREE`, `ON_PRODUCT`, `SCANNED_FAR`, `STRUCTURE_FAR`, `JOINERY_FAR`) counts only when no other wall of the page gives another reason. Otherwise a sink of wall 4 with an unknown depth, a hidden vase or a curtain would be "Başka duvarda" as well;
   3. of several reasons that are left the first in the order of the table counts.
 - **Notes about one wall** name it: a turned product, a module in a corner that is not square, a wall that goes on, an opening or a thing that is completely hidden, a stair or the opening of an interior wall in front of it, an interior wall that hangs. "O parça ayrı paftadadır" is left out where it is on the same page.
-- **Notes about the page:** "Duvardan uzak" and "Bu yüzün önünde olmayan" become "Çizilen duvarların önünde olmayan", in a file of several pages "Bu sayfadaki duvarların önünde olmayan"; there "çizilmedi" becomes "bu sayfada çizilmedi" for what another page may show.
+- **Notes about the page:** "Duvardan uzak" becomes "Çizilen duvarlardan uzak", and "Çizilen duvarların önünde olmayan" when a face is on the page. In a file of several pages it is "Bu sayfadaki duvarlardan uzak", with one wall on the page "Bu duvardan uzak", and "çizilmedi" becomes "bu sayfada çizilmedi", since another page may show the thing.
 - **Standing notes** are there once. The first reads "Duvarların karşıdan görünüşü. …"; the one on the rooms behind stays when a wall of the room is on the page. With the arrows of the names on the page, the note on sliding panels says "Kapaktaki ok".
 - `refusedOnWall` takes the ids of all walls of the page, so that a refused zone without a wall is not counted for each of them.
 
