@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { mmOf } from '@keyif/scene-engine';
 import type * as SceneEngine from '@keyif/scene-engine';
 import type { RoomOpening, Vec2 } from '@keyif/scene-schema';
-import { act } from 'react';
+import { act, lazy, Suspense } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -37,10 +37,16 @@ let answer: AiRoomDraftResponse;
 let quotaFull: boolean;
 /** Milliseconds until the API answers. */
 let slow: number;
+/** Milliseconds until the code of the editor is there. */
+let slowEditor: number;
 
 const json = (payload: unknown, status = 200) => new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } });
 
 async function mount() {
+  const Editor = lazy(async () => {
+    await new Promise((resolve) => setTimeout(resolve, slowEditor));
+    return { default: () => <p>editor-opened</p> };
+  });
   await i18n.changeLanguage('tr');
   sent = [];
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -51,13 +57,13 @@ async function mount() {
     if (quotaFull) return json({ statusCode: 403, code: 'QUOTA_EXCEEDED', message: 'full', details: { quota: 'rooms' } }, 403);
     return json({ id: path === '/designs' ? 'design-1' : 'room-1', name: 'Oda' }, 201);
   }));
-  const router = createMemoryRouter([{ path: '/rooms/new/configurator', element: <RoomConfiguratorPage /> }, { path: '/editor/:id', element: <p>editor-opened</p> }], { initialEntries: ['/rooms/new/configurator'] });
+  const router = createMemoryRouter([{ path: '/rooms/new/configurator', element: <RoomConfiguratorPage /> }, { path: '/editor/:id', element: <Editor /> }], { initialEntries: ['/rooms/new/configurator'] });
   container = document.createElement('div');
   document.body.append(container);
   qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   await act(async () => {
     root = createRoot(container);
-    root.render(<QueryClientProvider client={qc!}><RouterProvider router={router} /></QueryClientProvider>);
+    root.render(<QueryClientProvider client={qc!}><Suspense fallback="loading"><RouterProvider router={router} /></Suspense></QueryClientProvider>);
   });
 }
 const unmount = () => { act(() => root?.unmount()); root = undefined; qc?.clear(); document.body.innerHTML = ''; };
@@ -108,6 +114,7 @@ beforeEach(() => {
   me.proTools = true;
   quotaFull = false;
   slow = 0;
+  slowEditor = 0;
   answer = rect(4, 3);
   engine.setWallLength.mockClear();
   useAuthStore.setState({ accessToken: 'test.token', principal: { id: USER, email: 'mm@test.local', role: 'USER' } as never });
@@ -363,6 +370,20 @@ describe('a press on "Kaydet"', () => {
     await act(async () => button().click());
     await wait(150);
     expect(paths()).toEqual(['/rooms/rect', '/designs']);
+  });
+
+  it('after the room is saved stays locked until the editor is drawn', async () => {
+    slowEditor = 80;
+    await open({});
+    await act(async () => button().click());
+    await wait(30);
+    expect(paths()).toEqual(['/rooms/rect', '/designs']);
+    expect(container.textContent).not.toContain('editor-opened');
+    expect(button().disabled).toBe(true);
+    await act(async () => button().click());
+    await wait(150);
+    expect(paths()).toEqual(['/rooms/rect', '/designs']);
+    expect(container.textContent).toContain('editor-opened');
   });
 
   it('counts again after a refused save', async () => {

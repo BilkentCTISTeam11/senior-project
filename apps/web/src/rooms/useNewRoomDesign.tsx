@@ -20,6 +20,7 @@ interface SavedRoom { id: string; name: string }
  */
 export function useNewRoomDesign({ title, onRoomGone }: { title: string; onRoomGone: (error: unknown) => void }): {
   openDesign: (room: SavedRoom) => Promise<void>;
+  /** Also true from the moment the design is there until the editor takes the place of this page: its code may still be loading. */
   pending: boolean;
   retry: ReactNode;
 } {
@@ -33,6 +34,7 @@ export function useNewRoomDesign({ title, onRoomGone }: { title: string; onRoomG
     return kept && kept.userId === userId ? { id: kept.id, name: kept.name } : null;
   });
   const [error, setError] = useState<unknown>();
+  const [opening, setOpening] = useState(false);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -57,6 +59,7 @@ export function useNewRoomDesign({ title, onRoomGone }: { title: string; onRoomG
     setError(undefined);
     try {
       const design = await createDesign.mutateAsync({ roomId: room.id, name: room.name });
+      setOpening(true);
       const search = new URLSearchParams(location.search);
       // CV2-16c2: a room created here opens with its default ceiling spots (`newRoom=1`).
       // From the retry screen the entry is replaced: going back must not offer the design again.
@@ -79,9 +82,9 @@ export function useNewRoomDesign({ title, onRoomGone }: { title: string; onRoomG
         <h2 ref={heading} tabIndex={-1} className="text-[17px] font-semibold outline-none">{t('rooms.saved.title', { name: saved.name })}</h2>
         <p className="mt-2 text-sm text-ink-700">{t('rooms.saved.body')}</p>
         {Boolean(error) && <SaveErrorAlert error={error} className="mt-4" />}
-        <Button className="mt-5" loading={createDesign.isPending} onClick={() => void openDesign(saved)}>{t('rooms.saved.createDesign')}</Button>
+        <Button className="mt-5" loading={createDesign.isPending || opening} onClick={() => void openDesign(saved)}>{t('rooms.saved.createDesign')}</Button>
       </Card>
     </section>
   );
-  return { openDesign, pending: createDesign.isPending, retry };
+  return { openDesign, pending: createDesign.isPending || opening, retry };
 }

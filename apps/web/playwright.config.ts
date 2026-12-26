@@ -15,7 +15,7 @@ export default defineConfig({
   // TOUCH-01, S1-01, S1-02, S1-03, S1-04, R35, GENEL-14 and PRO-V2-14 run only through their own configs (playwright.touch.config.ts, playwright.saved-cameras.config.ts,
   // playwright.presentation.config.ts, playwright.display-lighting.config.ts, playwright.render.config.ts, playwright.r35.config.ts,
   // playwright.opening-resize.config.ts, and PRO-V2-14 through playwright.mm-input.config.ts).
-  testIgnore: ['touch-zoom.spec.ts', 'saved-cameras.spec.ts', 'presentation-mode.spec.ts', 'display-lighting.spec.ts', 'render-view.spec.ts', 'camera-lens.spec.ts', 'render-memory.spec.ts', 'batch-render.spec.ts', 'batch-render-gpu.spec.ts', 'ai-review-r35.spec.ts', 'opening-resize.spec.ts', 'mm-input.spec.ts'],
+  testIgnore: ['touch-zoom.spec.ts', 'saved-cameras.spec.ts', 'presentation-mode.spec.ts', 'display-lighting.spec.ts', 'render-view.spec.ts', 'camera-lens.spec.ts', 'render-memory.spec.ts', 'batch-render.spec.ts', 'batch-render-gpu.spec.ts', 'ai-review-r35.spec.ts', 'opening-resize.spec.ts', 'mm-input.spec.ts', 'mm-drawing.spec.ts'],
   timeout: 30_000,
   fullyParallel: false,
   retries: process.env.CI ? 1 : 0,

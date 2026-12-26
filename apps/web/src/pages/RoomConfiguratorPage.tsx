@@ -37,9 +37,16 @@ import { LengthUnitSwitch } from '../components/ui/LengthUnitSwitch';
 import { PageHeader } from '../components/ui/PageHeader';
 import { openingFaults, resizeOpenings } from '../editor/resizeOpenings';
 import { cn } from '../lib/cn';
+import { useKeyboardInset } from '../lib/useKeyboardInset';
+import { useMediaQuery } from '../lib/useMediaQuery';
 import { mmInputEnabled, useLengthUnit } from '../lib/lengthUnit';
 import { CEILING_M, MAX_OPENINGS, MAX_WALL_M, OPENING_WIDTH_M, ROOM_SIDE_M } from '../rooms/draw/limits';
+import { DrawBar } from '../rooms/draw/DrawBar';
 import { usePress } from '../rooms/draw/usePress';
+import { useSay } from '../rooms/draw/useSay';
+import { useWallDrawing } from '../rooms/draw/useWallDrawing';
+import { WallDrawing, type DrawingHandle } from '../rooms/draw/WallDrawing';
+import { crossingWalls } from '../rooms/draw/drawState';
 import { WallTools } from '../rooms/draw/WallTools';
 import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
 import { AiRoomDraftCard } from '../rooms/AiRoomDraftCard';
@@ -55,7 +62,7 @@ import {
   useCreatePolygonRoom,
   useCreateRectRoom,
 } from '../rooms/rooms.api';
-import { clearRoomDraft, readRoomDraft, writeRoomDraft, type RoomDraft } from '../rooms/roomDraft';
+import { clearRoomDraft, readRoomDraft, withoutDoubledCorners, writeRoomDraft, type RoomDraft } from '../rooms/roomDraft';
 import { useNewRoomDesign } from '../rooms/useNewRoomDesign';
 
 type Mode = 'quick' | 'freeform';
@@ -71,6 +78,11 @@ const TAP = 'min-h-11 min-w-11';
 /** PRO-V2-14: a control that gets the focus is scrolled clear of the pinned plan above and the save bar below. */
 const CLEAR_OF_BARS =
   '[&_:is(input,select,button)]:scroll-mb-40 [&_:is(input,select,button)]:scroll-mt-[calc(32vh+9rem)] lg:[&_:is(input,select,button)]:scroll-mt-28';
+
+/** The bar at the foot of the page. */
+const BAR = 'bg-ink-50/95 p-3 shadow-[0_6px_18px_rgba(26,23,20,0.16)] backdrop-blur';
+/** The on-screen keyboard is measured against the window. */
+const windowBox = () => null;
 
 /** PRO-V2-14: a kept text in metres on the millimetre grid, or null when it is no length the page takes. `Number(text) / 100` leaves float remainders. */
 function goodLength(cmText: string, { min, max }: { min: number; max: number }): number | null {
@@ -121,7 +133,10 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
   const me = useMe();
   const aiEnabled = me.data?.entitlements?.aiEnabled === true;
   // GENEL-02: the drawing of an earlier visit that the full room quota refused.
-  const [restored] = useState(() => readRoomDraft(userId));
+  const [restored] = useState(() => {
+    const kept = readRoomDraft(userId);
+    return kept && mmInputEnabled() ? withoutDoubledCorners(kept) : kept;
+  });
   // The refused drawing is kept in the tab: every later edit is written too, until the room is created.
   const [draftKept, setDraftKept] = useState(restored !== null);
   const [mode, setMode] = useState<Mode>(restored?.mode ?? 'quick');
@@ -252,6 +267,41 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
       .flatMap((o, index) => (ids.includes(o.id) ? [t('rooms.openings.numbered', { number: index + 1, type: t(`rooms.openings.${o.type}`) })] : []))
       .join(', ');
   const chosenWall = Math.min(selectedEdge ?? 0, Math.max(0, normalizedPoints.length - 1));
+  // PRO-V2-14 (2b): the exact drawing of an open outline. The sheet keeps the pointer and the view to itself; here is what the page needs of it.
+  const { say, region } = useSay();
+  const wide = useMediaQuery('(min-width: 768px)');
+  const canTouch = useMediaQuery('(any-pointer: coarse)');
+  const isDrawing = lengths && mode === 'freeform' && !closed;
+  const crossing = useMemo(() => isDrawing && crossingWalls(points).length > 0, [isDrawing, points]);
+  const keyboard = useKeyboardInset(isDrawing && !wide, windowBox);
+  /** Where the focus goes once the outline was closed or opened again: what had it is gone then. */
+  const focusNext = useRef<'walls' | 'walls-still' | 'sheet' | null>(null);
+  const sheet = useRef<DrawingHandle>(null);
+  const lengthField = useRef<HTMLInputElement>(null);
+  const focusedRef = useRef<'length' | 'angle' | null>(null);
+  const drawing = useWallDrawing({
+    outline: points,
+    unit,
+    say,
+    onOutline: setPoints,
+    onClosed: (outline, byPointer) => {
+      focusNext.current = byPointer ? 'walls-still' : 'walls';
+      focusedRef.current = null;
+      setPoints(outline);
+      setClosed(true);
+      setServerEdges([]);
+    },
+  });
+  useEffect(() => {
+    const next = focusNext.current;
+    focusNext.current = null;
+    if (next === 'sheet') sheet.current?.focus();
+    else if (next) form.current?.querySelector<HTMLElement>('[data-testid="wall-tools"] select')?.focus({ preventScroll: next === 'walls-still' });
+  }, [closed]);
+  const keyboardOpen = keyboard.inset > 0;
+  useEffect(() => {
+    if (keyboardOpen) sheet.current?.show();
+  }, [keyboardOpen]);
   const busy = createRect.isPending || createPolygon.isPending || roomDesign.pending;
 
   const setActiveMode = (next: Mode) => {
@@ -397,7 +447,10 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
     setMovedOpenings(0);
     setFreeformOpenings([]);
     setSelectedEdge(undefined);
-    if (closed) setClosed(false);
+    if (closed) {
+      if (lengths) focusNext.current = 'sheet';
+      setClosed(false);
+    }
     else setPoints((current) => current.slice(0, -1));
   };
 
@@ -586,6 +639,21 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
 
   if (roomDesign.retry) return roomDesign.retry;
 
+  const drawBar = isDrawing && (
+    <DrawBar
+      controls={drawing}
+      unit={unit}
+      corners={points.length}
+      wide={wide}
+      arrows={canTouch}
+      lengthField={lengthField}
+      focusedRef={focusedRef}
+      onAdd={() => sheet.current?.add()}
+      onZoom={(factor) => sheet.current?.zoom(factor)}
+      onFit={() => sheet.current?.fit()}
+    />
+  );
+
   return (
     <section className="mx-auto max-w-4xl pb-4">
       <PageHeader title={t('rooms.configurator.title')} back="/rooms/new" />
@@ -694,9 +762,37 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
                 className={PLAN_SVG_CLASS}
               />
             </div>
+          ) : lengths ? (
+            <WallDrawing
+              key={filled}
+              ref={sheet}
+              outline={points}
+              input={drawing.state}
+              unit={unit}
+              onPlaced={drawing.placed}
+              onPointing={drawing.setPointing}
+              onArrow={drawing.byKey.arrow}
+              onDigit={(digit) => {
+                drawing.act({ type: 'length', text: drawing.state.length + digit, unit });
+                // No further than needed: the sheet has to stay in sight while the number is typed.
+                lengthField.current?.focus({ preventScroll: true });
+                lengthField.current?.scrollIntoView({ block: 'nearest' });
+              }}
+              onUndo={drawing.undo}
+              onOrtho={drawing.byKey.ortho}
+              onEscape={() => {
+                if (!drawing.byKey.takeBack()) lengthField.current?.focus();
+              }}
+              refused={drawing.refusal !== null}
+              onCalm={drawing.calm}
+              alarm={(wide && drawing.refusal && <span data-testid="draw-refusal">{drawing.refusal}</span>) || (crossing && t('rooms.validation.crossing'))}
+              hint={t(points.length === 0 ? 'rooms.draw.empty' : !wide && points.length === 1 ? 'rooms.draw.hold' : 'rooms.draw.next')}
+            />
           ) : (
             <FreeformGrid points={points} invalidEdges={invalidEdges} onClick={handleGridClick} />
           )}
+          {isDrawing && wide && <div className="mt-2">{drawBar}</div>}
+          {lengths && mode === 'freeform' && closed && drawing.lastWall(points) && <p data-testid="last-wall" className="mt-2 text-sm text-ink-700">{drawing.lastWall(points)}</p>}
           {/* Below lg the pinned plan stays short: the type picker and the undo/clear buttons share one row. */}
           <div className="max-lg:flex max-lg:items-center max-lg:gap-2">
           {mode === 'freeform' && closed && freeformDoc && (
@@ -726,7 +822,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
               </Chip>
             </div>
           )}
-          {mode === 'freeform' && (
+          {mode === 'freeform' && !isDrawing && (
             <div
               className={cn(
                 'mt-3 flex flex-wrap items-center justify-between gap-2 max-lg:flex-1',
@@ -806,6 +902,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
                     {...ROOM_SIDE_M}
                     onCommit={(metres) => changeSide(side, metres)}
                     onRefused={noteRefused}
+                    onSay={say}
                   />
                 ))}
               </div>
@@ -846,6 +943,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
                   return undefined;
                 }}
                 onRefused={noteRefused}
+                onSay={say}
               />
             )}
             {!lengths && <Field
@@ -866,6 +964,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
                 unit={unit}
                 onLength={changeWallLength}
                 onRefused={noteRefused}
+                onSay={say}
                 onAdd={addOpening}
               />
             )}
@@ -888,7 +987,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
               polygon={quickPolygon}
               openings={quickOpenings}
               setOpenings={setQuickOpenings}
-              lengthFields={lengths ? { unit, filled, faulty, onRefused: noteRefused } : undefined}
+              lengthFields={lengths ? { unit, filled, faulty, onRefused: noteRefused, onSay: say } : undefined}
               onActiveChange={setActiveOpening}
               allowWindowToggle
             />
@@ -901,7 +1000,7 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
                   polygon={normalizedPoints}
                   openings={freeformOpenings}
                   setOpenings={setFreeformOpenings}
-                  lengthFields={lengths ? { unit, filled, faulty, onRefused: noteRefused } : undefined}
+                  lengthFields={lengths ? { unit, filled, faulty, onRefused: noteRefused, onSay: say } : undefined}
                   onActiveChange={setActiveOpening}
                   embedded
                 />
@@ -913,7 +1012,21 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
       </fieldset>
 
       {/* Below md the bar stays above the fixed bottom navigation (AppLayout: 3.5rem plus the safe area). */}
-      <div className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-20 mt-5 rounded-2xl bg-ink-50/95 p-3 shadow-[0_6px_18px_rgba(26,23,20,0.16)] backdrop-blur md:bottom-6">
+      {isDrawing && !wide ? (
+        // An open outline cannot be saved, so the bar of the drawing takes the place of the save bar. The on-screen keyboard carries it; the page
+        // then keeps the room of both below it, or it would be too short to bring the sheet up.
+        <>
+        {keyboardOpen && <div aria-hidden style={{ height: keyboard.inset + 200 }} />}
+        <div
+          inert={aiPending}
+          className={cn(BAR, 'mt-5 rounded-2xl', keyboardOpen ? 'fixed inset-x-0 z-30 rounded-b-none' : 'sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-20')}
+          style={keyboardOpen ? { bottom: keyboard.inset } : undefined}
+        >
+          {drawBar}
+        </div>
+        </>
+      ) : (
+      <div className={cn(BAR, 'sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-20 mt-5 rounded-2xl md:bottom-6')}>
         {faulty.size > 0 && (
           <div id="opening-faults" role="alert" className="mb-2 space-y-1 text-sm text-danger-600">
             {doNotFit.length > 0 && <p>{t('rooms.openings.doNotFit', { list: openingNames(doNotFit) })}</p>}
@@ -932,6 +1045,8 @@ function RoomConfigurator({ onStartOver }: { onStartOver: () => void }) {
           {t('rooms.configurator.save')}
         </Button>
       </div>
+      )}
+      {lengths && region}
     </section>
   );
 }
@@ -1105,7 +1220,7 @@ function OpeningEditors({
   allowWindowToggle?: boolean;
   embedded?: boolean;
   /** PRO-V2-14: lengths in the unit of the account, and the cards that block the save. Without it the fields are whole centimetres. */
-  lengthFields?: { unit: LengthUnit; filled: number; faulty: ReadonlySet<string>; onRefused: (field: string, refused: boolean) => void };
+  lengthFields?: { unit: LengthUnit; filled: number; faulty: ReadonlySet<string>; onRefused: (field: string, refused: boolean) => void; onSay: (sentence: string) => void };
 }) {
   const { t } = useTranslation();
   const walls = wallsOf(polygon);
@@ -1234,6 +1349,7 @@ function OpeningEditors({
                       return undefined;
                     }}
                     onRefused={lengthFields.onRefused}
+                    onSay={lengthFields.onSay}
                   />
                   <LengthField
                     // Another wall puts the opening at its start: what was typed for the old one goes.
@@ -1249,6 +1365,7 @@ function OpeningEditors({
                       return undefined;
                     }}
                     onRefused={lengthFields.onRefused}
+                    onSay={lengthFields.onSay}
                   />
                 </>
               )}
