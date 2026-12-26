@@ -1,5 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, UploadedFile, UseInterceptors } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { Body, Controller, Delete, Get, HttpCode, Injectable, Param, ParseUUIDPipe, Patch, Post, Put, UploadedFile, UseInterceptors } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -13,11 +12,13 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiPayloadTooLargeResponse,
   ApiTooManyRequestsResponse,
   ApiTags,
   ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { type Request } from 'express';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
@@ -25,6 +26,23 @@ import { ApiErrorDto } from '../common/dto/api-error.response';
 import { MAX_PHOTO_BYTES } from './external-product.rules';
 import { CreateExternalProductDto, ExternalProductResponse, UpdateExternalProductDto } from './external-products.dto';
 import { ExternalProductsService } from './external-products.service';
+import { PictureUpload, UploadPlaces, uuidParam } from './upload-places';
+
+/** Uploads in progress, from the first byte of the form to the answer, for each API process. */
+const MAX_PHOTO_UPLOADS = 6;
+const MAX_PHOTO_UPLOADS_PER_USER = 2;
+
+/** The flag and the product are checked first, then the limit for uploads in progress; only then is the form read: one file and nothing else. */
+@Injectable()
+export class ProductPhotoUpload extends PictureUpload {
+  constructor(private readonly products: ExternalProductsService) {
+    super({ field: 'photo', maxBytes: MAX_PHOTO_BYTES, texts: 0 }, new UploadPlaces(MAX_PHOTO_UPLOADS, MAX_PHOTO_UPLOADS_PER_USER));
+  }
+
+  protected async assertMayUpload(userId: string, projectId: string, req: Request): Promise<void> {
+    await this.products.assertMaySetPhoto(userId, projectId, await uuidParam(req, 'productId'));
+  }
+}
 
 const FLAG_OFF = 'FEATURE_DISABLED: EXTERNAL_PRODUCTS_ENABLED is off (reading and deleting still work)';
 
@@ -82,13 +100,14 @@ export class ExternalProductsController {
 
   @Put(':productId/photo')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @UseInterceptors(FileInterceptor('photo', { limits: { fileSize: MAX_PHOTO_BYTES, files: 1, fields: 0 } }))
+  @UseInterceptors(ProductPhotoUpload)
   @ApiConsumes('multipart/form-data')
   @ApiBody({ schema: { type: 'object', required: ['photo'], properties: { photo: { type: 'string', format: 'binary' } } } })
   @ApiOperation({ summary: 'Set or replace the photo (JPEG, PNG or WebP by content, at most 10 MB and 40 megapixels; stored as WebP without metadata)' })
   @ApiOkResponse({ type: ExternalProductResponse })
   @ApiBadRequestResponse({ type: ApiErrorDto, description: 'INVALID_IMAGE, or PHOTO_TOO_COMPLEX: a 16-bit or interlaced PNG above 10 megapixels' })
-  @ApiTooManyRequestsResponse({ type: ApiErrorDto, description: 'PHOTO_BUSY: too many photos in line; try again shortly' })
+  @ApiPayloadTooLargeResponse({ type: ApiErrorDto, description: 'PAYLOAD_TOO_LARGE: a file above 10 MB' })
+  @ApiTooManyRequestsResponse({ type: ApiErrorDto, description: 'PHOTO_BUSY: too many uploads in progress or images in line; try again shortly' })
   @ApiUnprocessableEntityResponse({ type: ApiErrorDto, description: FLAG_OFF })
   setPhoto(
     @CurrentUser() user: AuthUser,
