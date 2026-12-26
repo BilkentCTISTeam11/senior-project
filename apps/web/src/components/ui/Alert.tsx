@@ -10,9 +10,10 @@ const tones: Record<Tone, string> = {
   danger: 'border-danger-600/30 bg-danger-600/10 text-danger-600',
 };
 
-export function Alert({ tone = 'info', children, className }: { tone?: Tone; children: ReactNode; className?: string }) {
+/** `quiet`: the same text is announced somewhere else (a toast), so this one is not a live region. */
+export function Alert({ tone = 'info', children, className, quiet }: { tone?: Tone; children: ReactNode; className?: string; quiet?: boolean }) {
   return (
-    <div role={tone === 'danger' ? 'alert' : 'status'} className={cn('rounded-xl border px-4 py-3 text-sm', tones[tone], className)}>
+    <div role={quiet ? undefined : tone === 'danger' ? 'alert' : 'status'} className={cn('rounded-xl border px-4 py-3 text-sm', tones[tone], className)}>
       {children}
     </div>
   );

@@ -30,8 +30,8 @@ export interface ExternalProduct extends ExternalProductBody {
 const base = (projectId: string) => `/projects/${projectId}/external-products`;
 const key = (projectId: string) => ['projects', projectId, 'external-products'] as const;
 
-export const useExternalProducts = (projectId: string, enabled: boolean) =>
-  useQuery({ queryKey: key(projectId), queryFn: () => api<ExternalProduct[]>(base(projectId)), enabled });
+export const useExternalProducts = (projectId: string, enabled: boolean, options: { refetchOnWindowFocus?: 'always' } = {}) =>
+  useQuery({ queryKey: key(projectId), queryFn: () => api<ExternalProduct[]>(base(projectId)), enabled, ...options });
 
 function useWrite<V, R>(projectId: string, fn: (v: V) => Promise<R>) {
   const qc = useQueryClient();
@@ -40,6 +40,8 @@ function useWrite<V, R>(projectId: string, fn: (v: V) => Promise<R>) {
     onSuccess: () =>
       Promise.all([
         qc.invalidateQueries({ queryKey: key(projectId) }),
+        // PRO-V1-24: a moodboard tile shows its name and photo, and goes with it. Read again only where a board is on the screen.
+        qc.invalidateQueries({ queryKey: ['projects', projectId, 'moodboard'] }),
         // The editor reads the same products per design (`designExternalKey`); never the design itself, which may be open with unsaved work.
         qc.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === 'design' && queryKey[2] === 'external-products' }),
       ]),

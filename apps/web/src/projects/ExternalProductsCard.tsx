@@ -72,7 +72,7 @@ export function ExternalProductsCard({ project }: { project: ProjectDetail }) {
           <ul className="mt-3 divide-y divide-ink-200 rounded-xl border border-ink-200 bg-white">
             {list.data.map((p) => (
               <li key={p.id} className="p-3" data-testid={`external-product-${p.id}`}>
-                {open === p.id ? form(p) : <ProductRow projectId={project.id} product={p} onEdit={editable ? () => setOpen(p.id) : null} onDeleted={() => root.current?.focus()} />}
+                {open === p.id ? form(p) : <ProductRow projectId={project.id} product={p} onEdit={editable ? () => setOpen(p.id) : null} onDeleted={() => root.current?.focus()} onBoard={project.features?.moodboard === true} />}
                 {photos[p.id] && open !== p.id && (
                   <PhotoNotice job={photos[p.id]!} onRun={(file) => void runPhoto(p.id, file)} onClose={() => dropPhotoJob(p.id)} />
                 )}
@@ -97,11 +97,13 @@ export function ExternalProductsCard({ project }: { project: ProjectDetail }) {
   );
 }
 
-function ProductRow({ projectId, product: p, onEdit, onDeleted }: {
+function ProductRow({ projectId, product: p, onEdit, onDeleted, onBoard }: {
   projectId: string;
   product: ExternalProduct;
   onEdit: (() => void) | null;
   onDeleted: () => void;
+  /** The project may have a moodboard with a card of this product (PRO-V1-24). */
+  onBoard: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const remove = useDeleteExternalProduct(projectId);
@@ -154,7 +156,7 @@ function ProductRow({ projectId, product: p, onEdit, onDeleted }: {
       </div>
       {confirming && (
         <Alert tone="danger" className="mt-2">
-          <p>{t(`${SCOPE}.deleteConfirm`, { name: p.name })}</p>
+          <p>{t(`${SCOPE}.deleteConfirm`, { name: p.name })}{onBoard && ` ${t('projects.moodboard.goesWithProduct')}`}</p>
           {remove.isError && <p className="mt-1 font-semibold">{toErrorText(t, remove.error, SCOPE)}</p>}
           <div className="mt-2 flex gap-2">
             <Button size="sm" variant="danger" loading={remove.isPending} onClick={erase}>{t('common.delete')}</Button>

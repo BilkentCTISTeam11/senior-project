@@ -36,6 +36,7 @@
   "  buildings/:id",
   "  projects",
   "  projects/:id",
+  "  projects/:id/moodboard",
   "  homes/:id",
   "  homes/:id/designs/:setId",
   "  rooms/new",

@@ -13722,6 +13722,99 @@
         "VALIDATION_FAILED": "The address was not accepted. Check the fields and remove special characters."
       }
     },
+    "moodboard": {
+      "title": "Moodboard",
+      "hint": "Collect the concept of the project on one board.",
+      "open": "Open the moodboard",
+      "none": "No cards on the board yet.",
+      "cards_one": "{{count}} card",
+      "cards_other": "{{count}} cards",
+      "tiles": "Cards on the board",
+      "empty": "No cards on the board yet. Collect the colours and notes of the project here.",
+      "off": "This feature is turned off for now. You can see and delete your cards.",
+      "loadFailed": "The moodboard could not be loaded.",
+      "refreshFailed": "The latest state of the board could not be read; what you see may be out of date.",
+      "factsFailed": "The product details could not be read, so no prices are shown.",
+      "count": "{{count}} / {{max}} cards",
+      "palette": "Colour palette",
+      "add": {
+        "COLOR": "Colour",
+        "NOTE": "Note"
+      },
+      "addYes": "Add",
+      "added": "Added to the board",
+      "addLost": "No answer came back. It may have been added; check the board.",
+      "kinds": {
+        "PRODUCT": "Product",
+        "EXTERNAL": "Off-platform product",
+        "PHOTO": "Picture",
+        "COLOR": "Colour",
+        "NOTE": "Note"
+      },
+      "fields": {
+        "hex": "Colour code",
+        "picker": "Choose a colour",
+        "colorName": "Name of the colour (optional)",
+        "caption": "Caption (optional)",
+        "note": "Note",
+        "variant": "Option",
+        "place": "Position",
+        "clientVisible": "Visible to the client"
+      },
+      "noteHint": "Only you can see a note until \"Visible to the client\" is on.",
+      "standard": "Standard",
+      "variantGoneOption": "{{name}} (no longer offered)",
+      "invalid": {
+        "hex": "Write a colour code such as #c8b8a0, or choose a colour.",
+        "note": "Write your note."
+      },
+      "notices": {
+        "notOffered": "Not offered at the moment",
+        "removed": "This product was removed from the catalogue",
+        "variantGone": "This option is no longer offered"
+      },
+      "hidden": "Hidden from the client",
+      "openPhoto": "Open the picture: {{name}}",
+      "edit": "Edit",
+      "earlier": "Move earlier",
+      "later": "Move later",
+      "actions": {
+        "edit": "Edit {{name}}, card {{place}}",
+        "delete": "Delete {{name}}, card {{place}}",
+        "earlier": "Move earlier: {{name}}, card {{place}}",
+        "later": "Move later: {{name}}, card {{place}}"
+      },
+      "editTitle": "Edit card {{place}}: {{name}}",
+      "movedTo": "Moved to position {{place}}",
+      "orderFailed": "The new order could not be saved; the cards are back in their places. {{reason}}",
+      "orderLost": "No answer came back. The order may have been saved; check the board.",
+      "failed": {
+        "add": "\"{{name}}\" could not be added. {{reason}}",
+        "save": "\"{{name}}\" could not be saved. {{reason}}",
+        "delete": "\"{{name}}\" could not be deleted. {{reason}}"
+      },
+      "lost": {
+        "add": "No answer came back. \"{{name}}\" may have been added; check the board.",
+        "save": "No answer came back. \"{{name}}\" may have been saved; check the board.",
+        "delete": "No answer came back. The card may have been deleted; check the board."
+      },
+      "externalFailed": "The prices of the off-platform products could not be read.",
+      "placed": "{{name}}, card {{place}}",
+      "gone": "This card has been deleted. The board may have changed somewhere else.",
+      "deleteConfirm": "Delete \"{{name}}\" from the board? This cannot be undone.",
+      "deletePhoto": "Delete \"{{name}}\" from the board? The picture file is deleted too. This cannot be undone.",
+      "goesWithProduct": "Its card on the moodboard is deleted too.",
+      "goesWithProject": "Its moodboard and the pictures on it are deleted too.",
+      "errors": {
+        "NOT_FOUND": "Board or card not found. It may have been deleted.",
+        "FEATURE_NOT_IN_PLAN": "Adding cards to the board comes with the Pro plan.",
+        "FEATURE_DISABLED": "This feature is turned off for now.",
+        "MOODBOARD_LIMIT": "The board is full. Delete a card to add another.",
+        "MOODBOARD_CHANGED": "The board has changed somewhere else. You now see its latest state; set the order again.",
+        "MOODBOARD_PRODUCT_INVALID": "This option is no longer offered. Choose another one.",
+        "VALIDATION_FAILED": "This text was not accepted. Remove special characters and try again."
+      }
+    },
     "renders": {
       "title": "Renders",
       "hint": "Renders of saved cameras, kept in this project. The client sees them only when you add them to a presentation.",
