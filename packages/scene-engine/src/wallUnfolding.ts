@@ -10,12 +10,13 @@ import { moduleCarcassPlan } from './carcass/plan';
 import { designOf, type DesignRoom } from './effectiveRoom';
 import { footprintCorners, placedItemRotationY } from './geometry';
 import { itemDims } from './itemDims';
-import type { UnfoldingLeftOut } from './planUnfoldingLeftOut';
+import { OPENING_NAME, type UnfoldingLeftOut } from './planUnfoldingLeftOut';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, raisedHoles, raisedOutline } from './raisedAreas';
 import { itemWallSegment } from './runs/walls';
 import type { RunPartsResult } from './runs/parts';
 import type { RunsLayout } from './runs/types';
+import { interiorWallAxis } from './structureOpenings';
 import { isHangingWall, structureBottom, structureCorners } from './structures';
 import type { TemplateCatalog } from './templateCatalog';
 import type { ProductDims } from './validation';
@@ -107,7 +108,9 @@ export interface UnfoldingView {
   /** Scanned furniture that stays. */
   existing: { id: string; faces: UnfoldingRect[] }[];
   lines: UnfoldingLine[];
-  /** §4: where a parallel wall goes on; `offset` is positive in front of this wall. */
+  /** The tops of the cornices that are seen. */
+  cornices: number[];
+  /** §4: where a parallel wall goes on; `offset` is positive in front of this wall and 0 where a straight wall is in two pieces. */
   jogs: { side: 'left' | 'right'; offset: number; wallIndex: number }[];
   leftOut: UnfoldingLeftOut;
 }
@@ -311,22 +314,28 @@ export function unfoldingView(input: WallUnfoldingInput, wallIndex: number): Unf
     return { u, y: [y, y] };
   }), length, 0);
 
+  /** What is fixed to the wall, to be named when nothing of it is seen. */
+  const fixed: { id: string; name: string; within?: string }[] = [];
   // Zones of this wall: a lining is a solid, the rest is drawn on its face.
   const own = design.wallZones.filter((z) => z.wallIndex === wallIndex);
   const faceOver = ([u0, u1]: Span): number => Math.max(0, ...own.filter((z) => z.protrusion !== undefined && z.from < u1 && z.to > u0).map((z) => z.protrusion!));
   for (const z of own) {
     const u: Span = [z.from, z.to], y: Span = [z.bottom ?? 0, z.top], front = z.protrusion ?? 0;
     shapes.push({ id: `zone:${z.zoneId}`, layer: 'WALL', u, y, d: [0, front || ON_FACE], covers: front > 0, clip: true });
+    fixed.push({ id: `zone:${z.zoneId}`, name: z.niche !== undefined ? 'duvar nişi' : 'duvar alanı' }, ...(z.recesses ?? []).map((r) => ({ id: `recess:${z.zoneId}:${r.id}`, name: 'duvar nişi', within: `zone:${z.zoneId}` })));
     for (const r of z.recesses ?? []) shapes.push({ id: `recess:${z.zoneId}:${r.id}`, layer: 'WALL', u: [r.from, r.to], y: [r.bottom, r.top], d: [front, front + ON_FACE], covers: false, clip: true });
     for (const { boxes } of recessParts(z)) for (const b of boxes) if (b.role === 'SHELF') shapes.push({ id: `recess:${z.zoneId}:${b.key}`, layer: 'WALL', u: b.s, y: b.y, d: [front, front + ON_FACE], covers: false, clip: true });
     if (z.panel) leave('PANEL_RELIEF');
     if (z.panel?.led || z.recesses?.some((r) => r.led || r.ledSides || r.ledShelves || r.backGlow)) leave('LED');
   }
+  // A cove and a slot are of the ceiling plan; the others lie on this wall.
+  for (const l of design.lightLines) if (l.type !== 'COVE' && l.runs.some((r) => r.wallIndex === wallIndex)) leave('LED');
   for (const o of design.obstacles) {
     if (o.kind !== 'joinery') continue;
     const ring = ringOf(o.footprint);
     if (!isAtWall(ring, length, faceOver(hull(ring.map((p) => p[0]))))) { leave('JOINERY_FAR'); continue; }
     shapes.push({ id: `joinery:${o.zoneId}`, layer: 'WALL', u: hull(ring.map((p) => p[0])), y: [o.baseY, o.topY], d: hull(ring.map((p) => p[1])), covers: true, clip: true });
+    fixed.push({ id: `joinery:${o.zoneId}`, name: 'sabit mobilya' });
   }
   // Columns and interior walls. A lining from floor to ceiling is one of the zones above, and a wall for the engine.
   const linings = new Set((scene.designZones ?? []).filter((z) => isDesignZoneOfKind(z, 'WALL_ZONE')).map((z) => `dz:${z.id}`));
@@ -339,6 +348,9 @@ export function unfoldingView(input: WallUnfoldingInput, wallIndex: number): Unf
       id: `structure:${s.id}`, layer: 'WALL', u: hull(part.map((p) => p[0])), y: [hanging ? structureBottom(s, room.ceilingHeight) : 0, Math.max(room.ceilingHeight, ...ceiling.flatMap((e) => e.y))],
       d: hull(ring.map((p) => p[1])), covers: true, open: hanging ? 'TOP' : 'BOTH', clip: true,
     });
+    fixed.push({ id: `structure:${s.id}`, name: s.kind === 'COLUMN' ? 'kolon' : 'iç duvar' });
+    const { dir } = interiorWallAxis(s), endOn = Math.abs(dir[0] * wall.inwardNormal[0] + dir[1] * wall.inwardNormal[1]) >= STRAIGHT;
+    for (const o of room.structureOpenings ?? []) if (o.structureId === s.id) leave(endOn ? 'STRUCTURE_OPENING_SIDE' : 'STRUCTURE_OPENING', OPENING_NAME[effectiveOpeningKind(o)].toLocaleLowerCase('tr'));
   }
   const openings = room.openings.filter((o) => o.wallIndex === wallIndex).map((o) => ({
     id: o.id, kind: effectiveOpeningKind(o), type: o.type, u: [o.offset, o.offset + o.width] as Span, y: [o.sillHeight, o.sillHeight + o.height] as Span,
@@ -385,6 +397,7 @@ export function unfoldingView(input: WallUnfoldingInput, wallIndex: number): Unf
     const entry = templates.get(item.productId), moduleType = entry?.moduleType;
     const place = item.anchor === 'WALL' ? 'WALL' : size.height > FLOOR_TALL_MIN_HEIGHT ? 'TALL' : 'BASE';
     const plan = moduleCarcassPlan(entry, item.productId, item.config), layout = plan && carcassLayout(plan.input);
+    if (layout ? layout.parts.some((p) => p.role === 'LED_STRIP') : item.config.interior?.led) leave('LED');
     const built = layout !== null && layout.issues.length === 0 && layout.parts.length > 0;
     const parts = built ? layout.parts.filter((p) => p.visible && p.kind === 'PANEL') : [];
     const zoneOf = (role: Part['role']): Span | null => { const y = parts.filter((p) => p.role === role).flatMap((p) => partBox(p).y); return y.length === 0 ? null : hull(y); };
@@ -432,14 +445,18 @@ export function unfoldingView(input: WallUnfoldingInput, wallIndex: number): Unf
     for (const p of parts) {
       const role = p.role === 'WORKTOP' ? 'WORKTOP' : p.role === 'PLINTH' || p.role === 'PLINTH_RETURN' ? 'PLINTH' : 'CORNICE';
       const quad = ringOf(p.quad);
-      if (mine) { bands[role].push({ u: hull(quad.map((q) => q[0])), y: p.y, d: hull(quad.map((q) => q[1])) }); continue; }
+      if (mine) bands[role].push({ u: hull(quad.map((q) => q[0])), y: p.y, d: hull(quad.map((q) => q[1])) });
       if (role !== 'CORNICE') continue;
       for (const m of run?.members ?? []) {
         const over = drawnRings.get(m.item.id);
-        if (!over) continue;
+        // Of a run on this wall only the corner unit: its cornice turns inside the corner, and like the plinth of an L module it runs through to the wall.
+        const corner = m.moduleType === 'WALL_CORNER';
+        if (!over || (mine && !corner)) continue;
         const box = ringOf(over), us = hull(box.map((q) => q[0])), ds = hull(box.map((q) => q[1]));
         const part = clipRing(clipRing(clipRing(clipRing(quad, 0, us[0] - 0.05, 1), 0, us[1] + 0.05, -1), 1, ds[0] - 0.05, 1), 1, ds[1] + 0.05, -1);
-        if (part.length > 2) bands.CORNICE.push({ u: hull(part.map((q) => q[0])), y: p.y, d: hull(part.map((q) => q[1])) });
+        if (part.length <= 2) continue;
+        if (!corner) bands.CORNICE.push({ u: hull(part.map((q) => q[0])), y: p.y, d: hull(part.map((q) => q[1])) });
+        else if (Math.abs(p.y[0] - subjects.find((q) => q.id === m.item.id)!.y[1]) < 1e-3) bands.CORNICE.push({ u: us, y: p.y, d: [0, ds[1]] });
       }
     }
   }
@@ -473,16 +490,21 @@ export function unfoldingView(input: WallUnfoldingInput, wallIndex: number): Unf
   const seenIds = new Set(subjects.filter((s) => facesOf(`item:${s.id}`).length > 0).map((s) => s.id));
   const found = subjects.map((s): UnfoldingSubject => ({ ...s, faces: facesOf(`item:${s.id}`), seen: seenIds.has(s.id) ? 'DRAWN' : s.host !== undefined && seenIds.has(s.host) ? 'BUILT_IN' : 'HIDDEN' }));
   for (const s of found) if (s.seen === 'HIDDEN') leave('HIDDEN', nameOf(s.item));
+  const unseen = new Set(fixed.filter((f) => facesOf(f.id).length === 0).map((f) => f.id));
+  // A recess goes with its lining.
+  for (const f of fixed) if (unseen.has(f.id) && !(f.within && unseen.has(f.within))) leave('FIXED_HIDDEN', f.name);
   const marks = existing.map((id) => ({ id, faces: facesOf(`scan:${id}`) }));
   for (const m of marks) if (m.faces.length === 0) leave('SCANNED_HIDDEN');
 
   return {
     wallIndex, length, floor, ceiling, lines, leftOut, subjects: found, openings: openings.map((o) => ({ ...o, faces: facesOf(`opening:${o.id}`) })), existing: marks.filter((m) => m.faces.length > 0),
-    jogs: ([['left', wallIndex - 2], ['right', wallIndex + 2]] as const).flatMap(([side, i]) => {
-      const next = walls[(i + walls.length) % walls.length]!;
-      if (walls.length < 5 || next.dir[0] * wall.dir[0] + next.dir[1] * wall.dir[1] < STRAIGHT) return [];
-      const offset = at(side === 'left' ? next.end : next.start)[1];
-      return Math.abs(offset) > 1e-3 ? [{ side, offset, wallIndex: next.index }] : [];
+    cornices: shapes.filter((s) => s.id.startsWith('run:CORNICE:') && faces.has(s.id)).map((s) => s.y[1]),
+    jogs: ([['left', -1], ['right', 1]] as const).flatMap(([side, step]) => {
+      const along = (steps: number) => { const w = walls[(wallIndex + step * steps + walls.length) % walls.length]!; return w.dir[0] * wall.dir[0] + w.dir[1] * wall.dir[1] >= STRAIGHT ? w : null; };
+      const inLine = along(1), next = inLine ?? (walls.length < 5 ? null : along(2));
+      if (!next) return [];
+      const offset = inLine ? 0 : at(side === 'left' ? next.end : next.start)[1];
+      return inLine || Math.abs(offset) > 1e-3 ? [{ side, offset, wallIndex: next.index }] : [];
     }),
   };
 }

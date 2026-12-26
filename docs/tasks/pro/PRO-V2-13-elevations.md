@@ -65,7 +65,7 @@ does not exist and is not added.
 - **A slanted wall** (not parallel to the others) is seen straight on, so its length is true.
 - **Two rooms with one wall between them** have one face each. The sheet shows the face inside the open room, with the openings of this room's own document. If the
   room behind has an opening that this room does not have, it is not on the sheet; a standing note says that the other side is not checked.
-- **Jogs.** Every edge of the outline is a wall of its own. In PR 1 the neighbours of a jog are other sheets; a note names an end at which the wall goes on set back or forward. PR 3
+- **Jogs.** Every edge of the outline is a wall of its own. In PR 1 the neighbours of a jog are other sheets; a note names an end at which the wall goes on set back, forward or, where a straight wall is in two pieces, in line. PR 3
   puts them side by side.
 
 ## 5. What is on the sheet
@@ -80,7 +80,7 @@ does not exist and is not added.
 | Deep product, back to the wall | its box, whatever its depth |
 | Product or run of the neighbouring wall that ends in this corner | rule 2: its side is seen, at its true depth from the corner; the chain counts it, so it adds up to the wall |
 | Corner module on two walls | on each of the two sheets with the fronts of that leg; dimensioned with that leg's length |
-| Corner that is not a right angle | the outline of the parts as seen from this wall, without front lines, and a note |
+| Corner that is not a right angle | the outline of the parts as seen from this wall, without front lines, and a note that it has its seen width |
 | Turned product | its seen width; the legend has its own size and a note says that it stands turned |
 | Wall-hung | its box at its height |
 | Off-platform product, or a module whose template or parts cannot be built | the box of its size, with number and legend row, for a module also its width, height and a note |
@@ -96,6 +96,7 @@ does not exist and is not added.
 - a run on this wall: its members without their own plinth and worktop where `result.inRun` has them, and the pieces of the run;
 - a module that is not a member of a run on this wall (the other leg of a corner module, a module seen from the side): drawn with `inRun: false`, so it brings its own plinth and worktop;
 - a module never draws a cornice: the piece of the neighbouring run's cornice over such a module is drawn, where no cornice of a run on this wall lies already;
+- over a wall corner unit the cornice turns inside the corner, so on both sheets it runs through to the wall, like the plinth of an L module;
 - every other piece of the neighbouring run is not of this sheet.
 
 **D4. What covers what.** Every part is a rectangle in (`u`, `y`) with a depth range. A part hides whatever lies behind it: the one that reaches further into the room is in front, and ties go by
@@ -116,11 +117,12 @@ In a note of PR 1:
 - products on other walls, and products free in the room, counted apart: "Başka duvarda, çizilmedi: 4 ürün." and "Odada duvardan uzak, çizilmedi: 7 ürün.";
 - things on a worktop, shelf or table (`parentItemId`), sink, hob and tap among them until PR 2: "Ürün üstünde duran, çizilmeyen: 4 ürün.";
 - products completely hidden, by name; an opening completely hidden, by kind and size; scanned furniture completely hidden, and scanned furniture away from the wall, each by number;
-- columns and interior walls away from the wall, by number;
+- zones, niches, recesses, joinery, columns and interior walls at the wall that are completely hidden, by kind;
+- columns and interior walls away from the wall, by number; the openings of an interior wall in front of this wall, by kind (seen end on, they are not seen from here);
 - ceiling lamps within 10 cm of the wall, by number: "Tavan armatürü çizilmedi: 2.";
 - curtains, blinds and rails, which would hide the window: "Perde ve korniş çizilmedi: 2.";
 - a stair along this wall: "Bu duvarın önünde merdiven var, çizilmedi.";
-- the relief of wall panels (slats and grooves are under 1 mm on paper; only the border is drawn), hidden LED, skirting;
+- the relief of wall panels (slats and grooves are under 1 mm on paper; only the border is drawn), skirting, and hidden light: light lines on this wall, LED in linings, recesses and storage modules;
 - elements that the engine refuses (`designOf(room).conflicts`), and products that are no longer in the catalogue;
 - standing notes: finishes and tile joints are not named; levels are from the finished floor of this room; legend sizes are whole centimetres; the export notice and the scan tolerance note.
 
@@ -136,9 +138,9 @@ Not of this sheet, with the reason in the table and without a note: ceiling lamp
   dimension**, never only a level mark. On a raised floor the height of the platform is the first part of the chain.
 - Free products have no dimension; their size is in the legend.
 - **Text:** `length.ts` in cm, with one decimal only where the size has one (`1,8` for an end panel); v2-14 decides about mm for all sheets (Q1). The parts of a row may differ from the total by rounding, at most 0.05 cm per part; the total is measured, not added.
-- **D7. A width is never left out.** The fit rule is that of `roomDimensions`: text width and one tick must fit between the ends. "60" needs 60.4 cm at 1/100 and half of that at 1/50, so at 1/100 even a module of 60 cm does not fit. Such a text goes outside the row on a leader,
-  moved apart so that no text touches another and no two leaders cross. This dimension is written as lines and one text, not as a `dimension` with an empty text, which would put an empty TEXT into the DXF.
-- **Levels:** `±0,00` is the room's finished floor, and the sheet says so: "Kotlar odanın bitmiş zemininden." Marks at the worktop, the underside and top of wall units, sill, lintel and the ceiling, with both ends
+- **D7. A width is never left out.** A text stays between the ends if its width and one text height fit there, a little more than in `roomDimensions`, so that two sizes side by side do not read like one number. "60" needs more than 60 cm at 1/100 and half of that at 1/50, so at 1/100 even a module of 60 cm does not fit. Such a text goes outside the row on a leader,
+  moved apart with one text height between them, and no two leaders cross. This dimension is written as lines and one text, not as a `dimension` with an empty text, which would put an empty TEXT into the DXF.
+- **Levels:** `±0,00` is the room's finished floor, and the sheet says so: "Kotlar odanın bitmiş zemininden." Marks at the worktop, the underside and top of wall units, the top of a cornice, sill, lintel and the ceiling, with both ends
   where it is sloped. A raised floor has its own mark. Level marks are whole centimetres (`formatKot`); the exact number is in the chain.
 - **Numbers and legend:** products and modules are numbered by `furnitureNumbers` over this sheet and listed in the present furniture legend. It rounds sizes to whole centimetres, so an end panel is `2×…` there and `1,8` in the chain; a note says so. The numbers can differ from the furniture plan; a note says that too.
   A number stands in its object. Without room there it stands beside it on the free wall, never on another object, and without room there in a row above everything else, on a leader.

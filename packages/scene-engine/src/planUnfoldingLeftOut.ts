@@ -1,4 +1,4 @@
-import { DESIGN_ZONE_KINDS, isDesignZoneOfKind, type DesignZone, type DesignZoneKind } from '@keyif/scene-schema';
+import { DESIGN_ZONE_KINDS, isDesignZoneOfKind, type DesignZone, type DesignZoneKind, type OpeningKind } from '@keyif/scene-schema';
 import type { DesignIssueCode, DesignZoneIssue } from './designZones';
 
 /**
@@ -20,13 +20,16 @@ export const UNFOLDING_LEFT_OUT = {
   SCANNED_FAR: { note: (n) => `Duvardan uzak mevcut eşya, çizilmedi: ${n}.` },
   SCANNED_HIDDEN: { note: (n) => `Tamamen kapalı kalan mevcut eşya: ${n}.` },
   STRUCTURE_FAR: { note: (n) => `Duvardan uzak kolon ve iç duvar, çizilmedi: ${n}.` },
+  STRUCTURE_OPENING: { note: (_n, names) => `Duvarın önündeki iç duvarın açıklığı çizilmedi: ${tally(names)}.` },
+  FIXED_HIDDEN: { note: (_n, names) => `Tamamen kapalı kaldığı için görünmeyen sabit öğe: ${tally(names)}.` },
   JOINERY_FAR: { note: (n) => `Duvardan uzak sabit mobilya, çizilmedi: ${n}.` },
   STAIR: { note: () => 'Bu duvarın önünde merdiven var, çizilmedi.' },
   PANEL_RELIEF: { note: () => 'Duvar paneli yalnız dış hattıyla çizildi; çıta ve derzler gösterilmedi.' },
-  LED: { note: () => 'Gizli LED çizilmedi.' },
+  LED: { note: () => 'Işık hattı ve gizli LED çizilmedi.' },
   SKIRTING: { note: () => 'Süpürgelik çizilmedi.' },
   CEILING_FAR: { why: 'a lamp away from the wall: the ceiling plan has it' },
   RAIL_OTHER_WALL: { why: 'the rail of a window on another wall belongs to the sheet of that wall' },
+  STRUCTURE_OPENING_SIDE: { why: 'an opening of an interior wall that is seen end on is not seen from here' },
   SCANNED_REMOVED: { why: 'the design hides or replaces it, so it is not in the room of this sheet' },
 } as const satisfies Record<string, Noted | Silent>;
 export type UnfoldingLeftOutReason = keyof typeof UNFOLDING_LEFT_OUT;
@@ -81,6 +84,8 @@ export function unfoldingZoneName(z: DesignZone, wallId: string | undefined): st
   if (isDesignZoneOfKind(z, 'FLOOR_ZONE')) return z.elevation === undefined ? null : 'yükseltilmiş zemin';
   return null;
 }
+
+export const OPENING_NAME: Record<OpeningKind, string> = { DOOR: 'Kapı', SLIDING_DOOR: 'Sürme kapı', WINDOW: 'Pencere', FIXED_GLAZING: 'Sabit cam', FOLDING_GLAZING: 'Katlanır cam', PASSAGE: 'Geçiş' };
 
 /** "2 a, b": each name once, in the order of the first of each. */
 export function tally(names: readonly string[]): string {

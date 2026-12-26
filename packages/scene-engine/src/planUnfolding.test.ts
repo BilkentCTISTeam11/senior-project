@@ -163,6 +163,27 @@ describe('small rooms', () => {
     expect(notesOf('jog').join(' ')).toContain('Duvar sağ uçta 30 cm geride sürüyor (Duvar 3)');
     expect(chainsOf(view).below).toEqual(['60 140', '200']);
   });
+  it('a straight wall in two pieces: a note at the end where it goes on in line', () => {
+    const { view, input } = small('splitWall');
+    expect(view.jogs).toEqual([{ side: 'right', offset: 0, wallIndex: 1 }]);
+    expect(notesOf('splitWall')).toContain('Duvar sağ uçta aynı hizada sürüyor (Duvar 2).');
+    expect(unfoldingView(input, 1).jogs).toEqual([{ side: 'left', offset: 0, wallIndex: 0 }]);
+    expect(unfoldingView(input, 2).jogs).toEqual([]);
+  });
+  it('an interior wall in front of the wall: its door is in a note, unless the wall is seen end on', () => {
+    expect(notesOf('wallInFront')).toContain('Duvarın önündeki iç duvarın açıklığı çizilmedi: kapı.');
+    const { input } = SMALL_ROOMS.interiorWalls(), room = { ...input.room, structureOpenings: [{ id: 'd', structureId: 'wall', type: 'DOOR' as const, offset: 0.2, width: 0.8, height: 2, sillHeight: 0, swing: 'NONE' as const }] };
+    expect(wallUnfolding({ ...input, room }, 0, { sheet: true }).notes.join(' ')).not.toContain('iç duvarın açıklığı');
+  });
+  it('a cornice runs over the corner unit on both walls, with a level mark at its top', () => {
+    const { input } = SMALL_ROOMS.cornice();
+    // The wall units hang from 1.45 to 2.17 m. On wall 3 the corner unit is at the right end, seen from the side.
+    for (const [wall, from, to] of [[3, 1200, 3000], [0, 0, 1200]] as const) {
+      const d = wallUnfolding(input, wall, { sheet: true });
+      for (const y of [-2170, -2230]) expect(isDrawn(d, [from, y], [to, y], L.module), `wall ${wall} at ${y}`).toBe(true);
+      expect(textsOf(d, 'A-LEVL--T-')).toEqual(['±0,00 zemin', '+1,45 üst dolap altı', '+2,17 üst dolap üstü', '+2,23 dolap kornişi üstü', '+2,70 tavan']);
+    }
+  });
   it('9 cm from the wall is at the wall, 11 cm is not', () => {
     const { view } = small('nearAndFar');
     expect(view.subjects.map((s) => s.id)).toEqual(['near']);
@@ -205,7 +226,7 @@ describe('small rooms', () => {
     expect(chainsOf(small('linkedCorner').view).below).toEqual(['60 2 60 60 118', '300']);
     const { view } = small('slantedCorner');
     expect(view.subjects.find((s) => s.id === 'n')).toMatchObject({ outlineOnly: true });
-    expect(notesOf('slantedCorner').join(' ')).toContain('Dik olmayan köşedeki modül yalnız dış hattıyla çizildi');
+    expect(notesOf('slantedCorner').join(' ')).toContain('Dik olmayan köşedeki modül yalnız dış hattıyla ve görünen genişliğiyle çizildi');
   });
   it('wall units of two heights: two columns, no height left out', () => {
     // Units of one run hang with their tops at one height: 145 + 90 = 235, the lower one from 235 − 72 = 163.
@@ -226,7 +247,7 @@ describe('small rooms', () => {
     for (const y of [1287.5, 1312.5, 1587.5, 1612.5]) expect(isDrawn(drawing, [800, -y], [1600, -y], L.wall)).toBe(true);
     const notes = notesOf('zones').join('\n');
     expect(notes).toContain('Tasarımda olup uygulanamayan, çizilmeyen: 1 duvar alanı.');
-    expect(notes).toContain('Gizli LED çizilmedi');
+    expect(notes).toContain('Işık hattı ve gizli LED çizilmedi.');
     expect(notes).toContain('Duvar paneli yalnız dış hattıyla çizildi');
   });
 });
@@ -239,6 +260,15 @@ function overlapsOfTexts(d: PlanDrawing): string[] {
   const boxes = textBoxes(d), out: string[] = [];
   boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => { if (polygonsOverlapArea(a.ring, b.ring) > 1) out.push(`${a.text} / ${b.text}`); }));
   return out;
+}
+/** Sizes that stand side by side with less than nine tenths of a text height between them, so that they read like one number. */
+function runTogether(d: PlanDrawing): string[] {
+  const texts = d.entities.flatMap((e) => ((e.kind === 'dimension' || e.kind === 'text') && e.layer === 'A-DIMS--T-' ? textBoxes({ ...d, entities: [e] }).map((t) => ({ ...t, x: [0, 1].map((i) => [Math.min(...t.ring.map((p) => p[i]!)), Math.max(...t.ring.map((p) => p[i]!))] as const), height: e.height })) : []));
+  const upright = (t: (typeof texts)[number]) => Math.abs(t.ring[0]![0] - t.ring[1]![0]) < 0.5;
+  return texts.flatMap((a, i) => texts.slice(i + 1).flatMap((b) => {
+    const along = upright(a) ? 1 : 0, across = 1 - along, gap = (k: number) => Math.max(a.x[k]![0], b.x[k]![0]) - Math.min(a.x[k]![1], b.x[k]![1]);
+    return upright(a) === upright(b) && gap(across) < -0.5 * a.height && gap(along) < 0.9 * a.height ? [`${a.text} ${b.text}`] : [];
+  }));
 }
 const near = (a: number, b: number) => Math.abs(a - b) < 0.5;
 /** Pairs of lines of the wall that lie on each other. */
@@ -291,6 +321,7 @@ function checkAll(input: WallUnfoldingInput, wall: number): void {
     expect(overlapsOfTexts(d)).toEqual([]);
     expect(drawnTwice(d)).toEqual([]);
     expect(struckOut(d)).toEqual([]);
+    expect(runTogether(d)).toEqual([]);
     if (sheet) { expect(onTheOutline(d)).toEqual([]); expect(crossedLeaders(d)).toEqual([]); }
     expect(textBoxes(d).filter((t) => t.text.trim() === '')).toEqual([]);
     const written = d.entities.flatMap((e) => (e.kind === 'dimension' ? [e.text] : e.kind === 'text' && e.layer === 'A-DIMS--T-' ? [e.text] : [])).sort();

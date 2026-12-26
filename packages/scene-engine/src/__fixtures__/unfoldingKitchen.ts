@@ -94,6 +94,8 @@ export const SMALL_ROOMS = {
   ] }), free()) }),
   /** The wall goes on 30 cm further back at its right end, as wall 2 (index). */
   jog: () => ({ wall: 0, input: unfoldingInput(roomOf([[0, 0], [2, 0], [2, -0.3], [4, -0.3], [4, 3], [0, 3]]), sceneOf([lineMember('a', 'r', 0), placed('sofa', 'sofa', 3, 0.5)], [run('r', 'w0')])) }),
+  /** One straight wall in two pieces, with a sofa over the joint. */
+  splitWall: () => ({ wall: 0, input: unfoldingInput(roomOf([[0, 0], [2, 0], [4, 0], [4, 3], [0, 3]]), free(placed('sofa', 'sofa', 1.6, 0.5))) }),
   /** The backs of the sofas are 9 and 11 cm from the wall. */
   nearAndFar: () => ({ wall: 0, input: unfoldingInput(rectRoom(6, 3), free(placed('near', 'sofa', 1.5, 0.54), placed('far', 'sofa', 4.5, 0.56))) }),
   turned: () => ({ wall: 0, input: unfoldingInput(rectRoom(4, 3), free(placed('chair', 'chair', 1, 0.4, { rotationY: Math.PI / 4 }), placed('side', 'sofa', 3, 1.02, { rotationY: Math.PI / 2 }))) }),
@@ -118,6 +120,17 @@ export const SMALL_ROOMS = {
   twoHeights: () => ({ wall: 0, input: unfoldingInput(rectRoom(3, 3, { ceilingHeight: 2.6 }), sceneOf([
     lineMember('a', 'r', 0), lineMember('b', 'r', 0.6), lineMember('u', 'u', 0, 'wall'), lineMember('v', 'u', 0.6, 'wall', { size: { height: 0.9 } }),
   ], [run('r', 'w0'), run('u', 'w0', { kind: 'WALL' })])) }),
+  /** A cornice of 6 cm over the wall units of both runs of a corner; wall 3 shows the corner unit from the side. */
+  cornice: () => ({ wall: 3, input: unfoldingInput(rectRoom(3, 3), sceneOf([
+    lineMember('c', 'q', 0, 'wallCorner'), lineMember('q2', 'q', 0.6, 'wall'), lineMember('p1', 'p', 0.6, 'wall'), lineMember('p2', 'p', 1.2, 'wall'),
+  ], [
+    run('q', 'w0', { kind: 'WALL', corners: { start: 'p' }, cornice: { height: 0.06, finish: 'white-matt' } }), run('p', 'w3', { kind: 'WALL', fixedEnd: 'END', corners: { end: 'q' }, cornice: { height: 0.06, finish: 'white-matt' } }),
+  ])) }),
+  /** An interior wall 5 cm from the wall and parallel to it, with a door. */
+  wallInFront: () => ({ wall: 0, input: unfoldingInput(rectRoom(4, 3, {
+    structures: [{ id: 'front', kind: 'WALL', shape: 'RECT', x: 2, z: 0.1, width: 2, depth: 0.1, rotationY: 0 }],
+    structureOpenings: [{ id: 'door', structureId: 'front', type: 'DOOR', offset: 0.5, width: 0.9, height: 2.1, sillHeight: 0, swing: 'NONE' }],
+  }), free()) }),
   /** 59.7 cm is no size of the line (steps of 1 cm), so its parts cannot be built. */
   notBuilt: () => ({ wall: 0, input: unfoldingInput(rectRoom(3, 3), oneRun(lineMember('a', 'r', 0), lineMember('odd', 'r', 0.6, 'base', wide(0.597)))) }),
   narrow: () => ({ wall: 0, input: unfoldingInput(rectRoom(3, 3), oneRun(...[0, 1, 2, 3, 4, 5].map((i) => lineMember(`n${i}`, 'r', 0.6 + i * 0.03, i % 2 ? 'filler' : 'filler', wide(0.03))), lineMember('a', 'r', 0), lineMember('b', 'r', 0.78))) }),

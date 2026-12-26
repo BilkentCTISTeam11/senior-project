@@ -1,5 +1,5 @@
 import { formatLength, type LengthUnit } from './length';
-import { dimensionGeometry, PLAN_DIM_OVERSHOOT, PLAN_DIM_TICK, PLAN_TEXT_DESCENDER } from './planAnnotation';
+import { dimensionGeometry, PLAN_DIM_OVERSHOOT, PLAN_TEXT_DESCENDER } from './planAnnotation';
 import { PLAN_LAYER, type PlanEntity, type PlanPoint } from './planShell';
 import { planTextWidth } from './planTextMetrics';
 import { flatCeiling, type Span, type UnfoldingSubject, type UnfoldingView } from './wallUnfolding';
@@ -106,7 +106,7 @@ export function spread(targets: readonly number[], sizes: readonly number[], fro
 
 /** Draws the chains of one side one outside the other. Returns how far they reach from the wall. */
 export function drawChains(chains: readonly UnfoldingChain[], { P, sign, rotation, start, length }: ChainSide, height: number, unit: LengthUnit, out: PlanEntity[]): number {
-  const OFFSET = 1.6 * height, GAP = 0.5 * height, LEADER = 0.9 * height, textH = (1 + PLAN_TEXT_DESCENDER) * height, up: PlanPoint = [Math.sin(rotation), -Math.cos(rotation)];
+  const OFFSET = 1.6 * height, GAP = 0.5 * height, BETWEEN = height, LEADER = 0.9 * height, textH = (1 + PLAN_TEXT_DESCENDER) * height, up: PlanPoint = [Math.sin(rotation), -Math.cos(rotation)];
   const texts: Box[] = [], reached = new Map<number, number>();
   let base = GAP / 2;
   for (const chain of chains) {
@@ -127,7 +127,7 @@ export function drawChains(chains: readonly UnfoldingChain[], { P, sign, rotatio
     for (const p of parts) {
       const w = planTextWidth(p.text, height), t = (p.a + p.b) / 2;
       const entity = { kind: 'dimension', layer: DIMS, a: P(p.a, base), b: P(p.b, base), offset: sign * OFFSET, text: p.text, height } as const;
-      if (w + PLAN_DIM_TICK * height <= p.b - p.a) {
+      if (w + BETWEEN <= p.b - p.a) {
         out.push(entity);
         texts.push({ t, o: base + OFFSET / 2, w, h: textH });
         continue;
@@ -137,7 +137,7 @@ export function drawChains(chains: readonly UnfoldingChain[], { P, sign, rotatio
       narrow.push({ text: p.text, w, t });
     }
     // D7: the texts of the narrow parts stand outside the row, moved apart so that none touches another, each on a leader to its part.
-    const o = line + LEADER + textH / 2, places = spread(narrow.map((p) => p.t), narrow.map((p) => p.w + 0.6 * height), 0, length);
+    const o = line + LEADER + textH / 2, places = spread(narrow.map((p) => p.t), narrow.map((p) => p.w + BETWEEN), 0, length);
     narrow.forEach((p, i) => {
       const t = places[i]!, c = P(t, o), down = -((1 - PLAN_TEXT_DESCENDER) / 2) * height;
       out.push({ kind: 'line', layer: DIMS, a: P(p.t, line), b: P(t, o - textH / 2) });

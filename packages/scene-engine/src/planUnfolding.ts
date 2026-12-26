@@ -1,4 +1,3 @@
-import type { OpeningKind } from '@keyif/scene-schema';
 import { designOf } from './effectiveRoom';
 import { formatLength, type LengthUnit } from './length';
 import { dimensionGeometry, PLAN_TEXT_DESCENDER, planTextBox } from './planAnnotation';
@@ -9,7 +8,7 @@ import { boxCorners, LabelField, type LabelBox } from './planLabels';
 import { clipName, drawHeader, PLAN_BLOCKS, PLAN_LAYER, PLAN_LAYERS, PLAN_NAME_TEXT_HEIGHT, PLAN_NOTE_LINE_SPACING, PLAN_TEXT_HEIGHT, wrapText, type PlanEntity, type PlanLayer, type PlanPoint } from './planShell';
 import { planTextWidth } from './planTextMetrics';
 import { drawChains, spread, unfoldingChains, type ChainSide } from './planUnfoldingChains';
-import { leftOutNotes, refusedOnWall, tally } from './planUnfoldingLeftOut';
+import { leftOutNotes, OPENING_NAME, refusedOnWall, tally } from './planUnfoldingLeftOut';
 import { unfoldingView, type UnfoldingRect, type UnfoldingSubject, type UnfoldingView, type WallUnfoldingInput } from './wallUnfolding';
 
 /**
@@ -35,7 +34,6 @@ export const PLAN_UNFOLDING_LAYERS: readonly PlanLayer[] = [
 ];
 const E = PLAN_UNFOLDING_LAYER;
 const LAYER_OF = { WALL: E.wall, MODULE: E.module, PRODUCT: PLAN_FURNITURE_LAYER.outline } as const;
-const OPENING_NAME: Record<OpeningKind, string> = { DOOR: 'Kapı', SLIDING_DOOR: 'Sürme kapı', WINDOW: 'Pencere', FIXED_GLAZING: 'Sabit cam', FOLDING_GLAZING: 'Katlanır cam', PASSAGE: 'Geçiş' };
 /** The outline of the wall on paper (mm). */
 const OUTLINE = 0.5;
 /** The longest way from an object to its text (mm of the drawing). */
@@ -244,6 +242,7 @@ function drawLevels(view: UnfoldingView, x: number, k: 1 | 2, height: number, ou
     if (s.module?.place === 'BASE' && s.module.worktop) mark(s.y[1], 'tezgâh');
     if (s.module?.place === 'WALL') { mark(s.y[0], 'üst dolap altı'); mark(s.y[1], 'üst dolap üstü'); }
   }
+  for (const y of view.cornices) mark(y, 'dolap kornişi üstü');
   for (const o of view.openings) {
     const name = o.type === 'DOOR' ? 'kapı' : o.type === 'WINDOW' ? 'pencere' : 'geçiş';
     if (o.y[0] > 1e-6) mark(o.y[0], `${name} altı`);
@@ -274,9 +273,9 @@ function unfoldingNotes(input: WallUnfoldingInput, view: UnfoldingView, numbers:
   const listed = (start: string, found: readonly UnfoldingSubject[]) => { const text = which(found); if (text) notes.push(`${start}: ${text}.`); };
   const modules = view.subjects.filter((s) => s.module);
   listed('Dönük duran ürün, görünen genişliğiyle çizildi', view.subjects.filter((s) => s.turned));
-  listed('Dik olmayan köşedeki modül yalnız dış hattıyla çizildi', modules.filter((s) => s.outlineOnly));
+  listed('Dik olmayan köşedeki modül yalnız dış hattıyla ve görünen genişliğiyle çizildi', modules.filter((s) => s.outlineOnly));
   listed('Parçaları hesaplanamayan modül yalnız dış hattıyla çizildi', modules.filter((s) => !s.module!.built && !s.outlineOnly));
-  for (const j of view.jogs) notes.push(`Duvar ${j.side === 'left' ? 'sol' : 'sağ'} uçta ${formatLength(Math.abs(j.offset), 'cm', 'tr')} cm ${j.offset > 0 ? 'önde' : 'geride'} sürüyor (Duvar ${j.wallIndex + 1}); o parça ayrı paftadadır.`);
+  for (const j of view.jogs) notes.push(j.offset === 0 ? `Duvar ${j.side === 'left' ? 'sol' : 'sağ'} uçta aynı hizada sürüyor (Duvar ${j.wallIndex + 1}).` : `Duvar ${j.side === 'left' ? 'sol' : 'sağ'} uçta ${formatLength(Math.abs(j.offset), 'cm', 'tr')} cm ${j.offset > 0 ? 'önde' : 'geride'} sürüyor (Duvar ${j.wallIndex + 1}); o parça ayrı paftadadır.`);
   const closed = view.openings.filter((o) => o.faces.length === 0).map((o) => `${OPENING_NAME[o.kind].toLocaleLowerCase('tr')} ${[o.u[1] - o.u[0], o.y[1] - o.y[0]].map((v) => formatLength(v, unit, 'tr')).join('/')}`);
   if (closed.length > 0) notes.push(`Tamamen kapalı kaldığı için görünmeyen açıklık: ${tally(closed)}.`);
   notes.push(...leftOutNotes(view.leftOut));
