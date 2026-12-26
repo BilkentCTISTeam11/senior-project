@@ -101,12 +101,12 @@ export function labelAt(from: Vec2, to: Vec2, text: string, along = 0.5, side: 1
   return { x, y, anchor, box: { x: anchor === 'middle' ? x - w / 2 : anchor === 'end' ? x - w : x, y: y - LINE / 2, w, h: LINE } };
 }
 
-/** The same for the wall being placed: across the wall or further along it when a length that is already there would be covered. */
+/** The same for the wall being placed: across the wall or further along it when a length that is already there would be covered, but never off the sheet. */
 export function freeLabelAt(from: Vec2, to: Vec2, text: string, taken: readonly Box[], size: SheetSize): LabelPlace {
   const usual = labelAt(from, to, text);
   const free = ({ box }: LabelPlace) => !taken.some((other) => covers(box, other));
   const onSheet = ({ box }: LabelPlace) => box.x >= 0 && box.y >= 0 && box.x + box.w <= size.w && box.y + box.h <= size.h;
   if (free(usual)) return usual;
   const others = [0.5, 0.75, 0.25, 0.9, 0.1, 1, 0].flatMap((along) => [labelAt(from, to, text, along, -1), labelAt(from, to, text, along)]).filter(free);
-  return others.find(onSheet) ?? others[0] ?? usual;
+  return others.find(onSheet) ?? usual;
 }

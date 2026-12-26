@@ -30,6 +30,7 @@ import { structureSurfaceRef } from '../surfaceProducts';
 import {
   draftChanged,
   draftOf,
+  lastGood,
   newColumnDraft,
   newInteriorWallDraft,
   type StructureDraft,
@@ -109,7 +110,8 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
       return (d && structureOf(d, polygon, s)) || s;
     });
     const fresh = added
-      .map((id) => drafts[id] && structureOf(drafts[id], polygon))
+      // One that is being typed keeps its last good size: "4" and "45" on the way to 450 would take it out of the room.
+      .map((id) => drafts[id] && (structureOf(drafts[id], polygon) ?? structureOf(lastGood(drafts[id]), polygon)))
       .filter((s): s is RoomStructure => Boolean(s));
     return [...edited, ...fresh];
   }, [saved, drafts, added, polygon]);
@@ -339,7 +341,7 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
                         type="button"
                         active={draft.shape === shape}
                         onClick={() =>
-                          set({ shape, ...(shape === 'ROUND' ? { depth: draft.width } : {}) })
+                          set({ shape, ...(shape !== 'ROUND' ? {} : lengths ? withLength(draft, 'depth', valueOf(draft, 'width')) : { depth: draft.width }) })
                         }
                       >
                         {t(`editor.structures.shapes.${shape}`)}

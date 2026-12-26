@@ -69,9 +69,17 @@ export function valueOf(draft: StructureDraft, field: NumberField): number | nul
 
 /** A field of `LengthField`: the typed metres, exact, or null while the text is no good length (then the draft is no structure). */
 export function withLength(draft: StructureDraft, field: Exclude<NumberField, 'angle'>, metres: number | null): Partial<StructureDraft> {
-  const text = metres === null ? '' : cm(metres);
-  const { [field]: _before, ...exact } = draft.exact ?? {};
-  return { [field]: text, exact: metres === null ? exact : { ...exact, [field]: { text, value: metres } } };
+  // Without a good length the last one stays behind the empty text (`lastGood`).
+  const value = metres ?? valueOf(draft, field);
+  if (value === null) return { [field]: '' };
+  const text = cm(value);
+  return { [field]: metres === null ? '' : text, exact: { ...draft.exact, [field]: { text, value } } };
+}
+
+/** The draft with the last good length in each field whose text is refused at the moment. */
+export function lastGood(draft: StructureDraft): StructureDraft {
+  const fields = Object.entries(draft.exact ?? {}).filter(([field]) => draft[field as NumberField] === '');
+  return { ...draft, ...Object.fromEntries(fields.map(([field, { text }]) => [field, text])) };
 }
 
 /** The texts of these fields for exact values, with the values kept behind them. */

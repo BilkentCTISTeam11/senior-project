@@ -122,6 +122,13 @@ describe('where a length stands', () => {
     expect(at.box.y + at.box.h).toBeLessThanOrEqual(PHONE.h);
   });
 
+  it('is not moved off the sheet to be free', () => {
+    // Every place on the sheet is taken; below its lower edge there is room.
+    const wall: [Vec2, Vec2] = [[300, 255], [20, 255]];
+    const full = { x: 0, y: 0, w: PHONE.w, h: PHONE.h - 10 };
+    expect(freeLabelAt(...wall, text, [full], PHONE)).toEqual(labelAt(...wall, text));
+  });
+
   it('with no free place it stands where it always stood', () => {
     expect(freeLabelAt([50, 100], [250, 100], text, [{ x: -500, y: -500, w: 2000, h: 2000 }], PHONE)).toEqual(labelAt([50, 100], [250, 100], text));
   });

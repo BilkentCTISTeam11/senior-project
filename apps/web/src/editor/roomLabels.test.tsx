@@ -40,7 +40,7 @@ const measuring = (on: boolean) => useEditorStore.setState({ measurements: on ? 
 beforeEach(async () => {
   await i18n.changeLanguage('tr');
   vi.spyOn(console, 'error').mockImplementation(() => undefined); // R3F intrinsics are inert DOM elements here
-  useEditorStore.getState().load({ designId: 'd', roomId: 'r', name: 'D', version: 1, room, scene: { ...emptyScene('r'), items: [item] } as never, products: [table as never] });
+  useEditorStore.getState().load({ designId: 'd', roomId: 'r', name: 'D', version: 1, room, scene: { ...emptyScene('r'), items: [item, { ...item, id: 'b', position: { x: 3.0036, y: 0, z: 1.003 } }] } as never, products: [table as never] });
   useEditorStore.setState({ hoveredItemId: 'a', selectedId: 'a', presenting: false, dragging: false } as never);
   measuring(true);
   host = document.createElement('div');
@@ -60,7 +60,9 @@ it('the plan says mm with mm chosen, whether the measurements are switched on or
     const text = await show(<FloorPlanView />);
     expect(text).toContain('3857 mm');
     expect(text).toContain('2655 mm');
-    expect(text).not.toMatch(/3\.86 m|386 cm|2\.6\d m|266 cm/);
+    expect(text).toMatch(/· 400 mm duvar/);
+    expect(text).toMatch(/· 804 mm /);
+    expect(text.replace(/120×80×75 cm/g, '')).not.toMatch(/\d (m|cm)\b(?!²)/);
   }
 });
 
@@ -75,11 +77,20 @@ it('in 3D the walls, the ceiling and the spacing are in the unit, a product is i
   const mm = await show(overlay);
   expect(mm).toContain('3857 mm');
   expect(mm).toContain('2655 mm');
-  expect(host.querySelector('[data-testid="item-spacing"]')!.textContent).toMatch(/^400 mm |^603 mm /);
+  // To the wall and to the neighbour.
+  expect([...host.querySelectorAll('[data-testid="item-spacing"]')].map((e) => e.textContent)).toEqual([expect.stringMatching(/^400 mm /), '804 mm']);
   expect(host.querySelector('[data-testid="item-measurement"]')!.textContent).toBe('120 cm');
   act(() => root.unmount());
   root = createRoot(host);
   const cm = await show(overlay, { flag: '' });
   expect(cm).toContain('386 cm');
   expect(cm).not.toContain('mm');
+});
+
+it('mm are rounded to the nearest', async () => {
+  const [a, b] = [3.8574, 3.8576];
+  useEditorStore.setState({ room: { ...room, floorPolygon: [[0, 0], [a, 0], [b, 4], [0, 4]] } });
+  const text = await show(<FloorPlanView />);
+  expect(text).toContain('3857 mm');
+  expect(text).toContain('3858 mm');
 });

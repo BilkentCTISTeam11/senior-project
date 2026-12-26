@@ -10,8 +10,10 @@ import { api } from '../../api/client';
 import { meQueryKey } from '../../auth/auth.api';
 import { useAuthStore } from '../../auth/auth.store';
 import i18n from '../../i18n';
+import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { previewOpeningMove, resetOpeningMove } from '../openingMove';
+import { oak } from '../surfaceProducts.fixtures';
 import { RoomSheet, type RoomTab } from './StyleSheets';
 
 vi.mock('../../api/client', async (original) => ({ ...(await original<typeof ApiClient>()), api: vi.fn() }));
@@ -29,6 +31,7 @@ const room: RoomDocument = RoomDocumentSchema.parse({
 let root: Root;
 let container: HTMLDivElement;
 let account = 0;
+const said = () => container.querySelector('[data-testid="said"]')!.textContent!.trim();
 const open = async (tab: RoomTab, { flag = '1', pro = true } = {}) => {
   vi.stubEnv('VITE_MM_INPUT', flag);
   const id = `lengths-${account++}`; // the choice of a unit is kept by account
@@ -163,7 +166,131 @@ describe('a door or window', () => {
   });
 });
 
+describe('a door or window: limits, products, places', () => {
+  const inWall = { id: 'inner', structureId: 'iw', type: 'DOOR' as const, width: 0.8, height: 2, sillHeight: 0, offset: 0.2, swing: 'NONE' as const };
+  const load = (more: Partial<RoomDocument>, products: EditorProduct[] = []) =>
+    useEditorStore.getState().load({ designId: 'd', roomId: 'r', name: 'd', version: 1, room: { ...room, ...more }, scene: emptyScene('r'), products });
+  const refusal = async (label: string, text: string) => {
+    await type(labelled(label), text);
+    await enter(labelled(label));
+    return said();
+  };
+
+  it.each([
+    ['Genişlik (mm)', '299', '6001', '300 ile 6000 mm'],
+    ['Yükseklik (mm)', '299', '6001', '300 ile 6000 mm'],
+    ['Soldan uzaklık (mm)', null, '5001', '0 ile 5000 mm'],
+    ['Yerden yükseklik (mm)', null, '2656', '0 ile 2655 mm'],
+  ])('%s has its limits, and the refusal is read out', async (label, low, high, range) => {
+    await open('openings');
+    if (low) expect(await refusal(label, low)).toContain(range);
+    expect(await refusal(label, high)).toContain(range);
+    expect(sent()).toEqual([]);
+  });
+
+  it('a door has no sill field; in an interior wall the place counts from its start and ends with it', async () => {
+    load({ openings: [], structureOpenings: [inWall] });
+    await open('openings');
+    expect(labelled('Yerden yükseklik (mm)')).toBeUndefined();
+    expect(labelled('Soldan uzaklık (mm)')).toBeUndefined();
+    expect(labelled('Duvar başından (mm)').value).toBe('200');
+    expect(await refusal('Duvar başından (mm)', '1501')).toContain('0 ile 1500 mm');
+  });
+
+  it('with a product the size is closed and is that of the opening, also over a size that was typed', async () => {
+    const product = { ...oak, id: 'p', kind: 'OBJECT', width: 1.2, height: 1.2, depth: 0.05, anchorType: 'WALL', variants: [], surface: null, opening: { productId: 'p', openingType: 'WINDOW', operation: 'SINGLE_LEAF' } } as unknown as EditorProduct;
+    load({}, [product]);
+    await open('openings');
+    await type(labelled('Genişlik (mm)'), '1500');
+    expect([labelled('Genişlik (mm)').disabled, labelled('Yükseklik (mm)').disabled]).toEqual([false, false]);
+    await act(async () => useEditorStore.getState().setOpeningProduct('win', { productId: 'p' }));
+    expect([labelled('Genişlik (mm)').disabled, labelled('Yükseklik (mm)').disabled]).toEqual([true, true]);
+    expect([labelled('Genişlik (mm)').value, labelled('Yükseklik (mm)').value]).toEqual(['1203', '1205']);
+    expect([labelled('Soldan uzaklık (mm)').disabled, labelled('Yerden yükseklik (mm)').disabled]).toEqual([false, false]);
+  });
+
+  it('Enter in the place of an unconfirmed window keeps the focus there', async () => {
+    await open('openings');
+    act(() => useEditorStore.setState({ draftOpeningId: 'win' }));
+    const place = labelled('Soldan uzaklık (mm)');
+    await type(place, '1500');
+    await enter(place);
+    expect(useEditorStore.getState().room!.openings[0]!.offset).toBe(1.5);
+    expect(document.activeElement).toBe(labelled('Soldan uzaklık (mm)'));
+    expect(place.isConnected).toBe(true);
+    // Dragged in the room it still shows the live place.
+    await act(async () => useEditorStore.getState().moveOpeningDraft(2.25));
+    expect(labelled('Soldan uzaklık (mm)').value).toBe('2250');
+    act(() => useEditorStore.setState({ draftOpeningId: null }));
+  });
+
+  it('dragging gives a refused text in another field its stored number back, with its remainder', async () => {
+    await open('openings');
+    await type(labelled('Yükseklik (mm)'), '1300');
+    await type(labelled('Genişlik (mm)'), 'abc');
+    await act(async () => labelled('Genişlik (mm)').blur());
+    await act(async () => previewOpeningMove({ id: 'win', wallIndex: 0, offset: 2.25, sillHeight: 0.915 } as never));
+    expect([labelled('Genişlik (mm)').value, labelled('Yükseklik (mm)').value]).toEqual(['1203', '1300']);
+    await type(labelled('Genişlik (mm)'), '1');
+    await type(labelled('Genişlik (mm)'), '1203');
+    act(() => resetOpeningMove());
+    await enter(labelled('Genişlik (mm)'));
+    expect(sent()[0]!.openings![0]).toMatchObject({ width: 1.2034, height: 1.3 });
+  });
+
+  it('without the flag an emptied field stays empty while the window is dragged, as before', async () => {
+    await open('openings', { flag: '' });
+    await type(labelled('Genişlik (cm)'), '');
+    await act(async () => previewOpeningMove({ id: 'win', wallIndex: 0, offset: 2.25, sillHeight: 0.915 } as never));
+    expect([labelled('Genişlik (cm)').value, labelled('Soldan uzaklık (cm)').value]).toEqual(['', '225']);
+  });
+});
+
 describe('columns and interior walls', () => {
+  it.each([
+    ['Genişlik (mm)', 0, '99', '3001', '100 ile 3000 mm'],
+    ['Derinlik (mm)', 0, '99', '3001', '100 ile 3000 mm'],
+    ['Merkez X (soldan, mm)', 0, null, '5001', '0 ile 5000 mm'],
+    ['Merkez Z (üstten, mm)', 0, null, '4001', '0 ile 4000 mm'],
+    ['Uzunluk (mm)', 1, '199', '30001', '200 ile 30000 mm'],
+    ['Kalınlık (mm)', 1, '49', '501', '50 ile 500 mm'],
+    ['Konum (mm)', 2, null, '5001', '0 ile 5000 mm'],
+  ] as const)('%s of card %i has its limits, and the refusal is read out', async (label, card, low, high, range) => {
+    await open('structures');
+    if (card === 2) await press(button(i18n.t('editor.structures.addWall')));
+    for (const text of [low, high]) {
+      if (text === null) continue;
+      await type(labelled(label, card), text);
+      await enter(labelled(label, card));
+      expect(said()).toContain(range);
+    }
+    expect(sent()).toEqual([]);
+  });
+
+  it('to round and back: the depth is the exact width', async () => {
+    await open('structures');
+    await press(button('Yuvarlak'));
+    expect(labelled('Çap (mm)').value).toBe('303');
+    await press(button('Köşeli'));
+    expect([labelled('Genişlik (mm)').value, labelled('Derinlik (mm)').value]).toEqual(['303', '303']);
+    await type(labelled('Genişlik (mm)'), '455');
+    await press(button('Yuvarlak'));
+    await press(button('Köşeli'));
+    expect(useEditorStore.getState().structureDrafts!.find((s) => s.id === 'col')).toMatchObject({ width: 0.455, depth: 0.455 });
+  });
+
+  it('a new column stays in the room at its last good size while a number is typed', async () => {
+    await open('structures');
+    await press(button(i18n.t('editor.structures.addColumn')));
+    const widths = () => useEditorStore.getState().structureDrafts!.map((s) => s.width);
+    expect(widths()).toEqual([0.303, 1.5, 0.4]);
+    for (const [text, width] of [['4', 0.4], ['45', 0.4], ['450', 0.45], ['4500', 0.45]] as const) {
+      await type(labelled('Genişlik (mm)', 2), text);
+      expect([text, widths()[2]]).toEqual([text, width]);
+    }
+    expect(button(i18n.t('editor.structures.addToRoom')).disabled).toBe(true);
+  });
+
   it('follow each keystroke in the room, and Escape takes it back', async () => {
     await open('structures');
     const width = () => labelled('Genişlik (mm)');

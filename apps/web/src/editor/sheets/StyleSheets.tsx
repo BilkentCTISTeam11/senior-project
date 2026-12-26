@@ -827,13 +827,16 @@ function OpeningsTab() {
   const liveMove = useOpeningMove((s) => s.live);
   const moveRefusal = useOpeningMove((s) => s.refusal);
   const draggable3d = useEditorStore((s) => s.cameraMode !== 'FLOOR_PLAN' && s.cameraMode !== 'WALKTHROUGH');
+  /** The card itself changes the unconfirmed one: that is no drag, and its fields keep the focus. */
+  const fromCard = useRef(false);
   useEffect(() => {
     const dragged = (id: string, fields: readonly (keyof SizeDraft)[]) => {
       setSizeStatus(null);
       setFilled((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
       setSizeDrafts((prev) => {
         const typed = { ...prev[id] };
-        for (const field of fields) delete typed[field];
+        // The fields start over: a refused text goes, and its field shows the stored number again.
+        for (const field of SIZE_FIELDS) if (fields.includes(field) || (mmInputEnabled() && typed[field] === '')) delete typed[field];
         return { ...prev, [id]: typed };
       });
     };
@@ -843,7 +846,7 @@ function OpeningsTab() {
       }),
       // An unconfirmed one is dragged in the room itself, and only along its wall.
       useEditorStore.subscribe((now, previous) => {
-        if (now.room === previous.room || now.draftOpeningId === null || now.draftOpeningId !== previous.draftOpeningId) return;
+        if (fromCard.current || now.room === previous.room || now.draftOpeningId === null || now.draftOpeningId !== previous.draftOpeningId) return;
         const [draft, before] = [openingDraftOf(now), openingDraftOf(previous)];
         if (draft && before && draft.offset !== before.offset) dragged(draft.id, ['offset']);
       }),
@@ -924,8 +927,10 @@ function OpeningsTab() {
       return;
     }
     if (o.id === draftOpeningId) {
+      fromCard.current = true;
       resizeOpeningDraft({ width, height, sillHeight });
       moveOpeningDraft(offset);
+      fromCard.current = false;
       setSizeDrafts((prev) => {
         const next = { ...prev };
         delete next[o.id];

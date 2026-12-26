@@ -119,6 +119,8 @@ describe('the live size', () => {
     select('win');
     pull('bottom', { width: 1, height: 1.453, sillHeight: 0.647 });
     expect([text('opening-resize-size'), text('opening-resize-sill')]).toEqual(['1453 mm', '647 mm']);
+    pull('right', { width: 1.4437, height: 1.2, sillHeight: 0.9 });
+    expect(text('opening-resize-size')).toBe('1444 mm');
     mocks.unit = 'cm';
   });
   it('is left to the card where that is visible, and says nothing while the opening is only moved', () => {
