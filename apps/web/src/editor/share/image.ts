@@ -1,6 +1,6 @@
 import { sendImageToHost } from './hostImage';
 
-export function imageFilename(name: string, date = new Date()): string {
+export function imageFilename(name: string, date = new Date(), type = 'image/png'): string {
   const slug =
     name
       .replace(/ı/g, 'i')
@@ -10,7 +10,7 @@ export function imageFilename(name: string, date = new Date()): string {
       .replace(/[^a-z0-9]+/g, '-')
       .slice(0, 80)
       .replace(/^-|-$/g, '') || 'design';
-  return `${slug}-${date.toISOString().slice(0, 10)}.png`;
+  return `${slug}-${date.toISOString().slice(0, 10)}.${type === 'image/jpeg' ? 'jpg' : 'png'}`;
 }
 
 export function captureSize(width: number, height: number) {
@@ -35,10 +35,11 @@ export function captureImage(): Promise<Blob> {
 
 /** `download: true` (LV-8i "Kaydet") skips the share sheet and saves a file; inside the app the host gets the picture either way. */
 export async function deliverImage(blob: Blob, title: string, options: { download?: boolean } = {}) {
-  const filename = imageFilename(title);
+  const type = blob.type === 'image/jpeg' ? blob.type : 'image/png';
+  const filename = imageFilename(title, undefined, type);
   // Inside the app's WebView neither the share sheet nor a download works: the app does it (GENEL-09). The Expo web build's iframe is a browser.
   if (window.ReactNativeWebView) return sendImageToHost(blob, filename);
-  const file = new File([blob], filename, { type: 'image/png' });
+  const file = new File([blob], filename, { type });
   if (!options.download && navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file], title });
