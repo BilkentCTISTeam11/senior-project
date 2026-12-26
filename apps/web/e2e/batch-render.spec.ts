@@ -325,7 +325,8 @@ for (const mode of MODES)
     await openPanel(page);
     await hold(page, true);
     await page.getByTestId('render-batch-start').click();
-    await expect(row(page, 0)).toHaveAttribute('data-state', 'rendering');
+    // The first camera is really there, whatever view it was started from.
+    await expect(row(page, 0)).toContainText('%40', { timeout: 15_000 });
     expect(await inStore(page, 'return store.getState().cameraMode')).toBe('ORBIT');
     // Stopped in the middle, closed, back.
     await page.getByRole('button', { name: 'Durdur' }).click();

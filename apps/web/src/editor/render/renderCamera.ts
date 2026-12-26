@@ -70,11 +70,42 @@ export function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> 
   });
 }
 
+/** A hidden tab draws no frame, so no rig moves in it. Resolves once the tab is shown, or when `signal` aborts. */
+function tabShown(signal?: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const look = () => {
+      if (document.hidden && !signal?.aborted) return;
+      document.removeEventListener('visibilitychange', look);
+      signal?.removeEventListener('abort', look);
+      resolve();
+    };
+    document.addEventListener('visibilitychange', look);
+    signal?.addEventListener('abort', look);
+    look();
+  });
+}
+
 const realDeps: RestoreDeps = {
   now: () => performance.now(),
   sleep: abortableSleep,
   readPose: readSavedCameraSource,
 };
+
+/** Looks until the live view is `there`, for at most 2 s in which the tab is shown. */
+export async function waitForView(there: () => boolean, { isStale, signal }: RestoreOptions = {}, deps: RestoreDeps = realDeps): Promise<boolean> {
+  const stale = () => isStale?.() === true || signal?.aborted === true;
+  let started = deps.now();
+  while (!there()) {
+    if (stale()) return false;
+    if (typeof document !== 'undefined' && document.hidden) {
+      await tabShown(signal);
+      started = deps.now();
+    } else if (deps.now() - started >= RESTORE_TIMEOUT_MS) return false;
+    await deps.sleep(RESTORE_POLL_MS, signal);
+    if (stale()) return false;
+  }
+  return true;
+}
 
 /**
  * Restores the camera instantly and resolves once the live camera is on its pose; `{ ok: false }` when it is gone or not there in 2 s,
@@ -86,12 +117,13 @@ export async function restoreForRender(id: string, options: RestoreOptions = {},
   const state = useEditorStore.getState();
   const camera = renderableCameras(state.room, state.scene?.cameras, state.aiPreview ?? state.scene).find((candidate) => candidate.id === id);
   if (!camera || !state.restoreCamera(id, { instant: true }).ok) return { ok: false };
-  const started = deps.now();
-  while (!poseMatches(deps.readPose(), camera)) {
-    if (stale()) return { ok: false, reason: 'STALE' };
-    if (deps.now() - started >= RESTORE_TIMEOUT_MS) return { ok: false };
-    await deps.sleep(RESTORE_POLL_MS, options.signal);
-    if (stale()) return { ok: false, reason: 'STALE' };
-  }
+  const there = () => {
+    const pose = deps.readPose();
+    if (poseMatches(pose, camera)) return true;
+    // The canvas of the 2D top view takes the request with it when it goes, and the new one stands where a view opens: ask that one.
+    if (pose && useEditorStore.getState().cameraRestore === null) useEditorStore.getState().restoreCamera(id, { instant: true });
+    return false;
+  };
+  if (!(await waitForView(there, options, deps))) return stale() ? { ok: false, reason: 'STALE' } : { ok: false };
   return camera.aspect !== undefined && camera.aspect > 0 ? { ok: true, aspect: camera.aspect } : { ok: true };
 }

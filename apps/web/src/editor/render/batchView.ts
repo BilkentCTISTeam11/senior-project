@@ -2,7 +2,7 @@ import type { CameraMode } from '../editor.store';
 import { useEditorStore } from '../editor.store';
 import { checkDesignVersion } from '../conflict/versionCheck';
 import { isSavedCameraMode, readSavedCameraSource, type SavedCameraSourcePose } from '../savedCameraSource';
-import { abortableSleep, poseMatches, RESTORE_POLL_MS, RESTORE_TIMEOUT_MS } from './renderCamera';
+import { poseMatches, waitForView } from './renderCamera';
 import { currentRenderSource, type LiveView } from './renderSource';
 
 /**
@@ -33,27 +33,17 @@ async function readView(signal: AbortSignal): Promise<UserView> {
   if (cameraMode === 'FLOOR_PLAN') return view;
   if (!isSavedCameraMode(cameraMode)) return { ...view, live: currentRenderSource()?.view?.read() ?? null };
   // Null while the camera moves.
-  const until = Date.now() + RESTORE_TIMEOUT_MS;
   let pose = readSavedCameraSource();
-  while (!pose && !signal.aborted && Date.now() < until) {
-    await abortableSleep(RESTORE_POLL_MS, signal);
-    pose = readSavedCameraSource();
-  }
+  await waitForView(() => (pose = readSavedCameraSource()) !== null, { signal });
   return { ...view, pose };
 }
 
 async function putBack({ mode, elevationWall, pose, live }: UserView): Promise<void> {
   useEditorStore.getState().restoreView({ mode, elevationWall, pose });
-  const until = Date.now() + RESTORE_TIMEOUT_MS;
-  if (pose) {
-    while (!poseMatches(readSavedCameraSource(), pose) && Date.now() < until) await abortableSleep(RESTORE_POLL_MS);
-    return;
-  }
+  if (pose) await waitForView(() => poseMatches(readSavedCameraSource(), pose));
   if (!live) return;
-  for (let steady = 0; steady < STEADY_POLLS && Date.now() < until; ) {
-    steady = currentRenderSource()?.view?.write(live) ? steady + 1 : 0;
-    await abortableSleep(RESTORE_POLL_MS);
-  }
+  let steady = 0;
+  await waitForView(() => (steady = currentRenderSource()?.view?.write(live) ? steady + 1 : 0) >= STEADY_POLLS);
 }
 
 /** Borrows the view and the design; the answer gives both back, once, and then looks for a version saved elsewhere meanwhile. */

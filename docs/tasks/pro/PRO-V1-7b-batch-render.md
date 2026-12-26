@@ -151,6 +151,7 @@ message; when the plan's limit refuses it, with a link to the plans, so that the
 and the frozen values are taken.
 
 **The user's view.** The batch moves the live camera, and gives the view back exactly as it was: at the end, on "Durdur", when the batch pauses or ends by itself, after an error, and on closing. "Devam et" starts from the view the user has then, and that one comes back.
+A hidden tab draws no frame, so no camera moves in it: the waits for a camera (2 s) count only the time in which the tab is shown. A batch that ends in a hidden tab gives the view back when the tab is shown again.
 
 - **3D, top 3D, dollhouse and wall views:** the pose the rig reports (position, target, lens, correction, wall) is put back at once, without a flight, by a new store action `restoreView`. If the camera moves at the start, the batch waits up to 2 s for it to rest.
 - **Floor plan:** its zoom is in the store and stays there.

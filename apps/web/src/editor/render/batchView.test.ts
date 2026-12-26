@@ -29,6 +29,14 @@ const batchCamera = () => {
   at = BATCH;
 };
 
+/** Shows or hides the browser tab; the answer takes the stand-in away. */
+const tab = (hidden: boolean) => {
+  const page = Object.assign((globalThis.document as unknown as EventTarget | undefined) ?? new EventTarget(), { hidden });
+  vi.stubGlobal('document', page);
+  page.dispatchEvent(new Event('visibilitychange'));
+  return () => void vi.unstubAllGlobals();
+};
+
 beforeEach(() => {
   vi.useFakeTimers();
   loadScene(sceneOf([]), []);
@@ -159,6 +167,27 @@ describe('borrowEditor', () => {
     write({ designId: 'd2', cameraMode: 'DOLLHOUSE' });
     await giveBack(back);
     expect(state()).toMatchObject({ cameraMode: 'DOLLHOUSE', cameraRestore: null, autosaveHold: 0 });
+  });
+
+  it('a hidden tab draws no frame: the walkthrough is put back, and the hold given back, once the tab is shown', async () => {
+    stop.push(tab(false));
+    let drawn = false;
+    let put = STREET;
+    stop.push(registerRenderSource(() => ({ view: { read: () => put, write: (view: LiveView) => { if (drawn) put = view; return drawn; } } }) as unknown as RenderSource));
+    write({ cameraMode: 'WALKTHROUGH' });
+    const back = await borrowEditor(signal());
+    batchCamera();
+    put = { ...STREET, zoom: 5 };
+    tab(true);
+    const given = back();
+    await wait(600_000);
+    expect(state().autosaveHold).toBe(1);
+    drawn = true;
+    tab(false);
+    await wait(2500);
+    await given;
+    expect(state()).toMatchObject({ cameraMode: 'WALKTHROUGH', autosaveHold: 0 });
+    expect(put).toEqual(STREET);
   });
 
   it('a view that cannot be read gives the hold back at once', async () => {
