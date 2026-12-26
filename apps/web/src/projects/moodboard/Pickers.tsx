@@ -1,5 +1,5 @@
 import { ImageOff } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { isApiError } from '../../api/client';
@@ -10,11 +10,13 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Field, Select } from '../../components/ui/Field';
 import { type EditorProduct, fetchProductsBatch } from '../../editor/editor.api';
+import { cn } from '../../lib/cn';
 import { toErrorText } from '../../lib/errorText';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { useExternalProducts } from '../externalProducts.api';
-import { answerLost, type NewTile, type Tile, useAddTile } from './moodboard.api';
+import { answerLost, brokenOff, type NewTile, type Tile, useAddTile } from './moodboard.api';
 import { confirmOnce } from './notices';
+import { AfterPicture } from './AfterPicture';
 
 const SCOPE = 'projects.moodboard';
 const SURFACES = ['FLOOR', 'WALL', 'CEILING'] as const;
@@ -43,6 +45,8 @@ export function CataloguePicker({ kind, ...rest }: PickerProps & { kind: 'PRODUC
   const listing = useInfiniteProducts({ kind: kind === 'MATERIAL' ? 'SURFACE' : 'OBJECT', surfaceTarget: surface, q, pageSize: 24 });
   // A product that moved between two pages meanwhile comes twice.
   const cards = [...new Map(listing.data?.pages.flatMap((page) => page.items).map((c) => [c.id, c])).values()];
+  /** The results are those of the last search or surface. */
+  const old = search.trim() !== (q ?? '') || listing.isPlaceholderData;
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => field.current?.focus(), []);
   const list = useRef<HTMLUListElement>(null);
@@ -88,11 +92,12 @@ export function CataloguePicker({ kind, ...rest }: PickerProps & { kind: 'PRODUC
       {listing.isError && !listing.data && <Failed text={t(`${SCOPE}.picker.failed`)} onRetry={() => void listing.refetch()} />}
       {listing.data && cards.length === 0 && <p role="status" className="text-sm text-ink-500">{t(`${SCOPE}.picker.none`)}</p>}
       {cards.length > 0 && (
-        <ul ref={list} aria-label={t(`${SCOPE}.picker.list`)} aria-busy={listing.isPlaceholderData} className={box}>
+        <ul ref={list} aria-label={t(`${SCOPE}.picker.list`)} aria-busy={old} className={cn(box, old && 'opacity-50')}>
           {cards.map((c) => (
             <PickRow
               key={c.id}
               {...rest}
+              old={old}
               id={c.id}
               name={c.name}
               image={c.thumbnailUrl}
@@ -110,7 +115,7 @@ export function CataloguePicker({ kind, ...rest }: PickerProps & { kind: 'PRODUC
           {listing.hasNextPage && (
             <li className="p-3">
               {listing.isFetchNextPageError && <p role="alert" className="mb-2 text-sm text-danger-600">{t(`${SCOPE}.picker.moreFailed`)}</p>}
-              <Button type="button" variant="secondary" block loading={listing.isFetchingNextPage} onClick={more}>{t('catalog.showMore')}</Button>
+              <Button type="button" variant="secondary" block loading={listing.isFetchingNextPage} disabled={old} onClick={more}>{t('catalog.showMore')}</Button>
             </li>
           )}
         </ul>
@@ -166,11 +171,13 @@ function Failed({ text, onRetry }: { text: string; onRetry: () => void }) {
 }
 
 /** One product with "Ekle". `read` gives the product as it is now, because the list may be old and does not know the variants. */
-function PickRow({ projectId, id, name, image, onBoard, full, read, tileOf, beforeWrite, onFailed, children }: Omit<PickerProps, 'tiles'> & {
+function PickRow({ projectId, id, name, image, onBoard, full, old = false, read, tileOf, beforeWrite, onFailed, children }: Omit<PickerProps, 'tiles'> & {
   id: string;
   name: string;
   image: string | null;
   onBoard: boolean;
+  /** From the last search: it cannot be added while the new one runs. */
+  old?: boolean;
   read?: () => Promise<EditorProduct | undefined>;
   tileOf: (variantId: string | null) => NewTile;
   children: ReactNode;
@@ -194,8 +201,14 @@ function PickRow({ projectId, id, name, image, onBoard, full, read, tileOf, befo
   useEffect(() => {
     if (busy || variants || !back.current) return;
     back.current = false;
-    if (document.activeElement === document.body) button.current?.focus();
+    const own = button.current;
+    if (document.activeElement !== document.body && document.activeElement !== own) return;
+    (own?.disabled ? own.closest('section') : own)?.focus();
   }, [busy, variants]);
+  // The board may be full now, which can be known a moment later: then the button stays off, and the panel gets the focus.
+  useLayoutEffect(() => {
+    if (full && button.current && document.activeElement === button.current) button.current.closest('section')?.focus();
+  }, [full]);
 
   /** Reads the product and asks for its variant; adds it at once when it has none and `ask` is not set. */
   const look = async (ask: boolean): Promise<void> => {
@@ -223,6 +236,7 @@ function PickRow({ projectId, id, name, image, onBoard, full, read, tileOf, befo
       setVariants(null);
       confirmOnce(t(`${SCOPE}.added`));
     } catch (e) {
+      if (brokenOff(e)) return; // the person who added it is gone
       const withdrawn = isApiError(e) && e.code === 'MOODBOARD_PRODUCT_INVALID';
       const reason = withdrawn && variantId === null ? t(`${SCOPE}.picker.gone`) : answerLost(e) ? t(`${SCOPE}.addLost`) : toErrorText(t, e, SCOPE);
       if (!here.current) return onFailed(e, name, withdrawn ? reason : undefined);
@@ -252,11 +266,12 @@ function PickRow({ projectId, id, name, image, onBoard, full, read, tileOf, befo
           {onBoard && <span className="block text-xs font-medium text-emerald-600">{t(`${SCOPE}.picker.onBoard`)}</span>}
         </div>
         {!variants && (
-          <Button ref={button} type="button" size="sm" variant="secondary" className="h-11 shrink-0" loading={busy} disabled={full} aria-label={t(`${SCOPE}.picker.addNamed`, { name })} onClick={() => void run(() => (read ? look(false) : send(null)))}>
+          <Button ref={button} type="button" size="sm" variant="secondary" className="h-11 shrink-0" loading={busy} disabled={full || old} aria-label={t(`${SCOPE}.picker.addNamed`, { name })} onClick={() => void run(() => (read ? look(false) : send(null)))}>
             {t(`${SCOPE}.addYes`)}
           </Button>
         )}
       </div>
+      <AfterPicture projectId={projectId} write={add} />
       {error && <p role="alert" className="mt-2 text-danger-600">{error}</p>}
       {variants && (
         <VariantQuestion
@@ -265,7 +280,7 @@ function PickRow({ projectId, id, name, image, onBoard, full, read, tileOf, befo
           name={name}
           variants={variants}
           busy={busy}
-          full={full}
+          full={full || old}
           onYes={(variantId) => void run(() => send(variantId))}
           onNo={() => {
             back.current = true;

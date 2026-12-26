@@ -13740,6 +13740,7 @@
       "addYes": "Ekle",
       "added": "Panoya eklendi",
       "addLost": "Cevap alınamadı. Eklenmiş olabilir, panoya bak.",
+      "afterPicture": "Fotoğraf gönderiliyor, sonra kaydedilecek.",
       "kinds": {
         "PRODUCT": "Ürün",
         "EXTERNAL": "Platform dışı ürün",
@@ -13844,7 +13845,9 @@
         "maybe": "Cevap alınamadı. Fotoğraf panoya eklenmiş olabilir: yeni kartı kontrol et. Yeniden gönderirsen iki kez eklenebilir.",
         "failed": "Fotoğraf eklenemedi.",
         "twice": "İki kez eklenmiş olabilir. Birini silebilirsin.",
-        "unfinished": "Bazı fotoğraflar eklenmedi. Listeyi görmek için \"Fotoğraf\" düğmesini aç."
+        "unfinished": "Bazı fotoğraflar eklenmedi. Nedeni fotoğrafların listesinde yazıyor.",
+        "stop": "Durdur",
+        "stopNamed": "Göndermeyi durdur: {{name}}"
       },
       "remarks": {
         "justAdded": "Az önce eklendi",

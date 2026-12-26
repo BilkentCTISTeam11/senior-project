@@ -13748,6 +13748,7 @@
       "addYes": "Add",
       "added": "Added to the board",
       "addLost": "No answer came back. It may have been added; check the board.",
+      "afterPicture": "A picture is being sent; this is saved after it.",
       "kinds": {
         "PRODUCT": "Product",
         "EXTERNAL": "Off-platform product",
@@ -13852,7 +13853,9 @@
         "maybe": "No answer came back. It may have been added: check the new card. If you send it again, it may be there twice.",
         "failed": "The picture could not be added.",
         "twice": "May have been added twice. You can delete one of them.",
-        "unfinished": "Not every picture was added. Open \"Picture\" to see the list."
+        "unfinished": "Not every picture was added. The list of the pictures says why.",
+        "stop": "Stop",
+        "stopNamed": "Stop sending: {{name}}"
       },
       "remarks": {
         "justAdded": "Just added",

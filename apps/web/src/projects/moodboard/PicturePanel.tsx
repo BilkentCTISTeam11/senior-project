@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
@@ -16,10 +16,17 @@ export function PicturePanel({ pictures, full }: { pictures: Pictures; /** No mo
   useEffect(() => (button.current?.disabled ? list.current : button.current)?.focus(), []);
   const { sending, pictures: files } = pictures;
   const waits = !sending && files.some((p) => p.state === 'waiting');
-  /** The pressed button goes with its row. */
-  const without = (change: () => void) => {
+  const toList = () => list.current?.focus();
+  // The last picture that fits turns the button off, and a disabled button loses the focus.
+  useLayoutEffect(() => {
+    if (full && document.activeElement === button.current) list.current?.focus();
+  }, [full]);
+  /** The pressed button goes with its row, and the last row with the list. */
+  const without = (change: () => void, last: boolean) => {
     change();
-    (button.current?.disabled ? list.current : button.current)?.focus();
+    if (!button.current?.disabled) button.current?.focus();
+    else if (last) button.current.closest('section')?.focus();
+    else toList();
   };
   return (
     <>
@@ -43,11 +50,11 @@ export function PicturePanel({ pictures, full }: { pictures: Pictures; /** No mo
         <>
           <Progress pictures={pictures} />
           <ul ref={list} tabIndex={-1} aria-label={t(`${SCOPE}.list`)} className="max-h-72 divide-y divide-ink-200 overflow-y-auto rounded-xl border border-ink-200 outline-none">
-            {files.map((p) => <Row key={p.id} picture={p} pictures={pictures} full={full} onTakeOut={() => without(() => pictures.takeOut(p.id))} />)}
+            {files.map((p) => <Row key={p.id} picture={p} pictures={pictures} full={full} toList={toList} onTakeOut={() => without(() => pictures.takeOut(p.id), files.length === 1)} />)}
           </ul>
           <div className="flex flex-wrap gap-2">
-            {waits && <Button type="button" disabled={full} onClick={pictures.sendRest}>{t(`${SCOPE}.sendRest`)}</Button>}
-            {!sending && <Button type="button" variant="secondary" onClick={() => without(pictures.clear)}>{t(`${SCOPE}.clear`)}</Button>}
+            {waits && <Button type="button" disabled={full} onClick={() => { toList(); pictures.sendRest(); }}>{t(`${SCOPE}.sendRest`)}</Button>}
+            {!sending && <Button type="button" variant="secondary" onClick={() => without(pictures.clear, true)}>{t(`${SCOPE}.clear`)}</Button>}
           </div>
         </>
       )}
@@ -66,7 +73,24 @@ export function Progress({ pictures: { pictures, sending } }: { pictures: Pictur
   );
 }
 
-function Row({ picture: p, pictures, full, onTakeOut }: { picture: Picture; pictures: Pictures; full: boolean; onTakeOut: () => void }) {
+/** Stops the file that is being sent. It goes when that is over, pressed or not. */
+function Stop({ name, onStop }: { name: string; onStop: () => void }) {
+  const { t } = useTranslation();
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const own = button.current;
+    return () => {
+      if (own && document.activeElement === own) own.closest('ul')?.focus();
+    };
+  }, []);
+  return (
+    <Button ref={button} type="button" size="sm" variant="secondary" className="h-11" aria-label={t(`${SCOPE}.stopNamed`, { name })} onClick={onStop}>
+      {t(`${SCOPE}.stop`)}
+    </Button>
+  );
+}
+
+function Row({ picture: p, pictures, full, toList, onTakeOut }: { picture: Picture; pictures: Pictures; full: boolean; toList: () => void; onTakeOut: () => void }) {
   const { t } = useTranslation();
   const found = Boolean(pictures.claims.get(p.id)?.length);
   const text = () => {
@@ -86,10 +110,11 @@ function Row({ picture: p, pictures, full, onTakeOut }: { picture: Picture; pict
         {p.state === 'lost' && p.reason && ` ${t(`${SCOPE}.notSent`, { reason: p.reason })}`}
         {pictures.twice.has(p.id) && <span className="block text-warning-600">{t(`${SCOPE}.twice`)}</span>}
       </p>
+      {p.state === 'sending' && <Stop name={p.file.name} onStop={pictures.stop} />}
       {p.state !== 'sending' && p.look !== 'pending' && (
         <div className="flex flex-wrap gap-2">
           {p.state === 'lost' && (
-            <Button type="button" size="sm" variant="secondary" className="h-11" disabled={full} aria-label={t(`${SCOPE}.againNamed`, { name: p.file.name })} onClick={() => pictures.sendAgain(p.id)}>
+            <Button type="button" size="sm" variant="secondary" className="h-11" disabled={full} aria-label={t(`${SCOPE}.againNamed`, { name: p.file.name })} onClick={() => { toList(); pictures.sendAgain(p.id); }}>
               {t(`${SCOPE}.again`)}
             </Button>
           )}

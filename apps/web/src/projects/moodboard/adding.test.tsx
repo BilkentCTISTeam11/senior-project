@@ -11,17 +11,19 @@ import type { Tile } from './moodboard.api';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-interface Call { path: string; method: string; body?: unknown; principalScope?: unknown }
+interface Call { path: string; method: string; body?: unknown; principalScope?: unknown; signal?: AbortSignal }
 const state = vi.hoisted(() => ({
-  calls: [] as { path: string; method: string; body?: unknown; principalScope?: unknown }[],
+  calls: [] as { path: string; method: string; body?: unknown; principalScope?: unknown; signal?: AbortSignal }[],
   handler: (_call: { path: string; method: string; body?: unknown }): unknown => undefined,
 }));
 vi.mock('../../api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof Client>()),
-  api: async (path: string, options: { method?: string; body?: unknown; principalScope?: unknown } = {}) => {
-    const call = { path, method: options.method ?? 'GET', body: options.body, principalScope: options.principalScope };
+  api: async (path: string, options: { method?: string; body?: unknown; principalScope?: unknown; signal?: AbortSignal } = {}) => {
+    options.signal?.throwIfAborted();
+    const call = { path, method: options.method ?? 'GET', body: options.body, principalScope: options.principalScope, signal: options.signal };
     state.calls.push(call);
-    const result = await state.handler(call);
+    const broken = new Promise((resolve) => options.signal?.addEventListener('abort', () => resolve(Object.assign(new Error('Aborted'), { name: 'AbortError' }))));
+    const result = await Promise.race([state.handler(call), broken]);
     if (result instanceof Error) throw result;
     return result;
   },
@@ -35,6 +37,8 @@ vi.mock('../../auth/auth.store', async (importOriginal) => ({
 const { ApiError } = await vi.importActual<typeof Client>('../../api/client');
 const apiError = (statusCode: number, code: string) => new ApiError({ statusCode, code, message: code });
 const lost = () => new TypeError('Failed to fetch');
+/** As `principalScope` breaks a request off when the person signs out. */
+const ended = () => Object.assign(new Error('Aborted'), { name: 'AbortError' });
 
 const base = '/projects/p1/moodboard';
 const blank: Tile = {
@@ -357,6 +361,119 @@ describe('the pickers of the moodboard (PRO-V1-24, 10.3)', () => {
     done();
   });
 
+  it('keeps the focus in the panel after the last pick that fits, and on the board when the button of a closed panel is off', async () => {
+    items = Array.from({ length: 59 }, (_, i) => note(`n${i}`));
+    const { element, done } = await opened('Product');
+    buttonByText(row(element, 'lamp'), 'Add')!.focus();
+    await add(element, 'lamp');
+    expect(items).toHaveLength(60);
+    expect(document.activeElement).toBe(element.querySelector('section[aria-label="Product"]'));
+    await click(buttonByText(element, 'Close'));
+    expect(buttonByText(element, 'Product')!.disabled).toBe(true);
+    expect(document.activeElement).toBe(element.querySelector('[role="group"]'));
+    done();
+  });
+
+  it('cannot add from the option question either once the board is full', async () => {
+    items = Array.from({ length: 59 }, (_, i) => note(`n${i}`));
+    const { element, done } = await opened('Product');
+    await add(element, 'sofa');
+    expect(buttonByText(row(element, 'sofa'), 'Add')!.disabled).toBe(false);
+    items = [...items, note('other')];
+    await showTab();
+    expect(buttonByText(row(element, 'sofa'), 'Add')!.disabled).toBe(true);
+    expect(buttonByText(row(element, 'sofa'), 'Cancel')!.disabled).toBe(false);
+    done();
+  });
+
+  it('does not offer the results of the last search while a new one runs', async () => {
+    const { gate, open } = deferred();
+    const { element, done } = await opened('Product');
+    const list = () => element.querySelector('ul[aria-label="Products to add"]')!;
+    expect(list().getAttribute('aria-busy')).toBe('false');
+    first = async ({ path }) => (path.includes('q=brass') ? await gate : undefined);
+    await type(byLabel(element, 'Search products'), 'brass');
+    const old = () => {
+      expect(list().getAttribute('aria-busy')).toBe('true');
+      expect(list().className).toContain('opacity-50');
+      expect(buttonByText(row(element, 'sofa'), 'Add')!.disabled).toBe(true);
+    };
+    old(); // before it is sent
+    await pause(350);
+    old(); // and until it is answered
+    await open();
+    expect(element.querySelector('[data-pick="sofa"]')).toBeNull();
+    expect(buttonByText(row(element, 'lamp'), 'Add')!.disabled).toBe(false);
+    expect(list().className).not.toContain('opacity-50');
+    done();
+  });
+
+  it('shows a product once that moved between two pages meanwhile', async () => {
+    catalogue = Array.from({ length: 30 }, (_, i) => card(`c${i}`, `Chair ${i}`));
+    const { element, done } = await opened('Product');
+    catalogue = [card('new', 'Chair new'), ...catalogue]; // "c23" comes again at the top of the second page
+    await click(buttonByText(element, 'Show more'));
+    await settle();
+    expect(element.querySelectorAll('[data-pick="c23"]')).toHaveLength(1);
+    expect(element.querySelectorAll('[data-pick]')).toHaveLength(30);
+    done();
+  });
+
+  it('says when a product is a display sample or its price an estimate', async () => {
+    catalogue = [card('a1', 'Shown', { displayOnly: true, priceIndicative: true }), card('b1', 'Estimated', { priceIndicative: true }), card('c1', 'Sold')];
+    const { element, done } = await opened('Product');
+    const badges = (id: string) => ['display-only', 'price-indicative'].filter((name) => row(element, id).querySelector(`[data-testid="${name}"]`));
+    expect([badges('a1'), badges('b1'), badges('c1')]).toEqual([['display-only'], ['price-indicative'], []]);
+    done();
+  });
+
+  it('sends a waiting order before the pick, and the pick only for the person who made it', async () => {
+    const { element, done } = await opened('Product');
+    await click(element.querySelector('[data-moves="a:1"]'));
+    await add(element, 'lamp');
+    expect(state.calls.filter((c) => c.method !== 'GET').map((c) => c.method)).toEqual(['PUT', 'POST']);
+    expect(calls('POST', '/items')[0]!.principalScope).toEqual({ id: 'u1' });
+    done();
+  });
+
+  it('says nothing about a colour that was broken off with the session', async () => {
+    const { element, done } = await opened('Colour');
+    first = ({ method }) => (method === 'POST' ? ended() : undefined);
+    await type(byLabel(element, 'Colour code'), '#aabbcc');
+    await click(buttonByText(element.querySelector('form')!, 'Add'));
+    await settle();
+    expect(calls('POST', '/items')[0]!.principalScope).toEqual({ id: 'u1' });
+    expect(element.querySelector('form [role="alert"]')).toBeNull();
+    // Nor when its form was left meanwhile.
+    const { gate, open } = deferred();
+    first = async ({ method }) => {
+      if (method !== 'POST') return undefined;
+      await gate;
+      return ended();
+    };
+    await click(buttonByText(element.querySelector('form')!, 'Add'));
+    await escape(element.querySelector('form'));
+    await open();
+    expect(calls('POST', '/items')).toHaveLength(2);
+    expect(useToastStore.getState().toasts).toEqual([]);
+    done();
+  });
+
+  it('says nothing to the next page when the session ended during a pick', async () => {
+    const { gate, open } = deferred();
+    const { element, router, done } = await opened('Product');
+    first = async ({ method }) => {
+      if (method !== 'POST') return undefined;
+      await gate;
+      return ended();
+    };
+    await add(element, 'lamp');
+    await act(() => router.navigate('/away'));
+    await open();
+    expect(useToastStore.getState().toasts).toEqual([]);
+    done();
+  });
+
   it('offers the off-platform products of this project only', async () => {
     const { element, done } = await opened('Off-platform');
     expect([...element.querySelectorAll('[data-pick]')].map((r) => r.getAttribute('data-pick'))).toEqual(['x1']);
@@ -501,6 +618,191 @@ describe('the pictures of the moodboard (PRO-V1-24, 10.3)', () => {
     done();
   });
 
+  const focused = (el: Element) => document.activeElement?.closest('section') === el.querySelector('section[aria-label="Picture"]');
+
+  it('keeps the focus in the panel when the pressed button goes', async () => {
+    photos['1.jpg'] = lost;
+    const { element, done } = await opened('Picture');
+    await choose(element, '1.jpg', '2.jpg');
+    const again = () => buttonByText(line(element, '1.jpg'), 'Send again')!;
+    again().focus();
+    await click(again());
+    await settle();
+    expect(focused(element)).toBe(true);
+    const rest = buttonByText(element, 'Send the rest')!;
+    rest.focus();
+    await click(rest);
+    await settle();
+    expect(focused(element)).toBe(true);
+    done();
+  });
+
+  it('keeps the focus in the panel at a limit too', async () => {
+    items = Array.from({ length: 29 }, (_, i) => picture(`p${i}`));
+    const { element, done } = await opened('Picture');
+    expect(document.activeElement).toBe(buttonByText(element, 'Choose pictures'));
+    await choose(element, '1.jpg', '2.jpg');
+    expect(buttonByText(element, 'Choose pictures')!.disabled).toBe(true);
+    expect(focused(element)).toBe(true);
+    expect(document.activeElement).not.toBe(buttonByText(element, 'Choose pictures'));
+    const clear = buttonByText(element, 'Clear the list')!;
+    clear.focus();
+    await click(clear);
+    await settle();
+    expect(focused(element)).toBe(true);
+    done();
+  });
+
+  it('takes the same file again when it is chosen again', async () => {
+    const { element, done } = await opened('Picture');
+    const values: string[] = [];
+    Object.defineProperty(element.querySelector('input[type="file"]'), 'value', { configurable: true, get: () => 'C:\\fakepath\\1.jpg', set: (v: string) => values.push(v) });
+    await choose(element, '1.jpg');
+    expect(values).toEqual(['']); // without it the browser tells of no change
+    await choose(element, '1.jpg');
+    expect(sent()).toEqual(['1.jpg', '1.jpg']);
+    expect(element.textContent).toContain('2 of 2 pictures added');
+    done();
+  });
+
+  describe('that is stopped', () => {
+    const never = () => new Promise(() => undefined);
+
+    it('breaks the request off, is looked for on the board, and lets the others wait', async () => {
+      photos['1.jpg'] = never;
+      const { element, done } = await opened('Picture');
+      await choose(element, '1.jpg', '2.jpg');
+      const stop = buttonByText(line(element, '1.jpg'), 'Stop')!;
+      expect(stop.getAttribute('aria-label')).toBe('Stop sending: 1.jpg');
+      expect(buttonByText(line(element, '2.jpg'), 'Stop')).toBeNull();
+      stop.focus();
+      await click(stop);
+      await settle();
+      expect(calls('POST', '/photos')[0]!.signal!.aborted).toBe(true);
+      expect(line(element, '1.jpg').textContent).toContain('The picture could not be added.');
+      expect(line(element, '2.jpg').textContent).toContain('Waiting');
+      expect(sent()).toEqual(['1.jpg']);
+      expect(focused(element)).toBe(true);
+      // The server had it all the same.
+      items = [...items, picture('late')];
+      await showTab();
+      expect(line(element, '1.jpg').textContent).toContain('It may have been added');
+      await press(element, 'Send the rest');
+      expect(sent()).toEqual(['1.jpg', '2.jpg']);
+      done();
+    });
+
+    it('is never sent when it is stopped while it still waits for another write', async () => {
+      const { gate, open } = deferred();
+      first = async ({ method }) => { if (method === 'PUT') await gate; };
+      const { element, done } = await opened('Picture');
+      await click(element.querySelector('[data-moves="a:1"]'));
+      await choose(element, '1.jpg');
+      await press(element, 'Stop');
+      await settle();
+      expect(line(element, '1.jpg').textContent).toContain('The picture could not be added.');
+      await open();
+      expect(sent()).toEqual([]);
+      done();
+    });
+
+    it('does not leave the focus on a button that goes when the picture has arrived', async () => {
+      const { gate, open } = deferred();
+      photos['1.jpg'] = async () => { await gate; };
+      const { element, done } = await opened('Picture');
+      await choose(element, '1.jpg');
+      buttonByText(element, 'Stop')!.focus();
+      await open();
+      expect(line(element, '1.jpg').textContent).toContain('Added');
+      expect(focused(element)).toBe(true);
+      done();
+    });
+
+    it('lets the writes go on that waited for it and said so', async () => {
+      photos['1.jpg'] = never;
+      const { element, done } = await opened('Picture');
+      await choose(element, '1.jpg');
+      await press(element, 'Close');
+      await click(element.querySelector('[data-opens="b"]'));
+      await click(buttonByText(element, 'Delete'));
+      expect(element.querySelector('form')!.textContent).not.toContain('A picture is being sent');
+      await click(buttonByText(element, 'Delete'));
+      expect(element.querySelector('form')!.textContent).toContain('A picture is being sent; this is saved after it.');
+      expect(calls('DELETE')).toHaveLength(0);
+      // The panel has the button that stops it.
+      await escape(element.querySelector('form'));
+      done();
+    });
+
+    it('says so in a pick, a new card and an edit too', async () => {
+      photos['1.jpg'] = never;
+      const text = 'A picture is being sent; this is saved after it.';
+      const { element, done } = await opened('Picture');
+      await choose(element, '1.jpg');
+      await press(element, 'Close');
+      await press(element, 'Product');
+      await add(element);
+      expect(element.querySelector('[data-pick="lamp"]')!.textContent).toContain(text);
+      await press(element, 'Close');
+      await press(element, 'Colour');
+      await type(byLabel(element, 'Colour code'), '#aabbcc');
+      await press(element, 'Add');
+      expect(element.querySelector('form')!.textContent).toContain(text);
+      await press(element, 'Cancel');
+      await click(element.querySelector('[data-opens="a"]'));
+      await click(element.querySelector('form input[type="checkbox"]'));
+      await press(element, 'Save');
+      expect(element.querySelector('form')!.textContent).toContain(text);
+      expect(calls('PATCH')).toHaveLength(0);
+      // Stopped: all of them follow.
+      await press(element, 'Cancel');
+      await press(element, 'Picture');
+      await press(element, 'Stop');
+      await settle();
+      expect(calls('POST', '/items')).toHaveLength(2);
+      expect(calls('PATCH')).toHaveLength(1);
+      done();
+    });
+    const add = async (element: Element) => {
+      await click(buttonByText(element.querySelector('[data-pick="lamp"]')!, 'Add'));
+      await settle();
+    };
+  });
+
+  it('tells after closing only what became of the files of this run', async () => {
+    photos['bad.jpg'] = () => apiError(400, 'INVALID_IMAGE');
+    const { element, done } = await opened('Picture');
+    await choose(element, 'bad.jpg');
+    const { gate, open } = deferred();
+    photos['1.jpg'] = async () => { await gate; };
+    await choose(element, '1.jpg');
+    await press(element, 'Close');
+    await open();
+    expect(useToastStore.getState().toasts.map((i) => i.message)).toEqual(['Added to the board']);
+    done();
+
+    // A file that was refused at once belongs to its run.
+    const again = await opened('Picture');
+    const second = deferred();
+    photos['1.jpg'] = async () => { await second.gate; };
+    await choose(again.element, '1.jpg', file('a.heic', 'image/heic'));
+    await press(again.element, 'Close');
+    await second.open();
+    expect(again.element.querySelector('[role="group"]')!.textContent).toContain('Not every picture was added.');
+    again.done();
+  });
+
+  it('says nothing on the next page about a picture that failed after the page was left', async () => {
+    const { gate, open } = deferred();
+    photos['1.jpg'] = async () => { await gate; return apiError(429, 'RATE_LIMITED'); };
+    const { element, router, done } = await opened('Picture');
+    await choose(element, '1.jpg', '2.jpg');
+    await act(() => router.navigate('/away'));
+    await open();
+    expect(useToastStore.getState().toasts).toEqual([]);
+    done();
+  });
+
   describe('a lost answer', () => {
     const arrives = (id: string) => () => { items = [...items, picture(id)]; return lost(); };
 
@@ -595,6 +897,20 @@ describe('the pictures of the moodboard (PRO-V1-24, 10.3)', () => {
       done();
     });
 
+    it('that is taken out of the list does not leave its picture to another lost file', async () => {
+      photos['1.jpg'] = lost;
+      photos['2.jpg'] = arrives('second');
+      const { element, done } = await opened('Picture');
+      await choose(element, '1.jpg');
+      await choose(element, '2.jpg');
+      expect(line(element, '1.jpg').textContent).toContain('The picture could not be added.');
+      expect(line(element, '2.jpg').textContent).toContain('It may have been added');
+      await press(line(element, '2.jpg'), 'Take out of the list');
+      expect(line(element, '1.jpg').textContent).toContain('The picture could not be added.');
+      expect(tile(element, 'second')!.textContent).not.toContain('Just added');
+      done();
+    });
+
     it('says so when the board cannot be read either', async () => {
       photos['1.jpg'] = () => {
         first = ({ path, method }) => (path === base && method === 'GET' ? apiError(500, 'INTERNAL') : undefined);
@@ -617,7 +933,7 @@ describe('the pictures of the moodboard (PRO-V1-24, 10.3)', () => {
     expect(element.textContent).toContain('0 of 2 pictures added');
     await open();
     expect(sent()).toEqual(['1.jpg', '2.jpg']);
-    expect(element.querySelector('[role="group"]')!.textContent).toContain('Not every picture was added. Open "Picture" to see the list.');
+    expect(element.querySelector('[role="group"]')!.textContent).toContain('Not every picture was added. The list of the pictures says why.');
     await press(element, 'Picture');
     expect(line(element, '2.jpg').textContent).toContain('Not added.');
     // With nothing left to say the line goes; the list stays until it is cleared.
@@ -641,7 +957,7 @@ describe('the pictures of the moodboard (PRO-V1-24, 10.3)', () => {
   });
 
   it('asks nothing more when the upload was broken off with the session', async () => {
-    photos['1.jpg'] = () => Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    photos['1.jpg'] = ended;
     const { element, done } = await opened('Picture');
     const reads = calls('GET', base).length;
     await choose(element, '1.jpg', '2.jpg');

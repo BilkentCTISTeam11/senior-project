@@ -73,12 +73,12 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
   });
   const open = form?.what ?? null;
   const root = useRef<HTMLDivElement>(null);
-  /** Where the focus goes once a form has closed; the board itself when that place is gone. */
+  /** Where the focus goes once a form has closed; the board itself when that place is gone or turned off. */
   const returnTo = useRef<string | null>(null);
   useEffect(() => {
     if (open !== null || returnTo.current === null) return;
-    const opener = root.current?.querySelector<HTMLElement>(`[data-opens="${returnTo.current}"]`);
-    (opener ?? root.current)?.focus();
+    const opener = root.current?.querySelector<HTMLButtonElement>(`[data-opens="${returnTo.current}"]`);
+    (opener && !opener.disabled ? opener : root.current)?.focus();
     returnTo.current = null;
   }, [open]);
 
@@ -201,7 +201,7 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
             count={count}
             beforeWrite={flush}
             onQuestion={onQuestion}
-            remove={{ run: () => remove(tile.id, name, n), busy: erase.isPending, error: erase.error, reset: erase.reset }}
+            remove={{ run: () => remove(tile.id, name, n), isPending: erase.isPending, isPaused: erase.isPaused, error: erase.error, reset: erase.reset }}
             onMove={(to) => {
               const place = move(tile.id, () => to);
               flush();
@@ -222,10 +222,10 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
         ) : (
           <DeleteQuestion
             key={n}
+            projectId={project.id}
             tile={tile}
             name={t(`${SCOPE}.placed`, { name, place: at + 1 })}
-            busy={erase.isPending}
-            error={erase.error}
+            erase={erase}
             onYes={() => remove(tile.id, name, n)}
             onNo={() => close(tile.id)}
             onQuestion={onQuestion}
@@ -249,7 +249,8 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
       <section
         key={n}
         aria-label={t(`${SCOPE}.add.${kind}`)}
-        className="space-y-3 rounded-xl border border-ink-200 bg-white p-3"
+        tabIndex={-1}
+        className="space-y-3 rounded-xl border border-ink-200 bg-white p-3 outline-none"
         onKeyDown={(e) => {
           if (e.key === 'Escape') close(kind);
         }}

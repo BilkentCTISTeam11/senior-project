@@ -157,6 +157,39 @@ for (const size of Object.keys(SIZES) as Size[])
     await page.unroute(upload);
     await page.getByRole('button', { name: 'Listeyi temizle' }).click();
 
+    // Stopped while it is sent: the server has it all the same. A note that waited for it says so and is saved then, and the other file waits.
+    let arrived = false;
+    await page.route(upload, async (route) => {
+      await route.fetch();
+      arrived = true; // and no answer
+    });
+    await files.setInputFiles([await drawn(page, 'yavas.jpg', [400, 300], '#aa5577'), await drawn(page, 'sonraki.jpg', [400, 300], '#5577aa')]);
+    await panel('Fotoğraf').getByRole('button', { name: 'Kapat' }).click();
+    await page.getByRole('button', { name: 'Not', exact: true }).click();
+    await page.getByRole('form').getByLabel('Not', { exact: true }).fill('Bekleyen not');
+    await page.getByRole('form').getByRole('button', { name: 'Ekle' }).click();
+    await expect(page.getByRole('form')).toContainText('Fotoğraf gönderiliyor, sonra kaydedilecek.');
+    await shot('31-waits');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Fotoğraf', exact: true }).click();
+    await expect.poll(() => arrived).toBe(true);
+    await shot('32-stop');
+    const stopped = page.waitForEvent('requestfailed', (r) => r.url().endsWith(`${w.base}/photos`));
+    await line('yavas.jpg').getByRole('button', { name: 'Göndermeyi durdur: yavas.jpg' }).click();
+    await stopped;
+    const list = page.getByRole('list', { name: 'Seçilen fotoğraflar' });
+    await expect(list).toBeFocused();
+    await expect(line('yavas.jpg')).toContainText('Fotoğraf panoya eklenmiş olabilir: yeni kartı kontrol et.');
+    await expect(line('sonraki.jpg')).toContainText('Bekliyor');
+    await expect(tiles(page).filter({ hasText: 'Bekleyen not' })).toHaveCount(1);
+    await shot('33-stopped');
+    await page.unroute(upload);
+    await page.getByRole('button', { name: 'Kalanları gönder' }).click();
+    await expect(list).toBeFocused();
+    await expect(line('sonraki.jpg')).toContainText('Eklendi');
+    await page.getByRole('button', { name: 'Listeyi temizle' }).click();
+    await expect(page.getByRole('button', { name: 'Fotoğraf seç' })).toBeFocused();
+
     // The server adds it, the answer is lost; sent again it is there twice, and both cards say so until one is deleted.
     await page.route(upload, async (route) => {
       await route.fetch();
@@ -184,17 +217,34 @@ for (const size of Object.keys(SIZES) as Size[])
     await page.reload();
     await expect(group(page)).toContainText('59 / 60 kart');
     await page.getByRole('button', { name: 'Fotoğraf', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Fotoğraf seç' })).toBeFocused();
     await files.setInputFiles([await drawn(page, 'son.jpg', [400, 300], '#335577'), await drawn(page, 'fazla.jpg', [400, 300], '#773355')]);
     await expect(line('fazla.jpg')).toContainText('Gönderilmedi. Pano dolu.');
     await expect(page.getByRole('button', { name: 'Kalanları gönder' })).toBeDisabled();
     await expect(group(page)).toContainText('60 / 60 kart');
+    await expect(list).toBeFocused(); // "Fotoğraf seç" is off now
     await shot('29-full');
+    await page.getByRole('button', { name: 'Listeyi temizle' }).click();
+    await expect(panel('Fotoğraf')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Fotoğraf', exact: true })).toBeDisabled();
+    await expect(group(page)).toBeFocused();
 
-    // Signing out while a picture is on its way: the request is broken off, and nothing more is sent.
     const [last] = (await items()).slice(-1);
     await w.call('delete', `${w.base}/items/${last!.id}`);
     await page.reload();
+    // The last card that fits, from a picker.
+    await page.getByRole('button', { name: 'Ürün', exact: true }).click();
+    await page.getByLabel('Ürün ara').fill(plain.name);
+    await row(plain.name).getByRole('button').click();
+    await expect(group(page)).toContainText('60 / 60 kart');
+    await expect(panel('Ürün')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(group(page)).toBeFocused();
+    await w.call('delete', `${w.base}/items/${(await items()).at(-1)!.id}`);
+    await page.reload();
     await page.getByRole('button', { name: 'Fotoğraf', exact: true }).click();
+    // Signing out while a picture is on its way: the request is broken off, and nothing more is sent.
     let asked = 0;
     await page.route(upload, () => void asked++); // never answered
     await files.setInputFiles([await drawn(page, 'x.jpg', [400, 300], '#335577'), await drawn(page, 'y.jpg', [400, 300], '#773355')]);

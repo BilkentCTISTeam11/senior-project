@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { isApiError } from '../../api/client';
 import { toErrorText } from '../../lib/errorText';
 import { photoOk } from '../useProductPhotos';
-import { answerLost, MAX_PHOTOS, MAX_TILES, type Tile, useBoardNow, useUploadPhoto } from './moodboard.api';
+import { answerLost, brokenOff, MAX_PHOTOS, MAX_TILES, type Tile, useBoardNow, useUploadPhoto } from './moodboard.api';
 
 const SCOPE = 'projects.moodboard';
 
@@ -60,7 +60,7 @@ export function remarksOf(pictures: readonly Picture[], claims: ReadonlyMap<numb
 
 /**
  * The chosen files, sent one after the other. A file that cannot be used does not stop the others; a full board, too many requests or a lost answer
- * does. `onEnd` is told when the sending has ended and whether every file of it was added; not after the page was left.
+ * does. `onEnd` is told when the sending has ended and whether every file of that run was added; not after the page was left.
  */
 export function usePictures(projectId: string, tiles: readonly Tile[], beforeWrite: () => void, onEnd: (allAdded: boolean) => void) {
   const { t } = useTranslation();
@@ -75,6 +75,10 @@ export function usePictures(projectId: string, tiles: readonly Tile[], beforeWri
   };
   const put = (id: number, next: Partial<Picture>) => change({ pictures: latest.current.pictures.map((p) => (p.id === id ? { ...p, ...next } : p)) });
   const queue = useRef<number[]>([]);
+  /** The files of this run: those that are sent, and those that were refused when they were chosen for it. */
+  const run = useRef(new Set<number>());
+  /** Stops the file that is being sent. */
+  const halt = useRef<AbortController | null>(null);
   const count = useRef(0);
   const left = useRef(false);
   useEffect(() => {
@@ -99,14 +103,17 @@ export function usePictures(projectId: string, tiles: readonly Tile[], beforeWri
     const before = new Set(photosOf(here));
     put(p.id, { state: 'sending', reason: undefined });
     beforeWrite();
+    const { signal } = (halt.current = new AbortController());
+    // Not left to the request alone: it may still wait for another write.
+    const stopped = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason as Error)));
     try {
-      const { id: tileId } = await upload.mutateAsync(p.file);
+      const { id: tileId } = await Promise.race([upload.mutateAsync({ file: p.file, signal }), stopped]);
       put(p.id, { state: 'added', tileId });
       change({ answered: new Set([...latest.current.answered, tileId]) });
       return 'next';
     } catch (error) {
       // Broken off with the session: the board is not this person's to read any more.
-      if (left.current || (error as Error | undefined)?.name === 'AbortError') {
+      if (left.current || (brokenOff(error) && !signal.aborted)) {
         put(p.id, { state: p.state });
         return 'over';
       }
@@ -125,6 +132,7 @@ export function usePictures(projectId: string, tiles: readonly Tile[], beforeWri
     }
   };
   const send = async (ids: readonly number[]) => {
+    for (const id of ids) run.current.add(id);
     queue.current.push(...ids.filter((id) => !queue.current.includes(id)));
     if (latest.current.sending) return;
     change({ sending: true });
@@ -137,7 +145,9 @@ export function usePictures(projectId: string, tiles: readonly Tile[], beforeWri
       if (then === 'stop' || over) queue.current = [];
     }
     change({ sending: false });
-    if (!over) ends.current(latest.current.pictures.every((p) => p.state === 'added'));
+    const allAdded = latest.current.pictures.every((p) => p.state === 'added' || !run.current.has(p.id));
+    run.current.clear();
+    if (!over) ends.current(allAdded);
   };
   const waiting = () => latest.current.pictures.filter((p) => p.state === 'waiting').map((p) => p.id);
 
@@ -152,11 +162,16 @@ export function usePictures(projectId: string, tiles: readonly Tile[], beforeWri
         return { id: ++count.current, file, losses: 0, state: ok ? 'waiting' : 'refused', reason: ok ? undefined : t(`${SCOPE}.pictures.limits`) };
       });
       change({ pictures: [...latest.current.pictures, ...added] });
+      for (const p of added) run.current.add(p.id);
       void send(waiting());
     },
+    /** The file that is being sent counts as one whose answer was lost, and the others wait. */
+    stop: () => halt.current?.abort(),
     sendRest: () => void send(waiting()),
     sendAgain: (id: number) => void send([id]),
-    takeOut: (id: number) => change({ pictures: latest.current.pictures.filter((p) => p.id !== id) }),
+    /** What was found for the file stays found: it is not another file's picture. */
+    takeOut: (id: number) =>
+      change({ pictures: latest.current.pictures.filter((p) => p.id !== id), answered: new Set([...latest.current.answered, ...(claims.get(id) ?? [])]) }),
     clear: () => change({ pictures: [] }),
   };
 }

@@ -1,4 +1,4 @@
-import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { api, isApiError } from '../../api/client';
 import { usePrincipal } from '../../auth/auth.store';
@@ -53,6 +53,8 @@ export const useMoodboard = (projectId: string) =>
 
 /** The server may have done it all the same: there was no answer, or not one of the API. */
 export const answerLost = (error: unknown) => !isApiError(error) || error.statusCode === 0 || error.statusCode >= 500;
+/** Broken off by a stop, or because the person who asked for it is no longer signed in. */
+export const brokenOff = (error: unknown) => (error as Error | undefined)?.name === 'AbortError';
 export const isGone = (error: unknown) => isApiError(error) && error.statusCode === 404;
 
 /** The writes of one board run one after the other, so an answer never brings back an older board. */
@@ -65,9 +67,10 @@ async function setBoard(qc: QueryClient, projectId: string, change: (items: Tile
   qc.setQueryData<Board>(key, (board) => board && { ...board, items: change(board.items) });
 }
 
-function useWrite<V, R>(projectId: string, write: (v: V) => Promise<R>, change: (items: Tile[], answer: R, v: V) => Tile[]) {
+function useWrite<V, R>(projectId: string, write: (v: V) => Promise<R>, change: (items: Tile[], answer: R, v: V) => Tile[], mutationKey?: string[]) {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey,
     scope: scopeOf(projectId),
     mutationFn: write,
     onSuccess: (answer, v) => setBoard(qc, projectId, (items) => change(items, answer, v)),
@@ -77,20 +80,33 @@ function useWrite<V, R>(projectId: string, write: (v: V) => Promise<R>, change: 
 
 const append = (items: Tile[], added: Tile) => [...items.filter((i) => i.id !== added.id), added];
 
-export const useAddTile = (projectId: string) =>
-  useWrite(projectId, (tile: NewTile) => api<Tile>(`${base(projectId)}/items`, { method: 'POST', body: tile }), append);
+/** Broken off when the person who added it signs out or somebody else signs in; so is a picture. */
+export function useAddTile(projectId: string) {
+  const principal = usePrincipal();
+  return useWrite(
+    projectId,
+    (tile: NewTile) => api<Tile>(`${base(projectId)}/items`, { method: 'POST', body: tile, principalScope: principal ?? undefined }),
+    append,
+  );
+}
 
-/** Broken off when the person who chose the file signs out or somebody else signs in. */
+const photoKey = (projectId: string) => ['moodboard-photo', projectId];
+/** A picture is on its way to the server, which can take a while; the other writes of the board wait for it. */
+export const usePhotoOnItsWay = (projectId: string) =>
+  useIsMutating({ mutationKey: photoKey(projectId), predicate: (m) => !m.state.isPaused }) > 0;
+
+/** `signal` stops it; the server may have the picture all the same. */
 export function useUploadPhoto(projectId: string) {
   const principal = usePrincipal();
   return useWrite(
     projectId,
-    (file: File) => {
+    ({ file, signal }: { file: File; signal: AbortSignal }) => {
       const form = new FormData();
       form.append('photo', file, file.name);
-      return api<Tile>(`${base(projectId)}/photos`, { method: 'POST', body: form, principalScope: principal ?? undefined });
+      return api<Tile>(`${base(projectId)}/photos`, { method: 'POST', body: form, signal, principalScope: principal ?? undefined });
     },
     append,
+    photoKey(projectId),
   );
 }
 
