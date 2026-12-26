@@ -7,7 +7,7 @@ import { RENODA_REFERENCE_CARD_V1, SceneDocumentSchema, emptyScene, type Ceiling
 import { summarizeCost } from './cost';
 import { designLayerIssues, snapDesignZones } from './designZones';
 import { designOf, effectiveRoom } from './effectiveRoom';
-import { LIGHT_LINE_PROFILE_PER_M_KURUS, lightLinePrice, lightLineRuns, type LightLineGeometry } from './lightLines';
+import { LIGHT_LINE_PROFILE_PER_M_KURUS, frameGapOf, lightLinePrice, lightLineRuns, type LightLineGeometry } from './lightLines';
 import { LED_STRIP_PER_M_KURUS } from './runs/storagePrice';
 import { RECESS_BACKLIGHT_PER_M2_KURUS, ledRuns, wallTreatmentPrice, type TreatmentZone } from './wallTreatments';
 
@@ -103,6 +103,110 @@ describe('cove ring', () => {
     expect(run({ kind: 'FRAME', zoneId: 'cp' }).ok).toBe(true);
     expect(run({ kind: 'FRAME', zoneId: 'gone' })).toMatchObject({ code: 'LIGHT_LINE_HOST_MISSING' });
     expect(run({ kind: 'FRAME' })).toMatchObject({ code: 'LIGHT_LINE_HOST_MISSING' });
+  });
+});
+
+/** GENEL-28: a 20 cm step at 20 cm, a 15 cm gap at 5 cm, a 20 cm step at 20 cm. */
+const GAP_STEPS = [{ run: 0, drop: 0.2 }, { run: 0.2, drop: 0.2 }, { run: 0, drop: 0.05 }, { run: 0.15, drop: 0.05 }, { run: 0, drop: 0.2 }, { run: 0.2, drop: 0.2 }];
+const frameOf = (profile: object[]): CeilingFrame => ({ width: 0.55, elevation: 0.2, profile }) as CeilingFrame;
+const GAP_FRAME = frameOf(GAP_STEPS);
+const GAP_LIP_FRAME = frameOf([...GAP_STEPS, { run: 0.1, drop: 0.2, thickness: 0.03 }]);
+const between = (id = 'between', host: object = { kind: 'FRAME' }) => line(id, 'COVE', host, { gap: 1 });
+const patched = (at: number, patch: object) => frameOf(GAP_STEPS.map((s, k) => (k === at ? { ...s, ...patch } : s)));
+
+describe('GENEL-28: the gap between two ceiling steps', () => {
+  it('is the flat band between two steps that both hang at least 3 cm lower', () => {
+    expect(frameGapOf(GAP_FRAME)).toEqual({ from: 3, to: 3 });
+    expect(frameGapOf(GAP_LIP_FRAME)).toEqual({ from: 3, to: 3 });
+    // Two flat entries of one height are one gap, and their widths add up.
+    const split = [...GAP_STEPS.slice(0, 3), { run: 0.02, drop: 0.05 }, { run: 0.02, drop: 0.05 }, ...GAP_STEPS.slice(4)];
+    expect(frameGapOf(frameOf(split))).toEqual({ from: 3, to: 4 });
+    // The outer step may be sloped: its face to the gap is still upright.
+    expect(frameGapOf(frameOf([{ run: 0.2, drop: 0.2 }, ...GAP_STEPS.slice(2)]))).toEqual({ from: 2, to: 2 });
+    // Steps of different heights, each exactly 3 cm lower.
+    expect(frameGapOf(frameOf([{ run: 0, drop: 0.08 }, { run: 0.2, drop: 0.08 }, { run: 0, drop: 0.05 }, { run: 0.03, drop: 0.05 }, { run: 0, drop: 0.08 }, { run: 0.2, drop: 0.08 }]))).toEqual({ from: 3, to: 3 });
+  });
+
+  it.each([
+    ['no profile', { width: 0.3, elevation: 0.12 } as CeilingFrame],
+    ['a lip only', LIP],
+    ['a gap under 3 cm', patched(3, { run: 0.029 })],
+    ['an outer step under 3 cm', frameOf([{ run: 0, drop: 0.079 }, { run: 0.2, drop: 0.079 }, ...GAP_STEPS.slice(2)])],
+    ['an inner step under 3 cm', frameOf([...GAP_STEPS.slice(0, 4), { run: 0, drop: 0.079 }, { run: 0.2, drop: 0.079 }])],
+    ['a slope up to the gap', frameOf([{ run: 0, drop: 0.2 }, { run: 0.2, drop: 0.2 }, { run: 0.1, drop: 0.05 }, ...GAP_STEPS.slice(3)])],
+    ['a slope down from the gap', frameOf([...GAP_STEPS.slice(0, 4), { run: 0.1, drop: 0.2 }, { run: 0.1, drop: 0.2 }])],
+    ['steps that only go up to the open centre', frameOf(GAP_STEPS.slice(0, 4))],
+    ['steps that only go down', frameOf([{ run: 0, drop: 0.05 }, { run: 0.2, drop: 0.05 }, { run: 0, drop: 0.1 }, { run: 0.2, drop: 0.1 }, { run: 0, drop: 0.2 }, { run: 0.2, drop: 0.2 }])],
+    ['a slab in the gap', patched(3, { thickness: 0.02 })],
+  ])('%s is no gap', (_name, frame) => {
+    expect(frameGapOf(frame)).toBeNull();
+    const conflicts = resolved([between()], room({ ceilingFrame: frame, openings: [] })).conflicts;
+    expect(conflicts.map((c) => c.code)).toEqual(['LIGHT_COVE_NEEDS_LIP']);
+    expect(issues([between()], room({ ceilingFrame: frame }))).toEqual([['LIGHT_COVE_NEEDS_LIP', 'BLOCK', 'between']]);
+    expect(issues([between()], room({ ceilingFrame: frame }), true)).toEqual([['LIGHT_COVE_NEEDS_LIP', 'WARNING', 'between']]);
+  });
+
+  it('the refusal says which place is missing, so each has its own words', () => {
+    const details = (zone: unknown, frame: CeilingFrame) => designLayerIssues(zonesOf([zone]), resolved([zone], room({ ceilingFrame: frame })), undefined)[0]?.details;
+    expect(details(between(), LIP)).toMatchObject({ context: 'gap' });
+    expect(details(cove(), GAP_FRAME)?.context).toBeUndefined();
+  });
+
+  it('the strip stands behind the wall-facing side of the next step, against the ceiling of the gap; metres = the perimeter there', () => {
+    const g = only(between(), room({ ceilingFrame: GAP_FRAME, openings: [] }));
+    // The next step begins 35 cm in: 4.3 x 3.3 m.
+    expect(metres(g)).toBe(15.2);
+    expect(g.gap).toBe(1);
+    expect(g.runs.map((r) => r.wallIndex)).toEqual([0, 1, 2, 3]);
+    expect(g.runs[0]!.box.d).toEqual([0.334, 0.35]);
+    expect(g.runs[0]!.box.y).toEqual([2.642, 2.65]);
+    expect(g.runs[0]!.box.s).toEqual([0.35, 4.65]);
+    // The step hangs 15 cm under the gap: the whole strip is behind it.
+    expect(g.runs[0]!.box.y[0]).toBeGreaterThan(2.7 - 0.2);
+    // Lit: the gap's own ceiling from the strip to the wall side, and the 15 cm face of the outer step.
+    expect(g.wash).toMatchObject({ plane: 'CEILING', dir: 'OUTWARD', height: 0.15, between: { y: 2.65, riser: 0.15, underside: 2.5 } });
+    expect(g.wash!.ring!.map(([x, z]) => [Math.round(x * 1000), Math.round(z * 1000)])).toEqual([[350, 350], [4650, 350], [4650, 3650], [350, 3650]]);
+    expect(g.wash!.between!.outer.map(([x, z]) => [Math.round(x * 1000), Math.round(z * 1000)])).toEqual([[200, 200], [4800, 200], [4800, 3800], [200, 3800]]);
+  });
+
+  it('goes round a reflex corner, and stops at an opening that reaches up into the outer step, as the lip light does', () => {
+    const ell = only(between(), { ...lRoom(), ceilingFrame: GAP_FRAME });
+    expect(ell.runs).toHaveLength(6);
+    // The 22 m outline, 35 cm in: 8 x 0.35 m less.
+    expect(metres(ell)).toBe(19.2);
+    const framed = room({ ceilingFrame: GAP_LIP_FRAME });
+    const [lip, gapLine] = resolved([cove(), between()], framed).lightLines;
+    expect(lip!.runs.map((r) => r.wallIndex)).toEqual([0, 1, 1, 2, 3]);
+    expect(gapLine!.runs.map((r) => r.wallIndex)).toEqual([0, 1, 1, 2, 3]);
+    expect(metres(gapLine!)).toBe(13.7);
+  });
+
+  it('one line per place of a frame: lip and gap together, in either order; a second one at a place is refused', () => {
+    const framed = room({ ceilingFrame: GAP_LIP_FRAME, openings: [] });
+    expect(issues([cove(), between()], framed)).toEqual([]);
+    expect(resolved([between(), cove()], framed).lightLines.map((l) => [l.zoneId, l.gap])).toEqual([['between', 1], ['cove', undefined]]);
+    expect(issues([between(), cove(), between('again')], framed)).toEqual([['LIGHT_COVE_DUPLICATE', 'BLOCK', 'again']]);
+  });
+
+  it('the line of the lip is the same with and without a line in the gap', () => {
+    const framed = room({ ceilingFrame: GAP_LIP_FRAME });
+    expect(resolved([between(), cove()], framed).lightLines[1]).toEqual(resolved([cove()], framed).lightLines[0]);
+  });
+
+  it('a gap of the ceiling preset frame', () => {
+    const run = (host: object) => lightLineRuns(between('c', host) as unknown as LightLine, room({ ceilingFrame: GAP_FRAME }), { presetFrame: { zoneId: 'cp', frame: GAP_FRAME } });
+    expect(run({ kind: 'FRAME', zoneId: 'cp' }).ok).toBe(true);
+    expect(run({ kind: 'FRAME' })).toMatchObject({ code: 'LIGHT_LINE_HOST_MISSING' });
+  });
+
+  it('the price is the metres of the strip, on a row of its own name; the snap leaves the line as it is', () => {
+    const framed = room({ ceilingFrame: GAP_LIP_FRAME, openings: [] });
+    expect(lightLinePrice(resolved([cove(), between()], framed)).lines.map((l) => [l.kind, l.lightType, l.zoneId, l.quantity, l.kurus])).toEqual([
+      ['lightLine', 'COVE', 'cove', 13.6, 13.6 * LED_STRIP_PER_M_KURUS],
+      ['lightLine', 'COVE_GAP', 'between', 15.2, 15.2 * LED_STRIP_PER_M_KURUS],
+    ]);
+    const zones = zonesOf([cove(), between()]);
+    expect(snapDesignZones(zones, framed.floorPolygon, framed.walls)).toBe(zones);
   });
 });
 

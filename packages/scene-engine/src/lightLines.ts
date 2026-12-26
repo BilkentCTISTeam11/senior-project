@@ -27,7 +27,7 @@ import { cachedTriangles, normalizeHoleWinding, overlapPieces, regionTriangles }
 import { ceilingAreaRegion } from './ceilingRings';
 import { ceilingFaces } from './ceilingSurface';
 import type { DesignIssueCode } from './designZones';
-import { frameBands, frameOpenOf, frameProfileGeometry, frameSlabOf, hasFrameEffect, hasFrameProfile } from './frameProfile';
+import { frameBands, frameOpenOf, frameProfileGeometry, frameSlabOf, hasFrameEffect, hasFrameProfile, hasThickness, type FrameProfileResult } from './frameProfile';
 import { distancePointToSegment } from './geometry';
 import { offsetPolygonPerEdge } from './offset';
 import { ensureCounterClockwise, pointInPolygon, polygonArea, segmentsIntersect, wallsOf } from './polygon';
@@ -50,11 +50,14 @@ export const LIGHT_WASH = Object.freeze({
   washer: Object.freeze({ maxHeight: 1.2, wallShare: 0.5, opacity: 0.8 }),
 });
 
-/** Per metre of profile, on top of `LED_STRIP_PER_M_KURUS` (integer kuruş, excluding KDV). A cove has none: the lip is ceiling work. */
+/** Per metre of profile, on top of `LED_STRIP_PER_M_KURUS` (integer kuruş, excluding KDV). A cove has none: the lip and the steps are ceiling work. */
 // TODO(owner Q2): price — placeholders SHADOW_GAP 350, SLOT 600, WASHER 400 TL per metre.
 export const LIGHT_LINE_PROFILE_PER_M_KURUS: Readonly<Record<LightLineType, number>> = Object.freeze({ COVE: 0, SHADOW_GAP: 35_000, SLOT: 60_000, WASHER: 40_000 });
 // TODO(owner Q2): price — placeholder 750 TL per stair wall step light.
 export const STAIR_LIGHT_SPOT_PIECE_KURUS = 75_000;
+
+/** GENEL-28: the least width of a gap between two ceiling steps that holds a strip, and the least each step hangs under it (both hide the strip), metres. */
+export const FRAME_GAP = Object.freeze({ minWidth: 0.03, minStep: 0.03 });
 
 const EPS = 1e-6;
 /** Same slack as a wall zone's span past the wall's end, and as an opening overlap. */
@@ -83,18 +86,30 @@ export interface LightProfilePart {
 }
 export interface LightWash {
   plane: 'WALL' | 'CEILING';
-  /** WALL: down from the ceiling or up from the floor. CEILING: inward from `ring`. */
-  dir: 'UP' | 'DOWN' | 'INWARD';
+  /** WALL: down from the ceiling or up from the floor. CEILING: inward from `ring`; for a line between two steps outward from it, toward the wall. */
+  dir: 'UP' | 'DOWN' | 'INWARD' | 'OUTWARD';
   /** How far the wash reaches, metres. */
   height: number;
   /** Scale of the normal wash opacity. */
   opacity: number;
-  /** Cove only: the lip edge (the open centre's outline), counter-clockwise. */
+  /** Cove only: the lip edge (the open centre's outline), counter-clockwise; between two steps the side of the next step, where the strip is. */
   ring?: Vec2[];
+  /** Only for a cove between two steps: its wash lies on the gap's own ceiling and on the face of the outer step, not on the main ceiling. */
+  between?: {
+    /** The gap's ceiling, metres above the base floor. */
+    y: number;
+    /** The wall side of the gap: the face of the outer step stands on it and runs `riser` metres down from `y`. */
+    outer: Vec2[];
+    riser: number;
+    /** An opening of a wall that reaches above this height interrupts the line there. */
+    underside: number;
+  };
 }
 export interface LightLineGeometry {
   zoneId: string;
   type: LightLineType;
+  /** COVE: the line lies in the gap between two steps, not on the lip. */
+  gap?: 1;
   runs: LightRun[];
   profile: LightProfilePart[];
   /** Null for a slot (a flush diffuser only). */
@@ -247,7 +262,63 @@ function ceilingPlane(room: RoomDocument, design: LightLineContext, a: Vec2, b: 
 // ───────────────────────────── runs and rules ─────────────────────────────
 
 /**
- * One light line in `room` (the merged, effective room): its strips, profile and wash, or the first rule it breaks. The cove's one-per-frame
+ * GENEL-28: the gap between two steps of a frame profile, as the first and last of its entries, or null. Flat entries of one height, at least
+ * 3 cm wide together, with an upright face at both sides to a step that hangs at least 3 cm lower: those faces hide the strip, a slope does not.
+ * A profile has room for only one (at most 8 entries).
+ */
+export function frameGapOf(frame: Pick<CeilingFrame, 'profile'> | undefined | null): { from: number; to: number } | null {
+  if (!hasFrameProfile(frame)) return null;
+  const steps = frame.profile;
+  for (let from = 2; from < steps.length; from++) {
+    const [step, riser, before] = [steps[from]!, steps[from - 1]!, steps[from - 2]!];
+    if (riser.run !== 0 || Math.abs(riser.drop - step.drop) > EPS || before.drop - step.drop < FRAME_GAP.minStep - EPS) continue;
+    let to = from - 1;
+    let width = 0;
+    for (; to + 1 < steps.length; to++) {
+      const next = steps[to + 1]!;
+      if (!(next.run > 0) || Math.abs(next.drop - step.drop) > EPS || hasThickness(next.thickness)) break;
+      width += next.run;
+    }
+    const after = steps[to + 1];
+    if (width >= FRAME_GAP.minWidth - EPS && after?.run === 0 && after.drop - step.drop >= FRAME_GAP.minStep - EPS) return { from, to };
+  }
+  return null;
+}
+
+/**
+ * The strips of a cove, one or more per wall: in the band `d` from the walls and at the height `y`, along `ring` (whose sides give the metres). An
+ * opening that reaches above `underside`, up into the frame, interrupts the strip on its wall.
+ */
+function coveRuns(zoneId: string, geo: Extract<FrameProfileResult, { ok: true }>, room: RoomDocument, ring: readonly Vec2[], d: [number, number], y: [number, number], underside: number): LightRun[] {
+  // The boxes end where the strips' own band ends, so neighbours never overlap in a corner; the metres stay on the ring.
+  const edges = d.map((at) => {
+    const inset = offsetPolygonPerEdge(geo.poly, geo.poly.map(() => at));
+    return inset.ok ? inset.polygon : ring;
+  });
+  return wallsOf(geo.poly).flatMap((wall) => {
+    const along = (p: Vec2): number => (p[0] - wall.start[0]) * wall.dir[0] + (p[1] - wall.start[1]) * wall.dir[1];
+    const next = (wall.index + 1) % ring.length;
+    const whole: [number, number] = [along(ring[wall.index]!), along(ring[next]!)];
+    const boxStart = Math.max(...edges.map((e) => along(e[wall.index]!)));
+    const boxEnd = Math.min(...edges.map((e) => along(e[next]!)));
+    let spans: [number, number][] = [whole];
+    for (const o of room.openings) {
+      if (o.wallIndex !== wall.index || o.sillHeight + o.height <= underside + TOLERANCE) continue;
+      spans = spans.flatMap(([a, b]): [number, number][] => [
+        [a, Math.min(b, o.offset)],
+        [Math.max(a, o.offset + o.width), b],
+      ]).filter(([a, b]) => b - a > TOLERANCE);
+    }
+    return spans.map(([a, b], n) => {
+      const s: [number, number] = [a === whole[0] ? boxStart : Math.max(a, boxStart), b === whole[1] ? boxEnd : Math.min(b, boxEnd)];
+      const run = runOf(zoneId, 'COVE', wallFrame(wall), lightBox(`led:${wall.index}:${n}`, 'LED_STRIP', s, y, d), wall.index);
+      return { ...run, length: r6(b - a) };
+    });
+  });
+}
+
+/**
+ * One light line in `room` (the merged, effective room): its strips, profile and wash, or the first rule it breaks. The cove's one-per-place
  * rule is `resolveLightLines`'.
  */
 export function lightLineRuns(zone: LightLine, room: RoomDocument, design: LightLineContext = {}): LightLineResult {
@@ -262,6 +333,22 @@ export function lightLineRuns(zone: LightLine, room: RoomDocument, design: Light
     const frame = host.zoneId === undefined ? (preset ? undefined : room.ceilingFrame) : preset?.zoneId === host.zoneId ? preset.frame : undefined;
     const frameZone = host.zoneId !== undefined ? { frameZoneId: host.zoneId } : undefined;
     if (!frame) return refuse('LIGHT_LINE_HOST_MISSING', frameZone);
+    if (zone.gap !== undefined) {
+      const gap = frameGapOf(frame);
+      const geo = gap && frameProfileGeometry(room.floorPolygon, frame);
+      // `context` picks the wording of this place (`LIGHT_COVE_NEEDS_LIP_gap`).
+      if (!gap || !geo?.ok) return refuse('LIGHT_COVE_NEEDS_LIP', { ...frameZone, context: 'gap' });
+      const { steps, rings } = geo;
+      const drop = steps[gap.from]!.drop;
+      const y = ceiling - drop;
+      const inner = steps.slice(0, gap.to + 1).reduce((sum, s) => sum + s.run, 0);
+      const width = steps.slice(gap.from, gap.to + 1).reduce((sum, s) => sum + s.run, 0);
+      const underside = ceiling - Math.max(...steps.slice(0, gap.from).map((s) => s.drop));
+      // Against the gap's ceiling, behind the wall-facing side of the next step: from the middle of the room that step hides it.
+      const runs = coveRuns(zone.id, geo, room, rings[gap.to]!, [inner - LED_STRIP.depth, inner], [y - LED_STRIP.height, y], underside);
+      const between = { y: r6(y), outer: rings[gap.from - 1]!, riser: r6(steps[gap.from - 2]!.drop - drop), underside: r6(underside) };
+      return geometry({ gap: 1, runs, profile: [], wash: { plane: 'CEILING', dir: 'OUTWARD', height: r6(width), opacity: LIGHT_WASH.cove.opacity, ring: rings[gap.to]!, between } });
+    }
     const slab = frameSlabOf(frame);
     if (!slab || !hasFrameProfile(frame)) return refuse('LIGHT_COVE_NEEDS_LIP', frameZone);
     const geo = frameProfileGeometry(room.floorPolygon, frame);
@@ -270,36 +357,8 @@ export function lightLineRuns(zone: LightLine, room: RoomDocument, design: Light
     const ring = geo.rings[slab.k - 1]!;
     const toLedge = geo.steps.slice(0, slab.k).reduce((sum, s) => sum + s.run, 0);
     const d1 = toLedge + Math.max(LED_STRIP.depth, geo.steps[slab.k]!.run - LED_STRIP.setback);
-    const drop = geo.steps[slab.k]!.drop;
-    const underside = ceiling - drop;
-    const y: [number, number] = [underside + slab.thickness, underside + slab.thickness + LED_STRIP.height];
-    const walls = wallsOf(geo.poly);
-    // The boxes end where the strips' own band (d1 - depth .. d1) ends, so neighbours never overlap in a corner; the metres stay on the ledge ring.
-    const edges = [d1 - LED_STRIP.depth, d1].map((d) => {
-      const inset = offsetPolygonPerEdge(geo.poly, geo.poly.map(() => d));
-      return inset.ok ? inset.polygon : ring;
-    });
-    const runs = walls.flatMap((wall) => {
-      const along = (p: Vec2): number => (p[0] - wall.start[0]) * wall.dir[0] + (p[1] - wall.start[1]) * wall.dir[1];
-      // An opening that reaches up into the frame interrupts the strip on that wall.
-      const next = (wall.index + 1) % ring.length;
-      const whole: [number, number] = [along(ring[wall.index]!), along(ring[next]!)];
-      const boxStart = Math.max(...edges.map((e) => along(e[wall.index]!)));
-      const boxEnd = Math.min(...edges.map((e) => along(e[next]!)));
-      let spans: [number, number][] = [whole];
-      for (const o of room.openings) {
-        if (o.wallIndex !== wall.index || o.sillHeight + o.height <= underside + TOLERANCE) continue;
-        spans = spans.flatMap(([a, b]): [number, number][] => [
-          [a, Math.min(b, o.offset)],
-          [Math.max(a, o.offset + o.width), b],
-        ]).filter(([a, b]) => b - a > TOLERANCE);
-      }
-      return spans.map(([a, b], n) => {
-        const s: [number, number] = [a === whole[0] ? boxStart : Math.max(a, boxStart), b === whole[1] ? boxEnd : Math.min(b, boxEnd)];
-        const run = runOf(zone.id, 'COVE', wallFrame(wall), lightBox(`led:${wall.index}:${n}`, 'LED_STRIP', s, y, [d1 - LED_STRIP.depth, d1]), wall.index);
-        return { ...run, length: r6(b - a) };
-      });
-    });
+    const underside = ceiling - geo.steps[slab.k]!.drop;
+    const runs = coveRuns(zone.id, geo, room, ring, [d1 - LED_STRIP.depth, d1], [underside + slab.thickness, underside + slab.thickness + LED_STRIP.height], underside);
     // Approximate: the narrower side of the open centre's bounding box (an L-shaped centre has narrower arms); it only sizes the wash.
     const xs = geo.open.map((p) => p[0]);
     const zs = geo.open.map((p) => p[1]);
@@ -403,7 +462,7 @@ function lengthRefusal(length: number): Record<string, number> | null {
   return length < min - EPS || length > max + EPS ? { length: r6(length), min, max } : null;
 }
 
-/** The light lines of a layer: the ones that apply (in array order) and why each other one does not. One cove per frame: the first wins. */
+/** The light lines of a layer: the ones that apply (in array order) and why each other one does not. One cove per place of a frame (its lip, its gap): the first wins. */
 export function resolveLightLines(zones: readonly DesignZone[], room: RoomDocument, design: LightLineContext = {}): { lines: LightLineGeometry[]; refused: LightLineRefusal[] } {
   const lines: LightLineGeometry[] = [];
   const refused: LightLineRefusal[] = [];
@@ -421,7 +480,7 @@ export function resolveLightLines(zones: readonly DesignZone[], room: RoomDocume
       continue;
     }
     if (zone.type === 'COVE' && zone.host.kind === 'FRAME') {
-      const key = zone.host.zoneId ?? '';
+      const key = JSON.stringify([zone.host.zoneId ?? null, zone.gap ?? null]);
       const first = coves.get(key);
       if (first !== undefined) {
         refused.push({ zoneId: zone.id, code: 'LIGHT_COVE_DUPLICATE', details: { otherZoneId: first } });
@@ -447,7 +506,7 @@ export function lightLinePrice(design: { lightLines: readonly LightLineGeometry[
     const mm = line.runs.reduce((sum, run) => sum + Math.round(run.length * 1000), 0);
     if (mm <= 0) continue;
     const parts = { strip: Math.round((LED_STRIP_PER_M_KURUS * mm) / 1000), profile: Math.round((LIGHT_LINE_PROFILE_PER_M_KURUS[line.type] * mm) / 1000) };
-    lines.push({ kind: 'lightLine', lightType: line.type, zoneId: line.zoneId, kurus: parts.strip + parts.profile, quantity: mm / 1000, unit: 'METRE', parts });
+    lines.push({ kind: 'lightLine', lightType: line.gap ? 'COVE_GAP' : line.type, zoneId: line.zoneId, kurus: parts.strip + parts.profile, quantity: mm / 1000, unit: 'METRE', parts });
   }
   return wallPriceOf(lines);
 }
