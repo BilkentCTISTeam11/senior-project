@@ -25,7 +25,7 @@ import { actionPlanMode, PLAN_ACTIONS_MAX, PLAN_MODES, PLAN_UNSUPPORTED_MAX, PLA
 import { REMOVE_ITEMS_MAX, resolveRemoval, restingOn } from './remove-items';
 import { fold, relevanceWords } from './search-expansion';
 import { curtainAdvice, fitReport, isInterior, listOpenings, OPENING_WHICH, openingSpecView, resolveOpening, verdictRank, type AnyOpening, type OpeningSpecRow } from './opening-chat';
-import { untrustedData } from './tool-data';
+import { dimsCmOf, untrustedData } from './tool-data';
 import { buildRoomBrief, ROOM_BUDGET_MAX, ROOM_STYLES, roomDesignEnabled } from './room-design';
 import { colourToHex, deltaE, nearestPaint, parseHex, resolveWalls, WALL_SELECTORS, type CataloguePaint } from './wall-finish';
 
@@ -224,7 +224,7 @@ const text = (value: string, max = 160) => value.slice(0, max);
 const round = (n: number, digits = 1) => Math.round(n * 10 ** digits) / 10 ** digits;
 function productCard(p: Awaited<ReturnType<ProductsService['detailForAiById']>>): ProductCard {
   return { id: p.id, slug: p.slug, name: text(p.name), price: p.price, currency: p.currency,
-    vendor: text(p.vendor.companyName), category: text(p.category.name), dimsCm: { width: p.width * 100, depth: p.depth * 100, height: p.height * 100 },
+    vendor: text(p.vendor.companyName), category: text(p.category.name), dimsCm: dimsCmOf(p),
     colours: p.colours.slice(0, 10).map((v) => text(v, 40)), styleTags: p.styleTags.slice(0, 10).map((v) => text(v, 40)), image: p.images[0]?.url ?? null };
 }
 function productCardWithQuantity(product: Parameters<typeof productCard>[0], productIds: readonly string[]) {
@@ -340,7 +340,7 @@ export class ChatDesignTools {
       kept.sort((a, b) => a.rank - b.rank || relevance(b.row) - relevance(a.row) || Number(a.row.price) - Number(b.row.price) || (a.row.id < b.row.id ? -1 : 1));
       const top = kept.slice(0, q.limit);
       const cards: ProductCard[] = top.map(({ row }) => ({ id: row.id, slug: row.slug, name: text(row.name), price: Number(row.price), currency: row.currency, vendor: text(row.vendor.companyName), category: text(row.category.name),
-        dimsCm: { width: row.width * 100, depth: row.depth * 100, height: row.height * 100 }, colours: row.colours.slice(0, 10).map((v) => text(v, 40)), styleTags: row.styleTags.slice(0, 10).map((v) => text(v, 40)), image: row.images[0]?.url ?? null }));
+        dimsCm: dimsCmOf(row), colours: row.colours.slice(0, 10).map((v) => text(v, 40)), styleTags: row.styleTags.slice(0, 10).map((v) => text(v, 40)), image: row.images[0]?.url ?? null }));
       const items = top.map(({ row, fit }, index) => ({ ...cards[index]!, ...(row.opening ? { opening: openingSpecView(row.opening as OpeningSpecRow) } : {}), ...(row.curtain ? { curtain: { type: row.curtain.curtainType } } : {}), fit }));
       const target = { ...(q.designId ? { openingId: opening.id, ...(isInterior(opening) ? { interiorWall: true } : { wallNumber: opening.wallIndex + 1 }) } : {}), type, widthCm: round(opening.width * 100), heightCm: round(opening.height * 100), sillCm: round(opening.sillHeight * 100) };
       return { content: untrustedData({ forOpening: target, items, considered: rows.length, ...(Object.keys(excluded).length ? { excluded } : {}),
@@ -1099,7 +1099,7 @@ export class ChatDesignTools {
           const where = layout ? { atM: { x: round(item.position.x), z: round(item.position.z) }, rotDeg: Math.round((item.rotationY * 180) / Math.PI), ...(item.parentItemId ? { parentItemId: item.parentItemId } : {}),
             ...(doors.length ? { nearestDoorM: nearestDoorM(item, doors) } : {}) } : {};
           return { itemId: item.id, productId: item.productId, name: text(catalogue.priced.get(item.productId)?.name ?? (isExternalItem(item) ? EXTERNAL_ITEM_NAME : 'Unavailable product')), category: text(dims?.categorySlug ?? 'unknown'),
-            dimsCm: dims ? { width: dims.width * 100, depth: dims.depth * 100, height: dims.height * 100 } : null, ...where };
+            dimsCm: dims ? dimsCmOf(dims) : null, ...where };
         };
         const items = design.scene.items.slice(0, 40).map(describeItem);
         return { content: untrustedData({ designId, ...(turn?.semanticRead ? { designVersion: design.version } : {}), name: text(design.name), widthM: bound?.width ?? 0, depthM: bound?.depth ?? 0, ceilingM: room.ceilingHeight,

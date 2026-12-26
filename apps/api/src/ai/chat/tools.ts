@@ -26,7 +26,7 @@ const locate = z.object({ productId: id }).strict();
 const compare = z.object({ ids: z.array(id).min(2).max(4).refine((ids) => new Set(ids).size === ids.length) }).strict();
 const schemas = { search_products: search, get_product: get, compare_products: compare, vendor_locations: locate };
 export interface ChatToolResult { content: string; is_error?: boolean; products?: ProductCard[]; map?: StoreMap; placement?: Placement; fit?: Fit; budget?: BudgetSplit; inquiry?: InquiryDraft; modular?: ModularConfiguration }
-import { untrustedData } from './tool-data';
+import { dimsCmOf, untrustedData } from './tool-data';
 export { untrustedData } from './tool-data';
 import { ChatDesignTools, LOOSE_TOOLS, type ChatTurn } from './design-tools';
 import type { InteractionContext } from '../propose/interaction-context';
@@ -35,7 +35,7 @@ const compactText = (s: string, max = 160): string => s.slice(0, max);
 function card(p: CatalogCard, tags?: { colours: string[]; styleTags: string[] }): ProductCard {
   return { id: p.id, slug: p.slug, name: compactText(p.name), price: p.price, currency: p.currency,
     vendor: compactText(p.vendor.companyName), category: compactText(p.category.name),
-    dimsCm: { width: p.width * 100, depth: p.depth * 100, height: p.height * 100 },
+    dimsCm: dimsCmOf(p),
     colours: (tags?.colours ?? []).slice(0, 10).map((value) => compactText(value, 40)), styleTags: (tags?.styleTags ?? []).slice(0, 10).map((value) => compactText(value, 40)), image: p.thumbnailUrl, displayOnly: p.displayOnly };
 }
 @Injectable()
@@ -120,7 +120,7 @@ export class ChatTools {
       const items = details.map((p) => ({
         id: p.id, slug: p.slug, name: compactText(p.name), price: p.price, currency: p.currency,
         vendor: compactText(p.vendor.companyName), category: compactText(p.category.name),
-        dimsCm: { width: p.width * 100, depth: p.depth * 100, height: p.height * 100 },
+        dimsCm: dimsCmOf(p),
         colours: p.colours.slice(0, 10).map((value) => compactText(value, 40)), styleTags: p.styleTags.slice(0, 10).map((value) => compactText(value, 40)), image: p.images[0]?.url ?? null,
         displayOnly: p.displayOnly,
       }));
