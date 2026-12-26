@@ -10,7 +10,7 @@ import { wallUnfolding } from './planUnfolding';
 import type { WallUnfoldingInput } from './wallUnfolding';
 
 /**
- * PRO-V2-13 PR 1: both walls of the test kitchen and the small rooms, frozen: SHA-256 of the DXF and of the SVG on A3 at 1/50 and at 1/100. The places
+ * PRO-V2-13: both walls of the test kitchen and the small rooms, frozen: SHA-256 of the DXF and of the SVG on A3 at each scale. The places
  * of the texts come from comparisons whose last bits may differ between CPUs, so the hashes are compared on Linux x64 only, where they were made.
  * After an intended change: `PLAN_GOLDEN_WRITE=1 pnpm --filter @keyif/scene-engine exec vitest run src/planUnfolding.golden.test.ts`
  */
@@ -18,9 +18,9 @@ const FILE = fileURLToPath(new URL('./__fixtures__/planUnfolding.golden.json', i
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 
 function hashesOf(input: WallUnfoldingInput, wall: number): Record<string, string> {
-  const out: Record<string, string> = { dxf: sha(planDrawingToDxf(wallUnfolding(input, wall))) };
-  for (const scale of [50, 100] as const) {
-    const drawing = wallUnfolding(input, wall, { sheet: true, annotationScale: scale === 50 ? 1 : 2 });
+  const out: Record<string, string> = { dxf: sha(planDrawingToDxf(wallUnfolding(input, wall))), 'dxf without marks': sha(planDrawingToDxf(wallUnfolding(input, wall, { marks: false }))) };
+  for (const [scale, annotationScale] of [[20, 0.4], [50, 1], [100, 2]] as const) {
+    const drawing = wallUnfolding(input, wall, { sheet: true, annotationScale });
     const r = planSheet(drawing, { paper: 'A3', scale, fields: { project: 'Örnek Ev', client: '', sheetName: drawing.title, date: '25.12.2026', drawnBy: '', revision: '', pageNo: 1, pageCount: 1 } });
     out[`A3 1/${scale}`] = r.ok ? sha(planSheetToSvg(r.sheet)) : r.part;
   }

@@ -420,6 +420,8 @@ it('PDF: a level that does not fit the paper at the scale is refused with the si
   await click(button(element, 'homes.export.pdf'));
   await vi.waitFor(() => expect(element.textContent).toContain('homes.export.doesNotFit'));
   // A choice that changes the layout clears the message.
+  // 1/20 is only for the unfolding of a wall (PRO-V2-13).
+  expect([...selectWith(element, '100').options].map((o) => o.textContent)).toEqual(['1/50', '1/100']);
   await setSelect(selectWith(element, '100'), '100');
   expect(element.textContent).not.toContain('homes.export.doesNotFit');
   done();

@@ -85,18 +85,21 @@ export function useTitleBlock({ enabled, project, projectId }: { enabled: boolea
   return { values, edit: (field, value) => setEdited((e) => ({ ...e, [field]: value })) };
 }
 
-/** Paper, scale and the title block of a PDF sheet. */
-export function SheetFields({ paper, scale, onPaper, onScale, title }: {
+/** Paper, scale and the title block of a PDF sheet. `scales`: what the sheet can be made at, with a name where it is not one scale. */
+export function SheetFields<S extends number | string>({ paper, scale, scales, scaleNote, onPaper, onScale, title }: {
   paper: SheetPaper;
-  scale: SheetScale;
+  scale: S;
+  scales: readonly { value: S; label?: string }[];
+  scaleNote?: string | undefined;
   onPaper: (paper: SheetPaper) => void;
-  onScale: (scale: SheetScale) => void;
+  onScale: (scale: S) => void;
   title: ReturnType<typeof useTitleBlock>;
 }) {
   const { t } = useTranslation();
   return (
     <>
-      <div className="grid grid-cols-2 gap-3">
+      {/* A named scale is longer than A3 and must be readable on a phone. */}
+      <div className={`grid gap-3 ${scales.some((s) => s.label) ? 'grid-cols-[2fr_3fr]' : 'grid-cols-2'}`}>
         <label className="block text-sm">
           <span className="mb-1 block font-medium">{t('homes.export.paper')}</span>
           <select className="h-12 w-full rounded-xl border border-ink-200 bg-white px-3" value={paper} onChange={(event) => onPaper(event.target.value as SheetPaper)}>
@@ -106,12 +109,12 @@ export function SheetFields({ paper, scale, onPaper, onScale, title }: {
         </label>
         <label className="block text-sm">
           <span className="mb-1 block font-medium">{t('homes.export.scale')}</span>
-          <select className="h-12 w-full rounded-xl border border-ink-200 bg-white px-3" value={scale} onChange={(event) => onScale(Number(event.target.value) as SheetScale)}>
-            <option value={50}>1/50</option>
-            <option value={100}>1/100</option>
+          <select className="h-12 w-full rounded-xl border border-ink-200 bg-white px-3" value={scale} onChange={(event) => onScale(scales[event.target.selectedIndex]!.value)}>
+            {scales.map(({ value, label }) => <option key={value} value={value}>{label ?? `1/${value}`}</option>)}
           </select>
         </label>
       </div>
+      {scaleNote && <p className="text-sm text-ink-500">{scaleNote}</p>}
       {TITLE_FIELDS.map((f) => (
         <Field
           key={f}
