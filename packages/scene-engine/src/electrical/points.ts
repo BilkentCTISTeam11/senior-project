@@ -86,17 +86,6 @@ export function moveAlongWall(room: RoomDocument, scene: ElectricalScene, point:
   return face ? { ...point, along: within(point.along + by, face.segment.length) } : point;
 }
 
-/**
- * The distances to the left and right end of the wall for somebody who stands in front of that face. A room wall and side A start on the
- * left; side B is seen from behind, so its start is on the right. Negative when the point is past that end.
- */
-export function viewerSpan(on: ElectricalWallRef, along: number, length: number): { left: number; right: number } {
-  const rest = length - along;
-  return 'side' in on && on.side === 'B' ? { left: rest, right: along } : { left: along, right: rest };
-}
-/** The `along` of a point that is `left` metres from the left end, as `viewerSpan` counts it. */
-export const alongFromLeft = (on: ElectricalWallRef, left: number, length: number): number => ('side' in on && on.side === 'B' ? length - left : left);
-
 /** Two plates in one frame are this far apart. */
 export const PLATE_SPACING = 0.071;
 /** Half the width of a plate. */

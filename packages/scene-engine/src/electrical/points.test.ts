@@ -3,7 +3,7 @@ import { RoomDocumentSchema, SceneDocumentSchema, emptyScene, type ElectricalPoi
 import { effectiveRoom } from '../effectiveRoom';
 import { collapseWall, deleteVertex, resolveWall, splitWall } from '../wallIds';
 import { ELECTRICAL_KINDS, electricalKind } from './kinds';
-import { alongFromLeft, electricalFace, electricalFaces, electricalPointFindings, moveAlongWall, placeOnWall, pointOnFace, viewerSpan } from './points';
+import { electricalFace, electricalFaces, electricalPointFindings, moveAlongWall, placeOnWall, pointOnFace } from './points';
 
 const room = (over: Partial<RoomDocument> = {}): RoomDocument =>
   RoomDocumentSchema.parse({
@@ -45,16 +45,16 @@ describe('PRO-V2-12 where a point stands', () => {
     for (const face of faces) expect(face.segment).toEqual(resolveWall(r, face.on)!.segment);
   });
 
-  it('left and right are those of somebody who looks at the face, on room walls and on both sides of a wall at any angle', () => {
+  it('`along` starts on the left of somebody who looks at the face, on side B of an interior wall on the right, at any angle', () => {
     for (const rotationY of [0, 0.4, Math.PI / 2, 2.5, -1.2]) {
-      for (const { on, segment } of electricalFaces(room({ structures: [inner({ rotationY })] }), plain)) {
+      for (const face of electricalFaces(room({ structures: [inner({ rotationY })] }), plain)) {
+        const { on, segment } = face;
         const [nx, nz] = segment.inwardNormal;
         // Looking against the normal, x to the right and z towards the reader of the plan: the right hand is at (nz, -nx).
         const startIsLeft = segment.dir[0] * nz - segment.dir[1] * nx > 0;
-        const span = viewerSpan(on, 0.5, segment.length);
-        expect(startIsLeft ? span.left : span.right, JSON.stringify(on)).toBeCloseTo(0.5, 9);
-        expect(span.left + span.right).toBeCloseTo(segment.length, 9);
-        expect(alongFromLeft(on, span.left, segment.length)).toBeCloseTo(0.5, 9);
+        expect(startIsLeft, JSON.stringify(on)).toBe(!('side' in on && on.side === 'B'));
+        expect(pointOnFace(face, 0)).toEqual(segment.start);
+        expect(moveAlongWall(room({ structures: [inner({ rotationY })] }), plain, point({ on, along: 0.5 }), 0.25).along).toBe(0.75);
       }
     }
   });
