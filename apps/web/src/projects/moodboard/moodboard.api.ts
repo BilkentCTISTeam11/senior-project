@@ -101,8 +101,8 @@ export function inOrder(items: readonly Tile[], ids: readonly string[] | null): 
   return [...items].sort((a, b) => (place.get(a.id) ?? ids.length) - (place.get(b.id) ?? ids.length));
 }
 
-/** So long after the last press the order is sent: quick presses are one write. */
-const ORDER_PAUSE_MS = 300;
+/** So long after the last press the order is sent: presses that follow each other are one write, and calm ones stay below 60 a minute. */
+const ORDER_PAUSE_MS = 1000;
 
 /**
  * The order on the screen moves at once. Each move starts from it, one order is sent at a time, and moves made meanwhile go together in the
@@ -126,8 +126,9 @@ export function useTileOrder(projectId: string, onFailed: (error: unknown) => vo
     scope: scopeOf(projectId),
     mutationFn: async () => {
       waiting.current = false;
-      if (!latest.current) return; // sent or refused meanwhile
-      const answer = await api<Board>(`${base(projectId)}/order`, { method: 'PUT', body: { ids: onScreen() }, keepalive: true });
+      const ids = onScreen();
+      if (!latest.current || ids.length === 0) return want(null); // sent or refused meanwhile, or there is no board to put in order
+      const answer = await api<Board>(`${base(projectId)}/order`, { method: 'PUT', body: { ids }, keepalive: true });
       await setBoard(qc, projectId, () => answer.items);
       if (!waiting.current) want(null);
     },

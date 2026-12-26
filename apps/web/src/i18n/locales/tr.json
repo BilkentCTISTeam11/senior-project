@@ -13765,8 +13765,16 @@
       "movedTo": "{{place}}. sıraya alındı",
       "orderFailed": "Yeni sıra kaydedilemedi, kartlar eski yerinde. {{reason}}",
       "orderLost": "Cevap alınamadı. Sıra kaydedilmiş olabilir, panoya bak.",
-      "deleteLost": "Cevap alınamadı. Kart silinmiş olabilir, panoya bak.",
-      "deleteFailed": "\"{{name}}\" silinemedi. {{reason}}",
+      "failed": {
+        "add": "\"{{name}}\" eklenemedi. {{reason}}",
+        "save": "\"{{name}}\" kaydedilemedi. {{reason}}",
+        "delete": "\"{{name}}\" silinemedi. {{reason}}"
+      },
+      "lost": {
+        "add": "Cevap alınamadı. \"{{name}}\" eklenmiş olabilir, panoya bak.",
+        "save": "Cevap alınamadı. \"{{name}}\" kaydedilmiş olabilir, panoya bak.",
+        "delete": "Cevap alınamadı. Kart silinmiş olabilir, panoya bak."
+      },
       "externalFailed": "Platform dışı ürünlerin fiyatları okunamadı.",
       "placed": "{{name}}, {{place}}. kart",
       "gone": "Bu kart silinmiş. Pano başka bir yerde değişmiş olabilir.",

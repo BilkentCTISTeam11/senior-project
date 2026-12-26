@@ -316,14 +316,16 @@ An add of another kind without an answer also reads the board again and says "Ce
 
 - **Order, the same for mouse, finger and keyboard:** every tile has the two buttons "Öne al" and "Geriye al". For a long way the edit form has "Sıra" with all places. The tile moves at once, **the focus stays on the pressed
   button** (at an end the button only says that it cannot go on), and a live region says "3. sıraya alındı". When it is refused the board goes back to the server's order and says so; without an answer it says "Cevap alınamadı. Sıra kaydedilmiş olabilir, panoya bak." and shows what the server has. Dragging can follow (out of scope).
-- **Quick presses:** each one starts from the order that is on the screen, not from the last answer. The order is sent 300 ms after the last press; at once when "Sıra" is used, before an add, an edit or a delete,
+- **Quick presses:** each one starts from the order that is on the screen, not from the last answer. The order is sent one second after the last press, so calm presses (one every 0.8 s) are one write too; at once when "Sıra" is used, before an add, an edit or a delete,
   and when the page is left or hidden. One order is sent at a time; moves made meanwhile go together in the next one, which names the tiles as they are then. So no step is lost, no old order is sent after a newer one, and the limit of 60
   writes a minute is not used up. All writes of the page wait for each other, so an answer never brings back an older board.
+  Known limit: when the tab is closed while one order is on its way and a newer one waits for its answer, the newer one is lost.
 - **With the pointer** the tile moves away from under it, and a second press would meet the next tile and undo the first. A press of the same button at the same spot within a second therefore moves the same tile on.
 - **Edit:** a button on the tile opens a form over the full width under its row, one at a time. The form begins with the name, the place and a small picture of its tile, and the tile has a frame while the form is open: text, colour or variant by kind, "Müşteri görür", "Sıra", "Sil". Only changed fields are sent, so another tab's change of another field stays.
 - **Delete:** a question as elsewhere ("… panodan silinsin mi?"; for a picture: its file is deleted too, this cannot be undone), no undo. The focus goes to the next tile, then to the one before, then to the add row. A tile that is gone already (404) counts as deleted. While the delete runs the question cannot be left; Escape closes only the question, not the
   form with what was typed. Without an answer the page says that the card may be gone, and reads the board again.
-- **An answer closes only the form it belongs to,** also when the same tile was opened again meanwhile, and only then moves the focus.
+- **An answer closes only the form it belongs to,** also when the same tile was opened again meanwhile, and only then moves the focus. A failed add, edit or delete whose form was left meanwhile is told in a notice that names the tile and its
+  place ("Not, 2. kart"); without an answer the notice says that it may have been saved.
 
 ### 10.5 Two tabs, two devices
 
@@ -333,7 +335,7 @@ An add of another kind without an answer also reads the board again and says "Ce
 
 ### 10.6 States and access
 
-- **Notices** (a refused order, a card that is gone, a failed delete) stand above the board until they are closed, and for some seconds in a toast, so they are seen from every card. Only the toast is announced.
+- **Notices** (a refused order, a card that is gone, a failed write whose form was left) stand above the board until they are closed (an open form stays), and for some seconds in a toast, so they are seen from every card. Only the toast is announced.
 - **Loading** and **failed load** with "Tekrar dene", as in the cards. A failed read in the background leaves the tiles, with a message. **Empty:** one sentence about what the board is for, above the add row.
 - Every action is a real button of at least 44 px with the tile's name in its label ("Öne al: Keten koltuk"). A note or a picture without a caption is named by kind and place ("Fotoğraf, 3. kart").
 - **Words elsewhere:** while the flag is on, the delete question of an off-platform product says that its tile on the moodboard goes too, and that delete reads the board again; the question before deleting a project names the moodboard.

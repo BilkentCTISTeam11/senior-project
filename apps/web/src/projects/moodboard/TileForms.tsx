@@ -71,7 +71,15 @@ function TextFields({ kind, form, first }: { kind: Tile['kind']; form: ReturnTyp
 }
 
 /** Adds a colour or a note. It stays open with its text when the tile could not be added. */
-export function AddForm({ projectId, kind, full, beforeWrite, onAdded, onCancel }: { projectId: string; kind: NewTile['kind']; full: boolean; beforeWrite: () => void; onAdded: () => void; onCancel: () => void }) {
+export function AddForm({ projectId, kind, full, beforeWrite, onAdded, onFailed, onCancel }: {
+  projectId: string;
+  kind: NewTile['kind'];
+  full: boolean;
+  beforeWrite: () => void;
+  onAdded: () => void;
+  onFailed: (error: unknown, name: string) => void;
+  onCancel: () => void;
+}) {
   const { t } = useTranslation();
   const add = useAddTile(projectId);
   const form = useTileText(kind, { text: '', hex: '' });
@@ -83,7 +91,10 @@ export function AddForm({ projectId, kind, full, beforeWrite, onAdded, onCancel 
     if (form.bad) return first.current?.focus();
     const text = form.text.trim();
     beforeWrite();
-    void add.mutateAsync(kind === 'COLOR' ? { kind, colorHex: form.colorHex!, text: text || null } : { kind, text }).then(onAdded, () => undefined);
+    const name = kind === 'COLOR' ? text || form.colorHex! : t(`${SCOPE}.kinds.NOTE`);
+    void add
+      .mutateAsync(kind === 'COLOR' ? { kind, colorHex: form.colorHex!, text: text || null } : { kind, text })
+      .then(onAdded, (error: unknown) => onFailed(error, name));
   };
   return (
     <form className="space-y-3 rounded-xl border border-ink-200 bg-white p-3" aria-label={t(`${SCOPE}.add.${kind}`)} onSubmit={submit} onKeyDown={leaveOnEscape(onCancel)} noValidate>
@@ -129,7 +140,7 @@ const STANDARD = '';
 const GONE = 'gone';
 
 /** Changes a tile. Only what was changed is sent, so a change of another field in another tab stays. */
-export function EditForm({ projectId, item, product, place, count, remove, beforeWrite, onMove, onSaved, onGone, onCancel }: {
+export function EditForm({ projectId, item, product, place, count, remove, beforeWrite, onMove, onSaved, onFailed, onCancel }: {
   projectId: string;
   item: BoardTile;
   /** The product behind the tile while it is offered. */
@@ -142,7 +153,7 @@ export function EditForm({ projectId, item, product, place, count, remove, befor
   beforeWrite: () => void;
   onMove: (to: number) => void;
   onSaved: () => void;
-  onGone: () => void;
+  onFailed: (error: unknown) => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
@@ -190,9 +201,7 @@ export function EditForm({ projectId, item, product, place, count, remove, befor
     };
     if (Object.keys(change).length === 0) return done();
     beforeWrite();
-    void save.mutateAsync({ id: tile.id, change }).then(done, (error: unknown) => {
-      if (isGone(error)) onGone();
-    });
+    void save.mutateAsync({ id: tile.id, change }).then(done, onFailed);
   };
 
   return (

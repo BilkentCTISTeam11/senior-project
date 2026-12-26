@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Client from '../../api/client';
 import { buttonByText, byLabel, click, flush, mount, type } from '../../buildings/testkit';
 import type { EditorProduct } from '../../editor/editor.api';
@@ -55,7 +55,10 @@ let proTools: boolean;
 let refuse: (call: Call) => unknown;
 const calls = (method: string) => state.calls.filter((c) => c.method === method);
 
+afterEach(() => { vi.useRealTimers(); });
 beforeEach(() => {
+  // They run on by themselves, and `pause` can jump over the wait before an order.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
   document.body.innerHTML = '';
   useToastStore.setState({ toasts: [] });
   state.calls.length = 0;
@@ -101,7 +104,7 @@ async function board(features: Record<string, boolean> = { moodboard: true }, ln
   await flush();
   await flush();
   await flush();
-  return view;
+  return { ...view, client };
 }
 const order = (el: Element) => [...el.querySelectorAll('[data-testid^="moodboard-tile-"]')].map((li) => li.getAttribute('data-testid')!.slice('moodboard-tile-'.length));
 const mover = (el: Element, id: string, step: 1 | -1) => el.querySelector<HTMLButtonElement>(`[data-moves="${id}:${step}"]`)!;
@@ -115,10 +118,16 @@ const tap = (el: Element, x: number, y: number, timeStamp: number) =>
     el.dispatchEvent(event);
   });
 /** The order goes out a moment after the last press. */
-const pause = () => act(async () => { await new Promise((r) => setTimeout(r, 350)); });
+const pause = (ms = 1050) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const showTab = async () => {
   await act(async () => { window.dispatchEvent(new Event('visibilitychange')); });
   await flush();
+  await flush();
+};
+const hideTab = async () => {
+  const shown = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+  shown.mockRestore();
   await flush();
 };
 const escape = (el: Element | null) => act(async () => { el!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
@@ -325,6 +334,29 @@ describe('the moodboard (PRO-V1-24, section 10)', () => {
       done();
     });
 
+    it('stays below the limit of 60 writes a minute when the presses are calm', async () => {
+      items = Array.from({ length: 60 }, (_, i) => note(`n${i}`));
+      const { element, done } = await board();
+      for (let i = 0; i < 59; i++) {
+        await click(mover(element, 'n0', 1));
+        await pause(800);
+      }
+      await pause();
+      expect(items[59]!.id).toBe('n0');
+      expect(calls('PUT').length).toBeLessThan(10);
+      done();
+    });
+
+    it('sends no order without a board', async () => {
+      const { element, client, done } = await board();
+      await click(mover(element, 'a', 1));
+      client.removeQueries({ queryKey: ['projects', 'p1', 'moodboard'] });
+      await act(async () => { window.dispatchEvent(new Event('pagehide')); });
+      await flush();
+      expect(calls('PUT')).toHaveLength(0);
+      done();
+    });
+
     it('sends the order at once when the page is left or hidden, and before another write', async () => {
       const first = await board();
       await click(mover(first.element, 'a', 1));
@@ -339,10 +371,16 @@ describe('the moodboard (PRO-V1-24, section 10)', () => {
       expect(items.map((i) => i.id).join('')).toBe('bcad');
       expect(state.keepalive).toBe(true);
 
-      await click(mover(second.element, 'a', 1));
+      await click(mover(second.element, 'd', -1));
+      await hideTab();
+      expect(items.map((i) => i.id).join('')).toBe('bcda');
+
+      await click(mover(second.element, 'a', -1));
       await click(buttonByText(second.element, 'Note'));
       await typeArea(byLabel(second.element, 'Note'), 'New');
+      const before = calls('PUT').length;
       await click(buttonByText(second.element, 'Add'));
+      expect(calls('PUT')).toHaveLength(before + 1);
       expect(state.calls.filter((c) => c.method !== 'GET').slice(-2).map((c) => c.method)).toEqual(['PUT', 'POST']);
 
       await click(mover(second.element, 'a', -1));
@@ -456,6 +494,23 @@ describe('the moodboard (PRO-V1-24, section 10)', () => {
       await pause();
       expect(items.map((i) => i.id).join('')).toBe('zcad');
       expect(element.textContent).not.toContain('The board has changed somewhere else');
+      done();
+    });
+
+    it('closes only the notice when a form is open', async () => {
+      const { element, done } = await board();
+      items = [...items, note('z')];
+      await click(mover(element, 'a', 1));
+      await click(opener(element, 'c'));
+      await typeArea(byLabel(element, 'Note'), 'Being typed');
+      await pause();
+      await flush();
+      const notice = () => element.querySelector('[role="group"]')!.textContent!.includes('The board has changed somewhere else');
+      expect(notice()).toBe(true);
+      await click(buttonByText(element, 'Close'));
+      expect(notice()).toBe(false);
+      expect(byLabel(element, 'Note')?.value).toBe('Being typed');
+      expect(document.activeElement).toBe(element.querySelector('[role="group"]')); // the pressed button is gone
       done();
     });
 
@@ -719,7 +774,109 @@ describe('the moodboard (PRO-V1-24, section 10)', () => {
       await flush();
       await flush();
       untouched(element);
-      expect(spoken(element, '"Note" could not be deleted.')).toHaveLength(1);
+      expect(spoken(element, '"Note, card 1" could not be deleted. Too many attempts')).toHaveLength(1);
+      done();
+    });
+
+    /** Holds the answer of one method back, and then refuses. */
+    const refusal = (method: string, error: () => Error) => {
+      const { gate, open } = deferred();
+      refuse = async (call) => {
+        if (call.method !== method) return undefined;
+        await gate;
+        return error();
+      };
+      return async () => {
+        open();
+        await flush();
+        await flush();
+      };
+    };
+    const lost = () => new TypeError('Failed to fetch');
+    const limited = () => apiError(429, 'RATE_LIMITED');
+
+    it.each([
+      ['refused', limited, '"Note, card 1" could not be saved. Too many attempts'],
+      ['lost', lost, 'No answer came back. "Note, card 1" may have been saved; check the board.'],
+      ['answered with 404', () => apiError(404, 'NOT_FOUND'), '"Note, card 1" could not be saved. Board or card not found.'],
+    ])('of a save that is %s is told, and leaves the form of another card alone', async (_case, error, text) => {
+      const answer = refusal('PATCH', error);
+      const { element, done } = await board();
+      await click(opener(element, 'a'));
+      await typeArea(byLabel(element, 'Note'), 'Changed');
+      await click(buttonByText(element, 'Save'));
+      await click(buttonByText(element, 'Cancel'));
+      await typing(element, 'c');
+      await answer();
+      expect(spoken(element, text)).toHaveLength(1);
+      untouched(element);
+      done();
+    });
+
+    it.each([
+      ['refused', limited, '"Sand" could not be added. Too many attempts'],
+      ['lost', lost, 'No answer came back. "Sand" may have been added; check the board.'],
+    ])('of an add that is %s is told, and leaves the form of a card alone', async (_case, error, text) => {
+      const answer = refusal('POST', error);
+      const { element, done } = await board();
+      await click(buttonByText(element, 'Colour'));
+      await type(byLabel(element, 'Colour code'), '#c8b8a0');
+      await type(byLabel(element, 'Name of the colour (optional)'), 'Sand');
+      await click(buttonByText(element, 'Add'));
+      await click(buttonByText(element, 'Cancel'));
+      await typing(element, 'c');
+      await answer();
+      expect(spoken(element, text)).toHaveLength(1);
+      untouched(element);
+      done();
+    });
+
+    it('is told once when the form is still open: there', async () => {
+      const { element, done } = await board();
+      refuse = ({ method }) => (method === 'PATCH' || method === 'POST' ? limited() : undefined);
+      await click(opener(element, 'a'));
+      await typeArea(byLabel(element, 'Note'), 'Changed');
+      await click(buttonByText(element, 'Save'));
+      expect(spoken(element, 'Too many attempts')).toHaveLength(1);
+      expect(element.querySelector('form')!.textContent).toContain('Too many attempts');
+      await click(buttonByText(element, 'Cancel'));
+      await click(buttonByText(element, 'Note'));
+      await typeArea(byLabel(element, 'Note'), 'New');
+      await click(buttonByText(element, 'Add'));
+      expect(spoken(element, 'Too many attempts')).toHaveLength(1);
+      expect(element.querySelector('form')!.textContent).toContain('Too many attempts');
+      done();
+    });
+
+    it('is told on the next page when the board was left', async () => {
+      const answer = refusal('PATCH', limited);
+      const project = { id: 'p1', name: 'P', homes: [], features: { moodboard: true } } as unknown as ProjectDetail;
+      const client = appClient();
+      const { element, router, done } = await mount([
+        { path: '/', Component: () => <QueryClientProvider client={client}><Moodboard project={project} /></QueryClientProvider> },
+        { path: '/away', Component: ToastViewport },
+      ], '/');
+      await flush();
+      await flush();
+      await click(opener(element, 'a'));
+      await typeArea(byLabel(element, 'Note'), 'Changed');
+      await click(buttonByText(element, 'Save'));
+      await act(() => router.navigate('/away'));
+      await answer();
+      expect(element.textContent).toContain('"Note, card 1" could not be saved.');
+      done();
+    });
+
+    it('names the place that the card has now', async () => {
+      const answer = refusal('DELETE', limited);
+      const { element, done } = await board();
+      await click(opener(element, 'b'));
+      await click(buttonByText(element, 'Delete'));
+      await click(buttonByText(element, 'Delete'));
+      await click(mover(element, 'b', 1));
+      await typing(element, 'd');
+      await answer();
+      expect(spoken(element, '"Note, card 3" could not be deleted.')).toHaveLength(1);
       done();
     });
 
@@ -809,9 +966,54 @@ describe('the moodboard (PRO-V1-24, section 10)', () => {
       expect(buttonByText(element, 'Cancel')!.disabled).toBe(true);
       await escape(element.querySelector('form [role="alert"]'));
       expect(element.querySelector('form [role="alert"]')).not.toBeNull();
+      await escape(byLabel(element, 'Note')); // a field above the question
+      expect(element.querySelector('form [role="alert"]')).not.toBeNull();
       open();
       await flush();
       expect(order(element)).toEqual(['a', 'c', 'd']);
+      done();
+    });
+
+    it('is not taken for one from somewhere else when a read shows it before the answer', async () => {
+      const { gate, open } = deferred();
+      refuse = async ({ method }) => {
+        if (method !== 'DELETE') return undefined;
+        items = items.filter((i) => i.id !== 'b');
+        await gate;
+        return undefined;
+      };
+      const { element, done } = await board();
+      await click(opener(element, 'b'));
+      await click(buttonByText(element, 'Delete'));
+      await click(buttonByText(element, 'Delete'));
+      await showTab();
+      expect(order(element)).toEqual(['a', 'c', 'd']);
+      expect(element.textContent).not.toContain('This card has been deleted');
+      open();
+      await flush();
+      await flush();
+      expect(element.textContent).not.toContain('This card has been deleted');
+      expect(document.activeElement).toBe(opener(element, 'c'));
+      done();
+    });
+
+    it('gives the focus back to "Cancel" after a refusal', async () => {
+      const { gate, open } = deferred();
+      refuse = async ({ method }) => {
+        if (method !== 'DELETE') return undefined;
+        await gate;
+        return apiError(429, 'RATE_LIMITED');
+      };
+      const { element, done } = await board();
+      await click(opener(element, 'b'));
+      await click(buttonByText(element, 'Delete'));
+      const yes = buttonByText(element, 'Delete')!;
+      yes.focus(); // as the browser does on the press
+      await click(yes);
+      expect(document.activeElement).not.toBe(buttonByText(element, 'Cancel'));
+      open();
+      await flush();
+      expect(document.activeElement).toBe(buttonByText(element, 'Cancel'));
       done();
     });
 

@@ -50,12 +50,22 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
     else if (isApiError(error) && error.code === 'MOODBOARD_CHANGED') tell(t(`${SCOPE}.errors.MOODBOARD_CHANGED`));
     else tell(t(`${SCOPE}.orderFailed`, { reason: toErrorText(t, error, SCOPE) }));
   });
+  const latest = useRef(tiles);
+  useEffect(() => {
+    latest.current = tiles;
+  });
+  /** A tile by its name and the place it has now: an answer may come after other moves. */
+  const placed = (id: string, name: string) => {
+    const at = latest.current?.findIndex((i) => i.id === id) ?? -1;
+    return at < 0 ? name : t(`${SCOPE}.placed`, { name, place: at + 1 });
+  };
   const facts = useBoardFacts(project.id, tiles ?? [], project.features?.externalProducts === true);
   const erase = useDeleteTile(project.id);
   /** The open form: a kind that is being added, or the id of a tile. Counted, because an answer may only close the form it belongs to. */
   const [form, setForm] = useState<{ what: string; n: number } | null>(null);
   const current = useRef<typeof form>(null);
   const forms = useRef(0);
+  useEffect(() => () => { current.current = null; }, []); // a page that was left has no open form
   const put = (next: typeof form) => {
     current.current = next;
     setForm(next);
@@ -117,6 +127,9 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
     const place = move(id, (from) => from + step);
     if (place !== null) nowAt({ id, step, place, pointer });
   };
+  /** A failed write whose form was left; while it is open the form says it. */
+  const tellFailed = (what: 'add' | 'save' | 'delete', error: unknown, name: string) =>
+    tell(answerLost(error) ? t(`${SCOPE}.lost.${what}`, { name }) : t(`${SCOPE}.failed.${what}`, { name, reason: toErrorText(t, error, SCOPE) }));
   const remove = (id: string, name: string, n: number) => {
     const at = tiles.findIndex((i) => i.id === id);
     const next = (tiles[at + 1] ?? tiles[at - 1])?.id ?? ADDS[0];
@@ -127,9 +140,9 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
     // `mutateAsync`: the callbacks of `mutate` do not run once the tile is gone.
     void erase.mutateAsync(id).then(closeOwn, (error: unknown) => {
       if (answerLost(error)) {
-        tell(t(`${SCOPE}.deleteLost`));
+        tellFailed('delete', error, name);
         closeOwn();
-      } else if (!isOpen(n)) tell(t(`${SCOPE}.deleteFailed`, { name, reason: toErrorText(t, error, SCOPE) }));
+      } else if (!isOpen(n)) tellFailed('delete', error, placed(id, name));
     });
   };
 
@@ -188,8 +201,9 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
               if (isOpen(n)) close(tile.id);
               showToast(t('projects.saved'));
             }}
-            onGone={() => {
-              if (!isOpen(n)) return;
+            onFailed={(error) => {
+              if (!isOpen(n)) return tellFailed('save', error, placed(tile.id, name));
+              if (!isGone(error)) return;
               tell(t(`${SCOPE}.gone`));
               close('');
             }}
@@ -237,6 +251,9 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
                 if (isOpen(form.n)) close(form.what);
                 showToast(t(`${SCOPE}.added`));
               }}
+              onFailed={(error, name) => {
+                if (!isOpen(form.n)) tellFailed('add', error, name);
+              }}
               onCancel={() => close(form.what)}
             />
           )}
@@ -260,7 +277,8 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
             className="ml-2 h-11"
             onClick={() => {
               setNotice(null);
-              close('');
+              if (openIsGone) close('');
+              else root.current?.focus({ preventScroll: true });
             }}
           >
             {t('common.close')}

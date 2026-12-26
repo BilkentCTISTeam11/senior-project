@@ -217,6 +217,30 @@ for (const size of Object.keys(SIZES) as Size[])
       return document.elementFromPoint(r.x + r.width / 2, r.bottom - 2) === b;
     })).toBe(true);
     await shot('7-delete');
+    // A refusal keeps the question, and the focus goes back to "Vazgeç" (both buttons are off while the delete runs).
+    const items = `**/api/v1${w.base}/items/*`;
+    await page.route(items, async (route) => {
+      if (route.request().method() !== 'DELETE') return route.fallback();
+      await new Promise((r) => setTimeout(r, 300));
+      await route.fulfill({ status: 429, json: { statusCode: 429, code: 'RATE_LIMITED', message: 'x' } });
+    });
+    await form.getByRole('alert').getByRole('button', { name: 'Sil' }).click();
+    await expect(form.getByRole('button', { name: 'Vazgeç' })).toBeDisabled();
+    await expect(form.getByRole('alert')).toContainText('Çok fazla deneme');
+    await expect(form.getByRole('button', { name: 'Vazgeç' })).toBeFocused();
+    // The same refusal after the form was left is told above the board and in a toast; the form of the other card stays when the notice is closed.
+    await form.getByRole('alert').getByRole('button', { name: 'Sil' }).click();
+    await page.getByRole('button', { name: /^Düzenle: Kum/ }).click();
+    await form.getByLabel('Rengin adı (isteğe bağlı)').fill('Kum beji');
+    await expect(group(page)).toContainText(/"Perde kumaşı, \d+\. kart" silinemedi\./);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shot('7a-delete-refused-later');
+    await group(page).getByRole('button', { name: 'Kapat' }).click();
+    await expect(group(page)).not.toContainText('silinemedi');
+    await expect(form.getByLabel('Rengin adı (isteğe bağlı)')).toHaveValue('Kum beji');
+    await page.unroute(items);
+    await page.getByRole('button', { name: /^Düzenle: Perde kumaşı/ }).click();
+    await form.getByRole('button', { name: 'Sil' }).click();
     const next = await tiles(page).filter({ hasText: 'Perde kumaşı' }).evaluate((li) => {
       let n = li.nextElementSibling;
       while (n && !n.hasAttribute('data-testid')) n = n.nextElementSibling;

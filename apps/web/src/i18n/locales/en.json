@@ -13773,8 +13773,16 @@
       "movedTo": "Moved to position {{place}}",
       "orderFailed": "The new order could not be saved; the cards are back in their places. {{reason}}",
       "orderLost": "No answer came back. The order may have been saved; check the board.",
-      "deleteLost": "No answer came back. The card may have been deleted; check the board.",
-      "deleteFailed": "\"{{name}}\" could not be deleted. {{reason}}",
+      "failed": {
+        "add": "\"{{name}}\" could not be added. {{reason}}",
+        "save": "\"{{name}}\" could not be saved. {{reason}}",
+        "delete": "\"{{name}}\" could not be deleted. {{reason}}"
+      },
+      "lost": {
+        "add": "No answer came back. \"{{name}}\" may have been added; check the board.",
+        "save": "No answer came back. \"{{name}}\" may have been saved; check the board.",
+        "delete": "No answer came back. The card may have been deleted; check the board."
+      },
       "externalFailed": "The prices of the off-platform products could not be read.",
       "placed": "{{name}}, card {{place}}",
       "gone": "This card has been deleted. The board may have changed somewhere else.",
