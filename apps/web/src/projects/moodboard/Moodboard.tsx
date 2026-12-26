@@ -12,7 +12,7 @@ import { toErrorText } from '../../lib/errorText';
 import type { ProjectDetail } from '../projects.api';
 import { answerLost, isGone, MAX_PHOTOS, MAX_TILES, useDeleteTile, useTileOrder } from './moodboard.api';
 import { type BoardTile, MoodboardGrid, Palette, tileName } from './MoodboardGrid';
-import { useNotices } from './notices';
+import { confirmOnce, useNotices } from './notices';
 import { CataloguePicker, ExternalPicker } from './Pickers';
 import { PicturePanel, Progress } from './PicturePanel';
 import { factsOf, useBoardFacts } from './tileFacts';
@@ -68,7 +68,7 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
   };
   const pictures = usePictures(project.id, tiles ?? [], flush, (allAdded) => {
     if (current.current?.what === 'PHOTO') return; // the panel says it
-    if (allAdded) showToast(t(`${SCOPE}.added`));
+    if (allAdded) confirmOnce(t(`${SCOPE}.added`));
     else tell(t(`${SCOPE}.pictures.unfinished`));
   });
   const open = form?.what ?? null;
@@ -266,7 +266,7 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
   return (
     <div ref={root} role="group" aria-label={t(`${SCOPE}.title`)} tabIndex={-1} className={cn('space-y-4 outline-none', CLEAR_OF_BARS)}>
       {!editable && <Alert>{t(`${SCOPE}.off`)}</Alert>}
-      {count === 0 && <p className="text-sm text-ink-500">{t(`${SCOPE}.empty`)}</p>}
+      {count === 0 && !(form && isAdd(form.what)) && <p className="text-sm text-ink-500">{t(`${SCOPE}.empty`)}</p>}
       {editable && (
         <div className="space-y-3">
           {!board.isPending && mayAdd && !isAdd(open) && (
@@ -279,7 +279,7 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
               ))}
             </div>
           )}
-          {pictures.pictures.length > 0 && open !== 'PHOTO' && <Progress pictures={pictures} />}
+          {open !== 'PHOTO' && (pictures.sending || pictures.pictures.some((p) => p.state !== 'added')) && <Progress pictures={pictures} />}
           {form && isAdd(form.what) && panel(form.what, form.n)}
           {form && (form.what === 'COLOR' || form.what === 'NOTE') && (
             <AddForm
@@ -290,7 +290,7 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
               beforeWrite={flush}
               onAdded={() => {
                 if (isOpen(form.n)) close(form.what);
-                showToast(t(`${SCOPE}.added`));
+                confirmOnce(t(`${SCOPE}.added`));
               }}
               onFailed={(error, name) => {
                 if (!isOpen(form.n)) tellFailed('add', error, name);

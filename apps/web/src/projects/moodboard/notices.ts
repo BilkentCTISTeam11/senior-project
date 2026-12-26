@@ -4,6 +4,13 @@ import { showToast, useToastStore } from '../../components/ui/Toast';
 /** A notice is a sentence or two to read. */
 const NOTICE_MS = 8000;
 
+/** A short confirmation. Of several in a row only the last one is shown, not one on the other. */
+export function confirmOnce(text: string) {
+  const { toasts, dismiss } = useToastStore.getState();
+  for (const i of toasts) if (i.message === text) dismiss(i.id);
+  showToast(text);
+}
+
 /**
  * What happened on the board, told in two places: above the board, where it stays until it is closed, and in a toast, which is seen from any card.
  * Only the toast is announced. On a phone it would lie over the buttons of an open delete question, so it waits until that is closed.

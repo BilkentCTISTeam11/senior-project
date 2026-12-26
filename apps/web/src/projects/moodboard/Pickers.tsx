@@ -9,12 +9,12 @@ import { IndicativeBadge } from '../../components/catalog/IndicativeBadge';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Field, Select } from '../../components/ui/Field';
-import { showToast } from '../../components/ui/Toast';
 import { type EditorProduct, fetchProductsBatch } from '../../editor/editor.api';
 import { toErrorText } from '../../lib/errorText';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { useExternalProducts } from '../externalProducts.api';
 import { answerLost, type NewTile, type Tile, useAddTile } from './moodboard.api';
+import { confirmOnce } from './notices';
 
 const SCOPE = 'projects.moodboard';
 const SURFACES = ['FLOOR', 'WALL', 'CEILING'] as const;
@@ -72,7 +72,9 @@ export function CataloguePicker({ kind, ...rest }: PickerProps & { kind: 'PRODUC
             setSearch(e.target.value);
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Escape' && search) e.stopPropagation(); // the browser empties the field; the picker stays
+            if (e.key !== 'Escape' || !search) return;
+            e.stopPropagation(); // the picker stays
+            setSearch(''); // not every browser does it
           }}
         />
         {kind === 'MATERIAL' && (
@@ -219,7 +221,7 @@ function PickRow({ projectId, id, name, image, onBoard, full, read, tileOf, befo
     try {
       await add.mutateAsync(tileOf(variantId));
       setVariants(null);
-      showToast(t(`${SCOPE}.added`));
+      confirmOnce(t(`${SCOPE}.added`));
     } catch (e) {
       const withdrawn = isApiError(e) && e.code === 'MOODBOARD_PRODUCT_INVALID';
       const reason = withdrawn && variantId === null ? t(`${SCOPE}.picker.gone`) : answerLost(e) ? t(`${SCOPE}.addLost`) : toErrorText(t, e, SCOPE);

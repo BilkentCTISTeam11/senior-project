@@ -176,6 +176,16 @@ describe('the pickers of the moodboard (PRO-V1-24, 10.3)', () => {
     expect(element.textContent).toContain('Added to the board');
     await add(element, 'lamp');
     expect(bodies()).toHaveLength(2);
+    expect(useToastStore.getState().toasts.map((i) => i.message)).toEqual(['Added to the board']); // not one on the other
+    done();
+  });
+
+  it('leaves the room of the hint to the open panel while the board is empty', async () => {
+    items = [];
+    const { element, done } = await opened('Product');
+    expect(element.textContent).not.toContain('No cards on the board yet');
+    await click(buttonByText(element, 'Close'));
+    expect(element.textContent).toContain('No cards on the board yet');
     done();
   });
 
@@ -325,8 +335,7 @@ describe('the pickers of the moodboard (PRO-V1-24, 10.3)', () => {
     const { element, done } = await opened('Material');
     await type(byLabel(element, 'Search materials'), 'oak');
     await escape(byLabel(element, 'Search materials'));
-    expect(byLabel(element, 'Search materials')).not.toBeNull();
-    await type(byLabel(element, 'Search materials'), '');
+    expect(byLabel(element, 'Search materials')!.value).toBe(''); // not every browser empties it
     await escape(byLabel(element, 'Search materials'));
     expect(byLabel(element, 'Search materials')).toBeNull();
     expect(document.activeElement).toBe(buttonByText(element, 'Material'));
@@ -497,9 +506,11 @@ describe('the pictures of the moodboard (PRO-V1-24, 10.3)', () => {
 
     it('with a new picture on the board says that it may be this one, and marks it', async () => {
       photos['1.jpg'] = arrives('there');
+      items = [...items, picture('old')];
       const { element, done } = await opened('Picture');
       await choose(element, '1.jpg', '2.jpg');
       expect(sent()).toEqual(['1.jpg']); // the rest waits
+      expect(tile(element, 'old')!.textContent).not.toContain('Just added');
       expect(line(element, '1.jpg').textContent).toContain('It may have been added: check the new card. If you send it again, it may be there twice.');
       expect(tile(element, 'there')!.textContent).toContain('Just added');
       expect(tile(element, 'a')!.textContent).not.toContain('Just added');
@@ -513,6 +524,7 @@ describe('the pictures of the moodboard (PRO-V1-24, 10.3)', () => {
 
     it('with none says that it was not added, and sends that one file again', async () => {
       photos['1.jpg'] = lost;
+      items = [...items, picture('old')];
       const { element, done } = await opened('Picture');
       await choose(element, '1.jpg', '2.jpg');
       expect(line(element, '1.jpg').textContent).toContain('The picture could not be added.');
@@ -608,6 +620,12 @@ describe('the pictures of the moodboard (PRO-V1-24, 10.3)', () => {
     expect(element.querySelector('[role="group"]')!.textContent).toContain('Not every picture was added. Open "Picture" to see the list.');
     await press(element, 'Picture');
     expect(line(element, '2.jpg').textContent).toContain('Not added.');
+    // With nothing left to say the line goes; the list stays until it is cleared.
+    await press(line(element, '2.jpg'), 'Take out of the list');
+    await press(element, 'Close');
+    expect(element.textContent).not.toContain('pictures added');
+    await press(element, 'Picture');
+    expect(line(element, '1.jpg').textContent).toContain('Added');
     done();
   });
 
@@ -628,7 +646,9 @@ describe('the pictures of the moodboard (PRO-V1-24, 10.3)', () => {
     const reads = calls('GET', base).length;
     await choose(element, '1.jpg', '2.jpg');
     expect(sent()).toEqual(['1.jpg']);
-    expect(element.textContent).not.toContain('It may have been added');
+    // Nothing is said or looked up for a person who is gone.
+    expect(line(element, '1.jpg').textContent).toContain('Waiting');
+    expect(useToastStore.getState().toasts).toEqual([]);
     expect(calls('GET', base).length).toBeLessThanOrEqual(reads + 1);
     done();
   });

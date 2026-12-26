@@ -137,7 +137,9 @@ for (const size of Object.keys(SIZES) as Size[])
     for (const name of ['telefon.heic', 'cok-buyuk.jpg', 'bozuk.jpg', 'dev.png']) await expect(line(name)).toContainText(/^.*Eklenmedi\. .*(10 MB|40 megapiksel)/);
     for (const name of ['salon.jpg', 'kumas.png']) await expect(line(name)).toContainText('Eklendi');
     await expect(tiles(page)).toHaveCount(6);
-    await expect.poll(() => tiles(page).nth(5).locator('img').evaluate((img: HTMLImageElement) => img.scrollIntoView() ?? img.naturalWidth)).toBe(900);
+    const picture = tiles(page).nth(5).locator('img');
+    await picture.scrollIntoViewIfNeeded();
+    await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(900);
     await page.evaluate(() => window.scrollTo(0, 0));
     await shot('25-pictures');
     await page.getByRole('button', { name: 'Listeyi temizle' }).click();
