@@ -110,11 +110,11 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
       return (d && structureOf(d, polygon, s)) || s;
     });
     const fresh = added
-      // One that is being typed keeps its last good size: "4" and "45" on the way to 450 would take it out of the room.
-      .map((id) => drafts[id] && (structureOf(drafts[id], polygon) ?? structureOf(lastGood(drafts[id]), polygon)))
+      // In the new fields one that is being typed keeps its last good size: "4" and "45" on the way to 450 would take it out of the room.
+      .map((id) => drafts[id] && (structureOf(drafts[id], polygon) ?? (lengths ? structureOf(lastGood(drafts[id]), polygon) : null)))
       .filter((s): s is RoomStructure => Boolean(s));
     return [...edited, ...fresh];
-  }, [saved, drafts, added, polygon]);
+  }, [saved, drafts, added, polygon, lengths]);
   const hasEdits = added.length > 0 || Object.keys(drafts).length > 0;
 
   useEffect(() => {

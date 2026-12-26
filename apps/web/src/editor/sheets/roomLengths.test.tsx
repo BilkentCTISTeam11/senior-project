@@ -218,7 +218,8 @@ describe('a door or window: limits, products, places', () => {
     expect(useEditorStore.getState().room!.openings[0]!.offset).toBe(1.5);
     expect(document.activeElement).toBe(labelled('Soldan uzaklık (mm)'));
     expect(place.isConnected).toBe(true);
-    // Dragged in the room it still shows the live place.
+    // Dragged in the room it still shows the live place, also over one that was typed and not entered.
+    await type(labelled('Soldan uzaklık (mm)'), '1700');
     await act(async () => useEditorStore.getState().moveOpeningDraft(2.25));
     expect(labelled('Soldan uzaklık (mm)').value).toBe('2250');
     act(() => useEditorStore.setState({ draftOpeningId: null }));
@@ -289,6 +290,18 @@ describe('columns and interior walls', () => {
       expect([text, widths()[2]]).toEqual([text, width]);
     }
     expect(button(i18n.t('editor.structures.addToRoom')).disabled).toBe(true);
+  });
+
+  it('without the flag a new wall leaves the room while one of its numbers is empty, as before', async () => {
+    await open('structures', { flag: '' });
+    await press(button(i18n.t('editor.structures.addWall')));
+    await press([...container.querySelectorAll('button')].filter((b) => b.textContent === 'Serbest').at(-1)!);
+    const shown = () => useEditorStore.getState().structureDrafts!.length;
+    expect(shown()).toBe(3);
+    await type(labelled('Merkez X (soldan, cm)', 2), '');
+    expect(shown()).toBe(2);
+    await type(labelled('Merkez X (soldan, cm)', 2), '250');
+    expect(shown()).toBe(3);
   });
 
   it('follow each keystroke in the room, and Escape takes it back', async () => {
