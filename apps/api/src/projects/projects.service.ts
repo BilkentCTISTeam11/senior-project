@@ -235,6 +235,7 @@ export class ProjectsService {
         sampleRequests: this.config.get('SAMPLE_REQUESTS_ENABLED'),
         projectRenders: this.config.get('PROJECT_RENDERS_ENABLED'),
         savedCameras: this.config.get('SAVED_CAMERAS_ENABLED'),
+        moodboard: this.config.get('MOODBOARD_ENABLED'),
       },
       createdAt: p.createdAt.toISOString(),
       updatedAt: p.updatedAt.toISOString(),

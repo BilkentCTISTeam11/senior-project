@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { answered, STORAGE_CALL_MS, StorageTimeout } from './pending-file-deletions.service';
 import {
   countFeedback,
   feedbackByItem,
@@ -148,13 +149,22 @@ export class PresentationViews {
 
   /**
    * D10: deletes every stored file under the prefix (best effort per object). 'pending' when listing or any delete failed, so an
-   * account purge can be retried; a project delete only logs it. Never throws; safe to run again.
+   * account purge can be retried; a project delete only logs it. Never throws; safe to run again. Each storage call is waited for at most
+   * 30 s, and the first one without an answer is the last. A project delete, whose folder is recorded for the daily job, also starts none after 30 s.
    */
   async deleteFiles(userId: string, projectId?: string): Promise<'done' | 'pending'> {
     try {
-      const keys = await this.storage.listKeys(presentationPrefix(userId, projectId));
+      const until = projectId === undefined ? Infinity : Date.now() + STORAGE_CALL_MS;
+      const keys = await answered(this.storage.listKeys(presentationPrefix(userId, projectId)));
       let failed = 0;
-      for (const key of keys) await this.storage.deleteStrict(key).catch(() => failed++);
+      for (const [i, key] of keys.entries()) {
+        const error = Date.now() < until ? await answered(this.storage.deleteStrict(key)).then(() => null, (e: unknown) => e) : new StorageTimeout();
+        if (error instanceof StorageTimeout) {
+          failed += keys.length - i;
+          break;
+        }
+        if (error) failed++;
+      }
       if (failed) this.log.warn({ event: 'presentations.files_delete_failed', failed });
       return failed ? 'pending' : 'done';
     } catch (err) {

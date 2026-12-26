@@ -5701,6 +5701,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/moodboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tiles of the project’s moodboard, in order */
+        get: operations["MoodboardController_read_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/moodboard/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a tile at the end: a product, an off-platform product, a colour or a note (Pro tools: 403 FEATURE_NOT_IN_PLAN; at most 60 tiles: 409 MOODBOARD_LIMIT) */
+        post: operations["MoodboardController_add_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/moodboard/items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a tile and its picture */
+        delete: operations["MoodboardController_remove_v1"];
+        options?: never;
+        head?: never;
+        /** Edit a tile: its text, whether the client may see it, the colour of a COLOR, the variant of a PRODUCT */
+        patch: operations["MoodboardController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/moodboard/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the order of all tiles */
+        put: operations["MoodboardController_order_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/moodboard/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a picture at the end (Pro tools; at most 30 pictures: 409 MOODBOARD_PHOTO_LIMIT). It is stored as WebP without metadata */
+        post: operations["MoodboardController_addPhoto_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/presentations": {
         parameters: {
             query?: never;
@@ -8358,6 +8444,32 @@ export interface components {
         AcceptVendorInviteDto: {
             password: string;
             token: string;
+        };
+        AddMoodboardItemDto: {
+            /** @description COLOR */
+            colorHex?: string;
+            /**
+             * Format: uuid
+             * @description EXTERNAL: an off-platform product of this project
+             */
+            externalProductId?: string;
+            /**
+             * @description Each kind takes its own fields only
+             * @enum {string}
+             */
+            kind: "PRODUCT" | "EXTERNAL" | "COLOR" | "NOTE";
+            /**
+             * Format: uuid
+             * @description PRODUCT: a product or a material that is offered now
+             */
+            productId?: string;
+            /** @description A note (1 to 500 characters, line breaks kept), the name of a colour (at most 60) or the caption of a picture (at most 120) */
+            text?: string | null;
+            /**
+             * Format: uuid
+             * @description PRODUCT: an available variant; null is the standard version
+             */
+            variantId?: string | null;
         };
         AddonResponse: {
             blockCredits: number;
@@ -13122,6 +13234,49 @@ export interface components {
             status: "DRAFT" | "ACTIVE" | "HIDDEN";
             systemId: string;
         };
+        MoodboardExternalProductResponse: {
+            id: string;
+            name: string;
+            photoUrl: string | null;
+        };
+        /** @enum {string} */
+        MoodboardItemKind: "PRODUCT" | "EXTERNAL" | "PHOTO" | "COLOR" | "NOTE";
+        MoodboardItemResponse: {
+            /** @description Whether a published concept shows it; a note starts with false */
+            clientVisible: boolean;
+            /** @description COLOR: #rrggbb, lower case */
+            colorHex: string | null;
+            /** @description EXTERNAL: the product as it is now */
+            externalProduct: components["schemas"]["MoodboardExternalProductResponse"] | null;
+            id: string;
+            kind: components["schemas"]["MoodboardItemKind"];
+            /** @description PHOTO */
+            photo: components["schemas"]["MoodboardPhotoResponse"] | null;
+            /** @description PRODUCT; null once the product is gone. Picture, price and availability: GET /products/batch */
+            productId: string | null;
+            /** @description The name when it was added */
+            productName: string | null;
+            /** @description The note, the name of the colour or the caption */
+            text: string | null;
+            /** @description Null is the standard version */
+            variantId: string | null;
+            /** @description The name when it was chosen */
+            variantName: string | null;
+        };
+        MoodboardOrderDto: {
+            /** @description Every tile of the board once, in the new order */
+            ids: string[];
+        };
+        MoodboardPhotoResponse: {
+            height: number;
+            url: string;
+            /** @description Of the stored picture (longest side 1600 px at most) */
+            width: number;
+        };
+        MoodboardResponse: {
+            /** @description Every tile, in order */
+            items: components["schemas"]["MoodboardItemResponse"][];
+        };
         MoveSpaceDto: {
             /**
              * Format: date-time
@@ -14633,6 +14788,8 @@ export interface components {
         ProjectFeaturesResponse: {
             /** @description PRO-V1-8: off-platform products can be added and edited; while false they can only be read and deleted */
             externalProducts: boolean;
+            /** @description PRO-V1-24: tiles can be added to the moodboard and edited; while false they can only be read and deleted */
+            moodboard: boolean;
             /** @description PRO-V1-7b: renders can be stored in the project; while false stored ones can still be read, deleted and put into a presentation */
             projectRenders: boolean;
             /** @description PRO-V1-25: samples can be asked for; while false stored requests can still be read and cancelled */
@@ -16267,6 +16424,19 @@ export interface components {
             subtitle?: Record<string, never> | null;
             title?: string;
         };
+        UpdateMoodboardItemDto: {
+            /** @description Whether a published concept shows the tile */
+            clientVisible?: boolean;
+            /** @description COLOR */
+            colorHex?: string;
+            /** @description A note (1 to 500 characters, line breaks kept), the name of a colour (at most 60) or the caption of a picture (at most 120) */
+            text?: string | null;
+            /**
+             * Format: uuid
+             * @description PRODUCT: an available variant; null is the standard version
+             */
+            variantId?: string | null;
+        };
         UpdatePlacementsDto: {
             /**
              * Format: date-time
@@ -16638,6 +16808,15 @@ export interface components {
         UpdateUnitPlacementsDto: {
             /** @description Each unit at most once; written together in one transaction or not at all */
             units: components["schemas"]["UnitPlacementItemDto"][];
+        };
+        UploadMoodboardPhotoBodyDoc: {
+            /**
+             * Format: binary
+             * @description JPEG, PNG or WebP by content, at most 10 MB and 40 megapixels
+             */
+            photo: string;
+            /** @description The caption */
+            text?: string;
         };
         UploadProjectRenderBodyDoc: {
             /**
@@ -27701,6 +27880,385 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectDetailResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    MoodboardController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoodboardResponse"];
+                };
+            };
+            /** @description NOT_FOUND: unknown or another user’s project or tile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    MoodboardController_add_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddMoodboardItemDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoodboardItemResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description FEATURE_NOT_IN_PLAN */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description NOT_FOUND: unknown or another user’s project or tile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description MOODBOARD_LIMIT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description MOODBOARD_PRODUCT_INVALID: a product or variant that is unknown, not offered now or not of this project; FEATURE_DISABLED: MOODBOARD_ENABLED is off (reading and deleting still work) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    MoodboardController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND: unknown or another user’s project or tile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    MoodboardController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMoodboardItemDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoodboardItemResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED, also for a field that this kind does not have */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description NOT_FOUND: unknown or another user’s project or tile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description MOODBOARD_PRODUCT_INVALID: a product or variant that is unknown, not offered now or not of this project; FEATURE_DISABLED: MOODBOARD_ENABLED is off (reading and deleting still work) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    MoodboardController_order_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoodboardOrderDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoodboardResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description NOT_FOUND: unknown or another user’s project or tile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description MOODBOARD_CHANGED: the ids are not every tile of the board once; load it again */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description FEATURE_DISABLED: MOODBOARD_ENABLED is off (reading and deleting still work) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    MoodboardController_addPhoto_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["UploadMoodboardPhotoBodyDoc"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoodboardItemResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED; INVALID_IMAGE; PHOTO_TOO_COMPLEX: a 16-bit or interlaced PNG above 10 megapixels */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description FEATURE_NOT_IN_PLAN */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description NOT_FOUND: unknown or another user’s project or tile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description MOODBOARD_LIMIT, MOODBOARD_PHOTO_LIMIT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description PAYLOAD_TOO_LARGE: a file above 10 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description FEATURE_DISABLED: MOODBOARD_ENABLED is off (reading and deleting still work) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description PHOTO_BUSY: too many uploads in progress or images in line; try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
             default: {
