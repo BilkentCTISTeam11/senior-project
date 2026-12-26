@@ -208,14 +208,15 @@ function gapWash(out: Merge, line: LightLineGeometry, room: LightLineMeshOptions
   const reach = LIGHT_WASH.cove.maxHeight;
   if (outer.length !== ring.length) return;
   const y = between.y - COVE_WASH_DROP;
+  // The two bands meet in front of the step's face and never overlap: together they would draw a bright line there.
+  const face = offsetPolygonPerEdge(outer, outer.map(() => WALL_LED_SURFACE_LIFT));
+  if (!face.ok || face.polygon.length !== ring.length) return;
   const share = Math.min(1, reach / width);
-  const far = ring.map(([x, z], i): Vec2 => [x + (outer[i]![0] - x) * share, z + (outer[i]![1] - z) * share]);
+  const far = ring.map(([x, z], i): Vec2 => [x + (face.polygon[i]![0] - x) * share, z + (face.polygon[i]![1] - z) * share]);
   washBand(out, line, room, { ring, y, v: 0 }, { ring: far, y, v: Math.min(1, width / reach) }, underside);
   const top = Math.max(0, width / reach - 1);
-  const face = offsetPolygonPerEdge(outer, outer.map(() => WALL_LED_SURFACE_LIFT));
-  if (top >= 1 || riser <= EPS || !face.ok || face.polygon.length !== ring.length) return;
   const down = Math.min(riser, (1 - top) * reach);
-  washBand(out, line, room, { ring: face.polygon, y: between.y, v: top }, { ring: face.polygon, y: between.y - down, v: top + down / reach }, underside, 'WALL');
+  if (top < 1 && down > EPS) washBand(out, line, room, { ring: face.polygon, y, v: top }, { ring: face.polygon, y: between.y - down, v: top + down / reach }, underside, 'WALL');
 }
 
 /** The flush face of a slot or washer and its dark reveal, under the ceiling plane the profile body starts at. */

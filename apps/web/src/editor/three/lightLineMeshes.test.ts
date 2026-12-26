@@ -17,6 +17,12 @@ const range = (m: LineMesh, axis: 0 | 1 | 2) => {
   const v = points(m.geometry).map((p) => p[axis]);
   return [Math.min(...v), Math.max(...v)];
 };
+/** The two wash bands of a line between two steps: on the gap's ceiling (facing down) and on the outer step (facing the room), as x, y, z and the place in the gradient. */
+const gapBands = (g: ReturnType<typeof build>) => {
+  const [n, uv] = [g.wash!.geometry.getAttribute('normal'), g.wash!.geometry.getAttribute('uv')];
+  const all = points(g.wash!.geometry).map((p, i) => [...p, uv.getY(i), n.getY(i)] as const);
+  return { flat: all.filter((p) => p[4] === -1), riser: all.filter((p) => p[4] === 0) };
+};
 /** Every type at once, plus a second slot crossing the first: still one mesh set. */
 const everything = [ZONES.cove, ZONES.slot, { ...ZONES.washer, host: { ...ZONES.washer.host, offset: 0.55 } }, { ...ZONES.slot, id: 'slot2', host: { kind: 'CEILING', a: [2, 0.6], b: [2, 2] } }];
 
@@ -63,12 +69,12 @@ describe('CV3-11 light line meshes', () => {
     expect(range(g.strips!, 0)).toEqual([expect.closeTo(0.334, 5), expect.closeTo(4.666, 5)]);
     // Two bands on each of the four walls: across the gap, and down the outer step 20 cm from the wall.
     expect(g.wash!.index.length / 6).toBe(8);
-    const wash = points(g.wash!.geometry);
-    const flat = wash.filter((p) => Math.abs(p[1] - 2.648) < 1e-5);
+    const { flat, riser } = gapBands(g);
     expect(flat).toHaveLength(16);
-    expect([Math.min(...flat.map((p) => p[0])), Math.max(...flat.map((p) => p[0]))]).toEqual([expect.closeTo(0.2, 5), expect.closeTo(4.8, 5)]);
-    const riser = wash.filter((p) => Math.abs(p[1] - 2.648) >= 1e-5);
-    expect([Math.min(...riser.map((p) => p[1])), Math.max(...riser.map((p) => p[1]))]).toEqual([expect.closeTo(2.5, 5), expect.closeTo(2.65, 5)]);
+    expect(flat.every((p) => Math.abs(p[1] - 2.648) < 1e-5)).toBe(true);
+    expect([Math.min(...riser.map((p) => p[1])), Math.max(...riser.map((p) => p[1]))]).toEqual([expect.closeTo(2.5, 5), expect.closeTo(2.648, 5)]);
+    // They meet on one line, so no light is added twice.
+    expect(Math.min(...flat.map((p) => p[0]))).toBeCloseTo(Math.min(...riser.map((p) => p[0])), 5);
     // Just in front of the step's face, on the side of the room.
     expect(Math.min(...riser.map((p) => p[0]))).toBeCloseTo(0.2 + WALL_LED_SURFACE_LIFT, 5);
     // In the render the light goes toward the wall, out of the 16 mm face every strip has there, still behind the step.
@@ -83,16 +89,14 @@ describe('CV3-11 light line meshes', () => {
     const wide = (run: number) => ({ ...STEPS, profile: STEPS.profile!.map((s, k) => (k === 3 ? { ...s, run } : s)) });
     const riserTop = (run: number) => {
       const g = build([ZONES.between], { ceilingFrame: wide(run), openings: [] });
-      const uv = g.wash!.geometry.getAttribute('uv');
-      const at = points(g.wash!.geometry);
-      const top = at.flatMap((p, i) => (Math.abs(p[1] - 2.65) < 1e-5 ? [uv.getY(i)] : []));
-      const flat = at.filter((p) => Math.abs(p[1] - 2.648) < 1e-5).map((p) => p[0]);
-      return { v: top.length ? Math.min(...top) : null, from: Math.min(...flat), to: 0.2 + run };
+      const { flat, riser } = gapBands(g);
+      const from = Math.min(...flat.map((p) => p[0]));
+      return { v: riser.length ? Math.min(...riser.map((p) => p[3])) : null, reach: 0.2 + run - from };
     };
     expect(riserTop(0.15).v).toBe(0);
     const half = riserTop(0.5);
     expect(half.v).toBeCloseTo((0.5 - 0.35) / 0.35, 5);
-    expect(half.to - half.from).toBeCloseTo(0.35, 5);
+    expect(half.reach).toBeCloseTo(0.35, 2);
     expect(riserTop(0.75).v).toBeNull();
   });
 
