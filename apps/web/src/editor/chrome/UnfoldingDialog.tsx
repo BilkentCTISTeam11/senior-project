@@ -11,7 +11,7 @@ import { downloadBytesFile, downloadTextFile, usePlanExportAck, type SheetPaper 
 import { painted, SheetFields, useDialogFocus, useTitleBlock } from '../../rooms/planSheetForm';
 import { useRoom } from '../editor.api';
 import { selectEffectiveRoom, useEditorStore } from '../editor.store';
-import { UNFOLDING_SCALES, unfoldingDxf, unfoldingInputOf, unfoldingSheet, type UnfoldingScale } from '../unfolding';
+import { UNFOLDING_SCALES, unfoldingDxf, unfoldingInputOf, unfoldingSheet, type UnfoldingGroup, type UnfoldingScale } from '../unfolding';
 import { unfoldingBlockReason } from '../unfoldingGate';
 import { useEditorHomeStairs } from '../useEditorHomeStairs';
 import { isLoadFailure, retrying } from './importAgain';
@@ -25,9 +25,13 @@ const suggestion = (paper: SheetPaper, scale: Scale): string =>
   paper === 'A4' ? 'homes.export.fitTryA3' : scale === 20 ? 'editor.unfolding.fitTry50' : scale === 50 ? 'homes.export.fitTry100' : 'homes.export.fitTryDxf';
 /** The value of a wall in the select. */
 const keyOf = (wall: UnfoldingWall): string => (typeof wall === 'number' ? String(wall) : `${wall.side}:${wall.structureId}`);
-type Refusal = Extract<ReturnType<typeof unfoldingSheet>, { ok: false }>;
+/** The value of a group in the select: no wall has it. */
+const groupKey = (group: UnfoldingGroup['group']): string => `group:${group}`;
+const GROUP_LABEL = { cabinets: 'editor.unfolding.cabinetWalls', all: 'editor.unfolding.everyWall' } as const;
+/** With the name of the wall that does not fit. */
+type Refusal = Extract<ReturnType<typeof unfoldingSheet>, { ok: false }> & { name: string };
 
-/** PRO-V2-13 §7: exports the unfolding of one wall as DXF or as a PDF sheet. Opened from the "Kamera" menu, over the whole page. */
+/** PRO-V2-13 §7, §14.7: exports the unfolding of one wall, or of several in one file, as DXF or as a PDF sheet. Opened from the "Kamera" menu, over the whole page. */
 export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const acknowledged = usePlanExportAck();
@@ -36,12 +40,16 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
   const walls = useMemo(() => (drawnRoom && scene ? unfoldingWalls(drawnRoom, scene) : []), [drawnRoom, scene]);
   const dirty = useEditorStore((s) => s.dirty);
   const [chosen, setWall] = useState(() => keyOf(useEditorStore.getState().elevationWall));
-  // The room can lose a wall while the dialog is open.
+  const groups = useMemo((): UnfoldingGroup[] => [
+    { group: 'cabinets' as const, walls: walls.filter((w) => w.cabinets).map((w) => w.wall) }, { group: 'all' as const, walls: walls.map((w) => w.wall) },
+  ].filter((g) => g.walls.length > 1), [walls]);
+  // The room can lose a wall while the dialog is open, and with it a group.
+  const group = groups.find((g) => groupKey(g.group) === chosen);
   const wall = walls.find((w) => keyOf(w.wall) === chosen) ?? walls[0];
   const [format, setFormat] = useState<'dxf' | 'pdf'>('dxf');
   const [paper, setPaper] = useState<SheetPaper>('A3');
   const [scale, setScale] = useState<Scale>('auto');
-  const [made, setMade] = useState<UnfoldingScale | null>(null);
+  const [made, setMade] = useState<{ scale: UnfoldingScale; pages: number } | null>(null);
   // The openings are only on the doors of modules, and only at 1/20.
   const modules = useEditorStore((s) => s.scene?.items?.some((i) => i.config) ?? false);
   const [busy, setBusy] = useState(false);
@@ -55,8 +63,8 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
   const title = useTitleBlock({ enabled: pdf, project: home?.name ?? roomName, projectId: home?.project?.id ?? undefined });
   const { dialogRef, headingRef } = useDialogFocus(onClose);
   const nameOf = (w: (typeof walls)[number]) => (w.side ? t('editor.kitchen.pick.face', { n: w.number, side: w.side }) : t('editor.wallN', { n: w.number }));
-  const wallName = wall && nameOf(wall);
 
+  const failed = group ? 'editor.unfolding.failedSeveral' : 'editor.unfolding.failed';
   /** Another choice: what was said about the last one no longer holds. */
   const choices = useRef(0);
   const choose = (change: () => void) => { choices.current += 1; change(); setNotFit(null); setError(null); setMade(null); };
@@ -74,20 +82,20 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
       const blocked = unfoldingBlockReason();
       if (blocked) { setError(blocked); return; }
       const input = unfoldingInputOf(useEditorStore.getState(), roomName, stairs);
-      if (!input || !wall) { setError('editor.unfolding.failed'); return; }
+      if (!input || !wall) { setError(failed); return; }
       if (!pdf) {
-        const file = unfoldingDxf(input, wall.wall);
+        const file = unfoldingDxf(input, group ?? wall.wall);
         downloadTextFile(file.name, file.content, 'application/dxf');
         return;
       }
-      const date = new Date(), built = unfoldingSheet(input, wall.wall, { paper, scale, title: title.values, date });
-      if (!built.ok) { if (still()) setNotFit(built); return; }
+      const date = new Date(), built = unfoldingSheet(input, group ?? wall.wall, { paper, scale, title: title.values, date });
+      if (!built.ok) { if (still()) setNotFit({ ...built, name: nameOf(walls.find((w) => keyOf(w.wall) === keyOf(built.wall))!) }); return; }
       const writer = await loadWriter(), font = await writer.loadPlanFont().catch(() => null);
-      if (!font) { setError('editor.unfolding.writerFailed'); return; }
-      downloadBytesFile(built.name, await writer.planSheetsToPdf([built.sheet], font, { title: built.title, date }), 'application/pdf');
-      if (still()) setMade(built.scale);
+      if (!font) { if (still()) setError('editor.unfolding.writerFailed'); return; }
+      downloadBytesFile(built.name, await writer.planSheetsToPdf(built.sheets, font, { title: built.title, date }), 'application/pdf');
+      if (still()) setMade({ scale: built.scale, pages: built.sheets.length });
     } catch (error) {
-      setError(isLoadFailure(error) ? 'editor.unfolding.writerFailed' : 'editor.unfolding.failed');
+      if (still()) setError(isLoadFailure(error) ? 'editor.unfolding.writerFailed' : failed);
     } finally {
       setBusy(false);
     }
@@ -106,11 +114,12 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
     >
       <Card className="max-h-full w-full max-w-md overflow-y-auto rounded-[20px] bg-ink-50 p-5 shadow-xl">
         <h2 id="unfolding-title" ref={headingRef} tabIndex={-1} className="text-[17px] font-semibold outline-none">{t('editor.unfolding.title')}</h2>
-        <p id="unfolding-hint" className="mt-1 text-sm text-ink-500">{t('editor.unfolding.hint')}</p>
+        <p id="unfolding-hint" className="mt-1 text-sm text-ink-500">{t(group ? 'editor.unfolding.hintSeveral' : 'editor.unfolding.hint')}</p>
         <div className="mt-4 space-y-4">
           <label className="block text-sm">
             <span className="mb-1 block font-medium">{t('editor.unfolding.wall')}</span>
-            <select className={SELECT} value={wall && keyOf(wall.wall)} onChange={(event) => choose(() => setWall(event.target.value))}>
+            <select className={SELECT} value={group ? groupKey(group.group) : wall && keyOf(wall.wall)} onChange={(event) => choose(() => setWall(event.target.value))}>
+              {groups.map((g) => <option key={g.group} value={groupKey(g.group)}>{t(GROUP_LABEL[g.group], { n: g.walls.length })}</option>)}
               {walls.map((w) => <option key={keyOf(w.wall)} value={keyOf(w.wall)}>{w.cabinets ? t('editor.unfolding.withCabinets', { wall: nameOf(w) }) : nameOf(w)}</option>)}
             </select>
           </label>
@@ -124,7 +133,7 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
           {pdf && <SheetFields
             paper={paper} scale={scale}
             scales={[{ value: 'auto', label: t('editor.unfolding.scaleAuto') }, ...UNFOLDING_SCALES.map((value) => ({ value }))]}
-            scaleNote={modules && (scale === 50 || scale === 100) ? t('editor.unfolding.scaleNoMarks') : undefined}
+            scaleNote={modules && (scale === 50 || scale === 100) ? t(group ? 'editor.unfolding.severalNoMarks' : 'editor.unfolding.scaleNoMarks') : undefined}
             onPaper={(v) => choose(() => setPaper(v))} onScale={(v) => choose(() => setScale(v))} title={title}
           />}
           {dirty && <p className="text-sm text-ink-500">{t('editor.unfolding.unsaved')}</p>}
@@ -132,17 +141,21 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
         </div>
         {notFit && (
           <Alert tone="danger" className="mt-3">
-            {notFit.part === 'blocks' ? t('editor.unfolding.doesNotFitBlocks', { wall: wallName }) : t('editor.unfolding.doesNotFit', {
-              wall: wallName,
+            {notFit.part === 'blocks' ? t('editor.unfolding.doesNotFitBlocks', { wall: notFit.name }) : t('editor.unfolding.doesNotFit', {
+              wall: notFit.name,
               needW: Math.ceil(notFit.need.w), needH: Math.ceil(notFit.need.h),
               haveW: Math.floor(notFit.have.w), haveH: Math.floor(notFit.have.h),
             })}{' '}
             {t(suggestion(paper, scale))}
+            {notFit.alone && ` ${t('editor.unfolding.mayFitAlone')}`}
           </Alert>
         )}
         {error && <Alert tone="danger" className="mt-3">{t(error)}</Alert>}
         <div role="status" className={made ? 'mt-3 text-sm text-ink-700' : undefined}>
-          {made && t(modules && made !== 20 ? 'editor.unfolding.scaleUsedNoMarks' : 'editor.unfolding.scaleUsed', { scale: made })}
+          {/* Under a scale that is chosen by hand it is said already. */}
+          {made && (group
+            ? [t('editor.unfolding.pagesUsed', { count: made.pages, scale: made.scale }), ...(modules && scale === 'auto' && made.scale !== 20 ? [t('editor.unfolding.severalNoMarks')] : [])].join(' ')
+            : t(modules && made.scale !== 20 ? 'editor.unfolding.scaleUsedNoMarks' : 'editor.unfolding.scaleUsed', { scale: made.scale }))}
         </div>
         <div className="mt-5 flex justify-end gap-2">
           <Button size="sm" variant="secondary" onClick={onClose}>{t('common.close')}</Button>

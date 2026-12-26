@@ -50,8 +50,8 @@ describe('the two faces of one wall', () => {
     expect(door(b, 'b1')[0]![0]).toBe(250);
   });
   it('the wall itself is neither in front of itself nor away from itself, and its door is not left out', () => {
-    for (const v of [a, b]) {
-      expect(v.leftOut).toEqual({ OTHER_WALL: ['', '', ''] });
+    for (const [v, other] of [[a, 'b'], [b, 'a']] as const) {
+      expect(v.leftOut).toEqual({ OTHER_WALL: [1, 2, 3].map((n) => ({ id: `item:${other}${n}`, name: '' })) });
       expect(v.openings).toHaveLength(1);
       expect(v.openings[0]!.faces).toHaveLength(1);
       expect(v.jogs).toEqual([]);
@@ -137,7 +137,7 @@ describe('what is stored for the walls of the room is not on a face', () => {
   });
   it.each([[A, 0.15], [B, 0]] as const)('%j: none of them, and the floor as it is in front of this face (%d m)', (side, floor) => {
     const view = unfoldingView(input, side), plain = unfoldingView(base, side);
-    expect(view.leftOut).toEqual({ OTHER_WALL: ['', '', ''], RAIL_OTHER_WALL: [''] });
+    expect(view.leftOut).toEqual({ ...plain.leftOut, RAIL_OTHER_WALL: [{ id: 'rail:rail', name: '' }] });
     expect(view.lines).toEqual(plain.lines);
     expect(view.jogs).toEqual([]);
     expect(notes(input, side).join(' ')).not.toMatch(/uygulanamayan|Işık hattı|Perde/);
