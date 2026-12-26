@@ -48,4 +48,13 @@ describe('deliverImage', () => {
     await deliverImage(blob, 'Salon');
     expect(clicked).toHaveLength(1);
   });
+
+  it('a JPEG (a picture of a batch render) gets a .jpg name, and its own type when it is shared', async () => {
+    const jpeg = new Blob(['jpeg'], { type: 'image/jpeg' });
+    await deliverImage(jpeg, 'Salon Pencere', { download: true });
+    expect(clicked[0]!.download).toMatch(/^salon-pencere-\d{4}-\d{2}-\d{2}\.jpg$/);
+    canShare.mockReturnValue(true);
+    await deliverImage(jpeg, 'Salon');
+    expect((share.mock.calls as unknown as [{ files: File[] }][])[0]![0].files[0]!.type).toBe('image/jpeg');
+  });
 });

@@ -1,4 +1,4 @@
-import { Canvas, useFrame } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useState } from 'react';
 import { emptyScene, rectangularRoomPolygon, SceneDocumentSchema, type PlacedItem, type RoomDocument } from '@keyif/scene-schema';
 import type { EditorProduct } from '../../editor/editor.api';
@@ -12,12 +12,18 @@ import { fixtureProps } from '../../editor/three/fixtureLights';
 import { Lights } from '../../editor/three/Lights';
 import { PlacedItemMesh } from '../../editor/three/PlacedItemMesh';
 import { RoomShell } from '../../editor/three/RoomShell';
+import { RENDER_SIZES, renderBudget, type RenderSizeChoice } from '../../editor/render/renderChoices';
+import { prepareRender } from '../../editor/render/renderPrepare';
+import { startRender } from '../../editor/render/renderSession';
+import type { Camera } from 'three';
 
 /**
  * LV-8i-1d dev harness (`/dev/render-harness`, only with `vite dev`): the REAL editor three components (RoomShell with a window and a door,
  * PlacedItemMesh items, the live Lights) inside a real R3F Canvas, with the REAL render bridge, button and view. No API, no login: the store is
  * loaded locally and the products have no model files (box placeholders), so nothing is fetched. `window.__renderHarness` exposes the live
  * frame counter for the end-to-end script (it must keep counting after a render).
+ * PRO-V1-7b: `renderOnce` runs one whole session from one of four poses, as a batch would (e2e/render-memory.spec.ts measures many in a
+ * row). `?triangles=<n>` adds one mesh of about that many triangles, so what a session copies is not negligible.
  */
 const ROOM = {
   schemaVersion: 1,
@@ -85,15 +91,81 @@ function FrameCounter() {
   return null;
 }
 
+const POSES: { eye: [number, number, number]; target: [number, number, number] }[] = [
+  { eye: [2.5, 1.5, 3.7], target: [2.5, 1.1, 0] },
+  { eye: [0.6, 1.5, 3.5], target: [4, 1, 0.5] },
+  { eye: [4.4, 1.5, 3.5], target: [1, 1, 0.5] },
+  { eye: [0.6, 1.5, 0.6], target: [4, 1, 3.5] },
+];
+let liveCamera: Camera | null = null;
+function CameraProbe() {
+  const camera = useThree((s) => s.camera);
+  useEffect(() => {
+    liveCamera = camera;
+  }, [camera]);
+  return null;
+}
+
+/** The pictures of a batch stay in memory as JPEG (PRO-V1-7b D4); the HDR handle does not. */
+const pictures: Blob[] = [];
+let samples = 0;
+async function renderOnce(index: number, size: RenderSizeChoice) {
+  const pose = POSES[index % POSES.length]!;
+  if (!liveCamera) throw new Error('no live camera');
+  liveCamera.position.set(...pose.eye);
+  liveCamera.lookAt(...pose.target);
+  liveCamera.updateMatrixWorld();
+  samples = 0;
+  const from = frames.count;
+  while (frames.count < from + 3) await new Promise((resolve) => setTimeout(resolve, 20));
+  const started = performance.now();
+  const prepared = await prepareRender(RENDER_SIZES[size]);
+  if (!prepared.ok) throw new Error(prepared.reason);
+  const { width, height } = prepared;
+  const budget = renderBudget('fast', width, height);
+  const handle = startRender(
+    {
+      scene: prepared.scene, camera: prepared.camera, width, height, release: prepared.release, illuminant: prepared.report.illuminantRgb,
+      night: prepared.night, skyOnly: prepared.skyOnly, timeCapSeconds: budget.timeCapSeconds, denoiseTimeoutMs: budget.denoiseTimeoutMs,
+      onProgress: (progress) => {
+        samples = progress.samples;
+      },
+    },
+    // Dynamic, as in the app: a static import would be a second door to the tracer chunk (`renderImports.test.ts`).
+    (await import('../../editor/render/renderDefaults')).defaultRenderDeps(prepared.frameLoop),
+  );
+  const outcome = await handle.done;
+  const base = { outcome, width, height, wallSeconds: (performance.now() - started) / 1000, jpegBytes: 0, mean: 0 };
+  const picture = outcome.status === 'done' ? handle.rgba(0) : null;
+  if (!picture) return base;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext('2d')!.putImageData(new ImageData(picture.data as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
+  const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.95));
+  if (!jpeg) throw new Error('no jpeg');
+  pictures.push(jpeg);
+  let sum = 0;
+  for (let i = 1; i < picture.data.length; i += 4) sum += picture.data[i]!;
+  return { ...base, jpegBytes: jpeg.size, mean: sum / (picture.data.length / 4) };
+}
+
 function Contents() {
   const room = useEditorStore((s) => s.room)!;
   const scene = useEditorStore((s) => s.scene)!;
   const products = useEditorStore((s) => s.products);
+  const triangles = Number(new URLSearchParams(window.location.search).get('triangles') ?? 0);
   return (
     <>
       <color attach="background" args={['#cfd6dd']} />
       <Lights room={room} scene={scene} />
       <RoomShell room={room} scene={scene} />
+      {triangles > 0 && (
+        <mesh position={[2.5, 1.3, 1.6]}>
+          <torusKnotGeometry args={[0.35, 0.1, Math.max(3, Math.round(triangles / 200)), 100]} />
+          <meshStandardMaterial color="#8a6d4b" roughness={0.6} />
+        </mesh>
+      )}
       {scene.items.map((placed) => {
         const p = products[placed.productId];
         if (!p) return null;
@@ -126,6 +198,9 @@ export function RenderHarnessPage() {
     (window as unknown as { __renderHarness?: unknown }).__renderHarness = {
       frames: () => frames.count,
       loopPaused: () => useRenderUi.getState().liveLoopPaused,
+      renderOnce,
+      samples: () => samples,
+      picture: async (index: number) => [...new Uint8Array(await pictures[index]!.arrayBuffer())],
     };
   }, []);
   if (!loaded) return null;
@@ -143,6 +218,7 @@ export function RenderHarnessPage() {
       >
         <Contents />
         <FrameCounter />
+        <CameraProbe />
         <RenderBridge />
       </Canvas>
       <div className="pointer-events-none absolute inset-x-3 bottom-3 flex justify-center">

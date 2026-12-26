@@ -117,15 +117,18 @@ export class ExternalProductsService {
     if (photo) await this.fileDeletions.deleteNow(photo);
   }
 
+  /** Before the body of the photo is read, so a foreign id costs nothing. No Pro gate: after a downgrade a product stays editable (D12). */
+  async assertMaySetPhoto(userId: string, projectId: string, id: string): Promise<void> {
+    this.assertEnabled();
+    if ((await this.prisma.externalProduct.count({ where: { id, projectId, project: { userId } } })) === 0) throw notFound('External product');
+  }
+
   /**
-   * The new object is stored first, then the row is pointed to it, then the old object goes. When the row is gone by then (a delete
+   * `assertMaySetPhoto` has run. The new object is stored first, then the row is pointed to it, then the old object goes. When the row is gone by then (a delete
    * won), the new object is removed instead: neither side leaves a row without its file or a file without its row. When it is not known
    * whether the row was written, nothing is deleted here (`withNewFiles`).
    */
   async setPhoto(userId: string, projectId: string, id: string, file: Express.Multer.File | undefined): Promise<ExternalProductResponse> {
-    this.assertEnabled();
-    // Before the image is decoded, so a foreign id costs nothing.
-    if ((await this.prisma.externalProduct.count({ where: { id, projectId, project: { userId } } })) === 0) throw notFound('External product');
     if (!file) throw refuse('INVALID_IMAGE', 'photo', PHOTO_REFUSALS.INVALID_IMAGE);
     const photo = await photoQueue.run(userId, () => preparePhoto(file.buffer)).catch((error: unknown) => {
       // 429, not 503: a full line is ordinary back-pressure, and the exception filter logs every 5xx as an error.

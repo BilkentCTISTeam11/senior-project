@@ -180,6 +180,19 @@ describe('buildRenderScene: dropping editor-only objects', () => {
     expect(meshes(out.scene)).toHaveLength(0);
     expect(out.report.unsupported[0]).toMatchObject({ kind: 'loading-placeholder' });
   });
+
+  it.each([['failed-model', [{ kind: 'failed-model', itemId: 'p1' }]], ['placeholder', []]] as const)('draws the box of a %s and reports it only when its model failed to load', (renderPlaceholder, reported) => {
+    const live = new Scene();
+    const group = new Group();
+    group.name = 'placed-item-p1';
+    const box = new Mesh(new BoxGeometry(), new MeshStandardMaterial());
+    box.userData = { renderPlaceholder, fixtureProxy: false };
+    group.add(box);
+    live.add(group);
+    const out = build(live);
+    expect(meshes(out.scene)).toHaveLength(1);
+    expect(out.report.unsupported).toMatchObject(reported);
+  });
 });
 
 describe('buildRenderScene: material conversion', () => {
