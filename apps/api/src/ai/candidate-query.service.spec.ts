@@ -42,7 +42,7 @@ const surfaceRow = (id: string, over: Record<string, unknown> = {}) =>
   objectRow(id, { kind: 'SURFACE', surface: surfaceSpec(), asset: null, currentValidatedAsset: null, ...over });
 
 const card = (id: string) => ({ id });
-const tagsFor = (id: string) => ({ id, materials: ['kadife'], colours: ['gri'], styleTags: ['modern'] });
+const tagsFor = (id: string) => ({ id, materials: ['kadife'], colours: ['gri'], styleTags: ['modern'], stock: null as number | null, leadTimeDays: null as number | null });
 
 function harness(opts: { pages: string[][]; total?: number; rows?: Record<string, unknown>[]; shuffle?: boolean; tags?: (id: string) => ReturnType<typeof tagsFor> | null }) {
   const rows = new Map((opts.rows ?? []).map((r) => [r.id as string, r]));
@@ -305,7 +305,7 @@ describe('CandidateQueryService OBJECT readiness', () => {
   it('clamps long names and tag lists', async () => {
     const h = harness({
       pages: [['a']], rows: [objectRow('a', { name: 'N'.repeat(300) })],
-      tags: (id) => ({ id, materials: [], colours: Array.from({ length: 12 }, (_, i) => `${i}`.repeat(60)), styleTags: [] }),
+      tags: (id) => ({ ...tagsFor(id), materials: [], colours: Array.from({ length: 12 }, (_, i) => `${i}`.repeat(60)), styleTags: [] }),
     });
     const c = (await h.service.candidatesFor(objectSlot(), ctx())).candidates[0]!;
     expect(c.name).toHaveLength(120);
@@ -345,7 +345,7 @@ describe('CandidateQueryService prompt-bound strings (S-7)', () => {
           { id: 'v2', name: '\u200B', available: true, priceDelta: 0 },
         ] }),
       ],
-      tags: (id) => ({ id, materials: ['k\u0000adife', '\u200B'], colours: ['ＧＲＩ'], styleTags: ['mod\nern'] }),
+      tags: (id) => ({ ...tagsFor(id), materials: ['k\u0000adife', '\u200B'], colours: ['ＧＲＩ'], styleTags: ['mod\nern'] }),
     });
     const r = await h.service.candidatesFor(objectSlot(), ctx());
     expect(ids(r)).toEqual(['a', 'v']);
@@ -483,6 +483,35 @@ describe('CandidateQueryService variants', () => {
   });
   it('rejects negative total variant prices', async () => {
     expect((await run([v('a', -2000)])).candidates).toEqual([]);
+  });
+});
+
+describe('CandidateQueryService price 0 and stock (GENEL-29)', () => {
+  const variant = (over: Record<string, unknown> = {}) => ({ id: 'v1', name: 'Gri', priceDelta: 0, available: true, ...over });
+  const run = (row: Record<string, unknown>, stock: number | null = null, leadTimeDays: number | null = null) =>
+    harness({ pages: [['a']], rows: [objectRow('a', row)], tags: (id) => ({ ...tagsFor(id), stock, leadTimeDays }) });
+  const offered = async (...args: Parameters<typeof run>) => ids(await run(...args).service.candidatesFor(objectSlot(), ctx())).length === 1;
+
+  it('never offers a product or a variant without a price', async () => {
+    expect(await offered({ price: 0 })).toBe(false);
+    expect(await offered({ price: 0.01 })).toBe(true);
+    const r = await run({ variants: [variant({ priceDelta: -1000 }), variant({ id: 'v2' })] }).service.candidatesFor(objectSlot(), ctx());
+    expect(r.candidates[0]!.variants.map((v) => v.id)).toEqual(['v2']);
+  });
+  it('leaves out a sold-out product, keeps an untracked and a made-to-order one', async () => {
+    expect(await offered({}, 0)).toBe(false);
+    expect(await offered({}, 0, 0)).toBe(false);
+    expect(await offered({}, 3)).toBe(true);
+    expect(await offered({}, null)).toBe(true);
+    expect(await offered({}, 0, 21)).toBe(true);
+    expect(await offered({}, null, 21)).toBe(true);
+  });
+  it('a product with variants follows its variants, not its own stock', async () => {
+    expect(await offered({ variants: [variant()] }, 0)).toBe(true);
+    expect(await offered({ variants: [variant({ available: false })] }, 5)).toBe(false);
+  });
+  it('does not refuse a product the user chose', async () => {
+    expect((await run({ price: 0 }, 0).service.pinnedFor(['a'], room))[0]).toHaveProperty('candidate');
   });
 });
 
