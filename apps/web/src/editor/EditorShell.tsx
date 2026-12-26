@@ -61,6 +61,7 @@ import { JoineryHintText } from './designWalls/JoineryHintText';
 import { PlacementHintText } from './PlacementHintText';
 import { RenderHost, RenderWalkButton } from './render/RenderEntry';
 import { designOpeningsEditEnabled } from './designOpenings/designOpeningsGate';
+import { ElectricalSheet } from './electrical/ElectricalSheet';
 import { DesignOpeningsPanel } from './designOpenings/DesignOpeningsPanel';
 import { PresentationExit } from './chrome/PresentationExit';
 import { presentationEnterKey, presentationKeydown } from './presentationKeys';
@@ -460,6 +461,7 @@ export function EditorShell({
       {!readOnly && !walking && store.sheet === 'externalInfo' && <ExternalInfoSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'issues' && <IssuesSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'cameraLens' && <CameraLensSheet onClose={closeSheet} />}
+      {!readOnly && !walking && store.electricalPlanEnabled && store.sheet === 'electrical' && <ElectricalSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'guests' && <GuestListSheet onClose={closeSheet} />}
       {/* LV-8e-3: the zone panel (flag default off: nothing is mounted). */}
       {!walking && designZonesEditEnabled() && <DesignZonesPanel />}

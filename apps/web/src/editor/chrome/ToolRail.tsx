@@ -8,6 +8,7 @@ import {
   type LucideIcon,
   Paintbrush,
   Plus,
+  PlugZap,
   Ruler,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -24,7 +25,7 @@ import { useAiPanelStore } from '../ai-panel/ai-panel.store';
 import { ZoomButtons } from './ZoomButtons';
 import { MascotAvatar } from '../../assistant/Mascot';
 
-type Tool = Exclude<Sheet, null | 'variant' | 'cost' | 'room' | 'catalog' | 'ai' | 'customDesign'>;
+type Tool = Exclude<Sheet, null | 'variant' | 'cost' | 'room' | 'catalog' | 'ai' | 'customDesign' | 'electrical'>;
 
 const TOOLS: { key: Tool; Icon: LucideIcon; labelKey: string }[] = [
   { key: 'floor', Icon: LayoutGrid, labelKey: 'editor.floor' },
@@ -102,6 +103,7 @@ export function ToolRail() {
   const wide = useMediaQuery('(min-width: 768px)');
   const canPlace = mode !== 'FLOOR_PLAN';
   const kitchenEnabled = useEditorStore((s) => s.customFurnitureEnabled && !s.readOnly);
+  const electricalEnabled = useEditorStore((s) => s.electricalPlanEnabled && !s.readOnly);
   // CV3-09h: with a storage flag on the entry opens the "Özel tasarım" hub; with only the kitchen flag it opens the kitchen sheet as before.
   const hub = useEditorStore((s) => hubEnabled({ customFurniture: s.customFurnitureEnabled, customStorage: s.customStorageEnabled }));
   // The dot is visual only; the trigger is described by the same state for screen readers (its name stays "Özelleştir").
@@ -161,6 +163,18 @@ export function ToolRail() {
                 }}
               >
                 {t('editor.kitchen.entry')}
+              </MenuItem>
+            )}
+            {electricalEnabled && (
+              <MenuItem
+                icon={<PlugZap className="size-4 text-ink-500" aria-hidden />}
+                active={sheet === 'electrical'}
+                onClick={() => {
+                  openSheet(sheet === 'electrical' ? null : 'electrical');
+                  close();
+                }}
+              >
+                {t('editor.electrical.title')}
               </MenuItem>
             )}
             <MenuSeparator />

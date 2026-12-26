@@ -156,3 +156,29 @@ it('without a draft it only replaces the room, and forgets an id that names noth
   expect(useToastStore.getState().toasts).toEqual([]);
   expect(state().room!.ceilingHeight).toBe(2.6);
 });
+
+describe('PRO-V2-12 electrical points on a wall of another length', () => {
+  const walls = [{ id: 'w0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }];
+  const wide = [[0, 0], [5, 0], [5, 4], [0, 4]];
+  const at = (id: string, on: object, along = 1) => ({ id, kind: 'SOCKET', on, along, height: 0.4 });
+  const open = (points: object[], electricalPlanEnabled = true) =>
+    state().load({ designId: 'd', roomId: 'r', name: 'R', version: 1, room: roomOf({ walls }), scene: { ...emptyScene('r'), electrical: { points, controls: [] } } as never, products: [], electricalPlanEnabled });
+  const toasts = () => useToastStore.getState().toasts.length;
+
+  it('are counted in one message; they keep their distance', () => {
+    open([at('a', { wallId: 'w0' }), at('b', { wallId: 'w2' }), at('c', { wallId: 'w1' }), at('d', { structureId: 'iw', side: 'A' })]);
+    const before = state().scene!.electrical;
+    replaceRoom(roomOf({ walls, floorPolygon: wide }));
+    expect(toasts()).toBe(1);
+    expect(state().scene!.electrical).toEqual(before);
+  });
+  it('say nothing when no wall with a point has changed, for a point without a place, and with the flag off', () => {
+    open([at('c', { wallId: 'w1' }), at('x', { wallId: 'gone' }), at('far', { wallId: 'w0' }, 9)]);
+    replaceRoom(roomOf({ walls, floorPolygon: wide }));
+    open([at('a', { wallId: 'w0' })]);
+    replaceRoom(roomOf({ walls, structures: [wall, column] }));
+    open([at('a', { wallId: 'w0' })], false);
+    replaceRoom(roomOf({ walls, floorPolygon: wide }));
+    expect(toasts()).toBe(0);
+  });
+});
