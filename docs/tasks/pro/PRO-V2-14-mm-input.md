@@ -480,6 +480,13 @@ Each wall was changed by ±10, ±50, ±100 and ±500 mm and to the next round 10
 
 In the drawing of PR 2b, the length of the wall being placed can lie on the label of the opposite wall in a narrow room at 390 px. The live label moves to the other side of its wall, or further along it, when it would cover another one.
 
+### Settled while building 3a
+
+- **Both cards take every keystroke as a draft,** because their save button is locked until something was changed: a field that waits until it is left would lose the first press on it. Escape gives the number from before the edit back, and so does typing the old text again, with the remainder of a scan (`LengthField`). Columns and interior walls move in the room while typing, as today.
+- **A refused text is never saved:** the button leads to its field, which says why, in its own unit. Dragging in 3D, the slider, another wall and "Geri al" fill the field again, also over a refused text.
+- **The fields are new only with the flag;** without it the old ones stand there, and the plan of the account is not asked for.
+- The slider of an interior wall goes on in steps of 1 cm; an exact place is typed.
+
 ## 8. Flag, delivery, files
 
 `VITE_MM_INPUT`: empty (default) = today's screens; `1` = on. It goes through `.env.example`, `infra/docker/web.Dockerfile`, `infra/docker-compose.tunnel.yml` and `infra/.env.production.example`. Going back is a rebuild without it: the rooms drawn meanwhile are
