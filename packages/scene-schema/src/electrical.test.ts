@@ -44,11 +44,13 @@ describe('PRO-V2-12 electrical points of a design', () => {
     expect(parse({ points: [] }).success).toBe(false);
   });
 
-  it('refuses NUL in every text', () => {
-    const nul = 'a\0';
-    for (const patch of [{ id: nul }, { kind: nul }, { on: { wallId: nul } }, { on: { structureId: nul, side: 'A' } }]) expect(parse(withPoint(patch)).success, JSON.stringify(patch)).toBe(false);
-    for (const patch of [{ id: nul }, { switches: [nul] }, { lights: [nul] }]) expect(parse(withControl(patch)).success, JSON.stringify(patch)).toBe(false);
-    expect(parse({ ...full, notLights: [nul] }).success).toBe(false);
+  it('refuses NUL and half a surrogate pair in every text, and takes a whole one', () => {
+    for (const bad of ['a\0', 'a\ud83d', '\ude00a', '\ude00\ud83d']) {
+      for (const patch of [{ id: bad }, { kind: bad }, { on: { wallId: bad } }, { on: { structureId: bad, side: 'A' } }]) expect(parse(withPoint(patch)).success, JSON.stringify(patch)).toBe(false);
+      for (const patch of [{ id: bad }, { switches: [bad] }, { lights: [bad] }]) expect(parse(withControl(patch)).success, JSON.stringify(patch)).toBe(false);
+      expect(parse({ ...full, notLights: [bad] }).success).toBe(false);
+    }
+    expect(parse(withPoint({ on: { wallId: 'oda \ud83d\ude00' } })).success).toBe(true);
   });
 
   it('keeps a kind and a reference it does not know, links that lead nowhere and an empty group', () => {
