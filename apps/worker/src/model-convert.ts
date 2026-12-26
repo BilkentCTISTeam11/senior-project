@@ -33,12 +33,14 @@ export async function objToGlb(obj: Buffer): Promise<Buffer> {
   const dir = await mkdtemp(join(tmpdir(), 'keyif-obj-'));
   try {
     const path = join(dir, 'model.obj');
-    await writeFile(path, obj);
-    // Materials/textures referenced by the OBJ are not part of a single-file upload; obj2gltf falls back to defaults.
-    const glb = await obj2gltf(path, { binary: true, checkTransparency: false, unlit: false, secure: true });
-    return Buffer.from(glb);
-  } catch (err) {
-    throw new ConversionError('The OBJ file could not be converted.', 'OBJ_CONVERSION', true, String((err as Error).message));
+    await writeFile(path, obj); // a full disk is not the file's fault: an ordinary error
+    try {
+      // Materials/textures referenced by the OBJ are not part of a single-file upload; obj2gltf falls back to defaults.
+      const glb = await obj2gltf(path, { binary: true, checkTransparency: false, unlit: false, secure: true });
+      return Buffer.from(glb);
+    } catch (err) {
+      throw new ConversionError('The OBJ file could not be converted.', 'OBJ_CONVERSION', true, String((err as Error).message));
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

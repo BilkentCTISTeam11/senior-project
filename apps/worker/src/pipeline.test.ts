@@ -290,6 +290,14 @@ describe('GENEL-27: a refused file ends as a failed validation the vendor can re
     expect(rejection().issues).toEqual([{ code: 'TEXTURE_FORMAT', params: {} }]);
   });
 
+  it('the reason of an optional part that failed is cut for the log', async () => {
+    getObject.mockResolvedValue(await buildParametricBox(job.declared));
+    vi.spyOn(glb, 'computeHeightMap').mockImplementation(() => { throw new Error('x'.repeat(5_000)); });
+    const log = logger();
+    expect((await handleJob(job, log as never)).status).toBe('ADMIN_REVIEW');
+    expect(log.warn).toHaveBeenCalledWith({ assetId: 'asset', err: { error: 'x'.repeat(500) } }, expect.stringContaining('height map failed'));
+  });
+
   it('the main process reads an uploaded model nowhere', async () => {
     const box = await buildParametricBox(job.declared);
     getObject.mockResolvedValue(box);

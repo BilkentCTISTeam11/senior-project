@@ -38,7 +38,7 @@ export type RawScanMeasure = { ok: true; measure: ScanMeasure } | { ok: false; c
 export type ModelResult<J extends ModelJob> = J extends UploadJob ? UploadedModel : RawScanMeasure;
 
 const optional = async <T>(work: () => T | Promise<T>): Promise<T | Failed> => {
-  try { return await work(); } catch (err) { return { error: String((err as Error).message) }; }
+  try { return await work(); } catch (err) { return { error: String((err as Error).message).slice(0, 500) }; }
 };
 
 async function uploadSteps(job: UploadJob): Promise<UploadedModel> {

@@ -3,7 +3,8 @@
  * limits below, and the worker stays free to renew its jobs meanwhile. The steps are in model-steps.ts.
  *
  *  - A model over a limit, or one its process does not survive, is refused with GLB_TOO_COMPLEX: the next try would end the same.
- *  - A process that does not start is an ordinary error: the job fails and is tried again.
+ *  - A process that does not start, is killed from outside (the system was short of memory) or hardly got the processor is an
+ *    ordinary error: the job fails and is tried again.
  *  - One model at a time, whatever the queues' concurrency, so that the memory limit holds for the worker as a whole.
  */
 import { fork, type ChildProcess } from 'node:child_process';
@@ -59,6 +60,15 @@ function residentMb(pid: number | undefined): number {
   try { return Number(/^VmRSS:\s*(\d+) kB/m.exec(readFileSync(`/proc/${pid}/status`, 'utf8'))?.[1] ?? 0) / 1024; } catch { return 0; }
 }
 
+/** Processor time of all its threads so far, in ticks of 10 ms. Without /proc it is not known, and the time alone decides. */
+function processorMs(pid: number | undefined): number {
+  try {
+    // The fields after the name, which is in brackets and may hold spaces.
+    const fields = readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\) /s, '').split(' ');
+    return (Number(fields[11]) + Number(fields[12])) * 10;
+  } catch { return Infinity; }
+}
+
 function errorOf({ name, message, code, detail }: NonNullable<Reply['error']>): Error {
   if (name === 'GlbRefusedError') return new GlbRefusedError(code as GlbRefusedError['code'], message, detail);
   if (name === 'ConversionError') return new ConversionError(message, code, true, detail);
@@ -98,18 +108,27 @@ function runChild(job: ModelJob, dir: string, { signal, limits, entry }: Options
     }, MEMORY_CHECK_MS);
     signal?.addEventListener('abort', stop, { once: true });
 
-    child.on('message', ({ ready, result, error }: Reply) => {
+    const timeIsUp = () => {
+      const used = processorMs(child.pid);
+      end(() => reject(used < timeMs / 2 ? new Error(`the model process had only ${used} ms of the processor in ${timeMs} ms`) : tooComplex(`over its time: ${timeMs} ms`)));
+    };
+
+    child.on('message', (message: unknown) => {
+      if (typeof message !== 'object' || message === null) return end(() => reject(new Error('the model process sent a message that is no object')));
+      const { ready, result, error } = message as Reply;
       if (!ready) return end(() => (error ? reject(errorOf(error)) : resolve(result)));
       working = true;
       clearTimeout(timer);
-      timer = setTimeout(() => end(() => reject(tooComplex(`over its time: ${timeMs} ms`))), timeMs);
+      timer = setTimeout(timeIsUp, timeMs);
       child.send({ job, dir }, () => { /* a process that is gone is seen by 'exit' */ });
     });
     child.on('error', (err) => { if (!working) end(() => reject(new Error(`the model process did not start: ${err.message}`))); });
     child.on('exit', (code, by) => {
       const how = by ?? `code ${code}`;
       if (settle) gone();
-      else end(() => reject(working ? tooComplex(`its process ended by itself: ${how}`) : new Error(`the model process ended before it was ready: ${how}`)));
+      else if (!working) end(() => reject(new Error(`the model process ended before it was ready: ${how}`)));
+      // Not our own kill, which has settled already. A full heap ends with SIGABRT.
+      else end(() => reject(by === 'SIGKILL' ? new Error(`the model process was killed from outside: ${how}`) : tooComplex(`its process ended by itself: ${how}`)));
     });
   });
 }

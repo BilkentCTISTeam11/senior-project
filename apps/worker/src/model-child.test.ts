@@ -87,8 +87,8 @@ describe('what the process may use', () => {
       .rejects.toMatchObject({ ...tooComplex, detail: expect.stringContaining('memory') });
   });
 
-  it.each([['a crash', 'process.abort();'], ['a kill from outside', "process.kill(process.pid, 'SIGKILL');"], ['an error nobody catches', "throw new Error('x');"]])('%s while it works refuses the model', async (name, work) => {
-    await expect(inModelChild(upload(box), { entry: entry(name.replaceAll(' ', '-'), work) })).rejects.toMatchObject(tooComplex);
+  it.each([['a crash', 'process.abort();'], ['a heap that is full', 'const all = []; for (;;) all.push(new Array(1e5).fill(all.length + 0.5));'], ['an error nobody catches', "throw new Error('x');"]])('%s while it works refuses the model', async (name, work) => {
+    await expect(inModelChild(upload(box), { entry: entry(name.replaceAll(' ', '-'), work), limits: { heapMb: 100 } })).rejects.toMatchObject(tooComplex);
   });
 
   it('a real model that takes longer than its time is refused', async () => {
@@ -105,6 +105,27 @@ describe('what the process may use', () => {
 });
 
 describe('a fault that is ours', () => {
+  const failureOf = async (path: string, limits = {}) => {
+    const failure = await inModelChild(upload(box), { entry: path, limits }).catch((e: unknown) => e) as Error;
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure.name).toBe('Error');
+    return failure.message;
+  };
+
+  it('a kill that did not come from here (the system was short of memory) is an ordinary error, and the next try works', async () => {
+    expect(await failureOf(entry('killed-outside', "process.kill(process.pid, 'SIGKILL');"))).toMatch(/SIGKILL/);
+    expect((await inModelChild(upload(box))).issues).toEqual([]);
+  });
+
+  it.runIf(linux)('time that is up when the process had hardly any of the processor', async () => {
+    expect(await failureOf(entry('starved', ''), { timeMs: 2_000 })).toMatch(/of the processor/);
+  });
+
+  it.each([['null', 'null'], ['text', "'x'"], ['a number', '1']])('a message that is no object: %s, before and after it is ready', async (name, message) => {
+    expect(await failureOf(entry(`says-${name}-first`, '', `process.send(${message});`))).toMatch(/message/);
+    expect(await failureOf(entry(`says-${name}`, `process.send(${message});`))).toMatch(/message/);
+  });
+
   it.each([['ends before it is ready', 'process.exit(3);'], ['never gets ready', 'setInterval(() => {}, 1000);']])('a process that %s is an ordinary error, not a refusal', async (name, ready) => {
     const failure = await inModelChild(upload(box), { entry: entry(name.replaceAll(' ', '-'), '', ready), limits: { startMs: 1_500 } }).catch((e: unknown) => e);
     expect(failure).toBeInstanceOf(Error);

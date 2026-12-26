@@ -18,8 +18,11 @@ geometry and has its phone copy.
   file is left in the worker.
 - Limits, `MODEL_LIMITS`: 20 s for all steps, 768 MB of JavaScript heap and 1,200 MB of memory in total. The slowest sound model measured took
   under 4 s and the largest stayed under 1 GB. The total is read from `/proc`; on a system without it the other two limits hold.
-- A model over a limit, or whose process ends by itself, is rejected with `GLB_TOO_COMPLEX` and not tried again. A process that does not
-  start is our fault: `PROCESSING_FAILED`, and the queue tries again.
+- A model over a limit, or whose process ends by itself (a full heap too), is rejected with `GLB_TOO_COMPLEX` and not tried again.
+- What is not the file's fault is an ordinary error, and the queue tries again; after the last try the asset is `FAILED` with
+  `PROCESSING_FAILED`, never rejected. That is a process that does not start, one that is killed from outside, one that had less than half of
+  its time on the processor when the time was up (read from `/proc`; without it the time alone decides), and a temporary file that cannot be
+  written.
 - The process gets no setting of the worker except `NODE_ENV`, `PATH` and `TMPDIR`. It has a directory of its own for temporary files,
   removed with it. It ends with its job, with a job that is stopped, and with the worker.
 - One such process at a time, whatever the queues' concurrency.
@@ -53,7 +56,7 @@ geometry and has its phone copy.
 - A catalogue bundle inspected before this change, with a model that uses one mesh more than once, has the old count in its record. Its
   import stops with `stage_record_mismatch`; inspect the bundle again.
 
-**4. Damaged geometry is refused** with `GEOMETRY_INVALID`: a drawn point or node without a finite position, or an index that is not a whole
+**4. Damaged geometry is refused** with `GEOMETRY_INVALID`: a point or a node of a drawn part without a finite position, or an index that is not a whole
 number from 0 to the last vertex. The restart value of `KHR_mesh_primitive_restart` is allowed. It is the only message then, because the
 other figures come from the same points. A part with a scale of 0 (hidden or flat) is sound.
 
@@ -75,8 +78,9 @@ The screens translate the codes (`assetIssues` in the web and mobile locale file
 
 ## Acceptance criteria
 
-- Over time, over memory, ended by itself: rejected, once. Not started: failed and tried again. No process and no file stays behind, and the
-  worker stays responsive (`model-child.test.ts`, `pipeline.test.ts`).
+- Over time, over memory, ended by itself: rejected, once. Not started, killed from outside, without the processor, disk full: failed and
+  tried again. No process and no file stays behind, and the worker stays responsive (`model-child.test.ts`, `model-convert.test.ts`,
+  `pipeline.test.ts`).
 - Files that declare more than they hold, or more than the bound, are refused before the data is read; plain, interleaved, sparse and
   meshopt-compressed files and every model of the seed still read (`glb-limits.test.ts`).
 - Ten nodes with one mesh count ten times; instances count; meshes outside the default scene do not (`glb.test.ts`).
@@ -93,6 +97,8 @@ The screens translate the codes (`assetIssues` in the web and mobile locale file
 - Reasons already stored on old rows keep their old text.
 - Draco-compressed files are still refused as unreadable (`GLB_INVALID`): the worker has no decoder for them. AVIF and KTX2 images are refused
   with `TEXTURE_FORMAT`.
-- A node stored as a matrix with a scale of 0 has no rotation to keep, and is refused as damaged when it cannot be read back.
+- A node stored as a matrix with a scale of 0 is not refused. A flat part stored that way stays, but loses its rotation.
+- A position that is not finite is refused even when no triangle uses its vertex.
+- A worker that is killed, not stopped, leaves the temporary directory of the model it had (`keyif-model-*`); it goes with the container.
 - The size of a model counts an instanced mesh at its node only, not at every instance.
 - The catalogue import gets rules 2 and 3. It does not refuse damaged geometry yet.
