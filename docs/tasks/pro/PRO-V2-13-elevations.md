@@ -333,7 +333,7 @@ kinds of modules, so that a new one does not compile without an answer.
 | Case | Drawing |
 | ---- | ------- |
 | Tap | its box above the worktop, number, row in the legend |
-| Sink or hob let into the worktop, 5 mm or more above it | the part above the worktop, number, row in the legend |
+| Sink or hob let into the worktop, 5 mm or more above it | the part above the worktop, its number under that of the module, row in the legend |
 | Sink or hob let into the worktop, nearly flush | nothing to see from the front. Like the dishwasher behind its front: its number under that of the module, and a legend row that begins with "Ankastre" |
 | Any other sink or hob | not drawn: as a box it would stand on the worktop with its whole height. Note, true whether or not recesses are switched on: "Tezgâha ne kadar gömüldüğü belli olmayan evye ve ocak, çizilmedi: 2." |
 | Host not on this sheet, or any other thing on a product | as today, in the note "Ürün üstünde duran, çizilmeyen" |
@@ -341,6 +341,7 @@ kinds of modules, so that a new one does not compile without an answer.
 - **Let into the worktop** means that `recessPlacement` supports the item on its host and that the item stands at its `baseY` (compared in tenths of a millimetre). `baseY` is measured from the surface under the item, which can be lower than the host's full height, so nothing is computed a second time here.
   Everything else goes into the note: a host that may not take a sink, one placed before recesses were switched on, which still stands on the worktop, and a product in a slot, for which `recessPlacement` has no answer.
 - **With `RECESS_ENABLED=false`, the documented default, no product has a depth.** Then every sink and hob is in the note and only taps are drawn. The migration of the recess data sets no default depth for `evye` either, so each sink needs its own.
+- On a product from the shop whose box is higher than its surface (a counter with a raised edge), the edge of the box hides a sink that is let in: it then counts as built in too. The check uses the listed sizes of this sheet; where they differ from the model by more than its tenth of a millimetre, the sink goes into the note.
 - Basins (`lavabo`) stay in the note: whether one stands on the counter or is let into it is not stored apart from the depth.
 
 ### 13.4 The faces of interior walls

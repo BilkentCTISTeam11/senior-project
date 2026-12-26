@@ -89,7 +89,10 @@ describe('the test kitchen: the acceptance', () => {
     const notes = wallUnfolding(input, 0, { sheet: true }).notes;
     expect(notes).toContain('Başka duvarda, çizilmedi: 6 ürün.');
     expect(notes).toContain('Odada duvardan uzak, çizilmedi: 1 ürün.');
-    expect(notes).toContain('Ürün üstünde duran, çizilmeyen: 4 ürün.');
+    // The sink and the hob without a depth stand on this wall; the vases stand on a module of the other one and on the table.
+    expect(notes).toContain('Ürün üstünde duran, çizilmeyen: 2 ürün.');
+    expect(notes).toContain('Tezgâha ne kadar gömüldüğü belli olmayan evye ve ocak, çizilmedi: 2.');
+    expect(wallUnfolding(input, 3, { sheet: true }).notes).toContain('Ürün üstünde duran, çizilmeyen: 4 ürün.');
   });
 });
 

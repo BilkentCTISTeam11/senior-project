@@ -13,6 +13,7 @@ export const UNFOLDING_LEFT_OUT = {
   OTHER_WALL: { note: (n) => `Başka duvarda, çizilmedi: ${n} ürün.` },
   FREE: { note: (n) => `Odada duvardan uzak, çizilmedi: ${n} ürün.` },
   ON_PRODUCT: { note: (n) => `Ürün üstünde duran, çizilmeyen: ${n} ürün.` },
+  WORKTOP_DEPTH: { note: (n) => `Tezgâha ne kadar gömüldüğü belli olmayan evye ve ocak, çizilmedi: ${n}.` },
   HIDDEN: { note: (_n, names) => `Tamamen kapalı kaldığı için görünmeyen ürün: ${tally(names)}.` },
   UNKNOWN_PRODUCT: { note: (n) => `Katalogda artık bulunmayan ürün, çizilmedi: ${n}.` },
   CEILING_NEAR: { note: (n) => `Tavan armatürü çizilmedi: ${n}.` },

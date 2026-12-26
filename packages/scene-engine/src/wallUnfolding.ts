@@ -14,6 +14,7 @@ import { moduleFronts, type FrontOpening } from './moduleFronts';
 import { OPENING_NAME, type UnfoldingLeftOut } from './planUnfoldingLeftOut';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, raisedHoles, raisedOutline } from './raisedAreas';
+import { recessPlacement } from './recessPlacement';
 import { itemWallSegment } from './runs/walls';
 import type { RunPartsResult } from './runs/parts';
 import type { RunLayout, RunsLayout } from './runs/types';
@@ -72,6 +73,8 @@ const SEEN = 50;
 const SAME = 4;
 /** Depths (m) between a face and what is drawn on it. */
 const ON_FACE = 1e-4;
+/** §13.3: the categories that are drawn on a worktop or let into it. */
+const TAP = 'batarya', SUNK: ReadonlySet<string> = new Set(['evye', 'ocak']);
 /** Within half a degree a product stands straight. */
 const STRAIGHT = Math.cos(Math.PI / 360);
 
@@ -92,9 +95,9 @@ export interface UnfoldingSubject {
   outlineOnly: boolean;
   /** A product that does not stand with its back or front to the wall: `u` is its seen width. */
   turned: boolean;
-  /** The module it is built into. */
+  /** What it is built into. */
   host?: string;
-  /** `BUILT_IN`: behind the full front of its module. */
+  /** `BUILT_IN`: behind the full front of its module, or flush with its worktop. */
   seen: 'DRAWN' | 'BUILT_IN' | 'HIDDEN';
   /** What is seen of it, the largest part first. */
   faces: UnfoldingRect[];
@@ -422,14 +425,15 @@ export function unfoldingView(input: WallUnfoldingInput, which: UnfoldingWall): 
   const rail = (id: string) => scene.curtainRails?.find((r) => r.id === id);
   const subjects: Omit<UnfoldingSubject, 'seen' | 'faces'>[] = [], bands: Record<'WORKTOP' | 'PLINTH' | 'CORNICE', Band[]> = { WORKTOP: [], PLINTH: [], CORNICE: [] };
   const fronts: (Omit<UnfoldingFront, 'faces'> & { shapes: string[] })[] = [];
-  const drawnRings = new Map<string, readonly Vec2[]>(), waiting: PlacedItem[] = [];
+  const drawnRings = new Map<string, readonly Vec2[]>(), waiting: PlacedItem[] = [], onTop: PlacedItem[] = [];
   const footprint = (item: PlacedItem, size: ProductDims): { ring: Vec2[]; yaw: number } => {
     const yaw = placedItemRotationY(item, outline);
     return { ring: footprintCorners({ cx: item.position.x, cz: item.position.z, width: size.width, depth: size.depth, rotationY: yaw }), yaw };
   };
   const nameOf = (item: PlacedItem): string => products.get(item.productId)?.name.trim() || 'adsız ürün';
 
-  function addSubject(item: PlacedItem, size: ProductDims, host?: string): void {
+  /** `from`: the height from which it is drawn, where the rest of it is let into its host. */
+  function addSubject(item: PlacedItem, size: ProductDims, host?: string, from = -Infinity): void {
     const { ring, yaw } = footprint(item, size), local = ringOf(ring), bottom = item.position.y;
     const front: Vec2 = [Math.sin(yaw), Math.cos(yaw)];
     const toRoom = Math.abs(front[0] * wall!.inwardNormal[0] + front[1] * wall!.inwardNormal[1]), along = Math.abs(front[0] * wall!.dir[0] + front[1] * wall!.dir[1]);
@@ -442,7 +446,8 @@ export function unfoldingView(input: WallUnfoldingInput, which: UnfoldingWall): 
     if (!item.config) {
       // An appliance stands behind the plinth of its module, whose toe is set back.
       const plinth = host === undefined ? undefined : subjects.find((s) => s.id === host)?.module?.plinth;
-      shapes.push({ id: `item:${item.id}`, layer: 'PRODUCT', u, y: [Math.max(y[0], plinth ?? -Infinity), y[1]], d, covers: true });
+      const seen: Span = [Math.max(y[0], plinth ?? -Infinity, from), y[1]], [low, high] = tenths(seen);
+      if (from === -Infinity || high - low >= SEEN) shapes.push({ id: `item:${item.id}`, layer: 'PRODUCT', u, y: seen, d, covers: true });
       return;
     }
 
@@ -489,7 +494,7 @@ export function unfoldingView(input: WallUnfoldingInput, which: UnfoldingWall): 
   for (const item of scene.items) {
     const size = itemDims(item, dims);
     if (!size) { leave('UNKNOWN_PRODUCT'); continue; }
-    if (item.parentItemId !== undefined) { leave('ON_PRODUCT'); continue; }
+    if (item.parentItemId !== undefined) { onTop.push(item); continue; }
     if (item.slot && byId.has(item.slot.hostItemId)) { waiting.push(item); continue; }
     const { ring } = footprint(item, size), local = ringOf(ring), mounted = mountedOn(item);
     const here = isAtWall(local, length, faceOver(hull(local.map((p) => p[0]))));
@@ -528,9 +533,20 @@ export function unfoldingView(input: WallUnfoldingInput, which: UnfoldingWall): 
   // What is built into a module; the sink and the hob lie in its worktop.
   for (const item of waiting) {
     const { hostItemId, key } = item.slot!, host = byId.get(hostItemId)!, kind = templates.get(host.productId)?.revisions.get(host.config?.templateRev ?? NaN)?.slots?.find((s) => s.key === key)?.kind;
-    if (kind === 'SINK' || kind === 'HOB') leave('ON_PRODUCT');
+    if (kind === 'SINK' || kind === 'HOB') leave(drawnRings.has(hostItemId) ? 'WORKTOP_DEPTH' : 'ON_PRODUCT');
     else if (drawnRings.has(hostItemId)) addSubject(item, itemDims(item, dims)!, hostItemId);
     else leave(mountedOn(host) !== null ? 'OTHER_WALL' : 'FREE');
+  }
+
+  // What stands on a product of this sheet: a tap, and a sink or hob as far as it stands out of the worktop (§13.3).
+  for (const item of onTop) {
+    const size = itemDims(item, dims)!, host = byId.get(item.parentItemId!), kind = size.categorySlug ?? '';
+    if (!host || !drawnRings.has(host.id) || (kind !== TAP && !SUNK.has(kind))) { leave('ON_PRODUCT'); continue; }
+    if (kind === TAP) { addSubject(item, size); continue; }
+    const placed = recessPlacement(scene, dims, item, host, outline);
+    // Let in, and it stands where that puts it; anything else would be drawn on the worktop with its whole height.
+    if (placed.supported && Math.round(placed.baseY * TENTHS) === Math.round(item.position.y * TENTHS)) addSubject(item, size, host.id, placed.topY);
+    else leave('WORKTOP_DEPTH');
   }
 
   // What the scan found and the design keeps.

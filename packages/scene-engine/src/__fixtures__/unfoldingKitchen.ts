@@ -13,7 +13,7 @@ import type { UnfoldingProduct, UnfoldingWall, WallUnfoldingInput } from '../wal
  */
 const DIMS: Record<string, [width: number, depth: number, height: number, slug: string, anchor?: ProductDims['anchorType']]> = {
   ovenUnit: [0.595, 0.55, 0.595, 'firin'], washer: [0.598, 0.55, 0.82, 'bulasik-makinesi'], cooler: [0.54, 0.545, 1.772, 'buzdolabi'],
-  bowl: [0.5, 0.4, 0.2, 'evye', 'SURFACE'], vase: [0.1, 0.1, 0.3, 'dekor', 'SURFACE'], hob: [0.58, 0.51, 0.05, 'ocak', 'SURFACE'],
+  bowl: [0.5, 0.4, 0.2, 'evye', 'SURFACE'], vase: [0.1, 0.1, 0.3, 'dekor', 'SURFACE'], hob: [0.58, 0.51, 0.05, 'ocak', 'SURFACE'], tap: [0.06, 0.2, 0.32, 'batarya', 'SURFACE'], basin: [0.4, 0.3, 0.15, 'lavabo', 'SURFACE'],
   table: [1.2, 0.8, 0.75, 'masa'], sofa: [2, 0.9, 0.8, 'koltuk'], chair: [0.45, 0.5, 0.85, 'sandalye'], wardrobe: [1.2, 0.6, 2.1, 'gardirop'],
   clock: [0.3, 0.05, 0.3, 'duvar-saati', 'WALL'], curtain: [1.4, 0.08, 2.2, 'perde', 'WALL'], lamp: [0.3, 0.3, 0.2, 'spot', 'CEILING'],
 };
@@ -21,7 +21,7 @@ const NAMES: Record<string, string> = {
   base: 'Alt dolap', sink: 'Evye altı', drawer: 'Çekmeceli alt', oven: 'Fırın altı', dishwasher: 'Bulaşık makinesi kapağı', cornerL: 'L köşe alt', blind: 'Kör köşe alt',
   wall: 'Üst dolap', wallShort: 'Üst dolap kısa', wallCorner: 'Köşe üst', shelf: 'Açık raf', wallFiller: 'Üst dolgu', tall: 'Boy dolap', tallOven: 'Fırın boy',
   fridge: 'Buzdolabı boy', filler: 'Alt dolgu', endPanel: 'Yan panel', tallFiller: 'Boy dolgu',
-  ovenUnit: 'Ankastre fırın 60', washer: 'Bulaşık makinesi', cooler: 'Buzdolabı', bowl: 'Evye', vase: 'Vazo', hob: 'Ocak', table: 'Yemek masası', sofa: 'Kanepe', chair: 'Sandalye',
+  ovenUnit: 'Ankastre fırın 60', washer: 'Bulaşık makinesi', cooler: 'Buzdolabı', bowl: 'Evye', vase: 'Vazo', hob: 'Ocak', tap: 'Batarya', basin: 'Lavabo', table: 'Yemek masası', sofa: 'Kanepe', chair: 'Sandalye',
   wardrobe: 'Gardırop', clock: 'Duvar saati', curtain: 'Fon perde', lamp: 'Spot',
 };
 const dims: ReadonlyMap<string, ProductDims> = new Map([
@@ -85,6 +85,19 @@ const zones = (...list: Record<string, unknown>[]) => ({ designZones: list as un
 const oneRun = (...members: PlacedItem[]) => sceneOf(members, [run('r', 'w0')]);
 const free = (...items: PlacedItem[]) => sceneOf(items, []);
 const area = (id: string, x: number, z: number, width: number, depth: number, elevation: number, more = {}) => ({ id, x, z, width, depth, elevation, ...more });
+
+/** Built-in products and their depth in the worktop; the line products that may take them. */
+const SUNK: Record<string, number> = { bowl: 0.199, hob: 0.045 };
+const recessDims = (extra: Record<string, Partial<ProductDims>> = {}): ReadonlyMap<string, ProductDims> => new Map([...dims].map(([id, d]) => [id, {
+  ...d, ...(id === 'hob' ? { width: 0.5 } : {}), ...(SUNK[id] ? { recessEligible: true, resolvedRecessDepth: SUNK[id] } : {}), ...(id === 'base' || id === 'sink' ? { acceptsRecessed: true } : {}), ...extra[id],
+}]));
+/** Three modules under a window: 80 cm (`s`), 60 cm (`h`), 60 cm (`p`), with their worktop at 86 cm, and what stands on them. */
+export function worktop(guests: PlacedItem[], sizes: Record<string, Partial<ProductDims>> = {}, more: PlacedItem[] = []): WallUnfoldingInput {
+  return unfoldingInput(rectRoom(3, 3, { openings: [opening('w', 0, 'WINDOW', 0.2, 1, 1.1, 0.95)] }),
+    sceneOf([lineMember('s', 'r', 0, 'sink', wide(0.8)), lineMember('h', 'r', 0.8), lineMember('p', 'r', 1.4), ...more, ...guests], [run('r', 'w0')]), { dims: recessDims(sizes) });
+}
+/** On a module of `worktop`: `u` and `z` from the middle of the module, which carries it along; its underside at `y`. */
+export const on = (host: string, id: string, productId: string, y: number, u = 0, z = 0): PlacedItem => child(id, productId, host, [u, y, z]);
 
 /** One property each: the input and the wall that shows it. */
 export const SMALL_ROOMS = {
@@ -155,6 +168,8 @@ export const SMALL_ROOMS = {
     { id: 'shelf', kind: 'JOINERY', wallId: 'w0', from: 4.5, to: 5.5, depth: 0.35, height: 0.5, baseY: 0.3, type: 'BOX' },
     { id: 'refused', kind: 'WALL_ZONE', wallId: 'w0', from: 0.6, to: 1, finish: { key: 'wall/white' } },
   ) }) }),
+  /** A sink that is flush with the worktop, a hob 5 mm above it, a tap in front of the window. */
+  worktop: () => ({ wall: 0, input: worktop([on('s', 'bowl', 'bowl', 0.661), on('h', 'hob', 'hob', 0.815), on('s', 'tap', 'tap', 0.86, 0, -0.24)]) }),
   /** The faces of an interior wall without symmetry; A looks to +z, so its left is x = 1, and the left of B is x = 4. */
   faceA: () => ({ wall: { structureId: 'part', side: 'A' }, input: partition() }),
   faceB: () => ({ wall: { structureId: 'part', side: 'B' }, input: partition() }),
