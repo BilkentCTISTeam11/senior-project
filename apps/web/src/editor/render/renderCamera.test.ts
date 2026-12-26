@@ -101,6 +101,43 @@ describe('restore for render', () => {
     expect(d.clock.t).toBeLessThan(RESTORE_TIMEOUT_MS + 100);
   });
 
+  it('asks again when the request is gone and the view stands elsewhere: the 2D top view hands over to a new canvas', async () => {
+    let live: SavedCameraSourcePose | null = null;
+    const d = deps(() => live);
+    const nonces = new Set<number>();
+    d.sleep = vi.fn(async (ms: number) => {
+      d.clock.t += ms;
+      const request = state().cameraRestore;
+      if (request) nonces.add(request.nonce);
+      // The canvas that goes takes the first request with it; the new one opens with its own pose, and takes the second.
+      live = nonces.size < 2 ? pose(OUTSIDE) : pose(INSIDE);
+      if (request) state().clearCameraRestore(request.nonce);
+    });
+    await expect(restoreForRender('inside', {}, d)).resolves.toEqual({ ok: true, aspect: 1.6 });
+    expect(nonces.size).toBe(2);
+  });
+
+  it('the time of a hidden tab does not count: it draws no frame, so the camera cannot move in it', async () => {
+    const page = Object.assign(new EventTarget(), { hidden: true });
+    vi.stubGlobal('document', page);
+    try {
+      let live: SavedCameraSourcePose | null = null;
+      const d = deps(() => live);
+      const ended = vi.fn();
+      const result = restoreForRender('inside', {}, d);
+      void result.then(ended);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(ended).not.toHaveBeenCalled();
+      d.clock.t += 600_000;
+      live = pose(INSIDE);
+      page.hidden = false;
+      page.dispatchEvent(new Event('visibilitychange'));
+      await expect(result).resolves.toMatchObject({ ok: true });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('refuses a camera the render does not accept (outside, another mode) or one that is gone, without restoring', async () => {
     for (const id of ['outside', 'doll', 'wall', 'missing']) {
       await expect(restoreForRender(id, {}, deps(() => null))).resolves.toEqual({ ok: false });

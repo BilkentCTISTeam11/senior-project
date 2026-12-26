@@ -294,3 +294,29 @@ describe('v1-7a: the vertical shift of a saved camera', () => {
     expect(state().cameraRestore?.pose).toMatchObject({ target: [1, 2.5, 2], verticalShift: 0.3 });
   });
 });
+
+/** PRO-V1-7b: the view a batch of renders started from. */
+describe('restoreView', () => {
+  const pose = { position: [4, 1.5, 6] as [number, number, number], target: [1, 1.5, 2] as [number, number, number], fov: 40, verticalShift: 0.2 };
+  it('asks the rig for the pose without a flight, and changes neither the design nor its history', () => {
+    const { scene, past } = state();
+    write({ dirty: false, cameraMode: 'FLOOR_PLAN' });
+    state().restoreView({ mode: 'ORBIT', elevationWall: 1, pose });
+    expect(state()).toMatchObject({ cameraMode: 'ORBIT', elevationWall: 1, inspect: null, dirty: false, cameraRestore: { mode: 'ORBIT', pose, instant: true, elevationWall: null } });
+    expect([state().scene, state().past]).toEqual([scene, past]);
+    const first = state().cameraRestore!.nonce;
+    state().restoreView({ mode: 'ELEVATION', elevationWall: 2, pose: { ...pose, verticalShift: undefined } });
+    expect(state().cameraRestore).toMatchObject({ mode: 'ELEVATION', elevationWall: 2 });
+    expect(state().cameraRestore!.nonce).not.toBe(first);
+  });
+  it('a view without a pose is only switched to', () => {
+    state().restoreView({ mode: 'WALKTHROUGH', elevationWall: 0, pose: null });
+    expect(state()).toMatchObject({ cameraMode: 'WALKTHROUGH', cameraRestore: null });
+  });
+  it('works while the editor is locked', () => {
+    write({ aiPhase: 'pending', cameraMode: 'ORBIT' });
+    state().restoreView({ mode: 'DOLLHOUSE', elevationWall: 0, pose });
+    expect(state().cameraMode).toBe('DOLLHOUSE');
+    write({ aiPhase: 'idle' });
+  });
+});

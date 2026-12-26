@@ -12,6 +12,12 @@ export interface RenderNote {
 /** At most this many "could not be drawn" lines; the rest is summarised. */
 export const MAX_ITEM_NOTES = 5;
 
+const ITEM_NOTE: Partial<Record<RenderSceneReport['unsupported'][number]['kind'], string>> = {
+  'recess-cutout': 'render.notes.recess',
+  'loading-placeholder': 'render.notes.loading',
+  'failed-model': 'render.notes.failedModel',
+};
+
 export function renderNotes(report: RenderSceneReport, nameOf: (itemId: string | undefined, fallback: string) => string): RenderNote[] {
   const notes: RenderNote[] = [];
   if (report.estimatedLights > 0) notes.push({ key: 'render.notes.estimated' });
@@ -21,7 +27,7 @@ export function renderNotes(report: RenderSceneReport, nameOf: (itemId: string |
   const seen = new Set<string>();
   const items: RenderNote[] = [];
   for (const entry of report.unsupported) {
-    const key = entry.kind === 'recess-cutout' ? 'render.notes.recess' : entry.kind === 'loading-placeholder' ? 'render.notes.loading' : 'render.notes.unsupported';
+    const key = ITEM_NOTE[entry.kind] ?? 'render.notes.unsupported';
     const name = nameOf(entry.itemId, entry.name);
     const id = `${key}|${name}`;
     if (seen.has(id)) continue;
