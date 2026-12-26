@@ -7,16 +7,19 @@
  * that chain.
  *
  * On 2026-11-30 the owner had every credential removed from the seed (the demo vendors' `password` fields). That edit
- * is the only difference: the cited bytes with the three `"password": …,` lines deleted are exactly the live file
+ * was then the only difference: the cited bytes with the three `"password": …,` lines deleted were exactly the live file
  * (checked when the edit was made; the cited copy is not kept, since it holds the removed values). The live file is
  * pinned by `SEED_CATALOG_SHA256`, and what the selections actually derive from it (canonical leaves, colour facets)
  * is recomputed from the live file by the tests.
+ *
+ * On 2026-12-24 two demo lamps (`minik-seramik-masa-lambasi`, `cizgi-pirinc-duvar-apligi`) moved to the approved demo vendor
+ * `mera-form` (`vendorSlug` and `externalUrl` only, z8tj1hg572): their old vendor is PENDING, so nobody could see them.
  */
 export const CITED_SEED_CATALOG_SHA256 =
   '462385fdc50af587a824499572eb18b575832ea20f4f2082a0c13158f8d30cc3';
 
 export const SEED_CATALOG_SHA256 =
-  'bb7b54a9bcf9248988ffa52dbc76e227272d01c2af701b977ca9d26c0b7311cf';
+  '09f06ddb3814b9f5b7329c7b9db47fa44892172b1312b5148636cd771160a6b7';
 
 const CREDENTIAL_KEY = /pass(word|wd)?|secret|token|api[-_]?key|private[-_]?key|credential/i;
 

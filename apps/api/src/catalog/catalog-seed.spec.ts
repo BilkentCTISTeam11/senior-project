@@ -44,6 +44,15 @@ describe('catalog seed validation', () => {
     expect(CATEGORY_NAME_EN.kirlent).toBe('Cushions');
   });
 
+  it('offers every seeded light fixture type through an approved vendor (z8tj1hg572)', () => {
+    // The PENDING vendor exists for the approval flow; its products never reach the public catalogue or the editor.
+    const { vendors, products } = fixture();
+    const approved = new Set(vendors.filter((v) => v.status === 'APPROVED').map((v) => v.slug));
+    const visible = new Set(products.filter((p) => approved.has(p.vendorSlug)).map((p) => p.fixtureType));
+    for (const { fixtureType } of products) expect(visible.has(fixtureType), fixtureType).toBe(true);
+    expect(vendors.some((v) => v.status === 'PENDING' && products.some((p) => p.vendorSlug === v.slug))).toBe(true);
+  });
+
   it('requires English names and valid, non-empty leaf room tags', () => {
     const catalog = fixture();
     const leaf = catalog.categories.find((c) => c.slug === 'kanepe')!;

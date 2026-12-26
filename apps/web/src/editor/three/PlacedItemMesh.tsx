@@ -3,6 +3,7 @@ import { useRenderTag } from '../render/useRenderTag';
 import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { modelUrlOf } from '../modelUrl';
 import { pointerRay } from './pointerRay';
+import { padYields, pickPadSize } from './smallItemPick';
 import { Html, useGLTF } from '@react-three/drei';
 import { ItemOutline, itemOutlineState, SELECTED_OUTLINE_COLOR } from './ItemOutline';
 import { selectionToolbarVisible } from '../shellSelection';
@@ -1654,6 +1655,18 @@ export function Draggable({
   const setHoveredItem = useEditorStore((s) => s.setHoveredItem);
   const room = useEditorStore((s) => s.room);
   const size = geometricSize(product);
+  // z8tj1hg56j: a small wall or ceiling item has a larger invisible pick area (desktop and touch); see smallItemPick.ts.
+  const viewOnly = useEditorStore((s) => s.presenting || s.inspect !== null);
+  const pickPad = editable && !viewOnly ? pickPadSize(item.anchor, size) : null;
+  const pickPadRaycast = useMemo(
+    () =>
+      function (this: Mesh, raycaster: Raycaster, intersects: Intersection[]) {
+        const start = intersects.length;
+        Mesh.prototype.raycast.call(this, raycaster, intersects);
+        if (intersects.length > start && padYields(item.id, raycaster.ray)) intersects.length = start;
+      },
+    [item.id],
+  );
 
   // Frozen mid-drag (of this item, another item, or a handle) so the overlay does not jump around
   // while the pointer is busy elsewhere; only the frontmost item under the pointer gets it, via the
@@ -2026,6 +2039,12 @@ export function Draggable({
             <meshBasicMaterial visible={false} />
           </mesh>
         )
+      )}
+      {pickPad && (
+        <mesh name="small-item-pick" position={[0, size.height / 2, 0]} raycast={pickPadRaycast} {...pickTag}>
+          <boxGeometry args={[pickPad.width, pickPad.height, pickPad.depth]} />
+          <meshBasicMaterial visible={false} />
+        </mesh>
       )}
       <group ref={occlusionGroup} name="item-model" {...renderKeep()}>{children}</group>
     </group>

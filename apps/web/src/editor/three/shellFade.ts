@@ -40,7 +40,7 @@ export const SHELL_FADE_PRIORITY = -0.5;
  */
 export const CEILING_ITEM_GHOST = 0.3;
 /** Below this an item no longer takes clicks (a faded wall's items; never a ceiling ghost). */
-const PICKABLE_FROM = 0.25;
+export const PICKABLE_FROM = 0.25;
 
 /**
  * The alpha an item fixed to a wall or the ceiling should have; 1 for anything else. CV3-03 D10: `fadeWall` (from
