@@ -11,7 +11,7 @@ import { OpeningMesh } from './OpeningMesh';
 import { alongWallPlane } from './wallDrag';
 import { isMultiTouchGesture } from './touchGesture';
 
-const DRAFT_OUTLINE_COLOR = '#10b981'; // emerald-500 — "placing", distinct from selection (red) and hover (yellow)
+const DRAFT_OUTLINE_COLOR = '#10b981'; // "placing": a brighter, solid green, unlike the dashed selection and hover outlines
 
 /**
  * A door/window that was just added and is not yet saved: draggable along its own wall, exactly

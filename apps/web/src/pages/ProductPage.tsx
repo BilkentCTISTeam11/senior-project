@@ -1,13 +1,17 @@
 import { Box, ChevronLeft, ChevronRight, ExternalLink, MapPin, Sofa, Star } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { formatDims, formatPrice, offerPriceFormat, priceUnitSuffix, useProduct } from '../catalog/catalog.api';
 import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
 import { AddToCartButton } from '../components/catalog/AddToCartButton';
 import { DisplayOnlyBadge } from '../components/catalog/DisplayOnlyBadge';
 import { IndicativeBadge } from '../components/catalog/IndicativeBadge';
 import { SetSaving } from '../components/catalog/SetSaving';
+import { ProductBreadcrumb } from '../components/catalog/ProductBreadcrumb';
+import { ProductMiniHeader } from '../components/catalog/ProductMiniHeader';
+import { ProductRatingLink } from '../components/catalog/ProductRatingLink';
+import { goToProductReviews, PRODUCT_REVIEWS_ID } from '../components/catalog/reviewsJump';
 import { MediaViewer } from '../components/catalog/MediaViewer';
 import { ProductCreditsSection, ProductTextureLine } from '../components/catalog/CreditLines';
 import { FamilyPicker } from '../components/catalog/FamilyPicker';
@@ -69,6 +73,13 @@ export function ProductPage() {
     setImageIndex((i) => (photoCount > 1 ? (i + delta + photoCount) % photoCount : i));
   const [gallery, setGallery] = useState<HTMLDivElement | null>(null);
   useWheelSwipe(gallery, stepImage);
+  const [titleBlock, setTitleBlock] = useState<HTMLDivElement | null>(null);
+  // A link from elsewhere (the mobile app) lands on the reviews: the section only exists once the product has loaded.
+  const { hash } = useLocation();
+  const loaded = Boolean(product.data);
+  useEffect(() => {
+    if (loaded && hash === `#${PRODUCT_REVIEWS_ID}`) goToProductReviews();
+  }, [loaded, hash]);
 
   if (product.isPending) return <p className="text-ink-500">{t('common.loading')}</p>;
   if (product.isError || !product.data)
@@ -109,6 +120,7 @@ export function ProductPage() {
     p.categorySlug === 'spot' &&
     p.currentValidatedAsset?.recessShape === 'CIRCLE' &&
     (p.resolvedRecessDepth ?? 0) > RECESS_FLAT_CEILING_ALLOWANCE + 1e-7;
+  const placeable = canPlace && Boolean(p.asset || p.isBundle);
   // The previous product stays on screen (marked busy) while a chosen sibling loads.
   const switching = product.isPlaceholderData || (slug !== undefined && slug !== p.slug);
 
@@ -117,85 +129,91 @@ export function ProductPage() {
       className={cn(configureHref ? 'pb-48' : 'pb-28', 'md:pb-8')}
       aria-busy={switching || undefined}
     >
+      <ProductBreadcrumb name={p.name} category={p.category} />
       <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] md:gap-8">
-        <div>
-          <div
-            ref={setGallery}
-            className="group relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-ink-100 md:aspect-[16/11]"
-          >
-            <button
-              type="button"
-              onClick={() => image && setViewerOpen(true)}
-              aria-label={t('catalog.openMedia')}
-              className="block size-full"
+        {/* md+: the photos stay while the longer text column scrolls; 129px clears the app and slim headers. On windows
+            tall enough only, and the width is capped so the whole photo (and its thumbnails) fits under them. */}
+        <div className="md:self-start [@media(min-width:768px)_and_(min-height:600px)]:sticky [@media(min-width:768px)_and_(min-height:600px)]:top-[129px]">
+          <div className="mx-auto w-full [@media(min-width:768px)_and_(min-height:600px)]:max-w-[calc((100dvh-13rem)*16/11)]">
+            <div
+              ref={setGallery}
+              className="group relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-ink-100 md:aspect-[16/11]"
             >
-              {image ? (
-                <img src={image.url} alt={p.name} className="size-full object-cover" />
-              ) : (
-                <div className="flex size-full items-center justify-center text-ink-500">
-                  {t('catalog.noPhoto')}
-                </div>
-              )}
-            </button>
-            {p.images.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => stepImage(-1)}
-                  aria-label={t('common.previous')}
-                  data-testid="product-photo-prev"
-                  className={cn(photoArrow, 'left-3')}
-                >
-                  <ChevronLeft className="size-5" aria-hidden />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => stepImage(1)}
-                  aria-label={t('common.nextItem')}
-                  data-testid="product-photo-next"
-                  className={cn(photoArrow, 'right-3')}
-                >
-                  <ChevronRight className="size-5" aria-hidden />
-                </button>
-              </>
-            )}
-            {p.asset?.glbUrl && (
               <button
                 type="button"
-                onClick={() => setModelOpen(true)}
-                className="absolute right-3 top-3 flex items-center gap-1 rounded-md bg-ink-950/80 px-2 py-1 text-xs font-semibold text-ink-50 hover:bg-ink-900"
+                onClick={() => image && setViewerOpen(true)}
+                aria-label={t('catalog.openMedia')}
+                className="block size-full"
               >
-                <Box className="size-3.5" aria-hidden /> {t('catalog.has3d')}
+                {image ? (
+                  <img src={image.url} alt={p.name} className="size-full object-cover" />
+                ) : (
+                  <div className="flex size-full items-center justify-center text-ink-500">
+                    {t('catalog.noPhoto')}
+                  </div>
+                )}
               </button>
+              {p.images.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => stepImage(-1)}
+                    aria-label={t('common.previous')}
+                    data-testid="product-photo-prev"
+                    className={cn(photoArrow, 'left-3')}
+                  >
+                    <ChevronLeft className="size-5" aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepImage(1)}
+                    aria-label={t('common.nextItem')}
+                    data-testid="product-photo-next"
+                    className={cn(photoArrow, 'right-3')}
+                  >
+                    <ChevronRight className="size-5" aria-hidden />
+                  </button>
+                </>
+              )}
+              {p.asset?.glbUrl && (
+                <button
+                  type="button"
+                  onClick={() => setModelOpen(true)}
+                  className="absolute right-3 top-3 flex items-center gap-1 rounded-md bg-ink-950/80 px-2 py-1 text-xs font-semibold text-ink-50 hover:bg-ink-900"
+                >
+                  <Box className="size-3.5" aria-hidden /> {t('catalog.has3d')}
+                </button>
+              )}
+            </div>
+            {p.images.length > 1 && (
+              <div className="mt-3 flex gap-2 overflow-x-auto">
+                {p.images.map((img, i) => (
+                  <button
+                    key={img.id}
+                    type="button"
+                    onClick={() => setImageIndex(i)}
+                    aria-label={`${i + 1} / ${p.images.length}`}
+                    aria-current={i === imageIndex}
+                    className={cn(
+                      'size-10 shrink-0 overflow-hidden rounded-lg ring-2',
+                      i === imageIndex ? 'ring-emerald-500' : 'ring-transparent',
+                    )}
+                  >
+                    <img src={img.url} alt="" className="size-full object-cover" />
+                  </button>
+                ))}
+              </div>
             )}
           </div>
-          {p.images.length > 1 && (
-            <div className="mt-3 flex gap-2 overflow-x-auto">
-              {p.images.map((img, i) => (
-                <button
-                  key={img.id}
-                  type="button"
-                  onClick={() => setImageIndex(i)}
-                  aria-label={`${i + 1} / ${p.images.length}`}
-                  aria-current={i === imageIndex}
-                  className={cn(
-                    'size-10 shrink-0 overflow-hidden rounded-lg ring-2',
-                    i === imageIndex ? 'ring-emerald-500' : 'ring-transparent',
-                  )}
-                >
-                  <img src={img.url} alt="" className="size-full object-cover" />
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         <div className="space-y-4">
-          <div>
+          <div ref={setTitleBlock}>
             <div className="flex items-start justify-between gap-3">
               <h1 className="text-2xl font-semibold tracking-tight">{p.name}</h1>
               <FavoriteToggleButton productId={p.id} />
             </div>
+            <ProductRatingLink average={p.averageScore} count={p.reviewCount} />
             <p className="mt-2 text-lg font-semibold" data-testid="product-price">
               {offerPriceFormat(p)(price)}
               {p.kind === 'SURFACE' && priceUnitSuffix(p.surface?.priceUnit)}
@@ -260,18 +278,18 @@ export function ProductPage() {
             </div>
           )}
 
-          <div className="flex items-center gap-3 rounded-xl border border-ink-200 bg-ink-50 p-3">
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-ink-200 bg-ink-50 p-3">
             <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-ink-100 text-base font-semibold text-ink-700">
               {p.vendor.companyName.slice(0, 1)}
             </div>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-[999_1_12rem] break-words">
               <Link
                 to={`/v/${p.vendor.slug}`}
-                className="block truncate text-sm font-semibold hover:underline"
+                className="block text-sm font-semibold hover:underline"
               >
                 {p.vendor.companyName}
               </Link>
-              <p className="truncate text-xs text-ink-500">
+              <p className="text-xs text-ink-500">
                 {primaryLocation?.city}
                 {p.vendor.ratingCount > 0 && (
                   <>
@@ -284,7 +302,7 @@ export function ProductPage() {
             </div>
             <Link
               to={mapHref}
-              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 text-sm font-semibold text-ink-950 hover:bg-ink-100"
+              className="inline-flex h-11 flex-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-ink-200 bg-white px-3 md:h-9 text-sm font-semibold text-ink-950 hover:bg-ink-100"
             >
               <MapPin className="size-4" aria-hidden />
               {t('map.viewStores')}
@@ -492,6 +510,35 @@ export function ProductPage() {
           </div>
         </div>
       )}
+
+      <ProductMiniHeader
+        watch={titleBlock}
+        image={p.images[0]?.url}
+        name={p.name}
+        price={
+          <>
+            {offerPriceFormat(p)(price)}
+            {p.kind === 'SURFACE' && priceUnitSuffix(p.surface?.priceUnit)}
+          </>
+        }
+        action={
+          (placeable || canInquire) && (
+            <Button
+              size="sm"
+              className="h-9 rounded-lg"
+              disabled={switching}
+              data-testid="product-mini-action"
+              onClick={() =>
+                placeable
+                  ? navigate('/rooms', { state: { placeProductId: p.id } })
+                  : navigate(`/messages/new?product=${p.slug}`)
+              }
+            >
+              {t(placeable ? 'catalog.placeInRoom' : 'catalog.askVendor')}
+            </Button>
+          )
+        }
+      />
 
       {viewerOpen && (
         <MediaViewer

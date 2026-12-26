@@ -22,6 +22,7 @@ import {
   type SeoProductPage,
 } from './seo-pages';
 import { categoryPath, SEO_PAGE_CACHE_CONTROL, SeoPagesController, SpaShell } from './seo-pages.controller';
+import { SeoController } from './seo.controller';
 
 const BASE = 'https://renoda.app';
 // The shape of the Vite build's index.html (apps/web/index.html after `vite build`).
@@ -294,6 +295,52 @@ describe('SEO-02 SPA shell cache', () => {
   });
 });
 
+const familyMember = (productId: string, slug: string, sortOrder: number, isDefault = false, updated = '2026-01-01', familyId = 'f1') => ({
+  familyId,
+  productId,
+  label: slug,
+  axis: 'COLOUR',
+  colourHex: null,
+  isDefault,
+  sortOrder,
+  product: {
+    id: productId, slug, kind: 'OBJECT', isBundle: false, status: 'ACTIVE', deletedAt: null, takenDownAt: null,
+    price: 10, currency: 'TRY', width: 1, depth: 1, height: 1, anchorType: 'FLOOR', fixtureType: 'NONE',
+    category: { slug: 'koltuk', placementRule: null }, images: [], assets: [], contentUpdatedAt: new Date(updated),
+  },
+});
+
+describe('CV2-05v-8 sitemap: one entry per family', () => {
+  const sitemap = async (members: unknown[], slugs: string[]) => {
+    const prisma = {
+      product: { findMany: vi.fn(async () => slugs.map((slug) => ({ id: slug, slug, updatedAt: new Date('2025-01-01') }))) },
+      vendorProfile: { findMany: vi.fn(async () => []) },
+      productFamilyMember: { findMany: vi.fn(async () => members) },
+    };
+    const config = { get: (k: string) => k === 'SEO_INDEXING', webUrl: BASE };
+    const xml = await new SeoController(prisma as unknown as PrismaService, config as unknown as AppConfigService).sitemap();
+    return { xml, prisma };
+  };
+  const loc = (xml: string) => [...xml.matchAll(/<loc>https:\/\/renoda\.app\/p\/([^<]+)<\/loc>(?:<lastmod>([^<]+)<\/lastmod>)?/g)].map((m) => [m[1], m[2]]);
+
+  it('lists the default member once with the newest member change, and leaves other products as they were', async () => {
+    const members = [
+      familyMember('red', 'red', 1, false, '2026-05-05'),
+      familyMember('grey', 'grey', 2, true, '2026-02-02'),
+      familyMember('lone', 'lone', 1, true, '2026-03-03', 'f2'),
+    ];
+    const { xml, prisma } = await sitemap(members, ['grey', 'lone', 'plain', 'red']);
+    expect(loc(xml)).toEqual([['grey', '2026-05-05'], ['lone', '2025-01-01'], ['plain', '2025-01-01']]);
+    // Flat query cost: one member read for the whole catalogue.
+    expect(prisma.productFamilyMember.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('without a visible default takes the first member by sort order', async () => {
+    const { xml } = await sitemap([familyMember('b', 'b', 2), familyMember('c', 'c', 3)], ['b', 'c']);
+    expect(loc(xml).map(([slug]) => slug)).toEqual(['b']);
+  });
+});
+
 describe('SEO-02 SeoPagesController over HTTP', () => {
   let app: INestApplication;
   const queryRaw = vi.fn();
@@ -301,6 +348,7 @@ describe('SEO-02 SeoPagesController over HTTP', () => {
     $queryRaw: queryRaw,
     product: { findFirst: vi.fn(), findMany: vi.fn() },
     vendorProfile: { findFirst: vi.fn() },
+    productFamilyMember: { findUnique: vi.fn(), findMany: vi.fn() },
   };
   const env: Record<string, unknown> = { SEO_SPA_INDEX_URL: 'http://web/index.html', RECESS_ENABLED: false };
   const config = { get: (k: string) => env[k], webUrl: `${BASE}/` };
@@ -358,6 +406,34 @@ describe('SEO-02 SeoPagesController over HTTP', () => {
     fetchMock.mockReset().mockResolvedValue({ status: 200, text: async () => SHELL });
     queryRaw.mockReset();
     prisma.product.findFirst.mockReset();
+    prisma.productFamilyMember.findUnique.mockReset().mockResolvedValue(null);
+    prisma.productFamilyMember.findMany.mockReset().mockResolvedValue([]);
+  });
+
+  it('CV2-05v-8: a non-default colour keeps its own page but points canonical and og:url to the family default', async () => {
+    queryRaw.mockResolvedValue([{ id: 'p1', slug: 'oslo-koltuk', name: 'Oslo Koltuk' }]);
+    prisma.product.findFirst.mockResolvedValue(row);
+    prisma.productFamilyMember.findUnique.mockResolvedValue({ familyId: 'f1' });
+    prisma.productFamilyMember.findMany.mockResolvedValue([familyMember('p1', 'oslo-koltuk', 1), familyMember('p2', 'oslo-koltuk-gri', 2, true)]);
+    const res = await request(app.getHttpServer()).get('/api/seo/pages/p/oslo-koltuk').expect(200);
+    expect(res.text).toContain('<link rel="canonical" href="https://renoda.app/p/oslo-koltuk-gri" data-seo />');
+    expect(res.text).toContain('<meta property="og:url" content="https://renoda.app/p/oslo-koltuk-gri" data-seo />');
+    // The page stays this colour's own: no redirect, its own JSON-LD url and offer.
+    expect(node(res.text, 'Product')!.url).toBe('https://renoda.app/p/oslo-koltuk');
+    // The default is picked among the members the product pages serve.
+    const where = prisma.productFamilyMember.findMany.mock.calls[0]![0].where;
+    expect(where.familyId).toBe('f1');
+    expect(where.product).toMatchObject({ status: 'ACTIVE', takenDownAt: null });
+    expect(where.product.NOT).toBeDefined();
+  });
+
+  it('CV2-05v-8: a family with one visible member is its own canonical', async () => {
+    queryRaw.mockResolvedValue([{ id: 'p1', slug: 'oslo-koltuk', name: 'Oslo Koltuk' }]);
+    prisma.product.findFirst.mockResolvedValue(row);
+    prisma.productFamilyMember.findUnique.mockResolvedValue({ familyId: 'f1' });
+    prisma.productFamilyMember.findMany.mockResolvedValue([familyMember('p1', 'oslo-koltuk', 1)]);
+    const res = await request(app.getHttpServer()).get('/api/seo/pages/p/oslo-koltuk').expect(200);
+    expect(res.text).toContain('<link rel="canonical" href="https://renoda.app/p/oslo-koltuk" data-seo />');
   });
 
   it('serves the product page with the agreed cache header and without helmet headers', async () => {

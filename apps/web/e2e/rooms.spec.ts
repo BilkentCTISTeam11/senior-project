@@ -20,14 +20,14 @@ async function freshUser(page: Page, prefix: string) {
   return { email, accessToken };
 }
 
-async function completeOnboarding(page: Page) {
+/** `way` is the introduction's card to press; without it the introduction is skipped. */
+async function completeOnboarding(page: Page, way?: RegExp) {
   await page.goto('/rooms');
   await expect(page.getByRole('heading', { name: 'Odanı tasarlamaya başla' })).toBeVisible();
   await expect(page.getByText(/LiDAR'lı iPhone/)).toBeVisible();
   await expect(page.getByText(/Oda taraması/)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Başla' }).click();
-  await expect(page).toHaveURL('/rooms/new');
-  await expect(page.getByRole('heading', { name: 'Yeni oda oluştur' })).toBeVisible();
+  await page.getByRole('button', { name: way ?? 'Şimdilik geç' }).click();
+  if (!way) await expect(page.getByRole('heading', { name: 'Odalarım' })).toBeVisible();
 }
 
 test.describe('room creation and My Rooms', () => {
@@ -35,8 +35,7 @@ test.describe('room creation and My Rooms', () => {
     page,
   }) => {
     await freshUser(page, 'e2e-room-quick');
-    await completeOnboarding(page);
-    await page.getByRole('link', { name: /Oda düzenleyici/ }).click();
+    await completeOnboarding(page, /Oda düzenleyici/);
     await expect(page).toHaveURL('/rooms/new/configurator');
     await page.getByLabel('Oda adı').fill('E2E Hızlı Oda');
     await page.getByLabel('Genişlik (cm)').fill('320');
@@ -53,8 +52,7 @@ test.describe('room creation and My Rooms', () => {
 
   test('a second fresh user creates a room from a template', async ({ page }) => {
     await freshUser(page, 'e2e-room-template');
-    await completeOnboarding(page);
-    await page.getByRole('link', { name: /Hazır şablon/ }).click();
+    await completeOnboarding(page, /Hazır şablon/);
     await expect(page).toHaveURL('/rooms/new/templates');
     const template = page
       .locator('main button')
@@ -71,8 +69,7 @@ test.describe('room creation and My Rooms', () => {
     page, isMobile,
   }) => {
     const { accessToken } = await freshUser(page, 'e2e-room-freeform');
-    await completeOnboarding(page);
-    await page.getByRole('link', { name: /Oda düzenleyici/ }).click();
+    await completeOnboarding(page, /Oda düzenleyici/);
     await page.getByRole('tab', { name: 'Serbest çizim' }).click();
     await page.getByLabel('Oda adı').fill('E2E Serbest Oda');
     const grid = page.getByTestId('freeform-grid');

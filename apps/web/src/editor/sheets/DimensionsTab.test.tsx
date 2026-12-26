@@ -476,3 +476,42 @@ it.each([
   expect(wallAttachmentOf(moved!, body.floorPolygon)?.wallIndex).toBe(east);
   expect(moved!.x).toBeCloseTo(4.5);
 });
+
+describe('pending changes against the saved room', () => {
+  const list = () => container.querySelector('[data-testid="room-changes"]');
+  const widthInput = () => container.querySelector<HTMLInputElement>('input[type="number"]')!;
+  const noteOf = (input: HTMLInputElement) =>
+    (input.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join('');
+
+  it('marks a changed field with its saved value and lists it; going back to the saved value clears both', () => {
+    expect(list()).toBeNull();
+    typeSize('ceiling', '280');
+    const ceiling = [...container.querySelectorAll<HTMLInputElement>('input[type="number"]')].at(-1)!;
+    expect(noteOf(ceiling)).toContain('editor.dimensionChanges.changed');
+    expect(noteOf(widthInput())).toBe('');
+    expect(list()!.textContent).toContain('editor.dimensionChanges.ceiling 2,70 → 2,80 m');
+    // Not a live region: the impact preview speaks for the edit.
+    expect(list()!.closest('[aria-live]')).toBeNull();
+    typeSize('ceiling', '270');
+    expect(noteOf(ceiling)).toBe('');
+    expect(list()).toBeNull();
+  });
+
+  it('undo gives the field back its saved value and keeps the focus on it', () => {
+    typeSize('width', '450');
+    const undo = container.querySelector<HTMLButtonElement>('button[aria-label="editor.dimensionChanges.undoField"]')!;
+    act(() => undo.click());
+    expect(widthInput().value).toBe('400');
+    expect(document.activeElement).toBe(widthInput());
+    expect(list()).toBeNull();
+  });
+
+  it('is cleared once the room is saved', async () => {
+    vi.mocked(api).mockResolvedValue({ ...saved, ceilingHeight: 2.8, document: { ...saved.document, ceilingHeight: 2.8 } });
+    typeSize('ceiling', '280');
+    expect(list()).not.toBeNull();
+    await save();
+    expect(list()).toBeNull();
+    expect(container.textContent).not.toContain('editor.dimensionChanges.changed');
+  });
+});

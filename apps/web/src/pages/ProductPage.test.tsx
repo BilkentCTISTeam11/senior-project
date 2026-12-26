@@ -21,6 +21,9 @@ const scene = vi.hoisted(() => ({
   placeholder: false,
   displayOnly: false,
   offersSamples: undefined as boolean | undefined,
+  averageScore: 0,
+  reviewCount: 0,
+  asset: null as { glbUrl: null } | null,
   externalUrl: null as string | null,
   modular: null as { systemId: string; slug: string; name: string } | null,
   locations: [] as {
@@ -38,8 +41,22 @@ vi.mock('react-i18next', async (importOriginal) => ({
   Trans: ({ i18nKey, values }: { i18nKey: string; values?: Record<string, unknown> }) =>
     `${i18nKey} ${JSON.stringify(values)}`,
   useTranslation: () => ({
+    i18n: { language: 'tr', resolvedLanguage: 'tr' },
     t: (key: string, options?: Record<string, unknown>) =>
       options ? `${key} ${JSON.stringify(options)}` : key,
+  }),
+}));
+vi.mock('../catalog/categories.api', () => ({
+  useCategoryName: () => (c: { name: string }) => c.name,
+  useCategoryTree: () => ({
+    data: [
+      {
+        id: 'c1',
+        slug: 'oturma',
+        name: 'Oturma',
+        children: [{ id: 'c2', slug: 'kanepe', name: 'Kanepe', children: [] }],
+      },
+    ],
   }),
 }));
 vi.mock('../projects/SampleButton', () => ({
@@ -109,7 +126,10 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
             ]
           : [],
       variants: [],
-      asset: null,
+      asset: scene.asset,
+      averageScore: scene.averageScore,
+      reviewCount: scene.reviewCount,
+      category: { id: 'c2', slug: 'kanepe', name: 'Kanepe', parent: null },
       isBundle: false,
       modular: scene.modular,
       bundleMembers: [],
@@ -158,6 +178,10 @@ afterEach(async () => {
   scene.displayOnly = false;
   scene.offersSamples = undefined;
   scene.externalUrl = null;
+  scene.averageScore = 0;
+  scene.reviewCount = 0;
+  scene.asset = null;
+  vi.unstubAllGlobals();
   scene.locations = [];
   useLocationStore.setState({ city: null, district: null, source: null, autoAttempted: false });
 });
@@ -453,8 +477,9 @@ it('steps the main photo with the arrows and a horizontal touchpad swipe, wrappi
   }
 });
 
+// The slim header repeats the primary action while hidden; these count the page's own buttons.
 const askButtons = (el: HTMLElement) =>
-  [...el.querySelectorAll('button')].filter((b) => b.textContent === 'catalog.askVendor');
+  [...el.querySelectorAll('button')].filter((b) => !b.closest('[inert]') && b.textContent === 'catalog.askVendor');
 const vendorSiteLinks = (el: HTMLElement) =>
   [...el.querySelectorAll('a')].filter((a) => a.textContent?.includes('catalog.vendorSite'));
 
@@ -506,4 +531,78 @@ it.each(['OBJECT', 'SURFACE'] as const)('PRO-V1-25: offers "Numune iste" only wh
   // Phones: in the page, not in the sticky bar with its two buttons.
   expect(el.querySelector('[data-mobile-action-bar] [data-testid="sample-button"]')).toBeNull();
   scene.kind = 'OBJECT';
+});
+
+const rating = (el: HTMLElement) => el.querySelector<HTMLAnchorElement>('[data-testid="product-rating"]');
+
+it('shows the localized average and count by the title, and pressing it moves focus to the reviews', async () => {
+  scene.averageScore = 4.6;
+  scene.reviewCount = 12;
+  const el = await mount();
+  const link = rating(el)!;
+  expect(link.getAttribute('href')).toBe('#reviews-product');
+  expect(link.textContent).toContain('4,6');
+  expect(link.getAttribute('aria-label')).toBe('reviews.ratingLabel {"score":"4,6","count":12}');
+  const heading = el.querySelector<HTMLElement>('#reviews-product')!;
+  const scrollIntoView = vi.fn();
+  heading.scrollIntoView = scrollIntoView;
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce') }));
+  await act(async () => link.click());
+  expect(document.activeElement).toBe(heading);
+  expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' });
+});
+
+it('without reviews offers a quiet link (never 0.0) to someone who can write one', async () => {
+  const el = await mount();
+  expect(rating(el)!.textContent).toBe('reviews.ratingNone');
+  expect(rating(el)!.getAttribute('aria-label')).toBeNull();
+});
+
+it('arrives on the reviews from a /p/:slug#reviews-product link', async () => {
+  const el = await mount('/p/clock#reviews-product');
+  expect(document.activeElement).toBe(el.querySelector('#reviews-product'));
+});
+
+it('shows Home > category > subcategory > product as a breadcrumb with catalogue addresses', async () => {
+  const el = await mount();
+  const nav = el.querySelector('nav[aria-label="catalog.breadcrumb"]')!;
+  expect([...nav.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+    ['catalog.home', '/'],
+    ['Oturma', '/search?category=oturma'],
+    ['Kanepe', '/search?category=kanepe'],
+  ]);
+  expect(nav.querySelector('ol [aria-current="page"]')?.textContent).toBe('Clock');
+});
+
+it('shows the slim header only once the title has left the viewport, and keeps it unreachable before', async () => {
+  let report: (isIntersecting: boolean) => void = () => {};
+  const watched: Element[] = [];
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        report = (isIntersecting) => callback([{ isIntersecting }]);
+      }
+      observe(element: Element) {
+        watched.push(element);
+      }
+      disconnect() {}
+    },
+  );
+  scene.asset = { glbUrl: null };
+  const el = await mount();
+  const header = el.querySelector<HTMLElement>('[data-testid="product-mini-header"]')!;
+  expect(watched.some((w) => w.querySelector('h1'))).toBe(true);
+  expect(header.hasAttribute('inert')).toBe(true);
+  expect(header.getAttribute('aria-hidden')).toBe('true');
+  expect(header.className).toContain('invisible');
+  const focused = document.activeElement;
+  await act(async () => report(false));
+  expect(header.hasAttribute('inert')).toBe(false);
+  expect(header.getAttribute('aria-hidden')).toBe('false');
+  expect(header.textContent).toContain('Clock');
+  expect(header.querySelector('[data-testid="product-mini-action"]')!.textContent).toBe('catalog.placeInRoom');
+  expect(document.activeElement).toBe(focused);
+  await act(async () => report(true));
+  expect(header.hasAttribute('inert')).toBe(true);
 });

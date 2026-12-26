@@ -23,6 +23,7 @@ import {
 import { captureCategoryName } from './captureCategoryName';
 import { adjacentOpenings, isChecked, openingEditorDirty, openingReviewReasons, openingsToCheck, sheetDragOutcome, type OpeningReviewReason } from './openingReview';
 import type { CaptureRoomInput } from './types';
+import { numbered, PlanRow, spokenNumbered, type PlanRows } from './PlanRow';
 
 /** A review opening; the home review (P3-2f4) passes the saved opening's `id`. */
 export type ReviewOpening = CapturedOpening & { id?: string };
@@ -100,7 +101,7 @@ function useRowLabel() {
 /** P3-2g-f §12 item 6: an interior-wall opening in "to check", keyed by its id (home review). */
 export interface InteriorCheckRow { id: string; label: string; reason: string }
 
-export function OpeningList({ openings, confidences, disabled, browsable = false, edited = [], issues, onSelect, onAddStart, adding = false, status = '', addNote, interiorToCheck = [], onSelectInterior }:
+export function OpeningList({ openings, confidences, disabled, browsable = false, edited = [], issues, onSelect, onAddStart, adding = false, status = '', addNote, interiorToCheck = [], onSelectInterior, planRows }:
   Pick<OpeningReviewProps, 'openings' | 'confidences' | 'disabled'> & {
   edited?: readonly boolean[];
   /** While `disabled`, rows still open the (then read-only) editor (home review, P3-2f §5.4). */
@@ -119,6 +120,8 @@ export function OpeningList({ openings, confidences, disabled, browsable = false
   /** P3-2g-f: interior-wall openings to check, a separate group after the outer ones (tagged "iç duvar"). */
   interiorToCheck?: readonly InteriorCheckRow[];
   onSelectInterior?: (id: string) => void;
+  /** The single-room review's plan numbers and highlight. */
+  planRows?: PlanRows;
 }) {
   const { t, i18n } = useTranslation();
   useAnnouncement(status || null);
@@ -138,7 +141,7 @@ export function OpeningList({ openings, confidences, disabled, browsable = false
         const label = rowLabel(openings[index]!), texts = reasonTexts(index);
         return <View key={index} style={{ gap: spacing[1] }}>
           <Button testID={`capture-opening-check-${index}`} block variant="secondary" disabled={disabled && !browsable}
-            accessibilityLabel={[label, ...texts].join(' · ')} onPress={() => onSelect(index)}>{label}</Button>
+            accessibilityLabel={spokenNumbered(planRows?.openings[index], [label, ...texts].join(' · '))} onPress={() => onSelect(index)}>{numbered(planRows?.openings[index], label)}</Button>
           {/* The row label already speaks the reasons. */}
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden style={{ gap: spacing[1] }}>
             {texts.map((text) => <Text key={text} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{text}</Text>)}
@@ -162,15 +165,16 @@ export function OpeningList({ openings, confidences, disabled, browsable = false
       const badges = [checked, editedText].filter(Boolean);
       // Reasons are shown in the section above; VoiceOver hears them on every row (P3-2f §6).
       const spoken = [label, ...reasonTexts(index), checked, editedText].filter(Boolean);
-      return <View key={opening.id ?? index} style={{ gap: spacing[1] }}>
+      const n = planRows?.openings[index];
+      return <PlanRow key={opening.id ?? index} n={n} rows={planRows}><View style={{ gap: spacing[1] }}>
         <Button testID={`capture-opening-${index}`} block variant="secondary" disabled={disabled && !browsable}
-          accessibilityLabel={spoken.join(' · ')} onPress={() => onSelect(index)}>{label}</Button>
+          accessibilityLabel={spokenNumbered(n, spoken.join(' · '))} onPress={() => onSelect(index)}>{numbered(n, label)}</Button>
         {badges.map((badge) => <Text key={badge} maxFontSizeMultiplier={MAX_FONT_SCALE}>{badge}</Text>)}
         {issues.filter((issue) => issue.index === index).map((issue) =>
           <Text key={issue.reason} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: issue.blocking ? colors.danger : colors.ink[700] }}>
             {t(`capture.openings.reasons.${issue.reason}`)}
           </Text>)}
-      </View>;
+      </View></PlanRow>;
     })}
     {onAddStart && <>
       <Button testID="capture-opening-add" block variant="secondary" disabled={disabled || adding || full}

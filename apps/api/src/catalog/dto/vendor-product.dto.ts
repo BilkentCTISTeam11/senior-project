@@ -2,7 +2,7 @@ import { CurtainSpecDto, SurfaceSpecDto, OpeningSpecDto } from './surface-spec.d
 import { ProductLightSpecDto } from './light-profile.dto';
 import { ParamSpecDto } from './param-spec.dto';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
@@ -267,6 +267,13 @@ export class ReorderImagesDto {
 }
 
 export class VendorProductQueryDto {
+  @ApiPropertyOptional({ maxLength: 120, description: 'Words of the product name; Turkish letters and accents are folded' })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(120)
+  q?: string;
+
   @ApiPropertyOptional({ enum: ['DRAFT', 'ACTIVE', 'INACTIVE'] })
   @IsOptional()
   @IsString()

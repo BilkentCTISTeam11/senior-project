@@ -645,6 +645,14 @@
       "subtitle": "{{total}} ürün · {{active}} aktif",
       "subtitleEmpty": "Henüz kataloğunuzda ürün yok",
       "quotaShort": "Aktif ilan {{used}} / {{limit}}",
+      "searchLabel": "Ürün adına göre ara",
+      "searchPlaceholder": "Örn. koltuk",
+      "searchClear": "Aramayı temizle",
+      "searchCount_one": "{{count}} ürün bulundu",
+      "searchCount_other": "{{count}} ürün bulundu",
+      "searchEmpty": "“{{q}}” için sonuç yok",
+      "searchEmptyHint": "Yazımı kontrol edin veya daha az kelime deneyin.",
+      "searchEmptyStatusHint": "Daha az kelime deneyin veya başka bir durum seçin.",
       "emptyTitle": "İlk ürününüzü ekleyin",
       "emptyBody": "Fotoğraflar, varyantlar ve 3D model ile mağazanızı keşfedilebilir hale getirin.",
       "createFirst": "Yeni ürün oluştur",
@@ -705,6 +713,10 @@
       }
     },
     "bundle": {
+      "previewTitle": "Odaya böyle yerleşecek (üstten görünüm)",
+      "previewArranged": "Konumlar parçaları üst üste getiriyor; set odaya eklenirken parçalar otomatik dizilecek.",
+      "previewError": "Parça ölçüleri yüklenemedi; önizleme eksik.",
+      "previewFloorOnly": "Duvar, tavan ve yüzey parçaları önizlemede gösterilmez.",
       "hint": "Bu ürün, başka ürünlerinle birlikte tek tıkla odaya eklenen bir takım (ör. koltuk takımı) olsun.",
       "isBundle": "Bu ürün bir takım (bundle)",
       "empty": "Henüz parça eklenmedi.",
@@ -4069,6 +4081,7 @@
       "savingNoPercent": "Takım olarak {{amount}} daha uygun"
     },
     "mountable": "Montelenebilir",
+    "home": "Ana sayfa",
     "breadcrumb": "Kategori yolu",
     "subcategory": "Alt kategori",
     "placedOf": "Tasarımda {{count}} / {{limit}} ürün",
@@ -4284,6 +4297,11 @@
     "OUT_OF_RANGE": "{{min}} ile {{max}} {{unit}} arasında bir değer yaz."
   },
   "rooms": {
+    "view": {
+      "label": "Görünüm",
+      "list": "Liste görünümü",
+      "grid": "Izgara görünümü"
+    },
     "unlimited": "Sınırsız",
     "captureNote": "LiDAR'lı iPhone'larda gerçek bir odayı tarayarak başlamak da mümkündür.",
     "units": {
@@ -4292,8 +4310,8 @@
     },
     "onboarding": {
       "title": "Odanı tasarlamaya başla",
-      "body": "İki yoldan birini seç: hızlıca ölç ya da hazır şablon kullan.",
-      "start": "Başla",
+      "body": "Nasıl başlamak istediğini seç.",
+      "skip": "Şimdilik geç",
       "reopen": "Tanıtımı tekrar göster"
     },
     "routes": {
@@ -4327,6 +4345,8 @@
       "collapse": "Daralt",
       "designs": "Kayıtlı tasarımlar",
       "noDesigns": "Bu odada henüz kayıtlı tasarım yok.",
+      "gridMeta": "{{area}} m² · {{designs}} tasarım",
+      "manage": "Yönet",
       "designMeta": "v{{version}} · {{items}} ürün",
       "new": "Yeni oda",
       "open": "Aç"
@@ -5236,6 +5256,37 @@
     "tools": "Araçlar",
     "dimensions": "Ölçüler",
     "dimensionsHint": "Ölçüleri değiştirmek odayı günceller; kapı ve pencereler korunur, dışarıda kalan eşyalar uyarı alır.",
+    "dimensionChanges": {
+      "title": "Değişenler",
+      "changed": "Değişti",
+      "before": "önce {{value}}",
+      "undo": "Geri al",
+      "undoField": "{{field}}: geri al",
+      "more": "+{{count}} daha",
+      "less": "Daha az göster",
+      "added": "eklendi",
+      "removed": "kaldırıldı",
+      "edited": "değişti",
+      "name": "Oda adı",
+      "ceiling": "Tavan yüksekliği",
+      "width": "Genişlik",
+      "depth": "Derinlik",
+      "raised": "Yükseltilmiş alan {{n}}",
+      "dropped": "Alçak tavan alanı {{n}}",
+      "frame": "Tavan çerçevesi",
+      "attr": {
+        "width": "genişliği",
+        "depth": "derinliği",
+        "height": "yüksekliği",
+        "sill": "denizlik yüksekliği",
+        "offset": "konumu",
+        "x": "X konumu",
+        "z": "Z konumu",
+        "elevation": "yüksekliği",
+        "drop": "inişi",
+        "border": "kenar genişliği"
+      }
+    },
     "applyDimensions": "Ölçüleri kaydet",
     "dimensionsSaved": "Oda ölçüleri güncellendi.",
     "resizeOpenings": {
@@ -6506,6 +6557,7 @@
       "collapse": "Paneli küçült"
     },
     "tooTallForRoom": "Bu ürün odanın tavanından yüksek, buraya yerleştirilemez.",
+    "setDidNotFit": "Takım odaya sığmadı, parçaları elle yerleştirin.",
     "roomHeight": {
       "impactTitle": "Bu değişiklikle:",
       "impactShortened": "{{count}} avizenin sarkması kısaltılacak: {{names}}",
@@ -10073,6 +10125,11 @@
     "GARDEN": "Bahçe"
   },
   "reviews": {
+    "ratingLabel_one": "{{score}} / 5, {{count}} değerlendirme",
+    "ratingLabel_other": "{{score}} / 5, {{count}} değerlendirme",
+    "ratingCount_one": "{{count}} değerlendirme",
+    "ratingCount_other": "{{count}} değerlendirme",
+    "ratingNone": "Henüz yorum yok",
     "title": {
       "product": "Yorumlar",
       "store": "Mağaza değerlendirmeleri"

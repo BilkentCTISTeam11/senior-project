@@ -270,7 +270,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
       {!presenting && (props.selected || props.blocked || props.warned || dragInvalid) && (
         <SelectionRing product={props.product} blocked={props.blocked || dragInvalid} warned={props.warned} />
       )}
-      {outline && <ItemOutline size={geometricSize(props.product)} selected={outline.selected} variant={outline.variant} />}
+      {outline && <ItemOutline size={geometricSize(props.product)} selected={outline.selected} refused={dragInvalid} variant={outline.variant} />}
       {(showMeasurements || presenting) && props.editable && (
         <ItemMeasurement
           item={props.item}

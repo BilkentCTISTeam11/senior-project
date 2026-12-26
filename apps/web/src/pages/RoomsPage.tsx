@@ -1,14 +1,4 @@
-import {
-  ChevronDown,
-  Copy,
-  Share2,
-  DoorOpen,
-  Edit3,
-  FolderPlus,
-  ImageOff,
-  Plus,
-  Trash2,
-} from 'lucide-react';
+import { ChevronDown, DoorOpen, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -19,7 +9,7 @@ import { useMe } from '../auth/auth.api';
 import { SaveErrorAlert } from '../components/SaveErrorAlert';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
-import { Card, SectionLabel } from '../components/ui/Card';
+import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { HomePlanThumb } from '../rooms/HomePlanThumb';
 import { useHomes } from '../rooms/homes.api';
@@ -27,7 +17,11 @@ import { modularCopy } from '../configurator/modularCopy';
 import { fetchModularById } from '../configurator/modular.api';
 import { composeSearch, useOpenRoom } from '../rooms/useOpenRoom';
 import { groupRoomsByHome } from '../rooms/savedHomes';
-import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
+import { RoomDetails, type RoomActions, type RoomDialog } from '../rooms/RoomDetails';
+import { RoomGridCard } from '../rooms/RoomGridCard';
+import { RoomPicture } from '../rooms/RoomPicture';
+import { RoomsViewSwitch } from '../rooms/RoomsViewSwitch';
+import { type RoomsView, readRoomsView, saveRoomsView } from '../rooms/roomsViewPref';
 import { ONBOARDING_DISMISSED_KEY, RoomsOnboarding } from '../rooms/RoomsOnboarding';
 import {
   type DesignView,
@@ -47,13 +41,7 @@ import { ShareDialog } from '../editor/share/ShareDialog';
 /** Only the first sections fetch their home detail for a thumbnail. */
 const THUMB_SECTIONS = 5;
 
-type DialogState =
-  | { kind: 'newDesign'; room: RoomView; name: string }
-  | { kind: 'renameRoom'; room: RoomView; name: string }
-  | { kind: 'renameDesign'; design: DesignView; name: string }
-  | { kind: 'deleteRoom'; room: RoomView }
-  | { kind: 'deleteDesign'; design: DesignView }
-  | null;
+type DialogState = RoomDialog | null;
 
 /** MOD-FIX-01 E: the module count of a valid `compose` draft next to `place` (same cap as `composeSearch`), else null. */
 function composeModuleCount(value: string | null, place: string): number | null {
@@ -68,7 +56,7 @@ function composeFacts(value: string | null, place: string): { count: number; sys
   return decoded.ok ? { count: decoded.draft.m.length + (decoded.draft.o?.length ?? 0), systemId: decoded.draft.s } : null;
 }
 
-/** Screen 16 — My Rooms · saved designs [FR-ROOM-06 · FR-DSN-12 · UC-24]: one row per room, "Aç" opens the latest design. */
+/** Screen 16 — My Rooms · saved designs [FR-ROOM-06 · FR-DSN-12 · UC-24]: a list row or a grid card per room, "Aç" opens the latest design. */
 export function RoomsPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -120,11 +108,13 @@ export function RoomsPage() {
   const [sharedDesign, setSharedDesign] = useState<DesignView | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [actionError, setActionError] = useState<unknown>();
+  const [view, setView] = useState(readRoomsView);
   const dismissed = sessionStorage.getItem(ONBOARDING_DISMISSED_KEY) === 'true';
 
   if (me.isPending) return <p className="text-ink-500">{t('common.loading')}</p>;
   if (!place && me.data?.onboardingSeen === false && !dismissed) {
-    return <RoomsOnboarding onComplete={() => navigate(`/rooms/new${editorSearch}`)} />;
+    // Skipped: the same address again shows My Rooms, as the introduction is now dismissed.
+    return <RoomsOnboarding search={editorSearch} onComplete={(to) => navigate(to ?? `/rooms${editorSearch}`, { replace: !to })} />;
   }
 
   /** Opens or closes a dialog; an earlier action's error does not follow into it. */
@@ -182,25 +172,52 @@ export function RoomsPage() {
       maximumFractionDigits: 1,
     }).format(n);
 
+  const chooseView = (next: RoomsView) => {
+    setView(next);
+    saveRoomsView(next);
+  };
+  const actions: RoomActions = {
+    place,
+    editorSearch,
+    duplicating: duplicateDesign.isPending,
+    showDialog,
+    onDuplicate: (design) => void duplicate(design),
+    onShare: setSharedDesign,
+  };
+  const gridClass = 'grid grid-flow-row-dense grid-cols-2 gap-3 lg:grid-cols-3';
+
   const renderRoom = (room: RoomView) => {
     const roomDesigns = designs.data?.filter((design) => design.roomId === room.id) ?? [];
+    const meta = { area: fmtArea(room.area), designs: roomDesigns.length };
+    if (view === 'grid') {
+      return (
+        <RoomGridCard
+          key={room.id}
+          room={room}
+          roomDesigns={roomDesigns}
+          meta={t('rooms.list.gridMeta', meta)}
+          actions={actions}
+          openReady={openRoomHook.ready}
+          onOpen={() => openRoomHook.open(room)}
+        />
+      );
+    }
     return (
       <details key={room.id} open={Boolean(place)} className="group rounded-xl border border-ink-200 bg-ink-50">
         {/* <summary> must be the first child of <details>; the whole row toggles, "Aç" opens the editor. */}
         <summary className="flex cursor-pointer list-none items-center gap-3 p-3 marker:hidden md:gap-4 [&::-webkit-details-marker]:hidden">
           <div className="flex h-[72px] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded-lg bg-ink-100">
-            <FloorPlanSvg document={room.document} width={72} height={60} />
+            <RoomPicture room={room} designs={roomDesigns} planWidth={72} planHeight={60} />
           </div>
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-sm font-semibold">{room.name}</h2>
             <p className="mt-0.5 text-xs text-ink-500">
               {t('rooms.list.roomMeta', {
-                area: fmtArea(room.area),
+                ...meta,
                 ceiling: new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', {
                   minimumFractionDigits: 2,
                   maximumFractionDigits: 2,
                 }).format(room.ceilingHeight),
-                designs: roomDesigns.length,
               })}
             </p>
             <p className="hidden text-[11px] text-ink-500 sm:block">
@@ -232,114 +249,16 @@ export function RoomsPage() {
           </span>
         </summary>
         <div className="border-t border-ink-200 px-3 pb-3 pt-3">
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => showDialog({ kind: 'newDesign', room, name: room.name })}
-            >
-              <FolderPlus className="size-4" aria-hidden />
-              {t('rooms.actions.newDesign')}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => showDialog({ kind: 'renameRoom', room, name: room.name })}
-            >
-              <Edit3 className="size-4" aria-hidden />
-              {t('rooms.actions.renameRoom')}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="text-danger-600"
-              onClick={() => showDialog({ kind: 'deleteRoom', room })}
-            >
-              <Trash2 className="size-4" aria-hidden />
-              {t('rooms.actions.deleteRoom')}
-            </Button>
-          </div>
-          <SectionLabel className="mt-4">{t('rooms.list.designs')}</SectionLabel>
-          {roomDesigns.length === 0 ? (
-            <p className="mt-2 text-sm text-ink-500">{t('rooms.list.noDesigns')}</p>
-          ) : (
-            <div className="mt-2 divide-y divide-ink-200 rounded-xl border border-ink-200 bg-white">
-              {roomDesigns.map((design) => (
-                <div
-                  key={design.id}
-                  className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center"
-                >
-                  <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-ink-100">
-                    {design.thumbnailUrl ? (
-                      <img
-                        src={design.thumbnailUrl}
-                        alt=""
-                        className="size-full object-cover"
-                      />
-                    ) : (
-                      <ImageOff className="size-4 text-ink-300" aria-hidden />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{design.name}</p>
-                    <p className="text-xs text-ink-500">
-                      {t('rooms.list.designMeta', {
-                        version: design.version,
-                        items: design.itemCount,
-                      })}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    <Link
-                      to={`/editor/${design.id}${editorSearch}`}
-                      className="inline-flex h-8 items-center rounded-lg bg-emerald-500 px-3 text-xs font-semibold text-white hover:bg-emerald-600"
-                    >
-                      {t(place ? 'placement.here' : 'rooms.actions.openDesign')}
-                    </Link>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label={t('rooms.actions.renameDesign')}
-                      onClick={() =>
-                        showDialog({ kind: 'renameDesign', design, name: design.name })
-                      }
-                    >
-                      <Edit3 className="size-4" aria-hidden />
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label={t('rooms.actions.duplicateDesign')}
-                      loading={duplicateDesign.isPending}
-                      onClick={() => void duplicate(design)}
-                    >
-                      <Copy className="size-4" aria-hidden />
-                    </Button>
-                    <Button size="sm" variant="ghost" aria-label={t('editor.share')} onClick={() => setSharedDesign(design)}><Share2 className="size-4" aria-hidden /></Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-danger-600"
-                      aria-label={t('rooms.actions.deleteDesign')}
-                      onClick={() => showDialog({ kind: 'deleteDesign', design })}
-                    >
-                      <Trash2 className="size-4" aria-hidden />
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+          <RoomDetails room={room} roomDesigns={roomDesigns} actions={actions} />
         </div>
       </details>
     );
-
   };
 
   return (
     <section className="space-y-4">
       {place && <Alert><div className="flex items-center justify-between gap-3"><span>{placeLabel}</span><Button variant="ghost" onClick={() => navigate('/rooms', { replace: true, state: null })}>{t('common.cancel')}</Button></div></Alert>}
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">{t('rooms.list.title')}</h1>
           {quota && (
@@ -351,7 +270,8 @@ export function RoomsPage() {
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {rooms.data?.length !== 0 && <RoomsViewSwitch view={view} onChange={chooseView} />}
           {!place && showProjects && (
             <Link
               to="/projects"
@@ -417,10 +337,14 @@ export function RoomsPage() {
                 {t('homes.open')}
               </Link>
             </div>
-            <div className="space-y-3">{homeRooms.map(renderRoom)}</div>
+            <div className={view === 'grid' ? gridClass : 'space-y-3'}>{homeRooms.map(renderRoom)}</div>
           </section>
         ))}
-        {groups.plain.map(renderRoom)}
+        {view === 'grid' ? (
+          groups.plain.length > 0 && <div className={gridClass}>{groups.plain.map(renderRoom)}</div>
+        ) : (
+          groups.plain.map(renderRoom)
+        )}
       </div>
 
       {openRoomHook.dialog}

@@ -360,7 +360,14 @@
     "showAll": "Tümünü göster",
     "noStoresInCity": "{{city}} için henüz mağaza yok; tüm ürünler gösteriliyor."
   },
+  "reviews": {
+    "ratingLabel_one": "{{score}} / 5, {{count}} değerlendirme",
+    "ratingLabel_other": "{{score}} / 5, {{count}} değerlendirme",
+    "ratingCount_one": "{{count}} değerlendirme",
+    "ratingCount_other": "{{count}} değerlendirme"
+  },
   "catalog": {
+    "categoryLink": "{{name}} kategorisi",
     "bundleContents": "Bu takımda {{count}} parça var",
     "bundleHidden_one": "{{count}} parça şu anda yayında değil.",
     "bundleHidden_other": "{{count}} parça şu anda yayında değil.",
@@ -2561,6 +2568,8 @@
       "objectOverlap": "Bu açıklık duvar önündeki {{objects}} ile çakışıyor olabilir. Doğruysa böyle bırakabilirsin.",
       "objectFallback": "eşya",
       "planHelp": "Plandaki numaralar duvar numaraları. Seçili duvar kalın ve turuncu kenarlı çizilir; ● Başlangıç ve ok, duvarın nereden başladığını ve hangi yöne gittiğini gösterir.",
+      "reviewPlanHelp": "Plandaki yuvarlak numaralar listedeki öğelerin numaraları; bir numaraya dokununca satırı açılır. D1, D2… duvar numaraları. Seçili duvar kalın ve turuncu kenarlı çizilir; ● Başlangıç ve ok, duvarın nereden başladığını ve hangi yöne gittiğini gösterir.",
+      "wallPrefix": "D",
       "split": "Kapı ve yanındaki bölüm olarak ayır",
       "splitHint": "Böl",
       "doorWidth": "Kapı genişliği (m)",
@@ -2869,6 +2878,11 @@
       "selected": "Seçildi",
       "pickedAnnounce": "{{name}} için {{product}} seçildi",
       "pickLimit": "En fazla 8 ürün seçebilirsin.",
+      "pickedType": "Tür: {{type}}",
+      "noneInCategory": "{{category}} içinde sonuç yok.",
+      "noneInCategoryBody": "Aynı aramayı tüm katalogda deneyebilirsin.",
+      "searchEverywhere": "Her yerde ara",
+      "breadcrumb": "Katalog yolu",
       "object": {
         "table": { "on": "masanın üstünde", "beside": "masanın yanında" },
         "sofa": { "on": "kanepenin üstünde", "beside": "kanepenin yanında" },

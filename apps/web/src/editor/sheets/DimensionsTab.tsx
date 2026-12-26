@@ -35,6 +35,8 @@ import { CeilingStepPicker, StepGoneAlert, type StepDraft } from './CeilingStepP
 import { CeilingTransitionSection } from './CeilingTransitionField';
 import { RaisedSideSection } from './RaisedSideSection';
 import { AreaListSection } from './AreaListSection';
+import { ChangedNote, DimensionChangeList } from './DimensionChanges';
+import { dimensionChanges, formatMetres } from './pendingDimensions';
 import { areaEditEnabled, areaListsEnabled, areaPresetsEnabled, areaSlabsEnabled, ceilingHolesEnabled, frameProfileEnabled, frameProfileLocked, roomHoldsCeilingRing } from './areaListGate';
 import { useAreaEdit } from '../areaEdit.store';
 import { liftOpeningsForAreas, planRoomFrom } from '../areaEdit/areaEditDraft';
@@ -673,6 +675,8 @@ export function DimensionsTab() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listMode, settledList, rect, widthCm, depthCm, polygon, ceilingCm, room]);
 
+  const fieldIds = useId();
+
   if (!room || !roomId) return null;
 
   const nextPolygon = (): Vec2[] | null => (rect ? rectPolygon(initial, widthCm, depthCm) : polygon);
@@ -1029,6 +1033,54 @@ export function DimensionsTab() {
   ];
   const plainFrameIssues = withoutTransitionIssues(displayFrameIssues);
 
+  // The pending changes: the draft room as the save would send it (the asked-for door lift included) against the saved one.
+  const base = draftRoom ?? room;
+  const liftInput = { ...base, openings: base.openings.filter((o) => o.id !== draftOpeningId) };
+  const lifted = editMode
+    ? liftAreas.size > 0 ? liftOpeningsForAreas(liftInput, liftAreas) : null
+    : liftDoors ? liftOpeningsToRaisedFloor(liftInput) : null;
+  const savedName = roomQuery.data?.name ?? '';
+  const nameChanged = name !== null && Boolean(name.trim()) && name.trim() !== savedName;
+  const changes = dimensionChanges(
+    t,
+    i18n.language,
+    // The single-area sections hold the first area only (and the frame or a ceiling area): compared with exactly those.
+    {
+      ...room,
+      openings: savedOpenings,
+      ...(listMode ? {} : { raisedAreas: room.raisedAreas.slice(0, 1), ceilingAreas: room.ceilingFrame ? [] : room.ceilingAreas.slice(0, 1) }),
+    },
+    lifted?.changed ? { ...liftInput, openings: lifted.openings } : liftInput,
+    { rect, ...(nameChanged ? { name: { before: savedName, after: name.trim() } } : {}) },
+  );
+
+  /**
+   * The mark under a field whose text stands for another length than the saved one (nothing while untouched), and the ids that
+   * describe the field. `undo` drops the field's own draft and puts the focus back into the field.
+   */
+  const marked = (field: string, text: string | null | undefined, savedM: number | undefined, undo?: () => void, label?: string) => {
+    const changed = text !== null && text !== undefined && savedM !== undefined && (text === '' || Number(text) !== Number(cm(savedM)));
+    const noteId = `${fieldIds}-${field}-note`;
+    const inputId = `${fieldIds}-${field}`;
+    return {
+      props: { id: inputId, 'aria-describedby': [changed ? noteId : null, describedBy].filter(Boolean).join(' ') || undefined },
+      note: changed ? (
+        <ChangedNote
+          id={noteId}
+          before={`${formatMetres(i18n.language, savedM)} m`}
+          undoLabel={label && t('editor.dimensionChanges.undoField', { field: label })}
+          onUndo={
+            undo &&
+            (() => {
+              undo();
+              document.getElementById(inputId)?.focus();
+            })
+          }
+        />
+      ) : null,
+    };
+  };
+
   const describedBy =
     [impactText ? impactId : null, errorsShown ? errorsId : null].filter(Boolean).join(' ') || undefined;
   const blocked = Boolean(
@@ -1062,73 +1114,119 @@ export function DimensionsTab() {
     // input (`editorKeydown`). noValidate: the min/max hints must not raise native bubbles; the form validates itself.
     <form ref={formRef} className="space-y-4" noValidate onSubmit={submit}>
       <p className="text-xs text-ink-500">{t('editor.dimensionsHint')}</p>
-      <Field
-        label={t('editor.roomNameLabel')}
-        value={name ?? roomQuery.data?.name ?? ''}
-        maxLength={80}
-        placeholder={roomQuery.data?.name ?? ''}
-        onChange={(e) => setName(e.target.value)}
-      />
+      <div>
+        <Field
+          id={`${fieldIds}-name`}
+          label={t('editor.roomNameLabel')}
+          value={name ?? savedName}
+          maxLength={80}
+          placeholder={savedName}
+          onChange={(e) => setName(e.target.value)}
+          aria-describedby={nameChanged ? `${fieldIds}-name-note` : undefined}
+        />
+        {nameChanged && (
+          <ChangedNote
+            id={`${fieldIds}-name-note`}
+            before={savedName}
+            undoLabel={t('editor.dimensionChanges.undoField', { field: t('editor.roomNameLabel') })}
+            onUndo={() => {
+              setName(null);
+              document.getElementById(`${fieldIds}-name`)?.focus();
+            }}
+          />
+        )}
+      </div>
       {rect ? (
         <div className="grid grid-cols-2 gap-3">
-          <Field
-            label={t('rooms.fields.width')}
-            type="number"
-            inputMode="decimal"
-            min="100"
-            max="3000"
-            value={widthCm}
-            onChange={(e) => setWidthDraft(e.target.value)}
-            aria-describedby={describedBy}
-          />
-          <Field
-            label={t('rooms.fields.depth')}
-            type="number"
-            inputMode="decimal"
-            min="100"
-            max="3000"
-            value={depthCm}
-            onChange={(e) => setDepthDraft(e.target.value)}
-            aria-describedby={describedBy}
-          />
+          {(() => {
+            const mark = marked('width', widthDraft, size.width, () => setWidthDraft(null), t('rooms.fields.width'));
+            return (
+              <div className="min-w-0">
+                <Field
+                  {...mark.props}
+                  label={t('rooms.fields.width')}
+                  type="number"
+                  inputMode="decimal"
+                  min="100"
+                  max="3000"
+                  value={widthCm}
+                  onChange={(e) => setWidthDraft(e.target.value)}
+                />
+                {mark.note}
+              </div>
+            );
+          })()}
+          {(() => {
+            const mark = marked('depth', depthDraft, size.depth, () => setDepthDraft(null), t('rooms.fields.depth'));
+            return (
+              <div className="min-w-0">
+                <Field
+                  {...mark.props}
+                  label={t('rooms.fields.depth')}
+                  type="number"
+                  inputMode="decimal"
+                  min="100"
+                  max="3000"
+                  value={depthCm}
+                  onChange={(e) => setDepthDraft(e.target.value)}
+                />
+                {mark.note}
+              </div>
+            );
+          })()}
         </div>
       ) : (
         <div className="space-y-3">
           <p className="text-xs text-ink-500">{t('editor.polygonNote')}</p>
           <div className="grid grid-cols-2 gap-3">
-            {wallLengths.map((length, i) => (
-              <Field
-                key={i}
-                label={t('editor.wallLengthN', { n: i + 1 })}
-                type="number"
-                inputMode="decimal"
-                min="10"
-                max="3000"
-                value={wallDrafts[i] ?? length}
-                onChange={(e) => setWallDrafts((drafts) => ({ ...drafts, [i]: e.target.value }))}
-                onBlur={() => applyWall(i)}
-                onKeyDown={(e) => {
-                  // A wall length is applied on blur; Enter applies it too instead of saving the stale outline.
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    applyWall(i);
-                  }
-                }}
-              />
-            ))}
+            {wallLengths.map((length, i) => {
+              const saved = wallsOf(room.floorPolygon)[i]?.length;
+              const mark = marked(`wall-${i}`, wallDrafts[i] ?? length, saved);
+              return (
+                <div key={i} className="min-w-0">
+                  <Field
+                    {...mark.props}
+                    label={t('editor.wallLengthN', { n: i + 1 })}
+                    type="number"
+                    inputMode="decimal"
+                    min="10"
+                    max="3000"
+                    value={wallDrafts[i] ?? length}
+                    onChange={(e) => setWallDrafts((drafts) => ({ ...drafts, [i]: e.target.value }))}
+                    onBlur={() => applyWall(i)}
+                    onKeyDown={(e) => {
+                      // A wall length is applied on blur; Enter applies it too instead of saving the stale outline.
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        applyWall(i);
+                      }
+                    }}
+                  />
+                  {mark.note}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
-      <Field
-        label={t('rooms.fields.ceiling')}
-        type="number"
-        inputMode="decimal"
-        min="200"
-        max="600"
-        value={ceilingCm}
-        onChange={(e) => setCeilingDraft(e.target.value)}
-        aria-describedby={describedBy}
-      />
+      {(() => {
+        const mark = marked('ceiling', ceilingDraft, room.ceilingHeight, () => setCeilingDraft(null), t('rooms.fields.ceiling'));
+        return (
+          <div>
+            <Field
+              {...mark.props}
+              label={t('rooms.fields.ceiling')}
+              type="number"
+              inputMode="decimal"
+              min="200"
+              max="600"
+              value={ceilingCm}
+              onChange={(e) => setCeilingDraft(e.target.value)}
+            />
+            {mark.note}
+          </div>
+        );
+      })()}
       {listMode ? (
         <>
           {(['raised', 'ceiling'] as const).map((kind) => (
@@ -1252,26 +1350,33 @@ export function DimensionsTab() {
         )}
         {ceilingDropDraft?.mode === 'area' && (
           <div className="grid min-w-0 grid-cols-2 gap-3">
-            {areaKeys.filter((key) => !ceilingDropDraft.area.source || key === 'elevation').map((key) => (
-              <Field
-                key={key}
-                className="min-w-0"
-                label={t(`editor.ceilingArea.${key}`)}
-                type="number"
-                inputMode="decimal"
-                step="1"
-                min={key === 'elevation' ? '2' : key === 'width' || key === 'depth' ? '1' : '0'}
-                value={ceilingDropDraft.area[key]}
-                onChange={(e) => {
-                  setServerCeilingAreaIssues([]);
-                  setCeilingDropDraft((current) =>
-                    current?.mode === 'area'
-                      ? { mode: 'area', area: { ...current.area, [key]: e.target.value } }
-                      : current,
-                  );
-                }}
-              />
-            ))}
+            {areaKeys.filter((key) => !ceilingDropDraft.area.source || key === 'elevation').map((key) => {
+              const stored = ceilingDropDraft.area.stored;
+              const mark = marked(`dropped-${key}`, ceilingDropDraft.area[key], stored?.[key]);
+              return (
+                <div key={key} className="min-w-0">
+                  <Field
+                    {...mark.props}
+                    className="min-w-0"
+                    label={t(`editor.ceilingArea.${key}`)}
+                    type="number"
+                    inputMode="decimal"
+                    step="1"
+                    min={key === 'elevation' ? '2' : key === 'width' || key === 'depth' ? '1' : '0'}
+                    value={ceilingDropDraft.area[key]}
+                    onChange={(e) => {
+                      setServerCeilingAreaIssues([]);
+                      setCeilingDropDraft((current) =>
+                        current?.mode === 'area'
+                          ? { mode: 'area', area: { ...current.area, [key]: e.target.value } }
+                          : current,
+                      );
+                    }}
+                  />
+                  {mark.note}
+                </div>
+              );
+            })}
           </div>
         )}
         {ceilingDropDraft?.mode === 'area' && !parsedCeilingArea && (
@@ -1337,40 +1442,58 @@ export function DimensionsTab() {
           ))}
         {ceilingDropDraft?.mode === 'frame' && !profileLocked && (
           <div className="grid min-w-0 grid-cols-2 gap-3">
-            <Field
-              className="min-w-0"
-              label={t('editor.ceilingFrame.width')}
-              type="number"
-              inputMode="decimal"
-              step="1"
-              min="1"
-              value={ceilingDropDraft.frame.width}
-              onChange={(e) => {
-                setServerFrameIssues([]);
-                setCeilingDropDraft((current) =>
-                  current?.mode === 'frame'
-                    ? { mode: 'frame', frame: { ...current.frame, width: e.target.value } }
-                    : current,
-                );
-              }}
-            />
-            <Field
-              className="min-w-0"
-              label={t('editor.ceilingFrame.elevation')}
-              type="number"
-              inputMode="decimal"
-              step="1"
-              min="2"
-              value={ceilingDropDraft.frame.elevation}
-              onChange={(e) => {
-                setServerFrameIssues([]);
-                setCeilingDropDraft((current) =>
-                  current?.mode === 'frame'
-                    ? { mode: 'frame', frame: { ...current.frame, elevation: e.target.value } }
-                    : current,
-                );
-              }}
-            />
+            {(() => {
+              const mark = marked('frame-width', ceilingDropDraft.frame.width, ceilingDropDraft.frame.stored?.width);
+              return (
+                <div className="min-w-0">
+                  <Field
+                    {...mark.props}
+                    className="min-w-0"
+                    label={t('editor.ceilingFrame.width')}
+                    type="number"
+                    inputMode="decimal"
+                    step="1"
+                    min="1"
+                    value={ceilingDropDraft.frame.width}
+                    onChange={(e) => {
+                      setServerFrameIssues([]);
+                      setCeilingDropDraft((current) =>
+                        current?.mode === 'frame'
+                          ? { mode: 'frame', frame: { ...current.frame, width: e.target.value } }
+                          : current,
+                      );
+                    }}
+                  />
+                  {mark.note}
+                </div>
+              );
+            })()}
+            {(() => {
+              const mark = marked('frame-elevation', ceilingDropDraft.frame.elevation, ceilingDropDraft.frame.stored?.elevation);
+              return (
+                <div className="min-w-0">
+                  <Field
+                    {...mark.props}
+                    className="min-w-0"
+                    label={t('editor.ceilingFrame.elevation')}
+                    type="number"
+                    inputMode="decimal"
+                    step="1"
+                    min="2"
+                    value={ceilingDropDraft.frame.elevation}
+                    onChange={(e) => {
+                      setServerFrameIssues([]);
+                      setCeilingDropDraft((current) =>
+                        current?.mode === 'frame'
+                          ? { mode: 'frame', frame: { ...current.frame, elevation: e.target.value } }
+                          : current,
+                      );
+                    }}
+                  />
+                  {mark.note}
+                </div>
+              );
+            })()}
           </div>
         )}
         {ceilingDropDraft?.mode === 'frame' && !parsedFrame && (
@@ -1408,6 +1531,7 @@ export function DimensionsTab() {
       {openingPlan && openingPlan.overlapping > 0 && (
         <Alert tone="danger">{t('editor.resizeOpenings.overlap', { count: openingPlan.overlapping })}</Alert>
       )}
+      <DimensionChangeList changes={changes} />
       {/* 61-C: the visible preview (not live, A-S2: it updates 250 ms after each keystroke). Text title and icon, not colour only. */}
       <div data-testid="room-impact" className="empty:hidden">
         {impactText && (

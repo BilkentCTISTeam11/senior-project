@@ -189,6 +189,26 @@ describe('vendor account status and membership role', () => {
     await t.http().get('/api/v1/vendor/inquiries').set(bearer(token)).expect(200);
   });
 
+  it('the product search folds Turkish letters and never shows another store\'s rows', async () => {
+    const mine = await newVendor();
+    const other = await newVendor();
+    for (const v of [mine, other]) await t.http().post(`/api/v1/admin/vendors/${v.id}/approve`).set(bearer(admin)).send({}).expect(201);
+    const create = (token: string, name: string) => t.http().post('/api/v1/vendor/products').set(bearer(token)).send({ ...product(), name }).expect(201);
+    await create(mine.token, `IŞIKLI Gümüş Masa ${stamp}`);
+    await create(mine.token, `Sandalye ${stamp}`);
+    await create(other.token, `Işıklı gümüş masa başka ${stamp}`);
+    const list = (q: string, extra: Record<string, unknown> = {}) =>
+      t.http().get('/api/v1/vendor/products').query({ q, ...extra }).set(bearer(mine.token)).expect(200);
+
+    const found = await list('  masa isikli gumus  ');
+    expect(found.body.items.map((p: { name: string }) => p.name)).toEqual([`IŞIKLI Gümüş Masa ${stamp}`]);
+    expect(found.body.total).toBe(1);
+    expect(found.body.counts.all).toBe(2);
+    expect((await list('ışıklı', { status: 'ACTIVE' })).body.total).toBe(0);
+    expect((await list('%')).body.total).toBe(0);
+    expect((await list('   ')).body.total).toBe(2);
+  });
+
   it('an invited MEMBER works with products but not with owner-only settings', async () => {
     const owner = await newVendor();
     await t

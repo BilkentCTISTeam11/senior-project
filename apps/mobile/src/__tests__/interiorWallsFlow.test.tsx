@@ -188,7 +188,7 @@ describe('P3-2g §6.2–6.3 single-room review', () => {
     for (const opening of props.structureOpenings) expect(props.structures.map((structure: { id: string }) => structure.id)).toContain(opening.structureId);
     expect(props.document.structures).toEqual(props.structures);
     expect(screen.getByText(i18n.t('capture.openings.interiorTitle'))).toBeTruthy();
-    expect(screen.getByTestId('capture-interior-opening-0').props.children).toBe('Door · 0.90 m · interior wall 1');
+    expect(screen.getByTestId('capture-interior-opening-0').props.children).toMatch(/^\d+ · Door · 0\.90 m · interior wall 1$/);
     expect(screen.getByText(i18n.t('capture.openings.interiorNote'))).toBeTruthy();
     expect(screen.getByText(i18n.t('capture.warnings.INTERIOR_OPENINGS', { count: 1 }))).toBeTruthy();
   });

@@ -1,8 +1,9 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { validateStructureOpenings } from '@keyif/scene-engine';
+import { axisPoint, footprintCorners, interiorWallAxis, validateStructureOpenings, wallsOf } from '@keyif/scene-engine';
 import { ROOM_CEILING_MIN, ROOM_CEILING_MAX, type RoomDocument, type RoomStructure } from '@keyif/scene-schema';
 import { ApiError } from '@keyif/api-client';
-import { AccessibilityInfo, Share, Text, View, type ScrollView } from 'react-native';
+import { AccessibilityInfo, ScrollView, Share, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Eye } from 'lucide-react-native';
@@ -29,14 +30,18 @@ import { hintThresholds } from '../../capture/hintThresholds';
 import { validateCapturedOpenings, validateOpeningsAgainstStructures } from '../../rooms/configurator';
 import { InteriorOpeningList, type InteriorSelection } from '../../capture/InteriorOpeningList';
 import { recheckInteriorWalls } from '../../capture/interiorWalls';
-import { FloorPlanCanvas } from '../../rooms/FloorPlanCanvas';
+import { FloorPlanCanvas, type PlanMark } from '../../rooms/FloorPlanCanvas';
+import { usePinnedPlan } from '../../rooms/pinnedPlan';
+import { usePlanScrollLock } from '../../rooms/planScrollLock';
+import { withoutNumber } from '../../capture/planNumbers';
+import type { PlanRows } from '../../capture/PlanRow';
 import { placementSearch } from '../../rooms/placement';
 import { newRoomEditorSearch } from '../../editor/bridge';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
 import { useAnnouncement } from '../../ui/announce';
 import { announceError } from '../../ui/announceError';
 import { colors, spacing } from '../../theme';
-import { AppBar, Button, Card, Field, Screen, toast } from '../../ui';
+import { AppBar, Button, Card, Field, toast } from '../../ui';
 
 export default function CaptureReview() {
   const { place, compose } = useLocalSearchParams<{ place?: string; compose?: string }>();
@@ -47,6 +52,14 @@ export default function CaptureReview() {
   const [addingOpening, setAddingOpening] = useState<AddState | null>(null);
   // P3-2g-g C4: the interior wall or interior-wall opening row tapped in `InteriorOpeningList`, highlighted on the plan.
   const [selectedInterior, setSelectedInterior] = useState<InteriorSelection | null>(null);
+  // The number highlighted on the plan and on its row (`planNumbers.ts`).
+  const [marked, setMarked] = useState<number | null>(null);
+  const planNumbers = useCaptureStore((state) => state.planNumbers);
+  const rowNodes = useRef(new Map<number, View>());
+  const surfaceNodes = useRef(new Map<string, View>());
+  const bodyRef = useRef<View>(null);
+  const { pinned, showPanel, maxWidth: planMaxWidth } = usePinnedPlan();
+  const planScroll = usePlanScrollLock();
   const objectsHeader = useRef<Text>(null);
   const scrollRef = useRef<ScrollView>(null);
   // The suggestion whose box the plan shows (an objectKey). It is not a selection: it never opens the editor or blocks Save.
@@ -64,20 +77,31 @@ export default function CaptureReview() {
     const off = visible < m.planHeight / 2;
     setPlanOffscreen((current) => current === off ? current : off);
   };
-  const showPlan = () => {
-    const y = Math.max(0, metrics.current.parentY + metrics.current.planY - spacing[2]);
+  const scrollToContent = (top: number) => {
+    const y = Math.max(0, top - spacing[2]);
     // Reduce Motion: jump without the animation.
     void Promise.resolve(AccessibilityInfo.isReduceMotionEnabled?.()).catch(() => false)
       .then((reduce) => scrollRef.current?.scrollTo({ y, animated: !reduce }));
   };
+  const showPlan = () => scrollToContent(metrics.current.parentY + metrics.current.planY);
+  // Measured a frame later: the highlight can change the height of the rows above.
+  const scrollToRow = (node: () => View | undefined) => requestAnimationFrame(() => {
+    if (bodyRef.current) node()?.measureLayout(bodyRef.current, (_x, y) => scrollToContent(metrics.current.parentY + y), () => {});
+  });
   // Only one highlight on the plan: focusing a suggestion drops any selected opening or object.
   const focusSuggestion = (key: string | null) => {
     if (key) { setSelectedOpening(null); setSelectedObject(null); setSelectedInterior(null); }
+    const index = key ? input?.capturedObjects.findIndex((object) => objectKey(object) === key) ?? -1 : -1;
+    setMarked(planNumbers.objects[index] ?? null);
     setFocusedSuggestion(key);
   };
-  const selectOpening = (index: number | null) => { setSelectedObject(null); setAddingOpening(null); setSelectedInterior(null); setFocusedSuggestion(null); setSelectedOpening(index); };
-  const selectObject = (index: number | null) => { setSelectedOpening(null); setAddingOpening(null); setSelectedInterior(null); setFocusedSuggestion(null); setSelectedObject(index); };
-  const selectInterior = (selection: InteriorSelection | null) => { setSelectedOpening(null); setSelectedObject(null); setAddingOpening(null); setFocusedSuggestion(null); setSelectedInterior(selection); };
+  const selectOpening = (index: number | null) => { setSelectedObject(null); setAddingOpening(null); setSelectedInterior(null); setFocusedSuggestion(null); setSelectedOpening(index); setMarked(index === null ? null : planNumbers.openings[index] ?? null); };
+  const selectObject = (index: number | null) => { setSelectedOpening(null); setAddingOpening(null); setSelectedInterior(null); setFocusedSuggestion(null); setSelectedObject(index); setMarked(index === null ? null : planNumbers.objects[index] ?? null); };
+  const interiorIds = (input?.structureOpenings ?? []).map((opening, i) => opening.id ?? `so-${i}`);
+  const selectInterior = (selection: InteriorSelection | null) => {
+    setSelectedOpening(null); setSelectedObject(null); setAddingOpening(null); setFocusedSuggestion(null); setSelectedInterior(selection);
+    setMarked(selection?.kind === 'opening' ? planNumbers.interior[interiorIds.indexOf(selection.id)] ?? null : null);
+  };
   // M9-1f rev 3: the focused "Masa/raf üstü" row's items as numbered dots (room-local metres, the plan's own frame).
   const surfaceFocus = useCaptureStore((state) => state.surfaceFocus);
   const surfaceDots = useMemo(() => surfaceMarkers(meta?.surfaceSuggestions?.find((row) => row.cls === surfaceFocus)), [meta, surfaceFocus]);
@@ -116,6 +140,8 @@ export default function CaptureReview() {
   const level = useMemo(() => input ? deriveLevel(input, meta, levelState) : null, [input, meta, levelState]);
   const derived = useMemo(() => input ? deriveRoomStructure(input, meta, typeConfirmed, structureOptOut, level?.savedArea) : null, [input, meta, typeConfirmed, structureOptOut, level?.savedArea]);
   if (!input || !derived || !level) return <Redirect href={`/rooms/capture${placementSearch(place, compose)}`} />;
+  const markedOpening = marked === null ? -1 : planNumbers.openings.indexOf(marked);
+  const markedObject = marked === null ? -1 : planNumbers.objects.indexOf(marked);
   const convertedIds = [...derived.convertedIds, ...level.convertedIds];
   const suggestedIds = suggestedObjectIndices(meta, input.capturedObjects.length);
   // Null once the focused row was added or removed: the key then matches no suggestion.
@@ -155,6 +181,53 @@ export default function CaptureReview() {
   const planObjects = document.capturedObjects.filter((_, index) => !convertedIds.includes(index));
   const openingWall = reviewSelectedWall({ selectedOpening: selectedOpening !== null ? input.openings[selectedOpening] : null, adding: addingOpening });
   const planWall = openingWall ?? reviewSelectedWall({ levelWall: level.level?.wallIndex });
+  const planRows: PlanRows = {
+    openings: planNumbers.openings,
+    objects: planNumbers.objects,
+    interior: Object.fromEntries(interiorIds.map((id, i) => [id, planNumbers.interior[i]!])),
+    marked,
+    register: (n, node) => { if (node) rowNodes.current.set(n, node); else rowNodes.current.delete(n); },
+  };
+  const activeObject = focusedIndex ?? (selectedObject !== null && input.capturedObjects[selectedObject] ? selectedObject
+    : markedObject >= 0 ? markedObject : undefined);
+  const activeOpening = selectedOpening !== null && input.openings[selectedOpening] ? selectedOpening
+    : markedOpening >= 0 ? markedOpening : undefined;
+  // Item marks: none while a surface row shows its own dots, or while a tap on the plan picks a wall (`planNumbers.ts`).
+  const pickingWall = !!addingOpening && !addingOpening.opening;
+  const planMarks: PlanMark[] = surfaceDots.length || pickingWall ? [] : [
+    ...input.openings.flatMap((opening, i) => {
+      const wall = wallsOf(input.floorPolygon)[opening.wallIndex];
+      const n = planNumbers.openings[i];
+      if (!wall || n === undefined) return [];
+      // 25 cm into the room, so the mark does not cover its own opening.
+      const along = opening.offset + opening.width / 2;
+      return [{ n, x: wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * 0.25, z: wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * 0.25, selected: n === marked }];
+    }),
+    ...(input.structureOpenings ?? []).flatMap((opening, i) => {
+      const host = hosts.find((structure) => structure.id === opening.structureId);
+      const n = planNumbers.interior[i];
+      if (!host || host.kind !== 'WALL' || n === undefined) return [];
+      const axis = interiorWallAxis(host);
+      const [x, z] = axisPoint(axis, opening.offset + opening.width / 2, axis.thickness / 2 + 0.2);
+      return [{ n, x, z, selected: n === marked }];
+    }),
+    ...input.capturedObjects.flatMap((object, i) => {
+      const n = planNumbers.objects[i];
+      if (n === undefined || (!object.visible && n !== marked)) return [];
+      return [{ n, x: object.position.x, z: object.position.z, selected: n === marked,
+        area: footprintCorners({ cx: object.position.x, cz: object.position.z, width: object.width, depth: object.depth, rotationY: object.rotationY }) }];
+    }),
+  ];
+  /** A tap on the plan: highlight the item and bring its row into view. */
+  function pressMark(n: number) {
+    if (surfaceDots.length) { scrollToRow(() => surfaceNodes.current.get(surfaceFocus!)); return; }
+    const object = planNumbers.objects.indexOf(n);
+    const interior = planNumbers.interior.indexOf(n);
+    setSelectedInterior(interior >= 0 ? { kind: 'opening', id: interiorIds[interior]! } : null);
+    setFocusedSuggestion(object >= 0 && suggestedIds.includes(object) ? objectKey(input!.capturedObjects[object]!) : null);
+    setMarked(n);
+    scrollToRow(() => rowNodes.current.get(n));
+  }
   async function save() {
     if (updateRequired) return;
     try {
@@ -206,28 +279,45 @@ export default function CaptureReview() {
       ) / 10;
     useCaptureStore.setState({ input: { ...input, ceilingHeight } });
   }
-  return (
-    <Screen scroll scrollRef={scrollRef}
-      onScroll={(event) => { metrics.current.offset = event.nativeEvent.contentOffset.y; measurePlan(); }}
-      onViewportLayout={(event) => { metrics.current.viewport = event.nativeEvent.layout.height; measurePlan(); }}>
-      <AppBar title={t('capture.review')} back safeArea={false} />
-      <View style={{ gap: spacing[4] }} onLayout={(event) => { metrics.current.parentY = event.nativeEvent.layout.y; measurePlan(); }}>
-        {updateRequired && <Card><Text testID="capture-update-required" accessibilityRole="alert" accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.updateRequired')}</Text></Card>}
-        <View onLayout={(event) => { metrics.current.planY = event.nativeEvent.layout.y; metrics.current.planHeight = event.nativeEvent.layout.height; measurePlan(); }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden><FloorPlanCanvas document={document} objects={planObjects}
+  // Hidden from screen readers, which use the numbered lists.
+  const planView = <View onLayout={pinned ? undefined : (event) => { metrics.current.planY = event.nativeEvent.layout.y; metrics.current.planHeight = event.nativeEvent.layout.height; measurePlan(); }}
+    accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
+    <FloorPlanCanvas document={document} objects={planObjects}
           suggestedObjectIds={suggestedIds.map((index) => `object-${index}`)}
           structures={document.structures} structureOpenings={document.structureOpenings} ceilingAreas={derived.ceilingAreas}
           raisedAreas={level.level?.enabled && level.area ? [level.area] : []} selectedWall={planWall} wallNumbers wallStart={openingWall}
-          highlightStructureId={selectedObject !== null && derived.convertedIds.includes(selectedObject) ? `s-${selectedObject}`
+          highlightStructureId={activeObject !== undefined && derived.convertedIds.includes(activeObject) ? `s-${activeObject}`
             : selectedInterior?.kind === 'wall' ? selectedInterior.id : undefined}
           highlightStructureOpeningId={selectedInterior?.kind === 'opening' ? selectedInterior.id : undefined}
-          highlightCeilingAreaId={selectedObject !== null && derived.convertedIds.includes(selectedObject) && !derived.structures.some((structure) => structure.id === `s-${selectedObject}`) ? 'c-0' : undefined}
-          highlightObjectId={focusedIndex !== undefined ? `object-${focusedIndex}` : selectedObject !== null && input.capturedObjects[selectedObject] ? `object-${selectedObject}` : undefined}
-          highlightOpeningId={selectedOpening !== null && input.openings[selectedOpening] ? `opening-${selectedOpening}` : undefined}
+          highlightCeilingAreaId={activeObject !== undefined && derived.convertedIds.includes(activeObject) && !derived.structures.some((structure) => structure.id === `s-${activeObject}`) ? 'c-0' : undefined}
+          highlightObjectId={activeObject !== undefined ? `object-${activeObject}` : undefined}
+          highlightOpeningId={activeOpening !== undefined ? `opening-${activeOpening}` : undefined}
           // P3-2f §5.3: while the add flow asks for a wall, a tap on a wall picks it, centred on the tap.
           onWall={addingOpening && !addingOpening.opening && !roomId && !saving
             ? (wallIndex, along) => setAddingOpening(addStateOnWall(input, input.openings, addingOpening.mode, wallIndex, along, undefined, 'plan')) : undefined}
-          surfaceMarkers={surfaceDots} /></View>
-        <Text testID="capture-openings-plan-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.planHelp')}</Text>
+          surfaceMarkers={surfaceDots}
+          marks={planMarks} onMarkPress={pickingWall ? undefined : pressMark} wallLabelPrefix={t('capture.openings.wallPrefix')}
+          zoomable onMultiTouch={pinned ? undefined : planScroll.onMultiTouch} />
+  </View>;
+  // In portrait the plan is pinned above the scroll view, so it is never out of view.
+  const onShowPlan = !pinned && planOffscreen ? showPlan : undefined;
+  return (
+    <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: colors.ink[50] }}>
+      <View style={{ paddingHorizontal: spacing.gutter, paddingTop: spacing[2] }}>
+        <AppBar title={t('capture.review')} back safeArea={false} />
+      </View>
+      {showPanel && <View testID="capture-review-plan-panel" style={{ alignItems: 'center', paddingHorizontal: spacing.gutter }}>
+        <View style={{ width: '100%', maxWidth: planMaxWidth }}>{planView}</View>
+      </View>}
+      <ScrollView testID="capture-review-scroll" ref={scrollRef} scrollEnabled={pinned ? undefined : planScroll.scrollEnabled}
+        scrollEventThrottle={100} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
+        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: spacing.gutter, paddingVertical: spacing[4] }}
+        onScroll={(event) => { metrics.current.offset = event.nativeEvent.contentOffset.y; measurePlan(); }}
+        onLayout={(event) => { metrics.current.viewport = event.nativeEvent.layout.height; measurePlan(); }}>
+      <View ref={bodyRef} collapsable={false} style={{ gap: spacing[4] }} onLayout={(event) => { metrics.current.parentY = event.nativeEvent.layout.y; measurePlan(); }}>
+        {updateRequired && <Card><Text testID="capture-update-required" accessibilityRole="alert" accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.updateRequired')}</Text></Card>}
+        {!pinned && planView}
+        <Text testID="capture-openings-plan-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.reviewPlanHelp')}</Text>
         {/* P3-2f6a: the wall picker sits right under the plan (the openings card passes 'none'). */}
         {addingOpening && !addingOpening.opening && <OpeningWallPicker polygon={input.floorPolygon} mode={addingOpening.mode} noRoomWall={addingOpening.noRoomWall}
           disabled={!!roomId || saving} onPick={(wallIndex) => setAddingOpening(addStateOnWall(input, input.openings, addingOpening.mode, wallIndex, undefined, undefined, 'list'))}
@@ -237,12 +327,13 @@ export default function CaptureReview() {
           maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.suggestions.legend')}</Text>}
         <RoomColorsCard />
         <OpeningCorrections input={input} meta={meta} edited={openingEdited} disabled={!!roomId || saving}
-          selected={selectedOpening} onSelect={selectOpening} issues={openingIssues} adding={addingOpening} onAdding={setAddingOpening} renderPicker="none" objects={planObjects} />
-        <InteriorOpeningList structures={hosts} structureOpenings={document.structureOpenings} removedIds={removedWallIds}
+          planRows={planRows} selected={selectedOpening} onSelect={selectOpening} issues={openingIssues} adding={addingOpening} onAdding={setAddingOpening} renderPicker="none" objects={planObjects} />
+        <InteriorOpeningList planRows={planRows} structures={hosts} structureOpenings={document.structureOpenings} removedIds={removedWallIds}
           selected={selectedInterior} onSelect={selectInterior} />
         {interiorConflicts.length > 0 && <Text accessibilityRole="alert" testID="capture-interior-overlap">{t('capture.openings.reasons.OVERLAP')}</Text>}
         {selectedInterior?.kind === 'opening' && interiorConflicts.length > 0 && <Button testID="capture-interior-conflict-remove" variant="dangerOutline" onPress={() => {
-          useCaptureStore.setState({ input: { ...input, structureOpenings: (input.structureOpenings ?? []).filter((opening, i) => (opening.id ?? `so-${i}`) !== selectedInterior.id) } });
+          useCaptureStore.setState({ input: { ...input, structureOpenings: (input.structureOpenings ?? []).filter((opening, i) => (opening.id ?? `so-${i}`) !== selectedInterior.id) },
+            planNumbers: withoutNumber(planNumbers, 'interior', interiorIds.indexOf(selectedInterior.id)) });
           setSelectedInterior(null);
         }}>{t('capture.objects.remove')}</Button>}
         <Text testID="capture-counts">
@@ -326,10 +417,11 @@ export default function CaptureReview() {
           </Button>
         </View>
         <SuggestedObjects input={input} meta={meta} disabled={!!roomId || saving} objectsHeaderRef={objectsHeader}
-          focusedKey={focusedSuggestion} onFocusKey={focusSuggestion} onShowPlan={planOffscreen ? showPlan : undefined} />
-        <SurfaceSuggestions ownerKey={ownerKey} rawScanId={rawScanId} disabled={!!roomId || saving} photos={objectPhotosGranted(me.data)} onShowPlan={planOffscreen ? showPlan : undefined} />
+          focusedKey={focusedSuggestion} onFocusKey={focusSuggestion} onShowPlan={onShowPlan} planRows={planRows} />
+        <SurfaceSuggestions ownerKey={ownerKey} rawScanId={rawScanId} disabled={!!roomId || saving} photos={objectPhotosGranted(me.data)} onShowPlan={onShowPlan}
+          onRowNode={(cls, node) => { if (node) surfaceNodes.current.set(cls, node); else surfaceNodes.current.delete(cls); }} />
         <ObjectCorrections headerRef={objectsHeader} input={input} meta={meta} edited={objectEdited} typeConfirmed={typeConfirmed} disabled={!!roomId || saving}
-          selected={selectedObject} onSelect={selectObject} />
+          selected={selectedObject} onSelect={selectObject} planRows={planRows} />
         {!!roomId && <Text>{t('capture.roomSaved')}</Text>}
         {/* Sharing a raw scan hands out room geometry: test builds only (owner decision 2026-11-10). */}
         {__DEV__ && rawScanId && ownerKey && (
@@ -372,6 +464,7 @@ export default function CaptureReview() {
           {t('capture.again')}
         </Button>
       </View>
-    </Screen>
+      </ScrollView>
+    </SafeAreaView>
   );
 }

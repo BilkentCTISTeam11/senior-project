@@ -360,7 +360,14 @@
     "showAll": "Show all",
     "noStoresInCity": "No stores in {{city}} yet — showing all products."
   },
+  "reviews": {
+    "ratingLabel_one": "{{score}} / 5, {{count}} rating",
+    "ratingLabel_other": "{{score}} / 5, {{count}} ratings",
+    "ratingCount_one": "{{count}} rating",
+    "ratingCount_other": "{{count}} ratings"
+  },
   "catalog": {
+    "categoryLink": "Category: {{name}}",
     "bundleContents": "This set includes {{count}} pieces",
     "bundleHidden_one": "{{count}} piece is not published at the moment.",
     "bundleHidden_other": "{{count}} pieces are not published at the moment.",
@@ -2561,6 +2568,8 @@
       "objectOverlap": "This opening may overlap the {{objects}} in front of the wall. If that's right, you can leave it.",
       "objectFallback": "item",
       "planHelp": "The numbers on the plan are the wall numbers. The selected wall is drawn thicker with an orange outline; ● Start and the arrow show where the wall starts and which way it runs.",
+      "reviewPlanHelp": "The round numbers on the plan are the numbers of the items in the list; tap one to go to its row. W1, W2… are the wall numbers. The selected wall is drawn thicker with an orange outline; ● Start and the arrow show where the wall starts and which way it runs.",
+      "wallPrefix": "W",
       "split": "Split into a door and the part beside it",
       "splitHint": "Split it",
       "doorWidth": "Door width (m)",
@@ -2871,6 +2880,11 @@
       "selected": "Selected",
       "pickedAnnounce": "{{product}} picked for {{name}}",
       "pickLimit": "You can pick at most 8 products.",
+      "pickedType": "Type: {{type}}",
+      "noneInCategory": "Nothing found in {{category}}.",
+      "noneInCategoryBody": "You can try the same search in the whole catalogue.",
+      "searchEverywhere": "Search everywhere",
+      "breadcrumb": "Catalogue path",
       "object": {
         "table": { "on": "on the table", "beside": "next to the table" },
         "sofa": { "on": "on the sofa", "beside": "next to the sofa" },

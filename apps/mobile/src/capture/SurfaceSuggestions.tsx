@@ -92,8 +92,8 @@ function Row({ row, objects, photos, ownerKey, rawScanId, disabled, position, to
   };
   const name = t(`capture.surface.cls.${row.cls}`);
   const count = row.count > 0 ? t(row.approx ? 'capture.surface.approx' : 'capture.surface.count', { count: row.count }) : '';
-  const label = [name, count, pick ? t('capture.surface.picked', { product: pick.name }) : ''].filter(Boolean).join(', ');
-  return <View ref={rowRef} testID={`capture-surface-row-${row.cls}`}
+  const label = [name, count, pick ? t('capture.surface.picked', { product: pick.name }) : '', pick?.category ?? ''].filter(Boolean).join(', ');
+  return <View ref={rowRef} collapsable={false} testID={`capture-surface-row-${row.cls}`}
     style={{ flexDirection: 'row', gap: spacing[3], borderWidth: 1, borderColor: colors.ink[300], borderRadius: radii.card, padding: spacing[3] }}>
     <View style={{ width: 64, height: 64, borderRadius: radii.sm, backgroundColor: colors.ink[100], alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
       {thumb
@@ -113,6 +113,7 @@ function Row({ row, objects, photos, ownerKey, rawScanId, disabled, position, to
       {focused && marked > 0 && <Text testID={`capture-surface-marked-${row.cls}`} accessible={false} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.copper[600] }}>{t('capture.surface.plan.marked')}</Text>}
       {__DEV__ && photoReason && <Text testID={`capture-surface-photo-reason-${row.cls}`} accessible={false} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[500] }}>{t(`capture.surface.photo.${photoReason}`)}</Text>}
       {pick && <Text testID={`capture-surface-pick-${row.cls}`} accessible={false} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{pick.name}</Text>}
+      {pick?.category && <Text testID={`capture-surface-pick-category-${row.cls}`} accessible={false} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[500] }}>{t('capture.surface.pickedType', { type: pick.category })}</Text>}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[3] }}>
         {marked > 0 && <Button testID={`capture-surface-show-${row.cls}`} size="sm" variant="secondary" disabled={disabled}
           accessibilityLabel={t(focused ? 'capture.surface.plan.hideLabel' : 'capture.surface.plan.showLabel', { name })} accessibilityState={{ selected: focused }} onPress={toggle}>
@@ -138,7 +139,7 @@ function Row({ row, objects, photos, ownerKey, rawScanId, disabled, position, to
  * product per class and places it in the editor. A row whose class has no catalogue category,
  * or whose category has no product with a 3D model, is not shown. Save never waits on this card.
  */
-export function SurfaceSuggestions(props: { ownerKey: string | undefined; rawScanId: string | null; disabled: boolean; photos?: boolean; onShowPlan?: () => void }) {
+export function SurfaceSuggestions(props: CardProps) {
   const meta = useCaptureStore((state) => state.meta);
   const surfaceDismissed = useCaptureStore((state) => state.surfaceDismissed);
   // The catalogue queries live in the inner card, so a scan without lane rows (every scan today) never needs a query client here.
@@ -146,7 +147,12 @@ export function SurfaceSuggestions(props: { ownerKey: string | undefined; rawSca
   return <SurfaceCard {...props} />;
 }
 
-function SurfaceCard({ ownerKey, rawScanId, disabled, photos = false, onShowPlan }: { ownerKey: string | undefined; rawScanId: string | null; disabled: boolean; photos?: boolean; onShowPlan?: () => void }) {
+type CardProps = {
+  ownerKey: string | undefined; rawScanId: string | null; disabled: boolean; photos?: boolean; onShowPlan?: () => void;
+  /** A row's native node by class, so a tap on one of its dots can scroll to it. */
+  onRowNode?: (cls: string, node: View | null) => void;
+};
+function SurfaceCard({ ownerKey, rawScanId, disabled, photos = false, onShowPlan, onRowNode }: CardProps) {
   const { t } = useTranslation();
   const objects = useCaptureStore((state) => state.input?.capturedObjects) ?? [];
   const focusedCls = useCaptureStore((state) => state.surfaceFocus);
@@ -179,7 +185,7 @@ function SurfaceCard({ ownerKey, rawScanId, disabled, photos = false, onShowPlan
     <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.surface.help')}</Text>
     {focusedCls && onShowPlan && rows.some((row) => row.cls === focusedCls) && <Button testID="capture-surface-show-plan" size="sm" variant="secondary" onPress={onShowPlan}>{t('capture.surface.plan.jump')}</Button>}
     {rows.map((row, position) => <Row key={row.cls} row={row} objects={objects} photos={photos} ownerKey={ownerKey} rawScanId={rawScanId} disabled={disabled} position={position} total={rows.length}
-      rowRef={(node) => { if (node) nodes.current.set(row.cls, node); else nodes.current.delete(row.cls); }}
+      rowRef={(node) => { if (node) nodes.current.set(row.cls, node); else nodes.current.delete(row.cls); onRowNode?.(row.cls, node); }}
       onRemove={() => {
         const message = t('capture.surface.removed', { name: t(`capture.surface.cls.${row.cls}`) });
         pending.current = { target: rows[position + 1]?.cls ?? 'header', message };

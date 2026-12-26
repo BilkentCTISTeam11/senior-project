@@ -15,7 +15,7 @@ export interface OrbitLimits {
 
 /**
  * FR-DSN-20/22/23/25: the per-mode limits. They are not a function of the mode alone: `maxDistance` is `span*4.5` with the lighting
- * sheet open (or more, to fit its frame) and `span*3` without (or more, to fit the start pose of a narrow screen); the TOP_3D
+ * sheet open (or more, to fit its frame) and `span*3` without (or more, to zoom out past the start pose of a narrow screen); the TOP_3D
  * maximum and the ELEVATION minimum follow the canvas aspect.
  */
 export function orbitModeLimits(args: {
@@ -35,7 +35,8 @@ export function orbitModeLimits(args: {
     lightingDistance !== null
       ? Math.max(span * 4.5, lightingDistance * 1.25)
       : mode === 'TOP_3D' ? Math.max(span * 3, top3dDistance * 1.25) : span * 3;
-  const maxDistance = Math.max(usual, startDistance * 1.25);
+  // A start pose that already sets the limit (a narrow screen) gets about two zoom steps beyond it; elsewhere `usual` stays.
+  const maxDistance = startDistance * 1.25 >= usual ? startDistance * 1.5 : usual;
   // 3D top-down needs a minimum polar of 0 (not 10°) to be reachable, the wall view a maximum of 90° (not 88°).
   const polar =
     mode === 'DOLLHOUSE'

@@ -22,6 +22,7 @@ interface InteriorOpening {
   offset: number;
 }
 
+import { numbered, PlanRow, spokenNumbered, type PlanRows } from './PlanRow';
 /** P3-2g-g C4: the interior wall or interior-wall opening tapped in the single-room list (the plan highlights it). */
 export interface InteriorSelection { kind: 'wall' | 'opening'; id: string }
 
@@ -60,9 +61,11 @@ function SelectableRow({ testID, textTestID, label, spoken, selected, onPress }:
  * "· kaldırılacak". The plan stays hidden from VoiceOver, so these rows are its accessible path. The home review uses
  * `InteriorWallList` (P3-2g-f).
  */
-export function InteriorOpeningList({ structures, structureOpenings, removedIds, selected = null, onSelect }: {
+export function InteriorOpeningList({ structures, structureOpenings, removedIds, selected = null, onSelect, planRows }: {
   structures: readonly (Pick<RoomStructure, 'id' | 'kind' | 'width' | 'depth'> & Partial<Pick<RoomStructure, 'drop'>>)[];
   structureOpenings: readonly InteriorOpening[] | undefined;
+  /** The single-room review's plan numbers and highlight (openings only; walls are İ1, İ2…). */
+  planRows?: PlanRows;
   removedIds?: ReadonlySet<string>;
   selected?: InteriorSelection | null;
   onSelect?: (selection: InteriorSelection | null) => void;
@@ -99,10 +102,13 @@ export function InteriorOpeningList({ structures, structureOpenings, removedIds,
         : <Text key={wall.id} testID={`capture-review-interior-wall-${n}`} accessibilityLabel={spoken} maxFontSizeMultiplier={MAX_FONT_SCALE}>{label}</Text>;
     })}
     {rows.length > 0 && <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.openings.interiorTitle')}</Text>}
-    {rows.map((row, i) => onSelect && row.id
-      ? <SelectableRow key={row.id ?? i} testID={`capture-interior-opening-row-${i}`} textTestID={`capture-interior-opening-${i}`} label={row.text}
-        selected={isSelected('opening', row.id)} onPress={() => toggle('opening', row.id!)} />
-      : <Text key={row.id ?? i} testID={`capture-interior-opening-${i}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{row.text}</Text>)}
+    {rows.map((row, i) => {
+      const n = row.id ? planRows?.interior[row.id] : undefined;
+      return onSelect && row.id
+        ? <PlanRow key={row.id} n={n} rows={planRows}><SelectableRow testID={`capture-interior-opening-row-${i}`} textTestID={`capture-interior-opening-${i}`} label={numbered(n, row.text)}
+          spoken={spokenNumbered(n, row.text)} selected={isSelected('opening', row.id)} onPress={() => toggle('opening', row.id!)} /></PlanRow>
+        : <Text key={row.id ?? i} testID={`capture-interior-opening-${i}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{row.text}</Text>;
+    })}
     <Text testID="capture-interior-openings-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.interiorNote')}</Text>
   </Card>;
 }

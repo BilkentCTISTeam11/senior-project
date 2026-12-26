@@ -57,6 +57,7 @@ import {
   type VariantInputDto,
   VendorProductQueryDto,
 } from './dto/vendor-product.dto';
+import { vendorProductSearchSql } from './vendor-product-search';
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
@@ -95,13 +96,15 @@ export class VendorProductsController {
   async list(@VendorId() vendorId: string, @Query() q: VendorProductQueryDto) {
     const page = q.page ?? 1;
     const pageSize = q.pageSize ?? 30;
-    const where = { vendorId, deletedAt: null, ...(q.status ? { status: q.status as ProductStatus } : {}) };
+    // With a search, the database picks and counts the page (`tr_fold`); the same vendor/status filter stays on the read.
+    const search = q.q ? vendorProductSearchSql({ vendorId, q: q.q, status: q.status, page, pageSize }) : null;
+    const found = search ? (await this.prisma.$queryRaw<{ id: string }[]>(search.ids)).map((r) => r.id) : null;
+    const where = { vendorId, deletedAt: null, ...(q.status ? { status: q.status as ProductStatus } : {}), ...(found ? { id: { in: found } } : {}) };
     const [items, total, byStatus, entitlements] = await Promise.all([
       this.prisma.product.findMany({
         where,
-        orderBy: { updatedAt: 'desc' },
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+        ...(found ? {} : { skip: (page - 1) * pageSize, take: pageSize }),
         include: {
           surface: true,
           opening: true,
@@ -116,7 +119,8 @@ export class VendorProductsController {
           _count: { select: { variants: true, inquiries: true, images: true } },
         },
       }),
-      this.prisma.product.count({ where }),
+      search ? this.prisma.$queryRaw<{ total: number }[]>(search.count).then((r) => r[0]?.total ?? 0) : this.prisma.product.count({ where }),
+      // The status counts (and the quota) stay those of the whole catalogue: they describe the store, not the search.
       this.prisma.product.groupBy({ by: ['status'], where: { vendorId, deletedAt: null }, _count: { _all: true } }),
       this.entitlements.forVendor(vendorId),
     ]);

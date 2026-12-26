@@ -453,6 +453,21 @@ describe('OC-42: a set with repeated members', () => {
   };
   const sofa = () => [member('module', 0), member('cushion', 0.2), member('cushion', 0.6)];
 
+  it('previews the pieces and warns when the offsets put them inside each other', async () => {
+    const piece = (id: string) => ({ id, name: id, width: 1, depth: 1, height: 0.8, anchorType: 'FLOOR' });
+    const stack = (offsetX: number) => {
+      queryClient.setQueryData(['vendor', 'products', 'a'], piece('a'));
+      queryClient.setQueryData(['vendor', 'products', 'b'], piece('b'));
+      edit([member('a', 0), member('b', offsetX)]);
+    };
+    const preview = () => host.querySelector('[data-testid="set-layout-preview"]')!;
+    stack(0);
+    expect(preview().querySelectorAll('polygon')).toHaveLength(2);
+    expect(preview().textContent).toContain('vendorProducts.bundle.previewArranged');
+    stack(2);
+    expect(preview().textContent).not.toContain('vendorProducts.bundle.previewArranged');
+  });
+
   it('keeps every copy', async () => {
     edit(sofa());
     expect(await saved()).toMatchObject([{ productId: 'module', offsetX: 0 }, { productId: 'cushion', offsetX: 0.2 }, { productId: 'cushion', offsetX: 0.6 }]);

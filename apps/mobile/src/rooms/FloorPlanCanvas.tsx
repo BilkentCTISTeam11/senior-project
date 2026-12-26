@@ -118,10 +118,34 @@ type PlanProps = {
   raisedAreas?: RoomDocument['raisedAreas'];
   /** M9-1f rev 3: numbered dots for the "Masa/raf üstü" row in focus (room-local metres, the plan's own frame). */
   surfaceMarkers?: readonly { n: number; x: number; z: number }[];
+  /** Opt-in: numbered marks for the listed detections (room-local metres), screen-sized; the selected one is copper. */
+  marks?: readonly PlanMark[];
+  /**
+   * Opt-in: a tap on a mark (44 pt, the nearest centre wins; a repeat tap walks through marks on the same spot), on a
+   * mark's `area`, or, while there are no `marks`, on a `surfaceMarkers` dot.
+   */
+  onMarkPress?: (n: number) => void;
+  /** Opt-in: a letter before the wall badge numbers, where the plan also numbers items. */
+  wallLabelPrefix?: string;
 };
+export interface PlanMark { n: number; x: number; z: number; selected?: boolean; area?: readonly Vec2[] }
+
+/** The number a tap means, or undefined. `slop` and `tie` are plan metres. */
+export function markAt(marks: readonly PlanMark[], [x, z]: Vec2, slop: number, tie: number): number | undefined {
+  const near = marks.map((mark) => ({ mark, distance: Math.hypot(mark.x - x, mark.z - z) })).filter((entry) => entry.distance <= slop)
+    .sort((a, b) => a.distance - b.distance);
+  if (near.length) {
+    const stack = near.filter((entry) => entry.distance - near[0]!.distance <= tie);
+    const current = stack.findIndex((entry) => entry.mark.selected);
+    return stack[(current + 1) % stack.length]!.mark.n;
+  }
+  // No mark under the finger: the smallest footprint around it.
+  return marks.filter((mark) => mark.area && pointInPolygon([x, z], mark.area as Vec2[]))
+    .sort((a, b) => polygonArea(a.area as Vec2[]) - polygonArea(b.area as Vec2[]))[0]?.n;
+}
 
 /** Everything the static drawing needs; the camera-dependent labels and gestures stay in `FloorPlanCanvas`. */
-type DrawingProps = Omit<PlanProps, 'onPoint' | 'onWall' | 'freeform' | 'closed' | 'focusWall' | 'preferWall' | 'onMiss' | 'onFreePoint' | 'spanHandles' | 'onMultiTouch'> & {
+type DrawingProps = Omit<PlanProps, 'onPoint' | 'onWall' | 'freeform' | 'closed' | 'focusWall' | 'preferWall' | 'onMiss' | 'onFreePoint' | 'spanHandles' | 'onMultiTouch' | 'onMarkPress'> & {
   closed: boolean; scale: number; ox: number; oz: number; labelFontSize: number; width: number; committedZoom: number;
   /** The span being edited with handles (zoomable only), and the bar being dragged. */
   spanGeometry: SpanGeometry | null; handleWall?: WallSegment; activeHandle: SpanHandleTarget | null;
@@ -193,7 +217,7 @@ export function regionLabelPoint(outline: readonly Vec2[], holes: readonly (read
  */
 export function FloorPlanCanvas({
   document, freeform = false, closed = true, invalidEdges, selectedWall, onPoint, onWall, onFreePoint, preferWall, onMiss,
-  zoomable = false, focusWall, spanHandles, onMultiTouch, ...drawing
+  zoomable = false, focusWall, spanHandles, onMultiTouch, onMarkPress, ...drawing
 }: PlanProps) {
   const { t, i18n } = useTranslation();
   const [width, setWidth] = useState(360);
@@ -260,11 +284,17 @@ export function FloorPlanCanvas({
   // The UI-thread span-handle gesture reads the camera from here (set after each render that changed it).
   const cameraMirror = useSharedValue<CanvasCamera>(IDENTITY_CAMERA);
   useEffect(() => { cameraMirror.set(camera); }, [camera.scale, camera.offset[0], camera.offset[1]]); // eslint-disable-line react-hooks/exhaustive-deps
-  const tap = Gesture.Tap().enabled(!!onPoint || !!onWall || (closed && !!onFreePoint)).maxDistance(8).runOnJS(true).onBegin(() => { multiTouch.set(false); }).onTouchesDown((event) => { if (event.numberOfTouches > 1) multiTouch.set(true); }).onEnd((event, success) => {
+  const tap = Gesture.Tap().enabled(!!onPoint || !!onWall || !!onMarkPress || (closed && !!onFreePoint)).maxDistance(8).runOnJS(true).onBegin(() => { multiTouch.set(false); }).onTouchesDown((event) => { if (event.numberOfTouches > 1) multiTouch.set(true); }).onEnd((event, success) => {
     if (!success || multiTouch.get()) return;
     // P3-2f7e: a tap on the reset overlay (top-right 44 pt button, 4 pt inset) is not a plan tap.
     if (zoomable && cameraChanged && event.x >= width - RESET_CORNER && event.y <= RESET_CORNER) return;
     const point = screenToPlan([event.x, event.y], camera, viewport, { origin: [ox, oz], pixelsPerMetre: scale });
+    if (onMarkPress) {
+      const perPoint = W / width / scale / camera.scale;
+      const targets = drawing.marks?.length ? drawing.marks : drawing.surfaceMarkers ?? [];
+      const n = markAt(targets, point, 22 * perPoint, 6 * perPoint);
+      if (n !== undefined) { onMarkPress(n); return; }
+    }
     if (!closed) {
       if (point[0] >= frame.minX && point[0] <= frame.maxX && point[1] >= frame.minZ && point[1] <= frame.maxZ) onPoint?.(point);
     } else if (onFreePoint) {
@@ -508,7 +538,7 @@ const PlanDrawing = memo(function PlanDrawing({
   document, closed, invalidEdges = [], selectedWall, scale, ox, oz, labelFontSize, width, committedZoom, zoomable = false,
   wallNumbers = false, wallStart, offsetDimension, highlightCorner, highlightOpeningId, highlightObjectId, highlightObjectIds, highlightOtherObjectId, highlightStructureId,
   highlightStructureOpeningId, highlightCeilingAreaId, fixedFace, objects = [], suggestedObjectIds = [], structures = [], structureOpenings = [], structureLabels,
-  freeMarks = [], activeFreeMark, freeLength, ceilingAreas = [], raisedAreas = [], surfaceMarkers = [], markAlong, spanGeometry, handleWall, activeHandle,
+  freeMarks = [], activeFreeMark, freeLength, ceilingAreas = [], raisedAreas = [], surfaceMarkers = [], markAlong, spanGeometry, handleWall, activeHandle, marks = [], wallLabelPrefix = '',
 }: DrawingProps) {
   const { t, i18n } = useTranslation();
   const points = document.floorPolygon;
@@ -747,7 +777,7 @@ const PlanDrawing = memo(function PlanDrawing({
                 <Circle testID={`wall-number-badge-${wall.index}`} cx={cx} cy={cy} r={badgeRadius} fill={selected ? colors.copper[600] : colors.white}
                   stroke={selected ? colors.copper[600] : colors.ink[950]} strokeWidth={1.5 * pt} />
                 <SvgText testID={`wall-number-${wall.index}`} x={cx} y={cy} textAnchor="middle" alignmentBaseline="central"
-                  fill={selected ? colors.white : colors.ink[950]} fontSize={13 * pt} fontWeight="600">{String(wall.index + 1)}</SvgText>
+                  fill={selected ? colors.white : colors.ink[950]} fontSize={(wallLabelPrefix ? 11 : 13) * pt} fontWeight="600">{`${wallLabelPrefix}${wall.index + 1}`}</SvgText>
               </G>;
             })}
             {structureLabels && structures.map((structure) => {
@@ -808,6 +838,15 @@ const PlanDrawing = memo(function PlanDrawing({
                   strokeWidth={3 * pt} fontSize={11 * pt} fontWeight="700">{mark.label}</SvgText>}
                 {label && <SvgText testID={`plan-free-mark-label-${i}`} x={label[0]} y={label[1]} textAnchor="middle" alignmentBaseline="central"
                   fill={colors.ink[950]} fontSize={11 * pt} fontWeight="700">{mark.label}</SvgText>}
+              </G>;
+            })}
+            {/* Item marks last, the selected one on top. */}
+            {[...marks].sort((a, b) => Number(!!a.selected) - Number(!!b.selected)).map((mark) => {
+              const [cx, cy] = project([mark.x, mark.z]);
+              return <G key={`mark-${mark.n}`} testID={`plan-mark-${mark.n}`}>
+                <Circle testID={`plan-mark-dot-${mark.n}`} cx={cx} cy={cy} r={(mark.selected ? 14 : 11) * pt} fill={mark.selected ? colors.copper[600] : colors.ink[950]}
+                  stroke={colors.white} strokeWidth={2 * pt} />
+                <SvgText x={cx} y={cy} textAnchor="middle" alignmentBaseline="central" fill={colors.white} fontSize={(mark.selected ? 14 : 12) * pt} fontWeight="700">{String(mark.n)}</SvgText>
               </G>;
             })}
             {!points.length && <SvgText x={W / 2} y={H / 2} textAnchor="middle" fill={colors.ink[700]} fontSize={20}>{t('configurator.tapCorners')}</SvgText>}

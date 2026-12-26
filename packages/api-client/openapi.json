@@ -55529,6 +55529,16 @@
         "operationId": "VendorProductsController_list_v1",
         "parameters": [
           {
+            "description": "Words of the product name; Turkish letters and accents are folded",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 120,
+              "type": "string"
+            }
+          },
+          {
             "in": "query",
             "name": "status",
             "required": false,

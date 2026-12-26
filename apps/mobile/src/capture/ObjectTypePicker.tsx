@@ -18,12 +18,12 @@ function pickable(key: string): boolean {
   return key !== 'unknown' && def?.key === key && def.role !== 'opening' && def.role !== 'surface';
 }
 /** Local rows keep multi-line labels and badges readable with the review's font cap. */
-export function ObjectRow({ label, colorHex, testID, disabled = false, selected, checked, onPress }: {
-  label: string; colorHex?: string; testID?: string; disabled?: boolean;
+export function ObjectRow({ label, accessibilityLabel = label, colorHex, testID, disabled = false, selected, checked, onPress }: {
+  label: string; accessibilityLabel?: string; colorHex?: string; testID?: string; disabled?: boolean;
   selected?: boolean; checked?: boolean; onPress: () => void;
 }) {
   return <Pressable testID={testID} accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
-    accessibilityLabel={label} accessibilityState={{ disabled, ...(selected === undefined ? {} : { selected }), ...(checked === undefined ? {} : { checked }) }}
+    accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled, ...(selected === undefined ? {} : { selected }), ...(checked === undefined ? {} : { checked }) }}
     aria-checked={checked} disabled={disabled} onPress={() => { if (!disabled) onPress(); }}
     style={{ minHeight: 44, minWidth: 44, padding: spacing[3], borderWidth: 1, borderRadius: 8,
       borderColor: selected || checked ? colors.copper[600] : colors.ink[200], opacity: disabled ? 0.6 : 1,

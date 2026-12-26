@@ -216,3 +216,10 @@ describe('product screen pickerScope (CV2-04g S4)', () => {
   });
 });
 
+
+it('the product screen carries the rating and the category line', async () => {
+  useProduct.mockReturnValue({ data: detail({ averageScore: 4, reviewCount: 3 }) });
+  const screen = await render(wrap(<ProductScreen />));
+  expect(screen.getByRole('link', { name: '4,0 / 5, 3 değerlendirme' })).toBeTruthy();
+  expect(screen.getByTestId('product-category')).toBeTruthy();
+});

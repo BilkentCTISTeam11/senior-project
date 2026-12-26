@@ -646,6 +646,14 @@
       "subtitle": "{{total}} products · {{active}} active",
       "subtitleEmpty": "No products in your catalogue yet",
       "quotaShort": "Active listings {{used}} / {{limit}}",
+      "searchLabel": "Search by product name",
+      "searchPlaceholder": "e.g. sofa",
+      "searchClear": "Clear search",
+      "searchCount_one": "{{count}} product found",
+      "searchCount_other": "{{count}} products found",
+      "searchEmpty": "No result for “{{q}}”",
+      "searchEmptyHint": "Check the spelling or try fewer words.",
+      "searchEmptyStatusHint": "Try fewer words or choose another status.",
       "emptyTitle": "Add your first product",
       "emptyBody": "Make your store discoverable with photos, variants and a 3D model.",
       "createFirst": "Create a product",
@@ -706,6 +714,10 @@
       }
     },
     "bundle": {
+      "previewTitle": "How it will arrive (top view)",
+      "previewArranged": "The offsets put pieces inside each other, so they will be arranged automatically when the set is added to a room.",
+      "previewError": "Some piece sizes could not be loaded, so the preview is incomplete.",
+      "previewFloorOnly": "Wall, ceiling and surface pieces are not shown in the preview.",
       "hint": "Make this product a set of other products (e.g. a sofa set) that gets added to the room together with one click.",
       "isBundle": "This product is a bundle",
       "empty": "No pieces added yet.",
@@ -4070,6 +4082,7 @@
       "savingNoPercent": "{{amount}} less as a set"
     },
     "mountable": "Wall-mountable",
+    "home": "Home",
     "breadcrumb": "Category path",
     "subcategory": "Subcategory",
     "placedOf": "{{count}} / {{limit}} items in the design",
@@ -4285,6 +4298,11 @@
     "OUT_OF_RANGE": "Type a value between {{min}} and {{max}} {{unit}}."
   },
   "rooms": {
+    "view": {
+      "label": "View",
+      "list": "List view",
+      "grid": "Grid view"
+    },
     "unlimited": "Unlimited",
     "captureNote": "On LiDAR-equipped iPhones, you can also start by scanning a real room.",
     "units": {
@@ -4293,8 +4311,8 @@
     },
     "onboarding": {
       "title": "Start designing your room",
-      "body": "Pick one of two ways in: measure quickly or use a ready template.",
-      "start": "Start",
+      "body": "Choose how you want to start.",
+      "skip": "Skip for now",
       "reopen": "Show introduction again"
     },
     "routes": {
@@ -4328,6 +4346,8 @@
       "collapse": "Collapse",
       "designs": "Saved designs",
       "noDesigns": "There are no saved designs in this room yet.",
+      "gridMeta": "{{area}} m² · {{designs}} designs",
+      "manage": "Manage",
       "designMeta": "v{{version}} · {{items}} items",
       "new": "New room",
       "open": "Open"
@@ -5237,6 +5257,37 @@
     "tools": "Tools",
     "dimensions": "Dimensions",
     "dimensionsHint": "Changing dimensions updates the room; doors and windows are kept, items left outside get a warning.",
+    "dimensionChanges": {
+      "title": "Changes",
+      "changed": "Changed",
+      "before": "was {{value}}",
+      "undo": "Undo",
+      "undoField": "Undo {{field}}",
+      "more": "+{{count}} more",
+      "less": "Show less",
+      "added": "added",
+      "removed": "removed",
+      "edited": "changed",
+      "name": "Room name",
+      "ceiling": "Ceiling height",
+      "width": "Width",
+      "depth": "Depth",
+      "raised": "Raised area {{n}}",
+      "dropped": "Dropped ceiling area {{n}}",
+      "frame": "Ceiling frame",
+      "attr": {
+        "width": "width",
+        "depth": "depth",
+        "height": "height",
+        "sill": "sill height",
+        "offset": "position",
+        "x": "X offset",
+        "z": "Z offset",
+        "elevation": "elevation",
+        "drop": "drop",
+        "border": "border width"
+      }
+    },
     "applyDimensions": "Save dimensions",
     "dimensionsSaved": "Room dimensions updated.",
     "resizeOpenings": {
@@ -6510,6 +6561,7 @@
       "collapse": "Collapse panel"
     },
     "tooTallForRoom": "This product is taller than the room's ceiling and cannot be placed here.",
+    "setDidNotFit": "The set did not fit in the room. Arrange its pieces by hand.",
     "roomHeight": {
       "impactTitle": "With this change:",
       "impactShortened_one": "the drop of {{count}} chandelier will be shortened: {{names}}",
@@ -10081,6 +10133,11 @@
     "GARDEN": "Garden"
   },
   "reviews": {
+    "ratingLabel_one": "{{score}} / 5, {{count}} rating",
+    "ratingLabel_other": "{{score}} / 5, {{count}} ratings",
+    "ratingCount_one": "{{count}} rating",
+    "ratingCount_other": "{{count}} ratings",
+    "ratingNone": "No reviews yet",
     "title": {
       "product": "Reviews",
       "store": "Store ratings"
