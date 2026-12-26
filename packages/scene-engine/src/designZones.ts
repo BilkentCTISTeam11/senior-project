@@ -1092,6 +1092,15 @@ const MESSAGES: Record<DesignIssueCode, string> = {
 };
 
 /**
+ * A zone's content as text, for "is it the stored one?". Independent of key order: the editor writes a zone in its own order and keeps it on
+ * screen after a save, while the baseline comes back in the schema's. The order of a list counts.
+ */
+const zoneContent = (zone: DesignZone): string =>
+  JSON.stringify(zone, (_key, v: unknown) =>
+    v !== null && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v,
+  );
+
+/**
  * Everything wrong with a scene's layer (`resolved` is its `resolveDesign` result under the room): whole-layer limits (`DESIGN_LIMITS`: per-kind counts, total vertices, byte
  * budget, merged caps), the zones `resolveDesign` had to drop, and (Q4 open, ADR §3.2 rule 5) every `CEILING_PRESET`.
  *
@@ -1106,8 +1115,8 @@ export function designLayerIssues(
   env?: CeilingOpeningEnv,
 ): DesignLayerIssue[] {
   if (!zones?.length) return [];
-  const before = new Map((previous ?? []).map((z) => [z.id, JSON.stringify(z)] as const));
-  const now = new Map(zones.map((z) => [z.id, JSON.stringify(z)] as const));
+  const before = new Map((previous ?? []).map((z) => [z.id, zoneContent(z)] as const));
+  const now = new Map(zones.map((z) => [z.id, zoneContent(z)] as const));
   const changed = (zoneId: string): boolean => before.get(zoneId) !== now.get(zoneId);
   const out: DesignLayerIssue[] = [];
   const push = (code: DesignIssueCode, severity: 'BLOCK' | 'WARNING', zoneIds: string[], details?: Record<string, string | number>): void => {
@@ -1186,8 +1195,8 @@ export function changedDesignZoneFamilies(
   before: Partial<Pick<SceneDocument, 'designZones'>>,
   after: Partial<Pick<SceneDocument, 'designZones'>>,
 ): { zones: boolean; walls: boolean; openings: boolean; wallOpenings: boolean } {
-  const was = new Map((before.designZones ?? []).map((z) => [z.id, JSON.stringify(z)] as const));
-  const changed = (after.designZones ?? []).filter((z) => was.get(z.id) !== JSON.stringify(z));
+  const was = new Map((before.designZones ?? []).map((z) => [z.id, zoneContent(z)] as const));
+  const changed = (after.designZones ?? []).filter((z) => was.get(z.id) !== zoneContent(z));
   // The order of designed rises is NOT cosmetic: of two overlapping rises the earlier wins, so reordering flips which one applies.
   const rises = (list: Partial<Pick<SceneDocument, 'designZones'>>) =>
     (list.designZones ?? []).filter((z) => isDesignZoneOfKind(z, 'FLOOR_ZONE') && z.elevation !== undefined).map((z) => z.id);
@@ -1199,8 +1208,8 @@ export function changedDesignZoneFamilies(
 
 /** Ids of the `CEILING_PRESET` zones that are new or changed since `before` (the save refuses them while Q4 is open). */
 export function changedCeilingPresets(before: Partial<Pick<SceneDocument, 'designZones'>>, after: Partial<Pick<SceneDocument, 'designZones'>>): string[] {
-  const was = new Map((before.designZones ?? []).map((z) => [z.id, JSON.stringify(z)] as const));
-  return (after.designZones ?? []).filter((z) => isDesignZoneOfKind(z, 'CEILING_PRESET') && was.get(z.id) !== JSON.stringify(z)).map((z) => z.id);
+  const was = new Map((before.designZones ?? []).map((z) => [z.id, zoneContent(z)] as const));
+  return (after.designZones ?? []).filter((z) => isDesignZoneOfKind(z, 'CEILING_PRESET') && was.get(z.id) !== zoneContent(z)).map((z) => z.id);
 }
 
 /**
@@ -1212,8 +1221,8 @@ export function changedWallTreatments(
   before: Partial<Pick<SceneDocument, 'designZones' | 'lighting'>>,
   after: Partial<Pick<SceneDocument, 'designZones' | 'lighting'>>,
 ): boolean {
-  const was = new Map((before.designZones ?? []).map((z) => [z.id, JSON.stringify(z)] as const));
-  const zones = (after.designZones ?? []).some((z) => hasWallTreatment(z) && was.get(z.id) !== JSON.stringify(z));
+  const was = new Map((before.designZones ?? []).map((z) => [z.id, zoneContent(z)] as const));
+  const zones = (after.designZones ?? []).some((z) => hasWallTreatment(z) && was.get(z.id) !== zoneContent(z));
   const led = after.lighting?.builtInLedOn;
   return zones || (led !== undefined && led !== before.lighting?.builtInLedOn);
 }
@@ -1224,7 +1233,7 @@ export function changedWallTreatments(
  * zone of the same id in `before`. Removing one never counts; a reorder is not a change.
  */
 export function changedLightLines(before: Partial<Pick<SceneDocument, 'designZones'>>, after: Partial<Pick<SceneDocument, 'designZones'>>): boolean {
-  const was = new Map((before.designZones ?? []).map((z) => [z.id, JSON.stringify(z)] as const));
+  const was = new Map((before.designZones ?? []).map((z) => [z.id, zoneContent(z)] as const));
   // A wall zone counts only through an extra that is switched on now and was not before (per recess id): removing one extra, or editing the
   // rest of the zone, never needs the flag.
   const extras = (z: DesignZone): Set<string> =>
@@ -1232,7 +1241,7 @@ export function changedLightLines(before: Partial<Pick<SceneDocument, 'designZon
   const wasExtras = new Map((before.designZones ?? []).map((z) => [z.id, extras(z)] as const));
   return (after.designZones ?? []).some((z) =>
     isDesignZoneOfKind(z, 'LIGHT_LINE') || isDesignZoneOfKind(z, 'STAIR_LIGHT')
-      ? was.get(z.id) !== JSON.stringify(z)
+      ? was.get(z.id) !== zoneContent(z)
       : [...extras(z)].some((k) => !wasExtras.get(z.id)?.has(k)),
   );
 }

@@ -336,8 +336,9 @@ export function lightLineRuns(zone: LightLine, room: RoomDocument, design: Light
     if (zone.gap !== undefined) {
       const gap = frameGapOf(frame);
       const geo = gap && frameProfileGeometry(room.floorPolygon, frame);
-      // `context` picks the wording of this place (`LIGHT_COVE_NEEDS_LIP_gap`).
-      if (!gap || !geo?.ok) return refuse('LIGHT_COVE_NEEDS_LIP', { ...frameZone, context: 'gap' });
+      // `context` picks the wording (`LIGHT_COVE_NEEDS_LIP_gap`): no such place in the steps, or (`_fit`) steps the room is too small for.
+      if (!gap || !geo) return refuse('LIGHT_COVE_NEEDS_LIP', { ...frameZone, context: 'gap' });
+      if (!geo.ok) return refuse('LIGHT_COVE_NEEDS_LIP', { ...frameZone, context: 'fit' });
       const { steps, rings } = geo;
       const drop = steps[gap.from]!.drop;
       const y = ceiling - drop;
@@ -352,7 +353,7 @@ export function lightLineRuns(zone: LightLine, room: RoomDocument, design: Light
     const slab = frameSlabOf(frame);
     if (!slab || !hasFrameProfile(frame)) return refuse('LIGHT_COVE_NEEDS_LIP', frameZone);
     const geo = frameProfileGeometry(room.floorPolygon, frame);
-    if (!geo.ok) return refuse('LIGHT_COVE_NEEDS_LIP', frameZone);
+    if (!geo.ok) return refuse('LIGHT_COVE_NEEDS_LIP', { ...frameZone, context: 'fit' });
     // The ledge is entry k-1 (its inner ring), the lip entry k: the strip sits on the lip's top, `setback` behind its inner face.
     const ring = geo.rings[slab.k - 1]!;
     const toLedge = geo.steps.slice(0, slab.k).reduce((sum, s) => sum + s.run, 0);

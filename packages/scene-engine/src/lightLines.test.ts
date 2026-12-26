@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { RENODA_REFERENCE_CARD_V1, SceneDocumentSchema, emptyScene, type CeilingFrame, type DesignZone, type LightLine, type RoomDocument } from '@keyif/scene-schema';
 import { summarizeCost } from './cost';
-import { designLayerIssues, snapDesignZones } from './designZones';
+import { changedLightLines, designLayerIssues, snapDesignZones } from './designZones';
 import { designOf, effectiveRoom } from './effectiveRoom';
 import { LIGHT_LINE_PROFILE_PER_M_KURUS, frameGapOf, lightLinePrice, lightLineRuns, type LightLineGeometry } from './lightLines';
 import { LED_STRIP_PER_M_KURUS } from './runs/storagePrice';
@@ -144,6 +144,31 @@ describe('GENEL-28: the gap between two ceiling steps', () => {
     expect(conflicts.map((c) => c.code)).toEqual(['LIGHT_COVE_NEEDS_LIP']);
     expect(issues([between()], room({ ceilingFrame: frame }))).toEqual([['LIGHT_COVE_NEEDS_LIP', 'BLOCK', 'between']]);
     expect(issues([between()], room({ ceilingFrame: frame }), true)).toEqual([['LIGHT_COVE_NEEDS_LIP', 'WARNING', 'between']]);
+  });
+
+  it('a stored line whose keys come in another order is the same line: the room taking its place away is a WARNING', () => {
+    // The editor writes its own key order, the schema returns another, jsonb a third.
+    const shuffled = (v: unknown): unknown =>
+      v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, shuffled(x)])) : v;
+    const step = [{ id: 'a', x: 2, z: 0, width: 2, depth: 4, elevation: 0.2 }] as RoomDocument['ceilingAreas'];
+    for (const [zone, r, code] of [
+      [between(), room({ ceilingFrame: LIP }), 'LIGHT_COVE_NEEDS_LIP'],
+      [slot([1, 1], [3, 1], { width: 0.035 }), room({ ceilingAreas: step }), 'LIGHT_SLOT_CROSSES_PLANE'],
+    ] as const) {
+      const against = (stored: unknown) => designLayerIssues(zonesOf([zone]), resolved([zone], r), zonesOf([stored])).map((i) => [i.code, i.severity]);
+      expect(against(shuffled(zone))).toEqual([[code, 'WARNING']]);
+      expect(changedLightLines({ designZones: zonesOf([shuffled(zone)]) }, { designZones: zonesOf([zone]) })).toBe(false);
+      // Another value is a change, and so is another order of a list.
+      expect(against({ ...(shuffled(zone) as object), type: 'WASHER' })).toEqual([[code, 'BLOCK']]);
+    }
+    const [there, back] = [slot([1, 1], [3, 1]), slot([3, 1], [1, 1])];
+    expect(changedLightLines({ designZones: zonesOf([there]) }, { designZones: zonesOf([back]) })).toBe(true);
+  });
+
+  it('steps that do not fit the room have their own words, at the gap and at the lip', () => {
+    const small = room({ floorPolygon: [[0, 0], [1.2, 0], [1.2, 1.2], [0, 1.2]], openings: [], ceilingFrame: GAP_LIP_FRAME });
+    for (const zone of [between(), cove()])
+      expect(resolved([zone], small).conflicts.map((c) => [c.code, c.details?.context])).toEqual([['LIGHT_COVE_NEEDS_LIP', 'fit']]);
   });
 
   it('the refusal says which place is missing, so each has its own words', () => {
