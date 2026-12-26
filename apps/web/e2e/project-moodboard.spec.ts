@@ -1,58 +1,24 @@
-import { randomUUID } from 'node:crypto';
-import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
-import { assignPlan } from './assignPlan';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { API, group, type Item, offered, open, type Product, said, SIZES, type Size, tiles, type World, world } from './moodboardWorld';
 
 /**
- * PRO-V1-24 part 2a (docs/tasks/pro/PRO-V1-24-moodboard.md, section 10) with the real API, database and storage: the board of a project. What only
- * part 2b can add (products, materials, off-platform products, pictures) is put on it through the API. The API has to run with MOODBOARD_ENABLED=true and
- * EXTERNAL_PRODUCTS_ENABLED=true, otherwise the spec is skipped. Both sizes are contexts of their own, so it runs in the desktop project only:
- *   pnpm --filter @keyif/web exec playwright test project-moodboard.spec.ts --project=desktop --workers=1
+ * PRO-V1-24 (docs/tasks/pro/PRO-V1-24-moodboard.md, section 10) with the real API, database and storage: the board of a project. Its products, off-platform
+ * product and picture are put on it through the API; `project-moodboard-adding.spec.ts` adds them on the page. The API has to run with
+ * MOODBOARD_ENABLED=true and EXTERNAL_PRODUCTS_ENABLED=true, otherwise the spec is skipped. Both sizes are contexts of their own, so it runs in the
+ * desktop project only:
+ *   pnpm --filter @keyif/web exec playwright test project-moodboard --project=desktop --workers=1
  * MOODBOARD_SHOTS=<folder> keeps a picture of each screen.
  */
-const API = '/api/v1';
-const SIZES = { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } } as const;
-type Size = keyof typeof SIZES;
-
-interface Product { id: string; name: string; available: boolean; variants: { id: string; name: string; available: boolean }[] }
-interface Item { id: string; kind: string; text: string | null; productName: string | null; clientVisible: boolean; variantName: string | null }
-
-async function world(request: APIRequestContext) {
-  const made = await request.post(`${API}/auth/register`, {
-    data: { name: 'E2E Tasarımcı', email: `e2e-board-${randomUUID()}@test.local`, password: 'password123', privacyConsent: true },
-  });
-  expect(made.ok(), await made.text()).toBeTruthy();
-  const { accessToken: token } = (await made.json()) as { accessToken: string };
-  const headers = { Authorization: `Bearer ${token}` };
-  await assignPlan(request, headers, 'user_pro_monthly');
-  const call = async <T>(method: 'post' | 'put' | 'get' | 'patch' | 'delete', path: string, data?: unknown): Promise<T> => {
-    const res = await request[method](`${API}${path}`, { headers, data });
-    expect(res.ok(), `${method} ${path}: ${await res.text()}`).toBeTruthy();
-    return (res.status() === 204 ? undefined : await res.json()) as T;
-  };
-  const project = await call<{ id: string; features: { moodboard?: boolean; externalProducts?: boolean } }>('post', '/projects', { name: 'Çankaya daire' });
-  const base = `/projects/${project.id}/moodboard`;
-  const names = async () => (await call<{ items: Item[] }>('get', base)).items.map((i) => i.productName ?? i.text ?? i.kind);
-  return { token, headers, call, projectId: project.id, base, names, enabled: project.features.moodboard === true && project.features.externalProducts === true };
-}
-type World = Awaited<ReturnType<typeof world>>;
 
 /** Four pieces of furniture, one of them with a variant, two materials, an off-platform product, a picture, a colour and a note. */
 async function furnish(request: APIRequestContext, page: Page, w: World) {
-  const pick = async (kind: 'OBJECT' | 'SURFACE') => {
-    const listed = await Promise.all([1, 2, 3].map((n) =>
-      w.call<{ items: { id: string; name: string; vendor: { companyName: string } }[] }>('get', `/products?kind=${kind}&pageSize=60&page=${n}`)));
-    const all = listed.flatMap((l) => l.items);
-    // The database may hold products of other suites ("… msg-my0pddrx-15u60h"); the pictures are taken with the demo catalogue.
-    const items = all.filter((p) => !/\d{3}|e2e|test|-[a-z0-9]{5,}/i.test(`${p.name} ${p.vendor.companyName}`)).slice(0, 48);
-    return (await w.call<Product[]>('get', `/products/batch?ids=${items.map((i) => i.id).join(',')}`)).filter((p) => p.available);
-  };
-  const furniture = await pick('OBJECT');
+  const furniture = await offered(w, 'OBJECT');
   const optional = furniture.find((p) => p.variants.some((v) => v.available))!;
   const variant = optional.variants.find((v) => v.available)!;
   const add = (body: unknown) => w.call<Item>('post', `${w.base}/items`, body);
   await add({ kind: 'PRODUCT', productId: optional.id, variantId: variant.id });
   for (const p of furniture.filter((f) => f !== optional).slice(0, 3)) await add({ kind: 'PRODUCT', productId: p.id });
-  for (const p of (await pick('SURFACE')).slice(0, 2)) await add({ kind: 'PRODUCT', productId: p.id });
+  for (const p of (await offered(w, 'SURFACE')).slice(0, 2)) await add({ kind: 'PRODUCT', productId: p.id });
   const kilim = await w.call<{ id: string }>('post', `/projects/${w.projectId}/external-products`, {
     name: 'El dokuması kilim', kind: 'RUG', anchor: 'FLOOR', width: 2, depth: 3, height: 0.01, price: 8900, supplierName: null, link: null,
   });
@@ -74,23 +40,6 @@ async function furnish(request: APIRequestContext, page: Page, w: World) {
   return { optional, variant };
 }
 
-async function open(browser: Browser, size: Size, token: string, locale: 'tr-TR' | 'en-US' = 'tr-TR') {
-  const phone = size === 'phone';
-  const context = await browser.newContext({ viewport: SIZES[size], isMobile: phone, hasTouch: phone, locale });
-  await context.addInitScript((t) => localStorage.getItem('keyif.auth') ?? localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: t }, version: 0 })), token);
-  const page = await context.newPage();
-  const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  const shot = async (name: string, on = page) => {
-    const sideways = await on.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    expect(sideways, `${name}: no sideways scroll`).toBeLessThanOrEqual(0);
-    if (process.env.MOODBOARD_SHOTS) await on.screenshot({ path: `${process.env.MOODBOARD_SHOTS}/${name}-${size}.png` });
-  };
-  return { page, errors, shot, context };
-}
-const tiles = (page: Page) => page.locator('[data-testid^="moodboard-tile-"]');
-const group = (page: Page) => page.getByRole('group', { name: 'Moodboard' });
-const said = (page: Page) => group(page).locator('p[role="status"].sr-only');
 /** Presses the same spot of the screen, without looking where the button went. */
 async function pressSpot(page: Page, size: Size, button: ReturnType<Page['locator']>, times: number) {
   await button.scrollIntoViewIfNeeded();
@@ -118,7 +67,7 @@ for (const size of Object.keys(SIZES) as Size[])
     await shot('1-project-card');
     await card.getByRole('link').click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Moodboard');
-    await expect(group(page).getByRole('button')).toHaveText(['Renk', 'Not']);
+    await expect(group(page).getByRole('button')).toHaveText(['Ürün', 'Malzeme', 'Platform dışı', 'Fotoğraf', 'Renk', 'Not']);
     await shot('2-empty');
     await page.getByRole('button', { name: 'Renk', exact: true }).focus();
     await page.keyboard.press('Enter');
@@ -138,7 +87,7 @@ for (const size of Object.keys(SIZES) as Size[])
     await expect(tiles(page)).toHaveCount(2);
     await expect(tiles(page).nth(1)).toContainText('Müşteri görmez');
 
-    // The other kinds, as part 2b will add them.
+    // The other kinds.
     const { optional, variant } = await furnish(request, page, w);
     await page.reload();
     await expect(tiles(page)).toHaveCount(11);

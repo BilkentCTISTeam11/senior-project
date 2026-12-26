@@ -15,7 +15,7 @@ import { AppConfigService } from './config/app-config.service';
 import { buildOpenApiDocument, configureRouting } from './openapi';
 
 async function bootstrap(): Promise<void> {
-  // Body parsing is configured explicitly (configureBodyParsers): 100 kB, the design save routes 192 kB.
+  // Body parsing is configured explicitly (configureBodyParsers): 100 kB, the design save routes 256 kB.
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true, bodyParser: false });
   app.useLogger(app.get(Logger));
 

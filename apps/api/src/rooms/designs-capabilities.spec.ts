@@ -1,9 +1,11 @@
 import {
+  ELECTRICAL_LIMITS,
   emptyScene,
   ModularSystemRevPayloadSchema,
   rectangularRoomPolygon,
   SCENE_CAPABILITIES,
   type Composition,
+  type Electrical,
   type PlacedItem,
   type RoomDocument,
   type SceneDocument,
@@ -98,7 +100,7 @@ const DEFAULT_ENTRIES = [
 const setup = (
   stored: SceneDocument,
   flags: {
-    custom?: boolean; lightLines?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; match?: boolean; noDetector?: boolean; noRun?: boolean; scanCount?: number; entries?: unknown[]; surface?: unknown[]; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; designWallOpenings?: boolean; wallTreatments?: boolean; savedCameras?: boolean; lightProfiles?: boolean; room?: RoomDocument; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
+    custom?: boolean; lightLines?: boolean; electrical?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; match?: boolean; noDetector?: boolean; noRun?: boolean; scanCount?: number; entries?: unknown[]; surface?: unknown[]; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; designWallOpenings?: boolean; wallTreatments?: boolean; savedCameras?: boolean; lightProfiles?: boolean; room?: RoomDocument; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
     currentRev?: number; productStatus?: string;
     /** CV3-09: CUSTOM_STORAGE_ENABLED and the module type of the `module` template (default BASE). */
     storage?: boolean; moduleType?: string;
@@ -200,6 +202,8 @@ const setup = (
                                   ? flags.lightProfiles ?? false
                                 : key === 'LIGHT_LINES_ENABLED'
                                   ? flags.lightLines ?? false
+                                : key === 'ELECTRICAL_PLAN_ENABLED'
+                                  ? flags.electrical ?? false
                                   : false,
   } as unknown as AppConfigService;
   const empty = new EmptyModularCatalogProvider();
@@ -1794,6 +1798,153 @@ describe('vertical shift of a saved camera (v1-7a: saved-cameras-v2, SAVED_CAMER
     expect(await codeOf(save(setup(withCamera(cam())).service, shifted, KEYS))).toBe('422 FEATURE_DISABLED');
     expect(await codeOf(save(setup(shifted).service, withCamera(cam({ verticalShift: 0.3 })), KEYS))).toBe('422 FEATURE_DISABLED');
     expect(await codeOf(save(setup(shifted).service, shifted, KEYS))).toBe('OK');
+  });
+});
+
+describe('electrical points (PRO-V2-12: electrical-points-v1, ELECTRICAL_PLAN_ENABLED)', () => {
+  const KEYS = new Set(['electrical-points-v1']);
+  const plain = emptyScene('room');
+  const point = { id: 'p1', kind: 'SOCKET', on: { wallId: 'w0' }, along: 1.205, height: 0.4 };
+  const stored: Electrical = {
+    points: [point, { id: 'p2', kind: 'SWITCH', on: { structureId: 'dz:wall', side: 'B' }, along: 0.35, height: 1.1, existing: true }],
+    controls: [{ id: 'c1', switches: ['p2'], lights: ['item:sofa', 'dz:line'] }, { id: 'c2', switches: ['p2'], outside: true, lights: ['cap:3'] }],
+    notLights: ['item:shelf'],
+  };
+  const withPoints = (electrical: Electrical = stored): SceneDocument => ({ ...plain, electrical });
+  const details = async (promise: Promise<unknown>) =>
+    promise.then(() => null, (e: { getStatus: () => number; getResponse: () => { code: string; details?: unknown } }) => ({ ...e.getResponse(), status: e.getStatus() }));
+  const written = (update: { mock: { calls: { data: { scene: SceneDocument } }[][] } }) => update.mock.calls[0]![0]!.data.scene;
+
+  it('has its own feature check', () => {
+    expect(SCENE_FEATURE_CHECKS['electrical-points-v1']).toBe('assertElectrical');
+  });
+
+  it('a client that would strip the field gets 409 for a design with points, stored or submitted, and nothing is written', async () => {
+    for (const [from, to] of [[plain, withPoints()], [withPoints(), plain], [withPoints(), withPoints()]] as const) {
+      const { service, update } = setup(from, { electrical: true });
+      await expect(save(service, to, new Set(['external-products-v1']))).rejects.toMatchObject({ response: { code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['electrical-points-v1'] } } });
+      expect(await codeOf(service.check('u', 'd', to, new Set()))).toBe('409 SCENE_CAPABILITY_REQUIRED');
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a design without points is written as before, without the capability and with either flag', async () => {
+    for (const electrical of [true, false]) {
+      const { service, update } = setup(plain, { electrical });
+      expect(await codeOf(save(service, plain))).toBe('OK');
+      expect(JSON.stringify(written(update))).toBe(JSON.stringify(plain));
+    }
+  });
+
+  it('flag on: points and links are written back whole, to the millimetre, also with what leads nowhere and what this version does not know', async () => {
+    const odd: Electrical = {
+      points: [point, { id: 'p9', kind: 'FLOOR_BOX_2031', on: { wallId: 'gone' }, along: 99, height: 0 }],
+      controls: [{ id: 'c1', switches: ['gone'], lights: ['item:gone', 'later:7'] }, { id: 'c2', switches: [], lights: [] }],
+    };
+    for (const electrical of [stored, odd]) {
+      const { service, update } = setup(plain, { electrical: true });
+      expect(await codeOf(save(service, withPoints(electrical), KEYS))).toBe('OK');
+      expect(written(update).electrical).toEqual(electrical);
+      const checked = await service.check('u', 'd', withPoints(electrical), KEYS);
+      expect(checked.validation).toEqual((await service.check('u', 'd', plain, KEYS)).validation);
+    }
+  });
+
+  it('an item is deleted while a link still names it: the save passes with either flag', async () => {
+    const before = { ...withPoints(), items: [item('sofa', 1)] };
+    for (const electrical of [true, false]) {
+      const { service, update } = setup(before, { electrical });
+      expect(await codeOf(save(service, withPoints(), KEYS))).toBe('OK');
+      expect(written(update).electrical).toEqual(stored);
+    }
+  });
+
+  it('flag off: a new or changed point, link or mark is 422 FEATURE_DISABLED with the flag, on save and check', async () => {
+    const [c1, c2] = stored.controls as [Electrical['controls'][0], Electrical['controls'][0]];
+    expect(await details(save(setup(plain).service, withPoints(), KEYS))).toMatchObject({ status: 422, code: 'FEATURE_DISABLED', details: { feature: 'electrical-points-v1', flag: 'ELECTRICAL_PLAN_ENABLED' } });
+    for (const change of [
+      { points: [...stored.points, { ...point, id: 'p3' }] }, { points: [{ ...point, along: 1.206 }] }, { points: [{ ...point, existing: true as const }] },
+      { controls: [...stored.controls, { ...c1, id: 'c3' }] }, { controls: [{ ...c1, lights: [...c1.lights, 'item:x'] }] }, { controls: [{ ...c1, switches: ['p1'] }] }, { controls: [{ ...c1, outside: true as const }] },
+      { controls: [{ ...c2, lights: c1.lights }] }, { notLights: ['item:shelf', 'item:x'] },
+    ]) {
+      const { service, update } = setup(withPoints());
+      expect(await codeOf(save(service, withPoints({ ...stored, ...change }), KEYS)), JSON.stringify(change)).toBe('422 FEATURE_DISABLED');
+      expect(await codeOf(service.check('u', 'd', withPoints({ ...stored, ...change }), KEYS))).toBe('422 FEATURE_DISABLED');
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off after use: an ordinary save loses nothing, and any part of it can be taken away', async () => {
+    const [c1, c2] = stored.controls as [Electrical['controls'][0], Electrical['controls'][0]];
+    const { outside: _outside, ...inside } = c2;
+    const moved = { ...withPoints(), items: [item('sofa', 2)] };
+    const all = setup({ ...withPoints(), items: [item('sofa', 1)] });
+    expect(await codeOf(save(all.service, moved, KEYS))).toBe('OK');
+    expect(written(all.update).electrical).toEqual(stored);
+    for (const part of [
+      { ...stored, points: [] }, { ...stored, points: [...stored.points].reverse() }, { ...stored, controls: [{ ...c1, lights: ['dz:line'] }, c2] }, { ...stored, controls: [{ ...c1, switches: [], lights: [] }] },
+      { ...stored, controls: [inside] }, { ...stored, notLights: [] }, { points: stored.points, controls: stored.controls },
+    ]) {
+      const { service, update } = setup(withPoints());
+      expect(await codeOf(save(service, withPoints(part), KEYS)), JSON.stringify(part)).toBe('OK');
+      expect(written(update).electrical).toEqual(part);
+    }
+  });
+
+  it('a field in which nothing is left is not stored, so the design needs no capability again', async () => {
+    const { service, update } = setup(withPoints());
+    expect(await codeOf(save(service, withPoints({ points: [], controls: [], notLights: [] }), KEYS))).toBe('OK');
+    expect(written(update)).not.toHaveProperty('electrical');
+  });
+
+  it('refuses more than one design can hold and ids that stand twice, on save and check, each with its code', async () => {
+    const points = (n: number) => Array.from({ length: n }, (_, i) => ({ ...point, id: `p${i}` }));
+    const cases: [Electrical, string, object][] = [
+      [{ points: points(ELECTRICAL_LIMITS.points + 1), controls: [] }, 'ELECTRICAL_LIMIT', { what: 'points', count: 49, limit: 48 }],
+      [{ points: [], controls: [{ id: 'c', switches: [], lights: Array.from({ length: 65 }, (_, i) => `item:${i}`) }] }, 'ELECTRICAL_LIMIT', { what: 'lights', count: 65, limit: 64 }],
+      [{ points: [], controls: [{ id: 'c', switches: Array.from({ length: 900 }, () => 'x'.repeat(16)), lights: [] }] }, 'ELECTRICAL_TOO_LARGE', { limit: 13_312 }],
+      [{ points: [point, point], controls: [] }, 'ELECTRICAL_DUPLICATE_ID', { what: 'points', id: 'p1' }],
+    ];
+    for (const [electrical, code, expected] of cases) {
+      const { service, update } = setup(plain, { electrical: true });
+      expect(await details(save(service, withPoints(electrical), KEYS))).toMatchObject({ status: 422, code, details: expected });
+      expect(await details(service.check('u', 'd', withPoints(electrical), KEYS))).toMatchObject({ status: 422, code });
+      expect(update).not.toHaveBeenCalled();
+    }
+    expect(await codeOf(save(setup(plain, { electrical: true }).service, withPoints({ points: points(48), controls: [] }), KEYS))).toBe('OK');
+  });
+
+  it('a stored design over a limit is still opened, and a moved sofa or a point less saves; one more point is refused', async () => {
+    const points = (n: number): Electrical => ({ points: Array.from({ length: n }, (_, i) => ({ ...point, id: `p${i}` })), controls: [] });
+    const over = { ...withPoints(points(60)), items: [item('sofa', 1)] };
+    expect((await setup(over).service.get('u', 'd')).scene.electrical?.points).toHaveLength(60);
+    const moved = { ...over, items: [item('sofa', 2)] };
+    for (const electrical of [true, false]) {
+      const { service, update } = setup(over, { electrical });
+      expect(await codeOf(save(service, moved, KEYS))).toBe('OK');
+      expect(written(update)).toMatchObject({ items: [{ position: moved.items[0]!.position }], electrical: points(60) });
+      await service.check('u', 'd', moved, KEYS);
+      expect(await codeOf(save(setup(over, { electrical }).service, { ...moved, electrical: points(59) }, KEYS))).toBe('OK');
+    }
+    const { service, update } = setup(over, { electrical: true });
+    expect(await details(save(service, { ...moved, electrical: points(61) }, KEYS))).toMatchObject({ status: 422, code: 'ELECTRICAL_LIMIT', details: { what: 'points', count: 61, limit: 48 } });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('a duplicate has the points', async () => {
+    const { service, prisma } = setup(withPoints());
+    const create = vi.fn(async ({ data }: { data: { scene: SceneDocument } }) => ({ id: 'd2', roomId: 'room', userId: 'u', name: 'D', version: 1, itemCount: 0, thumbnailUrl: null, createdAt: new Date(), updatedAt: new Date(), ...data }));
+    Object.assign(prisma, { $transaction: async (run: (tx: unknown) => unknown) => run({ design: { create } }) });
+    Object.assign(service as unknown as { homes: object; entitlements: object }, {
+      homes: { ensureHome: async () => ({ homeId: 'h' }) }, entitlements: { assertDesignCreate: async () => undefined, assertPlacements: async () => undefined },
+    });
+    await service.duplicate('u', 'd');
+    expect(create.mock.calls[0]![0].data.scene.electrical).toEqual(stored);
+  });
+
+  it('the answer names the feature only while the flag is on', async () => {
+    expect((await setup(plain, { electrical: true }).service.get('u', 'd')).features).toMatchObject({ electricalPlan: true });
+    expect((await setup(plain).service.get('u', 'd')).features).not.toHaveProperty('electricalPlan');
   });
 });
 

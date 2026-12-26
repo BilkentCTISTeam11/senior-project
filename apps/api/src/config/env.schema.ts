@@ -253,6 +253,12 @@ export const envSchema = z.object({
    */
   MOODBOARD_ENABLED: bool.default(false),
   /**
+   * PRO-V2-12 electrical points of a design (`electrical-points-v1`: `scene.electrical`; docs/tasks/pro/PRO-V2-12-electrical-plan.md). While
+   * false a new or changed point or link is refused (422 FEATURE_DISABLED); any part of what is stored stays saveable. Off until the editor,
+   * the check and the sheet (PRs 2 to 4 of the task) are live.
+   */
+  ELECTRICAL_PLAN_ENABLED: bool.default(false),
+  /**
    * S9 audit: S7-03 bake uploads kill switch. While false (the default), the POST /designs/:id/bakes endpoint returns
    * 422 FEATURE_DISABLED; GET (listing) and DELETE remain available. Turn on only after KVKK R2 purge is implemented
    * (should-fix S2). Once on, users may upload bakes to R2.

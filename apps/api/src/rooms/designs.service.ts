@@ -70,6 +70,9 @@ import {
   changedRailLayers,
   changedMaterialColor,
   changedDesignZoneFamilies,
+  changedElectrical,
+  electricalSaveIssue,
+  withoutEmptyElectrical,
   changedLightLines,
   changedWallTreatments,
   designLayerIssues,
@@ -204,6 +207,8 @@ export const SCENE_FEATURE_CHECKS = {
   'bedding-drape-v1': 'assertBeddingDrape',
   // PRO-V1-8: off-platform products (a new or swapped-in item needs EXTERNAL_PRODUCTS_ENABLED; moving, keeping or removing a stored one never does).
   'external-products-v1': 'assertExternalProducts',
+  // PRO-V2-12: electrical points and their links (new or changed ones need ELECTRICAL_PLAN_ENABLED; taking any of them away never does).
+  'electrical-points-v1': 'assertElectrical',
 } as const satisfies Record<SceneCapability, string>;
 
 /** PRO-V1-8: one of the owner's `external_products` rows, by its `external:` id. */
@@ -449,6 +454,8 @@ export class DesignsService {
       ...(this.config.get('EXTERNAL_PRODUCTS_ENABLED') ? { externalProducts: true } : {}),
       // PRO-V1-7b: the same.
       ...(this.config.get('PROJECT_RENDERS_ENABLED') ? { projectRenders: true } : {}),
+      // PRO-V2-12: the same.
+      ...(this.config.get('ELECTRICAL_PLAN_ENABLED') ? { electricalPlan: true } : {}),
     };
   }
 
@@ -561,7 +568,7 @@ export class DesignsService {
     const roomRow = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
     const snapRoom = RoomDocumentSchema.parse(roomRow.document); // raw-room: the outline and wall ids, for the 1 cm snap
     const snapPolygon = snapRoom.floorPolygon;
-    let submitted = withSnappedLayer(parsed.data, snapPolygon, snapRoom.walls);
+    let submitted = withoutEmptyElectrical(withSnappedLayer(parsed.data, snapPolygon, snapRoom.walls));
     if (submitted.roomId !== design.roomId)
       throw new BadRequestException({
         code: 'SCENE_ROOM_MISMATCH',
@@ -571,6 +578,7 @@ export class DesignsService {
     this.assertSceneCapabilities(storedScene, submitted, capabilities);
     await this.assertFeatures(shared.featureBaseline ?? storedScene, submitted);
     this.assertItemCount(submitted);
+    this.assertElectricalLimits(storedScene, submitted);
     this.assertRunItems(storedScene, submitted);
     // CV3-01b §6.3: one catalogue load (products, templates, pinned revisions, line options, modular systems) serves the
     // CONFIG_* and COMPOSITION_* checks and the validation below.
@@ -821,6 +829,7 @@ export class DesignsService {
     this.assertSceneCapabilities(stored, parsed, capabilities);
     await this.assertFeatures(stored, parsed);
     this.assertItemCount(parsed);
+    this.assertElectricalLimits(stored, parsed);
     this.assertRunItems(stored, parsed);
     const catalogue = await this.catalogFor(parsed, undefined, { templates: true, stored, placedBy: { userId, designId: design.id }, external: { ownerId: userId } });
     parsed = await this.withExternalProducts(design, stored, parsed, catalogue);
@@ -1554,6 +1563,31 @@ export class DesignsService {
         message: 'Saved cameras are not available yet.',
         details: { feature: 'saved-cameras-v1', flag: 'SAVED_CAMERAS_ENABLED' },
       });
+  }
+
+  /**
+   * PRO-V2-12: a point that is new or not exactly as stored, a new control, and a switch, light, `outside` or `notLights` entry that was not
+   * there need `ELECTRICAL_PLAN_ENABLED`. Any part of what is stored stays saveable, so a deleted lamp can take its link along.
+   */
+  private assertElectrical(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('ELECTRICAL_PLAN_ENABLED') || !changedElectrical(stored, scene)) return;
+    throw new UnprocessableEntityException({
+      code: 'FEATURE_DISABLED',
+      message: 'Electrical points are not available yet.',
+      details: { feature: 'electrical-points-v1', flag: 'ELECTRICAL_PLAN_ENABLED' },
+    });
+  }
+
+  /** PRO-V2-12 §4: how much one design may hold; one that was over a limit already may keep that. Links that lead nowhere and points without a wall never refuse a save. */
+  private assertElectricalLimits(stored: SceneDocument, scene: SceneDocument): void {
+    const issue = electricalSaveIssue(stored, scene);
+    if (!issue) return;
+    const message = {
+      ELECTRICAL_LIMIT: 'The design has more electrical points, groups or linked lights than one design can hold.',
+      ELECTRICAL_TOO_LARGE: 'The electrical points and links are too large to save.',
+      ELECTRICAL_DUPLICATE_ID: 'Two electrical points or two groups have the same id.',
+    }[issue.code];
+    throw new UnprocessableEntityException({ ...issue, message });
   }
 
   /** PRO-V1-8: a new off-platform item (or one swapped in) needs `EXTERNAL_PRODUCTS_ENABLED`; a stored one is kept, moved and removed freely. */

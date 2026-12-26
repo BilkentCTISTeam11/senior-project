@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { emptyScene, SceneDocumentSchema, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
+import { DESIGN_BODY_LIMIT, emptyScene, SceneDocumentSchema, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import { type Prisma } from '../src/generated/prisma/client';
 import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
 
@@ -168,18 +168,19 @@ describe('CV3-01a scene-capability guard and custom-furniture flag', () => {
     expect(res.body.validation.issues.filter((i: { code: string }) => geometric.test(i.code))).toEqual([]);
   });
 
-  it('design save and check take bodies up to 192 kB; other routes keep 100 kB; oversize is a JSON 413', async () => {
+  it('design save and check take bodies up to 256 kB; other routes keep 100 kB; oversize is a JSON 413', async () => {
     const d = await fresh();
     // ~148 kB: over the 100 kB default, refused only by the 400-item cap, so the body was parsed.
     const big = { ...emptyScene(d.roomId), items: Array.from({ length: 700 }, (_, i) => item(`big-${i}`.padEnd(36, 'x'), 4, 4)) };
     const bytes = Buffer.byteLength(JSON.stringify({ scene: big, baseVersion: 1 }));
     expect(bytes).toBeGreaterThan(130 * 1024);
-    expect(bytes).toBeLessThan(192 * 1024);
+    expect(bytes).toBeLessThan(256 * 1024);
     expect((await d.put(big).expect(422)).body.code).toBe('SCENE_ITEM_LIMIT');
     expect((await d.check(big).expect(422)).body.code).toBe('SCENE_ITEM_LIMIT');
-    // Over 192 kB on the design route; and 150 kB on routes outside it (rename, duplicate).
-    const huge = { ...big, items: [...big.items, ...big.items.map((i) => ({ ...i, id: `${i.id}-2` }))] };
-    const tooLarge = await d.put(huge).expect(413);
+    // Just under the limit is read, just over it is not; and 150 kB on routes outside it (rename, duplicate).
+    const padded = (size: number) => ({ ...big, pad: 'x'.repeat(size - Buffer.byteLength(JSON.stringify({ scene: { ...big, pad: '' }, baseVersion: 1 }))) });
+    expect((await d.put(padded(DESIGN_BODY_LIMIT)).expect(422)).body.code).toBe('SCENE_ITEM_LIMIT');
+    const tooLarge = await d.put(padded(DESIGN_BODY_LIMIT + 1)).expect(413);
     expect(tooLarge.body).toEqual({ statusCode: 413, code: 'PAYLOAD_TOO_LARGE', message: 'The request body is too large.' });
     expect((await t.http().patch(`${path}/designs/${d.id}`).set(bearer(d.token)).send({ name: 'x', pad: 'y'.repeat(150 * 1024) }).expect(413)).body.code).toBe('PAYLOAD_TOO_LARGE');
     expect((await t.http().post(`${path}/designs/${d.id}/duplicate`).set(bearer(d.token)).send({ pad: 'y'.repeat(150 * 1024) }).expect(413)).body.code).toBe('PAYLOAD_TOO_LARGE');

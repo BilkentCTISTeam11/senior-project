@@ -7,7 +7,8 @@ import { Checkbox } from '../../components/ui/Checkbox';
 import { Field, Select, TextArea } from '../../components/ui/Field';
 import type { EditorProduct } from '../../editor/editor.api';
 import { toErrorText } from '../../lib/errorText';
-import { answerLost, isGone, type NewTile, TEXT_MAX, type Tile, type TileChange, useAddTile, useUpdateTile } from './moodboard.api';
+import { AfterPicture, useFocusAfterRefusal } from './AfterPicture';
+import { answerLost, brokenOff, isGone, TEXT_MAX, type Tile, type TileChange, useAddTile, type useDeleteTile, useUpdateTile } from './moodboard.api';
 import { type BoardTile, tileName, TileSurface } from './MoodboardGrid';
 
 const SCOPE = 'projects.moodboard';
@@ -73,7 +74,7 @@ function TextFields({ kind, form, first }: { kind: Tile['kind']; form: ReturnTyp
 /** Adds a colour or a note. It stays open with its text when the tile could not be added. */
 export function AddForm({ projectId, kind, full, beforeWrite, onAdded, onFailed, onCancel }: {
   projectId: string;
-  kind: NewTile['kind'];
+  kind: 'COLOR' | 'NOTE';
   full: boolean;
   beforeWrite: () => void;
   onAdded: () => void;
@@ -84,7 +85,9 @@ export function AddForm({ projectId, kind, full, beforeWrite, onAdded, onFailed,
   const add = useAddTile(projectId);
   const form = useTileText(kind, { text: '', hex: '' });
   const first = useRef<HTMLElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
   useEffect(() => first.current?.focus(), []);
+  useFocusAfterRefusal(add.isError, button, first);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     form.check();
@@ -94,24 +97,46 @@ export function AddForm({ projectId, kind, full, beforeWrite, onAdded, onFailed,
     const name = kind === 'COLOR' ? text || form.colorHex! : t(`${SCOPE}.kinds.NOTE`);
     void add
       .mutateAsync(kind === 'COLOR' ? { kind, colorHex: form.colorHex!, text: text || null } : { kind, text })
-      .then(onAdded, (error: unknown) => onFailed(error, name));
+      .then(onAdded, (error: unknown) => {
+        if (!brokenOff(error)) onFailed(error, name); // else the person who added it is gone
+      });
   };
   return (
     <form className="space-y-3 rounded-xl border border-ink-200 bg-white p-3" aria-label={t(`${SCOPE}.add.${kind}`)} onSubmit={submit} onKeyDown={leaveOnEscape(onCancel)} noValidate>
       <TextFields kind={kind} form={form} first={first} />
-      {add.isError && <Alert tone="danger">{answerLost(add.error) ? t(`${SCOPE}.addLost`) : toErrorText(t, add.error, SCOPE)}</Alert>}
+      <AfterPicture projectId={projectId} write={add} />
+      {add.isError && !brokenOff(add.error) && <Alert tone="danger">{answerLost(add.error) ? t(`${SCOPE}.addLost`) : toErrorText(t, add.error, SCOPE)}</Alert>}
       <div className="flex gap-2">
-        <Button type="submit" loading={add.isPending} disabled={full}>{t(`${SCOPE}.addYes`)}</Button>
+        <Button ref={button} type="submit" loading={add.isPending} disabled={full}>{t(`${SCOPE}.addYes`)}</Button>
         <Button type="button" variant="secondary" onClick={onCancel}>{t('common.cancel')}</Button>
       </div>
     </form>
   );
 }
 
+type Erase = Pick<ReturnType<typeof useDeleteTile>, 'isPending' | 'isPaused' | 'error'>;
+
 /** The question before a tile is deleted. It may stand in a form, so its buttons must not send that. */
-export function DeleteQuestion({ tile, name, busy, error, onYes, onNo }: { tile: Tile; name: string; busy: boolean; error: unknown; onYes: () => void; onNo: () => void }) {
+export function DeleteQuestion({ projectId, tile, name, erase: { isPending: busy, isPaused, error }, onYes, onNo, onQuestion }: {
+  projectId: string;
+  tile: Tile;
+  name: string;
+  erase: Erase;
+  onYes: () => void;
+  onNo: () => void;
+  /** The question stands, or is gone again. */
+  onQuestion: (open: boolean) => void;
+}) {
   const { t } = useTranslation();
   const no = useRef<HTMLButtonElement>(null);
+  const tell = useRef(onQuestion);
+  useEffect(() => {
+    tell.current = onQuestion;
+  });
+  useEffect(() => {
+    tell.current(true);
+    return () => tell.current(false);
+  }, []);
   // At first, and again after a refusal: a disabled button loses the focus.
   useEffect(() => {
     if (!busy) no.current?.focus();
@@ -132,6 +157,7 @@ export function DeleteQuestion({ tile, name, busy, error, onYes, onNo }: { tile:
           <Button type="button" size="sm" variant="secondary" className="h-11" ref={no} disabled={busy} onClick={onNo}>{t('common.cancel')}</Button>
         </div>
       </Alert>
+      <AfterPicture projectId={projectId} write={{ isPending: busy, isPaused }} />
     </div>
   );
 }
@@ -140,7 +166,7 @@ const STANDARD = '';
 const GONE = 'gone';
 
 /** Changes a tile. Only what was changed is sent, so a change of another field in another tab stays. */
-export function EditForm({ projectId, item, product, place, count, remove, beforeWrite, onMove, onSaved, onFailed, onCancel }: {
+export function EditForm({ projectId, item, product, place, count, remove, beforeWrite, onQuestion, onMove, onSaved, onFailed, onCancel }: {
   projectId: string;
   item: BoardTile;
   /** The product behind the tile while it is offered. */
@@ -148,9 +174,10 @@ export function EditForm({ projectId, item, product, place, count, remove, befor
   /** Counted from 0. */
   place: number;
   count: number;
-  remove: { run: () => void; busy: boolean; error: unknown; reset: () => void };
+  remove: Erase & { run: () => void; reset: () => void };
   /** Sends an order that still waits. */
   beforeWrite: () => void;
+  onQuestion: (open: boolean) => void;
   onMove: (to: number) => void;
   onSaved: () => void;
   onFailed: (error: unknown) => void;
@@ -173,6 +200,8 @@ export function EditForm({ projectId, item, product, place, count, remove, befor
   const heading = useRef<HTMLHeadingElement>(null);
   const bin = useRef<HTMLButtonElement>(null);
   useEffect(() => (first.current ?? heading.current)?.focus(), []);
+  const button = useRef<HTMLButtonElement>(null);
+  useFocusAfterRefusal(save.isError, button, heading);
   const asked = useRef(false);
   useEffect(() => {
     if (asked.current && !asking) bin.current?.focus();
@@ -205,7 +234,7 @@ export function EditForm({ projectId, item, product, place, count, remove, befor
   };
 
   return (
-    <form className="space-y-3 rounded-xl border border-emerald-500 bg-white p-3" aria-labelledby={`${id}-title`} onSubmit={submit} onKeyDown={leaveOnEscape(!asking ? onCancel : remove.busy ? () => undefined : stopAsking)} noValidate>
+    <form className="space-y-3 rounded-xl border border-emerald-500 bg-white p-3" aria-labelledby={`${id}-title`} onSubmit={submit} onKeyDown={leaveOnEscape(!asking ? onCancel : remove.isPending ? () => undefined : stopAsking)} noValidate>
       <div className="flex items-center gap-3">
         <TileSurface tile={tile} image={facts.image} small />
         <h2 id={`${id}-title`} ref={heading} tabIndex={-1} className="min-w-0 break-words text-sm font-semibold outline-none">
@@ -227,18 +256,20 @@ export function EditForm({ projectId, item, product, place, count, remove, befor
       )}
       <Checkbox className="min-h-11 items-center" checked={visible} onChange={(e) => setVisible(e.target.checked)}>{t(`${SCOPE}.fields.clientVisible`)}</Checkbox>
       {save.isError && !isGone(save.error) && <Alert tone="danger">{toErrorText(t, save.error, SCOPE)}</Alert>}
+      <AfterPicture projectId={projectId} write={save} />
       {asking ? (
         <DeleteQuestion
+          projectId={projectId}
           tile={tile}
           name={name}
-          busy={remove.busy}
-          error={remove.error}
+          erase={remove}
           onYes={remove.run}
           onNo={stopAsking}
+          onQuestion={onQuestion}
         />
       ) : (
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" loading={save.isPending}>{t('common.save')}</Button>
+          <Button ref={button} type="submit" loading={save.isPending}>{t('common.save')}</Button>
           <Button type="button" variant="secondary" onClick={onCancel}>{t('common.cancel')}</Button>
           <Button type="button" variant="ghost" ref={bin} className="ml-auto text-danger-600" onClick={() => setAsking(true)}>{t('common.delete')}</Button>
         </div>

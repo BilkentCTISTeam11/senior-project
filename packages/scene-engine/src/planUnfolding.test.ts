@@ -12,7 +12,7 @@ import { unfoldingChains, type UnfoldingChain } from './planUnfoldingChains';
 
 import { lineMember } from './runs/parts.testkit';
 import { rectRoom, roomOf, run, rng, sceneOf } from './runs/runs.testkit';
-import { unfoldingView, type UnfoldingView, type WallUnfoldingInput } from './wallUnfolding';
+import { unfoldingView, type UnfoldingView, type UnfoldingWall, type WallUnfoldingInput } from './wallUnfolding';
 
 /** PRO-V2-13 §9. The numbers are written by hand from the sizes of the fixture, in cm, metres or millimetres as the sheet has them. */
 const cm = (c: UnfoldingChain | undefined): string => (c?.parts ?? []).map((p) => formatLength(p.to - p.from, 'cm', 'tr')).join(' ');
@@ -36,9 +36,9 @@ function isDrawn(d: PlanDrawing, a: PlanPoint, b: PlanPoint, ...layers: string[]
   for (const [from, to] of spans) if (from <= at + 0.5) at = Math.max(at, to);
   return at >= Math.max(a[i], b[i]) - 0.5;
 }
-const CASES: [string, () => { input: WallUnfoldingInput; wall: number }][] = [
+const CASES: [string, () => { input: WallUnfoldingInput; wall: UnfoldingWall }][] = [
   ['kitchen wall 1', () => ({ input: unfoldingKitchen(), wall: 0 })], ['kitchen wall 2', () => ({ input: unfoldingKitchen(), wall: 3 })],
-  ...(Object.keys(SMALL_ROOMS) as SmallRoom[]).map((n) => [n, SMALL_ROOMS[n]] as [string, () => { input: WallUnfoldingInput; wall: number }]),
+  ...(Object.keys(SMALL_ROOMS) as SmallRoom[]).map((n) => [n, SMALL_ROOMS[n]] as [string, () => { input: WallUnfoldingInput; wall: UnfoldingWall }]),
 ];
 
 describe('the test kitchen: the acceptance', () => {
@@ -89,7 +89,10 @@ describe('the test kitchen: the acceptance', () => {
     const notes = wallUnfolding(input, 0, { sheet: true }).notes;
     expect(notes).toContain('Başka duvarda, çizilmedi: 6 ürün.');
     expect(notes).toContain('Odada duvardan uzak, çizilmedi: 1 ürün.');
-    expect(notes).toContain('Ürün üstünde duran, çizilmeyen: 4 ürün.');
+    // The sink and the hob without a depth stand on this wall; the vases stand on a module of the other one and on the table.
+    expect(notes).toContain('Ürün üstünde duran, çizilmeyen: 2 ürün.');
+    expect(notes).toContain('Tezgâha ne kadar gömüldüğü belli olmayan evye ve ocak, çizilmedi: 2.');
+    expect(wallUnfolding(input, 3, { sheet: true }).notes).toContain('Ürün üstünde duran, çizilmeyen: 4 ürün.');
   });
 });
 
@@ -303,7 +306,7 @@ function crossedLeaders(d: PlanDrawing): Segment[][] {
   return list.flatMap(([a, b], i) => list.slice(i + 1).filter(([p, q]) => apart(side(p, q, a), side(p, q, b)) && apart(side(a, b, p), side(a, b, q))).map((o) => [[a, b], o] as Segment[]));
 }
 
-function checkAll(input: WallUnfoldingInput, wall: number): void {
+function checkAll(input: WallUnfoldingInput, wall: UnfoldingWall): void {
   const view = unfoldingView(input, wall), chains = unfoldingChains(view);
   const first = chains.below[0];
   if (first) {
@@ -372,7 +375,7 @@ describe('in every fixture', () => {
 
 describe('random walls', () => {
   /** A wall of 2.4 to 6 m at any angle with runs from both ends, single modules between them, wall units and a free product. */
-  function randomWall(seed: number): { input: WallUnfoldingInput; wall: number } {
+  function randomWall(seed: number): { input: WallUnfoldingInput; wall: UnfoldingWall } {
     const r = rng(seed), pick = <T,>(list: readonly T[]): T => list[Math.floor(r() * list.length)]!;
     const length = 2.4 + Math.round(r() * 36) / 10, turn = Math.floor(r() * 24) * (Math.PI / 12);
     const at = (x: number, z: number): Vec2 => [x * Math.cos(turn) - z * Math.sin(turn), x * Math.sin(turn) + z * Math.cos(turn)];

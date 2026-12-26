@@ -54,7 +54,7 @@ describe('PRO-V1-8: off-platform items', () => {
     expect(needs([base])).toEqual(['external-products-v1']);
     expect(needs([{ ...base, productId: 'p1', external: block }])).toEqual(['external-products-v1']);
     expect(needs([{ ...base, productId: 'p1' }])).toEqual([]);
-    expect(SCENE_CAPABILITIES.at(-1)).toBe('external-products-v1');
+    expect(SCENE_CAPABILITIES).toContain('external-products-v1');
     expect(SCENE_CAPABILITY_FLAGS['external-products-v1']).toBe('EXTERNAL_PRODUCTS_ENABLED');
   });
 });

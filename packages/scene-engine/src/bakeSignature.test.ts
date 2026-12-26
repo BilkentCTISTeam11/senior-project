@@ -83,7 +83,7 @@ describe('S7-04 canonicalBakePayload', () => {
     expect(p1).toContain(`"v":${BAKE_SIGNATURE_VERSION}`);
   });
 
-  it('ignores an overridden preset, cameras, fixtureItemId and items[].origin', () => {
+  it('ignores an overridden preset, cameras, electrical points, fixtureItemId and items[].origin', () => {
     const r = baseRoom();
     const s1 = baseScene();
     const s2 = baseScene();
@@ -93,6 +93,7 @@ describe('S7-04 canonicalBakePayload', () => {
     s2.cameras = [
       { id: 'cam-1', name: 'View 1', position: [1, 1.5, 1], target: [2, 1.5, 2], fov: 60 },
     ] as unknown as SceneDocument['cameras'];
+    s2.electrical = { points: [{ id: 'p', kind: 'WALL_LIGHT', on: { wallId: 'w' }, along: 1, height: 1.9 }], controls: [{ id: 'c', switches: ['p'], lights: ['item:lamp-1'] }] };
 
     expect(canonicalBakePayload(r, s1)).toBe(canonicalBakePayload(r, s2));
   });

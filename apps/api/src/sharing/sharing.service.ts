@@ -10,7 +10,7 @@ import {
   type SceneDocument,
   SceneDocumentSchema,
 } from '@keyif/scene-schema';
-import { countedPlacements, filterSceneItems, isExternalItem, surfaceProductIds, withSnappedLayer } from '@keyif/scene-engine';
+import { countedPlacements, electricalForCopy, filterSceneItems, isExternalItem, surfaceProductIds, withSnappedLayer } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
 import { ProductsService } from '../catalog/products.service';
 import { AppConfigService } from '../config/app-config.service';
@@ -167,10 +167,11 @@ export class SharingService {
     // MOD-1b §6.1: and only the composition records of ACTIVE systems (the others' members stay as plain items), so an
     // anonymous viewer never learns a non-public system id.
     // S1-01 (owner 2026-12-08): saved cameras are the author's own views; an anonymous viewer gets none (no `cameras` key).
-    const { cameras: _cameras, ...withoutCameras } = await this.activeCompositionsOnly(
+    // PRO-V2-12: nor the electrical points, which are for the owner and whoever gets a copy.
+    const { cameras: _cameras, electrical: _electrical, ...forVisitors } = await this.activeCompositionsOnly(
       filterSceneItems(scene, (i) => publishedIds.has(i.productId) || isExternalItem(i)),
     );
-    const shown = withFreshExternalIds(withoutCameras);
+    const shown = withFreshExternalIds(forVisitors);
     const products = await this.products.editorBatch(published.map((p) => p.id), { placement: 'saved' });
     // CV3-01b §5: the pinned revisions and line catalogues the shown configured items need (the viewer has no account).
     const config = await this.configLines.sceneReads(shown.items, products);
@@ -363,6 +364,12 @@ export class SharingService {
         uses: async () => needs.has('external-products-v1'),
         message: 'This design uses off-platform products, which are not available yet.',
       },
+      // PRO-V2-12: electrical points do not spread into other accounts while the flag is off.
+      'electrical-points-v1': {
+        flag: this.config.get('ELECTRICAL_PLAN_ENABLED'),
+        uses: async () => needs.has('electrical-points-v1'),
+        message: 'This design uses electrical points, which are not available yet.',
+      },
       // S7-02 (Işık-2): light profile selection.
       'light-profiles-v1': {
         flag: this.config.get('LIGHT_PROFILES_ENABLED'),
@@ -494,7 +501,8 @@ export class SharingService {
       // recipient's plan quota like any other).
       // S1-01 (spec §3): a saved camera is the author's view, so the copy carries none (no `cameras` key at all).
       const { cameras: _cameras, ...copied } = SceneDocumentSchema.parse(invite.design.scene);
-      const scene = withFreshExternalIds(demoteMatchOrigin(withSnappedLayer(copied, copyRoom.floorPolygon, copyRoom.walls)));
+      // PRO-V2-12: the electrical points and links come along; a link to a scanned light cannot, because the copy has no scanned objects.
+      const scene = electricalForCopy(withFreshExternalIds(demoteMatchOrigin(withSnappedLayer(copied, copyRoom.floorPolygon, copyRoom.walls))));
       await this.assertCopyFeatures(tx, scene);
       // S6 §4.5: the copy is one new room (under the user lock already held), one design unit and new placements (per room and in total).
       await this.entitlements.assertRoomCreate(userId, tx);

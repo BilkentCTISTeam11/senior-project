@@ -39,7 +39,7 @@ export const DESIGN_LIMITS = Object.freeze({
   /** Total vertices over every kind of one design (ADR §2.1). */
   vertices: 1300,
   /**
-   * The layer's JSON budget. The existing worst-case scene is ~152 kB of the 192 kB design body (payload.test.ts), so the layer may add at most 34 kB
+   * The layer's JSON budget. The existing worst-case scene is ~152 kB (payload.test.ts); the layer may add at most 34 kB, so that both stay under 192 kB
    * (raised from 30 kB in LV-8e after the combined worst case measured 31.3 kB at 1 cm precision; the server snaps every zone coordinate to 1 cm,
    * `snapDesignZones`, so the 1 cm figure is the real worst case):
    * `DESIGN_ZONES_TOO_LARGE` (422) then fires before the body limit's 413.

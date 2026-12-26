@@ -157,6 +157,8 @@ export class DesignFeaturesResponse {
   externalProducts?: boolean;
   @ApiPropertyOptional({ description: 'PRO-V1-7b: renders of saved cameras can be stored in the client project of the design’s home (PROJECT_RENDERS_ENABLED); sent only when on.' })
   projectRenders?: boolean;
+  @ApiPropertyOptional({ description: 'PRO-V2-12: electrical points and their links to lights (electrical-points-v1) can be placed and changed in this environment (ELECTRICAL_PLAN_ENABLED); sent only when on.' })
+  electricalPlan?: boolean;
 }
 
 export class DesignExternalProjectResponse {

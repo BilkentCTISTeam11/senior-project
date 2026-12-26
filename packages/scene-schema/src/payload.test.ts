@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { DESIGN_BODY_LIMIT, DESIGN_LIMITS, STORAGE_INTERIOR_MAX_BYTES, SceneDocumentSchema, StorageInteriorSchema, jsonByteLength, designZoneVertexTotal, designZonesBytes, emptyScene, type SceneDocument } from './index';
+import { DESIGN_BODY_LIMIT, DESIGN_LIMITS, STORAGE_INTERIOR_MAX_BYTES, SceneDocumentSchema, ELECTRICAL_LIMITS, SAVED_CAMERAS_MAX, StorageInteriorSchema, jsonByteLength, designZoneVertexTotal, designZonesBytes, emptyScene, type SceneDocument } from './index';
 
 /**
- * CV3-01a Part F: the design save body must stay under 90 % of the design routes' JSON limit (`DESIGN_BODY_LIMIT`,
- * 192 kB; 100 kB everywhere else) in the worst case: a paid plan's 200 placements, 150 captured edits, 60 run-owned
+ * CV3-01a Part F: the design save body must stay under 90 % of the design routes' JSON limit (then 192 KiB;
+ * 100 kB everywhere else) in the worst case: a paid plan's 200 placements, 150 captured edits, 60 run-owned
  * modules (~350 B of config each), 8 runs (~250 B each) and the 60 slotted appliances the slot cap allows. Values use
  * full-length ids and unrounded floats, as the editor writes them.
  */
-const LIMIT = 0.9 * DESIGN_BODY_LIMIT;
+const LIMIT = 176_947;
+/**
+ * PRO-V2-12 raised `DESIGN_BODY_LIMIT` from 192 to 256 KiB for the electrical points. What was measured against the old limit keeps it, so the
+ * room that was made is not used up by something else: 196,608 B, 90 % of it (`LIMIT`) and the 32 kB kept free of storage interiors.
+ */
+const LIMIT_BEFORE_V2_12 = 196_608;
+const LIMIT_WITHOUT_32_KB = 163_840;
 const uuid = (n: number) => `${n.toString(16).padStart(8, '0')}-4b1d-4c2e-8f3a-${n.toString(16).padStart(12, '0')}`;
 const float = (n: number) => n + 0.123456789012345;
 
@@ -120,7 +126,7 @@ describe('LV-8 ADR-1 design layer payload', () => {
     const bytes = bodyOf({ ...worstCase(), designZones: zones });
     console.info(`worst case + layer: ${bytes} B (layer ${designZonesBytes(zones)} B), limit ${DESIGN_BODY_LIMIT}`);
     expect(designZonesBytes(zones)).toBeLessThanOrEqual(DESIGN_LIMITS.bytes);
-    expect(bytes).toBeLessThan(DESIGN_BODY_LIMIT);
+    expect(bytes).toBeLessThan(LIMIT_BEFORE_V2_12);
   });
 });
 
@@ -147,15 +153,13 @@ describe('LV-8e design layer payload: the combined worst case of the 160 contain
     // budget was raised from 30 kB to 34 kB (34,816 B): the combined case fits with headroom.
     expect(DESIGN_LIMITS.bytes).toBe(34 * 1024);
     expect(cmBytes).toBeLessThanOrEqual(DESIGN_LIMITS.bytes);
-    // The byte budget is what protects the body: unbudgeted, a full-precision layer on the existing worst case would overflow the design body
-    // limit (413), so the 30 kB budget must stay enforced (it is: `designLayerIssues` -> DESIGN_ZONES_TOO_LARGE) even if it is raised a little.
-    const unbudgeted = bodyOf({ ...worstCase(), designZones: full });
-    console.info(`8e combined worst case on the existing worst-case scene at full precision, UNBUDGETED: ${unbudgeted} B (body limit ${DESIGN_BODY_LIMIT})`);
-    expect(unbudgeted).toBeGreaterThan(DESIGN_BODY_LIMIT);
+    // The byte budget is what bounds the layer: at full precision it is over it and `designLayerIssues` refuses it with DESIGN_ZONES_TOO_LARGE
+    // (tested in the engine, designZones.8e.test.ts), whatever room the body limit leaves.
+    expect(fullBytes).toBeGreaterThan(DESIGN_LIMITS.bytes);
     // At centimetre precision the combined layer still fits under the body limit (the existing worst case plus the combined 1 cm layer, measured in this test).
     const withCm = bodyOf({ ...worstCase(), designZones: cm });
     console.info(`8e worst-case scene + combined 1 cm layer: ${withCm} B (limit ${DESIGN_BODY_LIMIT})`);
-    expect(withCm).toBeLessThan(DESIGN_BODY_LIMIT);
+    expect(withCm).toBeLessThan(LIMIT_BEFORE_V2_12);
   });
   it('a layer filled to the budget with ceiling zones (full precision) fits the body', () => {
     const zones: NonNullable<SceneDocument['designZones']> = [];
@@ -165,7 +169,7 @@ describe('LV-8e design layer payload: the combined worst case of the 160 contain
       zones.push(zone);
     }
     expect(zones.length).toBeGreaterThan(5);
-    expect(bodyOf({ ...worstCase(), designZones: zones })).toBeLessThan(DESIGN_BODY_LIMIT);
+    expect(bodyOf({ ...worstCase(), designZones: zones })).toBeLessThan(LIMIT_BEFORE_V2_12);
   });
 });
 
@@ -201,7 +205,7 @@ describe('LV-8f design layer payload: wall zones priced with products, real wall
     }
     expect(zones.length).toBeGreaterThan(40);
     expect(designZonesBytes(zones)).toBeLessThanOrEqual(DESIGN_LIMITS.bytes);
-    expect(bodyOf({ ...worstCase(), designZones: zones })).toBeLessThan(DESIGN_BODY_LIMIT);
+    expect(bodyOf({ ...worstCase(), designZones: zones })).toBeLessThan(LIMIT_BEFORE_V2_12);
   });
 });
 
@@ -238,7 +242,7 @@ describe('LV-8g design layer payload: eight skylights with every field filled (s
       if (designZonesBytes([...filled, zone]) > DESIGN_LIMITS.bytes) break;
       filled.push(zone);
     }
-    expect(bodyOf({ ...worstCase(), designZones: filled })).toBeLessThan(DESIGN_BODY_LIMIT);
+    expect(bodyOf({ ...worstCase(), designZones: filled })).toBeLessThan(LIMIT_BEFORE_V2_12);
   });
 });
 
@@ -260,7 +264,7 @@ describe('LV-8f-4 design layer payload: eight designed wall openings with every 
       filled.push(zone);
     }
     expect(designZonesBytes(filled)).toBeLessThanOrEqual(DESIGN_LIMITS.bytes);
-    expect(bodyOf({ ...worstCase(), designZones: filled })).toBeLessThan(DESIGN_BODY_LIMIT);
+    expect(bodyOf({ ...worstCase(), designZones: filled })).toBeLessThan(LIMIT_BEFORE_V2_12);
   });
 });
 
@@ -278,7 +282,7 @@ describe('MOD-1a design save payload', () => {
   // target 0.9 × 196,608 = 176,947 B, so 3,223 B headroom. Over it: lower the caps first (MOD-00 §4.5).
   it('stays under 90 % of the design body limit with 4 × 8 compositions', () => {
     const bytes = bodyOf(modularWorstCase());
-    expect(bytes).toBeLessThanOrEqual(Math.floor(LIMIT));
+    expect(bytes).toBeLessThanOrEqual(LIMIT);
   });
 
   // MOD-7 7b: 4 compositions × 2 posed members add ~0.6 kB, inside the 3,223 B headroom above.
@@ -287,7 +291,7 @@ describe('MOD-1a design save payload', () => {
     expect(scene.compositions!.flatMap((c) => c.modules).filter((m) => m.pose !== undefined)).toHaveLength(8);
     const bytes = bodyOf(scene);
     expect(bytes - bodyOf(modularWorstCase())).toBeLessThan(800);
-    expect(bytes).toBeLessThanOrEqual(Math.floor(LIMIT));
+    expect(bytes).toBeLessThanOrEqual(LIMIT);
   });
 });
 
@@ -308,12 +312,54 @@ describe('CV3-09a storage interior payload (review R5)', () => {
   // 60 worst-case storage members (the run member limit) and the 8 runs of the CV3 worst case, no slot guests (storage has
   // no slots), no ordinary placements and 100 of its 150 captured edits (with all 150 it is 7 B over 163,840 B). The full
   // CV3 worst case (192 ordinary placements and 60 appliance guests as well) plus 60 worst interiors would be ~237 kB,
-  // above the body limit itself: a storage-heavy design leaves room for few ordinary placements (told to the reviewer).
+  // above the body limit of that time: a storage-heavy design leaves room for few ordinary placements (told to the reviewer).
   it('60 worst-case storage members stay under the body limit minus 32 kB', () => {
     const base = worstCase();
     const members = base.items.filter((item) => item.config).map((item) => ({ ...item, config: { ...item.config!, interior } }));
     expect(members).toHaveLength(60);
     const scene = SceneDocumentSchema.parse({ ...base, items: members, capturedEdits: base.capturedEdits.slice(0, 100) });
-    expect(bodyOf(scene)).toBeLessThan(DESIGN_BODY_LIMIT - 32 * 1024);
+    expect(bodyOf(scene)).toBeLessThan(LIMIT_WITHOUT_32_KB);
+  });
+});
+
+describe('PRO-V2-12: the largest design with electrical points', () => {
+  const short = (prefix: string, n: number) => `${prefix}-${n.toString(36).padStart(8, '0')}`;
+  /** Every number at its limit, each point on a designed interior wall and marked as existing, ids as the editor writes them. */
+  const electrical = (): NonNullable<SceneDocument['electrical']> => ({
+    points: Array.from({ length: ELECTRICAL_LIMITS.points }, (_, i) => ({
+      id: short('p', i), kind: 'SOCKET_WORKTOP', on: { structureId: `dz:${uuid(80_000 + i)}`, side: 'B' as const }, along: 12.345, height: 1.105, existing: true as const,
+    })),
+    controls: Array.from({ length: ELECTRICAL_LIMITS.controls }, (_, i) => ({
+      id: short('c', i), switches: [short('p', i), short('p', i + 24)], outside: true as const,
+      lights: Array.from({ length: i < 16 ? 3 : 2 }, (_, k) => `item:${uuid(i * 3 + k)}`),
+    })),
+  });
+
+  it('the points at every limit fit their own budget', () => {
+    const all = electrical();
+    expect(all.controls.flatMap((c) => c.lights)).toHaveLength(ELECTRICAL_LIMITS.lights);
+    expect(SceneDocumentSchema.safeParse({ ...emptyScene('room'), electrical: all }).success).toBe(true);
+    console.info(`electrical points at every limit: ${jsonByteLength(all)} B, budget ${ELECTRICAL_LIMITS.bytes} B`);
+    expect(jsonByteLength(all)).toBeLessThanOrEqual(ELECTRICAL_LIMITS.bytes);
+  });
+
+  it('the largest scene, a full design layer, every camera and the points at their budget stay under 90 % of the body limit', () => {
+    const zones: NonNullable<SceneDocument['designZones']> = [];
+    for (let i = 0; ; i++) {
+      const zone = { id: `floor-zone-${i}`, kind: 'FLOOR_ZONE' as const, finish: { key: 'floor/oak-light' }, polygon: Array.from({ length: 4 }, (_, k) => [float(k), float(i)] as [number, number]) };
+      if (designZonesBytes([...zones, zone]) > DESIGN_LIMITS.bytes) break;
+      zones.push(zone);
+    }
+    const cameras = Array.from({ length: SAVED_CAMERAS_MAX }, (_, i) => ({
+      id: uuid(90_000 + i), name: 'Görünüm '.padEnd(60, 'x'), mode: 'ELEVATION' as const, position: [float(1), float(2), float(3)] as [number, number, number],
+      target: [float(1), float(2), float(3)] as [number, number, number], fov: 50.5, elevationWall: 3, aspect: float(1), verticalShift: 0.123456789012345,
+    }));
+    const scene = { ...freeModulesWorstCase(), designZones: zones, cameras };
+    expect(SceneDocumentSchema.safeParse(scene).success).toBe(true);
+    // The layer and the points count with their whole budgets, whatever the fixtures leave of them.
+    const bytes = bodyOf(scene) + (DESIGN_LIMITS.bytes - designZonesBytes(zones)) + ELECTRICAL_LIMITS.bytes + ',"electrical":'.length;
+    console.info(`largest design with points: ${bytes} B, 90 % of the limit ${0.9 * DESIGN_BODY_LIMIT} B`);
+    expect(DESIGN_BODY_LIMIT).toBe(256 * 1024);
+    expect(bytes).toBeLessThan(0.9 * DESIGN_BODY_LIMIT);
   });
 });

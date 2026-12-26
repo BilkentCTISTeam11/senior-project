@@ -1,5 +1,5 @@
 import { ConflictException, UnprocessableEntityException } from '@nestjs/common';
-import { SceneDocumentSchema } from '@keyif/scene-schema';
+import { SceneDocumentSchema, isEmptyElectrical } from '@keyif/scene-schema';
 import { MAX_STRUCTURES, MERGE_MAX_OBJECTS, type MergeRefusal } from '@keyif/scene-engine';
 import type { RoomDocument } from '@keyif/scene-schema';
 
@@ -10,8 +10,8 @@ import type { RoomDocument } from '@keyif/scene-schema';
 /**
  * Whether a design holds work that deleting its room would lose. Owner answer 1 (and spec §3.4): an empty design (the phone editor
  * creates one when a room is opened) never blocks; a design with content does (owner, 2026-11-15: items, wall finishes and the like):
- * a placed item, a wall, opening, structure, floor, ceiling or baseboard finish, an edit of a captured object, a rail, a run or a
- * composition. Lighting settings alone do not count. A scene that does not parse may hold anything, so it counts. Read from the scene JSON, not from the denormalised `itemCount`.
+ * a placed item, a wall, opening, structure, floor, ceiling or baseboard finish, an edit of a captured object, a rail, a run, a
+ * composition or an electrical point. Lighting settings alone do not count. A scene that does not parse may hold anything, so it counts. Read from the scene JSON, not from the denormalised `itemCount`.
  */
 export function designHasContent(scene: unknown): boolean {
   const parsed = SceneDocumentSchema.safeParse(scene);
@@ -22,7 +22,7 @@ export function designHasContent(scene: unknown): boolean {
   const any = (list: readonly unknown[] | undefined) => (list?.length ?? 0) > 0;
   return (
     any(d.items) || any(d.walls) || any(d.openings) || any(d.capturedEdits) || any(d.structureFinishes) || any(d.curtainRails) ||
-    any(d.kitchenRuns) || any(d.compositions) || any(d.designZones) || d.ceiling !== undefined || d.baseboard !== undefined ||
+    any(d.kitchenRuns) || any(d.compositions) || any(d.designZones) || (d.electrical !== undefined && !isEmptyElectrical(d.electrical)) || d.ceiling !== undefined || d.baseboard !== undefined ||
     JSON.stringify(d.floor) !== JSON.stringify(blank.floor) || JSON.stringify(d.defaultWall) !== JSON.stringify(blank.defaultWall)
   );
 }
