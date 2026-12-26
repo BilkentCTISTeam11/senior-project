@@ -1,4 +1,4 @@
-import { designLayerIssues, designOf, distancePointToSegment, effectiveRoom, frameSlabOf, hasFrameEffect, lightLineRuns, pointInPolygon, resolveWall, SHADOW_GAP_PROFILE, SLOT_PROFILE, snapDesignZones } from '@keyif/scene-engine';
+import { designLayerIssues, designOf, distancePointToSegment, effectiveRoom, frameGapOf, frameSlabOf, hasFrameEffect, lightLineRuns, pointInPolygon, resolveWall, SHADOW_GAP_PROFILE, SLOT_PROFILE, snapDesignZones } from '@keyif/scene-engine';
 import { DESIGN_LIMITS, DesignZoneSchema, isDesignZoneOfKind, LIGHT_LINE_LIMITS, type DesignZone, type LightLine, type LightLineEdge, type RoomDocument, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
 import { commitLayer, newZoneId, zonesOf } from '../designZones/designZoneActions';
@@ -21,15 +21,21 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export const lightLinesOf = (zones: readonly DesignZone[]): LightLine[] => zones.filter((z): z is LightLine => isDesignZoneOfKind(z, 'LIGHT_LINE'));
 
+export interface AppliedFrame {
+  zoneId?: string;
+  /** The places a cove LED can sit at: the lip at the end, the gap between two steps. */
+  hasLip: boolean;
+  hasGap: boolean;
+}
 /** The ceiling frame the room shows: its own (`zoneId` absent), else the preset's that applies (only one frame can). */
-export function appliedFrame(room: RoomDocument, scene: SceneDocument): { zoneId?: string; hasLip: boolean } | null {
+export function appliedFrame(room: RoomDocument, scene: SceneDocument): AppliedFrame | null {
   const frame = room.ceilingFrame ?? effectiveRoom(room, scene).ceilingFrame;
   if (!frame) return null;
-  const hasLip = frameSlabOf(frame) !== null;
-  if (room.ceilingFrame) return { hasLip };
+  const places = { hasLip: frameSlabOf(frame) !== null, hasGap: frameGapOf(frame) !== null };
+  if (room.ceilingFrame) return places;
   const wanted = JSON.stringify(frame);
   const preset = scene.designZones?.find((z) => isDesignZoneOfKind(z, 'CEILING_PRESET') && z.frame !== undefined && JSON.stringify(z.frame) === wanted);
-  return preset ? { zoneId: preset.id, hasLip } : null;
+  return preset ? { zoneId: preset.id, ...places } : null;
 }
 
 /** The live issues of the stored layer (the same computation the save runs). */
@@ -55,13 +61,17 @@ export function commitLines(next: readonly DesignZone[], touchedId: string | nul
   return null;
 }
 
-/** "Kartonpiyer LED" of one frame (`frameZoneId` absent = the room's own). */
-export function setCove(frameZoneId: string | undefined, on: boolean): LineNotice | null {
+/** Whether `z` is the cove LED at one place of a frame: its lip (`gap` absent) or the gap between two of its steps. */
+export const isCoveAt = (z: DesignZone, frameZoneId: string | undefined, gap?: 1): boolean =>
+  isDesignZoneOfKind(z, 'LIGHT_LINE') && z.type === 'COVE' && z.host.kind === 'FRAME' && z.host.zoneId === frameZoneId && z.gap === gap;
+
+/** "Kartonpiyer LED" at one place of a frame (`frameZoneId` absent = the room's own). The line at the other place stays as it is, with its id. */
+export function setCove(frameZoneId: string | undefined, on: boolean, gap?: 1): LineNotice | null {
   const zones = zonesOf();
-  const mine = (z: DesignZone) => isDesignZoneOfKind(z, 'LIGHT_LINE') && z.type === 'COVE' && z.host.kind === 'FRAME' && z.host.zoneId === frameZoneId;
+  const mine = (z: DesignZone) => isCoveAt(z, frameZoneId, gap);
   if (!on) return commitLines(zones.filter((z) => !mine(z)), null);
   if (zones.some(mine)) return null;
-  const line: LightLine = { id: newZoneId(), kind: 'LIGHT_LINE', type: 'COVE', host: { kind: 'FRAME', ...(frameZoneId !== undefined ? { zoneId: frameZoneId } : {}) } };
+  const line: LightLine = { id: newZoneId(), kind: 'LIGHT_LINE', type: 'COVE', ...(gap ? { gap } : {}), host: { kind: 'FRAME', ...(frameZoneId !== undefined ? { zoneId: frameZoneId } : {}) } };
   return commitLines([...zones, line], line.id);
 }
 

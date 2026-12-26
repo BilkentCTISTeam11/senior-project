@@ -21,7 +21,7 @@ describe('CV3-11 cost rows', () => {
       scene: { ...emptyScene('r'), designZones: [{ id: 'gap', kind: 'LIGHT_LINE', type: 'SHADOW_GAP', host: { kind: 'WALL', wallId: 'w1', from: 0, to: 2, edge: 'CEILING' } }] } as never,
     });
     const walls: WallTreatmentPrice = {
-      lines: [line({ zoneId: 'gap', lightType: 'SHADOW_GAP' }), line({ zoneId: 'cove', lightType: 'COVE' }), line({ kind: 'recessBackGlow', unit: 'M2', quantity: 1 })],
+      lines: [line({ zoneId: 'gap', lightType: 'SHADOW_GAP' }), line({ zoneId: 'cove', lightType: 'COVE' }), line({ zoneId: 'between', lightType: 'COVE_GAP' }), line({ kind: 'recessBackGlow', unit: 'M2', quantity: 1 })],
       low: 1,
       mid: 2,
       high: 3,
@@ -31,11 +31,12 @@ describe('CV3-11 cost rows', () => {
     const rows = [...host.querySelectorAll('[data-testid="cost-estimate-wall-line"]')].map((r) => r.textContent);
     const group = (name: string) => host.querySelector(`[data-testid="cost-estimate-${name}"]`)!;
     expect(group('lighting').textContent).toContain('Concealed lighting (estimate)');
-    expect(group('lighting').querySelectorAll('[data-testid="cost-estimate-wall-line"]')).toHaveLength(2);
+    expect(group('lighting').querySelectorAll('[data-testid="cost-estimate-wall-line"]')).toHaveLength(3);
     expect(group('walls').textContent).toContain('Back-lit niche');
     expect(group('walls').textContent).not.toContain('Cove');
     expect(rows[1]).toMatch(/^Shadow gap LED · .*2.* · 2\.00 m/);
     expect(rows[2]).toMatch(/^Cove LED · 2\.00 m/);
+    expect(rows[3]).toMatch(/^Cove LED \(between steps\) · 2\.00 m/);
     expect(rows[0]).toMatch(/^Back-lit niche · 1\.00 m²/);
   });
 });

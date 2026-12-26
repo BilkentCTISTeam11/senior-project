@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BufferGeometry } from 'three';
 import { disposeLightLines, LINE_FACE_DROP, lightLineGeometry, lightLineStats, showShell, type LineMesh } from './lightLineMeshes';
 import { WALL_LED_SURFACE_LIFT } from './wallTreatmentMeshes';
-import { LIP, ZONES, lineRoom, lit } from './lightLineTestKit';
+import { LIP, STEPS, ZONES, lineRoom, lit } from './lightLineTestKit';
 
 const build = (zones: unknown[], over = {}) => {
   const { room, design } = lit(zones, lineRoom(over));
@@ -52,6 +52,57 @@ describe('CV3-11 light line meshes', () => {
     expect(g.wash!.index.length / 6).toBe(5);
     const n = g.emitters!.geometry.getAttribute('normal');
     expect(n.getY(0)).toBe(1);
+  });
+
+  it('GENEL-28: a line between two steps lights the ceiling of the gap and the face of the outer step, and nothing of the main ceiling', () => {
+    const g = build([ZONES.between], { ceilingFrame: STEPS, openings: [] });
+    expect(g.faces).toBeNull();
+    expect(g.profile).toBeNull();
+    // The strip against the gap's ceiling (2.65 m), behind the side of the next step (35 cm from the walls), 14 cm above its underside.
+    expect(range(g.strips!, 1)).toEqual([expect.closeTo(2.642, 5), expect.closeTo(2.65, 5)]);
+    expect(range(g.strips!, 0)).toEqual([expect.closeTo(0.334, 5), expect.closeTo(4.666, 5)]);
+    // Two bands on each of the four walls: across the gap, and down the outer step 20 cm from the wall.
+    expect(g.wash!.index.length / 6).toBe(8);
+    const wash = points(g.wash!.geometry);
+    const flat = wash.filter((p) => Math.abs(p[1] - 2.648) < 1e-5);
+    expect(flat).toHaveLength(16);
+    expect([Math.min(...flat.map((p) => p[0])), Math.max(...flat.map((p) => p[0]))]).toEqual([expect.closeTo(0.2, 5), expect.closeTo(4.8, 5)]);
+    const riser = wash.filter((p) => Math.abs(p[1] - 2.648) >= 1e-5);
+    expect([Math.min(...riser.map((p) => p[1])), Math.max(...riser.map((p) => p[1]))]).toEqual([expect.closeTo(2.5, 5), expect.closeTo(2.65, 5)]);
+    // Just in front of the step's face, on the side of the room.
+    expect(Math.min(...riser.map((p) => p[0]))).toBeCloseTo(0.2 + WALL_LED_SURFACE_LIFT, 5);
+    // In the render the light goes toward the wall, out of the 16 mm face every strip has there, still behind the step.
+    const n = g.emitters!.geometry.getAttribute('normal');
+    // Wall 0 is z = 0, the room toward +z.
+    expect([n.getX(0), n.getY(0), n.getZ(0)]).toEqual([0, 0, -1]);
+    expect(range(g.emitters!, 1)[1]! - range(g.emitters!, 1)[0]!).toBeCloseTo(0.0155, 5);
+    expect(range(g.emitters!, 1)[0]).toBeGreaterThan(2.5);
+  });
+
+  it('GENEL-28: the light of the gap reaches 35 cm, then the face of the outer step gets less of it', () => {
+    const wide = (run: number) => ({ ...STEPS, profile: STEPS.profile!.map((s, k) => (k === 3 ? { ...s, run } : s)) });
+    const riserTop = (run: number) => {
+      const g = build([ZONES.between], { ceilingFrame: wide(run), openings: [] });
+      const uv = g.wash!.geometry.getAttribute('uv');
+      const at = points(g.wash!.geometry);
+      const top = at.flatMap((p, i) => (Math.abs(p[1] - 2.65) < 1e-5 ? [uv.getY(i)] : []));
+      const flat = at.filter((p) => Math.abs(p[1] - 2.648) < 1e-5).map((p) => p[0]);
+      return { v: top.length ? Math.min(...top) : null, from: Math.min(...flat), to: 0.2 + run };
+    };
+    expect(riserTop(0.15).v).toBe(0);
+    const half = riserTop(0.5);
+    expect(half.v).toBeCloseTo((0.5 - 0.35) / 0.35, 5);
+    expect(half.to - half.from).toBeCloseTo(0.35, 5);
+    expect(riserTop(0.75).v).toBeNull();
+  });
+
+  it('GENEL-28: with the lip light it is one mesh set, and both stop at the tall window', () => {
+    const both = build([ZONES.cove, ZONES.between], { ceilingFrame: STEPS });
+    expect(lightLineStats(both).calls).toBe(2);
+    // The lip: 5 pieces; the gap: 5 pieces on its ceiling and 5 on the step.
+    expect(both.wash!.index.length / 6).toBe(15);
+    const lip = build([ZONES.cove], { ceilingFrame: STEPS });
+    expect(Array.from(both.wash!.geometry.getAttribute('position').array.slice(0, lip.wash!.geometry.getAttribute('position').array.length))).toEqual(Array.from(lip.wash!.geometry.getAttribute('position').array));
   });
 
   it('a shadow gap is a dark channel on the wall face with a 15 cm wash below, at 0.7 of the normal strength', () => {

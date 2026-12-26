@@ -4650,6 +4650,7 @@
       "walls": {
         "lightLine": {
           "COVE": "Kartonpiyer LED",
+          "COVE_GAP": "Kartonpiyer LED (basamak arası)",
           "SHADOW_GAP": "Gölge boşluğu LED",
           "SLOT": "Lineer slot ışık",
           "WASHER": "Duvar yıkayıcı"
@@ -5678,7 +5679,8 @@
       "LIGHT_LINE_HOST_MISMATCH": "Aydınlatma hattı bu yere uymuyor (yanlış tür).",
       "LIGHT_LINE_HOST_MISSING": "Aydınlatma hattının bağlı olduğu duvar, çerçeve veya tavan ayarı artık yok; hat çizilmedi.",
       "LIGHT_COVE_NEEDS_LIP": "Kartonpiyer LED için tavan çerçevesinde dudak olmalı.",
-      "LIGHT_COVE_DUPLICATE": "Bir tavan çerçevesine yalnızca bir kartonpiyer LED eklenebilir.",
+      "LIGHT_COVE_NEEDS_LIP_gap": "Basamak arası LED için tavan çerçevesinde iki alçak basamağın arasında düz bir boşluk olmalı.",
+      "LIGHT_COVE_DUPLICATE": "Tavan çerçevesinin aynı yerine yalnızca bir kartonpiyer LED eklenebilir.",
       "LIGHT_LINE_OVER_OPENING": "Aydınlatma hattı bir kapı ya da pencerenin üstünden geçiyor.",
       "LIGHT_LINE_UNDER_FRAME": "Tavan çerçevesinin kapladığı duvarda gölge boşluğu olmaz; kartonpiyer LED kullanın.",
       "LIGHT_LINE_AT_WALL": "Slot ya da duvar yıkayıcı hattı duvarlara en az 10 cm uzak olmalı.",
@@ -8223,6 +8225,11 @@
       "apply": "Uygula",
       "remove": "Hattı kaldır",
       "coveNoLip": "Önce tavan çerçevesine dudak ekleyin",
+      "coveNoGap": "Basamak arası için tavan çerçevesinin kesitinde iki alçak basamağın arasında düz bir boşluk bırakın: en az 3 cm geniş, iki basamaktan da en az 3 cm yüksek, ana tavandan en az 1 cm alçak, iki yanı dik (genişliği 0 olan adım).",
+      "place": {
+        "LIP": "Son dudak",
+        "GAP": "Basamak arası"
+      },
       "frame": {
         "room": "Oda tavan çerçevesi",
         "preset": "Tavan düzeni çerçevesi",
