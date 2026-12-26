@@ -746,9 +746,13 @@ describe('the pictures of the moodboard (PRO-V1-24, 10.3)', () => {
       await press(element, 'Close');
       await press(element, 'Colour');
       await type(byLabel(element, 'Colour code'), '#aabbcc');
+      buttonByText(element, 'Add')!.focus();
       await press(element, 'Add');
       expect(element.querySelector('form')!.textContent).toContain(text);
-      await press(element, 'Cancel');
+      // The pressed button is off and has lost the focus: without it Escape would do nothing, for as long as the picture takes.
+      expect(document.activeElement!.textContent).toBe(text);
+      await escape(document.activeElement);
+      expect(element.querySelector('form')).toBeNull();
       await click(element.querySelector('[data-opens="a"]'));
       await click(element.querySelector('form input[type="checkbox"]'));
       await press(element, 'Save');

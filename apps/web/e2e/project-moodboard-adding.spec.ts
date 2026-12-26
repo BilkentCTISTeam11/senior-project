@@ -168,9 +168,10 @@ for (const size of Object.keys(SIZES) as Size[])
     await page.getByRole('button', { name: 'Not', exact: true }).click();
     await page.getByRole('form').getByLabel('Not', { exact: true }).fill('Bekleyen not');
     await page.getByRole('form').getByRole('button', { name: 'Ekle' }).click();
-    await expect(page.getByRole('form')).toContainText('Fotoğraf gönderiliyor, sonra kaydedilecek.');
+    await expect(page.getByText('Fotoğraf gönderiliyor, sonra kaydedilecek.')).toBeFocused(); // the pressed button is off
     await shot('31-waits');
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Not', exact: true })).toBeFocused();
     await page.getByRole('button', { name: 'Fotoğraf', exact: true }).click();
     await expect.poll(() => arrived).toBe(true);
     await shot('32-stop');
