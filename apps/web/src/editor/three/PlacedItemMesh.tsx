@@ -1171,14 +1171,14 @@ function Proxy({
 
   // A solid stand-in surrounds the inferred light positions. It cannot stand in for a real optical housing.
   const fixture = product.fixtureType !== 'NONE';
-  const kind = fixture && failed ? 'failed-fixture' : tone;
+  const kind = !failed ? tone : fixture ? 'failed-fixture' : 'failed-model';
   const shadow = !fixture;
   if (!texture) return <SimpleProxyBox size={size} tone={kind} cutouts={cutouts} shadow={shadow} />;
   return <PhotoProxyBox size={size} texture={texture} tone={kind} cutouts={cutouts} shadow={shadow} />;
 }
 
 type ProxySize = ReturnType<typeof geometricSize>;
-type ProxyTone = 'loading' | 'placeholder' | 'failed-fixture';
+type ProxyTone = 'loading' | 'placeholder' | 'failed-fixture' | 'failed-model';
 
 function useProxyMesh(tone: ProxyTone, shadow: boolean) {
   const [mesh, setMesh] = useState<Mesh | null>(null);

@@ -4,7 +4,7 @@ ClickUp: [v1-7](https://app.clickup.com/t/z8tj1j61xb), parent "İç mimar Pro pa
 Builds on `PRO-V1-7A-camera-lens.md` (lens and correction), `S1-04` (Render view), `PRO-V1-2` (projects), `PRO-V1-5` (presentation), `PRO-V1-8` (project files),
 `PRO-PENDING-FILE-DELETIONS.md` (files a deletion could not remove) and `PRO-PRESENTATION-IMAGE-STEP.md` (one image step for all uploads). The last two were small tasks of their own and are merged (section 8).
 
-Status: **part 1 (server, project page, presentation) is implemented and waits for its review; part 2 (the batch in the editor) is not started.** Section 8 has the order of the merges.
+Status: **part 1 (server, project page, presentation) is merged (#345); part 2 (the batch in the editor) is on `feat/pro-v1-7b-batch-editor`.** Section 8 has the order of the merges.
 
 ## 1. Goal and acceptance
 
@@ -47,7 +47,7 @@ The designer picks several saved cameras, starts them once with one set of setti
 | #  | Decision | Why |
 | -- | -------- | --- |
 | D1 | **The batch runs in the open Render view, one camera at a time, with the existing session.** No server render, no second GPU device, no worker. | It is the only place Render can run. The session closes its GPU device between two renders; what still stayed in memory has a fix of its own (section 7). |
-| D2 | **A batch needs a project** (the design's home is linked to one of the user's projects) and Pro tools. Without a project the panel says so and links to the projects page. Without Pro it links to the plans. | One path, and no finished picture that lives only in a tab. Open question Q1. |
+| D2 | **A batch needs a project** (the design's home is linked to one of the user's projects) and Pro tools. Without a project the panel says how to get one and links to the projects page. **Without Pro there is no button:** the Render view is as before. | One path, and no finished picture that lives only in a tab. Open question Q1. |
 | D3 | **One set of settings for all:** size, time budget, and the brightness and colour the Render view has at the start. Each camera keeps its own lens, correction and saved aspect. Exposure stays automatic per picture. | Brightness needs the HDR picture; keeping one for each camera would take up to 20 × 120 MB. |
 | D4 | **Each picture is encoded and uploaded as soon as it is done;** then its HDR handle is dropped. The encoded picture (JPEG, quality 0.95) stays in memory for "İndir" and an upload retry until the view closes. The panel shows a small canvas drawn from it, not the picture itself. | A3. Memory does not grow with the number of cameras, apart from a few MB each. JPEG works in every browser with WebGPU and stays under the 10 MB upload limit; a PNG may not. |
 | D5 | **Order = the order of the cameras in the design. Name = the camera's name, frozen when it is stored.** Pictures of one batch are shown together, newest batch first. Two pictures may have the same name. | The designer already ordered and named the cameras. A later rename must not change a stored picture. |
@@ -142,13 +142,25 @@ batch:  running -> finished | paused (user | gpu | server | session) | changed |
 - **`RenderBridge.tsx` listens** for `webglcontextlost` on the live canvas from the moment it is mounted, in the 3D and the 2D view, also while the panel is closed. So a loss before the batch is known.
   The floor plan and the cabinet view have no such canvas. A loss there needs no mark: the next canvas uploads everything anew from main memory, which the canvas fix of section 7 makes true for the drawn surfaces too.
 - **The listener goes when that canvas unmounts,** in the clean-up of the component. Changing between the 2D, the 3D and the plan view removes or replaces the canvas (`key` in `Viewport.tsx`), and React Three Fiber ends the context of the old one on purpose 500 ms later
-  with the same event. That must not count. **Check again before part 2** when `fix/genel-editor-telefon` is merged: it changes `Viewport.tsx`.
+  with the same event. That must not count. (Checked again on `main` after `fix/genel-editor-telefon`, #305: `key` is unchanged.)
 - **A session that ends as `DEVICE_LOST` sets it too,** a single render as well as one of a batch.
 - The batch looks at the mark before it starts, before each camera, and when a session has ended, before it accepts the picture. A picture that was accepted before the loss is kept.
 
 **Start.** The panel's button first saves the design, with the helper that saves before a design switch (`flushBeforeSwitch`). If it cannot be saved, the batch does not start and the panel shows the save's own
-message; over the plan's quota the editor goes to the plans, as "Kaydet" does. A repair by autosave (section 2) therefore happens before the start. Then the single render's session, picture, canvas and snapshot are dropped,
+message; when the plan's limit refuses it, with a link to the plans, so that the Render view stays open. A repair by autosave (section 2) therefore happens before the start. Then the single render's session, picture, canvas and snapshot are dropped,
 and the frozen values are taken.
+
+**The user's view.** The batch moves the live camera, and gives the view back exactly as it was: at the end, on "Durdur", when the batch pauses or ends by itself, after an error, and on closing. "Devam et" starts from the view the user has then, and that one comes back.
+A hidden tab draws no frame, so no camera moves in it: the waits for a camera (2 s) count only the time in which the tab is shown. A batch that ends in a hidden tab gives the view back when the tab is shown again.
+
+- **3D, top 3D, dollhouse and wall views:** the pose the rig reports (position, target, lens, correction, wall) is put back at once, without a flight, by a new store action `restoreView`. If the camera moves at the start, the batch waits up to 2 s for it to rest.
+- **Floor plan:** its zoom is in the store and stays there.
+- **Walkthrough and 2D top view:** no store holds their camera. `RenderBridge` reads it from the canvas and writes it back until it stands still, because the view's own rig places its camera in its first frames (2 s at most).
+- **A product being inspected:** the inspection ends, and the view from before it comes back.
+- If another design was opened meanwhile, its view is not touched.
+
+**No reload of the design meanwhile.** A version saved on another device is loaded into an open design without unsaved work (`useDesignSync`). While a run of the batch goes, `autosaveHold` is raised, which holds this back. It is given back exactly once, after the view, and the check for a newer version
+runs right then. Nothing can be edited in that time: the Render view makes the rest of the editor inert and its shortcuts are off.
 
 **What is frozen:** the design id, the scene object the view draws (`aiPreview ?? scene`), the room object and the view mode. They are compared before a camera is restored and again after `prepare`. A changed, renamed or
 deleted camera is a change of the scene. **A change of product data does not count:** it is loaded with the design, and the user cannot edit it in the editor. `prepareRender` still
@@ -158,8 +170,10 @@ refuses when the lights it computes from it change while it waits. If autosave r
 upload has ended, so the two never compete for memory.
 
 - **JPEG:** a new `encodeJpegFromCanvas(picture, 0.95)` beside `encodePngFromCanvas` in `renderDefaults.ts`, fed from the handle's `rgba`. Its canvas is made with `willReadFrequently`, so it stays in main memory and a lost GPU cannot empty it. "İndir" gives this file a `.jpg` name.
-- **Models still loading** (`loading-placeholder` in the report): release what was prepared, wait 1 s with the live view running, prepare again, for at most 20 s (D17). The other notes of the report (a model that
+- **Models still loading** (`loading-placeholder` in the report): release what was prepared, wait 1 s with the live view running, prepare again, for at most 20 s (D17). The other notes of the report (a lamp whose model
   failed to load, an estimated light, …) do not stop the picture; they are shown on the row with the texts the single render uses.
+  **Furniture whose model failed to load** is in the picture as the labelled box the editor shows, and the picture is stored. A note says so ("modeli yüklenemedi, kutu olarak çizildi"), here and under a single render. A product that never had a model is drawn as the same box
+  without a note, and the light bake does not change.
 
 | What happens to one camera | Result |
 | --- | --- |
@@ -178,33 +192,34 @@ upload has ended, so the two never compete for memory.
 
 | Answer | Result |
 | --- | --- |
-| No answer in 120 s, network error, 5xx | Tried again after 2 s and after 8 s; then `unsaved`, and the batch goes on |
+| No answer in 120 s, network error, 5xx (also 503 `SERVER_UNREACHABLE`, which the API client gives when a session could not be renewed just now, GENEL-22) | Tried again after 2 s and after 8 s; then `unsaved`, and the batch goes on |
 | 429 (`PHOTO_BUSY` or the rate limit) | The same two retries, after `Retry-After` if it is sent (at most 60 s), otherwise after 15 s. The full image line sends none |
 | 400, 413 | `unsaved` with the reason, no automatic retry; the batch goes on |
-| 401 | `paused(session)`. The API client has already tried to refresh once. When only the refresh request failed, the auth store still has a principal, and "Devam et" goes on. **When the session has really ended, the editor is replaced by the sign-in prompt and what was not stored is lost**, as with an unsaved design |
+| 401 | `paused(session)`. The API client has already tried to renew it. **When the session has really ended, the editor is replaced by the sign-in prompt and what was not stored is lost**, as with an unsaved design |
 | 403, 404, 409, 422 | `paused(server)` with the reason: every following picture would get the same answer |
 
 A retry of an `unsaved` picture only uploads; it is also allowed after `changed` and `gpuLost`. **"Yeniden dene" for a failed camera is off after `changed` and `gpuLost`**, because it would render again. "İndir" always works for a finished picture. **A retry of a failed camera while the batch runs goes to the end of the queue.**
 
 **Leaving.** While the batch runs or a picture is not stored:
 
-- "Kapat" and Escape ask first in the view ("3 kamera daha var"); Escape in the question means "stay".
-- A router blocker asks the same for a link or the back button (the pattern of `PageLeaveGuard`), and `beforeunload` covers closing the tab. The guard is a small component mounted only at that time. It cannot meet the guard of
-  `EmbedHost`: Render is refused inside the app.
+- "Kapat" and Escape ask first in the view ("3 resim henüz projeye kaydedilmedi"; after "Durdur" only finished pictures that are not stored count, and without one it closes at once); Escape in the question means "stay".
+- **A link or the back button:** the guard for unsaved work (`LeaveGuard.tsx`) asks for the batch too. One guard for both, because the router looks only at the blocker that was registered last. Unsaved work is saved first, as before; then the batch is asked about. If the save fails, one
+  question names both. `beforeunload` covers closing the tab. If the batch ends while the question is open, the page is left.
 - An upload that is already on its way is not aborted when the view closes.
 
 **Sleep:** the view asks for a screen wake lock while it runs, where the browser has one, and asks again when the tab comes back. If it is refused nothing else changes.
 
-**UI, in `RenderView`:** a "Toplu render" button beside the camera choice, shown when D13 and D14 allow it and at least one camera can be rendered. It opens the panel in the place of the picture:
+**UI, in `RenderView`:** a "Toplu render" button beside the camera choice, shown when D2 (Pro), D13 and D14 allow it and at least one camera can be rendered. It opens the panel in the place of the picture:
 
 - **Choosing:** a checkbox per camera, all on; the cameras Render cannot use are listed as off with the reason. Below: size, time budget, the brightness and colour that will be
   used, the project's name, and the longest time it can take **with denoising**. The button names the number: "4 kamerayı render al".
 - **Running:** the current picture, then one row per camera: small canvas, name, state or percent, notes, "Yeniden dene", "İndir". "2 / 4" and "Durdur" stay visible.
 - **Finished:** a summary and a link to the project page.
-- **Closing the panel** goes back to the Render view without a picture: it shows "Render al" and the choices. **Nothing starts by itself.** The 3D view stays on the last camera.
-- **Texts and announcements:** `render.batch.*` in tr and en. The existing throttled live region tells the camera and its state; focus stays on the control that was used. The view's focus trap also
+- **Closing the panel** goes back to the Render view without a picture: it shows "Render al" and the choices. **Nothing starts by itself.**
+- **Texts and announcements:** `render.batch.*` in tr and en. The existing throttled live region tells the camera and its state; focus stays on the control that was used. When that control goes, the focus goes to the heading (on opening, on starting, at the end)
+  or to the button in its place ("Durdur", "Devam et"). The view's focus trap also
   counts links (`a[href]`), because the panel has some.
-- **390 px:** a phone never reaches the panel (`PHONE`). In a narrow desktop window the rows stack, the buttons are 44 px high, and nothing scrolls sideways.
+- **390 px:** a phone never reaches the panel (`PHONE`): the Render view says that rendering needs a computer. In a narrow desktop window the rows stack, the buttons are 44 px high, and nothing scrolls sideways.
 
 **`projects/RendersCard.tsx`, on the project page (part 1):** the small pictures by batch (design name, date), in camera order, with "Aç" and "Sil" (with the confirmation of D15). Two columns at 390 px.
 **Presentation form (part 1):** "Projedeki renderlar", a checkbox list with the small pictures, grouped by design, the designs of the chosen set first; the count runs to 12 together with the files. The pictures go into the presentation in the order of the list, not of the clicks.
@@ -227,9 +242,10 @@ Which designs a set holds is read from `GET /home-designs/:id`, only when the pr
 - **Batch machine:** the order; a failed camera; two GPU failures, one of them `denoised: false`; a lost GPU during a camera, between two and **before the panel is opened**, and a single render that ended as `DEVICE_LOST`, each with no new batch afterwards; a stored picture resets the count; a model that loads late, and one that never does; no sign of life in each phase, and none
   reported while `waiting`; a sleep that ends in a `done`; pause and continue; one retry, during and after the run; each row of the upload table with fake time; a changed scene, room, view mode and AI proposal, before and after
   `prepare`; after `changed` and after `gpuLost` an upload retry works and "Yeniden dene" for a failed camera is off; 120 s without a first sample, and a first sample after 100 s; one handle at a time, dropped before the next session starts; no late callback after closing.
+- **The user's view:** each kind of view comes back, also after "Durdur" and after an error; the hold on loading is given back exactly once on end, stop, error, close and unmount, and the check for a newer version follows it.
 - **Render view:** each state above, a save that fails before the start, the leave question, the router guard, focus with links, tr/en keys, the closed panel starts nothing, and nothing new with the flag off.
 - **Lost GPU mark (`RenderBridge`, real `Canvas` life cycle):** the event sets it; after a change from the 2D to the 3D view and from the plan view the old canvas's forced loss does not, also when it comes later than 500 ms; the listener is gone after unmount.
-- **401, "Devam et goes on when the auth store still has a principal":** a failed refresh request pauses the batch and "Devam et" uploads the same picture; a cleared store shows the sign-in prompt.
+- **The session, through the real API client in the browser:** renewed in the middle of the batch, the same picture is sent again and stored once; not renewable for a while, it is tried again, then waits for "Yeniden dene", and nobody is signed out.
 - **Flags:** API on with the web flag off, and the reverse, on the editor, the project page and the presentation form.
 - **API unit and e2e:** foreign project, foreign design, design of an unlinked home (404); no Pro (403) while list and delete still work; the limit under two uploads at once; the same key twice stores
   one row and one pair of files and decodes once; PNG, WebP and other content sent as `image/jpeg`; too many pixels, bytes or fields; `PHOTO_BUSY`; the limit for uploads in progress with slow and dropped connections, each place given back once; flag off; delete, project and account deletion leave neither file, also when storage fails first;
@@ -246,6 +262,7 @@ Which designs a set holds is read from `GET /home-designs/:id`, only when the pr
 - **Real GPU (opt-in, not CI):** 4 cameras in one batch, two of them corrected: 4 pictures, straight verticals measured as in v1-7a. The memory loop of section 7 passes, also with the finished batch.
 - **Real GPU, a loss without a live canvas (opt-in, part 2):** take a picture in the 3D view, open the floor plan, end the browser's GPU process, go back to 3D and take the picture again. Both pictures and both live views are the same within the noise of the render, and
   no mark is set. If they differ, the rule in section 5 is wrong and the floor plan needs a mark too.
+  **Measured 25 December 2026** with five loaded models: the live view was the same (mean difference below 0.001 of 255), the render within its noise (0.1; a batch picture and the single render of its camera differ by 0.4), and no mark was set.
 
 ## 7. Memory, storage and time
 
@@ -275,10 +292,12 @@ Once as the code was, and once with the memory fix (`fix/render-session-memory`,
 - **A fix of its own keeps these canvases in main memory** (`fix/canvas-textures-after-gpu-loss`, merged as #308). **What is left for D19:** the measurement covers a room with drawn surfaces and boxes only. Loaded models, environment light and reflections,
   baked light and the sky after a loss are not measured, and a machine that lost its GPU once may lose it again. D19 can be relaxed later, with a measurement of a furnished room.
 - To repeat: `RENDER_MEMORY=1 pnpm exec playwright test -c playwright.render-memory.config.ts` in `apps/web` (by hand, needs a GPU).
+- **Repeated for part 2** (25 December 2026, 5 sessions at 2400×1500): within the limits above.
 - **Not covered:** a furnished room with many textures, "Yüksek kalite", other GPUs, drivers and browsers.
 
 - **Time:** one picture at "Yüksek kalite" takes at most 240 s of sampling and 120 s of denoising, so a batch of 20 can take up to 2 hours, plus building and uploading. The panel shows the longest time before the start.
-- **Storage:** the stored WebP is at most 2400 px on its long side. A near-empty test room at 1280×800 took 18 KB; a furnished room will take much more and **must be measured in part 2**. If one
+- **Storage:** the stored WebP is at most 2400 px on its long side. Measured in part 2 (25 December 2026) at 1280×800, "Hızlı", in a room with five models of the demo catalogue: **14 to 31 KB** each
+  (sent as JPEGs of 92 to 140 KB). Those models have plain surfaces; a room with detailed textures and the 2400 px size take more and are not measured. If one
   picture took 1 MB, a full project would take 100 MB and a presentation copy up to 12 MB more. `bytes` is stored so the real use can be added up.
 - No paid service and no server GPU.
 
@@ -290,16 +309,18 @@ Once as the code was, and once with the memory fix (`fix/render-session-memory`,
 | --- | --- | --- | --- |
 | 1 | `feat/pending-file-deletions`, **merged (#313)** | `PRO-PENDING-FILE-DELETIONS.md`, migration `20261224115000_pending_file_deletions`, no flag | v1-25 |
 | 2 | `chore/presentation-image-step`, **merged (#334)** | `PRO-PRESENTATION-IMAGE-STEP.md`, no migration, no flag | part 2 of PRO-V1-8 |
-| 3 | `feat/pro-v1-7b-project-renders` (v1-7b part 1) | Table, endpoints, project card, presentation picker, migration `20261226130000_pro_v1_7b_project_renders`; behind the flag | PR 1 and PR 2 |
-| 4 | v1-7b part 2 | The batch in the editor; behind the flag | PR 3; the memory fix and the canvas fix of section 7 are merged (#304, #308) |
+| 3 | `feat/pro-v1-7b-project-renders` (v1-7b part 1), **merged (#345)** | Table, endpoints, project card, presentation picker, migration `20261226130000_pro_v1_7b_project_renders`; behind the flag | PR 1 and PR 2 |
+| 4 | `feat/pro-v1-7b-batch-editor` (v1-7b part 2) | The batch in the editor; behind the flag | PR 3; the memory fix and the canvas fix of section 7 are merged (#304, #308) |
 
 - **Part 1 (server, project page, presentation):** `apps/api/prisma/{schema.prisma,migrations,rollbacks}`, `apps/api/src/projects/` (new `project-renders.*`; `projects.{service,controller,dto}`, `presentations.{service,dto,controller}`,
   and `pending-file-deletions.ts` of PR 1 for `isNamed`), `apps/api/src/rooms/` (one `features` field, sent only when it is on, as the one of PRO-V1-8), `apps/api/src/config/`, `apps/api/test/`, `packages/api-client` (generated), `apps/web/src/projects/`, `apps/web/src/pages/ProjectPage.tsx`,
   `apps/web/e2e/`, both locale files, `.env.example`, `infra/.env.production.example`.
-- **Part 2 (editor):** `apps/web/src/editor/render/` (new `batchRender.ts`, `BatchPanel.tsx`, `BatchLeaveGuard.tsx`; `RenderBridge.tsx` for the lost GPU, `RenderView.tsx`, `renderDefaults.ts`), `editor.api.ts`, `editor/share/image.ts` (file type of a download), `apps/web/e2e/`, both locale files.
-- **To settle in part 2:** `Viewport.tsx` mounts `RenderBridge` with and without `VITE_RENDER`, while its comment says only with it. Correct the comment or the mount.
+- **Part 2 (editor):** `apps/web/src/editor/render/` (new `batchRender.ts`, `batchView.ts`, `BatchPanel.tsx`, `useThrottled.ts`, moved out of `RenderView.tsx`; `RenderBridge.tsx` and `renderSource.ts` for the lost GPU and the live camera, `RenderView.tsx`, `renderDefaults.ts`, `renderUi.store.ts`, `renderCamera.ts`),
+  `editor.store.ts` (the flag and `restoreView`), `EditorPage.tsx` (one line for the flag), `editor.api.ts`, `editor/LeaveGuard.tsx`, `editor/share/image.ts` (file type of a download), `projects/projectRenders.api.ts` (the upload), `apps/web/e2e/`, both locale files.
+- `Viewport.tsx` mounts `RenderBridge` with and without `VITE_RENDER` (the light bake uses it too); its comment said only with it and is corrected.
 - **The memory fix and the canvas fix (own PRs)** are not part of this task.
-- **Not touched by parts 1 and 2:** `renderSession.ts`, `renderTracer.ts`, `buildRenderScene.ts`, `renderPrepare.ts`, `CameraRig.tsx`, `apps/api/src/storage`, `presentation.snapshot.ts`, `packages/scene-schema`, the mobile app.
+- **Not touched by parts 1 and 2:** `renderSession.ts`, `renderTracer.ts`, `renderPrepare.ts`, `CameraRig.tsx`, `WalkthroughRig.tsx`, `Viewport.tsx`, `EditorShell.tsx`, `apps/api/src/storage`, `presentation.snapshot.ts`, `packages/scene-schema`, the mobile app.
+- **A few lines in `three/PlacedItemMesh.tsx` and `buildRenderScene.ts`** for the note of a model that failed to load (section 5), and nothing else there.
 - The memory loop in the dev-only render harness (section 7) comes with part 2. The `render.colour*` texts of the Render view (#299) and the clean-up of project files at account deletion (#298) are merged; this task uses both.
 
 The flag stays off until parts 1 and 2 are both live.

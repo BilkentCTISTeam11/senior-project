@@ -537,6 +537,8 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   lightStairs: readonly LightStair[];
   /** S1-01 `features.savedCameras` (SAVED_CAMERAS_ENABLED): "Bu görünümü kaydet" and rename show only while it is on; stored cameras still restore and delete. */
   savedCamerasEnabled: boolean;
+  /** PRO-V1-7b `features.projectRenders` (PROJECT_RENDERS_ENABLED): the Render view offers the batch into the client project only while it is on. */
+  projectRendersEnabled: boolean;
   /** PRO-V1-8: the project whose off-platform products may be placed here; null without one, while the feature is off and in a read-only view. */
   externalProject: { id: string; name: string } | null;
   /** PRO-V1-8: the owner's off-platform products could not be read, so placed ones have no name and price for now. */
@@ -753,6 +755,8 @@ export interface EditorState extends KitchenSlice, StorageSlice {
     lightLinesEnabled?: boolean;
     /** S1-01: `features.savedCameras`. */
     savedCamerasEnabled?: boolean;
+    /** PRO-V1-7b: `features.projectRenders`. */
+    projectRendersEnabled?: boolean;
     ceilingExposure?: CeilingExposure | null;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
@@ -1201,6 +1205,8 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   restoreCamera: (id: string, options?: { instant?: boolean }) => PlacementResult;
   /** S1-01: the rig consumed the restore request `nonce` (a newer request is kept). */
   clearCameraRestore: (nonce: number) => void;
+  /** PRO-V1-7b: puts back the view a batch of renders started from, without a flight. A view that has no `pose` (the plan, the walkthrough, 2D top) is only switched to. */
+  restoreView: (view: { mode: CameraMode; elevationWall: number; pose: PendingCameraPose | null }) => void;
   /**
    * INS-00 §3.1: starts inspecting the selected item (or its composition). Refused (false) for a viewer or during an AI
    * phase (the editing guard), while already inspecting (exit first), for TOP_DOWN, FLOOR_PLAN and WALKTHROUGH, for an
@@ -4061,7 +4067,7 @@ export function computeReplacement(
 /** All new actions default to editing-only; only this explicit viewer allowlist bypasses the guard. */
 export const VIEWER_ACTIONS = new Set(['compositionOf', 'groupAccessOf', 'closeModularSheet', 'load', 'openSheet', 'setSheetSnap', 'setCameraMode', 'setElevationWall', 'enterWalkthrough', 'exitWalkthrough', 'requestCamera', 'setZoomAtLimit', 'toggleMeasurement', 'setOrbiting',
   // S1-01: restoring a saved camera is a view change (the writes saveCamera / renameCamera / deleteCamera stay guarded).
-  'restoreCamera', 'clearCameraRestore',
+  'restoreCamera', 'clearCameraRestore', 'restoreView',
   // S1-02: presentation mode is view state; a viewer may present (the AI check is inside `enterPresentation`).
   'enterPresentation', 'exitPresentation', 'setPresentationOption',
   // PRO-V1-8: names, sizes and photos of what is already placed, not an edit.
@@ -4773,6 +4779,7 @@ const state: EditorState = {
   lightLinesEnabled: false,
   lightStairs: [],
   savedCamerasEnabled: false,
+  projectRendersEnabled: false,
   externalProject: null,
   externalFailed: false,
   cameraRestore: null,
@@ -4937,6 +4944,7 @@ const state: EditorState = {
     wallTreatmentsEnabled = false,
     lightLinesEnabled = false,
     savedCamerasEnabled = false,
+    projectRendersEnabled = false,
     ceilingExposure = null,
     modularCatalog = null,
     modularVisibleProductIds,
@@ -4992,6 +5000,7 @@ const state: EditorState = {
       lightLinesEnabled,
       lightStairs: [],
       savedCamerasEnabled,
+      projectRendersEnabled,
       externalProject: null,
       externalFailed: false,
       cameraRestore: null,
@@ -8104,6 +8113,18 @@ const state: EditorState = {
     return { ok: true, value: undefined };
   },
   clearCameraRestore: (nonce) => set((s) => (s.cameraRestore?.nonce === nonce ? { cameraRestore: null } : s)),
+  restoreView: ({ mode, elevationWall, pose }) =>
+    set((s) => ({
+      ...(s.inspect ? { inspect: null } : {}),
+      cameraMode: mode,
+      elevationWall,
+      surfacePick: null,
+      pendingCameraPose: null,
+      cameraRestore: pose && isSavedCameraMode(mode)
+        ? { pose: savedCameraPose({ mode, ...pose }), mode, elevationWall: mode === 'ELEVATION' ? elevationWall : null, instant: true as const, nonce: ++cameraRestoreNonce }
+        : null,
+      ...(mode === 'FLOOR_PLAN' ? planZoomState(s.planZoom) : {}),
+    })),
 
   // ───────────── INS-00: product inspect mode ─────────────
   enterInspect: (itemId) => {

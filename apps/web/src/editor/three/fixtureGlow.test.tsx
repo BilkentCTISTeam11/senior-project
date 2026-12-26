@@ -196,6 +196,22 @@ describe('fixture self-glow (CV2-14b)', () => {
     }
   });
 
+  it('furniture whose model failed says so, and looks like furniture that has no model', async () => {
+    const logger = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await mount([lamp('broken-fixture-chair', 'NONE'), lamp('chair', 'NONE', { asset: null, assetVersions: [] })], [placed('f1', 'broken-fixture-chair', 1, 1), placed('f2', 'chair', 3, 1)]);
+      const look = (x: number) => {
+        const { material, castShadow, userData } = bodyOf(x, 1);
+        const { color, opacity, transparent, roughness } = material as MeshStandardMaterial;
+        return { color: color.getHexString(), opacity, transparent, roughness, castShadow, fixtureProxy: userData.fixtureProxy };
+      };
+      expect([1, 3].map((x) => bodyOf(x, 1).userData.renderPlaceholder)).toEqual(['failed-model', 'placeholder']);
+      expect(look(1)).toEqual(look(3));
+    } finally {
+      logger.mockRestore();
+    }
+  });
+
   it('an on fixture glows with its own map; the toggle changes only the uniforms, never the clone or the program', async () => {
     await mount([lamp('floor', 'FLOOR_LAMP')], [placed('l1', 'floor', 2, 2)]);
     const body = bodyOf(2, 2);

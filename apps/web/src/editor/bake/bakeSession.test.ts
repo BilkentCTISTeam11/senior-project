@@ -169,13 +169,13 @@ describe('runClientBake', () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
-  it.each(['invalid GPU pass', 'zero progress', 'nonfinite count', 'stale', 'loading placeholder', 'failed fixture'] as const)(
+  it.each(['invalid GPU pass', 'zero progress', 'nonfinite count', 'stale', 'loading placeholder', 'failed fixture', 'failed furniture and zero progress'] as const)(
     'does not upload a partial atlas after %s', async (issue) => {
-      const fake = makeFakeTracer({ sppStep: issue === 'zero progress' ? 0 : issue === 'nonfinite count' ? NaN : 8 });
+      const fake = makeFakeTracer({ sppStep: issue.endsWith('zero progress') ? 0 : issue === 'nonfinite count' ? NaN : 8 });
       const live = makeLiveScene();
-      if (issue === 'loading placeholder' || issue === 'failed fixture') {
+      if (issue === 'loading placeholder' || issue.startsWith('failed')) {
         const box = new Mesh(new BoxGeometry(), new MeshStandardMaterial());
-        box.userData.renderPlaceholder = issue === 'failed fixture' ? 'failed-fixture' : 'loading';
+        box.userData.renderPlaceholder = issue === 'failed fixture' ? 'failed-fixture' : issue === 'loading placeholder' ? 'loading' : 'failed-model';
         live.add(box);
       }
       let fault = () => {};
