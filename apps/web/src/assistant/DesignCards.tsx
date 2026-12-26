@@ -79,6 +79,8 @@ export const parseBudget = (value: unknown): BudgetSplit | undefined =>
 const reasons = [
   'UNKNOWN_DIMENSIONS',
   'ROOM_TOO_SMALL',
+  'ROOM_SHAPE_UNCERTAIN',
+  'ONLY_AT_AN_ANGLE',
   'INSUFFICIENT_FREE_FLOOR',
   'WALKWAY_TIGHT',
   'DOOR_TOO_NARROW',

@@ -13263,6 +13263,8 @@
       "reasons": {
         "UNKNOWN_DIMENSIONS": "Bazı boyutlar bilinmiyor.",
         "ROOM_TOO_SMALL": "Oda boyutları yetersiz görünüyor.",
+        "ROOM_SHAPE_UNCERTAIN": "Odanın biçimi düz bir dikdörtgen değil; sığıp sığmadığı kesin söylenemiyor.",
+        "ONLY_AT_AN_ANGLE": "Yalnızca duvarlara çapraz konursa sığar; duvara paralel sığmaz.",
         "INSUFFICIENT_FREE_FLOOR": "Boş zemin alanı yetersiz görünüyor.",
         "WALKWAY_TIGHT": "Geçiş alanı dar kalabilir.",
         "DOOR_TOO_NARROW": "Kapıdan geçiş zor olabilir.",

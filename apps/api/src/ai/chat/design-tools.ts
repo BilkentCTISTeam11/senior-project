@@ -8,7 +8,7 @@ import { ProductsService } from '../../catalog/products.service';
 import { PUBLIC_PRODUCT_INPUT } from '../../catalog/public-where';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DesignsService } from '../../rooms/designs.service';
-import { fitsRoomAndMax, isValidSize, roomBounds } from '../candidate-fit';
+import { isValidSize, roomBounds, roomFit } from '../candidate-fit';
 import { providerSchema } from '../provider-schema';
 import { budgetKeyOf, CATEGORY_SLUGS, DEFAULT_BUDGET_SHARE, layerOf, ROOM_TYPES } from '../propose/vocabulary';
 import type { BudgetSplit, Fit, Placement, ProductCard, RemoveItemCard, ReplaceCurrent, WallFinishPaint } from './chat.events';
@@ -1117,8 +1117,12 @@ export class ChatDesignTools {
       const product = await this.products.detailForAiById(productId);
       const size = { width: product.width, depth: product.depth, height: product.height };
       const reasons: string[] = [];
-      if (!isValidSize(size)) reasons.push('UNKNOWN_DIMENSIONS');
-      else if (!fitsRoomAndMax(size, room)) reasons.push('ROOM_TOO_SMALL');
+      const inRoom = isValidSize(size) ? roomFit(size, room) : undefined;
+      // What hangs on a wall is parallel to it, so an angled place is no place.
+      const angled = inRoom === 'ANGLED' && product.anchorType !== 'WALL';
+      if (!inRoom) reasons.push('UNKNOWN_DIMENSIONS');
+      else if (inRoom === 'UNKNOWN') reasons.push('ROOM_SHAPE_UNCERTAIN');
+      else if (inRoom !== 'STRAIGHT' && !angled) reasons.push('ROOM_TOO_SMALL');
       const floorItems = design.scene.items.filter((item) => item.anchor === 'FLOOR' && !item.parentItemId);
       const occupiedItems = floorItems.reduce((sum, item) => { const dims = catalogue.dims.get(item.productId); return sum + (dims ? dims.width * dims.depth : 0); }, 0);
       if (floorItems.some((item) => !catalogue.dims.has(item.productId))) reasons.push('UNKNOWN_DIMENSIONS');
@@ -1130,8 +1134,10 @@ export class ChatDesignTools {
       }
       const doors = roomOpenings(room).filter((opening) => opening.type === 'DOOR' || opening.type === 'OPENING');
       if (doors.length && doors.every((door) => Math.min(size.width, size.depth) > door.width + 1e-6)) reasons.push('DOOR_TOO_NARROW');
-      const fit: Fit = { designId, productId, fits: reasons.length === 0, reasons: [...new Set(reasons), 'ROUGH_CHECK_ONLY'] };
-      return { content: untrustedData({ kind: 'fit', ...fit }), fit };
+      const fit: Fit = { designId, productId, fits: reasons.length === 0, reasons: [...new Set(reasons), ...(angled ? ['ONLY_AT_AN_ANGLE'] : []), 'ROUGH_CHECK_ONLY'] };
+      const hint = inRoom === 'UNKNOWN' ? 'The room is not a rectangle and no certain place was found: say that it is not certain, neither that it fits nor that it does not.'
+        : angled ? 'It fits only turned away from the walls, not along a wall: say so.' : undefined;
+      return { content: untrustedData({ kind: 'fit', ...fit, ...(hint ? { hint } : {}) }), fit };
     } catch (error) {
       return { content: untrustedData({ error: error instanceof NotFoundException ? 'NOT_FOUND' : 'DESIGN_UNAVAILABLE' }), is_error: true };
     }

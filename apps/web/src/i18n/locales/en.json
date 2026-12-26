@@ -13271,6 +13271,8 @@
       "reasons": {
         "UNKNOWN_DIMENSIONS": "Some dimensions are unknown.",
         "ROOM_TOO_SMALL": "The room appears too small.",
+        "ROOM_SHAPE_UNCERTAIN": "The room is not a plain rectangle, so it is not certain that it fits.",
+        "ONLY_AT_AN_ANGLE": "It fits only at an angle to the walls, not along a wall.",
         "INSUFFICIENT_FREE_FLOOR": "There may not be enough free floor space.",
         "WALKWAY_TIGHT": "Walkways may be tight.",
         "DOOR_TOO_NARROW": "The product may not pass through the door.",

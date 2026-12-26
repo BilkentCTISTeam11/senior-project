@@ -1137,6 +1137,21 @@ describe('owner-scoped chat design tools', () => {
     const failing = await tools.execute('check_fit', { designId, productId }, 'owner');
     expect(failing.fit).toMatchObject({ fits: false, reasons: expect.arrayContaining(['ROOM_TOO_SMALL']) });
   });
+  it('GENEL-29: gives no tick to a sofa that fits at no angle, and names an angle or an unclear outline', async () => {
+    const { tools, product, document } = setup();
+    const fitOf = async (width: number, depth: number) => { product.width = width; product.depth = depth; return (await tools.execute('check_fit', { designId, productId }, 'owner')).fit; };
+    document.floorPolygon = [[0, 0], [4, 0], [4, 4], [0, 4]];
+    expect(await fitOf(4.8, 1)).toMatchObject({ fits: false, reasons: ['ROOM_TOO_SMALL', 'ROUGH_CHECK_ONLY'] });
+    expect(await fitOf(2.1, 0.9)).toMatchObject({ fits: true, reasons: ['ROUGH_CHECK_ONLY'] });
+    expect(await fitOf(4.4, 0.4)).toMatchObject({ fits: true, reasons: ['ONLY_AT_AN_ANGLE', 'ROUGH_CHECK_ONLY'] });
+    const anchorType = product.anchorType;
+    product.anchorType = 'WALL';
+    expect(await fitOf(4.4, 0.4)).toMatchObject({ fits: false, reasons: ['ROOM_TOO_SMALL', 'ROUGH_CHECK_ONLY'] });
+    product.anchorType = anchorType;
+    document.floorPolygon = [[0, 0], [6, 0], [6, 2], [2, 2], [2, 5], [0, 5]];
+    expect(await fitOf(2.1, 0.9)).toMatchObject({ fits: true, reasons: ['ROUGH_CHECK_ONLY'] });
+    expect(await fitOf(3, 2.4)).toMatchObject({ fits: false, reasons: expect.arrayContaining(['ROOM_SHAPE_UNCERTAIN']) });
+  });
   it('screens occupied free floor, unknown dimensions, doors and rough walkway allowance', async () => {
     const { tools, product, document, detail, designs } = setup();
     document.openings.push({ id: 'door', type: 'DOOR', wallIndex: 0, width: 0.7, height: 2, sillHeight: 0, offset: 0, swing: 'NONE' });
