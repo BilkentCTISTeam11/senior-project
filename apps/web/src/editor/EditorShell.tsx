@@ -48,6 +48,8 @@ import type { EquivalentReference } from './equivalents';
 import { useStructureMovePersister } from './useStructureMovePersister';
 import { useOpeningRemovePersister } from './useOpeningsPersist';
 import { CostSheet, CostSummaryProvider, useShellCost } from './sheets/CostSheet';
+import { BudgetPillMark } from './budget/BudgetPillMark';
+import { useBudgetOverrun } from './budget/useBudgetOverrun';
 import { ModularSheet } from './sheets/ModularSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { TableZoneLoader } from './TableZoneLoader';
@@ -125,6 +127,8 @@ export function EditorShell({
   useEffect(() => () => useEditorStore.getState().exitPresentation(), []);
   const presenting = store.presenting;
   const cost = useShellCost();
+  // Task 73: the owner's own budget; never shown on a shared or read-only view.
+  const overrun = useBudgetOverrun(store.readOnly ? null : store.designId, cost ? withExternal(cost.total, cost.external) : undefined, cost?.currency);
   // Task 59: issue pills and markers show while an issue is fresh (8 s); the status button and panel list them all.
   useIssueNoticeClock();
   const mode = store.cameraMode;
@@ -291,22 +295,25 @@ export function EditorShell({
       >
         <div
           className={cn(
+            'relative',
             readOnly
               ? 'pointer-events-auto flex h-11 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1'
               : 'pointer-events-auto flex h-11 min-w-0 max-w-full items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1 md:h-12 md:max-w-none md:pl-[18px] md:pr-1.5',
             FLOAT_SHADOW,
           )}
         >
+          {overrun && <BudgetPillMark text={overrun} />}
           <button
             type="button"
             onClick={() => store.openSheet('cost')}
             className="flex min-w-0 items-center gap-2 pr-2 text-base font-semibold md:pr-5 md:text-lg"
             data-testid="running-total"
-            aria-label={
+            aria-label={[
               cost
                 ? t('editor.grandTotalValue', { price: formatPrice(withExternal(cost.total, cost.external), cost.currency) })
-                : t('editor.grandTotal')
-            }
+                : t('editor.grandTotal'),
+              overrun,
+            ].filter(Boolean).join('. ')}
           >
             <span className="truncate">{cost ? formatPrice(withExternal(cost.total, cost.external), cost.currency) : '—'}</span>
           </button>

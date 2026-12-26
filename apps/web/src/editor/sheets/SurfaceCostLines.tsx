@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { type SurfaceCostLine } from '@keyif/scene-engine';
 import { formatPrice } from '../../catalog/catalog.api';
@@ -21,6 +22,20 @@ export const formatSurfaceRate = (line: Pick<SurfaceCostLine, 'unit' | 'unitPric
   const unit = surfaceUnitLabel(line.unit);
   return `${formatPrice(line.unitPrice, currency)}/${unit} × ${formatSurfaceQuantity(line.quantity, line.unit)} ${unit}`;
 };
+
+/** Where a surface line is: the numbered walls and columns, else "Zemin" / "Duvar" / "Tavan". */
+export function surfaceTargetLabel(line: SurfaceCostLine, t: TFunction): string {
+  // 51-B: a wall line can also cover columns and interior walls painted the same.
+  const parts = [
+    ...(line.target === 'WALL' && line.wallIndexes.length
+      ? [t('editor.wallN', { n: line.wallIndexes.map((index) => index + 1).join(', ') })]
+      : []),
+    ...(line.structureIds?.length
+      ? [t('editor.surfaceProducts.structureCount', { count: line.structureIds.length })]
+      : []),
+  ];
+  return parts.length ? parts.join(' · ') : t(`editor.${line.target.toLowerCase()}`);
+}
 
 export function SurfaceCostLines({
   lines,
@@ -54,16 +69,7 @@ export function SurfaceCostLines({
       )}
       <ul className="space-y-3">
         {lines.map((line) => {
-          // 51-B: a wall line can also cover columns and interior walls painted the same.
-          const parts = [
-            ...(line.target === 'WALL' && line.wallIndexes.length
-              ? [t('editor.wallN', { n: line.wallIndexes.map((index) => index + 1).join(', ') })]
-              : []),
-            ...(line.structureIds?.length
-              ? [t('editor.surfaceProducts.structureCount', { count: line.structureIds.length })]
-              : []),
-          ];
-          const target = parts.length ? parts.join(' · ') : t(`editor.${line.target.toLowerCase()}`);
+          const target = surfaceTargetLabel(line, t);
           const quantity = formatSurfaceQuantity(line.quantity, line.unit);
           const unit = surfaceUnitLabel(line.unit);
           const waste =

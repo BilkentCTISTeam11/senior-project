@@ -4634,6 +4634,39 @@
     }
   },
   "editor": {
+    "costExcel": {
+      "download": "Excel indir",
+      "sheet": "Maliyet listesi",
+      "estimateSheet": "Tahminler (toplam dışı)",
+      "piece": "adet",
+      "range": "Tahmini aralık",
+      "estimateNote": "Tahminidir ve bağlayıcı değildir; KDV dahildir, genel toplama girmez.",
+      "cols": {
+        "section": "Bölüm",
+        "name": "Ad",
+        "variant": "Seçenek",
+        "vendor": "Satıcı",
+        "detail": "Ayrıntı",
+        "quantity": "Miktar",
+        "unit": "Birim",
+        "unitPrice": "Birim fiyat",
+        "total": "Tutar",
+        "group": "Grup",
+        "estimate": "Tahmini tutar",
+        "low": "Alt sınır",
+        "high": "Üst sınır"
+      }
+    },
+    "budget": {
+      "label": "Bütçe hedefi (TL)",
+      "placeholder": "Ör. 50.000",
+      "clear": "Temizle",
+      "invalid": "Tam lira olarak bir tutar yazın.",
+      "over": "Bütçe {{amount}} aşıldı",
+      "remaining": "Bütçeden kalan: {{amount}}",
+      "uncounted": "Tahminler ve fiyatı teklifle belirlenen parçalar bütçeye dahil değil.",
+      "unpriced": "Fiyatı olmayan ürünler bütçeye dahil değil."
+    },
     "cost": {
       "lighting": {
         "title": "Gizli aydınlatma (tahmini)",
@@ -10232,6 +10265,12 @@
     "openingInvalid": "Kapı/pencere ölçü alanlarında hata var."
   },
   "share": {
+    "qr": {
+      "label": "Paylaşım bağlantısının QR kodu",
+      "hint": "Telefonun kamerasıyla okutunca tasarım açılır.",
+      "download": "QR kodunu indir (PNG)",
+      "failed": "QR görseli oluşturulamadı. Tekrar deneyin."
+    },
     "tabs": {
       "link": "Bağlantı",
       "invite": "Hesaba kopya",
@@ -12713,6 +12752,7 @@
       "opening": "Açılıyor…"
     },
     "cost": {
+      "excel": "Excel indir",
       "title": "Maliyet",
       "loading": "Maliyet hesaplanıyor…",
       "empty": "Seçili odalarda henüz fiyatlı ürün yok.",

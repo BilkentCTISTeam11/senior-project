@@ -19,7 +19,7 @@ import { canonicalJson, proposalInputHash } from './input-hash';
 import { buildLayoutContext } from './room-context';
 import { ProposalPipeline, type PipelineInput } from './pipeline';
 import { resolvePinned } from './pinned';
-import type { ProposeDto } from './propose.dto';
+import type { DesignProposeDto } from './propose.dto';
 import { AiProposalFailedException } from './propose.errors';
 import { ProposalResponseSchema, StoredProposalSchema, type ProposalCore, type ProposalResponse, type StoredProposal } from './propose.types';
 import { failureOfCode } from './plan-failures';
@@ -73,7 +73,7 @@ export class AiProposeService {
     private readonly homes: HomesService,
   ) {}
 
-  async propose(userId: string, designId: string, dto: ProposeDto, closeSignal?: AbortSignal): Promise<ProposalResponse> {
+  async propose(userId: string, designId: string, dto: DesignProposeDto, closeSignal?: AbortSignal): Promise<ProposalResponse> {
     const startedAt = Date.now();
     const design = await this.designs.owned(userId, designId);
     // S2.3: a coordinated plan has its own server path (no LLM, no legacy fallback). Everything below is the legacy / targeted path.
@@ -336,7 +336,7 @@ export class AiProposeService {
    * unknown items, a veto against the user's own words) are HTTP errors with no receipt; a plan the server could not execute is a stored
    * response with `plan.applicable = false` and the SAVED scene (it consumes the allowance like any stored proposal).
    */
-  private async proposePlan(userId: string, design: Awaited<ReturnType<DesignsService['owned']>>, designId: string, dto: ProposeDto, closeSignal?: AbortSignal): Promise<ProposalResponse> {
+  private async proposePlan(userId: string, design: Awaited<ReturnType<DesignsService['owned']>>, designId: string, dto: DesignProposeDto, closeSignal?: AbortSignal): Promise<ProposalResponse> {
     const startedAt = Date.now();
     const flag = actionPlanMode();
     if (flag === 'off') throw new BadRequestException({ code: 'PLAN_EXECUTOR_DISABLED', message: 'The coordinated plan executor is not enabled.' });

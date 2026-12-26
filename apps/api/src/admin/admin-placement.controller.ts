@@ -30,7 +30,7 @@ class UpdateTypeDto {
   compatibleAnchors?: AnchorType[];
 }
 
-export class RuleDto {
+export class PlacementRuleDto {
   @ApiProperty({ enum: AnchorType })
   @IsEnum(AnchorType)
   defaultAnchor!: AnchorType;
@@ -171,7 +171,7 @@ export class AdminPlacementController {
 
   @Put('rules/:categoryId')
   @ApiOperation({ summary: 'Set the expected placement of a category (the default must be one of the allowed anchors)' })
-  async setRule(@Param('categoryId', ParseUUIDPipe) categoryId: string, @Body() dto: RuleDto, @CurrentUser() admin: AuthUser) {
+  async setRule(@Param('categoryId', ParseUUIDPipe) categoryId: string, @Body() dto: PlacementRuleDto, @CurrentUser() admin: AuthUser) {
     const allowed = [...new Set(dto.allowedAnchors)];
     if (!allowed.includes(dto.defaultAnchor)) {
       throw new BadRequestException({ code: 'PLACEMENT_DEFAULT', message: 'The default anchor must be one of the allowed anchors.' });

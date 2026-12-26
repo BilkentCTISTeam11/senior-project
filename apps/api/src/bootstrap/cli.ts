@@ -1,4 +1,4 @@
-import { PrismaPg } from '@prisma/adapter-pg';
+import { createPgAdapter } from '../prisma/pg-adapter';
 import { PrismaClient } from '../generated/prisma/client';
 import { runBootstrap, type BootstrapOptions } from './bootstrap';
 import { describeError } from './refusal';
@@ -51,7 +51,7 @@ export async function main(
     console.error((error as Error).message);
     return 2;
   }
-  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+  const prisma = new PrismaClient({ adapter: createPgAdapter(url) });
   if (options.resetMfa) {
     try {
       return await resetMfaCli(prisma, options.resetMfa, options.expectDatabase);

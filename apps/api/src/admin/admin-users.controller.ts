@@ -13,6 +13,7 @@ import { PageQueryDto, pageArgs, paged } from '../common/pagination';
 import { AdminRole, Prisma, Role, UserFeature, UserStatus } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { utc } from '../prisma/sql-time';
 import { purgeSurfaceData } from '../capture/room-match/surface-purge';
 import { AdminAreas, NotOnPhone } from './admin-access';
 import { isPlatformAccount } from '../config-lines/platform-owner';
@@ -137,8 +138,6 @@ export function maskEmail(email: string): string {
   const tld = dot > 0 ? domain.slice(dot) : '';
   return `${local.slice(0, 2)}•••@${host.slice(0, 1)}•••${tld}`;
 }
-
-const utc = (d: Date) => Prisma.sql`${d}::timestamptz AT TIME ZONE 'UTC'`;
 
 /**
  * A24 Son Kullanıcı Yönetimi [FR-MSG-06]: customers with their effective status and risk signals, paged in SQL.

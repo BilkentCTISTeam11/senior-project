@@ -8,7 +8,7 @@ export function downloadBytesFile(name: string, content: Uint8Array, mime: strin
   downloadBlob(name, new Blob([content as Uint8Array<ArrayBuffer>], { type: mime }));
 }
 
-function downloadBlob(name: string, blob: Blob): void {
+export function downloadBlob(name: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;

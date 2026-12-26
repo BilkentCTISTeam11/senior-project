@@ -4635,6 +4635,39 @@
     }
   },
   "editor": {
+    "costExcel": {
+      "download": "Download Excel",
+      "sheet": "Cost list",
+      "estimateSheet": "Estimates (not in total)",
+      "piece": "pcs",
+      "range": "Estimated range",
+      "estimateNote": "Indicative and not binding; VAT included, not part of the grand total.",
+      "cols": {
+        "section": "Section",
+        "name": "Name",
+        "variant": "Option",
+        "vendor": "Vendor",
+        "detail": "Details",
+        "quantity": "Quantity",
+        "unit": "Unit",
+        "unitPrice": "Unit price",
+        "total": "Amount",
+        "group": "Group",
+        "estimate": "Estimated amount",
+        "low": "Low",
+        "high": "High"
+      }
+    },
+    "budget": {
+      "label": "Budget target (TRY)",
+      "placeholder": "E.g. 50,000",
+      "clear": "Clear",
+      "invalid": "Enter an amount in whole lira.",
+      "over": "{{amount}} over budget",
+      "remaining": "Left in the budget: {{amount}}",
+      "uncounted": "Estimates and parts priced on quote are not counted in the budget.",
+      "unpriced": "Products without a price are not counted in the budget."
+    },
     "cost": {
       "lighting": {
         "title": "Concealed lighting (estimate)",
@@ -10240,6 +10273,12 @@
     "openingInvalid": "Check the door/window size fields."
   },
   "share": {
+    "qr": {
+      "label": "QR code of the sharing link",
+      "hint": "Scan it with a phone camera to open the design.",
+      "download": "Download QR code (PNG)",
+      "failed": "The QR image could not be created. Try again."
+    },
     "tabs": {
       "link": "Link",
       "invite": "Copy to account",
@@ -12721,6 +12760,7 @@
       "opening": "Opening…"
     },
     "cost": {
+      "excel": "Download Excel",
       "title": "Cost",
       "loading": "Calculating the cost…",
       "empty": "No priced products in the chosen rooms yet.",

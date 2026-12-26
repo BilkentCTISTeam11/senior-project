@@ -112,14 +112,34 @@ const SECTION_KEYS = {
   },
 } as const;
 
-/** One cost-summary row per price line: "Lambri · Çıtalı · Duvar 2 · 7,20 m²", "Gizli LED · Duvar 2 · 3,40 m". */
-function EstimateSection({ family, lines, band }: { family: keyof typeof SECTION_KEYS; lines: readonly WallTreatmentPriceLine[]; band: { low: number; high: number } }) {
+/** The sheet's two wall groups as data, for the Excel list: each with its title, rows and band in whole lira. */
+export function useWallEstimateGroups(walls: WallTreatmentPrice | null): { title: string; rows: { label: string; amount: number }[]; low: number; high: number }[] {
+  const { t } = useTranslation();
+  const all = walls?.lines ?? [];
+  const lighting = all.filter(isLighting);
+  const rest = all.filter((l) => !isLighting(l));
+  const restRows = useWallEstimateRows(rest);
+  const lightingRows = useWallEstimateRows(lighting);
+  const group = (family: keyof typeof SECTION_KEYS, rows: { label: string; amount: number }[], band: { low: number; high: number }) => ({
+    title: t(SECTION_KEYS[family].title),
+    rows,
+    low: displayTry(band.low, TOTAL_STEP_TRY),
+    high: displayTry(band.high, TOTAL_STEP_TRY),
+  });
+  if (!walls) return [];
+  return [
+    ...(rest.length ? [group('walls', restRows, lighting.length ? bandOf(rest) : walls)] : []),
+    ...(lighting.length ? [group('lighting', lightingRows, rest.length ? bandOf(lighting) : walls)] : []),
+  ];
+}
+
+/** One row per price line: "Lambri · Çıtalı · Duvar 2 · 7,20 m²", with its amount in whole lira (KDV included). */
+function useWallEstimateRows(lines: readonly WallTreatmentPriceLine[]): { key: string; label: string; amount: number }[] {
   const { t, i18n } = useTranslation();
   const room = useEditorStore((s) => s.room);
   const zones = useEditorStore((s) => s.scene?.designZones);
-  const lira = (kurus: number) => displayTry(kurus, TOTAL_STEP_TRY);
   const number = (v: number) => v.toLocaleString(i18n.language.startsWith('tr') ? 'tr-TR' : 'en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const rows = lines.map((line) => {
+  return lines.map((line) => {
     const zone = zones?.find((z) => z.id === line.zoneId);
     const wallId =
       zone && isDesignZoneOfKind(zone, 'WALL_ZONE') ? zone.wallId : zone && isDesignZoneOfKind(zone, 'LIGHT_LINE') && zone.host.kind === 'WALL' ? zone.host.wallId : undefined;
@@ -134,8 +154,15 @@ function EstimateSection({ family, lines, band }: { family: keyof typeof SECTION
     else if (line.kind === 'recessBackGlow') label = [t('editor.cost.walls.recessBackGlow'), wall, `${number(line.quantity)} m²`].filter(Boolean).join(' · ');
     else if (line.kind === 'led') label = [t('editor.wallTool.led.title'), wall, `${number(line.quantity)} m`].filter(Boolean).join(' · ');
     else label = [t('editor.wallTool.estimate.recess', { count: line.quantity }), wall].filter(Boolean).join(' · ');
-    return { key: `${line.kind}:${line.zoneId}`, label, amount: lira(line.kurus) };
+    return { key: `${line.kind}:${line.zoneId}`, label, amount: displayTry(line.kurus, TOTAL_STEP_TRY) };
   });
+}
+
+/** One cost-summary group: its rows and its band. */
+function EstimateSection({ family, lines, band }: { family: keyof typeof SECTION_KEYS; lines: readonly WallTreatmentPriceLine[]; band: { low: number; high: number } }) {
+  const { t, i18n } = useTranslation();
+  const lira = (kurus: number) => displayTry(kurus, TOTAL_STEP_TRY);
+  const rows = useWallEstimateRows(lines);
   const low = lira(band.low);
   const high = lira(band.high);
   const keys = SECTION_KEYS[family];

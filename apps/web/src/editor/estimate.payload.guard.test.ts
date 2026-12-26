@@ -54,6 +54,8 @@ const ALLOWED = [ // EditorShell mounts the chips; it builds no payload (it is n
   'editor/StorageEditor.tsx', // 09m4: mounts the estimate line in its footer (placement="footer"); builds no payload
   'editor/KitchenOptionPicker.tsx',
   'editor/costOf.ts',
+  'editor/export/CostExcelButton.tsx', // task 74: the owner's Excel list of the shown figures; a local file, no payload
+  'editor/sheets/estimateRows.ts', // task 74: the sheet's estimate rows, shared with the Excel list
   'editor/kitchenModuleCards.ts',
   'editor/kitchenPickerData.ts',
   'editor/kitchenPrice.ts',

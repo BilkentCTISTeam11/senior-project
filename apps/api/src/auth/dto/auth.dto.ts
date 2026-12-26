@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  IsDefined,
   Equals,
   IsBoolean,
   IsEmail,
@@ -123,6 +124,7 @@ export class RegisterVendorDto {
   description?: string;
 
   @ApiProperty({ type: StoreLocationInputDto, description: 'At least one store location (FR-ACC-02).' })
+  @IsDefined()
   @ValidateNested()
   @Type(() => StoreLocationInputDto)
   location!: StoreLocationInputDto;

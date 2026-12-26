@@ -1,4 +1,4 @@
-import { PrismaPg } from '@prisma/adapter-pg';
+import { createPgAdapter } from '../prisma/pg-adapter';
 import { PrismaClient, type Prisma } from '../generated/prisma/client';
 import { recount, roomDocumentOf, writePlacementCount } from '../rooms/placement-count';
 
@@ -82,7 +82,7 @@ export interface BackfillDb {
 }
 
 export function openDb(url: string): BackfillDb {
-  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+  const prisma = new PrismaClient({ adapter: createPgAdapter(url) });
   return {
     async currentDatabase() {
       const [row] = await prisma.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`;

@@ -8488,6 +8488,10 @@ export interface components {
              */
             storage: "ON" | "OFF";
         };
+        AdminCategoryReorderDto: {
+            /** @description Sibling ids in their new order */
+            ids: string[];
+        };
         AdminEvidenceFrame: {
             /** @description Size of the stored JPEG */
             bytes: number;
@@ -8570,6 +8574,15 @@ export interface components {
             /** @description Members that customers can see; a family needs two to be shown as one. */
             visibleCount: number;
         };
+        AdminHomeModuleReorderDto: {
+            ids: string[];
+        };
+        AdminInviteDto: {
+            email: string;
+            name: string;
+            /** @enum {string} */
+            role: "SUPER_ADMIN" | "MODERATOR" | "VENDOR_OPS" | "CONTENT_EDITOR" | "ANALYST";
+        };
         AdminPrecheckHistoryResponse: {
             /** @description The size declared now, in metres: what every `vendor.size` below was compared with */
             declared: components["schemas"]["DeclaredSizeDto"];
@@ -8616,6 +8629,10 @@ export interface components {
              * @enum {string}
              */
             route: "SCAN" | "PHOTO" | "EITHER";
+        };
+        AdminVendorNoteDto: {
+            /** @description Admin-only; never shown to the vendor. */
+            body: string;
         };
         AiCostTotalsDto: {
             /** @description Current configured monthly budget; historical budget snapshots are not stored. */
@@ -9445,7 +9462,7 @@ export interface components {
         };
         CaptureLayoutResponse: {
             /** @description P3-7 S11a: the building this home is a unit of (only the caller’s own building) and its number of live units; null = not a unit of any building. Detail only; absent on an older API = unknown. Villa rule: >= 2 levels joined by a STAIR/RAMP/LIFT connection and not a unit of a building with unitCount >= 2. */
-            buildingUnit: components["schemas"]["BuildingUnitResponse"] | null;
+            buildingUnit: components["schemas"]["HomeBuildingUnitResponse"] | null;
             connections: components["schemas"]["HomeConnectionResponse"][];
             /** Format: date-time */
             createdAt: string;
@@ -10652,7 +10669,7 @@ export interface components {
         };
         CreatePolicyDto: {
             key: string;
-            rules: components["schemas"]["RuleDto"][];
+            rules: components["schemas"]["PolicyRuleDto"][];
             summary: string;
             title: string;
         };
@@ -11396,6 +11413,72 @@ export interface components {
              */
             status: "DRAFT" | "ACTIVE" | "HIDDEN";
         };
+        DesignProposeDto: {
+            /**
+             * @description S6: AI mode (Hızlı/Otomatik/Dengeli/Güçlü); sets the credit price. Default auto. A mode the propose pipeline cannot run yet answers MODE_UNAVAILABLE.
+             * @enum {string}
+             */
+            aiMode?: "fast" | "auto" | "balanced" | "strong";
+            /** @description Consent to move the design's own items; only with mode PLACE_ONLY. */
+            allowMoveManual?: boolean;
+            /**
+             * @description Ask for a different arrangement than the previous one.
+             * @enum {string}
+             */
+            arrangeVariant?: "different";
+            /** @description Saved-design version the editor scene is based on (as in PUT /designs/:id). */
+            baseVersion: number;
+            /** @description 1..2000 characters after normalisation (raw input up to 8000) */
+            brief: string;
+            /** @description S1.4: the CANONICAL destination of a targeted move: 1 or 2 engine destination clauses (closer, farther, near, distance, displacement, between, facing, beside, against_wall, rotate) whose item ids are FIXED items of the design (never in moveItemIds). Positive authorisation for the moved items. Not together with destinationHint (the legacy one-clause spelling). Needs moveItemIds. */
+            canonicalDestination?: string[];
+            /** @description S1.3: the structured destination of a follow-up request ("a bit more"), derived from the last applied operation. Becomes an explicit destination clause for the moved items. Needs moveItemIds. */
+            destinationHint?: components["schemas"]["DestinationHintDto"];
+            /** @description AI-20a: suggest changes to existing items (default true; ignored in PLACE_ONLY). */
+            existingSuggestions?: boolean;
+            /** @description S1.4: short phrases of spatial constraints the chat model could not express as a destination clause ("in the corner"). These are required even without canonicalDestination. Needs moveItemIds. */
+            extraConstraints?: string[];
+            /** @description Explicit consent to send photos to the AI provider; must be true when images are non-empty. */
+            imageConsent?: boolean;
+            /** @description Request-only inspiration photos; allowed in FULL_ROOM and PICK_ONLY. Never stored. */
+            images?: components["schemas"]["BriefImageDto"][];
+            /** @description S1.3: objects the user explicitly forbade moving ("do not move the chair"). Never in moveItemIds; locked anyway. The brief's "do not move" statements are then about these objects, not about the moved items. */
+            keepItemIds?: string[];
+            /**
+             * @description AI-15: language of the designer notes (the UI language); default tr.
+             * @enum {string}
+             */
+            locale?: "tr" | "en";
+            /** @enum {string} */
+            mode: "FULL_ROOM" | "PLACE_ONLY" | "PICK_ONLY";
+            /** @description AI-29: targeted rearrange. Ids of the design's own items the user named; only these (and items resting on them) may move, every other item stays fixed. Needs mode PLACE_ONLY and allowMoveManual. */
+            moveItemIds?: string[];
+            /** @description AI-29: targeted rearrange reference. Id of the fixed item the requested movement is relative to (never one of moveItemIds). Needs moveItemIds. */
+            moveReferenceItemId?: string;
+            /** @description S1.2.1: the two fixed items of a "between" request ("between the sofa and the armchair"). Ids of items the user named, never in moveItemIds; two distinct ids. Needs moveItemIds. A single reference stays moveReferenceItemId. */
+            moveReferenceItemIds?: string[];
+            /** @description Products the user chose (OBJECT, non-opening, non-bundle). A product id repeated N times asks for N of it (4 chairs = the same id four times); at most 12 in all. */
+            pinnedProductIds?: string[];
+            /** @description S2.3: a coordinated multi-action plan proposal from a chat card (real item ids, structured destinations, an explicit mode per action; at most 8 actions). UNTRUSTED: the server rebuilds the whole authority (requirements, keep rows, prohibitions, scope, validation, binding) from this and the saved scene; any client-sent validation, authority, scope, binding or digest field is refused. Not together with moveItemIds / canonicalDestination / destinationHint / pinnedProductIds. Needs PLACE_ONLY with allowMoveManual and env AI_ACTION_PLAN_EXECUTOR. */
+            plan?: Record<string, never>;
+            /** @description AI-14 F8: absent = no budget (the AI picks what fits the design best). */
+            priceBand?: components["schemas"]["PriceBandDto"];
+            /** @description One per click; reused only for a network retry with exactly the same body. */
+            requestKey: string;
+            /** @description The editor's current SceneDocument; absent means the saved scene. */
+            scene?: Record<string, never>;
+            /**
+             * @description AI-29: seating intent of a rearrange (auto = tv when a TV unit exists, else conversation). Read only with env AI_SEATING_GROUPS.
+             * @enum {string}
+             */
+            seatingIntent?: "auto" | "tv" | "conversation";
+            /** @description S1.4: the user's own chat message that asked for the move, verbatim (1..2000 characters). Read only by the deterministic veto checks (stop / keep / prohibition / quantity), never as an instruction. Needs moveItemIds. */
+            userRequest?: string;
+            /** @description RD-3: a short nonce the client sends when the user asks for another option on an unchanged FULL_ROOM brief. Part of the input hash (so a new requestKey is not replayed) and of the ranking seed; absent hashes exactly as before. 1..64 characters of A-Z a-z 0-9 _ -. */
+            variation?: string;
+            /** @description S1.2: the camera's floor-projected look direction when the request was made, radians (the angle convention of an item's rotationY: forward = (sin t, cos t) in plan x/z; the viewer's right hand is (-cos t, sin t)). Only for a PLACE_ONLY targeted move with a view-relative direction ("a bit to the left"); without it that direction is reported unsupported, never guessed. */
+            viewHeadingRad?: number;
+        };
         DesignResponse: {
             /** Format: date-time */
             createdAt: string;
@@ -11786,6 +11869,11 @@ export interface components {
             /** Format: date-time */
             time: string;
         };
+        HomeBuildingUnitResponse: {
+            buildingId: string;
+            /** @description Live units of that building, this home included */
+            unitCount: number;
+        };
         HomeConnectionResponse: {
             id: string;
             kind: components["schemas"]["ConnectionKind"];
@@ -12045,7 +12133,7 @@ export interface components {
         };
         HomeDetailResponse: {
             /** @description P3-7 S11a: the building this home is a unit of (only the caller’s own building) and its number of live units; null = not a unit of any building. Detail only; absent on an older API = unknown. Villa rule: >= 2 levels joined by a STAIR/RAMP/LIFT connection and not a unit of a building with unitCount >= 2. */
-            buildingUnit: components["schemas"]["BuildingUnitResponse"] | null;
+            buildingUnit: components["schemas"]["HomeBuildingUnitResponse"] | null;
             connections: components["schemas"]["HomeConnectionResponse"][];
             /** Format: date-time */
             createdAt: string;
@@ -12431,6 +12519,10 @@ export interface components {
             slug: string;
             thumbnailUrl: string | null;
         };
+        InquiryReplyDto: {
+            body: string;
+            designId?: string;
+        };
         InquiryReportResponse: {
             /** Format: date-time */
             createdAt: string;
@@ -12462,12 +12554,6 @@ export interface components {
             expiresAt: string;
             id: string;
             url: string;
-        };
-        InviteDto: {
-            email: string;
-            name: string;
-            /** @enum {string} */
-            role: "SUPER_ADMIN" | "MODERATOR" | "VENDOR_OPS" | "CONTENT_EDITOR" | "ANALYST";
         };
         InviteListResponse: {
             active: boolean;
@@ -12654,6 +12740,10 @@ export interface components {
             entries: components["schemas"]["MatchDecisionEntryDto"][];
             /** Format: uuid */
             runId: string;
+        };
+        MatchThresholdProposeDto: {
+            /** @description Must be the current MATCHER_VERSION. */
+            matcherVersion: string;
         };
         MaterialResponse: {
             author: string;
@@ -13293,10 +13383,6 @@ export interface components {
             rotationY?: number;
             x?: number;
             z?: number;
-        };
-        NoteDto: {
-            /** @description Empty clears the note */
-            note: string;
         };
         NotificationPrefsDto: {
             /** @description Channel per event: newInquiry, newMessage, criticalStock, newReview, weeklyReport */
@@ -14108,6 +14194,27 @@ export interface components {
             x: number;
             z: number;
         };
+        PlacementRuleDto: {
+            /** @description CV2-09a1: the category may host recessed guests. Omitted preserves. */
+            acceptsRecessed?: boolean;
+            allowedAnchors: ("FLOOR" | "WALL" | "CEILING" | "SURFACE")[];
+            carriesItems?: boolean;
+            /** @enum {string} */
+            defaultAnchor: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
+            /**
+             * @default NONE
+             * @enum {string}
+             */
+            defaultFixture: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE" | "PANEL" | "LINEAR";
+            /** @description CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets (a CIRCLE asset never inherits it: ceiling depth is per asset). null clears; omitted preserves. */
+            defaultRecessDepth?: number | null;
+            /** @description CV2-09a1: updatedAt of the rule as loaded; a stale value is refused with 409 RULE_REVISION_STALE. Omitted keeps the unconditional write (best effort, no row lock). */
+            expectedUpdatedAt?: string;
+            /** @description Task 63: guest category slugs a floor host of this category accepts without carriesItems (cushions on a sofa). Omitted preserves; [] clears. */
+            softHostGuests?: string[];
+            /** @description Task 63: seat plane as a fraction of the model height. null clears; omitted preserves. */
+            softHostSeatFraction?: number | null;
+        };
         PlanLimitsDto: {
             /** @description Vendor: listing-assistant uses per month */
             aiAllowance?: number;
@@ -14219,6 +14326,11 @@ export interface components {
             child: number;
             /** @description Ceiling items whose product is no longer in the catalogue (not in `scene.items`) */
             unknownProduct: number;
+        };
+        PolicyRuleDto: {
+            detail: string;
+            required: boolean;
+            title: string;
         };
         PresentationCommentResponse: {
             authorName: string | null;
@@ -14871,10 +14983,6 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
-        ProposeDto: {
-            /** @description Must be the current MATCHER_VERSION. */
-            matcherVersion: string;
-        };
         ProxyBounds: {
             d: number;
             h: number;
@@ -15218,16 +15326,9 @@ export interface components {
             /** @description A permutation of the building’s level ids, lowest first */
             levelIds: string[];
         };
-        ReorderDto: {
-            ids: string[];
-        };
         ReorderImagesDto: {
             /** @description Image ids in display order */
             imageIds: string[];
-        };
-        ReplyDto: {
-            body: string;
-            designId?: string;
         };
         ReportDto: {
             reason: string;
@@ -15411,27 +15512,6 @@ export interface components {
         };
         RouteDto: {
             routed: boolean;
-        };
-        RuleDto: {
-            /** @description CV2-09a1: the category may host recessed guests. Omitted preserves. */
-            acceptsRecessed?: boolean;
-            allowedAnchors: ("FLOOR" | "WALL" | "CEILING" | "SURFACE")[];
-            carriesItems?: boolean;
-            /** @enum {string} */
-            defaultAnchor: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
-            /**
-             * @default NONE
-             * @enum {string}
-             */
-            defaultFixture: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE" | "PANEL" | "LINEAR";
-            /** @description CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets (a CIRCLE asset never inherits it: ceiling depth is per asset). null clears; omitted preserves. */
-            defaultRecessDepth?: number | null;
-            /** @description CV2-09a1: updatedAt of the rule as loaded; a stale value is refused with 409 RULE_REVISION_STALE. Omitted keeps the unconditional write (best effort, no row lock). */
-            expectedUpdatedAt?: string;
-            /** @description Task 63: guest category slugs a floor host of this category accepts without carriesItems (cushions on a sofa). Omitted preserves; [] clears. */
-            softHostGuests?: string[];
-            /** @description Task 63: seat plane as a fraction of the model height. null clears; omitted preserves. */
-            softHostSeatFraction?: number | null;
         };
         RuleStateResponse: {
             categoryId: string | null;
@@ -16250,7 +16330,7 @@ export interface components {
             curtain: components["schemas"]["CurtainSpecDto"] | null;
         };
         UpdateDraftDto: {
-            rules?: components["schemas"]["RuleDto"][];
+            rules?: components["schemas"]["PolicyRuleDto"][];
             summary?: string;
         };
         UpdateExternalProductDto: {
@@ -16948,6 +17028,10 @@ export interface components {
             /** @description The part that comes from the plan (it expires) */
             plan: number;
         };
+        VendorInquiryNoteDto: {
+            /** @description Empty clears the note */
+            note: string;
+        };
         VendorListingQuotaResponse: {
             limit: number | null;
             used: number;
@@ -17110,9 +17194,21 @@ export interface components {
             slug: string;
             websiteUrl: string | null;
         };
+        VendorReviewReplyDto: {
+            /** @description The single public reply; goes live after admin moderation */
+            body: string;
+        };
         VendorScanCreditsSummaryResponse: {
             balance: number;
             monthly: number;
+        };
+        VendorTeamInviteDto: {
+            /** @example emre@magaza.com */
+            email: string;
+            /** @example Ürün yöneticisi */
+            jobTitle?: string;
+            /** @example Emre Aydın */
+            name: string;
         };
         VerifyEmailDto: {
             token: string;
@@ -17243,7 +17339,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["InviteDto"];
+                "application/json": components["schemas"]["AdminInviteDto"];
             };
         };
         responses: {
@@ -17960,7 +18056,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ReorderDto"];
+                "application/json": components["schemas"]["AdminCategoryReorderDto"];
             };
         };
         responses: {
@@ -18600,7 +18696,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ReorderDto"];
+                "application/json": components["schemas"]["AdminHomeModuleReorderDto"];
             };
         };
         responses: {
@@ -18948,7 +19044,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProposeDto"];
+                "application/json": components["schemas"]["MatchThresholdProposeDto"];
             };
         };
         responses: {
@@ -19596,7 +19692,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RuleDto"];
+                "application/json": components["schemas"]["PlacementRuleDto"];
             };
         };
         responses: {
@@ -21498,7 +21594,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NoteDto"];
+                "application/json": components["schemas"]["AdminVendorNoteDto"];
             };
         };
         responses: {
@@ -24713,7 +24809,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProposeDto"];
+                "application/json": components["schemas"]["DesignProposeDto"];
             };
         };
         responses: {
@@ -26683,7 +26779,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ReplyDto"];
+                "application/json": components["schemas"]["InquiryReplyDto"];
             };
         };
         responses: {
@@ -31295,7 +31391,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NoteDto"];
+                "application/json": components["schemas"]["VendorInquiryNoteDto"];
             };
         };
         responses: {
@@ -32962,7 +33058,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ReplyDto"];
+                "application/json": components["schemas"]["VendorReviewReplyDto"];
             };
         };
         responses: {
@@ -33071,7 +33167,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ReplyDto"];
+                "application/json": components["schemas"]["VendorReviewReplyDto"];
             };
         };
         responses: {
@@ -33132,7 +33228,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["InviteDto"];
+                "application/json": components["schemas"]["VendorTeamInviteDto"];
             };
         };
         responses: {

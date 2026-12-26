@@ -174,10 +174,12 @@ export class VendorInboxService {
       this.prisma.$queryRaw<
         { this_month: number; this_month_pro: number; last_month: number; total: number }[]
       >`
-        with b as (select date_trunc('month', now() at time zone 'Europe/Istanbul') at time zone 'Europe/Istanbul' as m0)
-        select (count(*) filter (where e.created_at >= b.m0))::int as this_month,
-               (count(*) filter (where e.created_at >= b.m0 and e.professional))::int as this_month_pro,
-               (count(*) filter (where e.created_at < b.m0 and e.created_at >= b.m0 - interval '1 month'))::int as last_month,
+        with l as (select date_trunc('month', now() at time zone 'Europe/Istanbul') as m),
+             b as (select (l.m - interval '1 month') at time zone 'Europe/Istanbul' at time zone 'UTC' as last0,
+                          l.m at time zone 'Europe/Istanbul' at time zone 'UTC' as this0 from l)
+        select (count(*) filter (where e.created_at >= b.this0))::int as this_month,
+               (count(*) filter (where e.created_at >= b.this0 and e.professional))::int as this_month_pro,
+               (count(*) filter (where e.created_at >= b.last0 and e.created_at < b.this0))::int as last_month,
                count(*)::int as total
         from vendor_request_events e cross join b where e.vendor_id = ${vendorId}`,
       this.sampleMeter(vendorId, now),

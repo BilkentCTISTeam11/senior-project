@@ -3,7 +3,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsPositive, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateBy, ValidateNested,
 } from 'class-validator';
-import { AI_MODES, DEFAULT_AI_MODE, type AiMode } from '../../billing/catalogue';
+import { AI_MODES, type AiMode } from '../../billing/catalogue';
 import { PROPOSE_MODES, type ProposeMode } from './propose.types';
 import { NOTE_LOCALES, type NoteLocale } from './stages/notes';
 import { SEATING_INTENTS, type SeatingIntent } from './seating-group';
@@ -36,7 +36,7 @@ export class DestinationHintDto {
   @ApiPropertyOptional({ description: 'Displacement only; instead of amount.' }) @IsOptional() @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0.001) @Max(100) distanceM?: number;
 }
 
-export class ProposeDto {
+export class DesignProposeDto {
   @ApiProperty({ description: 'One per click; reused only for a network retry with exactly the same body.' })
   @IsString() @Matches(/^[\x21-\x7e]{1,128}$/) requestKey!: string;
 
@@ -60,7 +60,7 @@ export class ProposeDto {
   @ApiPropertyOptional({ description: 'RD-3: a short nonce the client sends when the user asks for another option on an unchanged FULL_ROOM brief. Part of the input hash (so a new requestKey is not replayed) and of the ranking seed; absent hashes exactly as before. 1..64 characters of A-Z a-z 0-9 _ -.' })
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) variation?: string;
 
-  @ApiPropertyOptional({ enum: AI_MODES, default: DEFAULT_AI_MODE, description: 'S6: AI mode (Hızlı/Otomatik/Dengeli/Güçlü); sets the credit price. Default auto. A mode the propose pipeline cannot run yet answers MODE_UNAVAILABLE.' })
+  @ApiPropertyOptional({ enum: AI_MODES, description: 'S6: AI mode (Hızlı/Otomatik/Dengeli/Güçlü); sets the credit price. Default auto. A mode the propose pipeline cannot run yet answers MODE_UNAVAILABLE.' })
   @IsOptional() @IsIn(AI_MODES) aiMode?: AiMode;
 
   @ApiPropertyOptional({ description: 'Consent to move the design\'s own items; only with mode PLACE_ONLY.' })
@@ -75,8 +75,9 @@ export class ProposeDto {
   @IsOptional() @IsIn(NOTE_LOCALES) locale?: NoteLocale;
   @ApiPropertyOptional({ description: 'AI-20a: suggest changes to existing items (default true; ignored in PLACE_ONLY).' })
   @IsOptional() @IsBoolean() existingSuggestions?: boolean;
-  @ApiPropertyOptional({ enum: SEATING_INTENTS, description: 'AI-29: seating intent of a rearrange (auto = tv when a TV unit exists, else conversation). Read only with env AI_SEATING_GROUPS.' })
+  @ApiPropertyOptional({ enum: ['different'], description: 'Ask for a different arrangement than the previous one.' })
   @IsOptional() @IsIn(['different']) arrangeVariant?: 'different';
+  @ApiPropertyOptional({ enum: SEATING_INTENTS, description: 'AI-29: seating intent of a rearrange (auto = tv when a TV unit exists, else conversation). Read only with env AI_SEATING_GROUPS.' })
   @IsOptional() @IsIn(SEATING_INTENTS) seatingIntent?: SeatingIntent;
   @ApiPropertyOptional({ type: [String], description: 'AI-29: targeted rearrange. Ids of the design\'s own items the user named; only these (and items resting on them) may move, every other item stays fixed. Needs mode PLACE_ONLY and allowMoveManual.' })
   @IsOptional() @ArrayMinSize(1) @ArrayMaxSize(MOVE_ITEM_IDS_MAX) @ArrayUnique() @IsString({ each: true }) @Length(1, 128, { each: true }) moveItemIds?: string[];

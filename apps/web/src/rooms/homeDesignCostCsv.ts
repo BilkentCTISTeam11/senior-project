@@ -12,8 +12,11 @@ const cell = (value: string | number): string => {
   return /[",;\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 
-/** The cost sheet as CSV (P3-7 §5.1): money as plain numbers, one row per product / surface / quote-only line and per room. */
-export function buildCostCsv(cost: HomeDesignCost, roomName: (roomId: string) => string, t: TFunction, runLabel: (kind?: string) => string): string {
+/**
+ * The rows of the exported cost sheet (CSV and Excel share them): money as plain numbers, one row per product / surface /
+ * quote-only line and per room. The header comes first; the last `totals` rows are the totals.
+ */
+export function homeDesignCostRows(cost: HomeDesignCost, roomName: (roomId: string) => string, t: TFunction, runLabel: (kind?: string) => string): { rows: (string | number)[][]; totals: number } {
   const names = (ids: string[]) => ids.map(roomName).join(' / ');
   const vendorName = (id: string) => cost.vendors.find((v) => v.vendorId === id)?.companyName ?? '';
   const rows: (string | number)[][] = [[t('homeDesigns.cost.csvCols.section'), t('homeDesigns.cost.csvCols.name'), t('homeDesigns.cost.csvCols.vendor'), t('homeDesigns.cost.csvCols.rooms'), t('homeDesigns.cost.csvCols.quantity'), t('homeDesigns.cost.csvCols.unitPrice'), t('homeDesigns.cost.csvCols.total')]];
@@ -36,5 +39,11 @@ export function buildCostCsv(cost: HomeDesignCost, roomName: (roomId: string) =>
     rows.push([t('editor.external.renodaTotal'), '', '', '', '', '', cost.total]);
     rows.push([t('editor.grandTotal'), '', '', '', '', '', withExternal(cost.total, cost.external)]);
   } else rows.push([t('homeDesigns.cost.total'), '', '', '', '', '', cost.total]);
+  return { rows, totals: cost.external ? 2 : 1 };
+}
+
+/** The cost sheet as CSV (P3-7 §5.1). */
+export function buildCostCsv(cost: HomeDesignCost, roomName: (roomId: string) => string, t: TFunction, runLabel: (kind?: string) => string): string {
+  const { rows } = homeDesignCostRows(cost, roomName, t, runLabel);
   return `${BOM}${rows.map((r) => r.map(cell).join(';')).join('\r\n')}\r\n`;
 }

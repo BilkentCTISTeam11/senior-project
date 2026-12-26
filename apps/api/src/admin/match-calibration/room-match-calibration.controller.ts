@@ -9,7 +9,7 @@ import { ApiErrorDto } from '../../common/dto/api-error.response';
 import { Role } from '../../generated/prisma/client';
 import { NotOnPhone } from '../admin-access';
 import { ThrottlePerUser } from '../../rate-limit/per-user-throttle';
-import { ApproveDto, CropUrlDto, CropUrlResponse, ExportQuery, LabelsSavedResponse, ProposeDto, PutLabelsDto, TasksQuery, VersionQuery } from './room-match-calibration.dto';
+import { ApproveDto, CropUrlDto, CropUrlResponse, ExportQuery, LabelsSavedResponse, MatchThresholdProposeDto, PutLabelsDto, TasksQuery, VersionQuery } from './room-match-calibration.dto';
 import { RoomMatchCalibrationGuard } from './room-match-calibration.guard';
 import { RoomMatchCalibrationService } from './room-match-calibration.service';
 
@@ -103,7 +103,7 @@ export class RoomMatchCalibrationController {
   @ApiOperation({ summary: 'Derive the per-family table from the labels and store it as PROPOSED (the client sends no numbers)' })
   @ApiUnprocessableEntityResponse({ type: ApiErrorDto, description: 'NOTHING_TO_PROPOSE, MIXED_SCORING' })
   @ApiConflictResponse({ type: ApiErrorDto, description: 'VERSION_MISMATCH, CONFIG_CONFLICT' })
-  propose(@CurrentUser() user: AuthUser, @Body() dto: ProposeDto) {
+  propose(@CurrentUser() user: AuthUser, @Body() dto: MatchThresholdProposeDto) {
     return this.service.propose(user.id, dto.matcherVersion);
   }
 

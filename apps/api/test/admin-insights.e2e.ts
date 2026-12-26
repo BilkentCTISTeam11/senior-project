@@ -4,6 +4,7 @@ import { hashPassword } from '../src/auth/password';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Queue } from 'bullmq';
 import { type AdminRole } from '../src/generated/prisma/client';
+import { SESSION_ZONES, sessionZone } from './helpers/session-zone';
 import { adminToken, bearer, createTestApp, loginAs, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
 
 vi.hoisted(() => {
@@ -13,7 +14,7 @@ vi.hoisted(() => {
 const DAY = 86_400_000;
 
 /** Faz 6 — overview (A09), analytics (A16), plans and limits (A19), costs and infrastructure (A26). */
-describe('admin insights', () => {
+describe.each(SESSION_ZONES)('admin insights (%s session)', (zone) => {
   let t: TestApp;
   let admin: string;
   const stamp = unique('ins');
@@ -41,8 +42,12 @@ describe('admin insights', () => {
   }
 
   beforeAll(async () => {
-    t = await createTestApp();
+    t = await createTestApp([sessionZone(zone)]);
     admin = await adminToken(t);
+  });
+
+  it('runs in the session zone under test', async () => {
+    expect(await t.prisma.$queryRaw`SELECT current_setting('TimeZone') AS zone`).toEqual([{ zone }]);
   });
 
   afterAll(async () => {

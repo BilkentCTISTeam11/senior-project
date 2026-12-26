@@ -1,9 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { House, ScanLine } from 'lucide-react';
-import qrcode from 'qrcode-generator';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { QrCode } from '../components/ui/QrCode';
 import { isEmbedded } from '../embed/host';
 import { isIOSDevice, scanLink, type ScanMode } from './scanLink';
 
@@ -79,7 +79,13 @@ export function ScanHandoff({ placeId }: { placeId?: string }) {
     const link = scanLink(qrMode, placeId);
     return (
       <div className="mt-4 flex flex-col items-start gap-3 rounded-xl border border-ink-200 bg-ink-50 p-4 sm:flex-row sm:items-center">
-        <QrCode value={link} label={t('rooms.scan.qrLabel', { name: t(`rooms.scan.${qrMode}`) })} />
+        <QrCode
+          value={link}
+          label={t('rooms.scan.qrLabel', { name: t(`rooms.scan.${qrMode}`) })}
+          data-testid="rooms-new-scan-qr"
+          data-link={link}
+          className="size-40 shrink-0 rounded-lg bg-white"
+        />
         <div className="flex flex-col items-start gap-2">
           <p className="text-sm text-ink-700">{t('rooms.scan.qrNote')}</p>
           <button
@@ -155,34 +161,5 @@ function ScanCard({
       <span className="mt-3 block text-[15px] font-semibold">{title}</span>
       <span className="mt-0.5 block text-sm text-ink-500">{body}</span>
     </a>
-  );
-}
-
-/** Inline SVG QR code (qrcode-generator, MIT); one path, no innerHTML. */
-function QrCode({ value, label }: { value: string; label: string }) {
-  const { size, path } = useMemo(() => {
-    const code = qrcode(0, 'M');
-    code.addData(value);
-    code.make();
-    const count = code.getModuleCount();
-    const margin = 4;
-    let d = '';
-    for (let row = 0; row < count; row++)
-      for (let col = 0; col < count; col++) if (code.isDark(row, col)) d += `M${col + margin} ${row + margin}h1v1h-1z`;
-    return { size: count + margin * 2, path: d };
-  }, [value]);
-  return (
-    <svg
-      role="img"
-      aria-label={label}
-      data-testid="rooms-new-scan-qr"
-      data-link={value}
-      viewBox={`0 0 ${size} ${size}`}
-      shapeRendering="crispEdges"
-      className="size-40 shrink-0 rounded-lg bg-white"
-    >
-      <rect width={size} height={size} fill="#fff" />
-      <path d={path} fill="#000" />
-    </svg>
   );
 }

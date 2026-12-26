@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { createPgAdapter } from '../prisma/pg-adapter';
 import { Prisma, PrismaClient } from '../generated/prisma/client';
 import { LIBRARY_REVIEW_FIELDS, libraryPackSchema, looksLike, packObjectFile, packRowDiff, packRowOf, sha256Hex, type LibraryPack, type LibraryPackObject, type LibraryPackRow } from '../photo-model/library-pack';
 
@@ -214,7 +214,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv = pro
     if (env.S3_BUCKET !== args.bucket) throw new Refused(`S3_BUCKET is ${env.S3_BUCKET}, not ${args.bucket}`);
     const pack = await readPack(args.dir, args.packSha256);
     out(`pack: releases ${pack.libraryVersions.join(',')}, ${pack.rows.length} rows (${pack.rows.filter((row) => row.visible).length} visible, ${pack.rows.filter((row) => row.aiPickable).length} pickable), ${pack.objects.length} objects, ${pack.objects.reduce((sum, object) => sum + object.bytes, 0)} bytes; every file matches its sha256`);
-    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: env.DATABASE_URL! }) });
+    prisma = new PrismaClient({ adapter: createPgAdapter(env.DATABASE_URL!) });
     const [row] = await prisma.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`;
     if (row?.db !== args.database) throw new Refused(`the database is ${row?.db}, not ${args.database}`);
     const plan = await planRows(prisma, pack, args.updateReview);

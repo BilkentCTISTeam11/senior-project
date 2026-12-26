@@ -28,7 +28,7 @@ class ChecklistDto {
   checked!: boolean;
 }
 
-class NoteDto {
+class AdminVendorNoteDto {
   @ApiProperty({ minLength: 1, maxLength: 2000, description: 'Admin-only; never shown to the vendor.' })
   @IsString()
   @Length(1, 2000)
@@ -90,7 +90,7 @@ export class AdminVendorReviewController {
 
   @Post(':id/notes')
   @ApiOperation({ summary: 'Add an internal note (admins only)' })
-  async addNote(@Param('id', ParseUUIDPipe) id: string, @Body() dto: NoteDto, @CurrentUser() admin: AuthUser) {
+  async addNote(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AdminVendorNoteDto, @CurrentUser() admin: AuthUser) {
     const exists = await this.prisma.vendorProfile.count({ where: { id } });
     if (!exists) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Vendor not found.' });
     const note = await this.prisma.adminNote.create({

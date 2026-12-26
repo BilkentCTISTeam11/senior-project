@@ -46,7 +46,7 @@ class OpenThreadDto {
   designId?: string;
 }
 
-class ReplyDto {
+class InquiryReplyDto {
   @ApiProperty({ minLength: 1, maxLength: 4000 }) @IsString() @Length(1, 4000) body!: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() designId?: string;
 }
@@ -108,7 +108,7 @@ export class InquiriesController {
   reply(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: ReplyDto,
+    @Body() dto: InquiryReplyDto,
   ) {
     return this.messaging.reply(user, id, dto);
   }

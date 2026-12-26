@@ -7,6 +7,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { PageQueryDto, pageArgs, paged } from '../common/pagination';
 import { AdminRole, Prisma, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { utc } from '../prisma/sql-time';
 import { SettingsService } from '../settings/settings.service';
 import { AdminAreas, ROLE_AREAS } from './admin-access';
 
@@ -44,8 +45,6 @@ interface QueueRow {
 function visibleKinds(admin: AuthUser): readonly Kind[] {
   return ROLE_AREAS[admin.adminRole ?? AdminRole.ANALYST].includes('moderation') ? KINDS : ['APPEAL'];
 }
-
-const utc = (d: Date) => Prisma.sql`${d}::timestamptz AT TIME ZONE 'UTC'`;
 
 /**
  * A15 Raporlar ve İtirazlar [FR-ADM-07]: one queue over vendor account appeals (#APL), review reports (#RPT) and

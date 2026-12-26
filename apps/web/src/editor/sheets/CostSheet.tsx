@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
-import { isStorageEntry, type CostSummary, type ReferencePrice, type RunCostLine } from '@keyif/scene-engine';
+import { type CostSummary, type ReferencePrice, type RunCostLine } from '@keyif/scene-engine';
 import { RENODA_REFERENCE_CARD_V1, RENODA_STORAGE_REFERENCE_CARD_V1 } from '@keyif/scene-schema';
 import { formatPrice } from '../../catalog/catalog.api';
 import { DisplayOnlyBadge } from '../../components/catalog/DisplayOnlyBadge';
@@ -15,6 +15,9 @@ import { ExternalLoadFailed } from '../external/ExternalLoadFailed';
 import { withExternal } from '../external/externalCost';
 import { ExternalCostGroup } from './ExternalCostGroup';
 import { SurfaceCostLines } from './SurfaceCostLines';
+import { useEstimateText, useKitchenEstimateRows, useRunPartTexts } from './estimateRows';
+import { BudgetSection } from '../budget/BudgetSection';
+import { CostExcelButton } from '../export/CostExcelButton';
 import { Sheet } from './Sheet';
 import { WallEstimateGroup } from '../wallTool/WallEstimate';
 
@@ -180,6 +183,17 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
           {t('editor.unpriced', { count: cost.unpriced.length })}
         </p>
       )}
+      {!readOnly && designId && (
+        <BudgetSection
+          key={designId}
+          designId={designId}
+          total={withExternal(cost.total, external)}
+          currency={cost.currency}
+          hasUncounted={showEstimate || !!walls || configured.length > 0 || runLines.length > 0}
+          hasUnpriced={cost.unpriced.length > 0 || !!external?.unpricedCount}
+        />
+      )}
+      {!readOnly && <CostExcelButton cost={cost} configured={configured} runLines={runLines} showKitchen={showKitchen} showStorage={showStorage} walls={walls} />}
       {!readOnly && <Button
         block
         data-testid="cost-ask-vendors"
@@ -193,51 +207,6 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
       <p className="mt-3 text-xs text-ink-500">{t('editor.capturedNotPriced')}</p>
     </Sheet>
   );
-}
-
-/**
- * CV3-04 §8.9: the run quantities as rows ("Tezgâh · Meşe laminat · 4,12 m · 1 ek · 2 kesim", "Baza · 6,30 m",
- * "Korniş · 3,40 m"); no price (05b/07 price them on the server).
- */
-function useRunPartTexts(lines: readonly RunCostLine[]): { key: string; text: string }[] {
-  const { t, i18n } = useTranslation();
-  const templates = useEditorStore((s) => s.templates);
-  const metres = new Intl.NumberFormat(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const finishLabel = (lineId: string, kind: 'worktop' | 'frontFinish', id: string | null) => {
-    if (id === null) return null;
-    for (const entry of templates.values())
-      if (entry.lineId === lineId) {
-        const option = entry.lineOptions[kind].find((o) => o.id === id);
-        return option ? (i18n.language.startsWith('tr') ? option.labelTr : option.labelEn) : id;
-      }
-    return id;
-  };
-  const rows: { key: string; text: string }[] = [];
-  for (const line of lines) {
-    if (line.worktop) {
-      const w = line.worktop;
-      rows.push({
-        key: `${line.runId}:worktop`,
-        text: [
-          t('editor.costRuns.worktop'), finishLabel(line.lineId, 'worktop', w.finish), t('editor.costRuns.length', { length: metres.format(w.lengthM) }),
-          // 04c review 8: joints and cutouts only when there are any (no "0 ek").
-          ...(w.joints + w.cornerJoints ? [t('editor.costRuns.joints', { count: w.joints + w.cornerJoints })] : []),
-          ...(w.cutouts.length ? [t('editor.costRuns.cutouts', { count: w.cutouts.length })] : []),
-        ].filter(Boolean).join(' · '),
-      });
-    }
-    if (line.plinth)
-      rows.push({
-        key: `${line.runId}:plinth`,
-        text: [t('editor.costRuns.plinth'), finishLabel(line.lineId, 'frontFinish', line.plinth.finish), t('editor.costRuns.length', { length: metres.format(line.plinth.lengthM) })].filter(Boolean).join(' · '),
-      });
-    if (line.cornice)
-      rows.push({
-        key: `${line.runId}:cornice`,
-        text: [t('editor.costRuns.cornice'), finishLabel(line.lineId, 'frontFinish', line.cornice.finish), t('editor.costRuns.length', { length: metres.format(line.cornice.lengthM) })].filter(Boolean).join(' · '),
-      });
-  }
-  return rows;
 }
 
 function RunCostRows({ lines }: { lines: readonly RunCostLine[] }) {
@@ -268,36 +237,9 @@ function RunCostRows({ lines }: { lines: readonly RunCostLine[] }) {
  */
 export function KitchenEstimateGroup({ estimate, runLines, family = 'kitchen' }: { estimate: ReferencePrice; runLines: readonly RunCostLine[]; family?: EstimateFamily }) {
   const { t, i18n } = useTranslation();
-  const scene = useFrozenDuringRunDrag((s) => s.scene);
-  const products = useEditorStore((s) => s.products);
-  const templates = useEditorStore((s) => s.templates);
   const lira = (kurus: number) => displayTry(kurus, TOTAL_STEP_TRY);
-  const text = (name: string, options?: Record<string, string>) =>
-    family === 'storage' ? t([`editor.storage.estimate.${name}`, `editor.kitchen.estimate.${name}`], options) : t(`editor.kitchen.estimate.${name}`, options);
-  const measures = new Map(useRunPartTexts(runLines).map((row) => [row.key, row.text]));
-  // A run is a storage run when its line's templates are storage (the same test the engine prices it by).
-  const storageLineIds = new Set([...templates.values()].filter((entry) => isStorageEntry(entry)).map((entry) => entry.lineId));
-  const familyRuns = runLines.filter((r) => storageLineIds.has(r.lineId) === (family === 'storage'));
-  const rows = estimate.lines.filter((line) => inFamily(line, family)).map((line) => {
-    let label: string;
-    if (line.kind === 'module') {
-      const item = scene?.items.find((i) => i.id === line.itemId);
-      const name = item ? products[item.productId]?.name : undefined;
-      // A line whose item is gone (scene and estimate disagree) names the module generically and shows no width.
-      label = name && item?.config ? t('editor.kitchen.estimate.module', { name, cm: String(Math.round(item.config.width * 100)) }) : (name ?? text('moduleFallback'));
-    } else {
-      const index = familyRuns.findIndex((r) => r.runId === line.runId);
-      const run =
-        index < 0
-          ? ''
-          : family === 'storage'
-            ? t('editor.storage.runLabel', { n: index + 1 })
-            : t('editor.kitchen.module.runLabel', { n: index + 1, kind: t(`editor.kitchen.module.kind.${familyRuns[index]!.kind}`) });
-      // The measures ("Tezgâh · Meşe laminat · 4,12 m · 1 ek") come from the quantity rows this group replaces.
-      label = [measures.get(`${line.runId}:${line.kind}`) ?? t(`editor.costRuns.${line.kind}`), run].filter(Boolean).join(' · ');
-    }
-    return { key: `${line.kind}:${line.itemId ?? line.runId}`, label, amount: lira(line.kurus) };
-  });
+  const text = useEstimateText(family);
+  const rows = useKitchenEstimateRows(estimate, runLines, family);
   const band = familyBand(estimate, family);
   const low = lira(band.low);
   const high = lira(band.high);

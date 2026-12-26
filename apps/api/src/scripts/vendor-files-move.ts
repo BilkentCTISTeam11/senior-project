@@ -1,4 +1,4 @@
-import { PrismaPg } from '@prisma/adapter-pg';
+import { createPgAdapter } from '../prisma/pg-adapter';
 import { type AppConfigService } from '../config/app-config.service';
 import { PrismaClient } from '../generated/prisma/client';
 import { type PrismaService } from '../prisma/prisma.service';
@@ -72,7 +72,7 @@ export interface Deps {
 
 export const defaultDeps: Deps = {
   open(target) {
-    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: target.url }) });
+    const prisma = new PrismaClient({ adapter: createPgAdapter(target.url) });
     return {
       async currentDatabase() {
         const [row] = await prisma.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`;

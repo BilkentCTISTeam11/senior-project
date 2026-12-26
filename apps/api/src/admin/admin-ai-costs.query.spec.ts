@@ -44,7 +44,7 @@ function fixture(rows: Call[] = []) {
     const sql = query.sql;
     expect(sql).toContain('c.created_at >=');
     expect(sql).toContain('c.created_at <');
-    expect(sql.match(/AT TIME ZONE 'UTC'/g)).toHaveLength(2);
+    expect(sql.match(/\?::timestamp(?!tz)/g)).toHaveLength(2);
     if (sql.includes('GROUP BY feature')) {
       expect(sql).toContain('ORDER BY "costMicroUsd" DESC, feature ASC');
       for (const outcome of outcomes) expect(sql).toContain(`FILTER (WHERE outcome = '${outcome}')`);

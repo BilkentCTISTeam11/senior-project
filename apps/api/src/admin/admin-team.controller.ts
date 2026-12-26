@@ -36,7 +36,7 @@ export const ROLE_LABELS: Record<AdminRole, string> = {
   ANALYST: 'Analist',
 };
 
-class InviteDto {
+class AdminInviteDto {
   @ApiProperty()
   @IsEmail()
   email!: string;
@@ -193,7 +193,7 @@ export class AdminTeamController {
   @Post('admins/invites')
   @StepUp('admin.team.invite')
   @ApiOperation({ summary: 'Invite someone to the admin team with a role (e-mail with a 7-day single-use link)' })
-  async invite(@Body() dto: InviteDto, @CurrentUser() admin: AuthUser) {
+  async invite(@Body() dto: AdminInviteDto, @CurrentUser() admin: AuthUser) {
     const email = dto.email.toLowerCase().trim();
     if (isReservedEmail(email)) throw emailReserved(); // CV3-01b S2: system-owned `.invalid` addresses
     if (await this.prisma.user.findUnique({ where: { email }, select: { id: true } })) {
