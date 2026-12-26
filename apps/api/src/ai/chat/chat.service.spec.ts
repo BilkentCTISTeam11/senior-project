@@ -1692,7 +1692,7 @@ describe('GENEL-29: at most three clarifying questions', () => {
   });
   it('six questions in one answer show three, stored as shown', async () => {
     const turn = await ask([], [text('1) Oda kaç m²? 2) Renk? 3) Bütçe? 4) Kaç kişi? 5) Tarz? 6) Hayvan var mı?')]);
-    expect(turn.stored).toBe('1) Oda kaç m²? 2) Renk? 3) Bütçe?');
+    expect(turn.stored).toBe(`1) Oda kaç m²? 2) Renk? 3) Bütçe?\n\n${QUESTION_LIMIT_NOTICE}`);
     expect(turn.shown).toBe(turn.stored);
   });
   it('an answer inside the limit is streamed and stored as it is', async () => {
@@ -1709,7 +1709,7 @@ describe('GENEL-29: at most three clarifying questions', () => {
   });
   it('three advice answers with a closing offer use nothing up: "Lambayı sil" still gets the question which one', async () => {
     vi.stubEnv('AI_TOOL_RECOVERY', 'on');
-    const history = ['Keten perde yakışır. Başka bir önerim ister misin?', 'Halı ön ayakların altına girmeli. Devam edelim mi?', '2700 K seç. Yardımcı olayım mı?']
+    const history = ['Keten perde yakışır. Başka bir önerim ister misin?', 'Halı ön ayakların altına girmeli. Devam edeyim mi?', '2700 K seç. Yardımcı olayım mı?']
       .flatMap((a) => [{ role: 'user', content: [text('soru')] }, { role: 'assistant', content: [text(a)] }]);
     const asked = await ask(history, [text('İki lamba var. Hangisini sileyim: ayaklı lamba mı, masa lambası mı?')]);
     expect(asked.system).not.toContain(QUESTION_LIMIT_PROMPT);
