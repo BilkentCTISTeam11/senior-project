@@ -7,7 +7,7 @@ import { Checkbox } from '../../components/ui/Checkbox';
 import { Field, Select, TextArea } from '../../components/ui/Field';
 import type { EditorProduct } from '../../editor/editor.api';
 import { toErrorText } from '../../lib/errorText';
-import { answerLost, isGone, type NewTile, TEXT_MAX, type Tile, type TileChange, useAddTile, useUpdateTile } from './moodboard.api';
+import { answerLost, isGone, TEXT_MAX, type Tile, type TileChange, useAddTile, useUpdateTile } from './moodboard.api';
 import { type BoardTile, tileName, TileSurface } from './MoodboardGrid';
 
 const SCOPE = 'projects.moodboard';
@@ -73,7 +73,7 @@ function TextFields({ kind, form, first }: { kind: Tile['kind']; form: ReturnTyp
 /** Adds a colour or a note. It stays open with its text when the tile could not be added. */
 export function AddForm({ projectId, kind, full, beforeWrite, onAdded, onFailed, onCancel }: {
   projectId: string;
-  kind: NewTile['kind'];
+  kind: 'COLOR' | 'NOTE';
   full: boolean;
   beforeWrite: () => void;
   onAdded: () => void;
@@ -109,9 +109,26 @@ export function AddForm({ projectId, kind, full, beforeWrite, onAdded, onFailed,
 }
 
 /** The question before a tile is deleted. It may stand in a form, so its buttons must not send that. */
-export function DeleteQuestion({ tile, name, busy, error, onYes, onNo }: { tile: Tile; name: string; busy: boolean; error: unknown; onYes: () => void; onNo: () => void }) {
+export function DeleteQuestion({ tile, name, busy, error, onYes, onNo, onQuestion }: {
+  tile: Tile;
+  name: string;
+  busy: boolean;
+  error: unknown;
+  onYes: () => void;
+  onNo: () => void;
+  /** The question stands, or is gone again. */
+  onQuestion: (open: boolean) => void;
+}) {
   const { t } = useTranslation();
   const no = useRef<HTMLButtonElement>(null);
+  const tell = useRef(onQuestion);
+  useEffect(() => {
+    tell.current = onQuestion;
+  });
+  useEffect(() => {
+    tell.current(true);
+    return () => tell.current(false);
+  }, []);
   // At first, and again after a refusal: a disabled button loses the focus.
   useEffect(() => {
     if (!busy) no.current?.focus();
@@ -140,7 +157,7 @@ const STANDARD = '';
 const GONE = 'gone';
 
 /** Changes a tile. Only what was changed is sent, so a change of another field in another tab stays. */
-export function EditForm({ projectId, item, product, place, count, remove, beforeWrite, onMove, onSaved, onFailed, onCancel }: {
+export function EditForm({ projectId, item, product, place, count, remove, beforeWrite, onQuestion, onMove, onSaved, onFailed, onCancel }: {
   projectId: string;
   item: BoardTile;
   /** The product behind the tile while it is offered. */
@@ -151,6 +168,7 @@ export function EditForm({ projectId, item, product, place, count, remove, befor
   remove: { run: () => void; busy: boolean; error: unknown; reset: () => void };
   /** Sends an order that still waits. */
   beforeWrite: () => void;
+  onQuestion: (open: boolean) => void;
   onMove: (to: number) => void;
   onSaved: () => void;
   onFailed: (error: unknown) => void;
@@ -235,6 +253,7 @@ export function EditForm({ projectId, item, product, place, count, remove, befor
           error={remove.error}
           onYes={remove.run}
           onNo={stopAsking}
+          onQuestion={onQuestion}
         />
       ) : (
         <div className="flex flex-wrap gap-2">

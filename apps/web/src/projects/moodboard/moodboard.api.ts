@@ -1,6 +1,7 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { api, isApiError } from '../../api/client';
+import { usePrincipal } from '../../auth/auth.store';
 
 /** PRO-V1-24: the tiles of a project's moodboard (shapes follow `MoodboardItemResponse` in packages/api-client). */
 export interface Tile {
@@ -28,10 +29,15 @@ export interface TileChange {
   colorHex?: string;
   variantId?: string | null;
 }
-export type NewTile = { kind: 'COLOR'; colorHex: string; text: string | null } | { kind: 'NOTE'; text: string };
+export type NewTile =
+  | { kind: 'PRODUCT'; productId: string; variantId: string | null }
+  | { kind: 'EXTERNAL'; externalProductId: string }
+  | { kind: 'COLOR'; colorHex: string; text: string | null }
+  | { kind: 'NOTE'; text: string };
 
 /** The limits of the API (apps/api/src/projects/moodboard.rules.ts, moodboard.dto.ts). */
 export const MAX_TILES = 60;
+export const MAX_PHOTOS = 30;
 export const TEXT_MAX = { PHOTO: 120, COLOR: 60, NOTE: 500 } as const;
 
 const base = (projectId: string) => `/projects/${projectId}/moodboard`;
@@ -69,12 +75,34 @@ function useWrite<V, R>(projectId: string, write: (v: V) => Promise<R>, change: 
   });
 }
 
+const append = (items: Tile[], added: Tile) => [...items.filter((i) => i.id !== added.id), added];
+
 export const useAddTile = (projectId: string) =>
-  useWrite(
+  useWrite(projectId, (tile: NewTile) => api<Tile>(`${base(projectId)}/items`, { method: 'POST', body: tile }), append);
+
+/** Broken off when the person who chose the file signs out or somebody else signs in. */
+export function useUploadPhoto(projectId: string) {
+  const principal = usePrincipal();
+  return useWrite(
     projectId,
-    (tile: NewTile) => api<Tile>(`${base(projectId)}/items`, { method: 'POST', body: tile }),
-    (items, added) => [...items.filter((i) => i.id !== added.id), added],
+    (file: File) => {
+      const form = new FormData();
+      form.append('photo', file, file.name);
+      return api<Tile>(`${base(projectId)}/photos`, { method: 'POST', body: form, principalScope: principal ?? undefined });
+    },
+    append,
   );
+}
+
+/** The board as it is now, for work that runs over many renders. `read`: asks the server for it; false when that failed. */
+export function useBoardNow(projectId: string) {
+  const qc = useQueryClient();
+  const queryKey = boardKey(projectId);
+  return {
+    now: () => qc.getQueryData<Board>(queryKey)?.items ?? [],
+    read: () => qc.fetchQuery({ queryKey, queryFn: () => api<Board>(base(projectId)), staleTime: 0 }).then(() => true, () => false),
+  };
+}
 
 export const useUpdateTile = (projectId: string) =>
   useWrite(

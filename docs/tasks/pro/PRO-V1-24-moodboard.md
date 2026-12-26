@@ -295,8 +295,8 @@ pattern for empty, loading and error states, the plan hint, the question before 
 - **Pro:** adding needs it, as in "Platform dışı ürünler": while the plan is known to be without it, the add row is replaced by the sentence and the link to the plans. Everything else goes on.
 - **An add that fails or gets no answer** says so in its form or row; when that was left meanwhile, in a notice with the name (10.4).
 
-**Limits.** The page always says "12 / 60 kart". At 60 all add buttons and the buttons in an open picker are disabled, and the line says why and what helps: "Pano dolu. Yeni eklemek için bir kart sil." At 30 pictures only "Fotoğraf seç" and
-"Kalanları gönder" are disabled, with their own line; the panel still opens, because the list of files stands there. If another tab filled the board meanwhile, the refusal (409) says the same and the board is read again.
+**Limits.** The page always says "12 / 60 kart". At 60 all add buttons and the buttons in an open picker are disabled, and the line says why and what helps: "Pano dolu. Yeni eklemek için bir kart sil." At 30 pictures only "Fotoğraf" is
+disabled, with its own line. While the list below holds files, "Fotoğraf" still opens its panel; there "Fotoğraf seç" and "Kalanları gönder" are disabled then. If another tab filled the board meanwhile, the refusal (409) says the same and the board is read again.
 
 **The list of files** stands in the picture panel until the designer clears it. Each file is waiting, being sent, added, or not added with its reason. A file that is not being sent can be taken out of the list.
 Closing the panel does not stop the sending: a line under the add row says how far it is, and when something was not added a notice points to the list.

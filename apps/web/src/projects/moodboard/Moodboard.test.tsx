@@ -267,7 +267,7 @@ describe('the moodboard (PRO-V1-24, section 10)', () => {
     items = [];
     const { element, done } = await board();
     expect(element.textContent).toContain('No cards on the board yet');
-    expect([...element.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Colour', 'Note']);
+    expect([...element.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Product', 'Material', 'Picture', 'Colour', 'Note']);
     done();
   });
 
@@ -922,7 +922,7 @@ describe('the moodboard (PRO-V1-24, section 10)', () => {
       await erase(element, 'c');
       expect(document.activeElement).toBe(opener(element, 'a'));
       await erase(element, 'a');
-      expect(document.activeElement).toBe(buttonByText(element, 'Colour'));
+      expect(document.activeElement).toBe(buttonByText(element, 'Product'));
       expect(element.textContent).not.toContain('This card has been deleted');
       done();
     });

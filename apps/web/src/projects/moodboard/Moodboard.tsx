@@ -10,21 +10,22 @@ import { showToast } from '../../components/ui/Toast';
 import { cn } from '../../lib/cn';
 import { toErrorText } from '../../lib/errorText';
 import type { ProjectDetail } from '../projects.api';
-import { answerLost, isGone, MAX_TILES, useDeleteTile, useTileOrder } from './moodboard.api';
+import { answerLost, isGone, MAX_PHOTOS, MAX_TILES, useDeleteTile, useTileOrder } from './moodboard.api';
 import { type BoardTile, MoodboardGrid, Palette, tileName } from './MoodboardGrid';
+import { useNotices } from './notices';
+import { CataloguePicker, ExternalPicker } from './Pickers';
+import { PicturePanel, Progress } from './PicturePanel';
 import { factsOf, useBoardFacts } from './tileFacts';
 import { AddForm, DeleteQuestion, EditForm } from './TileForms';
+import { usePictures } from './usePictures';
 
 const SCOPE = 'projects.moodboard';
-/** PR 2b adds products, materials, off-platform products and pictures. */
-const ADDS = ['COLOR', 'NOTE'] as const;
+const ADDS = ['PRODUCT', 'MATERIAL', 'EXTERNAL', 'PHOTO', 'COLOR', 'NOTE'] as const;
 type Add = (typeof ADDS)[number];
 const isAdd = (open: string | null): open is Add => ADDS.includes(open as Add);
 /** A finger does not hit the same pixel twice; a button is 44 px. */
 const SAME_SPOT_PX = 22;
 const SAME_PRESS_MS = 1000;
-/** A notice is a sentence or two to read. */
-const NOTICE_MS = 8000;
 
 /** What takes the focus stops clear of the bars at the top and, on a phone, at the bottom of the page. */
 const CLEAR_OF_BARS = '[&_button]:scroll-my-24 [&_input]:scroll-my-24 [&_select]:scroll-my-24 [&_textarea]:scroll-my-24';
@@ -37,12 +38,7 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
   const me = useMe();
   // As in ExternalProductsCard: when the plan cannot be read the buttons stay, and the server decides.
   const mayAdd = me.data ? me.data.entitlements.proTools === true : me.isError;
-  const [notice, setNotice] = useState<string | null>(null);
-  /** Above the board, where it stays, and in a toast, which is seen from any card. Only the toast is announced. */
-  const tell = (text: string) => {
-    setNotice(text);
-    showToast(text, NOTICE_MS);
-  };
+  const { notice, tell, toast, clear: clearNotice, onQuestion } = useNotices();
   const [moved, setMoved] = useState<{ id: string; step: number; place: number; pointer: boolean; times: number } | null>(null);
   const { board, tiles, move, flush } = useTileOrder(project.id, (error) => {
     setMoved(null);
@@ -70,6 +66,11 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
     current.current = next;
     setForm(next);
   };
+  const pictures = usePictures(project.id, tiles ?? [], flush, (allAdded) => {
+    if (current.current?.what === 'PHOTO') return; // the panel says it
+    if (allAdded) showToast(t(`${SCOPE}.added`));
+    else tell(t(`${SCOPE}.pictures.unfinished`));
+  });
   const open = form?.what ?? null;
   const root = useRef<HTMLDivElement>(null);
   /** Where the focus goes once a form has closed; the board itself when that place is gone. */
@@ -89,9 +90,13 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
   const lastPress = useRef<{ id: string; step: number; x: number; y: number; at: number } | null>(null);
 
   const openIsGone = open !== null && !isAdd(open) && tiles !== undefined && !tiles.some((i) => i.id === open) && erase.variables !== open;
+  const told = useRef(toast);
+  useEffect(() => {
+    told.current = toast;
+  });
   useEffect(() => {
     if (!openIsGone) return;
-    showToast(t(`${SCOPE}.gone`), NOTICE_MS);
+    told.current(t(`${SCOPE}.gone`));
     if (document.activeElement === document.body) root.current?.focus({ preventScroll: true }); // it was in the form
   }, [openIsGone, t]);
 
@@ -111,7 +116,7 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
   };
   const isOpen = (n: number) => current.current?.n === n;
   const show = (what: string) => {
-    setNotice(null);
+    clearNotice();
     erase.reset();
     put({ what, n: ++forms.current });
   };
@@ -123,13 +128,13 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
       pointer && last?.step === step && e.timeStamp - last.at < SAME_PRESS_MS && Math.abs(e.clientX - last.x) <= SAME_SPOT_PX && Math.abs(e.clientY - last.y) <= SAME_SPOT_PX;
     const id = again ? last.id : tileId;
     lastPress.current = pointer ? { id, step, x: e.clientX, y: e.clientY, at: e.timeStamp } : null;
-    setNotice(null);
+    clearNotice();
     const place = move(id, (from) => from + step);
     if (place !== null) nowAt({ id, step, place, pointer });
   };
   /** A failed write whose form was left; while it is open the form says it. */
-  const tellFailed = (what: 'add' | 'save' | 'delete', error: unknown, name: string) =>
-    tell(answerLost(error) ? t(`${SCOPE}.lost.${what}`, { name }) : t(`${SCOPE}.failed.${what}`, { name, reason: toErrorText(t, error, SCOPE) }));
+  const tellFailed = (what: 'add' | 'save' | 'delete', error: unknown, name: string, reason?: string) =>
+    tell(!reason && answerLost(error) ? t(`${SCOPE}.lost.${what}`, { name }) : t(`${SCOPE}.failed.${what}`, { name, reason: reason ?? toErrorText(t, error, SCOPE) }));
   const remove = (id: string, name: string, n: number) => {
     const at = tiles.findIndex((i) => i.id === id);
     const next = (tiles[at + 1] ?? tiles[at - 1])?.id ?? ADDS[0];
@@ -148,7 +153,11 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
 
   const count = tiles.length;
   const full = count >= MAX_TILES;
-  const items: BoardTile[] = tiles.map((tile) => ({ tile, facts: factsOf(tile, facts) }));
+  const noPhotos = !full && tiles.filter((i) => i.kind === 'PHOTO').length >= MAX_PHOTOS;
+  const items: BoardTile[] = tiles.map((tile) => ({ tile, facts: factsOf(tile, facts), remark: pictures.remarks.get(tile.id) }));
+  const adds = ADDS.filter((kind) => kind !== 'EXTERNAL' || project.features?.externalProducts === true);
+  /** The list of the files stands in the panel, so that can be opened as long as there is one. */
+  const closed = (kind: Add) => (kind === 'PHOTO' ? (full || noPhotos) && pictures.pictures.length === 0 : full);
 
   const actions = ({ tile, facts: known }: BoardTile, at: number) => {
     const name = tileName(t, tile, known);
@@ -191,6 +200,7 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
             place={at}
             count={count}
             beforeWrite={flush}
+            onQuestion={onQuestion}
             remove={{ run: () => remove(tile.id, name, n), busy: erase.isPending, error: erase.error, reset: erase.reset }}
             onMove={(to) => {
               const place = move(tile.id, () => to);
@@ -218,9 +228,38 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
             error={erase.error}
             onYes={() => remove(tile.id, name, n)}
             onNo={() => close(tile.id)}
+            onQuestion={onQuestion}
           />
         )}
       </li>
+    );
+  };
+
+  /** The pickers and the pictures: a box with its name and a button to close it. */
+  const panel = (kind: Add, n: number) => {
+    if (kind === 'COLOR' || kind === 'NOTE') return null;
+    const picker = {
+      projectId: project.id,
+      tiles,
+      full,
+      beforeWrite: flush,
+      onFailed: (error: unknown, name: string, reason?: string) => tellFailed('add', error, name, reason),
+    };
+    return (
+      <section
+        key={n}
+        aria-label={t(`${SCOPE}.add.${kind}`)}
+        className="space-y-3 rounded-xl border border-ink-200 bg-white p-3"
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') close(kind);
+        }}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-semibold">{t(`${SCOPE}.add.${kind}`)}</h2>
+          <Button type="button" size="sm" variant="ghost" className="h-11" onClick={() => close(kind)}>{t('common.close')}</Button>
+        </div>
+        {kind === 'PHOTO' ? <PicturePanel pictures={pictures} full={full || noPhotos} /> : kind === 'EXTERNAL' ? <ExternalPicker {...picker} /> : <CataloguePicker kind={kind} {...picker} />}
+      </section>
     );
   };
 
@@ -232,15 +271,17 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
         <div className="space-y-3">
           {!board.isPending && mayAdd && !isAdd(open) && (
             <div className="flex flex-wrap gap-2">
-              {ADDS.map((kind) => (
-                <Button key={kind} variant="secondary" data-opens={kind} disabled={full} onClick={() => show(kind)}>
+              {adds.map((kind) => (
+                <Button key={kind} variant="secondary" data-opens={kind} disabled={closed(kind)} onClick={() => show(kind)}>
                   <Plus className="size-4" aria-hidden />
                   {t(`${SCOPE}.add.${kind}`)}
                 </Button>
               ))}
             </div>
           )}
-          {form && isAdd(form.what) && (
+          {pictures.pictures.length > 0 && open !== 'PHOTO' && <Progress pictures={pictures} />}
+          {form && isAdd(form.what) && panel(form.what, form.n)}
+          {form && (form.what === 'COLOR' || form.what === 'NOTE') && (
             <AddForm
               key={form.n}
               projectId={project.id}
@@ -265,6 +306,7 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
           <p className="text-sm text-ink-500">
             {t(`${SCOPE}.count`, { count, max: MAX_TILES })}
             {full && ` · ${t(`${SCOPE}.errors.MOODBOARD_LIMIT`)}`}
+            {noPhotos && ` · ${t(`${SCOPE}.errors.MOODBOARD_PHOTO_LIMIT`)}`}
           </p>
         </div>
       )}
@@ -276,7 +318,7 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
             variant="secondary"
             className="ml-2 h-11"
             onClick={() => {
-              setNotice(null);
+              clearNotice();
               if (openIsGone) close('');
               else root.current?.focus({ preventScroll: true });
             }}

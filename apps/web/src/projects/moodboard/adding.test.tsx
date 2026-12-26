@@ -1,0 +1,693 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as Client from '../../api/client';
+import { buttonByText, byLabel, click, flush, mount, type } from '../../buildings/testkit';
+import { ToastViewport, useToastStore } from '../../components/ui/Toast';
+import type { ProjectDetail } from '../projects.api';
+import { Moodboard } from './Moodboard';
+import type { Tile } from './moodboard.api';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+interface Call { path: string; method: string; body?: unknown; principalScope?: unknown }
+const state = vi.hoisted(() => ({
+  calls: [] as { path: string; method: string; body?: unknown; principalScope?: unknown }[],
+  handler: (_call: { path: string; method: string; body?: unknown }): unknown => undefined,
+}));
+vi.mock('../../api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof Client>()),
+  api: async (path: string, options: { method?: string; body?: unknown; principalScope?: unknown } = {}) => {
+    const call = { path, method: options.method ?? 'GET', body: options.body, principalScope: options.principalScope };
+    state.calls.push(call);
+    const result = await state.handler(call);
+    if (result instanceof Error) throw result;
+    return result;
+  },
+}));
+const principal = { id: 'u1' };
+vi.mock('../../auth/auth.store', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useAuthStore: (select: (s: { principal: unknown }) => unknown) => select({ principal }),
+  usePrincipal: () => principal,
+}));
+const { ApiError } = await vi.importActual<typeof Client>('../../api/client');
+const apiError = (statusCode: number, code: string) => new ApiError({ statusCode, code, message: code });
+const lost = () => new TypeError('Failed to fetch');
+
+const base = '/projects/p1/moodboard';
+const blank: Tile = {
+  id: '', kind: 'NOTE', clientVisible: true, text: null, productId: null, productName: null, variantId: null, variantName: null, externalProduct: null, colorHex: null, photo: null,
+};
+const note = (id: string): Tile => ({ ...blank, id, text: `Note ${id}` });
+const picture = (id: string): Tile => ({ ...blank, id, kind: 'PHOTO', text: id, photo: { url: `https://cdn.example/${id}.webp`, width: 4, height: 3 } });
+const card = (id: string, name: string, more: object = {}) => ({
+  id, slug: id, name, price: 12_000, currency: 'TRY', displayOnly: false, thumbnailUrl: null, images: [], vendor: { id: 'v1', slug: 'v', companyName: 'Example Furniture' }, ...more,
+});
+const option = (id: string, name: string, available = true) => ({ id, name, type: 'FINISH', value: id, priceDelta: 0, available });
+const product = (id: string, name: string, more: object = {}) => ({ ...card(id, name), available: true, asset: null, assetVersions: [], variants: [], ...more });
+const kilim = { id: 'x1', name: 'Kilim', kind: 'RUG', anchor: 'FLOOR', width: 2, depth: 3, height: 0.01, price: 8900, supplierName: null, link: null, linkHost: null, photoUrl: null };
+
+let items: Tile[];
+let catalogue: ReturnType<typeof card>[];
+let details: Record<string, ReturnType<typeof product> | undefined>;
+let external: unknown[];
+/** Answers instead of the server below; undefined leaves it to that. */
+let first: (call: Call) => unknown;
+/** What happens to a picture, by the name of its file. */
+let photos: Record<string, () => unknown>;
+const calls = (method: string, path = '') => state.calls.filter((c) => c.method === method && c.path.includes(path));
+const sent = () => calls('POST', '/photos').map((c) => ((c.body as FormData).get('photo') as File).name);
+
+afterEach(() => { vi.useRealTimers(); });
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  document.body.innerHTML = '';
+  useToastStore.setState({ toasts: [] });
+  state.calls.length = 0;
+  items = [note('a'), note('b')];
+  catalogue = [card('sofa', 'Linen sofa'), card('lamp', 'Brass lamp')];
+  details = { sofa: product('sofa', 'Linen sofa', { variants: [option('gone', 'Walnut', false), option('oak', 'Oak'), option('ash', 'Ash')] }), lamp: product('lamp', 'Brass lamp') };
+  external = [kilim];
+  first = () => undefined;
+  photos = {};
+  state.handler = async (call) => {
+    const { path, method, body } = call;
+    const early = await first(call);
+    if (early) return early;
+    if (path === '/users/me') return { id: 'u1', entitlements: { proTools: true } };
+    if (path.startsWith('/products/batch')) return new URLSearchParams(path.split('?')[1]).get('ids')!.split(',').flatMap((id) => details[id] ?? []);
+    if (path.startsWith('/products?')) {
+      const q = new URLSearchParams(path.split('?')[1]);
+      const found = catalogue.filter((c) => c.name.toLowerCase().includes((q.get('q') ?? '').toLowerCase()));
+      const page = Number(q.get('page') ?? 1);
+      return { items: found.slice((page - 1) * 24, page * 24), page, pageSize: 24, total: found.length, facets: {} };
+    }
+    if (path === '/projects/p1/external-products') return external;
+    if (path === base) return { items };
+    if (method === 'PUT') {
+      items = (body as { ids: string[] }).ids.map((id) => items.find((i) => i.id === id)!);
+      return { items };
+    }
+    if (path === `${base}/photos`) {
+      const { name } = (body as FormData).get('photo') as File;
+      const other = await photos[name]?.();
+      if (other) return other;
+      items = [...items, picture(name)];
+      return items.at(-1);
+    }
+    if (method === 'POST') {
+      const { kind, productId, externalProductId } = body as { kind: Tile['kind']; productId?: string; externalProductId?: string };
+      const made: Tile = {
+        ...blank, id: `new${items.length}`, kind,
+        ...(productId && { productId, productName: details[productId]?.name ?? null }),
+        ...(externalProductId && { externalProduct: { id: externalProductId, name: 'Kilim', photoUrl: null } }),
+      };
+      items = [...items, made];
+      return made;
+    }
+    if (method === 'DELETE') {
+      items = items.filter((i) => !path.endsWith(`/${i.id}`));
+      return undefined;
+    }
+    throw new Error(`${method} ${path}`);
+  };
+});
+
+async function board(features: Record<string, boolean> = { moodboard: true, externalProducts: true }) {
+  const project = { id: 'p1', name: 'P', homes: [], features } as unknown as ProjectDetail;
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: false, refetchOnWindowFocus: false } } });
+  const view = await mount([
+    { path: '/', Component: () => <QueryClientProvider client={client}><Moodboard project={project} /><ToastViewport /></QueryClientProvider> },
+    { path: '/away', Component: ToastViewport },
+  ], '/');
+  await settle();
+  return view;
+}
+const settle = async () => { for (let i = 0; i < 4; i++) await flush(); };
+const pause = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const deferred = () => {
+  let open!: () => void;
+  const gate = new Promise<void>((r) => (open = r));
+  return { gate, open: async () => { open(); await settle(); } };
+};
+const escape = (el: Element | null) => act(async () => { el!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+const showTab = async () => {
+  await act(async () => { window.dispatchEvent(new Event('visibilitychange')); });
+  await settle();
+};
+const tile = (el: Element, id: string) => el.querySelector(`[data-testid="moodboard-tile-${id}"]`);
+const opened = async (kind: string, features?: Record<string, boolean>) => {
+  const view = await board(features);
+  await click(buttonByText(view.element, kind));
+  await settle();
+  return view;
+};
+
+describe('the pickers of the moodboard (PRO-V1-24, 10.3)', () => {
+  const row = (el: Element, id: string) => el.querySelector(`[data-pick="${id}"]`)!;
+  const add = async (el: Element, id: string) => {
+    await click(buttonByText(row(el, id), 'Add'));
+    await settle();
+  };
+  const bodies = () => calls('POST', '/items').map((c) => c.body);
+
+  it('offers every kind, and the off-platform one only while that feature is on', async () => {
+    const names = (el: Element) => [...el.querySelectorAll('[data-opens]')].map((b) => b.textContent).filter(Boolean);
+    const on = await board();
+    expect(names(on.element)).toEqual(['Product', 'Material', 'Off-platform', 'Picture', 'Colour', 'Note']);
+    on.done();
+    const off = await board({ moodboard: true });
+    expect(names(off.element)).toEqual(['Product', 'Material', 'Picture', 'Colour', 'Note']);
+    off.done();
+  });
+
+  it('adds a product without options at once, marks it, and stays open for the next', async () => {
+    const { element, done } = await opened('Product');
+    expect(document.activeElement).toBe(byLabel(element, 'Search products'));
+    expect(row(element, 'lamp').textContent).toContain('₺12.000');
+    expect(row(element, 'lamp').textContent).not.toContain('On the board');
+    buttonByText(row(element, 'lamp'), 'Add')!.focus();
+    await add(element, 'lamp');
+    expect(bodies()).toEqual([{ kind: 'PRODUCT', productId: 'lamp', variantId: null }]);
+    expect(row(element, 'lamp').textContent).toContain('On the board');
+    expect(document.activeElement).toBe(buttonByText(row(element, 'lamp'), 'Add'));
+    expect(element.textContent).toContain('Added to the board');
+    await add(element, 'lamp');
+    expect(bodies()).toHaveLength(2);
+    done();
+  });
+
+  it('asks for the option, the standard version first, and only for those that are offered', async () => {
+    const { element, done } = await opened('Product');
+    await add(element, 'sofa');
+    expect(bodies()).toEqual([]);
+    const select = byLabel(element, 'Option of Linen sofa') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Standard', 'Oak', 'Ash']);
+    expect(document.activeElement).toBe(select);
+    await escape(select);
+    expect(byLabel(element, 'Option of Linen sofa')).toBeNull();
+    expect(byLabel(element, 'Search products')).not.toBeNull(); // only the question is closed
+    expect(document.activeElement).toBe(buttonByText(row(element, 'sofa'), 'Add'));
+
+    await add(element, 'sofa');
+    await type(byLabel(element, 'Option of Linen sofa'), 'oak');
+    await add(element, 'sofa');
+    await add(element, 'sofa');
+    await add(element, 'sofa');
+    expect(bodies()).toEqual([{ kind: 'PRODUCT', productId: 'sofa', variantId: 'oak' }, { kind: 'PRODUCT', productId: 'sofa', variantId: null }]);
+    expect(document.activeElement).toBe(buttonByText(row(element, 'sofa'), 'Add'));
+    done();
+  });
+
+  it('adds nothing when the product was withdrawn since the list was read', async () => {
+    const { element, done } = await opened('Product');
+    details.lamp = undefined;
+    await add(element, 'lamp');
+    expect(row(element, 'lamp').textContent).toContain('This product is no longer offered.');
+    details.sofa = product('sofa', 'Linen sofa', { available: false });
+    await add(element, 'sofa');
+    expect(row(element, 'sofa').textContent).toContain('This product is no longer offered.');
+    expect(bodies()).toEqual([]);
+    done();
+  });
+
+  it('asks again with the options of now when the chosen one was withdrawn meanwhile', async () => {
+    const { element, done } = await opened('Product');
+    await add(element, 'sofa');
+    await type(byLabel(element, 'Option of Linen sofa'), 'oak');
+    details.sofa = product('sofa', 'Linen sofa', { variants: [option('oak', 'Oak', false), option('ash', 'Ash')] });
+    first = ({ method }) => (method === 'POST' ? apiError(422, 'MOODBOARD_PRODUCT_INVALID') : undefined);
+    await add(element, 'sofa');
+    expect(row(element, 'sofa').textContent).toContain('This option is no longer offered. Choose another one.');
+    expect([...(byLabel(element, 'Option of Linen sofa') as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(['Standard', 'Ash']);
+    // And the whole product.
+    details.sofa = undefined;
+    await add(element, 'sofa');
+    expect(row(element, 'sofa').textContent).toContain('This product is no longer offered.');
+    expect(byLabel(element, 'Option of Linen sofa')).toBeNull();
+    expect(items).toHaveLength(2);
+    done();
+  });
+
+  it('says in the row when the options cannot be read or the add fails, and can be pressed again', async () => {
+    const { element, done } = await opened('Product');
+    first = ({ path }) => (path.startsWith('/products/batch') ? apiError(500, 'INTERNAL') : undefined);
+    await add(element, 'lamp');
+    expect(row(element, 'lamp').textContent).toContain('The product could not be read. Try again.');
+    first = ({ method }) => (method === 'POST' ? apiError(429, 'RATE_LIMITED') : undefined);
+    await add(element, 'lamp');
+    expect(row(element, 'lamp').textContent).toContain('Too many attempts');
+    first = ({ method }) => (method === 'POST' ? lost() : undefined);
+    await add(element, 'lamp');
+    expect(row(element, 'lamp').textContent).toContain('It may have been added; check the board.');
+    first = () => undefined;
+    await add(element, 'lamp');
+    expect(items).toHaveLength(3);
+    expect(row(element, 'lamp').textContent).not.toContain('It may have been added');
+    done();
+  });
+
+  it('tells a failed add whose list was closed meanwhile, with the name', async () => {
+    const { gate, open } = deferred();
+    const { element, done } = await opened('Product');
+    first = async ({ method }) => {
+      if (method !== 'POST') return undefined;
+      await gate;
+      return apiError(429, 'RATE_LIMITED');
+    };
+    await add(element, 'lamp');
+    await click(buttonByText(element, 'Close'));
+    await open();
+    expect(element.querySelector('[role="group"]')!.textContent).toContain('"Brass lamp" could not be added. Too many attempts');
+    done();
+  });
+
+  it('does not lose a pick in silence when the list is closed before its options are known', async () => {
+    const { gate, open } = deferred();
+    const { element, done } = await opened('Product');
+    first = async ({ path }) => (path.startsWith('/products/batch') ? await gate : undefined);
+    await add(element, 'sofa');
+    await click(buttonByText(element, 'Close'));
+    await open();
+    expect(bodies()).toEqual([]);
+    expect(element.querySelector('[role="group"]')!.textContent).toContain('"Linen sofa" could not be added. It has options');
+    done();
+  });
+
+  it('searches, and shows more without losing the focus', async () => {
+    catalogue = Array.from({ length: 30 }, (_, i) => card(`c${i}`, `Chair ${i}`));
+    const { element, done } = await opened('Product');
+    const lists = () => state.calls.filter((c) => c.path.startsWith('/products?')).map((c) => c.path);
+    expect(lists()).toEqual(['/products?kind=OBJECT&pageSize=24&page=1']);
+    expect(element.querySelectorAll('[data-pick]')).toHaveLength(24);
+    await click(buttonByText(element, 'Show more'));
+    await settle();
+    expect(element.querySelectorAll('[data-pick]')).toHaveLength(30);
+    expect(document.activeElement).toBe(buttonByText(row(element, 'c24'), 'Add'));
+    expect(buttonByText(element, 'Show more')).toBeNull();
+    await type(byLabel(element, 'Search products'), 'chair 2');
+    await pause(350);
+    await settle();
+    expect(lists().at(-1)).toBe('/products?kind=OBJECT&q=chair+2&pageSize=24&page=1');
+    expect(element.querySelectorAll('[data-pick]')).toHaveLength(11);
+    await type(byLabel(element, 'Search products'), 'zzz');
+    await pause(350);
+    await settle();
+    expect(element.textContent).toContain('Nothing was found.');
+    done();
+  });
+
+  it('shows materials, also by surface', async () => {
+    const { element, done } = await opened('Material');
+    expect(byLabel(element, 'Search materials')).not.toBeNull();
+    await type(byLabel(element, 'Surface'), 'WALL');
+    await settle();
+    expect(state.calls.filter((c) => c.path.startsWith('/products?')).map((c) => c.path)).toEqual([
+      '/products?kind=SURFACE&pageSize=24&page=1', '/products?kind=SURFACE&surfaceTarget=WALL&pageSize=24&page=1',
+    ]);
+    done();
+  });
+
+  it('offers a retry when the list cannot be read', async () => {
+    first = ({ path }) => (path.startsWith('/products?') ? apiError(500, 'INTERNAL') : undefined);
+    const { element, done } = await opened('Product');
+    expect(element.textContent).toContain('The list could not be loaded.');
+    first = () => undefined;
+    await click(buttonByText(element, 'Try again'));
+    await settle();
+    expect(row(element, 'lamp')).not.toBeNull();
+    done();
+  });
+
+  it('closes with Escape and gives the focus back to its button; in a filled search field Escape stays there', async () => {
+    const { element, done } = await opened('Material');
+    await type(byLabel(element, 'Search materials'), 'oak');
+    await escape(byLabel(element, 'Search materials'));
+    expect(byLabel(element, 'Search materials')).not.toBeNull();
+    await type(byLabel(element, 'Search materials'), '');
+    await escape(byLabel(element, 'Search materials'));
+    expect(byLabel(element, 'Search materials')).toBeNull();
+    expect(document.activeElement).toBe(buttonByText(element, 'Material'));
+    done();
+  });
+
+  it('closes its buttons with the reason when another tab filled the board', async () => {
+    items = Array.from({ length: 59 }, (_, i) => note(`n${i}`));
+    const { element, done } = await opened('Product');
+    first = ({ method }) => {
+      if (method !== 'POST') return undefined;
+      items = [...items.filter((i) => i.id !== 'other'), note('other')];
+      return apiError(409, 'MOODBOARD_LIMIT');
+    };
+    await add(element, 'lamp');
+    expect(element.textContent).toContain('60 / 60 cards · The board is full. Delete a card to add another.');
+    expect(buttonByText(row(element, 'lamp'), 'Add')!.disabled).toBe(true);
+    expect(buttonByText(row(element, 'sofa'), 'Add')!.disabled).toBe(true);
+    done();
+  });
+
+  it('offers the off-platform products of this project only', async () => {
+    const { element, done } = await opened('Off-platform');
+    expect([...element.querySelectorAll('[data-pick]')].map((r) => r.getAttribute('data-pick'))).toEqual(['x1']);
+    expect(row(element, 'x1').textContent).toContain('₺8.900');
+    await add(element, 'x1');
+    expect(bodies()).toEqual([{ kind: 'EXTERNAL', externalProductId: 'x1' }]);
+    expect(row(element, 'x1').textContent).toContain('On the board');
+    // Deleted elsewhere: the row says so.
+    first = ({ method }) => (method === 'POST' ? apiError(422, 'MOODBOARD_PRODUCT_INVALID') : undefined);
+    await add(element, 'x1');
+    expect(row(element, 'x1').textContent).toContain('This product is no longer offered.');
+    expect(state.calls.filter((c) => c.path.includes('external-products')).every((c) => c.path === '/projects/p1/external-products')).toBe(true);
+    done();
+  });
+
+  it('leads to the project page when it has no off-platform product yet', async () => {
+    external = [];
+    const { element, done } = await opened('Off-platform');
+    expect(element.querySelector('a[href="/projects/p1#platform-disi"]')).not.toBeNull();
+    done();
+  });
+});
+
+describe('the pictures of the moodboard (PRO-V1-24, 10.3)', () => {
+  const file = (name: string, mime = 'image/jpeg', size = 10) => {
+    const f = new File(['x'], name, { type: mime });
+    Object.defineProperty(f, 'size', { value: size });
+    return f;
+  };
+  const choose = async (el: Element, ...files: (string | File)[]) => {
+    const input = el.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, 'files', { configurable: true, value: files.map((f) => (typeof f === 'string' ? file(f) : f)) });
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+    await settle();
+  };
+  const line = (el: Element, name: string) => [...el.querySelectorAll('[data-file]')].find((li) => li.getAttribute('data-file') === name)!;
+  const press = async (el: Element, text: string) => {
+    await click(buttonByText(el, text));
+    await settle();
+  };
+
+  it('says whose pictures may be added and the limits, and sends several one after the other', async () => {
+    const { gate, open } = deferred();
+    photos['1.jpg'] = async () => { await gate; };
+    const { element, done } = await opened('Picture');
+    expect(document.activeElement).toBe(buttonByText(element, 'Choose pictures'));
+    expect(element.textContent).toContain('Only add pictures that you may use and show to your client.');
+    expect(element.textContent).toContain('10 MB');
+    expect(element.querySelector<HTMLInputElement>('input[type="file"]')!.multiple).toBe(true);
+    await choose(element, '1.jpg', '2.jpg');
+    expect(sent()).toEqual(['1.jpg']);
+    expect(line(element, '1.jpg').textContent).toContain('Being sent');
+    expect(line(element, '2.jpg').textContent).toContain('Waiting');
+    expect(element.textContent).toContain('Stay on this page while pictures are being sent.');
+    await open();
+    expect(sent()).toEqual(['1.jpg', '2.jpg']);
+    expect(line(element, '2.jpg').textContent).toContain('Added');
+    expect(element.textContent).toContain('2 of 2 pictures added');
+    expect(element.textContent).not.toContain('Stay on this page');
+    expect(calls('POST', '/photos').every((c) => (c.principalScope as { id: string }).id === 'u1')).toBe(true);
+    await press(element, 'Clear the list');
+    expect(element.querySelector('[data-file]')).toBeNull();
+    done();
+  });
+
+  it('names a file that cannot be used and goes on with the next', async () => {
+    photos['broken.jpg'] = () => apiError(400, 'INVALID_IMAGE');
+    photos['huge.png'] = () => apiError(400, 'PHOTO_TOO_COMPLEX');
+    photos['proxy.jpg'] = () => apiError(413, 'PAYLOAD_TOO_LARGE');
+    const { element, done } = await opened('Picture');
+    await choose(element, file('a.heic', 'image/heic'), file('big.jpg', 'image/jpeg', 10 * 1024 * 1024 + 1), 'broken.jpg', 'huge.png', 'proxy.jpg', file('none', ''), 'good.jpg');
+    expect(sent()).toEqual(['broken.jpg', 'huge.png', 'proxy.jpg', 'good.jpg']);
+    for (const name of ['a.heic', 'big.jpg', 'none']) expect(line(element, name).textContent).toContain('Not added. JPEG, PNG or WebP');
+    expect(line(element, 'broken.jpg').textContent).toContain('Not added. The picture could not be read');
+    expect(line(element, 'huge.png').textContent).toContain('10 megapixels');
+    expect(line(element, 'proxy.jpg').textContent).toContain('at most 10 MB');
+    expect(line(element, 'good.jpg').textContent).toContain('Added');
+    expect(buttonByText(element, 'Send the rest')).toBeNull();
+    expect(buttonByText(line(element, 'broken.jpg'), 'Send again')).toBeNull(); // it would be refused again
+    done();
+  });
+
+  it.each([['RATE_LIMITED', 'Too many attempts'], ['PHOTO_BUSY', 'Too many pictures are being processed']])('stops at %s, and sends the rest when asked', async (code, text) => {
+    photos['2.jpg'] = () => apiError(429, code);
+    const { element, done } = await opened('Picture');
+    await choose(element, '1.jpg', '2.jpg', '3.jpg');
+    expect(sent()).toEqual(['1.jpg', '2.jpg']);
+    expect(line(element, '2.jpg').textContent).toContain(`Not sent. ${text}`);
+    expect(line(element, '3.jpg').textContent).toContain('Waiting');
+    photos = {};
+    await press(element, 'Send the rest');
+    expect(sent()).toEqual(['1.jpg', '2.jpg', '2.jpg', '3.jpg']);
+    expect(element.textContent).toContain('3 of 3 pictures added');
+    done();
+  });
+
+  it('sends nothing more once the board is known to hold 30 pictures or 60 cards', async () => {
+    items = Array.from({ length: 29 }, (_, i) => picture(`p${i}`));
+    const { element, done } = await opened('Picture');
+    await choose(element, '1.jpg', '2.jpg', '3.jpg');
+    expect(sent()).toEqual(['1.jpg']);
+    expect(line(element, '2.jpg').textContent).toContain('Not sent. The board holds 30 pictures');
+    expect(line(element, '3.jpg').textContent).toContain('Waiting');
+    expect(buttonByText(element, 'Choose pictures')!.disabled).toBe(true);
+    expect(buttonByText(element, 'Send the rest')!.disabled).toBe(true);
+    // Closed, the list can still be reached; without a list the button is closed too, and the others are not.
+    await press(element, 'Close');
+    expect(buttonByText(element, 'Picture')!.disabled).toBe(false);
+    await press(element, 'Picture');
+    await press(element, 'Clear the list');
+    await press(element, 'Close');
+    expect(buttonByText(element, 'Picture')!.disabled).toBe(true);
+    expect(buttonByText(element, 'Note')!.disabled).toBe(false);
+    expect(element.textContent).toContain('The board holds 30 pictures');
+    done();
+
+    items = Array.from({ length: 59 }, (_, i) => note(`n${i}`));
+    state.calls.length = 0;
+    const full = await opened('Picture');
+    await choose(full.element, '1.jpg', '2.jpg');
+    expect(sent()).toEqual(['1.jpg']);
+    expect(line(full.element, '2.jpg').textContent).toContain('Not sent. The board is full.');
+    full.done();
+  });
+
+  it('waits when another tab filled the board while files wait, and goes on when there is room again', async () => {
+    items = Array.from({ length: 28 }, (_, i) => picture(`p${i}`));
+    photos['1.jpg'] = () => {
+      items = [...items, picture('other1'), picture('other2')];
+      return apiError(409, 'MOODBOARD_PHOTO_LIMIT');
+    };
+    const { element, done } = await opened('Picture');
+    await choose(element, '1.jpg', '2.jpg');
+    expect(sent()).toEqual(['1.jpg']);
+    expect(line(element, '1.jpg').textContent).toContain('Not sent. The board holds 30 pictures');
+    expect(buttonByText(element, 'Send the rest')!.disabled).toBe(true);
+    items = items.slice(2);
+    photos = {};
+    await showTab();
+    await press(element, 'Send the rest');
+    expect(sent()).toEqual(['1.jpg', '1.jpg', '2.jpg']);
+    done();
+  });
+
+  describe('a lost answer', () => {
+    const arrives = (id: string) => () => { items = [...items, picture(id)]; return lost(); };
+
+    it('with a new picture on the board says that it may be this one, and marks it', async () => {
+      photos['1.jpg'] = arrives('there');
+      const { element, done } = await opened('Picture');
+      await choose(element, '1.jpg', '2.jpg');
+      expect(sent()).toEqual(['1.jpg']); // the rest waits
+      expect(line(element, '1.jpg').textContent).toContain('It may have been added: check the new card. If you send it again, it may be there twice.');
+      expect(tile(element, 'there')!.textContent).toContain('Just added');
+      expect(tile(element, 'a')!.textContent).not.toContain('Just added');
+      await press(line(element, '1.jpg'), 'Take out of the list');
+      expect(tile(element, 'there')!.textContent).not.toContain('Just added');
+      await press(element, 'Send the rest');
+      expect(sent()).toEqual(['1.jpg', '2.jpg']);
+      expect(tile(element, '2.jpg')!.textContent).not.toContain('Just added');
+      done();
+    });
+
+    it('with none says that it was not added, and sends that one file again', async () => {
+      photos['1.jpg'] = lost;
+      const { element, done } = await opened('Picture');
+      await choose(element, '1.jpg', '2.jpg');
+      expect(line(element, '1.jpg').textContent).toContain('The picture could not be added.');
+      photos = {};
+      await press(line(element, '1.jpg'), 'Send again');
+      expect(sent()).toEqual(['1.jpg', '1.jpg']);
+      expect(line(element, '1.jpg').textContent).toContain('Added');
+      expect(line(element, '1.jpg').textContent).not.toContain('twice');
+      expect(line(element, '2.jpg').textContent).toContain('Waiting');
+      done();
+    });
+
+    it('sees a picture that comes after the first look', async () => {
+      photos['1.jpg'] = lost;
+      const { element, done } = await opened('Picture');
+      await choose(element, '1.jpg');
+      items = [...items, picture('late')];
+      await showTab();
+      expect(line(element, '1.jpg').textContent).toContain('It may have been added');
+      expect(tile(element, 'late')!.textContent).toContain('Just added');
+      done();
+    });
+
+    it('marks both when it was sent again and both arrived, until one is deleted', async () => {
+      photos['1.jpg'] = arrives('there');
+      const { element, done } = await opened('Picture');
+      await choose(element, '1.jpg');
+      photos = {};
+      await press(line(element, '1.jpg'), 'Send again');
+      for (const id of ['there', '1.jpg']) expect(tile(element, id)!.textContent).toContain('May have been added twice');
+      expect(line(element, '1.jpg').textContent).toContain('You can delete one of them.');
+      items = items.filter((i) => i.id !== 'there');
+      await showTab();
+      expect(tile(element, '1.jpg')!.textContent).not.toContain('twice');
+      expect(line(element, '1.jpg').textContent).not.toContain('delete one');
+      done();
+    });
+
+    it('marks both also when the second answer is lost too', async () => {
+      photos['1.jpg'] = arrives('there');
+      const { element, done } = await opened('Picture');
+      await choose(element, '1.jpg');
+      photos['1.jpg'] = arrives('again');
+      await press(line(element, '1.jpg'), 'Send again');
+      for (const id of ['there', 'again']) expect(tile(element, id)!.textContent).toContain('May have been added twice');
+      done();
+    });
+
+    it('marks every new picture when there are two, for one may be from another tab', async () => {
+      photos['1.jpg'] = () => { items = [...items, picture('mine'), picture('other')]; return lost(); };
+      const { element, done } = await opened('Picture');
+      await choose(element, '1.jpg');
+      for (const id of ['mine', 'other']) expect(tile(element, id)!.textContent).toContain('Just added');
+      done();
+    });
+
+    it('does not take a picture of a later file for the lost one', async () => {
+      photos['1.jpg'] = lost;
+      const { element, done } = await opened('Picture');
+      await choose(element, '1.jpg', '2.jpg');
+      await press(element, 'Send the rest');
+      expect(line(element, '1.jpg').textContent).toContain('The picture could not be added.');
+      expect(element.textContent).not.toContain('Just added');
+      photos['3.jpg'] = arrives('third');
+      await choose(element, '3.jpg');
+      expect(line(element, '1.jpg').textContent).toContain('The picture could not be added.');
+      expect(line(element, '3.jpg').textContent).toContain('It may have been added');
+      done();
+    });
+
+    it('says so when the board cannot be read either', async () => {
+      photos['1.jpg'] = () => {
+        first = ({ path, method }) => (path === base && method === 'GET' ? apiError(500, 'INTERNAL') : undefined);
+        return lost();
+      };
+      const { element, done } = await opened('Picture');
+      await choose(element, '1.jpg');
+      expect(line(element, '1.jpg').textContent).toContain('It may have been added; check the board.');
+      done();
+    });
+  });
+
+  it('goes on while the panel is closed, says how far it is, and points to the list when something was not added', async () => {
+    const { gate, open } = deferred();
+    photos['1.jpg'] = async () => { await gate; };
+    photos['2.jpg'] = () => apiError(400, 'INVALID_IMAGE');
+    const { element, done } = await opened('Picture');
+    await choose(element, '1.jpg', '2.jpg');
+    await press(element, 'Close');
+    expect(element.textContent).toContain('0 of 2 pictures added');
+    await open();
+    expect(sent()).toEqual(['1.jpg', '2.jpg']);
+    expect(element.querySelector('[role="group"]')!.textContent).toContain('Not every picture was added. Open "Picture" to see the list.');
+    await press(element, 'Picture');
+    expect(line(element, '2.jpg').textContent).toContain('Not added.');
+    done();
+  });
+
+  it('sends no further picture after the page was left', async () => {
+    const { gate, open } = deferred();
+    photos['1.jpg'] = async () => { await gate; };
+    const { element, router, done } = await opened('Picture');
+    await choose(element, '1.jpg', '2.jpg');
+    await act(() => router.navigate('/away'));
+    await open();
+    expect(sent()).toEqual(['1.jpg']);
+    done();
+  });
+
+  it('asks nothing more when the upload was broken off with the session', async () => {
+    photos['1.jpg'] = () => Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    const { element, done } = await opened('Picture');
+    const reads = calls('GET', base).length;
+    await choose(element, '1.jpg', '2.jpg');
+    expect(sent()).toEqual(['1.jpg']);
+    expect(element.textContent).not.toContain('It may have been added');
+    expect(calls('GET', base).length).toBeLessThanOrEqual(reads + 1);
+    done();
+  });
+
+  it('sends a waiting order before the picture', async () => {
+    const { element, done } = await opened('Picture');
+    await click(element.querySelector('[data-moves="a:1"]'));
+    await choose(element, '1.jpg');
+    expect(state.calls.filter((c) => c.method !== 'GET').map((c) => c.method)).toEqual(['PUT', 'POST']);
+    done();
+  });
+
+  it('takes a file out of the list, but not the one that is being sent', async () => {
+    const { gate, open } = deferred();
+    photos['1.jpg'] = async () => { await gate; };
+    const { element, done } = await opened('Picture');
+    await choose(element, '1.jpg', '2.jpg', '3.jpg');
+    expect(buttonByText(line(element, '1.jpg'), 'Take out of the list')).toBeNull();
+    await press(line(element, '2.jpg'), 'Take out of the list');
+    expect(document.activeElement).not.toBe(document.body);
+    await open();
+    expect(sent()).toEqual(['1.jpg', '3.jpg']);
+    done();
+  });
+});
+
+describe('a notice and the question before a delete', () => {
+  const ask = async (element: Element) => {
+    await click(element.querySelector('[data-opens="b"]'));
+    await click(buttonByText(element, 'Delete'));
+  };
+  const toasts = () => useToastStore.getState().toasts.map((t) => t.message);
+  const refusedOrder = async (element: Element) => {
+    first = ({ method }) => (method === 'PUT' ? apiError(429, 'RATE_LIMITED') : undefined);
+    await click(element.querySelector('[data-moves="a:1"]'));
+  };
+
+  it('takes the toast away while the question stands, and shows it again after it', async () => {
+    const { element, done } = await board();
+    await refusedOrder(element);
+    await pause(1050);
+    expect(toasts()).toHaveLength(1);
+    await ask(element);
+    expect(toasts()).toEqual([]);
+    await click(buttonByText(element, 'Cancel'));
+    expect(toasts()).toHaveLength(1);
+    done();
+  });
+
+  it('keeps one that comes meanwhile until the question is closed, and drops it when the notice was closed', async () => {
+    const { element, done } = await board();
+    await refusedOrder(element);
+    await ask(element);
+    await pause(1050);
+    expect(toasts()).toEqual([]);
+    expect(element.querySelector('[role="group"]')!.textContent).toContain('the cards are back in their places');
+    await click(buttonByText(element, 'Close'));
+    await click(buttonByText(element, 'Cancel'));
+    expect(toasts()).toEqual([]);
+    done();
+  });
+});
