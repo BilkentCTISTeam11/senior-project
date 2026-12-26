@@ -38,12 +38,12 @@ async function readView(signal: AbortSignal): Promise<UserView> {
   return { ...view, pose };
 }
 
-async function putBack({ mode, elevationWall, pose, live }: UserView): Promise<void> {
+async function putBack({ mode, elevationWall, pose, live }: UserView, isStale: () => boolean): Promise<void> {
   useEditorStore.getState().restoreView({ mode, elevationWall, pose });
-  if (pose) await waitForView(() => poseMatches(readSavedCameraSource(), pose));
+  if (pose) await waitForView(() => poseMatches(readSavedCameraSource(), pose), { isStale });
   if (!live) return;
   let steady = 0;
-  await waitForView(() => (steady = currentRenderSource()?.view?.write(live) ? steady + 1 : 0) >= STEADY_POLLS);
+  await waitForView(() => (steady = currentRenderSource()?.view?.write(live) ? steady + 1 : 0) >= STEADY_POLLS, { isStale });
 }
 
 /** Borrows the view and the design; the answer gives both back, once, and then looks for a version saved elsewhere meanwhile. */
@@ -66,8 +66,9 @@ export async function borrowEditor(signal: AbortSignal): Promise<() => Promise<v
     if (given) return;
     given = true;
     try {
-      // Another design is open: its view is not ours.
-      if (useEditorStore.getState().designId === designId) await putBack(view);
+      // Another design is open, now or while the view is awaited: its view is not ours.
+      const isStale = () => useEditorStore.getState().designId !== designId;
+      if (!isStale()) await putBack(view, isStale);
     } catch {
       // The canvas is gone: there is no view to put back, and the design must still be given back.
     } finally {

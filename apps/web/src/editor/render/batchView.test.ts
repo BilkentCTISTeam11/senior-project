@@ -190,6 +190,24 @@ describe('borrowEditor', () => {
     expect(put).toEqual(STREET);
   });
 
+  it('another design is opened while a hidden tab waits: nothing is written into its view', async () => {
+    stop.push(tab(false));
+    const put = vi.fn(() => false);
+    stop.push(registerRenderSource(() => ({ view: { read: () => live, write: put } }) as unknown as RenderSource));
+    write({ cameraMode: 'WALKTHROUGH' });
+    const back = await borrowEditor(signal());
+    tab(true);
+    const given = back();
+    await wait(1000);
+    write({ designId: 'd2' });
+    put.mockClear();
+    tab(false);
+    await wait(2500);
+    await given;
+    expect(put).not.toHaveBeenCalled();
+    expect(state().autosaveHold).toBe(0);
+  });
+
   it('a view that cannot be read gives the hold back at once', async () => {
     stop.push(registerRenderSource(() => ({ view: { read: () => { throw new Error('gone'); }, write: () => true } }) as unknown as RenderSource));
     write({ cameraMode: 'WALKTHROUGH' });
