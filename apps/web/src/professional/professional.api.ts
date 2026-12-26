@@ -45,10 +45,11 @@ export interface ProfessionalInput {
 
 export const professionalQueryKey = ['me', 'professional'] as const;
 
-export const useOwnProfessional = () =>
+export const useOwnProfessional = (enabled = true) =>
   useQuery({
     queryKey: professionalQueryKey,
     queryFn: async () => (await api<{ profile: OwnProfessionalProfile | null }>('/users/me/professional')).profile,
+    enabled,
   });
 
 /** Every change refreshes the profile and `/users/me` (its `verifiedProfessional` drives the badge). */

@@ -72,10 +72,10 @@ export function WallEstimateChip({ placement = 'floating', zoneId }: { placement
       data-testid="running-total-walls"
       title={t('editor.storage.estimate.label')}
       aria-label={sr}
-      className={cn('pointer-events-auto flex min-h-11 flex-wrap items-center gap-x-1.5 rounded-full bg-ink-50 px-3.5 py-1 text-xs font-semibold max-md:mr-14', FLOAT_SHADOW)}
+      className={cn('pointer-events-auto flex min-h-11 flex-wrap items-center gap-x-1.5 rounded-full bg-ink-50 px-3.5 py-1 text-xs font-semibold max-md:mr-14 md:h-12 md:shrink-0 md:flex-col md:flex-nowrap md:items-start md:justify-center md:whitespace-nowrap md:leading-tight', FLOAT_SHADOW)}
     >
       <span aria-hidden="true">{t('editor.wallTool.estimate.chip', { low: formatPrice(range.low), high })}</span>
-      <span aria-hidden="true" className="font-normal text-ink-700">
+      <span aria-hidden="true" className="font-normal text-ink-700 md:text-[11px]">
         {t('editor.kitchen.estimate.vat')}
       </span>
     </button>

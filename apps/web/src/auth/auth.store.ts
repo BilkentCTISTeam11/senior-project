@@ -19,7 +19,10 @@ interface AuthState {
   accessToken: string | null;
   /** Decoded from the access token; hydrated on login and refresh. */
   principal: Principal | null;
+  /** Non-persisted: true while a cold reload with an expired stored token is checking the refresh cookie. */
+  restoring: boolean;
   setTokens: (pair: { accessToken: string }) => void;
+  setRestoring: (restoring: boolean) => void;
   /** Signs the whole browser out: the other tabs find no token stored and follow. */
   clear: () => void;
   /** GENEL-22: changes this tab only, to a token another tab has stored, or to signed out while that tab's session goes on. */
@@ -86,6 +89,8 @@ export function storedToken(): string | null | undefined {
 
 const browserStorage = createJSONStorage<Pick<AuthState, 'accessToken'>>(() => window.localStorage);
 let thisTabOnly = false;
+let expiredOnLoad = false;
+let last: string | null = null;
 
 /**
  * Only the short-lived access token is persisted (localStorage); the refresh token
@@ -96,17 +101,31 @@ export const useAuthStore = create<AuthState>()(
     (set) => ({
       accessToken: null,
       principal: null,
-      setTokens: ({ accessToken }) => set({ accessToken, principal: decode(accessToken) }),
+      restoring: false,
+      setTokens: ({ accessToken }) => {
+        expiredOnLoad = false;
+        set({ accessToken, principal: decode(accessToken), restoring: false });
+      },
+      setRestoring: (restoring) => {
+        thisTabOnly = true;
+        try {
+          set({ restoring });
+        } finally {
+          thisTabOnly = false;
+        }
+      },
       clear: () => {
         // D7: the chat-resume pointers (conversation and panel view) belong to the signed-in user and must not outlive the session.
         clearChatResume();
-        set({ accessToken: null, principal: null });
+        expiredOnLoad = false;
+        set({ accessToken: null, principal: null, restoring: false });
       },
       follow: (accessToken) => {
         if (!accessToken) clearChatResume();
+        expiredOnLoad = false;
         thisTabOnly = true;
         try {
-          set({ accessToken, principal: accessToken ? decode(accessToken) : null });
+          set({ accessToken, principal: accessToken ? decode(accessToken) : null, restoring: false });
         } finally {
           thisTabOnly = false;
         }
@@ -122,9 +141,15 @@ export const useAuthStore = create<AuthState>()(
       onRehydrateStorage: () => (state) => {
         if (state?.accessToken) {
           const p = decode(state.accessToken);
-          if (p) state.principal = p;
-          else {
-            // Not `clear()`: another tab may be renewing this session right now.
+          if (p) {
+            state.principal = p;
+            last = state.accessToken;
+          } else {
+            // Not `clear()`: another tab may be renewing this session right now, and the refresh cookie may still be valid.
+            if (claimsOf(state.accessToken)?.sub) {
+              expiredOnLoad = true;
+              last = state.accessToken;
+            }
             clearChatResume();
             state.accessToken = null;
           }
@@ -134,13 +159,16 @@ export const useAuthStore = create<AuthState>()(
   ),
 );
 
-let last = useAuthStore.getState().accessToken;
+if (useAuthStore.getState().accessToken) last = useAuthStore.getState().accessToken;
 useAuthStore.subscribe(({ accessToken }) => {
   if (accessToken) last = accessToken;
 });
 
 /** The token this tab held last. It still says whose tab this is after the person was signed out. */
 export const lastToken = (): string | null => last;
+
+/** True when rehydration found an expired (but structurally valid) access token that may be renewable via the refresh cookie. */
+export const hasExpiredSessionOnLoad = (): boolean => expiredOnLoad;
 
 /** The API ended this tab's session. The token another tab stored for somebody else meanwhile stays. */
 export function endSessionHere(): void {
@@ -151,3 +179,4 @@ export function endSessionHere(): void {
 
 export const useIsAuthenticated = (): boolean => useAuthStore((s) => s.principal !== null);
 export const usePrincipal = (): Principal | null => useAuthStore((s) => s.principal);
+export const useRestoringSession = (): boolean => useAuthStore((s) => s.restoring);

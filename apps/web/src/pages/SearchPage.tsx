@@ -7,6 +7,7 @@ import { FilteredListing, pickFilters } from '../components/catalog/FilteredList
 import type { DiscoverFilters } from '../components/catalog/FilterSidebar';
 import { ProductGrid } from '../components/catalog/ProductCard';
 import { SearchBar } from '../components/catalog/SearchBar';
+import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { didYouMean } from '../lib/searchSuggest';
 
@@ -76,6 +77,24 @@ export function SearchPage() {
         showCity
       >
         {products.isPending && <p className="text-ink-500">{t('common.loading')}</p>}
+        {products.isError && (
+          <Alert tone="danger">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span>{t('common.error')}</span>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={products.isFetching}
+                onClick={() => {
+                  void products.refetch();
+                  if (facetQuery.isError) void facetQuery.refetch();
+                }}
+              >
+                {t('common.retry')}
+              </Button>
+            </div>
+          </Alert>
+        )}
         {suggestion && (
           <p className="rounded-2xl border border-ink-200 bg-ink-50 px-4 py-3 text-sm text-ink-700">
             {t('search.noResults')} {t('search.didYouMeanShort')}{' '}

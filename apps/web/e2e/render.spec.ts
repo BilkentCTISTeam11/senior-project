@@ -68,7 +68,7 @@ test('dollhouse view still draws a real scene with the floor/ceiling slab visibl
   const canvas = page.locator('canvas').first();
   await expect(canvas).toBeVisible();
   await page.getByRole('button', { name: 'Kamera', exact: true }).click();
-  await page.getByRole('menuitemradio', { name: 'Bebek evi', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Maket görünümü', exact: true }).click();
   const pixels = await canvas.evaluate((el) => (el as HTMLCanvasElement).width * (el as HTMLCanvasElement).height);
   let density = 0;
   await expect

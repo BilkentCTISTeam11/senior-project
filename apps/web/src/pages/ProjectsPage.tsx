@@ -121,7 +121,11 @@ export function ProjectsPage() {
         <div className="flex flex-col items-center rounded-xl border border-ink-200 bg-ink-50 p-10 text-center">
           <FolderKanban className="size-10 text-ink-300" aria-hidden />
           <h2 className="mt-3 text-lg font-semibold">{status ? t('projects.emptyFiltered') : t('projects.empty')}</h2>
-          {!status && <p className="mt-1 text-sm text-ink-500">{t('projects.emptyBody')}</p>}
+          {!status && me.data && (
+            <p className="mt-1 text-sm text-ink-500">
+              {t(proTools ? 'projects.emptyBodyPro' : 'projects.emptyBody')}
+            </p>
+          )}
         </div>
       )}
       <ul className="grid gap-3 sm:grid-cols-2">

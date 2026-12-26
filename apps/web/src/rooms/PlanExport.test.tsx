@@ -384,7 +384,7 @@ it('PDF: one rölöve page per level at A3 1/50, the title block prefilled from 
   expect(selectWith(element, 'furniture')).toBeUndefined(); // no sheet choice without a design
   await vi.waitFor(() => {
     const values = [...element.querySelectorAll<HTMLInputElement>('input[maxlength="60"]')].map((i) => i.value);
-    expect(values).toEqual(['Çalışma Evi', 'Ayşe Yılmaz', 'Atölye Ece', '0']);
+    expect(values).toEqual(['Kadıköy dairesi', 'Ayşe Yılmaz', 'Atölye Ece', '0']);
   });
   const revision = [...element.querySelectorAll<HTMLInputElement>('input[maxlength="60"]')][3]!;
   await typeInto(revision, 'B');
@@ -395,7 +395,7 @@ it('PDF: one rölöve page per level at A3 1/50, the title block prefilled from 
   expect(sheets).toHaveLength(2);
   expect([sheets[0]!.width, sheets[0]!.height]).toEqual([420, 297]);
   const texts = sheets[0]!.items.flatMap((i) => (i.kind === 'text' ? [i.text] : []));
-  expect(texts).toEqual(expect.arrayContaining(['Çalışma Evi', 'Ayşe Yılmaz', 'Atölye Ece', 'B', 'Rölöve planı – Zemin kat', '1/50', '1/2']));
+  expect(texts).toEqual(expect.arrayContaining(['Kadıköy dairesi', 'Ayşe Yılmaz', 'Atölye Ece', 'B', 'Rölöve planı – Zemin kat', '1/50', '1/2']));
   expect(meta.title).toBe('Çalışma Evi – Rölöve planı');
   done();
 });

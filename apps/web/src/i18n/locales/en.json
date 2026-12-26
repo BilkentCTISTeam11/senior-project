@@ -13541,6 +13541,7 @@
     },
     "empty": "No projects yet",
     "emptyBody": "After upgrading to Pro, open one project per client and link their homes and designs.",
+    "emptyBodyPro": "Use the New project button above to open a project for your first client.",
     "emptyFiltered": "No projects with this status",
     "homeCount_one": "{{count}} home",
     "homeCount_other": "{{count}} homes",

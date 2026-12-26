@@ -6,7 +6,7 @@
  * - Normalises errors into ApiError { statusCode, code, message, details }.
  * - P6: on the admin host (behind Cloudflare Access), an Access "sign in again" answer reloads the page once (accessExpiry.ts).
  */
-import { endSessionHere, isLive, lastToken, otherPerson, type Principal, storedToken, useAuthStore } from '../auth/auth.store';
+import { endSessionHere, hasExpiredSessionOnLoad, isLive, lastToken, otherPerson, type Principal, storedToken, useAuthStore } from '../auth/auth.store';
 import { hostSupportsStepUp, requestHostRefresh } from '../embed/bootstrap';
 import { purgeAllResume } from '../editor/ai/aiResume';
 import { clearAllPendingTrays } from '../editor/pendingPlacements';
@@ -172,6 +172,22 @@ async function tryRefresh(refused: string | null, who: string | null): Promise<f
   if (!token || otherPerson(token, who)) return false;
   if (renewed) return 'renewed';
   return token !== refused && 'taken';
+}
+
+/**
+ * Silently renews a session on cold reload when localStorage holds an expired access token (> 15 min)
+ * while the 30-day httpOnly refresh cookie may still be valid. No-op for guests, logged-out tabs and embedded WebViews.
+ */
+export async function restoreSession(): Promise<boolean> {
+  if (isEmbedded() || !hasExpiredSessionOnLoad()) return false;
+  const store = useAuthStore.getState();
+  if (store.principal) return true;
+  store.setRestoring(true);
+  try {
+    return Boolean(await tryRefresh(null, lastToken()));
+  } finally {
+    useAuthStore.getState().setRestoring(false);
+  }
 }
 
 /** Runs a request, and after a 401 once more with a renewed session. A `taken` token may be refused as well: then a refresh of its own follows. */

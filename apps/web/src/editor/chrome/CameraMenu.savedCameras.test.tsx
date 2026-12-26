@@ -178,7 +178,7 @@ describe('CameraMenu: saved cameras', () => {
     const save = button('Bu görünümü kaydet')!;
     expect(save.disabled).toBe(true);
     const reason = document.getElementById(save.getAttribute('aria-describedby')!);
-    expect(reason?.textContent).toBe('Yalnızca 3D, 3D üstten, bebek evi ve duvar görünümü kaydedilir.');
+    expect(reason?.textContent).toBe('Yalnızca 3D, 3D üstten, maket ve duvar görünümü kaydedilir.');
   });
 
   it('read-only: no save item writes and no "…"; restore stays', () => {

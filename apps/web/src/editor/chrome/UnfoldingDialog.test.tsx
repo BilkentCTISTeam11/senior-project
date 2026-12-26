@@ -491,6 +491,14 @@ describe('the dialog', () => {
     expect(status()).toBe('The sheet was made at 1/20.');
     expect(dialog()!.textContent).not.toMatch(/editor\.|homes\./);
   });
+  it('prefills the PDF title block project field with the linked client project name', async () => {
+    client.setQueryData(['room', store().roomId], { id: store().roomId, name: 'Mutfak', homeId: 'h1', spaceId: 's1' });
+    client.setQueryData(['homes', 'h1'], { id: 'h1', name: 'Mutfak Evi', project: { id: 'p1', name: 'Çankaya 3+1 Daire Tadilatı' } });
+    await open();
+    await pick('Biçim', 'pdf');
+    const projectInput = dialog()!.querySelector<HTMLInputElement>('input[maxlength="60"]')!;
+    expect(projectInput.value).toBe('Çankaya 3+1 Daire Tadilatı');
+  });
 });
 
 describe('the largest scale that fits', () => {

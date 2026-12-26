@@ -486,3 +486,36 @@ it('PRO-V1-25: an address typed for one project is not in the form of the next o
   expect(city().value).toBe('');
   done();
 });
+
+it('shows Pro-specific empty-state copy when a Pro user has no projects yet', async () => {
+  proTools = true;
+  state.handler = (path, method, body) =>
+    path.startsWith('/projects') && method === 'GET' && !path.startsWith('/projects/')
+      ? []
+      : baseHandler(path, method, body);
+  const { element, done } = await mount(routes, '/projects', 'tr');
+  await flush();
+  await flush();
+  expect(element.textContent).toContain('İlk müşteri projeni açmak için');
+  expect(element.textContent).not.toContain('Pro plana geçtikten sonra');
+  done();
+});
+
+it('formats quote request sentAt using the active Turkish locale', async () => {
+  const sentAt = '2026-12-26T10:53:51.000Z';
+  quoteRequests = [
+    {
+      id: 'q1',
+      homeDesignId: 's1',
+      createdAt: sentAt,
+      threads: [{ threadId: 't1', vendorName: 'Ahşap Atölye', itemCount: 1, total: 1000, currency: 'TRY', status: 'SENT' }],
+      skipped: [],
+    },
+  ];
+  const { element, done } = await mount(routes, '/projects/p1', 'tr');
+  await flush();
+  await flush();
+  const expected = new Date(sentAt).toLocaleString('tr');
+  expect(element.querySelector('[data-testid="quote-request-list"]')?.textContent).toContain(expected);
+  done();
+});

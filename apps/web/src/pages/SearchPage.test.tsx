@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   /** MOD-8: the hook options of each `useProducts` call, in call order. */
   options: [] as unknown[],
   total: 0,
+  isError: false,
+  refetch: vi.fn(),
 }));
 vi.mock('../catalog/catalog.api', async (importOriginal) => ({
   // The URL helpers (fromSearchParams / toSearchParams) stay real.
@@ -22,13 +24,18 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
     mocks.options.push(options);
     return {
       isPending: false,
-      data: {
-        items: [],
-        page: 1,
-        pageSize: 24,
-        total: mocks.total,
-        facets: { colours: ['bej'], materials: [], styles: [], cities: ['Ankara'] },
-      },
+      isFetching: false,
+      isError: mocks.isError,
+      refetch: mocks.refetch,
+      data: mocks.isError
+        ? undefined
+        : {
+            items: [],
+            page: 1,
+            pageSize: 24,
+            total: mocks.total,
+            facets: { colours: ['bej'], materials: [], styles: [], cities: ['Ankara'] },
+          },
     };
   },
 }));
@@ -89,6 +96,8 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   mocks.total = 0;
+  mocks.isError = false;
+  mocks.refetch.mockReset();
 });
 
 it('shows the left filters, including cities, and keeps the query text when a filter changes', async () => {
@@ -129,4 +138,15 @@ it('MOD-8: the results ask for series cards (not written into the URL); the face
   act(() => host.querySelector<HTMLLabelElement>('aside [data-filter-list="colour"] label')!.click());
   expect(router.state.location.search).not.toContain('collapseSeries');
   expect(mocks.options.at(-2)).toEqual({ collapseSeries: true });
+});
+
+it('renders an error alert with retry when the product query fails', async () => {
+  mocks.isError = true;
+  await mount('/search?q=koltuk');
+  const alert = host.querySelector('[role="alert"]');
+  expect(alert?.textContent).toContain('common.error');
+  const retry = [...host.querySelectorAll('button')].find((b) => b.textContent === 'common.retry');
+  expect(retry).toBeDefined();
+  act(() => retry!.click());
+  expect(mocks.refetch).toHaveBeenCalledTimes(2);
 });

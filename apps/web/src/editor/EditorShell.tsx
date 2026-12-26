@@ -244,90 +244,101 @@ export function EditorShell({
         </div>
       )}
 
-      {/* Top-left: menu + save (Figma "TopLeft"). */}
+      {/* Top bar: top-left (menu + save) and top-right (running total + estimate chips). */}
+      {/* From md up, edit mode shares one single-row flex bar so chips never collide with save status, ToolRail (top-[104px]), or Sheet (top-[104px]). */}
       {topBar}
-      {!readOnly && (
-        <div className="absolute left-3 top-3 z-10 flex items-center gap-2 md:left-8 md:top-8 md:gap-3">
-          {!readOnly && !walking && <EditorMenu onShare={onShare} shareDisabled={store.aiPreview !== null} />}
-          {/* Task 59 (Q1): on a phone Kaydet is an icon (a dot marks unsaved changes) so the status button fits. */}
-          <FloatPill
-            onClick={() => void onSave()}
-            disabled={!dirty || saving || aiPhase === 'pending'}
-            aria-label={t('common.save')}
-            aria-describedby="editor-save-status"
-            data-testid="save-button"
-            className="relative w-11 justify-center px-0 md:w-auto md:justify-start md:pl-[18px] md:pr-5"
-          >
-            <Save className="size-4" aria-hidden />
-            <span className="hidden md:inline">{t('common.save')}</span>
-            {dirty && (
-              <span
-                aria-hidden
-                data-testid="save-dirty-dot"
-                className="absolute right-2 top-2 size-2 rounded-full bg-accent-600 ring-2 ring-ink-50 md:hidden"
-              />
-            )}
-          </FloatPill>
-          <IssuesStatusButton />
-          <span
-            id="editor-save-status"
-            className="hidden text-xs text-ink-700 md:inline"
-            aria-live="polite"
-          >
-            {status}
-          </span>
-        </div>
-      )}
-
-      {/* Top-right: running total (FR-DSN-16 "remains visible during editing") + summary (Figma "TopRight"). */}
-      {/* CV3-05a5d: the estimate chip rides with the pill (below it on a phone, to its left from md up, clear of the sheets). */}
       <div
         className={cn(
-          'pointer-events-none absolute right-3 z-10 flex flex-col items-end gap-1.5 md:right-8 md:max-w-none md:flex-row-reverse md:items-center md:gap-2',
           readOnly
-            ? 'top-20 md:top-20'
-            : // Task 59: below md the menu, Kaydet and the status button take 160 px from the left; the total yields first.
-              'top-3 max-w-[calc(100%-188px)] md:top-8',
+            ? 'contents'
+            : 'pointer-events-none max-md:contents md:absolute md:inset-x-8 md:top-8 md:z-10 md:flex md:items-center md:justify-between md:gap-4',
         )}
       >
+        {!readOnly && (
+          <div className="pointer-events-auto max-md:absolute max-md:left-3 max-md:top-3 max-md:z-10 flex shrink-0 items-center gap-2 md:gap-3">
+            {!readOnly && !walking && <EditorMenu onShare={onShare} shareDisabled={store.aiPreview !== null} />}
+            {/* Task 59 (Q1): on a phone Kaydet is an icon (a dot marks unsaved changes) so the status button fits. */}
+            <FloatPill
+              onClick={() => void onSave()}
+              disabled={!dirty || saving || aiPhase === 'pending'}
+              aria-label={t('common.save')}
+              aria-describedby="editor-save-status"
+              data-testid="save-button"
+              className="relative w-11 justify-center px-0 md:w-auto md:justify-start md:pl-[18px] md:pr-5"
+            >
+              <Save className="size-4" aria-hidden />
+              <span className="hidden md:inline">{t('common.save')}</span>
+              {dirty && (
+                <span
+                  aria-hidden
+                  data-testid="save-dirty-dot"
+                  className="absolute right-2 top-2 size-2 rounded-full bg-accent-600 ring-2 ring-ink-50 md:hidden"
+                />
+              )}
+            </FloatPill>
+            <IssuesStatusButton />
+            <span
+              id="editor-save-status"
+              className="hidden text-xs text-ink-700 md:inline"
+              aria-live="polite"
+            >
+              {status}
+            </span>
+          </div>
+        )}
+
+        {/* Top-right: running total (FR-DSN-16 "remains visible during editing") + summary (Figma "TopRight"). */}
+        {/* CV3-05a5d: the estimate chip rides with the pill (below it on a phone, to its left from md up, clear of the sheets). */}
         <div
           className={cn(
+            'pointer-events-none flex flex-col items-end gap-1.5 md:flex-row-reverse md:flex-nowrap md:items-center md:gap-2',
             readOnly
-              ? 'pointer-events-auto flex h-11 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1'
-              : 'pointer-events-auto flex h-11 min-w-0 max-w-full items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1 md:h-12 md:max-w-none md:pl-[18px] md:pr-1.5',
-            FLOAT_SHADOW,
+              ? 'absolute right-3 top-20 z-10 md:right-8 md:top-20'
+              : // Task 59: below md the menu, Kaydet and the status button take 160 px from the left.
+                'max-md:absolute max-md:right-3 max-md:top-3 max-md:z-10 max-md:max-w-[calc(100%-188px)] md:min-w-0 md:flex-1',
           )}
         >
-          <button
-            type="button"
-            onClick={() => store.openSheet('cost')}
-            className="flex min-w-0 items-center gap-2 pr-2 text-base font-semibold md:pr-5 md:text-lg"
-            data-testid="running-total"
-            aria-label={
-              cost
-                ? t('editor.grandTotalValue', { price: formatPrice(withExternal(cost.total, cost.external), cost.currency) })
-                : t('editor.grandTotal')
-            }
+          <div
+            className={cn(
+              readOnly
+                ? 'pointer-events-auto flex h-11 shrink-0 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1'
+                : 'pointer-events-auto flex h-11 min-w-0 max-w-full shrink-0 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1 md:h-12 md:max-w-none md:pl-[18px] md:pr-1.5',
+              FLOAT_SHADOW,
+            )}
           >
-            <span className="truncate">{cost ? formatPrice(withExternal(cost.total, cost.external), cost.currency) : '—'}</span>
-          </button>
-          {/* Task 59 (Q1): an icon on a phone, the "Özet" pill from md up. */}
-          <button
-            type="button"
-            onClick={() => store.openSheet('cost')}
-            aria-label={t('editor.summary')}
-            data-testid="summary-button"
-            className="flex size-9 shrink-0 items-center justify-center gap-2 rounded-full bg-ink-950 text-sm font-semibold text-ink-50 hover:bg-ink-900 md:h-10 md:w-auto md:px-[18px]"
-          >
-            <span className="hidden md:inline">{t('editor.summary')}</span>
-            <ArrowRight className="size-4" aria-hidden />
-          </button>
+            <button
+              type="button"
+              onClick={() => store.openSheet('cost')}
+              className="flex min-w-0 items-center gap-2 pr-2 text-base font-semibold md:pr-5 md:text-lg"
+              data-testid="running-total"
+              aria-label={
+                cost
+                  ? t('editor.grandTotalValue', { price: formatPrice(withExternal(cost.total, cost.external), cost.currency) })
+                  : t('editor.grandTotal')
+              }
+            >
+              <span className="truncate">{cost ? formatPrice(withExternal(cost.total, cost.external), cost.currency) : '—'}</span>
+            </button>
+            {/* Task 59 (Q1): an icon on a phone, the "Özet" pill from md up. */}
+            <button
+              type="button"
+              onClick={() => store.openSheet('cost')}
+              aria-label={t('editor.summary')}
+              data-testid="summary-button"
+              className="flex size-9 shrink-0 items-center justify-center gap-2 rounded-full bg-ink-950 text-sm font-semibold text-ink-50 hover:bg-ink-900 md:h-10 md:w-auto md:px-[18px]"
+            >
+              <span className="hidden md:inline">{t('editor.summary')}</span>
+              <ArrowRight className="size-4" aria-hidden />
+            </button>
+          </div>
+          <div className="pointer-events-none max-md:contents md:-my-2 md:flex md:min-w-0 md:max-w-full md:flex-row-reverse md:flex-nowrap md:items-center md:gap-2 md:overflow-x-auto md:px-1 md:py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <KitchenEstimateChip />
+            {/* CV3-09j: the storage family's own chip, same rules, beside the kitchen one. */}
+            <KitchenEstimateChip family="storage" />
+            {/* CV3-10-3: the wall treatments' chip, same rules. */}
+            {store.customFurnitureEnabled && !readOnly && <WallEstimateChip />}
+          </div>
         </div>
-        <KitchenEstimateChip />
-        {/* CV3-09j: the storage family's own chip, same rules, beside the kitchen one. */}
-        <KitchenEstimateChip family="storage" />
-        {/* CV3-10-3: the wall treatments' chip, same rules. */}
-        {store.customFurnitureEnabled && !readOnly && <WallEstimateChip />}
       </div>
 
       {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}
