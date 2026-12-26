@@ -8,7 +8,7 @@ import { ProductsService } from '../../catalog/products.service';
 import { PUBLIC_PRODUCT_INPUT } from '../../catalog/public-where';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DesignsService } from '../../rooms/designs.service';
-import { fitsRoomAndMax, isValidSize, roomBounds } from '../candidate-fit';
+import { isValidSize, roomBounds, roomFit } from '../candidate-fit';
 import { providerSchema } from '../provider-schema';
 import { budgetKeyOf, CATEGORY_SLUGS, DEFAULT_BUDGET_SHARE, layerOf, ROOM_TYPES } from '../propose/vocabulary';
 import type { BudgetSplit, Fit, Placement, ProductCard, RemoveItemCard, ReplaceCurrent, WallFinishPaint } from './chat.events';
@@ -25,7 +25,7 @@ import { actionPlanMode, PLAN_ACTIONS_MAX, PLAN_MODES, PLAN_UNSUPPORTED_MAX, PLA
 import { REMOVE_ITEMS_MAX, resolveRemoval, restingOn } from './remove-items';
 import { fold, relevanceWords } from './search-expansion';
 import { curtainAdvice, fitReport, isInterior, listOpenings, OPENING_WHICH, openingSpecView, resolveOpening, verdictRank, type AnyOpening, type OpeningSpecRow } from './opening-chat';
-import { untrustedData } from './tool-data';
+import { dimsCmOf, untrustedData } from './tool-data';
 import { buildRoomBrief, ROOM_BUDGET_MAX, ROOM_STYLES, roomDesignEnabled } from './room-design';
 import { colourToHex, deltaE, nearestPaint, parseHex, resolveWalls, WALL_SELECTORS, type CataloguePaint } from './wall-finish';
 
@@ -224,7 +224,7 @@ const text = (value: string, max = 160) => value.slice(0, max);
 const round = (n: number, digits = 1) => Math.round(n * 10 ** digits) / 10 ** digits;
 function productCard(p: Awaited<ReturnType<ProductsService['detailForAiById']>>): ProductCard {
   return { id: p.id, slug: p.slug, name: text(p.name), price: p.price, currency: p.currency,
-    vendor: text(p.vendor.companyName), category: text(p.category.name), dimsCm: { width: p.width * 100, depth: p.depth * 100, height: p.height * 100 },
+    vendor: text(p.vendor.companyName), category: text(p.category.name), dimsCm: dimsCmOf(p),
     colours: p.colours.slice(0, 10).map((v) => text(v, 40)), styleTags: p.styleTags.slice(0, 10).map((v) => text(v, 40)), image: p.images[0]?.url ?? null };
 }
 function productCardWithQuantity(product: Parameters<typeof productCard>[0], productIds: readonly string[]) {
@@ -340,7 +340,7 @@ export class ChatDesignTools {
       kept.sort((a, b) => a.rank - b.rank || relevance(b.row) - relevance(a.row) || Number(a.row.price) - Number(b.row.price) || (a.row.id < b.row.id ? -1 : 1));
       const top = kept.slice(0, q.limit);
       const cards: ProductCard[] = top.map(({ row }) => ({ id: row.id, slug: row.slug, name: text(row.name), price: Number(row.price), currency: row.currency, vendor: text(row.vendor.companyName), category: text(row.category.name),
-        dimsCm: { width: row.width * 100, depth: row.depth * 100, height: row.height * 100 }, colours: row.colours.slice(0, 10).map((v) => text(v, 40)), styleTags: row.styleTags.slice(0, 10).map((v) => text(v, 40)), image: row.images[0]?.url ?? null }));
+        dimsCm: dimsCmOf(row), colours: row.colours.slice(0, 10).map((v) => text(v, 40)), styleTags: row.styleTags.slice(0, 10).map((v) => text(v, 40)), image: row.images[0]?.url ?? null }));
       const items = top.map(({ row, fit }, index) => ({ ...cards[index]!, ...(row.opening ? { opening: openingSpecView(row.opening as OpeningSpecRow) } : {}), ...(row.curtain ? { curtain: { type: row.curtain.curtainType } } : {}), fit }));
       const target = { ...(q.designId ? { openingId: opening.id, ...(isInterior(opening) ? { interiorWall: true } : { wallNumber: opening.wallIndex + 1 }) } : {}), type, widthCm: round(opening.width * 100), heightCm: round(opening.height * 100), sillCm: round(opening.sillHeight * 100) };
       return { content: untrustedData({ forOpening: target, items, considered: rows.length, ...(Object.keys(excluded).length ? { excluded } : {}),
@@ -1099,7 +1099,7 @@ export class ChatDesignTools {
           const where = layout ? { atM: { x: round(item.position.x), z: round(item.position.z) }, rotDeg: Math.round((item.rotationY * 180) / Math.PI), ...(item.parentItemId ? { parentItemId: item.parentItemId } : {}),
             ...(doors.length ? { nearestDoorM: nearestDoorM(item, doors) } : {}) } : {};
           return { itemId: item.id, productId: item.productId, name: text(catalogue.priced.get(item.productId)?.name ?? (isExternalItem(item) ? EXTERNAL_ITEM_NAME : 'Unavailable product')), category: text(dims?.categorySlug ?? 'unknown'),
-            dimsCm: dims ? { width: dims.width * 100, depth: dims.depth * 100, height: dims.height * 100 } : null, ...where };
+            dimsCm: dims ? dimsCmOf(dims) : null, ...where };
         };
         const items = design.scene.items.slice(0, 40).map(describeItem);
         return { content: untrustedData({ designId, ...(turn?.semanticRead ? { designVersion: design.version } : {}), name: text(design.name), widthM: bound?.width ?? 0, depthM: bound?.depth ?? 0, ceilingM: room.ceilingHeight,
@@ -1117,8 +1117,12 @@ export class ChatDesignTools {
       const product = await this.products.detailForAiById(productId);
       const size = { width: product.width, depth: product.depth, height: product.height };
       const reasons: string[] = [];
-      if (!isValidSize(size)) reasons.push('UNKNOWN_DIMENSIONS');
-      else if (!fitsRoomAndMax(size, room)) reasons.push('ROOM_TOO_SMALL');
+      const inRoom = isValidSize(size) ? roomFit(size, room) : undefined;
+      // What hangs on a wall is parallel to it, so an angled place is no place.
+      const angled = inRoom === 'ANGLED' && product.anchorType !== 'WALL';
+      if (!inRoom) reasons.push('UNKNOWN_DIMENSIONS');
+      else if (inRoom === 'UNKNOWN') reasons.push('ROOM_SHAPE_UNCERTAIN');
+      else if (inRoom !== 'STRAIGHT' && !angled) reasons.push('ROOM_TOO_SMALL');
       const floorItems = design.scene.items.filter((item) => item.anchor === 'FLOOR' && !item.parentItemId);
       const occupiedItems = floorItems.reduce((sum, item) => { const dims = catalogue.dims.get(item.productId); return sum + (dims ? dims.width * dims.depth : 0); }, 0);
       if (floorItems.some((item) => !catalogue.dims.has(item.productId))) reasons.push('UNKNOWN_DIMENSIONS');
@@ -1130,8 +1134,10 @@ export class ChatDesignTools {
       }
       const doors = roomOpenings(room).filter((opening) => opening.type === 'DOOR' || opening.type === 'OPENING');
       if (doors.length && doors.every((door) => Math.min(size.width, size.depth) > door.width + 1e-6)) reasons.push('DOOR_TOO_NARROW');
-      const fit: Fit = { designId, productId, fits: reasons.length === 0, reasons: [...new Set(reasons), 'ROUGH_CHECK_ONLY'] };
-      return { content: untrustedData({ kind: 'fit', ...fit }), fit };
+      const fit: Fit = { designId, productId, fits: reasons.length === 0, reasons: [...new Set(reasons), ...(angled ? ['ONLY_AT_AN_ANGLE'] : []), 'ROUGH_CHECK_ONLY'] };
+      const hint = inRoom === 'UNKNOWN' ? 'The room is not a rectangle and no certain place was found: say that it is not certain, neither that it fits nor that it does not.'
+        : angled ? 'It fits only turned away from the walls, not along a wall: say so.' : undefined;
+      return { content: untrustedData({ kind: 'fit', ...fit, ...(hint ? { hint } : {}) }), fit };
     } catch (error) {
       return { content: untrustedData({ error: error instanceof NotFoundException ? 'NOT_FOUND' : 'DESIGN_UNAVAILABLE' }), is_error: true };
     }

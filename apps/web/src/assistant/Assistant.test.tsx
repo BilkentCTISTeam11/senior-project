@@ -1208,6 +1208,15 @@ describe('design tools UI', () => {
     });
     expect(fetcher.mock.calls.some(([url]) => String(url).includes('/propose'))).toBe(false);
   });
+  it('GENEL-29: a fit card without a tick says that the room outline leaves it open', async () => {
+    await mount(<Assistant designId={designId} />);
+    await click('Find comfortable sofas');
+    await emit('fit', { designId, productId, fits: false, reasons: ['ROOM_SHAPE_UNCERTAIN', 'ROUGH_CHECK_ONLY'] });
+    await emit('done', { messageId: 'a1' }, true);
+    expect(container.textContent).toContain('Placement needs checking');
+    expect(container.textContent).toContain('it is not certain that it fits');
+    expect(container.textContent).not.toContain('The size check suggests it may fit');
+  });
   it.each(['rearrange', 'replace'] as const)('renders an inert %s card and forwards its confirmed discriminated intent', async (kind) => {
     const confirmed = vi.fn();
     await mount(<><Assistant designId={designId} onPlacementConfirmed={confirmed} /><LocationProbe /></>);

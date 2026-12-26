@@ -10,13 +10,13 @@ describe('ProductsService.aiCandidateTagsByIds', () => {
     return { service, findMany };
   };
 
-  it('reads only the three tag arrays under the public visibility rules', async () => {
-    const rows = [{ id: 'a', materials: ['m'], colours: ['c'], styleTags: ['s'] }];
+  it('reads only the three tag arrays and the stock under the public visibility rules', async () => {
+    const rows = [{ id: 'a', materials: ['m'], colours: ['c'], styleTags: ['s'], stock: null, leadTimeDays: null }];
     const { service, findMany } = build(rows);
     await expect(service.aiCandidateTagsByIds(['a', 'b'])).resolves.toEqual(rows);
     expect(findMany).toHaveBeenCalledWith({
       where: { id: { in: ['a', 'b'] }, status: 'ACTIVE', deletedAt: null, takenDownAt: null, isTestListing: false, vendor: { status: 'APPROVED', isTest: false } },
-      select: { id: true, materials: true, colours: true, styleTags: true },
+      select: { id: true, materials: true, colours: true, styleTags: true, stock: true, leadTimeDays: true },
     });
   });
 

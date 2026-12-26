@@ -2,7 +2,7 @@ import { notifyTrace, tracedAi, type StageTrace, type ProposalTrace } from './pr
 import { spreadByPrice } from '../price-spread';
 import {
   BAR_STOOLS, CURTAIN_CATEGORIES, POPULATION_SETS, DINING_CHAIR, DINING_TABLE, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
-  compareLayoutQuality, createRuleCaches, designRulesMode, evaluateRules, qualityGateMode, ruleModes,
+  compareLayoutQuality, createRuleCaches, designRulesMode, evaluateRules, floorArea, qualityGateMode, ruleModes,
   convexPolygonsOverlap, footprintCorners, footprintOf, itemDims, openingHoleOf, orphanRoomTypeOk, placeAccents, placeOrphanCoffee, polygonDistance, previousAnchorsOf, previousSurfaceBindingsOf, roomOpenings, solveLayout, validateScene,
   candidateIdOf, optimizeLayout, type CanonicalDestination, type SpatialDestination, type OptimizationRequest, type OptimizationResult, type CostSummary, type LayoutContext, type LayoutInput, type LayoutQualityReport, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
   withExternalDims,
@@ -45,6 +45,7 @@ import {
   MAX_OPENING_RESIZES, type OpeningResize, type ProposalCore, type ProposeMode, type RationaleReason, type SlotTarget, type UnplacedCause, type UnplacedCode,
 } from './propose.types';
 import { currentPoseRow, existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
+import { productFacts, truthfulNote, type NoteFacts } from './note-facts';
 import { promptText, safeNote, unmetOf } from './sanitize';
 import { retargetSeats } from './seat-retarget';
 import { groupsDesignerScore, livingDesignerScore, livingFloorCheck, livingResultWorse } from './living-guard';
@@ -273,6 +274,9 @@ const REPAIRABLE = new Set(['NO_FIT', 'BLOCKED', 'WALKWAY_BLOCKED', 'SEARCH_LIMI
 const NOT_REPAIRABLE_ERRORS = new Set(['FIXED_ITEM', 'ANCHOR_NOT_ALLOWED', 'UNKNOWN_PRODUCT']);
 const isRepairableReason = (reason: string): boolean => REPAIRABLE.has(reason) || reason.startsWith('DEPENDENCY_');
 /** AI-07 E10e-w (review F9): content-free production log of the opening rule. */
+/** GENEL-29: a note about the whole design is checked against nothing by name, so it may state no price and no size; advice about a distance stays. */
+const DESIGN_FACTS: NoteFacts = { prices: [], areas: [], size: null };
+
 const pipelineLogger = new Logger('ProposalPipeline');
 /**
  * Approximate "the brief mentions a door or window" flag for that log only (monitoring; never a decision input). Letter-bounded
@@ -1275,7 +1279,7 @@ export class ProposalPipeline {
         mode: input.mode, room: input.room, scene, dims: evaluated.dims, fixtures: snapshot.fixtures, existing: present, eligible,
         costLines: new Map(evaluated.cost.lines.map((l) => [l.itemId, l.unitPrice])), addedTotal, bandMax,
         style: brief?.style ?? [], ...(brief?.roomType ? { roomType: brief.roomType } : {}), ...contextField(input, brief), timeLeftMs: () => runner.timeLeftMs(),
-      }, parsed.intents, {
+      }, parsed.intents.map((intent) => ({ ...intent, note: truthfulNote(intent.note, DESIGN_FACTS) })), {
         solve: (layoutInput) => this.ports.layout.run(layoutInput),
         candidatesFor: (slot, ctx) => this.ports.candidates.candidatesFor(slot, ctx),
         dimsFor: async (ids) => { const s = await this.ports.catalog.catalogForProductIds(ids); return { dims: s.dims, fixtures: s.fixtures }; },
@@ -1311,7 +1315,7 @@ export class ProposalPipeline {
         }),
         parse: notesParser(input.mode),
       }, { minMs: this.options.notesMinMs ?? NOTES_MIN_MS, capMs: this.options.notesCallMs ?? NOTES_CALL_MS });
-      return notes ?? [];
+      return (notes ?? []).flatMap((note) => { const text = truthfulNote(note.text, DESIGN_FACTS); return text === null ? [] : [{ ...note, text }]; });
     } catch {
       return [];
     }
@@ -3439,7 +3443,10 @@ export class ProposalPipeline {
         continue;
       }
       const c = candidateOf(pick);
-      const filled = { ...base, productId: c.id, variantId: variantIdOf(pick), unitPrice: unitPriceOf(pick), rationale: s.rationale.get(slot.slotId) ?? null };
+      // GENEL-29: checked here, against the product finally chosen: a budget downgrade may have replaced the one the note was written for.
+      const why = s.rationale.get(slot.slotId);
+      const rationale = why ? { ...why, note: truthfulNote(why.note, productFacts(c, unitPriceOf(pick))) } : null;
+      const filled = { ...base, productId: c.id, variantId: variantIdOf(pick), unitPrice: unitPriceOf(pick), rationale };
       // AI-07 E6d: `matched` follows the product actually chosen (after a budget downgrade too), not the query that found it.
       const wish = slot.kind === 'SURFACE' && slot.wishColours?.length ? { wish: { colours: [...slot.wishColours], matched: meetsWish(c.colour, slot.wishColours) } } : {};
       if (slot.kind === 'SURFACE' || slot.openingId) { slots.push({ ...filled, status: 'FINISH', itemIds: [], ...targetOf(slot), ...wish }); continue; }
@@ -3504,11 +3511,13 @@ export class ProposalPipeline {
     const roomType = brief?.roomType ?? null;
     const style = brief?.style ?? [];
     const fallbackTitle = roomType ? `${ROOM_TYPE_LABEL_TR[roomType]} · ${style[0] ?? 'öneri'}` : 'Yerleşim önerisi';
+    const title = brief && truthfulNote(safeNote(brief.summary, 200),
+      { ...DESIGN_FACTS, prices: input.priceBand ? [input.priceBand.min, input.priceBand.max] : [], areas: [floorArea(input.room)] });
     return {
       designId: input.designId,
       baseVersion: input.baseVersion,
       mode,
-      summary: { roomType, style: [...style], title: (brief ? safeNote(brief.summary, 200) : null) ?? fallbackTitle },
+      summary: { roomType, style: [...style], title: title ?? fallbackTitle },
       scene: s.scene,
       aiItemIds: s.scene.items.filter((i) => placedSet.has(i.id)).map((i) => i.id),
       cost: s.evaluated.cost as unknown as ProposalCore['cost'],

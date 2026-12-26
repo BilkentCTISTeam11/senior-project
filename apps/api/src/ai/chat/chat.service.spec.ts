@@ -19,6 +19,7 @@ import type { DesignsService } from '../../rooms/designs.service';
 import { buildLayoutRequest, LAYOUT_REQUEST_TOOL, type LayoutRequestIntent } from './layout-alternatives-request';
 import { SEMANTIC_CLARIFY, SEMANTIC_CLARIFY_EN } from './semantic-chat';
 import { clarificationOf } from './recovery-turn';
+import { QUESTION_LIMIT_NOTICE, QUESTION_LIMIT_PROMPT } from './question-limit';
 
 const card: ProductCard = { id: '019a1122-1234-7123-8123-123456789abc', slug: 'sofa', name: 'Sofa', price: 10, currency: 'TRY', vendor: 'Vendor', category: 'Sofa', dimsCm: { width: 200, depth: 90, height: 80 }, colours: [], styleTags: [], image: null };
 const text = (value: string) => ({ type: 'text', text: value });
@@ -1661,5 +1662,69 @@ describe('R-091 request key: a resend is charged once', () => {
     const h = keyed(); await h.run(); await h.run({ text: 'Masa' }, { user: 'u2' });
     expect(h.requests.map((r) => r.userId)).toEqual(['u', 'u2']); expect(h.ledger.size).toBe(2);
     expect(h.ai.streamChat).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('GENEL-29: at most three clarifying questions', () => {
+  const QUESTIONS = ['Odanız kaç metrekare?', 'Hangi rengi seversiniz?', 'Bütçeniz nedir?', 'Evcil hayvanınız var mı?', 'Kaç kişi yaşıyor?', 'Hangi yöne bakıyor?', 'Perde ister misiniz?'];
+  /** What the client shows: the deltas after the last reset_text. */
+  const shown = (events: ChatEvent[]) => events.reduce((out, e) => (e.event === 'notice' && e.data.code === 'reset_text' ? '' : e.event === 'delta' ? out + e.data.text : out), '');
+  const ask = async (history: { role: string; content: unknown }[], answer: unknown[]) => {
+    const h = setup(history);
+    h.ai.streamChat.mockImplementationOnce(async (request) => { request.onText?.((answer as { text: string }[]).map((b) => b.text).join('')); return result(answer); });
+    await h.send();
+    const system = h.ai.streamChat.mock.calls[0]![0].system!.map((b) => b.text).join('\n');
+    const stored = ((h.saved.at(-1)!.content as { text?: string }[]).map((b) => b.text ?? '')).join('');
+    return { h, system, stored, shown: shown(h.events) };
+  };
+
+  it('seven turns that all ask show three questions; the model is told to stop from the fourth turn on', async () => {
+    const history: { role: string; content: unknown }[] = [];
+    const seen: string[] = [];
+    for (const [i, question] of QUESTIONS.entries()) {
+      const turn = await ask(history, [text(question)]);
+      expect(turn.shown).toBe(turn.stored);
+      expect(turn.system.includes(QUESTION_LIMIT_PROMPT)).toBe(i >= 3);
+      seen.push(turn.shown);
+      history.push({ role: 'user', content: [text('cevap')] }, { role: 'assistant', content: [text(turn.stored)] });
+    }
+    expect(seen).toEqual([...QUESTIONS.slice(0, 3), ...Array(4).fill(QUESTION_LIMIT_NOTICE)]);
+  });
+  it('six questions in one answer show three, stored as shown', async () => {
+    const turn = await ask([], [text('1) Oda kaç m²? 2) Renk? 3) Bütçe? 4) Kaç kişi? 5) Tarz? 6) Hayvan var mı?')]);
+    expect(turn.stored).toBe(`1) Oda kaç m²? 2) Renk? 3) Bütçe?\n\n${QUESTION_LIMIT_NOTICE}`);
+    expect(turn.shown).toBe(turn.stored);
+  });
+  it('an answer inside the limit is streamed and stored as it is', async () => {
+    const turn = await ask([], [text('Kaç m²?')]);
+    expect(turn.stored).toBe('Kaç m²?');
+    expect(turn.h.events.filter((e) => e.event === 'notice')).toEqual([]);
+  });
+  it('holds for an anonymous chat, whose history comes with the request', async () => {
+    const h = setup();
+    h.ai.streamChat.mockResolvedValueOnce(result([text('Perde ister misiniz?')]));
+    const history = QUESTIONS.slice(0, 3).flatMap((q) => [{ role: 'user' as const, text: 'cevap' }, { role: 'assistant' as const, text: q }]);
+    await h.service.anonymous({ text: 'Güney', history } as AnonymousChatDto, h.emit, h.abort.signal);
+    expect(shown(h.events)).toBe(QUESTION_LIMIT_NOTICE);
+  });
+  it('three advice answers with a closing offer use nothing up: "Lambayı sil" still gets the question which one', async () => {
+    vi.stubEnv('AI_TOOL_RECOVERY', 'on');
+    const history = ['Keten perde yakışır. Başka bir önerim ister misin?', 'Halı ön ayakların altına girmeli. Devam edeyim mi?', '2700 K seç. Yardımcı olayım mı?']
+      .flatMap((a) => [{ role: 'user', content: [text('soru')] }, { role: 'assistant', content: [text(a)] }]);
+    const asked = await ask(history, [text('İki lamba var. Hangisini sileyim: ayaklı lamba mı, masa lambası mı?')]);
+    expect(asked.system).not.toContain(QUESTION_LIMIT_PROMPT);
+    expect(asked.shown).toBe('İki lamba var. Hangisini sileyim: ayaklı lamba mı, masa lambası mı?');
+  });
+  it('the fixed question of the server is shown even after three clarifying questions', async () => {
+    const h = setup(QUESTIONS.slice(0, 3).flatMap((q) => [{ role: 'user', content: [text('cevap')] }, { role: 'assistant', content: [text(q)] }]));
+    const named = clarificationOf(['ITEM_AMBIGUOUS'])!;
+    h.ai.streamChat.mockResolvedValueOnce(result([text(`${named.tr}\n\n${named.en}`)]));
+    await h.send();
+    expect(shown(h.events)).toBe(`${named.tr}\n\n${named.en}`);
+  });
+  it('a product answer may still end with a question', async () => {
+    const history = QUESTIONS.slice(0, 3).flatMap((q) => [{ role: 'user', content: [text('cevap')] }, { role: 'assistant', content: [text(q)] }]);
+    const answer = 'Bunu öneririm: [Sofa](/p/sofa). Beğendiniz mi?';
+    expect((await ask(history, [text(answer)])).shown).toBe(answer);
   });
 });

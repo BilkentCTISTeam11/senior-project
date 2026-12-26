@@ -70,6 +70,10 @@ describe('ai candidates: bounded, public, usable catalogue choices', () => {
     await asset((await product('review', good.id)).id, { status: 'ADMIN_REVIEW' });
     await asset((await product('rejected', good.id)).id, { status: 'REJECTED', isCurrent: false });
     await asset((await product('huge', good.id, { width: 9, depth: 9 })).id);
+    // GENEL-29: no price and sold out are never offered; made to order (no stock, a preparation time) is.
+    await asset((await product('free', good.id, { price: 0 })).id);
+    await asset((await product('soldOut', good.id, { stock: 0 })).id);
+    await asset((await product('madeToOrder', good.id, { stock: 0, leadTimeDays: 21 })).id);
     await product('bundle', good.id, { isBundle: true });
     await asset((await product('hiddenVendor', hiddenVendor.id)).id);
     await asset((await product('inactive', good.id, { status: 'INACTIVE' })).id);
@@ -103,7 +107,7 @@ describe('ai candidates: bounded, public, usable catalogue choices', () => {
 
   it('returns only strictly eligible, visible objects with a current validated asset', async () => {
     const r = await service.candidatesFor(slot(), { room });
-    expect(r.candidates.map((c) => c.id).sort()).toEqual([idOf.ok1, idOf.ok2, idOf.ok3].sort());
+    expect(r.candidates.map((c) => c.id).sort()).toEqual([idOf.ok1, idOf.ok2, idOf.ok3, idOf.madeToOrder].sort());
     expect(r.candidates.map((c) => c.id)).not.toContain(idOf.huge);
     expect(r.truncated).toBe(false);
   });

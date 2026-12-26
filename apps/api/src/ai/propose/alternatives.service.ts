@@ -31,9 +31,12 @@ const invalid = (rule: string, field?: string): BadRequestException =>
  * Authorisation is the caller's own receipt for `requestKey` (whose snapshot belongs to `:id`) plus `designs.owned`; there is
  * deliberately no entitlement call and no `assertUser('ai.propose')`, because that throws at allowance 0, which is exactly
  * the user who just spent their last proposal. No provider call, no `ai_calls` row, no lease, no allowance: this service has
- * no AiClient, usage or entitlement dependency. Queries are bounded: the receipt, one `candidatesFor` (at most 5 pages) and
- * one tag read. The response carries product ids and prices only; the client fetches the rest with `fetchProductsBatch`.
+ * no AiClient, usage or entitlement dependency. Queries are bounded: the receipt, at most two
+ * `candidatesFor` (at most 5 pages each) and one tag read. The response carries product ids and prices only; the client fetches the rest with `fetchProductsBatch`.
  */
+/** The bound of `AlternativesDto.exclude`. */
+const ALTERNATIVES_MAX_SEEN = 40;
+
 @Injectable()
 export class AiAlternativesService {
   constructor(
@@ -67,23 +70,37 @@ export class AiAlternativesService {
     // LV-8 ADR-1 §3.4: the fit of an alternative is judged against the room as designed (the stored scene's layer).
     const room = effectiveRoom(await this.designs.roomDocument(design.roomId), SceneDocumentSchema.parse(design.scene));
     const query = this.querySlot(proposal, slot, priceMin, priceMax, room);
-    // A cap below the lower window edge cannot match anything; answer without the catalogue queries.
-    if (priceMax < priceMin) return { alternatives: [], more: false };
 
+    // Left out by the query itself: it reads at most 20 rows, which the products already shown would otherwise fill.
+    const exclude = dto.exclude?.length ? { exclude: [...dto.exclude, currentId] } : {};
+    // A cap below the lower window edge cannot match anything in the window.
     const [found, currentTags] = await Promise.all([
-      this.candidates.candidatesFor(query.slot, { room, limit: CANDIDATE_MAX_LIMIT, ...query.opening }),
+      priceMax < priceMin ? null : this.candidates.candidatesFor(query.slot, { room, limit: CANDIDATE_MAX_LIMIT, ...exclude, ...query.opening }),
       this.products.aiCandidateTagsByIds([currentId]),
     ]);
 
     const skip = new Set<string>([...(dto.exclude ?? []), currentId]);
     const wanted = new Set([...proposal.summary.style, ...(currentTags[0]?.styleTags ?? [])].map(norm));
-    const ranked = found.candidates
+    const rank = (candidates: readonly CompactCandidate[]) => candidates
       .filter((c) => !skip.has(c.id))
       .map((c) => ({ c, score: this.overlap(c, wanted), gap: Math.abs(c.price - current) }))
       .sort((a, b) => b.score - a.score || a.gap - b.gap || (a.c.id < b.c.id ? -1 : a.c.id > b.c.id ? 1 : 0));
+    const ranked = rank(found?.candidates ?? []);
+    // GENEL-29: the window keeps the first choice near the current price (the listing is cheapest first and bounded). Once it has nothing left for a
+    // further answer, the products under it follow, read over their whole price range, so "cheaper" is not cut off at half the price.
+    if (ranked.length <= limit) {
+      const { priceMin: _window, ...below } = query.slot;
+      const cheaper = await this.candidates.candidatesFor({ ...below, priceMax: Math.min(priceMax, priceMin) },
+        { room, limit: CANDIDATE_MAX_LIMIT, pricing: 'SPREAD', ...exclude, ...query.opening });
+      for (const { c } of ranked) skip.add(c.id);
+      ranked.push(...rank(cheaper.candidates));
+    }
+    const shown = ranked.slice(0, limit);
+    // The client sends back the last `ALTERNATIVES_MAX_SEEN` ids only: with more than that shown, a further query would offer the first ones again.
+    const remembered = (dto.exclude?.length ?? 0) + shown.length <= ALTERNATIVES_MAX_SEEN;
     return {
-      alternatives: ranked.slice(0, limit).map(({ c }) => ({ productId: c.id, unitPrice: c.price })),
-      more: ranked.length > limit || (found.candidates.length >= CANDIDATE_MAX_LIMIT && found.truncated),
+      alternatives: shown.map(({ c }) => ({ productId: c.id, unitPrice: c.price })),
+      more: remembered && (ranked.length > limit || (found !== null && found.candidates.length >= CANDIDATE_MAX_LIMIT && found.truncated)),
     };
   }
 

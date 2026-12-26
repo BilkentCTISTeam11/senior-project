@@ -39,6 +39,15 @@ describe('read-only chat catalogue tools', () => {
     expect(tools.definitions.every((t) => (t.strict || LOOSE_TOOLS.has(t.name)) && t.input_schema.additionalProperties === false)).toBe(true);
     expect(tools.definitions.filter((t) => !t.strict).map((t) => t.name)).toEqual(['search_products']); // AI-37: the opening filter made it too big for the strict grammar
   });
+  it('GENEL-29: sends sizes in whole millimetres, never 112.99999999999999 cm', async () => {
+    const { products, tools } = setup();
+    const odd = { ...item, width: 1.13, depth: 0.5649, height: 0.29 };
+    products.list.mockResolvedValue({ items: [odd], total: 1 });
+    products.detailForAiById.mockResolvedValue({ ...odd, description: '', colours: [], styleTags: [], materials: [], images: [], variants: [] });
+    const dimsCm = { width: 113, depth: 56.5, height: 29 };
+    expect((await tools.execute('search_products', { query: 'sofa', limit: 1 })).products?.[0]?.dimsCm).toEqual(dimsCm);
+    expect((await tools.execute('get_product', { id })).products?.[0]?.dimsCm).toEqual(dimsCm);
+  });
   it('widens a Turkish search that finds nothing, keeping the price limit, and says so', async () => {
     const { products, tools } = setup();
     products.list.mockImplementation(async (q: { q?: string }) => (q.q === 'accent chair beige' ? { items: [item], total: 1 } : { items: [], total: 0 }));

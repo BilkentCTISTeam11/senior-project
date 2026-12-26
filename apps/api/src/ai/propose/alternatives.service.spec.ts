@@ -104,9 +104,9 @@ describe('AiAlternativesService slot rules', () => {
 
 describe('AiAlternativesService query and ranking', () => {
   it('builds the object slot: price window 0.5x..1.5x, ranking-only tags (empty), the first item\'s anchor, the room type, limit 20', async () => {
-    const h = make();
+    const h = make({ found: [1, 2, 3, 4].map((n) => cand(id(n), 17_000 + n)) });
     await h.service.alternatives('u1', designId, dto());
-    expect(h.candidates.candidatesFor).toHaveBeenCalledTimes(1);
+    expect(h.candidates.candidatesFor).toHaveBeenCalledTimes(1); // enough in the window: no second query
     expect(h.candidates.candidatesFor).toHaveBeenCalledWith(
       { slotId: 's1', category: 'kanepe', kind: 'OBJECT', style: [], colour: [], material: [], priceMin: 8500, priceMax: 25_500, roomType: 'LIVING', anchorType: 'FLOOR' },
       { room: world.room, limit: 20 },
@@ -114,13 +114,72 @@ describe('AiAlternativesService query and ranking', () => {
     expect(h.products.aiCandidateTagsByIds).toHaveBeenCalledWith([KANEPE]);
   });
 
-  it('maxUnitPrice replaces the upper edge; a cap below the lower edge answers empty without a catalogue query', async () => {
+  it('maxUnitPrice replaces the upper edge; a cap below the lower edge reads only the products under it', async () => {
     const h = make();
     await h.service.alternatives('u1', designId, dto({ maxUnitPrice: 19_000 }));
     expect(h.candidates.candidatesFor.mock.calls[0]![0]).toMatchObject({ priceMin: 8500, priceMax: 19_000 });
     const low = make();
     await expect(low.service.alternatives('u1', designId, dto({ maxUnitPrice: 100 }))).resolves.toEqual({ alternatives: [], more: false });
-    expect(low.candidates.candidatesFor).not.toHaveBeenCalled();
+    expect(low.candidates.candidatesFor).toHaveBeenCalledTimes(1);
+    expect(low.candidates.candidatesFor.mock.calls[0]![0]).toMatchObject({ priceMax: 100 });
+    expect(low.candidates.candidatesFor.mock.calls[0]![0]).not.toHaveProperty('priceMin');
+  });
+
+  describe('GENEL-29: products under half the price', () => {
+    /** Like the catalogue: only what lies in the price window of the query. */
+    const priced = (...pool: CompactCandidate[]) => {
+      const h = make();
+      h.candidates.candidatesFor.mockImplementation((async (s: { slotId: string; priceMin?: number; priceMax: number }, ctx: { exclude?: string[] }) => ({
+        slotId: s.slotId, scanned: 0, truncated: false,
+        candidates: pool.filter((c) => c.price >= (s.priceMin ?? 0) && c.price <= s.priceMax && !ctx.exclude?.includes(c.id)).slice(0, 20),
+      })) as never);
+      return h;
+    };
+    const prices = (out: { alternatives: { unitPrice: number }[] }) => out.alternatives.map((a) => a.unitPrice);
+
+    it('come after the window, and "more" says so while one is left', async () => {
+      const h = priced(cand(id(1), 7_000, ['modern', 'sade']), cand(id(2), 16_000), cand(id(3), 18_000), cand(id(4), 19_000), cand(id(5), 3_000));
+      const first = await h.service.alternatives('u1', designId, dto());
+      expect(prices(first)).toEqual([16_000, 18_000, 19_000]);
+      expect(first.more).toBe(true);
+      const second = await h.service.alternatives('u1', designId, dto({ exclude: first.alternatives.map((a) => a.productId) }));
+      expect(prices(second)).toEqual([7_000, 3_000]);
+      expect(second.more).toBe(false);
+      expect(h.candidates.candidatesFor.mock.calls.at(-1)).toEqual([expect.objectContaining({ priceMax: 8_500 }), { room: world.room, limit: 20, pricing: 'SPREAD', exclude: [...first.alternatives.map((a) => a.productId), KANEPE] }]);
+    });
+    it('are all reached when there are more than one query reads (20)', async () => {
+      const h = priced(...Array.from({ length: 25 }, (_, i) => cand(id(i), 1_000 + i * 100)));
+      const seen: string[] = [];
+      for (let turn = 0; turn < 12; turn++) {
+        const out = await h.service.alternatives('u1', designId, dto({ exclude: seen }));
+        seen.push(...out.alternatives.map((a) => a.productId));
+        if (!out.more) break;
+      }
+      expect(new Set(seen).size).toBe(25);
+      expect(seen).toHaveLength(25);
+    });
+    it('end before the 40 ids the client remembers are used up: nothing is offered twice', async () => {
+      const h = priced(...Array.from({ length: 60 }, (_, i) => cand(id(i), 1_000 + i * 100)));
+      const seen: string[] = [];
+      let more = true;
+      for (let turn = 0; more && turn < 40; turn++) {
+        const out = await h.service.alternatives('u1', designId, dto({ exclude: seen.slice(-40) }));
+        seen.push(...out.alternatives.map((a) => a.productId));
+        more = out.more;
+      }
+      expect(more).toBe(false);
+      expect(seen).toHaveLength(42);
+      expect(new Set(seen).size).toBe(42);
+    });
+    it('are on the first answer when the window has too few', async () => {
+      const out = await priced(cand(id(1), 7_000), cand(id(2), 16_000)).service.alternatives('u1', designId, dto());
+      expect(out).toEqual({ alternatives: [{ productId: id(2), unitPrice: 16_000 }, { productId: id(1), unitPrice: 7_000 }], more: false });
+    });
+    it('a product on the edge of both queries is offered once, and a cap below the window is kept', async () => {
+      const h = priced(cand(id(1), 8_500), cand(id(2), 5_000), cand(id(3), 7_000));
+      expect(prices(await h.service.alternatives('u1', designId, dto()))).toEqual([8_500, 7_000, 5_000]);
+      expect(prices(await h.service.alternatives('u1', designId, dto({ maxUnitPrice: 6_000 })))).toEqual([5_000]);
+    });
   });
 
   it('a FLOOR slot is a SURFACE query on its target (no anchor); a DOOR slot names its opening', async () => {
@@ -131,7 +190,7 @@ describe('AiAlternativesService query and ranking', () => {
       { room: world.room, limit: 20 },
     );
     expect(out.alternatives.map((a) => a.productId)).toEqual([id(1), id(2)]); // 700 is closer to 650 than 400
-    const door = make({ found: [cand(id(3), 3600)] });
+    const door = make({ found: [cand(id(3), 3600)] }); // (the second query, under the window, returns the same row: offered once)
     const doorOut = await door.service.alternatives('u1', designId, dto({ slotId: 's3-o1' }));
     expect(door.candidates.candidatesFor).toHaveBeenCalledWith(
       { slotId: 's3-o1', category: 'kapi', kind: 'OBJECT', style: [], colour: [], material: [], priceMin: 1750, priceMax: 5250, roomType: 'LIVING' },

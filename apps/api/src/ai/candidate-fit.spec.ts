@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitsBound, fitsRoomAndMax, openingFits, roomBounds } from './candidate-fit';
+import { fitsBound, fitsRoomAndMax, openingFits, roomBounds, roomFit } from './candidate-fit';
 
 const rect = (w: number, d: number, h = 2.6) => ({ floorPolygon: [[0, 0], [w, 0], [w, d], [0, d]] as [number, number][], ceilingHeight: h });
 
@@ -52,6 +52,70 @@ describe('fitsRoomAndMax', () => {
   });
   it('rejects a degenerate room', () => {
     expect(fitsRoomAndMax({ width: 1, depth: 1, height: 1 }, { floorPolygon: [[0, 0], [1, 0], [2, 0]], ceilingHeight: 2.5 })).toBe(false);
+  });
+});
+
+describe('roomFit (GENEL-29)', () => {
+  const size = (width: number, depth: number, height = 0.8) => ({ width, depth, height });
+  /** Reference: the smallest bounding rectangle over 9001 turns, not the closed form under test. */
+  const scan = (p: number, q: number, a: number, b: number) => {
+    for (let i = 0; i <= 9000; i++) {
+      const t = (i / 9000) * (Math.PI / 2);
+      if (p * Math.cos(t) + q * Math.sin(t) <= a + 1e-9 && p * Math.sin(t) + q * Math.cos(t) <= b + 1e-9) return true;
+    }
+    return false;
+  };
+  it('says no to a 4.80 x 1.00 m sofa in a 4 x 4 m room, which passes the screen', () => {
+    expect(fitsRoomAndMax(size(4.8, 1), rect(4, 4))).toBe(true);
+    expect(roomFit(size(4.8, 1), rect(4, 4))).toBe('NO');
+  });
+  it('tells a straight place from one that needs an angle', () => {
+    expect(roomFit(size(2.1, 0.9), rect(4, 4))).toBe('STRAIGHT');
+    expect(roomFit(size(0.9, 4), rect(4, 3))).toBe('STRAIGHT');
+    expect(roomFit(size(4, 3), rect(4, 3))).toBe('STRAIGHT');
+    expect(roomFit(size(4.4, 0.4), rect(4, 4))).toBe('ANGLED');
+  });
+  it('agrees with a scan over the turns in rectangular rooms', () => {
+    for (const [a, b] of [[4, 4], [5, 3], [6, 2.4]] as const) for (let p = 0.5; p <= 7; p += 0.37) for (let q = 0.2; q <= p; q += 0.31) {
+      expect(roomFit(size(p, q), rect(a, b)) !== 'NO', `${p} x ${q} in ${a} x ${b}`).toBe(scan(p, q, a, b));
+    }
+  });
+  it('knows a turned rectangle and a rectangle with a point in the middle of a wall', () => {
+    const turn = (x: number, z: number): [number, number] => [x * Math.cos(0.5) - z * Math.sin(0.5), x * Math.sin(0.5) + z * Math.cos(0.5)];
+    const turned = { floorPolygon: [turn(0, 0), turn(4, 0), turn(4, 4), turn(0, 4)], ceilingHeight: 2.6 };
+    expect(roomFit(size(4.8, 1), turned)).toBe('NO');
+    expect(roomFit(size(3.9, 1), turned)).toBe('STRAIGHT');
+    const split = { floorPolygon: [[0, 0], [2, 0], [4, 0], [4, 4], [0, 4]] as [number, number][], ceilingHeight: 2.6 };
+    expect(roomFit(size(4.8, 1), split)).toBe('NO');
+  });
+  it('claims no more than it knows in an L-shaped room', () => {
+    const l = { floorPolygon: [[0, 0], [6, 0], [6, 2], [2, 2], [2, 5], [0, 5]] as [number, number][], ceilingHeight: 2.5 };
+    expect(roomFit(size(5.5, 1), l)).toBe('STRAIGHT');
+    expect(roomFit(size(1, 4.9), l)).toBe('STRAIGHT');
+    expect(roomFit(size(5, 4), l)).toBe('UNKNOWN');
+    expect(roomFit(size(9, 1), l)).toBe('NO');
+  });
+  it('finds a place as long as the wall in a turned L-shaped room', () => {
+    const turn = ([x, z]: number[]): [number, number] => [x! * Math.cos(0.3217) - z! * Math.sin(0.3217), x! * Math.sin(0.3217) + z! * Math.cos(0.3217)];
+    const l = { floorPolygon: [[0, 0], [6, 0], [6, 2], [2, 2], [2, 5], [0, 5]].map(turn), ceilingHeight: 2.5 };
+    expect(roomFit(size(6, 2), l)).toBe('STRAIGHT');
+    expect(roomFit(size(6, 2.1), l)).toBe('UNKNOWN');
+  });
+  it.each([40, 400])('stays quick for an outline with %i corners', (n) => {
+    const round = { floorPolygon: Array.from({ length: n }, (_, i): [number, number] => [3 * Math.cos((2 * Math.PI * i) / n), 3 * Math.sin((2 * Math.PI * i) / n)]), ceilingHeight: 2.5 };
+    const start = performance.now();
+    expect(roomFit(size(4.3, 4.3), round)).toBe('UNKNOWN');
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+  it('does not lay a product over a notch whose mouth lies on its edge', () => {
+    const u = { floorPolygon: [[0, 0], [5, 0], [5, 3], [3, 3], [3, 1], [2, 1], [2, 3], [0, 3]] as [number, number][], ceilingHeight: 2.5 };
+    expect(roomFit(size(5, 3), u)).toBe('UNKNOWN');
+    expect(roomFit(size(5, 1), u)).toBe('STRAIGHT');
+  });
+  it('refuses what is too tall, invalid sizes and a degenerate room', () => {
+    expect(roomFit(size(1, 1, 2.7), rect(4, 4))).toBe('NO');
+    expect(roomFit(size(0, 1), rect(4, 4))).toBe('NO');
+    expect(roomFit(size(1, 1), { floorPolygon: [[0, 0], [1, 0], [2, 0]], ceilingHeight: 2.5 })).toBe('NO');
   });
 });
 

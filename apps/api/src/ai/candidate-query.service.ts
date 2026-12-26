@@ -3,6 +3,7 @@ import { RoomDocumentSchema, type RoomDocument } from '@keyif/scene-schema';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { ProductSort, type ProductQueryDto } from '../catalog/dto/product-query.dto';
+import { availabilityOf } from '../catalog/seo-pages';
 import { surfaceSpecProblem } from '../catalog/surface-spec';
 import { ProductsService } from '../catalog/products.service';
 import { RoomType } from '../generated/prisma/client';
@@ -50,6 +51,7 @@ const contextSchema = z.object({
   openingId: z.string().min(1).max(200).optional(),
   openingKind: z.enum(['DOOR', 'WINDOW']).optional(),
   limit: z.number().int().min(1).max(CANDIDATE_MAX_LIMIT).optional(),
+  exclude: z.array(z.string().max(200)).max(100).optional(),
   diagnostics: z.enum(['FULL', 'NONE']).optional(),
   openingFit: z.enum(['TOLERANCE', 'ANY_SIZE']).optional(),
   pricing: z.enum(['CHEAPEST', 'SPREAD']).optional(),
@@ -60,7 +62,7 @@ const invalid = (): never => {
 };
 
 type EditorProduct = Awaited<ReturnType<ProductsService['editorBatch']>>[number];
-type Tags = { materials: string[]; colours: string[]; styleTags: string[] };
+type Tags = { materials: string[]; colours: string[]; styleTags: string[]; stock: number | null; leadTimeDays: number | null };
 type Verdict = { candidate: CompactCandidate } | { reject: 'unusable' | 'fit' };
 
 /**
@@ -99,7 +101,7 @@ export class CandidateQueryService {
 
   /** Bounded, public, usable catalogue choices for one slot. Never relaxes a filter when nothing matches. */
   async candidatesFor(slotInput: CandidateSlot, ctxInput: CandidateContext): Promise<CandidateResult> {
-    const { slot, room, limit, opening, diagnostics, anySize, spread } = this.validate(slotInput, ctxInput);
+    const { slot, room, limit, opening, diagnostics, anySize, spread, exclude } = this.validate(slotInput, ctxInput);
     const base: ProductQueryDto = {
       kind: slot.kind,
       category: slot.category,
@@ -117,7 +119,7 @@ export class CandidateQueryService {
     };
 
     const candidates: CompactCandidate[] = [];
-    const seen = new Set<string>();
+    const seen = new Set<string>(exclude);
     let examined = 0;
     let total = 0;
     let unusable = 0;
@@ -215,7 +217,7 @@ export class CandidateQueryService {
       const tagRow = tagById.get(id);
       if (!row || !tagRow || !row.available) return { id, reject: 'NOT_AVAILABLE' };
       if (row.kind !== 'OBJECT' || row.isBundle || row.opening !== null) return { id, reject: 'UNSUPPORTED_KIND' };
-      const verdict = this.evaluate(row, tagRow, slot, room, undefined);
+      const verdict = this.evaluate(row, tagRow, slot, room, undefined, false, true);
       if ('candidate' in verdict) return { id, candidate: verdict.candidate, categorySlug: row.categorySlug };
       return { id, reject: verdict.reject === 'fit' ? 'NO_FIT' : 'NO_USABLE_ASSET' };
     };
@@ -252,6 +254,7 @@ export class CandidateQueryService {
     return {
       slot, room, opening, limit: ctx.limit ?? CANDIDATE_DEFAULT_LIMIT, diagnostics: ctx.diagnostics ?? 'FULL', anySize: ctx.openingFit === 'ANY_SIZE',
       spread: ctx.pricing === 'SPREAD' && ctx.openingFit !== 'ANY_SIZE',
+      exclude: ctx.exclude ?? [],
     };
   }
 
@@ -262,14 +265,19 @@ export class CandidateQueryService {
     room: RoomDocument,
     opening: { kind: 'DOOR' | 'WINDOW'; width: number; height: number } | undefined,
     anySize = false,
+    /** The user named this product: it is not a suggestion, so a missing price or stock does not refuse it. */
+    chosen = false,
   ): Verdict {
     const unusable: Verdict = { reject: 'unusable' };
     if (!p.available || p.kind !== slot.kind || p.currency !== 'TRY' || p.isBundle) return unusable;
+    // GENEL-29: a price of 0 means "no price"; without variants the product's own stock decides, by the rule of the public pages (untracked and made to
+    // order stay). With variants their `available` flag decides, in `variantsOf`.
+    if (!chosen && (p.price <= 0 || (p.variants.length === 0 && availabilityOf([{ available: true, stock: tagRow.stock, leadTimeDays: tagRow.leadTimeDays }]) === 'OutOfStock'))) return unusable;
     if (!Number.isFinite(p.price) || p.price < 0 || p.price > slot.priceMax || (slot.priceMin !== undefined && p.price < slot.priceMin)) return unusable;
 
     const name = displayText(p.name, NAME_MAX);
     if (name === '') return unusable;
-    const variants = this.variantsOf(p, slot.priceMax);
+    const variants = this.variantsOf(p, slot.priceMax, chosen);
     if (!variants) return unusable;
     const common = {
       id: p.id,
@@ -333,12 +341,12 @@ export class CandidateQueryService {
   }
 
   /** null = the product defines variants but none is choosable within the ceiling (omit it). */
-  private variantsOf(p: EditorProduct, priceMax: number) {
+  private variantsOf(p: EditorProduct, priceMax: number, chosen: boolean) {
     if (p.variants.length === 0) return { emitted: [], truncated: false };
     const usable = p.variants
       .filter((v) => v.available)
       .map((v) => ({ id: v.id, name: displayText(v.name, NAME_MAX), price: money(p.price + v.priceDelta) }))
-      .filter((v) => v.name !== '' && Number.isFinite(v.price) && v.price >= 0 && v.price <= priceMax + 1e-9)
+      .filter((v) => v.name !== '' && Number.isFinite(v.price) && (chosen ? v.price >= 0 : v.price > 0) && v.price <= priceMax + 1e-9)
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     if (usable.length === 0) return null;
     return { emitted: usable.slice(0, CANDIDATE_MAX_VARIANTS), truncated: usable.length > CANDIDATE_MAX_VARIANTS };
