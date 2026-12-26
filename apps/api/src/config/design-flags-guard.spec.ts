@@ -47,6 +47,10 @@ describe.each(['.env.example', 'infra/.env.production.example'])('%s', (file) =>
   it('PROJECT_RENDERS_ENABLED is present and false', () => {
     expect(text.split('\n').find((l) => l.startsWith('PROJECT_RENDERS_ENABLED='))).toBe('PROJECT_RENDERS_ENABLED=false');
   });
+  // PRO-V2-12: electrical points are off in every example until the sheet is live.
+  it('ELECTRICAL_PLAN_ENABLED is present and false', () => {
+    expect(text.split('\n').find((l) => l.startsWith('ELECTRICAL_PLAN_ENABLED='))).toBe('ELECTRICAL_PLAN_ENABLED=false');
+  });
   // PRO-V1-24: the moodboard is off in every example until all four parts of the task are live.
   it('MOODBOARD_ENABLED is present and false', () => {
     expect(text.split('\n').find((l) => l.startsWith('MOODBOARD_ENABLED='))).toBe('MOODBOARD_ENABLED=false');

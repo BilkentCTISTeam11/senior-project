@@ -165,12 +165,12 @@ describe('S1-01: a design copy drops saved cameras (spec §3)', () => {
     walls: [{ id: 'w0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }],
   };
   const camera = { id: 'c1', name: 'H1', mode: 'ORBIT', position: [3, 1.6, 4], target: [2.5, 1.6, 2], fov: 50, verticalShift: 0.2 };
-  const copyWith = async (savedCameras: boolean) => {
+  const copyWith = async (savedCameras: boolean, extra: Partial<SceneDocument> = {}) => {
     const create = vi.fn(async (_args: { data: { scene: SceneDocument } }) => ({ id: 'd2' }));
     const db = {
       $queryRaw: vi.fn(async () => []),
       designCopyInvite: {
-        findFirst: vi.fn(async () => ({ id: 'inv', design: { userId: 'author', name: 'D', scene: { ...emptyScene('room'), cameras: [camera] }, room: { document: room } } })),
+        findFirst: vi.fn(async () => ({ id: 'inv', design: { userId: 'author', name: 'D', scene: { ...emptyScene('room'), cameras: [camera], ...extra }, room: { document: room } } })),
         updateMany: vi.fn(async () => ({ count: 1 })),
       },
       productConfigTemplate: { count: async () => 0 },
@@ -197,17 +197,31 @@ describe('S1-01: a design copy drops saved cameras (spec §3)', () => {
     expect('cameras' in scene).toBe(false);
     expect(scene.roomId).toBe('room2');
   });
+
+  it('PRO-V2-12: the copy keeps points, links and wall ids; a scanned light becomes the product that replaced it, or its link goes', async () => {
+    const points = [{ id: 'p1', kind: 'SWITCH', on: { wallId: 'w2' }, along: 1.205, height: 1.1 }, { id: 'p2', kind: 'SOCKET', on: { structureId: 'dz:wall', side: 'B' as const }, along: 0.3, height: 0.4 }];
+    const copied = await copyWith(true, {
+      items: [{ ...item, id: 'lamp' }],
+      capturedEdits: [{ capturedId: '7', replacedByItemId: 'lamp' }],
+      electrical: { points, controls: [{ id: 'c1', switches: ['p1'], lights: ['cap:7', 'cap:8', 'dz:line'] }, { id: 'c2', switches: ['p1'], outside: true, lights: ['cap:8'] }], notLights: ['cap:8', 'item:shelf'] },
+    });
+    expect(copied).not.toHaveProperty('cameras');
+    expect(copied.electrical).toEqual({
+      points, controls: [{ id: 'c1', switches: ['p1'], lights: ['item:lamp', 'dz:line'] }, { id: 'c2', switches: ['p1'], outside: true, lights: [] }], notLights: ['item:shelf'],
+    });
+    expect(JSON.stringify(copied)).not.toContain('cap:');
+  });
 });
 
 describe('S1-01: a public share view carries no saved cameras (owner 2026-12-08)', () => {
-  it('drops the cameras key from the shared scene', async () => {
+  it('drops the cameras and the electrical points from the shared scene', async () => {
     const room = {
       schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: [[0, 0], [5, 0], [5, 4], [0, 4]],
       ceilingHeight: 2.7, openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [],
       walls: [{ id: 'w0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }],
     };
     const camera = { id: 'c1', name: 'H1', mode: 'ORBIT', position: [3, 1.6, 4], target: [2.5, 1, 2], fov: 50 };
-    const stored = { ...emptyScene('room'), cameras: [camera] };
+    const stored = { ...emptyScene('room'), cameras: [camera], electrical: { points: [{ id: 'p1', kind: 'SOCKET', on: { wallId: 'w0' }, along: 1, height: 0.4 }], controls: [] } };
     const now = new Date();
     const design = {
       id: 'd1', userId: 'author', roomId: 'room', name: 'D', scene: stored, version: 3, itemCount: 0, thumbnailUrl: null,
@@ -227,7 +241,22 @@ describe('S1-01: a public share view carries no saved cameras (owner 2026-12-08)
     );
     const view = await sharing.publicShare('a'.repeat(43));
     expect(view.design.scene).not.toHaveProperty('cameras');
+    expect(view.design.scene).not.toHaveProperty('electrical');
+    expect(JSON.stringify(view)).not.toContain('SOCKET');
     expect(stored.cameras).toHaveLength(1); // the stored design keeps them
+  });
+});
+
+describe('copy refusal for electrical points (PRO-V2-12)', () => {
+  const flag = (on: boolean) =>
+    new SharingService({} as never, { get: (key: string) => key !== 'ELECTRICAL_PLAN_ENABLED' || on } as never, {} as never, {} as never, {} as never, {} as never, {} as never) as unknown as {
+      assertCopyFeatures(tx: Prisma.TransactionClient, scene: SceneDocument): Promise<void>;
+    };
+  it('flag off: a design with points is 422 FEATURE_DISABLED electrical-points-v1; one without copies; flag on copies', async () => {
+    const pointed: SceneDocument = { ...emptyScene('room'), electrical: { points: [{ id: 'p', kind: 'TV', on: { wallId: 'w' }, along: 1, height: 0.4 }], controls: [] } };
+    expect(await refusal(flag(false).assertCopyFeatures(tx, pointed))).toEqual([422, 'FEATURE_DISABLED', { feature: 'electrical-points-v1' }]);
+    expect(await refusal(flag(false).assertCopyFeatures(tx, emptyScene('room')))).toBeNull();
+    expect(await refusal(flag(true).assertCopyFeatures(tx, pointed))).toBeNull();
   });
 });
 

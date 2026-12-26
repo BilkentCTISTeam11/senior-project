@@ -7,7 +7,7 @@ import { CHAT_IMAGE_BODY_LIMIT, configureBodyParsers, DEFAULT_BODY_LIMIT, isChat
 
 const id = '0198f1a2-3b4c-7d5e-8f60-123456789abc';
 
-describe('design body route (CV3-01a Part F, 192 kB)', () => {
+describe('design body route (CV3-01a Part F; PRO-V2-12, 256 kB)', () => {
   it('matches exactly PUT /designs/:id and POST /designs/:id/check', () => {
     expect(isDesignBodyRoute('PUT', `/api/v1/designs/${id}`)).toBe(true);
     expect(isDesignBodyRoute('POST', `/api/v1/designs/${id}/check`)).toBe(true);
