@@ -39,7 +39,9 @@ type World = Awaited<ReturnType<typeof world>>;
 /** Four pieces of furniture, one of them with a variant, two materials, an off-platform product, a picture, a colour and a note. */
 async function furnish(request: APIRequestContext, page: Page, w: World) {
   const pick = async (kind: 'OBJECT' | 'SURFACE') => {
-    const { items: all } = await w.call<{ items: { id: string; name: string; vendor: { companyName: string } }[] }>('get', `/products?kind=${kind}&pageSize=100`);
+    const listed = await Promise.all([1, 2, 3].map((n) =>
+      w.call<{ items: { id: string; name: string; vendor: { companyName: string } }[] }>('get', `/products?kind=${kind}&pageSize=60&page=${n}`)));
+    const all = listed.flatMap((l) => l.items);
     // The database may hold products of other suites ("… msg-my0pddrx-15u60h"); the pictures are taken with the demo catalogue.
     const items = all.filter((p) => !/\d{3}|e2e|test|-[a-z0-9]{5,}/i.test(`${p.name} ${p.vendor.companyName}`)).slice(0, 48);
     return (await w.call<Product[]>('get', `/products/batch?ids=${items.map((i) => i.id).join(',')}`)).filter((p) => p.available);
