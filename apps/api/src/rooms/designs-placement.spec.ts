@@ -84,7 +84,7 @@ const setup = (allowedAnchors: string[], carriesItems = false, isBundle = false,
           name: 'TV',
           price: 100,
           currency: 'TRY',
-          vendor: { id: 'v', slug: 'v', companyName: 'V' },
+          status: 'ACTIVE', vendor: { id: 'v', slug: 'v', companyName: 'V', status: 'APPROVED' },
           variants: [],
           // S5: no catalogue provenance (an ordinary vendor product); the display-only check reads these keys.
           catalogSourceProduct: null,

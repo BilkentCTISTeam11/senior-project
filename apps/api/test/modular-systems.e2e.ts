@@ -13,6 +13,7 @@ import {
 } from '@keyif/scene-schema';
 import { layoutComposition } from '@keyif/scene-engine';
 import { hashPassword } from '../src/auth/password';
+import { ProductsService } from '../src/catalog/products.service';
 import { AppConfigService } from '../src/config/app-config.service';
 import { ModularCatalogProvider } from '../src/rooms/modular-catalog.provider';
 import { type AdminRole, type Prisma } from '../src/generated/prisma/client';
@@ -859,10 +860,8 @@ describe('MOD-1b modular systems', () => {
       flags.MODULAR_ENABLED = true;
       const { dove } = await bagley({ active: true });
       const [inactive, visible] = [dove.get('corner')!, dove.get('armless-chair')!];
-      const batch = async (ids: string[]) => {
-        const res = await t.http().get(`${api}/products/batch`).query({ ids: ids.join(','), placement: 'saved' }).expect(200);
-        return new Map<string, unknown>(res.body.map((b: { id: string; modular: unknown }) => [b.id, b.modular]));
-      };
+      // The read behind the endpoint: a visitor is not given such a product at all (GENEL-25).
+      const batch = async (ids: string[]) => new Map<string, unknown>((await t.app.get(ProductsService).editorBatch(ids, { placement: 'saved' })).map((b) => [b.id, b.modular]));
       await t.prisma.product.update({ where: { id: inactive }, data: { status: 'INACTIVE' } });
       const a = await batch([inactive, visible]);
       expect(a.get(inactive)).toBeNull();

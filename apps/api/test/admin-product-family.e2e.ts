@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type ArgumentsHost } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ProductsService } from '../src/catalog/products.service';
 import { HttpExceptionFilter } from '../src/common/http-exception.filter';
 import { mapFamilyMemberDbError } from '../src/admin/admin-product-family.service';
 import { adminToken, bearer, createTestApp, loginAs, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
@@ -382,7 +383,8 @@ describe('admin family block, audited family-member PATCH and vendor family line
       const takeDown = await t.http().post(`/api/v1/admin/products/${ids.bej}/take-down`).set(bearer(admin)).send({ reasonCode: 'QUALITY', note: 'test take-down' });
       expect(takeDown.status).toBe(201);
       const batch = await t.http().get(`/api/v1/products/batch?ids=${ids.bej},${ids.gri}`).expect(200);
-      const by = Object.fromEntries((batch.body as Json[]).map((p) => [p.id, p]));
+      expect((batch.body as Json[]).map((p) => p.id)).toEqual([ids.gri]); // GENEL-25: a visitor holds no design with the withdrawn one
+      const by = Object.fromEntries((await t.app.get(ProductsService).editorBatch([ids.bej!, ids.gri!], { placement: 'saved' })).map((p) => [p.id, p]));
       expect(by[ids.bej!]).toMatchObject({ familyId, available: false });
       expect(by[ids.gri!]).toMatchObject({ familyId, available: true });
       await t.http().post(`/api/v1/admin/products/${ids.bej}/restore`).set(bearer(admin)).send({ note: 'test restore' }).expect(201);

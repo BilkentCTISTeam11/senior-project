@@ -16,3 +16,11 @@ it('new placement (default) sends no placement parameter; the saved-design load 
   await fetchProductsBatch(['a', 'b'], { saved: true });
   expect((api.mock.calls[1] as unknown[])[0]).toBe('/products/batch?ids=a%2Cb&placement=saved');
 });
+
+/** GENEL-25: a withdrawn product is given to the account whose design holds it, so only the saved-design load sends the session. */
+it('the saved-design load asks as the signed-in person, new placement as a visitor', async () => {
+  await fetchProductsBatch(['a']);
+  expect((api.mock.calls[0] as unknown[])[1]).toEqual({ anonymous: true });
+  await fetchProductsBatch(['a'], { saved: true });
+  expect((api.mock.calls[1] as unknown[])[1]).toEqual({});
+});

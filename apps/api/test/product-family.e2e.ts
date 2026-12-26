@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminToken, bearer, createTestApp, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
 import { perfBudget } from '../src/testing/perfBudget';
+import { ProductsService } from '../src/catalog/products.service';
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -293,8 +294,12 @@ describe('product family read contract (CV2-05v-2a)', () => {
 
   describe('editor batch GET /products/batch', () => {
     it('adds familyId, familyAxis and familyMemberCount; a withdrawn placed sibling keeps its familyId', async () => {
-      const res = await get(`/products/batch?ids=${['a1', 'a3', 'h1', 'h2', 'h3', 'solo', 'bundle', 's1', 's2'].map((k) => ids[k]).join(',')}`).expect(200);
-      const by = Object.fromEntries((res.body as Json[]).map((p) => [p.id, p]));
+      const asked = ['a1', 'a3', 'h1', 'h2', 'h3', 'solo', 'bundle', 's1', 's2'];
+      // GENEL-25: a visitor gets the public ones only (catalog-data.e2e.ts: the owner of a design that holds the others gets them too).
+      const res = await get(`/products/batch?ids=${asked.map((k) => ids[k]).join(',')}`).expect(200);
+      expect((res.body as Json[]).map((p) => p.id).sort()).toEqual(['a1', 'a3', 'solo', 'bundle', 's1'].map((k) => ids[k]).sort());
+      const rows = JSON.parse(JSON.stringify(await t.app.get(ProductsService).editorBatch(asked.map((k) => ids[k]!)))) as Json[];
+      const by = Object.fromEntries(rows.map((p) => [p.id, p]));
       expect(by[ids.a1!]).toMatchObject({ familyId, familyAxis: 'COLOUR', familyMemberCount: 8, available: true });
       expect(by[ids.a3!]).toMatchObject({ familyId, familyAxis: 'SIZE', familyMemberCount: 8 });
       expect(by[ids.h1!]).toMatchObject({ familyId, familyAxis: 'COLOUR', familyMemberCount: 8, available: false });

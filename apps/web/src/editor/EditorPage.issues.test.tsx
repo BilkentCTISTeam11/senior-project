@@ -87,6 +87,26 @@ describe('EditorPage: the issues panel after a blocked save', () => {
     expect(useEditorStore.getState().sheet).toBe('issues');
   });
 
+  it('stays closed when only products withdrawn meanwhile are the reason: the editor lists no issue for them', async () => {
+    const gone = { code: 'UNKNOWN_PRODUCT', severity: 'BLOCK', itemIds: ['a'], message: 'gone' };
+    const refuse = (issues: object[]) => mocks.mutateAsync.mockRejectedValue(new ApiError({ statusCode: 400, code: 'PLACEMENT_BLOCKED', message: 'x', details: { issues } }));
+    refuse([gone]);
+    await act(async () => { await (mocks.shell.props!.onSave as () => Promise<void>)(); });
+    expect(mocks.shell.props!.saveError).toBe('editor.blockedSave');
+    expect(useEditorStore.getState().sheet).toBeNull();
+    refuse([gone, { ...gone, code: 'DOOR_SWING' }]);
+    await act(async () => { await (mocks.shell.props!.onSave as () => Promise<void>)(); });
+    expect(useEditorStore.getState().sheet).toBe('issues');
+  });
+
+  it('opens for withdrawn products when the editor finds a BLOCK of its own, such as a product row that is gone', async () => {
+    const gone = { code: 'UNKNOWN_PRODUCT' as const, severity: 'BLOCK' as const, itemIds: ['a'], message: 'gone' };
+    mocks.mutateAsync.mockRejectedValue(new ApiError({ statusCode: 400, code: 'PLACEMENT_BLOCKED', message: 'x', details: { issues: [gone] } }));
+    act(() => useEditorStore.setState({ validation: { ok: false, issues: [gone], clearances: [] } }));
+    await act(async () => { await (mocks.shell.props!.onSave as () => Promise<void>)(); });
+    expect(useEditorStore.getState().sheet).toBe('issues');
+  });
+
   it('autosave never opens it', async () => {
     act(() => useEditorStore.setState({ dirty: true, lastChangeAt: Date.now() }));
     await act(async () => vi.advanceTimersByTime(3 * 60 * 1000));

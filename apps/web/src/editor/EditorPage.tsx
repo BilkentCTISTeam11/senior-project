@@ -13,7 +13,8 @@ import { roomSaveRuns, roomSavesEnd } from './roomSaves';
 import { DesignConflictNotice } from './conflict/DesignConflictNotice';
 import { useDesignSync, type DesignSave } from './conflict/useDesignSync';
 import { useFrozenDuringRunDrag } from './useFrozenDuringRunDrag';
-import { blockedSaveReason } from './issues';
+import { blockedSaveReason, onlyWithdrawn } from './issues';
+import { placedProductName } from './placedProductName';
 import { EditorShell } from './EditorShell';
 import { ShareDialog } from './share/ShareDialog';
 import { editorProductIds } from './surfaceProducts';
@@ -230,7 +231,7 @@ export function EditorPage() {
 
   /**
    * Resolves to the error text shown, or null when it saved (61-H: the room form awaits this). `blocked` is true when
-   * the server refused it with PLACEMENT_BLOCKED (task 59: only the manual save paths open the issues panel then).
+   * the server refused it with PLACEMENT_BLOCKED for an issue the panel shows (task 59: only the manual save paths open the issues panel then).
    */
   const runSave = async ({ autosave = false, noNavigate = false, overwrite }: DesignSave = {}): Promise<{ message: string | null; blocked: boolean }> => {
     if (roomSaveRuns(qc) && !(await roomSavesEnd(qc))) return { message: autosave ? null : t('editor.roomHeight.designSaveBusy'), blocked: false };
@@ -321,10 +322,11 @@ export function EditorPage() {
           message = t('apiErrors.PAYLOAD_TOO_LARGE');
         }
         else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED') {
-          blocked = true;
+          // The panel opens when it has something to show: a reason besides withdrawn products, or a BLOCK the editor finds itself.
+          blocked = !onlyWithdrawn(e.details) || Boolean(useEditorStore.getState().validation?.issues.some((issue) => issue.severity === 'BLOCK'));
           // PRO-V1-8: a size changed on the project page may be the reason; the new rows make the issues panel show it.
           if (holdsExternalItems(sent.scene)) void external.refetch();
-          message = t('editor.blockedSave', { reason: blockedSaveReason(t, e.details) ?? t('apiErrors.PLACEMENT_BLOCKED') });
+          message = t('editor.blockedSave', { reason: blockedSaveReason(t, e.details, placedProductName) ?? t('apiErrors.PLACEMENT_BLOCKED') });
         } else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') {
           // An idle save must not take the user away mid-edit: it shows the message and stops autosave (like a 413);
           // Kaydet and Ctrl+S still go to the plans page.

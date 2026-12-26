@@ -13,7 +13,7 @@ export const CATALOGUE_PRODUCT_INCLUDE = {
   opening: true,
   curtain: true,
   paramSpec: true,
-  vendor: { select: { id: true, slug: true, companyName: true, status: true, ...PLATFORM_BINDING_SELECT } },
+  vendor: { select: { id: true, slug: true, companyName: true, status: true, isTest: true, ...PLATFORM_BINDING_SELECT } },
   category: { select: PLACEMENT_CATEGORY_SELECT },
   variants: { select: { id: true, name: true, priceDelta: true } },
   configTemplate: { select: TEMPLATE_REF_SELECT },

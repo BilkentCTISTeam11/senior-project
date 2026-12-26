@@ -24,6 +24,7 @@ import {
 import { type ProductModularSeries, seriesForSystems } from './modular-series';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_WHERE } from './public-where';
 import { canOfferSamples } from './sample-offer';
+import { heldInOwnDesigns } from './held-products';
 import { setOffers, type SetOffer } from './set-offer';
 import { demoVendorsBlocked, isHiddenDemoVendorSlug } from '../common/demo-vendors';
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
@@ -565,6 +566,21 @@ export class ProductsService {
     }));
   }
 
+  /**
+   * `GET /products/batch` (GENEL-25): what `editorBatch` finds, for a caller who may see it. An available product is for everybody;
+   * any other one (draft, withdrawn, taken down, test, store not approved) only for an account whose own design holds it, or
+   * held it when the account placed it there, so that design keeps rendering (FR-VND-02). The status cannot tell whether a product was ever public. Server-side callers use `editorBatch`.
+   */
+  async publicBatch(ids: string[], options: { placement?: 'new' | 'saved' }, userId?: string) {
+    const rows = await this.editorBatch(ids, options);
+    const hidden = rows.filter((p) => !p.available).map((p) => p.id);
+    const own = userId && hidden.length > 0 ? await heldInOwnDesigns(this.prisma, userId, hidden) : new Set<string>();
+    return rows
+      .filter((p) => p.available || own.has(p.id))
+      // A set is placed whole or not at all: with a piece that is not public it names no piece, and the editor refuses it.
+      .map((p) => (p.bundleMembers?.some((m) => !m.product.available) ? { ...p, bundleMembers: [] } : p));
+  }
+
   /** `GET /products/:id/family`: the lazy family read (null without an effective family). */
   async familyById(productId: string) {
     // CV2-04g §9.1: no family for a recessed ceiling spot while the flag is off.
@@ -727,7 +743,17 @@ export class ProductsService {
       averageScore: Number(p.averageScore),
       reviewCount: p.reviewCount,
       images: p.images.map((i) => ({ id: i.id, url: i.url, width: i.width, height: i.height })),
-      variants: p.variants.map((v) => ({ ...v, priceDelta: Number(v.priceDelta) })),
+      // The contract's fields only: stock, minimum stock, SKU and lead time are the vendor's.
+      variants: p.variants.map((v) => ({
+        id: v.id,
+        productId: v.productId,
+        name: v.name,
+        type: v.type,
+        value: v.value,
+        priceDelta: Number(v.priceDelta),
+        available: v.available,
+        sortOrder: v.sortOrder,
+      })),
       asset: asset
         ? {
             id: asset.id,
