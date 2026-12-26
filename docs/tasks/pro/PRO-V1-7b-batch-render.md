@@ -169,8 +169,9 @@ refuses when the lights it computes from it change while it waits. If autosave r
 upload has ended, so the two never compete for memory.
 
 - **JPEG:** a new `encodeJpegFromCanvas(picture, 0.95)` beside `encodePngFromCanvas` in `renderDefaults.ts`, fed from the handle's `rgba`. Its canvas is made with `willReadFrequently`, so it stays in main memory and a lost GPU cannot empty it. "İndir" gives this file a `.jpg` name.
-- **Models still loading** (`loading-placeholder` in the report): release what was prepared, wait 1 s with the live view running, prepare again, for at most 20 s (D17). The other notes of the report (a model that
+- **Models still loading** (`loading-placeholder` in the report): release what was prepared, wait 1 s with the live view running, prepare again, for at most 20 s (D17). The other notes of the report (a lamp whose model
   failed to load, an estimated light, …) do not stop the picture; they are shown on the row with the texts the single render uses.
+  **Another model that failed to load** is in the picture as the labelled box the editor shows, without a note, as in a single render.
 
 | What happens to one camera | Result |
 | --- | --- |
@@ -189,10 +190,10 @@ upload has ended, so the two never compete for memory.
 
 | Answer | Result |
 | --- | --- |
-| No answer in 120 s, network error, 5xx | Tried again after 2 s and after 8 s; then `unsaved`, and the batch goes on |
+| No answer in 120 s, network error, 5xx (also 503 `SERVER_UNREACHABLE`, which the API client gives when a session could not be renewed just now, GENEL-22) | Tried again after 2 s and after 8 s; then `unsaved`, and the batch goes on |
 | 429 (`PHOTO_BUSY` or the rate limit) | The same two retries, after `Retry-After` if it is sent (at most 60 s), otherwise after 15 s. The full image line sends none |
 | 400, 413 | `unsaved` with the reason, no automatic retry; the batch goes on |
-| 401 | `paused(session)`. The API client has already tried to refresh once. When only the refresh request failed, the auth store still has a principal, and "Devam et" goes on. **When the session has really ended, the editor is replaced by the sign-in prompt and what was not stored is lost**, as with an unsaved design |
+| 401 | `paused(session)`. The API client has already tried to renew it. **When the session has really ended, the editor is replaced by the sign-in prompt and what was not stored is lost**, as with an unsaved design |
 | 403, 404, 409, 422 | `paused(server)` with the reason: every following picture would get the same answer |
 
 A retry of an `unsaved` picture only uploads; it is also allowed after `changed` and `gpuLost`. **"Yeniden dene" for a failed camera is off after `changed` and `gpuLost`**, because it would render again. "İndir" always works for a finished picture. **A retry of a failed camera while the batch runs goes to the end of the queue.**
@@ -241,7 +242,7 @@ Which designs a set holds is read from `GET /home-designs/:id`, only when the pr
 - **The user's view:** each kind of view comes back, also after "Durdur" and after an error; the hold on loading is given back exactly once on end, stop, error, close and unmount, and the check for a newer version follows it.
 - **Render view:** each state above, a save that fails before the start, the leave question, the router guard, focus with links, tr/en keys, the closed panel starts nothing, and nothing new with the flag off.
 - **Lost GPU mark (`RenderBridge`, real `Canvas` life cycle):** the event sets it; after a change from the 2D to the 3D view and from the plan view the old canvas's forced loss does not, also when it comes later than 500 ms; the listener is gone after unmount.
-- **401, "Devam et goes on when the auth store still has a principal":** a failed refresh request pauses the batch and "Devam et" uploads the same picture; a cleared store shows the sign-in prompt.
+- **The session, through the real API client in the browser:** renewed in the middle of the batch, the same picture is sent again and stored once; not renewable for a while, it is tried again, then waits for "Yeniden dene", and nobody is signed out.
 - **Flags:** API on with the web flag off, and the reverse, on the editor, the project page and the presentation form.
 - **API unit and e2e:** foreign project, foreign design, design of an unlinked home (404); no Pro (403) while list and delete still work; the limit under two uploads at once; the same key twice stores
   one row and one pair of files and decodes once; PNG, WebP and other content sent as `image/jpeg`; too many pixels, bytes or fields; `PHOTO_BUSY`; the limit for uploads in progress with slow and dropped connections, each place given back once; flag off; delete, project and account deletion leave neither file, also when storage fails first;
@@ -288,6 +289,7 @@ Once as the code was, and once with the memory fix (`fix/render-session-memory`,
 - **A fix of its own keeps these canvases in main memory** (`fix/canvas-textures-after-gpu-loss`, merged as #308). **What is left for D19:** the measurement covers a room with drawn surfaces and boxes only. Loaded models, environment light and reflections,
   baked light and the sky after a loss are not measured, and a machine that lost its GPU once may lose it again. D19 can be relaxed later, with a measurement of a furnished room.
 - To repeat: `RENDER_MEMORY=1 pnpm exec playwright test -c playwright.render-memory.config.ts` in `apps/web` (by hand, needs a GPU).
+- **Repeated for part 2** on 25 December 2026, 5 sessions at 2400×1500: from session 2 to 5 the JS heap went from 106 to 107 MB, the renderer process from 781 to 792 MB, the GPU process from 716 to 729 MB and the driver from 289 to 337 MB. All within the limits above.
 - **Not covered:** a furnished room with many textures, "Yüksek kalite", other GPUs, drivers and browsers.
 
 - **Time:** one picture at "Yüksek kalite" takes at most 240 s of sampling and 120 s of denoising, so a batch of 20 can take up to 2 hours, plus building and uploading. The panel shows the longest time before the start.
