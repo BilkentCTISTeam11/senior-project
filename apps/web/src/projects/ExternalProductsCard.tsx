@@ -1,7 +1,7 @@
 import { ExternalLink, ImageOff, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { useMe } from '../auth/auth.api';
 import { formatPrice } from '../catalog/catalog.api';
 import { Alert } from '../components/ui/Alert';
@@ -39,6 +39,14 @@ export function ExternalProductsCard({ project }: { project: ProjectDetail }) {
     root.current?.querySelector<HTMLElement>(`[data-opens="${returnTo.current}"]`)?.focus();
     returnTo.current = null;
   }, [open]);
+  // The moodboard links here (PRO-V1-24); the router does not scroll to an anchor itself.
+  const { hash, key: visit } = useLocation();
+  const ready = !list.isPending;
+  useEffect(() => {
+    if (!ready || hash !== '#platform-disi') return;
+    root.current?.focus({ preventScroll: true });
+    root.current?.scrollIntoView?.({ block: 'start' });
+  }, [ready, hash, visit]);
   // While the feature is off the card is about stored products: shown when there are some, or when the list failed and there may be.
   if (!project.features || (!editable && !list.data?.length && !list.isError)) return null;
 
@@ -57,7 +65,7 @@ export function ExternalProductsCard({ project }: { project: ProjectDetail }) {
 
   return (
     <Card className="p-4" data-testid="project-external-products">
-      <div ref={root} role="group" aria-label={t(`${SCOPE}.title`)} tabIndex={-1} className="outline-none">
+      <div ref={root} role="group" aria-label={t(`${SCOPE}.title`)} tabIndex={-1} className="scroll-mt-24 outline-none">
         <SectionLabel>{t(`${SCOPE}.title`)}</SectionLabel>
         <p className="mt-1 text-sm text-ink-500">{t(editable ? `${SCOPE}.hint` : `${SCOPE}.off`)}</p>
         {list.isPending && <p className="mt-3 text-sm text-ink-500">{t('common.loading')}</p>}
