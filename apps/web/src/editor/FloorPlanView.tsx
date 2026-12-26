@@ -416,11 +416,15 @@ export function FloorPlanView() {
         {walls.map((w) => {
           const mx = (w.start[0] + w.end[0]) / 2 - w.inwardNormal[0] * 0.3;
           const mz = (w.start[1] + w.end[1]) / 2 - w.inwardNormal[1] * 0.3;
+          // Along the wall: the longer text in mm would lie across an upright wall and end outside the sheet. Read from below or from the right.
+          const degrees = (Math.atan2(w.end[1] - w.start[1], w.end[0] - w.start[0]) * 180) / Math.PI;
+          const turn = degrees >= 90 - 1e-6 ? degrees - 180 : degrees < -90 - 1e-6 ? degrees + 180 : degrees;
           return (
             <text
               key={w.index}
               x={mx}
               y={mz}
+              transform={roomLength.unit === 'mm' ? `rotate(${turn} ${mx} ${mz})` : undefined}
               fontSize={0.22}
               textAnchor="middle"
               dominantBaseline="middle"

@@ -94,3 +94,22 @@ it('mm are rounded to the nearest', async () => {
   expect(text).toContain('3857 mm');
   expect(text).toContain('3858 mm');
 });
+
+it('a length in mm runs along its wall in the plan, never upside down; in cm it stays level', async () => {
+  // Two level walls, two slanted ones.
+  useEditorStore.setState({ room: { ...room, floorPolygon: [[0, 0], [4, 0], [5, 4], [0, 4]] } });
+  const turns = () => Object.fromEntries([...host.querySelectorAll('text')].filter((text) => /^\d+(\.\d+)? (mm|cm|m)$/.test(text.textContent ?? '') && text.getAttribute('font-size') === '0.22')
+    .map((text) => [text.textContent, text.getAttribute('transform')?.match(/^rotate\((-?[\d.]+) (-?[\d.]+) (-?[\d.]+)\)$/)?.slice(1).map(Number) ?? null]));
+  await show(<FloorPlanView />);
+  const mm = turns();
+  expect(Object.keys(mm)).toEqual(['4000 mm', '4123 mm', '5000 mm']);
+  expect(mm['4000 mm']![0]).toBeCloseTo(-90); // the upright wall of 4 m comes last; the level one is looked at below
+  expect(mm['4123 mm']![0]).toBeCloseTo(75.96, 1);
+  expect(mm['5000 mm']![0]).toBeCloseTo(0);
+  for (const text of host.querySelectorAll('text[transform]')) expect(text.getAttribute('transform')).toContain(` ${text.getAttribute('x')} ${text.getAttribute('y')})`);
+  act(() => root.unmount()); // another account: a mounted query keeps its first client
+  root = createRoot(host);
+  await show(<FloorPlanView />, { pro: false });
+  expect(Object.keys(turns())).toEqual(['400 cm', '412 cm', '500 cm']);
+  expect(Object.values(turns())).toEqual([null, null, null]);
+});
