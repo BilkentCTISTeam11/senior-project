@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { GlbRefusedError } from '../glb-limits.js';
 import { buildParametricBox } from '../glb.js';
 import { boundsOf, measureScan } from './scan-measure.js';
 import { formatOfFileName, NO_CONVERTERS, readScanSource, scanFailureOf, type ScanConverters } from './scan-source.js';
@@ -66,6 +67,11 @@ describe('OC-10a part 3a: a scan read from the asset\'s raw file', () => {
   it('calls a GLB that does not parse, or holds no triangle, unreadable', async () => {
     expect(await readScanSource(Buffer.from('not a glb at all'), 'GLB', converters({}))).toMatchObject({ ok: false, code: 'SCAN_UNREADABLE' });
     expect(await readScanSource(Buffer.alloc(0), 'GLB', converters({}))).toMatchObject({ ok: false, code: 'SCAN_UNREADABLE' });
+  });
+
+  it('calls a scan the worker refuses for its size unreadable: a second try cures nothing (GENEL-27)', async () => {
+    const refused = new GlbRefusedError('GLB_TOO_COMPLEX', 'The model is too large to process.');
+    expect(await readScanSource(Buffer.from('x'), 'GLTF', converters({ GLTF: () => Promise.reject(refused) }))).toMatchObject({ ok: false, code: 'SCAN_UNREADABLE' });
   });
 
   it('reads the format from a file name', () => {

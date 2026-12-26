@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     ASSET_MAX_FILE_BYTES: 5242880, ASSET_MAX_TEXTURE_PX: 2048, REPAIR_TASK_TIMEOUT_MS: 900_000, SCAN_CHECKPOINT_TIMEOUT_MS: 480_000 },
 }));
 vi.mock('./config.js', () => ({ config: mocks.config }));
+vi.mock('./model-child.js', () => import('../test/support/in-process-model.js'));
 vi.mock('./db.js', () => ({ ...mocks, pool: { query: mocks.query } }));
 vi.mock('./storage.js', () => mocks);
 vi.mock('./glb.js', () => ({ ...mocks, buildParametricBox: vi.fn() }));

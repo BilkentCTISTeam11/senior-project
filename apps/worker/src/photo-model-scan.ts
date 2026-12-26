@@ -6,16 +6,12 @@
  * It lives outside `photo-model/` because that folder is tooling without environment and `convert.ts` reads the
  * worker's configuration.
  */
-import { fbxToGlb, gltfJsonToGlb, objToGlb, usdzToGlb } from './convert.js';
-import { measureScan, type ScanMeasure } from './photo-model/scan-measure.js';
-import { readScanSource, type ScanConverters, type ScanSourceFailure, type ScanSourceFormat } from './photo-model/scan-source.js';
+import { fbxToGlb, usdzToGlb } from './convert.js';
+import { inModelChild } from './model-child.js';
+import type { RawScanMeasure } from './model-steps.js';
+import { NO_CONVERTERS, scanFailureOf, scanToGlb, type ScanSourceFormat } from './photo-model/scan-source.js';
 
-/** The converters `process-asset` uses, per source format (`pipeline.ts`). */
-export const PIPELINE_SCAN_CONVERTERS: ScanConverters = { GLTF: gltfJsonToGlb, OBJ: objToGlb, FBX: fbxToGlb, USDZ: usdzToGlb };
-
-export type RawScanMeasure =
-  | { ok: true; measure: ScanMeasure }
-  | { ok: false; code: ScanSourceFailure; message: string };
+export type { RawScanMeasure };
 
 /**
  * A scan's raw upload as a measurement. `declared` is the product's size in metres; `sliceHeights` (metres) come from
@@ -29,8 +25,16 @@ export async function measureRawScan(
   declared: { width: number; depth: number; height: number },
   options: { sliceHeights?: readonly number[]; signal?: AbortSignal } = {},
 ): Promise<RawScanMeasure> {
-  const scan = await readScanSource(raw, format, PIPELINE_SCAN_CONVERTERS, options.signal);
-  if (!scan.ok) return scan;
-  options.signal?.throwIfAborted();
-  return { ok: true, measure: measureScan(scan.triangles, declared, options.sliceHeights ? { sliceHeights: options.sliceHeights } : {}).measure };
+  const { signal, sliceHeights } = options;
+  // Blender converts FBX and USDZ in a process of its own; everything else on the file is done in the model process (GENEL-27).
+  const blender = format === 'FBX' || format === 'USDZ';
+  const file = blender ? await scanToGlb(raw, format, { ...NO_CONVERTERS, FBX: fbxToGlb, USDZ: usdzToGlb }, signal) : { ok: true as const, glb: raw };
+  if (!file.ok) return file;
+  try {
+    return await inModelChild({ kind: 'scan', raw: file.glb, format: blender ? 'GLB' : format, declared, ...(sliceHeights ? { sliceHeights } : {}) }, { ...(signal ? { signal } : {}) });
+  } catch (error) {
+    const code = signal?.aborted ? null : scanFailureOf(error);
+    if (!code) throw error;
+    return { ok: false, code, message: (error as Error).message };
+  }
 }

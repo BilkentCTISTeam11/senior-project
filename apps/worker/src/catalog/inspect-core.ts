@@ -16,6 +16,7 @@ import {
   type ImageFacts,
 } from '@keyif/catalog-manifest';
 import { getBounds } from '@gltf-transform/functions';
+import { isRasterImage } from '../glb-limits.js';
 import { readGlb, inspectGlb, computeBounds } from '../glb.js';
 
 export const DEFAULT_READ_CAP = DEFAULT_LIMITS.maxFileBytes + 1024 * 1024; // 5 MiB primary budget + bounded inspection margin
@@ -105,17 +106,6 @@ export async function readUnderRoot(
     throw inspectionError(error);
   }
 }
-/** Check signatures before handing bytes to any image decoder, regardless of extension/MIME. */
-function hasRasterMagic(bytes: Uint8Array): boolean {
-  return (
-    (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) ||
-    (bytes.length >= 8 &&
-      [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((b, i) => bytes[i] === b)) ||
-    (bytes.length >= 12 &&
-      [0x52, 0x49, 0x46, 0x46].every((b, i) => bytes[i] === b) &&
-      [0x57, 0x45, 0x42, 0x50].every((b, i) => bytes[i + 8] === b))
-  );
-}
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
 /** The nodes of a document: real names in file order, the mesh name, identity (a scene root without a transform) and the world bounds (zeros without a mesh). */
 function nodeFactsOf(
@@ -175,7 +165,7 @@ export async function inspectModelBuffer(
       unreadableTexture = true;
       continue;
     }
-    if (!hasRasterMagic(image)) throw new Error('texture_format_unsupported');
+    if (!isRasterImage(image)) throw new Error('texture_format_unsupported');
     try {
       await sharp(Buffer.from(image), {
         limitInputPixels: options.maxInputPixels ?? MAX_INPUT_PIXELS,
@@ -256,7 +246,7 @@ export async function inspectImageBuffer(
   role: ImageFacts['role'],
   options: InspectionOptions = {},
 ): Promise<Omit<ImageFacts, 'licence'> & { format: string }> {
-  if (!hasRasterMagic(buffer)) throw new Error('image_format_unsupported');
+  if (!isRasterImage(buffer)) throw new Error('image_format_unsupported');
   const meta = await sharp(buffer, {
     limitInputPixels: options.maxInputPixels ?? MAX_INPUT_PIXELS,
   }).metadata();

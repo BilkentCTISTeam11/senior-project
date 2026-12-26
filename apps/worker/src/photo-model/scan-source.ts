@@ -16,6 +16,7 @@
  */
 import { type Document } from '@gltf-transform/core';
 import { type ProcessAssetJob } from '@keyif/jobs';
+import { GlbRefusedError } from '../glb-limits.js';
 import { normalizeGlb, readGlb } from '../glb.js';
 import { finiteTriangles, worldTriangles } from './scan-measure.js';
 
@@ -43,12 +44,13 @@ const BLENDER_OFF_CODES = new Set(['BLENDER_UNAVAILABLE', 'USDZ_SOURCE_UNAVAILAB
 /**
  * What a failed conversion means for the run, or null when the error must be thrown on so that the job is tried again:
  *   - `BLENDER_UNAVAILABLE` only when Blender is switched off;
- *   - `SCAN_UNREADABLE` only when the converter looked at the file and refused it;
+ *   - `SCAN_UNREADABLE` only when the converter, or the limits of `glb-limits.ts`, looked at the file and refused it;
  *   - null for everything else: a runner that is down (`BlenderInfrastructureError`), a run that timed out, could not
  *     start, was stopped or hit a full disk (`ConversionError.plumbing`), and any error that is not a conversion's.
  * Read from the error's name and fields, so nothing of `convert.ts` is imported for it.
  */
 export function scanFailureOf(error: unknown): ScanSourceFailure | null {
+  if (error instanceof GlbRefusedError) return 'SCAN_UNREADABLE';
   if (!(error instanceof Error) || error.name !== 'ConversionError') return null;
   const { code, plumbing } = error as { code?: unknown; plumbing?: unknown };
   if (typeof code !== 'string' || plumbing) return null;
@@ -61,25 +63,30 @@ export const NO_CONVERTERS: ScanConverters = (() => {
   return { GLTF: none, OBJ: none, FBX: none, USDZ: none };
 })();
 
-/**
- * The raw file of a scan as a normalised document and its triangles. `converters` are the pipeline's, or a test's.
- * `signal` is handed to the converter (a Blender conversion that waits in the line or runs is stopped with it); a stop
- * is thrown on, never read as a verdict on the file.
- */
-export async function readScanSource(raw: Buffer, format: ScanSourceFormat, converters: ScanConverters, signal?: AbortSignal): Promise<ScanSource> {
-  let glb: Buffer;
+/** The first step of `readScanSource`: the raw file as a GLB, or why there is none. */
+export async function scanToGlb(raw: Buffer, format: ScanSourceFormat, converters: ScanConverters, signal?: AbortSignal): Promise<{ ok: true; glb: Buffer } | Extract<ScanSource, { ok: false }>> {
   try {
     signal?.throwIfAborted();
-    glb = format === 'GLB' ? raw : await converters[format](raw, signal);
+    return { ok: true, glb: format === 'GLB' ? raw : await converters[format](raw, signal) };
   } catch (error) {
     if (signal?.aborted) throw error;
     const code = scanFailureOf(error);
     if (!code) throw error;
     return { ok: false, code, message: (error as Error).message };
   }
+}
+
+/**
+ * The raw file of a scan as a normalised document and its triangles. `converters` are the pipeline's, or a test's.
+ * `signal` is handed to the converter (a Blender conversion that waits in the line or runs is stopped with it); a stop
+ * is thrown on, never read as a verdict on the file.
+ */
+export async function readScanSource(raw: Buffer, format: ScanSourceFormat, converters: ScanConverters, signal?: AbortSignal): Promise<ScanSource> {
+  const file = await scanToGlb(raw, format, converters, signal);
+  if (!file.ok) return file;
   let parsed: Document;
   try {
-    parsed = await readGlb(glb);
+    parsed = await readGlb(file.glb);
   } catch (error) {
     return { ok: false, code: 'SCAN_UNREADABLE', message: `The scan is not a valid glTF binary: ${(error as Error).message.split('\n')[0]}` };
   }

@@ -8,15 +8,18 @@
 import { type AssetJob, type AssetJobResult, type GenerateParametricJob, type ProcessAssetJob, type RepairAlgorithmVersion, type RepairAssetJob } from '@keyif/jobs';
 import type pino from 'pino';
 import { config } from './config.js';
-import { BLENDER_LINE_WAIT_MS, blenderLineIdle, ConversionError, fbxToGlb, fullGlbObjectKey, glbToUsdz, gltfJsonToGlb, objToGlb, mobileGlbObjectKey, usdzObjectKey, usdzToGlb } from './convert.js';
+import { BLENDER_LINE_WAIT_MS, blenderLineIdle, ConversionError, fbxToGlb, fullGlbObjectKey, glbToUsdz, mobileGlbObjectKey, usdzObjectKey, usdzToGlb } from './convert.js';
 import { assertObjectAssetTarget, pool, promoteAsset, updateAsset, getScanTarget, hasCaptureEvidence, saveRepairMetadata, createRepairChild, createPartialScanChild, getRepairTarget, claimRepair, heartbeatRepair, finishRepair, markRepairEnqueued, markRepairUnavailable } from './db.js';
 import { buildMobileDerivative, buildParametricBox, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb, type ValidationIssue } from './glb.js';
+import { GlbRefusedError } from './glb-limits.js';
+import { inModelChild } from './model-child.js';
+import type { UploadedModel } from './model-steps.js';
 import { getObject, putObject, putReviewObject } from './storage.js';
 import { issueReason } from './reason.js';
 import { analyseScan, analyseScanV2 } from './repair/analyse.js';
 import { repairScan, repairScanV2 } from './repair/repair.js';
 import { renderScan } from './repair/render.js';
-import { closedSideRecord, measureClosedSide, type ClosedSideRecord } from './repair/closed-side.js';
+import { closedSideRecord, type ClosedSideRecord } from './repair/closed-side.js';
 import { analysisReportSchema, analysisReportV2Schema, renderManifestSchema, REPAIR_STRATEGY_MISMATCH, VIEWS, sha256, type AnalysisReport, type AnalysisReportV2 } from './repair/contracts.js';
 import { assertRepairQuality, assertRepairQualityV2, RepairQualityError } from './repair/heuristic.js';
 import { prepareRefine } from './refine-jobs.js';
@@ -32,28 +35,43 @@ const mobileBudget = {
   maxTexturePx: config.MOBILE_MAX_TEXTURE_PX,
 };
 
+const HEIGHT_MAP_FAILED = 'height map failed; validated asset keeps bounding-box collision fallback';
 function heightMapOrNull(doc: Parameters<typeof computeHeightMap>[0], assetId: string, log: pino.Logger) {
   try {
     return computeHeightMap(doc);
   } catch (err) {
-    log.warn({ assetId, err }, 'height map failed; validated asset keeps bounding-box collision fallback');
+    log.warn({ assetId, err }, HEIGHT_MAP_FAILED);
     return null;
   }
 }
 
-/** Called only after the asset's status has been persisted; derivative errors never reject the source. */
+/**
+ * A derivative belongs to the row while it still has the model it was made from and may be shown: an admin may have decided
+ * meanwhile. An approved version that is no longer the current one is shown too, in the designs made with it (FR-AST-07).
+ */
+async function storeDerivative(column: 'mobile_glb_url' | 'usdz_url', assetId: string, productId: string, glb: Buffer, url: string): Promise<boolean> {
+  const stored = await pool.query(`UPDATE assets_3d SET ${column} = $2 WHERE id = $1 AND glb_object_key = $3 AND status IN ('ADMIN_REVIEW', 'VALIDATED')`,
+    [assetId, url, fullGlbObjectKey(assetId, productId, glb)]);
+  return stored?.rowCount !== 0;
+}
+
+/**
+ * Called only after the asset's status has been persisted; derivative errors never reject the source. `built` is the copy the
+ * model process made of an upload; our own placeholder is worked on here.
+ */
 export async function tryBuildMobileDerivative(
   assetId: string,
   productId: string,
   glb: Buffer,
   log: pino.Logger,
-  status: 'VALIDATED' | 'ADMIN_REVIEW' = 'VALIDATED',
+  built?: UploadedModel['mobile'],
 ): Promise<void> {
   try {
-    const { buffer, report } = await buildMobileDerivative(await readGlb(glb), mobileBudget, glb.length);
+    if (built && 'error' in built) throw new Error(built.error);
+    const { buffer, report } = built ?? await buildMobileDerivative(await readGlb(glb), mobileBudget, glb.length);
     const url = await putObject(mobileGlbObjectKey(assetId, productId, buffer), buffer, 'model/gltf-binary');
-    await pool.query('UPDATE assets_3d SET mobile_glb_url = $2 WHERE id = $1 AND status = $3', [assetId, url, status]);
-    log.info({ assetId, ...report }, 'mobile derivative ready');
+    if (await storeDerivative('mobile_glb_url', assetId, productId, glb, url)) log.info({ assetId, ...report }, 'mobile derivative ready');
+    else log.info({ assetId }, 'mobile derivative not stored: the model was turned down or replaced meanwhile');
   } catch (err) {
     log.warn({ assetId, err }, 'mobile derivative failed; full asset remains validated');
   }
@@ -64,8 +82,8 @@ export async function tryBuildUsdzDerivative(assetId: string, productId: string,
   try {
     const buffer = await glbToUsdz(glb);
     const url = await putObject(usdzObjectKey(assetId, productId, buffer), buffer, 'model/vnd.usdz+zip');
-    await pool.query('UPDATE assets_3d SET usdz_url = $2 WHERE id = $1', [assetId, url]);
-    log.info({ assetId, bytes: buffer.length }, 'USDZ derivative ready');
+    if (await storeDerivative('usdz_url', assetId, productId, glb, url)) log.info({ assetId, bytes: buffer.length }, 'USDZ derivative ready');
+    else log.info({ assetId }, 'USDZ derivative not stored: the model was turned down or replaced meanwhile');
   } catch (err) {
     if (err instanceof ConversionError && err.code === 'USDZ_UNAVAILABLE') {
       log.debug({ assetId }, 'USDZ derivative skipped; Blender disabled');
@@ -101,42 +119,20 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
     await updateAsset(job.assetId, { status: 'CONVERTING' });
     const raw = await getObject(job.rawObjectKey);
 
-    let glb: Buffer;
-    switch (job.sourceFormat) {
-      case 'GLB':
-        glb = raw;
-        break;
-      case 'GLTF':
-        glb = await gltfJsonToGlb(raw);
-        break;
-      case 'OBJ':
-        glb = await objToGlb(raw);
-        break;
-      case 'FBX':
-        glb = await fbxToGlb(raw);
-        break;
-      case 'USDZ':
-        glb = await usdzToGlb(raw);
-        break;
-    }
+    // Blender converts FBX and USDZ in a process of its own. Everything after that, and the other conversions, is done in the
+    // model process (GENEL-27): this one never opens the file, and works with what comes back.
+    const glb = job.sourceFormat === 'FBX' ? await fbxToGlb(raw) : job.sourceFormat === 'USDZ' ? await usdzToGlb(raw) : raw;
+    const format = job.sourceFormat === 'FBX' || job.sourceFormat === 'USDZ' ? 'GLB' : job.sourceFormat;
 
     await updateAsset(job.assetId, { status: 'VALIDATING' });
-    let doc;
-    try {
-      doc = await readGlb(glb);
-    } catch (err) {
-      throw new ConversionError(`The file is not a valid glTF binary: ${(err as Error).message.split('\n')[0]}`, 'GLB_INVALID');
+    const measured = sourceTarget.tier === 'TIER3_VENDOR_SCAN' && !sourceTarget.repairSourceAssetId;
+    const model = await inModelChild({ kind: 'upload', raw: glb, format, declared: sourceTarget.declared, closedSide: measured, budget, mobileBudget });
+    const { report, issues } = model;
+    if (!model.source.hasDefaultScene || model.source.primitivesWithoutNormals > 0) {
+      log.warn({ assetId: job.assetId, ...model.source }, 'GLB scene/normal gaps; reported only, mobile derivative repairs supported triangles');
     }
-    const sourceReport = await inspectGlb(doc);
-    if (!sourceReport.hasDefaultScene || sourceReport.primitivesWithoutNormals > 0) {
-      log.warn({ assetId: job.assetId, hasDefaultScene: sourceReport.hasDefaultScene, primitivesWithoutNormals: sourceReport.primitivesWithoutNormals }, 'GLB scene/normal gaps; reported only, mobile derivative repairs supported triangles');
-    }
-    doc = await normalizeGlb(doc);
     // OC-07 07e: measured on the normalised model, for a root vendor scan, before anything decides its fate.
-    const closedSide = await closedSideOf(doc, sourceTarget, job.assetId, log);
-    const out = await writeGlb(doc);
-    const report = await inspectGlb(doc);
-    const issues = validateGlb(report, out.length, budget, sourceTarget.declared);
+    const closedSide = closedSideOf(model.closedSide, sourceTarget, job.assetId, log);
 
     if (issues.length > 0) {
       const reason = issueReason(issues);
@@ -150,20 +146,21 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
         status: 'REJECTED',
         rejectionReason: reason,
         triangleCount: report.triangleCount,
-        fileSize: out.length,
+        fileSize: model.size,
         bounds: report.size,
         processingMs: Date.now() - started,
       });
       log.info({ assetId: job.assetId, issues: issues.map((i) => i.code) }, 'asset rejected');
       // OC-07 D1: after today's rejection is stored, a too-shallow partial scan may still get a v2 child.
       if (sizeCheck === 'unitError') log.info({ assetId: job.assetId }, 'size check: unit error, not analysed as a partial scan');
-      const repairedAssetId = sizeCheck === 'analyse' ? await partialScanChild(job, sourceTarget, out, log, closedSide) : undefined;
+      const repairedAssetId = sizeCheck === 'analyse' ? await partialScanChild(job, sourceTarget, model.bytes!, log, closedSide) : undefined;
       // Every way out of the check without a child: the rejection stands and no child will come.
       if (sizeCheck === 'analyse' && !repairedAssetId) await endSizeCheck(job.assetId, log);
-      return done({ status: 'REJECTED', reason, triangleCount: report.triangleCount, fileSize: out.length, bounds: report.size,
+      return done({ status: 'REJECTED', reason, triangleCount: report.triangleCount, fileSize: model.size, bounds: report.size,
         ...(repairedAssetId ? { repairedAssetId } : {}) });
     }
 
+    const out = model.bytes!; // within the budget, so it came back
     // Only a source that passed validation spends Blender time on analysis and previews.
     // OC-10a part 10: a TIER3_PHOTO_MODEL asset (a vendor accepted a photo-model version) gets none of the scan's extras: the
     // checkpoint (analysis, before-previews, repair child) and the partial-scan child are for a root TIER3_VENDOR_SCAN only, so
@@ -173,6 +170,8 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
     // OC-07 07e (rule 19, never silent): the flag is on the row before it reaches review, and before a repair child copies
     // the root's record. A failed write fails the job (retried), rather than sending the scan to review without it.
     if (closedSide) await saveRepairMetadata(job.assetId, { closedSide });
+    const heightMap = model.heightMap && 'error' in model.heightMap ? null : model.heightMap;
+    if (!heightMap) log.warn({ assetId: job.assetId, err: model.heightMap }, HEIGHT_MAP_FAILED);
     const key = fullGlbObjectKey(job.assetId, job.productId, out);
     const url = await putObject(key, out, 'model/gltf-binary');
     await updateAsset(job.assetId, {
@@ -185,18 +184,18 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
       triangleCount: report.triangleCount,
       fileSize: out.length,
       bounds: report.size,
-      heightMap: heightMapOrNull(doc, job.assetId, log),
+      heightMap,
       processingMs: Date.now() - started,
     });
     const repairedAssetId = await enqueueScanChild(job, key, out, checkpoint, log);
-    await tryBuildMobileDerivative(job.assetId, job.productId, out, log, 'ADMIN_REVIEW');
+    await tryBuildMobileDerivative(job.assetId, job.productId, out, log, model.mobile);
     await tryBuildUsdzDerivative(job.assetId, job.productId, out, log);
     log.info({ assetId: job.assetId, triangles: report.triangleCount, bytes: out.length, ms: Date.now() - started }, 'asset passed validation, waiting for admin review');
     return done({ status: 'ADMIN_REVIEW', repairedAssetId, glbObjectKey: key, triangleCount: report.triangleCount, fileSize: out.length, bounds: report.size });
   } catch (err) {
-    if (err instanceof ConversionError) {
+    if (err instanceof ConversionError || err instanceof GlbRefusedError) {
       await updateAsset(job.assetId, { status: 'REJECTED', rejectionReason: issueReason([{ code: err.code, message: err.message }]), processingMs: Date.now() - started });
-      log.info({ assetId: job.assetId, reason: err.message }, 'asset rejected (conversion)');
+      log.info({ assetId: job.assetId, code: err.code, reason: err.message, detail: err.detail }, 'asset rejected (conversion)');
       return done({ status: 'REJECTED', reason: err.message });
     }
     await updateAsset(job.assetId, {
@@ -283,13 +282,11 @@ async function renderManifest(assetId: string, phase: 'before' | 'after', bytes:
  * OC-07 07e: the closed-side record of a root vendor scan (null for anything else): the phone's fact and the file's signals.
  * Never throws and never rejects: a measurement that fails leaves `file: null`, and the phone's fact still decides.
  */
-async function closedSideOf(doc: Awaited<ReturnType<typeof readGlb>>, target: Awaited<ReturnType<typeof getScanTarget>>, assetId: string,
-  log: pino.Logger): Promise<ClosedSideRecord | null> {
-  if (target.tier !== 'TIER3_VENDOR_SCAN' || target.repairSourceAssetId) return null;
-  let signals = null;
-  try { signals = await measureClosedSide(doc); }
-  catch (err) { log.warn({ assetId, err }, 'closed-side measurement failed; only the phone\'s capture facts decide the flag'); }
-  const record = closedSideRecord(signals, target.captureFacts);
+function closedSideOf(measured: UploadedModel['closedSide'], target: Awaited<ReturnType<typeof getScanTarget>>, assetId: string,
+  log: pino.Logger): ClosedSideRecord | null {
+  if (!measured) return null;
+  if ('error' in measured) log.warn({ assetId, err: measured.error }, 'closed-side measurement failed; only the phone\'s capture facts decide the flag');
+  const record = closedSideRecord('error' in measured ? null : measured.signals, target.captureFacts);
   if (record.code) log.info({ assetId, basis: record.basis, side: record.side }, 'closed side suspected; flagged for review, not repaired');
   return record;
 }
