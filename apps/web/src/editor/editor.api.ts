@@ -395,10 +395,13 @@ export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = [
   // PRO-V1-8: off-platform products (`PlacedItem.external`) round-trip and are drawn as boxes, so a design holding one opens editable; the
   // server still gates a new one by EXTERNAL_PRODUCTS_ENABLED.
   'external-products-v1',
+  // PRO-V2-12: electrical points (`scene.electrical`) round-trip, so a design holding some opens editable; nothing here draws or changes
+  // them yet, and the server still gates a new or changed one by ELECTRICAL_PLAN_ENABLED.
+  'electrical-points-v1',
 ];
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */
-export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'> & Partial<Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes' | 'designZones' | 'lighting' | 'cameras'>>): (SceneCapability | typeof DESIGN_ZONES_FUTURE)[] => [
+export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'> & Partial<Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes' | 'designZones' | 'lighting' | 'cameras' | 'electrical'>>): (SceneCapability | typeof DESIGN_ZONES_FUTURE)[] => [
   ...requiredSceneCapabilities(scene).filter((key) => !SUPPORTED_SCENE_CAPABILITIES.includes(key)),
   // ADR §5.5: a layer entry of a kind this build does not know can never be declared, so such a design is always read-only here.
   ...undeclarableSceneCapabilities(scene),
