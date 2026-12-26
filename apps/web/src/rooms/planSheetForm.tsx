@@ -98,7 +98,8 @@ export function SheetFields<S extends number | string>({ paper, scale, scales, s
   const { t } = useTranslation();
   return (
     <>
-      <div className="grid grid-cols-2 gap-3">
+      {/* A named scale is longer than A3 and must be readable on a phone. */}
+      <div className={`grid gap-3 ${scales.some((s) => s.label) ? 'grid-cols-[2fr_3fr]' : 'grid-cols-2'}`}>
         <label className="block text-sm">
           <span className="mb-1 block font-medium">{t('homes.export.paper')}</span>
           <select className="h-12 w-full rounded-xl border border-ink-200 bg-white px-3" value={paper} onChange={(event) => onPaper(event.target.value as SheetPaper)}>

@@ -358,7 +358,7 @@ kinds of modules, so that a new one does not compile without an answer.
 
 | Key (`editor.unfolding.*`) | tr | en |
 | -------------------------- | -- | -- |
-| `scaleAuto` | Sığan en büyük (1/20, 1/50, 1/100) | Largest that fits (1/20, 1/50, 1/100) |
+| `scaleAuto` | Sığan en büyük | Largest that fits |
 | `scaleUsed` | Pafta 1/{{scale}} ölçekle hazırlandı. | The sheet was made at 1/{{scale}}. |
 | `scaleUsedNoMarks` | Pafta 1/{{scale}} ölçekle hazırlandı; bu ölçekte kapak açılışları gösterilmez. | The sheet was made at 1/{{scale}}; door openings are not shown at this scale. |
 | `scaleNoMarks` | Bu ölçekte kapak açılışları gösterilmez. | Door openings are not shown at this scale. |

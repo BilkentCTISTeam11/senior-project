@@ -5251,7 +5251,7 @@
       "interiorRun": "İç duvardaki dolapların açınımı henüz alınamıyor.",
       "formatDxf": "DXF (CAD çizimi)",
       "formatPdf": "PDF pafta (ölçekli)",
-      "scaleAuto": "Sığan en büyük (1/20, 1/50, 1/100)",
+      "scaleAuto": "Sığan en büyük",
       "scaleUsed": "Pafta 1/{{scale}} ölçekle hazırlandı.",
       "scaleUsedNoMarks": "Pafta 1/{{scale}} ölçekle hazırlandı; bu ölçekte kapak açılışları gösterilmez.",
       "scaleNoMarks": "Bu ölçekte kapak açılışları gösterilmez.",

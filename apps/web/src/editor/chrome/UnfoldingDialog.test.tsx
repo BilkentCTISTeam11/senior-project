@@ -137,7 +137,7 @@ describe('the dialog', () => {
     await open();
     await pick('Biçim', 'pdf');
     expect([select('Kâğıt').value, select('Ölçek').value]).toEqual(['A3', 'auto']);
-    expect([...select('Ölçek').options].map((o) => o.textContent)).toEqual(['Sığan en büyük (1/20, 1/50, 1/100)', '1/20', '1/50', '1/100']);
+    expect([...select('Ölçek').options].map((o) => o.textContent)).toEqual(['Sığan en büyük', '1/20', '1/50', '1/100']);
     await download('PDF indir');
     expect(downloads).toEqual(['mutfak-duvar-2-acinim-pafta.pdf']);
     const [sheets, , meta] = (state.pdf as ReturnType<typeof vi.fn>).mock.calls[0] as [PlanSheet[], unknown, { title: string }];
@@ -282,7 +282,7 @@ describe('the dialog', () => {
     expect(dialog()!.textContent).toContain('Export the wall elevation');
     expect(select('Wall').options[0]!.textContent).toBe('Wall 1');
     await pick('Format', 'pdf');
-    expect(select('Scale').options[0]!.textContent).toBe('Largest that fits (1/20, 1/50, 1/100)');
+    expect(select('Scale').options[0]!.textContent).toBe('Largest that fits');
     await download('Download PDF');
     expect(status()).toBe('The sheet was made at 1/20.');
     expect(dialog()!.textContent).not.toMatch(/editor\.|homes\./);
