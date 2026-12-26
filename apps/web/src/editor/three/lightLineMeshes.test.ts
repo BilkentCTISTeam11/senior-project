@@ -105,6 +105,9 @@ describe('CV3-11 light line meshes', () => {
     expect(lightLineStats(both).calls).toBe(2);
     // The lip: 5 pieces; the gap: 5 pieces on its ceiling and 5 on the step.
     expect(both.wash!.index.length / 6).toBe(15);
+    // A window up to the underside of the steps (0.7 + 1.8 = 2.5 m) breaks neither the strip nor its light.
+    const window = { id: 'd', type: 'WINDOW', wallIndex: 0, offset: 1, width: 1, height: 1.8, sillHeight: 0.7, swing: 'NONE' };
+    expect(build([ZONES.between], { ceilingFrame: STEPS, openings: [window] }).wash!.index.length / 6).toBe(8);
     const lip = build([ZONES.cove], { ceilingFrame: STEPS });
     expect(Array.from(both.wash!.geometry.getAttribute('position').array.slice(0, lip.wash!.geometry.getAttribute('position').array.length))).toEqual(Array.from(lip.wash!.geometry.getAttribute('position').array));
   });

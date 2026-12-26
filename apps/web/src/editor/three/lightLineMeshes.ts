@@ -25,7 +25,7 @@ export const LINE_REVEAL_DROP = 0.002;
 /** The dark reveal round a slot / washer face, metres. */
 export const LINE_REVEAL = 0.006;
 const WASH_END_FADE = 0.12;
-/** A span end this close to a wall's end is in the corner (the engine's own span tolerance). */
+/** The engine's own span tolerance: a span end this close to a wall's end is in the corner. */
 const CORNER_TOLERANCE = 0.001;
 const EPS = 1e-6;
 
@@ -204,7 +204,9 @@ function coveWash(out: Merge, line: LightLineGeometry, room: LightLineMeshOption
  * step, which is what one sees from the room. The light reaches as far as that of a lip; in a gap wider than that the face gets less of it.
  */
 function gapWash(out: Merge, line: LightLineGeometry, room: LightLineMeshOptions['room'], ring: readonly Vec2[], width: number, between: NonNullable<NonNullable<LightLineGeometry['wash']>['between']>): void {
-  const { outer, riser, underside } = between;
+  const { outer, riser } = between;
+  // The engine's own test of an opening: one that ends at the step's underside does not break the line.
+  const cutAbove = between.underside + CORNER_TOLERANCE;
   const reach = LIGHT_WASH.cove.maxHeight;
   if (outer.length !== ring.length) return;
   const y = between.y - COVE_WASH_DROP;
@@ -213,10 +215,10 @@ function gapWash(out: Merge, line: LightLineGeometry, room: LightLineMeshOptions
   if (!face.ok || face.polygon.length !== ring.length) return;
   const share = Math.min(1, reach / width);
   const far = ring.map(([x, z], i): Vec2 => [x + (face.polygon[i]![0] - x) * share, z + (face.polygon[i]![1] - z) * share]);
-  washBand(out, line, room, { ring, y, v: 0 }, { ring: far, y, v: Math.min(1, width / reach) }, underside);
+  washBand(out, line, room, { ring, y, v: 0 }, { ring: far, y, v: Math.min(1, width / reach) }, cutAbove);
   const top = Math.max(0, width / reach - 1);
   const down = Math.min(riser, (1 - top) * reach);
-  if (top < 1 && down > EPS) washBand(out, line, room, { ring: face.polygon, y, v: top }, { ring: face.polygon, y: between.y - down, v: top + down / reach }, underside, 'WALL');
+  if (top < 1 && down > EPS) washBand(out, line, room, { ring: face.polygon, y, v: top }, { ring: face.polygon, y: between.y - down, v: top + down / reach }, cutAbove, 'WALL');
 }
 
 /** The flush face of a slot or washer and its dark reveal, under the ceiling plane the profile body starts at. */
