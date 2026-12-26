@@ -392,7 +392,9 @@ export function unfoldingView(input: WallUnfoldingInput, which: UnfoldingWall): 
     if (linings.has(s.id) || s.id === self?.id) continue;
     const ring = ringOf(structureCorners(s)), face = faceOver(hull(ring.map((p) => p[0])));
     if (!isAtWall(ring, length, face)) { leave('STRUCTURE_FAR'); continue; }
-    const hanging = isHangingWall(s), part = clipRing(ring, 1, face + AT_WALL, -1);
+    const hanging = isHangingWall(s), near = clipRing(ring, 1, face + AT_WALL, -1);
+    // Another wall can stand centred on the end of an interior wall: the part beyond the face is not on its sheet.
+    const part = self ? clipRing(clipRing(near, 0, 0, 1), 0, length, -1) : near;
     shapes.push({
       id: `structure:${s.id}`, layer: 'WALL', u: hull(part.map((p) => p[0])), y: [hanging ? structureBottom(s, room.ceilingHeight) : 0, Math.max(room.ceilingHeight, ...ceiling.flatMap((e) => e.y))],
       d: hull(ring.map((p) => p[1])), covers: true, open: hanging ? 'TOP' : 'BOTH', clip: true,

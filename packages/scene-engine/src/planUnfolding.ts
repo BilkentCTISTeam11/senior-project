@@ -376,7 +376,7 @@ function unfoldingNotes(input: WallUnfoldingInput, view: UnfoldingView, numbers:
   for (const j of view.jogs) notes.push(j.offset === 0 ? `Duvar ${j.side === 'left' ? 'sol' : 'sağ'} uçta aynı hizada sürüyor (Duvar ${j.wallIndex + 1}).` : `Duvar ${j.side === 'left' ? 'sol' : 'sağ'} uçta ${formatLength(Math.abs(j.offset), 'cm', 'tr')} cm ${j.offset > 0 ? 'önde' : 'geride'} sürüyor (Duvar ${j.wallIndex + 1}); o parça ayrı paftadadır.`);
   const closed = view.openings.filter((o) => o.faces.length === 0).map((o) => `${OPENING_NAME[o.kind].toLocaleLowerCase('tr')} ${[o.u[1] - o.u[0], o.y[1] - o.y[0]].map((v) => formatLength(v, unit, 'tr')).join('/')}`);
   if (closed.length > 0) notes.push(`Tamamen kapalı kaldığı için görünmeyen açıklık: ${tally(closed)}.`);
-  notes.push(...leftOutNotes(view.leftOut));
+  notes.push(...leftOutNotes(view.leftOut, typeof wall !== 'number'));
   const refused = refusedOnWall(scene.designZones ?? [], designOf(room).conflicts, typeof wall === 'number' ? room.walls?.[wall]?.id : undefined).sort();
   if (refused.length > 0) notes.push(`Tasarımda olup uygulanamayan, çizilmeyen: ${[...new Set(refused)].map((n) => `${refused.filter((x) => x === n).length} ${n}`).join(', ')}.`);
 

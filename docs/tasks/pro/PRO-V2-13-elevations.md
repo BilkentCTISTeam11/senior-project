@@ -357,6 +357,7 @@ kinds of modules, so that a new one does not compile without an answer.
 - **What differs:** a run belongs to the face by structure **and** side (`run.wall.side`; the frame of the run has only the structure), where today it is only "not a wall of the room"; the faces count in "Başka duvarda" and "Odada duvardan uzak"; the wall itself is not drawn as a column in front of itself, and its own doors and windows (`structureOpenings`) are drawn and measured; there are no jogs, wall zones, light lines or curtains,
   since they are stored only for the walls of the room; the note on the room behind the wall is left out, because it is the same room; the first note reads "Bölmenin A yüzünün görünüşü. …". The length is that of the face, also where another wall stands against its end.
 - **A hanging wall** has its lower edge as a line where no cabinet hides it, the level "+1,70 bölme altı", and the note "Bölme tavandan sarkar; alt kenarının altı açıktır.", because the outline of the sheet still runs from the floor to the ceiling.
+- **What is not in front of the face** is not called "away from the wall", because another interior wall can join it and a chair can stand at its narrow end: "Bu yüzün önünde olmayan kolon ve iç duvar, çizilmedi: 1.", and the same for other products, scanned furniture and fixed joinery. The sheets of the walls of the room keep their words.
 - **"Dolap var"** means a run with at least one module, on a wall of the room as on a face.
 - **Names:** sheet "Duvar açınımı – Mutfak, Bölme 1, A yüzü"; files `mutfak-bolme-1-a-yuzu-acinim.dxf` and `…-acinim-pafta.pdf`.
 
@@ -402,7 +403,7 @@ The first five come with 2a, `withCabinets` with 2b, which removes `interiorRun`
 Two PRs, one after the other: **2a** scale and marks, **2b** interior walls, sink, hob and tap, on a new branch after 2a is merged. 2b has separate commits: this spec, then the interior walls, then sink, hob and tap. Its sizes stay in centimetres like those of the other sheets (Q1). The engine grows, and with it the first load when the flag is on; the PR text gives the number, the package is not split here.
 
 **Limits:** no handles; no contour of a sink, hob or tap; the place of a flush sink along the wall is not drawn; at 1/20 the 3 mm gap between two doors is 0.15 mm wide and still prints as one line;
-a cabinet against the narrow end of an interior wall is on no sheet of that wall, because the end is not a face; what is seen through an open passage of an interior wall is not drawn.
+a cabinet against the narrow end of an interior wall is on no sheet of that wall, because the end is not a face; what is seen through an open passage of an interior wall, or stands behind a hanging wall and is seen under it, is not drawn.
 
 ### 13.9 Review
 

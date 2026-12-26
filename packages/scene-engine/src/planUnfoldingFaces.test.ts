@@ -87,6 +87,14 @@ describe('the place of the wall', () => {
     // Neither stands in front of B.
     expect(unfoldingView(input, B).leftOut.STRUCTURE_FAR).toHaveLength(2);
   });
+  it('a wall centred on the end is cut at the end of the face', () => {
+    const input = partition({}, { structures: [wallOf('part'), wallOf('end', { x: 4, width: 2, rotationY: Math.PI / 2 })] });
+    for (const [side, from, to] of [[A, 2.95, 3], [B, 0, 0.05]] as const) {
+      const view = unfoldingView(input, side), us = view.lines.flatMap((l) => [l.a[0], l.b[0]]);
+      expect([Math.min(...us) >= 0, Math.max(...us) <= 3]).toEqual([true, true]);
+      expect(view.lines.some((l) => l.layer === 'WALL' && l.a[0] === (side === A ? from : to) && l.b[0] === l.a[0])).toBe(true);
+    }
+  });
   it('of two interior walls each has its own doors and its own number', () => {
     const input = partition({}, { structures: [wallOf('part'), wallOf('other', { z: 3, width: 2 })], structureOpenings: [
       { id: 'd1', structureId: 'part', type: 'DOOR', offset: 1.9, width: 0.8, height: 2.05, sillHeight: 0, swing: 'NONE' }, { id: 'w1', structureId: 'other', type: 'WINDOW', offset: 0.2, width: 0.5, height: 1, sillHeight: 1, swing: 'NONE' },
@@ -112,6 +120,32 @@ describe('the place of the wall', () => {
   });
 });
 
+describe('what is stored for the walls of the room is not on a face', () => {
+  // On wall 1: a lining, a light line, a curtain rail and a zone that is refused because it lies over the lining. The floor is 15 cm higher in front of side A only.
+  const base = partition({}, { raisedAreas: [{ id: 'step', x: 0, z: 2.05, width: 5, depth: 1.95, elevation: 0.15 }] });
+  const designZones = [
+    { id: 'lining', kind: 'WALL_ZONE', wallId: 'w0', from: 0.5, to: 2, top: 2.2, protrusion: 0.15 }, { id: 'refused', kind: 'WALL_ZONE', wallId: 'w0', from: 0.6, to: 1, finish: { key: 'wall/white' } },
+    { id: 'light', kind: 'LIGHT_LINE', type: 'SHADOW_GAP', host: { kind: 'WALL', wallId: 'w0', from: 2.5, to: 4, edge: 'CEILING' } },
+  ] as unknown as DesignZone[];
+  const curtainRails = [{ id: 'rail', wallIndex: 0, offset: 0.5, length: 2, height: 2.4 }] as SceneDocument['curtainRails'];
+  const scene = { ...base.scene, designZones, curtainRails }, input = { ...unfoldingInput(base.room, scene), roomName: 'Mutfak' };
+  it('the fixture: all four are on the sheet of wall 1', () => {
+    const view = unfoldingView(input, 0);
+    expect([view.leftOut.LED?.length, view.leftOut.CURTAIN?.length, view.leftOut.RAIL_OTHER_WALL]).toEqual([1, 1, undefined]);
+    expect(view.lines.some((l) => l.layer === 'WALL' && l.a[1] === 2.2 && l.b[1] === 2.2)).toBe(true);
+    expect(notes(input, 0).join(' ')).toContain('Tasarımda olup uygulanamayan, çizilmeyen: 1 duvar alanı.');
+  });
+  it.each([[A, 0.15], [B, 0]] as const)('%j: none of them, and the floor as it is in front of this face (%d m)', (side, floor) => {
+    const view = unfoldingView(input, side), plain = unfoldingView(base, side);
+    expect(view.leftOut).toEqual({ OTHER_WALL: ['', '', ''], RAIL_OTHER_WALL: [''] });
+    expect(view.lines).toEqual(plain.lines);
+    expect(view.jogs).toEqual([]);
+    expect(notes(input, side).join(' ')).not.toMatch(/uygulanamayan|Işık hattı|Perde/);
+    expect(view.floor).toHaveLength(1);
+    expect(view.floor[0]!.y.map((y) => Math.round(y * 1000))).toEqual([floor * 1000, floor * 1000]);
+  });
+});
+
 describe('what stands elsewhere', () => {
   // 5 x 4 m, the wall at z = 2: one sofa with its back to A, one to B, one to wall 1, one free.
   const input = unfoldingInput(rectRoom(5, 4, { structures: [wallOf('part')] }), free(
@@ -120,7 +154,17 @@ describe('what stands elsewhere', () => {
   it.each([[A, 'onA'], [B, 'onB'], [0 as UnfoldingWall, 'onRoom']])('on %j only %s is drawn', (wall, id) => {
     const view = unfoldingView(input, wall);
     expect(view.subjects.map((s) => s.id)).toEqual([id]);
-    expect(notes(input, wall)).toEqual(expect.arrayContaining(['Başka duvarda, çizilmedi: 2 ürün.', 'Odada duvardan uzak, çizilmedi: 1 ürün.']));
+    expect(notes(input, wall)).toEqual(expect.arrayContaining(['Başka duvarda, çizilmedi: 2 ürün.', wall === 0 ? 'Odada duvardan uzak, çizilmedi: 1 ürün.' : 'Bu yüzün önünde olmayan diğer ürünler, çizilmedi: 1.']));
+  });
+  it('what joins the wall or stands at its narrow end is not said to be away from it', () => {
+    // An L: the other wall goes on from the end at x = 4 to +z. A chair stands at the end at x = 1, a scanned cabinet at side A.
+    const corner = unfoldingInput(rectRoom(5, 4, { structures: [wallOf('part'), wallOf('l', { x: 4.05, z: 2.75, width: 1.6, rotationY: Math.PI / 2 })], capturedObjects: [
+      { id: 'c', category: 'cabinet', width: 0.8, depth: 0.5, height: 0.9, position: { x: 2.5, y: 0, z: 2.32 }, rotationY: 0, visible: true, userCorrected: false },
+    ] }), free(placed('end', 'chair', 0.72, 2, { rotationY: -Math.PI / 2 })));
+    expect(notes(corner, B)).toEqual(expect.arrayContaining(['Bu yüzün önünde olmayan kolon ve iç duvar, çizilmedi: 1.', 'Bu yüzün önünde olmayan diğer ürünler, çizilmedi: 1.', 'Bu yüzün önünde olmayan mevcut eşya, çizilmedi: 1.']));
+    for (const side of [A, B]) expect(notes(corner, side).join(' ')).not.toMatch(/[Dd]uvardan uzak/);
+    // The sheets of the walls of the room keep their words.
+    expect(notes(corner, 0).join(' ')).toMatch(/Duvardan uzak kolon ve iç duvar, çizilmedi: 2\./);
   });
   it('side B counts from the other end', () => {
     const wide = (id: string, wall: UnfoldingWall) => { const [from, to] = unfoldingView(input, wall).subjects.find((s) => s.id === id)!.u; return Math.round(((from + to) / 2) * 100); };
