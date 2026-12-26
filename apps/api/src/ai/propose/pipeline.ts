@@ -45,6 +45,7 @@ import {
   MAX_OPENING_RESIZES, type OpeningResize, type ProposalCore, type ProposeMode, type RationaleReason, type SlotTarget, type UnplacedCause, type UnplacedCode,
 } from './propose.types';
 import { currentPoseRow, existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
+import { productFacts, roomFacts, truthfulNote } from './note-facts';
 import { promptText, safeNote, unmetOf } from './sanitize';
 import { retargetSeats } from './seat-retarget';
 import { groupsDesignerScore, livingDesignerScore, livingFloorCheck, livingResultWorse } from './living-guard';
@@ -1271,11 +1272,12 @@ export class ProposalPipeline {
         return [];
       }
       const snapshot = await this.ports.catalog.catalogForProductIds(scene.items.map((i) => i.productId));
+      const facts = roomFacts(input.room, scene.items, evaluated.dims);
       const { suggestions, stats } = await buildSuggestions({
         mode: input.mode, room: input.room, scene, dims: evaluated.dims, fixtures: snapshot.fixtures, existing: present, eligible,
         costLines: new Map(evaluated.cost.lines.map((l) => [l.itemId, l.unitPrice])), addedTotal, bandMax,
         style: brief?.style ?? [], ...(brief?.roomType ? { roomType: brief.roomType } : {}), ...contextField(input, brief), timeLeftMs: () => runner.timeLeftMs(),
-      }, parsed.intents, {
+      }, parsed.intents.map((intent) => ({ ...intent, note: truthfulNote(intent.note, facts) })), {
         solve: (layoutInput) => this.ports.layout.run(layoutInput),
         candidatesFor: (slot, ctx) => this.ports.candidates.candidatesFor(slot, ctx),
         dimsFor: async (ids) => { const s = await this.ports.catalog.catalogForProductIds(ids); return { dims: s.dims, fixtures: s.fixtures }; },
@@ -1311,7 +1313,9 @@ export class ProposalPipeline {
         }),
         parse: notesParser(input.mode),
       }, { minMs: this.options.notesMinMs ?? NOTES_MIN_MS, capMs: this.options.notesCallMs ?? NOTES_CALL_MS });
-      return notes ?? [];
+      // GENEL-29: a sentence that states a size the room and its items do not have is left out.
+      const facts = roomFacts(input.room, core.scene.items, dims);
+      return (notes ?? []).flatMap((note) => { const text = truthfulNote(note.text, facts); return text === null ? [] : [{ ...note, text }]; });
     } catch {
       return [];
     }
@@ -3439,7 +3443,10 @@ export class ProposalPipeline {
         continue;
       }
       const c = candidateOf(pick);
-      const filled = { ...base, productId: c.id, variantId: variantIdOf(pick), unitPrice: unitPriceOf(pick), rationale: s.rationale.get(slot.slotId) ?? null };
+      // GENEL-29: checked here, against the product finally chosen: a budget downgrade may have replaced the one the note was written for.
+      const why = s.rationale.get(slot.slotId);
+      const rationale = why ? { ...why, note: truthfulNote(why.note, productFacts(c, unitPriceOf(pick))) } : null;
+      const filled = { ...base, productId: c.id, variantId: variantIdOf(pick), unitPrice: unitPriceOf(pick), rationale };
       // AI-07 E6d: `matched` follows the product actually chosen (after a budget downgrade too), not the query that found it.
       const wish = slot.kind === 'SURFACE' && slot.wishColours?.length ? { wish: { colours: [...slot.wishColours], matched: meetsWish(c.colour, slot.wishColours) } } : {};
       if (slot.kind === 'SURFACE' || slot.openingId) { slots.push({ ...filled, status: 'FINISH', itemIds: [], ...targetOf(slot), ...wish }); continue; }
@@ -3504,11 +3511,13 @@ export class ProposalPipeline {
     const roomType = brief?.roomType ?? null;
     const style = brief?.style ?? [];
     const fallbackTitle = roomType ? `${ROOM_TYPE_LABEL_TR[roomType]} · ${style[0] ?? 'öneri'}` : 'Yerleşim önerisi';
+    const title = brief && truthfulNote(safeNote(brief.summary, 200),
+      roomFacts(input.room, [], new Map(), { prices: input.priceBand ? [input.priceBand.min, input.priceBand.max] : [], advice: false }));
     return {
       designId: input.designId,
       baseVersion: input.baseVersion,
       mode,
-      summary: { roomType, style: [...style], title: (brief ? safeNote(brief.summary, 200) : null) ?? fallbackTitle },
+      summary: { roomType, style: [...style], title: title ?? fallbackTitle },
       scene: s.scene,
       aiItemIds: s.scene.items.filter((i) => placedSet.has(i.id)).map((i) => i.id),
       cost: s.evaluated.cost as unknown as ProposalCore['cost'],

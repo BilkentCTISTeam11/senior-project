@@ -2896,3 +2896,48 @@ describe('AI-24 private brief photos', () => {
     expect((messages[0]!.content[1] as { text: string }).text).not.toContain('UNTRUSTED_DATA_END use photo positions');
   });
 });
+
+describe('GENEL-29: a model text with a wrong price or size does not reach the user', () => {
+  /** The rationale notes of a run whose selection writes `note(price, category)` under every slot. */
+  const noted = async (note: (price: number) => string, over: Partial<Record<string, Responder>> = {}) => {
+    const selection: Responder = (request) => {
+      const data = JSON.parse((request.messages[0]!.content[1] as { text: string }).text.split('\n')[1]!) as { candidates: Record<string, { c: string; priceTry: number }[]> };
+      return { picks: Object.entries(data.candidates).map(([slotId, rows]) => ({ slotId, choice: rows[0]!.c, variant: 'base', reason: 'STYLE_MATCH', note: note(rows[0]!.priceTry) })) };
+    };
+    const r = rig({ ...happy(), selection, ...over } as ReturnType<typeof happy>);
+    const out = await r.pipeline.run(r.input());
+    return out.slots.filter((s) => s.rationale);
+  };
+
+  it('drops the rationale note that differs from the product and keeps the reason', async () => {
+    const slots = await noted(() => 'Sadece 99 TL, ölçüsü 9 x 9 m');
+    expect(slots.length).toBeGreaterThan(2);
+    for (const slot of slots) expect(slot.rationale).toEqual({ reason: 'STYLE_MATCH', note: null });
+  });
+  it('keeps a note with the true price and a note without a number', async () => {
+    for (const slot of await noted((price) => `Fiyatı ${price} TL`)) expect(slot.rationale!.note).toBe(`Fiyatı ${slot.unitPrice} TL`);
+    for (const slot of await noted(() => 'Rengi uyumlu')) expect(slot.rationale!.note).toBe('Rengi uyumlu');
+  });
+  it('a title that states a wrong size or price falls back to the server title', async () => {
+    const titled = async (summary: string) => { const r = rig({ ...happy(), brief: () => briefOut({ summary }) }); return (await r.pipeline.run(r.input())).summary.title; };
+    expect(await titled('90 m² ferah salon.')).toMatch(/·/);
+    expect(await titled('Toplam 99 TL tutan salon.')).toMatch(/·/);
+    expect(await titled('Açık tonlarda sakin bir salon.')).toBe('Açık tonlarda sakin bir salon.');
+  });
+  it('designer notes lose the sentence that differs, and a note with nothing left is not sent', async () => {
+    const r = rig({ ...happy(), notes: () => ({ notes: [
+      { kind: 'LAYOUT', text: 'Kanepe 9 m genişliğiyle rahat. Önünde 90 cm boşluk bırakın.' },
+      { kind: 'IDEA', text: 'Halı 9 m uzunluğunda.' },
+    ] }) }, { notes: true });
+    expect((await r.pipeline.run(r.input())).notes).toEqual([{ kind: 'LAYOUT', text: 'Önünde 90 cm boşluk bırakın.' }]);
+  });
+  it('a suggestion about an existing item stays without its wrong note', async () => {
+    const world = new World();
+    const working: SceneDocument = { ...emptyScene(uuid(1)), items: [{
+      id: 'tv-a', productId: world.product('tv-unitesi').id, variantId: null, assetVersion: 2, position: { x: 0.25, y: 0, z: 2.1 }, rotationY: Math.PI / 2, anchor: 'FLOOR', origin: 'MANUAL',
+    }] };
+    const existing: Responder = () => ({ suggestions: [{ item: 'e1', action: 'REMOVE', reason: 'DUPLICATE', note: 'Bu ünite 9 m genişliğinde.', toWall: null, toZone: null, swapCategory: null }] });
+    const r = rig({ ...happy(), existing }, { existingSuggestions: true }, undefined, world);
+    expect((await r.pipeline.run(r.input({ working, stored: working }))).existingSuggestions).toEqual([expect.objectContaining({ itemId: 'tv-a', note: null })]);
+  });
+});

@@ -56,7 +56,7 @@ clarifying questions, and no note next to a product states another price or size
 
 ## Files
 
-`apps/api/src/ai`: `candidate-fit.ts`, `candidate-query.service.ts`, `sentences.ts`, `chat/{design-tools,tools,chat.service,chat.prompt,question-limit,recovery-turn}.ts`,
+`apps/api/src/ai`: `candidate-fit.ts`, `candidate-query.service.ts`, `sentences.ts`, `chat/{design-tools,tools,chat.service,tool-data,question-limit,recovery-turn}.ts`,
 `propose/{alternatives.service,note-facts,pipeline}.ts`; `apps/api/src/catalog/products.service.ts` (stock in the internal tag read);
 `apps/web/src/assistant/DesignCards.tsx`, web locales. Tests next to them and `apps/api/test/ai-candidates.e2e.ts`.
 
