@@ -16,12 +16,13 @@ interface WallToolsProps {
   /** A sentence in return refuses the length. */
   onLength: (wall: number, metres: number) => string | undefined;
   onRefused: (name: string, refused: boolean) => void;
+  onSay: (sentence: string) => void;
   /** Adds the door or window that is chosen above the plan. */
   onAdd: (wall: number) => void;
 }
 
 /** PRO-V2-14: everything a wall of a closed outline needs, reachable by keyboard: choose it, type its length, put a door or window on it. */
-export function WallTools({ outline, wall, onWall, unit, onLength, onRefused, onAdd }: WallToolsProps) {
+export function WallTools({ outline, wall, onWall, unit, onLength, onRefused, onSay, onAdd }: WallToolsProps) {
   const { t, i18n } = useTranslation();
   const walls = wallsOf(outline);
   const add = usePress(() => onAdd(wall));
@@ -45,6 +46,7 @@ export function WallTools({ outline, wall, onWall, unit, onLength, onRefused, on
         max={MAX_WALL_M}
         onCommit={(metres) => onLength(wall, metres)}
         onRefused={onRefused}
+        onSay={onSay}
       />
       <Button type="button" size="sm" variant="secondary" className="h-11" {...add}>
         {t('rooms.wallTools.add')}

@@ -1,62 +1,18 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import DxfParser from 'dxf-parser';
-import { mkdirSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { assignPlan } from './assignPlan';
+import { SAVE, savedRoom, shot, sidesInDxf, user } from './mmInput';
 
 /** docs/tasks/pro/PRO-V2-14-mm-input.md, PR 2a: typed lengths on the page "Oda düzenleyici". Run with playwright.mm-input.config.ts. */
-const shots = process.env.MM_INPUT_SHOTS;
-if (shots) mkdirSync(shots, { recursive: true });
-const SAVE = 'Kaydet ve düzenleyiciyi aç';
-
-/** A fresh account. The seed admin gives it the Pro plan, or MM_INPUT_PRO_TOKEN is the access token of one that has it already. */
-async function account(page: Page, pro: boolean): Promise<string> {
-  if (pro && process.env.MM_INPUT_PRO_TOKEN) return process.env.MM_INPUT_PRO_TOKEN;
-  const registered = await page.request.post('/api/v1/auth/register', {
-    data: { name: 'E2E Ölçü', email: `e2e-mm-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}@test.local`, password: 'password123', privacyConsent: true },
-  });
-  expect(registered.status(), await registered.text()).toBe(201);
-  const { accessToken } = (await registered.json()) as { accessToken: string };
-  if (pro) await assignPlan(page.request, { Authorization: `Bearer ${accessToken}` }, 'user_pro_monthly');
-  return accessToken;
-}
-async function user(page: Page, { pro, locale = 'tr' }: { pro: boolean; locale?: string }) {
-  const accessToken = await account(page, pro);
-  await page.goto('/');
-  await page.evaluate(([token, language]) => {
-    localStorage.setItem('keyif.locale', language!);
-    localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: token }, version: 0 }));
-    sessionStorage.setItem('keyif.rooms.onboardingDismissed', 'true');
-  }, [accessToken, locale]);
-  await page.goto('/rooms/new/configurator');
-  await expect(page.getByTestId('plan-panel')).toBeVisible();
-  return { headers: { Authorization: `Bearer ${accessToken}` } };
-}
-async function shot(page: Page, name: string) {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
-  if (!shots) return;
-  await page.waitForTimeout(300); // colours fade in
-  const path = join(shots, `${name}-${page.viewportSize()!.width}`);
-  await page.screenshot({ path: `${path}.png` });
-  await page.screenshot({ path: `${path}-whole.png`, fullPage: true });
-}
-/** An L of 4 x 4 m on today's grid (2 m squares of 100 px in the drawing's own units), closed. */
+/** An L of 4 x 4 m, by a press on each corner and on the first one again. */
 async function drawL(page: Page) {
   await page.getByRole('tab', { name: /Serbest çizim|Freeform/ }).click();
-  const grid = page.getByTestId('freeform-grid');
-  const box = (await grid.boundingBox())!;
-  const at = (x: number, y: number) => grid.click({ position: { x: (x * 50 * box.width) / 600, y: (y * 50 * box.height) / 480 } });
-  for (const [x, y] of [[2, 2], [6, 2], [6, 4], [4, 4], [4, 6], [2, 6], [2, 2]] as const) await at(x, y);
+  const sheet = page.getByTestId('wall-drawing');
+  await sheet.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  const box = (await sheet.boundingBox())!;
+  for (const [x, z] of [[1, 1], [5, 1], [5, 3], [3, 3], [3, 5], [1, 5], [1, 1]] as const) await sheet.click({ position: { x: (x * box.width) / 12, y: (z * box.width) / 12 } });
   await expect(page.getByTestId('wall-tools')).toBeVisible();
 }
-/** The room that was just saved, with its home. */
-async function savedRoom(page: Page, headers: Record<string, string>) {
-  await expect(page).toHaveURL(/\/editor\//, { timeout: 30_000 });
-  const designId = new URL(page.url()).pathname.split('/').pop();
-  const { roomId } = (await (await page.request.get(`/api/v1/designs/${designId}`, { headers })).json()) as { roomId: string };
-  return (await (await page.request.get(`/api/v1/rooms/${roomId}`, { headers })).json()) as { homeId: string; document: { floorPolygon: [number, number][]; openings: { wallIndex: number; offset: number; width: number }[] } };
-}
+/** The sentence that is seen, not the copy in the live region. */
+const shown = (page: Page, text: string | RegExp) => page.locator('p:not([role="status"])').filter({ hasText: text });
 const pressedAtItsEdge = async (page: Page, button: Locator, edge: 'top' | 'bottom') => {
   await button.evaluate((e) => e.scrollIntoView({ block: 'center' })); // clear of the save bar
   const box = (await button.boundingBox())!;
@@ -92,18 +48,7 @@ test('a room typed as 3850 x 2400 mm with the keyboard only is 3850.0 x 2400.0 i
   const room = await savedRoom(page, headers);
   expect(room.document.floorPolygon).toEqual([[0, 0], [3.85, 0], [3.85, 2.4], [0, 2.4]]);
 
-  await page.goto(`/homes/${room.homeId}`);
-  await page.getByRole('tab', { name: 'Plan' }).click();
-  await page.getByRole('button', { name: 'Planı dışa aktar' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Planı dışa aktar' });
-  await dialog.getByRole('checkbox', { name: /resmi bir belge olmadığını anladım/ }).check();
-  const downloading = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'DXF indir' }).click();
-  const text = await readFile((await (await downloading).path())!, 'utf8');
-  const outlines = new DxfParser().parseSync(text)!.entities.filter((e) => e.layer === 'A-SPACE-E-') as unknown as { vertices: { x: number; y: number }[] }[];
-  expect(outlines).toHaveLength(1);
-  const corners = outlines[0]!.vertices;
-  const sides = corners.map((p, i) => { const q = corners[(i + 1) % corners.length]!; return Math.hypot(q.x - p.x, q.y - p.y); });
+  const sides = await sidesInDxf(page, room.homeId);
   for (const [i, mm] of [3850, 2400, 3850, 2400].entries()) expect(Math.abs(sides[i]! - mm)).toBeLessThan(0.005);
 });
 
@@ -122,12 +67,12 @@ test('a length typed and "Bu duvara ekle" pressed at once: the length counts and
   // An error line appears above the button at that moment: the length is refused, the press still counts.
   await length.fill('3.850');
   await press('top');
-  await expect(page.getByText('Milimetreyi ayraçsız yaz: 3850.')).toBeVisible();
+  await expect(shown(page, 'Milimetreyi ayraçsız yaz: 3850.')).toBeVisible();
   await expect(cards).toHaveCount(2);
   // And one goes: the refusal of the outline is only taken back when the new length was accepted.
   await length.fill('1500');
   await length.press('Enter');
-  await expect(page.getByText(/ters çevirir\. Başka bir uzunluk yaz/)).toBeVisible();
+  await expect(shown(page, /ters çevirir\. Başka bir uzunluk yaz/)).toBeVisible();
   await shot(page, 'length-refused-tr');
   await length.fill('4123');
   await press('bottom');
@@ -247,7 +192,7 @@ test('a kept drawing with a door width the page does not take shows it at the fi
   const width = page.getByLabel('Açıklık genişliği (cm)', { exact: true });
   await expect(page.getByLabel('Genişlik (mm)', { exact: true })).toHaveValue('4000');
   await expect(width).toHaveValue('10');
-  await expect(page.getByText('30 ile 600 cm arasında bir değer yaz.')).toBeVisible();
+  await expect(shown(page, '30 ile 600 cm arasında bir değer yaz.')).toBeVisible();
   await page.getByRole('button', { name: SAVE }).click();
   await expect(width).toBeFocused();
   await shot(page, 'kept-door-width-tr');
@@ -269,7 +214,7 @@ test('every small control of the page is at least 44 x 44 px, and the pictures i
     await page.getByLabel(tr ? 'Genişlik (mm)' : 'Width (mm)', { exact: true }).fill('3.850');
     await page.getByLabel(tr ? 'Derinlik (mm)' : 'Depth (mm)', { exact: true }).fill('3857');
     await page.getByLabel(tr ? 'Oda adı' : 'Room name').focus();
-    await expect(page.getByText(tr ? 'Milimetreyi ayraçsız yaz: 3850.' : 'Type millimetres without a separator: 3850.')).toBeVisible();
+    await expect(shown(page, tr ? 'Milimetreyi ayraçsız yaz: 3850.' : 'Type millimetres without a separator: 3850.')).toBeVisible();
     await small(page.getByRole('tab'), page.getByRole('group', { name: tr ? 'Uzunluk birimi' : 'Length unit' }).getByRole('button'), page.getByRole('button', { name: /Pencere ekle|Add window/ }));
     await shot(page, `field-refused-${locale}`);
     await drawL(page);
