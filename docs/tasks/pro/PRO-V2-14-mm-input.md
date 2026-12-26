@@ -1,9 +1,9 @@
 # PRO-V2-14: Millimetre input and precise wall drawing
 
-ClickUp: v2-14 (z8tj1j61xj), parent "İç mimar Pro paketi" (z8tj1j61x2). Branch of PR 3: `feat/pro-v2-14-editor-forms`, from the head of PR 2b.
+ClickUp: v2-14 (z8tj1j61xj), parent "İç mimar Pro paketi" (z8tj1j61x2). Branch of PR 3: `feat/pro-v2-14-editor-forms` (3a).
 
 Status: **reviewed independently (2026-12-25), the findings are worked in. PR 0, the forms that keep untouched millimetres, is on `main` (#339). PR 1 (helper, `wallDraft`) is on `main` (#344); no
-screen uses it yet. The plan of PR 2 is in §6 and §6a, reviewed on 2026-12-25 with the findings worked in. PR 2a (numbers) is on `main` (#346). PR 2b (drawing) is built as planned there and open as #354, behind the same flag; what was settled while building it is at the end of §6a. PR 3 (the editor) is planned in §7; E1 to E3 were decided on 2026-12-26 (§11): it comes as 3a (cards and labels) and 3b ("Ölçüler").** Confirmed by the lead: the split into 2a and 2b, refusing spikes instead of warning, and the import change in `Sheet.tsx` without any change of behaviour. The owner decided Q1, Q3 and Q7 on 2026-12-25; Q4 is open and only PR 4 waits for it (§11).
+screen uses it yet. The plan of PR 2 is in §6 and §6a, reviewed on 2026-12-25 with the findings worked in. PR 2a (numbers) is on `main` (#346). PR 2b (drawing) is on `main` (#354), behind the same flag; what was settled while building it is at the end of §6a. PR 3 (the editor) is planned in §7; E1 to E3 were decided on 2026-12-26 (§11): it comes as 3a (cards and labels) and 3b ("Ölçüler").** Confirmed by the lead: the split into 2a and 2b, refusing spikes instead of warning, and the import change in `Sheet.tsx` without any change of behaviour. The owner decided Q1, Q3 and Q7 on 2026-12-25; Q4 is open and only PR 4 waits for it (§11).
 
 ## 1. Goal and acceptance (from ClickUp)
 
