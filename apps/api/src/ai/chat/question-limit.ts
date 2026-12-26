@@ -32,18 +32,38 @@ const PRODUCT_LINK = /\/p\/[\p{L}\p{N}]/u;
 /** The tool results that put a card or a map under the answer. */
 const CARD = /^<UNTRUSTED_DATA>\n\{"kind":"(?:placement|fit|budget|inquiry|modular|store_map|layout_confirmation_pending)"/;
 
-/** The part of a text whose questions count: a fixed text says the same twice, in Turkish and in English. */
-function asking(text: string): string {
-  const fixed = isFixedClarification(text) || text === `${SEMANTIC_CLARIFY}\n\n${SEMANTIC_CLARIFY_EN}` || text === `${LAYOUT_SCOPE_QUESTION.tr}\n\n${LAYOUT_SCOPE_QUESTION.en}`;
-  return fixed ? text.slice(0, text.indexOf('\n\n')) : text;
+/** The server's own questions. It asks them only when it cannot act without the answer (which item, how far), so they are never cut; each counts as one. */
+const isFixed = (text: string): boolean =>
+  isFixedClarification(text) || text === `${SEMANTIC_CLARIFY}\n\n${SEMANTIC_CLARIFY_EN}` || text === `${LAYOUT_SCOPE_QUESTION.tr}\n\n${LAYOUT_SCOPE_QUESTION.en}`;
+
+/** From this length on, what stands before a closing question is an answer of its own and not a preface ("Anladım, 20 metrekare."). */
+const ADVICE_CHARS = 100;
+/** The assistant offers to go on ("Yardımcı olayım mı?", "Başka bir önerim ister misin?"); it does not ask for a missing detail. */
+const OFFER = /(?:\p{L}[ae]y[ıi]m|\p{L}[ae]l[ıi]m) m[ıi]|ister mi|ne dersin|miyim|would you like|do you want|want me to|shall (?:i|we)|(?:should|can|may) i /iu;
+
+/** The parts of an answer that ends with its only question; null for any other text. The prompt asks for such an ending ("one short follow-up question"). */
+function closing(text: string): { answer: string; question: string } | null {
+  const sentences = sentencesOf(text).filter((s) => /[\p{L}\p{N}]/u.test(s));
+  const question = sentences.at(-1);
+  if (question === undefined || !isQuestion(question) || sentences.filter(isQuestion).length > 1) return null;
+  const answer = sentences.slice(0, -1).join('').trim();
+  return answer === '' ? null : { answer, question };
 }
-const questionsIn = (text: string): number => sentencesOf(asking(text)).filter(isQuestion).length;
+const isAdvice = (text: string): boolean => (closing(text)?.answer.length ?? 0) >= ADVICE_CHARS;
+
+/** The clarifying questions of an answer. The one that closes an answer, after real advice or as an offer, is not one of them. */
+function questionsIn(text: string): number {
+  if (isFixed(text)) return 1;
+  const end = closing(text);
+  if (end && (isAdvice(text) || OFFER.test(end.question))) return 0;
+  return sentencesOf(text).filter(isQuestion).length;
+}
 
 export const linksProduct = (text: string): boolean => PRODUCT_LINK.test(text);
 
 /**
  * How many questions the assistant has asked since its last result. `messages` ends with the user message being answered. A result is an answer with a
- * product link, a turn that made a card or a map, or an answer that asks nothing.
+ * product link, a turn that made a card or a map, an answer that asks nothing, or real advice that closes with a question.
  */
 export function askedSinceResult(messages: readonly MessageParam[]): number {
   let asked = 0;
@@ -54,7 +74,7 @@ export function askedSinceResult(messages: readonly MessageParam[]): number {
     if (linksProduct(text)) break;
     const questions = questionsIn(text);
     const open = text === '' || [CUT_OFF, REFUSAL, INCOMPLETE].includes(text) || text.includes(QUESTION_LIMIT_NOTICE);
-    if (questions === 0 && !open) break;
+    if (questions === 0 && !open && (isAdvice(text) || !sentencesOf(text).some(isQuestion))) break;
     asked += questions;
   }
   return asked;
@@ -63,13 +83,13 @@ export function askedSinceResult(messages: readonly MessageParam[]): number {
 /** The answer with the questions over the limit left out. An answer that brings a result (`hasResult`) may ask again, up to the same number. */
 export function withinQuestionLimit(text: string, asked: number, hasResult: boolean): string {
   const allowed = hasResult ? QUESTION_LIMIT : Math.max(0, QUESTION_LIMIT - asked);
-  if (questionsIn(text) <= allowed) return text;
+  if (isFixed(text) || questionsIn(text) <= allowed) return text;
   let kept = 0;
   const rest = sentencesOf(text).flatMap((sentence) => {
     if (!isQuestion(sentence)) return [sentence];
     kept += 1;
-    // A dropped question at the end of a line leaves the line break to the next one.
     return kept <= allowed ? [sentence] : [];
   }).join('').replace(/\n{3,}/g, '\n\n').trim();
-  return allowed > 0 ? rest : [rest, QUESTION_LIMIT_NOTICE].filter(Boolean).join('\n\n');
+  // A smiley left on its own is no answer.
+  return allowed > 0 ? rest : [/[\p{L}\p{N}]/u.test(rest) ? rest : '', QUESTION_LIMIT_NOTICE].filter(Boolean).join('\n\n');
 }

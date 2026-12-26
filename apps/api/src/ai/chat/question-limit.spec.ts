@@ -47,15 +47,37 @@ describe('withinQuestionLimit', () => {
     expect(withinQuestionLimit(`Birkaç sorum var:\n- Renk?\n- Bütçe?\n- Tarz?\n\nSonra başlarım.`, 2, false)).toBe('Birkaç sorum var:\n- Renk?\n\nSonra başlarım.');
   });
   it('drops every question after the third and tells the user how to go on, without a question', () => {
-    expect(withinQuestionLimit('Güney güzel ışık alır. Perde ister misiniz?', 3, false)).toBe(`Güney güzel ışık alır.\n\n${QUESTION_LIMIT_NOTICE}`);
+    expect(withinQuestionLimit('Güney güzel ışık alır. Hangi odayı düşünüyorsunuz?', 3, false)).toBe(`Güney güzel ışık alır.\n\n${QUESTION_LIMIT_NOTICE}`);
+    expect(withinQuestionLimit('Bütçeniz nedir?😊', 3, false)).toBe(QUESTION_LIMIT_NOTICE);
+    expect(withinQuestionLimit('Bütçeniz nedir? :)', 3, false)).toBe(QUESTION_LIMIT_NOTICE);
+    expect(withinQuestionLimit('Hangisi (1. gri, 2. bej)?', 3, false)).toBe(QUESTION_LIMIT_NOTICE);
     expect(withinQuestionLimit('Perde ister misiniz?', 7, false)).toBe(QUESTION_LIMIT_NOTICE);
     expect(QUESTION_LIMIT_NOTICE).not.toContain('?');
-    const fixed = withinQuestionLimit(`${LAYOUT_SCOPE_QUESTION.tr}\n\n${LAYOUT_SCOPE_QUESTION.en}`, 3, false);
-    expect(fixed).toContain(QUESTION_LIMIT_NOTICE);
-    expect(fixed).not.toContain('?');
   });
   it('lets an answer with a result end with a question', () => {
     expect(withinQuestionLimit('[Kanepe](/p/kanepe) uygun. Beğendin mi?', 3, true)).toBe('[Kanepe](/p/kanepe) uygun. Beğendin mi?');
     expect(withinQuestionLimit('Bak: /p/kanepe A? B? C? D?', 3, true)).toBe('Bak: /p/kanepe A? B? C?');
+  });
+});
+
+describe('the closing question of an answer (chat.prompt.ts asks for one) is not a clarifying question', () => {
+  const OFFERS = ['Keten perde yakışır. Başka bir önerim ister misin?', 'Halı koltukların ön ayaklarına girmeli. Yardımcı olayım mı?', 'Aydınlatmada 2700 K seç. Devam edelim mi?'];
+  const LONG = 'Güney cephede öğleden sonra sert bir ışık olur, bu yüzden astarlı keten perde iyi çalışır. Tül de gündüz mahremiyet sağlar. Hangi pencereyi düşünüyorsun?';
+
+  it('does not count an offer after an answer, nor a question after real advice', () => {
+    expect(askedSinceResult(talk(...OFFERS))).toBe(0);
+    expect(askedSinceResult(talk('Kaç m²?', LONG, LONG))).toBe(0);
+    expect(askedSinceResult(talk('Kaç m²?', 'Renk?', OFFERS[0]!))).toBe(2);
+  });
+  it('still counts a question with a short preface, and an offer with nothing before it', () => {
+    expect(askedSinceResult(talk('Anladım, 20 metrekare. Bütçeniz nedir?', 'Harika! Hangi rengi seversiniz?', 'Perde ister misiniz?'))).toBe(3);
+    expect(askedSinceResult(talk('Yardımcı olayım. Kaç m²? Başka bir şey ister misin?'))).toBe(2);
+  });
+  it('is not cut at the limit either', () => {
+    for (const answer of [...OFFERS, LONG]) expect(withinQuestionLimit(answer, 3, false)).toBe(answer);
+  });
+  it('the fixed questions of the server always reach the user: without the answer it cannot act', () => {
+    const named = clarificationOf(['ITEM_AMBIGUOUS'])!;
+    for (const text of [`${named.tr}\n\n${named.en}`, `${SEMANTIC_CLARIFY}\n\n${SEMANTIC_CLARIFY_EN}`, `${LAYOUT_SCOPE_QUESTION.tr}\n\n${LAYOUT_SCOPE_QUESTION.en}`]) expect(withinQuestionLimit(text, 3, false)).toBe(text);
   });
 });

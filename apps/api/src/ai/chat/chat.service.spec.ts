@@ -1707,6 +1707,21 @@ describe('GENEL-29: at most three clarifying questions', () => {
     await h.service.anonymous({ text: 'Güney', history } as AnonymousChatDto, h.emit, h.abort.signal);
     expect(shown(h.events)).toBe(QUESTION_LIMIT_NOTICE);
   });
+  it('three advice answers with a closing offer use nothing up: "Lambayı sil" still gets the question which one', async () => {
+    vi.stubEnv('AI_TOOL_RECOVERY', 'on');
+    const history = ['Keten perde yakışır. Başka bir önerim ister misin?', 'Halı ön ayakların altına girmeli. Devam edelim mi?', '2700 K seç. Yardımcı olayım mı?']
+      .flatMap((a) => [{ role: 'user', content: [text('soru')] }, { role: 'assistant', content: [text(a)] }]);
+    const asked = await ask(history, [text('İki lamba var. Hangisini sileyim: ayaklı lamba mı, masa lambası mı?')]);
+    expect(asked.system).not.toContain(QUESTION_LIMIT_PROMPT);
+    expect(asked.shown).toBe('İki lamba var. Hangisini sileyim: ayaklı lamba mı, masa lambası mı?');
+  });
+  it('the fixed question of the server is shown even after three clarifying questions', async () => {
+    const h = setup(QUESTIONS.slice(0, 3).flatMap((q) => [{ role: 'user', content: [text('cevap')] }, { role: 'assistant', content: [text(q)] }]));
+    const named = clarificationOf(['ITEM_AMBIGUOUS'])!;
+    h.ai.streamChat.mockResolvedValueOnce(result([text(`${named.tr}\n\n${named.en}`)]));
+    await h.send();
+    expect(shown(h.events)).toBe(`${named.tr}\n\n${named.en}`);
+  });
   it('a product answer may still end with a question', async () => {
     const history = QUESTIONS.slice(0, 3).flatMap((q) => [{ role: 'user', content: [text('cevap')] }, { role: 'assistant', content: [text(q)] }]);
     const answer = 'Bunu öneririm: [Sofa](/p/sofa). Beğendiniz mi?';
