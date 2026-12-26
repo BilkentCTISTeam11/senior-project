@@ -1,5 +1,5 @@
 import { Copy, Link2, Trash2 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { type ComponentType, lazy, Suspense, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { isApiError } from '../api/client';
@@ -34,6 +34,11 @@ import { RendersCard } from '../projects/RendersCard';
 import { SampleRequestCard } from '../projects/SampleRequestCard';
 import { useHomes } from '../rooms/homes.api';
 
+/** PRO-V1-24: not in the first load; without it (a chunk that cannot be loaded) the rest of the project still opens. */
+const MoodboardCard = lazy<ComponentType<{ projectId: string }>>(() =>
+  import('../projects/moodboard/MoodboardCard').then((m) => ({ default: m.MoodboardCard }), () => ({ default: () => null })),
+);
+
 /** PRO-V1-2: one client project — its details, client, linked homes with their designs, and the client's read-only links. */
 export function ProjectPage() {
   const { t } = useTranslation();
@@ -60,6 +65,11 @@ function ProjectBody({ project }: { project: ProjectDetail }) {
       <DetailsCard project={project} />
       {/* Remount on a client change: the form's fields start from the new client. */}
       <ClientCard key={project.client?.id ?? 'none'} project={project} />
+      {project.features?.moodboard === true && (
+        <Suspense fallback={null}>
+          <MoodboardCard projectId={project.id} />
+        </Suspense>
+      )}
       <HomesCard project={project} />
       <ExternalProductsCard project={project} />
       <RendersCard project={project} />
@@ -418,6 +428,7 @@ function DeleteCard({ project }: { project: ProjectDetail }) {
       {confirming ? (
         <Alert tone="danger">
           <p>{t('projects.deleteConfirm', { name: project.name })}</p>
+          {project.features?.moodboard === true && <p className="mt-1">{t('projects.moodboard.goesWithProject')}</p>}
           <div className="mt-2 flex gap-2">
             <Button size="sm" variant="danger" loading={remove.isPending}
               onClick={() => {

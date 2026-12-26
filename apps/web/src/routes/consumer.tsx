@@ -101,6 +101,7 @@ export function consumerRoutes(): RouteObject[] {
             </RequireAuth>
           ),
         },
+        { path: 'projects/:id/moodboard', lazy: async () => ({ Component: (await import('../pages/ProjectMoodboardPage')).ProjectMoodboardPage }) },
         {
           path: 'homes/:id',
           element: (

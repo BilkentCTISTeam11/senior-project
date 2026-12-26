@@ -4,7 +4,7 @@ ClickUp: v1-24, parent "İç mimar Pro paketi" (z8tj1j61x2). PR 1 on `feat/pro-v
 Builds on `PRO-V1-2` (projects), `PRO-V1-5` (presentation), `PRO-V1-8` (off-platform products), `PRO-PENDING-FILE-DELETIONS.md`,
 `PRO-PRESENTATION-IMAGE-STEP.md` and part 1 of `PRO-V1-7b-batch-render.md`. All of them are on `main`.
 
-Status: **PR 1 is on `main`, the flag is off. PR 2 (section 10) is proposed in two parts, 2a and 2b (2026-12-26); PR 3 and PR 4 are not started.** The spec was reviewed independently before PR 1 and checked against `main` f745d88b1. The owner accepted the recommendations of section 13 on 2026-12-24.
+Status: **PR 1 is on `main`, the flag is off. PR 2 (section 10) comes in two parts: 2a is built on `feat/pro-v1-24-board-page` (2026-12-26), 2b is not started; PR 3 and PR 4 are not started.** The spec was reviewed independently before PR 1 and checked against `main` f745d88b1. The owner accepted the recommendations of section 13 on 2026-12-24.
 
 ## 1. Goal and acceptance (from ClickUp)
 
@@ -230,7 +230,7 @@ neutral surface. `publicHint` and the `hint` of the project card speak of the co
 ## 9. Flag, isolation, personal data
 
 - **Flag off:** no "add", edit, order or upload (422 `FEATURE_DISABLED`), no board in a new version. Tiles can be read and deleted through the API. **In the web app nothing leads to the board and
-  the project page sends no request for it.** The page itself, opened by its address, shows the tiles and offers only deleting. Published versions keep their board, and the client can still answer.
+  the project page sends no request for it.** The page itself, opened by its address, shows the tiles and offers only deleting. So turning the flag off after use hides the way to the boards; the comment of the flag says so. Published versions keep their board, and the client can still answer.
 - The flag is documented in `env.schema.ts`, `.env.example` and `infra/.env.production.example`, and `design-flags-guard.spec.ts` pins its default.
 - **Share link:** the client sees the board only inside a published version. `GET /public/project-shares/:token` never reads `moodboard_items`.
 - **No secret in an address:** the board's paths hold ids of the owner's project and tiles, behind the session. The client reads and answers through the existing `/public/project-shares/:token`, which `redact-url.ts` and the log filter of
@@ -244,6 +244,8 @@ neutral surface. `publicHint` and the `hint` of the project card speak of the co
 
 **Existing components only** (`PageHeader`, `Card`, `Button`, `Field`, `TextArea`, `Select`, `Checkbox`, `Alert`, toast) and the existing colours. The cards "Platform dışı ürünler" and "Render'lar" of the project page are the
 pattern for empty, loading and error states, the plan hint, the question before a delete and the way the focus goes back.
+
+**Words:** a tile of the board is "kart" in every Turkish text and "card" in English. "Karo" is a floor or wall tile to an interior designer.
 
 ### 10.1 Where it is
 
@@ -279,7 +281,7 @@ pattern for empty, loading and error states, the plan hint, the question before 
 
 ### 10.3 Adding
 
-- A row of buttons: "Ürün", "Malzeme", "Platform dışı", "Fotoğraf", "Renk", "Not". One opens its panel in the page, under the row, as the off-platform form does; Escape or "Kapat" closes it and gives the focus back to its button.
+- A row of buttons: "Ürün", "Malzeme", "Platform dışı", "Fotoğraf", "Renk", "Not". **In 2a only "Renk" and "Not" are there;** the others come with 2b, and nothing leads to them before. One opens its panel in the page, under the row, as the off-platform form does; Escape or "Kapat" closes it and gives the focus back to its button.
 - **Product and material:** one picker over `useInfiniteProducts` (`kind` OBJECT or SURFACE, 24 at a time, "Daha fazla göster"), with search, for materials also by surface. The list scrolls in its own box, so the board stays
   in reach. It stays open for several picks. "Panoda" marks what is on the board; the same product can still be added again, for example in another colour. "Ekle" reads the variants of that one product: without variants the tile is
   added at once, otherwise the row asks for one, the standard version first.
@@ -289,7 +291,7 @@ pattern for empty, loading and error states, the plan hint, the question before 
   olduğu fotoğrafları onların izni olmadan ekleme. Kumaş için fotoğrafını ekleyebilirsin." and the limits of a file.
 - **Pro:** adding needs it, as in "Platform dışı ürünler": while the plan is known to be without it, the add row is replaced by the sentence and the link to the plans. Everything else goes on.
 
-**Limits.** The page always says "12 / 60 karo". At 60 all add buttons and the buttons in an open picker are disabled, and the line says why and what helps: "Pano dolu. Yeni eklemek için bir karo sil." At 30 pictures only "Fotoğraf" is
+**Limits.** The page always says "12 / 60 kart". At 60 all add buttons and the buttons in an open picker are disabled, and the line says why and what helps: "Pano dolu. Yeni eklemek için bir kart sil." At 30 pictures only "Fotoğraf" is
 disabled, with its own line. If another tab filled the board meanwhile, the refusal (409) says the same and the board is read again.
 
 **The list of files** stands in the picture panel until the designer clears it. Each file is waiting, being sent, added, or not added with its reason.
@@ -303,7 +305,7 @@ disabled, with its own line. If another tab filled the board meanwhile, the refu
 
 **A lost answer can mean that the picture is there.** The page reads the board again and compares it with the pictures it knew before this file was sent:
 
-- A new picture that no answer of this page accounts for: "Cevap alınamadı. Fotoğraf panoya eklenmiş olabilir: yeni karoyu kontrol et." with "Yeniden gönder" and "Listeden çıkar". That tile says "Az önce eklendi".
+- A new picture that no answer of this page accounts for: "Cevap alınamadı. Fotoğraf panoya eklenmiş olabilir: yeni kartı kontrol et." with "Yeniden gönder" and "Listeden çıkar". That tile says "Az önce eklendi".
 - None: "Fotoğraf eklenemedi" with "Yeniden gönder".
 - When a file was sent again and both arrived, both tiles say "İki kez eklenmiş olabilir", and the list says that one can be deleted. The marks are in the page's memory only and go with a delete, "Listeden çıkar" or a reload.
   Nothing is deleted by itself: another tab may have added a picture of its own.
@@ -312,22 +314,24 @@ An add of another kind without an answer also reads the board again and says "Ce
 
 ### 10.4 Order, edit, delete
 
-- **Order, the same for mouse, finger and keyboard:** every tile has the two buttons "Öne al" and "Geriye al" (at the ends one is disabled). For a long way the edit form has "Sıra" with all places. The tile moves at once; the focus stays on
-  the button (at the end on the other one); a live region says "Keten koltuk, 3. sırada, toplam 12". One order is sent at a time: moves made meanwhile are sent together with the next one, so quick presses do not use up the limit of
-  60 writes a minute. When it fails the board goes back to the server's order and says so. Dragging can follow (out of scope).
-- **Edit:** a button on the tile opens a form over the full width under its row, one at a time: text, colour or variant by kind, "Müşteri görür", "Sıra", and "Sil". Only changed fields are sent, so another tab's change of another field stays.
+- **Order, the same for mouse, finger and keyboard:** every tile has the two buttons "Öne al" and "Geriye al". For a long way the edit form has "Sıra" with all places. The tile moves at once, **the focus stays on the pressed
+  button** (at an end the button only says that it cannot go on), and a live region says "3. sıraya alındı". When it fails the board goes back to the server's order and says so. Dragging can follow (out of scope).
+- **Quick presses:** each one starts from the order that is on the screen, not from the last answer. One order is sent at a time; moves made meanwhile go together in the next one, which names the tiles as they are then. So no step
+  is lost, no old order is sent after a newer one, and the limit of 60 writes a minute is not used up. All writes of the page wait for each other, so an answer never brings back an older board.
+- **With the pointer** the tile moves away from under it, and a second press would meet the next tile and undo the first. A press of the same button at the same spot within a second therefore moves the same tile on.
+- **Edit:** a button on the tile opens a form over the full width under its row, one at a time. The form begins with the name, the place and a small picture of its tile, and the tile has a frame while the form is open: text, colour or variant by kind, "Müşteri görür", "Sıra", "Sil". Only changed fields are sent, so another tab's change of another field stays.
 - **Delete:** a question as elsewhere ("… panodan silinsin mi?"; for a picture: its file is deleted too, this cannot be undone), no undo. The focus goes to the next tile, then to the one before, then to the add row. A tile that is gone already (404) counts as deleted.
 
 ### 10.5 Two tabs, two devices
 
-- The board is read when the page opens and when its window gets the focus again, and after every write. An open form keeps what is typed.
+- The board and the product facts are read when the page opens and when its tab is shown again (the last answer stays until the new one is there); the board also after every write. An open form keeps what is typed.
 - **Order refused** (409 `MOODBOARD_CHANGED`): the board is read again, and an alert says "Pano başka bir yerde değişti. Son hâli gösteriliyor; sıralamayı yeniden yap." The old order is not sent again by itself.
-- **Edit of a tile that is gone** (404): the form closes, the board is read again, "Bu karo silinmiş." **Two edits of the same field:** the last one wins (known limit).
+- **Edit of a tile that is gone** (404): the form closes, the board is read again, "Bu kart silinmiş." **Two edits of the same field:** the last one wins (known limit).
 
 ### 10.6 States and access
 
 - **Loading** and **failed load** with "Tekrar dene", as in the cards. A failed read in the background leaves the tiles, with a message. **Empty:** one sentence about what the board is for, above the add row.
-- Every action is a real button of at least 44 px with the tile's name in its label ("Öne al: Keten koltuk"). A note or a picture without a caption is named by kind and place ("Fotoğraf, 3. karo").
+- Every action is a real button of at least 44 px with the tile's name in its label ("Öne al: Keten koltuk"). A note or a picture without a caption is named by kind and place ("Fotoğraf, 3. kart").
 - **Words elsewhere:** while the flag is on, the delete question of an off-platform product says that its tile on the moodboard goes too, and that delete reads the board again; the question before deleting a project names the moodboard.
 - **Texts** in both locale files under `projects.moodboard.*`; `editor.board.*` comes with PR 3. **Not in the mobile app:** its project screens do not exist.
 

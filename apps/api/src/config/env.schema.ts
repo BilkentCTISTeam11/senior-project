@@ -249,7 +249,7 @@ export const envSchema = z.object({
   /**
    * PRO-V1-24 moodboard of a client project (docs/tasks/pro/PRO-V1-24-moodboard.md). While false no tile is added, edited or moved (422
    * FEATURE_DISABLED); stored tiles stay readable and deletable. Off until all four parts of the task (API, page, editor, presentation)
-   * are live and the legal texts about uploaded pictures were checked (section 13, Q9).
+   * are live and the legal texts about uploaded pictures were checked (section 13, Q9). Off after use: the web app has no link to a board.
    */
   MOODBOARD_ENABLED: bool.default(false),
   /**
