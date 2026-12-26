@@ -8,15 +8,23 @@ export type ElectricalSaveIssue =
   | { code: 'ELECTRICAL_TOO_LARGE'; details: { bytes: number; limit: number } }
   | { code: 'ELECTRICAL_DUPLICATE_ID'; details: { what: 'points' | 'controls'; id: string } };
 
-/** The first limit a design is over, or null. Links that lead nowhere and points without a wall are no reason to refuse a save. */
-export function electricalSaveIssue({ electrical }: Holder): ElectricalSaveIssue | null {
+const countsOf = ({ points, controls, notLights = [] }: Electrical) =>
+  ({ points: points.length, controls: controls.length, lights: controls.reduce((sum, c) => sum + c.lights.length, notLights.length) });
+
+/**
+ * The first limit a save is over, or null. A design that was over a number already (the limit was higher when it was stored) is refused only
+ * when it has more than before, so an ordinary save and taking points away always pass. Links that lead nowhere and points without a wall are
+ * no reason to refuse a save.
+ */
+export function electricalSaveIssue(stored: Holder, { electrical }: Holder): ElectricalSaveIssue | null {
   if (!electrical) return null;
-  const { points, controls, notLights = [] } = electrical;
-  const counts = { points: points.length, controls: controls.length, lights: controls.reduce((sum, c) => sum + c.lights.length, notLights.length) };
+  const { points, controls } = electrical;
+  const counts = countsOf(electrical);
+  const before = stored.electrical && countsOf(stored.electrical);
   for (const what of ['points', 'controls', 'lights'] as const)
-    if (counts[what] > ELECTRICAL_LIMITS[what]) return { code: 'ELECTRICAL_LIMIT', details: { what, count: counts[what], limit: ELECTRICAL_LIMITS[what] } };
+    if (counts[what] > Math.max(ELECTRICAL_LIMITS[what], before?.[what] ?? 0)) return { code: 'ELECTRICAL_LIMIT', details: { what, count: counts[what], limit: ELECTRICAL_LIMITS[what] } };
   const bytes = jsonByteLength(electrical);
-  if (bytes > ELECTRICAL_LIMITS.bytes) return { code: 'ELECTRICAL_TOO_LARGE', details: { bytes, limit: ELECTRICAL_LIMITS.bytes } };
+  if (bytes > ELECTRICAL_LIMITS.bytes && !(stored.electrical && bytes <= jsonByteLength(stored.electrical))) return { code: 'ELECTRICAL_TOO_LARGE', details: { bytes, limit: ELECTRICAL_LIMITS.bytes } };
   for (const [what, list] of [['points', points], ['controls', controls]] as const) {
     const seen = new Set<string>();
     for (const { id } of list) {
@@ -36,7 +44,10 @@ export function changedElectrical(stored: Holder, scene: Holder): boolean {
   if (!scene.electrical) return false;
   const { points, controls, notLights = [] } = scene.electrical;
   const was = { points: new Set(stored.electrical?.points.map((p) => JSON.stringify(p))), controls: new Map(stored.electrical?.controls.map((c) => [c.id, c])) };
-  const among = (list: readonly string[], known: readonly string[] | undefined): boolean => list.every((entry) => known?.includes(entry));
+  const among = (list: readonly string[], known: readonly string[] | undefined): boolean => {
+    const entries = new Set(known);
+    return list.every((entry) => entries.has(entry));
+  };
   return (
     points.some((p) => !was.points.has(JSON.stringify(p))) ||
     controls.some((c) => {

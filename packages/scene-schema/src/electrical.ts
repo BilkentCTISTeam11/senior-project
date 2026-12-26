@@ -9,24 +9,27 @@ import { z } from 'zod';
  * error, and one with an unknown prefix is kept.
  */
 
+/** Text of `length` characters at most, without NUL, which the database cannot store in JSON. */
+const text = (length: number) => z.string().min(1).max(length).refine((value) => !value.includes('\0'), 'must not contain NUL');
+
 /**
  * The wall a point stands on (the shape of `KitchenRunWallRefSchema`), read with `resolveWall` against the effective room: a room wall, or one side of an interior wall. A lining is
  * not a wall: a point on it names the room wall behind it.
  */
 export const ElectricalWallRefSchema = z.union([
-  z.object({ wallId: z.string().min(1).max(64) }).strict(),
-  z.object({ structureId: z.string().min(1).max(64), side: z.enum(['A', 'B']) }).strict(),
+  z.object({ wallId: text(64) }).strict(),
+  z.object({ structureId: text(64), side: z.enum(['A', 'B']) }).strict(),
 ]);
 export type ElectricalWallRef = z.infer<typeof ElectricalWallRefSchema>;
 
-const PointIdSchema = z.string().min(1).max(16);
+const PointIdSchema = text(16);
 /** `item:<id>` a placed product, `dz:<id>` a design zone, `cap:<id>` a scanned light, `pt:<id>` a point of the kind WALL_LIGHT. */
-export const LightRefSchema = z.string().min(1).max(72);
+export const LightRefSchema = text(72);
 
 export const ElectricalPointSchema = z.object({
   id: PointIdSchema,
   /** One of `ELECTRICAL_KINDS` in the engine; a kind of a newer version is kept. */
-  kind: z.string().min(1).max(32),
+  kind: text(32),
   on: ElectricalWallRefSchema,
   /** Metres from the start of the wall segment (`resolveWall(room, on).segment`, also for side B) to the middle of the plate. */
   along: z.number().finite().min(0).max(1000),

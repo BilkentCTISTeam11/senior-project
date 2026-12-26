@@ -569,7 +569,7 @@ export class DesignsService {
     this.assertSceneCapabilities(storedScene, submitted, capabilities);
     await this.assertFeatures(shared.featureBaseline ?? storedScene, submitted);
     this.assertItemCount(submitted);
-    this.assertElectricalLimits(submitted);
+    this.assertElectricalLimits(storedScene, submitted);
     this.assertRunItems(storedScene, submitted);
     // CV3-01b §6.3: one catalogue load (products, templates, pinned revisions, line options, modular systems) serves the
     // CONFIG_* and COMPOSITION_* checks and the validation below.
@@ -807,7 +807,7 @@ export class DesignsService {
     this.assertSceneCapabilities(stored, parsed, capabilities);
     await this.assertFeatures(stored, parsed);
     this.assertItemCount(parsed);
-    this.assertElectricalLimits(parsed);
+    this.assertElectricalLimits(stored, parsed);
     this.assertRunItems(stored, parsed);
     const catalogue = await this.catalogFor(parsed, undefined, { templates: true, stored, external: { ownerId: userId } });
     parsed = await this.withExternalProducts(design, stored, parsed, catalogue);
@@ -1556,9 +1556,9 @@ export class DesignsService {
     });
   }
 
-  /** PRO-V2-12 §4: how much one design may hold. Links that lead nowhere and points without a wall never refuse a save. */
-  private assertElectricalLimits(scene: SceneDocument): void {
-    const issue = electricalSaveIssue(scene);
+  /** PRO-V2-12 §4: how much one design may hold; one that was over a limit already may keep that. Links that lead nowhere and points without a wall never refuse a save. */
+  private assertElectricalLimits(stored: SceneDocument, scene: SceneDocument): void {
+    const issue = electricalSaveIssue(stored, scene);
     if (!issue) return;
     const message = {
       ELECTRICAL_LIMIT: 'The design has more electrical points, groups or linked lights than one design can hold.',

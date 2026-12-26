@@ -100,7 +100,7 @@ export function electricalPointFindings(roomIn: RoomDocument, scene: ElectricalS
   const room = effectiveRoom(roomIn, scene);
   const faces = electricalFaces(room, scene);
   const linings = liningIds(scene);
-  const solids = (room.structures ?? []).filter((s) => !linings.has(s.id)).map((s) => ({ id: s.id, corners: structureCorners(s), bottom: s.kind === 'WALL' ? structureBottom(s, room.ceilingHeight) : 0 }));
+  const solids = (room.structures ?? []).filter((s) => !linings.has(s.id)).map((s) => ({ corners: structureCorners(s), bottom: s.kind === 'WALL' ? structureBottom(s, room.ceilingHeight) : 0 }));
   const findings = new Map<string, ElectricalPointFinding[]>();
   const placed = points.map((point) => ({ point, face: faceOf(faces, point.on) }));
   for (const { point, face } of placed) {
@@ -112,15 +112,14 @@ export function electricalPointFindings(roomIn: RoomDocument, scene: ElectricalS
       if (height > face.top + EPS) found.push('OUT_OF_HEIGHT');
       else if (height < face.bottom - EPS) found.push('NO_WALL_HERE');
       if (face.openings.some((o) => along > o.from + EPS && along < o.to - EPS && height > o.bottom + EPS && height < o.top - EPS)) found.push('IN_OPENING');
-      // The plate as a thin box in front of the face; another wall or a column that stands there leaves no room for it.
+      // The plate as a thin box in front of the face, so outside its own wall; another wall or a column that stands there leaves no room for it.
       const { dir, inwardNormal: n } = face.segment;
       const corner = (side: number, depth: number): Vec2 => {
         const [x, z] = pointOnFace(face, along);
         return [x + dir[0] * side + n[0] * depth, z + dir[1] * side + n[1] * depth];
       };
       const plate = [corner(-PLATE_HALF, 0.001), corner(PLATE_HALF, 0.001), corner(PLATE_HALF, 0.01), corner(-PLATE_HALF, 0.01)];
-      const own = 'structureId' in point.on ? point.on.structureId : null;
-      if (solids.some((s) => s.id !== own && height + PLATE_HALF > s.bottom + EPS && polygonsOverlapArea(s.corners, plate) > EPS)) found.push('IN_CORNER');
+      if (solids.some((s) => height + PLATE_HALF > s.bottom + EPS && polygonsOverlapArea(s.corners, plate) > EPS)) found.push('IN_CORNER');
       if (placed.some((other) => other.point !== point && other.face === face && Math.abs(other.point.along - along) < PLATE_SPACING - EPS && Math.abs(other.point.height - height) < PLATE_SPACING - EPS)) found.push('CLOSE');
     }
     if (found.length) findings.set(point.id, found);

@@ -1914,9 +1914,21 @@ describe('electrical points (PRO-V2-12: electrical-points-v1, ELECTRICAL_PLAN_EN
     expect(await codeOf(save(setup(plain, { electrical: true }).service, withPoints({ points: points(48), controls: [] }), KEYS))).toBe('OK');
   });
 
-  it('a stored design over a limit is still opened', async () => {
-    const over = withPoints({ points: Array.from({ length: 60 }, (_, i) => ({ ...point, id: `p${i}` })), controls: [] });
+  it('a stored design over a limit is still opened, and a moved sofa or a point less saves; one more point is refused', async () => {
+    const points = (n: number): Electrical => ({ points: Array.from({ length: n }, (_, i) => ({ ...point, id: `p${i}` })), controls: [] });
+    const over = { ...withPoints(points(60)), items: [item('sofa', 1)] };
     expect((await setup(over).service.get('u', 'd')).scene.electrical?.points).toHaveLength(60);
+    const moved = { ...over, items: [item('sofa', 2)] };
+    for (const electrical of [true, false]) {
+      const { service, update } = setup(over, { electrical });
+      expect(await codeOf(save(service, moved, KEYS))).toBe('OK');
+      expect(written(update)).toMatchObject({ items: [{ position: moved.items[0]!.position }], electrical: points(60) });
+      await service.check('u', 'd', moved, KEYS);
+      expect(await codeOf(save(setup(over, { electrical }).service, { ...moved, electrical: points(59) }, KEYS))).toBe('OK');
+    }
+    const { service, update } = setup(over, { electrical: true });
+    expect(await details(save(service, { ...moved, electrical: points(61) }, KEYS))).toMatchObject({ status: 422, code: 'ELECTRICAL_LIMIT', details: { what: 'points', count: 61, limit: 48 } });
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('a duplicate has the points', async () => {

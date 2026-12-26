@@ -161,6 +161,7 @@ describe('electrical points of a design (PRO-V2-12)', () => {
     expect(await codeOf({ points: [], controls: [{ id: 'c', switches: Array.from({ length: 900 }, () => 'x'.repeat(16)), lights: [] }] })).toEqual([422, 'ELECTRICAL_TOO_LARGE']);
     expect(await codeOf({ points: [...points(1), ...points(1)], controls: [] })).toEqual([422, 'ELECTRICAL_DUPLICATE_ID']);
     expect(await codeOf({ points: [{ ...points(1)[0]!, along: -1 }], controls: [] })).toEqual([400, 'SCENE_INVALID']);
+    expect(await codeOf({ points: [{ ...points(1)[0]!, kind: 'A\0' }], controls: [] })).toEqual([400, 'SCENE_INVALID']);
     expect((await s.put({ points: points(48), controls: [] })).status).toBe(200);
   });
 

@@ -27,7 +27,7 @@ const scene = (value?: Electrical, over: Partial<SceneDocument> = {}): SceneDocu
 const many = <T>(n: number, make: (i: number) => T): T[] => Array.from({ length: n }, (_, i) => make(i));
 
 describe('PRO-V2-12 limits of a save', () => {
-  const issue = (value?: Electrical) => electricalSaveIssue(scene(value));
+  const issue = (value?: Electrical) => electricalSaveIssue(scene(), scene(value));
 
   it('has nothing against dangling links, a point without a wall, an empty group and an unknown reference', () => {
     expect(issue()).toBeNull();
@@ -53,6 +53,21 @@ describe('PRO-V2-12 limits of a save', () => {
     expect(jsonByteLength(sized(limit))).toBe(limit);
     expect(issue(sized(limit))).toBeNull();
     expect(issue(sized(limit + 1))).toEqual({ code: 'ELECTRICAL_TOO_LARGE', details: { bytes: limit + 1, limit } });
+  });
+  it('a design that is over a number already may keep it or go down, and not up', () => {
+    const make = (n: number, switches = 0): Electrical => ({
+      points: many(n, (i) => ({ ...points[0]!, id: `p${i}` })),
+      controls: many(n, (i) => ({ id: `c${i}`, switches: i ? [] : many(switches, () => 'x'.repeat(16)), lights: [`item:${i}`] })),
+    });
+    const code = (from: Electrical, to: Electrical) => electricalSaveIssue(scene(from), scene(to))?.code ?? null;
+    const over = make(70, 900);
+    expect(code(over, over)).toBeNull();
+    expect(code(over, make(69, 900))).toBeNull();
+    expect(electricalSaveIssue(scene(over), scene({ ...over, points: [...over.points, { ...points[0]!, id: 'q' }] }))).toEqual({ code: 'ELECTRICAL_LIMIT', details: { what: 'points', count: 71, limit: ELECTRICAL_LIMITS.points } });
+    expect(code(over, { ...over, notLights: ['item:a'] })).toBe('ELECTRICAL_LIMIT');
+    // What is stored cannot be repeated without end: every entry counts, also one that is no change.
+    expect(code(over, { ...over, controls: over.controls.map((c) => ({ ...c, lights: [...c.lights, ...c.lights] })) })).toBe('ELECTRICAL_LIMIT');
+    expect(code(over, { ...over, controls: over.controls.map((c) => ({ ...c, switches: [...c.switches, ...c.switches] })) })).toBe('ELECTRICAL_TOO_LARGE');
   });
   it('ids that stand twice, in the points and in the controls; one id may be in both', () => {
     expect(issue({ points: [points[0]!, points[0]!], controls: [] })).toEqual({ code: 'ELECTRICAL_DUPLICATE_ID', details: { what: 'points', id: 'p1' } });
