@@ -18,7 +18,7 @@ import { CeilingKornis } from './CeilingKornis';
 import { PlacedItemMesh } from './PlacedItemMesh';
 import { useOpenFraction } from './useOpenProgress';
 import { onLampShadowRefresh } from './lampShadows';
-import { shellFade } from './shellFade';
+import { CURTAIN_KORNIS_GHOST, shellFade } from './shellFade';
 import { bracketAlongs, CLIP, clipAlongs, layeredKornisGeometry, layeredWallRailGeometry } from './railLayerGeometry';
 import { meshesOf, mountElement, type Mounted } from './railRenderTestKit';
 import { WallRail } from './WallRail';
@@ -453,6 +453,8 @@ describe('PlacedItemMesh on a layered rail (R3F, stub renderer)', () => {
         touch.on = touchOn;
         if (layered) load([hung('back', 'tul', 0), hung('front', 'fon', 1)]);
         else loadScene({ ...emptyScene('r'), curtainRails: [legacyRail], items: [hung('back', 'tul', 0), hung('front', 'fon', 0)] }, [tul, fon], room);
+        // ELEVATION: a curtain on a korniş keeps a ghost in the views from outside, tested below.
+        useEditorStore.setState({ cameraMode: 'ELEVATION' });
         await mount();
         shellFade.walls = [0];
         for (let i = 0; i < 3; i++) await frame();
@@ -467,6 +469,37 @@ describe('PlacedItemMesh on a layered rail (R3F, stub renderer)', () => {
         root = undefined;
       }
     }
+    useEditorStore.setState({ cameraMode: 'ORBIT' });
+  });
+
+  it('a curtain on a korniş keeps an unclickable 0.2 ghost when its wall fades, in ORBIT, DOLLHOUSE and TOP_3D only', async () => {
+    load([hung('back', 'tul', 0), hung('front', 'fon', 1)]);
+    await mount();
+    const mesh = () => curtainMeshes('front')[0]!;
+    const opacity = () => (mesh().material as MeshStandardMaterial).opacity;
+    const stock = THREE.Mesh.prototype.raycast;
+    shellFade.walls = [0];
+    for (const cameraMode of ['ORBIT', 'DOLLHOUSE', 'TOP_3D'] as const) {
+      await act(async () => useEditorStore.setState({ cameraMode }));
+      await frame();
+      expect(groupOf('front').visible, cameraMode).toBe(true);
+      expect(opacity(), cameraMode).toBeCloseTo(CURTAIN_KORNIS_GHOST);
+      expect(mesh().raycast, cameraMode).not.toBe(stock);
+    }
+    await act(async () => useEditorStore.setState({ cameraMode: 'ELEVATION' }));
+    await frame();
+    expect(groupOf('front').visible).toBe(false);
+    await act(async () => useEditorStore.setState({ cameraMode: 'ORBIT' }));
+    await act(async () => root!.render(<Items selected="front" />));
+    await frame();
+    expect(opacity()).toBeCloseTo(0.5);
+    expect(mesh().raycast).toBe(stock);
+    // A wall rail goes with its wall, rod and fabric together.
+    await act(async () => root!.render(<Items selected={null} />));
+    await act(async () => useEditorStore.getState().commit((s) => ({ ...s, curtainRails: [{ ...rail, mount: 'WALL' }] })));
+    await frame();
+    expect(groupOf('front').visible).toBe(false);
+    shellFade.walls = [];
   });
 
   it('no per-frame shadow refresh: the occlusion and the fade ask once per change, never every frame', async () => {

@@ -319,15 +319,16 @@ test('a wall rail height moves its curtain, and the mount toggles in place (57-D
   expect((await addCurtain(page, curtainId)).ok).toBe(true);
   panel = await windowPanel(page);
   const height = panel.getByLabel('Rail yüksekliği (cm)');
-  await expect(height).toHaveValue('225');
+  // The rail starts at 225 cm; hanging the 230 cm curtain raised it, so the rod does not cut through the fabric.
+  await expect(height).toHaveValue('230');
   await height.fill('260');
   await height.press('Enter');
   await expect.poll(async () => (await editorState(page)).rails[0]!.height).toBeCloseTo(2.6, 3);
   expect((await editorState(page)).items[0]!.position.y).toBeCloseTo(2.6 - CURTAIN_HEIGHT, 3);
-  // Below the window head it stops at the head (2.10 m); above the ceiling, 5 cm under it.
+  // It stops at the curtain's own height (2.30 m); above the ceiling, 5 cm under it.
   await height.fill('120');
   await height.press('Enter');
-  await expect(height).toHaveValue('210');
+  await expect(height).toHaveValue('230');
   await height.fill('300');
   await height.press('Enter');
   await expect(height).toHaveValue('265');

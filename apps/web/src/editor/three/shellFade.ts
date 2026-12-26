@@ -1,4 +1,7 @@
 import { type Group, type Material, type Mesh } from 'three';
+import { type CurtainRail } from '@keyif/scene-schema';
+import { railAt, railMount } from '@keyif/scene-engine';
+import { type CameraMode } from '../editor.store';
 import { requestLampShadowRefresh } from './lampShadows';
 
 /**
@@ -56,6 +59,28 @@ export function itemFadeAlpha(
   if (item.anchor === 'CEILING') return Math.max(CEILING_ITEM_GHOST, fade.ceiling);
   if (item.anchor === 'WALL' && item.wallIndex !== undefined) return fade.walls[item.wallIndex] ?? 1;
   return 1;
+}
+
+/**
+ * How far a curtain on a ceiling korniş fades at most: the korniş only ghosts with the ceiling, so its fabric must not vanish with
+ * the wall. Deliberately below `PICKABLE_FROM`: the ghost is seen but takes no clicks, so furniture behind it stays selectable.
+ */
+export const CURTAIN_KORNIS_GHOST = 0.2;
+
+/**
+ * The lowest wall alpha of a curtain centred `along` wall `wallIndex`: `CURTAIN_KORNIS_GHOST` when it hangs on a CEILING rail and the
+ * view looks into the room from outside (ORBIT, DOLLHOUSE, TOP_3D), otherwise 0. Elsewhere (ELEVATION above all) a ghost would veil
+ * the wall being looked at.
+ */
+export function curtainFadeFloor(
+  rails: readonly CurtainRail[] | undefined,
+  wallIndex: number | undefined,
+  along: number,
+  cameraMode: CameraMode,
+): number {
+  if (cameraMode !== 'ORBIT' && cameraMode !== 'DOLLHOUSE' && cameraMode !== 'TOP_3D') return 0;
+  const rail = railAt(rails, wallIndex, along);
+  return rail && railMount(rail) === 'CEILING' ? CURTAIN_KORNIS_GHOST : 0;
 }
 
 type FadingMaterial = Material & {

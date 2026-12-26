@@ -1407,6 +1407,84 @@ export function curtainsOnRail(
     .map((item) => item.id);
 }
 
+/** The id of the rail `item` hangs from, when it is a curtain on one. */
+function railIdOfCurtain(
+  scene: Pick<SceneDocument, 'curtainRails'>,
+  room: Pick<RoomDocument, 'floorPolygon'>,
+  products: Record<string, EditorProduct>,
+  item: PlacedItem,
+): string | null {
+  const product = effectiveProduct(item, products[item.productId]);
+  const wall = item.wallIndex === undefined ? undefined : wallsOf(room.floorPolygon)[item.wallIndex];
+  if (!product || !wall || !isCurtain({ anchor: item.anchor, categorySlug: product.categorySlug })) return null;
+  return railAt(scene.curtainRails, item.wallIndex, alongWall(wall, item.position.x, item.position.z))?.id ?? null;
+}
+
+/** The height of a placed item as it hangs (its configured or family size), 0 when its product is unknown. */
+function hungHeight(item: PlacedItem, products: Record<string, EditorProduct>): number {
+  const product = effectiveProduct(item, products[item.productId]);
+  return product ? geometricSize(product).height : 0;
+}
+
+/** The height of the tallest curtain on a rail, 0 with none. */
+function tallestCurtainOn(scene: SceneDocument, room: RoomDocument, products: Record<string, EditorProduct>, railId: string): number {
+  return scene.items.reduce(
+    (tallest, item) => (railIdOfCurtain(scene, room, products, item) === railId ? Math.max(tallest, hungHeight(item, products)) : tallest),
+    0,
+  );
+}
+
+/**
+ * A WALL rail lower than a curtain `height` tall is raised to it, so the rod does not cut through the fabric, and its curtains are
+ * re-hung. It goes no higher than `railHeight` allows under the local ceiling and is never lowered; a ceiling korniş is left alone.
+ * The same scene object when the rail does not move.
+ */
+export function raiseWallRail(
+  scene: SceneDocument,
+  room: RoomDocument,
+  products: Record<string, EditorProduct>,
+  railId: string,
+  height: number,
+): SceneDocument {
+  const rail = scene.curtainRails?.find((r) => r.id === railId);
+  if (!rail || railMount(rail) !== 'WALL') return scene;
+  const rod = railHeight(rail, room);
+  if (height <= rod + 1e-6) return scene;
+  // Whole centimetres, as the height field shows them; `railHeight` then applies the ceiling.
+  const raised = railHeight({ ...rail, height: Math.ceil(height * 100 - 1e-6) / 100 }, room);
+  if (raised <= rod + 1e-6) return scene;
+  return hangCurtains(
+    { ...scene, curtainRails: scene.curtainRails!.map((r) => (r.id === railId ? { ...r, height: raised } : r)) },
+    room,
+    products,
+  );
+}
+
+/** `raiseWallRail` for the rail the curtain `itemId` hangs from, to that curtain's height. */
+function raiseRailForCurtain(scene: SceneDocument, room: RoomDocument, products: Record<string, EditorProduct>, itemId: string): SceneDocument {
+  const item = scene.items.find((i) => i.id === itemId);
+  const railId = item ? railIdOfCurtain(scene, room, products, item) : null;
+  return item && railId ? raiseWallRail(scene, room, products, railId, hungHeight(item, products)) : scene;
+}
+
+/** A move's landing: each curtain that ends on another rail than it started on raises that rail (`raiseRailForCurtain`). */
+function raiseRailsForMovedCurtains(
+  before: SceneDocument,
+  after: SceneDocument,
+  room: RoomDocument,
+  products: Record<string, EditorProduct>,
+): SceneDocument {
+  if (!after.curtainRails?.length || before.items === after.items) return after;
+  const started = new Map(before.items.map((i) => [i.id, i]));
+  return after.items.reduce((next, item) => {
+    const was = started.get(item.id);
+    if (!was || was === item) return next;
+    const railId = railIdOfCurtain(after, room, products, item);
+    if (!railId || railId === railIdOfCurtain(before, room, products, was)) return next;
+    return raiseRailForCurtain(next, room, products, item.id);
+  }, after);
+}
+
 /** CV2-21 N4: shown when a curtain cannot take a layer of a layered rail (all taken, or the flag is off). */
 export const CURTAIN_LAYERS_FULL = 'editor.curtainRail.layers.full';
 
@@ -2310,7 +2388,14 @@ function remountForSwap(item: PlacedItem, product: EditorProduct, target: 'WALL'
       rotationY: hung.rotationY,
       position: { x: hung.x, y: hung.y, z: hung.z },
     };
-    store.commit((s) => slotCurtain({ ...s, items: s.items.map((i) => (i.id === item.id ? curtain : i)) }, item.id, hung.railId, hung.layer));
+    store.commit((s) =>
+      raiseRailForCurtain(
+        slotCurtain({ ...s, items: s.items.map((i) => (i.id === item.id ? curtain : i)) }, item.id, hung.railId, hung.layer),
+        room,
+        { ...products, [product.id]: product },
+        item.id,
+      ),
+    );
     return { ok: true, value: undefined };
   }
   const next = target === 'WALL' ? mountOnWall(room, swapped, product) : standOnFloor(room, swapped, product, scene);
@@ -5650,7 +5735,8 @@ const state: EditorState = {
     }
     // 05a1b review mn4: a pending stepper chain is committed before any drag starts.
     if (dragging && !get().dragging && get().runSteps) get().flushRunSteps();
-    const { scene, dragStartScene, past, room, products } = get();
+    const { scene: current, dragStartScene, past, room, products } = get();
+    let scene = current;
     if (dragging) {
       if (!get().dragging) {
         refusedDragNotice = null;
@@ -5672,6 +5758,8 @@ const state: EditorState = {
     }
     if (pointerId !== undefined && get().dragPointerId !== null && pointerId !== get().dragPointerId)
       return;
+    // A curtain dropped on a low wall rail raises it in the drag's own undo step.
+    if (room && scene && dragStartScene) scene = raiseRailsForMovedCurtains(dragStartScene, scene, room, products);
     // Captured edits are keyed by id: their array order can change as an edit is updated.
     const content = (document: SceneDocument) =>
       JSON.stringify({
@@ -5688,6 +5776,7 @@ const state: EditorState = {
     refusedDragNotice = null;
     refusedDragParams = null;
     set({
+      ...(scene !== current ? { scene, dirty: true, lastChangeAt: Date.now() } : {}),
       ...(notice
         ? { placementNotice: notice, placementNoticeParams: noticeParams ? { key: notice, values: noticeParams } : null }
         : {}),
@@ -5845,7 +5934,9 @@ const state: EditorState = {
         origin: 'MANUAL',
         wallIndex: hung.wallIndex,
       };
-      get().commit((s) => slotCurtain({ ...s, items: [...s.items, curtain] }, id, hung.railId, hung.layer));
+      get().commit((s) =>
+        raiseRailForCurtain(slotCurtain({ ...s, items: [...s.items, curtain] }, id, hung.railId, hung.layer), room, get().products, id),
+      );
       set({ selectedId: id, selectedCapturedId: null, selectedCompositionId: null, capturedNotice: null });
       return { ok: true, value: id };
     }
@@ -6319,7 +6410,13 @@ const state: EditorState = {
     const before = get().scene;
     get().commit((s) =>
       items.reduce(
-        (next, item) => withSpotStamp(next, item.id, bundleProducts[item.productId] ?? { id: item.productId, fixtureType: 'NONE' }).scene,
+        (next, item) =>
+          raiseRailForCurtain(
+            withSpotStamp(next, item.id, bundleProducts[item.productId] ?? { id: item.productId, fixtureType: 'NONE' }).scene,
+            room,
+            bundleProducts,
+            item.id,
+          ),
         { ...s, items: [...s.items, ...items] },
       ),
     );
@@ -6354,7 +6451,7 @@ const state: EditorState = {
     // M9-4 P1c: a matcher item the user swaps for another product through the ordinary replace is the user's own placement now: origin MANUAL, so
     // it uses the plan quota (a swap among the matcher's candidates goes through `applyMatchPicks` and keeps MATCH).
     const own = target?.origin === 'MATCH' ? { ...stamped.scene, items: stamped.scene.items.map((i) => (i.id === itemId ? { ...i, origin: 'MANUAL' as const } : i)) } : stamped.scene;
-    get().commit(() => own);
+    get().commit(() => raiseRailForCurtain(own, room, { ...get().products, [product.id]: product }, itemId));
     if (stamped.dropped) set({ placementNotice: 'editor.opticNotAccepted', placementNoticeSeq: get().placementNoticeSeq + 1 });
     return { ok: true, value: undefined };
   },
@@ -6654,7 +6751,9 @@ const state: EditorState = {
           return s;
         }
         const next = { ...s, items: moved.scene.items };
-        return curtainSlot ? slotCurtain(next, id, curtainSlot.railId, curtainSlot.layer) : next;
+        const slotted = curtainSlot ? slotCurtain(next, id, curtainSlot.railId, curtainSlot.layer) : next;
+        // A drag raises a low rail once it lands (`setDragging(false)`), never while it passes over one.
+        return get().dragging ? slotted : raiseRailsForMovedCurtains(s, slotted, room, get().products);
       },
       { transient: get().dragging },
     );
@@ -6709,7 +6808,14 @@ const state: EditorState = {
         rotationY: hung.rotationY,
         position: { x: hung.x, y: hung.y, z: hung.z },
       };
-      get().commit((s) => slotCurtain({ ...s, items: s.items.map((i) => (i.id === itemId ? curtain : i)) }, itemId, hung.railId, hung.layer));
+      get().commit((s) =>
+        raiseRailForCurtain(
+          slotCurtain({ ...s, items: s.items.map((i) => (i.id === itemId ? curtain : i)) }, itemId, hung.railId, hung.layer),
+          room,
+          products,
+          itemId,
+        ),
+      );
       return true;
     }
     if (item.anchor !== 'FLOOR' && item.anchor !== 'WALL' && item.anchor !== 'SURFACE')
@@ -7016,12 +7122,13 @@ const state: EditorState = {
       // A rail made from a korniş starts where the korniş was (clamped under the ceiling); a korniş
       // takes the ceiling rule.
       const switched = { ...rail, mount };
-      return hangCurtains(
+      const hungScene = hangCurtains(
         { ...s, curtainRails: rails.map((r) => (r.id === railId ? { ...switched, height: railHeight(switched, room) } : r)) },
         room,
         products,
         s,
       );
+      return raiseWallRail(hungScene, room, products, railId, tallestCurtainOn(hungScene, room, products, railId));
     });
   },
   setCurtainRailHeight: (railId, height) => {
@@ -7034,7 +7141,9 @@ const state: EditorState = {
       if (!rail || (rail.mount ?? 'WALL') !== 'WALL') return s;
       // 57-D review: whole centimetres first, then the clamp (`railHeight`), whose result is stored
       // as is, so normalisation never rewrites it and the cm field shows exactly what is stored.
-      const next = railHeight({ ...rail, height: Math.max(0.01, Math.round(height * 100) / 100) }, room);
+      // Never below the tallest curtain on it (up to the ceiling clamp), so the rod does not cut through the fabric.
+      const lowest = Math.ceil(tallestCurtainOn(s, room, products, railId) * 100 - 1e-6) / 100;
+      const next = railHeight({ ...rail, height: Math.max(0.01, lowest, Math.round(height * 100) / 100) }, room);
       if (Math.abs(next - rail.height) < 1e-6) return s;
       return hangCurtains(
         { ...s, curtainRails: rails.map((r) => (r.id === railId ? { ...r, height: next } : r)) },
@@ -7120,7 +7229,7 @@ const state: EditorState = {
       position: { x: hung.x, y: hung.y, z: hung.z }, rotationY: normalizeAngle(Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1])),
       anchor: 'WALL', origin: 'MANUAL', wallIndex: rail.wallIndex,
     };
-    get().commit((s) => slotCurtain({ ...s, items: [...s.items, curtain] }, id, railId, layer));
+    get().commit((s) => raiseRailForCurtain(slotCurtain({ ...s, items: [...s.items, curtain] }, id, railId, layer), room, get().products, id));
     set({ selectedId: id, selectedCapturedId: null, selectedCompositionId: null, capturedNotice: null });
     return { ok: true, value: id };
   },
