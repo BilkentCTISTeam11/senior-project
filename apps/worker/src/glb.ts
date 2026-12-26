@@ -2,12 +2,13 @@
  * GLB inspection, normalisation and CON-06 validation with glTF-Transform.
  * Pure functions over buffers so they are unit-testable without storage or a database.
  */
-import { Document, NodeIO, Primitive, PropertyType } from '@gltf-transform/core';
-import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
+import { Document, type Mesh, type Node, NodeIO, Primitive, PropertyType } from '@gltf-transform/core';
+import { ALL_EXTENSIONS, EXTTextureWebP, type InstancedMesh } from '@gltf-transform/extensions';
 import { cloneDocument, dedup, flatten, meshopt, prune, resample, simplify, weldPrimitive } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
 import { type AssetBudget } from '@keyif/jobs';
+import { glbJsonChunk, requireDeclaredDataFits, requireParsableJson, requireTexturePixels } from './glb-limits.js';
 export interface HeightMap { n: number; min: (number | null)[]; max: (number | null)[] }
 
 export interface Bounds {
@@ -18,7 +19,10 @@ export interface Bounds {
 export interface GlbReport {
   hasDefaultScene: boolean;
   primitivesWithoutNormals: number;
+  /** Triangles the default scene draws: a mesh counts once for every node, and every instance, that draws it. */
   triangleCount: number;
+  /** A drawn point has no finite position, or an index names a vertex that is not there. */
+  geometryDamaged: boolean;
   meshCount: number;
   textureCount: number;
   maxTextureSize: number;
@@ -33,6 +37,7 @@ export interface ValidationIssue {
     | 'FILE_OVER_BUDGET'
     | 'TEXTURE_OVER_BUDGET'
     | 'NO_GEOMETRY'
+    | 'GEOMETRY_INVALID'
     | 'SCALE_MISMATCH'
     | 'NOT_ON_FLOOR';
   message: string;
@@ -46,9 +51,14 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies(
 });
 
 // The meshopt WASM modules load asynchronously: a cold worker that reads or writes a meshopt GLB before they are ready throws inside the decoder.
+/** Throws a `GlbRefusedError` for a file that declares more than it holds or than the worker takes (glb-limits.ts). */
 export async function readGlb(buffer: Buffer): Promise<Document> {
   await MeshoptDecoder.ready;
-  return io.readBinary(new Uint8Array(buffer));
+  const bytes = new Uint8Array(buffer);
+  requireParsableJson(glbJsonChunk(bytes));
+  const parsed = await io.binaryToJSON(bytes);
+  requireDeclaredDataFits(parsed);
+  return io.readJSON(parsed);
 }
 
 export async function writeGlb(doc: Document): Promise<Buffer> {
@@ -351,6 +361,8 @@ async function simplifyWelded(
     .getRoot()
     .listMeshes()
     .flatMap((m) => m.listPrimitives());
+  const draws = meshDraws(doc);
+  const drawsOf = doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives().map(() => draws.get(m) ?? 0));
   for (const p of prims) {
     if (p.getMode() !== Primitive.Mode.TRIANGLES || p.listTargets().length)
       return { ok: false, error: 0 };
@@ -364,7 +376,7 @@ async function simplifyWelded(
   const data = prims.map(readPrimitive);
   for (const error of [0.01, 0.05, 0.25, 1]) {
     const results = data.map((d) => weldSimplifyPrimitive(d, maxTriangles / totalBefore, error));
-    const total = results.reduce((n, r) => n + r.triangles, 0);
+    const total = results.reduce((n, r, i) => n + r.triangles * drawsOf[i]!, 0);
     if (total <= maxTriangles) {
       prims.forEach((p, i) => writePrimitive(doc, p, results[i]!));
       return { ok: true, error: Math.max(0, ...results.map((r) => r.error)) };
@@ -518,6 +530,45 @@ function primitiveTriangles(prim: Primitive): number {
   }
 }
 
+/** The nodes the default scene draws; without any scene all of them, as `ensureDefaultScene` would add them. */
+function drawnNodes(doc: Document): Node[] {
+  const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0];
+  if (!scene) return doc.getRoot().listNodes();
+  const nodes: Node[] = [];
+  scene.traverse((node) => { nodes.push(node); });
+  return nodes;
+}
+
+/** How often each mesh is drawn. The one place this is counted: vendor checks, phone copy and catalogue facts all read it. */
+function meshDraws(doc: Document): Map<Mesh, number> {
+  const draws = new Map<Mesh, number>();
+  for (const node of drawnNodes(doc)) {
+    const mesh = node.getMesh();
+    if (!mesh) continue;
+    const instances = node.getExtension<InstancedMesh>('EXT_mesh_gpu_instancing')?.listAttributes().map((a) => a.getCount()) ?? [];
+    draws.set(mesh, (draws.get(mesh) ?? 0) + (instances.length ? Math.max(...instances) : 1));
+  }
+  return draws;
+}
+
+function primitiveDamaged(prim: Primitive, restarts: boolean): boolean {
+  const position = prim.getAttribute('POSITION');
+  if (!position) return false;
+  if (!position.getArray()!.every(Number.isFinite)) return true;
+  const indices = prim.getIndices()?.getArray();
+  if (!indices) return false;
+  const vertices = position.getCount();
+  // KHR_mesh_primitive_restart: the largest value of the type starts a new strip.
+  const restart = restarts && prim.getMode() !== Primitive.Mode.TRIANGLES ? 2 ** (8 * indices.BYTES_PER_ELEMENT) - 1 : -1;
+  return indices.some((index: number) => index >= vertices && index !== restart);
+}
+
+function geometryDamaged(doc: Document, drawn: Iterable<Mesh>): boolean {
+  const restarts = doc.getRoot().listExtensionsUsed().some((e) => e.extensionName === 'KHR_mesh_primitive_restart');
+  for (const mesh of drawn) for (const prim of mesh.listPrimitives()) if (primitiveDamaged(prim, restarts)) return true;
+  return drawnNodes(doc).some((node) => node.getMesh() && !node.getWorldMatrix().every(Number.isFinite));
+}
+
 /** World-space AABB by walking the scene graph (respects node transforms). */
 export function computeBounds(doc: Document): Bounds {
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
@@ -608,8 +659,9 @@ export async function inspectGlb(doc: Document): Promise<GlbReport> {
   let triangleCount = 0;
   let primitivesWithoutNormals = 0;
   const meshes = doc.getRoot().listMeshes();
+  const draws = meshDraws(doc);
   for (const mesh of meshes) for (const prim of mesh.listPrimitives()) {
-    triangleCount += primitiveTriangles(prim);
+    triangleCount += primitiveTriangles(prim) * (draws.get(mesh) ?? 0);
     if (!prim.getAttribute('NORMAL')) primitivesWithoutNormals++;
   }
 
@@ -632,6 +684,7 @@ export async function inspectGlb(doc: Document): Promise<GlbReport> {
     hasDefaultScene: doc.getRoot().getDefaultScene() !== null,
     primitivesWithoutNormals,
     triangleCount,
+    geometryDamaged: geometryDamaged(doc, draws.keys()),
     meshCount: meshes.length,
     textureCount: textures.length,
     maxTextureSize,
@@ -652,6 +705,7 @@ export async function inspectGlb(doc: Document): Promise<GlbReport> {
 export async function normalizeGlb(doc: Document): Promise<Document> {
   ensureDefaultScene(doc);
   indexTriangles(doc, 500_000);
+  await requireTexturePixels(doc);
   await doc.transform(flatten(), dedup(), resample(), prune());
   const bounds = computeBounds(doc);
   const cx = (bounds.min[0] + bounds.max[0]) / 2;
@@ -686,6 +740,11 @@ export function validateGlb(
   const issues: ValidationIssue[] = [];
   if (report.triangleCount === 0) {
     issues.push({ code: 'NO_GEOMETRY', message: 'The file contains no triangle geometry.', params: {} });
+    return issues;
+  }
+  if (report.geometryDamaged) {
+    // The other figures were measured on the same broken points, so they would only mislead.
+    issues.push({ code: 'GEOMETRY_INVALID', message: 'The geometry of the model is damaged: a point has no valid position, or a triangle uses a point that is not in the file. Repair it and export it again.', params: {} });
     return issues;
   }
   if (report.triangleCount > budget.maxTriangles) {

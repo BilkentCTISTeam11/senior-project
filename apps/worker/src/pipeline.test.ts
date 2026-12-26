@@ -12,6 +12,7 @@ vi.mock('./storage.js', () => ({ putObject, getObject }));
 import type { AssetJob } from '@keyif/jobs';
 import * as glb from './glb.js';
 import * as convert from './convert.js';
+import { GlbRefusedError } from './glb-limits.js';
 import { buildParametricBox } from './glb.js';
 import { handleJob, tryBuildMobileDerivative, tryBuildUsdzDerivative } from './pipeline.js';
 import { ConversionError, fullGlbObjectKey, mobileGlbObjectKey, usdzObjectKey } from './convert.js';
@@ -28,6 +29,8 @@ beforeEach(() => {
   usdz.mockRejectedValue(new ConversionError('off', 'USDZ_UNAVAILABLE'));
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+/** The phone copy goes on the row while it still has this model and may be shown, whatever was decided meanwhile. */
+const MOBILE_SQL = "UPDATE assets_3d SET mobile_glb_url = $2 WHERE id = $1 AND glb_object_key = $3 AND status IN ('ADMIN_REVIEW', 'VALIDATED')";
 const logger = () => ({ warn: vi.fn(), info: vi.fn(), debug: vi.fn(), error: vi.fn() });
 
 describe('mobile derivative failure', () => {
@@ -58,7 +61,7 @@ describe('immutable full GLB pipeline writes', () => {
     expect(result).toMatchObject({ glbObjectKey: key, status: type === 'process-asset' ? 'ADMIN_REVIEW' : 'VALIDATED' });
     expect(updateAsset).toHaveBeenCalledWith('asset', expect.objectContaining({ glbObjectKey: key, glbUrl: `https://cdn/${key}` }));
     expect(usdz).toHaveBeenCalledWith(buffer);
-    expect(query).toHaveBeenCalledWith('UPDATE assets_3d SET mobile_glb_url = $2 WHERE id = $1 AND status = $3', ['asset', expect.any(String), type === 'process-asset' ? 'ADMIN_REVIEW' : 'VALIDATED']);
+    expect(query).toHaveBeenCalledWith(MOBILE_SQL, ['asset', expect.any(String), key]);
   });
 });
 
@@ -105,7 +108,7 @@ describe('USDZ derivatives preserve the source', () => {
     expect(usdz).toHaveBeenCalledWith(full[1]);
     expect(usdz.mock.calls[0]![0]).not.toBe(mobile[1]);
     expect(updateAsset).toHaveBeenCalledWith('asset', expect.objectContaining({ status: 'VALIDATED', mobileGlbUrl: null, usdzUrl: null }));
-    expect(query).toHaveBeenCalledWith('UPDATE assets_3d SET mobile_glb_url = $2 WHERE id = $1 AND status = $3', ['asset', expect.any(String), 'VALIDATED']);
+    expect(query).toHaveBeenCalledWith(MOBILE_SQL, ['asset', expect.any(String), full[0]]);
   });
 });
 
@@ -139,11 +142,11 @@ describe('Scene Viewer mobile derivatives', () => {
     const full = await buildParametricBox({ width: 1, depth: 1, height: 1 });
     putObject.mockResolvedValue('https://cdn/mobile');
     const log = logger();
-    await tryBuildMobileDerivative('asset', 'product', full, log as never, 'ADMIN_REVIEW');
+    await tryBuildMobileDerivative('asset', 'product', full, log as never);
     const [key, buffer, mime] = putObject.mock.calls[0]!;
     expect(key).toBe(mobileGlbObjectKey('asset', 'product', buffer));
     expect(mime).toBe('model/gltf-binary');
-    expect(query).toHaveBeenCalledWith('UPDATE assets_3d SET mobile_glb_url = $2 WHERE id = $1 AND status = $3', ['asset', 'https://cdn/mobile', 'ADMIN_REVIEW']);
+    expect(query).toHaveBeenCalledWith(MOBILE_SQL, ['asset', 'https://cdn/mobile', fullGlbObjectKey('asset', 'product', full)]);
     expect(updateAsset).not.toHaveBeenCalled();
     expect(log.info).toHaveBeenCalledWith(expect.objectContaining({ addedDefaultScene: false, addedNormals: 0 }), 'mobile derivative ready');
   });
@@ -220,7 +223,7 @@ describe('valid OBJECT dispatch preserves ordinary processing', () => {
     expect(result).toMatchObject({ assetId: 'asset', status: 'ADMIN_REVIEW', triangleCount: 12 });
     expect(assertObjectAssetTarget).toHaveBeenCalledWith('asset', 'product');
     expect(assertObjectAssetTarget.mock.invocationCallOrder[0]).toBeLessThan(updateAsset.mock.invocationCallOrder[0]!);
-    expect(query).toHaveBeenCalledWith('UPDATE assets_3d SET mobile_glb_url = $2 WHERE id = $1 AND status = $3', ['asset', expect.any(String), 'ADMIN_REVIEW']);
+    expect(query).toHaveBeenCalledWith(MOBILE_SQL, ['asset', expect.any(String), result.glbObjectKey]);
     expect(getObject).toHaveBeenCalledWith('raw.glb');
     expect(putObject).toHaveBeenCalledTimes(2);
     expect(promoteAsset).not.toHaveBeenCalled();
@@ -233,5 +236,49 @@ describe('valid OBJECT dispatch preserves ordinary processing', () => {
     expect(updateAsset).toHaveBeenCalledWith('asset', expect.objectContaining({ status: 'VALIDATED' }));
     expect(promoteAsset).toHaveBeenCalledWith('asset', 'product');
     expect(putObject).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('GENEL-27: a refused file ends as a failed validation the vendor can read', () => {
+  const job = { type: 'process-asset' as const, sourceFormat: 'GLB' as const, assetId: 'asset', productId: 'product', rawObjectKey: 'raw.glb', declared: { width: 1, depth: 1, height: 1 } };
+  const rejection = () => JSON.parse(updateAsset.mock.calls.find((call) => call[1].status === 'REJECTED')![1].rejectionReason) as { issues: { code: string; params: object }[]; text: string };
+  const glbOf = (json: object) => {
+    const text = JSON.stringify(json), body = Buffer.from(text.padEnd(Math.ceil(text.length / 4) * 4));
+    return Buffer.concat([Buffer.from(new Uint32Array([0x46546c67, 2, 20 + body.length, body.length, 0x4e4f534a]).buffer), body]);
+  };
+  const accessor = (count: number) => ({ asset: { version: '2.0' }, accessors: [{ componentType: 5126, type: 'VEC3', count }] });
+
+  it.each([['GLB', 'GLB_TOO_COMPLEX'], ['GLTF', 'GLB_TOO_COMPLEX']] as const)('%s: %s', async (sourceFormat, code) => {
+    getObject.mockResolvedValue(sourceFormat === 'GLB' ? glbOf(accessor(20_000_000)) : Buffer.from(JSON.stringify(accessor(20_000_000))));
+    expect((await handleJob({ ...job, sourceFormat }, logger() as never)).status).toBe('REJECTED');
+    expect(rejection().issues.map((i) => i.code)).toEqual([code]);
+    expect(putObject).not.toHaveBeenCalled();
+  });
+
+  it('textures beyond any limit name the limit, like the ordinary check', async () => {
+    vi.spyOn(glb, 'readGlb').mockRejectedValue(new GlbRefusedError('TEXTURE_OVER_BUDGET', 'Too large.'));
+    await handleJob(job, logger() as never);
+    expect(rejection().issues).toEqual([{ code: 'TEXTURE_OVER_BUDGET', params: { px: 2048 } }]);
+  });
+
+  it.each([
+    ['OBJ', 'OBJ_CONVERSION'], ['GLB', 'GLB_INVALID'], ['GLTF', 'GLTF_UNREADABLE'],
+  ] as const)('%s: a file that cannot be read gets a plain sentence, and the log the cause', async (sourceFormat, code) => {
+    getObject.mockResolvedValue(Buffer.from(sourceFormat === 'OBJ' ? 'v 0 0 0' : '{"asset":'));
+    const log = logger();
+    const result = await handleJob({ ...job, sourceFormat }, log as never);
+    const reason = rejection();
+    expect(reason.issues.map((i) => i.code)).toEqual([code]);
+    for (const text of [reason.text, result.reason!]) expect(text).toMatch(/^[^:/(]+$/);
+    expect(log.info).toHaveBeenCalledWith(expect.objectContaining({ assetId: 'asset', detail: expect.stringMatching(/.+/) }), 'asset rejected (conversion)');
+  });
+});
+
+describe('GENEL-27: the phone copy and an approval that comes first', () => {
+  it('says in the log when the model was turned down or replaced meanwhile', async () => {
+    query.mockResolvedValue({ rowCount: 0 });
+    const log = logger();
+    await tryBuildMobileDerivative('asset', 'product', await buildParametricBox({ width: 1, depth: 1, height: 1 }), log as never);
+    expect(log.info).toHaveBeenCalledWith({ assetId: 'asset' }, expect.stringMatching(/not stored/));
   });
 });

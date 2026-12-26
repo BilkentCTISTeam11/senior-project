@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { config } from './config.js';
+import { GlbRefusedError, requireDeclaredDataFits, requireParsableJson } from './glb-limits.js';
 import { BlenderInfrastructureError, BlenderRunnerHost, RUNNER_LIMITS, RUNNER_OUTPUTS, RUNNER_PREVIEW_PNG_BYTES, runnerOutputCap } from './blender-runner/runner-link.js';
 
 export { BlenderInfrastructureError };
@@ -23,6 +24,8 @@ export class ConversionError extends Error {
     /** What went wrong, for the screens: OBJ_CONVERSION, FBX_CONVERSION, FBX_UNAVAILABLE, GLTF_UNREADABLE, GLB_INVALID. */
     readonly code = 'CONVERSION_FAILED',
     readonly userFacing = true,
+    /** The cause as the converter gave it (commands, paths): for the worker's log only, never on the asset. */
+    readonly detail?: string,
   ) {
     super(message);
     this.name = 'ConversionError';
@@ -66,7 +69,7 @@ export async function objToGlb(obj: Buffer): Promise<Buffer> {
     const glb = await obj2gltf(path, { binary: true, checkTransparency: false, unlit: false, secure: true });
     return Buffer.from(glb);
   } catch (err) {
-    throw new ConversionError(`OBJ could not be converted: ${(err as Error).message}`, 'OBJ_CONVERSION');
+    throw new ConversionError('The OBJ file could not be converted.', 'OBJ_CONVERSION', true, String((err as Error).message));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -345,7 +348,7 @@ async function blenderConvert(input: Buffer, from: string, to: string, python: s
   } catch (err) {
     // A plumbing failure is not the file's fault: it must end FAILED and be retried, never REJECTED.
     if (err instanceof ConversionError || err instanceof BlenderInfrastructureError) throw err;
-    const failure = new ConversionError(`${from.toUpperCase()} could not be converted to ${to.toUpperCase()}: ${(err as Error).message.split('\n')[0]}`,code);
+    const failure = new ConversionError(`The ${from.toUpperCase()} file could not be converted to ${to.toUpperCase()}.`, code, true, (err as Error).message);
     const plumbing = plumbingFailure(err);
     if (plumbing) failure.plumbing = plumbing;
     throw failure;
@@ -358,13 +361,16 @@ export async function gltfJsonToGlb(gltf: Buffer): Promise<Buffer> {
   const { ALL_EXTENSIONS } = await import('@gltf-transform/extensions');
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
   try {
+    requireParsableJson(gltf);
     const json = JSON.parse(gltf.toString('utf8'));
+    requireDeclaredDataFits({ json, resources: {} });
     const doc = await io.readJSON({ json, resources: {} });
     return Buffer.from(await io.writeBinary(doc));
   } catch (err) {
+    if (err instanceof GlbRefusedError) throw err;
     throw new ConversionError(
-      `glTF could not be read (${(err as Error).message}). Upload a .glb, or a .gltf with embedded buffers and textures.`,
-      'GLTF_UNREADABLE',
+      'The glTF file could not be read. Upload a .glb, or a .gltf with embedded buffers and textures.',
+      'GLTF_UNREADABLE', true, (err as Error).message,
     );
   }
 }

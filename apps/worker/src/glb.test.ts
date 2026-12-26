@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ASSET_BUDGET } from '@keyif/jobs';
 import { Document, Primitive } from '@gltf-transform/core';
-import { KHRMeshQuantization } from '@gltf-transform/extensions';
+import { EXTMeshGPUInstancing, KHRMeshPrimitiveRestart, KHRMeshQuantization } from '@gltf-transform/extensions';
 import { addMissingSmoothNormals, buildMobileDerivative, buildParametricBox, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb';
 import { issueReason } from './reason';
 
@@ -534,5 +534,111 @@ describe('mobile derivative keeps the fixture Glow node (CV2-15)', () => {
     expect(report.trianglesBefore).toBeGreaterThan(2000);
     expect(report.trianglesAfter).toBeLessThanOrEqual(2000);
     await glowNodeOf(buffer);
+  });
+});
+
+describe('GENEL-27: the triangle count is what the default scene draws', () => {
+  const quad = [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0];
+  const quadIndices = [0, 1, 2, 1, 3, 2];
+
+  it('counts a mesh once for every node that uses it', async () => {
+    const { doc, node } = triangleDocument(quad, quadIndices);
+    const mesh = node.getMesh()!;
+    const parent = doc.createNode();
+    for (let i = 0; i < 9; i++) parent.addChild(doc.createNode().setMesh(mesh).setTranslation([i, 0, 0]));
+    doc.getRoot().listScenes()[0]!.addChild(parent);
+    expect((await inspectGlb(doc)).triangleCount).toBe(20);
+    const stored = await readGlb(await writeGlb(await normalizeGlb(doc)));
+    const report = await inspectGlb(stored);
+    expect(report).toMatchObject({ triangleCount: 20, meshCount: 1 });
+    expect(validateGlb(report, 1, { ...DEFAULT_ASSET_BUDGET, maxTriangles: 19 }).map((i) => i.code)).toEqual(['TRIANGLES_OVER_BUDGET']);
+  });
+
+  it('counts the instances of EXT_mesh_gpu_instancing', async () => {
+    const { doc, buffer, node } = triangleDocument(quad, quadIndices);
+    const places = doc.createAccessor().setType('VEC3').setArray(new Float32Array(7 * 3)).setBuffer(buffer);
+    node.setExtension('EXT_mesh_gpu_instancing', doc.createExtension(EXTMeshGPUInstancing).createInstancedMesh().setAttribute('TRANSLATION', places));
+    expect((await inspectGlb(await readGlb(await writeGlb(doc)))).triangleCount).toBe(14);
+  });
+
+  it('leaves out what the default scene does not draw, and counts every node of a file without a scene', async () => {
+    const { doc, node } = triangleDocument(quad, quadIndices);
+    doc.createMesh().addPrimitive(node.getMesh()!.listPrimitives()[0]!.clone());
+    doc.createScene().addChild(doc.createNode().setMesh(node.getMesh()));
+    doc.getRoot().setDefaultScene(doc.getRoot().listScenes()[0]!);
+    expect((await inspectGlb(doc)).triangleCount).toBe(2);
+    for (const scene of doc.getRoot().listScenes()) scene.dispose();
+    expect((await inspectGlb(doc)).triangleCount).toBe(4);
+  });
+
+  it.each([['connected', false], ['every corner its own vertex', true]])('keeps the phone copy within its limit for a repeated mesh (%s)', async (_name, soup) => {
+    const side = 30, positions: number[] = [], indices: number[] = [];
+    for (let y = 0; y <= side; y++) for (let x = 0; x <= side; x++) positions.push(x / side, Math.sin(x * 2) * Math.cos(y * 2) * 0.2, y / side);
+    for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) { const a = y * (side + 1) + x; indices.push(a, a + side + 1, a + 1, a + 1, a + side + 1, a + side + 2); }
+    const { doc, buffer, node, prim } = soup
+      ? triangleDocument(indices.flatMap((i) => positions.slice(i * 3, i * 3 + 3)))
+      : triangleDocument(positions, indices);
+    if (soup) {
+      // Each triangle carries its own face normal, so only the weld by position connects it to the next one.
+      const at = (corner: number) => positions.slice(indices[corner]! * 3, indices[corner]! * 3 + 3) as [number, number, number];
+      const normals = indices.flatMap((_, i) => {
+        const [p, q, r] = [0, 1, 2].map((k) => at(i - (i % 3) + k)) as [number[], number[], number[]];
+        const [u, v] = [q, r].map((end) => end.map((x, k) => x - p[k]!)) as [number[], number[]];
+        const n = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!];
+        return n.map((x) => x / Math.hypot(...n));
+      });
+      prim.setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(new Float32Array(normals)).setBuffer(buffer));
+    }
+    for (let i = 1; i < 5; i++) doc.getRoot().listScenes()[0]!.addChild(doc.createNode().setMesh(node.getMesh()).setTranslation([i, 0, 0]));
+    const { buffer: mobile, report } = await buildMobileDerivative(doc, { maxTriangles: 3_000, maxTexturePx: 1024 });
+    expect(report.trianglesBefore).toBe(9_000);
+    expect(report.weldedFallback ?? false).toBe(soup);
+    expect(report.trianglesAfter).toBeLessThanOrEqual(3_000);
+    expect((await inspectGlb(await readGlb(mobile))).triangleCount).toBe(report.trianglesAfter);
+  });
+});
+
+describe('GENEL-27: damaged geometry is refused', () => {
+  const triangle = [0, 0, 0, 1, 0, 0, 0, 1, 1];
+  const codes = async (doc: Document) => {
+    const normalised = await normalizeGlb(await readGlb(await writeGlb(doc)));
+    return validateGlb(await inspectGlb(normalised), 1, DEFAULT_ASSET_BUDGET, { width: 1, depth: 1, height: 1 }).map((i) => i.code);
+  };
+
+  it.each([['NaN', NaN], ['infinite', Infinity], ['negative infinite', -Infinity]])('a %s position', async (_name, value) => {
+    expect(await codes(triangleDocument([...triangle.slice(0, 7), value, 1], [0, 1, 2]).doc)).toEqual(['GEOMETRY_INVALID']);
+    expect(await codes(triangleDocument([...triangle.slice(0, 7), value, 1]).doc)).toEqual(['GEOMETRY_INVALID']);
+  });
+
+  it('a node that is placed nowhere', async () => {
+    const { doc } = triangleDocument(triangle, [0, 1, 2]);
+    const file = (await writeGlb(doc)).toString('latin1');
+    const json = glbJson(Buffer.from(file, 'latin1'));
+    json.nodes[0].translation = [0, 0, 'BIG'];
+    const text = JSON.stringify(json).replace('"BIG"', '1e999');
+    const body = Buffer.from(text.padEnd(Math.ceil(text.length / 4) * 4));
+    const rest = Buffer.from(file, 'latin1').subarray(20 + Buffer.from(file, 'latin1').readUInt32LE(12));
+    const head = Buffer.from(new Uint32Array([0x46546c67, 2, 20 + body.length + rest.length, body.length, 0x4e4f534a]).buffer);
+    const read = await readGlb(Buffer.concat([head, body, rest]));
+    expect(validateGlb(await inspectGlb(await normalizeGlb(read)), 1, DEFAULT_ASSET_BUDGET).map((i) => i.code)).toEqual(['GEOMETRY_INVALID']);
+  });
+
+  it('an index beyond the last vertex, but not the last vertex itself', async () => {
+    expect(await codes(triangleDocument(triangle, [0, 1, 3]).doc)).toEqual(['GEOMETRY_INVALID']);
+    expect(await codes(triangleDocument(triangle, [0, 1, 2]).doc)).toEqual([]);
+  });
+
+  it('allows the restart value of KHR_mesh_primitive_restart in a strip', async () => {
+    const { doc, prim } = triangleDocument(triangle, [0, 1, 2, 0xffff, 2, 1, 0]);
+    prim.setMode(Primitive.Mode.TRIANGLE_STRIP);
+    expect(await codes(doc)).toEqual(['GEOMETRY_INVALID']);
+    doc.createExtension(KHRMeshPrimitiveRestart).setRequired(true);
+    expect(await codes(doc)).toEqual([]);
+  });
+
+  it('says so in one sentence, without the other checks', async () => {
+    const report = await inspectGlb(triangleDocument([NaN, 0, 0, 90, 0, 0, 0, 90, 90], [0, 1, 2]).doc);
+    const issues = validateGlb(report, 1, DEFAULT_ASSET_BUDGET, { width: 1, depth: 1, height: 1 });
+    expect(issues).toEqual([{ code: 'GEOMETRY_INVALID', message: expect.stringMatching(/damaged/), params: {} }]);
   });
 });

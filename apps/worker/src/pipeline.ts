@@ -11,6 +11,7 @@ import { config } from './config.js';
 import { BLENDER_LINE_WAIT_MS, blenderLineIdle, ConversionError, fbxToGlb, fullGlbObjectKey, glbToUsdz, gltfJsonToGlb, objToGlb, mobileGlbObjectKey, usdzObjectKey, usdzToGlb } from './convert.js';
 import { assertObjectAssetTarget, pool, promoteAsset, updateAsset, getScanTarget, hasCaptureEvidence, saveRepairMetadata, createRepairChild, createPartialScanChild, getRepairTarget, claimRepair, heartbeatRepair, finishRepair, markRepairEnqueued, markRepairUnavailable } from './db.js';
 import { buildMobileDerivative, buildParametricBox, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb, type ValidationIssue } from './glb.js';
+import { GlbRefusedError } from './glb-limits.js';
 import { getObject, putObject, putReviewObject } from './storage.js';
 import { issueReason } from './reason.js';
 import { analyseScan, analyseScanV2 } from './repair/analyse.js';
@@ -47,13 +48,16 @@ export async function tryBuildMobileDerivative(
   productId: string,
   glb: Buffer,
   log: pino.Logger,
-  status: 'VALIDATED' | 'ADMIN_REVIEW' = 'VALIDATED',
 ): Promise<void> {
   try {
     const { buffer, report } = await buildMobileDerivative(await readGlb(glb), mobileBudget, glb.length);
     const url = await putObject(mobileGlbObjectKey(assetId, productId, buffer), buffer, 'model/gltf-binary');
-    await pool.query('UPDATE assets_3d SET mobile_glb_url = $2 WHERE id = $1 AND status = $3', [assetId, url, status]);
-    log.info({ assetId, ...report }, 'mobile derivative ready');
+    // An admin may have decided meanwhile: the copy belongs to the row while it still has this model and may be shown. An
+    // approved version that is no longer the current one is shown too, in the designs that were made with it (FR-AST-07).
+    const stored = await pool.query("UPDATE assets_3d SET mobile_glb_url = $2 WHERE id = $1 AND glb_object_key = $3 AND status IN ('ADMIN_REVIEW', 'VALIDATED')",
+      [assetId, url, fullGlbObjectKey(assetId, productId, glb)]);
+    if (stored?.rowCount === 0) log.info({ assetId }, 'mobile derivative not stored: the model was turned down or replaced meanwhile');
+    else log.info({ assetId, ...report }, 'mobile derivative ready');
   } catch (err) {
     log.warn({ assetId, err }, 'mobile derivative failed; full asset remains validated');
   }
@@ -125,7 +129,8 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
     try {
       doc = await readGlb(glb);
     } catch (err) {
-      throw new ConversionError(`The file is not a valid glTF binary: ${(err as Error).message.split('\n')[0]}`, 'GLB_INVALID');
+      if (err instanceof GlbRefusedError) throw err;
+      throw new ConversionError('The file is not a valid glTF binary.', 'GLB_INVALID', true, (err as Error).message);
     }
     const sourceReport = await inspectGlb(doc);
     if (!sourceReport.hasDefaultScene || sourceReport.primitivesWithoutNormals > 0) {
@@ -189,14 +194,15 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
       processingMs: Date.now() - started,
     });
     const repairedAssetId = await enqueueScanChild(job, key, out, checkpoint, log);
-    await tryBuildMobileDerivative(job.assetId, job.productId, out, log, 'ADMIN_REVIEW');
+    await tryBuildMobileDerivative(job.assetId, job.productId, out, log);
     await tryBuildUsdzDerivative(job.assetId, job.productId, out, log);
     log.info({ assetId: job.assetId, triangles: report.triangleCount, bytes: out.length, ms: Date.now() - started }, 'asset passed validation, waiting for admin review');
     return done({ status: 'ADMIN_REVIEW', repairedAssetId, glbObjectKey: key, triangleCount: report.triangleCount, fileSize: out.length, bounds: report.size });
   } catch (err) {
-    if (err instanceof ConversionError) {
-      await updateAsset(job.assetId, { status: 'REJECTED', rejectionReason: issueReason([{ code: err.code, message: err.message }]), processingMs: Date.now() - started });
-      log.info({ assetId: job.assetId, reason: err.message }, 'asset rejected (conversion)');
+    if (err instanceof ConversionError || err instanceof GlbRefusedError) {
+      const params: ValidationIssue['params'] = err.code === 'TEXTURE_OVER_BUDGET' ? { px: budget.maxTexturePx } : {};
+      await updateAsset(job.assetId, { status: 'REJECTED', rejectionReason: issueReason([{ code: err.code, message: err.message, params }]), processingMs: Date.now() - started });
+      log.info({ assetId: job.assetId, code: err.code, reason: err.message, ...(err instanceof ConversionError ? { detail: err.detail } : {}) }, 'asset rejected (conversion)');
       return done({ status: 'REJECTED', reason: err.message });
     }
     await updateAsset(job.assetId, {

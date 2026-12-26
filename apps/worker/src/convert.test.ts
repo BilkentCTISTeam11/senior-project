@@ -78,13 +78,20 @@ describe('OC-10a part 3a: a Blender run that failed for no fault of the file', (
     failWith({ killed: true, signal: 'SIGTERM', code: null });
     const timeout = await failure();
     expect(timeout).toBeInstanceOf(ConversionError);
-    expect(timeout).toMatchObject({ code: 'USDZ_CONVERSION', userFacing: true, plumbing: 'TIMEOUT', message: 'GLB could not be converted to USDZ: Command failed: blender' });
+    expect(timeout).toMatchObject({ code: 'USDZ_CONVERSION', userFacing: true, plumbing: 'TIMEOUT', message: 'The GLB file could not be converted to USDZ.', detail: 'Command failed: blender' });
     failWith({ code: 'ENOENT' });
     expect((await failure()).plumbing).toBe('SPAWN');
     failWith({ code: 'ENOSPC' });
     expect((await failure()).plumbing).toBe('IO');
     failWith({ name: 'AbortError', code: 'ABORT_ERR' });
     expect((await failure()).plumbing).toBe('ABORTED');
+  });
+
+  it('GENEL-27: the message never holds the command or a path; they are the detail for the log', async () => {
+    failWith({ code: 1, message: 'Command failed: blender --background --python /srv/tmp/glb-x/convert.py\nTraceback' });
+    const refused = await failure();
+    expect(refused.message).toBe('The GLB file could not be converted to USDZ.');
+    expect(refused.detail).toBe('Command failed: blender --background --python /srv/tmp/glb-x/convert.py\nTraceback');
   });
 
   it('leaves a run that Blender itself ended with an error as the file\'s', async () => {
