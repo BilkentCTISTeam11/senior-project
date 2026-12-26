@@ -25,6 +25,7 @@ const ALLOWED: [string, string, string][] = [
   ['apps/web/src/editor/editor.store.ts', '? { hostId: host.id, position: { x, y: placement.baseY, z }, rotationY: rotation, topY: placement.topY }', 'a recessed spot: y is `placement.baseY` (the recess base); `topY` is carried as a separate field for the ray plane'],
   ['apps/web/src/editor/editor.store.ts', 'if (!spots.some((spot) => spot.topY !== undefined)) return spots;', 'ray planes of recessed spots (C20): a plane height, not a guest position'],
   ['apps/web/src/editor/editor.store.ts', 'spot.topY === undefined ? spot : { ...spot, position: { ...spot.position, y: spot.topY } },', 'ray plane of a recessed spot (C20): the plane, never the guest base'],
+  ['packages/scene-engine/src/wallUnfolding.ts', "shapes.push({ id: `joinery:${o.zoneId}`, layer: 'WALL', u: hull(ring.map((p) => p[0])), y: [o.baseY, o.topY], d: hull(ring.map((p) => p[1])), covers: true, clip: true });", 'the height range of a joinery outline on the wall unfolding (PRO-V2-13): drawn, no guest rests on it'],
 ];
 
 function sources(dir: string): string[] {

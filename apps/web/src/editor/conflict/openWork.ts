@@ -19,3 +19,9 @@ export function gestureRuns(): boolean {
   return s.dragging || s.runDrag !== null || s.orbiting || useOpeningMove.getState().live !== null ||
     [useDesignZoneEdit, useDesignWallEdit, useDesignOpeningEdit, useAreaEdit].some((edit) => edit.getState().gesture !== null);
 }
+
+/** Runs `changed` after every change of a store that the two answers above read; returns what ends it. */
+export function subscribeOpenWork(changed: () => void): () => void {
+  const ends = [useEditorStore, useDesignZoneEdit, useDesignWallEdit, useDesignOpeningEdit, useAreaEdit, useOpeningMove].map((store) => store.subscribe(changed));
+  return () => ends.forEach((end) => end());
+}
