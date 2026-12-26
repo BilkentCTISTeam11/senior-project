@@ -1,4 +1,4 @@
-import { type ComponentType, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { type ComponentType, useEffect, useId, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Alert } from '../../components/ui/Alert';
@@ -9,8 +9,7 @@ import { subscribeOpenWork } from '../conflict/openWork';
 import { useEditorStore } from '../editor.store';
 import { unfoldingBlockReason } from '../unfoldingGate';
 import { MenuItem } from './DropdownMenu';
-import { addressAgain } from './importAgain';
-import type * as DialogChunk from './UnfoldingDialog';
+import { retrying } from './importAgain';
 
 /**
  * PRO-V2-13: the entry in the "Kamera" menu and what opens the dialog. Both are used only behind a literal
@@ -41,28 +40,23 @@ export function UnfoldingItem({ onOpen }: { onOpen: () => void }) {
 type DialogComponent = ComponentType<{ onClose: () => void }>;
 /** Kept after the first load: the next time the dialog is there at once. */
 let loaded: DialogComponent | null = null;
+// The ternary on the literal flag lets the bundler drop the chunk of a build without it (as in `RenderEntry`).
+const load = retrying(() => (import.meta.env.VITE_WALL_UNFOLDING === '1' ? import('./UnfoldingDialog') : Promise.reject(new Error('VITE_WALL_UNFOLDING is off'))));
 
 /** Mounted while the dialog is open. The dialog is its own chunk; until it is here, or when it cannot be loaded, a small one stands in for it. */
 export function UnfoldingHost({ onClose }: { onClose: () => void }) {
   const [Dialog, setDialog] = useState<DialogComponent | null>(() => loaded);
   const [failed, setFailed] = useState(false);
-  const tries = useRef<{ n: number; address: string | null }>({ n: 0, address: null });
   useEffect(() => {
-    // The ternary on the literal flag lets the bundler drop the chunk of a build without it (as in `RenderEntry`).
-    const load = import.meta.env.VITE_WALL_UNFOLDING === '1' ? () => import('./UnfoldingDialog') : null;
-    if (Dialog || failed || !load) return;
+    if (Dialog || failed) return;
     let alive = true;
-    const { address } = tries.current;
-    (address ? (import(/* @vite-ignore */ address) as Promise<typeof DialogChunk>) : load()).then(
+    load().then(
       (module) => {
         loaded = module.UnfoldingDialog;
         if (alive) setDialog(() => module.UnfoldingDialog);
       },
-      (error: unknown) => {
-        if (!alive) return;
-        const n = tries.current.n + 1;
-        tries.current = { n, address: addressAgain(error, window.location.origin, n) };
-        setFailed(true);
+      () => {
+        if (alive) setFailed(true);
       },
     );
     return () => {

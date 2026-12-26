@@ -11,3 +11,24 @@ export function addressAgain(error: unknown, origin: string, tryNumber: number):
   address.searchParams.set('try', String(tryNumber));
   return address.href;
 }
+
+/** `load`, a dynamic import, which after a failure asks at a new address. Make it once for a file, outside the component: the tries are counted here. */
+export function retrying<T>(
+  load: () => Promise<T>,
+  origin?: string,
+  importer: (address: string) => Promise<T> = (address) => import(/* @vite-ignore */ address) as Promise<T>,
+): () => Promise<T> {
+  let tries = 0, address: string | null = null;
+  return async () => {
+    try {
+      return await (address ? importer(address) : load());
+    } catch (error) {
+      tries += 1;
+      address = addressAgain(error, origin ?? window.location.origin, tries);
+      throw error;
+    }
+  };
+}
+
+/** A file of the app that could not be loaded, as Chromium, Firefox and Safari say it. */
+export const isLoadFailure = (error: unknown): boolean => error instanceof Error && /dynamically imported module|importing a module script/i.test(error.message);

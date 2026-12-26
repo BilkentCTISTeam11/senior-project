@@ -13,8 +13,11 @@ import { useEditorStore } from '../editor.store';
 import { unfoldingDxf, unfoldingInputOf, unfoldingSheet } from '../unfolding';
 import { unfoldingBlockReason } from '../unfoldingGate';
 import { useEditorHomeStairs } from '../useEditorHomeStairs';
+import { isLoadFailure, retrying } from './importAgain';
 
 const SELECT = 'h-12 w-full rounded-xl border border-ink-200 bg-white px-3';
+// The writer, pdf-lib, fontkit and the font load only for a PDF.
+const loadWriter = retrying(() => import('../../rooms/planPdf'));
 type Refusal = Extract<ReturnType<typeof unfoldingSheet>, { ok: false }>;
 
 /** PRO-V2-13 §7: exports the unfolding of one wall as DXF or as a PDF sheet. Opened from the "Kamera" menu, over the whole page. */
@@ -63,11 +66,11 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
       }
       const date = new Date(), built = unfoldingSheet(input, wall, { paper, scale, title: title.values, date });
       if (!built.ok) { setNotFit(built); return; }
-      // The writer, pdf-lib, fontkit and the font load only here.
-      const { loadPlanFont, planSheetsToPdf } = await import('../../rooms/planPdf');
-      downloadBytesFile(built.name, await planSheetsToPdf([built.sheet], await loadPlanFont(), { title: built.title, date }), 'application/pdf');
-    } catch {
-      setError('editor.unfolding.failed');
+      const writer = await loadWriter(), font = await writer.loadPlanFont().catch(() => null);
+      if (!font) { setError('editor.unfolding.writerFailed'); return; }
+      downloadBytesFile(built.name, await writer.planSheetsToPdf([built.sheet], font, { title: built.title, date }), 'application/pdf');
+    } catch (error) {
+      setError(isLoadFailure(error) ? 'editor.unfolding.writerFailed' : 'editor.unfolding.failed');
     } finally {
       setBusy(false);
     }

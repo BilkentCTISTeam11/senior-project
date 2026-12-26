@@ -37,7 +37,7 @@ const NEED_NOT: Record<string, string> = {
   'useAreaEdit.pendingAnnounce': NOT_DRAWN, 'useAreaEdit.pendingConvert': 'only while the room sheet is open, which blocks',
   'useAiStore.request': 'what is asked for; the answer is a proposal', 'useAiStore.pendingNote': NOT_DRAWN, 'useAiStore.pendingSince': NOT_DRAWN, 'useAiStore.previewScene': WITH('aiPhase'), 'useAiStore.previewValidation': WITH('aiPhase'),
   'useAiStore.previewError': NOT_DRAWN, 'useAiStore.previewErrorSuggestion': NOT_DRAWN, 'useAiPanelStore.inlinePlacement': NOT_DRAWN, 'useAlternativesStore.requestId': NOT_DRAWN,
-  'useBakeStore.startedAt': NOT_DRAWN, 'useBakeStore.signaturePending': NOT_DRAWN, 'useMatchStore.pickBusy': SERVER, 'useRenderUi.liveLoopPaused': NOT_DRAWN, 'useWallTool.picking': NOT_DRAWN,
+  'useBakeStore.startedAt': NOT_DRAWN, 'useBakeStore.signaturePending': NOT_DRAWN, 'useMatchStore.pickBusy': SERVER, 'useRenderUi.liveLoopPaused': NOT_DRAWN, 'useRenderUi.batchPending': 'rendered pictures that are not saved yet, not the design', 'useWallTool.picking': NOT_DRAWN,
   'useOpeningMove.request': WITH('live'), 'useOpeningMove.saving': SERVER,
 };
 // Every file that makes a store, found by its text, so that a new one is here too.

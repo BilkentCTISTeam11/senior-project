@@ -17,9 +17,9 @@ import { unfoldingInputOf } from '../unfolding';
 import { CameraMenu } from './CameraMenu';
 
 /** PRO-V2-13 §7: "Duvar açınımını indir" in the "Kamera" menu and its dialog. */
-const state = vi.hoisted(() => ({ pdf: undefined as unknown }));
+const state = vi.hoisted(() => ({ pdf: undefined as unknown, font: async () => new Uint8Array([1]) }));
 vi.mock('../../rooms/planPdf', () => ({
-  loadPlanFont: async () => new Uint8Array([1]),
+  loadPlanFont: () => state.font(),
   planSheetsToPdf: (...args: unknown[]) => (state.pdf as (...a: unknown[]) => unknown)(...args),
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -91,7 +91,7 @@ describe('the entry in the camera menu', () => {
   it('is disabled with its reason while the screen shows a proposal or something unfinished', async () => {
     await menu();
     const reason = () => document.getElementById(button('Duvar açınımını indir')!.getAttribute('aria-describedby') ?? '')?.textContent;
-    const proposal = 'Önce açık öneriyi kabul et ya da kapat.', unfinished = 'Önce yarım kalan değişikliği bitir ya da kapat (kapı, pencere, kolon, dolap ya da oda).';
+    const proposal = 'Önce açık öneriyi kabul et ya da kapat.', unfinished = 'Bitmemiş bir düzenleme var. Kaydet ya da vazgeç, sonra tekrar dene.';
     const during = (change: () => void, undo: () => void) => { act(change); const said = [button('Duvar açınımını indir')!.disabled, reason()]; act(undo); expect([button('Duvar açınımını indir')!.disabled, reason()]).toEqual([false, undefined]); return said; };
     const patch = (value: Record<string, unknown>, idle: Record<string, unknown>) => during(() => useEditorStore.setState(value as never), () => useEditorStore.setState(idle as never));
     expect(patch({ aiPhase: 'review' }, { aiPhase: 'idle' })).toEqual([true, proposal]);
@@ -189,6 +189,23 @@ describe('the dialog', () => {
     await download('DXF indir');
     expect(downloads).toHaveLength(1);
     expect(alert()).toBeNull();
+  });
+  it('a part of the PDF writer that does not load is not called a fault of the wall, and the next try works', async () => {
+    const missing = 'Dosyayı hazırlayan bölüm yüklenemedi. Bağlantını denetleyip tekrar dene; olmazsa tasarımı kaydet ve sayfayı yenile.', font = state.font, pdf = state.pdf;
+    await open();
+    await pick('Biçim', 'pdf');
+    state.font = async () => { throw new TypeError('Failed to fetch'); };
+    await download('PDF indir');
+    expect(alert()).toBe(missing);
+    state.font = font;
+    state.pdf = async () => { throw new TypeError('Failed to fetch dynamically imported module: https://app.test/pdf.js'); };
+    await download('PDF indir');
+    expect(alert()).toBe(missing);
+    expect(downloads).toEqual([]);
+    state.pdf = pdf;
+    await download('PDF indir');
+    expect(alert()).toBeNull();
+    expect(downloads).toHaveLength(1);
   });
   it('says that unsaved changes are drawn, and that interior walls are not', async () => {
     await open();

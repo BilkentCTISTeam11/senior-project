@@ -171,13 +171,14 @@ Not of this sheet, with the reason in the table and without a note: ceiling lamp
 | `wall` | Duvar | Wall |
 | `unsaved` | Ekrandaki tasarım çizilir; kaydedilmemiş değişiklikler de paftadadır. | The design on the screen is drawn; unsaved changes are on the sheet too. |
 | `aiOpen` | Önce açık öneriyi kabul et ya da kapat. | Accept or close the open proposal first. |
-| `draftOpen` | Önce yarım kalan değişikliği bitir ya da kapat (kapı, pencere, kolon, dolap ya da oda). | Finish or close the change you have begun first (door, window, column, cabinets or room). |
+| `draftOpen` | Bitmemiş bir düzenleme var. Kaydet ya da vazgeç, sonra tekrar dene. | There is an unfinished change. Save or cancel it, then try again. |
 | `interiorRun` | İç duvardaki dolapların açınımı henüz alınamıyor. | Elevations of cabinets on interior walls are not available yet. |
 | `formatDxf` | DXF (CAD çizimi) | DXF (CAD drawing) |
 | `formatPdf` | PDF pafta (ölçekli) | PDF sheet (to scale) |
 | `doesNotFit` | {{wall}} bu kâğıda bu ölçekte sığmıyor ({{needW}} × {{needH}} mm gerekli, {{haveW}} × {{haveH}} mm var). | {{wall}} does not fit this paper at this scale ({{needW}} × {{needH}} mm needed, {{haveW}} × {{haveH}} mm available). |
 | `doesNotFitBlocks` | {{wall}} sığıyor ama lejant ve notlar bu kâğıda sığmıyor. | {{wall}} fits, but the legend and the notes do not fit on this paper. |
 | `loadFailed` | Bu ekran açılamadı. Bağlantını denetleyip tekrar dene; olmazsa tasarımı kaydet ve sayfayı yenile. | The dialog could not be opened. Check your connection and try again; if that does not help, save the design and reload the page. |
+| `writerFailed` | Dosyayı hazırlayan bölüm yüklenemedi. Bağlantını denetleyip tekrar dene; olmazsa tasarımı kaydet ve sayfayı yenile. | The part that makes the file could not be loaded. Check your connection and try again; if that does not help, save the design and reload the page. |
 | `failed` | Bu duvar çizilemedi. Hiçbir dosya indirilmedi. | This wall could not be drawn. Nothing was downloaded. |
 
 `homes.export.*` texts that speak of floors or a plan are not used here. Shared are the acknowledgement, paper, scale, title block fields, print hint, what to try when a sheet does not fit (on A4 this dialog always names A3: 1/100 seldom helps there), and the two download buttons.
@@ -234,7 +235,7 @@ base modules of the standard line are 0.86 m high with the worktop.
 ## 10. Files, limits and later work
 
 **Engine:** `wallUnfolding.ts` (frame, choice, rectangles, covering), `planUnfoldingChains.ts` (rows of dimensions), `planUnfolding.ts` (drawing, labels, levels, notes), `planUnfoldingLeftOut.ts` (D5). `planSheet.ts` and `planDxf.ts` are unchanged in PR 1.
-**Web:** `UnfoldingDialog.tsx`, `UnfoldingEntry.tsx` (the entry, and what loads the dialog), `unfoldingGate.ts` (why it is disabled, without the drawing), the shared title block parts, one row in `SHEETS`, `CameraMenu.tsx` (the entry and the dialog), locales, the flag.
+**Web:** `UnfoldingDialog.tsx`, `UnfoldingEntry.tsx` (the entry, and what loads the dialog), `unfoldingGate.ts` (why it is disabled, without the drawing), `importAgain.ts` (a second try of a file that did not load), the shared title block parts, one row in `SHEETS`, `CameraMenu.tsx` (the entry and the dialog), locales, the flag.
 **Not touched:** schema, API, `EditorShell.tsx`, `Viewport.tsx`, `WallStrip.tsx`, `CameraRig.tsx`, the presentation snapshot.
 
 **Limits of PR 1:** one wall on a sheet; no wall faces of interior walls (the dialog says so if a run stands on one); no opening marks on fronts; no finish names; boxes instead of contours; covering of turned products follows their box; at 1/50 the 3 mm gap between two doors is one line.

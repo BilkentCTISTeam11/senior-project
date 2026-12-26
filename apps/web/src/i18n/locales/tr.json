@@ -5247,13 +5247,14 @@
       "wall": "Duvar",
       "unsaved": "Ekrandaki tasarım çizilir; kaydedilmemiş değişiklikler de paftadadır.",
       "aiOpen": "Önce açık öneriyi kabul et ya da kapat.",
-      "draftOpen": "Önce yarım kalan değişikliği bitir ya da kapat (kapı, pencere, kolon, dolap ya da oda).",
+      "draftOpen": "Bitmemiş bir düzenleme var. Kaydet ya da vazgeç, sonra tekrar dene.",
       "interiorRun": "İç duvardaki dolapların açınımı henüz alınamıyor.",
       "formatDxf": "DXF (CAD çizimi)",
       "formatPdf": "PDF pafta (ölçekli)",
       "doesNotFit": "{{wall}} bu kâğıda bu ölçekte sığmıyor ({{needW}} × {{needH}} mm gerekli, {{haveW}} × {{haveH}} mm var).",
       "doesNotFitBlocks": "{{wall}} sığıyor ama lejant ve notlar bu kâğıda sığmıyor.",
       "loadFailed": "Bu ekran açılamadı. Bağlantını denetleyip tekrar dene; olmazsa tasarımı kaydet ve sayfayı yenile.",
+      "writerFailed": "Dosyayı hazırlayan bölüm yüklenemedi. Bağlantını denetleyip tekrar dene; olmazsa tasarımı kaydet ve sayfayı yenile.",
       "failed": "Bu duvar çizilemedi. Hiçbir dosya indirilmedi."
     },
     "lens": {
