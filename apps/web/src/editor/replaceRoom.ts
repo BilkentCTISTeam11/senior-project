@@ -94,9 +94,12 @@ export function replaceRoom(document: RoomDocument, options: ReplaceRoomOptions 
   const { drifted, lost } = pointsAfterRoomEdit(store, document);
   const kept = draft && store.room ? withDraft(store.room, document, draft, options) : null;
   if (!kept && store.draftOpeningId !== null) store.cancelOpeningDraft();
-  store.setRoom(kept ?? document, options.wallSpanRemap ? { wallSpanRemap: options.wallSpanRemap } : undefined);
-  if (drifted > 0) showToast(i18n.t('editor.electrical.drifted', { count: drifted }), 8000);
-  if (lost > 0) showToast(i18n.t('editor.electrical.lostNow', { count: lost }), 8000);
+  const next = kept ?? document;
+  store.setRoom(next, options.wallSpanRemap ? { wallSpanRemap: options.wallSpanRemap } : undefined);
+  // The store takes no room while an AI request runs.
+  const taken = useEditorStore.getState().room === next;
+  if (taken && drifted > 0) showToast(i18n.t('editor.electrical.drifted', { count: drifted }), 8000);
+  if (taken && lost > 0) showToast(i18n.t('editor.electrical.lostNow', { count: lost }), 8000);
   if (!draft) return 'none';
   // Asked of the store, not of `kept`: while an AI request runs the store refuses both calls and the draft is still there.
   if (hasOpeningDraft(useEditorStore.getState())) return 'kept';

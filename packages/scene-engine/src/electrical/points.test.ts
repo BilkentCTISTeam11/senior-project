@@ -74,6 +74,8 @@ describe('PRO-V2-12 where a point stands', () => {
     expect(moveAlongWall(r, plain, point(), 0.01).along).toBe(1.215);
     // It keeps the part of a millimetre that a wall of this length gives it.
     expect(moveAlongWall(r, plain, point({ along: 1.0034 }), 0.01).along).toBe(1.0134);
+    expect(1.1 + 0.1).not.toBe(1.2);
+    expect(moveAlongWall(r, plain, point({ along: 1.1 }), 0.1).along).toBe(1.2);
     expect(moveAlongWall(r, plain, point(), -9).along).toBe(0);
     expect(moveAlongWall(r, plain, point(), 9).along).toBe(5.00037);
     const lost = point({ on: { wallId: 'gone' } });

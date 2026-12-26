@@ -1,4 +1,4 @@
-import { electricalKind, electricalStepFinding, placeOnWall, pointOnFace, type ElectricalGroup } from '@keyif/scene-engine';
+import { electricalKind, electricalStepFinding, placeOnWall, pointOnFace, sameElectricalWall, storedLength, type ElectricalGroup } from '@keyif/scene-engine';
 import type { ElectricalPoint, Vec2 } from '@keyif/scene-schema';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { planMapper } from '../areaEdit/planMapper';
@@ -23,7 +23,7 @@ const AMBER = '#b45309';
 
 /** What tells the kinds of one group apart on this small symbol. The sheet has the real symbols and a legend. */
 const MARK: Record<string, string> = { SOCKET_DOUBLE: '2', SOCKET_WET: 'IP', SOCKET_WORKTOP: 'T', SWITCH_DOUBLE: '2', SWITCH_TWO_WAY: 'V', SWITCH_CROSS: 'A', SWITCH_DIMMER: 'D' };
-const GLYPH: Record<ElectricalGroup, string> = { SOCKET: 'M-3,-1V1M3,-1V1M-5,4H5', SWITCH: 'M-4,4L4,-4M4,-4L6.5,-1.5', DATA: 'M-4,-3H4V3H-4Z', LIGHT: 'M-5,-5L5,5M-5,5L5,-5' };
+const GLYPH: Record<ElectricalGroup, string> = { SOCKET: 'M-2.5,-3V3M2.5,-3V3', SWITCH: 'M-4,4L4,-4M4,-4L6.5,-1.5', DATA: 'M-4,-3H4V3H-4Z', LIGHT: 'M-5,-5L5,5M-5,5L5,-5' };
 
 const ARROWS: Record<string, Vec2> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 /** How an arrow key moves a point along its wall: in the direction it points to on the screen, 0 across the wall. */
@@ -35,7 +35,8 @@ export function arrowAlong(dir: Vec2, key: string): -1 | 0 | 1 {
   return way > 0 ? 1 : way < 0 ? -1 : 0;
 }
 
-interface Press { pointerId: number; start: Vec2; offset: Vec2; id: string | null; moved: boolean }
+/** `ahead`: how far along its wall the point is from where it was taken. On another wall it is right at the pointer. */
+interface Press { pointerId: number; start: Vec2; ahead: number; id: string | null; moved: boolean }
 
 /** PRO-V2-12 §7: the points on the plan, while the "Elektrik" panel is open. */
 export function ElectricalPlanLayer() {
@@ -100,10 +101,14 @@ function Layer() {
 
   const now = (event: ReactPointerEvent): Vec2 => planMapper(svgOf()).toRoom(event.clientX, event.clientY);
   /** The nearest place on a wall for the point that is placed or dragged. */
-  const aim = (at: Vec2, id: string | null) => {
+  const aim = (at: Vec2, id: string | null, ahead = 0) => {
     const { room, scene } = useEditorStore.getState(), kind = useElectricalEdit.getState().placing;
     const spot = room && scene && placeOnWall(room, scene, at);
     const before = scene?.electrical?.points.find((p) => p.id === id) ?? null;
+    if (spot && before && ahead !== 0 && sameElectricalWall(spot.on, before.on)) {
+      const length = view.faces.find((f) => f.key === wallKey(spot.on))?.segment.length ?? spot.along;
+      spot.along = Math.min(length, Math.max(0, storedLength(spot.along + ahead)));
+    }
     if (!room || !scene || !spot || (id !== null ? !before : !kind)) return null;
     const next = before ? { ...before, ...spot } : { id: '', kind: kind!, ...spot, height: electricalKind(kind!)!.height };
     const found = { ...spot, refusal: electricalStepFinding(room, scene, next, before) };
@@ -119,8 +124,7 @@ function Layer() {
     const under = id === null ? [] : idsUnder(at);
     const drags = selectedId !== null && under.includes(selectedId) ? selectedId : id;
     const target = drawn.find((d) => d.point.id === drags);
-    const foot = target && pointOnFace(target.face, target.point.along);
-    press.current = { pointerId: event.pointerId, start: [event.clientX, event.clientY], offset: foot ? [foot[0] - at[0], foot[1] - at[1]] : [0, 0], id: drags, moved: false };
+    press.current = { pointerId: event.pointerId, start: [event.clientX, event.clientY], ahead: target ? target.point.along - alongAt(target.face, at) : 0, id: drags, moved: false };
     try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* a pointer of a test cannot be captured */ }
     if (id === null) aim(at, null);
   };
@@ -136,7 +140,7 @@ function Layer() {
       }
     }
     const at = now(event);
-    aim(p ? [at[0] + p.offset[0], at[1] + p.offset[1]] : at, p?.id ?? null);
+    aim(at, p?.id ?? null, p?.ahead);
   };
   const up = (event: ReactPointerEvent, id: string | null) => {
     const p = press.current;
@@ -155,7 +159,7 @@ function Layer() {
       else choose(id!);
       return;
     }
-    const spot = aim([at[0] + p.offset[0], at[1] + p.offset[1]], p.id);
+    const spot = aim(at, p.id, p.ahead);
     electricalUi.lift();
     if (spot) texts.tell('plan', spot.refusal ?? changePoint(p.id, { on: spot.on, along: spot.along }), p.id);
   };
@@ -188,8 +192,8 @@ function Layer() {
   const spotKind = gesture ? view.placed.find((p) => p.id === gesture.id)?.kind : placing;
   return (
     <g ref={g} data-testid="electrical-layer">
-      {drawn.map(({ point, face, middle }) => {
-        const chosen = point.id === selectedId, foot = pointOnFace(face, point.along), warned = view.notes.get(point.id)!.length > 0;
+      {drawn.map(({ point, face, row, middle }) => {
+        const chosen = point.id === selectedId, foot = row === 0 ? pointOnFace(face, point.along) : inFront(face, point.along, (OFF_WALL_PX + (row - 1) * ROW_PX + SYMBOL_PX) * px), warned = view.notes.get(point.id)!.length > 0;
         const color = chosen ? BLUE : point.existing ? GREY : INK;
         return (
           <g key={point.id} data-testid="electrical-point" data-electrical-id={point.id} data-selected={chosen || undefined} opacity={gesture?.id === point.id ? 0.35 : 1}>
@@ -224,6 +228,8 @@ function Layer() {
   );
 }
 
+/** How far along its wall a place in the plan is. */
+const alongAt = ({ segment: { start, dir } }: NumberedFace, [x, z]: Vec2): number => (x - start[0]) * dir[0] + (z - start[1]) * dir[1];
 const inFront = (face: NumberedFace, along: number, by: number): Vec2 => {
   const [x, z] = pointOnFace(face, along), [nx, nz] = face.segment.inwardNormal;
   return [x + nx * by, z + nz * by];

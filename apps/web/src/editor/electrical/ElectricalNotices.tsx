@@ -10,7 +10,7 @@ export function RefusedNotice({ from, live = null }: { from: ElectricalSource; l
   const { refusal: text } = useElectricalTexts();
   const refused = useElectricalEdit((s) => (s.refused?.from === from ? s.refused.refusal : null));
   const shown = live ?? refused;
-  return shown && <p data-testid="electrical-refused" className={cn('pointer-events-auto rounded-xl bg-white px-3 py-2 text-sm text-danger-600', from === 'plan' && 'shadow-[0_6px_18px_rgba(26,23,20,0.16)]')}>{text(shown)}</p>;
+  return shown && <p data-testid="electrical-refused" className={cn('rounded-xl bg-white px-3 py-2 text-sm text-danger-600', from === 'plan' && 'shadow-[0_6px_18px_rgba(26,23,20,0.16)]')}>{text(shown)}</p>;
 }
 
 /** "Priz silindi. Geri al", for as long as nothing else has changed. */

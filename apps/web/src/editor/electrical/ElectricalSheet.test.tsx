@@ -263,6 +263,17 @@ describe('PRO-V2-12 a press that is cut short, and other ways in', () => {
     expect(useElectricalEdit.getState().place!.along).toBeCloseTo(1.3, 1);
     expect(Math.abs(useElectricalEdit.getState().place!.along - 1.3)).toBeLessThan(0.02);
   });
+  it('round a corner the point is at the pointer, wherever its symbol was taken', async () => {
+    await start(roomOf(), sceneWith([pointOf({ on: { wallId: 'w1' }, along: 2 })]));
+    const el = ui.spot('p'), [x, z] = ui.middle('p');
+    ui.down(el, [x, z + 0.06]);
+    ui.move(el, [4.5, 3.4]);
+    ui.move(el, [3, 3.9]);
+    const { place } = useElectricalEdit.getState();
+    // `w2` runs from the right to the left.
+    expect(place).toMatchObject({ on: { wallId: 'w2' } });
+    expect(Math.abs(place!.along - 2)).toBeLessThan(0.02);
+  });
   it.each(['cancel', 'blur'] as const)('pointer %s ends a drag without a change', async (how) => {
     await start();
     const release = drag('p', [2, 0.1]);
@@ -283,14 +294,18 @@ describe('PRO-V2-12 a press that is cut short, and other ways in', () => {
     expect(area()).not.toBeNull();
   });
   it('a point that goes while it is dragged ends the drag', async () => {
-    await start(roomOf(), sceneWith([]));
+    await start(roomOf(), sceneWith([pointOf({ id: 'q', on: { wallId: 'w3' } })]));
     ui.press('Priz', 0);
     ui.press('Duvara ekle: Priz', 0);
-    drag(points()[0]!.id, [2, 0.1]);
+    drag(points()[1]!.id, [2, 0.1]);
     expect(gestureRuns()).toBe(true);
     act(() => store().undo());
-    expect(points()).toEqual([]);
+    expect(points()).toEqual([pointOf({ id: 'q', on: { wallId: 'w3' } })]);
     expect(gestureRuns()).toBe(false);
+    // The release never came; the next press counts all the same.
+    ui.down(ui.spot('q'), ui.middle('q'));
+    ui.up(ui.spot('q'), ui.middle('q'));
+    expect(useElectricalEdit.getState().selectedId).toBe('q');
   });
   it('the click of a screen reader chooses at once, that of a pointer does not count twice', async () => {
     await start(roomOf(), sceneWith([pointOf(), pointOf({ id: 'q', height: 1.1 })]));
@@ -377,8 +392,7 @@ describe('PRO-V2-12 where the focus goes when its control is gone', () => {
     ui.enter('Geri al');
     expect(ui.focused()).toBe(card());
     ui.enter('Bitti');
-    expect(ui.focused().textContent).toContain('Priz, Duvar 1');
-    expect(ui.focused().tagName).toBe('BUTTON');
+    expect(ui.focused().dataset.focus).toBe(`row:${points()[0]!.id}`);
   });
   it('to the chosen kind after Escape', async () => {
     await start();
@@ -392,7 +406,7 @@ describe('PRO-V2-12 where the focus goes when its control is gone', () => {
     const ask = () => { ui.down(ui.spot('q'), ui.middle('q')); ui.up(ui.spot('q'), ui.middle('q')); };
     ask();
     ui.key(ui.focused(), 'Escape');
-    expect(ui.focused().textContent).toContain('Priz, Duvar 1');
+    expect(ui.focused().dataset.focus).toBe('row:p');
     ask();
     expect(ui.focused().closest('[data-testid="electrical-choices"]')).not.toBeNull();
     ui.enter(ui.focused().textContent!);
@@ -403,6 +417,14 @@ describe('PRO-V2-12 where the focus goes when its control is gone', () => {
     act(() => ui.container.querySelector<HTMLSelectElement>('[data-testid="electrical-lost"] select')!.focus());
     ui.choose('Duvar seç', 'w:w1');
     expect(ui.focused()).toBe(card());
+  });
+  it('to the heading of the list when undo takes the point of the card away', async () => {
+    await start(roomOf(), sceneWith([]));
+    ui.enter('Priz');
+    ui.enter('Duvara ekle: Priz');
+    ui.key(ui.focused(), 'z', { ctrlKey: true });
+    expect(points()).toEqual([]);
+    expect(ui.focused().dataset.focus).toBe('list');
   });
   it('and stays where it is while its control is there', async () => {
     await start();

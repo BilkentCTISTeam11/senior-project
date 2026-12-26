@@ -31,7 +31,7 @@ function Toolbar() {
         </div>
       )}
       {points.length > 1 && (
-        <div role="group" aria-label={t('editor.electrical.which')} className={box} data-testid="electrical-choices">
+        <div role="group" aria-label={t('editor.electrical.which')} className={`${box} max-w-sm`} data-testid="electrical-choices">
           <span>{t('editor.electrical.which')}</span>
           {points.map((point, i) => (
             <Button key={point.id} type="button" size="sm" variant="secondary" autoFocus={i === 0} className="h-auto min-h-11 w-full justify-start whitespace-normal py-2 text-left" onClick={() => { selectPoint(point.id); texts.tell('plan', null, point.id); }}>

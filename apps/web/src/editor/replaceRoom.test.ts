@@ -187,6 +187,24 @@ describe('PRO-V2-12 electrical points on a wall of another length', () => {
     replaceRoom(roomOf({ walls: [{ id: 'w0' }, { id: 'n1' }, { id: 'n2' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }], floorPolygon: [[0, 0], [3, 0], [3, 1], [4, 1], [4, 4], [0, 4]] }));
     expect(said()).toEqual([]);
   });
+  it('on an interior wall are not said to have drifted: no product follows it', () => {
+    open([at('a', { structureId: 'iw', side: 'A' }), at('b', { structureId: 'iw', side: 'B' }, 2.8)]);
+    replaceRoom(roomOf({ walls, structures: [{ ...wall, width: 3.4 }] }));
+    expect(said()).toEqual([]);
+    replaceRoom(roomOf({ walls, structures: [{ ...wall, width: 2 }] }));
+    expect(said()).toEqual(['lost']);
+  });
+  it('say nothing while the store does not take the room', () => {
+    open([at('a', { wallId: 'w0' }), at('b', { wallId: 'w0' }, 3.5)]);
+    const before = state().room, smaller = roomOf({ walls, floorPolygon: [[0, 0], [3, 0], [3, 4], [0, 4]] });
+    useEditorStore.setState({ aiPhase: 'pending' });
+    replaceRoom(smaller);
+    expect(state().room).toBe(before);
+    expect(said()).toEqual([]);
+    useEditorStore.setState({ aiPhase: 'idle' });
+    replaceRoom(smaller);
+    expect(said()).toEqual(['drifted', 'lost']);
+  });
   it('say nothing when no wall with a point has changed, for a point without a place, and with the flag off', () => {
     open([at('c', { wallId: 'w1' }), at('x', { wallId: 'gone' }), at('far', { wallId: 'w0' }, 9)]);
     replaceRoom(roomOf({ walls, floorPolygon: wide }));

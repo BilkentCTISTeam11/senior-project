@@ -53,8 +53,10 @@ function Panel() {
     if (focus && focusIsLost()) [...(box.current?.querySelectorAll<HTMLElement>('[data-focus]') ?? [])].find((e) => e.dataset.focus === focus.on)?.focus();
   }, [focus]);
   const [wall, setWall] = useState('');
+  const selected = view?.placed.find((p) => p.id === selectedId), gone = selectedId !== null && !selected;
+  // Undo, or an edit of the room, has taken the chosen point away.
+  useEffect(() => { if (gone) useElectricalEdit.setState({ selectedId: null, focus: { on: 'list' } }); }, [gone]);
   if (!view) return null;
-  const selected = view.placed.find((p) => p.id === selectedId);
   const count = view.placed.length + view.lost.length + view.unknown, full = count >= ELECTRICAL_LIMITS.points;
   const face = view.faces.find((f) => f.key === wall) ?? view.faces[0];
   const goToPlan = () => useEditorStore.getState().setCameraMode('FLOOR_PLAN');
@@ -122,7 +124,7 @@ function Panel() {
       )}
 
       <section aria-labelledby="electrical-points">
-        <h3 id="electrical-points" className="mb-1 font-semibold">{t('editor.electrical.points', { n: view.placed.length })}</h3>
+        <h3 id="electrical-points" tabIndex={-1} data-focus="list" className="mb-1 font-semibold outline-none">{t('editor.electrical.points', { n: view.placed.length })}</h3>
         {view.placed.length === 0 && <p className="text-ink-700">{t('editor.electrical.empty')}</p>}
         <ul className="space-y-2">
           {view.placed.map((point) => (

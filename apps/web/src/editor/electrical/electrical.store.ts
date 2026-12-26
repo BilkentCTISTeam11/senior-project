@@ -25,7 +25,7 @@ interface State {
   /** The scene right after a point was deleted: as long as it is the scene, "Geri al" is the undo of that step. */
   deleted: { scene: SceneDocument; from: ElectricalSource; name: string } | null;
   said: { sentence: string; count: number };
-  /** What gets the focus after a step that took the focused control off the page: `card`, `kind:<kind>` or `row:<id>`. A new object each time. */
+  /** What gets the focus after a step that took the focused control off the page: `card`, `list`, `kind:<kind>` or `row:<id>`. A new object each time. */
   focus: { on: string } | null;
 }
 

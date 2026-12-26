@@ -65,6 +65,10 @@ describe('PRO-V2-12 the steps of the panel', () => {
   it('a distance out of a subtraction is stored without its noise', () => {
     expect(changePoint('p', { along: 5 - 3.7 })).toBeNull();
     expect(points()[0]!.along).toBe(1.3);
+    expect(changePoint('p', { height: 0.1 + 0.2 })).toBeNull();
+    expect(points()[0]!.height).toBe(0.3);
+    expect(addPoint('TV', { on: { wallId: 'w1' }, along: 1.23456789 })).toBeNull();
+    expect(points()[1]!.along).toBe(1.234568);
   });
   it('a new id is none that a group or a lamp still names', () => {
     load(roomOf(), sceneWith([pointOf()], { controls: [{ id: 'c', switches: ['00000000'], lights: ['pt:11111111'] }] }));

@@ -85,7 +85,11 @@ for (const locale of ['tr', 'en'] as const) {
     }
     await expect(spots).toHaveCount(2);
     await panel.getByRole('button', { name: w.done }).click();
-    if (isMobile) await page.getByTestId('sheet-handle').press('Home');
+    if (isMobile) {
+      await page.getByTestId('sheet-handle').press('Home');
+      // It slides down; a tap before that is one on the sheet.
+      await expect.poll(async () => (await page.getByTestId('editor-sheet-panel').boundingBox())!.y).toBeGreaterThan(740);
+    }
     const p = await middle(spots.first());
     await (isMobile ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
     const list = page.getByTestId('electrical-choices');
@@ -118,6 +122,37 @@ for (const locale of ['tr', 'en'] as const) {
     await shot(page, `electrical-moved-${locale}`, false);
   });
 }
+
+test('the plan stands beside the panel, and goes back to its place', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'on a phone the panel is below the plan');
+  await editorWith(page, furnished, { pro: true });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.getByRole('button', { name: 'Kamera', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Plan', exact: true }).click();
+  const plan = page.getByTestId('floor-plan'), panel = page.getByTestId('editor-sheet-panel');
+  /** The right end of the room on the page. */
+  const right = () => plan.evaluate((svg) => { const m = (svg as unknown as SVGSVGElement).getScreenCTM()!; return m.a * 4.203 + m.e; });
+  const before = await right();
+  await shot(page, 'electrical-beside-1-before', false);
+  await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Elektrik', exact: true }).click();
+  await expect(panel).toBeVisible();
+  await page.keyboard.press('Escape'); // nothing is begun: this closes the panel
+  await expect(panel).toHaveCount(0);
+  await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Elektrik', exact: true }).click();
+  await expect(panel).toBeVisible();
+  await shot(page, 'electrical-beside-2-open', false);
+  for (const width of [1024, 1440]) {
+    await page.setViewportSize({ width, height: 768 });
+    expect(await right(), String(width)).toBeLessThan((await panel.boundingBox())!.x);
+  }
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await panel.getByRole('button', { name: 'Kapat' }).click();
+  await expect(panel).toHaveCount(0);
+  await shot(page, 'electrical-beside-3-closed', false);
+  expect(await right()).toBeCloseTo(before, 1);
+});
 
 test('with the keyboard only', async ({ page, isMobile }) => {
   test.skip(isMobile, 'a keyboard');
