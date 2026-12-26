@@ -42,6 +42,9 @@ import { type EditorProduct } from '../editor.api';
 import { type SlideProductSpec } from '../three/slidingProduct';
 import { effectiveStackSide, faceAction, faceButtonPressed, flipSideForFace, slideFaceChoice, slideProductSpec, slideSideBlocks, stackSideAction } from '../slidingDoorUi';
 import { Alert } from '../../components/ui/Alert';
+import { LengthUnitSwitch } from '../../components/ui/LengthUnitSwitch';
+import { mmInputEnabled, useLengthUnit } from '../../lib/lengthUnit';
+import { OpeningSizeFields } from './OpeningSizeFields';
 import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { CurtainLayerControls } from './CurtainLayerControls';
@@ -515,6 +518,8 @@ const NEW_OPENING_TYPES = ['DOOR', 'WINDOW'] as const;
 const cm = (m: number) => String(Math.round(m * 100));
 /** An emptied field is no number (and is refused), not 0: 0 is a real place. */
 const fromCm = (s: string) => (s.trim() === '' ? Number.NaN : Number(s) / 100);
+/** The draft of a size field in metres: the length fields of PRO-V2-14 put exact metres in it, the older ones cm. */
+const metresIn = (s: string) => (mmInputEnabled() && s !== '' ? Number(s) : fromCm(s));
 
 /** What a card's fields show: the size, and (GENEL-11) the place on the wall. */
 interface SizeDraft {
@@ -807,6 +812,8 @@ function OpeningsTab() {
   const [error, setError] = useState('');
   /** Only the fields that were typed in, per opening. */
   const [sizeDrafts, setSizeDrafts] = useState<Record<string, Partial<SizeDraft>>>({});
+  /** PRO-V2-14: how often a card's length fields were filled from outside. */
+  const [filled, setFilled] = useState<Record<string, number>>({});
   /**
    * Result of the last size save, shown inside that opening's card next to its button — the
    * panel-level error sits at the top of the list, out of view of a card scrolled further down.
@@ -823,6 +830,7 @@ function OpeningsTab() {
   useEffect(() => {
     const dragged = (id: string, fields: readonly (keyof SizeDraft)[]) => {
       setSizeStatus(null);
+      setFilled((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
       setSizeDrafts((prev) => {
         const typed = { ...prev[id] };
         for (const field of fields) delete typed[field];
@@ -881,7 +889,7 @@ function OpeningsTab() {
   });
   const fieldChanged = (o: AnyOpening, field: keyof SizeDraft): boolean => {
     const typed = sizeDrafts[o.id]?.[field];
-    return typed !== undefined && typed !== sizeDraftOf(o)[field] && (field !== 'sillHeight' || o.type === 'WINDOW');
+    return typed !== undefined && (mmInputEnabled() ? metresIn(typed) !== o[field] : typed !== sizeDraftOf(o)[field]) && (field !== 'sillHeight' || o.type === 'WINDOW');
   };
   const sizeChanged = (o: AnyOpening): boolean => SIZE_FIELDS.some((field) => fieldChanged(o, field));
   const setDraftField = (o: AnyOpening, field: keyof SizeDraft, value: string) => {
@@ -902,7 +910,7 @@ function OpeningsTab() {
       return;
     }
     // A field that was not changed keeps its exact value: the text shows whole centimetres.
-    const metres = (field: keyof SizeDraft) => (fieldChanged(o, field) ? fromCm(sizeDrafts[o.id]![field]!) : o[field]);
+    const metres = (field: keyof SizeDraft) => (fieldChanged(o, field) ? metresIn(sizeDrafts[o.id]![field]!) : o[field]);
     const [width, height, offset, sillHeight] = SIZE_FIELDS.map(metres) as [number, number, number, number];
     const updated: AnyOpening = { ...o, width, height, offset, sillHeight };
     const fit = { wallLength: hostLength(o), ceilingHeight: room.ceilingHeight, siblings: siblingsOf(o) };
@@ -1092,10 +1100,29 @@ function OpeningsTab() {
                   noValidate
                   onSubmit={(e) => {
                     e.preventDefault();
+                    // A refused text is never saved as something else. Its field says why.
+                    const refused = e.currentTarget.querySelector<HTMLElement>('[data-refused]');
+                    if (refused) return refused.focus();
                     void commitSize(o);
                   }}
                 >
-                  <div className="mt-2 grid grid-cols-2 gap-2">
+                  {mmInputEnabled() && (
+                    <OpeningSizeFields
+                      type={o.type}
+                      inInteriorWall={inInteriorWall(o)}
+                      value={(field) => {
+                        const typed = sizeDrafts[o.id]?.[field];
+                        if (typed === undefined || (fitted && (field === 'width' || field === 'height'))) return (liveMove?.id === o.id ? movedOpening(o, liveMove) : o)[field];
+                        return typed === '' ? null : metresIn(typed);
+                      }}
+                      fitted={fitted}
+                      wallLength={hostLength(o)}
+                      ceilingHeight={room.ceilingHeight}
+                      filled={filled[o.id] ?? 0}
+                      onChange={(field, metres) => setDraftField(o, field, metres === null ? '' : String(metres))}
+                    />
+                  )}
+                  {!mmInputEnabled() && <div className="mt-2 grid grid-cols-2 gap-2">
                     <Field
                       className="min-w-0"
                       label={t('editor.openingWidth')}
@@ -1139,7 +1166,7 @@ function OpeningsTab() {
                         onChange={(e) => setDraftField(o, 'sillHeight', e.target.value)}
                       />
                     )}
-                  </div>
+                  </div>}
                   {fitted && <p className="mt-1 text-xs text-ink-500">{t('editor.openingSizeFitted')}</p>}
                   {fittedHole && (Math.abs(fittedHole.width - o.width) > 0.001 || Math.abs(fittedHole.height - o.height) > 0.001) && (
                     <p role="status" className="mt-1 text-xs text-warning-600">
@@ -1754,11 +1781,18 @@ export function RoomSheet({ tab, onClose }: { tab: RoomTab; onClose: () => void 
   const [attached, setAttached] = useState<{ tab: RoomTab; el: HTMLDivElement } | null>(null);
   const setBox = useCallback((el: HTMLDivElement | null) => setAttached(el ? { tab, el } : null), [tab]);
   const box = attached?.tab === tab ? attached.el : null;
+  const lengthUnit = useLengthUnit();
   return (
     // 60-F review: keyed by tool, so another tool starts in a fresh scroll box at the top and restores its own memory.
     <Sheet key={tab} title={t(ROOM_TAB_LABEL[tab])} onClose={onClose} scrollRef={setBox}>
       <SheetScrollBoxContext.Provider value={box}>
         <div role="tabpanel">
+          {/* PRO-V2-14: for Pro only, above the sections whose lengths follow it. */}
+          {lengthUnit.canChoose && (tab === 'openings' || tab === 'structures') && (
+            <div className="mb-4">
+              <LengthUnitSwitch choice={lengthUnit} />
+            </div>
+          )}
           {tab === 'room' && (
             <>
               <DimensionsTab />

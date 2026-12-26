@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { loadEnv } from 'vite';
 
 /**
- * PRO-V2-14: lengths in millimetres and the wall drawing on the page "Oda düzenleyici", against a running API with a seeded database (WEB_DEV_API_PROXY in the repo-root
+ * PRO-V2-14: lengths in millimetres and the wall drawing on the page "Oda düzenleyici", and the room forms of the editor, against a running API with a seeded database (WEB_DEV_API_PROXY in the repo-root
  * `.env`, RATE_LIMIT_ENABLED=false). It starts two web servers of its own, one with VITE_MM_INPUT=1 and one without, on WEB_DEV_PORT and the
  * port after it: `pnpm exec playwright test -c playwright.mm-input.config.ts --workers=1`. MM_INPUT_SHOTS=<dir> writes pictures.
  */
@@ -23,7 +23,7 @@ const [on, off] = [`http://localhost:${port}`, `http://localhost:${port + 1}`];
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: ['mm-input.spec.ts', 'mm-drawing.spec.ts'],
+  testMatch: ['mm-input.spec.ts', 'mm-drawing.spec.ts', 'mm-editor.spec.ts'],
   timeout: 90_000,
   fullyParallel: false,
   workers: 1,

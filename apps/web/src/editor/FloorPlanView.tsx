@@ -53,7 +53,8 @@ import { PlanHomeStairs } from './PlanHomeStairs';
 import { PlacementHintPlanLine } from './PlacementHintPlanLine';
 import { isSlidingDoor, resolveOpeningProduct } from './openings';
 import { slideStackArrow } from './slidingDoorUi';
-import { formatCm, formatDims } from './measure';
+import { formatDims } from './measure';
+import { useRoomLength } from './roomLength';
 
 /** LV-8d-3: how far inside its edge a slab's thin plan outline sits, metres. */
 const PLAN_SLAB_INSET = 0.03;
@@ -114,6 +115,7 @@ export function FloorPlanView() {
   const highlighted = useAreaHighlight((s) => s.ids);
 
   const captured = useEditorStore(selectEffectiveCapturedObjects);
+  const roomLength = useRoomLength();
   // Task 59: the red stroke follows the same visibility rule as the 3D marker.
   const visibleIssues = useVisibleIssueIds();
   // LV-8a: risers and holes are worked out once per room object, not on every render.
@@ -149,8 +151,8 @@ export function FloorPlanView() {
   const selectedProduct = selectedId
     ? products[scene.items.find((i) => i.id === selectedId)?.productId ?? '']
     : undefined;
-  // A measurement group that is switched on shows fixed-unit cm labels instead of metres.
-  const fmtAs = (on: boolean) => (n: number) => (on ? formatCm(n) : `${n.toFixed(2)} m`);
+  // A measurement group that is switched on shows fixed-unit cm labels instead of metres. With mm chosen it is always mm.
+  const fmtAs = (on: boolean) => (n: number) => (on || roomLength.unit === 'mm' ? roomLength.text(n) : `${n.toFixed(2)} m`);
   const fmt = fmtAs(measurements.room); // wall lengths and ceiling height
   const fmtSpacing = fmtAs(measurements.spacing); // the selected item's distances
 

@@ -5087,6 +5087,21 @@
       }
     },
     "removeOpening": "Remove",
+    "lengths": {
+      "openingWidth": "Width ({{unit}})",
+      "openingHeight": "Height ({{unit}})",
+      "openingSillHeight": "Sill height ({{unit}})",
+      "openingOffset": "Distance from left ({{unit}})",
+      "openingOffsetInterior": "From wall start ({{unit}})",
+      "width": "Width ({{unit}})",
+      "depth": "Depth ({{unit}})",
+      "diameter": "Diameter ({{unit}})",
+      "x": "Centre X (from left, {{unit}})",
+      "z": "Centre Z (from top, {{unit}})",
+      "offsetCm": "Position ({{unit}})",
+      "length": "Length ({{unit}})",
+      "thickness": "Thickness ({{unit}})"
+    },
     "openingWidth": "Width (cm)",
     "openingHeight": "Height (cm)",
     "openingSillHeight": "Sill height (cm)",

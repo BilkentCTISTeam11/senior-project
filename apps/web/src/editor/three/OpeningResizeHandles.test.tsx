@@ -11,7 +11,8 @@ import { useEditorStore } from '../editor.store';
 import { previewOpeningMove, resetOpeningMove, useOpeningMove, withOpeningMove } from '../openingMove';
 import { MIN_REACH_PX, OpeningResizeHandles, openingEdges, placeHandles, raycastHandle } from './OpeningResizeHandles';
 
-const mocks = vi.hoisted(() => ({ camera: null as unknown }));
+const mocks = vi.hoisted(() => ({ camera: null as unknown, unit: 'cm' }));
+vi.mock('../../lib/lengthUnit', () => ({ useLengthUnit: () => ({ unit: mocks.unit, canChoose: true, setUnit: () => undefined }) }));
 vi.mock('@react-three/fiber', () => ({
   useFrame: () => undefined,
   useThree: (select: (state: unknown) => unknown) => select({ camera: mocks.camera, size: { width: 390, height: 844 } }),
@@ -112,6 +113,13 @@ describe('the live size', () => {
     pull('bottom', { width: 1, height: 1.45, sillHeight: 0.65 });
     expect(text('opening-resize-size')).toBe('145 cm');
     expect(text('opening-resize-sill')).toBe('65 cm');
+  });
+  it('PRO-V2-14: with mm chosen it is in mm', () => {
+    mocks.unit = 'mm';
+    select('win');
+    pull('bottom', { width: 1, height: 1.453, sillHeight: 0.647 });
+    expect([text('opening-resize-size'), text('opening-resize-sill')]).toEqual(['1453 mm', '647 mm']);
+    mocks.unit = 'cm';
   });
   it('is left to the card where that is visible, and says nothing while the opening is only moved', () => {
     select('win');

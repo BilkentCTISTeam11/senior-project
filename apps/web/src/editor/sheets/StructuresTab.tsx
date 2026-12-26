@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   MAX_STRUCTURES,
+  STRUCTURE_LIMITS,
   type StructureIssue,
   structureWarnings,
   validateStructures,
@@ -18,9 +19,13 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { Field } from '../../components/ui/Field';
+import { LengthField } from '../../components/ui/LengthField';
 import { cn } from '../../lib/cn';
+import { mmInputEnabled } from '../../lib/lengthUnit';
+import { useSay } from '../../rooms/draw/useSay';
 import { useUpdateRoom } from '../../rooms/rooms.api';
 import { useEditorStore } from '../editor.store';
+import { useRoomLength } from '../roomLength';
 import { structureSurfaceRef } from '../surfaceProducts';
 import {
   draftChanged,
@@ -29,6 +34,8 @@ import {
   newInteriorWallDraft,
   type StructureDraft,
   structureOf,
+  valueOf,
+  withLength,
   withPlacement,
 } from '../structures';
 
@@ -82,6 +89,13 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
   } | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const cards = useRef<Record<string, HTMLElement | null>>({});
+  // PRO-V2-14: typed lengths in mm or cm.
+  const lengths = mmInputEnabled();
+  const { unit, text: lengthText } = useRoomLength();
+  const { say, region } = useSay();
+  /** How often a card, or one of its length fields, was filled by something else than typing: it starts over then, also after a refused text. */
+  const [filled, setFilled] = useState<Record<string, number>>({});
+  const refill = (what: string) => setFilled((prev) => ({ ...prev, [what]: (prev[what] ?? 0) + 1 }));
 
   const polygon = room?.floorPolygon;
   const saved = useMemo(() => room?.structures ?? [], [room]);
@@ -205,6 +219,7 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
       {status && !list.some(({ draft }) => draft.id === status.id) && (
         <Alert tone={status.tone}>{status.message}</Alert>
       )}
+      {lengths && region}
       {list.length === 0 && <p className="text-sm text-ink-500">{t('editor.structures.empty')}</p>}
       {list.map(({ draft, saved: savedStructure }) => {
         counters[draft.kind] = (counters[draft.kind] ?? 0) + 1;
@@ -232,6 +247,28 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
             onChange={(e) => set({ [key]: e.target.value })}
           />
         );
+        const limits = STRUCTURE_LIMITS[kind];
+        const reach = (axis: 0 | 1) => Math.max(...polygon.map((p) => p[axis]));
+        /** The same field in the chosen unit, live in the room like the other. */
+        const length = (key: 'width' | 'depth' | 'x' | 'z' | 'offset', label: string, before: string | undefined, min: number, max: number) =>
+          lengths ? (
+            <LengthField
+              key={`${key}-${filled[id] ?? 0}-${filled[`${id}-${key}`] ?? 0}`}
+              className="min-w-0"
+              name={`${id}-${key}`}
+              label={(shown) => t(`editor.lengths.${label}`, { unit: shown })}
+              value={valueOf(draft, key)}
+              unit={unit}
+              min={min}
+              max={max}
+              onFocus={() => setActive(id)}
+              onDraft={(metres) => set(withLength(draft, key, metres))}
+              onCommit={() => undefined}
+              onSay={say}
+            />
+          ) : (
+            field(key, t(`editor.structures.${label}`), before)
+          );
         const wall = walls[draft.wallIndex];
         const offsetCm = Number(draft.offset);
         return (
@@ -311,15 +348,15 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
                   </ChipRow>
                   <div className="mt-2 grid grid-cols-2 gap-2">
                     {draft.shape === 'ROUND' ? (
-                      field('width', t('editor.structures.diameter'), '10')
+                      length('width', 'diameter', '10', limits.minWidth, limits.maxWidth)
                     ) : (
                       <>
-                        {field('width', t('editor.structures.width'), '10')}
-                        {field('depth', t('editor.structures.depth'), '10')}
+                        {length('width', 'width', '10', limits.minWidth, limits.maxWidth)}
+                        {length('depth', 'depth', '10', limits.minDepth, limits.maxDepth)}
                       </>
                     )}
-                    {field('x', t('editor.structures.x'))}
-                    {field('z', t('editor.structures.z'))}
+                    {length('x', 'x', undefined, 0, reach(0))}
+                    {length('z', 'z', undefined, 0, reach(1))}
                     {draft.shape === 'RECT' && field('angle', t('editor.structures.angle'))}
                   </div>
                 </>
@@ -354,8 +391,9 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
                             key={w.index}
                             type="button"
                             active={draft.wallIndex === w.index}
-                            title={`${w.length.toFixed(1)} m`}
-                            onClick={() =>
+                            title={unit === 'mm' ? lengthText(w.length) : `${w.length.toFixed(1)} m`}
+                            onClick={() => {
+                              refill(`${id}-offset`);
                               set({
                                 wallIndex: w.index,
                                 // Keep the position if it is on the new wall, else its middle.
@@ -363,8 +401,8 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
                                   offsetCm > 0 && offsetCm < w.length * 100
                                     ? draft.offset
                                     : String(Math.round(w.length * 50)),
-                              })
-                            }
+                              });
+                            }}
                           >
                             {t('editor.wallN', { n: w.index + 1 })}
                           </Chip>
@@ -382,7 +420,10 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
                             value={Number.isFinite(offsetCm) ? offsetCm : 0}
                             aria-label={t('editor.structures.offset')}
                             onFocus={() => setActive(id)}
-                            onChange={(e) => set({ offset: e.target.value })}
+                            onChange={(e) => {
+                              refill(`${id}-offset`);
+                              set({ offset: e.target.value });
+                            }}
                           />
                         </label>
                       )}
@@ -390,13 +431,13 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
                   )}
                   <div className="mt-2 grid grid-cols-2 gap-2">
                     {draft.placement === 'attached' &&
-                      field('offset', t('editor.structures.offsetCm'), '0')}
-                    {field('width', t('editor.structures.length'), '20')}
-                    {field('depth', t('editor.structures.thickness'), '5')}
+                      length('offset', 'offsetCm', '0', 0, wall?.length ?? 0)}
+                    {length('width', 'length', '20', limits.minWidth, limits.maxWidth)}
+                    {length('depth', 'thickness', '5', limits.minDepth, limits.maxDepth)}
                     {draft.placement === 'free' && (
                       <>
-                        {field('x', t('editor.structures.x'))}
-                        {field('z', t('editor.structures.z'))}
+                        {length('x', 'x', undefined, 0, reach(0))}
+                        {length('z', 'z', undefined, 0, reach(1))}
                         {field('angle', t('editor.structures.angle'))}
                       </>
                     )}
@@ -415,7 +456,8 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
                     {t(`editor.structures.warnings.${w.code}`, { defaultValue: w.message })}
                   </Alert>
                 ))}
-              {!parsed && (
+              {/* A length field says itself what is wrong with its text. */}
+              {!parsed && !(lengths && (['width', 'depth', 'x', 'z', 'offset'] as const).some((key) => draft[key] === '')) && (
                 <Alert tone="danger" className="mt-2">
                   {t('editor.structures.invalidNumbers')}
                 </Alert>
@@ -450,7 +492,10 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
                     variant="ghost"
                     className="h-10 shrink-0 whitespace-nowrap rounded-lg"
                     disabled={pending !== null}
-                    onClick={() => forget(id)}
+                    onClick={() => {
+                      forget(id);
+                      refill(id);
+                    }}
                   >
                     {t('editor.structures.revert')}
                   </Button>

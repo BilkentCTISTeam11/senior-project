@@ -16,6 +16,7 @@ import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/s
 import { type EditorProduct } from '../editor.api';
 import { type CameraMode, useEditorStore } from '../editor.store';
 import { closestPointPair, formatCm } from '../measure';
+import { useRoomLength } from '../roomLength';
 import { DimensionLine } from './DimensionLine';
 
 // Below the floating editor chrome (z-10+): drei's default z-index range would paint over menus.
@@ -41,6 +42,7 @@ export function RoomMeasurements(props: { room: RoomDocument; mode: CameraMode }
 function RoomMeasurementsView({ room, mode }: { room: RoomDocument; mode: CameraMode }) {
   const { t } = useTranslation();
   const { camera } = useThree();
+  const { text } = useRoomLength();
   const walls = useMemo(() => wallsOf(room.floorPolygon), [room.floorPolygon]);
   const first = walls[0];
   const wallLabelRefs = useRef<(HTMLSpanElement | null)[]>([]);
@@ -100,7 +102,7 @@ function RoomMeasurementsView({ room, mode }: { room: RoomDocument; mode: Camera
             aria-hidden
             style={{ opacity: initialWallAlpha, display: initialWallAlpha > 0.02 ? '' : 'none' }}
           >
-            {formatCm(w.length)}
+            {text(w.length)}
           </span>
         </Html>
       ))}
@@ -125,7 +127,7 @@ function RoomMeasurementsView({ room, mode }: { room: RoomDocument; mode: Camera
               display: initialCeilingAlpha > 0.02 ? '' : 'none',
             }}
           >
-            {t('editor.ceiling')} {formatCm(room.ceilingHeight)}
+            {t('editor.ceiling')} {text(room.ceilingHeight)}
           </span>
         </Html>
       )}
@@ -210,6 +212,7 @@ export function itemOutline(
 
 export function SpacingLines() {
   const { t } = useTranslation();
+  const { text } = useRoomLength();
   const hoveredId = useEditorStore((s) => (s.measurements.spacing && !s.dragging && s.aiPreview === null && !s.presenting ? s.hoveredItemId : null));
   const scene = useEditorStore((s) => s.scene);
   const room = useEditorStore((s) => s.room);
@@ -229,14 +232,14 @@ export function SpacingLines() {
       key: 'wall',
       from: pair.from,
       to: pair.to,
-      label: `${formatCm(clearance.nearestWall.distance)} ${t('editor.toWall', { n: wall.index + 1 })}`,
+      label: `${text(clearance.nearestWall.distance)} ${t('editor.toWall', { n: wall.index + 1 })}`,
     });
   }
   for (const neighbour of clearance.neighbours.filter((n) => n.kind === 'item').slice(0, 2)) {
     const other = outline(neighbour.id);
     if (!other) continue;
     const pair = closestPointPair(own, other);
-    lines.push({ key: neighbour.id, from: pair.from, to: pair.to, label: formatCm(neighbour.distance) });
+    lines.push({ key: neighbour.id, from: pair.from, to: pair.to, label: text(neighbour.distance) });
   }
   return (
     <group {...renderExclude('spacing')}>

@@ -199,3 +199,35 @@ it('a field that goes takes its refusal along', async () => {
   expect([input().value, error()]).toEqual(['3850', null]);
   expect(onRefused).toHaveBeenLastCalledWith('w', false);
 });
+
+it('a form that shows every keystroke gets its number back on Escape, and the exact one when the old text is typed again', async () => {
+  // The form keeps the draft itself, as the columns in the editor do: `value` follows what is typed.
+  let value: number | null = 3.8554;
+  onDraft.mockImplementation((metres: number | null) => { value = metres; });
+  const typed = async (text: string) => { await type(text); await show({ value }); };
+  await show({ value });
+  await typed('4000');
+  expect(value).toBe(4);
+  await key('Escape');
+  await show({ value });
+  expect(value).toBe(3.8554);
+  expect(input().value).toBe('3855');
+  await typed('3');
+  expect(value).toBeNull();
+  await key('Escape');
+  await show({ value });
+  expect([value, input().value, error()]).toEqual([3.8554, '3855', null]);
+  await typed('385');
+  await typed('3855');
+  expect(value).toBe(3.8554);
+  await leave();
+  expect(onCommit).not.toHaveBeenCalled();
+  await typed('4000');
+  await key('Enter');
+  expect(onCommit.mock.calls).toEqual([[4]]);
+});
+
+it('a disabled field cannot be typed into', async () => {
+  await show({ disabled: true });
+  expect(input().disabled).toBe(true);
+});
