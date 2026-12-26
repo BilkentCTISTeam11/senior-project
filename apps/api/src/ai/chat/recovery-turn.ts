@@ -175,3 +175,7 @@ export function clarificationOf(codes: readonly (string | undefined)[]): { tr: s
   }
   return undefined;
 }
+
+const FIXED = new Set(Object.values(QUESTION).map(([tr, en]) => `${tr}\n\n${en}`));
+/** True for a stored answer that is one of the questions above, in both languages. */
+export const isFixedClarification = (text: string): boolean => FIXED.has(text);

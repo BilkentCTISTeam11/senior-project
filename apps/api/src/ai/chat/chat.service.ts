@@ -33,6 +33,7 @@ import { storedUserText, userRequestOfStored } from '../propose/user-turn';
 import { semanticCorrectionEnabled, SemanticCorrectionTurn, SemanticTurnBudget, type TurnLedger } from './semantic-correction';
 import { clarificationOf, recoveryParentOf, substitutedKinds, withSubstitution, type RecoverySink } from './recovery-turn';
 import { priorTurnOf } from './prior-turn';
+import { askedSinceResult, CUT_OFF, INCOMPLETE, LAYOUT_SCOPE_QUESTION, linksProduct, QUESTION_LIMIT, QUESTION_LIMIT_PROMPT, REFUSAL, withinQuestionLimit } from './question-limit';
 import { userTextsOf } from './room-design';
 import type { PriorTurn } from '../propose/target-resolver';
 import { toolRecoveryEnabled } from '../propose/semantic-contract';
@@ -56,8 +57,6 @@ const WRAP_UP_TOKENS = 1500;
 /** A tool round that would leave less than this much of the turn's 4000 output tokens triggers the wrap-up, so a long chain never ends on max_tokens. */
 const WRAP_UP_FLOOR = 800;
 const WRAP_UP_HINT = 'The tool-call budget for this turn is used up. Do not call any more tools. Answer now from what the tools already returned: say briefly what you found or did, what is still missing, and suggest one concrete next step for the user. Never claim an action happened if it only produced a pending card.';
-const REFUSAL = 'Bu isteğe yardımcı olamıyorum. Ev, mobilya veya katalog hakkında başka bir soru sorabilirsiniz.';
-const INCOMPLETE = 'Bu istek için birçok adım denedim ama net bir sonuca ulaşamadım. İsteğinizi biraz daha ayrıntılı yazarsanız kaldığımız yerden devam edebilirim.';
 const cardSchema = z.object({
   id: z.string().uuid(), slug: z.string(), name: z.string(), price: z.number(), currency: z.string(),
   vendor: z.string(), category: z.string(), dimsCm: z.object({ width: z.number(), depth: z.number(), height: z.number() }),
@@ -445,6 +444,8 @@ export class ChatService {
   }) {
     const products = new Map<string, ProductCard>();
     for (const message of ctx.messages) for (const product of productsFromHistory(message.content)) products.set(product.id, product);
+    // GENEL-29: at most three clarifying questions until the assistant gives a result. Counted from the messages, so it holds for anonymous chats too.
+    const asked = askedSinceResult(ctx.messages);
     let rounds = 0;
     let delegated = 0;
     let visualSearched = false;
@@ -477,13 +478,21 @@ export class ChatService {
       if (turnCards.modular) ctx.emit({ event: 'modular', data: turnCards.modular });
       if (turnMap?.locations.length) ctx.emit({ event: 'map', data: turnMap });
     };
+    /** The answer as the user may see it: questions over the limit are cut, and the client drops what it streamed. `cards`: the turn's cards go with it. */
+    const settle = (text: string, streamed: boolean, cards = true): string => {
+      const hasResult = linksProduct(text) || (cards && (Boolean(pendingPlanCard || pendingLayoutRequest || turnMap?.locations.length) || Object.keys(turnCards).length > 0));
+      const shown = withinQuestionLimit(text, asked, hasResult);
+      if (shown !== text) this.logger.log({ code: 'CHAT_QUESTION_LIMIT', asked });
+      if (shown !== text && streamed) ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
+      if (shown !== text || !streamed) ctx.emit({ event: 'delta', data: { text: shown } });
+      return shown;
+    };
     /** `keepCards`: the turn ends early (its cost ceiling is spent) but keeps what it already issued; the card under correction is never issued. */
     const clarify = async (keepCards = false) => {
       // Locale is not part of this chat DTO. Offer both concise versions instead of guessing the language.
       const named = clarificationOf(endedBy);
-      const text = named ? `${named.tr}\n\n${named.en}` : `${SEMANTIC_CLARIFY}\n\n${SEMANTIC_CLARIFY_EN}`;
       ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
-      ctx.emit({ event: 'delta', data: { text } });
+      const text = settle(named ? `${named.tr}\n\n${named.en}` : `${SEMANTIC_CLARIFY}\n\n${SEMANTIC_CLARIFY_EN}`, false, keepCards);
       if (semantic) semantic.budget.confirmations++;
       const id = keepCards
         ? await this.save(ctx, [{ type: 'text', text }, ...(pendingPlanCard ? [pendingPlanCard] : [])], undefined, false, 'assistant', pendingLayoutRequest)
@@ -534,6 +543,7 @@ export class ChatService {
             ...(note ? [{ type: 'text' as const, text: note }] : []),
             ...(ctx.designId ? [{ type: 'text' as const, text: `Verified open design context: ${ctx.designId}. Use this designId for design tools unless the user asks for another owned design.` }] : []),
             ...(canRequestLayout ? [{ type: 'text' as const, text: LAYOUT_REQUEST_PROMPT }] : []),
+            ...(asked >= QUESTION_LIMIT ? [{ type: 'text' as const, text: QUESTION_LIMIT_PROMPT }] : []),
             ...(wrapUp ? [{ type: 'text' as const, text: WRAP_UP_HINT }] : []),
             ...(correctionRound ? [{ type: 'text' as const, text: semantic?.turn.toolScope ? TOOL_RETRY : SEMANTIC_RETRY }] : []),
           ], messages: window.messages, tools: definitions, effort: ctx.tier === 'fast' || wrapUp ? 'low' : 'medium',
@@ -572,7 +582,7 @@ export class ChatService {
         // Prose streamed in a round that was heading into a tool call is scratch text, never the visible truncated answer.
         const visible = toolRound ? '' : partial;
         if (visible || ctx.signal.aborted) {
-          await this.save(ctx, [{ type: 'text', text: visible || 'Yanıt kesildi.' }], undefined, true);
+          await this.save(ctx, [{ type: 'text', text: visible || CUT_OFF }], undefined, true);
         }
         throw error;
       }
@@ -588,8 +598,7 @@ export class ChatService {
       }
       if (reason === 'max_tokens' || (!wrapUp && outputTokens >= CHAT_RESPONSE_TOKENS)) {
         ctx.emit({ event: 'notice', data: { code: 'max_tokens' } });
-        const text = textOf(result.message.content) || (wrapUp ? INCOMPLETE : 'Yanıt sınırına ulaştım. Daha kısa bir soruyla devam edebilirsiniz.');
-        if (!partial && text) ctx.emit({ event: 'delta', data: { text } });
+        const text = settle(textOf(result.message.content) || (wrapUp ? INCOMPLETE : 'Yanıt sınırına ulaştım. Daha kısa bir soruyla devam edebilirsiniz.'), Boolean(partial));
         const lastMessageId = await this.save(ctx, [{ type: 'text', text }], result, true);
         ctx.emit({ event: 'products', data: { items: referencedProducts(text, products.values()) } });
         await this.finish(ctx, lastMessageId); return;
@@ -800,7 +809,7 @@ export class ChatService {
         ctx.messages.push({ role: 'user', content: results });
         if (fatalToolError) throw fatalToolError;
         if (ctx.signal.aborted) {
-          await this.save(ctx, [{ type: 'text', text: 'Yanıt kesildi.' }], undefined, true);
+          await this.save(ctx, [{ type: 'text', text: CUT_OFF }], undefined, true);
           return;
         }
         if (semanticStop || (correctionRound && !correctedCard)) { await clarify(turnLimited); return; }
@@ -809,22 +818,22 @@ export class ChatService {
       if (correctionRound) { await clarify(); return; }
       if (calls.length) throw new ChatError('CHAT_FAILED');
       if (layoutClarification && !pendingLayoutRequest && !pendingPlanCard && !cardTaken(turnCards)) {
-        const text = 'Tüm oda için mi alternatif istiyorsunuz? Hangi eşyaların yerinde kalması gerektiğini de belirtir misiniz?\n\nWould you like alternatives for the whole room? Please also tell me which items should stay in place.';
         ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
-        ctx.emit({ event: 'delta', data: { text } });
+        const text = settle(`${LAYOUT_SCOPE_QUESTION.tr}\n\n${LAYOUT_SCOPE_QUESTION.en}`, false);
         const lastMessageId = await this.save(ctx, [{ type: 'text', text }], result, false);
         await this.finish(ctx, lastMessageId); return;
       }
-      const text = textOf(result.message.content);
-      if (!text.trim() && wrapUp) {
+      const written = textOf(result.message.content);
+      if (!written.trim() && wrapUp) {
         ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
         ctx.emit({ event: 'delta', data: { text: INCOMPLETE } });
         const lastMessageId = await this.save(ctx, [{ type: 'text', text: INCOMPLETE }], result, true);
         await this.finish(ctx, lastMessageId); return;
       }
-      if (!text.trim()) throw new ChatError('CHAT_FAILED');
-      if (!partial && text) ctx.emit({ event: 'delta', data: { text } });
-      const lastMessageId = await this.save(ctx, pendingPlanCard ? [...result.message.content, pendingPlanCard] : result.message.content, result, false, 'assistant', pendingLayoutRequest);
+      if (!written.trim()) throw new ChatError('CHAT_FAILED');
+      const text = settle(written, Boolean(partial));
+      const content = text === written ? result.message.content : [{ type: 'text', text }];
+      const lastMessageId = await this.save(ctx, pendingPlanCard ? [...content, pendingPlanCard] : content, result, false, 'assistant', pendingLayoutRequest);
       ctx.emit({ event: 'products', data: { items: referencedProducts(text, products.values()) } });
       emitCards(lastMessageId);
       await this.finish(ctx, lastMessageId); return;
