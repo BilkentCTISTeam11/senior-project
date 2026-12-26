@@ -99,6 +99,7 @@ function Row({ picture: p, pictures, full, toList, onTakeOut }: { picture: Pictu
     if (p.state !== 'lost') return t(`${SCOPE}.${p.state}`);
     if (found) return t(`${SCOPE}.maybe`);
     if (p.look === 'pending') return t(`${SCOPE}.checking`);
+    if (p.look === 'soon') return t(`${SCOPE}.soon`);
     return t(p.look === 'failed' ? 'projects.moodboard.addLost' : `${SCOPE}.failed`);
   };
   const bad = p.state === 'refused' || p.state === 'lost' || Boolean(p.reason);

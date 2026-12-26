@@ -7,7 +7,7 @@ import { Checkbox } from '../../components/ui/Checkbox';
 import { Field, Select, TextArea } from '../../components/ui/Field';
 import type { EditorProduct } from '../../editor/editor.api';
 import { toErrorText } from '../../lib/errorText';
-import { AfterPicture } from './AfterPicture';
+import { AfterPicture, useFocusAfterRefusal } from './AfterPicture';
 import { answerLost, brokenOff, isGone, TEXT_MAX, type Tile, type TileChange, useAddTile, type useDeleteTile, useUpdateTile } from './moodboard.api';
 import { type BoardTile, tileName, TileSurface } from './MoodboardGrid';
 
@@ -85,7 +85,9 @@ export function AddForm({ projectId, kind, full, beforeWrite, onAdded, onFailed,
   const add = useAddTile(projectId);
   const form = useTileText(kind, { text: '', hex: '' });
   const first = useRef<HTMLElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
   useEffect(() => first.current?.focus(), []);
+  useFocusAfterRefusal(add.isError, button, first);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     form.check();
@@ -105,7 +107,7 @@ export function AddForm({ projectId, kind, full, beforeWrite, onAdded, onFailed,
       <AfterPicture projectId={projectId} write={add} />
       {add.isError && !brokenOff(add.error) && <Alert tone="danger">{answerLost(add.error) ? t(`${SCOPE}.addLost`) : toErrorText(t, add.error, SCOPE)}</Alert>}
       <div className="flex gap-2">
-        <Button type="submit" loading={add.isPending} disabled={full}>{t(`${SCOPE}.addYes`)}</Button>
+        <Button ref={button} type="submit" loading={add.isPending} disabled={full}>{t(`${SCOPE}.addYes`)}</Button>
         <Button type="button" variant="secondary" onClick={onCancel}>{t('common.cancel')}</Button>
       </div>
     </form>
@@ -150,12 +152,12 @@ export function DeleteQuestion({ projectId, tile, name, erase: { isPending: busy
       <Alert tone="danger">
         <p>{t(tile.kind === 'PHOTO' ? `${SCOPE}.deletePhoto` : `${SCOPE}.deleteConfirm`, { name })}</p>
         {error != null && <p className="mt-1 font-semibold">{toErrorText(t, error, SCOPE)}</p>}
-        <AfterPicture projectId={projectId} write={{ isPending: busy, isPaused }} />
         <div className="mt-2 flex gap-2">
           <Button type="button" size="sm" variant="danger" className="h-11" loading={busy} onClick={onYes}>{t('common.delete')}</Button>
           <Button type="button" size="sm" variant="secondary" className="h-11" ref={no} disabled={busy} onClick={onNo}>{t('common.cancel')}</Button>
         </div>
       </Alert>
+      <AfterPicture projectId={projectId} write={{ isPending: busy, isPaused }} />
     </div>
   );
 }
@@ -198,6 +200,8 @@ export function EditForm({ projectId, item, product, place, count, remove, befor
   const heading = useRef<HTMLHeadingElement>(null);
   const bin = useRef<HTMLButtonElement>(null);
   useEffect(() => (first.current ?? heading.current)?.focus(), []);
+  const button = useRef<HTMLButtonElement>(null);
+  useFocusAfterRefusal(save.isError, button, heading);
   const asked = useRef(false);
   useEffect(() => {
     if (asked.current && !asking) bin.current?.focus();
@@ -265,7 +269,7 @@ export function EditForm({ projectId, item, product, place, count, remove, befor
         />
       ) : (
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" loading={save.isPending}>{t('common.save')}</Button>
+          <Button ref={button} type="submit" loading={save.isPending}>{t('common.save')}</Button>
           <Button type="button" variant="secondary" onClick={onCancel}>{t('common.cancel')}</Button>
           <Button type="button" variant="ghost" ref={bin} className="ml-auto text-danger-600" onClick={() => setAsking(true)}>{t('common.delete')}</Button>
         </div>

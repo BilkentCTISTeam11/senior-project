@@ -13856,6 +13856,7 @@
         "notSent": "Not sent. {{reason}}",
         "checking": "No answer came back; looking at the board",
         "maybe": "No answer came back. It may have been added: check the new card. If you send it again, it may be there twice.",
+        "soon": "Stopped. The picture is not on the board yet, but it may still arrive.",
         "failed": "The picture could not be added.",
         "twice": "May have been added twice. You can delete one of them.",
         "unfinished": "Not every picture was added. The list of the pictures says why.",

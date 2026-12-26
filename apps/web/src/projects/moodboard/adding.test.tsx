@@ -6,6 +6,7 @@ import type * as Client from '../../api/client';
 import { buttonByText, byLabel, click, flush, mount, type } from '../../buildings/testkit';
 import { ToastViewport, useToastStore } from '../../components/ui/Toast';
 import type { ProjectDetail } from '../projects.api';
+import { AfterPicture } from './AfterPicture';
 import { Moodboard } from './Moodboard';
 import type { Tile } from './moodboard.api';
 
@@ -679,7 +680,7 @@ describe('the pictures of the moodboard (PRO-V1-24, 10.3)', () => {
       await click(stop);
       await settle();
       expect(calls('POST', '/photos')[0]!.signal!.aborted).toBe(true);
-      expect(line(element, '1.jpg').textContent).toContain('The picture could not be added.');
+      expect(line(element, '1.jpg').textContent).toContain('not on the board yet, but it may still arrive');
       expect(line(element, '2.jpg').textContent).toContain('Waiting');
       expect(sent()).toEqual(['1.jpg']);
       expect(focused(element)).toBe(true);
@@ -700,9 +701,85 @@ describe('the pictures of the moodboard (PRO-V1-24, 10.3)', () => {
       await choose(element, '1.jpg');
       await press(element, 'Stop');
       await settle();
-      expect(line(element, '1.jpg').textContent).toContain('The picture could not be added.');
+      expect(line(element, '1.jpg').textContent).toContain('it may still arrive');
       await open();
       expect(sent()).toEqual([]);
+      done();
+    });
+
+    it('is looked for once more five seconds later, and only then counts as not added', async () => {
+      photos['1.jpg'] = never;
+      const { element, done } = await opened('Picture');
+      await choose(element, '1.jpg');
+      await press(element, 'Stop');
+      const reads = () => calls('GET').filter((c) => c.path === base).length;
+      const before = reads();
+      await pause(4500);
+      expect(line(element, '1.jpg').textContent).toContain('it may still arrive');
+      expect(reads()).toBe(before);
+      await pause(1000);
+      await settle();
+      expect(reads()).toBe(before + 1);
+      expect(line(element, '1.jpg').textContent).toContain('The picture could not be added.');
+      await pause(20_000);
+      expect(reads()).toBe(before + 1);
+      done();
+    });
+
+    it('is found by that second look when the server was slow', async () => {
+      photos['1.jpg'] = never;
+      const { element, done } = await opened('Picture');
+      await choose(element, '1.jpg');
+      await press(element, 'Stop');
+      items = [...items, picture('late')];
+      await pause(5500);
+      await settle();
+      expect(line(element, '1.jpg').textContent).toContain('It may have been added');
+      expect(tile(element, 'late')!.textContent).toContain('Just added');
+      done();
+    });
+
+    it('is not looked for again once it is sent again, taken out, or the page is left', async () => {
+      const { element, router, done } = await opened('Picture');
+      const reads = () => calls('GET').filter((c) => c.path === base).length;
+      const stopOne = async () => {
+        photos['1.jpg'] = never;
+        await choose(element, '1.jpg');
+        await press(element, 'Stop');
+      };
+      await stopOne();
+      await press(line(element, '1.jpg'), 'Send again'); // on its way again
+      let before = reads();
+      await pause(6000);
+      expect(reads()).toBe(before);
+      expect(line(element, '1.jpg').textContent).toContain('Being sent');
+      await press(element, 'Stop');
+      await press(line(element, '1.jpg'), 'Take out of the list');
+      before = reads();
+      await pause(6000);
+      expect(reads()).toBe(before);
+      await stopOne();
+      await act(() => router.navigate('/away'));
+      before = reads();
+      await pause(6000);
+      expect(reads()).toBe(before);
+      done();
+    });
+
+    it('is broken off when the page is left, so nothing waits for it after coming back', async () => {
+      photos['1.jpg'] = never;
+      const { element, router, done } = await opened('Picture');
+      await choose(element, '1.jpg');
+      await act(() => router.navigate('/away'));
+      await settle();
+      expect(calls('POST', '/photos')[0]!.signal!.aborted).toBe(true);
+      await act(() => router.navigate('/'));
+      await settle();
+      await click(element.querySelector('[data-opens="b"]'));
+      await click(buttonByText(element, 'Delete'));
+      await click(buttonByText(element, 'Delete'));
+      await settle();
+      expect(calls('DELETE')).toHaveLength(1);
       done();
     });
 
@@ -731,6 +808,90 @@ describe('the pictures of the moodboard (PRO-V1-24, 10.3)', () => {
       expect(calls('DELETE')).toHaveLength(0);
       // The panel has the button that stops it.
       await escape(element.querySelector('form'));
+      done();
+    });
+
+    it('gives the focus back to the button when the write that waited is refused', async () => {
+      const text = 'A picture is being sent; this is saved after it.';
+      first = ({ method, path }) => (method !== 'GET' && !path.endsWith('/photos') ? apiError(429, 'RATE_LIMITED') : undefined);
+      const { gate, open } = deferred();
+      photos['1.jpg'] = async () => { await gate; };
+      const { element, done } = await opened('Picture');
+      await choose(element, '1.jpg');
+      await press(element, 'Close');
+      await press(element, 'Colour');
+      await type(byLabel(element, 'Colour code'), '#aabbcc');
+      buttonByText(element, 'Add')!.focus();
+      await press(element, 'Add');
+      expect(document.activeElement!.textContent).toBe(text);
+      await open();
+      expect(element.querySelector('form')!.textContent).toContain('Too many attempts');
+      expect(document.activeElement).toBe(buttonByText(element, 'Add'));
+      await press(element, 'Cancel');
+
+      const second = deferred();
+      photos['2.jpg'] = async () => { await second.gate; };
+      await press(element, 'Picture');
+      await choose(element, '2.jpg');
+      await press(element, 'Close');
+      await click(element.querySelector('[data-opens="a"]'));
+      await click(element.querySelector('form input[type="checkbox"]'));
+      buttonByText(element, 'Save')!.focus();
+      await press(element, 'Save');
+      expect(document.activeElement!.textContent).toBe(text);
+      await second.open();
+      expect(element.querySelector('form')!.textContent).toContain('Too many attempts');
+      expect(document.activeElement).toBe(buttonByText(element, 'Save'));
+      done();
+    });
+
+    it('is told once: by the focus when the pressed button lost it, otherwise by a live region that leaves the focus where somebody types', async () => {
+      photos['1.jpg'] = never;
+      const says = (el: Element) => [...el.querySelectorAll('p')].find((p) => p.textContent === 'A picture is being sent; this is saved after it.')!;
+      const { element, done } = await opened('Picture');
+      await choose(element, '1.jpg');
+      await press(element, 'Close');
+      await press(element, 'Colour');
+      const field = byLabel(element, 'Colour code') as HTMLInputElement;
+      await type(field, '#aabbcc');
+      field.focus();
+      await act(async () => { field.form!.requestSubmit(); }); // Enter in the field
+      await settle();
+      expect(says(element).getAttribute('role')).toBe('status');
+      expect(document.activeElement).toBe(field);
+      await press(element, 'Cancel');
+      await click(element.querySelector('[data-opens="b"]'));
+      await click(buttonByText(element, 'Delete'));
+      buttonByText(element.querySelector('form [role="alert"]')!, 'Delete')!.focus();
+      await click(buttonByText(element.querySelector('form [role="alert"]')!, 'Delete'));
+      expect(document.activeElement).toBe(says(element));
+      expect(says(element).getAttribute('role')).toBeNull();
+      expect(says(element).closest('[role="alert"], [role="status"], [aria-live]')).toBeNull();
+      done();
+    });
+
+    it('is named only while it is really being sent and the write waits', async () => {
+      const client = new QueryClient();
+      const Shown = () => (
+        <QueryClientProvider client={client}>
+          {[[true, true], [true, false], [false, true]].map(([isPending, isPaused]) => (
+            <div key={`${isPending}${isPaused}`} data-case={`${isPending}${isPaused}`}><AfterPicture projectId="p1" write={{ isPending: isPending!, isPaused: isPaused! }} /></div>
+          ))}
+        </QueryClientProvider>
+      );
+      const { element, done } = await mount([{ path: '/', Component: Shown }], '/');
+      const shown = () => [...element.querySelectorAll('[data-case]')].filter((el) => el.textContent).map((el) => el.getAttribute('data-case'));
+      const cache = client.getMutationCache();
+      const start = (mutationKey: string[], fn: () => Promise<unknown>) =>
+        act(async () => { void cache.build(client, { mutationKey, mutationFn: fn, scope: { id: 'moodboard:p1' } }).execute(undefined).catch(() => undefined); });
+      expect(shown()).toEqual([]);
+      // The picture itself waits for a write that runs.
+      const { gate, open } = deferred();
+      await start(['other'], () => gate);
+      await start(['moodboard-photo', 'p1'], never);
+      expect(shown()).toEqual([]);
+      await open();
+      expect(shown()).toEqual(['truetrue']);
       done();
     });
 

@@ -13848,6 +13848,7 @@
         "notSent": "Gönderilmedi. {{reason}}",
         "checking": "Cevap alınamadı, panoya bakılıyor",
         "maybe": "Cevap alınamadı. Fotoğraf panoya eklenmiş olabilir: yeni kartı kontrol et. Yeniden gönderirsen iki kez eklenebilir.",
+        "soon": "Durduruldu. Fotoğraf henüz panoda yok ama yine de gelebilir.",
         "failed": "Fotoğraf eklenemedi.",
         "twice": "İki kez eklenmiş olabilir. Birini silebilirsin.",
         "unfinished": "Bazı fotoğraflar eklenmedi. Nedeni fotoğrafların listesinde yazıyor.",

@@ -245,7 +245,7 @@ for (const size of Object.keys(SIZES) as Size[])
     await w.call('delete', `${w.base}/items/${(await items()).at(-1)!.id}`);
     await page.reload();
     await page.getByRole('button', { name: 'Fotoğraf', exact: true }).click();
-    // Signing out while a picture is on its way: the request is broken off, and nothing more is sent.
+    // Leaving the page and signing out while a picture is on its way: the request is broken off, and nothing more is sent.
     let asked = 0;
     await page.route(upload, () => void asked++); // never answered
     await files.setInputFiles([await drawn(page, 'x.jpg', [400, 300], '#335577'), await drawn(page, 'y.jpg', [400, 300], '#773355')]);

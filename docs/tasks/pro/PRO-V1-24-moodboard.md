@@ -308,13 +308,13 @@ When a pressed button goes or is turned off, the focus stays in the panel: on th
 | Board or pictures full (known here before sending, or 409), too many requests or uploads (429), flag, plan or project gone | Not sent, with the reason | Wait; "Kalanları gönder" goes on |
 | **No answer, or a server error;** a file that the browser cannot read any more looks the same | See below | Wait; "Kalanları gönder" goes on |
 | "Durdur" on the file that is being sent | The request is broken off, and the file counts as one without an answer: the server may have it. See below | Wait; "Kalanları gönder" goes on |
-| The page is left | The one being sent may still arrive | Are not sent; the panel says "Yüklenirken bu sayfada kal." |
+| The page is left | The one being sent is broken off, so that nothing waits for it after coming back; it may still arrive | Are not sent; the panel says "Yüklenirken bu sayfada kal." |
 | The person signs out, or somebody else signs in | Broken off: the request belongs to the person who chose the file (`principalScope`), as every add does | Are not sent |
 
 **A lost answer can mean that the picture is there.** The page reads the board again and compares it with the pictures it knew before this file was sent. The comparison goes on with every later read, because a slow server can add the picture after the first one:
 
 - A new picture that no answer of this page accounts for: "Cevap alınamadı. Fotoğraf panoya eklenmiş olabilir: yeni kartı kontrol et. Yeniden gönderirsen iki kez eklenebilir." with "Yeniden gönder" and "Listeden çıkar". That tile says "Az önce eklendi".
-- None: "Fotoğraf eklenemedi" with "Yeniden gönder". When the board could not be read: "Cevap alınamadı. Eklenmiş olabilir, panoya bak."
+- None: "Fotoğraf eklenemedi" with "Yeniden gönder". After "Durdur" the server may still be at it: the row says "Durduruldu. Fotoğraf henüz panoda yok ama yine de gelebilir." until the board was read once more, 5 s later. When the board could not be read: "Cevap alınamadı. Eklenmiş olabilir, panoya bak."
 - When a file was sent again and both arrived, both tiles say "İki kez eklenmiş olabilir", and the list says that one can be deleted. The marks are in the page's memory only and go with a delete, "Listeden çıkar" or a reload.
   A picture that was found for a file stays that file's when it is taken out of the list: it is not taken for another file's.
   Nothing is deleted by itself: another tab may have added a picture of its own.
@@ -329,7 +329,7 @@ An add of another kind without an answer also reads the board again and says "Ce
 - **Quick presses:** each one starts from the order that is on the screen, not from the last answer. The order is sent one second after the last press, so calm presses (one every 0.8 s) are one write too; at once when "Sıra" is used, before an add, an edit or a delete,
   and when the page is left or hidden. One order is sent at a time; moves made meanwhile go together in the next one, which names the tiles as they are then. So no step is lost, no old order is sent after a newer one, and the limit of 60
   writes a minute is not used up. All writes of the page wait for each other, so an answer never brings back an older board.
-  So they also wait for a picture that is being sent, which can take a while on a slow line. An add, an edit or a delete that waits for it says "Fotoğraf gönderiliyor, sonra kaydedilecek."; the sentence takes the focus of the pressed button, so Escape still closes the form. "Durdur" (10.3) lets it go on.
+  So they also wait for a picture that is being sent, which can take a while on a slow line. An add, an edit or a delete that waits for it says "Fotoğraf gönderiliyor, sonra kaydedilecek."; the sentence takes the focus of the pressed button, so Escape still closes the form, and a refusal gives it back to the button. "Durdur" (10.3) lets it go on.
   Known limit: when the tab is closed while one order is on its way and a newer one waits for its answer, the newer one is lost. The same holds for an order that waits for a picture that is being sent.
 - **With the pointer** the tile moves away from under it, and a second press would meet the next tile and undo the first. A press of the same button at the same spot within a second therefore moves the same tile on.
 - **Edit:** a button on the tile opens a form over the full width under its row, one at a time. The form begins with the name, the place and a small picture of its tile, and the tile has a frame while the form is open: text, colour or variant by kind, "Müşteri görür", "Sıra", "Sil". Only changed fields are sent, so another tab's change of another field stays.

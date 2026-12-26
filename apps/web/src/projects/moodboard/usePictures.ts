@@ -6,6 +6,8 @@ import { photoOk } from '../useProductPhotos';
 import { answerLost, brokenOff, MAX_PHOTOS, MAX_TILES, type Tile, useBoardNow, useUploadPhoto } from './moodboard.api';
 
 const SCOPE = 'projects.moodboard';
+/** So long after a stop the board is read once more: a server that had the file already needs a moment to add it. */
+const SECOND_LOOK_MS = 5000;
 
 /** One chosen file (docs/tasks/pro/PRO-V1-24-moodboard.md 10.3, "The list of files"). */
 export interface Picture {
@@ -21,8 +23,8 @@ export interface Picture {
   /** The number of the last lost answer, and how many this file has. */
   lostAt?: number;
   losses: number;
-  /** What the board said after a lost answer. */
-  look?: 'pending' | 'done' | 'failed';
+  /** What the board said after a lost answer; 'soon': the file was stopped, and a second look follows. */
+  look?: 'pending' | 'soon' | 'done' | 'failed';
 }
 export type Remark = 'justAdded' | 'twice';
 
@@ -81,16 +83,35 @@ export function usePictures(projectId: string, tiles: readonly Tile[], beforeWri
   const halt = useRef<AbortController | null>(null);
   const count = useRef(0);
   const left = useRef(false);
+  const later = useRef(new Set<ReturnType<typeof setTimeout>>());
+  // Left with the page: nobody could stop the upload any more, and after coming back the other writes would wait for it.
   useEffect(() => {
+    const looks = later.current;
     left.current = false;
     return () => {
       left.current = true;
+      halt.current?.abort();
+      for (const timer of looks) clearTimeout(timer);
+      looks.clear();
     };
   }, []);
   const ends = useRef(onEnd);
   useEffect(() => {
     ends.current = onEnd;
   });
+
+  /** The second look after a stop, unless the file was sent again or taken out meanwhile. */
+  const lookLater = (id: number, lostAt: number) => {
+    const same = () => latest.current.pictures.some((p) => p.id === id && p.state === 'lost' && p.lostAt === lostAt);
+    const timer = setTimeout(() => {
+      later.current.delete(timer);
+      if (!same()) return;
+      void read().then((ok) => {
+        if (!left.current && same()) put(id, { look: ok ? 'done' : 'failed' });
+      });
+    }, SECOND_LOOK_MS);
+    later.current.add(timer);
+  };
 
   /** One file. 'stop': the others wait; 'over': the person is gone. */
   const sendOne = async (p: Picture): Promise<'next' | 'stop' | 'over'> => {
@@ -118,8 +139,11 @@ export function usePictures(projectId: string, tiles: readonly Tile[], beforeWri
         return 'over';
       }
       if (answerLost(error)) {
-        put(p.id, { state: 'lost', before: p.before ?? before, lostAt: ++count.current, losses: p.losses + 1, look: 'pending' });
-        put(p.id, { look: (await read()) ? 'done' : 'failed' });
+        const lostAt = ++count.current;
+        put(p.id, { state: 'lost', before: p.before ?? before, lostAt, losses: p.losses + 1, look: 'pending' });
+        const ok = await read();
+        put(p.id, { look: !ok ? 'failed' : signal.aborted ? 'soon' : 'done' });
+        if (signal.aborted && !left.current) lookLater(p.id, lostAt);
         return 'stop';
       }
       const reason = toErrorText(t, error, SCOPE);
