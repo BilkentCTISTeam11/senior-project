@@ -51,6 +51,7 @@ const contextSchema = z.object({
   openingId: z.string().min(1).max(200).optional(),
   openingKind: z.enum(['DOOR', 'WINDOW']).optional(),
   limit: z.number().int().min(1).max(CANDIDATE_MAX_LIMIT).optional(),
+  exclude: z.array(z.string().max(200)).max(100).optional(),
   diagnostics: z.enum(['FULL', 'NONE']).optional(),
   openingFit: z.enum(['TOLERANCE', 'ANY_SIZE']).optional(),
   pricing: z.enum(['CHEAPEST', 'SPREAD']).optional(),
@@ -100,7 +101,7 @@ export class CandidateQueryService {
 
   /** Bounded, public, usable catalogue choices for one slot. Never relaxes a filter when nothing matches. */
   async candidatesFor(slotInput: CandidateSlot, ctxInput: CandidateContext): Promise<CandidateResult> {
-    const { slot, room, limit, opening, diagnostics, anySize, spread } = this.validate(slotInput, ctxInput);
+    const { slot, room, limit, opening, diagnostics, anySize, spread, exclude } = this.validate(slotInput, ctxInput);
     const base: ProductQueryDto = {
       kind: slot.kind,
       category: slot.category,
@@ -118,7 +119,7 @@ export class CandidateQueryService {
     };
 
     const candidates: CompactCandidate[] = [];
-    const seen = new Set<string>();
+    const seen = new Set<string>(exclude);
     let examined = 0;
     let total = 0;
     let unusable = 0;
@@ -253,6 +254,7 @@ export class CandidateQueryService {
     return {
       slot, room, opening, limit: ctx.limit ?? CANDIDATE_DEFAULT_LIMIT, diagnostics: ctx.diagnostics ?? 'FULL', anySize: ctx.openingFit === 'ANY_SIZE',
       spread: ctx.pricing === 'SPREAD' && ctx.openingFit !== 'ANY_SIZE',
+      exclude: ctx.exclude ?? [],
     };
   }
 

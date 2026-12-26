@@ -486,6 +486,16 @@ describe('CandidateQueryService variants', () => {
   });
 });
 
+describe('CandidateQueryService exclude (GENEL-29)', () => {
+  it('leaves the named products out before the limit, for a CHEAPEST and a SPREAD query', async () => {
+    for (const pricing of ['CHEAPEST', 'SPREAD'] as const) {
+      const h = harness({ pages: [['a', 'b', 'c']], rows: [objectRow('a'), objectRow('b'), objectRow('c')] });
+      const r = await h.service.candidatesFor(objectSlot(), { ...ctx(), limit: 2, pricing, exclude: ['a'] });
+      expect(ids(r)).toEqual(['b', 'c']);
+    }
+  });
+});
+
 describe('CandidateQueryService price 0 and stock (GENEL-29)', () => {
   const variant = (over: Record<string, unknown> = {}) => ({ id: 'v1', name: 'Gri', priceDelta: 0, available: true, ...over });
   const run = (row: Record<string, unknown>, stock: number | null = null, leadTimeDays: number | null = null) =>
@@ -495,6 +505,8 @@ describe('CandidateQueryService price 0 and stock (GENEL-29)', () => {
   it('never offers a product or a variant without a price', async () => {
     expect(await offered({ price: 0 })).toBe(false);
     expect(await offered({ price: 0.01 })).toBe(true);
+    // Every variant has a price, but the base can be picked and is the price the cards show: it would be offered for 0.
+    expect(await offered({ price: 0, variants: [variant({ priceDelta: 500 })] })).toBe(false);
     const r = await run({ variants: [variant({ priceDelta: -1000 }), variant({ id: 'v2' })] }).service.candidatesFor(objectSlot(), ctx());
     expect(r.candidates[0]!.variants.map((v) => v.id)).toEqual(['v2']);
   });

@@ -68,9 +68,11 @@ export class AiAlternativesService {
     const room = effectiveRoom(await this.designs.roomDocument(design.roomId), SceneDocumentSchema.parse(design.scene));
     const query = this.querySlot(proposal, slot, priceMin, priceMax, room);
 
+    // Left out by the query itself: it reads at most 20 rows, which the products already shown would otherwise fill.
+    const exclude = dto.exclude?.length ? { exclude: [...dto.exclude, currentId] } : {};
     // A cap below the lower window edge cannot match anything in the window.
     const [found, currentTags] = await Promise.all([
-      priceMax < priceMin ? null : this.candidates.candidatesFor(query.slot, { room, limit: CANDIDATE_MAX_LIMIT, ...query.opening }),
+      priceMax < priceMin ? null : this.candidates.candidatesFor(query.slot, { room, limit: CANDIDATE_MAX_LIMIT, ...exclude, ...query.opening }),
       this.products.aiCandidateTagsByIds([currentId]),
     ]);
 
@@ -86,7 +88,7 @@ export class AiAlternativesService {
     if (ranked.length <= limit) {
       const { priceMin: _window, ...below } = query.slot;
       const cheaper = await this.candidates.candidatesFor({ ...below, priceMax: Math.min(priceMax, priceMin) },
-        { room, limit: CANDIDATE_MAX_LIMIT, pricing: 'SPREAD', ...query.opening });
+        { room, limit: CANDIDATE_MAX_LIMIT, pricing: 'SPREAD', ...exclude, ...query.opening });
       for (const { c } of ranked) skip.add(c.id);
       ranked.push(...rank(cheaper.candidates));
     }

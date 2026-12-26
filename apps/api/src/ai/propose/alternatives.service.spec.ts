@@ -129,8 +129,9 @@ describe('AiAlternativesService query and ranking', () => {
     /** Like the catalogue: only what lies in the price window of the query. */
     const priced = (...pool: CompactCandidate[]) => {
       const h = make();
-      h.candidates.candidatesFor.mockImplementation((async (s: { slotId: string; priceMin?: number; priceMax: number }) => ({
-        slotId: s.slotId, candidates: pool.filter((c) => c.price >= (s.priceMin ?? 0) && c.price <= s.priceMax), scanned: 0, truncated: false,
+      h.candidates.candidatesFor.mockImplementation((async (s: { slotId: string; priceMin?: number; priceMax: number }, ctx: { exclude?: string[] }) => ({
+        slotId: s.slotId, scanned: 0, truncated: false,
+        candidates: pool.filter((c) => c.price >= (s.priceMin ?? 0) && c.price <= s.priceMax && !ctx.exclude?.includes(c.id)).slice(0, 20),
       })) as never);
       return h;
     };
@@ -144,7 +145,18 @@ describe('AiAlternativesService query and ranking', () => {
       const second = await h.service.alternatives('u1', designId, dto({ exclude: first.alternatives.map((a) => a.productId) }));
       expect(prices(second)).toEqual([7_000, 3_000]);
       expect(second.more).toBe(false);
-      expect(h.candidates.candidatesFor.mock.calls.at(-1)).toEqual([expect.objectContaining({ priceMax: 8_500 }), { room: world.room, limit: 20, pricing: 'SPREAD' }]);
+      expect(h.candidates.candidatesFor.mock.calls.at(-1)).toEqual([expect.objectContaining({ priceMax: 8_500 }), { room: world.room, limit: 20, pricing: 'SPREAD', exclude: [...first.alternatives.map((a) => a.productId), KANEPE] }]);
+    });
+    it('are all reached when there are more than one query reads (20)', async () => {
+      const h = priced(...Array.from({ length: 25 }, (_, i) => cand(id(i), 1_000 + i * 100)));
+      const seen: string[] = [];
+      for (let turn = 0; turn < 12; turn++) {
+        const out = await h.service.alternatives('u1', designId, dto({ exclude: seen }));
+        seen.push(...out.alternatives.map((a) => a.productId));
+        if (!out.more) break;
+      }
+      expect(new Set(seen).size).toBe(25);
+      expect(seen).toHaveLength(25);
     });
     it('are on the first answer when the window has too few', async () => {
       const out = await priced(cand(id(1), 7_000), cand(id(2), 16_000)).service.alternatives('u1', designId, dto());
