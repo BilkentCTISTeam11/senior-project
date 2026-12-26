@@ -8,7 +8,7 @@ import { useEditorStore } from './editor.store';
 import { FloorPlanView } from './FloorPlanView';
 import { isSlidingDoor } from './openings';
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ i18n: { language: 'en' }, t: (key: string) => key }) }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ i18n: { language: 'en' }, t: (key: string) => key }), initReactI18next: { type: '3rdParty', init: () => {} } }));
 // P3-6i: the plan's home-stairs layer reads the API client, which these tests do not load.
 vi.mock('./PlanHomeStairs', () => ({ PlanHomeStairs: () => null }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
