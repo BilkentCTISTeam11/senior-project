@@ -157,8 +157,9 @@ Not of this sheet, with the reason in the table and without a note: ceiling lamp
   move out of that dialog into parts that both use; its behaviour does not change.
 - **1440×900:** the dialog is centred, as on the home page. **390 px:** the entry is a row of the menu, at least 44 px high, and the menu scrolls as today; the dialog fills the width and scrolls.
 - Only in the owner's editor: not in a shared view, not in the walkthrough.
-- **Flag `VITE_WALL_UNFOLDING`**, empty by default, in the same four places as `VITE_CEILING_PLAN`. Empty is today's editor exactly: the dialog and the drawing behind it are a chunk of their own, loaded when the entry is chosen, and a build without the flag has neither.
-  If the chunk cannot be loaded, a small dialog says so and offers a second try. The focus goes into the dialog also when it arrives late.
+- **Flag `VITE_WALL_UNFOLDING`**, empty by default, in the same four places as `VITE_CEILING_PLAN`. Empty is today's editor exactly: the dialog is a chunk of its own, loaded when the entry is chosen, and a build without the flag has neither the dialog nor the drawing.
+  With the flag on, the drawing (about 11 kB gzipped) is in the engine's chunk, which the first load already has: the engine is one package with one entry, and splitting it is not part of this task.
+  If the dialog cannot be loaded, a small one says so and offers a second try, at another address, because Chromium remembers a failed `import()`. The focus goes into the dialog also when it arrives late.
 - **No Pro gate**, like the other sheets (v1-4 D12): the sheet holds only the owner's own data and is made in the browser, so there is no request that a server could refuse (Q6).
 - Files: `<room>-duvar-2-acinim.dxf` and `<room>-duvar-2-acinim-pafta.pdf`. Sheet name: "Duvar açınımı – Mutfak, Duvar 2". Text on the drawing is Turkish, as today.
 
