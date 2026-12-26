@@ -44,6 +44,11 @@ describe('designHasContent', () => {
     expect(designHasContent(withZone)).toBe(true);
     expect(designHasContent({ ...scene, designZones: [{ id: 'dz2', kind: 'SOMETHING_NEW' }] })).toBe(true);
     expect(designHasContent({ ...scene, designZones: [] })).toBe(false);
+    // PRO-V2-12: a design with only electrical points is a design with content.
+    const electrical = { points: [{ id: 'p', kind: 'SOCKET', on: { wallId: 'w' }, along: 1, height: 0.4 }], controls: [] };
+    expect(designHasContent({ ...scene, electrical })).toBe(true);
+    expect(designHasContent({ ...scene, electrical: { points: [], controls: [], notLights: ['item:a'] } })).toBe(true);
+    expect(designHasContent({ ...scene, electrical: { points: [], controls: [], notLights: [] } })).toBe(false);
   });
   it('a scene that does not parse blocks (it may hold anything)', () => {
     expect(designHasContent({ broken: true })).toBe(true);

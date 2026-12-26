@@ -125,6 +125,7 @@ function stripNonLightingSceneFields(scene: Partial<SceneDocument>): Record<stri
     schemaVersion: _sv,
     roomId: _rid,
     cameras: _cams,
+    electrical: _points,
     lighting,
     items,
     ...rest
@@ -132,6 +133,7 @@ function stripNonLightingSceneFields(scene: Partial<SceneDocument>): Record<stri
   void _sv;
   void _rid;
   void _cams;
+  void _points;
 
   const clean: Record<string, unknown> = { ...rest };
 

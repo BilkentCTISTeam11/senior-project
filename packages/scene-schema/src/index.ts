@@ -22,6 +22,7 @@ import {
 } from './configPrimitives';
 import { CompositionSchema, MODULAR_LIMITS } from './modular';
 import { StorageInteriorSchema } from './storageInterior';
+import { ElectricalSchema } from './electrical';
 import { PlacedItemExternalSchema } from './externalItems';
 import { PARAM_MAX_M } from './paramSpec';
 import { DESIGN_ZONES_MAX, DESIGN_ZONE_ID, LIGHT_LINE_EDGES, LIGHT_LINE_LIMITS, LIGHT_LINE_TYPES, STAIR_LIGHT_MODES, WALL_LED_EDGES, WALL_PANEL_STYLES, WALL_TREATMENT_LIMITS, isKnownDesignKind } from './designZones';
@@ -1409,6 +1410,8 @@ export const SceneDocumentSchema = z.object({
   designZones: z.array(DesignZoneSchema).max(DESIGN_ZONES_MAX).optional(),
   /** S1-01 (`saved-cameras-v1`): the design's saved camera poses, in save order. Absent = none; older documents parse unchanged. */
   cameras: z.array(SavedCameraSchema).max(SAVED_CAMERAS_MAX).optional(),
+  /** PRO-V2-12 (`electrical-points-v1`): sockets, switches and their lights. Absent = none; older documents parse unchanged. */
+  electrical: ElectricalSchema.optional(),
   lighting: z
     .object({
       preset: LightingPresetSchema.default('DAYLIGHT'),
@@ -1442,7 +1445,7 @@ export type SceneDocument = z.infer<typeof SceneDocumentSchema>;
  * CV3-01a Part F: the API accepts a design save or check body up to this many bytes (JSON, exactly `PUT /designs/:id`
  * and `POST /designs/:id/check`); every other route keeps 100 kB.
  */
-export const DESIGN_BODY_LIMIT = 192 * 1024;
+export const DESIGN_BODY_LIMIT = 256 * 1024;
 
 // ───────────────────────────── helpers ─────────────────────────────
 
@@ -1481,6 +1484,7 @@ export * from './designZones';
 export * from './paramSpec';
 export * from './configTemplates';
 export * from './storageInterior';
+export * from './electrical';
 export * from './externalItems';
 export * from './rateCard';
 export * from './homeExterior';

@@ -82,7 +82,7 @@ export function jsonDepthExceeds(value: unknown, max = MAX_BODY_DEPTH): boolean 
 
 /**
  * Body parsing for the whole API, used by `main.ts` and the e2e app. Create the app with `bodyParser: false`: JSON is
- * capped at 100 kB, except the two design routes at `DESIGN_BODY_LIMIT` (192 kB) and authenticated chat-message
+ * capped at 100 kB, except the two design routes at `DESIGN_BODY_LIMIT` (256 kB) and authenticated chat-message
  * routes at 6 MiB for one request-only photo, but only when the request carries a bearer token (the parser runs before
  * auth, so a request without one keeps the 100 kB default). Anonymous chat remains 100 kB. Body-parser skips a body that
  * an earlier parser already read. The photo-bearing propose POST alone allows 16 MB. A body over its limit is a JSON 413 `PAYLOAD_TOO_LARGE` (these parsers run before
