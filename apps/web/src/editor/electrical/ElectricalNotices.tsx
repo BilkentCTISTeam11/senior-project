@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { cn } from '../../lib/cn';
 import { useEditorStore } from '../editor.store';
 import { useElectricalEdit, type ElectricalRefusal, type ElectricalSource } from './electrical.store';
 import { selectPoint, undoDelete } from './electricalActions';
@@ -9,7 +10,7 @@ export function RefusedNotice({ from, live = null }: { from: ElectricalSource; l
   const { refusal: text } = useElectricalTexts();
   const refused = useElectricalEdit((s) => (s.refused?.from === from ? s.refused.refusal : null));
   const shown = live ?? refused;
-  return shown && <p data-testid="electrical-refused" className="pointer-events-auto rounded-xl bg-danger-50 px-3 py-2 text-sm text-danger-600">{text(shown)}</p>;
+  return shown && <p data-testid="electrical-refused" className={cn('pointer-events-auto rounded-xl bg-white px-3 py-2 text-sm text-danger-600', from === 'plan' && 'shadow-[0_6px_18px_rgba(26,23,20,0.16)]')}>{text(shown)}</p>;
 }
 
 /** "Priz silindi. Geri al", for as long as nothing else has changed. */
@@ -19,8 +20,8 @@ export function DeletedNotice({ from }: { from: ElectricalSource }) {
   const current = useEditorStore((s) => s.scene === deleted?.scene);
   const undo = useRef<HTMLButtonElement>(null);
   const shown = deleted?.from === from && current;
-  // The button that had the focus went with the point.
-  useEffect(() => { if (shown) undo.current?.focus({ preventScroll: true }); }, [shown, deleted]);
+  // The control that had the focus went with the point.
+  useEffect(() => { if (shown && focusIsLost()) undo.current?.focus({ preventScroll: true }); }, [shown, deleted]);
   if (!shown) return null;
   return (
     <div data-testid="electrical-deleted" className="pointer-events-auto flex items-center gap-2 rounded-xl bg-ink-950 py-1 pl-3 pr-1 text-sm text-white">
@@ -37,6 +38,9 @@ export function DeletedNotice({ from }: { from: ElectricalSource }) {
     </div>
   );
 }
+
+/** Whether the control that had the focus is no longer on the page. */
+export const focusIsLost = (): boolean => document.activeElement === null || document.activeElement === document.body;
 
 /** The live region of the panel. It is on the page as long as the panel is, also while the phone sheet is at its small height. */
 export function ElectricalSaid() {

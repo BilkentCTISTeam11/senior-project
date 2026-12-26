@@ -8,7 +8,8 @@ import { editorKeydown } from '../editorShortcuts';
 import { useEditorStore } from '../editor.store';
 import { arrowAlong } from './ElectricalPlanLayer';
 import { useElectricalEdit } from './electrical.store';
-import { load, mount, pointOf, points, roomOf, sceneWith, store, type Editor } from './electricalTestKit';
+import { electricalView } from './electricalView';
+import { drawn, load, mount, pointOf, points, roomOf, sceneWith, store, type Editor } from './electricalTestKit';
 
 const units = vi.hoisted(() => ({ unit: 'mm' as 'mm' | 'cm', canChoose: true, setUnit: () => undefined }));
 vi.mock('../../lib/lengthUnit', async (original) => ({ ...(await original<object>()), useLengthUnit: () => units }));
@@ -244,6 +245,73 @@ describe('PRO-V2-12 dragging', () => {
   });
 });
 
+describe('PRO-V2-12 a press that is cut short, and other ways in', () => {
+  it('the panel is not drawn again while a point follows the pointer', async () => {
+    await start(roomOf(), sceneWith([]));
+    ui.press('Priz');
+    ui.move(area(), [1, 0.2], { buttons: 0 });
+    const before = drawn.panel;
+    for (let x = 1.1; x < 3; x += 0.1) ui.move(area(), [x, 0.2], { buttons: 0 });
+    expect(useElectricalEdit.getState().place!.along).toBeGreaterThan(2.5);
+    expect(drawn.panel).toBe(before);
+  });
+  it('a point does not jump to the pointer when the drag begins', async () => {
+    await start();
+    const el = ui.spot('p'), [x, z] = ui.middle('p');
+    ui.down(el, [x + 0.08, z + 0.04]);
+    ui.move(el, [x + 0.18, z + 0.04]);
+    expect(useElectricalEdit.getState().place!.along).toBeCloseTo(1.3, 1);
+    expect(Math.abs(useElectricalEdit.getState().place!.along - 1.3)).toBeLessThan(0.02);
+  });
+  it.each(['cancel', 'blur'] as const)('pointer %s ends a drag without a change', async (how) => {
+    await start();
+    const release = drag('p', [2, 0.1]);
+    if (how === 'cancel') ui.cancel(ui.spot('p'));
+    else act(() => void window.dispatchEvent(new Event('blur')));
+    expect(gestureRuns()).toBe(false);
+    release();
+    expect(points()).toEqual([pointOf()]);
+    expect(store().past).toHaveLength(0);
+  });
+  it('a cancelled press places nothing, and the kind stays chosen', async () => {
+    await start(roomOf(), sceneWith([]));
+    ui.press('Priz');
+    ui.down(area(), [1, 0.2]);
+    ui.cancel(area());
+    ui.up(area(), [1, 0.2]);
+    expect(points()).toEqual([]);
+    expect(area()).not.toBeNull();
+  });
+  it('a point that goes while it is dragged ends the drag', async () => {
+    await start(roomOf(), sceneWith([]));
+    ui.press('Priz', 0);
+    ui.press('Duvara ekle: Priz', 0);
+    drag(points()[0]!.id, [2, 0.1]);
+    expect(gestureRuns()).toBe(true);
+    act(() => store().undo());
+    expect(points()).toEqual([]);
+    expect(gestureRuns()).toBe(false);
+  });
+  it('the click of a screen reader chooses at once, that of a pointer does not count twice', async () => {
+    await start(roomOf(), sceneWith([pointOf(), pointOf({ id: 'q', height: 1.1 })]));
+    ui.fire(ui.spot('q'), new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(useElectricalEdit.getState().selectedId).toBeNull();
+    ui.fire(ui.spot('q'), new MouseEvent('click', { bubbles: true, detail: 0 }));
+    expect(useElectricalEdit.getState()).toMatchObject({ selectedId: 'q', choices: [] });
+  });
+  it.each(['<div role="dialog" aria-modal="true"></div>', '<div role="menu"></div>'])('Escape belongs to what is open above: %s', async (html) => {
+    await start();
+    ui.press('Priz');
+    const above = document.body.appendChild(document.createElement('div'));
+    above.innerHTML = html;
+    ui.key(above.firstElementChild!, 'Escape');
+    expect(unfinishedWork()).toBe(true);
+    above.remove();
+    ui.key(document.body, 'Escape');
+    expect(unfinishedWork()).toBe(false);
+  });
+});
+
 describe('PRO-V2-12 with the keyboard only', () => {
   it('an arrow goes where it points to on the screen', () => {
     expect(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a'].map((k) => arrowAlong([1, 0], k))).toEqual([-1, 1, 0, 0, 0]);
@@ -276,6 +344,8 @@ describe('PRO-V2-12 with the keyboard only', () => {
     ui.choose('Duvar', 'w:w3');
     expect(ui.said()).toBe('Anahtar, Duvar 4, soldan 2000 mm, yükseklik 1100 mm');
     act(() => ui.spot(id).focus());
+    ui.key(ui.spot(id), 'Delete', { repeat: true });
+    expect(points()).toHaveLength(1);
     ui.key(ui.spot(id), 'Delete');
     expect(points()).toEqual([]);
     expect(ui.said()).toBe('Anahtar silindi.');
@@ -291,6 +361,68 @@ describe('PRO-V2-12 with the keyboard only', () => {
     expect(ui.said()).toBe('Anahtar, Duvar 1, soldan 1090 mm, yükseklik 1100 mm. Açılan kapının arkasında kalabilir.');
     expect(ui.q('electrical-warned')).not.toBeNull();
     expect(ui.q('electrical-card')!.textContent).toContain('Açılan kapının arkasında kalabilir.');
+  });
+});
+
+describe('PRO-V2-12 where the focus goes when its control is gone', () => {
+  const card = () => ui.container.querySelector('[data-testid="electrical-card"] h3');
+  it('to the card after adding and after undoing, to "Geri al" after deleting, to the row after "Bitti"', async () => {
+    await start(roomOf(), sceneWith([]));
+    ui.enter('Priz');
+    expect(ui.focused()).toBe(ui.button('Priz'));
+    ui.enter('Duvara ekle: Priz');
+    expect(ui.focused()).toBe(card());
+    ui.enter('Sil');
+    expect(ui.focused().textContent).toBe('Geri al');
+    ui.enter('Geri al');
+    expect(ui.focused()).toBe(card());
+    ui.enter('Bitti');
+    expect(ui.focused().textContent).toContain('Priz, Duvar 1');
+    expect(ui.focused().tagName).toBe('BUTTON');
+  });
+  it('to the chosen kind after Escape', async () => {
+    await start();
+    ui.enter('Anahtar');
+    act(() => ui.button('Duvara ekle: Anahtar').focus());
+    ui.key(ui.focused(), 'Escape');
+    expect(ui.focused()).toBe(ui.button('Anahtar'));
+  });
+  it('to the card after a choice in "Hangisi?", to a row when the list is left', async () => {
+    await start(roomOf(), sceneWith([pointOf(), pointOf({ id: 'q', kind: 'SWITCH', height: 1.1 })]));
+    const ask = () => { ui.down(ui.spot('q'), ui.middle('q')); ui.up(ui.spot('q'), ui.middle('q')); };
+    ask();
+    ui.key(ui.focused(), 'Escape');
+    expect(ui.focused().textContent).toContain('Priz, Duvar 1');
+    ask();
+    expect(ui.focused().closest('[data-testid="electrical-choices"]')).not.toBeNull();
+    ui.enter(ui.focused().textContent!);
+    expect(ui.focused()).toBe(card());
+  });
+  it('to the card after a new wall for a point without a place', async () => {
+    await start(roomOf(), sceneWith([pointOf({ along: 7 })]));
+    act(() => ui.container.querySelector<HTMLSelectElement>('[data-testid="electrical-lost"] select')!.focus());
+    ui.choose('Duvar seç', 'w:w1');
+    expect(ui.focused()).toBe(card());
+  });
+  it('and stays where it is while its control is there', async () => {
+    await start();
+    act(() => ui.spot('p').focus());
+    ui.key(ui.spot('p'), 'Enter');
+    expect(ui.focused()).toBe(ui.spot('p'));
+  });
+});
+
+describe('PRO-V2-12 the leaves of the doors', () => {
+  const noted = (operation: string | null, along: number) => {
+    const scene = { ...sceneWith([pointOf({ kind: 'SWITCH', height: 1.1, along })]), openings: operation ? [{ openingId: 'd', productId: 'x' }] : [] } as unknown as SceneDocument;
+    const products = { x: { id: 'x', available: true, opening: { openingType: 'DOOR', operation, slideDepth: null } } } as never;
+    return electricalView(roomOf({ openings: [door] }), scene, products).notes.get('p');
+  };
+  it('are those of the product', async () => {
+    await start();
+    for (const operation of [null, 'SINGLE_LEAF']) expect([noted(operation, 1.2), noted(operation, 3.3)], String(operation)).toEqual([['BEHIND_DOOR'], []]);
+    for (const operation of ['SLIDING', 'FIXED']) expect(noted(operation, 1.8), operation).toEqual([]);
+    expect([noted('DOUBLE_LEAF', 1.2), noted('DOUBLE_LEAF', 1.6), noted('DOUBLE_LEAF', 3.3)]).toEqual([[], ['BEHIND_DOOR'], ['BEHIND_DOOR']]);
   });
 });
 

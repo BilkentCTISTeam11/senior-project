@@ -5300,6 +5300,8 @@
       "wetRooms": "Islak hacim koruma bölgeleri denetlenmez.",
       "drifted_one": "{{count}} elektrik noktası duvar başına göre yerinde kaldı, ürünler kaydı. Kontrol et.",
       "drifted_other": "{{count}} elektrik noktası duvar başına göre yerinde kaldı, ürünler kaydı. Kontrol et.",
+      "lostNow_one": "{{count}} elektrik noktasının artık yeri yok. Özelleştir > Elektrik bölümünden duvar seç ya da sil.",
+      "lostNow_other": "{{count}} elektrik noktasının artık yeri yok. Özelleştir > Elektrik bölümünden duvar seç ya da sil.",
       "type": "Tür",
       "wall": "Duvar",
       "chooseWall": "Duvar seç",

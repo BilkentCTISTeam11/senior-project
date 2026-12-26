@@ -5301,6 +5301,8 @@
       "wetRooms": "Protection zones of wet rooms are not checked.",
       "drifted_one": "{{count}} electrical point kept its distance from the start of the wall while the products moved. Please check it.",
       "drifted_other": "{{count}} electrical points kept their distance from the start of the wall while the products moved. Please check them.",
+      "lostNow_one": "{{count}} electrical point has no place any more. Choose a wall or delete it under Customize > Electrical.",
+      "lostNow_other": "{{count}} electrical points have no place any more. Choose a wall or delete them under Customize > Electrical.",
       "type": "Kind",
       "wall": "Wall",
       "chooseWall": "Choose a wall",

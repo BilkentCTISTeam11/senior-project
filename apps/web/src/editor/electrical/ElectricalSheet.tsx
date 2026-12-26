@@ -1,13 +1,13 @@
 import { ELECTRICAL_KINDS, type ElectricalKind } from '@keyif/scene-engine';
 import { ELECTRICAL_LIMITS } from '@keyif/scene-schema';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LengthUnitSwitch } from '../../components/ui/LengthUnitSwitch';
 import { useLengthUnit } from '../../lib/lengthUnit';
 import { useEditorStore } from '../editor.store';
 import { Sheet } from '../sheets/Sheet';
 import { electricalUi, useElectricalEdit } from './electrical.store';
 import { addToWall, deletePoint, moveToWall, selectPoint } from './electricalActions';
-import { DeletedNotice, ElectricalSaid, RefusedNotice } from './ElectricalNotices';
+import { DeletedNotice, ElectricalSaid, focusIsLost, RefusedNotice } from './ElectricalNotices';
 import { ElectricalPointCard, WallSelect } from './ElectricalPointCard';
 import { useElectricalTexts, useElectricalView } from './electricalView';
 import { cardClass, chipClass, dangerClass, noteClass, secondaryClass } from './electricalStyles';
@@ -46,7 +46,12 @@ function Panel() {
   const view = useElectricalView(), texts = useElectricalTexts(), { t } = texts;
   const lengthUnit = useLengthUnit();
   const inPlan = useEditorStore((s) => s.cameraMode === 'FLOOR_PLAN');
-  const { selectedId, placing } = useElectricalEdit();
+  const selectedId = useElectricalEdit((s) => s.selectedId), placing = useElectricalEdit((s) => s.placing), focus = useElectricalEdit((s) => s.focus);
+  const box = useRef<HTMLDivElement>(null);
+  // A heading, a chip or a row: none of them opens the keyboard of a phone.
+  useEffect(() => {
+    if (focus && focusIsLost()) [...(box.current?.querySelectorAll<HTMLElement>('[data-focus]') ?? [])].find((e) => e.dataset.focus === focus.on)?.focus();
+  }, [focus]);
   const [wall, setWall] = useState('');
   if (!view) return null;
   const selected = view.placed.find((p) => p.id === selectedId);
@@ -54,7 +59,7 @@ function Panel() {
   const face = view.faces.find((f) => f.key === wall) ?? view.faces[0];
   const goToPlan = () => useEditorStore.getState().setCameraMode('FLOOR_PLAN');
   return (
-    <div className="space-y-4 text-sm text-ink-950">
+    <div ref={box} className="space-y-4 text-sm text-ink-950">
       {!inPlan && (
         <div className={cardClass}>
           <p className="mb-2 text-ink-700">{t('editor.electrical.inPlan')}</p>
@@ -72,7 +77,7 @@ function Panel() {
         <div className="flex flex-wrap gap-2">
           {KINDS.map((kind) => (
             <button
-              key={kind} type="button" aria-pressed={placing === kind} disabled={full} className={chipClass(placing === kind)}
+              key={kind} type="button" data-focus={`kind:${kind}`} aria-pressed={placing === kind} disabled={full} className={chipClass(placing === kind)}
               onClick={(event) => {
                 if (placing === kind) return electricalUi.cancel();
                 goToPlan();
@@ -123,7 +128,7 @@ function Panel() {
           {view.placed.map((point) => (
             <li key={point.id}>
               <button
-                type="button" aria-pressed={point.id === selectedId} className={`${cardClass} min-h-11 w-full text-left ${point.id === selectedId ? 'ring-2 ring-emerald-500' : ''}`}
+                type="button" data-focus={`row:${point.id}`} aria-pressed={point.id === selectedId} className={`${cardClass} min-h-11 w-full text-left ${point.id === selectedId ? 'ring-2 ring-emerald-500' : ''}`}
                 onClick={() => { selectPoint(point.id); texts.tell('panel', null, point.id); }}
               >
                 {texts.point(point, view)}

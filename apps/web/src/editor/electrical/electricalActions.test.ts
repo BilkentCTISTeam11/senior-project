@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ELECTRICAL_LIMITS } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
 import { useElectricalEdit } from './electrical.store';
@@ -56,6 +56,23 @@ describe('PRO-V2-12 the steps of the panel', () => {
     expect(changePoint('p', { height: 2.8 })).toBe('OUT_OF_HEIGHT');
     expect(changePoint('p', { along: 1.5 })).toBeNull();
     expect(changePoint('p', { along: 2.4 })).toBe('IN_OPENING');
+  });
+  it('from a doorway into a window is refused, although both are openings', () => {
+    load(roomOf({ openings: [door, { ...door, id: 'w', type: 'WINDOW', offset: 3.5 }] }), sceneWith([pointOf({ along: 2.5 })]));
+    expect(changePoint('p', { along: 4 })).toBe('IN_OPENING');
+    expect(changePoint('p', { along: 3.2 })).toBeNull();
+  });
+  it('a distance out of a subtraction is stored without its noise', () => {
+    expect(changePoint('p', { along: 5 - 3.7 })).toBeNull();
+    expect(points()[0]!.along).toBe(1.3);
+  });
+  it('a new id is none that a group or a lamp still names', () => {
+    load(roomOf(), sceneWith([pointOf()], { controls: [{ id: 'c', switches: ['00000000'], lights: ['pt:11111111'] }] }));
+    const digits = [...Array(8).fill(0), ...Array(8).fill(1), ...Array(8).fill(2)].map((n: number) => n / 36 + 1e-6);
+    const random = vi.spyOn(Math, 'random').mockImplementation(() => digits.shift() ?? 0.5);
+    addToWall('TV', { wallId: 'w2' });
+    random.mockRestore();
+    expect(points()[1]!.id).toBe('22222222');
   });
   it('a step that changes nothing is no step', () => {
     expect(changePoint('p', { along: 1.2 })).toBeNull();

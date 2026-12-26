@@ -1,5 +1,5 @@
 import { emptyScene, RoomDocumentSchema, SceneDocumentSchema, type ElectricalPoint, type RoomDocument, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
-import { act } from 'react';
+import { act, Profiler } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { I18nextProvider } from 'react-i18next';
 import { testI18n } from '../../test-i18n';
@@ -33,10 +33,12 @@ export function load(room: RoomDocument, scene: SceneDocument, electricalPlanEna
   useEditorStore.setState({ cameraMode: 'ORBIT', sheet: null, readOnly: false, planZoom: 1 });
 }
 
+/** How often the panel was drawn. */
+export const drawn = { panel: 0 };
 function Editor() {
   const open = useEditorStore((s) => s.sheet === 'electrical' && s.electricalPlanEnabled && !s.readOnly && !s.presenting);
   const plan = useEditorStore((s) => s.cameraMode === 'FLOOR_PLAN');
-  return <div data-testid="editor">{plan && <FloorPlanView />}<ToolRail />{open && <ElectricalSheet onClose={() => store().openSheet(null)} />}</div>;
+  return <div data-testid="editor">{plan && <FloorPlanView />}<ToolRail />{open && <Profiler id="panel" onRender={() => { drawn.panel++; }}><ElectricalSheet onClose={() => store().openSheet(null)} /></Profiler>}</div>;
 }
 
 type Pointer = { id?: number; pointerType?: string; isPrimary?: boolean; buttons?: number };
@@ -63,6 +65,10 @@ export async function mount(language: 'tr' | 'en' = 'tr') {
     open: () => act(() => store().openSheet('electrical')),
     /** `detail` 1 is a click with the pointer, 0 one with the keyboard. */
     press: (name: string, detail = 1) => fire(button(name), new MouseEvent('click', { bubbles: true, detail })),
+    /** A press with the keyboard: the button has the focus, as in a browser. */
+    enter: (name: string) => { act(() => button(name).focus()); fire(button(name), new MouseEvent('click', { bubbles: true, detail: 0 })); },
+    focused: () => document.activeElement as HTMLElement,
+    cancel: (el: Element) => fire(el, pointer('pointercancel', { x: 0, y: 0 })),
     down: (el: Element, at: Vec2, init?: Pointer) => fire(el, pointer('pointerdown', px(at), init)),
     move: (el: Element, at: Vec2, init?: Pointer) => fire(el, pointer('pointermove', px(at), init)),
     up: (el: Element, at: Vec2, init?: Pointer) => fire(el, pointer('pointerup', px(at), { buttons: 0, ...init })),

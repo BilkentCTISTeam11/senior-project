@@ -1,11 +1,11 @@
-import { electricalKind, placeOnWall, pointOnFace, type ElectricalGroup } from '@keyif/scene-engine';
+import { electricalKind, electricalStepFinding, placeOnWall, pointOnFace, type ElectricalGroup } from '@keyif/scene-engine';
 import type { ElectricalPoint, Vec2 } from '@keyif/scene-schema';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { planMapper } from '../areaEdit/planMapper';
 import { useEditorStore } from '../editor.store';
 import { isMultiTouchGesture, onSecondFinger } from '../three/touchGesture';
 import { electricalBusy, electricalUi, useElectricalEdit } from './electrical.store';
-import { addPoint, changePoint, deletePoint, selectPoint, stepRefusal } from './electricalActions';
+import { addPoint, changePoint, deletePoint, nudgePoint, selectPoint } from './electricalActions';
 import { useElectricalTexts, useElectricalView, wallKey, type NumberedFace } from './electricalView';
 
 /** Radius of a 44 px target. */
@@ -65,7 +65,7 @@ function Layer() {
   const cancel = useCallback(() => { press.current = null; electricalUi.cancel(); }, []);
   useEffect(() => {
     // A second finger zooms: it ends the drag, but the chosen kind stays.
-    const lift = () => { press.current = null; useElectricalEdit.setState({ gesture: null, place: null }); };
+    const lift = () => { press.current = null; electricalUi.lift(); };
     const off = onSecondFinger(lift);
     // Before the editor's own Escape, which would close the panel.
     const escape = (event: KeyboardEvent) => {
@@ -78,6 +78,10 @@ function Layer() {
     window.addEventListener('blur', lift);
     return () => { off(); window.removeEventListener('keydown', escape, true); window.removeEventListener('blur', lift); lift(); };
   }, [cancel]);
+
+  // Undone, or its wall is gone, while it was dragged: the release will not come.
+  const dragLost = gesture !== null && !view?.placed.some((p) => p.id === gesture.id);
+  useEffect(() => { if (dragLost) { press.current = null; electricalUi.lift(); } }, [dragLost]);
 
   /** The middle of each symbol. Points above each other on one wall stand one in front of the other. */
   const drawn = useMemo(() => {
@@ -102,7 +106,7 @@ function Layer() {
     const before = scene?.electrical?.points.find((p) => p.id === id) ?? null;
     if (!room || !scene || !spot || (id !== null ? !before : !kind)) return null;
     const next = before ? { ...before, ...spot } : { id: '', kind: kind!, ...spot, height: electricalKind(kind!)!.height };
-    const found = { ...spot, refusal: stepRefusal(room, scene, next, before) };
+    const found = { ...spot, refusal: electricalStepFinding(room, scene, next, before) };
     useElectricalEdit.setState({ place: found, refused: null });
     return found;
   };
@@ -152,10 +156,10 @@ function Layer() {
       return;
     }
     const spot = aim([at[0] + p.offset[0], at[1] + p.offset[1]], p.id);
-    useElectricalEdit.setState({ gesture: null, place: null });
+    electricalUi.lift();
     if (spot) texts.tell('plan', spot.refusal ?? changePoint(p.id, { on: spot.on, along: spot.along }), p.id);
   };
-  const lost = () => { press.current = null; useElectricalEdit.setState({ gesture: null, place: null }); };
+  const lost = () => { press.current = null; electricalUi.lift(); };
   const idsUnder = (at: Vec2) => drawn.filter((d) => Math.hypot(d.middle[0] - at[0], d.middle[1] - at[1]) <= HIT_PX * px).map((d) => d.point.id);
   const choose = (id: string) => { selectPoint(id); texts.tell('plan', null, id); };
 
@@ -168,8 +172,7 @@ function Layer() {
       // One press is one step, also when the key is held.
       if (side !== 0 && !event.repeat) {
         if (point.id !== selectedId) selectPoint(point.id);
-        const along = Math.min(face.segment.length, Math.max(0, point.along + side * (event.shiftKey ? 0.1 : 0.01)));
-        texts.tell('plan', changePoint(point.id, { along }), point.id);
+        texts.tell('plan', nudgePoint(point.id, side * (event.shiftKey ? 0.1 : 0.01)), point.id);
       }
     } else return;
     event.preventDefault();

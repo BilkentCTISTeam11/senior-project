@@ -149,6 +149,7 @@ export function FloorPlanView() {
   const vb = `${(minX + maxX) / 2 - viewW / 2} ${(minZ + maxZ) / 2 - viewH / 2} ${viewW} ${viewH}`;
   const walls = wallsOf(poly);
   const area = polygonArea(poly);
+  const besidePanel = useEditorStore((s) => s.sheet === 'electrical' && s.electricalPlanEnabled);
   const clearance = validation?.clearances.find((c) => c.itemId === selectedId);
   const selectedProduct = selectedId
     ? products[scene.items.find((i) => i.id === selectedId)?.productId ?? '']
@@ -163,7 +164,8 @@ export function FloorPlanView() {
       <svg
         data-testid="floor-plan"
         viewBox={vb}
-        className="size-full touch-none bg-ink-100 px-8 pb-40 pt-20 md:px-32 md:pb-48 md:pt-28"
+        // PRO-V2-12: points are placed with the panel open, so the plan stands beside it.
+        className={`size-full touch-none bg-ink-100 px-8 pb-40 pt-20 md:px-32 md:pb-48 md:pt-28 ${besidePanel ? 'lg:pr-[548px]' : ''}`}
         preserveAspectRatio="xMidYMid meet"
         style={{ fontFamily: 'inherit' }}
       >

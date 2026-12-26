@@ -3,8 +3,8 @@ import type { ElectricalPoint } from '@keyif/scene-schema';
 import { useId } from 'react';
 import { LengthField } from '../../components/ui/LengthField';
 import { useEditorStore } from '../editor.store';
-import { electricalUi, type ElectricalRefusal } from './electrical.store';
-import { changePoint, deletePoint, moveToWall, selectPoint, setExisting } from './electricalActions';
+import { electricalUi, useElectricalEdit, type ElectricalRefusal } from './electrical.store';
+import { changePoint, deletePoint, moveToWall, nudgePoint, selectPoint, setExisting } from './electricalActions';
 import { cardClass, dangerClass, noteClass, secondaryClass, selectClass } from './electricalStyles';
 import { facedWallOf, useElectricalTexts, wallKey, type ElectricalView, type NumberedFace } from './electricalView';
 
@@ -38,7 +38,8 @@ export function ElectricalPointCard({ point, view }: { point: ElectricalPoint; v
     return undefined;
   };
   const left = faced.alongOf(point.along), name = texts.kind(point.kind);
-  const nudge = (by: number) => done(changePoint(point.id, { along: faced.alongOf(Math.min(faced.length, Math.max(0, left + by))) }));
+  /** To the right as seen from the front, which is forward or back along the stored direction. */
+  const forward = faced.alongOf(0) === 0 ? 1 : -1, nudge = (by: number) => done(nudgePoint(point.id, forward * by));
   const floor = electricalFloorInFront(room, scene, point), notes = view.notes.get(point.id)!;
   const field = (key: 'left' | 'right' | 'height', value: number, max: number, change: (metres: number) => Parameters<typeof changePoint>[1]) => (
     <LengthField
@@ -49,8 +50,8 @@ export function ElectricalPointCard({ point, view }: { point: ElectricalPoint; v
   return (
     <section aria-labelledby={title} className={`${cardClass} space-y-3`} data-testid="electrical-card">
       <div className="flex items-center gap-2">
-        <h3 id={title} className="flex-1 font-semibold">{name}</h3>
-        <button type="button" className="min-h-11 rounded-full px-3 text-[13px] font-medium text-ink-700 hover:bg-ink-100" onClick={() => selectPoint(null)}>{t('editor.electrical.done')}</button>
+        <h3 id={title} tabIndex={-1} data-focus="card" className="flex-1 font-semibold outline-none">{name}</h3>
+        <button type="button" className="min-h-11 rounded-full px-3 text-[13px] font-medium text-ink-700 hover:bg-ink-100" onClick={() => { selectPoint(null); useElectricalEdit.setState({ focus: { on: `row:${point.id}` } }); }}>{t('editor.electrical.done')}</button>
       </div>
       {notes.map((note) => <p key={note} className={noteClass} data-note={note}>{texts.note(note)}</p>)}
       <div className="grid grid-cols-2 gap-2">

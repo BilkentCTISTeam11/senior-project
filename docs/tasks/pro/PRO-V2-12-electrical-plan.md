@@ -63,8 +63,8 @@ The price is that sockets that are really there belong to one design too. A dupl
 | --- | --- |
 | Duplicate | points and links come along |
 | Copy by invite | points and links come along, wall ids are kept. The copy has no scanned objects, so no `cap:` reference may stay, in `controls` and in `notLights`: one whose replacing product is in the scene (`replacedByItemId`) becomes `item:<id>`, only the others are taken out. A switch whose only lights they were controls nothing then, and the panel says so |
-| A wall gets longer or shorter | **the point keeps its distance from the wall's start.** Products on the wall keep their relative place (`wallReproject.ts`), so a socket and the cabinet beside it can drift apart. When the outline is changed and points stand on a changed wall, the editor says so once: "3 elektrik noktası duvar başına göre yerinde kaldı, ürünler kaydı. Kontrol et." |
-| The point is then past the end, or its wall is gone | it is kept, not drawn, and listed as **"yeri yok"** in the panel with "Duvar seç" and "Sil"; the sheet has a note |
+| A wall gets longer or shorter | **the point keeps its distance from the wall's start.** Products on the wall keep their relative place (`wallReproject.ts`), so a socket and the cabinet beside it can drift apart. When the outline is changed and points stand on a changed wall, the editor says so once: "3 elektrik noktası duvar başına göre yerinde kaldı, ürünler kaydı. Kontrol et." With another number of room walls the products go to the nearest wall and this is not said |
+| The point is then past the end, or its wall is gone | it is kept, not drawn, and listed as **"yeri yok"** in the panel with "Duvar seç" and "Sil"; the editor says at once how many have lost their place; the sheet has a note |
 | A wall is split, or two are joined | the part with the old start keeps the id (`splitWall`, `deleteVertex`). Points of the other part become "yeri yok"; they are not moved to the new wall by themselves |
 | A door is moved over it | kept and drawn, with a warning (§7) |
 | A new scan | is a new room today, so there is nothing to carry over |
@@ -206,7 +206,7 @@ With no finding the panel says "Bütün armatürler bir anahtara bağlı". Light
 
 - The arrows move it **in the direction they point to on the screen:** left and right on a wall that lies more across, up and down on one that stands more upright, on both sides of an interior wall. The other two arrows do nothing. So side B needs no thinking.
 - One press is 10 mm, with Shift 100 mm, counted from where the point is; it does not jump to a grid. A single millimetre is typed.
-- Delete deletes it, with "Geri al" beside the message for as long as nothing else has changed. The point leaves its groups in the same step. Linking is the checkbox list (PR 3). What changed is read out.
+- Delete deletes it, with "Geri al" beside the message for as long as nothing else has changed. The point leaves its groups in the same step. Linking is the checkbox list (PR 3). What changed is read out. When a step takes the focused control off the page, the focus goes on: to the heading of the card after adding, choosing and undoing, to the chosen kind after Escape, to the row of the list after "Bitti", to "Geri al" after deleting.
 
 **Lengths** are `LengthField`s in the unit of v2-14: mm with Pro, else cm. Without the flag of v2-14 they are in cm.
 
@@ -225,7 +225,7 @@ With no finding the panel says "Bütün armatürler bir anahtara bağlı". Light
 | Two points on one face that are less than 71 mm apart **both** along the wall and in height | warning. Exactly 71 mm passes: it is the distance in a frame for several plates |
 | Something was moved later and now covers the point: a door or window, another wall, a column, a raised floor that is higher, a ceiling that is lower | a warning; nothing is moved by itself |
 
-"Refused" is a rule of a step in the editor, and only for what the step brings: a point that already is in a doorway can be moved in it and out of it, and its kind can be changed. A design that is already like that can be opened, changed and saved (§4), and the finding is in the panel. A warning for sockets behind cabinets comes in PR 5: it is often wanted there, for an oven or a fridge.
+"Refused" is a rule of a step in the editor, and only for what the step brings: a point that already is in a doorway can be moved in it and out of it, but not into a window or another doorway, and its kind can be changed. A design that is already like that can be opened, changed and saved (§4), and the finding is in the panel. A warning for sockets behind cabinets comes in PR 5: it is often wanted there, for an oven or a fridge.
 
 The panel has the sentence "Islak hacim koruma bölgeleri denetlenmez." as soon as the design has a point.
 

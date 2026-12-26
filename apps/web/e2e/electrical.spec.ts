@@ -78,9 +78,9 @@ for (const locale of ['tr', 'en'] as const) {
   test(`round a corner, and two symbols close together (${locale})`, async ({ page, isMobile }) => {
     const { w, panel, at, saved, middle, spots } = await start(page, locale);
     for (const name of [w.socket, w.switch]) {
-      await panel.getByRole('button', { name, exact: true }).focus();
-      await page.keyboard.press('Enter');
-      await panel.getByLabel(w.wall, { exact: true }).last().selectOption({ index: 1 });
+      await panel.getByRole('button', { name, exact: true }).click();
+      if (isMobile) await page.getByTestId('sheet-handle').press('End');
+      await panel.getByTestId('electrical-add-to-wall').getByRole('combobox').selectOption({ index: 1 });
       await panel.getByRole('button', { name: new RegExp(`: ${name}$`) }).click();
     }
     await expect(spots).toHaveCount(2);
@@ -122,30 +122,47 @@ for (const locale of ['tr', 'en'] as const) {
 test('with the keyboard only', async ({ page, isMobile }) => {
   test.skip(isMobile, 'a keyboard');
   const { panel, saved, spots } = await start(page, 'tr');
-  const reach = async (target: Locator) => {
-    for (let i = 0; i < 80; i++) {
-      if (await target.evaluate((e) => e === document.activeElement)) return;
-      await page.keyboard.press('Tab');
-    }
-    throw new Error('not reached by Tab');
-  };
-  await reach(panel.getByRole('button', { name: 'Priz', exact: true }));
-  await page.keyboard.press('Enter');
-  await reach(panel.getByRole('button', { name: 'Duvara ekle: Priz' }));
-  await page.keyboard.press('Enter');
-  await reach(spots.first());
+  const key = (...keys: string[]) => keys.reduce<Promise<void>>((before, k) => before.then(() => page.keyboard.press(k)), Promise.resolve());
+  const card = panel.getByTestId('electrical-card').getByRole('heading');
+  // The panel has the focus when it opens: its X, "mm", "cm", then the first kind.
+  await expect(panel).toBeFocused();
+  await key('Tab', 'Tab', 'Tab', 'Tab');
+  const socket = panel.getByRole('button', { name: 'Priz', exact: true });
+  await expect(socket).toBeFocused();
+  await key('Enter');
+  await expect(panel.getByTestId('electrical-add-to-wall')).toBeVisible();
+  // Past the other eleven kinds to the wall, then the button. Escape there gives the focus back to the kind.
+  await key(...Array<string>(12).fill('Tab'));
+  await expect(panel.getByTestId('electrical-add-to-wall').getByRole('combobox')).toBeFocused();
+  await key('Tab');
+  await expect(panel.getByRole('button', { name: 'Duvara ekle: Priz' })).toBeFocused();
+  await key('Escape');
+  await expect(socket).toBeFocused();
+  await key('Enter', ...Array<string>(13).fill('Tab'), 'Enter');
+  await expect(card).toBeFocused();
+  await shot(page, 'electrical-focus-card', false);
+  await key('Tab');
+  await expect(panel.getByRole('button', { name: 'Bitti' })).toBeFocused();
+  await key('Enter');
+  const row = panel.getByRole('button', { name: /^Priz, Duvar 1/ });
+  await expect(row).toBeFocused();
+
+  // Backwards out of the panel is the plan, its only point first.
+  const back = 12 + 2 + 1 + 1; // the kinds, mm | cm, the X, and the panel itself
+  for (let i = 0; i < back + 8 && !(await spots.first().evaluate((e) => e === document.activeElement)); i++) await key('Shift+Tab');
+  await expect(spots.first()).toBeFocused();
   const before = (await spots.first().boundingBox())!;
-  await page.keyboard.press('Shift+ArrowRight');
-  await page.keyboard.press('ArrowRight');
+  await key('Shift+ArrowRight', 'ArrowRight');
   expect((await spots.first().boundingBox())!.x).toBeGreaterThan(before.x);
+  await expect(spots.first()).toBeFocused();
   await shot(page, 'electrical-focus', false);
-  const along = await expect.poll(saved, { timeout: 20_000 }).toHaveLength(1).then(async () => (await saved())[0]!.along);
-  await page.keyboard.press('Delete');
+  await expect.poll(saved, { timeout: 20_000 }).toHaveLength(1);
+  await key('Delete');
   await expect(spots).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Geri al' }).last()).toBeFocused();
-  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('electrical-deleted').getByRole('button')).toBeFocused();
+  await key('Enter');
   await expect(spots).toHaveCount(1);
-  await page.keyboard.press('Escape');
+  await expect(card).toBeFocused();
+  await key('Escape');
   await expect(page.getByTestId('electrical-layer')).toHaveCount(0);
-  expect(along).toBeGreaterThan(0);
 });

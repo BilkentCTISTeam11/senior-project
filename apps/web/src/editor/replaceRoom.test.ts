@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import i18n from 'i18next';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RoomDocumentSchema, emptyScene, type RoomDocument } from '@keyif/scene-schema';
 import { useToastStore } from '../components/ui/Toast';
 import { useEditorStore } from './editor.store';
@@ -165,12 +166,26 @@ describe('PRO-V2-12 electrical points on a wall of another length', () => {
     state().load({ designId: 'd', roomId: 'r', name: 'R', version: 1, room: roomOf({ walls }), scene: { ...emptyScene('r'), electrical: { points, controls: [] } } as never, products: [], electricalPlanEnabled });
   const toasts = () => useToastStore.getState().toasts.length;
 
+  // No language is loaded here: a message is its key.
+  beforeEach(() => { vi.spyOn(i18n, 't').mockImplementation(((key: string) => key) as never); });
+  afterEach(() => { vi.restoreAllMocks(); });
+  const said = () => useToastStore.getState().toasts.map((t) => /lostNow/.test(t.message) ? 'lost' : /drifted/.test(t.message) ? 'drifted' : t.message);
   it('are counted in one message; they keep their distance', () => {
     open([at('a', { wallId: 'w0' }), at('b', { wallId: 'w2' }), at('c', { wallId: 'w1' }), at('d', { structureId: 'iw', side: 'A' })]);
     const before = state().scene!.electrical;
     replaceRoom(roomOf({ walls, floorPolygon: wide }));
-    expect(toasts()).toBe(1);
+    expect(said()).toEqual(['drifted']);
     expect(state().scene!.electrical).toEqual(before);
+  });
+  it('are told at once when a shorter wall or a wall that is gone leaves them without a place', () => {
+    open([at('a', { wallId: 'w0' }, 3.5), at('b', { structureId: 'iw', side: 'A' }), at('c', { wallId: 'w1' })]);
+    replaceRoom(roomOf({ walls, structures: [], floorPolygon: [[0, 0], [3, 0], [3, 4], [0, 4]] }));
+    expect(said()).toEqual(['lost']);
+  });
+  it('are not said to have drifted when the number of walls has changed', () => {
+    open([at('a', { wallId: 'w0' })]);
+    replaceRoom(roomOf({ walls: [{ id: 'w0' }, { id: 'n1' }, { id: 'n2' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }], floorPolygon: [[0, 0], [3, 0], [3, 1], [4, 1], [4, 4], [0, 4]] }));
+    expect(said()).toEqual([]);
   });
   it('say nothing when no wall with a point has changed, for a point without a place, and with the flag off', () => {
     open([at('c', { wallId: 'w1' }), at('x', { wallId: 'gone' }), at('far', { wallId: 'w0' }, 9)]);

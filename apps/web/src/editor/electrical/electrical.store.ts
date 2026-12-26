@@ -25,19 +25,26 @@ interface State {
   /** The scene right after a point was deleted: as long as it is the scene, "Geri al" is the undo of that step. */
   deleted: { scene: SceneDocument; from: ElectricalSource; name: string } | null;
   said: { sentence: string; count: number };
+  /** What gets the focus after a step that took the focused control off the page: `card`, `kind:<kind>` or `row:<id>`. A new object each time. */
+  focus: { on: string } | null;
 }
 
-const IDLE: State = { selectedId: null, placing: null, gesture: null, place: null, choices: [], refused: null, deleted: null, said: { sentence: '', count: 0 } };
+const IDLE: State = { selectedId: null, placing: null, gesture: null, place: null, choices: [], refused: null, deleted: null, said: { sentence: '', count: 0 }, focus: null };
 
 export const useElectricalEdit = create<State>(() => IDLE);
 
 const set = useElectricalEdit.setState;
 export const electricalUi = {
   reset: () => set(IDLE),
-  select: (selectedId: string | null) => set({ selectedId, choices: [], refused: null }),
+  select: (selectedId: string | null) => set({ selectedId, choices: [], refused: null, ...(selectedId === null ? {} : { focus: { on: 'card' } }) }),
   startPlacing: (placing: ElectricalKind) => set({ placing, gesture: null, place: null, choices: [], refused: null, deleted: null }),
   /** Ends what has been begun with the pointer and is not in the scene: a kind without a place, a drag, an open list. */
-  cancel: () => set({ placing: null, gesture: null, place: null, choices: [], refused: null }),
+  cancel: () => set(({ placing, choices }) => ({
+    placing: null, gesture: null, place: null, choices: [], refused: null,
+    ...(placing ? { focus: { on: `kind:${placing}` } } : choices[0] ? { focus: { on: `row:${choices[0]}` } } : {}),
+  })),
+  /** Ends a press or a drag; a chosen kind stays chosen. */
+  lift: () => set({ gesture: null, place: null }),
   say: (sentence: string) => set((s) => ({ said: { sentence, count: s.said.count + 1 } })),
 };
 /** Whether Escape has something to end here. */

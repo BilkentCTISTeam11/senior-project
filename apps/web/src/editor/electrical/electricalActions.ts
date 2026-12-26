@@ -1,5 +1,5 @@
 import {
-  electricalKind, electricalPointFindings, electricalSaveIssue, isRefusedFinding, middleOfFreeStretch, withoutEmptyElectrical, type ElectricalKind,
+  electricalKind, electricalSaveIssue, electricalStepFinding, middleOfFreeStretch, moveAlongWall, storedLength, withoutEmptyElectrical, type ElectricalKind,
 } from '@keyif/scene-engine';
 import type { Electrical, ElectricalPoint, ElectricalWallRef, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
@@ -26,13 +26,6 @@ function write(change: (electrical: Electrical) => Electrical): ElectricalRefusa
   return null;
 }
 
-/** What `next` would bring that `before` did not have and that refuses a step; null when the step may be done. */
-export function stepRefusal(room: RoomDocument, scene: SceneDocument, next: ElectricalPoint, before: ElectricalPoint | null): ElectricalRefusal | null {
-  const refused = (point: ElectricalPoint) => (electricalPointFindings(room, scene, [point]).get(point.id) ?? []).filter(isRefusedFinding);
-  const had = before ? refused(before) : [];
-  return refused(next).find((finding) => !had.includes(finding)) ?? null;
-}
-
 /** A short id that no point has and no group or light still names. */
 function newId({ points, controls, notLights = [] }: Electrical): string {
   const taken = new Set([...points.map((p) => p.id), ...controls.flatMap((c) => [c.id, ...c.switches, ...c.lights]), ...notLights]);
@@ -46,8 +39,8 @@ function newId({ points, controls, notLights = [] }: Electrical): string {
 export function addPoint(kind: ElectricalKind, at: Pick<ElectricalPoint, 'on' | 'along'>): ElectricalRefusal | null {
   const now = open();
   if (!now) return 'LOCKED';
-  const point: ElectricalPoint = { id: newId(now.scene.electrical ?? EMPTY), kind, on: at.on, along: at.along, height: electricalKind(kind)!.height };
-  const refusal = stepRefusal(now.room, now.scene, point, null) ?? write((e) => ({ ...e, points: [...e.points, point] }));
+  const point: ElectricalPoint = { id: newId(now.scene.electrical ?? EMPTY), kind, on: at.on, along: storedLength(at.along), height: electricalKind(kind)!.height };
+  const refusal = electricalStepFinding(now.room, now.scene, point, null) ?? write((e) => ({ ...e, points: [...e.points, point] }));
   if (refusal) return refusal;
   electricalUi.cancel();
   selectPoint(point.id);
@@ -66,9 +59,18 @@ export function changePoint(id: string, change: Partial<Omit<ElectricalPoint, 'i
   const now = open(), before = now?.scene.electrical?.points.find((p) => p.id === id);
   if (!now || !before) return 'LOCKED';
   const next = { ...before, ...change };
+  // A distance from the other end comes out of a subtraction.
+  if (change.along !== undefined) next.along = storedLength(change.along);
+  if (change.height !== undefined) next.height = storedLength(change.height);
   if (JSON.stringify(next) === JSON.stringify(before)) return null;
   const moves = 'on' in change || 'along' in change || 'height' in change;
-  return (moves ? stepRefusal(now.room, now.scene, next, before) : null) ?? write((e) => ({ ...e, points: e.points.map((p) => (p.id === id ? next : p)) }));
+  return (moves ? electricalStepFinding(now.room, now.scene, next, before) : null) ?? write((e) => ({ ...e, points: e.points.map((p) => (p.id === id ? next : p)) }));
+}
+
+/** Moves a point along its wall, by the stored direction; it stops at the ends. */
+export function nudgePoint(id: string, by: number): ElectricalRefusal | null {
+  const now = open(), point = now?.scene.electrical?.points.find((p) => p.id === id);
+  return now && point ? changePoint(id, { along: moveAlongWall(now.room, now.scene, point, by).along }) : 'LOCKED';
 }
 
 /** Puts a point on another wall, in the middle of its longest free stretch. */

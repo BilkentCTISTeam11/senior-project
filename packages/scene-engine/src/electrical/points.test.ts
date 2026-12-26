@@ -3,7 +3,7 @@ import { RoomDocumentSchema, SceneDocumentSchema, emptyScene, type ElectricalPoi
 import { effectiveRoom } from '../effectiveRoom';
 import { collapseWall, deleteVertex, resolveWall, splitWall } from '../wallIds';
 import { ELECTRICAL_KINDS, electricalKind } from './kinds';
-import { electricalFace, electricalFaces, electricalPointFindings, middleOfFreeStretch, moveAlongWall, placeOnWall, pointOnFace } from './points';
+import { electricalFace, electricalFaces, electricalPointFindings, electricalStepFinding, middleOfFreeStretch, moveAlongWall, placeOnWall, pointOnFace } from './points';
 
 const room = (over: Partial<RoomDocument> = {}): RoomDocument =>
   RoomDocumentSchema.parse({
@@ -72,6 +72,8 @@ describe('PRO-V2-12 where a point stands', () => {
   it('moves along its wall and stops at the ends, also of a wall that is no whole number of millimetres long', () => {
     const r = room({ floorPolygon: [[0, 0], [5.00037, 0], [5.00037, 4], [0, 4]] });
     expect(moveAlongWall(r, plain, point(), 0.01).along).toBe(1.215);
+    // It keeps the part of a millimetre that a wall of this length gives it.
+    expect(moveAlongWall(r, plain, point({ along: 1.0034 }), 0.01).along).toBe(1.0134);
     expect(moveAlongWall(r, plain, point(), -9).along).toBe(0);
     expect(moveAlongWall(r, plain, point(), 9).along).toBe(5.00037);
     const lost = point({ on: { wallId: 'gone' } });
@@ -219,5 +221,26 @@ describe('PRO-V2-12 the free stretch of a wall', () => {
     expect(middle(room({ openings: [{ ...door, offset: 0, width: 5 }] }))).toBeNull();
     expect(middle(room(), 3)).toBeNull();
     expect(middle(room({ structures: [inner({ width: 0.07 })] }), 0.4, [], { structureId: 's', side: 'A' })).toBeNull();
+  });
+});
+
+describe('PRO-V2-12 what a step may not bring', () => {
+  const hole = (id: string, type: string, offset: number) => ({ id, wallIndex: 0, type, width: 1, height: 2.1, offset, sillHeight: 0, swing: 'NONE' }) as never;
+  const step = (r: RoomDocument, from: Partial<ElectricalPoint>, to: Partial<ElectricalPoint>) => electricalStepFinding(r, plain, point(to), point(from));
+
+  it('goes by the opening and by what stands in the way, not by the kind of finding', () => {
+    const r = room({ openings: [hole('d', 'DOOR', 0.5), hole('w', 'WINDOW', 2)], structures: [inner({ id: 'c1', x: 4, z: 0.2, width: 0.3, depth: 0.4 }), { ...inner({ id: 'c2', x: 4.6, z: 0.2, width: 0.3, depth: 0.4 }), kind: 'COLUMN' }] as never });
+    expect(step(r, { along: 1 }, { along: 1.2 })).toBeNull();
+    expect(step(r, { along: 1 }, { along: 2.5 })).toBe('IN_OPENING');
+    expect(step(r, { along: 4 }, { along: 4.05 })).toBeNull();
+    expect(step(r, { along: 4 }, { along: 4.6 })).toBe('IN_CORNER');
+    expect(step(r, { along: 1 }, { along: 3.4 })).toBeNull();
+    expect(electricalStepFinding(r, plain, point({ along: 1 }), null)).toBe('IN_OPENING');
+  });
+  it('a warning is no reason, and neither is what was there', () => {
+    const r = room();
+    expect(step(r, { height: 3 }, { height: 2.9 })).toBeNull();
+    expect(step(r, { height: 1 }, { height: 2.9 })).toBe('OUT_OF_HEIGHT');
+    expect(step(r, {}, { on: { wallId: 'gone' } })).toBe('NO_WALL');
   });
 });
