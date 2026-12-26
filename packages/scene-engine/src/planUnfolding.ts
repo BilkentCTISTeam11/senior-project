@@ -10,7 +10,8 @@ import { planTextWidth } from './planTextMetrics';
 import { drawChains, spread, unfoldingChains, type ChainSide } from './planUnfoldingChains';
 import { OPENING_NAME } from './planUnfoldingLeftOut';
 import { unfoldingNotes, type OpeningMark } from './planUnfoldingNotes';
-import { unfoldingView, type UnfoldingRect, type UnfoldingView, type UnfoldingWall, type WallUnfoldingInput } from './wallUnfolding';
+import type { UnfoldingRect } from './unfoldingCover';
+import { unfoldingView, type UnfoldingView, type UnfoldingWall, type WallUnfoldingInput } from './wallUnfolding';
 
 /**
  * PRO-V2-13 (docs/tasks/pro/PRO-V2-13-elevations.md): the unfolding of one wall as a `PlanDrawing` for the writers of the floor plan. Pure.

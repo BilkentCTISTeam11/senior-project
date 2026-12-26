@@ -2,7 +2,8 @@ import { formatLength, type LengthUnit } from './length';
 import { dimensionGeometry, PLAN_DIM_OVERSHOOT, PLAN_TEXT_DESCENDER } from './planAnnotation';
 import { PLAN_LAYER, type PlanEntity, type PlanPoint } from './planShell';
 import { planTextWidth } from './planTextMetrics';
-import { flatCeiling, type Span, type UnfoldingSubject, type UnfoldingView } from './wallUnfolding';
+import type { Span } from './unfoldingFrame';
+import { flatCeiling, type UnfoldingSubject, type UnfoldingView } from './wallUnfolding';
 
 /**
  * PRO-V2-13 §6: the chains of dimensions around a wall. `unfoldingChains` says what is measured, in metres; `drawChains` writes it: a part whose
