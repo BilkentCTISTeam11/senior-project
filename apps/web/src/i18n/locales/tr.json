@@ -5270,7 +5270,7 @@
       "unsaved": "Ekrandaki tasarım çizilir; kaydedilmemiş değişiklikler de paftadadır.",
       "aiOpen": "Önce açık öneriyi kabul et ya da kapat.",
       "draftOpen": "Bitmemiş bir düzenleme var. Kaydet ya da vazgeç, sonra tekrar dene.",
-      "interiorRun": "İç duvardaki dolapların açınımı henüz alınamıyor.",
+      "withCabinets": "{{wall}} (dolap var)",
       "formatDxf": "DXF (CAD çizimi)",
       "formatPdf": "PDF pafta (ölçekli)",
       "scaleAuto": "Sığan en büyük",

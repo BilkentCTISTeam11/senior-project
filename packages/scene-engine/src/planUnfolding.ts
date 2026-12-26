@@ -10,7 +10,7 @@ import { clipName, drawHeader, PLAN_BLOCKS, PLAN_LAYER, PLAN_LAYERS, PLAN_NAME_T
 import { planTextWidth } from './planTextMetrics';
 import { drawChains, spread, unfoldingChains, type ChainSide } from './planUnfoldingChains';
 import { leftOutNotes, OPENING_NAME, refusedOnWall, tally } from './planUnfoldingLeftOut';
-import { unfoldingView, type UnfoldingRect, type UnfoldingSubject, type UnfoldingView, type WallUnfoldingInput } from './wallUnfolding';
+import { unfoldingView, type UnfoldingRect, type UnfoldingSubject, type UnfoldingView, type UnfoldingWall, type WallUnfoldingInput } from './wallUnfolding';
 
 /**
  * PRO-V2-13 (docs/tasks/pro/PRO-V2-13-elevations.md): the unfolding of one wall as a `PlanDrawing` for the writers of the floor plan. Pure.
@@ -45,18 +45,18 @@ const OUTLINE = 0.5;
 /** The longest way from an object to its text (mm of the drawing). */
 const REACH = 1500;
 
-export const unfoldingName = (roomName: string, wallIndex: number): string => `Duvar açınımı – ${clipName(roomName)}, Duvar ${wallIndex + 1}`;
+export const unfoldingName = (roomName: string, wall: string): string => `Duvar açınımı – ${clipName(roomName)}, ${wall}`;
 
 const at = (u: number, y: number): PlanPoint => [u * 1000 + 0, -y * 1000 + 0];
 const boxOf = ({ u, y }: UnfoldingRect): LabelBox => ({ at: at((u[0] + u[1]) / 2, (y[0] + y[1]) / 2), w: (u[1] - u[0]) * 1000, h: (y[1] - y[0]) * 1000, angle: 0 });
 
 /** Throws a RangeError for a wall that the room does not have. */
-export const wallUnfolding = (input: WallUnfoldingInput, wallIndex: number, options: WallUnfoldingOptions = {}): PlanDrawing => drawUnfolding(input, unfoldingView(input, wallIndex), options);
+export const wallUnfolding = (input: WallUnfoldingInput, wall: UnfoldingWall, options: WallUnfoldingOptions = {}): PlanDrawing => drawUnfolding(input, unfoldingView(input, wall), options);
 
 /** The drawing of a view of `input`: for a caller that tries more than one scale. */
 export function drawUnfolding(input: WallUnfoldingInput, view: UnfoldingView, options: WallUnfoldingOptions = {}): PlanDrawing {
   const k = options.annotationScale ?? 1, sheet = options.sheet === true, unit = options.unit ?? 'cm', textHeight = PLAN_TEXT_HEIGHT * k;
-  const { length, wallIndex } = view, top = Math.max(...view.ceiling.flatMap((e) => e.y));
+  const { length } = view, top = Math.max(...view.ceiling.flatMap((e) => e.y));
   const entities: PlanEntity[] = [];
 
   // The outline: the floor from the left to the right, and back under the ceiling.
@@ -87,7 +87,7 @@ export function drawUnfolding(input: WallUnfoldingInput, view: UnfoldingView, op
   // After everything else, so that no text moves for them.
   const marks = options.marks ?? (!sheet || k < 1) ? drawOpenings(view, textHeight, entities) : null, keyed = marks?.has('HINGE') ?? false;
 
-  const levelMarks = [{ kot: formatKot(0), name: 'Bu odanın bitmiş zemini' }], title = unfoldingName(input.roomName, wallIndex);
+  const levelMarks = [{ kot: formatKot(0), name: 'Bu odanın bitmiş zemini' }], title = unfoldingName(input.roomName, view.name);
   const notes = unfoldingNotes(input, view, numbers, unit, marks), noteLines = notes.flatMap((n) => wrapText(n, 110));
   if (!sheet) {
     const points = entities.flatMap(pointsOf), rightEdge = Math.max(...points.map((p) => p[0])), upper = Math.min(...points.map((p) => p[1]));
@@ -340,6 +340,7 @@ function drawLevels(view: UnfoldingView, x: number, k: number, height: number, o
     if (s.module?.place === 'WALL') { mark(s.y[0], 'üst dolap altı'); mark(s.y[1], 'üst dolap üstü'); }
   }
   for (const y of view.cornices) mark(y, 'dolap kornişi üstü');
+  if (view.hangingFrom !== undefined) mark(view.hangingFrom, 'bölme altı');
   for (const o of view.openings) {
     const name = o.type === 'DOOR' ? 'kapı' : o.type === 'WINDOW' ? 'pencere' : 'geçiş';
     if (o.y[0] > 1e-6) mark(o.y[0], `${name} altı`);
@@ -365,7 +366,7 @@ function drawLevels(view: UnfoldingView, x: number, k: number, height: number, o
 // ----- notes --------------------------------------------------------------------------------------------------------------------
 
 function unfoldingNotes(input: WallUnfoldingInput, view: UnfoldingView, numbers: ReadonlyMap<string, number>, unit: LengthUnit, marks: ReadonlySet<Mark> | null): string[] {
-  const { room, scene } = input, notes: string[] = [];
+  const { room, scene } = input, { wall } = view, notes: string[] = [];
   const which = (found: readonly UnfoldingSubject[]): string => [...new Set(found.filter((s) => s.seen === 'DRAWN').map((s) => numbers.get(s.id)!))].sort((a, b) => a - b).join(', ');
   const listed = (start: string, found: readonly UnfoldingSubject[]) => { const text = which(found); if (text) notes.push(`${start}: ${text}.`); };
   const modules = view.subjects.filter((s) => s.module);
@@ -375,19 +376,21 @@ function unfoldingNotes(input: WallUnfoldingInput, view: UnfoldingView, numbers:
   for (const j of view.jogs) notes.push(j.offset === 0 ? `Duvar ${j.side === 'left' ? 'sol' : 'sağ'} uçta aynı hizada sürüyor (Duvar ${j.wallIndex + 1}).` : `Duvar ${j.side === 'left' ? 'sol' : 'sağ'} uçta ${formatLength(Math.abs(j.offset), 'cm', 'tr')} cm ${j.offset > 0 ? 'önde' : 'geride'} sürüyor (Duvar ${j.wallIndex + 1}); o parça ayrı paftadadır.`);
   const closed = view.openings.filter((o) => o.faces.length === 0).map((o) => `${OPENING_NAME[o.kind].toLocaleLowerCase('tr')} ${[o.u[1] - o.u[0], o.y[1] - o.y[0]].map((v) => formatLength(v, unit, 'tr')).join('/')}`);
   if (closed.length > 0) notes.push(`Tamamen kapalı kaldığı için görünmeyen açıklık: ${tally(closed)}.`);
-  notes.push(...leftOutNotes(view.leftOut));
-  const refused = refusedOnWall(scene.designZones ?? [], designOf(room).conflicts, room.walls?.[view.wallIndex]?.id).sort();
+  notes.push(...leftOutNotes(view.leftOut, typeof wall !== 'number'));
+  const refused = refusedOnWall(scene.designZones ?? [], designOf(room).conflicts, typeof wall === 'number' ? room.walls?.[wall]?.id : undefined).sort();
   if (refused.length > 0) notes.push(`Tasarımda olup uygulanamayan, çizilmeyen: ${[...new Set(refused)].map((n) => `${refused.filter((x) => x === n).length} ${n}`).join(', ')}.`);
 
   const standing = [
-    `Duvarın içeriden görünüşü. Ölçüler ${unit}, kotlar metre; kotlar bu odanın bitmiş zemininden.`,
+    `${typeof wall === 'number' ? 'Duvarın içeriden' : `Bölmenin ${wall.side} yüzünün`} görünüşü. Ölçüler ${unit}, kotlar metre; kotlar bu odanın bitmiş zemininden.`,
+    ...(view.hangingFrom === undefined ? [] : ['Bölme tavandan sarkar; alt kenarının altı açıktır.']),
     ...(modules.length === 0 ? [] : !marks ? ['Kulplar ve kapakların açılış yönleri gösterilmedi.'] : [
       'Kulplar gösterilmedi.',
       // What is explained is what is drawn: the lines with the question mark, the question mark alone, or neither.
       `${marks.has('HINGE') ? 'Kesikli çizgiler modül kapağının menteşeli kenarında birleşir; ? : menteşe yönü belli değil. ' : marks.has('UNKNOWN') ? '? : menteşe yönü belli değil. ' : ''}İşaretsiz modül yüzü çekmecedir ya da sabittir. Cihazların, hazır ürünlerin ve yalnız dış hattıyla çizilen modüllerin açılışı gösterilmedi.`,
       ...(marks.has('ARROW') ? ['Ok: sürgülü panelin açıldığı yön.'] : []),
     ]),
-    'Kaplama ve derzler adlandırılmadı. Duvarın arkasındaki odanın açıklıkları denetlenmedi.',
+    // Behind an interior wall is the same room.
+    `Kaplama ve derzler adlandırılmadı.${typeof wall === 'number' ? ' Duvarın arkasındaki odanın açıklıkları denetlenmedi.' : ''}`,
     ...(view.existing.length > 0 ? [marks?.has('HINGE') ? 'M: taramadaki mevcut eşya; kesikli dış hattı kapak işareti değildir.' : 'M: taramadaki mevcut eşya, kesikli çizgi.'] : []),
     ...(numbers.size > 0 ? ['Lejanttaki ölçüler tam santimetreye yuvarlanmıştır; numaralar bu paftaya aittir, mobilya planındakilerden farklı olabilir.'] : []),
   ];

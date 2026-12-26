@@ -9,7 +9,7 @@ import { PLAN_UNFOLDING_LAYER, wallUnfolding, type WallUnfoldingOptions } from '
 import { CATALOG, lineMember } from './runs/parts.testkit';
 import { rectRoom, run, sceneOf } from './runs/runs.testkit';
 import { storageCatalog, storageDims, storageMember } from './storage/storageRuns.testkit';
-import { unfoldingView, type WallUnfoldingInput } from './wallUnfolding';
+import { unfoldingView, type UnfoldingWall, type WallUnfoldingInput } from './wallUnfolding';
 
 /** PRO-V2-13 §13.2: the opening marks. Millimetres of the drawing: x from the start of the wall, y the height, negative. */
 const DOOR = PLAN_UNFOLDING_LAYER.opening;
@@ -162,9 +162,9 @@ describe('at 1/20', () => {
 });
 
 describe('the rest of the drawing', () => {
-  const CASES: [string, () => { input: WallUnfoldingInput; wall: number }][] = [
+  const CASES: [string, () => { input: WallUnfoldingInput; wall: UnfoldingWall }][] = [
     ['kitchen wall 1', () => ({ input: unfoldingKitchen(), wall: 0 })], ['kitchen wall 2', () => ({ input: unfoldingKitchen(), wall: 3 })],
-    ...(Object.keys(SMALL_ROOMS) as SmallRoom[]).map((n) => [n, SMALL_ROOMS[n]] as [string, () => { input: WallUnfoldingInput; wall: number }]),
+    ...(Object.keys(SMALL_ROOMS) as SmallRoom[]).map((n) => [n, SMALL_ROOMS[n]] as [string, () => { input: WallUnfoldingInput; wall: UnfoldingWall }]),
     ['tall oven', () => ({ wall: 0, input: unfoldingInput(rectRoom(4, 3, { openings: [opening('w', 0, 'WINDOW', 2, 1, 1, 1)] }), sceneOf([lineMember('a', 'r', 0.5, 'tallOven'), lineMember('b', 'r', 1.1, 'fridge')], [run('r', 'w0')])) })],
   ];
   it.each(CASES)('%s: the numbers do not move for the marks', (_name, make) => {

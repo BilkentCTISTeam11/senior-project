@@ -6,23 +6,25 @@ import type { DesignIssueCode, DesignZoneIssue } from './designZones';
  * sheet, or stands here with the reason why the sheet says nothing about it. A new reason, kind of zone or code that is in none of the tables
  * does not compile; `planUnfoldingLeftOut.test.ts` goes through all of them.
  */
-type Noted = { note: (count: number, names: readonly string[]) => string };
+/** `face`: the note on the face of an interior wall, where a wall that joins it or a thing at its narrow end is not away from it, only not in front of it. */
+type Noted = { note: (count: number, names: readonly string[]) => string; face?: (count: number) => string };
 type Silent = { why: string };
 
 export const UNFOLDING_LEFT_OUT = {
   OTHER_WALL: { note: (n) => `Başka duvarda, çizilmedi: ${n} ürün.` },
-  FREE: { note: (n) => `Odada duvardan uzak, çizilmedi: ${n} ürün.` },
+  FREE: { note: (n) => `Odada duvardan uzak, çizilmedi: ${n} ürün.`, face: (n) => `Bu yüzün önünde olmayan diğer ürünler, çizilmedi: ${n}.` },
   ON_PRODUCT: { note: (n) => `Ürün üstünde duran, çizilmeyen: ${n} ürün.` },
+  WORKTOP_DEPTH: { note: (n) => `Tezgâha ne kadar gömüldüğü belli olmayan evye ve ocak, çizilmedi: ${n}.` },
   HIDDEN: { note: (_n, names) => `Tamamen kapalı kaldığı için görünmeyen ürün: ${tally(names)}.` },
   UNKNOWN_PRODUCT: { note: (n) => `Katalogda artık bulunmayan ürün, çizilmedi: ${n}.` },
   CEILING_NEAR: { note: (n) => `Tavan armatürü çizilmedi: ${n}.` },
   CURTAIN: { note: (n) => `Perde ve korniş çizilmedi: ${n}.` },
-  SCANNED_FAR: { note: (n) => `Duvardan uzak mevcut eşya, çizilmedi: ${n}.` },
+  SCANNED_FAR: { note: (n) => `Duvardan uzak mevcut eşya, çizilmedi: ${n}.`, face: (n) => `Bu yüzün önünde olmayan mevcut eşya, çizilmedi: ${n}.` },
   SCANNED_HIDDEN: { note: (n) => `Tamamen kapalı kalan mevcut eşya: ${n}.` },
-  STRUCTURE_FAR: { note: (n) => `Duvardan uzak kolon ve iç duvar, çizilmedi: ${n}.` },
+  STRUCTURE_FAR: { note: (n) => `Duvardan uzak kolon ve iç duvar, çizilmedi: ${n}.`, face: (n) => `Bu yüzün önünde olmayan kolon ve iç duvar, çizilmedi: ${n}.` },
   STRUCTURE_OPENING: { note: (_n, names) => `Duvarın önündeki iç duvarın açıklığı çizilmedi: ${tally(names)}.` },
   FIXED_HIDDEN: { note: (_n, names) => `Tamamen kapalı kaldığı için görünmeyen sabit öğe: ${tally(names)}.` },
-  JOINERY_FAR: { note: (n) => `Duvardan uzak sabit mobilya, çizilmedi: ${n}.` },
+  JOINERY_FAR: { note: (n) => `Duvardan uzak sabit mobilya, çizilmedi: ${n}.`, face: (n) => `Bu yüzün önünde olmayan sabit mobilya, çizilmedi: ${n}.` },
   STAIR: { note: () => 'Bu duvarın önünde merdiven var, çizilmedi.' },
   PANEL_RELIEF: { note: () => 'Duvar paneli yalnız dış hattıyla çizildi; çıta ve derzler gösterilmedi.' },
   LED: { note: () => 'Işık hattı ve gizli LED çizilmedi.' },
@@ -112,10 +114,10 @@ export function refusedOnWall(zones: readonly DesignZone[], conflicts: readonly 
   return [...names.values(), ...recesses];
 }
 
-/** The notes on what is left out, in the order of the table. */
-export function leftOutNotes(leftOut: UnfoldingLeftOut): string[] {
+/** The notes on what is left out, in the order of the table; `onFace`: of the face of an interior wall. */
+export function leftOutNotes(leftOut: UnfoldingLeftOut, onFace = false): string[] {
   return (Object.keys(UNFOLDING_LEFT_OUT) as UnfoldingLeftOutReason[]).flatMap((reason) => {
     const names = leftOut[reason], entry: Noted | Silent = UNFOLDING_LEFT_OUT[reason];
-    return names?.length && 'note' in entry ? [entry.note(names.length, names)] : [];
+    return names?.length && 'note' in entry ? [onFace && entry.face ? entry.face(names.length) : entry.note(names.length, names)] : [];
   });
 }

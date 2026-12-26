@@ -8,7 +8,7 @@ import { leftOutNotes, refusedOnWall, tally, UNFOLDING_CONFLICTS, UNFOLDING_LEFT
 import { lineMember } from './runs/parts.testkit';
 import { rectRoom, sceneOf } from './runs/runs.testkit';
 import { STORAGE_CATALOG, storageDims, storageMember } from './storage/storageRuns.testkit';
-import { unfoldingView, type WallUnfoldingInput } from './wallUnfolding';
+import { unfoldingView, type UnfoldingWall, type WallUnfoldingInput } from './wallUnfolding';
 
 /** PRO-V2-13 D5: nothing is left out without a word. */
 const REASONS = Object.keys(UNFOLDING_LEFT_OUT) as UnfoldingLeftOutReason[];
@@ -74,7 +74,7 @@ function everything(): WallUnfoldingInput {
   const wallItem = (id: string, product: string, x: number, y: number, z: number, wallIndex: number) => placed(id, product, x, z, { position: { x, y, z }, wallIndex });
   return unfoldingInput(room, {
     ...sceneOf([
-      placed('wardrobe', 'wardrobe', 1, 0.4), placed('hidden', 'vase', 1, 0.1), placed('top', 'vase', 1, 0.4, { parentItemId: 'wardrobe' }), placed('free', 'table', 2, 2), wallItem('other', 'clock', 5.975, 1.5, 2, 1),
+      placed('wardrobe', 'wardrobe', 1, 0.4), placed('hidden', 'vase', 1, 0.1), placed('top', 'vase', 1, 0.4, { parentItemId: 'wardrobe' }), placed('sink', 'bowl', 1, 0.4, { parentItemId: 'wardrobe' }), placed('free', 'table', 2, 2), wallItem('other', 'clock', 5.975, 1.5, 2, 1),
       placed('unknown', 'not-in-the-catalogue', 2, 2), placed('lampNear', 'lamp', 4, 0.2), placed('lampFar', 'lamp', 4, 2), wallItem('curtain', 'curtain', 4.5, 0.2, 0.06, 0),
     ], []),
     curtainRails: [{ id: 'rail', wallIndex: 0, offset: 4, length: 1, height: 2.4 }, { id: 'rail2', wallIndex: 2, offset: 1, length: 1, height: 2.4 }],
@@ -87,17 +87,17 @@ describe('on a sheet', () => {
   it('each reason happens and is said once', () => {
     const { leftOut } = unfoldingView(everything(), 0), notes = wallUnfolding(everything(), 0, { sheet: true }).notes;
     expect(Object.fromEntries(REASONS.map((r) => [r, leftOut[r]?.length ?? 0]))).toEqual({
-      OTHER_WALL: 1, FREE: 1, ON_PRODUCT: 1, HIDDEN: 1, UNKNOWN_PRODUCT: 1, CEILING_NEAR: 2, CURTAIN: 2, SCANNED_FAR: 1, SCANNED_HIDDEN: 1, STRUCTURE_FAR: 1, STRUCTURE_OPENING: 1, FIXED_HIDDEN: 1, JOINERY_FAR: 1, STAIR: 1, PANEL_RELIEF: 1, LED: 1,
+      OTHER_WALL: 1, FREE: 1, ON_PRODUCT: 1, WORKTOP_DEPTH: 1, HIDDEN: 1, UNKNOWN_PRODUCT: 1, CEILING_NEAR: 2, CURTAIN: 2, SCANNED_FAR: 1, SCANNED_HIDDEN: 1, STRUCTURE_FAR: 1, STRUCTURE_OPENING: 1, FIXED_HIDDEN: 1, JOINERY_FAR: 1, STAIR: 1, PANEL_RELIEF: 1, LED: 1,
       SKIRTING: 1, CEILING_FAR: 1, RAIL_OTHER_WALL: 1, SCANNED_REMOVED: 1, STRUCTURE_OPENING_SIDE: 1,
     });
     for (const text of leftOutNotes(leftOut)) expect(notes.filter((n) => n === text)).toHaveLength(1);
   });
   /** Every item of the scene is drawn, has a legend row, or is counted in exactly one reason. */
   it.each([['everything', () => ({ input: everything(), wall: 0 })], ['kitchen 1', () => ({ input: unfoldingKitchen(), wall: 0 })], ['kitchen 2', () => ({ input: unfoldingKitchen(), wall: 3 })],
-    ...(Object.keys(SMALL_ROOMS) as SmallRoom[]).map((n) => [n, SMALL_ROOMS[n]] as const)] as [string, () => { input: WallUnfoldingInput; wall: number }][])('%s: no item goes missing', (_name, make) => {
+    ...(Object.keys(SMALL_ROOMS) as SmallRoom[]).map((n) => [n, SMALL_ROOMS[n]] as const)] as [string, () => { input: WallUnfoldingInput; wall: UnfoldingWall }][])('%s: no item goes missing', (_name, make) => {
     const { input, wall } = make(), view = unfoldingView(input, wall), n = (r: UnfoldingLeftOutReason) => view.leftOut[r]?.length ?? 0;
     const rails = input.scene.curtainRails ?? [], lamps = (input.room.capturedObjects ?? []).filter((o) => o.anchor === 'CEILING' && o.visible).length;
-    const items = n('OTHER_WALL') + n('FREE') + n('ON_PRODUCT') + n('UNKNOWN_PRODUCT') + n('CEILING_NEAR') + n('CEILING_FAR') - lamps + n('CURTAIN') - rails.filter((r) => r.wallIndex === wall).length;
+    const items = n('OTHER_WALL') + n('FREE') + n('ON_PRODUCT') + n('WORKTOP_DEPTH') + n('UNKNOWN_PRODUCT') + n('CEILING_NEAR') + n('CEILING_FAR') - lamps + n('CURTAIN') - rails.filter((r) => r.wallIndex === wall).length;
     expect(items + view.subjects.length).toBe(input.scene.items.length);
     expect(view.subjects.filter((s) => s.seen === 'HIDDEN')).toHaveLength(n('HIDDEN'));
     expect(view.existing.length + n('SCANNED_FAR') + n('SCANNED_HIDDEN') + n('SCANNED_REMOVED') + lamps).toBe(input.room.capturedObjects.length);

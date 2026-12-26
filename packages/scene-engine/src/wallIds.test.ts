@@ -8,6 +8,7 @@ import {
   insertVertex,
   mintWallIds,
   reconcileWallIds,
+  facedWall,
   resolveWall,
   splitWall,
   type WallTopologyEdit,
@@ -412,5 +413,42 @@ describe('resolveWall', () => {
     expect(after.inwardNormal[1]).toBeCloseTo(before.inwardNormal[1]);
     const sameSide = resolveWall(turned, { structureId: 'iw', side: 'A' })!.segment;
     expect(sameSide.inwardNormal[1]).toBeCloseTo(-before.inwardNormal[1]);
+  });
+});
+
+describe('facedWall', () => {
+  // 3 m from x = 1 to x = 4 at z = 2, 10 cm thick; side A looks to +z.
+  const wall = { id: 's', kind: 'WALL' as const, shape: 'RECT' as const, x: 2.5, z: 2, width: 3, depth: 0.1, rotationY: 0 };
+  const room = { floorPolygon: [[0, 0], [5, 0], [5, 4], [0, 4]] as [number, number][], walls: [{ id: 'S' }, { id: 'E' }, { id: 'N' }, { id: 'W' }], structures: [wall] };
+  const near = (p: readonly number[], q: readonly number[]) => p.forEach((v, i) => expect(v).toBeCloseTo(q[i]!, 9));
+  it('a wall of the room and side A run from the left to the right already', () => {
+    for (const ref of [{ wallId: 'S' }, { wallId: 'E' }, { wallId: 'N' }, { wallId: 'W' }, { structureId: 's', side: 'A' as const }]) {
+      const faced = facedWall(room, ref)!;
+      expect(faced.segment).toEqual(resolveWall(room, ref)!.segment);
+      expect(faced.alongOf(0.7)).toBe(0.7);
+    }
+  });
+  it('side B begins at the other end: its left is the right of side A', () => {
+    const { segment, alongOf } = facedWall(room, { structureId: 's', side: 'B' })!;
+    near(segment.start, [4, 1.95]);
+    near(segment.end, [1, 1.95]);
+    near(segment.dir, [-1, 0]);
+    near(segment.inwardNormal, [0, -1]);
+    expect(segment.length).toBe(3);
+    // Stored 0.7 m along the wall from x = 1, so at x = 1.7: 2.3 m from the left of whoever stands in front of B.
+    expect(alongOf(0.7)).toBeCloseTo(2.3, 12);
+  });
+  it('a point stored along resolveWall is the same point of the room, also on a turned wall', () => {
+    for (const rotationY of [0, 0.4, Math.PI / 2, 2.5, -1.2]) for (const side of ['A', 'B'] as const) {
+      const turned = { ...room, structures: [{ ...wall, rotationY }] }, ref = { structureId: 's', side }, stored = resolveWall(turned, ref)!.segment, { segment, alongOf } = facedWall(turned, ref)!;
+      const at = (s: typeof stored, t: number) => [s.start[0] + s.dir[0] * t, s.start[1] + s.dir[1] * t];
+      near(at(segment, alongOf(0.7)), at(stored, 0.7));
+      // The right hand of someone who looks at the face from in front of it.
+      near(segment.dir, [segment.inwardNormal[1], -segment.inwardNormal[0]]);
+    }
+  });
+  it('is null when the wall is gone', () => {
+    expect(facedWall(room, { wallId: 'gone' })).toBeNull();
+    expect(facedWall(room, { structureId: 'gone', side: 'B' })).toBeNull();
   });
 });

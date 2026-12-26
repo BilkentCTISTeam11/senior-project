@@ -5271,7 +5271,7 @@
       "unsaved": "The design on the screen is drawn; unsaved changes are on the sheet too.",
       "aiOpen": "Accept or close the open proposal first.",
       "draftOpen": "There is an unfinished change. Save or cancel it, then try again.",
-      "interiorRun": "Elevations of cabinets on interior walls are not available yet.",
+      "withCabinets": "{{wall}} (has cabinets)",
       "formatDxf": "DXF (CAD drawing)",
       "formatPdf": "PDF sheet (to scale)",
       "scaleAuto": "Largest that fits",

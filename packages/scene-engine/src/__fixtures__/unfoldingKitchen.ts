@@ -1,11 +1,11 @@
-import type { CapturedObject, KitchenRun, PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
+import type { CapturedObject, KitchenRun, PlacedItem, RoomDocument, RoomStructure, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { effectiveRoom } from '../effectiveRoom';
 import { deriveRuns } from '../runs/layout';
 import { CATALOG, lineDims, lineMember } from '../runs/parts.testkit';
 import { runParts } from '../runs/parts';
-import { item, rectRoom, roomOf, run, sceneOf } from '../runs/runs.testkit';
+import { faced, item, rectRoom, roomOf, run, sceneOf } from '../runs/runs.testkit';
 import type { ProductDims } from '../validation';
-import type { UnfoldingProduct, WallUnfoldingInput } from '../wallUnfolding';
+import type { UnfoldingProduct, UnfoldingWall, WallUnfoldingInput } from '../wallUnfolding';
 
 /**
  * PRO-V2-13 §9 (test-only): the test kitchen, an L kitchen of the standard line, and small rooms that each show one property. The walls of
@@ -13,7 +13,7 @@ import type { UnfoldingProduct, WallUnfoldingInput } from '../wallUnfolding';
  */
 const DIMS: Record<string, [width: number, depth: number, height: number, slug: string, anchor?: ProductDims['anchorType']]> = {
   ovenUnit: [0.595, 0.55, 0.595, 'firin'], washer: [0.598, 0.55, 0.82, 'bulasik-makinesi'], cooler: [0.54, 0.545, 1.772, 'buzdolabi'],
-  bowl: [0.5, 0.4, 0.2, 'evye', 'SURFACE'], vase: [0.1, 0.1, 0.3, 'dekor', 'SURFACE'], hob: [0.58, 0.51, 0.05, 'ocak', 'SURFACE'],
+  bowl: [0.5, 0.4, 0.2, 'evye', 'SURFACE'], vase: [0.1, 0.1, 0.3, 'dekor', 'SURFACE'], hob: [0.58, 0.51, 0.05, 'ocak', 'SURFACE'], tap: [0.06, 0.2, 0.32, 'batarya', 'SURFACE'], basin: [0.4, 0.3, 0.15, 'lavabo', 'SURFACE'],
   table: [1.2, 0.8, 0.75, 'masa'], sofa: [2, 0.9, 0.8, 'koltuk'], chair: [0.45, 0.5, 0.85, 'sandalye'], wardrobe: [1.2, 0.6, 2.1, 'gardirop'],
   clock: [0.3, 0.05, 0.3, 'duvar-saati', 'WALL'], curtain: [1.4, 0.08, 2.2, 'perde', 'WALL'], lamp: [0.3, 0.3, 0.2, 'spot', 'CEILING'],
 };
@@ -21,7 +21,7 @@ const NAMES: Record<string, string> = {
   base: 'Alt dolap', sink: 'Evye altı', drawer: 'Çekmeceli alt', oven: 'Fırın altı', dishwasher: 'Bulaşık makinesi kapağı', cornerL: 'L köşe alt', blind: 'Kör köşe alt',
   wall: 'Üst dolap', wallShort: 'Üst dolap kısa', wallCorner: 'Köşe üst', shelf: 'Açık raf', wallFiller: 'Üst dolgu', tall: 'Boy dolap', tallOven: 'Fırın boy',
   fridge: 'Buzdolabı boy', filler: 'Alt dolgu', endPanel: 'Yan panel', tallFiller: 'Boy dolgu',
-  ovenUnit: 'Ankastre fırın 60', washer: 'Bulaşık makinesi', cooler: 'Buzdolabı', bowl: 'Evye', vase: 'Vazo', hob: 'Ocak', table: 'Yemek masası', sofa: 'Kanepe', chair: 'Sandalye',
+  ovenUnit: 'Ankastre fırın 60', washer: 'Bulaşık makinesi', cooler: 'Buzdolabı', bowl: 'Evye', vase: 'Vazo', hob: 'Ocak', tap: 'Batarya', basin: 'Lavabo', table: 'Yemek masası', sofa: 'Kanepe', chair: 'Sandalye',
   wardrobe: 'Gardırop', clock: 'Duvar saati', curtain: 'Fon perde', lamp: 'Spot',
 };
 const dims: ReadonlyMap<string, ProductDims> = new Map([
@@ -45,6 +45,19 @@ const child = (id: string, productId: string, parentItemId: string, at: [number,
 export const opening = (id: string, wallIndex: number, type: 'DOOR' | 'WINDOW' | 'OPENING', offset: number, width: number, height: number, sillHeight = 0): RoomDocument['openings'][number] =>
   ({ id, wallIndex, type, offset, width, height, sillHeight, swing: 'NONE' });
 const wide = (width: number) => ({ size: { width } });
+
+/** An interior wall of 3 m from x = 1 to x = 4, 10 cm thick, with a door 190 to 270 cm from its start; from its start 40 60 75 cm on side A and 50 60 70 cm on side B. */
+export function partition(structure: Partial<RoomStructure> = {}, extra: Partial<RoomDocument> = {}): WallUnfoldingInput {
+  const face = (side: 'A' | 'B') => ({ wall: { structureId: 'part', side } });
+  const wall: RoomStructure = { id: 'part', kind: 'WALL', shape: 'RECT', x: 2.5, z: 2, width: 3, depth: 0.1, rotationY: 0, ...structure };
+  const room = rectRoom(5, 4, {
+    structures: [wall], structureOpenings: [{ id: 'door', structureId: 'part', type: 'DOOR', offset: 1.9, width: 0.8, height: 2.05, sillHeight: 0, swing: 'NONE' }], ...extra,
+  });
+  return unfoldingInput(room, faced(room, sceneOf([
+    lineMember('a1', 'a', 0, 'base', wide(0.4)), lineMember('a2', 'a', 0.4, 'drawer'), lineMember('a3', 'a', 1, 'base', wide(0.75)),
+    lineMember('b1', 'b', 0, 'base', wide(0.5)), lineMember('b2', 'b', 0.5, 'drawer'), lineMember('b3', 'b', 1.1, 'base', wide(0.7)),
+  ], [run('a', 'x', face('A')), run('b', 'x', face('B'))])));
+}
 
 /** Wall 0 is "wall 1" of the spec (3.60 m), wall 3 the second one (3.00 m); the corner between them is at the left of wall 0 and at the right of wall 3. */
 export function unfoldingKitchen(): WallUnfoldingInput {
@@ -72,6 +85,19 @@ const zones = (...list: Record<string, unknown>[]) => ({ designZones: list as un
 const oneRun = (...members: PlacedItem[]) => sceneOf(members, [run('r', 'w0')]);
 const free = (...items: PlacedItem[]) => sceneOf(items, []);
 const area = (id: string, x: number, z: number, width: number, depth: number, elevation: number, more = {}) => ({ id, x, z, width, depth, elevation, ...more });
+
+/** Built-in products and their depth in the worktop; the line products that may take them. */
+const SUNK: Record<string, number> = { bowl: 0.199, hob: 0.045 };
+const recessDims = (extra: Record<string, Partial<ProductDims>> = {}): ReadonlyMap<string, ProductDims> => new Map([...dims].map(([id, d]) => [id, {
+  ...d, ...(id === 'hob' ? { width: 0.5 } : {}), ...(SUNK[id] ? { recessEligible: true, resolvedRecessDepth: SUNK[id] } : {}), ...(id === 'base' || id === 'sink' ? { acceptsRecessed: true } : {}), ...extra[id],
+}]));
+/** Three modules under a window: 80 cm (`s`), 60 cm (`h`), 60 cm (`p`), with their worktop at 86 cm, and what stands on them. */
+export function worktop(guests: PlacedItem[], sizes: Record<string, Partial<ProductDims>> = {}, more: PlacedItem[] = []): WallUnfoldingInput {
+  return unfoldingInput(rectRoom(3, 3, { openings: [opening('w', 0, 'WINDOW', 0.2, 1, 1.1, 0.95)] }),
+    sceneOf([lineMember('s', 'r', 0, 'sink', wide(0.8)), lineMember('h', 'r', 0.8), lineMember('p', 'r', 1.4), ...more, ...guests], [run('r', 'w0')]), { dims: recessDims(sizes) });
+}
+/** On a module of `worktop`: `u` and `z` from the middle of the module, which carries it along; its underside at `y`. */
+export const on = (host: string, id: string, productId: string, y: number, u = 0, z = 0): PlacedItem => child(id, productId, host, [u, y, z]);
 
 /** One property each: the input and the wall that shows it. */
 export const SMALL_ROOMS = {
@@ -142,5 +168,15 @@ export const SMALL_ROOMS = {
     { id: 'shelf', kind: 'JOINERY', wallId: 'w0', from: 4.5, to: 5.5, depth: 0.35, height: 0.5, baseY: 0.3, type: 'BOX' },
     { id: 'refused', kind: 'WALL_ZONE', wallId: 'w0', from: 0.6, to: 1, finish: { key: 'wall/white' } },
   ) }) }),
-} satisfies Record<string, () => { wall: number; input: WallUnfoldingInput }>;
+  /** A sink that is flush with the worktop, a hob 5 mm above it, a tap in front of the window. */
+  worktop: () => ({ wall: 0, input: worktop([on('s', 'bowl', 'bowl', 0.661), on('h', 'hob', 'hob', 0.815), on('s', 'tap', 'tap', 0.86, 0, -0.24)]) }),
+  /** The faces of an interior wall without symmetry; A looks to +z, so its left is x = 1, and the left of B is x = 4. */
+  faceA: () => ({ wall: { structureId: 'part', side: 'A' }, input: partition() }),
+  faceB: () => ({ wall: { structureId: 'part', side: 'B' }, input: partition() }),
+  /** Wall units on a wall that hangs 90 cm from the ceiling, 60 cm from its start, seen from behind it. */
+  hangingFace: () => {
+    const wall = { structureId: 'hang', side: 'B' as const }, room = rectRoom(5, 4, { ceilingHeight: 2.6, structures: [{ id: 'hang', kind: 'WALL', shape: 'RECT', x: 2.5, z: 2, width: 2, depth: 0.1, rotationY: 0, drop: 0.9 }] });
+    return { wall, input: unfoldingInput(room, faced(room, sceneOf([lineMember('u', 'h', 0, 'wall'), lineMember('v', 'h', 0.6, 'wall', wide(0.5))], [run('h', 'x', { kind: 'WALL', inset: 0.6, wall })]))) };
+  },
+} satisfies Record<string, () => { wall: UnfoldingWall; input: WallUnfoldingInput }>;
 export type SmallRoom = keyof typeof SMALL_ROOMS;

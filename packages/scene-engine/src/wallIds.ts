@@ -244,3 +244,24 @@ export function resolveWall(
   const segment = interiorWallFaces(interior[key]!, key)[ref.side === 'A' ? 0 : 1];
   return { index: segment.index, segment };
 }
+
+/** A wall face as it is drawn: `segment` runs from the left to the right of whoever stands in front of it. */
+export interface FacedWall {
+  index: number;
+  segment: WallSegment;
+  /** A stored distance along `resolveWall(room, ref).segment` as the distance from the viewer's left. For something from `a` to `a + width` the left end is the smaller of the two. */
+  alongOf: (along: number) => number;
+}
+
+/**
+ * The wall a reference names, seen from in front of it; the one rule for left and right in every drawing of a wall. Offsets, places in runs and
+ * points on a wall stay stored along `resolveWall(room, ref).segment`. That is left to right for a wall of the room and for side `A` of an
+ * interior wall, but right to left for side `B`, because both faces run like the axis.
+ */
+export function facedWall(room: Parameters<typeof resolveWall>[0], ref: WallRef): FacedWall | null {
+  const resolved = resolveWall(room, ref);
+  if (!resolved) return null;
+  const { index, segment } = resolved, { start, end, dir, inwardNormal, length } = segment;
+  if (dir[0] * inwardNormal[1] - dir[1] * inwardNormal[0] > 0) return { index, segment, alongOf: (along) => along };
+  return { index, segment: { ...segment, start: end, end: start, dir: [-dir[0], -dir[1]] }, alongOf: (along) => length - along };
+}
