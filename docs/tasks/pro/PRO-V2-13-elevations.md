@@ -2,7 +2,7 @@
 
 ClickUp: v2-13, parent "İç mimar Pro paketi" (z8tj1j61x2).
 
-Status: **PR 1 is merged (#356), behind `VITE_WALL_UNFOLDING`. PR 2 is specified in §13, reviewed (§13.9), and comes in two parts: 2a is in review, 2b is not started.** The recommendations of §11 are the defaults; the owner signs them off later, Q1 together with v2-14 Q4.
+Status: **PR 1 is merged (#356), behind `VITE_WALL_UNFOLDING`. PR 2 is specified in §13, reviewed (§13.9), and comes in two parts: 2a is merged (#359), 2b is in work.** The recommendations of §11 are the defaults; the owner signs them off later, Q1 together with v2-14 Q4.
 
 | PR | Content | Visible change |
 | -- | ------- | -------------- |
@@ -327,7 +327,7 @@ kinds of modules, so that a new one does not compile without an answer.
 
 ### 13.3 Sink, hob and tap
 
-- **How they are known:** by the category of the product, `evye`, `ocak` and `batarya` (`ProductDims.categorySlug`), on a host (`parentItemId`) that is on this sheet. The slot kinds `SINK` and `HOB` exist in the schema, but no template of the standard line has such a slot; a product in one is treated in the same way. There is no slot and no symbol for a tap.
+- **How they are known:** by the category of the product, `evye`, `ocak` and `batarya` (`ProductDims.categorySlug`), on a host (`parentItemId`) that is on this sheet. The slot kinds `SINK` and `HOB` exist in the schema, but no template of the standard line has such a slot; a product in one goes into the note. There is no slot and no symbol for a tap.
 - **What is known:** the box, its place, and for a built-in product its depth in the worktop (`resolvedRecessDepth`). The stored height of the item is already that of its underside, so nothing is computed anew. There is no bowl, burner or spout to draw, and none is invented.
 
 | Case | Drawing |
@@ -338,17 +338,20 @@ kinds of modules, so that a new one does not compile without an answer.
 | Any other sink or hob | not drawn: as a box it would stand on the worktop with its whole height. Note, true whether or not recesses are switched on: "Tezgâha ne kadar gömüldüğü belli olmayan evye ve ocak, çizilmedi: 2." |
 | Host not on this sheet, or any other thing on a product | as today, in the note "Ürün üstünde duran, çizilmeyen" |
 
-- **Let into the worktop** means that `isRecessGuest(dims)` holds and the item stands at the top of its host minus the depth (compared in tenths of a millimetre). One that was placed before recesses were switched on still stands on the worktop, and goes into the note.
+- **Let into the worktop** means that `recessPlacement` supports the item on its host and that the item stands at its `baseY` (compared in tenths of a millimetre). `baseY` is measured from the surface under the item, which can be lower than the host's full height, so nothing is computed a second time here.
+  Everything else goes into the note: a host that may not take a sink, one placed before recesses were switched on, which still stands on the worktop, and a product in a slot, for which `recessPlacement` has no answer.
 - **With `RECESS_ENABLED=false`, the documented default, no product has a depth.** Then every sink and hob is in the note and only taps are drawn. The migration of the recess data sets no default depth for `evye` either, so each sink needs its own.
 - Basins (`lavabo`) stay in the note: whether one stands on the counter or is let into it is not stored apart from the depth.
 
 ### 13.4 The faces of interior walls
 
 - **Which:** both faces of every interior wall that stands on the floor, whether or not a run stands there. A face of a hanging wall is listed only when a run stands on it. The linings that the engine turns into walls are not listed.
-- **How a side is chosen:** in the same select, after the walls of the room, named as in the wall picker of the kitchen (`editor.kitchen.pick.face`): "Bölme 1, A yüzü". The number is the place among **all** interior walls of the room, as in that picker and in the tab "Kolon & duvar": with a hanging wall first, the standing one after it is "Bölme 2". Walls added by the design follow.
+- **How a side is chosen:** in the same select, after the walls of the room, named as in the wall picker of the kitchen (`editor.kitchen.pick.face`): "Bölme 1, A yüzü". This name is used everywhere: in the dialog, on the sheet and in the file name. The tab "Kolon & duvar" calls the same wall "İç duvar 1"; that tab stays as it is. The number is the place among **all** interior walls of the room, as in that picker and in the tab "Kolon & duvar": with a hanging wall first, the standing one after it is "Bölme 2". Walls added by the design follow.
   A face with cabinets has "(dolap var)" behind its name, because A and B alone say little. The dialog still opens with the wall of "Duvar görünümü", which knows only the walls of the room. If the chosen wall is deleted meanwhile, the select goes back to the first wall.
-- **In the engine:** the wall is given as a number (a wall of the room, as today) or as `{ structureId, side }`, the reference that runs already use. `interiorWallFaces` gives both faces the direction of the axis. That is left to right for someone in front of A, but **right to left in front of B**: for B the
-  start and the end are exchanged and the offset of an opening becomes length − offset − width. Otherwise the sheet of B would be mirrored.
+- **In the engine:** the wall is given as a number (a wall of the room, as today) or as `{ structureId, side }`, the reference that runs already use.
+- **Left and right of a face come from one function,** `facedWall(room, ref)`, new beside `resolveWall` in `wallIds.ts` and exported. It takes the segment of `resolveWall`, whose direction on both faces is that of the axis: left to right for someone in front of A, but **right to left in front of B**.
+  Where the direction runs right to left for the viewer, it exchanges start and end. It returns the turned segment and `alongOf`, which turns a stored distance into one from the viewer's left: the distance itself on a wall of the room and on A, length − distance on B; an opening on B is then at length − offset − width. Without it the sheet of B would be mirrored.
+- **What is stored does not change:** offsets of openings, places in runs and the points of the electrical plan (v2-12) stay measured along `resolveWall(room, ref).segment`. A drawing turns them with `facedWall`, never with a rule of its own, so v2-12 can show its points on this sheet later.
 - **What is the same:** the frame, "at the wall" (D3), covering, run pieces (D8), rows, levels, floor and ceiling along the face.
 - **What differs:** a run belongs to the face by structure **and** side (`run.wall.side`; the frame of the run has only the structure), where today it is only "not a wall of the room"; the faces count in "Başka duvarda" and "Odada duvardan uzak"; the wall itself is not drawn as a column in front of itself, and its own doors and windows (`structureOpenings`) are drawn and measured; there are no jogs, wall zones, light lines or curtains,
   since they are stored only for the walls of the room; the note on the room behind the wall is left out, because it is the same room; the first note reads "Bölmenin A yüzünün görünüşü. …". The length is that of the face, also where another wall stands against its end.
@@ -382,18 +385,18 @@ The first five come with 2a, `withCabinets` with 2b, which removes `interiorRun`
 
 - **Marks:** each row of the table in §13.2, with hinge sides written by hand; across all modules of the standard line the mark is opposite an upright handle, wherever a door has one; a revision without `hinge` has no mark and a note; a wardrobe bay with "Sağ", with "Sol" and with nothing stored; a top box over drawers; a sliding wardrobe, whose arrows never point into its side; both legs of an L corner; glass doors; a door half behind a
   tall unit; a module seen from the side has none.
-- **Worktop:** a tap, a hob with 5 mm above the worktop, a flush sink, both without a depth, a host on another wall, a tap in front of a window.
-- **Interior wall:** both faces of one wall without symmetry, with a door and a run on each, all numbers by hand, so that a mirrored B cannot pass; a turned wall; another wall against its end; a face without anything; the run on B has members turned to B; a run on A is not on the sheet of B.
+- **Worktop:** a tap, a hob with 5 mm above the worktop, a flush sink, both without a depth, a host that may not take a sink, a host with a surface lower than its height, a host on another wall, a tap in front of a window.
+- **Interior wall:** both faces of one wall without symmetry, with a door and a run on each, all numbers by hand, so that a mirrored B cannot pass; `facedWall` for a wall of the room, A, B and a turned wall, with a point stored along `resolveWall`; a turned wall; another wall against its end; a face without anything; the run on B has members turned to B; a run on A is not on the sheet of B.
 - **Scale:** the sizes of §13.1; the automatic choice gives 1/20, 1/50, 1/100 and the refusal, one case each; the properties of §9 (no text on another, rows that add up) at 1/20 too; the scale bar; the plan dialog does not offer 1/20.
 - **Web:** select with faces, the names of sheet and files, a face that disappears while the dialog is open, `scaleUsed`, what to try for each paper and scale, both languages, axe.
 - **Pictures:** both kitchen walls and one interior face at A3 1/20, the DXF opened once with `tools/dxf-check`, the dialog at 1440×900 and 390 px.
 
 ### 13.8 Files, delivery and limits
 
-**Engine:** `moduleFronts.ts` (new), `wallUnfolding.ts`, `planUnfolding.ts`, `planUnfoldingLeftOut.ts`, `planSheet.ts` (scale and scale bar only), `planDrawing.ts` (the type). **Web:** `unfolding.ts`, `UnfoldingDialog.tsx`, `planSheetForm.tsx` (list of scales), `planExport.ts` (type), locales.
+**Engine:** `moduleFronts.ts` (new), `wallUnfolding.ts`, `planUnfolding.ts`, `planUnfoldingLeftOut.ts`, `planSheet.ts` (scale and scale bar only), `planDrawing.ts` (the type), `wallIds.ts` (`facedWall`). **Web:** `unfolding.ts`, `UnfoldingDialog.tsx`, `planSheetForm.tsx` (list of scales), `planExport.ts` (type), locales.
 **Not touched:** schema, API, templates, the carcass and storage generators, `runs/`, `CameraMenu.tsx`, `EditorShell.tsx`.
 
-Two PRs, one after the other: **2a** scale and marks, **2b** sink, hob, tap and interior walls, on a new branch after 2a is merged. The engine grows, and with it the first load when the flag is on; the PR text gives the number, the package is not split here.
+Two PRs, one after the other: **2a** scale and marks, **2b** interior walls, sink, hob and tap, on a new branch after 2a is merged. 2b has separate commits: this spec, then the interior walls, then sink, hob and tap. Its sizes stay in centimetres like those of the other sheets (Q1). The engine grows, and with it the first load when the flag is on; the PR text gives the number, the package is not split here.
 
 **Limits:** no handles; no contour of a sink, hob or tap; the place of a flush sink along the wall is not drawn; at 1/20 the 3 mm gap between two doors is 0.15 mm wide and still prints as one line;
 a cabinet against the narrow end of an interior wall is on no sheet of that wall, because the end is not a face; what is seen through an open passage of an interior wall is not drawn.
