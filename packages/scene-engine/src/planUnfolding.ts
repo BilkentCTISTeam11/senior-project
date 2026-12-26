@@ -76,7 +76,8 @@ export function drawWall(view: UnfoldingView, numbers: ReadonlyMap<string, numbe
   for (const l of view.lines) entities.push({ kind: 'line', layer: LAYER_OF[l.layer], a: at(...l.a), b: at(...l.b), ...(l.existing ? { dashed: true } : {}) });
 
   const chains = unfoldingChains(view), side = (P: ChainSide['P'], sign: 1 | -1, rotation: number, start: ChainSide['start'] = () => 0): ChainSide => ({ P, sign, rotation, start, length: (rotation === 0 ? length : top) * 1000 });
-  const ceilingOver = (t: number): number => { const over = view.ceiling.filter((e) => e.u[0] * 1000 <= t + 0.5 && e.u[1] * 1000 >= t - 0.5).flatMap((e) => (Math.abs(e.u[0] * 1000 - t) < 0.5 ? [e.y[0]] : Math.abs(e.u[1] * 1000 - t) < 0.5 ? [e.y[1]] : [e.y[0] + ((e.y[1] - e.y[0]) * (t / 1000 - e.u[0])) / (e.u[1] - e.u[0])])); return Math.max(...over); };
+  /** Past an end of the wall, where a module in a corner that is not square may reach, it is the ceiling at that end. */
+  const ceilingOver = (place: number): number => { const t = Math.min(Math.max(place, 0), length * 1000), over = view.ceiling.filter((e) => e.u[0] * 1000 <= t + 0.5 && e.u[1] * 1000 >= t - 0.5).flatMap((e) => (Math.abs(e.u[0] * 1000 - t) < 0.5 ? [e.y[0]] : Math.abs(e.u[1] * 1000 - t) < 0.5 ? [e.y[1]] : [e.y[0] + ((e.y[1] - e.y[0]) * (t / 1000 - e.u[0])) / (e.u[1] - e.u[0])])); return Math.max(...over); };
   drawChains(chains.below, side((t, o) => [t, o], 1, 0), textHeight, unit, entities);
   drawChains(chains.above, side((t, o) => [t, -top * 1000 - o], -1, 0, (t) => (ceilingOver(t) - top) * 1000), textHeight, unit, entities);
   // A module in a corner that is not square may reach past an end of the wall: the heights stand beside it.

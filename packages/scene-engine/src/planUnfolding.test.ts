@@ -368,6 +368,13 @@ describe('in every fixture', () => {
     expect(bar(20)[2]!.x - bar(20)[0]!.x).toBeCloseTo(100, 6);
     expect(bar(50)[5]!.x - bar(50)[0]!.x).toBeCloseTo(100, 6);
   });
+  it('a wall unit of the next wall that reaches past the end, in a corner that is not square: every place on the sheet is a number', () => {
+    const t = (144 * Math.PI) / 180, room = roomOf([[4 * Math.cos(t), 4 * Math.sin(t)], [0, 0], [4, 0], [4, 4]] as Vec2[]), wallRun = { kind: 'WALL' } as const;
+    const input = unfoldingInput(room, sceneOf([lineMember('a', 'q', 0.9, 'wall'), lineMember('n', 'p', 0, 'wall')], [run('q', 'w1', wallRun), run('p', 'w0', { ...wallRun, fixedEnd: 'END' })]));
+    // The outline of the unit is wider than the wall there, and its width stands in the row over the wall.
+    expect(Math.min(...unfoldingView(input, 1).subjects.map((s) => s.u[0]))).toBeLessThan(-0.1);
+    for (const wall of [0, 1]) for (const sheet of [false, true]) expect(JSON.stringify(wallUnfolding(input, wall, { sheet }).entities)).not.toContain('null');
+  });
   it('the same input gives the same drawing', () => {
     expect(wallUnfolding(unfoldingKitchen(), 0)).toEqual(wallUnfolding(unfoldingKitchen(), 0));
   });
