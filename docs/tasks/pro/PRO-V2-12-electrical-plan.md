@@ -2,7 +2,7 @@
 
 ClickUp: v2-12, parent "İç mimar Pro paketi" (z8tj1j61x2).
 
-Status: **reviewed twice (§13). PR 1 (data, server, request size) is in progress; nothing of it is visible.** Checked against `main` 284dee723. The recommendations of §12 are the defaults until the owner decides.
+Status: **reviewed twice (§13). PR 1 (data, server, request size) is merged (#360). PR 2 (the panel in the editor) is in progress.** Checked against `main` 413ed813e. The recommendations of §12 are the defaults until the owner decides.
 
 | PR | Content | Visible change |
 | -- | ------- | -------------- |
@@ -95,9 +95,9 @@ electrical?: {
 ```
 
 - **Everything optional and additive; no migration.** When all three lists are empty the field is removed, so the design needs no capability again.
-- **The schema checks the shape and nothing else:** types, the lengths above, finite numbers in their range. References are plain strings; one with an unknown prefix is kept and ignored. Numbers of entries, bytes and ids that stand twice are **checks when saving with a code of their own, not limits of the schema,** so a stored design stays readable when a limit changes: `ELECTRICAL_LIMIT` (`details.what`, `count`, `limit`), `ELECTRICAL_TOO_LARGE`, `ELECTRICAL_DUPLICATE_ID`, all 422. A design that is over a number already is refused only when it has more than before, so a lower limit never blocks an ordinary save. Texts with NUL are a wrong shape (400).
+- **The schema checks the shape and nothing else:** types, the lengths above, finite numbers in their range. References are plain strings; one with an unknown prefix is kept and ignored. Numbers of entries, bytes and ids that stand twice are **checks when saving with a code of their own, not limits of the schema,** so a stored design stays readable when a limit changes: `ELECTRICAL_LIMIT` (`details.what`, `count`, `limit`), `ELECTRICAL_TOO_LARGE`, `ELECTRICAL_DUPLICATE_ID`, all 422. A design that is over a number already is refused only when it has more than before, so a lower limit never blocks an ordinary save. Texts that the database cannot store, with NUL or half a surrogate pair, are a wrong shape (400).
 - **Which wall.** The room of `resolveWall` is the **effective** room, because a point may stand on a wall that the design adds. A `NEW_WALL` is an interior wall with sides A and B, named by its structure id `dz:<zone>`. **A lining is not a wall:** a `WALL_ZONE` from floor to ceiling also becomes a structure `dz:<zone>` of the kind `WALL` in the effective room, but a point on it always names the room wall behind it (`wallId`). The structure of a `WALL_ZONE` is never offered as a target and never treated as an interior wall, here and in §7. So the point stays when the lining is taken away.
-- **`along` always follows `resolveWall(...).segment`,** from its start to its end, also for side B. It is stored, so this never changes. What a person sees as left and right is worked out for somebody who looks at that face: on a room wall and on side A the start is on the left, on side B it is on the right. The card and the unfolding use the same function for that, `facedWall(room, ref)` beside `resolveWall` in `wallIds.ts`, which comes with v2-13: it turns the segment for somebody in front of the face, and its `alongOf(along)` is the distance from their left. PR 1 has no such function; it tests the stored direction on side A, side B and a turned interior wall.
+- **`along` always follows `resolveWall(...).segment`,** from its start to its end, also for side B. It is stored, so this never changes. What a person sees as left and right is worked out for somebody who looks at that face: on a room wall and on side A the start is on the left, on side B it is on the right. The card and the unfolding use the same function for that, `facedWall(room, ref)` beside `resolveWall` in `wallIds.ts` (v2-13): it turns the segment for somebody in front of the face, and its `alongOf(along)` is the distance from their left, and back. PR 1 tests the stored direction on side A, side B and a turned interior wall.
 - `along` and `height` are whole millimetres where a person enters them; a value that was not touched is never rounded (v2-14 D3).
 - `kind` is a plain string in the schema and an enum in the engine. A kind from a newer version is kept, not drawn, and counted in the note. A new kind later needs no new field.
 - **`on` is a closed union, and a point drops fields it does not know.** So another way to name a place, or a further field on a point, needs a new capability.
@@ -143,7 +143,7 @@ The height is only the start value of a new point and can be changed. It runs fr
 
 - **`SWITCH_CROSS`** is for one light with three or more switches: two two-way switches at the ends and this one between them. It is one row more in the table and needs nothing else.
 - **An unearthed socket is not a kind.** Every socket is drawn as earthed. A choice "not earthed" would invite a plan nobody should build. A two-gang worktop socket is two points.
-- **`WALL_LIGHT` is an outlet for a lamp that is not chosen yet.** It counts as a light (§6). Where a wall lamp stands already, the lamp is the light and no outlet is needed: a point within 30 cm of one gets a warning, so nothing is counted twice.
+- **`WALL_LIGHT` is an outlet for a lamp that is not chosen yet.** It counts as a light (§6). Where a wall lamp stands already, the lamp is the light and no outlet is needed: a point within 30 cm of one gets a warning, so nothing is counted twice (PR 3, which knows what a lamp is).
 - The values are in one table in the engine (`ELECTRICAL_KINDS`: symbol, default height, group, whether it switches), so v2-17 reads the same.
 - **No claim of conformity,** not in the interface, the sheet or the texts about the feature. The sentence on the sheet is in §8.
 
@@ -191,26 +191,26 @@ With no finding the panel says "Bütün armatürler bir anahtara bağlı". Light
 
 ## 7. Placing and editing
 
-**Where.** A new entry "Elektrik" in "Özelleştir" (`ToolRail.tsx`) opens a sheet of its own, `electrical`. It needs the plan, so it switches to it (`FLOOR_PLAN`) and back when it is closed.
+**Where.** A new entry "Elektrik" in "Özelleştir" (`ToolRail.tsx`) opens a sheet of its own, `electrical`, for everybody and not only with Pro. It needs the plan, so it switches to it (`FLOOR_PLAN`) and back when it is closed. The points are drawn in the plan while the sheet is open; a viewer without the right to edit and the presentation have no sheet and see none. Whoever turns to the 3D view with the sheet open can still use the list and the card.
 
 **Desktop**
 
-1. Choose a kind, then a place along a wall in the plan. The point follows the pointer and stays on the nearest wall face. Escape ends it.
+1. Choose a kind, then a place along a wall in the plan. The point follows the pointer and stays on the nearest wall face, and says why when it cannot stand there. One press places it and ends the choice. Escape ends it too, and closes nothing else.
 2. Its card opens: kind, wall, distance from the left end, distance from the right end, height, "Zaten var", delete. Changing one distance changes the other.
 3. Dragging a point moves it along its wall and round the corner to the next one.
-4. **Bağla:** choose a switch, press "Armatür seç", tap the lights, press "Bitti". Linked lights are marked and a line is shown. The same works from the list of lights with checkboxes, without the plan.
+4. **Bağla** (PR 3): choose a switch, press "Armatür seç", tap the lights, press "Bitti". Linked lights are marked and a line is shown. The same works from the list of lights with checkboxes, without the plan.
 
-**At 390 px** the sheet is at its small height while a point is placed: the plan above, one line with the kind and "Yerleştir" below. A tap puts the point on the nearest wall; it can be moved with a finger or by the arrows of the card. Targets are 44 px, also where two symbols are closer: then the tap opens a short list of both.
+**At 390 px** the sheet is at its small height while a point is placed; a line over the plan has the kind and "Vazgeç". A tap puts the point on the nearest wall, there is no second step to confirm it, and the sheet comes back with its card. The point can be moved with a finger or by the arrows of the card. Targets are 44 px, also where two symbols are closer: then the tap opens a short list of both. A drag that begins on the chosen point moves that one.
 
-**Keyboard.** Every step works without the pointer. "Duvara ekle" in the panel puts a point in the middle of the free space of the chosen wall. A point in the plan is a button with a name ("Priz, 2. duvar, 1200 mm, yükseklik 400 mm").
+**Keyboard.** Every step works without the pointer. "Duvara ekle" in the panel puts a point in the middle of the longest free stretch of the chosen wall, free at the height of its kind. A point in the plan is a button with a name ("Priz, 2. duvar, 1200 mm, yükseklik 400 mm").
 
 - The arrows move it **in the direction they point to on the screen:** left and right on a wall that lies more across, up and down on one that stands more upright, on both sides of an interior wall. The other two arrows do nothing. So side B needs no thinking.
 - One press is 10 mm, with Shift 100 mm, counted from where the point is; it does not jump to a grid. A single millimetre is typed.
-- Delete deletes it with undo. Linking is the checkbox list. What changed is read out.
+- Delete deletes it, with "Geri al" beside the message for as long as nothing else has changed. The point leaves its groups in the same step. Linking is the checkbox list (PR 3). What changed is read out.
 
 **Lengths** are `LengthField`s in the unit of v2-14: mm with Pro, else cm. Without the flag of v2-14 they are in cm.
 
-**Undo:** each finished step is one step in the editor's history. The place being chosen is not in the scene yet, so its state is entered in `conflict/openWork.ts`.
+**Undo:** each finished step is one step in the editor's history. The place being chosen is not in the scene yet, so its state is entered in `conflict/openWork.ts`, and so is a drag.
 
 **What is in the way**
 
@@ -220,12 +220,12 @@ With no finding the panel says "Bütün armatürler bir anahtara bağlı". Light
 | On an interior wall that hangs (`drop`), below its lower edge | the step is refused: there is no wall. On the part that is there a point is allowed |
 | Where an interior wall or a column meets this wall | the step is refused: the plate would be inside the other wall. If that wall hangs, only when the plate is within its height |
 | On a lining or wall panel | allowed; the point sits on the face of the lining. `along` and `height` stay the same, and the drawing takes the depth from the lining |
-| A switch behind an open door leaf | warning |
-| A switch beside a door without a known opening side | "Kapı yönü belirsiz", in the panel only, so nobody reads silence as "checked" |
+| A switch behind an open door leaf | warning. Behind is where the leaf can get when it opens further than square, on the same wall or on the next one: within its width of the hinge, on the side away from the opening, below the top of the door. A sliding door has no such place, a door with two leaves has two smaller ones |
+| A switch where the leaf of a door without a known opening side could be | "Kapı yönü belirsiz", in the panel only, so nobody reads silence as "checked" |
 | Two points on one face that are less than 71 mm apart **both** along the wall and in height | warning. Exactly 71 mm passes: it is the distance in a frame for several plates |
-| Something was moved later and now covers the point | a warning; nothing is moved by itself |
+| Something was moved later and now covers the point: a door or window, another wall, a column, a raised floor that is higher, a ceiling that is lower | a warning; nothing is moved by itself |
 
-"Refused" is a rule of a step in the editor. A design that is already like that can be opened, changed and saved (§4), and the finding is in the panel. A warning for sockets behind cabinets comes in PR 5: it is often wanted there, for an oven or a fridge.
+"Refused" is a rule of a step in the editor, and only for what the step brings: a point that already is in a doorway can be moved in it and out of it, and its kind can be changed. A design that is already like that can be opened, changed and saved (§4), and the finding is in the panel. A warning for sockets behind cabinets comes in PR 5: it is often wanted there, for an oven or a fridge.
 
 The panel has the sentence "Islak hacim koruma bölgeleri denetlenmez." as soon as the design has a point.
 
@@ -299,7 +299,7 @@ Tested with six in a row, three above each other and twelve points in a small ro
 | PR | Files | Tests |
 | --- | --- | --- |
 | 1 | `scene-schema`: `electrical.ts`, `index.ts` (field, body limit), `capabilities.ts`, `payload.test.ts`, a comment in `designZones.ts`. `scene-engine`: `electrical/kinds.ts`, `points.ts` (place, move, what is wrong with the place of a point; the warnings of §7 about doors and covered points come with PR 2), `save.ts` (limits, what counts as a change with the flag off, the copy by invite), `bakeSignature.ts`. API: `designs.service.ts`, `designs.controller.ts`, `sharing.service.ts`, `merge.rules.ts`, `body-parsers.ts`, `main.ts`, env schema, `api-client`. Web: the declared capability | old scenes byte for byte the same; old client 409; flag off: new and changed 422, any subset passes; **a design with dangling links, a point without a wall and an empty group saves;** 1205 mm survives a save; the share has no field; the invite copy keeps points and links, turns a replaced `cap:` into `item:` and has no other `cap:`, in `controls` and `notLights`, and has no cameras; a merge keeps a design that has only points; the bake signature does not change; limits at and over each number; every scene writer keeps the field; wall shortened, turned, split, joined, deleted; sides A and B of a turned interior wall; a point on a full-height lining names the room wall and survives the lining; a point on a `NEW_WALL`; an unknown kind and an unknown prefix survive a save; each code of the checks |
-| 2 | Web: `editor/electrical/` (store, actions, panel, card with the distances from `facedWall`, `ElectricalPlanLayer`), `ToolRail.tsx`, `FloorPlanView.tsx` (one line), `EditorShell.tsx` (the sheet), `editor.store.ts` (the name of the sheet), `openWork.ts`, locales | each row of §7; undo by step; keyboard only, on a wall across, an upright one and side B; read-only and presentation show nothing; `openWork` guard; the message after a changed outline; browser at 1440×900 and 390×844: place, type, drag round a corner, two symbols close together |
+| 2 | `scene-engine`: `electrical/warnings.ts` (doors and covered points), `electrical/place.ts` (the free stretch of a wall). Web: `editor/electrical/` (store, actions, panel, card with the distances from `facedWall`, `ElectricalPlanLayer`), `ToolRail.tsx`, `FloorPlanView.tsx` (two lines), `EditorShell.tsx` (the sheet, one line), `editor.store.ts` and `EditorPage.tsx` (the name of the sheet, `features.electricalPlan`), `replaceRoom.ts` (the message after a changed outline), `openWork.ts`, locales with the three codes of §4 | each row of §7; undo by step; keyboard only, on a wall across, an upright one and side B; read-only and presentation show nothing; `openWork` guard; the message after a changed outline; browser at 1440×900 and 390×844: place, type, drag round a corner, two symbols close together |
 | 3 | `scene-engine`: `electrical/lights.ts`, `check.ts`, `planCeilingSymbols.ts` (categories of lamps) with the golden of the ceiling plan. Web: `editor/electrical/` (links, check) | each row of §6: deleted, undone, swapped, replaced, AI; many to many; the table of kinds against one, two, three switches, with and without `outside`; unknown kind, linked, "Armatür değil", swapped after it; a scanned spot on a default spot; every category below `aydinlatma` with `NONE`, zone kind and capture key, so a new one has to be entered; the 65th light; keyboard only |
 | 4 | `scene-engine`: `planElectrical.ts`, `planElectricalSymbols.ts`, shared pieces out of `planCeiling.ts` (labels with another set of keys, the line cutting). API: `homes.service.ts`, `homes.plan-rooms.ts`, capabilities, `api-client`. Web: `planExport.ts`, `PlanExportDialog.tsx`, locales | panel and sheet have the same list of lights (§9); A1 and A2 through the real dialog, the DXF read with `dxf-parser` and with `tools/dxf-check`: each symbol an `INSERT`, legend numbers equal the inserts; no link line through a text box, on a crowded kitchen and a room with 30 spots, at both scales; the close points of §8 at both scales; each note; goldens of the other sheets unchanged (that of the ceiling as PR 3 left it); a foreign home 404 |
 | 5 | `planUnfolding*.ts` with its golden; "Noktaları başka tasarımdan al"; "Yan yana diz" (71 mm); "Vaviyen yap"; the warning for tall cabinets; symbols for floor and table lamps; the 3D plates (Q4) | a point on a room wall, on both sides of an interior wall, behind a cabinet; each comfort by itself |
