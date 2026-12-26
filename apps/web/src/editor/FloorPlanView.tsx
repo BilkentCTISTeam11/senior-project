@@ -105,6 +105,7 @@ export function FloorPlanView() {
   const aiLocked = useEditorStore((s) => s.aiPhase !== 'idle');
   const products = useEditorStore((s) => s.products);
   const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
+  const besidePanel = useEditorStore((s) => s.sheet === 'electrical' && s.electricalPlanEnabled);
   const readOnly = useEditorStore((s) => s.readOnly);
   const selectedId = useEditorStore((s) => s.selectedId);
   const selectedCapturedId = useEditorStore((s) => s.selectedCapturedId);
@@ -149,7 +150,6 @@ export function FloorPlanView() {
   const vb = `${(minX + maxX) / 2 - viewW / 2} ${(minZ + maxZ) / 2 - viewH / 2} ${viewW} ${viewH}`;
   const walls = wallsOf(poly);
   const area = polygonArea(poly);
-  const besidePanel = useEditorStore((s) => s.sheet === 'electrical' && s.electricalPlanEnabled);
   const clearance = validation?.clearances.find((c) => c.itemId === selectedId);
   const selectedProduct = selectedId
     ? products[scene.items.find((i) => i.id === selectedId)?.productId ?? '']
