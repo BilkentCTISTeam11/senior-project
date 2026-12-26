@@ -35,8 +35,14 @@ export async function putObject(key: string, body: Buffer | Uint8Array, contentT
 
 export const publicUrl = (key: string): string => `${config.ASSET_PUBLIC_URL.replace(/\/$/, '')}/${key}`;
 
-/** Private bucket for review previews, read at call time; undefined when not configured (previews then fail closed). */
-export const reviewBucket = (): string | undefined => process.env.S3_REVIEW_BUCKET || undefined;
+/**
+ * Private bucket for review previews, read at call time; undefined when it is not configured or names the public asset bucket
+ * (previews then fail closed), the same rule as the API's `reviewBucket`.
+ */
+export const reviewBucket = (): string | undefined => {
+  const bucket = process.env.S3_REVIEW_BUCKET?.trim();
+  return bucket && bucket !== config.S3_BUCKET ? bucket : undefined;
+};
 
 /** Review bytes never enter the public asset bucket or ASSET_PUBLIC_URL route.
  * Provision this bucket privately out-of-band; missing configuration fails closed.

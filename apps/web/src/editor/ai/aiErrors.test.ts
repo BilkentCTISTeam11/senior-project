@@ -73,6 +73,15 @@ describe('error copy', () => {
     const quota = err(403, 'QUOTA_EXCEEDED', { action: 'ai.propose' });
     expect(aiErrorView(t, quota, classifyAiError(quota, 1)).text).toBe(dict(locales.tr).quota!.ai_propose);
   });
+
+  it.each([['tr', tr], ['en', en]] as const)('%s: a crashed solver and a timed-out proposal read differently', (_lang, locale) => {
+    const t = (key: string) => String(key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], locale as unknown) ?? '');
+    const text = (error: unknown) => aiErrorView(t, error, classifyAiError(error, 1)).text;
+    const root = locale as unknown as Locale;
+    expect(text(err(503, 'AI_UNAVAILABLE'))).toBe(dict(root).errors!.AI_UNAVAILABLE);
+    expect(text(err(504, 'AI_PROPOSAL_FAILED', { reason: 'WALL_TIME' }))).toBe(dict(root).proposalFailed!.WALL_TIME);
+    expect(dict(root).errors!.AI_UNAVAILABLE).not.toBe(dict(root).proposalFailed!.WALL_TIME);
+  });
 });
 
 describe('editor.ai locale files', () => {

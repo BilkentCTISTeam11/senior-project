@@ -2,6 +2,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { describe, expect, it, vi } from 'vitest';
 import { AdminPlansController, PlanLimitsDto } from './admin-plans.controller';
+import { currentSubscriptionWhere } from '../billing/rules';
 import { PlanAudience } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { AuditService } from '../audit/audit.service';
@@ -90,5 +91,18 @@ describe('S6 admin plan credits', () => {
     // Impact: members who already used at least the new monthly credits this month.
     expect(out.impact).toEqual({ members: 2, overLimit: { rooms: 0, credits: 1 } });
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ modes: { from: ['fast', 'auto'], to: ['fast', 'auto', 'strong'] }, monthlyCredits: { from: 200, to: 150 } }) }), tx);
+  });
+});
+
+describe('admin plan member counts', () => {
+  it('counts only subscriptions whose term is not over', async () => {
+    const count = vi.fn(async (_args: unknown) => 0);
+    const prisma = { planDefinition: { findUnique: vi.fn(async () => ({ id: 'p', audience: PlanAudience.END_USER, period: 'MONTHLY' })) }, userSubscription: { count } };
+    const controller = new AdminPlansController(prisma as unknown as PrismaService, {} as AuditService);
+    vi.useFakeTimers({ now: new Date('2026-10-20T12:00:00Z') });
+    try {
+      await controller.preview('p', { limits: {} });
+      expect(count).toHaveBeenCalledWith({ where: { planId: 'p', ...currentSubscriptionWhere(new Date()) } });
+    } finally { vi.useRealTimers(); }
   });
 });

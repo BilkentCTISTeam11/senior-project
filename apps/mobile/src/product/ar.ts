@@ -1,5 +1,5 @@
-import { sceneViewerUrl, type ARProduct } from './arCommon';
-export { arErrorKey, sceneViewerUrl, type ARProduct } from './arCommon';
+import { sceneViewerUrl, type ARAvailability, type ARProduct } from './arCommon';
+export { arErrorKey, sceneViewerUrl, type ARAvailability, type ARProduct } from './arCommon';
 import { requireOptionalNativeModule } from 'expo';
 import { Linking, Platform } from 'react-native';
 
@@ -16,17 +16,22 @@ export async function cancelARQuickLook(): Promise<void> {
   await nativeAR()?.cancelARQuickLook?.();
 }
 
-export async function canViewInAR(product: ARProduct): Promise<boolean> {
+export async function arAvailability(product: ARProduct): Promise<ARAvailability> {
+  const asset = product.asset;
+  const glb = asset?.mobileGlbUrl || asset?.glbUrl;
+  if (Platform.OS === 'web' || (!glb && !asset?.usdzUrl)) return 'NO_MODEL';
   try {
     if (Platform.OS === 'ios') {
       const native = nativeAR();
-      return !!product.asset?.usdzUrl && !!native?.presentARQuickLook && native.isARSupported();
+      if (!native?.presentARQuickLook || !native.isARSupported()) return 'NO_DEVICE_SUPPORT';
+      return asset?.usdzUrl ? 'READY' : 'NO_AR_FILE';
     }
-    if (Platform.OS === 'android' && (product.asset?.mobileGlbUrl || product.asset?.glbUrl)) {
-      return await Linking.canOpenURL(sceneViewerUrl(product));
+    if (Platform.OS === 'android') {
+      if (!glb) return 'NO_AR_FILE';
+      return await Linking.canOpenURL(sceneViewerUrl(product)) ? 'READY' : 'NO_DEVICE_SUPPORT';
     }
-  } catch { /* Missing dev-client methods or URL handlers simply hide the button. */ }
-  return false;
+  } catch { /* Missing dev-client methods or URL handlers: no viewer on this phone. */ }
+  return 'NO_DEVICE_SUPPORT';
 }
 
 export async function viewInAR(product: ARProduct): Promise<void> {

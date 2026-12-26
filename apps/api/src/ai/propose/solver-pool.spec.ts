@@ -71,6 +71,26 @@ describe('SolverPool', () => {
     expect((await queuedBehind).value).toBe(3);
   });
 
+  it('does not bill a cold start to the task: the solve limit starts when the worker is ready', async () => {
+    const events: string[] = [];
+    const pool = make({ workerFile: join(FIXTURES, 'pool-slow-start-worker.mjs'), timeoutMs: 1_000, onEvent: (e) => events.push(e) });
+    expect((await pool.run({ op: 'echo', value: 1 })).value).toBe(1);
+    expect(events).toEqual([]);
+  });
+
+  it('a worker that is not ready within the start limit is a CRASH (a start failure), never a TIMEOUT', async () => {
+    const events: string[] = [];
+    const pool = make({ workerFile: join(FIXTURES, 'pool-slow-start-worker.mjs'), startTimeoutMs: 100, onEvent: (e) => events.push(e) });
+    expect(await kindOf(pool.run({ op: 'echo', value: 1 }))).toBe('CRASH');
+    expect(events).toEqual(['start-failure']);
+    expect(pool.load).toEqual({ running: 0, queued: 0 });
+  });
+
+  it('a task deadline still covers the worker start', async () => {
+    const pool = make({ workerFile: join(FIXTURES, 'pool-slow-start-worker.mjs') });
+    expect(await kindOf(pool.run({ op: 'echo', value: 1 }, Date.now() + 100))).toBe('TIMEOUT');
+  });
+
   it.each(['exit', 'crash'])('a worker that dies on a task (%s) fails only that task and is replaced', async (op) => {
     const events: string[] = [];
     const pool = make({ onEvent: (e) => events.push(e) });

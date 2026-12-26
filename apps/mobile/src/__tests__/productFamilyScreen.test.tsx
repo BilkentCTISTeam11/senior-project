@@ -216,3 +216,9 @@ describe('product screen pickerScope (CV2-04g S4)', () => {
   });
 });
 
+
+it('shows the dimensions without any mounting wording', async () => {
+  const screen = await render(wrap(<ProductScreen />));
+  expect(screen.getByText(/168.*cm/)).toBeTruthy();
+  expect(screen.queryByText(/Yerleşim|catalog\.anchor/)).toBeNull();
+});

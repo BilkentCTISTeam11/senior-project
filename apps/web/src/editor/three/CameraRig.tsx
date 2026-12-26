@@ -20,6 +20,16 @@ import {
   zoomLimitsOf,
 } from './zoom';
 import {
+  easeStep,
+  gestureDevice,
+  newWheelGesture,
+  pendingDolly,
+  pendingOrthoZoom,
+  type WheelLike,
+  wheelPanShift,
+  wheelZoomLog,
+} from './wheelInput';
+import {
   type CameraPose,
   clampOrbitTarget,
   copyPose,
@@ -96,7 +106,7 @@ export function kitchenViewOffset(sheet: string | null, width: number, height: n
 
 export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode }) {
   const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
-  const { camera, size, gl } = useThree();
+  const { camera, size, gl, events } = useThree();
   useEffect(() => registerSurfaceCameraTarget(() => controls.current?.target ?? null), []);
   const mutableCamera = useRef(camera);
   // CV3-05a3: the toolbar's and keys' screen direction along a run.
@@ -319,6 +329,9 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   // Task 65 (B-zoom): the camera's distance / zoom before the controls' last dolly step, while two fingers are down, so the
   // pinch can zoom about its centre (see pinchZoom.ts). Taken when the second finger lands and after every change.
   const pinchPrevious = useRef<PinchState>({ radius: 0, zoom: 1 });
+  /** The part of the wheel's zoom the camera has not travelled yet, and when it was last stepped. */
+  const wheelZoom = useRef({ pending: 0, at: 0 });
+  const wheelGesture = useRef(newWheelGesture());
   const [transitioning, setTransitioning] = useState(false);
   const transitioningRef = useRef(false);
   useEffect(() => {
@@ -485,6 +498,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     // v1-7a: any other pose ends a run of lens changes (the panel's own change starts or continues its run after this).
     focalRun.current = null;
     heightRun.current = null;
+    wheelZoom.current.pending = 0;
     const c = controls.current;
     if (!c) {
       setTransitioning(false);
@@ -568,6 +582,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     // camera is never left at an in-between position or field of view.
     if (transition.current) applyPose(transition.current.to);
     transition.current = null;
+    wheelZoom.current.pending = 0;
     userMovedSinceFrame.current = true;
     setRestoreLimits(null); // S1-01: a zoom step is a user move
     setTransitioning(false);
@@ -1094,8 +1109,83 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       if (session.current) useEditorStore.getState().markInspectSwitched();
     }
   };
+  // ───────────── desktop wheel and trackpad (see wheelInput.ts) ─────────────
+  /** Applies `step` (ln of the distance factor) about the target. */
+  const dollyBy = (step: number) => {
+    const c = controls.current!;
+    const cam = mutableCamera.current as PerspectiveCamera | OrthographicCamera;
+    if ((cam as OrthographicCamera).isOrthographicCamera) {
+      cam.zoom = Math.min(ORTHO_ZOOM.max, Math.max(ORTHO_ZOOM.min, cam.zoom * Math.exp(-step)));
+      cam.updateProjectionMatrix();
+    } else cam.position.sub(c.target).multiplyScalar(Math.exp(step)).add(c.target);
+    c.update();
+    // An orthographic zoom moves nothing, so the controls report no change for it.
+    publishZoomLimits();
+  };
+
+  const advanceWheelZoom = () => {
+    const zoom = wheelZoom.current;
+    if (!zoom.pending) return;
+    // A drag, a flight or inspect has the camera now.
+    if (!controls.current?.enabled || transition.current || session.current) {
+      zoom.pending = 0;
+      return;
+    }
+    const now = performance.now();
+    const step = easeStep(zoom.pending, now - zoom.at);
+    zoom.at = now;
+    zoom.pending -= step;
+    dollyBy(step);
+  };
+
+  const onWheel = (event: WheelEvent) => {
+    const now = performance.now();
+    const wheel = event as WheelEvent & WheelLike;
+    // A pinch says nothing about which device is scrolling.
+    const device = wheel.ctrlKey ? 'unsure' : gestureDevice(wheelGesture.current, wheel, now);
+    const c = controls.current;
+    // Disabled controls (flight, item drag) ignore the wheel themselves; inspect keeps their own zoom.
+    if (!c || !c.enabled || transition.current || session.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const cam = mutableCamera.current as PerspectiveCamera | OrthographicCamera;
+    if (device === 'trackpad' && c.enablePan) {
+      const next = wheelPanShift(cam, c.target, wheel.deltaX, wheel.deltaY, size).add(c.target);
+      clampOrbitTarget(next, targetBox, rigPlacedTarget.current ? rigTarget.current : null);
+      // Camera and target move together, so a pan stopped at the room's edge does not turn the view.
+      cam.position.add(next).sub(c.target);
+      c.target.copy(next);
+      c.update();
+      return;
+    }
+    const add = wheelZoomLog(wheel, device);
+    if (!add) return;
+    const zoom = wheelZoom.current;
+    if (!zoom.pending) zoom.at = now;
+    zoom.pending = (cam as OrthographicCamera).isOrthographicCamera
+      ? pendingOrthoZoom(cam.zoom, zoom.pending, add, ORTHO_ZOOM)
+      : pendingDolly(cam.position.distanceTo(c.target), zoom.pending, add, activeDistanceLimits());
+    if (prefersReducedMotion()) {
+      const step = zoom.pending;
+      zoom.pending = 0;
+      dollyBy(step);
+    }
+  };
+  const wheelHandler = useRef(onWheel);
+  useEffect(() => {
+    wheelHandler.current = onWheel;
+  });
+  // The element the controls listen on (as drei picks it). Capture runs first, so a handled wheel never reaches them.
+  const wheelElement = (events?.connected ?? gl?.domElement) as HTMLElement | undefined;
+  useEffect(() => {
+    const listener = (event: WheelEvent) => wheelHandler.current(event);
+    wheelElement?.addEventListener('wheel', listener, { capture: true, passive: false });
+    return () => wheelElement?.removeEventListener('wheel', listener, { capture: true });
+  }, [wheelElement]);
+
   useFrame(() => {
     advanceFlight();
+    advanceWheelZoom();
     publishLensReadout();
     // With the orbit controls (-1), before the shell fade (SHELL_FADE_PRIORITY): a flight's pose is the one the walls fade
     // for in the same frame (phone round 2, review N1).

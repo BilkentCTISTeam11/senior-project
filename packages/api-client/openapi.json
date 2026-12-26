@@ -22435,6 +22435,10 @@
       },
       "ProductPageResponse": {
         "properties": {
+          "correctedQuery": {
+            "description": "The query found nothing; these are the results of this near match of it.",
+            "type": "string"
+          },
           "facets": {
             "$ref": "#/components/schemas/ProductFacetsResponse"
           },

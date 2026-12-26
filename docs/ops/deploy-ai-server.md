@@ -64,8 +64,13 @@ The domain `renoda.app` is registered with Cloudflare Registrar, so its DNS is a
    worker mounts the Docker socket and could read the api container's environment). Without them the API still starts,
    `GET /api/v1/health` reports `privateStorage: off`, the detector download answers `DETECTOR_NONE` and vendor documents
    and appeal files answer 503 `PRIVATE_STORAGE_OFF`.
+   Create the bucket `renoda-review` for private review files: the before/after previews of a scan repair, the renders the
+   AI judge reads and the files of photo-model runs. No custom domain, public access (r2.dev) left disabled, **no** CORS rule.
+   Set `S3_REVIEW_BUCKET=renoda-review` in `infra/.env.production`; the `api` and `worker` services both load that file.
+   They reach it with the asset token, so scope that token to this bucket too. Without the setting, or with the public
+   bucket's name in it, analysis and repair still run but no preview is stored (the worker logs a warning at start-up).
    **Mandatory before `renoda-private` holds anything:** the asset token must be _Object Read & Write_ scoped to
-   `renoda-demo` only, never an _Admin_ token (an Admin token reads and writes every bucket of the account, and the api,
+   `renoda-demo` and `renoda-review` only, never an _Admin_ token (an Admin token reads and writes every bucket of the account, and the api,
    worker, importer, migrate and backup containers all hold it). With that token the API cannot apply the CORS rule, so add
    it by hand as described above. The proof is step 3 of "Detector model" in section 5.
    **Capture evidence (OC-05, optional)**: a fourth private bucket for the vendors' scan photos, with no custom domain,

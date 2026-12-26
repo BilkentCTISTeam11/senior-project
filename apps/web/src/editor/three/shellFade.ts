@@ -1,3 +1,4 @@
+import type { PlacedItem } from '@keyif/scene-schema';
 import { type Group, type Material, type Mesh } from 'three';
 import { requestLampShadowRefresh } from './lampShadows';
 
@@ -56,6 +57,33 @@ export function itemFadeAlpha(
   if (item.anchor === 'CEILING') return Math.max(CEILING_ITEM_GHOST, fade.ceiling);
   if (item.anchor === 'WALL' && item.wallIndex !== undefined) return fade.walls[item.wallIndex] ?? 1;
   return 1;
+}
+
+const NO_HOSTS: readonly PlacedItem[] = [];
+const hostsByItems = new WeakMap<readonly PlacedItem[], ReadonlyMap<string, readonly PlacedItem[]>>();
+
+/**
+ * What `id` stands on or is built into, nearest first, root last (empty for a free item). A guest fades with the root:
+ * a vase on a wall shelf goes with the shelf's wall. Worked out once per `items` array, so a frame costs a lookup.
+ */
+export function fadeHostsOf(items: readonly PlacedItem[] | undefined, id: string): readonly PlacedItem[] {
+  if (!items) return NO_HOSTS;
+  let hosts = hostsByItems.get(items);
+  if (!hosts) {
+    const byId = new Map(items.map((item) => [item.id, item] as const));
+    const hostOf = (item: PlacedItem) => {
+      const hostId = item.slot?.hostItemId ?? (item.anchor === 'SURFACE' ? item.parentItemId : undefined);
+      return hostId === undefined ? undefined : byId.get(hostId);
+    };
+    const chains = new Map<string, PlacedItem[]>();
+    for (const item of items) {
+      const chain: PlacedItem[] = [];
+      for (let host = hostOf(item); host && chain.length < 16; host = hostOf(host)) chain.push(host);
+      if (chain.length) chains.set(item.id, chain);
+    }
+    hostsByItems.set(items, (hosts = chains));
+  }
+  return hosts.get(id) ?? NO_HOSTS;
 }
 
 type FadingMaterial = Material & {

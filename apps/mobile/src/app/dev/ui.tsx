@@ -30,7 +30,7 @@ export default function UiGallery() {
       <Card><Text style={{ color: colors.ink[950] }}>{t('mobile.galleryHint')}</Text></Card>
       <ListGroup><ListRow title={t('nav.profile')} icon={<User color={colors.emerald[600]} size={20} />} onPress={() => toast.show(t('mobile.galleryToast'))} /><ListRow title={t('nav.rooms')} meta={t('common.comingSoon')} plain /></ListGroup>
       <Spinner />
-      <View style={{ minHeight: 180 }}><EmptyState icon={<Compass color={colors.emerald[600]} />} title={t('mobile.galleryEmpty')} body={t('mobile.sectionComing')} /></View>
+      <View style={{ minHeight: 180 }}><EmptyState icon={<Compass color={colors.emerald[600]} />} title={t('mobile.galleryEmpty')} body={t('mobile.galleryHint')} /></View>
     </View>
   </Screen>;
 }

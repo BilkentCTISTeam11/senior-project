@@ -319,7 +319,6 @@
       "user_pro": "Pro",
       "user_studio": "Studio"
     },
-    "comingSoon": "Yakında",
     "downgrade": "Ücretsiz plana geç",
     "confirmDowngrade": "Ücretsiz plana geçmek istiyor musun?",
     "creditCosts": "İşlem başına kredi",
@@ -351,8 +350,6 @@
     "nextItem": "Sonraki"
   },
   "discover": {
-    "signInTitle": "Odalarını kaydet, satıcılara yaz",
-    "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar.",
     "cityFilter": "{{city}} mağazaları",
     "clearCityFilter": "{{city}} mağazaları, konum filtresini temizle",
     "emptyCity": "{{city}} için henüz mağaza yok",
@@ -380,13 +377,6 @@
     "noPhoto": "Fotoğraf yok",
     "has3d": "3D model var",
     "modelViewerHint": "Döndürmek için sürükle · yakınlaştırmak için kaydır",
-    "anchor": "Yerleşim",
-    "anchors": {
-      "FLOOR": "zemin",
-      "WALL": "duvar",
-      "CEILING": "tavan",
-      "SURFACE": "yüzey"
-    },
     "variants": "Seçenekler",
     "standard": "Standart",
     "addToCart": "Sepete ekle",
@@ -430,6 +420,8 @@
     "removed": "Favorilerden çıkarıldı"
   },
   "search": {
+    "noResultsFor": "“{{q}}” için sonuç bulunamadı.",
+    "didYouMean": "Bunu mu demek istediniz: {{q}}",
     "filter": "Filtre",
     "sort": "Sırala",
     "sorts": {
@@ -718,7 +710,6 @@
       "polygon": "En az üç köşeli, kapalı ve kesişmeyen bir oda çiz.",
       "openings": "Kapı ve pencerelerin genişliği ile konumu seçilen duvara sığmalı."
     },
-    "captureSoon": "LiDAR ile oda taraması telefonda yakında.",
     "quota": "{{plan}} planında kullanılan oda: {{used}} / {{limit}}",
     "newRoom": "Yeni oda",
     "yourRooms": "Odaların",
@@ -745,7 +736,7 @@
     "updated": "{{time}} güncellendi",
     "designMeta": "s{{version}} · {{time}} güncellendi",
     "onboardingTitle": "Nasıl başlamak istersin?",
-    "onboardingBody": "İlk odanı oluşturmak için bir yol seç. Daha sonra buraya dönebilirsin.",
+    "onboardingBody": "İlk odanı oluşturmak için bir yol seç.",
     "buildRoom": "Oda oluştur",
     "buildRoomBody": "Ölçülerle kat planını çiz.",
     "useTemplate": "Şablon kullan",
@@ -753,14 +744,12 @@
     "depthNote": "Derinlik sensörlü cihazlar gerçek bir odayı da tarayabilir.",
     "skip": "Şimdilik geç",
     "chooseRoute": "Odanı nasıl oluşturacağını seç.",
-    "nextBuild": "Sonraki sürümde gelecek.",
     "templateIntro": "Tasarımına başlamak için bir kat planı seç.",
     "allTemplates": "Tümü",
     "selectTemplate": "{{name}} şablonunu seç",
     "dimensions": "{{width}} × {{depth}} m",
     "noTemplates": "Şablon bulunamadı",
     "useThisTemplate": "Bu şablonu kullan",
-    "showIntroduction": "Tanıtımı tekrar göster",
     "categories": {
       "bedroom": "Yatak odası",
       "living": "Salon",
@@ -1594,7 +1583,6 @@
         },
         "presets": "Hazır örnekler",
         "undo": "Geri al",
-        "soon": "yakında",
         "preset": {
           "straight-simple": {
             "name": "Düz, basit",
@@ -1943,15 +1931,12 @@
     "favoritesHint": "Buraya kaydetmek için ürünün üzerindeki kalbe dokunun.",
     "mapChip": "Harita",
     "productPhoto": "{{name}}: {{count}} fotoğraftan {{index}}.",
-    "productComing": "Ürün ayrıntıları yakında gelecek.",
-    "searchComing": "Arama sonuçları yakında gelecek.",
     "clearQuery": "Aramayı temizle",
     "removeRecentSearch": "{{term}} aramasını geçmişten kaldır",
     "recentlyViewed": "Son görüntülenenler",
     "clearFilters": "Filtreleri temizle",
     "resetFilters": "Filtreleri sıfırla",
     "applyResults": "Uygula ({{count}} sonuç)",
-    "sectionComing": "Bu bölüm yakında hazır olacak.",
     "showPassword": "Şifreyi göster",
     "hidePassword": "Şifreyi gizle",
     "uiGallery": "Arayüz galerisi",
@@ -3070,6 +3055,10 @@
     "viewInRoom": "Odanda gör",
     "accessibilityLabel": "Odanda gör: artırılmış gerçeklikle",
     "opening": "AR açılıyor…",
+    "unavailable": {
+      "noFile": "Bu ürün için AR görünümü henüz hazır değil.",
+      "device": "Bu telefonda AR kullanılamıyor."
+    },
     "errors": {
       "unsupported": "Bu cihazda AR kullanılamıyor",
       "downloadFailed": "AR modeli indirilemedi. Tekrar dene.",

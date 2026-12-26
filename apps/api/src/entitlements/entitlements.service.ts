@@ -374,10 +374,10 @@ export class EntitlementsService {
       // Unreachable through the customer-only route; a role error, not a misleading plan-gating one (N-8).
       if (user.role !== Role.END_USER) throw new ForbiddenException({ code: 'PLAN_UNKNOWN', message: 'Unknown plan.' });
       // The quote is taken under the lock, before the switch: the plan being left and its unused credits this month.
-      const { plan: fromPlan, subscriptionId, subscriptionPeriod } = await this.credits.planOf(userId, db);
+      const now = new Date();
+      const { plan: fromPlan, subscriptionId, subscriptionPeriod } = await this.credits.planOf(userId, db, now);
       // Already on it: nothing is rewritten (no new subscription row, no audit, no quote).
       if (subscriptionId && fromPlan.id === plan.id) return { ...(await this.forUserLocked(userId, db)), refundQuote: null };
-      const now = new Date();
       const before = await this.credits.balanceFor(userId, fromPlan.monthlyCredits, db, now);
       const refundQuote = this.credits.refundQuote(fromPlan, before.plan.remaining, subscriptionPeriod, now);
       await db.userSubscription.updateMany({

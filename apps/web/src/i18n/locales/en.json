@@ -4022,8 +4022,6 @@
     "apiDown": "API unreachable"
   },
   "discover": {
-    "signInTitle": "Save rooms and message vendors",
-    "signInBody": "Browsing is open to everyone. An account unlocks My Rooms.",
     "cityFilter": "Stores in {{city}}",
     "clearCity": "Remove filter: Stores in {{city}}",
     "emptyCity": "There aren't any stores in {{city}} yet.",
@@ -4128,13 +4126,6 @@
     "modelHdLabel": "HD – high-detail model",
     "modelHdDone": "High-detail model loaded",
     "modelHdOff": "Standard model shown",
-    "anchor": "Anchor",
-    "anchors": {
-      "FLOOR": "floor",
-      "WALL": "wall",
-      "CEILING": "ceiling",
-      "SURFACE": "surface"
-    },
     "variants": "Options",
     "standard": "Standard",
     "addToCart": "Add to cart",
@@ -4230,6 +4221,7 @@
     "searchFor": "Search for “{{q}}”",
     "productsTitle": "Products",
     "didYouMeanShort": "Did you mean:",
+    "noResultsFor": "No results for “{{q}}”.",
     "noResults": "No results."
   },
   "map": {
@@ -4294,8 +4286,7 @@
     "onboarding": {
       "title": "Start designing your room",
       "body": "Pick one of two ways in: measure quickly or use a ready template.",
-      "start": "Start",
-      "reopen": "Show introduction again"
+      "start": "Start"
     },
     "routes": {
       "configurator": {
@@ -10946,7 +10937,6 @@
         "stairwellGuard": "Guard rail around the upper stairwell",
         "columnNeedsGap": "Increase the gap between flights to add a column (at least 11 cm).",
         "noGap": "No gap between flights",
-        "soon": "soon",
         "presets": "Ready examples",
         "undo": "Undo",
         "presetApplied": "Example applied: {{name}}",

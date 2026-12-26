@@ -24,6 +24,9 @@ export function solverWorkerSpec(dir: string = __dirname): Pick<SolverPoolOption
   return { workerFile: existsSync(compiled) ? compiled : join(dir, 'solver-worker-source.cjs'), execArgv: [] };
 }
 
+/** The optimizer and the alternatives pipeline stop at their own deadline: the pool waits this much longer for that answer. */
+const DEADLINE_REPLY_MARGIN_MS = 2_000;
+
 type LayoutPool = SolverPool<SolverTask, LayoutResult | OptimizationResult | LayoutAlternativesResult | VerifyTaskResult>;
 
 const logger = new Logger('AiSolverPool');
@@ -82,7 +85,7 @@ export class PooledLayoutRunner implements LayoutRunner, OnModuleInit, OnModuleD
   async alternatives(input: LayoutAlternativesInput): Promise<{ result: LayoutAlternativesResult; inline: boolean }> {
     if (!this.pool) return { result: generateLayoutAlternatives(input), inline: true };
     const budgetMs = Math.min(input.budget?.deadlineMs ?? 8_000, 20_000);
-    return { result: await this.dispatch(this.pool, { operation: 'layoutAlternatives', input }, Date.now() + budgetMs + 2_000), inline: false };
+    return { result: await this.dispatch(this.pool, { operation: 'layoutAlternatives', input }, Date.now() + budgetMs + DEADLINE_REPLY_MARGIN_MS), inline: false };
   }
 
   /** S4.5 Phase B: the approve-time re-verification of one candidate on a worker (inline only when workers=0, which the service refuses in dev). */
@@ -97,7 +100,8 @@ export class PooledLayoutRunner implements LayoutRunner, OnModuleInit, OnModuleD
   private dispatch(pool: LayoutPool, task: VerifyCandidateTask, deadlineMs: number): Promise<VerifyTaskResult>;
   private async dispatch(pool: LayoutPool, task: SolverTask, deadlineMs?: number) {
     try {
-      return await pool.run(task, deadlineMs ?? ('operation' in task && task.operation === 'optimize' ? task.request.deadlineMs : undefined));
+      const own = 'operation' in task && task.operation === 'optimize' ? task.request.deadlineMs : undefined;
+      return await pool.run(task, deadlineMs ?? (own === undefined ? undefined : Math.max(own, Date.now()) + DEADLINE_REPLY_MARGIN_MS));
     } catch (error) {
       throw mapSolverError(error);
     }

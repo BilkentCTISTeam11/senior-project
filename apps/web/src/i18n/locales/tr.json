@@ -4021,8 +4021,6 @@
     "apiDown": "API'ye ulaşılamıyor"
   },
   "discover": {
-    "signInTitle": "Odalarını kaydet, satıcılara yaz",
-    "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar.",
     "cityFilter": "{{city}} mağazaları",
     "clearCity": "Filtreyi kaldır: {{city}} mağazaları",
     "emptyCity": "{{city}} için henüz mağaza yok.",
@@ -4127,13 +4125,6 @@
     "modelHdLabel": "HD – yüksek ayrıntılı model",
     "modelHdDone": "Yüksek ayrıntılı model yüklendi",
     "modelHdOff": "Standart model gösteriliyor",
-    "anchor": "Yerleşim",
-    "anchors": {
-      "FLOOR": "zemin",
-      "WALL": "duvar",
-      "CEILING": "tavan",
-      "SURFACE": "yüzey"
-    },
     "variants": "Seçenekler",
     "standard": "Standart",
     "addToCart": "Sepete ekle",
@@ -4229,6 +4220,7 @@
     "searchFor": "“{{q}}” için ara",
     "productsTitle": "Ürünler",
     "didYouMeanShort": "Bunu mu demek istediniz:",
+    "noResultsFor": "“{{q}}” için sonuç bulunamadı.",
     "noResults": "Sonuç bulunamadı."
   },
   "map": {
@@ -4293,8 +4285,7 @@
     "onboarding": {
       "title": "Odanı tasarlamaya başla",
       "body": "İki yoldan birini seç: hızlıca ölç ya da hazır şablon kullan.",
-      "start": "Başla",
-      "reopen": "Tanıtımı tekrar göster"
+      "start": "Başla"
     },
     "routes": {
       "configurator": {
@@ -10938,7 +10929,6 @@
         "stairwellGuard": "Üst kat boşluğunda korkuluk",
         "columnNeedsGap": "Kolon için kollar arası boşluğu artırın (en az 11 cm).",
         "noGap": "Kollar arasında boşluk yok",
-        "soon": "yakında",
         "presets": "Hazır örnekler",
         "undo": "Geri al",
         "presetApplied": "Örnek uygulandı: {{name}}",

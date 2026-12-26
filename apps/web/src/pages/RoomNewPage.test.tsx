@@ -7,19 +7,20 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '../i18n';
 import { RoomNewPage } from './RoomNewPage';
 
-const me = vi.hoisted(() => ({ aiEnabled: true }));
+const me = vi.hoisted(() => ({ aiEnabled: true, onboardingSeen: true }));
 vi.mock('../auth/auth.api', () => ({
-  useMe: () => ({ data: { onboardingSeen: true, entitlements: { aiEnabled: me.aiEnabled } } }),
+  useMe: () => ({ data: { onboardingSeen: me.onboardingSeen, entitlements: { aiEnabled: me.aiEnabled } } }),
+  useSetOnboardingSeen: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | undefined;
 const placeId = '0192f0a1-7c3e-7000-8000-000000000000';
 
-async function mount(url: string) {
+async function mount(url: string, state?: unknown) {
   await i18n.changeLanguage('tr');
   const router = createMemoryRouter([{ path: '/rooms/new', element: <RoomNewPage /> }], {
-    initialEntries: [url],
+    initialEntries: [{ pathname: url.split('?')[0], search: url.includes('?') ? `?${url.split('?')[1]}` : '', state }],
   });
   const container = document.createElement('div');
   document.body.append(container);
@@ -36,6 +37,8 @@ async function mount(url: string) {
 
 beforeEach(() => {
   me.aiEnabled = true;
+  me.onboardingSeen = true;
+  sessionStorage.clear();
 });
 afterEach(() => {
   act(() => root?.unmount());
@@ -76,4 +79,14 @@ it('hides the AI card when the plan has no AI', async () => {
   me.aiEnabled = false;
   const links = await mount('/rooms/new');
   expect(links).toHaveLength(2);
+});
+
+it('still shows the introduction once to a new user', async () => {
+  me.onboardingSeen = false;
+  expect(await mount('/rooms/new')).toHaveLength(0);
+  expect(document.body.textContent).toContain('Odanı tasarlamaya başla');
+});
+
+it('cannot be told to show the introduction again through router state', async () => {
+  expect(await mount('/rooms/new', { showOnboarding: true })).toHaveLength(3);
 });

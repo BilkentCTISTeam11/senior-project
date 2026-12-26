@@ -34,7 +34,7 @@ export class ChatAccessService {
 
   /** Read-only plan, credit and daily-message lookup. Must run under the caller's user AI lease before a paid turn. */
   async status(userId: string, now = new Date()): Promise<ChatStatus> {
-    const { plan, customer } = await this.credits.planOf(userId, this.prisma);
+    const { plan, customer } = await this.credits.planOf(userId, this.prisma, now);
     const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
     const nextDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
     const [balance, operations] = await Promise.all([

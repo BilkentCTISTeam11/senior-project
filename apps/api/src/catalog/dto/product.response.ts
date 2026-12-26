@@ -181,6 +181,8 @@ export class ProductPageResponse implements ProductPage {
   @ApiProperty({ type: Number }) pageSize!: number;
   @ApiProperty({ type: Number }) total!: number;
   @ApiProperty({ type: ProductFacetsResponse }) facets!: ProductFacetsResponse;
+  @ApiPropertyOptional({ type: String, description: 'The query found nothing; these are the results of this near match of it.' })
+  correctedQuery?: string;
 }
 
 export class BatchVariantResponse {

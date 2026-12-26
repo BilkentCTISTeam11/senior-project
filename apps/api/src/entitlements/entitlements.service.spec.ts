@@ -149,8 +149,8 @@ describe('S6 credits: entitlements, proposals and plan switches', () => {
     await f.credits.spend('u1', { job: 'room_design', mode: 'strong', operationKey: 'k' }).catch(() => undefined); // strong is unavailable for room design
     for (let i = 0; i < 75; i += 1) await f.credits.spend('u1', { job: 'room_design', mode: 'auto', operationKey: `k${i}` });
     const result = await f.service.switchUserPlan('u1', 'user_free');
-    // 400 − 150 used = 250 unused × 500 / 100 = 1,250 ¢ ($12.50).
-    expect(result.refundQuote).toEqual({ currency: 'USD', perCreditE4: 500, unusedPlanCredits: 250, refundMinor: 1250, moneyMoves: false });
+    // 400 − 150 used = 250 unused: 1999¢ × 250 / 400 = 1,249¢ (perCreditE4 is for display only).
+    expect(result.refundQuote).toEqual({ currency: 'USD', perCreditE4: 500, unusedPlanCredits: 250, refundMinor: 1249, moneyMoves: false });
     expect((await fixture().service.switchUserPlan('u1', 'user_free')).refundQuote).toBeNull();
   });
 
@@ -174,7 +174,7 @@ describe('S6 credits: entitlements, proposals and plan switches', () => {
     const hook = vi.fn();
     const { refundQuote } = await f.service.switchUserPlan('u1', 'user_free', hook);
     expect(refundQuote).toEqual({
-      currency: 'USD', perCreditE4: 415, unusedPlanCredits: 400, refundMinor: 8293, moneyMoves: false,
+      currency: 'USD', perCreditE4: 415, unusedPlanCredits: 400, refundMinor: 8292, moneyMoves: false,
     });
     expect(hook).toHaveBeenCalledWith(f.tx, expect.objectContaining({ refundQuote }));
     expect((await f.service.switchUserPlan('u1', 'user_free')).refundQuote).toBeNull();
@@ -196,6 +196,16 @@ describe('S6 credits: entitlements, proposals and plan switches', () => {
       unusedPlanCredits: 0, refundMinor: 0,
     });
   });
+
+  it.each(['user_plus_monthly', 'user_plus_annual', 'user_pro_monthly', 'user_pro_annual'])(
+    '%s: an unused plan is quoted at exactly the price once, and leaving again quotes nothing', async (code) => {
+      time(); const f = fixture({ code });
+      const price = f.subs()[0]!.plan.priceUsdCents;
+      const first = await f.service.switchUserPlan('u1', 'user_free');
+      const second = await f.service.switchUserPlan('u1', 'user_free');
+      expect(first.refundQuote?.refundMinor).toBe(price);
+      expect(second.refundQuote).toBeNull();
+    });
 
   it('runs the admin hook inside the switch transaction with from, to and the quote', async () => {
     time(); const f = fixture({ code: 'user_pro_monthly' });
@@ -424,5 +434,60 @@ describe('P3-7 Rev 4: design units (a set is one unit)', () => {
     await expect(f.service.assertDesignUnitCreate('u1', f.tx as never, async () => { seen.push(...f.order); throw new Error('cap'); })).rejects.toThrow('cap');
     expect(seen).toEqual(['lock']);
     expect(f.tx.homeDesign.count).not.toHaveBeenCalled();
+  });
+});
+
+describe('a subscription whose term is over', () => {
+  const NOW = new Date('2026-10-20T12:00:00Z');
+  const at = (now = NOW) => vi.useFakeTimers({ now });
+  afterEach(() => vi.useRealTimers());
+  const lapsed = (code = 'user_pro_monthly', expiresAt = new Date('2026-10-20T12:00:00Z')) => {
+    const f = fixture({ code });
+    Object.assign(f.subs()[0]!, { startedAt: new Date('2026-08-01T00:00:00Z'), expiresAt });
+    return f;
+  };
+
+  it('grants the default plan from the end instant: no Pro credits, modes, buildings or quotas', async () => {
+    at(); const f = lapsed();
+    const ent = await f.service.forUser('u1');
+    expect(ent).toMatchObject({ plan: { code: 'user_free' }, modes: ['fast', 'auto'], placementsTotal: { limit: 30 } });
+    expect(ent.credits.total).toBe(20);
+    await expect(f.service.assertUser('u1', 'building.create')).rejects.toBeInstanceOf(QuotaExceededException);
+    await expect(f.credits.spend('u1', { job: 'chat_message', mode: 'strong', operationKey: 'k' })).rejects.toMatchObject({ response: { code: 'MODE_NOT_IN_PLAN' } });
+  });
+
+  it('still grants it one millisecond before the end', async () => {
+    at(new Date(NOW.getTime() - 1)); const f = lapsed();
+    expect((await f.service.forUser('u1')).credits.total).toBe(400);
+  });
+
+  it('gets the default subscription like an account without one, leaving the old row as it was', async () => {
+    at(); const f = lapsed();
+    await f.service.consumeAiProposal('u1', context(), {}, room);
+    await f.service.forUser('u1');
+    expect(f.tx.userSubscription.create).toHaveBeenCalledOnce();
+    expect(f.tx.userSubscription.updateMany).not.toHaveBeenCalled();
+    expect(f.subs().map((s) => [s.planId, s.status])).toEqual([['user_free', 'ACTIVE'], ['user_pro_monthly', 'ACTIVE']]);
+  });
+
+  it('does not hide an older current row behind a newer expired one', async () => {
+    at(); const f = lapsed('user_pro_monthly', new Date('2026-10-01T00:00:00Z'));
+    const pro = f.subs()[0]!;
+    const plus = { ...pro.plan, id: 'user_plus_monthly', code: 'user_plus_monthly' };
+    f.subs().push({ ...pro, id: 's0', planId: plus.id, plan: plus, startedAt: new Date('2026-07-01T00:00:00Z'), expiresAt: null });
+    expect(await f.service.forUser('u1')).toMatchObject({ plan: { code: 'user_plus_monthly' } });
+    expect(f.tx.userSubscription.create).not.toHaveBeenCalled();
+  });
+
+  it('a late renewal gives the plan again, less what was spent in the month, with no quote for the lapsed term', async () => {
+    at(); const f = lapsed('user_pro_annual', new Date('2026-10-05T00:00:00Z'));
+    await f.credits.spend('u1', { job: 'room_design', mode: 'auto', operationKey: 'gap' });
+    const renewed = await f.service.switchUserPlan('u1', 'user_pro_annual');
+    expect(renewed.refundQuote).toBeNull();
+    // Re-assigning the lapsed plan writes a new term; it is not an "already on this plan" no-op.
+    expect(f.tx.userSubscription.create).toHaveBeenCalledWith({ data: { userId: 'u1', planId: 'user_pro_annual' } });
+    expect(renewed.plan.code).toBe('user_pro_annual');
+    expect(renewed.credits.plan).toMatchObject({ limit: 400, used: 2, remaining: 398 });
+    expect(f.subs().filter((s) => s.status === 'ACTIVE')).toHaveLength(1);
   });
 });

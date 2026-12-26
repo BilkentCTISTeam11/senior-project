@@ -1,5 +1,7 @@
 import { Worker } from 'node:worker_threads';
 
+const DEFAULT_START_TIMEOUT_MS = 30_000;
+
 /** Why a pooled task did not return a result. Callers map these to their own error path (see `solver-runner.ts`). */
 export type SolverFailure =
   /** The task ran longer than `timeoutMs`; its worker was terminated and replaced. */
@@ -25,8 +27,10 @@ export interface SolverPoolOptions {
   workerFile: string;
   /** Node flags of the worker, e.g. a TypeScript loader for source runs. Never inherited from the parent (vitest sets its own). */
   execArgv?: string[];
-  /** Longest a task may run on a worker (queue time not included). */
+  /** Longest a task may run on a worker (queue time and the worker's start not included). */
   timeoutMs: number;
+  /** Longest a new worker may take to become ready while a task waits for it (default 30 s); then it is a start failure. */
+  startTimeoutMs?: number;
   /** Tasks that may wait for a free worker; one more is refused with `QUEUE_FULL`. */
   maxQueue: number;
   /** Consecutive workers that died before they were ready which disable the pool for `disableMs`. */
@@ -48,7 +52,9 @@ type Reply<O> = { ready: true } | { id: number; ok: true; result: O } | { id: nu
  * is a structured-clone message, so it must not hold functions or class instances (Maps and Sets are fine).
  *
  * - Workers start on demand (or at `warm()`); an idle worker is `unref`ed so the pool never keeps the process alive.
- * - A task that exceeds `timeoutMs` terminates its worker, which is replaced at the next task.
+ * - A task that exceeds `timeoutMs` terminates its worker, which is replaced at the next task. The clock starts when the worker is
+ *   ready: a cold start is not the task's time (a worker not ready within `startTimeoutMs` is a `CRASH`). A task's absolute
+ *   `deadlineMs` covers both.
  * - A worker that dies fails only its own task (`CRASH`); the slot respawns at the next task. After `maxStartFailures` workers in a
  *   row die before they were ready (a bad path, a broken build) the pool refuses with `CRASH` for `disableMs` instead of looping.
  * - An error thrown by the work itself comes back as a plain `Error`, exactly as an inline call would throw it; the worker stays.
@@ -127,7 +133,7 @@ export class SolverPool<I, O> {
     const worker = slot.worker ?? this.spawn(slot);
     slot.task = task;
     worker.ref();
-    task.timer = setTimeout(() => this.onTimeout(slot, worker, task), Math.min(this.options.timeoutMs, Math.max(1, (task.deadlineMs ?? Infinity) - this.now())));
+    this.arm(slot, worker, task);
     try {
       worker.postMessage({ id: task.id, input: task.input });
     } catch (error) {
@@ -138,9 +144,25 @@ export class SolverPool<I, O> {
     }
   }
 
+  /** The task's one timer: the start limit until the worker is ready, then the solve limit; never past the task's deadline. */
+  private arm(slot: Slot<I, O>, worker: Worker, task: Task<I, O>): void {
+    clearTimeout(task.timer);
+    const limit = slot.ready ? this.options.timeoutMs : this.options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS;
+    const left = Math.max(1, (task.deadlineMs ?? Infinity) - this.now());
+    const startOnly = !slot.ready && limit < left;
+    task.timer = setTimeout(
+      () => (startOnly ? this.onDeath(slot, worker, `not ready after ${limit} ms`) : this.onTimeout(slot, worker, task)),
+      Math.min(limit, left),
+    );
+  }
+
   private onReply(slot: Slot<I, O>, worker: Worker, reply: Reply<O>): void {
     if (slot.worker !== worker) return;
-    if ('ready' in reply) { slot.ready = true; this.startFailures = 0; return; }
+    if ('ready' in reply) {
+      slot.ready = true; this.startFailures = 0;
+      if (slot.task) this.arm(slot, worker, slot.task);
+      return;
+    }
     const task = slot.task;
     if (!task || task.id !== reply.id) return;
     clearTimeout(task.timer); slot.task = null; worker.unref();

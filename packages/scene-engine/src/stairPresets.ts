@@ -17,23 +17,17 @@ export type StairPresetId = 'straight-simple' | 'l-landing-glass' | 'u-landing-b
 export interface StairPresetInfo {
   id: StairPresetId;
   type: StairType | 'SPIRAL';
-  /** False when the preset cannot be applied (shown as "soon" and ignored by the reducer). */
-  enabled: boolean;
 }
 
 export const STAIR_PRESETS: readonly StairPresetInfo[] = [
-  { id: 'straight-simple', type: 'STRAIGHT', enabled: true },
-  { id: 'l-landing-glass', type: 'L', enabled: true },
-  { id: 'u-landing-balusters', type: 'U', enabled: true },
-  { id: 'u-winders-lowwall', type: 'U', enabled: true },
-  { id: 'spiral-pole', type: 'SPIRAL', enabled: true },
-  { id: 'ours-1-2', type: 'U', enabled: true },
-  { id: 'ours-2-3', type: 'U', enabled: true },
+  { id: 'straight-simple', type: 'STRAIGHT' },
+  { id: 'l-landing-glass', type: 'L' },
+  { id: 'u-landing-balusters', type: 'U' },
+  { id: 'u-winders-lowwall', type: 'U' },
+  { id: 'spiral-pole', type: 'SPIRAL' },
+  { id: 'ours-1-2', type: 'U' },
+  { id: 'ours-2-3', type: 'U' },
 ];
-
-export function stairPresetEnabled(id: string): id is StairPresetId {
-  return STAIR_PRESETS.some((p) => p.id === id && p.enabled);
-}
 
 /** What a preset needs from the editor context: the level difference and the lower space polygon (home frame). */
 export interface StairPresetGeometry {
@@ -51,11 +45,11 @@ const MIN_RISER = 0.1;
  * The draft for `id` built from `current`: keeps width, tread depth, turn, wall side and the riser count while it still
  * gives a riser of 0.10–0.25 m for the rise (else the rise-derived count); drops steps and every v2 field the preset does
  * not set; keeps origin/direction, then fits into the lower space when its polygon and rise are known.
- * Null for an unknown or disabled preset.
+ * Null for an unknown preset.
  */
 export function stairPresetDraft(id: string, current: StairParams, geom: StairPresetGeometry): StairParams | null {
-  if (!stairPresetEnabled(id)) return null;
-  const info = STAIR_PRESETS.find((p) => p.id === id)!;
+  const info = STAIR_PRESETS.find((p) => p.id === id);
+  if (!info) return null;
   const type = info.type as StairType;
   const rise = geom.rise !== null && geom.rise >= 0.1 ? geom.rise : null;
   const current_n = current.steps ? current.steps.length : current.riserCount;
@@ -78,7 +72,7 @@ export function stairPresetDraft(id: string, current: StairParams, geom: StairPr
   const winders = { kind: 'WINDERS' as const, winderCount: userWinders?.winderCount ?? 2, ...(userWinders?.innerRadius !== undefined ? { innerRadius: userWinders.innerRadius } : {}) };
   const side = (kind: 'BALUSTER' | 'GLASS') => ({ kind, height: 0.9 }) as const;
   let railings: StairRailings | undefined;
-  switch (id) {
+  switch (info.id) {
     case 'straight-simple':
       break;
     case 'l-landing-glass':

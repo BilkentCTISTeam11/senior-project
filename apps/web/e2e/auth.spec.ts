@@ -44,11 +44,14 @@ test.describe('guest first launch and account flows', () => {
 
   test('first launch lands on Discover as a guest with no login screen (FR-ACC-07)', async ({
     page,
+    isMobile,
   }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Renoda' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Giriş yap' }).first()).toBeVisible();
     await expect(page).not.toHaveURL(/login/);
+    // Discover has no sign-in card; a phone's header has no sign-in link, so a guest signs in from the Profile tab.
+    if (isMobile) await page.getByRole('link', { name: 'Profil' }).click();
+    await expect(page.getByRole('link', { name: 'Giriş yap' }).first()).toBeVisible();
   });
 
   test('guest opening My Rooms sees the sign-in gate, not onboarding (FR-ACC-08)', async ({
@@ -61,7 +64,7 @@ test.describe('guest first launch and account flows', () => {
     await expect(page).toHaveURL('/');
   });
 
-  test('end user registers, sees plan on profile, signs out (FR-ACC-01/11)', async ({ page }) => {
+  test('end user registers, sees plan on profile, signs out (FR-ACC-01/11)', async ({ page, isMobile }) => {
     const email = `e2e-${stamp()}@test.local`;
     await page.goto('/register');
     await page.getByRole('link', { name: /Kullanıcı/ }).click();
@@ -82,6 +85,7 @@ test.describe('guest first launch and account flows', () => {
 
     await page.getByRole('button', { name: 'Çıkış yap' }).click();
     await expect(page).toHaveURL('/');
+    if (isMobile) await page.getByRole('link', { name: 'Profil' }).click();
     await expect(page.getByRole('link', { name: 'Giriş yap' }).first()).toBeVisible();
   });
 

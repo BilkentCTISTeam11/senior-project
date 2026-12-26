@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags 
 import { Type } from 'class-transformer';
 import { ArrayContains, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { AI_MODES, DEFAULT_AI_MODE } from '../billing/catalogue';
+import { currentSubscriptionWhere, subscriptionCutoff } from '../billing/rules';
 import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -221,7 +222,7 @@ export class AdminPlansController {
     const [plans, vendorCounts, userCounts, usage, aiUsers] = await Promise.all([
       this.prisma.planDefinition.findMany({ orderBy: [{ audience: 'asc' }, { sortOrder: 'asc' }] }),
       this.prisma.vendorProfile.groupBy({ by: ['planId'], _count: { _all: true } }),
-      this.prisma.userSubscription.groupBy({ by: ['planId'], where: { status: 'ACTIVE' }, _count: { _all: true } }),
+      this.prisma.userSubscription.groupBy({ by: ['planId'], where: currentSubscriptionWhere(now), _count: { _all: true } }),
       this.prisma.$queryRaw<{ plan_id: string; products: number; models: number; visual: number; ai: number }[]>`
         WITH per AS (
           SELECT v.plan_id,
@@ -339,14 +340,19 @@ export class AdminPlansController {
       ]);
       return { members, overLimit: { products, models, visualSearch } };
     }
-    const members = await this.prisma.userSubscription.count({ where: { planId: plan.id, status: 'ACTIVE' } });
+    const now = new Date();
+    const members = await this.prisma.userSubscription.count({ where: { planId: plan.id, ...currentSubscriptionWhere(now) } });
+    // `subscriptionIsCurrent` for alias `s` (Postgres clamps February 29 + 1 year like `annualTermEnd`).
+    const at = utc(subscriptionCutoff(now));
+    const open = plan.period === 'ANNUAL' ? Prisma.sql`s.started_at + interval '1 year' > ${at}` : Prisma.sql`TRUE`;
+    const current = Prisma.sql`s.status = 'ACTIVE' AND (s.expires_at > ${at} OR (s.expires_at IS NULL AND ${open}))`;
     const overRooms =
       limits.roomQuota === undefined || limits.roomQuota === null
         ? 0
         : (
             await this.prisma.$queryRaw<{ n: number }[]>`
               SELECT count(*)::int AS n FROM user_subscriptions s
-               WHERE s.plan_id = ${plan.id} AND s.status = 'ACTIVE'
+               WHERE s.plan_id = ${plan.id} AND ${current}
                  AND (SELECT count(DISTINCT COALESCE(hs.home_id, r.id)) FROM rooms r LEFT JOIN home_spaces hs ON hs.room_id = r.id
                        WHERE r.user_id = s.user_id AND r.deleted_at IS NULL AND r.is_template = false) > ${limits.roomQuota}`
           )[0]?.n ?? 0;
@@ -357,7 +363,7 @@ export class AdminPlansController {
         : (
             await this.prisma.$queryRaw<{ n: number }[]>`
               SELECT count(*)::int AS n FROM user_subscriptions s
-               WHERE s.plan_id = ${plan.id} AND s.status = 'ACTIVE'
+               WHERE s.plan_id = ${plan.id} AND ${current}
                  AND (SELECT COALESCE(-sum(l.delta), 0) FROM credit_ledger l
                        WHERE l.user_id = s.user_id AND l.bucket = 'PLAN' AND l.kind IN ('SPEND', 'REFUND')
                          AND l.period_start = ${utcMonthStart(new Date())}) >= ${limits.monthlyCredits}`

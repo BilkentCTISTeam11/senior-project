@@ -507,3 +507,9 @@ it.each(['OBJECT', 'SURFACE'] as const)('PRO-V1-25: offers "Numune iste" only wh
   expect(el.querySelector('[data-mobile-action-bar] [data-testid="sample-button"]')).toBeNull();
   scene.kind = 'OBJECT';
 });
+
+it('shows the dimensions without any mounting wording', async () => {
+  const el = await mount();
+  expect(el.textContent).toContain('catalog.placeInRoom');
+  expect(el.textContent).not.toContain('catalog.anchor');
+});

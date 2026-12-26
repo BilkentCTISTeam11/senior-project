@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadScenes } from '../../../test/placement-bench/scenes';
 import { runScene } from '../../../test/placement-bench/run';
 import { AiError } from '../ai.errors';
+import { toAiHttpException } from '../ai-http';
 import { buildContractFixture } from './__fixtures__/contract-fixture';
 import { inlineLayoutRunner, type LayoutRunner } from './pipeline';
 import { AiProposalFailedException } from './propose.errors';
@@ -81,15 +82,43 @@ describe('PooledLayoutRunner', () => {
     expect(expired).toMatchObject({ candidates: [], stats: { exhausted: ['deadline'], evaluations: 0 } });
   });
 
-  it('a stuck worker surfaces as WALL_TIME, a crash and a refused solve as AI_UNAVAILABLE, a thrown error unchanged; the runner keeps working', async () => {
-    const runner = pooled({ workers: 1, timeoutMs: 200, maxQueue: 1 }, TEST_WORKER);
+  // Short limits only where the worker hangs on purpose; a crash or a thrown error must never race the clock.
+  it('a stuck worker surfaces as WALL_TIME and a refused solve as AI_UNAVAILABLE; the runner keeps working', async () => {
+    const runner = pooled({ workers: 1, timeoutMs: 1_000, maxQueue: 1 }, TEST_WORKER);
     await expect(runner.run(op('hang'))).rejects.toMatchObject({ reason: 'WALL_TIME' });
-    await expect(runner.run(op('exit'))).rejects.toMatchObject({ code: 'AI_UNAVAILABLE' });
-    await expect(runner.run(op('throw'))).rejects.toMatchObject({ name: 'RangeError' });
     const busy = runner.run(op('hang')), waiting = runner.run(op('echo')), refused = runner.run(op('echo'));
     await expect(refused).rejects.toMatchObject({ code: 'AI_UNAVAILABLE' });
     await expect(busy).rejects.toMatchObject({ reason: 'WALL_TIME' });
     await expect(waiting).resolves.toMatchObject({ value: undefined });
+  });
+
+  it('a crash surfaces as AI_UNAVAILABLE and a thrown error unchanged; the runner keeps working', async () => {
+    const runner = pooled({ workers: 1, timeoutMs: 60_000 }, TEST_WORKER);
+    await expect(runner.run(op('exit'))).rejects.toMatchObject({ code: 'AI_UNAVAILABLE' });
+    await expect(runner.run(op('throw'))).rejects.toMatchObject({ name: 'RangeError' });
+    await expect(runner.run(op('echo'))).resolves.toMatchObject({ value: undefined });
+  });
+
+  it('a worker exit and a timeout reach the client as different codes and statuses', async () => {
+    const response = async (runner: PooledLayoutRunner, name: string) => {
+      const error: unknown = await runner.run(op(name)).catch((e: unknown) => e);
+      const http = error instanceof AiError ? toAiHttpException(error) : (error as AiProposalFailedException);
+      return { status: http.getStatus(), ...(http.getResponse() as { code: string; details?: unknown }) };
+    };
+    expect(await response(pooled({ workers: 1, timeoutMs: 60_000 }, TEST_WORKER), 'exit'))
+      .toMatchObject({ status: 503, code: 'AI_UNAVAILABLE' });
+    expect(await response(pooled({ workers: 1, timeoutMs: 200 }, TEST_WORKER), 'hang'))
+      .toMatchObject({ status: 504, code: 'AI_PROPOSAL_FAILED', details: { reason: 'WALL_TIME' } });
+  });
+
+  it('a slow worker start does not turn a crash into WALL_TIME', async () => {
+    const slow = { workerFile: join(__dirname, '__fixtures__', 'pool-slow-start-worker.mjs'), execArgv: [] };
+    await expect(pooled({ workers: 1, timeoutMs: 1_000 }, slow).run(op('exit'))).rejects.toMatchObject({ code: 'AI_UNAVAILABLE' });
+  });
+
+  it('waits past an optimizer deadline for the anytime answer instead of killing the worker at it', async () => {
+    const runner = pooled({ workers: 1, timeoutMs: 60_000 }, TEST_WORKER);
+    await expect(runner.optimize({ deadlineMs: Date.now() - 1 } as OptimizationRequest)).resolves.toBeDefined();
   });
 
   it('onModuleDestroy shuts the pool down: later solves are AI_UNAVAILABLE', async () => {

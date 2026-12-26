@@ -23,6 +23,7 @@ import {
 } from './product-families.query';
 import { type ProductModularSeries, seriesForSystems } from './modular-series';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_WHERE } from './public-where';
+import { correctQuery } from './near-match';
 import { canOfferSamples } from './sample-offer';
 import { setOffers, type SetOffer } from './set-offer';
 import { demoVendorsBlocked, isHiddenDemoVendorSlug } from '../common/demo-vendors';
@@ -105,6 +106,8 @@ export interface ProductPage {
   total: number;
   /** Facet counts for the filter surface (computed on the unfiltered-by-that-facet set would be ideal; v1 = current result set). */
   facets: { colours: string[]; materials: string[]; styles: string[]; cities: string[] };
+  /** Set only when the typed query found nothing and the page holds the results of this near match instead. */
+  correctedQuery?: string;
 }
 
 @Injectable()
@@ -136,8 +139,9 @@ export class ProductsService {
    * Public listing: raw SQL for search/filter/sort over ids, Prisma for hydration.
    * `internal` is for server-side callers that page through a result and do not use the aggregates (AI-02): a skipped
    * count answers `total: 0` and skipped facets answer empty arrays. HTTP callers never pass it.
+   * `nearMatch` (the public endpoint only) answers a query without results with its typo-corrected form (near-match.ts).
    */
-  async list(q: ProductQueryDto, internal: { skipCount?: boolean; skipFacets?: boolean } = {}): Promise<ProductPage> {
+  async list(q: ProductQueryDto, internal: { skipCount?: boolean; skipFacets?: boolean; nearMatch?: boolean } = {}): Promise<ProductPage> {
     const page = q.page ?? 1;
     const pageSize = q.pageSize ?? 24;
     const conditions: Prisma.Sql[] = [PUBLIC_WHERE];
@@ -145,7 +149,8 @@ export class ProductsService {
     if (!this.config.get('RECESS_ENABLED')) conditions.push(Prisma.sql`NOT ${CEILING_RECESS_SQL}`);
     const query = q.q?.trim();
 
-    if (query) conditions.push(Prisma.sql`p."searchVector" @@ keyif_search_query(${query})`);
+    const textCondition = query ? Prisma.sql`p."searchVector" @@ keyif_search_query(${query})` : null;
+    if (textCondition) conditions.push(textCondition);
     if (q.category) {
       // One slug, or several comma-separated (the editor's Dekorasyon section lists decoration
       // plus curtains, spots and LED strips); each includes its descendants.
@@ -239,6 +244,14 @@ export class ProductsService {
         LEFT JOIN store_locations sl ON sl.vendor_id = v.id
         WHERE ${where}`),
     ]);
+
+    if (internal.nearMatch && query && Number(countRows[0]?.count ?? 0) === 0) {
+      const corrected = await correctQuery(this.prisma, query, Prisma.join(conditions.filter((c) => c !== textCondition), ' AND '));
+      if (corrected) {
+        const near = await this.list({ ...q, q: corrected });
+        if (near.total > 0) return { ...near, correctedQuery: corrected };
+      }
+    }
 
     const ids = idRows.map((r) => r.id);
     const items = ids.length ? await this.cardsByIds(ids, series ? { where, series } : { where }) : [];

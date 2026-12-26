@@ -79,10 +79,10 @@ describe('stairFocus (P3-6g R2)', () => {
   });
 });
 
-const ENABLED = STAIR_PRESETS.filter((p) => p.enabled).map((p) => p.id);
+const PRESET_IDS = STAIR_PRESETS.map((p) => p.id);
 
 describe('stair presets (P3-6g G3 / R6)', () => {
-  it('spiral-pole is enabled and carries the spec params, then undo restores', () => {
+  it('spiral-pole carries the spec params, then undo restores', () => {
     const c = base();
     const s0 = fresh(c);
     const s = run(s0, c, { type: 'applyPreset', id: 'spiral-pole' });
@@ -94,7 +94,7 @@ describe('stair presets (P3-6g G3 / R6)', () => {
     expect(run(s, c, { type: 'undo' }).draft).toEqual(s0.draft);
   });
 
-  for (const id of ENABLED) {
+  for (const id of PRESET_IDS) {
     it(`${id}: schema-valid, keeps spaces/width, fits the lower space, layout builds`, () => {
       const c = base();
       const s0 = run(fresh(c), c, { type: 'setWidth', value: 1.1 });
@@ -257,9 +257,8 @@ describe('preset order independence (P3-6h review: ours-2-3 after kept winders)'
     expect(s.draft.flightGap).toBeCloseTo(0.4, 9);
     ok(s);
   });
-  it('every enabled preset after every other enabled preset parses and validates', () => {
-    const ids = STAIR_PRESETS.filter((p) => p.enabled).map((p) => p.id);
-    for (const first of ids) for (const second of ids) {
+  it('every preset after every other preset parses and validates', () => {
+    for (const first of PRESET_IDS) for (const second of PRESET_IDS) {
       const s = run(fresh(c), c, { type: 'applyPreset', id: first }, { type: 'applyPreset', id: second });
       expect(StairParamsSchema.safeParse(s.draft).success, `${first} > ${second}`).toBe(true);
       expect(issues(s), `${first} > ${second}`).toEqual([]);

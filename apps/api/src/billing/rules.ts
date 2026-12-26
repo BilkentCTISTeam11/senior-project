@@ -7,6 +7,8 @@
  * not read the plan catalogue.
  */
 
+import type { Prisma } from '../generated/prisma/client';
+
 export type BillingPeriod = 'MONTHLY' | 'ANNUAL';
 
 /** Lets the credit service map a rule failure: bad input / overflow are bugs (500), the others are user-facing. */
@@ -54,7 +56,8 @@ function divCeil(numerator: number, denominator: number): number {
 }
 
 /**
- * Plan price per credit in 1/10,000 of the currency unit (E4).
+ * Plan price per credit in 1/10,000 of the currency unit (E4), for display and audit only: refund amounts are never
+ * computed from this rounded figure.
  * Monthly: round_half_up(priceMinor × 100 / credits). Annual: round_half_up(priceMinor × 100 / (12 × credits)).
  * Plus 999¢/200 → 500 (the 0.04995 tie rounds up), Pro 1999¢/400 → 500, Studio 4900¢/1500 → 327.
  */
@@ -67,27 +70,44 @@ export function perCreditPriceE4(input: { priceMinor: number; monthlyCredits: nu
   return divRoundHalfUp(numerator, denominator);
 }
 
+export interface RefundInput {
+  priceMinor: number;
+  monthlyCredits: number;
+  period: BillingPeriod;
+  unusedPlanCredits: number;
+  /** Prepaid full future months of an annual term (0..11); must be 0 for a monthly plan. */
+  remainingMonths?: number;
+}
+
 /**
- * Refund on cancellation, in minor units: round_half_up(unusedPlanCredits × perCreditE4 / 100).
- * Only unused PLAN-bucket credits are an input. Add-on (ADDON) and promo (PROMO) credits are never refunded,
- * and used credits are never refunded, so none of them is a parameter here.
- * Pro, 150 of 400 used → 250 × 500 / 100 = 1,250¢ ($12.50).
+ * Refund on cancellation, in minor units, rounded once and never above the price paid:
+ * monthly round_half_up(price × unused / credits); annual round_half_up(price × (months × credits + unused) / (12 × credits)).
+ * Only unused PLAN-bucket credits count (at most one month's pool); add-on, promo and used credits are never refunded.
+ * A plan without credits refunds its remaining months only. Pro 1999¢, 150 of 400 used → 1999 × 250 / 400 → 1,249¢.
  */
-export function cancellationRefundMinor(input: { perCreditE4: number; unusedPlanCredits: number }): number {
-  const perCreditE4 = nonNegativeInt('perCreditE4', input.perCreditE4);
+export function cancellationRefundMinor(input: RefundInput): number {
+  const price = nonNegativeInt('priceMinor', input.priceMinor);
+  const credits = nonNegativeInt('monthlyCredits', input.monthlyCredits);
   const unused = nonNegativeInt('unusedPlanCredits', input.unusedPlanCredits);
-  return divRoundHalfUp(safeProduct('unusedPlanCredits × perCreditE4', unused, perCreditE4), 100);
+  const months = nonNegativeInt('remainingMonths', input.remainingMonths ?? 0);
+  if (input.period !== 'MONTHLY' && input.period !== 'ANNUAL') throw new BillingRuleError('INVALID_INPUT', 'period must be MONTHLY or ANNUAL');
+  if (months > (input.period === 'ANNUAL' ? 11 : 0)) throw new BillingRuleError('INVALID_INPUT', 'remainingMonths is out of range for the period');
+  // Without a credit pool a month is one indivisible unit and there is no current-month part.
+  const perMonth = Math.max(1, credits);
+  const units = months * perMonth + Math.min(unused, credits);
+  const termUnits = (input.period === 'ANNUAL' ? 12 : 1) * perMonth;
+  return Math.min(price, divRoundHalfUp(safeProduct('priceMinor × unused units', price, units), termUnits));
 }
 
 /**
  * Refund quote while `PAYMENTS_ENABLED` is off: the figure is computed for display and audit only.
  * No money moves — there is no checkout, refund or payout path to call. `moneyMoves` is always `false`.
  */
-export function refundQuoteOnly(input: { perCreditE4: number; unusedPlanCredits: number }): {
+export function refundQuoteOnly(input: RefundInput): {
   perCreditE4: number; unusedPlanCredits: number; refundMinor: number; moneyMoves: false;
 } {
   return {
-    perCreditE4: input.perCreditE4,
+    perCreditE4: input.monthlyCredits > 0 ? perCreditPriceE4(input) : 0,
     unusedPlanCredits: input.unusedPlanCredits,
     refundMinor: cancellationRefundMinor(input),
     moneyMoves: false,
@@ -102,20 +122,67 @@ export function annualTermEnd(startedAt: Date): Date {
   return end;
 }
 
+/** Unpaid days a subscription stays valid after its term ends. 0: no free extension until the owner decides otherwise. */
+export const SUBSCRIPTION_GRACE_DAYS = 0;
+
+export interface SubscriptionTerm {
+  status: string;
+  startedAt: Date;
+  expiresAt: Date | null;
+  plan: { period: string };
+}
+
+/** The instant a term ends; null = open ended. An annual row without a recorded expiry ends on its anniversary. */
+export function subscriptionTermEnd(sub: Omit<SubscriptionTerm, 'status'>): Date | null {
+  return sub.expiresAt ?? (sub.plan.period === 'ANNUAL' ? annualTermEnd(sub.startedAt) : null);
+}
+
+/** A term is valid while its end is after this instant. */
+export const subscriptionCutoff = (now: Date): Date => new Date(now.getTime() - SUBSCRIPTION_GRACE_DAYS * 86_400_000);
+
+/**
+ * THE rule for "does this subscription grant its plan at `now`": ACTIVE and now < term end + grace (the end instant itself is
+ * expired). Queries use `currentSubscriptionWhere`, raw SQL repeats it (admin/admin-plans.controller.ts): keep them equal.
+ */
+export function subscriptionIsCurrent(sub: SubscriptionTerm, now: Date): boolean {
+  const end = subscriptionTermEnd(sub);
+  return sub.status === 'ACTIVE' && (end === null || end.getTime() > subscriptionCutoff(now).getTime());
+}
+
+/** `annualTermEnd(startedAt) > at` as a filter on `startedAt`, including the February 29 clamp. */
+function annualStartedWithin(at: Date): Prisma.UserSubscriptionWhereInput {
+  const year = at.getUTCFullYear() - 1;
+  const month = at.getUTCMonth();
+  const day = at.getUTCDate();
+  const oneYearBefore = new Date(at);
+  oneYearBefore.setUTCFullYear(year);
+  // `at` is February 29: every start on February 28 a year earlier has ended.
+  if (oneYearBefore.getUTCMonth() !== month) return { startedAt: { gte: new Date(Date.UTC(year, 2, 1)) } };
+  const after: Prisma.UserSubscriptionWhereInput = { startedAt: { gt: oneYearBefore } };
+  // `at` is February 28 and a year earlier had a 29th: those starts end today, at their own time of day.
+  const leapDay = new Date(oneYearBefore);
+  leapDay.setUTCDate(29);
+  if (month !== 1 || day !== 28 || leapDay.getUTCMonth() !== 1) return after;
+  return { ...after, NOT: { startedAt: { gte: new Date(Date.UTC(year, 1, 29)), lte: leapDay } } };
+}
+
+/** `subscriptionIsCurrent` as a Prisma filter. */
+export function currentSubscriptionWhere(now: Date): Prisma.UserSubscriptionWhereInput {
+  const at = subscriptionCutoff(now);
+  return {
+    status: 'ACTIVE',
+    OR: [
+      { expiresAt: { gt: at } },
+      { expiresAt: null, plan: { period: { not: 'ANNUAL' } } },
+      { expiresAt: null, plan: { period: 'ANNUAL' }, ...annualStartedWithin(at) },
+    ],
+  };
+}
+
 /** Full future UTC credit months, excluding the current month and any final partial month. */
 export function remainingAnnualMonths(now: Date, expiresAt: Date): number {
   const distance = (expiresAt.getUTCFullYear() - now.getUTCFullYear()) * 12 + expiresAt.getUTCMonth() - now.getUTCMonth();
   return Math.max(0, Math.min(11, distance - 1));
-}
-
-/** Add the prepaid full-month amount, rounded to cents once, and cap the quote at the annual price. */
-export function annualRefundMinor(input: { priceMinor: number; remainingMonths: number; currentMonthMinor: number }): number {
-  const price = nonNegativeInt('priceMinor', input.priceMinor);
-  const months = nonNegativeInt('remainingMonths', input.remainingMonths);
-  if (months > 11) throw new BillingRuleError('INVALID_INPUT', 'remainingMonths must be at most 11');
-  const current = nonNegativeInt('currentMonthMinor', input.currentMonthMinor);
-  const future = divRoundHalfUp(safeProduct('priceMinor × remainingMonths', price, months), 12);
-  return future + Math.min(price - future, current);
 }
 
 /**

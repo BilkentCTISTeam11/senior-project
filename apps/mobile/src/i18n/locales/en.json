@@ -319,7 +319,6 @@
       "user_pro": "Pro",
       "user_studio": "Studio"
     },
-    "comingSoon": "Coming soon",
     "downgrade": "Switch to Free",
     "confirmDowngrade": "Switch to the Free plan?",
     "creditCosts": "Credits per action",
@@ -351,8 +350,6 @@
     "nextItem": "Next"
   },
   "discover": {
-    "signInTitle": "Save rooms and message vendors",
-    "signInBody": "Browsing is open to everyone. An account unlocks My Rooms.",
     "cityFilter": "Stores in {{city}}",
     "clearCityFilter": "Stores in {{city}}, clear location filter",
     "emptyCity": "There aren't any stores in {{city}} yet",
@@ -380,13 +377,6 @@
     "noPhoto": "No photo",
     "has3d": "3D model available",
     "modelViewerHint": "Drag to rotate · scroll to zoom",
-    "anchor": "Anchor",
-    "anchors": {
-      "FLOOR": "floor",
-      "WALL": "wall",
-      "CEILING": "ceiling",
-      "SURFACE": "surface"
-    },
     "variants": "Options",
     "standard": "Standard",
     "addToCart": "Add to cart",
@@ -430,6 +420,8 @@
     "removed": "Removed from favorites"
   },
   "search": {
+    "noResultsFor": "No results for “{{q}}”.",
+    "didYouMean": "Did you mean: {{q}}",
     "filter": "Filter",
     "sort": "Sort",
     "sorts": {
@@ -718,7 +710,6 @@
       "polygon": "Draw a closed, non-intersecting room with at least three corners.",
       "openings": "Door and window width and position must fit on the selected wall."
     },
-    "captureSoon": "LiDAR room capture is coming to the phone app.",
     "quota": "Homes or single rooms used: {{used}} / {{limit}} on the {{plan}} plan",
     "newRoom": "New room",
     "yourRooms": "Your rooms",
@@ -745,7 +736,7 @@
     "updated": "Updated {{time}}",
     "designMeta": "v{{version}} · Updated {{time}}",
     "onboardingTitle": "How do you want to start?",
-    "onboardingBody": "Choose a way to create your first room. You can always return here later.",
+    "onboardingBody": "Choose a way to create your first room.",
     "buildRoom": "Build a room",
     "buildRoomBody": "Draw your floor plan from measurements.",
     "useTemplate": "Use a template",
@@ -753,14 +744,12 @@
     "depthNote": "Devices with a depth sensor can also scan a real room.",
     "skip": "Skip for now",
     "chooseRoute": "Choose how to start your room.",
-    "nextBuild": "Coming in the next build.",
     "templateIntro": "Choose a floor plan to start your design.",
     "allTemplates": "All",
     "selectTemplate": "Select {{name}}",
     "dimensions": "{{width}} × {{depth}} m",
     "noTemplates": "No templates available",
     "useThisTemplate": "Use this template",
-    "showIntroduction": "Show introduction again",
     "categories": {
       "bedroom": "Bedroom",
       "living": "Living room",
@@ -1594,7 +1583,6 @@
         },
         "presets": "Ready examples",
         "undo": "Undo",
-        "soon": "soon",
         "preset": {
           "straight-simple": {
             "name": "Straight, simple",
@@ -1943,15 +1931,12 @@
     "favoritesHint": "Tap the heart on a product to save it here.",
     "mapChip": "Map",
     "productPhoto": "Photo {{index}} of {{count}}: {{name}}",
-    "productComing": "Full product details are coming soon.",
-    "searchComing": "Search results are coming soon.",
     "clearQuery": "Clear search",
     "removeRecentSearch": "Remove {{term}} from recent searches",
     "recentlyViewed": "Recently viewed",
     "clearFilters": "Clear filters",
     "resetFilters": "Reset filters",
     "applyResults": "Apply ({{count}} results)",
-    "sectionComing": "This section is coming soon.",
     "showPassword": "Show password",
     "hidePassword": "Hide password",
     "uiGallery": "UI gallery",
@@ -3075,6 +3060,10 @@
     "viewInRoom": "View in your room",
     "accessibilityLabel": "View in your room in AR",
     "opening": "Opening AR…",
+    "unavailable": {
+      "noFile": "The AR view of this product is not ready yet.",
+      "device": "AR is not available on this phone."
+    },
     "errors": {
       "unsupported": "AR is not available on this device",
       "downloadFailed": "The AR model could not be downloaded. Try again.",

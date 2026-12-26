@@ -19,4 +19,10 @@ describe('infra/.env.production.example', () => {
     expect(() => validateEnv(filled)).not.toThrow();
     expect(validateEnv(filled).NODE_ENV).toBe('production');
   });
+
+  it('names a private review bucket of its own, so scan repair previews are not skipped in silence', () => {
+    const env = validateEnv(filled);
+    expect(env.S3_REVIEW_BUCKET).toBeTruthy();
+    expect([env.S3_BUCKET, env.S3_PRIVATE_BUCKET, env.S3_EVIDENCE_BUCKET]).not.toContain(env.S3_REVIEW_BUCKET);
+  });
 });
