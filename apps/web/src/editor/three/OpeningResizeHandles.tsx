@@ -5,7 +5,7 @@ import { interiorWallFaces, wallsOf, type WallSegment } from '@keyif/scene-engin
 import type { RoomDocument, RoomOpening, StructureOpening } from '@keyif/scene-schema';
 import { DOT_PX, HIT_PX, metresPerPxAt } from '../areaEdit/areaEdit3d';
 import { useEditorStore } from '../editor.store';
-import { formatCm } from '../measure';
+import { useRoomLength } from '../roomLength';
 import { openingCardVisible, openingResize3dEnabled, useOpeningMove, type OpeningEdge } from '../openingMove';
 import { resolveOpeningProduct } from '../openings';
 import { renderExclude, renderTag } from '../render/renderTags';
@@ -220,21 +220,22 @@ function LiveSize({ opening, wall, edge, centre, edges }: { opening: RoomOpening
   const inCard = useEditorStore(openingCardVisible);
   const camera = useThree((s) => s.camera);
   const height = useThree((s) => s.size.height);
+  const { text } = useRoomLength();
   if (inCard) return null;
   const gap = LINE_GAP_PX * metresPerPxAt(camera, centre, height);
   const at = (name: OpeningEdge) => edges.find((e) => e.edge === name)!.at;
   const [start, end] = [at('left'), at('right')];
   const top = opening.sillHeight + opening.height;
   if (edge === 'left' || edge === 'right')
-    return <DimensionLine from={[start.x, top + gap, start.z]} to={[end.x, top + gap, end.z]} label={formatCm(opening.width)} testId="opening-resize-size" />;
+    return <DimensionLine from={[start.x, top + gap, start.z]} to={[end.x, top + gap, end.z]} label={text(opening.width)} testId="opening-resize-size" />;
   // Beside the opening, where the finger does not cover it.
   const [x, z] = [start.x - wall.dir[0] * gap, start.z - wall.dir[1] * gap];
   const tickAxis: [number, number, number] = [wall.dir[0], 0, wall.dir[1]];
   return (
     <>
-      <DimensionLine from={[x, opening.sillHeight, z]} to={[x, top, z]} tickAxis={tickAxis} label={formatCm(opening.height)} testId="opening-resize-size" />
+      <DimensionLine from={[x, opening.sillHeight, z]} to={[x, top, z]} tickAxis={tickAxis} label={text(opening.height)} testId="opening-resize-size" />
       {edge === 'bottom' && opening.sillHeight > 0 && (
-        <DimensionLine from={[x, 0, z]} to={[x, opening.sillHeight, z]} tickAxis={tickAxis} label={formatCm(opening.sillHeight)} testId="opening-resize-sill" />
+        <DimensionLine from={[x, 0, z]} to={[x, opening.sillHeight, z]} tickAxis={tickAxis} label={text(opening.sillHeight)} testId="opening-resize-sill" />
       )}
     </>
   );

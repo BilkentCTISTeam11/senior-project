@@ -5086,6 +5086,21 @@
       }
     },
     "removeOpening": "Kaldır",
+    "lengths": {
+      "openingWidth": "Genişlik ({{unit}})",
+      "openingHeight": "Yükseklik ({{unit}})",
+      "openingSillHeight": "Yerden yükseklik ({{unit}})",
+      "openingOffset": "Soldan uzaklık ({{unit}})",
+      "openingOffsetInterior": "Duvar başından ({{unit}})",
+      "width": "Genişlik ({{unit}})",
+      "depth": "Derinlik ({{unit}})",
+      "diameter": "Çap ({{unit}})",
+      "x": "Merkez X (soldan, {{unit}})",
+      "z": "Merkez Z (üstten, {{unit}})",
+      "offsetCm": "Konum ({{unit}})",
+      "length": "Uzunluk ({{unit}})",
+      "thickness": "Kalınlık ({{unit}})"
+    },
     "openingWidth": "Genişlik (cm)",
     "openingHeight": "Yükseklik (cm)",
     "openingSillHeight": "Yerden yükseklik (cm)",
@@ -13702,6 +13717,99 @@
         "FEATURE_NOT_IN_PLAN": "Numune istemek Pro planla açılır.",
         "SAMPLE_REQUEST_CLOSED": "Bu talep zaten kapanmış.",
         "VALIDATION_FAILED": "Adres kabul edilmedi. Alanları kontrol et; özel karakterleri çıkar."
+      }
+    },
+    "moodboard": {
+      "title": "Moodboard",
+      "hint": "Projenin konseptini bir panoda topla.",
+      "open": "Moodboard'u aç",
+      "none": "Panoda henüz kart yok.",
+      "cards_one": "{{count}} kart",
+      "cards_other": "{{count}} kart",
+      "tiles": "Panodaki kartlar",
+      "empty": "Panoda henüz kart yok. Projenin renklerini ve notlarını burada topla.",
+      "off": "Bu özellik şu an kapalı. Kartlarını görebilir ve silebilirsin.",
+      "loadFailed": "Moodboard yüklenemedi.",
+      "refreshFailed": "Panonun son hâli okunamadı; gördüğün eski olabilir.",
+      "factsFailed": "Ürün bilgileri okunamadı, bu yüzden fiyatlar gösterilmiyor.",
+      "count": "{{count}} / {{max}} kart",
+      "palette": "Renk paleti",
+      "add": {
+        "COLOR": "Renk",
+        "NOTE": "Not"
+      },
+      "addYes": "Ekle",
+      "added": "Panoya eklendi",
+      "addLost": "Cevap alınamadı. Eklenmiş olabilir, panoya bak.",
+      "kinds": {
+        "PRODUCT": "Ürün",
+        "EXTERNAL": "Platform dışı ürün",
+        "PHOTO": "Fotoğraf",
+        "COLOR": "Renk",
+        "NOTE": "Not"
+      },
+      "fields": {
+        "hex": "Renk kodu",
+        "picker": "Renk seç",
+        "colorName": "Rengin adı (isteğe bağlı)",
+        "caption": "Açıklama (isteğe bağlı)",
+        "note": "Not",
+        "variant": "Seçenek",
+        "place": "Sıra",
+        "clientVisible": "Müşteri görür"
+      },
+      "noteHint": "\"Müşteri görür\" açılana kadar notu yalnız sen görürsün.",
+      "standard": "Standart",
+      "variantGoneOption": "{{name}} (artık sunulmuyor)",
+      "invalid": {
+        "hex": "#c8b8a0 gibi bir renk kodu yaz ya da renk seç.",
+        "note": "Notunu yaz."
+      },
+      "notices": {
+        "notOffered": "Şu anda sunulmuyor",
+        "removed": "Bu ürün katalogdan kaldırıldı",
+        "variantGone": "Bu seçenek artık sunulmuyor"
+      },
+      "hidden": "Müşteri görmez",
+      "openPhoto": "Fotoğrafı aç: {{name}}",
+      "edit": "Düzenle",
+      "earlier": "Öne al",
+      "later": "Geriye al",
+      "actions": {
+        "edit": "Düzenle: {{name}}, {{place}}. kart",
+        "delete": "Sil: {{name}}, {{place}}. kart",
+        "earlier": "Öne al: {{name}}, {{place}}. kart",
+        "later": "Geriye al: {{name}}, {{place}}. kart"
+      },
+      "editTitle": "{{place}}. kartı düzenle: {{name}}",
+      "movedTo": "{{place}}. sıraya alındı",
+      "orderFailed": "Yeni sıra kaydedilemedi, kartlar eski yerinde. {{reason}}",
+      "orderLost": "Cevap alınamadı. Sıra kaydedilmiş olabilir, panoya bak.",
+      "failed": {
+        "add": "\"{{name}}\" eklenemedi. {{reason}}",
+        "save": "\"{{name}}\" kaydedilemedi. {{reason}}",
+        "delete": "\"{{name}}\" silinemedi. {{reason}}"
+      },
+      "lost": {
+        "add": "Cevap alınamadı. \"{{name}}\" eklenmiş olabilir, panoya bak.",
+        "save": "Cevap alınamadı. \"{{name}}\" kaydedilmiş olabilir, panoya bak.",
+        "delete": "Cevap alınamadı. Kart silinmiş olabilir, panoya bak."
+      },
+      "externalFailed": "Platform dışı ürünlerin fiyatları okunamadı.",
+      "placed": "{{name}}, {{place}}. kart",
+      "gone": "Bu kart silinmiş. Pano başka bir yerde değişmiş olabilir.",
+      "deleteConfirm": "\"{{name}}\" panodan silinsin mi? Geri alınamaz.",
+      "deletePhoto": "\"{{name}}\" panodan silinsin mi? Fotoğraf dosyası da silinir, geri alınamaz.",
+      "goesWithProduct": "Moodboard'daki kartı da silinir.",
+      "goesWithProject": "Moodboard'u ve oradaki fotoğraflar da silinir.",
+      "errors": {
+        "NOT_FOUND": "Pano ya da kart bulunamadı. Silinmiş olabilir.",
+        "FEATURE_NOT_IN_PLAN": "Panoya kart eklemek Pro planla açılır.",
+        "FEATURE_DISABLED": "Bu özellik şu an kapalı.",
+        "MOODBOARD_LIMIT": "Pano dolu. Yeni eklemek için bir kart sil.",
+        "MOODBOARD_CHANGED": "Pano başka bir yerde değişti. Son hâli gösteriliyor; sıralamayı yeniden yap.",
+        "MOODBOARD_PRODUCT_INVALID": "Bu seçenek artık sunulmuyor. Başka bir seçenek seç.",
+        "VALIDATION_FAILED": "Bu metin kabul edilmedi. Özel karakterleri çıkarıp yeniden dene."
       }
     },
     "renders": {

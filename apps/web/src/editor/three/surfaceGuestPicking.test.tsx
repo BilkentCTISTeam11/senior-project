@@ -17,7 +17,7 @@ import { PlacedItemMesh } from './PlacedItemMesh';
 // guest). Stubbed: the WebGL renderer, proxy textures and drei's outline lines (renderer-sized).
 vi.mock('./proxyTexture', () => ({ loadProxyTexture: () => new Promise(() => {}) }));
 vi.mock('@react-three/drei', () => ({ Edges: () => null, useGLTF: vi.fn() }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }), initReactI18next: { type: '3rdParty', init: () => {} } }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 extend(THREE as never); // <Canvas> normally registers the THREE namespace.
 

@@ -385,3 +385,36 @@ test('a weak phone keeps up: 40 corners and a processor six times slower', async
   console.log(`frames ${frames.length}, middle ${middle.toFixed(1)} ms, slowest of 20 ${frames[Math.floor(frames.length * 0.95)]!.toFixed(1)} ms`);
   expect(middle).toBeLessThan(50);
 });
+
+test('in a narrow room the length of the wall being placed keeps off the length of the opposite wall', async ({ page, isMobile }) => {
+  const { at } = await draw(page);
+  const go = async (x: number, z: number, press: boolean) => {
+    const p = await at(x, z);
+    if (isMobile && press) return page.touchscreen.tap(p.x, p.y);
+    await page.mouse.move(p.x, p.y);
+    if (press) await page.mouse.click(p.x, p.y);
+  };
+  for (const [x, z] of [[3, 4], [8, 4], [8, 4.7]] as const) await go(x, z, true);
+  await expect(corners(page)).toHaveCount(3);
+  if (isMobile) {
+    // A finger only: the length is typed in the bar, and the arrows are there while it is.
+    await page.getByLabel('Uzunluk (mm)', { exact: true }).tap();
+    await page.getByLabel('Uzunluk (mm)', { exact: true }).fill('5000');
+    await button(page, 'Sola').tap();
+  } else await go(3, 4.7, false);
+  const live = page.getByTestId('live-length');
+  await expect(live).toBeVisible();
+  // The box of the letters: the browser's own also has the light outline around them, 2 px on every side.
+  const letters = async (label: Locator) => {
+    const box = (await label.boundingBox())!;
+    return { left: box.x + 2, right: box.x + box.width - 2, top: box.y + 2, bottom: box.y + box.height - 2 };
+  };
+  const mine = await letters(live);
+  const others = await lengths(page).all();
+  expect(others.length).toBeGreaterThan(0);
+  for (const label of others) {
+    const other = await letters(label);
+    expect(mine.left < other.right && other.left < mine.right && mine.top < other.bottom && other.top < mine.bottom, JSON.stringify({ mine, other })).toBe(false);
+  }
+  await shot(page, 'narrow-room-tr', false);
+});

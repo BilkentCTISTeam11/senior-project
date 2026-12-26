@@ -1,4 +1,5 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type APIResponse, type Page } from '@playwright/test';
+import { type RoomDocument } from '@keyif/scene-schema';
 import DxfParser from 'dxf-parser';
 import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -32,6 +33,23 @@ export async function user(page: Page, { pro, locale = 'tr' }: { pro: boolean; l
   await page.goto('/rooms/new/configurator');
   await expect(page.getByTestId('plan-panel')).toBeVisible();
   return { headers: { Authorization: `Bearer ${accessToken}` } };
+}
+/** A room of 4203 x 3600 x 2655 mm with a design, open in the editor. `more` goes into the room: doors, windows, columns. */
+export async function editorWith(page: Page, more: object, { pro, locale = 'tr' }: { pro: boolean; locale?: string }) {
+  const accessToken = await account(page, pro);
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  const created = async (answer: APIResponse) => { expect(answer.ok(), await answer.text()).toBe(true); return ((await answer.json()) as { id: string }).id; };
+  const roomId = await created(await page.request.post('/api/v1/rooms/rect', { headers, data: { name: 'Ölçü odası', ceilingHeight: 2.655, width: 4.203, depth: 3.6 } }));
+  await created(await page.request.patch(`/api/v1/rooms/${roomId}`, { headers, data: more }));
+  const designId = await created(await page.request.post('/api/v1/designs', { headers, data: { roomId, name: 'Ölçü' } }));
+  await page.goto('/');
+  await page.evaluate(([token, language]) => {
+    localStorage.setItem('keyif.locale', language!);
+    localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: token }, version: 0 }));
+  }, [accessToken, locale]);
+  await page.goto(`/editor/${designId}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  return async () => ((await (await page.request.get(`/api/v1/rooms/${roomId}`, { headers })).json()) as { document: RoomDocument }).document;
 }
 /** `whole`: the page to its end too. Not while a finger is down: the browser is resized for it and ends the touch. */
 export async function shot(page: Page, name: string, whole = true) {

@@ -1,6 +1,6 @@
 import { type Vec2 } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
-import { bringIn, FIRST_VIEW, fitView, MAX_VIEW_M, MIN_VIEW_M, panBy, scaleOf, startView, toMetres, toPixels, zoomAround, type SheetSize, type View } from './drawView';
+import { bringIn, covers, FIRST_VIEW, fitView, freeLabelAt, labelAt, MAX_VIEW_M, MIN_VIEW_M, panBy, scaleOf, startView, toMetres, toPixels, zoomAround, type SheetSize, type View } from './drawView';
 
 const WIDE: SheetSize = { w: 533, h: 426 };
 const PHONE: SheetSize = { w: 334, h: 267 };
@@ -89,5 +89,47 @@ describe('a new corner comes into the view', () => {
   it('a wall longer than the sheet shows the whole outline', () => {
     const outline: Vec2[] = [[1, 1], [31, 1]];
     expect(bringIn(FIRST_VIEW, WIDE, outline)).toEqual(fitView(outline, WIDE));
+  });
+});
+
+describe('where a length stands', () => {
+  const text = '5000 mm · 180°';
+  it('beside the middle of its wall, as long as nothing is there', () => {
+    expect(labelAt([50, 100], [250, 100], text)).toMatchObject({ x: 150, y: 116, anchor: 'middle' });
+    expect(labelAt([100, 50], [100, 250], text)).toMatchObject({ x: 90, y: 150, anchor: 'end' });
+    expect(labelAt([100, 250], [100, 50], text)).toMatchObject({ x: 110, y: 150, anchor: 'start' });
+    expect(freeLabelAt([50, 100], [250, 100], text, [], PHONE)).toEqual(labelAt([50, 100], [250, 100], text));
+  });
+
+  it('a narrow room at 390 px: the label of the wall being placed keeps off that of the opposite wall', () => {
+    // 5 m to the right, 0.7 m down, and back: 28 px a metre.
+    const walls: [Vec2, Vec2][] = [[[60, 100], [200, 100]], [[200, 100], [200, 120]]];
+    const there = walls.map(([a, b]) => labelAt(a, b, '5000 mm').box);
+    const plain = labelAt([200, 120], [60, 120], text);
+    expect(there.some((box) => covers(box, plain.box))).toBe(true);
+    const free = freeLabelAt([200, 120], [60, 120], text, there, PHONE);
+    expect(there.some((box) => covers(box, free.box))).toBe(false);
+    expect(free.y).toBe(136); // the other side of its wall
+  });
+
+  it('stays on the sheet, and goes along the wall when both sides are taken', () => {
+    const wall: [Vec2, Vec2] = [[300, 255], [20, 255]];
+    const above = { x: 100, y: 230, w: 110, h: 18 };
+    const at = freeLabelAt(...wall, text, [above], PHONE);
+    expect(covers(at.box, above)).toBe(false);
+    expect(at.box.x).toBeGreaterThanOrEqual(0);
+    expect(at.box.x + at.box.w).toBeLessThanOrEqual(PHONE.w);
+    expect(at.box.y + at.box.h).toBeLessThanOrEqual(PHONE.h);
+  });
+
+  it('is not moved off the sheet to be free', () => {
+    // Every place on the sheet is taken; below its lower edge there is room.
+    const wall: [Vec2, Vec2] = [[300, 255], [20, 255]];
+    const full = { x: 0, y: 0, w: PHONE.w, h: PHONE.h - 10 };
+    expect(freeLabelAt(...wall, text, [full], PHONE)).toEqual(labelAt(...wall, text));
+  });
+
+  it('with no free place it stands where it always stood', () => {
+    expect(freeLabelAt([50, 100], [250, 100], text, [{ x: -500, y: -500, w: 2000, h: 2000 }], PHONE)).toEqual(labelAt([50, 100], [250, 100], text));
   });
 });

@@ -4,7 +4,7 @@ import { memo, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, 
 import { useTranslation } from 'react-i18next';
 import { cn } from '../../lib/cn';
 import { crossingWalls, goalOf, place, typedOf, wrongWith, type Aim, type DrawInput, type Placed } from './drawState';
-import { bringIn, fitView, panBy, scaleOf, startView, toMetres, toPixels, zoomAround, type SheetSize, type View } from './drawView';
+import { bringIn, fitView, freeLabelAt, labelAt, panBy, scaleOf, startView, toMetres, toPixels, zoomAround, type LabelPlace, type SheetSize, type View } from './drawView';
 
 /** What the bar and the page ask of the sheet, which alone knows the pointer and the view. */
 export interface DrawingHandle {
@@ -101,19 +101,15 @@ const Walls = memo(function Walls({ outline, crossing }: { outline: readonly Vec
 });
 
 const LABEL = 'select-none text-[13px] font-semibold [paint-order:stroke] stroke-ink-50 stroke-[4] tabular-nums';
-/** A length beside the middle of its wall, away from the stroke. */
-function Label({ from, to, live, children }: { from: Vec2; to: Vec2; live?: 'good' | 'wrong'; children: string }) {
-  const long = between(from, to);
-  if (long < 30) return null;
-  const normal: Vec2 = [-(to[1] - from[1]) / long, (to[0] - from[0]) / long];
-  // Beside an upright wall the text begins where the wall ends, so that it does not lie on it.
-  const upright = Math.abs(normal[0]) > 0.5;
+/** Shorter walls on the screen have no length beside them. */
+const LABELLED_PX = 30;
+function Label({ at, live, children }: { at: LabelPlace; live?: 'good' | 'wrong'; children: string }) {
   return (
     <text
       data-testid={live ? 'live-length' : 'drawn-length'}
-      x={(from[0] + to[0]) / 2 + normal[0] * (upright ? 10 : 16)}
-      y={(from[1] + to[1]) / 2 + normal[1] * 16}
-      textAnchor={!upright ? 'middle' : normal[0] > 0 ? 'start' : 'end'}
+      x={at.x}
+      y={at.y}
+      textAnchor={at.anchor}
       dominantBaseline="middle"
       className={cn(LABEL, live === 'wrong' ? 'fill-danger-600' : live ? 'fill-emerald-700' : 'fill-ink-700')}
     >
@@ -121,6 +117,13 @@ function Label({ from, to, live, children }: { from: Vec2; to: Vec2; live?: 'goo
     </text>
   );
 }
+/** The lengths of the drawn walls, each at its place on the sheet. */
+const drawnLengths = (outline: readonly Vec2[], view: View, size: SheetSize, unit: LengthUnit, language: string) =>
+  outline.slice(1).flatMap((to, i) => {
+    const [a, b] = [toPixels(view, size, outline[i]!), toPixels(view, size, to)];
+    const text = `${formatLength(between(outline[i]!, to), unit, language)} ${unit}`;
+    return between(a, b) < LABELLED_PX ? [] : [{ i, text, at: labelAt(a, b, text) }];
+  });
 
 /** Corners and lengths keep their size at every zoom. */
 const Marks = memo(function Marks({ outline, view, size, unit }: { outline: readonly Vec2[]; view: View; size: SheetSize; unit: LengthUnit }) {
@@ -128,10 +131,8 @@ const Marks = memo(function Marks({ outline, view, size, unit }: { outline: read
   const at = outline.map((p) => toPixels(view, size, p));
   return (
     <>
-      {at.slice(1).map((to, i) => (
-        <Label key={i} from={at[i]!} to={to}>
-          {`${formatLength(between(outline[i]!, outline[i + 1]!), unit, i18n.resolvedLanguage ?? 'tr')} ${unit}`}
-        </Label>
+      {drawnLengths(outline, view, size, unit, i18n.resolvedLanguage ?? 'tr').map(({ i, text, at: place }) => (
+        <Label key={i} at={place}>{text}</Label>
       ))}
       {at.map(([x, y], i) => (
         <circle key={i} data-testid="drawn-corner" cx={x} cy={y} r={i === 0 ? 7 : 5} className="fill-emerald-500 stroke-white stroke-2" />
@@ -434,6 +435,8 @@ export function WallDrawing({ ref, outline, input, unit, onPlaced, onPointing, o
   const transform = `matrix(${scale} 0 0 ${scale} ${-view.x * scale} ${-view.z * scale})`;
   const goalAt = goal && toPixels(view, size, goal.point);
   const lastAt = last && toPixels(view, size, last);
+  const taken = useMemo(() => drawnLengths(outline, view, size, unit, language).map(({ at }) => at.box), [outline, view, size, unit, language]);
+  const liveAt = live && goalAt && lastAt && between(lastAt, goalAt) >= LABELLED_PX ? freeLabelAt(lastAt, goalAt, live, taken, size) : null;
   const loupe = pointer?.aiming && size.w > 0 && isIn(pointer.at, size) ? { x: pointer.at[0] < size.w / 2 ? size.w - LOUPE.radius - 8 : LOUPE.radius + 8, y: LOUPE.radius + 8, of: goal?.point ?? toMetres(view, size, pointer.at)! } : null;
   const near = scale * LOUPE.nearer;
 
@@ -472,7 +475,7 @@ export function WallDrawing({ ref, outline, input, unit, onPlaced, onPointing, o
             <Marks outline={outline} view={view} size={size} unit={unit} />
             {goal?.closes && goalAt && <circle data-testid="closes" cx={goalAt[0]} cy={goalAt[1]} r={14} className={cn('stroke-2', wrong ? 'fill-danger-600/20 stroke-danger-600' : 'fill-emerald-500/20 stroke-emerald-600')} />}
             {goalAt && !goal?.closes && <circle data-testid="next-corner" cx={goalAt[0]} cy={goalAt[1]} r={4} className={wrong ? 'fill-danger-600' : 'fill-emerald-600'} />}
-            {live && goalAt && lastAt && !loupe && <Label from={lastAt} to={goalAt} live={wrong ? 'wrong' : 'good'}>{live}</Label>}
+            {live && liveAt && !loupe && <Label at={liveAt} live={wrong ? 'wrong' : 'good'}>{live}</Label>}
             {loupe && (
               <g data-testid="loupe">
                 <clipPath id={`${sheetId}-loupe`}><circle cx={loupe.x} cy={loupe.y} r={LOUPE.radius} /></clipPath>

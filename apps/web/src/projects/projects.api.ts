@@ -60,8 +60,8 @@ export interface ProjectHome {
 }
 export interface ProjectDetail extends ProjectSummary {
   homes: ProjectHome[];
-  /** What this environment has switched on; absent from an older API. PRO-V1-8: external products; PRO-V1-25: sample requests; PRO-V1-7b: stored renders, and saving cameras. */
-  features?: { externalProducts?: boolean; sampleRequests?: boolean; projectRenders?: boolean; savedCameras?: boolean };
+  /** What this environment has switched on; absent from an older API. PRO-V1-8: external products; PRO-V1-25: sample requests; PRO-V1-7b: stored renders, and saving cameras; PRO-V1-24: moodboard. */
+  features?: { externalProducts?: boolean; sampleRequests?: boolean; projectRenders?: boolean; savedCameras?: boolean; moodboard?: boolean };
 }
 export interface ProjectShare {
   id: string;
