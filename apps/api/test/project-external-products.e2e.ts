@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import http from 'node:http';
+import { type AddressInfo } from 'node:net';
 import sharp from 'sharp';
 import { Logger } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppConfigService } from '../src/config/app-config.service';
 import * as rules from '../src/projects/external-product.rules';
-import { MAX_EXTERNAL_PRODUCTS } from '../src/projects/external-products.service';
+import { ExternalProductsService, MAX_EXTERNAL_PRODUCTS } from '../src/projects/external-products.service';
 import { presentationPrefix } from '../src/projects/presentation.views';
 import { StorageService } from '../src/storage/storage.service';
 import { AccountDeletionService } from '../src/users/account-deletion.service';
@@ -50,6 +52,21 @@ describe('external products of a project (PRO-V1-8)', () => {
   const list = async (u: User, projectId: string) => (await t.http().get(base(projectId)).set(as(u)).expect(200)).body as Product[];
   const upload = (u: User, projectId: string, id: string, body: Buffer, contentType = 'image/png') =>
     t.http().put(`${base(projectId)}/${id}/photo`).set(as(u)).attach('photo', body, { filename: 'p.png', contentType });
+  /** An upload whose file has begun and does not go on; `answer` is what the client reads meanwhile. */
+  const begin = (u: User, projectId: string, id: string) => {
+    const req = http.request({
+      host: '127.0.0.1', port: ((t.app.getHttpServer() as http.Server).address() as AddressInfo).port, path: `${base(projectId)}/${id}/photo`, method: 'PUT', agent: false,
+      headers: { ...as(u), 'content-type': 'multipart/form-data; boundary=b' },
+    });
+    const answer = new Promise<[number | undefined, string]>((resolve) => {
+      req.on('error', () => undefined).on('response', (res) => {
+        let text = '';
+        res.on('data', (c: Buffer) => { text += c.toString(); }).on('end', () => resolve([res.statusCode, (JSON.parse(text) as { code: string }).code]));
+      });
+    });
+    req.write('--b\r\nContent-Disposition: form-data; name="photo"; filename="a.png"\r\n\r\nabc');
+    return { req, answer };
+  };
   const keyOf = (url: string) => url.slice(storage.publicUrlFor('').length);
   const image = (width = 1600, height = 800) => sharp({ create: { width, height, channels: 3, background: '#a08060' } });
 
@@ -170,6 +187,12 @@ describe('external products of a project (PRO-V1-8)', () => {
     expect((await create(u, p.id).expect(403)).body).toMatchObject({ code: 'FEATURE_NOT_IN_PLAN' });
     expect(await list(u, p.id)).toHaveLength(1);
     await t.http().patch(`${base(p.id)}/${kept.id}`).set(as(u)).send({ name: 'Yeni ad' }).expect(200);
+    // The photo is a part of the product: it can be set, changed and removed too.
+    const photo = await image(50, 50).png().toBuffer();
+    const first = (await upload(u, p.id, kept.id, photo).expect(200)).body as Product;
+    const second = (await upload(u, p.id, kept.id, photo).expect(200)).body as Product;
+    expect(second.photoUrl).not.toBe(first.photoUrl);
+    await t.http().delete(`${base(p.id)}/${kept.id}/photo`).set(as(u)).expect(204);
     await assignPlan(t, u.accessToken, 'user_pro_monthly');
     await t.prisma.externalProduct.createMany({ data: Array.from({ length: MAX_EXTERNAL_PRODUCTS - 1 }, (_, i) => ({ projectId: p.id, name: `n${i}`, width: 1, depth: 1, height: 1 })) });
     expect((await create(u, p.id).expect(409)).body).toMatchObject({ code: 'EXTERNAL_PRODUCT_LIMIT' });
@@ -239,6 +262,47 @@ describe('external products of a project (PRO-V1-8)', () => {
       await upload(u, p.id, item.id, Buffer.alloc(10 * 1024 * 1024 + 1)).expect(413);
       expect(await list(u, p.id)).toMatchObject([{ photoUrl: kept.photoUrl }]);
       expect(await storage.listKeys(presentationPrefix(u.id, p.id))).toEqual([keyOf(kept.photoUrl!)]);
+    });
+
+    it('is refused before the file is read when the user may not set it', async () => {
+      const [u, stranger] = [await user(), await user()];
+      const [p, other] = [await project(u), await project(u, 'Diğer')];
+      const item = (await create(u, p.id).expect(201)).body as Product;
+      const refused = async (who: User, projectId: string, id: string) => {
+        const { req, answer } = begin(who, projectId, id);
+        const read = await answer;
+        req.destroy();
+        return read;
+      };
+      expect((await refused({ ...u, accessToken: 'x' }, p.id, item.id))[0]).toBe(401);
+      expect(await refused(stranger, p.id, item.id)).toEqual([404, 'NOT_FOUND']);
+      expect(await refused(u, other.id, item.id)).toEqual([404, 'NOT_FOUND']);
+      expect(await refused(u, p.id, randomUUID())).toEqual([404, 'NOT_FOUND']);
+      for (const [projectId, id] of [[p.id, 'x'], ['x', item.id]] as const) expect((await refused(u, projectId, id))[0]).toBe(400);
+      flag = false;
+      expect(await refused(u, p.id, item.id)).toEqual([422, 'FEATURE_DISABLED']);
+    });
+
+    it('two uploads of a user may be in progress; dropped and refused ones free their places and are no error in the log', async () => {
+      const u = await user();
+      const p = await project(u);
+      const item = (await create(u, p.id).expect(201)).body as Product;
+      const photo = await image(50, 50).png().toBuffer();
+      const checked = vi.spyOn(t.app.get(ExternalProductsService), 'assertMaySetPhoto');
+      const logged = vi.spyOn(Logger.prototype, 'error');
+      const open = [1, 2].map(() => begin(u, p.id, item.id));
+      await vi.waitFor(() => expect(checked).toHaveBeenCalledTimes(2), 10_000);
+      await Promise.all(checked.mock.results.map((r) => r.value as Promise<void>));
+      const third = begin(u, p.id, item.id);
+      expect(await third.answer).toEqual([429, 'PHOTO_BUSY']);
+      for (const { req } of [...open, third]) req.destroy();
+      await vi.waitFor(async () => { await upload(u, p.id, item.id, photo).expect(200); }, 10_000);
+      for (let i = 0; i < 3; i++) await upload(u, p.id, item.id, Buffer.from('x')).expect(400);
+      await upload(u, p.id, item.id, photo).expect(200);
+      expect(await storage.listKeys(presentationPrefix(u.id, p.id))).toHaveLength(1);
+      expect(logged).not.toHaveBeenCalled();
+      checked.mockRestore();
+      logged.mockRestore();
     });
 
     it('a delete that races an upload leaves no object behind', async () => {
