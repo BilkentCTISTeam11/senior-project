@@ -158,7 +158,7 @@ export interface DesignWithEvaluation extends DesignView {
   /** LV-8g-2: whether the room's ceiling is open to the sky (recomputed per GET; absent from an older API). */
   ceilingExposure?: 'TOP' | 'COVERED' | 'UNKNOWN';
   /** CV3-01a: the gated features this environment offers (read and save; absent from an older API). */
-  features?: { customFurniture: boolean; customStorage?: boolean; modular: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; designWallOpenings?: boolean; wallThickness?: boolean; wallTreatments?: boolean; savedCameras?: boolean; lightProfiles?: boolean; lightLines?: boolean; externalProducts?: boolean };
+  features?: { customFurniture: boolean; customStorage?: boolean; modular: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; designWallOpenings?: boolean; wallThickness?: boolean; wallTreatments?: boolean; savedCameras?: boolean; lightProfiles?: boolean; lightLines?: boolean; externalProducts?: boolean; projectRenders?: boolean };
 }
 
 export interface RoomView {

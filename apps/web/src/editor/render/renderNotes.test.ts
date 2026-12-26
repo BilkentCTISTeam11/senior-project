@@ -42,6 +42,7 @@ describe('render notes', () => {
         unsupported: [
           { kind: 'material', name: 'Toon wall', detail: '' },
           { kind: 'loading-placeholder', itemId: 'sink-1', name: 'box', detail: '' },
+          { kind: 'failed-model', itemId: 'sink-1', name: 'box', detail: '' },
         ],
       }),
       names,
@@ -49,6 +50,7 @@ describe('render notes', () => {
     expect(notes).toEqual([
       { key: 'render.notes.unsupported', values: { name: 'Toon wall' } },
       { key: 'render.notes.loading', values: { name: 'Lavabo X' } },
+      { key: 'render.notes.failedModel', values: { name: 'Lavabo X' } },
     ]);
   });
 

@@ -48784,6 +48784,16 @@
             },
             "description": "NOT_FOUND: unknown or another user’s project or product"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: a file above 10 MB"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -48802,7 +48812,7 @@
                 }
               }
             },
-            "description": "PHOTO_BUSY: too many photos in line; try again shortly"
+            "description": "PHOTO_BUSY: too many uploads in progress or images in line; try again shortly"
           },
           "default": {
             "content": {

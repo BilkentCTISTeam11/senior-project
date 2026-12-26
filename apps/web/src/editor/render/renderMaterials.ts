@@ -24,7 +24,7 @@ import { restOpacityOf } from './renderTags';
  * - a recess shader patch (`recessMaterials.ts`) is not carried over (clone drops the hooks): the host stays uncut and it is reported.
  */
 
-export type UnsupportedKind = 'recess-cutout' | 'material' | 'object-type' | 'skinned-mesh' | 'coplanar' | 'loading-placeholder' | 'failed-fixture' | 'housing-missing';
+export type UnsupportedKind = 'recess-cutout' | 'material' | 'object-type' | 'skinned-mesh' | 'coplanar' | 'loading-placeholder' | 'failed-fixture' | 'failed-model' | 'housing-missing';
 export interface RenderUnsupported {
   kind: UnsupportedKind;
   /** Placed-item id or captured id when the object belongs to one. */
