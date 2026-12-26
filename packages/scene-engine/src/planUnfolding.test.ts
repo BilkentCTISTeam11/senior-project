@@ -318,7 +318,7 @@ function checkAll(input: WallUnfoldingInput, wall: number): void {
     const columns = s.module!.place === 'TALL' ? chains.right : chains.left;
     expect(columns.some((c) => c.parts.some((p) => near(p.to * 1000, s.y[1] * 1000)) && c.parts.some((p) => near(p.from * 1000, s.y[0] * 1000))), `${s.id} height`).toBe(true);
   }
-  for (const annotationScale of [1, 2] as const) for (const sheet of [false, true]) {
+  for (const annotationScale of [0.4, 1, 2] as const) for (const sheet of [false, true]) {
     const d = wallUnfolding(input, wall, { annotationScale, sheet });
     expect(overlapsOfTexts(d)).toEqual([]);
     expect(drawnTwice(d)).toEqual([]);
@@ -350,11 +350,20 @@ describe('in every fixture', () => {
       expect(texts).toBeGreaterThan(3);
     }
   });
-  it('both kitchen walls fit on A3 at 1/50 with legend and notes', () => {
-    for (const wall of [0, 3]) {
-      const r = planSheet(wallUnfolding(unfoldingKitchen(), wall, { sheet: true, annotationScale: 1 }), { paper: 'A3', scale: 50, fields: { project: 'P', client: '', sheetName: 'S', date: '', drawnBy: '', revision: '', pageNo: 1, pageCount: 1 } });
+  it('both kitchen walls fit on A3 at 1/20 and at 1/50 with legend and notes', () => {
+    for (const wall of [0, 3]) for (const scale of [20, 50] as const) {
+      const r = planSheet(wallUnfolding(unfoldingKitchen(), wall, { sheet: true, annotationScale: scale === 20 ? 0.4 : 1 }), { paper: 'A3', scale, fields: { project: 'P', client: '', sheetName: 'S', date: '', drawnBy: '', revision: '', pageNo: 1, pageCount: 1 } });
       expect(r.ok).toBe(true);
     }
+  });
+  it('the texts of the sheet are as large at 1/20 as at 1/50, and the scale bar is as long', () => {
+    const sheetOf = (scale: 20 | 50) => { const r = planSheet(wallUnfolding(unfoldingKitchen(), 0, { sheet: true, annotationScale: scale === 20 ? 0.4 : 1 }), { paper: 'A3', scale, fields: { project: 'P', client: '', sheetName: 'S', date: '', drawnBy: '', revision: '', pageNo: 1, pageCount: 1 } }); if (!r.ok) throw new Error('refused'); return r.sheet; };
+    const sizes = (scale: 20 | 50, layer: string) => [...new Set(sheetOf(scale).items.flatMap((i) => (i.kind === 'text' && i.layer === layer ? [Math.round(i.size * 100) / 100] : [])))];
+    for (const layer of ['A-DIMS--T-', 'A-LEVL--T-', 'I-FURN--T-', 'A-ELEV--T-']) expect([layer, sizes(20, layer)]).toEqual([layer, sizes(50, layer)]);
+    const bar = (scale: 20 | 50) => sheetOf(scale).items.flatMap((i) => (i.kind === 'text' && i.layer === 'SHEET-SCALE' ? [{ text: i.text, x: i.at[0] }] : [])).slice(1);
+    expect(bar(20).map((t) => t.text)).toEqual(['0', '1', '2 m']);
+    expect(bar(20)[2]!.x - bar(20)[0]!.x).toBeCloseTo(100, 6);
+    expect(bar(50)[5]!.x - bar(50)[0]!.x).toBeCloseTo(100, 6);
   });
   it('the same input gives the same drawing', () => {
     expect(wallUnfolding(unfoldingKitchen(), 0)).toEqual(wallUnfolding(unfoldingKitchen(), 0));

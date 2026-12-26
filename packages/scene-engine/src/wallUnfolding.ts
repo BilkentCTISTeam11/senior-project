@@ -10,6 +10,7 @@ import { moduleCarcassPlan } from './carcass/plan';
 import { designOf, type DesignRoom } from './effectiveRoom';
 import { footprintCorners, placedItemRotationY } from './geometry';
 import { itemDims } from './itemDims';
+import { moduleFronts, type FrontOpening } from './moduleFronts';
 import { OPENING_NAME, type UnfoldingLeftOut } from './planUnfoldingLeftOut';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, raisedHoles, raisedOutline } from './raisedAreas';
@@ -95,6 +96,8 @@ export interface UnfoldingSubject {
   faces: UnfoldingRect[];
 }
 export interface UnfoldingOpening { id: string; kind: OpeningKind; type: 'DOOR' | 'WINDOW' | 'OPENING'; u: Span; y: Span; faces: UnfoldingRect[] }
+/** A front of a module that faces the viewer and opens; `faces`: what is seen of it, a glass door in several pieces. */
+export interface UnfoldingFront { id: string; key: string; opening: FrontOpening; u: Span; y: Span; faces: UnfoldingRect[] }
 /** A piece of the lower or upper line of the wall. */
 export interface UnfoldingEdge { u: Span; y: Span }
 
@@ -105,6 +108,7 @@ export interface UnfoldingView {
   ceiling: UnfoldingEdge[];
   subjects: UnfoldingSubject[];
   openings: UnfoldingOpening[];
+  fronts: UnfoldingFront[];
   /** Scanned furniture that stays. */
   existing: { id: string; faces: UnfoldingRect[] }[];
   lines: UnfoldingLine[];
@@ -370,6 +374,7 @@ export function unfoldingView(input: WallUnfoldingInput, wallIndex: number): Unf
   };
   const rail = (id: string) => scene.curtainRails?.find((r) => r.id === id);
   const subjects: Omit<UnfoldingSubject, 'seen' | 'faces'>[] = [], bands: Record<'WORKTOP' | 'PLINTH' | 'CORNICE', Band[]> = { WORKTOP: [], PLINTH: [], CORNICE: [] };
+  const fronts: (Omit<UnfoldingFront, 'faces'> & { shapes: string[] })[] = [];
   const drawnRings = new Map<string, readonly Vec2[]>(), waiting: PlacedItem[] = [];
   const footprint = (item: PlacedItem, size: ProductDims): { ring: Vec2[]; yaw: number } => {
     const yaw = placedItemRotationY(item, outline);
@@ -410,9 +415,19 @@ export function unfoldingView(input: WallUnfoldingInput, wallIndex: number): Unf
     const byRun = mountedOn(item) === wallIndex && input.parts.inRun.has(item.id);
     const c = Math.cos(yaw), s = Math.sin(yaw);
     const inFrame = (x: number, z: number): Local => at([item.position.x + x * c + z * s, item.position.z - x * s + z * c]);
-    parts.forEach((p) => {
+    const bandOf = (p: Part): Band => {
       const b = partBox(p), corners = b.x.flatMap((x) => b.z.map((z) => inFrame(x, z)));
-      const rect: Band = { u: hull(corners.map((q) => q[0])), y: [bottom + b.y[0], bottom + b.y[1]], d: hull(corners.map((q) => q[1])) };
+      return { u: hull(corners.map((q) => q[0])), y: [bottom + b.y[0], bottom + b.y[1]], d: hull(corners.map((q) => q[1])) };
+    };
+    for (const f of moduleFronts(plan!, layout)) {
+      // The second leg of a corner has its fronts on the x plane of the module.
+      const out: Vec2 = f.parts[0]!.thicknessAxis === 'x' ? [c, -s] : front;
+      if (out[0] * wall!.inwardNormal[0] + out[1] * wall!.inwardNormal[1] < STRAIGHT) continue;
+      const rects = f.parts.map(bandOf);
+      fronts.push({ id: item.id, key: f.key, opening: f.opening, u: metres(tenths(hull(rects.flatMap((x) => x.u)))), y: metres(tenths(hull(rects.flatMap((x) => x.y)))), shapes: f.parts.map((p) => `item:${item.id}:${p.key}`) });
+    }
+    parts.forEach((p) => {
+      const rect = bandOf(p);
       if (p.role === 'PLINTH') {
         // Seen from the side a plinth is a strip from the back of the module to its front, not the edge of a board.
         if (!byRun) bands.PLINTH.push(side ? { ...rect, u: hull([...rect.u, inFrame(0, -size.depth / 2)[0]]) } : rect);
@@ -497,7 +512,8 @@ export function unfoldingView(input: WallUnfoldingInput, wallIndex: number): Unf
   for (const m of marks) if (m.faces.length === 0) leave('SCANNED_HIDDEN');
 
   return {
-    wallIndex, length, floor, ceiling, lines, leftOut, subjects: found, openings: openings.map((o) => ({ ...o, faces: facesOf(`opening:${o.id}`) })), existing: marks.filter((m) => m.faces.length > 0),
+    wallIndex, length, floor, ceiling, lines, leftOut, subjects: found, openings: openings.map((o) => ({ ...o, faces: facesOf(`opening:${o.id}`) })),
+    fronts: fronts.map(({ shapes: ids, ...f }) => ({ ...f, faces: ids.flatMap((id) => faces.get(id) ?? []) })), existing: marks.filter((m) => m.faces.length > 0),
     cornices: shapes.filter((s) => s.id.startsWith('run:CORNICE:') && faces.has(s.id)).map((s) => s.y[1]),
     jogs: ([['left', -1], ['right', 1]] as const).flatMap(([side, step]) => {
       const along = (steps: number) => { const w = walls[(wallIndex + step * steps + walls.length) % walls.length]!; return w.dir[0] * wall.dir[0] + w.dir[1] * wall.dir[1] >= STRAIGHT ? w : null; };

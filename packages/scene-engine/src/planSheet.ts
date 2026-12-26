@@ -32,7 +32,8 @@ export interface PlanSheetFields {
 }
 export interface PlanSheetOptions {
   paper: PlanSheetPaper;
-  scale: 50 | 100;
+  /** 1/20 is for the unfolding of a wall (PRO-V2-13). */
+  scale: 20 | 50 | 100;
   fields: PlanSheetFields;
 }
 
@@ -103,6 +104,8 @@ const DASH = [2, 1];
 /** PRO-V2-11: a hidden LED; the pattern of the DXF's DASHDOT at 1/50. */
 const DASHDOT = [4, 1, 0.5, 1];
 const MIN_STROKE = 0.13;
+/** The key of the opening marks of an unfolding. */
+const KEY_HEIGHT = 9;
 const FIELD_MAX = 60;
 
 // ----- path text -------------------------------------------------------------------------------------------------------------
@@ -277,7 +280,7 @@ function wrapByWidth(line: string, width: number, size: number): string[] {
 }
 
 /** Level marks, the graphic scale bar with the print note (D4), then the notes, wrapped to `width`. */
-function infoBlock(drawing: PlanDrawing, scale: 50 | 100, width: number): Laid {
+function infoBlock(drawing: PlanDrawing, scale: PlanSheetOptions['scale'], width: number): Laid {
   const fills: SheetItem[] = [], strokes: SheetItem[] = [], texts: SheetItem[] = [];
   let y = 0;
   // Level marks: the drawing's level-mark symbol at 1/50 size (a 4.8 mm triangle on a 10 mm line), then "±0,00  Zemin".
@@ -293,13 +296,24 @@ function infoBlock(drawing: PlanDrawing, scale: 50 | 100, width: number): Laid {
     texts.push(text([12, y], PLAN_SHEET.levelSize, clipPlanText(`${l.kot}  ${l.name}`, width - 12, PLAN_SHEET.levelSize), PLAN_SHEET_LAYER.levels));
     y += 2;
   }
-  // Scale bar: 1 m segments of 1000 / scale mm (20 mm at 1/50, 10 mm at 1/100), 5 or 10 of them, alternately filled.
+  // PRO-V2-13: what a mark on a door means, right of the levels.
+  if (drawing.openingKey) {
+    const x = drawing.levelMarks.length > 0 ? 18 + Math.max(...drawing.levelMarks.map((l) => planTextWidth(`${l.kot}  ${l.name}`, PLAN_SHEET.levelSize))) : 0, foot = Math.max(y, KEY_HEIGHT);
+    const at = ([u, v]: PlanPoint): PlanPoint => [x + u / 50, foot + v / 50], widthOf = new Map(drawing.layers.map((l) => [l.name, Math.max(MIN_STROKE, l.lineweight / 100)]));
+    for (const e of drawing.openingKey) {
+      if (e.kind === 'text') texts.push(text(at(e.at), e.height / 50, e.text, e.layer));
+      if (e.kind === 'line') strokes.push({ kind: 'path', d: polyD([at(e.a), at(e.b)], false), stroke: { width: widthOf.get(e.layer) ?? MIN_STROKE, ...(e.dashed ? { dash: [...DASH] } : {}) }, layer: e.layer });
+      if (e.kind === 'polyline') strokes.push(stroke(polyD(e.points.map(at), e.closed), widthOf.get(e.layer) ?? MIN_STROKE, e.layer));
+    }
+    y = foot;
+  }
+  // Scale bar: 1 m segments of 1000 / scale mm (50 mm at 1/20, 20 mm at 1/50, 10 mm at 1/100), 100 mm of them, alternately filled.
   const S = PLAN_SHEET_LAYER.scale;
-  if (drawing.levelMarks.length > 0) y += PLAN_SHEET.gap;
+  if (drawing.levelMarks.length > 0 || drawing.openingKey) y += PLAN_SHEET.gap;
   y += PLAN_SHEET.scaleLabelSize;
   texts.push(text([0, y], PLAN_SHEET.scaleLabelSize, `Ölçek 1/${scale}`, S));
   y += 1.5;
-  const step = 1000 / scale, n = scale === 50 ? 5 : 10, barH = 2;
+  const step = 1000 / scale, n = scale / 10, barH = 2;
   for (let i = 0; i < n; i++) {
     const r = polyD([[i * step, y], [(i + 1) * step, y], [(i + 1) * step, y + barH], [i * step, y + barH]], true);
     if (i % 2 === 0) fills.push({ kind: 'path', d: r, fill: '#000000', layer: S });
