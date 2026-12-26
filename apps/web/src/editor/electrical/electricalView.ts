@@ -5,7 +5,8 @@ import {
 import type { ElectricalPoint, ElectricalWallRef, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useEditorStore, type EditorProduct } from '../editor.store';
+import type { EditorProduct } from '../editor.api';
+import { useEditorStore } from '../editor.store';
 import { resolveOpeningProduct } from '../openings';
 import { useRoomLength } from '../roomLength';
 import { electricalUi, useElectricalEdit, type ElectricalRefusal, type ElectricalSource } from './electrical.store';

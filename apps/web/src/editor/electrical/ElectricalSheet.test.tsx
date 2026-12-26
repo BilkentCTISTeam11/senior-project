@@ -55,10 +55,19 @@ describe('PRO-V2-12 the panel', () => {
     act(() => store().openSheet(null));
     expect(store().cameraMode).toBe('FLOOR_PLAN');
     ui.open();
-    act(() => store().setCameraMode('TOP'));
+    expect(ui.container.textContent).not.toContain('Noktalar planda gösterilir');
+    act(() => store().setCameraMode('ORBIT'));
     expect(ui.container.textContent).toContain('Noktalar planda gösterilir');
     ui.press('Plana geç');
     expect(store().cameraMode).toBe('FLOOR_PLAN');
+    act(() => store().openSheet(null));
+    // Came from 3D, and has turned to another view of it: closing the panel does not turn it back.
+    act(() => store().setCameraMode('ORBIT'));
+    ui.open();
+    expect(store().cameraMode).toBe('FLOOR_PLAN');
+    act(() => store().setCameraMode('TOP_3D'));
+    act(() => store().openSheet(null));
+    expect(store().cameraMode).toBe('TOP_3D');
   });
   it('is not there with the flag off, in a read-only view and in the presentation, and neither are the points', async () => {
     load(roomOf(), sceneWith([pointOf()]), false);
@@ -184,10 +193,12 @@ describe('PRO-V2-12 placing', () => {
   it('leaving the plan or closing the panel ends it', async () => {
     await start();
     ui.press('Priz');
-    act(() => store().setCameraMode('TOP'));
+    expect(unfinishedWork()).toBe(true);
+    act(() => store().setCameraMode('ORBIT'));
     expect(unfinishedWork()).toBe(false);
     ui.press('Priz');
     expect(store().cameraMode).toBe('FLOOR_PLAN');
+    expect(unfinishedWork()).toBe(true);
     act(() => store().openSheet(null));
     expect(unfinishedWork()).toBe(false);
   });
