@@ -31,9 +31,11 @@ clarifying questions, and no note next to a product states another price or size
    `fitsBound` and `fitsRoomAndMax` stay as they are: the candidate query uses them as a screen and the layout solver decides afterwards.
 2. **Cheaper alternative.** The window of 0.5 to 1.5 stays the first choice. When it holds no more unseen products than one answer shows, a second query reads
    the products below it (spread over their price range, not only the cheapest), and they follow after the window, in the same order (style, then nearest price).
-   "Daha fazla" is therefore offered as long as a cheaper product is left. A `maxUnitPrice` under half the price now reads the cheaper products instead of answering
+   The products already shown are left out by the query itself, so "Daha fazla" is offered as long as a cheaper one is left (the client
+   remembers the last 40 it showed). A `maxUnitPrice` under half the price now reads the cheaper products instead of answering
    empty. Sizes for the model and the cards are rounded to 0.1 cm.
-3. **Candidates.** A price of 0 (base or variant) is never a candidate. A product without variants is left out when it is sold out by the rule the public pages use
+3. **Candidates.** A price of 0 (base or variant) is never a candidate. A base price of 0 also leaves the product out when every variant has a price: the base
+   can be picked and is the price the cards show, so it would be offered for 0. A product without variants is left out when it is sold out by the rule the public pages use
    (`availabilityOf`): stock 0 and no preparation time. Stock `null` (not tracked) and stock 0 with `leadTimeDays` (made to order, as in the vendor's stock page)
    stay. Products with variants keep their rule: the variant's `available` flag. A product the user chose by name (`pinnedFor`) is not a suggestion and is not
    refused for these two reasons.
@@ -43,16 +45,26 @@ clarifying questions, and no note next to a product states another price or size
    - Whatever the model does, questions over the limit are cut from the answer before it is stored, and the client replaces the streamed text (`reset_text`).
      The user then sees the rest of the answer and "Üç soru sordum, artık soru sormayacağım. Eksik bilgileri tek mesajda yazabilir ya da "sen karar ver"
      diyebilirsin; makul varsayımlarla devam ederim." with the same in English under it (this DTO carries no locale; same form as the other server texts).
-   - The assistant's own fixed questions (which item, how far) count as one each and follow the same limit.
+   - The question that closes an answer is not a clarifying question: the prompt itself asks for "at most one short follow-up question". An answer that ends with its
+     only question does not count when what stands before it is real advice (100 characters or more), or when the question is an offer to go on ("Yardımcı
+     olayım mı?", "Başka bir önerim ister misin?"). A short preface does not hide a question: "Anladım, 20 metrekare. Bütçeniz nedir?" counts.
+   - The server's own fixed questions (which item, how far, which part of the room) are asked only when it cannot act without the answer. They count as one each and
+     are always shown.
    - An answer that brings a result may still end with a question, at most three.
    It works for signed-in and anonymous chats, because it reads the messages of the request. A question without a question mark is not recognised.
-5. **Notes** (`propose/note-facts.ts`). Every sentence of a model note that states a price or a size is compared with the data; a sentence that differs is
-   dropped, never rewritten, and a note without sentences left is not shown.
-   - Note under a product: price and sizes of the product that is really in the proposal (after a budget change too).
-   - Title of the proposal: the user's band and the room.
-   - Designer notes and notes about existing items: sizes of the items named in the sentence, of the room when it is named, else of anything in the design.
-     Advice stays allowed ("90 cm boşluk bırakın"); a measured distance ("180 cm boşluk kalır") does not.
-   A number that cannot be read ("iki metre") counts as different.
+5. **Notes** (`propose/note-facts.ts`). Every sentence of a model note that states a price or a size is checked; one that is not confirmed is dropped, never rewritten,
+   and a note without sentences left is not shown. The rule fails closed: a missing sentence costs less than a wrong size.
+   - Note under a product: only that product is meant, the one that is really in the proposal (after a budget change too). A number has to agree with the dimension
+     named beside it ("210 cm yüksekliğinde" is wrong for 210 x 90 x 80); without a dimension word, with one of the product's own. "210 x 90 x 80" needs
+     three different dimensions. A distance ("önünde 90 cm boşluk") is no size of the product and is dropped.
+   - Designer notes and notes about existing items: no price and no size at all, right or wrong. Which item a sentence means cannot be told without doubt (names
+     in two languages, "Kanepe" for a modular sofa), and the size stands on the item's card.
+   - The one exception there is advice about a distance ("Kanepe ile sehpa arasında 45 cm mesafe idealdir"): the number stands with a word for a gap, the sentence
+     recommends it, names no dimension and does not say that the gap exists ("180 cm boşluk kalıyor").
+   - Title of the proposal: the user's budget and the area of the room, no other number.
+   - A number without a unit has to be the price, or the size where a dimension is named. Counts ("3 kişilik", "5 yıl", "2 adet", "%100 pamuk", "2700 K") are left
+     alone; a discount rate is not, the catalogue holds none. Numbers in words with a unit ("iki metre") count as unconfirmed.
+   Known limits: a price claim without a number ("bedava") is not recognised; true sizes and other true advice ("halıyı 20 cm öne çekin") are lost in designer notes.
 
 ## Files
 

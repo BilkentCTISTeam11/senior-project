@@ -1,46 +1,62 @@
-import { floorArea, itemDims, roomOpenings, wallsOf, type ProductDims } from '@keyif/scene-engine';
-import type { PlacedItem, RoomDocument } from '@keyif/scene-schema';
 import type { CompactCandidate } from '../candidate-query.types';
 import { sentencesOf } from '../sentences';
 import { sanitizeStats } from './sanitize';
-import { categoryNameTr } from './vocabulary';
 
-/** GENEL-29: what a model-written note may state. Metres, m² and TRY, from the catalogue and the room. */
+type Dimension = 'width' | 'depth' | 'height';
+
+/** GENEL-29: what a model-written note may state, in TRY, m² and metres. */
 export interface NoteFacts {
   prices: readonly number[];
   areas: readonly number[];
-  /** Sizes of things a sentence can name ("Kanepe"); a sentence that names some of them is compared with those only. */
-  named: readonly { name: string; lengths: readonly number[] }[];
-  /** Every other size: the product itself, or the room. */
-  other: readonly number[];
-  /** True for notes that may give advice about distances ("90 cm boşluk bırakın"). */
-  advice: boolean;
+  /** The one product the note stands under; null when it is about the whole design, where no size can be checked against a named thing. */
+  size: Partial<Record<Dimension, readonly number[]>> | null;
 }
 
+/** The facts of one chosen product, at the price of the chosen variant. */
+export function productFacts(c: CompactCandidate, unitPrice: number): NoteFacts {
+  if (c.kind === 'SURFACE') {
+    return { prices: [unitPrice], areas: c.coverageM2PerLitre === null ? [] : [c.coverageM2PerLitre], size: { width: [c.repeatM[0]], height: [c.repeatM[1]] } };
+  }
+  const [width, depth, height] = c.dimsM;
+  const frame = c.opening?.frameSizeM;
+  return { prices: [unitPrice], areas: [width * depth], size: { width: [width, ...(frame ? [frame[0]] : [])], depth: [depth], height: [height, ...(frame ? [frame[1]] : [])] } };
+}
+
+// All patterns read text in Turkish lower case with `ı` written as `i` (see `fold`), so Turkish and English words need one spelling each.
+const fold = (text: string): string => text.normalize('NFC').toLocaleLowerCase('tr-TR').replace(/ı/g, 'i');
+const re = (source: string, flags = 'gu') => new RegExp(source, flags);
+const START = String.raw`(?<![\p{L}\d])`;
+const END = String.raw`(?![\p{L}\d])`;
 const NUMBER = String.raw`\d+(?:[.,]\d+)*`;
-const LETTER = String.raw`[\p{L}\d]`;
-/** The unit after a number: a short one stands alone or takes a suffix after an apostrophe ("3 m'lik", not "3 masa"), a long one takes any suffix. */
-const LENGTH_UNIT = String.raw`(?:(?:cm|mm|m)(?:['’]\p{L}+)?(?!${LETTER})|(?:santimetre|santim|milimetre|metre|centimet(?:er|re)|millimet(?:er|re)|meter)(?!kare|\s*kare)\p{L}*)`;
-const WORD_NUMBER = String.raw`(?:bir|iki|üç|dört|beş|altı|yedi|sekiz|dokuz|on|yarım|buçuk|one|two|three|four|five|six|half)`;
-const CURRENCY_WORD = String.raw`(?:₺|\$|€|£|(?:y?tl|try|usd|eur)(?!\p{L})|(?:türk\s+)?liras?\p{L}*|(?:dolar|euro|avro|kuruş)\p{L}*)`;
-const re = (source: string, flags = 'giu') => new RegExp(source, flags);
+/** A short unit stands alone or takes a suffix after an apostrophe ("3 m'lik", not "3 masa"); a long one takes any suffix. */
+const UNIT = String.raw`(?:(?:cm|mm|m)(?:['’]\p{L}+)?${END}|(?:santim|milim|metre(?!\s*kare)|meter|centim|millim)\p{L}*)`;
+const CURRENCY = String.raw`(?:₺|\$|€|£|(?:y?tl|try|usd|eur)(?!\p{L})|(?:lira|dolar|euro|avro|kuruş)\p{L}*)`;
 
-const AREA = re(String.raw`(?<!${LETTER})(${NUMBER})\s*(?:m2|m²|metre\s*kare|metrekare|sqm|square\s+met(?:er|re)s?)\p{L}*`);
-const LENGTHS = re(String.raw`(?<!${LETTER})(${NUMBER}(?:\s*(?:cm|mm|m)?\s*[x×*–-]\s*${NUMBER})*)\s*(${LENGTH_UNIT})`);
-const BARE_SIZE = re(String.raw`(?<!${LETTER})${NUMBER}(?:\s*[x×]\s*${NUMBER})+(?!${LETTER})`);
-const WORD_LENGTH = re(String.raw`(?<!\p{L})${WORD_NUMBER}\s+${LENGTH_UNIT}`);
-const PRICE = re(String.raw`(?:₺|\$|€|£|(?<!\p{L})(?:y?tl|usd|eur))\s*(${NUMBER})|(?<!${LETTER})(${NUMBER})\s*(bin|milyon)?\s*(${CURRENCY_WORD})`);
-const FOREIGN = /[$€£]|usd|eur|dolar|avro/iu;
-const PRICE_LEFT = re(String.raw`₺|\$|€|£|(?<!\p{L})(?:y?tl(?!\p{L})|liras?\p{L}*|(?:dolar|euro|avro|kuruş)\p{L}*)`, 'iu');
-/** "Fiyatı sadece 99": a number in a sentence about the price needs no currency to be one. */
-const PRICE_TALK = /(?<!\p{L})(?:fiyat|ücret|tutar|price|cost)/iu;
-const GROUPED = /(?<![\d.,])\d{1,3}(?:[.,]\d{3})+(?![\d.,]*\d)/gu;
-const OTHER_MEASURE = re(String.raw`(?<!${LETTER})${NUMBER}(?:\s*[-–]\s*${NUMBER})?\s*(?:K|lm|lux|W|%)(?!${LETTER})`);
+const AREA = re(String.raw`${START}(${NUMBER})\s*(?:m2|m²|metre\s*kare|sqm|square\s+met(?:er|re)s?)\p{L}*`);
+const SIZE = re(String.raw`${START}(${NUMBER}(?:\s*(?:cm|mm|m)?\s*[x×*–-]\s*${NUMBER})*)\s*(${UNIT})|${START}(${NUMBER}(?:\s*[x×]\s*${NUMBER})+)${END}`);
+const PRICE = re(String.raw`(?:₺|\$|€|£|${START}(?:y?tl|try|usd|eur))\s*(${NUMBER})|${START}(${NUMBER})\s*(bin|milyon)?\s*${CURRENCY}`);
+const FOREIGN_MONEY = /[$€£]|usd|eur|dolar|avro/u;
+/** A length or a price in words ("yüz elli santim", "99 bin", "84 inches", "G340 x D90"): it cannot be compared, so it counts as different. */
+const UNREADABLE = re(String.raw`${START}${UNIT}|₺|\$|€|£|${START}(?:y?tl${END}|(?:lira|dolar|euro|avro|kuruş))|\d\s*(?:bin|milyon|inch|feet|foot|ft|yard|["″”′]|['’]\s)|\p{L}\d+\s*[x×]|\p{L}\d{3}`, 'u');
+/** Numbers that are neither a price nor a size: "%100", "3-4 kişilik", "2700 K". */
+const HARMLESS = re(String.raw`%\s*${NUMBER}|${START}${NUMBER}(?:\s*[–-]\s*${NUMBER})?\s*(?:%|[-\s]?(?:kişi|yil|yaş|adet|parça|gün|ay${END}|person|people|seat|year|piece)\p{L}*|(?:lm|lux|w|v|hz|db|kg|lt|litre)${END})|${START}(?:\d[.,]?\d{3}\s*[–-]\s*)?\d[.,]?\d{3}\s*k${END}`);
+const DISCOUNT = /indirim|ucuz|tasarruf|discount|cheaper|(?<!\p{L})off(?!\p{L})/u;
+const PRICE_TALK = /(?<!\p{L})(?:fiyat|ücret|tutar|sadece|yalnizca|price|cost|only)/u;
 
-const ADVICE = /(?<!\p{L})(?:bırak(?:ın|ıl|mak|ma|$)|tut(?:un|ul|mak)|koru|as(?:ın|ıl|mak)|çek(?:in|il|mek)|kaydır|yerleştir|konumlandır|koy|öner|en az|kalsın|olmalı|gerek|keep|leave (?!s)|allow|hang|place|move|pull|mount|shift|at least|should|recommend)/iu;
-/** What follows the number of a size, not of a distance ("genişliğinde", "wide", "metrelik kanepe"). */
-const SIZE_AFTER = /^\s*(?:geniş|derin|uzun|boy|çap|ölçü|eni?(?!\p{L})|en(?:inde|li)|wide|width|deep|depth|long|length|tall|yüksekliğ?i)/iu;
-const ROOM = /(?<!\p{L})(?:oda|duvar|pencere|kapı|tavan|zemin|salon|room|wall|window|door|ceiling|floor)/iu;
+const DIMENSIONS: readonly [Dimension | 'longest' | 'diameter', RegExp][] = [
+  ['width', /(?<!\p{L})(?:geniş|en(?:i|inde|li)(?!\p{L})|wide|width)/u],
+  ['depth', /(?<!\p{L})(?:derin|deep|depth)/u],
+  ['height', /(?<!\p{L})(?:yükse|tall|high|height)/u],
+  ['longest', /(?<!\p{L})(?:uzun|boy(?:u|unda|lu)?(?!\p{L})|long|length)/u],
+  ['diameter', /(?<!\p{L})(?:çap|diameter)/u],
+];
+/** Where the words that belong to one number stop. */
+const CLAUSE = /[,;:()]|\d|(?<!\p{L})(?:ve|and)(?!\p{L})/u;
+
+const GAP = /(?<!\p{L})(?:boşlu|mesafe|arasi|araliğ|aralik|uzakli|geçiş|yürüme|gap|clearance|space|distance|between|free|walkway|apart|in front)/u;
+const RECOMMENDS = /(?<!\p{L})(?:(?:birak|tut|koru)(?:in|un|yun|iniz|unuz|yunuz|ilmali|ulmali|nmali|mali|maya)?(?!\p{L})|olsun|olmali|kalsin|kalmali|öner(?:ilir|irim|iyoruz|iriz)|gerek(?:ir|li)|ideal(?:dir)?\s*[.!]?\s*$|ideally|aim|keep(?!s)|leave(?!s)|allow(?!s)|should|recommend)/u;
+/** The gap is said to be there: a measurement of the finished design, which nothing here can check. */
+const EXISTS = /(?<!\p{L})(?:kal(?!sin|mali)|var(?!\p{L})|mevcut|bulun|sağl|there (?:is|are)|has|have|already|(?:the|its|this|that) \d)|[dt][ae]ki(?!\p{L})/u;
 
 /** Every value a written number can mean: "1.250" is 1250 or 1.25, "1.250,50" only 1250.5. */
 function readings(raw: string): number[] {
@@ -49,55 +65,83 @@ function readings(raw: string): number[] {
   if (marks === '') return [whole];
   const at = Math.max(raw.lastIndexOf('.'), raw.lastIndexOf(','));
   const decimal = Number(`${raw.slice(0, at).replace(/[.,]/g, '')}.${raw.slice(at + 1)}`);
-  const grouped = /^\d{1,3}(?:[.,]\d{3})+$/.test(raw);
-  return marks.length > 1 && new Set(marks).size === 1 ? [whole] : grouped ? [whole, decimal] : [decimal];
+  if (marks.length > 1 && new Set(marks).size === 1) return [whole];
+  return /^\d{1,3}(?:[.,]\d{3})+$/.test(raw) ? [whole, decimal] : [decimal];
 }
 const near = (values: readonly number[], facts: readonly number[], tolerance: number) => values.some((v) => facts.some((f) => Math.abs(v - f) <= tolerance + 1e-9));
 const decimals = (raw: string) => /[.,](\d{1,2})$/.exec(raw)?.[1]!.length ?? 0;
 
-/** Rounding a true size is no lie: 2.1 m and 2 m for 2.13 m and 2.04 m, half a centimetre in every smaller unit. */
+/** Rounding a true size is no lie: 2.1 m for 2.13 m, else half a centimetre. */
 function isLength(raw: string, unit: string, facts: readonly number[]): boolean {
-  const u = unit.toLocaleLowerCase('tr-TR');
-  const scale = /^(?:cm|santim|centi)/u.test(u) ? 0.01 : /^(?:mm|mili|milli)/u.test(u) ? 0.001 : 1;
+  const scale = /^(?:cm|santim|centi)/u.test(unit) ? 0.01 : /^(?:mm|mili|milli)/u.test(unit) ? 0.001 : 1;
   return near(readings(raw).map((v) => v * scale), facts, scale === 1 && decimals(raw) < 2 && !/[.,]\d{3}$/.test(raw) ? 0.05 : 0.005);
 }
 
-const fold = (text: string) => text.toLocaleLowerCase('tr-TR');
-/** "Kitaplık" is also "kitaplığın": the last letter of a name that may soften is left out. */
-const stem = (name: string) => fold(name).replace(/[kçtp]$/u, '');
+const dimensionIn = (words: string) => DIMENSIONS.find(([, pattern]) => pattern.test(words))?.[0];
+/** The dimension a number is said to be: named right after it, else right before it, else (no dimension word in the sentence) any of them. */
+function valuesFor(size: NonNullable<NoteFacts['size']>, text: string, from: number, to: number): readonly number[] {
+  const before = text.slice(0, from).split(CLAUSE).at(-1)!;
+  const name = dimensionIn(text.slice(to).split(CLAUSE)[0]!) ?? dimensionIn(before);
+  const { width = [], depth = [], height = [] } = size;
+  const all = [...width, ...depth, ...height];
+  if (name === undefined) return dimensionIn(text) === undefined ? all : [];
+  if (name === 'longest') return [Math.max(...all)];
+  if (name === 'diameter') return width.filter((w) => near([w], depth, 0.005));
+  return size[name] ?? [];
+}
+/** "210 x 90 x 80": every number is another dimension of the product. */
+function isShape(numbers: readonly string[], unit: string, size: NonNullable<NoteFacts['size']>, used: readonly Dimension[] = []): boolean {
+  const [first, ...others] = numbers;
+  if (first === undefined) return true;
+  return (['width', 'depth', 'height'] as const).some((d) => !used.includes(d) && isLength(first, unit, size[d] ?? []) && isShape(others, unit, size, [...used, d]));
+}
+
+/** "45 cm between the sofa and the table is ideal": the number stands with a word for a distance, and the sentence recommends it. */
+function isDistanceAdvice(text: string, from: number, to: number): boolean {
+  const clause = `${text.slice(0, from).split(CLAUSE).at(-1)!} ${text.slice(to).split(CLAUSE)[0]!}`;
+  return GAP.test(clause) && RECOMMENDS.test(text) && !EXISTS.test(text) && dimensionIn(text) === undefined;
+}
 
 function isTrue(sentence: string, facts: NoteFacts): boolean {
-  const lower = fold(sentence);
-  const named = facts.named.filter((n) => n.name !== '' && new RegExp(String.raw`(?<!\p{L})${stem(n.name).replace(/[^\p{L}\s]/gu, '.')}`, 'u').test(lower));
-  const lengths = named.length ? [...named.flatMap((n) => n.lengths), ...(ROOM.test(lower) ? facts.other : [])] : [...facts.named.flatMap((n) => n.lengths), ...facts.other];
-  const advice = facts.advice && ADVICE.test(lower);
-  const numbersOf = (text: string) => text.match(re(NUMBER)) ?? [];
+  const text = fold(sentence);
+  let rest = text;
   let ok = true;
-  let rest = sentence;
-  /** Takes every match out of the rest, so no number is read twice. */
-  const take = (pattern: RegExp, check: (match: RegExpMatchArray, after: string) => boolean) => {
-    for (const match of [...rest.matchAll(pattern)]) ok &&= check(match, rest.slice(match.index + match[0].length));
-    rest = rest.replace(pattern, ' | ');
+  /** Checks every match and blanks it out, so that no number is read twice and positions stay those of `text`. */
+  const take = (pattern: RegExp, check: (match: RegExpMatchArray, from: number, to: number) => boolean) => {
+    for (const m of [...rest.matchAll(pattern)]) {
+      if (!check(m, m.index, m.index + m[0].length)) ok = false;
+      rest = rest.slice(0, m.index) + ' '.repeat(m[0].length) + rest.slice(m.index + m[0].length);
+    }
   };
   take(AREA, (m) => near(readings(m[1]!), facts.areas, decimals(m[1]!) ? 0.05 : 0.5));
-  take(LENGTHS, (m, after) => {
-    const numbers = numbersOf(m[1]!);
-    return numbers.every((n) => isLength(n, m[2]!, lengths))
-      || (advice && !/[x×*]/u.test(m[1]!) && !/lik/iu.test(m[2]!) && !SIZE_AFTER.test(after));
+  take(SIZE, (m, from, to) => {
+    const written = m[1] ?? m[3]!;
+    const numbers = written.match(re(NUMBER)) ?? [];
+    const shape = /[x×*]/u.test(written);
+    const { size } = facts;
+    if (size === null) return !shape && isDistanceAdvice(text, from, to);
+    if (GAP.test(text)) return false;
+    if (shape) return (m[2] ? [m[2]] : ['m', 'cm', 'mm']).some((unit) => isShape(numbers, unit, size));
+    return numbers.every((n) => isLength(n, m[2]!, valuesFor(size, text, from, to)));
   });
-  take(BARE_SIZE, (m) => ['m', 'cm', 'mm'].some((unit) => numbersOf(m[0]).every((n) => isLength(n, unit, lengths))));
-  take(WORD_LENGTH, (_m, after) => advice && !SIZE_AFTER.test(after));
   const isPrice = (raw: string, times = 1) => near(readings(raw).map((v) => v * times), facts.prices, 0.5);
-  take(PRICE, (m) => !FOREIGN.test(m[0]) && isPrice(m[1] ?? m[2]!, /bin/iu.test(m[3] ?? '') ? 1000 : m[3] ? 1_000_000 : 1));
-  if (PRICE_LEFT.test(rest)) return false;
-  take(OTHER_MEASURE, () => true);
-  take(PRICE_TALK.test(rest) ? re(NUMBER) : GROUPED, (m) => isPrice(m[0]));
+  take(PRICE, (m) => !FOREIGN_MONEY.test(m[0]) && isPrice(m[1] ?? m[2]!, m[3] === 'bin' ? 1000 : m[3] ? 1_000_000 : 1));
+  if (!ok || UNREADABLE.test(rest)) return false;
+  take(HARMLESS, (m) => !(m[0].includes('%') && DISCOUNT.test(text)));
+  // What is left has no unit: "3 masa" counts something; anything else has to be the price, or a size where a dimension is named.
+  take(re(`${START}${NUMBER}`), (m, from, to) => {
+    const after = text.slice(to);
+    const named = facts.size !== null && dimensionIn(text) !== undefined ? valuesFor(facts.size, text, from, to) : [];
+    if (named.length) return ['m', 'cm', 'mm'].some((unit) => isLength(m[0], unit, named));
+    const counts = Number(m[0]) <= 20 && /^(?:\s|['’-])?\p{L}{2,}/u.test(after) && dimensionIn(after.split(CLAUSE)[0]!) === undefined;
+    return (counts && !PRICE_TALK.test(text)) || isPrice(m[0]);
+  });
   return ok;
 }
 
 /**
- * The note without the sentences that state a price or a size the facts do not hold; null when nothing is left. The words of a kept sentence are never
- * changed. A price or a length that cannot be read ("iki metre", "yüz lira") counts as different.
+ * The note without the sentences that state a price or a size the facts do not confirm; null when nothing is left. The words of a kept sentence are
+ * never changed. It fails closed: a number that cannot be read or assigned counts as wrong, because a missing sentence costs less than a wrong size.
  */
 export function truthfulNote(note: string | null, facts: NoteFacts): string | null {
   if (note === null) return null;
@@ -106,28 +150,4 @@ export function truthfulNote(note: string | null, facts: NoteFacts): string | nu
   if (kept.length < sentences.length) sanitizeStats.notesDropped += 1;
   const text = kept.join('').trim();
   return text === '' ? null : text;
-}
-
-/** The facts of one chosen product, at the price of the chosen variant. */
-export function productFacts(c: CompactCandidate, unitPrice: number): NoteFacts {
-  if (c.kind === 'SURFACE') return { prices: [unitPrice], areas: c.coverageM2PerLitre === null ? [] : [c.coverageM2PerLitre], named: [], other: c.repeatM, advice: false };
-  return { prices: [unitPrice], areas: [c.dimsM[0] * c.dimsM[1]], named: [], other: [...c.dimsM, ...(c.opening?.frameSizeM ?? [])], advice: false };
-}
-
-/** The facts of a room and of what stands in it; prices only where the caller gives them. */
-export function roomFacts(room: RoomDocument, items: readonly PlacedItem[], dims: ReadonlyMap<string, ProductDims>, over: Partial<NoteFacts> = {}): NoteFacts {
-  const xs = room.floorPolygon.map((p) => p[0]);
-  const zs = room.floorPolygon.map((p) => p[1]);
-  return {
-    prices: [], areas: [floorArea(room)], advice: true,
-    named: items.flatMap((item) => {
-      const d = itemDims(item, dims);
-      return d ? [{ name: d.categorySlug ? categoryNameTr(d.categorySlug) : '', lengths: [d.width, d.depth, d.height] }] : [];
-    }),
-    other: [
-      Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs), room.ceilingHeight, ...wallsOf(room.floorPolygon).map((w) => w.length),
-      ...roomOpenings(room).flatMap((o) => [o.width, o.height, o.sillHeight]),
-    ],
-    ...over,
-  };
 }
