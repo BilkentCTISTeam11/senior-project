@@ -63,37 +63,35 @@ export const NO_CONVERTERS: ScanConverters = (() => {
   return { GLTF: none, OBJ: none, FBX: none, USDZ: none };
 })();
 
-/**
- * The raw file of a scan as a normalised document and its triangles. `converters` are the pipeline's, or a test's.
- * `signal` is handed to the converter (a Blender conversion that waits in the line or runs is stopped with it); a stop
- * is thrown on, never read as a verdict on the file.
- */
-export async function readScanSource(raw: Buffer, format: ScanSourceFormat, converters: ScanConverters, signal?: AbortSignal): Promise<ScanSource> {
-  let glb: Buffer;
+/** The first step of `readScanSource`: the raw file as a GLB, or why there is none. */
+export async function scanToGlb(raw: Buffer, format: ScanSourceFormat, converters: ScanConverters, signal?: AbortSignal): Promise<{ ok: true; glb: Buffer } | Extract<ScanSource, { ok: false }>> {
   try {
     signal?.throwIfAborted();
-    glb = format === 'GLB' ? raw : await converters[format](raw, signal);
+    return { ok: true, glb: format === 'GLB' ? raw : await converters[format](raw, signal) };
   } catch (error) {
     if (signal?.aborted) throw error;
     const code = scanFailureOf(error);
     if (!code) throw error;
     return { ok: false, code, message: (error as Error).message };
   }
+}
+
+/**
+ * The raw file of a scan as a normalised document and its triangles. `converters` are the pipeline's, or a test's.
+ * `signal` is handed to the converter (a Blender conversion that waits in the line or runs is stopped with it); a stop
+ * is thrown on, never read as a verdict on the file.
+ */
+export async function readScanSource(raw: Buffer, format: ScanSourceFormat, converters: ScanConverters, signal?: AbortSignal): Promise<ScanSource> {
+  const file = await scanToGlb(raw, format, converters, signal);
+  if (!file.ok) return file;
   let parsed: Document;
   try {
-    parsed = await readGlb(glb);
+    parsed = await readGlb(file.glb);
   } catch (error) {
     return { ok: false, code: 'SCAN_UNREADABLE', message: `The scan is not a valid glTF binary: ${(error as Error).message.split('\n')[0]}` };
   }
-  // Normalising is our code on a file that parsed: an error here is ours and is thrown, unless it refuses the textures.
-  let doc: Document;
-  try {
-    doc = await normalizeGlb(parsed);
-  } catch (error) {
-    const code = scanFailureOf(error);
-    if (!code) throw error;
-    return { ok: false, code, message: (error as Error).message };
-  }
+  // Normalising is our code on a file that parsed: an error here is ours and is thrown.
+  const doc = await normalizeGlb(parsed);
   const triangles = finiteTriangles(worldTriangles(doc));
   if (triangles.length < 9) return { ok: false, code: 'SCAN_UNREADABLE', message: 'The scan holds no triangle with finite corners.' };
   return { ok: true, doc, triangles };

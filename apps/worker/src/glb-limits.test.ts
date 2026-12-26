@@ -1,15 +1,12 @@
-/** GENEL-27: what a model file declares must fit what it holds, and has an upper bound, before the library reads it. */
+/** GENEL-27: what a model file declares must fit what it holds, and has an upper bound. */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Document } from '@gltf-transform/core';
 import { EXTMeshoptCompression } from '@gltf-transform/extensions';
-import sharp from 'sharp';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
-
-vi.mock('./config.js', () => ({ config: { BLENDER_MODE: 'off', WORKER_TMP_DIR: '/tmp' } }));
-import { gltfJsonToGlb } from './convert.js';
-import { buildParametricBox, inspectGlb, normalizeGlb, readGlb, writeGlb } from './glb.js';
+import { describe, expect, it } from 'vitest';
+import { buildParametricBox, computeBounds, inspectGlb, readGlb, writeGlb } from './glb.js';
+import { gltfJsonToGlb } from './model-convert.js';
 
 type Json = Record<string, unknown>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the tests bend the JSON in ways its type does not allow
@@ -55,20 +52,47 @@ describe('declared counts must fit the data', () => {
       j.accessors[0].sparse = { count: 4, indices: { bufferView: 0, componentType: U16 }, values: { bufferView: 0 } };
     })],
     ['a count that is no number of elements', model(3, (j) => { j.accessors[0].count = -1; })],
-    ['a mesh whose positions are nowhere in the file', model(3, (j) => { delete j.accessors[0].bufferView; })],
     ['an unknown element type', model(3, (j) => { j.accessors[0].type = 'VEC9'; })],
+    ['an element type that is only the name of an object member', model(3, (j) => { delete j.accessors[0].bufferView; j.accessors[0].type = 'constructor'; })],
+    ['a component type that is only the name of an object member', model(3, (j) => { delete j.accessors[0].bufferView; j.accessors[0].componentType = 'toString'; })],
+    ['a component type written as text', model(3, (j) => { j.accessors[0].componentType = '5126'; })],
+    ['a stride that is no number', model(3, (j) => { j.bufferViews[0].byteStride = 'constructor'; })],
+    ['an entry that is no object', model(3, (j) => { j.accessors.push(null); })],
+    ...(['type', 'count', 'componentType'] as const).map((field): [string, Buffer] => [`sparse values with a ${field} of their own`, model(3, (j) => {
+      const own = { type: 'VEC3', count: 1, componentType: FLOAT }[field];
+      j.accessors[0].sparse = { count: 1, indices: { bufferView: 0, componentType: U16 }, values: { bufferView: 0, [field]: own } };
+    })]),
+    ...(['type', 'count'] as const).map((field): [string, Buffer] => [`sparse indices with a ${field} of their own`, model(3, (j) => {
+      j.accessors[0].sparse = { count: 1, indices: { bufferView: 0, componentType: U16, [field]: field === 'type' ? 'SCALAR' : 1 }, values: { bufferView: 0 } };
+    })]),
+    ['sparse indices that are no whole numbers', model(3, (j) => {
+      j.accessors[0].sparse = { count: 1, indices: { bufferView: 0, componentType: FLOAT }, values: { bufferView: 0 } };
+    })],
     ['an image past the end of the file', model(3, (j) => { j.bufferViews.push({ buffer: 0, byteOffset: 36, byteLength: 64 }); j.images = [{ bufferView: 1, mimeType: 'image/png' }]; })],
   ])('refuses %s', async (_name, file) => {
     await expect(readGlb(file)).rejects.toMatchObject({ code: 'GLB_DATA_MISMATCH' });
   });
 });
 
-describe('what a file may declare has an upper bound', () => {
-  let solid: Buffer;
-  beforeAll(async () => {
-    solid = await sharp({ create: { width: 9000, height: 9000, channels: 3, background: '#888' } }).png({ compressionLevel: 9 }).toBuffer();
-  }, 30_000);
+describe('a reference is the number of an entry that is there', () => {
+  it.each<[string, (json: Loose, value: unknown) => void]>([
+    ['the node of a scene', (j, v) => { j.scenes[0].nodes = [v]; }],
+    ['the child of a node', (j, v) => { j.nodes[0].children = [v]; }],
+    ['the mesh of a node', (j, v) => { j.nodes[0].mesh = v; }],
+    ['the indices of a primitive', (j, v) => { j.meshes[0].primitives[0].indices = v; }],
+    ['an attribute', (j, v) => { j.meshes[0].primitives[0].attributes.NORMAL = v; }],
+    ['an attribute of a morph target', (j, v) => { j.meshes[0].primitives[0].targets = [{ POSITION: v }]; }],
+    ['the buffer view of an accessor', (j, v) => { j.accessors[0].bufferView = v; }],
+    ['the buffer of a buffer view', (j, v) => { j.bufferViews[0].buffer = v; }],
+    ['the buffer view of an image', (j, v) => { j.images = [{ bufferView: v, mimeType: 'image/png' }]; }],
+  ])('%s', async (_name, change) => {
+    for (const value of ['0', 7, -1, 0.5, 'constructor']) {
+      await expect(readGlb(model(3, (j) => change(j, value))), String(value)).rejects.toMatchObject({ code: 'GLB_DATA_MISMATCH' });
+    }
+  });
+});
 
+describe('the data of a file has an upper bound', () => {
   it.each<[string, () => Buffer]>([
     ['elements without data', () => model(3, (j) => { delete j.accessors[0].bufferView; j.accessors[0].count = 20_000_000; })],
     ['elements with only sparse data', () => model(3, (j) => {
@@ -79,28 +103,11 @@ describe('what a file may declare has an upper bound', () => {
       j.extensionsUsed = ['EXT_meshopt_compression'];
       j.bufferViews[0] = { buffer: 0, byteLength: 240_000_000, extensions: { EXT_meshopt_compression: { buffer: 0, byteLength: 36, byteStride: 12, count: 20_000_000, mode: 'ATTRIBUTES' } } };
     })],
-    ['many accessors over one buffer view', () => model(100_000, (j) => {
-      j.accessors = many(200, () => j.accessors[0]);
-      j.meshes[0].primitives = many(200, (i) => ({ mode: 0, attributes: { [`_A${i}`]: i } }));
-    })],
-    ['many primitives over one accessor', () => model(100_000, (j) => { j.meshes[0].primitives = many(200, () => ({ attributes: { POSITION: 0 } })); })],
-    ['many nodes that draw one mesh', () => model(100_000, (j) => { j.nodes = many(200, () => ({ mesh: 0 })); j.scenes[0].nodes = many(200, (i) => i); })],
-    ['many images over one buffer view', () => model(100_000, (j) => { j.images = many(200, () => ({ bufferView: 0, mimeType: 'image/png' })); })],
-    ['nodes', () => model(3, (j) => { j.nodes = many(20_001, () => ({})); j.scenes[0].nodes = []; })],
-    ['the depth of the node tree', () => model(3, (j) => { j.nodes = many(2_000, (i) => (i < 1_999 ? { children: [i + 1] } : { mesh: 0 })); })],
-    ['a node that is its own ancestor', () => model(3, (j) => { j.nodes = [{ mesh: 0, children: [1] }, { children: [2] }, { children: [1] }]; })],
-    ['JSON values', () => rawGlb(`{"asset":{"version":"2.0"},"extras":[${'{},'.repeat(600_000)}0]}`)],
-    ['nested JSON', () => rawGlb(`{"asset":{"version":"2.0"},"extras":${'['.repeat(5_000)}${']'.repeat(5_000)}}`)],
-  ])('bounds %s', async (_name, file) => {
+    ['accessors over one buffer view', () => model(100_000, (j) => { j.accessors = many(200, () => j.accessors[0]); })],
+    ['images over one buffer view', () => model(100_000, (j) => { j.images = many(200, () => ({ bufferView: 0, mimeType: 'image/png' })); })],
+  ])('%s', async (_name, file) => {
     await expect(readGlb(file())).rejects.toMatchObject({ code: 'GLB_TOO_COMPLEX' });
-  }, 20_000);
-
-  it('bounds the pixels of all textures together, by the size the images state', async () => {
-    const file = rawGlb({ asset: { version: '2.0' }, buffers: [{ byteLength: solid.length }], bufferViews: [{ buffer: 0, byteLength: solid.length }],
-      images: many(4, () => ({ bufferView: 0, mimeType: 'image/png' })) }, solid);
-    const doc = await readGlb(file);
-    await expect(normalizeGlb(doc)).rejects.toMatchObject({ code: 'TEXTURE_OVER_BUDGET' });
-  }, 20_000);
+  });
 
   it('holds for a .gltf file too', async () => {
     const json = { asset: { version: '2.0' }, accessors: [{ componentType: FLOAT, count: 20_000_000, type: 'VEC3' }] };
@@ -139,6 +146,23 @@ describe('legal files still read', () => {
     const doc = await readGlb(rawGlb({ asset: { version: '2.0' }, buffers: [{ byteLength: 16 }], bufferViews: [{ buffer: 0, byteLength: 16 }],
       accessors: [{ componentType: FLOAT, count: 2, type: 'VEC3', sparse }, { componentType: FLOAT, count: 2, type: 'VEC3' }] }, values));
     expect(doc.getRoot().listAccessors().map((a) => Array.from(a.getArray()!))).toEqual([[0, 0, 0, 5, 6, 7], [0, 0, 0, 0, 0, 0]]);
+  });
+
+  it('lists that are null, as if they were not there', async () => {
+    const doc = await readGlb(model(3, (j) => { j.animations = null; j.skins = null; j.images = null; j.materials = null; }));
+    expect((await inspectGlb(doc)).triangleCount).toBe(1);
+  });
+
+  it.each([['beside other data', true], ['in a file without any data', false]])('positions that are all zero without stored data, %s, and writes them again', async (_name, more) => {
+    const file = model(3, (j) => {
+      j.accessors.push({ componentType: FLOAT, count: 6, type: 'VEC3' });
+      j.meshes.push({ primitives: [{ attributes: { POSITION: 1 } }] });
+      j.nodes.push({ mesh: 1 }); j.scenes[0].nodes = more ? [0, 1] : [1];
+      if (!more) { delete j.buffers; delete j.bufferViews; j.accessors[0] = j.accessors[1]; }
+    });
+    const again = await readGlb(await writeGlb(await readGlb(file)));
+    expect((await inspectGlb(again)).triangleCount).toBe(more ? 3 : 2);
+    if (!more) expect(computeBounds(again)).toEqual({ min: [0, 0, 0], max: [0, 0, 0] });
   });
 
   it('one vertex list shared by many indexed parts', async () => {

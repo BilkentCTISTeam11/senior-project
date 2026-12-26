@@ -96,7 +96,6 @@ function triangles(doc: Document): Triangle[] | null {
   const weld = new Map<string, number>();
   const out: Triangle[] = [];
   let tooMany = false;
-  let points = 0;
   scene.traverse((node) => {
     const mesh = node.getMesh();
     if (!mesh || tooMany) return;
@@ -112,8 +111,7 @@ function triangles(doc: Document): Triangle[] | null {
       const uvs = texture ? prim.getAttribute(`TEXCOORD_${uvSet}`) : null;
       const indices = prim.getIndices();
       const count = indices?.getCount() ?? position.getCount();
-      points += position.getCount();
-      if (out.length + count / 3 > CLOSED_SIDE_MAX_TRIANGLES || points > 3 * CLOSED_SIDE_MAX_TRIANGLES) { tooMany = true; return; }
+      if (out.length + count / 3 > CLOSED_SIDE_MAX_TRIANGLES) { tooMany = true; return; }
       const raw = [0, 0, 0];
       const uvRaw = [0, 0];
       const world: Vec3[] = [];

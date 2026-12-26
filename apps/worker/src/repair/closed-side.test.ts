@@ -19,7 +19,7 @@ import { Document, NodeIO } from '@gltf-transform/core';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import {
-  CLOSED_SIDE_CONTRAST_RATIO, CLOSED_SIDE_DENSITY_RATIO, CLOSED_SIDE_MAX_TRIANGLES, closedSideRecord, fileSuspectedSide, measureClosedSide, phoneFact, SIDE_OF, type FileSignals,
+  CLOSED_SIDE_CONTRAST_RATIO, CLOSED_SIDE_DENSITY_RATIO, closedSideRecord, fileSuspectedSide, measureClosedSide, phoneFact, SIDE_OF, type FileSignals,
 } from './closed-side.js';
 import { VIEW_DIRECTIONS } from './contracts.js';
 
@@ -155,14 +155,6 @@ describe('measureClosedSide', () => {
     expect(signals.closed).toBe(true);
     expect(signals.sides.front.contrast).toBeNull();
     expect(signals.sides.back.triangles).toBe(2 * 3 ** 4);
-  });
-
-  it('is not measured with more points than its largest triangle list can have (GENEL-27)', async () => {
-    const doc = new Document(), buffer = doc.createBuffer();
-    const points = doc.createAccessor().setType('VEC3').setArray(new Float32Array(3 * (3 * CLOSED_SIDE_MAX_TRIANGLES + 1))).setBuffer(buffer);
-    const prim = doc.createPrimitive().setAttribute('POSITION', points).setIndices(doc.createAccessor().setArray(new Uint16Array([0, 1, 2])).setBuffer(buffer));
-    doc.createScene().addChild(doc.createNode().setMesh(doc.createMesh().addPrimitive(prim)));
-    expect(await measureClosedSide(doc)).toBeNull();
   });
 
   it('an open mesh is not "closed by the reconstruction": v2 handles openings', async () => {

@@ -25,6 +25,7 @@ const m = vi.hoisted(() => {
   };
 });
 vi.mock('./config.js', () => ({ config: m.config }));
+vi.mock('./model-child.js', () => import('../test/support/in-process-model.js'));
 vi.mock('./db.js', () => ({ ...m, pool: { query: vi.fn() } }));
 vi.mock('./storage.js', () => ({ getObject: m.getObject, putObject: m.putObject, putReviewObject: vi.fn() }));
 vi.mock('./repair/repair.js', async () => {

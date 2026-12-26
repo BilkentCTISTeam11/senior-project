@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ASSET_BUDGET } from '@keyif/jobs';
 import { Document, Primitive } from '@gltf-transform/core';
 import { EXTMeshGPUInstancing, KHRMeshPrimitiveRestart, KHRMeshQuantization } from '@gltf-transform/extensions';
-import { addMissingSmoothNormals, buildMobileDerivative, buildParametricBox, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb';
+import sharp from 'sharp';
+import { addMissingSmoothNormals, buildMobileDerivative, buildParametricBox, computeBounds, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb';
 import { issueReason } from './reason';
 
 describe('glb pipeline', () => {
@@ -636,9 +637,52 @@ describe('GENEL-27: damaged geometry is refused', () => {
     expect(await codes(doc)).toEqual([]);
   });
 
+  it.each([['negative', new Int8Array([0, 1, -1])], ['not a number', new Float32Array([0, 1, NaN])], ['a fraction', new Float32Array([0, 1, 0.5])]])('an index that is %s', async (_name, values) => {
+    const { doc, prim } = triangleDocument(triangle, [0, 1, 2]);
+    prim.getIndices()!.setArray(values as never);
+    expect(validateGlb(await inspectGlb(doc), 1, DEFAULT_ASSET_BUDGET).map((i) => i.code)).toEqual(['GEOMETRY_INVALID']);
+  });
+
+  it.each<[string, [number, number, number]]>([['hidden', [0, 0, 0]], ['flat', [1, 0, 1]], ['thin', [0, 0, 1]]])('but not a part made %s by a scale of 0', async (_name, scale) => {
+    const { doc, node } = triangleDocument(triangle, [0, 1, 2]);
+    // Turned a quarter around Y by its parent: the turn must still be there afterwards.
+    const parent = doc.createNode().setRotation([0, Math.SQRT1_2, 0, Math.SQRT1_2]).setTranslation([3, 0, 0]);
+    doc.getRoot().listScenes()[0]!.addChild(parent.addChild(doc.createNode('part').setMesh(node.getMesh()).setScale(scale)));
+    const before = computeBounds(doc);
+    const read = await normalizeGlb(await readGlb(await writeGlb(doc)));
+    const report = await inspectGlb(read);
+    expect(validateGlb(report, 1, DEFAULT_ASSET_BUDGET)).toEqual([]);
+    expect(report.triangleCount).toBe(2);
+    [report.size.width, report.size.height, report.size.depth].forEach((side, k) => expect(side).toBeCloseTo(before.max[k]! - before.min[k]!, 5));
+    const part = read.getRoot().listNodes().find((n) => n.getName() === 'part')!;
+    const turned = part.getWorldMatrix();
+    if (scale[2]) expect([turned[8], turned[9], turned[10]].map((v) => Math.round(v! * 1e5) / 1e5 + 0)).toEqual([1, 0, 0]);
+  });
+
   it('says so in one sentence, without the other checks', async () => {
     const report = await inspectGlb(triangleDocument([NaN, 0, 0, 90, 0, 0, 0, 90, 90], [0, 1, 2]).doc);
     const issues = validateGlb(report, 1, DEFAULT_ASSET_BUDGET, { width: 1, depth: 1, height: 1 });
     expect(issues).toEqual([{ code: 'GEOMETRY_INVALID', message: expect.stringMatching(/damaged/), params: {} }]);
+  });
+});
+
+describe('GENEL-27: the images of a model are JPEG, PNG or WebP', () => {
+  const withImage = async (image: Buffer, type = 'image/png') => {
+    const { doc, prim } = triangleDocument([0, 0, 0, 1, 0, 0, 0, 1, 1], [0, 1, 2]);
+    prim.setMaterial(doc.createMaterial().setBaseColorTexture(doc.createTexture().setImage(new Uint8Array(image)).setMimeType(type)));
+    return doc;
+  };
+
+  it.each(['jpeg', 'png', 'webp'] as const)('takes %s, whatever type the file names', async (format) => {
+    const image = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#888' } })[format]().toBuffer();
+    expect((await inspectGlb(await withImage(image))).maxTextureSize).toBe(8);
+  });
+
+  it.each([
+    ['SVG', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>')],
+    ['GIF', Buffer.from('GIF89a\x01\x00\x01\x00\x00\x00\x00;', 'latin1')],
+    ['nothing known', Buffer.from('no image at all')],
+  ])('refuses %s before it is decoded', async (_name, image) => {
+    await expect(inspectGlb(await withImage(image))).rejects.toMatchObject({ code: 'TEXTURE_FORMAT' });
   });
 });

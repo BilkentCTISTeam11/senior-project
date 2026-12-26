@@ -4,6 +4,10 @@ import type * as conversion from './convert.js';
 const { usdz } = vi.hoisted(() => ({ usdz: vi.fn<(raw: Buffer) => Promise<Buffer>>() }));
 vi.mock('./convert.js', async (original) => ({ ...await original<typeof conversion>(), usdzToGlb: usdz }));
 
+vi.mock('./model-child.js', () => import('../test/support/in-process-model.js'));
+
+import * as child from './model-child.js';
+import { GlbRefusedError } from './glb-limits.js';
 import { BlenderInfrastructureError, ConversionError } from './convert.js';
 import { buildParametricBox } from './glb.js';
 import { measureRawScan } from './photo-model-scan.js';
@@ -70,6 +74,21 @@ describe('OC-10a part 3a: a raw scan measured with the pipeline\'s converters', 
     const late = new AbortController();
     usdz.mockImplementationOnce(async () => { late.abort(reason); throw new ConversionError('USDZ could not be converted to GLB: no stage', 'USDZ_SOURCE_CONVERSION'); });
     await expect(measureRawScan(Buffer.from('usdz'), 'USDZ', declared, { signal: late.signal })).rejects.toBeInstanceOf(ConversionError);
+  });
+
+  it('GENEL-27: reads the file in the model process, with the job\'s signal; a refusal there is an unreadable scan, a fault there is thrown', async () => {
+    const glb = await buildParametricBox({ width: 0.9, depth: 0.4, height: 1.1 });
+    const run = vi.spyOn(child, 'inModelChild');
+    const { signal } = new AbortController();
+    usdz.mockResolvedValue(glb);
+    await measureRawScan(Buffer.from('usdz'), 'USDZ', declared, { signal });
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ kind: 'scan', raw: glb, format: 'GLB' }), { signal });
+    run.mockRejectedValueOnce(new GlbRefusedError('GLB_TOO_COMPLEX', 'The model is too large to process.'));
+    expect(await measureRawScan(glb, 'GLB', declared)).toMatchObject({ ok: false, code: 'SCAN_UNREADABLE' });
+    const fault = new Error('the model process did not start');
+    run.mockRejectedValueOnce(fault);
+    await expect(measureRawScan(glb, 'GLB', declared)).rejects.toBe(fault);
+    run.mockRestore();
   });
 
   it('refuses a declared size that is not a size instead of measuring against it', async () => {

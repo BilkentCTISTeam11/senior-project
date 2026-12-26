@@ -1,5 +1,5 @@
 /**
- * Format conversion to GLB (FR-AST-02): OBJ via obj2gltf in-process, FBX via Blender
+ * Format conversion to GLB (FR-AST-02): OBJ via obj2gltf (model-convert.ts), FBX via Blender
  * headless (the runner container on the live server, a sibling Docker container, a local
  * binary on a dev machine, or disabled).
  */
@@ -7,37 +7,15 @@ import { withBlenderDevice } from './blender/gpu.js';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile, lstat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { config } from './config.js';
-import { GlbRefusedError, requireDeclaredDataFits, requireParsableJson } from './glb-limits.js';
+import { ConversionError, gltfJsonToGlb, objToGlb } from './model-convert.js';
 import { BlenderInfrastructureError, BlenderRunnerHost, RUNNER_LIMITS, RUNNER_OUTPUTS, RUNNER_PREVIEW_PNG_BYTES, runnerOutputCap } from './blender-runner/runner-link.js';
 
-export { BlenderInfrastructureError };
+export { BlenderInfrastructureError, ConversionError, gltfJsonToGlb, objToGlb };
 
 const execFileAsync = promisify(execFile);
-
-export class ConversionError extends Error {
-  constructor(
-    message: string,
-    /** What went wrong, for the screens: OBJ_CONVERSION, FBX_CONVERSION, FBX_UNAVAILABLE, GLTF_UNREADABLE, GLB_INVALID. */
-    readonly code = 'CONVERSION_FAILED',
-    readonly userFacing = true,
-    /** The cause as the converter gave it (commands, paths): for the worker's log only, never on the asset. */
-    readonly detail?: string,
-  ) {
-    super(message);
-    this.name = 'ConversionError';
-  }
-
-  /**
-   * Set when a Blender run failed for a reason that is not the file's: it ran out of time, could not be started, was
-   * stopped, or the disk failed. `code` and the message stay what they were, so `process-asset` and the screens are
-   * unchanged; the scan measurement (OC-10a part 3a) reads this to try again instead of calling the scan unreadable.
-   */
-  plumbing?: 'TIMEOUT' | 'SPAWN' | 'ABORTED' | 'IO';
-}
 
 /**
  * Why a failed Blender run was not the file's fault, or undefined when it may have been (Blender ran and exited with
@@ -55,24 +33,6 @@ export function plumbingFailure(err: unknown): ConversionError['plumbing'] {
   if (['ENOENT', 'EACCES', 'EPERM', 'EAGAIN', 'E2BIG', 'ENOEXEC'].includes(e.code)) return 'SPAWN';
   if (['ENOSPC', 'EDQUOT', 'EIO', 'EMFILE', 'ENFILE', 'ENOMEM', 'EROFS', 'ETIMEDOUT'].includes(e.code)) return 'IO';
   return undefined;
-}
-
-export async function objToGlb(obj: Buffer): Promise<Buffer> {
-  // obj2gltf is CommonJS with a function default export.
-  const mod = (await import('obj2gltf')) as unknown as { default?: (p: string, o?: object) => Promise<Buffer> } & ((p: string, o?: object) => Promise<Buffer>);
-  const obj2gltf = mod.default ?? mod;
-  const dir = await mkdtemp(join(tmpdir(), 'keyif-obj-'));
-  try {
-    const path = join(dir, 'model.obj');
-    await writeFile(path, obj);
-    // Materials/textures referenced by the OBJ are not part of a single-file upload; obj2gltf falls back to defaults.
-    const glb = await obj2gltf(path, { binary: true, checkTransparency: false, unlit: false, secure: true });
-    return Buffer.from(glb);
-  } catch (err) {
-    throw new ConversionError('The OBJ file could not be converted.', 'OBJ_CONVERSION', true, String((err as Error).message));
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
 }
 
 const BLENDER_SCRIPT = `
@@ -352,25 +312,5 @@ async function blenderConvert(input: Buffer, from: string, to: string, python: s
     const plumbing = plumbingFailure(err);
     if (plumbing) failure.plumbing = plumbing;
     throw failure;
-  }
-}
-
-/** glTF (JSON) with external buffers cannot be resolved from a single upload; embedded/base64 files work. */
-export async function gltfJsonToGlb(gltf: Buffer): Promise<Buffer> {
-  const { NodeIO } = await import('@gltf-transform/core');
-  const { ALL_EXTENSIONS } = await import('@gltf-transform/extensions');
-  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
-  try {
-    requireParsableJson(gltf);
-    const json = JSON.parse(gltf.toString('utf8'));
-    requireDeclaredDataFits({ json, resources: {} });
-    const doc = await io.readJSON({ json, resources: {} });
-    return Buffer.from(await io.writeBinary(doc));
-  } catch (err) {
-    if (err instanceof GlbRefusedError) throw err;
-    throw new ConversionError(
-      'The glTF file could not be read. Upload a .glb, or a .gltf with embedded buffers and textures.',
-      'GLTF_UNREADABLE', true, (err as Error).message,
-    );
   }
 }

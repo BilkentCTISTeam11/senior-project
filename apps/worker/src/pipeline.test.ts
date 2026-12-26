@@ -8,11 +8,14 @@ const { updateAsset, putObject, query, usdz, getObject, importUsdz, promoteAsset
 vi.mock('./convert.js', async (original) => ({ ...await original<typeof conversion>(), glbToUsdz: usdz, usdzToGlb: importUsdz }));
 vi.mock('./db.js', () => ({ updateAsset, promoteAsset, assertObjectAssetTarget, getScanTarget, saveRepairMetadata, pool: { query } }));
 vi.mock('./storage.js', () => ({ putObject, getObject }));
+// The steps of a model run here, in this process; model-child.test.ts tests the process of their own.
+vi.mock('./model-child.js', () => import('../test/support/in-process-model.js'));
 
 import type { AssetJob } from '@keyif/jobs';
 import * as glb from './glb.js';
 import * as convert from './convert.js';
 import { GlbRefusedError } from './glb-limits.js';
+import * as child from './model-child.js';
 import { buildParametricBox } from './glb.js';
 import { handleJob, tryBuildMobileDerivative, tryBuildUsdzDerivative } from './pipeline.js';
 import { ConversionError, fullGlbObjectKey, mobileGlbObjectKey, usdzObjectKey } from './convert.js';
@@ -84,7 +87,7 @@ describe('USDZ derivatives preserve the source', () => {
     await tryBuildUsdzDerivative('asset', 'product', Buffer.from('full'), logger() as never);
     expect(usdz).toHaveBeenCalledWith(Buffer.from('full'));
     expect(putObject).toHaveBeenCalledWith(usdzObjectKey('asset', 'product', Buffer.from('usdz')), Buffer.from('usdz'), 'model/vnd.usdz+zip');
-    expect(query).toHaveBeenCalledWith('UPDATE assets_3d SET usdz_url = $2 WHERE id = $1', ['asset', 'https://cdn/usdz']);
+    expect(query).toHaveBeenCalledWith(MOBILE_SQL.replace('mobile_glb_url', 'usdz_url'), ['asset', 'https://cdn/usdz', fullGlbObjectKey('asset', 'product', Buffer.from('full'))]);
     expect(updateAsset).not.toHaveBeenCalled();
   });
   it('clears stale USDZ in the ADMIN_REVIEW source update before converting the full GLB', async () => {
@@ -255,10 +258,49 @@ describe('GENEL-27: a refused file ends as a failed validation the vendor can re
     expect(putObject).not.toHaveBeenCalled();
   });
 
-  it('textures beyond any limit name the limit, like the ordinary check', async () => {
-    vi.spyOn(glb, 'readGlb').mockRejectedValue(new GlbRefusedError('TEXTURE_OVER_BUDGET', 'Too large.'));
-    await handleJob(job, logger() as never);
-    expect(rejection().issues).toEqual([{ code: 'TEXTURE_OVER_BUDGET', params: { px: 2048 } }]);
+  it('a model whose steps do not end within the limits is rejected once, and the log has the cause', async () => {
+    getObject.mockResolvedValue(await buildParametricBox(job.declared));
+    vi.spyOn(child, 'inModelChild').mockRejectedValue(new GlbRefusedError('GLB_TOO_COMPLEX', 'The model is too large to process.', 'over its time'));
+    const log = logger();
+    expect((await handleJob(job, log as never)).status).toBe('REJECTED');
+    expect(rejection()).toEqual({ issues: [{ code: 'GLB_TOO_COMPLEX', params: {} }], text: 'The model is too large to process.' });
+    expect(log.info).toHaveBeenCalledWith(expect.objectContaining({ code: 'GLB_TOO_COMPLEX', detail: 'over its time' }), 'asset rejected (conversion)');
+  });
+
+  it('a process that cannot start is our fault: FAILED, and thrown so that the job is tried again', async () => {
+    getObject.mockResolvedValue(await buildParametricBox(job.declared));
+    const fault = new Error('the model process did not start');
+    vi.spyOn(child, 'inModelChild').mockRejectedValue(fault);
+    await expect(handleJob(job, logger() as never)).rejects.toBe(fault);
+    expect(updateAsset).toHaveBeenLastCalledWith('asset', expect.objectContaining({ status: 'FAILED', rejectionReason: expect.stringContaining('PROCESSING_FAILED') }));
+  });
+
+  it('a step that runs out of its range on this file is the file\'s verdict, not a failure of ours', async () => {
+    getObject.mockResolvedValue(await buildParametricBox(job.declared));
+    vi.spyOn(glb, 'normalizeGlb').mockRejectedValue(new RangeError('Maximum call stack size exceeded'));
+    expect((await handleJob(job, logger() as never)).status).toBe('REJECTED');
+    expect(rejection().issues.map((i) => i.code)).toEqual(['GLB_TOO_COMPLEX']);
+  });
+
+  it('an image of another kind has its own code', async () => {
+    const doc = await glb.readGlb(await buildParametricBox(job.declared));
+    doc.getRoot().listMaterials()[0]!.setBaseColorTexture(doc.createTexture().setImage(new Uint8Array(Buffer.from('<svg/>'))).setMimeType('image/png'));
+    getObject.mockResolvedValue(await glb.writeGlb(doc));
+    expect((await handleJob(job, logger() as never)).status).toBe('REJECTED');
+    expect(rejection().issues).toEqual([{ code: 'TEXTURE_FORMAT', params: {} }]);
+  });
+
+  it('the main process reads an uploaded model nowhere', async () => {
+    const box = await buildParametricBox(job.declared);
+    getObject.mockResolvedValue(box);
+    const model = await child.inModelChild({ kind: 'upload', raw: box, format: 'GLB', declared: job.declared, closedSide: false,
+      budget: { maxTriangles: 50_000, maxFileBytes: 5e6, maxTexturePx: 2048 }, mobileBudget: { maxTriangles: 25_000, maxTexturePx: 1024 } });
+    vi.spyOn(child, 'inModelChild').mockResolvedValue(model as never);
+    const reads = [vi.spyOn(glb, 'readGlb'), vi.spyOn(glb, 'inspectGlb'), vi.spyOn(glb, 'normalizeGlb'), vi.spyOn(glb, 'buildMobileDerivative'), vi.spyOn(glb, 'computeHeightMap')];
+    expect((await handleJob(job, logger() as never)).status).toBe('ADMIN_REVIEW');
+    for (const read of reads) expect(read).not.toHaveBeenCalled();
+    expect(putObject.mock.calls.map(([, bytes]) => bytes)).toEqual([model.bytes, (model.mobile as { buffer: Buffer }).buffer]);
+    expect(updateAsset).toHaveBeenCalledWith('asset', expect.objectContaining({ status: 'ADMIN_REVIEW', heightMap: model.heightMap, triangleCount: 12 }));
   });
 
   it.each([
@@ -274,7 +316,15 @@ describe('GENEL-27: a refused file ends as a failed validation the vendor can re
   });
 });
 
-describe('GENEL-27: the phone copy and an approval that comes first', () => {
+describe('GENEL-27: the phone copies and a decision that comes first', () => {
+  it('the iPhone copy too', async () => {
+    query.mockResolvedValue({ rowCount: 0 });
+    usdz.mockResolvedValue(Buffer.from('usdz'));
+    const log = logger();
+    await tryBuildUsdzDerivative('asset', 'product', Buffer.from('full'), log as never);
+    expect(log.info).toHaveBeenCalledWith({ assetId: 'asset' }, expect.stringMatching(/USDZ derivative not stored/));
+  });
+
   it('says in the log when the model was turned down or replaced meanwhile', async () => {
     query.mockResolvedValue({ rowCount: 0 });
     const log = logger();
