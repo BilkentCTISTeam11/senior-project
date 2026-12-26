@@ -483,7 +483,7 @@ A name that does not fit its cell is clipped as today; the names under the walls
 ### 14.7 The dialog, also at 390 px
 
 - No new control: two more lines in the select, which is as wide as the dialog. Checkboxes for each wall would add up to a dozen rows of 44 px above the paper and the scale.
-- After the download: `pagesUsed`. When the design has modules and the scale is not 1/20, `severalNoMarks` follows, also under a scale chosen by hand.
+- After the download: `pagesUsed`. When the design has modules and the scale is not 1/20, `severalNoMarks` follows; with a scale chosen by hand it stands under the scale instead.
 - `hint` and `failed` speak of one wall; a group has its own (`hintSeveral`, `failedSeveral`).
 - "Hazırlanıyor" and the guard for another choice meanwhile stay. Several walls take several times as long as one; the time for ten walls with many modules is measured in the PR.
 - If a chosen group shrinks to fewer than two walls while the dialog is open, the select goes back to the first wall, as for a deleted wall.

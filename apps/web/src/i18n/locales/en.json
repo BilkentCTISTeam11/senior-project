@@ -5283,7 +5283,14 @@
       "doesNotFitBlocks": "{{wall}} fits, but the legend and the notes do not fit on this paper.",
       "loadFailed": "The dialog could not be opened. Check your connection and try again; if that does not help, save the design and reload the page.",
       "writerFailed": "The part that makes the file could not be loaded. Check your connection and try again; if that does not help, save the design and reload the page.",
-      "failed": "This wall could not be drawn. Nothing was downloaded."
+      "failed": "This wall could not be drawn. Nothing was downloaded.",
+      "cabinetWalls": "Walls with cabinets ({{n}})",
+      "everyWall": "All walls ({{n}})",
+      "hintSeveral": "The chosen walls beside each other at one scale, with their doors and windows, cabinet modules, dimensions and levels.",
+      "pagesUsed_one": "{{count}} page was made at 1/{{scale}}.",
+      "pagesUsed_other": "{{count}} pages were made at 1/{{scale}}.",
+      "severalNoMarks": "Door openings are not shown at this scale. At 1/20 the walls may be split over several pages; if one wall does not fit by itself, no file is made.",
+      "failedSeveral": "These walls could not be drawn. Nothing was downloaded."
     },
     "lens": {
       "title": "Lens settings",

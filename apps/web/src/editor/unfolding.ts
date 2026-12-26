@@ -1,10 +1,13 @@
-import { drawUnfolding, PAPER, PLAN_SHEET, planDrawingToDxf, planSheet, unfoldingView, type DesignRoom, type PlanSheet, type ProductDims, type RoomStairView, type UnfoldingProduct, type UnfoldingWall, type WallUnfoldingInput } from '@keyif/scene-engine';
+import {
+  drawUnfolding, PAPER, PLAN_SHEET, planDrawingToDxf, planSheet, unfoldingPages, unfoldingView, wallUnfoldings,
+  type DesignRoom, type PlanSheet, type ProductDims, type RoomStairView, type UnfoldingProduct, type UnfoldingSheetScale, type UnfoldingWall, type WallUnfoldingInput,
+} from '@keyif/scene-engine';
 import { sheetDate, unfoldingFileName, type SheetPaper } from '../rooms/planExport';
 import type { TitleBlock } from '../rooms/planSheetForm';
 import type { EditorProduct } from './editor.api';
 import { dimsOf, selectEffectiveRoom, selectRunParts, type useEditorStore } from './editor.store';
 
-/** PRO-V2-13: the unfolding of one wall of the open design, made in the browser from what is on the screen. */
+/** PRO-V2-13: the unfolding of one wall of the open design, or of several in one file (§14), made in the browser from what is on the screen. */
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 
 const listed = (size: number, fallback: number): number => (Number.isFinite(size) && size > 0 ? size : fallback);
@@ -31,27 +34,42 @@ export function unfoldingInputOf(s: EditorState, roomName: string, stairs: Pick<
   };
 }
 
+/** Several walls in one file. */
+export interface UnfoldingGroup { group: 'cabinets' | 'all'; walls: UnfoldingWall[] }
+const isGroup = (what: UnfoldingWall | UnfoldingGroup): what is UnfoldingGroup => typeof what === 'object' && 'group' in what;
+/** In the title and in the names of the files, which are in Turkish like the drawing. */
+const GROUP_NAME = { cabinets: 'dolaplı duvarlar', all: 'bütün duvarlar' } as const;
+
 /** The drawing and its files are in Turkish: the view has the name of the wall. */
-export function unfoldingDxf(input: WallUnfoldingInput, wall: UnfoldingWall): { name: string; content: string } {
+export function unfoldingDxf(input: WallUnfoldingInput, wall: UnfoldingWall | UnfoldingGroup): { name: string; content: string } {
+  if (isGroup(wall)) {
+    const name = GROUP_NAME[wall.group];
+    return { name: unfoldingFileName(input.roomName, name, 'dxf'), content: planDrawingToDxf(wallUnfoldings(input, wall.walls, { name })) };
+  }
   const view = unfoldingView(input, wall);
   return { name: unfoldingFileName(input.roomName, view.name, 'dxf'), content: planDrawingToDxf(drawUnfolding(input, view)) };
 }
 
 /** The scales of this sheet, the largest first; 1/20 is only for a wall. */
-export const UNFOLDING_SCALES = [20, 50, 100] as const;
-export type UnfoldingScale = (typeof UNFOLDING_SCALES)[number];
-type SheetRefusal = Extract<ReturnType<typeof planSheet>, { ok: false }>;
-/** With `auto`, the first scale at which the wall fits on the paper; a refusal then has the sizes of the last one. */
-export function unfoldingSheet(input: WallUnfoldingInput, wall: UnfoldingWall, request: { paper: SheetPaper; scale: 'auto' | UnfoldingScale; title: TitleBlock; date: Date }): { ok: true; sheet: PlanSheet; scale: UnfoldingScale; name: string; title: string } | SheetRefusal {
-  const { project, client, drawnBy, revision } = request.title;
+export const UNFOLDING_SCALES = [20, 50, 100] as const satisfies readonly UnfoldingSheetScale[];
+export type UnfoldingScale = UnfoldingSheetScale;
+/** `wall`: which wall of a group does not fit by itself. */
+type SheetRefusal = Extract<ReturnType<typeof planSheet>, { ok: false }> & { wall: UnfoldingWall };
+/** With `auto`, the first scale at which the wall fits on the paper; a refusal then has the sizes of the last one. A group can have several sheets (§14.4). */
+export function unfoldingSheet(input: WallUnfoldingInput, wall: UnfoldingWall | UnfoldingGroup, request: { paper: SheetPaper; scale: 'auto' | UnfoldingScale; title: TitleBlock; date: Date }): { ok: true; sheets: PlanSheet[]; scale: UnfoldingScale; name: string; title: string } | SheetRefusal {
+  const { project, client, drawnBy, revision } = request.title, fields = { project: project.trim(), client: client.trim(), date: sheetDate(request.date), drawnBy: drawnBy.trim(), revision: revision.trim() };
+  if (isGroup(wall)) {
+    const name = GROUP_NAME[wall.group], pages = unfoldingPages(input, wall.walls, { name, paper: request.paper, scale: request.scale, fields });
+    return pages.ok ? { ...pages, name: unfoldingFileName(input.roomName, name, 'pdf') } : pages;
+  }
   const view = unfoldingView(input, wall), frame = PAPER[request.paper].w - PLAN_SHEET.frameLeft - PLAN_SHEET.frameMargin;
   const make = (scale: UnfoldingScale) => {
     const drawing = drawUnfolding(input, view, { sheet: true, annotationScale: scale === 20 ? 0.4 : scale === 50 ? 1 : 2 });
     const result = planSheet(drawing, {
       paper: request.paper, scale,
-      fields: { project: project.trim(), client: client.trim(), sheetName: drawing.title, date: sheetDate(request.date), drawnBy: drawnBy.trim(), revision: revision.trim(), pageNo: 1, pageCount: 1 },
+      fields: { ...fields, sheetName: drawing.title, pageNo: 1, pageCount: 1 },
     });
-    return result.ok ? { ok: true as const, sheet: result.sheet, scale, name: unfoldingFileName(input.roomName, view.name, 'pdf'), title: drawing.title } : result;
+    return result.ok ? { ok: true as const, sheets: [result.sheet], scale, name: unfoldingFileName(input.roomName, view.name, 'pdf'), title: drawing.title } : { ...result, wall };
   };
   if (request.scale !== 'auto') return make(request.scale);
   for (const scale of [20, 50] as const) {
