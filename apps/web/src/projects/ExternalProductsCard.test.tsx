@@ -69,9 +69,9 @@ beforeEach(() => {
   };
 });
 
-async function card(features?: { externalProducts: boolean }) {
+async function card(features?: { externalProducts: boolean }, entry = '/') {
   const project = { id: 'p1', name: 'P', homes: [], ...(features ? { features } : {}) } as unknown as ProjectDetail;
-  const view = await mount([{ path: '/', Component: () => <ExternalProductsCard project={project} /> }], '/');
+  const view = await mount([{ path: '/', Component: () => <ExternalProductsCard project={project} /> }], entry);
   await flush();
   await flush();
   return view;
@@ -92,6 +92,16 @@ const fill = async (element: Element) => {
 const png = (size = 10, contentType = 'image/png') => new File([new Uint8Array(size)], 'p.png', { type: contentType });
 
 describe('external products card (PRO-V1-8)', () => {
+  it('takes the focus when the moodboard links to it', async () => {
+    const group = (element: Element) => element.querySelector('[role="group"]');
+    const plain = await card(on);
+    expect(document.activeElement).not.toBe(group(plain.element));
+    plain.done();
+    const linked = await card(on, '/#platform-disi');
+    expect(document.activeElement).toBe(group(linked.element));
+    linked.done();
+  });
+
   it('lists products with photo, size, price, supplier and a safe link', async () => {
     rows = [sofa, { ...sofa, id: 'e3', name: 'Halı', price: null, supplierName: null, link: 'javascript:alert(1)', linkHost: 'x', photoUrl: null }];
     const { element, done } = await card(on);

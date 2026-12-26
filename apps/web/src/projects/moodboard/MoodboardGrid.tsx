@@ -7,6 +7,7 @@ import { IndicativeBadge } from '../../components/catalog/IndicativeBadge';
 import { cn } from '../../lib/cn';
 import type { Tile } from './moodboard.api';
 import type { TileFacts } from './tileFacts';
+import type { Remark } from './usePictures';
 
 const SCOPE = 'projects.moodboard';
 
@@ -32,6 +33,8 @@ export function TileSurface({ tile, image, small }: { tile: Tile; image: string 
 export interface BoardTile {
   tile: Tile;
   facts: TileFacts;
+  /** What the designer should look at after a lost answer. */
+  remark?: Remark;
 }
 
 /**
@@ -64,7 +67,7 @@ export function MoodboardGrid({ tiles, label, framed, actions, below }: {
   );
 }
 
-function TileBody({ tile, facts }: BoardTile) {
+function TileBody({ tile, facts, remark }: BoardTile) {
   const { t } = useTranslation();
   const name = tileName(t, tile, facts);
   return (
@@ -90,6 +93,7 @@ function TileBody({ tile, facts }: BoardTile) {
           </p>
         )}
         {facts.notice && <p className="font-medium text-warning-600">{t(`${SCOPE}.notices.${facts.notice}`)}</p>}
+        {remark && <p className="font-medium text-warning-600">{t(`${SCOPE}.remarks.${remark}`)}</p>}
         {!tile.clientVisible && <p className="text-xs font-medium text-ink-500">{t(`${SCOPE}.hidden`)}</p>}
       </div>
     </>
