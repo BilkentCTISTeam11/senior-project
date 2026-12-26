@@ -119,10 +119,8 @@ describe('electrical points of a design (PRO-V2-12)', () => {
     const seen = await t.http().get(`${api}/public/shares/${share.token}`).expect(200);
     expect(seen.body.design.scene).not.toHaveProperty('electrical');
     expect(seen.text).not.toContain('FLOOR_BOX_2031');
-    const free = await t.http().post(`${api}/designs/${s.id}/duplicate`).set(s.as);
-    // A free account may hold one design per room; then there is nothing to compare here (the unit test has the copy).
-    if (free.status === 201) expect((await s.read(free.body.id as string)).scene.electrical).toEqual(s.electrical);
-    else expect([free.status, free.body.code]).toEqual([403, expect.any(String)]);
+    const copy = (await t.http().post(`${api}/designs/${s.id}/duplicate`).set(s.as).expect(201)).body as { id: string };
+    expect((await s.read(copy.id)).scene.electrical).toEqual(s.electrical);
   });
 
   it('a copy by invite has points on the same walls and no link to a scanned light; with the flag off it is refused', async () => {
@@ -142,10 +140,12 @@ describe('electrical points of a design (PRO-V2-12)', () => {
 
   it('a room edit that rewrites the design (a window goes away) leaves the points alone', async () => {
     const s = await setup();
-    const window = { id: '0198f1a2-3b4c-7d5e-8f60-0000000000aa', wallIndex: 0, type: 'WINDOW', width: 1, height: 1.2, sillHeight: 0.9, offset: 2, swing: 'NONE' };
-    await t.http().patch(`${api}/rooms/${s.roomId}`).set(s.as).send({ openings: [window] }).expect(200);
-    expect((await s.put(s.electrical, knows, { openings: [{ openingId: window.id, colorHex: '#ffffff' }] })).status).toBe(200);
+    const window = { wallIndex: 0, type: 'WINDOW', width: 1, height: 1.2, sillHeight: 0.9, offset: 2, swing: 'NONE' };
+    // The server gives a new window its id.
+    const openingId = (await t.http().patch(`${api}/rooms/${s.roomId}`).set(s.as).send({ openings: [window] }).expect(200)).body.document.openings[0].id as string;
+    expect((await s.put(s.electrical, knows, { openings: [{ openingId, colorHex: '#ffffff' }] })).status).toBe(200);
     const before = await s.read();
+    expect(before.scene.openings).toHaveLength(1);
     await t.http().patch(`${api}/rooms/${s.roomId}`).set(s.as).send({ openings: [] }).expect(200);
     const after = await s.read();
     expect(after.version).toBeGreaterThan(before.version);
