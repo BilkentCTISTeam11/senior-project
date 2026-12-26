@@ -397,9 +397,10 @@ test('in a narrow room the length of the wall being placed keeps off the length 
   for (const [x, z] of [[3, 4], [8, 4], [8, 4.7]] as const) await go(x, z, true);
   await expect(corners(page)).toHaveCount(3);
   if (isMobile) {
-    // A finger only: the direction and the length are typed in the bar.
-    await page.getByRole('button', { name: 'Sola', exact: true }).tap();
+    // A finger only: the length is typed in the bar, and the arrows are there while it is.
+    await page.getByLabel('Uzunluk (mm)', { exact: true }).tap();
     await page.getByLabel('Uzunluk (mm)', { exact: true }).fill('5000');
+    await button(page, 'Sola').tap();
   } else await go(3, 4.7, false);
   const live = page.getByTestId('live-length');
   await expect(live).toBeVisible();

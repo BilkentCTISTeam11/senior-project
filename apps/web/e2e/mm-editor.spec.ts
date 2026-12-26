@@ -24,7 +24,7 @@ async function section(page: Page, w: Words, which: 'openings' | 'structures') {
 }
 async function plan(page: Page, w: Words, measuring: boolean) {
   await page.getByRole('button', { name: w.camera, exact: true }).click();
-  await page.getByRole('menuitem', { name: w.plan, exact: true }).click();
+  await page.getByRole('menuitemradio', { name: w.plan, exact: true }).click();
   if (measuring) {
     await page.getByRole('button', { name: w.menu, exact: true }).click();
     await page.getByRole('menuitem', { name: w.measure }).click();
@@ -90,7 +90,7 @@ for (const locale of ['tr', 'en'] as const) {
     await expect(view).toContainText('2655 mm');
     await shot(page, `plan-${locale}`, false);
     await page.getByRole('button', { name: w.camera, exact: true }).click();
-    await page.getByRole('menuitem', { name: locale === 'tr' ? '2D üstten' : '2D top-down' }).click();
+    await page.getByRole('menuitemradio', { name: locale === 'tr' ? '2D üstten' : '2D top-down' }).click();
     await page.getByRole('button', { name: w.menu, exact: true }).click();
     await page.getByRole('menuitem', { name: w.measure }).click();
     await page.getByRole('menuitemcheckbox', { name: w.room }).click();
