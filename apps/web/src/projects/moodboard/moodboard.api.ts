@@ -1,5 +1,5 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, isApiError } from '../../api/client';
 
 /** PRO-V1-24: the tiles of a project's moodboard (shapes follow `MoodboardItemResponse` in packages/api-client). */
@@ -101,16 +101,22 @@ export function inOrder(items: readonly Tile[], ids: readonly string[] | null): 
   return [...items].sort((a, b) => (place.get(a.id) ?? ids.length) - (place.get(b.id) ?? ids.length));
 }
 
+/** So long after the last press the order is sent: quick presses are one write. */
+const ORDER_PAUSE_MS = 300;
+
 /**
  * The order on the screen moves at once. Each move starts from it, one order is sent at a time, and moves made meanwhile go together in the
  * next one: no step is lost and no older order follows a newer one. A refused order is dropped and the board is read again.
+ * `flush` sends a waiting order without the pause; it is needed before any other write of the board.
  */
 export function useTileOrder(projectId: string, onFailed: (error: unknown) => void) {
   const qc = useQueryClient();
   const board = useMoodboard(projectId);
   const [wanted, setWanted] = useState<string[] | null>(null);
   const latest = useRef<string[] | null>(null);
+  /** There is a newer order than the one that is being sent. */
   const waiting = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const want = (ids: string[] | null) => {
     latest.current = ids;
     setWanted(ids);
@@ -120,8 +126,8 @@ export function useTileOrder(projectId: string, onFailed: (error: unknown) => vo
     scope: scopeOf(projectId),
     mutationFn: async () => {
       waiting.current = false;
-      if (!latest.current) return; // sent with an earlier press already, or refused
-      const answer = await api<Board>(`${base(projectId)}/order`, { method: 'PUT', body: { ids: onScreen() } });
+      if (!latest.current) return; // sent or refused meanwhile
+      const answer = await api<Board>(`${base(projectId)}/order`, { method: 'PUT', body: { ids: onScreen() }, keepalive: true });
       await setBoard(qc, projectId, () => answer.items);
       if (!waiting.current) want(null);
     },
@@ -131,6 +137,29 @@ export function useTileOrder(projectId: string, onFailed: (error: unknown) => vo
       onFailed(error);
     },
   });
+  const flush = () => {
+    if (timer.current === null) return;
+    clearTimeout(timer.current);
+    timer.current = null;
+    send.mutate();
+  };
+  const newest = useRef(flush);
+  useEffect(() => {
+    newest.current = flush;
+  });
+  useEffect(() => {
+    const leave = () => newest.current();
+    const hide = () => {
+      if (document.visibilityState === 'hidden') leave();
+    };
+    window.addEventListener('pagehide', leave);
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      document.removeEventListener('visibilitychange', hide);
+      leave();
+    };
+  }, []);
   /** Moves a tile to the place `to` makes of its present one (counted from 0) and answers where it stands then; null when it did not move. */
   const move = (id: string, to: (from: number) => number): number | null => {
     const ids = onScreen();
@@ -141,8 +170,9 @@ export function useTileOrder(projectId: string, onFailed: (error: unknown) => vo
     ids.splice(place, 0, id);
     want(ids);
     waiting.current = true;
-    send.mutate();
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = setTimeout(flush, ORDER_PAUSE_MS);
     return place;
   };
-  return { board, tiles: board.data && inOrder(board.data.items, wanted), move };
+  return { board, tiles: board.data && inOrder(board.data.items, wanted), move, flush };
 }

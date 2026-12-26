@@ -12,6 +12,8 @@ export interface BoardFacts {
   asked: ReadonlySet<string>;
   external: ReadonlyMap<string, ExternalProduct>;
   retry: () => void;
+  externalFailed: boolean;
+  retryExternal: () => void;
 }
 
 /** What a tile says about the thing behind it. A price only stands here when it comes from a current answer. */
@@ -47,6 +49,8 @@ export function useBoardFacts(projectId: string, tiles: readonly Tile[], externa
     asked: new Set(products.data?.asked),
     external: new Map(external.isError ? [] : external.data?.map((p) => [p.id, p])),
     retry: () => void products.refetch(),
+    externalFailed: external.isError,
+    retryExternal: () => void external.refetch(),
   };
 }
 

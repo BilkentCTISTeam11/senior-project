@@ -14,7 +14,7 @@ const sofa = {
   variants: [{ id: 'oak', name: 'Meşe', type: 'FINISH', value: 'oak', priceDelta: 500, available: true }, { id: 'old', name: 'Ceviz', type: 'FINISH', value: 'x', priceDelta: 0, available: false }],
 } as unknown as EditorProduct;
 const facts = (over: Partial<BoardFacts> = {}, product: EditorProduct | null = sofa): BoardFacts => ({
-  status: 'ready', products: new Map(product ? [[product.id, product]] : []), asked: new Set(['p1']), external: new Map(), retry: () => undefined, ...over,
+  status: 'ready', products: new Map(product ? [[product.id, product]] : []), asked: new Set(['p1']), external: new Map(), retry: () => undefined, externalFailed: false, retryExternal: () => undefined, ...over,
 });
 
 describe('what a card of the moodboard says (PRO-V1-24, 10.2)', () => {

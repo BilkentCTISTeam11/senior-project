@@ -71,7 +71,7 @@ function TextFields({ kind, form, first }: { kind: Tile['kind']; form: ReturnTyp
 }
 
 /** Adds a colour or a note. It stays open with its text when the tile could not be added. */
-export function AddForm({ projectId, kind, full, onAdded, onCancel }: { projectId: string; kind: NewTile['kind']; full: boolean; onAdded: () => void; onCancel: () => void }) {
+export function AddForm({ projectId, kind, full, beforeWrite, onAdded, onCancel }: { projectId: string; kind: NewTile['kind']; full: boolean; beforeWrite: () => void; onAdded: () => void; onCancel: () => void }) {
   const { t } = useTranslation();
   const add = useAddTile(projectId);
   const form = useTileText(kind, { text: '', hex: '' });
@@ -82,6 +82,7 @@ export function AddForm({ projectId, kind, full, onAdded, onCancel }: { projectI
     form.check();
     if (form.bad) return first.current?.focus();
     const text = form.text.trim();
+    beforeWrite();
     void add.mutateAsync(kind === 'COLOR' ? { kind, colorHex: form.colorHex!, text: text || null } : { kind, text }).then(onAdded, () => undefined);
   };
   return (
@@ -100,16 +101,27 @@ export function AddForm({ projectId, kind, full, onAdded, onCancel }: { projectI
 export function DeleteQuestion({ tile, name, busy, error, onYes, onNo }: { tile: Tile; name: string; busy: boolean; error: unknown; onYes: () => void; onNo: () => void }) {
   const { t } = useTranslation();
   const no = useRef<HTMLButtonElement>(null);
-  useEffect(() => no.current?.focus(), []);
+  // At first, and again after a refusal: a disabled button loses the focus.
+  useEffect(() => {
+    if (!busy) no.current?.focus();
+  }, [busy]);
   return (
-    <Alert tone="danger">
-      <p>{t(tile.kind === 'PHOTO' ? `${SCOPE}.deletePhoto` : `${SCOPE}.deleteConfirm`, { name })}</p>
-      {error != null && <p className="mt-1 font-semibold">{toErrorText(t, error, SCOPE)}</p>}
-      <div className="mt-2 flex gap-2">
-        <Button type="button" size="sm" variant="danger" className="h-11" loading={busy} onClick={onYes}>{t('common.delete')}</Button>
-        <Button type="button" size="sm" variant="secondary" className="h-11" ref={no} onClick={onNo}>{t('common.cancel')}</Button>
-      </div>
-    </Alert>
+    <div
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation(); // the form around it stays
+        if (!busy) onNo();
+      }}
+    >
+      <Alert tone="danger">
+        <p>{t(tile.kind === 'PHOTO' ? `${SCOPE}.deletePhoto` : `${SCOPE}.deleteConfirm`, { name })}</p>
+        {error != null && <p className="mt-1 font-semibold">{toErrorText(t, error, SCOPE)}</p>}
+        <div className="mt-2 flex gap-2">
+          <Button type="button" size="sm" variant="danger" className="h-11" loading={busy} onClick={onYes}>{t('common.delete')}</Button>
+          <Button type="button" size="sm" variant="secondary" className="h-11" ref={no} disabled={busy} onClick={onNo}>{t('common.cancel')}</Button>
+        </div>
+      </Alert>
+    </div>
   );
 }
 
@@ -117,7 +129,7 @@ const STANDARD = '';
 const GONE = 'gone';
 
 /** Changes a tile. Only what was changed is sent, so a change of another field in another tab stays. */
-export function EditForm({ projectId, item, product, place, count, remove, onMove, onSaved, onGone, onCancel }: {
+export function EditForm({ projectId, item, product, place, count, remove, beforeWrite, onMove, onSaved, onGone, onCancel }: {
   projectId: string;
   item: BoardTile;
   /** The product behind the tile while it is offered. */
@@ -126,6 +138,8 @@ export function EditForm({ projectId, item, product, place, count, remove, onMov
   place: number;
   count: number;
   remove: { run: () => void; busy: boolean; error: unknown; reset: () => void };
+  /** Sends an order that still waits. */
+  beforeWrite: () => void;
   onMove: (to: number) => void;
   onSaved: () => void;
   onGone: () => void;
@@ -154,6 +168,10 @@ export function EditForm({ projectId, item, product, place, count, remove, onMov
     asked.current = asking;
   }, [asking]);
   const name = tileName(t, tile, facts);
+  const stopAsking = () => {
+    remove.reset();
+    setAsking(false);
+  };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -171,13 +189,14 @@ export function EditForm({ projectId, item, product, place, count, remove, onMov
       onSaved();
     };
     if (Object.keys(change).length === 0) return done();
+    beforeWrite();
     void save.mutateAsync({ id: tile.id, change }).then(done, (error: unknown) => {
       if (isGone(error)) onGone();
     });
   };
 
   return (
-    <form className="space-y-3 rounded-xl border border-emerald-500 bg-white p-3" aria-labelledby={`${id}-title`} onSubmit={submit} onKeyDown={leaveOnEscape(onCancel)} noValidate>
+    <form className="space-y-3 rounded-xl border border-emerald-500 bg-white p-3" aria-labelledby={`${id}-title`} onSubmit={submit} onKeyDown={leaveOnEscape(!asking ? onCancel : remove.busy ? () => undefined : stopAsking)} noValidate>
       <div className="flex items-center gap-3">
         <TileSurface tile={tile} image={facts.image} small />
         <h2 id={`${id}-title`} ref={heading} tabIndex={-1} className="min-w-0 break-words text-sm font-semibold outline-none">
@@ -206,10 +225,7 @@ export function EditForm({ projectId, item, product, place, count, remove, onMov
           busy={remove.busy}
           error={remove.error}
           onYes={remove.run}
-          onNo={() => {
-            remove.reset();
-            setAsking(false);
-          }}
+          onNo={stopAsking}
         />
       ) : (
         <div className="flex flex-wrap gap-2">

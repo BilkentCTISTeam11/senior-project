@@ -39,7 +39,9 @@ type World = Awaited<ReturnType<typeof world>>;
 /** Four pieces of furniture, one of them with a variant, two materials, an off-platform product, a picture, a colour and a note. */
 async function furnish(request: APIRequestContext, page: Page, w: World) {
   const pick = async (kind: 'OBJECT' | 'SURFACE') => {
-    const { items } = await w.call<{ items: { id: string }[] }>('get', `/products?kind=${kind}&pageSize=48`);
+    const { items: all } = await w.call<{ items: { id: string; name: string; vendor: { companyName: string } }[] }>('get', `/products?kind=${kind}&pageSize=100`);
+    // The database may hold products of other suites ("… msg-my0pddrx-15u60h"); the pictures are taken with the demo catalogue.
+    const items = all.filter((p) => !/\d{3}|e2e|test|-[a-z0-9]{5,}/i.test(`${p.name} ${p.vendor.companyName}`)).slice(0, 48);
     return (await w.call<Product[]>('get', `/products/batch?ids=${items.map((i) => i.id).join(',')}`)).filter((p) => p.available);
   };
   const furniture = await pick('OBJECT');
@@ -191,8 +193,12 @@ for (const size of Object.keys(SIZES) as Size[])
     // Another device adds a card: the old order is refused, the new board is shown, and nothing is sent again.
     await w.call('post', `${w.base}/items`, { kind: 'NOTE', text: 'Başka cihazdan' });
     const before = await w.names();
-    await first.getByRole('button', { name: /^Geriye al/ }).click();
+    await tiles(page).nth(8).getByRole('button', { name: /^Öne al/ }).click();
     await expect(group(page)).toContainText('Pano başka bir yerde değişti');
+    // Seen at the pressed card too, not only above the board.
+    await expect(page.locator('.animate-toast-in', { hasText: 'Pano başka bir yerde değişti' })).toBeInViewport({ ratio: 1 });
+    await expect(said(page)).toHaveText('');
+    await shot('6a-refused-at-the-card');
     await expect(tiles(page)).toHaveCount(12);
     expect(await w.names()).toEqual(before);
     await page.evaluate(() => window.scrollTo(0, 0));

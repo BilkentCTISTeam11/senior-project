@@ -20,7 +20,7 @@ export function MoodboardCard({ projectId }: { projectId: string }) {
       {board.isError ? (
         <Alert tone="danger" className="mt-3">
           {t(`${SCOPE}.loadFailed`)}
-          <Button size="sm" variant="secondary" className="ml-2" onClick={() => void board.refetch()}>{t('projects.retry')}</Button>
+          <Button size="sm" variant="secondary" className="ml-2 h-11" onClick={() => void board.refetch()}>{t('projects.retry')}</Button>
         </Alert>
       ) : (
         count !== undefined && <p className="mt-3 text-sm">{count === 0 ? t(`${SCOPE}.none`) : t(`${SCOPE}.cards`, { count })}</p>

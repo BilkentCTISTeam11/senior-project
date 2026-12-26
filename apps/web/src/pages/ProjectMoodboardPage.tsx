@@ -34,7 +34,7 @@ function Page() {
   return (
     <Alert tone="danger">
       {notFound ? t('projects.errors.NOT_FOUND') : t('projects.loadFailed')}
-      {!notFound && <Button size="sm" variant="secondary" className="ml-2" onClick={() => void project.refetch()}>{t('projects.retry')}</Button>}
+      {!notFound && <Button size="sm" variant="secondary" className="ml-2 h-11" onClick={() => void project.refetch()}>{t('projects.retry')}</Button>}
     </Alert>
   );
 }

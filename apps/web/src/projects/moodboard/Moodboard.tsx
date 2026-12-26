@@ -10,7 +10,7 @@ import { showToast } from '../../components/ui/Toast';
 import { cn } from '../../lib/cn';
 import { toErrorText } from '../../lib/errorText';
 import type { ProjectDetail } from '../projects.api';
-import { MAX_TILES, useDeleteTile, useTileOrder } from './moodboard.api';
+import { answerLost, isGone, MAX_TILES, useDeleteTile, useTileOrder } from './moodboard.api';
 import { type BoardTile, MoodboardGrid, Palette, tileName } from './MoodboardGrid';
 import { factsOf, useBoardFacts } from './tileFacts';
 import { AddForm, DeleteQuestion, EditForm } from './TileForms';
@@ -23,6 +23,8 @@ const isAdd = (open: string | null): open is Add => ADDS.includes(open as Add);
 /** A finger does not hit the same pixel twice; a button is 44 px. */
 const SAME_SPOT_PX = 22;
 const SAME_PRESS_MS = 1000;
+/** A notice is a sentence or two to read. */
+const NOTICE_MS = 8000;
 
 /** What takes the focus stops clear of the bars at the top and, on a phone, at the bottom of the page. */
 const CLEAR_OF_BARS = '[&_button]:scroll-my-24 [&_input]:scroll-my-24 [&_select]:scroll-my-24 [&_textarea]:scroll-my-24';
@@ -36,13 +38,29 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
   // As in ExternalProductsCard: when the plan cannot be read the buttons stay, and the server decides.
   const mayAdd = me.data ? me.data.entitlements.proTools === true : me.isError;
   const [notice, setNotice] = useState<string | null>(null);
-  const { board, tiles, move } = useTileOrder(project.id, (error) =>
-    setNotice(isApiError(error) && error.code === 'MOODBOARD_CHANGED' ? t(`${SCOPE}.errors.MOODBOARD_CHANGED`) : t(`${SCOPE}.orderFailed`, { reason: toErrorText(t, error, SCOPE) })),
-  );
+  /** Above the board, where it stays, and in a toast, which is seen from any card. Only the toast is announced. */
+  const tell = (text: string) => {
+    setNotice(text);
+    showToast(text, NOTICE_MS);
+  };
+  const [moved, setMoved] = useState<{ id: string; step: number; place: number; pointer: boolean; times: number } | null>(null);
+  const { board, tiles, move, flush } = useTileOrder(project.id, (error) => {
+    setMoved(null);
+    if (answerLost(error)) tell(t(`${SCOPE}.orderLost`));
+    else if (isApiError(error) && error.code === 'MOODBOARD_CHANGED') tell(t(`${SCOPE}.errors.MOODBOARD_CHANGED`));
+    else tell(t(`${SCOPE}.orderFailed`, { reason: toErrorText(t, error, SCOPE) }));
+  });
   const facts = useBoardFacts(project.id, tiles ?? [], project.features?.externalProducts === true);
   const erase = useDeleteTile(project.id);
-  /** The open form: a kind that is being added, or the id of a tile. */
-  const [open, setOpen] = useState<string | null>(null);
+  /** The open form: a kind that is being added, or the id of a tile. Counted, because an answer may only close the form it belongs to. */
+  const [form, setForm] = useState<{ what: string; n: number } | null>(null);
+  const current = useRef<typeof form>(null);
+  const forms = useRef(0);
+  const put = (next: typeof form) => {
+    current.current = next;
+    setForm(next);
+  };
+  const open = form?.what ?? null;
   const root = useRef<HTMLDivElement>(null);
   /** Where the focus goes once a form has closed; the board itself when that place is gone. */
   const returnTo = useRef<string | null>(null);
@@ -53,31 +71,39 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
     returnTo.current = null;
   }, [open]);
 
-  const [moved, setMoved] = useState<{ id: string; step: number; place: number; pointer: boolean; times: number } | null>(null);
   const nowAt = (move: { id: string; step: number; place: number; pointer: boolean }) => setMoved((before) => ({ ...move, times: (before?.times ?? 0) + 1 }));
-  // Before the paint: the browser drops the focus when React moves the pressed tile in the list.
+  // React keeps the focus on a button that moves with its tile. After a second press at the same spot it is on the tile that is there now.
   useLayoutEffect(() => {
     if (moved?.step) root.current?.querySelector<HTMLElement>(`[data-moves="${moved.id}:${moved.step}"]`)?.focus({ preventScroll: moved.pointer });
   }, [moved]);
   const lastPress = useRef<{ id: string; step: number; x: number; y: number; at: number } | null>(null);
 
+  const openIsGone = open !== null && !isAdd(open) && tiles !== undefined && !tiles.some((i) => i.id === open) && erase.variables !== open;
+  useEffect(() => {
+    if (!openIsGone) return;
+    showToast(t(`${SCOPE}.gone`), NOTICE_MS);
+    if (document.activeElement === document.body) root.current?.focus({ preventScroll: true }); // it was in the form
+  }, [openIsGone, t]);
+
   if (board.isPending) return <p className="text-ink-500">{t('common.loading')}</p>;
+  if (board.isError && isGone(board.error)) return <Alert tone="danger">{t('projects.errors.NOT_FOUND')}</Alert>;
   if (!tiles)
     return (
       <Alert tone="danger">
         {t(`${SCOPE}.loadFailed`)}
-        <Button size="sm" variant="secondary" className="ml-2" onClick={() => void board.refetch()}>{t('projects.retry')}</Button>
+        <Button size="sm" variant="secondary" className="ml-2 h-11" onClick={() => void board.refetch()}>{t('projects.retry')}</Button>
       </Alert>
     );
 
   const close = (focus: string) => {
     returnTo.current = focus;
-    setOpen(null);
+    put(null);
   };
+  const isOpen = (n: number) => current.current?.n === n;
   const show = (what: string) => {
     setNotice(null);
     erase.reset();
-    setOpen(what);
+    put({ what, n: ++forms.current });
   };
   const press = (e: MouseEvent, tileId: string, step: 1 | -1) => {
     // The tile moves away from under the pointer: a second press at the same spot means the same tile, not the one that is there now.
@@ -91,17 +117,25 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
     const place = move(id, (from) => from + step);
     if (place !== null) nowAt({ id, step, place, pointer });
   };
-  const remove = (id: string) => {
+  const remove = (id: string, name: string, n: number) => {
     const at = tiles.findIndex((i) => i.id === id);
-    const next = tiles[at + 1] ?? tiles[at - 1];
+    const next = (tiles[at + 1] ?? tiles[at - 1])?.id ?? ADDS[0];
+    const closeOwn = () => {
+      if (isOpen(n)) close(next);
+    };
+    flush();
     // `mutateAsync`: the callbacks of `mutate` do not run once the tile is gone.
-    void erase.mutateAsync(id).then(() => close(next?.id ?? ADDS[0]), () => undefined);
+    void erase.mutateAsync(id).then(closeOwn, (error: unknown) => {
+      if (answerLost(error)) {
+        tell(t(`${SCOPE}.deleteLost`));
+        closeOwn();
+      } else if (!isOpen(n)) tell(t(`${SCOPE}.deleteFailed`, { name, reason: toErrorText(t, error, SCOPE) }));
+    });
   };
 
   const count = tiles.length;
   const full = count >= MAX_TILES;
   const items: BoardTile[] = tiles.map((tile) => ({ tile, facts: factsOf(tile, facts) }));
-  const openIsGone = open !== null && !isAdd(open) && !tiles.some((i) => i.id === open) && erase.variables !== open;
 
   const actions = ({ tile, facts: known }: BoardTile, at: number) => {
     const name = tileName(t, tile, known);
@@ -130,34 +164,47 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
   };
   const below = (item: BoardTile, at: number) => {
     const { tile } = item;
-    if (open !== tile.id) return null;
+    if (form?.what !== tile.id) return null;
+    const { n } = form;
+    const name = tileName(t, tile, item.facts);
     return (
       <li className="col-span-full">
         {editable ? (
           <EditForm
-            key={tile.id}
+            key={n}
             projectId={project.id}
             item={item}
             product={item.facts.slug && tile.productId ? facts.products.get(tile.productId) : undefined}
             place={at}
             count={count}
-            remove={{ run: () => remove(tile.id), busy: erase.isPending, error: erase.error, reset: erase.reset }}
+            beforeWrite={flush}
+            remove={{ run: () => remove(tile.id, name, n), busy: erase.isPending, error: erase.error, reset: erase.reset }}
             onMove={(to) => {
               const place = move(tile.id, () => to);
+              flush();
               if (place !== null) nowAt({ id: tile.id, step: 0, place, pointer: false });
             }}
             onSaved={() => {
-              close(tile.id);
+              if (isOpen(n)) close(tile.id);
               showToast(t('projects.saved'));
             }}
             onGone={() => {
-              setNotice(t(`${SCOPE}.gone`));
+              if (!isOpen(n)) return;
+              tell(t(`${SCOPE}.gone`));
               close('');
             }}
             onCancel={() => close(tile.id)}
           />
         ) : (
-          <DeleteQuestion tile={tile} name={tileName(t, tile, item.facts)} busy={erase.isPending} error={erase.error} onYes={() => remove(tile.id)} onNo={() => close(tile.id)} />
+          <DeleteQuestion
+            key={n}
+            tile={tile}
+            name={t(`${SCOPE}.placed`, { name, place: at + 1 })}
+            busy={erase.isPending}
+            error={erase.error}
+            onYes={() => remove(tile.id, name, n)}
+            onNo={() => close(tile.id)}
+          />
         )}
       </li>
     );
@@ -179,17 +226,18 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
               ))}
             </div>
           )}
-          {isAdd(open) && (
+          {form && isAdd(form.what) && (
             <AddForm
-              key={open}
+              key={form.n}
               projectId={project.id}
-              kind={open}
+              kind={form.what}
               full={full}
+              beforeWrite={flush}
               onAdded={() => {
-                close(open);
+                if (isOpen(form.n)) close(form.what);
                 showToast(t(`${SCOPE}.added`));
               }}
-              onCancel={() => close(open)}
+              onCancel={() => close(form.what)}
             />
           )}
           {me.data?.entitlements.proTools === false && (
@@ -204,12 +252,12 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
         </div>
       )}
       {(notice || openIsGone) && (
-        <Alert tone="warning">
+        <Alert tone="warning" quiet>
           {notice ?? t(`${SCOPE}.gone`)}
           <Button
             size="sm"
             variant="secondary"
-            className="ml-2"
+            className="ml-2 h-11"
             onClick={() => {
               setNotice(null);
               close('');
@@ -222,13 +270,19 @@ export function Moodboard({ project }: { project: ProjectDetail }) {
       {board.isError && (
         <Alert tone="warning">
           {t(`${SCOPE}.refreshFailed`)}
-          <Button size="sm" variant="secondary" className="ml-2" onClick={() => void board.refetch()}>{t('projects.retry')}</Button>
+          <Button size="sm" variant="secondary" className="ml-2 h-11" onClick={() => void board.refetch()}>{t('projects.retry')}</Button>
         </Alert>
       )}
       {facts.status === 'failed' && (
         <Alert tone="warning">
           {t(`${SCOPE}.factsFailed`)}
-          <Button size="sm" variant="secondary" className="ml-2" onClick={facts.retry}>{t('projects.retry')}</Button>
+          <Button size="sm" variant="secondary" className="ml-2 h-11" onClick={facts.retry}>{t('projects.retry')}</Button>
+        </Alert>
+      )}
+      {facts.externalFailed && (
+        <Alert tone="warning">
+          {t(`${SCOPE}.externalFailed`)}
+          <Button size="sm" variant="secondary" className="ml-2 h-11" onClick={facts.retryExternal}>{t('projects.retry')}</Button>
         </Alert>
       )}
       <Palette tiles={tiles} />
