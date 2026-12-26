@@ -8,6 +8,7 @@ import { cameraLensEnabled } from '../cameraLens';
 import { isSavedCameraMode, nextCameraName } from '../savedCameraSource';
 import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
 import { Fab } from './Fab';
+import { UnfoldingHost, UnfoldingItem } from './UnfoldingEntry';
 import { useRenderUi } from '../render/renderUi.store';
 
 /** Every camera view, in the order the menu lists them. */
@@ -29,6 +30,17 @@ const VIEWS: { mode: CameraMode; labelKey: string }[] = [
  * ({@link ResetViewButton}). S1-01: below the views, the design's saved cameras (see {@link SavedCameras}).
  */
 export function CameraMenu() {
+  // Kept outside the menu: the dialog stays open when the menu closes.
+  const [unfolding, setUnfolding] = useState(false);
+  return (
+    <>
+      <ViewMenu onUnfolding={() => setUnfolding(true)} />
+      {import.meta.env.VITE_WALL_UNFOLDING === '1' && unfolding && <UnfoldingHost onClose={() => setUnfolding(false)} />}
+    </>
+  );
+}
+
+function ViewMenu({ onUnfolding }: { onUnfolding: () => void }) {
   const { t } = useTranslation();
   const mode = useEditorStore((s) => s.cameraMode);
   const setCameraMode = useEditorStore((s) => s.setCameraMode);
@@ -68,6 +80,15 @@ export function CameraMenu() {
             </MenuItem>
           ))}
           <LensItem close={close} />
+          {/* PRO-V2-13: "Duvar açınımını indir" (flag VITE_WALL_UNFOLDING). The literal flag keeps the drawing out of a build without it. */}
+          {import.meta.env.VITE_WALL_UNFOLDING === '1' && (
+            <UnfoldingItem
+              onOpen={() => {
+                onUnfolding();
+                close();
+              }}
+            />
+          )}
           {/* LV-8i: Render (flag VITE_RENDER); refused with a plain text unless the camera is inside the room. */}
           {import.meta.env.VITE_RENDER === 'true' && (
             <MenuItem
