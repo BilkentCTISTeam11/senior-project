@@ -186,6 +186,21 @@ describe('the dialog', () => {
     await pick('Biçim', 'dxf');
     expect(status()).toBe('');
   });
+  it.each([['Duvar', '0', ''], ['Kâğıt', 'A4', ''], ['Ölçek', '100', ''], [null, '', 'Pafta 1/20 ölçekle hazırlandı.']])('%s changed while the writer loads: the scale of the earlier sheet is not said', async (field, value, said) => {
+    const font = state.font;
+    let ready = () => {};
+    state.font = () => new Promise((done) => { ready = () => done(new Uint8Array([1])); });
+    try {
+      await open();
+      await pick('Biçim', 'pdf');
+      await click('PDF indir');
+      await vi.waitFor(async () => { await act(async () => {}); expect(ready.toString()).toContain('done'); });
+      if (field) await pick(field, value);
+      ready();
+      await vi.waitFor(async () => { await act(async () => {}); expect(button('PDF indir')!.disabled).toBe(false); });
+      expect([downloads, status()]).toEqual([['mutfak-duvar-2-acinim-pafta.pdf'], said]);
+    } finally { state.font = font; }
+  });
   it('what to try when a wall does not fit: one step at a time on A3, the DXF at the end', async () => {
     const wide = (length: number) => act(() => {
       const room = store().room!;

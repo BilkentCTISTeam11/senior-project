@@ -109,6 +109,14 @@ describe('where they are drawn', () => {
     expect(notes).toContain('Kesikli çizgiler modül kapağının menteşeli kenarında birleşir; ? : menteşe yönü belli değil. İşaretsiz modül yüzü çekmecedir ya da sabittir. Cihazların, hazır ürünlerin ve yalnız dış hattıyla çizilen modüllerin açılışı gösterilmedi.');
     expect(notes.join('\n')).not.toMatch(/açılış yönleri gösterilmedi|sürgülü/);
   });
+  it('the key and the notes speak only of marks that are drawn', () => {
+    const said = (input: WallUnfoldingInput) => { const d = draw(input), all = d.notes.join('\n'), dxf = draw(input, 0, {}); return { key: Boolean(d.openingKey), dxfKey: marks(dxf).includes('menteşe'), dashed: all.includes('Kesikli çizgiler'), unknown: all.includes('? : menteşe yönü belli değil.'), arrow: all.includes('Ok: '), rest: all.includes('İşaretsiz modül yüzü çekmecedir ya da sabittir. Cihazların') }; };
+    const none = { key: false, dxfKey: false, dashed: false, unknown: false, arrow: false, rest: true };
+    expect(said(oneRun(lineMember('a', 'r', 0.5, 'drawer')))).toEqual(none);
+    expect(said(wardrobe('sliding', { options: { panels: 2 } }, { width: 1.7, height: 2.4, depth: 0.62 }))).toEqual({ ...none, arrow: true });
+    expect(said(oneRun(lineMember('a', 'r', 0.5, 'tallOven')))).toEqual({ ...none, unknown: true });
+    expect(said(oneRun(lineMember('a', 'r', 0.5)))).toEqual({ ...none, key: true, dxfKey: true, dashed: true, unknown: true });
+  });
   it('scanned furniture is not taken for a mark', () => {
     const at = { id: 'c', category: 'cabinet', width: 0.8, depth: 0.5, height: 0.9, position: { x: 3, y: 0, z: 0.25 }, rotationY: 0, visible: true, userCorrected: false } as const;
     const input = unfoldingInput(rectRoom(4, 3, { capturedObjects: [at] }), sceneOf([lineMember('a', 'r', 0)], [run('r', 'w0')]));

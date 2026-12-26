@@ -323,7 +323,7 @@ kinds of modules, so that a new one does not compile without an answer.
 - **Key.** Both conventions are in use, so the sheet shows its own: a small door with its mark and the word "menteşe" at its right edge, beside the levels over the scale bar, and in the DXF under the drawing.
 - **Where:** at 1/20 and in the DXF, on a layer of its own, `A-ELEVDOOR-`, which can be switched off; a drawing without a mark does not have the layer. At 1/50 and 1/100 the sheets stay without marks and keep their note.
 - **Notes** where marks are drawn: "Kulplar gösterilmedi." and "Kesikli çizgiler modül kapağının menteşeli kenarında birleşir; ? : menteşe yönü belli değil. İşaretsiz modül yüzü çekmecedir ya da sabittir. Cihazların, hazır ürünlerin ve yalnız dış hattıyla çizilen modüllerin açılışı gösterilmedi."; with a sliding panel also
-  "Ok: sürgülü panelin açıldığı yön." Scanned furniture has a dashed outline too, so there its note reads "M: taramadaki mevcut eşya; kesikli dış hattı kapak işareti değildir."
+  "Ok: sürgülü panelin açıldığı yön." Only what is drawn is explained: without a dashed line there is no key and no first sentence, with only a "?" the note begins with "? : menteşe yönü belli değil." Scanned furniture has a dashed outline too, so there its note reads "M: taramadaki mevcut eşya; kesikli dış hattı kapak işareti değildir."
 
 ### 13.3 Sink, hob and tap
 

@@ -134,8 +134,7 @@ export interface PlanDrawing {
   openingKey?: PlanEntity[];
   /** PRO-V1-4: the relative level mark and name of each shown level, as the level marks write them (also in sheet mode). */
   levelMarks: { kot: string; name: string }[];
-  /** PRO-V1-4: the options the in-plan annotation was built with (see PlanDrawingOptions). */
-  /** 0.4: at 1/20, which only the unfolding of a wall has. */
+  /** PRO-V1-4: the options the in-plan annotation was built with (see PlanDrawingOptions). 0.4: at 1/20, which only the unfolding of a wall has (PRO-V2-13). */
   annotationScale: 0.4 | 1 | 2;
   sheet: boolean;
   report: PlanDrawingReport;

@@ -95,6 +95,13 @@ describe('storage modules', () => {
     const pair = storage('wardrobe', doors(undefined, 'OPEN'), { topBox: 300 }, 0.9);
     expect(openings(pair)).toEqual({ 'top-b1-1': L, 'top-b1-2': R });
   });
+  it('a top box over a glass door goes with that door, also while nothing is stored', () => {
+    expect(openings(storage('wardrobe', doors(undefined, 'GLASS'), { topBox: 300 }, 0.5))).toEqual({ 'door-b1-1': L, 'top-b1-1': L });
+  });
+  it('the top box of an open corner keeps the sides of the generator', () => {
+    const open = doors(undefined, 'OPEN').bays[0]!;
+    expect(openings(storage('corner', { bays: [open, open] }, { topBox: 300 }))).toEqual({ 'top-b1-1': R, 'top-b2-1': L });
+  });
   it('drawers and open zones have no opening', () => {
     expect(openings(storage('tv'))).toEqual({});
     expect(openings(storage('filler'))).toEqual({});

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Alert } from '../../components/ui/Alert';
@@ -53,12 +53,15 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
   const wallName = t('editor.wallN', { n: wall + 1 });
 
   /** Another choice: what was said about the last one no longer holds. */
-  const choose = (change: () => void) => { change(); setNotFit(null); setError(null); setMade(null); };
+  const choices = useRef(0);
+  const choose = (change: () => void) => { choices.current += 1; change(); setNotFit(null); setError(null); setMade(null); };
   const download = async () => {
     setNotFit(null);
     setError(null);
     setMade(null);
     setBusy(true);
+    // Whoever chooses something else meanwhile is not told about the earlier sheet.
+    const asked = choices.current, still = () => choices.current === asked;
     try {
       // Many narrow parts can take seconds, and the page stands still meanwhile: first show that it is busy.
       await painted();
@@ -73,11 +76,11 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
         return;
       }
       const date = new Date(), built = unfoldingSheet(input, wall, { paper, scale, title: title.values, date });
-      if (!built.ok) { setNotFit(built); return; }
+      if (!built.ok) { if (still()) setNotFit(built); return; }
       const writer = await loadWriter(), font = await writer.loadPlanFont().catch(() => null);
       if (!font) { setError('editor.unfolding.writerFailed'); return; }
       downloadBytesFile(built.name, await writer.planSheetsToPdf([built.sheet], font, { title: built.title, date }), 'application/pdf');
-      setMade(built.scale);
+      if (still()) setMade(built.scale);
     } catch (error) {
       setError(isLoadFailure(error) ? 'editor.unfolding.writerFailed' : 'editor.unfolding.failed');
     } finally {

@@ -85,23 +85,23 @@ export function drawUnfolding(input: WallUnfoldingInput, view: UnfoldingView, op
   entities.splice(labelsFrom, 0, ...levels);
 
   // After everything else, so that no text moves for them.
-  const withMarks = options.marks ?? (!sheet || k < 1), marked = withMarks && drawOpenings(view, textHeight, entities);
+  const marks = options.marks ?? (!sheet || k < 1) ? drawOpenings(view, textHeight, entities) : null, keyed = marks?.has('HINGE') ?? false;
 
   const levelMarks = [{ kot: formatKot(0), name: 'Bu odanın bitmiş zemini' }], title = unfoldingName(input.roomName, wallIndex);
-  const notes = unfoldingNotes(input, view, numbers, unit, withMarks), noteLines = notes.flatMap((n) => wrapText(n, 110));
+  const notes = unfoldingNotes(input, view, numbers, unit, marks), noteLines = notes.flatMap((n) => wrapText(n, 110));
   if (!sheet) {
     const points = entities.flatMap(pointsOf), rightEdge = Math.max(...points.map((p) => p[0])), upper = Math.min(...points.map((p) => p[1]));
     entities.push(...furnitureLegendEntities(furnitureLegend, [rightEdge + 1000, -top * 1000], PLAN_TEXT_HEIGHT, PLAN_NAME_TEXT_HEIGHT));
     const foot = Math.max(...points.map((p) => p[1])) + 2 * textHeight + KEY.h;
-    if (marked) entities.push(...openingKey([0, foot]));
+    if (keyed) entities.push(...openingKey([0, foot]));
     // The header stands above y = 0; here it goes above everything that is drawn.
     const header: PlanEntity[] = [];
     drawHeader(title, levelMarks, noteLines, header);
     for (const e of header) if ('at' in e) entities.push({ ...e, at: [e.at[0], e.at[1] + upper] });
   }
   return {
-    units: 'mm', title, levelId: null, angle: 0, origin: [0, 0], layers: [...PLAN_LAYERS, ...PLAN_FURNITURE_LAYERS, ...PLAN_UNFOLDING_LAYERS, ...(marked ? [OPENING_LAYER] : [])], blocks: PLAN_BLOCKS.map((b) => ({ ...b })),
-    entities, notes: sheet ? notes : noteLines, rooms: [], furniture: [], furnitureLegend, ...(marked && sheet ? { openingKey: openingKey([0, 0]) } : {}), levelMarks, annotationScale: k, sheet,
+    units: 'mm', title, levelId: null, angle: 0, origin: [0, 0], layers: [...PLAN_LAYERS, ...PLAN_FURNITURE_LAYERS, ...PLAN_UNFOLDING_LAYERS, ...(marks?.size ? [OPENING_LAYER] : [])], blocks: PLAN_BLOCKS.map((b) => ({ ...b })),
+    entities, notes: sheet ? notes : noteLines, rooms: [], furniture: [], furnitureLegend, ...(keyed && sheet ? { openingKey: openingKey([0, 0]) } : {}), levelMarks, annotationScale: k, sheet,
     report: { unplaced: [], overlapping: [], unknownSwings: [], unmatchedDoors: [], furnitureNotDrawn: 0 },
   };
 }
@@ -288,12 +288,13 @@ function seenOf([a, b]: [Vec2, Vec2], faces: readonly UnfoldingRect[]): [Vec2, V
   return joined.filter(([from, to]) => (to - from) * length >= SEAM).map(([from, to]) => [point(from), point(to)]);
 }
 
-/** How the fronts of the modules open, on what is seen of them. Returns whether there is any mark. */
-function drawOpenings(view: UnfoldingView, height: number, out: PlanEntity[]): boolean {
-  const before = out.length, layer = E.opening, unknown: UnfoldingView['fronts'] = [];
+type Mark = 'HINGE' | 'ARROW' | 'UNKNOWN';
+/** How the fronts of the modules open, on what is seen of them. Returns the kinds of marks that are drawn. */
+function drawOpenings(view: UnfoldingView, height: number, out: PlanEntity[]): ReadonlySet<Mark> {
+  const drawn = new Set<Mark>(), layer = E.opening, unknown: UnfoldingView['fronts'] = [];
   for (const f of view.fronts) {
     if (f.faces.length === 0) continue;
-    const draw = (l: [Vec2, Vec2], dashed: boolean) => { for (const [a, b] of seenOf(l, f.faces)) out.push({ kind: 'line', layer, a: at(...a), b: at(...b), ...(dashed ? { dashed } : {}) }); };
+    const draw = (l: [Vec2, Vec2], dashed: boolean) => { for (const [a, b] of seenOf(l, f.faces)) { drawn.add(dashed ? 'HINGE' : 'ARROW'); out.push({ kind: 'line', layer, a: at(...a), b: at(...b), ...(dashed ? { dashed } : {}) }); } };
     if (f.opening.kind === 'UNKNOWN') unknown.push(f);
     else if (f.opening.kind === 'SLIDE') {
       const w = f.u[1] - f.u[0], y = f.y[0] + (f.y[1] - f.y[0]) / 8, head = Math.min((0.8 * height) / 1000, w / 8), ends: Vec2[] = [[f.u[0] + w / 4, y], [f.u[1] - w / 4, y]];
@@ -312,7 +313,8 @@ function drawOpenings(view: UnfoldingView, height: number, out: PlanEntity[]): b
     const place = places.find((p) => seen(p) && field.isFree({ at: p, w, h, angle: 0 })) ?? boxes[1]!.at;
     out.push({ kind: 'text', layer, height, text: '?', align: 'center', at: [place[0], place[1] + ((1 - PLAN_TEXT_DESCENDER) / 2) * height] });
   }
-  return out.length > before;
+  if (unknown.length > 0) drawn.add('UNKNOWN');
+  return drawn;
 }
 
 /** One door hinged on the right with its mark, upwards from `foot`, and the word at its hinge. */
@@ -362,7 +364,7 @@ function drawLevels(view: UnfoldingView, x: number, k: number, height: number, o
 
 // ----- notes --------------------------------------------------------------------------------------------------------------------
 
-function unfoldingNotes(input: WallUnfoldingInput, view: UnfoldingView, numbers: ReadonlyMap<string, number>, unit: LengthUnit, marks: boolean): string[] {
+function unfoldingNotes(input: WallUnfoldingInput, view: UnfoldingView, numbers: ReadonlyMap<string, number>, unit: LengthUnit, marks: ReadonlySet<Mark> | null): string[] {
   const { room, scene } = input, notes: string[] = [];
   const which = (found: readonly UnfoldingSubject[]): string => [...new Set(found.filter((s) => s.seen === 'DRAWN').map((s) => numbers.get(s.id)!))].sort((a, b) => a - b).join(', ');
   const listed = (start: string, found: readonly UnfoldingSubject[]) => { const text = which(found); if (text) notes.push(`${start}: ${text}.`); };
@@ -381,11 +383,12 @@ function unfoldingNotes(input: WallUnfoldingInput, view: UnfoldingView, numbers:
     `Duvarın içeriden görünüşü. Ölçüler ${unit}, kotlar metre; kotlar bu odanın bitmiş zemininden.`,
     ...(modules.length === 0 ? [] : !marks ? ['Kulplar ve kapakların açılış yönleri gösterilmedi.'] : [
       'Kulplar gösterilmedi.',
-      'Kesikli çizgiler modül kapağının menteşeli kenarında birleşir; ? : menteşe yönü belli değil. İşaretsiz modül yüzü çekmecedir ya da sabittir. Cihazların, hazır ürünlerin ve yalnız dış hattıyla çizilen modüllerin açılışı gösterilmedi.',
-      ...(view.fronts.some((f) => f.opening.kind === 'SLIDE') ? ['Ok: sürgülü panelin açıldığı yön.'] : []),
+      // What is explained is what is drawn: the lines with the question mark, the question mark alone, or neither.
+      `${marks.has('HINGE') ? 'Kesikli çizgiler modül kapağının menteşeli kenarında birleşir; ? : menteşe yönü belli değil. ' : marks.has('UNKNOWN') ? '? : menteşe yönü belli değil. ' : ''}İşaretsiz modül yüzü çekmecedir ya da sabittir. Cihazların, hazır ürünlerin ve yalnız dış hattıyla çizilen modüllerin açılışı gösterilmedi.`,
+      ...(marks.has('ARROW') ? ['Ok: sürgülü panelin açıldığı yön.'] : []),
     ]),
     'Kaplama ve derzler adlandırılmadı. Duvarın arkasındaki odanın açıklıkları denetlenmedi.',
-    ...(view.existing.length > 0 ? [marks && modules.length > 0 ? 'M: taramadaki mevcut eşya; kesikli dış hattı kapak işareti değildir.' : 'M: taramadaki mevcut eşya, kesikli çizgi.'] : []),
+    ...(view.existing.length > 0 ? [marks?.has('HINGE') ? 'M: taramadaki mevcut eşya; kesikli dış hattı kapak işareti değildir.' : 'M: taramadaki mevcut eşya, kesikli çizgi.'] : []),
     ...(numbers.size > 0 ? ['Lejanttaki ölçüler tam santimetreye yuvarlanmıştır; numaralar bu paftaya aittir, mobilya planındakilerden farklı olabilir.'] : []),
   ];
   return [PLAN_EXPORT_NOTICE, PLAN_EXPORT_TOLERANCE_NOTE, ...standing, ...notes];
