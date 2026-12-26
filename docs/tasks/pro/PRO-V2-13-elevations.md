@@ -2,12 +2,13 @@
 
 ClickUp: v2-13, parent "İç mimar Pro paketi" (z8tj1j61x2).
 
-Status: **PR 1 is written (engine and web), behind `VITE_WALL_UNFOLDING`.** The spec was reviewed (§12). The recommendations of §11 are the defaults; the owner signs them off later, Q1 together with v2-14 Q4.
+Status: **PR 1 is merged (#356), behind `VITE_WALL_UNFOLDING`. PR 2 is specified in §13, reviewed (§13.9), and comes in two parts: 2a is in review, 2b is not started.** The recommendations of §11 are the defaults; the owner signs them off later, Q1 together with v2-14 Q4.
 
 | PR | Content | Visible change |
 | -- | ------- | -------------- |
 | 1 | one wall of one room as DXF and PDF, with module widths, heights, openings and levels; the dialog; `VITE_WALL_UNFOLDING` | only with the flag on |
-| 2 | scale 1/20, opening marks of the fronts, sink, hob and tap, runs on interior walls | only with the flag on |
+| 2a | scale 1/20 and the choice of the scale, opening marks of the fronts (§13.1, §13.2) | only with the flag on |
+| 2b | sink, hob and tap, the faces of interior walls (§13.3, §13.4); a new branch after 2a | only with the flag on |
 | 3 | several walls side by side, with fold lines and jogs | only with the flag on |
 | 4 | the section along a straight line, with a spec of its own first (§8) | only with a flag |
 
@@ -259,11 +260,145 @@ At 1/100 a kitchen is crowded: 1/50 is the present scale for it.
 | Q6 | A Pro gate? | No, like the other sheets. If unfoldings should be a Pro feature, all sheets should be decided together. |
 | Q7 | Tile joints and names of finishes? | Not now: no start point of a tile pattern is stored. Names of finishes could follow as a small task. |
 | Q8 | Slab thickness in a section? | Leave slabs out, or let the user type one, as with the outer wall. Needed only for PR 4. |
-
-For information: the word on the sheet is "Duvar açınımı", so that it is not confused with the editor's "Duvar görünümü".
+| Q9 | Opening mark: do the two dashed lines meet at the hinge side or at the handle side? Both are in use, and they mean the opposite. | **Decided for now:** at the hinge side, with a small key on the sheet (§13.2). The direction is one constant. |
+| Q10 | Opening marks at 1/50 too? | **Decided for now:** no, only at 1/20 and in the DXF. Kitchen walls longer than about 3.9 m do not fit A3 at 1/20 and so have no marks in their PDF; the dialog says so. |
+| Q11 | The default scale of this sheet? | **Decided for now:** "Sığan en büyük", the largest that fits (§13.1). |
+| Q12 | Two doors have a hinge side that nobody can choose: the upper door of the tall oven unit (`firin-boy`), and the door of a wardrobe's top box over a bay without any other door. Add a choice for them? | A later task, not PR 2. Until then such a door has a "?" on the sheet. |
 
 ## 12. Review
 
 Architect review of the first version: the design is sound; the L corner module was probed and is exact on both walls. Changed after it: the heights of the test kitchen and the case of a module that cannot be built (§9); rows from intervals instead of the
 run's gaps (D6); the two rules for `runPartsFor`, unsaved changes and drafts (§3); built-in appliances behind full fronts (§5); the entry in the "Kamera" menu (§7); the fit rule and leaders (D7); every module height as a dimension (§6); complete lists of what is left out (D5);
 texts of its own (§7); the licence of `clipper2-js` (§8). Second look: worktop, plinth and cornice at a corner (D8).
+
+## 13. PR 2: scale 1/20, opening marks, sink, hob and tap, interior walls
+
+Read in the code of `994e6d851`. The paper sizes below were measured with a copy of the engine outside the repository in which only the scale was changed.
+Texts stay in centimetres; there is no switch for the unit (Q1).
+
+### 13.1 Scale 1/20 and the choice of the scale
+
+- `PlanSheetOptions.scale` becomes `20 | 50 | 100` and `annotationScale` `0.4 | 1 | 2`, so texts, level marks and distances keep their size on paper. The scale bar has two parts of 1 m at 1/20 (100 mm, as at the other scales; five would be 250 mm). The way of a leader
+  (`REACH`) shrinks with 1/20 and stays as it is at 1/50 and 1/100.
+- **The scale is chosen by the caller,** not by `wallUnfolding`, because the walls of one page (PR 3) will need one scale for all of them. The view (`unfoldingView`) is computed once and drawn once for each scale that is tried; a scale at which the wall alone is longer than the frame is not tried.
+- Only this sheet offers 1/20: `SheetFields` gets the list of scales, and the dialog of the plans keeps 1/50 and 1/100.
+- **What fits,** with the margin of 5 mm around the drawing:
+
+| Wall | 1/50 | 1/20 | A3 at 1/20 | A4 at 1/20 |
+| ---- | ---- | ---- | ---------- | ---------- |
+| test kitchen, wall 1: 3.60 × 2.60 m, 12 rows in the legend | 151 × 95 mm | 259 × 173 mm | fits | no (150 × 121 mm free) |
+| test kitchen, wall 2: 3.00 m, 7 rows | 129 × 84 mm | 219 × 162 mm | fits | no |
+| 4.00 m with a door, a window and one product | 155 × 80 mm | 275 × 156 mm | fits | no |
+
+  At 1/20 the dimensions and levels take 75 to 80 mm beside the wall. On A3 a drawing up to 193 mm high (a ceiling of about 3.0 m) may be 273 mm wide with 12 rows in the legend, a wall of about **3.9 m**, and 390 mm with one row, about **6.3 m**. On A4 only 83 mm of width remain beside the
+  legend and the notes, so in practice no wall fits.
+- **The empty A3 sheet.** At 1/50 the drawing of the test kitchen covers 13 % of the frame, at 1/20 41 %. So the larger scale is the cure, not centring: a centred drawing would be as small as before, and moving it in `planSheet` would change every plan sheet.
+  The scale select gets a first entry, **"Sığan en büyük"**, which is the default of this sheet: on download 1/20, 1/50 and 1/100 are tried in this order on the chosen paper, and the first that fits is written. The scale is in the title block, on the scale bar and, after the download, in the dialog, which also says when that scale has no opening marks. A scale chosen by hand is never changed (Q11).
+- **When it does not fit,** nothing is downloaded and the dialog says `doesNotFit` with the needed and the free size, or `doesNotFitBlocks`, as today. What to try: on A4 always "A3 seçin."; on A3 at 1/20 "1/50 seçin.", at 1/50 "1/100 seçin."; on A3 at 1/100 or with the automatic choice "DXF kullanın.". The sizes said for the automatic choice are those of 1/100.
+- The DXF has no paper scale; it stays at `annotationScale` 1.
+
+### 13.2 Opening marks
+
+A new pure function (`moduleFronts.ts`) answers for each front of a built module how it opens. It reads the resolved configuration and the parts; it does **not** read the handle, and it adds nothing to the parts, whose goldens must stay. Its table goes over all
+kinds of modules, so that a new one does not compile without an answer.
+
+| Front | What decides | Mark |
+| ----- | ------------ | ---- |
+| Two doors side by side (kitchen) | the generator: the left one hinges left, the right one right | side hinge |
+| Single door of a base, sink, blind corner, wall, tall or fridge unit | the option `hinge`: the stored choice, or the default that the pinned revision of the template declares and the module panel shows. All fronts of one tall or fridge unit share it | side hinge |
+| Single door where the revision does not declare `hinge`: today the upper door of the tall oven unit | nothing; the generator only falls back to left | **"?"** |
+| Leaves of an L corner (kitchen, base and wall): a bi-fold pair | the generator: the leaf with the handle folds at the inner corner, the other one hangs at its outer end | side hinge, each on the sheet of its leg |
+| Every door of a wardrobe, bookcase or corner wardrobe | `motion.side` of the part. For a single door this is the choice "Menteşe tarafı" of the bay (`StorageZonePanel.tsx`); while nothing is stored the panel shows "Sol", and the engine and the 3D view use the same | side hinge |
+| Single door of a top box over a bay that has no other door and no stored side (also over sliding panels) | nothing: the panel offers the choice only for a bay with a door | **"?"** |
+| Front of the dishwasher | the kind of the module: it opens downwards. Its generator passes a hinge side only to place the handle | hinge below |
+| Sliding panel | `motion`: where the track lets it go, `min` and `max`; less than 1 cm is a remainder of the division and no way to open | an arrow in each possible direction |
+| Drawer front, fixed front, blind panel, filler, end panel, open shelf | role | none |
+| **Lift-up or flap** | **does not exist** in the schema or in any generator | nothing to draw; a later kind has to be added to the table |
+| Appliance, ready-made product, module drawn only as its outline | not known | none; the note says so |
+
+- **Drawing.** Side hinge: two dashed lines from the corners of the opening edge to the middle of the hinge edge. Hinge below: from the upper corners to the middle of the lower edge. Arrow: a short line in the lower quarter of the panel. "?": in the middle of the door, or well under or over a number that stands there. Glass doors count as one front with
+  their frame. Left and right are those of someone who stands in front of the module, which is also the direction of `u`.
+- Only fronts that face the viewer have a mark. It is cut to the part of the front that is seen, so no line crosses a module in front of it.
+- **The numbers do not move for the marks:** the same drawing without the layer of the marks is the drawing without marks. A number stands in the free middle of a door or, elsewhere, on a dashed line.
+- **Key.** Both conventions are in use, so the sheet shows its own: a small door with its mark and the word "menteşe" at its right edge, beside the levels over the scale bar, and in the DXF under the drawing.
+- **Where:** at 1/20 and in the DXF, on a layer of its own, `A-ELEVDOOR-`, which can be switched off; a drawing without a mark does not have the layer. At 1/50 and 1/100 the sheets stay without marks and keep their note.
+- **Notes** where marks are drawn: "Kulplar gösterilmedi." and "Kesikli çizgiler modül kapağının menteşeli kenarında birleşir; ? : menteşe yönü belli değil. İşaretsiz modül yüzü çekmecedir ya da sabittir. Cihazların, hazır ürünlerin ve yalnız dış hattıyla çizilen modüllerin açılışı gösterilmedi."; with a sliding panel also
+  "Ok: sürgülü panelin açıldığı yön." Only what is drawn is explained: without a dashed line there is no key and no first sentence, with only a "?" the note begins with "? : menteşe yönü belli değil." Scanned furniture has a dashed outline too, so there its note reads "M: taramadaki mevcut eşya; kesikli dış hattı kapak işareti değildir."
+
+### 13.3 Sink, hob and tap
+
+- **How they are known:** by the category of the product, `evye`, `ocak` and `batarya` (`ProductDims.categorySlug`), on a host (`parentItemId`) that is on this sheet. The slot kinds `SINK` and `HOB` exist in the schema, but no template of the standard line has such a slot; a product in one is treated in the same way. There is no slot and no symbol for a tap.
+- **What is known:** the box, its place, and for a built-in product its depth in the worktop (`resolvedRecessDepth`). The stored height of the item is already that of its underside, so nothing is computed anew. There is no bowl, burner or spout to draw, and none is invented.
+
+| Case | Drawing |
+| ---- | ------- |
+| Tap | its box above the worktop, number, row in the legend |
+| Sink or hob let into the worktop, 5 mm or more above it | the part above the worktop, number, row in the legend |
+| Sink or hob let into the worktop, nearly flush | nothing to see from the front. Like the dishwasher behind its front: its number under that of the module, and a legend row that begins with "Ankastre" |
+| Any other sink or hob | not drawn: as a box it would stand on the worktop with its whole height. Note, true whether or not recesses are switched on: "Tezgâha ne kadar gömüldüğü belli olmayan evye ve ocak, çizilmedi: 2." |
+| Host not on this sheet, or any other thing on a product | as today, in the note "Ürün üstünde duran, çizilmeyen" |
+
+- **Let into the worktop** means that `isRecessGuest(dims)` holds and the item stands at the top of its host minus the depth (compared in tenths of a millimetre). One that was placed before recesses were switched on still stands on the worktop, and goes into the note.
+- **With `RECESS_ENABLED=false`, the documented default, no product has a depth.** Then every sink and hob is in the note and only taps are drawn. The migration of the recess data sets no default depth for `evye` either, so each sink needs its own.
+- Basins (`lavabo`) stay in the note: whether one stands on the counter or is let into it is not stored apart from the depth.
+
+### 13.4 The faces of interior walls
+
+- **Which:** both faces of every interior wall that stands on the floor, whether or not a run stands there. A face of a hanging wall is listed only when a run stands on it. The linings that the engine turns into walls are not listed.
+- **How a side is chosen:** in the same select, after the walls of the room, named as in the wall picker of the kitchen (`editor.kitchen.pick.face`): "Bölme 1, A yüzü". The number is the place among **all** interior walls of the room, as in that picker and in the tab "Kolon & duvar": with a hanging wall first, the standing one after it is "Bölme 2". Walls added by the design follow.
+  A face with cabinets has "(dolap var)" behind its name, because A and B alone say little. The dialog still opens with the wall of "Duvar görünümü", which knows only the walls of the room. If the chosen wall is deleted meanwhile, the select goes back to the first wall.
+- **In the engine:** the wall is given as a number (a wall of the room, as today) or as `{ structureId, side }`, the reference that runs already use. `interiorWallFaces` gives both faces the direction of the axis. That is left to right for someone in front of A, but **right to left in front of B**: for B the
+  start and the end are exchanged and the offset of an opening becomes length − offset − width. Otherwise the sheet of B would be mirrored.
+- **What is the same:** the frame, "at the wall" (D3), covering, run pieces (D8), rows, levels, floor and ceiling along the face.
+- **What differs:** a run belongs to the face by structure **and** side (`run.wall.side`; the frame of the run has only the structure), where today it is only "not a wall of the room"; the faces count in "Başka duvarda" and "Odada duvardan uzak"; the wall itself is not drawn as a column in front of itself, and its own doors and windows (`structureOpenings`) are drawn and measured; there are no jogs, wall zones, light lines or curtains,
+  since they are stored only for the walls of the room; the note on the room behind the wall is left out, because it is the same room; the first note reads "Bölmenin A yüzünün görünüşü. …". The length is that of the face, also where another wall stands against its end.
+- **Names:** sheet "Duvar açınımı – Mutfak, Bölme 1, A yüzü"; files `mutfak-bolme-1-a-yuzu-acinim.dxf` and `…-acinim-pafta.pdf`.
+
+### 13.5 Texts
+
+| Key (`editor.unfolding.*`) | tr | en |
+| -------------------------- | -- | -- |
+| `scaleAuto` | Sığan en büyük | Largest that fits |
+| `scaleUsed` | Pafta 1/{{scale}} ölçekle hazırlandı. | The sheet was made at 1/{{scale}}. |
+| `scaleUsedNoMarks` | Pafta 1/{{scale}} ölçekle hazırlandı; bu ölçekte kapak açılışları gösterilmez. | The sheet was made at 1/{{scale}}; door openings are not shown at this scale. |
+| `scaleNoMarks` | Bu ölçekte kapak açılışları gösterilmez. | Door openings are not shown at this scale. |
+| `fitTry50` | 1/50 seçin. | Choose 1/50. |
+| `withCabinets` | {{wall}} (dolap var) | {{wall}} (has cabinets) |
+
+The first five come with 2a, `withCabinets` with 2b, which removes `interiorRun`. `scaleUsed` and `scaleUsedNoMarks` are announced (`role="status"`); `scaleNoMarks` stands under a scale chosen by hand. Both sentences about openings are said only when the design has modules. `title`, `wall` and the refusals stay; `{{wall}}` is then also the name of a face.
+
+### 13.6 Goldens
+
+| Golden | PR 2 |
+| ------ | ---- |
+| floor plan, furniture plan, ceiling plan (`planDrawing`, `planDrawing.villa`, `planCeiling`), DXF and sheets | **byte for byte the same** |
+| kitchen and storage parts, runs | **the same**: no part gets a new field |
+| unfoldings, SVG at 1/50 and 1/100, small rooms | **the same** |
+| unfoldings, SVG at 1/50 and 1/100, both walls of the test kitchen | change only where a sink, a hob or a tap was in the note "Ürün üstünde duran" |
+| unfoldings, DXF | change where a module has a door or a sliding panel, and in the note wherever there is a module. Drawn without marks, every DXF still has its hash of PR 1, and a test takes the layer of the marks out and compares the rest |
+| new | A3 at 1/20 for all present cases; faces A and B of an interior wall |
+
+### 13.7 Tests
+
+- **Marks:** each row of the table in §13.2, with hinge sides written by hand; across all modules of the standard line the mark is opposite an upright handle, wherever a door has one; a revision without `hinge` has no mark and a note; a wardrobe bay with "Sağ", with "Sol" and with nothing stored; a top box over drawers; a sliding wardrobe, whose arrows never point into its side; both legs of an L corner; glass doors; a door half behind a
+  tall unit; a module seen from the side has none.
+- **Worktop:** a tap, a hob with 5 mm above the worktop, a flush sink, both without a depth, a host on another wall, a tap in front of a window.
+- **Interior wall:** both faces of one wall without symmetry, with a door and a run on each, all numbers by hand, so that a mirrored B cannot pass; a turned wall; another wall against its end; a face without anything; the run on B has members turned to B; a run on A is not on the sheet of B.
+- **Scale:** the sizes of §13.1; the automatic choice gives 1/20, 1/50, 1/100 and the refusal, one case each; the properties of §9 (no text on another, rows that add up) at 1/20 too; the scale bar; the plan dialog does not offer 1/20.
+- **Web:** select with faces, the names of sheet and files, a face that disappears while the dialog is open, `scaleUsed`, what to try for each paper and scale, both languages, axe.
+- **Pictures:** both kitchen walls and one interior face at A3 1/20, the DXF opened once with `tools/dxf-check`, the dialog at 1440×900 and 390 px.
+
+### 13.8 Files, delivery and limits
+
+**Engine:** `moduleFronts.ts` (new), `wallUnfolding.ts`, `planUnfolding.ts`, `planUnfoldingLeftOut.ts`, `planSheet.ts` (scale and scale bar only), `planDrawing.ts` (the type). **Web:** `unfolding.ts`, `UnfoldingDialog.tsx`, `planSheetForm.tsx` (list of scales), `planExport.ts` (type), locales.
+**Not touched:** schema, API, templates, the carcass and storage generators, `runs/`, `CameraMenu.tsx`, `EditorShell.tsx`.
+
+Two PRs, one after the other: **2a** scale and marks, **2b** sink, hob, tap and interior walls, on a new branch after 2a is merged. The engine grows, and with it the first load when the flag is on; the PR text gives the number, the package is not split here.
+
+**Limits:** no handles; no contour of a sink, hob or tap; the place of a flush sink along the wall is not drawn; at 1/20 the 3 mm gap between two doors is 0.15 mm wide and still prints as one line;
+a cabinet against the narrow end of an interior wall is on no sheet of that wall, because the end is not a face; what is seen through an open passage of an interior wall is not drawn.
+
+### 13.9 Review
+
+Changed after the review of the first version: the side of a wardrobe door is a choice that exists, so only the door of a top box is unknown (§13.2); the "?" on the door instead of a note with numbers, and a sentence that is true for appliances and outlines too; the smallest way of a sliding panel; the key; the numbers stay where they are; when a sink counts as let in (§13.3);
+hanging walls with a run, the count of the faces, the side of a run (§13.4); the scale is chosen by the caller (§13.1); two PRs.

@@ -1,5 +1,5 @@
-import { planDrawingToDxf, planSheet, wallUnfolding, type DesignRoom, type PlanSheet, type ProductDims, type RoomStairView, type UnfoldingProduct, type WallUnfoldingInput } from '@keyif/scene-engine';
-import { sheetDate, unfoldingFileName, type SheetPaper, type SheetScale } from '../rooms/planExport';
+import { drawUnfolding, PAPER, PLAN_SHEET, planDrawingToDxf, planSheet, unfoldingView, wallUnfolding, type DesignRoom, type PlanSheet, type ProductDims, type RoomStairView, type UnfoldingProduct, type WallUnfoldingInput } from '@keyif/scene-engine';
+import { sheetDate, unfoldingFileName, type SheetPaper } from '../rooms/planExport';
 import type { TitleBlock } from '../rooms/planSheetForm';
 import type { EditorProduct } from './editor.api';
 import { dimsOf, selectEffectiveRoom, selectRunParts, type useEditorStore } from './editor.store';
@@ -37,13 +37,28 @@ const fileWall = (wallIndex: number): string => `Duvar ${wallIndex + 1}`;
 export const unfoldingDxf = (input: WallUnfoldingInput, wallIndex: number): { name: string; content: string } =>
   ({ name: unfoldingFileName(input.roomName, fileWall(wallIndex), 'dxf'), content: planDrawingToDxf(wallUnfolding(input, wallIndex)) });
 
+/** The scales of this sheet, the largest first; 1/20 is only for a wall. */
+export const UNFOLDING_SCALES = [20, 50, 100] as const;
+export type UnfoldingScale = (typeof UNFOLDING_SCALES)[number];
 type SheetRefusal = Extract<ReturnType<typeof planSheet>, { ok: false }>;
-export function unfoldingSheet(input: WallUnfoldingInput, wallIndex: number, request: { paper: SheetPaper; scale: SheetScale; title: TitleBlock; date: Date }): { ok: true; sheet: PlanSheet; name: string; title: string } | SheetRefusal {
-  const drawing = wallUnfolding(input, wallIndex, { sheet: true, annotationScale: request.scale === 100 ? 2 : 1 });
+/** With `auto`, the first scale at which the wall fits on the paper; a refusal then has the sizes of the last one. */
+export function unfoldingSheet(input: WallUnfoldingInput, wallIndex: number, request: { paper: SheetPaper; scale: 'auto' | UnfoldingScale; title: TitleBlock; date: Date }): { ok: true; sheet: PlanSheet; scale: UnfoldingScale; name: string; title: string } | SheetRefusal {
   const { project, client, drawnBy, revision } = request.title;
-  const result = planSheet(drawing, {
-    paper: request.paper, scale: request.scale,
-    fields: { project: project.trim(), client: client.trim(), sheetName: drawing.title, date: sheetDate(request.date), drawnBy: drawnBy.trim(), revision: revision.trim(), pageNo: 1, pageCount: 1 },
-  });
-  return result.ok ? { ok: true, sheet: result.sheet, name: unfoldingFileName(input.roomName, fileWall(wallIndex), 'pdf'), title: drawing.title } : result;
+  const view = unfoldingView(input, wallIndex), frame = PAPER[request.paper].w - PLAN_SHEET.frameLeft - PLAN_SHEET.frameMargin;
+  const make = (scale: UnfoldingScale) => {
+    const drawing = drawUnfolding(input, view, { sheet: true, annotationScale: scale === 20 ? 0.4 : scale === 50 ? 1 : 2 });
+    const result = planSheet(drawing, {
+      paper: request.paper, scale,
+      fields: { project: project.trim(), client: client.trim(), sheetName: drawing.title, date: sheetDate(request.date), drawnBy: drawnBy.trim(), revision: revision.trim(), pageNo: 1, pageCount: 1 },
+    });
+    return result.ok ? { ok: true as const, sheet: result.sheet, scale, name: unfoldingFileName(input.roomName, fileWall(wallIndex), 'pdf'), title: drawing.title } : result;
+  };
+  if (request.scale !== 'auto') return make(request.scale);
+  for (const scale of [20, 50] as const) {
+    // Longer than the frame by itself: not worth drawing.
+    if ((view.length * 1000) / scale > frame) continue;
+    const made = make(scale);
+    if (made.ok) return made;
+  }
+  return make(100);
 }
