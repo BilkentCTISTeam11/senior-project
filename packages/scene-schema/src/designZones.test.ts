@@ -165,7 +165,9 @@ describe('LV-8 ADR-1 1b design layer schema', () => {
     const bytes = designZonesBytes(zones);
     console.info(`design layer worst case: ${zones.length} zones, ${designZoneVertexTotal(zones)} vertices, ${bytes} bytes (budget ${DESIGN_LIMITS.bytes}, body limit ${DESIGN_BODY_LIMIT})`);
     expect(bytes).toBeLessThan(DESIGN_LIMITS.bytes);
-    expect(DESIGN_LIMITS.bytes * 2).toBeLessThanOrEqual(DESIGN_BODY_LIMIT);
+    // The number this bound was set with (PRO-V2-12 raised the body limit for something else).
+    expect(DESIGN_LIMITS.bytes * 2).toBeLessThanOrEqual(196_608);
+    expect(196_608).toBeLessThanOrEqual(DESIGN_BODY_LIMIT);
   });
 
   it('lists the product ids a layer references for the share allow-list', () => {

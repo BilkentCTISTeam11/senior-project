@@ -3,7 +3,7 @@
  * paint suggestion, zoneSplit, add/edit adapter and the same-commit re-level. Designs without a layer stay byte-identical (effectiveRoom.test.ts).
  */
 import { describe, expect, it } from 'vitest';
-import { SceneDocumentSchema, emptyScene, type DesignZone, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { DESIGN_BODY_LIMIT, DESIGN_LIMITS, SceneDocumentSchema, designZonesBytes, emptyScene, type DesignZone, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { designLayerIssues, shiftDesignZones, snapDesignZones, withSnappedLayer } from './designZones';
 import { addZone, editZone, editZoneVertex, relevelUnderZoneChange, zoneHandles, zoneNetArea, zonePaintSuggestion, zoneSplit, type EditableZone } from './designZoneEdit';
 import { designOf, effectiveRoom } from './effectiveRoom';
@@ -474,6 +474,15 @@ describe('performance (lenient; the measured time is logged)', () => {
     expect(d.floorFinishes).toHaveLength(64);
     expect(d.ceilingZones).toHaveLength(32);
     expect(ms).toBeLessThan(500);
+  });
+
+  it('a layer over its byte budget is refused as DESIGN_ZONES_TOO_LARGE, whatever the body limit leaves room for', () => {
+    // 64 floor and 32 ceiling zones of 8 corners at full precision, as a client that does not round could send them (scene-schema, payload.test.ts).
+    const ring = (i: number) => Array.from({ length: 8 }, (_, k) => [1.123456789012345 + (k % 4) + i, 2.123456789012345 + Math.floor(k / 4) + (i % 9)] as [number, number]);
+    const list = [...Array.from({ length: 64 }, (_, i) => floorZone(`f${i}`, ring(i))), ...Array.from({ length: 32 }, (_, i) => ceilingZone(`c${i}`, ring(i)))];
+    expect(designZonesBytes(zones(list))).toBeGreaterThan(DESIGN_LIMITS.bytes);
+    expect(designZonesBytes(zones(list))).toBeLessThan(DESIGN_BODY_LIMIT);
+    expect(designLayerIssues(zones(list), resolved(list)).filter((i) => i.code === 'DESIGN_ZONES_TOO_LARGE')).toMatchObject([{ severity: 'BLOCK' }]);
   });
 });
 
