@@ -404,10 +404,17 @@ test('in a narrow room the length of the wall being placed keeps off the length 
   } else await go(3, 4.7, false);
   const live = page.getByTestId('live-length');
   await expect(live).toBeVisible();
-  const mine = (await live.boundingBox())!;
-  for (const other of await lengths(page).all()) {
-    const box = (await other.boundingBox())!;
-    expect(mine.x < box.x + box.width && box.x < mine.x + mine.width && mine.y < box.y + box.height && box.y < mine.y + mine.height).toBe(false);
+  // The box of the letters: the browser's own also has the light outline around them, 2 px on every side.
+  const letters = async (label: Locator) => {
+    const box = (await label.boundingBox())!;
+    return { left: box.x + 2, right: box.x + box.width - 2, top: box.y + 2, bottom: box.y + box.height - 2 };
+  };
+  const mine = await letters(live);
+  const others = await lengths(page).all();
+  expect(others.length).toBeGreaterThan(0);
+  for (const label of others) {
+    const other = await letters(label);
+    expect(mine.left < other.right && other.left < mine.right && mine.top < other.bottom && other.top < mine.bottom, JSON.stringify({ mine, other })).toBe(false);
   }
   await shot(page, 'narrow-room-tr', false);
 });
